@@ -1821,7 +1821,10 @@ export interface components {
             max: string;
             min: string;
             name: string;
+            /** @enum {string} */
+            unit_status?: "known" | "unknown" | "mixed";
             units: string;
+            variant_label?: string;
         }[];
         MetricDataResponse: {
             agg: string;

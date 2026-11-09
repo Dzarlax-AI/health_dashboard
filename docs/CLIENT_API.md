@@ -92,6 +92,25 @@ single chart label after independent device selection. When a legacy hour
 has lost source observations, its previous total is retained until confirmed
 restoration or withdrawal.
 
+### Metric catalogue metadata
+
+`GET /api/metrics?lang=en|ru|sr` returns the existing array of series with stable
+`name`, localized `display_name`, `units`, `count`, `min`, and `max` fields.
+`count` and catalogue date bounds retain their hourly-cache row semantics;
+the count is not the number of original HealthKit samples.
+
+The optional `unit_status` is `known`, `unknown`, or `mixed`. `units` is non-empty
+only when complete raw-history evidence agrees on one non-empty unit. Missing
+or incomplete evidence is `unknown`; multiple distinct unit strings are `mixed`.
+Even equivalent spellings are not normalized here. This read-only metadata does
+not convert values, rewrite history, or change chart aggregation.
+
+When localized display names collide, the optional `variant_label` supplies a
+localized identifier label. Series keep their individual names and histories;
+a collision does not establish that their data should be merged. Older clients
+may ignore both fields. New clients should tolerate absent and future metadata
+and must not guess units or metric provenance from the name.
+
 ### AI briefing compatibility
 
 `sections[]` is the canonical ordered and extensible AI shape. Released iOS

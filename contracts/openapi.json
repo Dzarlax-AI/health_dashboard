@@ -3252,7 +3252,18 @@
             "name": {
               "type": "string"
             },
+            "unit_status": {
+              "enum": [
+                "known",
+                "unknown",
+                "mixed"
+              ],
+              "type": "string"
+            },
             "units": {
+              "type": "string"
+            },
+            "variant_label": {
               "type": "string"
             }
           },
