@@ -12,9 +12,9 @@ import (
 //
 // The query reads metric_points.date (TEXT timestamp) — the same field used
 // everywhere else for time ordering. Source is ignored: we only care that
-// *some* device wrote *some* point recently. The expression index
-// idx_mp_name_day covers the (metric_name, day) lookup; MAX(date) within a
-// metric is cheap.
+// *some* device wrote *some* point recently. The unique key
+// (metric_name, date, source) serves MAX(date) per metric as an index-only
+// scan; idx_points_metric_date covers (metric_name, day) lookups elsewhere.
 func (s *DB) MetricsLastSeen(metrics ...string) map[string]time.Time {
 	out := map[string]time.Time{}
 	if len(metrics) == 0 {

@@ -257,8 +257,9 @@ schema migration. JSONB payloads MUST be passed as `[]byte` to Save*
 struct fields; the writers wrap them in `json.RawMessage` internally.
 
 **Expression indexes** (critical for performance with 3.7M+ rows in metric_points):
-- `idx_mp_name_day` — `(metric_name, SUBSTRING(date, 1, 10))`
-- `idx_mp_day` — `(SUBSTRING(date, 1, 10) DESC)` — for MAX(date) queries
+- `idx_points_metric_date` — `(metric_name, SUBSTRING(date, 1, 10))`
+- `idx_points_date` — `(SUBSTRING(date, 1, 10))` — also serves MAX(day) via a backward scan
+- Contract v25 drops the legacy duplicates `idx_mp_name_day`, `idx_mp_day` and `idx_metric_points_name_date` through `MigrateSchemaContractContext`; the unique key `(metric_name, date, source)` serves `(metric_name, date)` lookups
 - `idx_mp_name_units` — partial index for units lookup
 - `idx_hm_name_day` — `(metric_name, SUBSTRING(hour, 1, 10))`
 - `idx_hm_day_desc` — `(SUBSTRING(hour, 1, 10) DESC)`

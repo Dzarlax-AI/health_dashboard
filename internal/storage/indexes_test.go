@@ -232,3 +232,98 @@ func columnMigrationsFromRefs(refs []columnRef) []columnMigration {
 	}
 	return migrations
 }
+
+func TestMigrateSchemaContractDropsRetiredIndexesAndSetsStorageOptions(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+
+	ctx := t.Context()
+	var schema string
+	if err := db.pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	// A same-named index in another schema must survive: drops are qualified
+	// with the tenant's own schema.
+	const decoySchema = "retired_index_decoy"
+	if _, err := db.pool.Exec(ctx, `DROP SCHEMA IF EXISTS `+decoySchema+` CASCADE; CREATE SCHEMA `+decoySchema+`; CREATE TABLE `+decoySchema+`.metric_points (metric_name text, date text); CREATE INDEX idx_mp_day ON `+decoySchema+`.metric_points (date)`); err != nil {
+		t.Fatalf("create decoy schema: %v", err)
+	}
+	defer func() {
+		if _, err := db.pool.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+decoySchema+` CASCADE`); err != nil {
+			t.Errorf("drop decoy schema: %v", err)
+		}
+	}()
+
+	// Recreate the legacy single-user schema state.
+	legacy := `
+		CREATE INDEX idx_metric_points_name_date ON metric_points (metric_name, date);
+		CREATE INDEX idx_mp_day ON metric_points (SUBSTRING(date,1,10) DESC);
+		CREATE INDEX idx_mp_name_day ON metric_points (metric_name, SUBSTRING(date,1,10));
+		ALTER TABLE metric_points RESET (autovacuum_vacuum_scale_factor);
+		ALTER TABLE hourly_metrics RESET (autovacuum_vacuum_scale_factor);`
+	if _, err := db.pool.Exec(ctx, legacy); err != nil {
+		t.Fatalf("create legacy indexes: %v", err)
+	}
+	defer func() {
+		if err := db.MigrateSchemaContractContext(context.Background()); err != nil {
+			t.Errorf("restore contract: %v", err)
+		}
+	}()
+
+	err := db.VerifySchemaContractContext(ctx)
+	for _, want := range []string{
+		"retired-index-present:idx_metric_points_name_date",
+		"retired-index-present:idx_mp_day",
+		"retired-index-present:idx_mp_name_day",
+		"table-option:metric_points:autovacuum_vacuum_scale_factor=0.02",
+		"table-option:hourly_metrics:autovacuum_vacuum_scale_factor=0.02",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("verify before migration = %v, want it to report %s", err, want)
+		}
+	}
+
+	if err := db.MigrateSchemaContractContext(ctx); err != nil {
+		t.Fatalf("migrate legacy schema: %v", err)
+	}
+	assertRetiredIndexesGone(t, db, schema)
+	for _, option := range contractTableStorageOptions {
+		present, err := db.hasTableStorageOptionContext(ctx, option)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !present {
+			t.Fatalf("storage option %s %s missing after migration", option.Table, option.Option)
+		}
+	}
+	var decoyPresent bool
+	if err := db.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexname='idx_mp_day')`, decoySchema).Scan(&decoyPresent); err != nil {
+		t.Fatal(err)
+	}
+	if !decoyPresent {
+		t.Fatal("migration dropped a same-named index in another schema")
+	}
+
+	// A contract-built tenant schema never had the legacy indexes; a second
+	// migration must be a clean no-op.
+	if err := db.MigrateSchemaContractContext(ctx); err != nil {
+		t.Fatalf("migrate tenant-like schema: %v", err)
+	}
+	assertRetiredIndexesGone(t, db, schema)
+	if err := db.EnsureSchemaContractContext(ctx); err != nil {
+		t.Fatalf("runtime schema gate after migration: %v", err)
+	}
+}
+
+func assertRetiredIndexesGone(t *testing.T, db *DB, schema string) {
+	t.Helper()
+	for _, index := range retiredContractIndexes {
+		var present bool
+		if err := db.pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexname=$2)`, schema, index.Name).Scan(&present); err != nil {
+			t.Fatal(err)
+		}
+		if present {
+			t.Fatalf("retired index %s still present in %s", index.Name, schema)
+		}
+	}
+}
