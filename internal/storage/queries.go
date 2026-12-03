@@ -805,10 +805,12 @@ func (s *DB) GetDashboard() (*DashboardResponse, error) {
 // reading only the PK index instead of scanning health_records on every
 // request. Any future writer that stores a historical received_at must not use
 // this shortcut.
+const dashboardLastUpdatedSQL = `SELECT MAX(received_at) FROM (
+		SELECT received_at FROM health_records ORDER BY id DESC LIMIT 32) newest`
+
 func (s *DB) dashboardLastUpdated(ctx context.Context) (string, error) {
 	var lastUpdated *string
-	if err := s.pool.QueryRow(ctx, `SELECT MAX(received_at) FROM (
-		SELECT received_at FROM health_records ORDER BY id DESC LIMIT 32) newest`).Scan(&lastUpdated); err != nil {
+	if err := s.pool.QueryRow(ctx, dashboardLastUpdatedSQL).Scan(&lastUpdated); err != nil {
 		return "", fmt.Errorf("read dashboard receipt timestamp: %w", err)
 	}
 	if lastUpdated == nil {

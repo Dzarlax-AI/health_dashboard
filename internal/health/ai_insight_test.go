@@ -481,6 +481,11 @@ func TestNarrativeScaleBoundsCoverRussianAndSerbianPhrasing(t *testing.T) {
 			t.Errorf("scale phrase %q left numeric tokens %v", text, tokens)
 		}
 	}
+	for _, text := range []string{"от 0 до 90", "резерв вырос от 0 до 100", "rezerva je porasla od 0 do 100"} {
+		if tokens := narrativeNumericTokens(stripNarrativeScaleBounds(text)); len(tokens) == 0 {
+			t.Fatalf("%q lost its numbers without a scale word", text)
+		}
+	}
 	if tokens := narrativeNumericTokens(stripNarrativeScaleBounds("от 0 до 90")); len(tokens) == 0 {
 		t.Error("a 0-90 range must still be validated")
 	}
@@ -494,6 +499,8 @@ func TestAIInsightEnergyStillRejectsHallucinatedNumbers(t *testing.T) {
 		"Reserve is 62 on a 0-90 scale.",                // not the 0-100 pair
 		"Reserve is 62 on a 10-100 scale.",              // not a 0-100 range
 		"Reserve is 62 of 84 on a 0-100 scale, drain 7", // scale exempt, drain is not
+		"Reserve rose from 0 to 100 today.",             // measured range, not a scale
+		"Drain ranged from 0 to 100 today.",             // measured range, not a scale
 	} {
 		if err := validateEnergyAIText(input, text); err == nil || !strings.Contains(err.Error(), "server display catalog") {
 			t.Errorf("text %q error = %v, want display catalog rejection", text, err)

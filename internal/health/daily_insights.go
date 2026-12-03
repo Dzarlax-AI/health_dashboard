@@ -2279,17 +2279,41 @@ func validateNarrativeNumbers(text string, facts []DailyInsightNarrativeFact) er
 // spaces) with numeric boundaries on both sides.
 // EnergyBank and readiness values are documented 0-100 scores, so a model that
 // says "on a 0-100 scale" names the scale, not a measured value. Only this exact
-// pair is exempt; "0-90", "10-100" or "0-100.5" still go through the catalog.
+// pair is exempt, and only next to an explicit scale word; "0-90", "10-100",
+// "0-100.5" or a bare "ranged from 0 to 100" still go through the catalog.
 var narrativeScaleBoundsPattern = regexp.MustCompile(`(?i)(^|[^\d.,])0[\s\x{00A0}\x{202F}]*(?:-|\x{2013}|\x{2014}|\x{2212}|to|\x{0434}\x{043e}|do)[\s\x{00A0}\x{202F}]*100([.,]?(?:$|[^\d.,]))`)
 
-func stripNarrativeScaleBounds(text string) string {
-	for {
-		next := narrativeScaleBoundsPattern.ReplaceAllString(text, "$1 $2")
-		if next == text {
-			return text
+// narrativeScaleWords must appear next to an exempt pair: "0 to 100" alone may
+// be an invented measured range ("drain ranged from 0 to 100").
+var narrativeScaleWords = []string{"scale", "шкал", "скал", "skal"}
+
+func hasNarrativeScaleContext(text string, start, end int) bool {
+	lo, hi := max(0, start-40), min(len(text), end+24)
+	window := strings.ToLower(text[lo:start] + " " + text[end:hi])
+	for _, word := range narrativeScaleWords {
+		if strings.Contains(window, word) {
+			return true
 		}
-		text = next
 	}
+	return false
+}
+
+func stripNarrativeScaleBounds(text string) string {
+	for offset := 0; offset <= len(text); {
+		loc := narrativeScaleBoundsPattern.FindStringSubmatchIndex(text[offset:])
+		if loc == nil {
+			break
+		}
+		// loc[3] ends the leading boundary, loc[4] starts the trailing one.
+		start, end := offset+loc[3], offset+loc[4]
+		if hasNarrativeScaleContext(text, start, end) {
+			text = text[:start] + " " + text[end:]
+			offset = start + 1
+		} else {
+			offset = end
+		}
+	}
+	return text
 }
 
 // Russian and Serbian prose commonly renders decimal fractions with a comma.

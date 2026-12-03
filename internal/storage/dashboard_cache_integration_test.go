@@ -137,8 +137,9 @@ func TestDashboardLastUpdatedUsesNewestReceiptViaPrimaryKey(t *testing.T) {
 		t.Fatalf("last updated = (%q, %v), want MAX(received_at) %q", got, err, want)
 	}
 
-	// The probe must stay index-backed even when the planner would otherwise
-	// prefer a sequential scan of a tiny table.
+	// Index-capability check on the production statement: with seqscan
+	// disabled, the bounded newest-receipts subquery must be servable from the
+	// primary key. It does not assert the planner's normal choice.
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +148,7 @@ func TestDashboardLastUpdatedUsesNewestReceiptViaPrimaryKey(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := tx.Query(ctx, `EXPLAIN SELECT received_at FROM health_records WHERE received_at IS NOT NULL ORDER BY id DESC LIMIT 1`)
+	rows, err := tx.Query(ctx, `EXPLAIN `+dashboardLastUpdatedSQL)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,10 +49,21 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 	var unit *cacheTransaction
 	if u, ok := s.pool.(*cacheTransaction); ok {
 		unit = u
-		// The flag is resolved once per transaction. A disabled writer pays no
-		// probe and opens no savepoint for any later calculator in the unit.
+		// After the first probe in this transaction succeeded, the referenced
+		// relations are known to exist, so a disabled writer re-checks the flag
+		// directly on the unit without opening a savepoint. The re-check keeps a
+		// flag written earlier in the same transaction visible.
 		if unit.decisionCapture.Load() == decisionCaptureDisabled {
-			return read(s, false)
+			if err := unit.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+				if ctx.Err() != nil {
+					return result, ctx.Err()
+				}
+				return read(s, false)
+			}
+			if !enabled {
+				return read(s, false)
+			}
+			unit.decisionCapture.Store(decisionCaptureEnabled)
 		}
 	}
 	attempt := func(db *DB, known bool) error {
