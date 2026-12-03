@@ -9,6 +9,8 @@ mode=
 host=
 output=
 browser_auth=
+runtime_env=
+runtime_env_set=false
 docker_bin=${DOCKER_BIN:-docker}
 
 fail() {
@@ -17,7 +19,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: $0 --mode canary|cutover|rollback --host HOST --output FILE [--pair IMAGE:TAG] [--browser-auth existing|cloudflare]" >&2
+  echo "usage: $0 --mode canary|cutover|rollback --host HOST --output FILE [--pair IMAGE:TAG] [--browser-auth existing|cloudflare] [--runtime-env FILE]" >&2
   exit 2
 }
 
@@ -28,6 +30,7 @@ while [ "$#" -gt 0 ]; do
     --output) [ "$#" -ge 2 ] || usage; output=$2; shift 2 ;;
     --pair) [ "$#" -ge 2 ] || usage; pair_ref=$2; shift 2 ;;
     --browser-auth) [ "$#" -ge 2 ] || usage; browser_auth=$2; shift 2 ;;
+    --runtime-env) [ "$#" -ge 2 ] || usage; runtime_env=$2; runtime_env_set=true; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -55,6 +58,35 @@ case "$browser_auth" in
   cloudflare) browser_middleware=health-access-chain ;;
   *) fail "--browser-auth must be existing or cloudflare" ;;
 esac
+
+# Preserve the backend runtime env path (it holds the APNs relay settings and
+# other backend configuration). Without it docker compose falls back to .env and
+# the schema gate cannot render the effective compose file. Parse only this
+# key; never source an operator-controlled file. --runtime-env overrides it.
+if [ "$runtime_env_set" = false ] && [ -f "$output" ]; then
+  runtime_env=$(python3 - "$output" <<'PY'
+import pathlib, sys
+values = [line.split("=", 1)[1].strip() for line in pathlib.Path(sys.argv[1]).read_text().splitlines()
+          if line.startswith("HEALTH_RUNTIME_ENV_FILE=")]
+if len(values) > 1:
+    raise SystemExit("production pair resolver: duplicate saved runtime env file")
+value = values[0] if values else ""
+if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+    value = value[1:-1]
+print(value)
+PY
+  )
+elif [ "$runtime_env_set" = true ] && [ -z "$runtime_env" ]; then
+  fail "--runtime-env must not be empty"
+fi
+case "$runtime_env" in
+  *"
+"*) fail "runtime env file path must be a single line" ;;
+esac
+if [ -n "$runtime_env" ]; then
+  printf '%s\n' "$runtime_env" | grep -Eq '^[A-Za-z0-9._/@%+=:,-]+$' ||
+    fail "runtime env file path contains unsupported characters"
+fi
 command -v "$docker_bin" >/dev/null 2>&1 || fail "docker was not found"
 command -v python3 >/dev/null 2>&1 || fail "python3 was not found"
 
@@ -146,15 +178,21 @@ verify_component() {
 verify_component "$backend_ref" backend "$backend_revision"
 verify_component "$frontend_ref" frontend "$frontend_revision"
 
+# Keep in sync with the SPA routes in apps/web/src/App.tsx and the Nginx
+# locations in apps/web/container/nginx.conf. Only GET/HEAD reach the frontend;
+# other methods on these paths (legacy UI form posts) stay on the backend.
+spa_paths="(Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`) || Path(\`/inbox\`) || PathPrefix(\`/inbox/\`) || Path(\`/settings\`) || Path(\`/admin\`) || Path(\`/metrics\`) || PathRegexp(\`^/metrics/[^/]+\\z\`))"
+spa_methods="(Method(\`GET\`) || Method(\`HEAD\`))"
+
 case "$mode" in
   canary)
     enabled=true
-    root_rule="Host(\`$host\`) && (Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`)) && HeaderRegexp(\`Cookie\`, \`(^|;[ ]*)health_frontend_canary=1(;|[ ]*\$)\`)"
+    root_rule="Host(\`$host\`) && $spa_paths && $spa_methods && HeaderRegexp(\`Cookie\`, \`(^|;[ ]*)health_frontend_canary=1(;|[ ]*\$)\`)"
     assets_rule="Host(\`$host\`) && PathPrefix(\`/assets/\`) && HeaderRegexp(\`Cookie\`, \`(^|;[ ]*)health_frontend_canary=1(;|[ ]*\$)\`)"
     ;;
   cutover)
     enabled=true
-    root_rule="Host(\`$host\`) && (Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`))"
+    root_rule="Host(\`$host\`) && $spa_paths && $spa_methods"
     assets_rule="Host(\`$host\`) && PathPrefix(\`/assets/\`)"
     ;;
   rollback)
@@ -180,6 +218,9 @@ chmod 0600 "$tmp"
   printf 'HEALTH_HOST=%s\n' "$host"
   printf 'HEALTH_BROWSER_AUTH_MODE=%s\n' "$browser_auth"
   printf 'HEALTH_BROWSER_MIDDLEWARE=%s\n' "$browser_middleware"
+  if [ -n "$runtime_env" ]; then
+    printf 'HEALTH_RUNTIME_ENV_FILE=%s\n' "$runtime_env"
+  fi
   printf 'HEALTH_FRONTEND_ROUTE_MODE=%s\n' "$mode"
   printf 'HEALTH_FRONTEND_TRAEFIK_ENABLED=%s\n' "$enabled"
   printf "HEALTH_FRONTEND_ROOT_RULE='%s'\n" "$root_rule"

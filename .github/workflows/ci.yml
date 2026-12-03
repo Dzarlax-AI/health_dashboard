@@ -270,6 +270,22 @@ jobs:
       - name: Test with race detector
         run: CGO_ENABLED=1 go test -race ./...
 
+  production-routing:
+    name: Production Routing Config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify production pair resolver output
+        run: ./scripts/test-production-routing-config.sh
+
+      - name: Load rendered routes into Traefik
+        run: ./scripts/test-production-traefik-rules.sh
+
   container-smoke:
     name: Container Smoke & Restart
     needs: [build, db-tests, web]

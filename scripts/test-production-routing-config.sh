@@ -15,16 +15,21 @@ pair_revision=$(printf '1%.0s' $(seq 1 40))
 backend_revision=$(printf '2%.0s' $(seq 1 40))
 frontend_revision=$(printf '3%.0s' $(seq 1 40))
 
-# Every frontend detail route accepted by Traefik must also serve the SPA from Nginx.
-python3 - "$frontend_nginx" <<'PY'
+# Sample paths for the React routes in apps/web/src/App.tsx. Traefik must send
+# each to the frontend and Nginx must answer each with the SPA shell.
+spa_paths="/ /sleep /activity /cardio /recovery /energy /inbox /inbox/item-1 /settings /admin /metrics /metrics/heart_rate"
+backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x"
+
+python3 - "$frontend_nginx" "$spa_paths" <<'PY'
 import pathlib
 import re
 import sys
 
 nginx = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-match = re.search(r"location\s+~\s+\^/\(([^)]+)\)\$", nginx)
-assert match, "frontend SPA route location is missing"
-assert set(match.group(1).split("|")) == {"sleep", "activity", "cardio", "recovery", "energy"}, "frontend SPA routes differ from production routing"
+exact = set(re.findall(r"location\s+=\s+(\S+)\s*\{", nginx))
+patterns = [re.compile(p) for p in re.findall(r"location\s+~\s+(\^\S+\$)\s*\{", nginx)]
+for path in sys.argv[2].split():
+    assert path in exact or any(p.fullmatch(path) for p in patterns), f"Nginx does not serve the SPA for {path}"
 PY
 
 fake=$tmp/docker
@@ -81,6 +86,13 @@ assert_config() {
 import json, sys
 
 mode, browser_auth, path = sys.argv[1:]
+# Must match HEALTH_FRONTEND_ROOT_RULE in production /root/health/release.env.
+SPA_PATHS = (
+    "(Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`)"
+    " || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`)"
+    " || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\\z`))"
+)
+SPA_METHODS = "(Method(`GET`) || Method(`HEAD`))"
 with open(path, encoding="utf-8") as stream:
     config = json.load(stream)
 services = config["services"]
@@ -130,18 +142,19 @@ assert b["traefik.http.middlewares.health-access-auth.forwardauth.authrequesthea
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.trustforwardheader"] == "false"
 assert b["traefik.http.middlewares.health-access-chain.chain.middlewares"] == "health-access-clear,health-access-auth"
 assert b["traefik.http.middlewares.health-legacy-root.replacepath.path"] == "/"
-root = f["traefik.http.routers.health-frontend-root.rule"]
+# docker compose config escapes a literal "$" as "$$".
+root = f["traefik.http.routers.health-frontend-root.rule"].replace("$$", "$")
 assets = f["traefik.http.routers.health-frontend-assets.rule"]
 assert f["traefik.http.routers.health-frontend-root.middlewares"] == middleware
 assert f["traefik.http.routers.health-frontend-assets.middlewares"] == middleware
 if mode == "canary":
     assert f["traefik.enable"] == "true"
-    assert "Path(`/energy`)" in root
+    assert root == "Host(`health.example.com`) && " + SPA_PATHS + " && " + SPA_METHODS + " && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)"
     assert "HeaderRegexp(`Cookie`" in root and "health_frontend_canary=1" in root
     assert "HeaderRegexp(`Cookie`" in assets and "health_frontend_canary=1" in assets
 elif mode == "cutover":
     assert f["traefik.enable"] == "true"
-    assert root == "Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`))"
+    assert root == "Host(`health.example.com`) && " + SPA_PATHS + " && " + SPA_METHODS
     assert assets == "Host(`health.example.com`) && PathPrefix(`/assets/`)"
 else:
     assert f["traefik.enable"] == "false"
@@ -180,6 +193,66 @@ printf "HEALTH_BROWSER_AUTH_MODE=invalid\n" > "$tmp/invalid-saved.env"
 if "$resolver" --mode canary --host health.example.com --output "$tmp/invalid-saved.env" >/dev/null 2>&1; then
   echo "invalid saved auth mode unexpectedly succeeded" >&2; exit 1
 fi
+
+# The rendered root rule must route every SPA path, and nothing else, to the frontend.
+"$resolver" --mode cutover --host health.example.com --output "$tmp/routes.env"
+python3 - "$tmp/routes.env" "$spa_paths" "$backend_paths" <<'PY'
+import re, sys
+
+rule = next(line.split("=", 1)[1].strip("'") for line in open(sys.argv[1], encoding="utf-8")
+            if line.startswith("HEALTH_FRONTEND_ROOT_RULE=")).strip().strip("'")
+exact = re.findall(r"\bPath\(`([^`]*)`\)", rule)
+prefixes = re.findall(r"\bPathPrefix\(`([^`]*)`\)", rule)
+regexps = [re.compile(r.replace("\\z", "\\Z")) for r in re.findall(r"\bPathRegexp\(`([^`]*)`\)", rule)]
+def routed(path):
+    return path in exact or any(path.startswith(p) for p in prefixes) or any(r.match(path) for r in regexps)
+for path in sys.argv[2].split():
+    assert routed(path), f"frontend root rule does not route {path}"
+for path in sys.argv[3].split():
+    assert not routed(path), f"frontend root rule unexpectedly routes {path}"
+assert rule.endswith("&& (Method(`GET`) || Method(`HEAD`))"), "frontend root rule must be limited to GET/HEAD"
+PY
+
+# The backend runtime env path must survive in-place updates, so the release
+# file works with docker compose and the schema gate as installed.
+runtime_saved=$tmp/runtime-marker.env
+echo "HEALTH_TEST_RUNTIME_MARKER=from-release-env" > "$runtime_saved"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env" --runtime-env "$runtime_saved"
+grep -qx "HEALTH_RUNTIME_ENV_FILE=$runtime_saved" "$tmp/runtime-saved.env"
+"$resolver" --mode canary --host health.example.com --output "$tmp/runtime-saved.env"
+grep -qx "HEALTH_RUNTIME_ENV_FILE=$runtime_saved" "$tmp/runtime-saved.env"
+[ "$(grep -c '^HEALTH_RUNTIME_ENV_FILE=' "$tmp/runtime-saved.env")" = 1 ]
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env" --runtime-env /srv/health/other.env
+grep -qx "HEALTH_RUNTIME_ENV_FILE=/srv/health/other.env" "$tmp/runtime-saved.env"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env" --runtime-env "$runtime_saved"
+# Without HEALTH_RUNTIME_ENV_FILE in the process environment, the release file alone selects the env file.
+env -u HEALTH_RUNTIME_ENV_FILE docker compose --env-file "$tmp/runtime-saved.env" -f "$compose" config --format json > "$tmp/runtime-saved.json"
+python3 - "$tmp/runtime-saved.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+environment = config["services"]["health-receiver"]["environment"]
+assert environment.get("HEALTH_TEST_RUNTIME_MARKER") == "from-release-env", "backend did not load the release's runtime env file"
+PY
+printf "HEALTH_RUNTIME_ENV_FILE='%s'\n" "$runtime_saved" > "$tmp/runtime-quoted.env"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-quoted.env"
+grep -qx "HEALTH_RUNTIME_ENV_FILE=$runtime_saved" "$tmp/runtime-quoted.env"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-absent.env"
+if grep -q '^HEALTH_RUNTIME_ENV_FILE=' "$tmp/runtime-absent.env"; then
+  echo "runtime env file unexpectedly written without a saved or explicit value" >&2; exit 1
+fi
+printf 'HEALTH_RUNTIME_ENV_FILE=/a.env\nHEALTH_RUNTIME_ENV_FILE=/b.env\n' > "$tmp/runtime-dup.env"
+if "$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-dup.env" >/dev/null 2>&1; then
+  echo "duplicate saved runtime env file unexpectedly succeeded" >&2; exit 1
+fi
+printf 'HEALTH_RUNTIME_ENV_FILE=/srv/$(id).env\n' > "$tmp/runtime-unsafe.env"
+if "$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-unsafe.env" >/dev/null 2>&1; then
+  echo "unsafe saved runtime env file unexpectedly succeeded" >&2; exit 1
+fi
+for bad in '' 'with space.env' '/srv/${HOME}.env'; do
+  if "$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-bad.env" --runtime-env "$bad" >/dev/null 2>&1; then
+    echo "invalid --runtime-env '$bad' unexpectedly succeeded" >&2; exit 1
+  fi
+done
 
 if "$resolver" --mode invalid --host health.example.com --output "$tmp/invalid.env" >/dev/null 2>&1; then
   echo "invalid mode unexpectedly succeeded" >&2
