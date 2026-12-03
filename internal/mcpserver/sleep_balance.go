@@ -25,14 +25,10 @@ type sleepBalanceReader interface {
 }
 
 func registerSleepBalanceTool(s *server.MCPServer) {
-	s.AddTool(mcp.NewTool("get_sleep_balance",
+	s.AddTool(newReadOnlyTool("get_sleep_balance",
 		mcp.WithDescription("Read the server's saved 14-period sleep-duration balance. The balance compares sleep with the manual goal effective in each tenant-local noon-to-noon period. It is an accounting summary, not a physiological debt estimate or recommendation. Missing snapshots return balance=null; this tool never recalculates or writes."),
 		mcp.WithString("date", mcp.Description("Wake date YYYY-MM-DD in the tenant's timezone (default: today)")),
 		mcp.WithOutputSchema[sleepBalanceToolOutput](),
-		mcp.WithReadOnlyHintAnnotation(true),
-		mcp.WithDestructiveHintAnnotation(false),
-		mcp.WithIdempotentHintAnnotation(true),
-		mcp.WithOpenWorldHintAnnotation(false),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return handleSleepBalance(ctx, req, ctxdb.FromContext(ctx))
 	})

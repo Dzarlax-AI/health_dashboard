@@ -15,7 +15,7 @@ import (
 )
 
 func registerMetricTools(s *server.MCPServer, _ DBResolver) {
-	s.AddTool(mcp.NewTool("get_health_briefing",
+	s.AddTool(newReadOnlyTool("get_health_briefing",
 		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, insights, and health alerts. Best starting point for consumers that must not guess missing/stale/low-coverage states."),
 		mcp.WithString("lang", mcp.Description("Response language: en, ru, sr (default: en)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -27,7 +27,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(briefing)
 	})
 
-	s.AddTool(mcp.NewTool("get_ai_briefing",
+	s.AddTool(newReadOnlyTool("get_ai_briefing",
 		mcp.WithDescription("Get the AI-assisted morning wellness explanation for a given date. The server computes the verdict and health facts; the active AI provider produces one concise SYNTHESIS explanation. Legacy dates may still contain the older SLEEP, YESTERDAY, RECOVERY, and RECOMMENDATION format. Returns a \"No AI briefing available for <date>\" message if no briefing was generated."),
 		mcp.WithString("date", mcp.Description("Date YYYY-MM-DD (default: today)")),
 		mcp.WithString("lang", mcp.Description("Language: en, ru, sr (default: en). Returns cached briefing matching this language.")),
@@ -42,7 +42,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]string{"date": date, "lang": lang, "insight": insight})
 	})
 
-	s.AddTool(mcp.NewTool("get_readiness_history",
+	s.AddTool(newReadOnlyTool("get_readiness_history",
 		mcp.WithDescription("Get daily composite readiness scores (0–100) and server-derived readiness bands for the last N days. For today's freshness/confidence contract, use get_health_briefing and read readiness_serving."),
 		mcp.WithNumber("days", mcp.Description("Number of recent days (1–365, default: 30)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -54,7 +54,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]any{"days": days, "points": pts})
 	})
 
-	s.AddTool(mcp.NewTool("list_metrics",
+	s.AddTool(newReadOnlyTool("list_metrics",
 		mcp.WithDescription("List all available health metrics with record counts and date ranges. Call this first to discover what data is available."),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metrics, err := ctxdb.FromContext(ctx).ReadMetricCatalog(ctx, false)
@@ -67,7 +67,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(metrics)
 	})
 
-	s.AddTool(mcp.NewTool("get_dashboard",
+	s.AddTool(newReadOnlyTool("get_dashboard",
 		mcp.WithDescription("Get today's health summary: steps, calories, heart rate, SpO2, HRV, sleep and more. Includes trend vs yesterday."),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		cards, err := ctxdb.FromContext(ctx).GetDashboard()
@@ -77,7 +77,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(cards)
 	})
 
-	s.AddTool(mcp.NewTool("get_metric_data",
+	s.AddTool(newReadOnlyTool("get_metric_data",
 		mcp.WithDescription("Get time series data for a single health metric. Use bucket='day' for trends, 'hour' for intraday patterns, 'minute' for raw resolution."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count, sleep_total")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
@@ -97,7 +97,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]any{"metric": metric, "bucket": bucket, "agg": aggFunc, "count": len(points), "points": points})
 	})
 
-	s.AddTool(mcp.NewTool("summarize_metric",
+	s.AddTool(newReadOnlyTool("summarize_metric",
 		mcp.WithDescription("Statistical summary for a metric over recent days: avg, min, max, count + daily breakdown. Good for quick trend analysis."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithNumber("days", mcp.Description("Number of recent days (default: 7)")),
@@ -114,7 +114,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 }
 
 func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
-	s.AddTool(mcp.NewTool("compare_periods",
+	s.AddTool(newReadOnlyTool("compare_periods",
 		mcp.WithDescription("Compare a metric between two date ranges. Useful for before/after analysis or week-over-week comparisons."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithString("period_a_from", mcp.Required(), mcp.Description("Period A start date YYYY-MM-DD")),
@@ -194,7 +194,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		})
 	})
 
-	s.AddTool(mcp.NewTool("get_sleep_summary",
+	s.AddTool(newReadOnlyTool("get_sleep_summary",
 		mcp.WithDescription("Get sleep breakdown by phase (deep, REM, core, unspecified, awake, total) per night for a date range. `unspecified` is coarse asleep time from sources without per-stage tracking (RingConn, iPhone Sleep Schedule, older Apple Watch) and is 0 on Apple Watch nights with stage data. Values are deduplicated across devices."),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),
@@ -208,7 +208,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]any{"from": from, "to": to, "nights": nights})
 	})
 
-	s.AddTool(mcp.NewTool("find_anomalies",
+	s.AddTool(newReadOnlyTool("find_anomalies",
 		mcp.WithDescription("Find days where a metric was statistically unusual (beyond mean ± sigma threshold). Useful for spotting illness, overtraining, or unusually good days."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, hrv, step_count")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
@@ -270,7 +270,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		})
 	})
 
-	s.AddTool(mcp.NewTool("get_weekly_summary",
+	s.AddTool(newReadOnlyTool("get_weekly_summary",
 		mcp.WithDescription("Weekly aggregates for one or more metrics. Good for spotting week-over-week trends."),
 		mcp.WithString("metrics", mcp.Required(), mcp.Description("Comma-separated metric names, e.g. 'step_count,heart_rate,sleep_total'")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
@@ -344,7 +344,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]any{"from": from, "to": to, "data": result})
 	})
 
-	s.AddTool(mcp.NewTool("get_personal_records",
+	s.AddTool(newReadOnlyTool("get_personal_records",
 		mcp.WithDescription("Best (max) and worst (min) daily values ever recorded for each metric, with the date they occurred. SUM metrics show best/worst daily totals (with multi-device dedup); AVG metrics show best/worst daily averages."),
 		mcp.WithString("metric", mcp.Description("Filter to a single metric. If omitted, returns records for all metrics.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

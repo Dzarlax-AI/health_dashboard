@@ -57,3 +57,55 @@ func TestBuildServerDoesNotExposeArbitrarySQL(t *testing.T) {
 		t.Fatalf("typed tool handler was not usable: %s", payload)
 	}
 }
+
+// writeTools lists registered tools that modify data. It is empty today: every
+// Health MCP tool only reads. A new writing tool must be added here
+// deliberately; every other tool must advertise read-only annotations.
+var writeTools = map[string]bool{}
+
+func TestBuildServerMarksEveryReadToolReadOnly(t *testing.T) {
+	s := buildServer(nil)
+	response := s.HandleMessage(context.Background(), []byte(`{
+		"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}
+	}`))
+	payload, err := json.Marshal(response)
+	if err != nil {
+		t.Fatalf("marshal tools/list response: %v", err)
+	}
+	var envelope struct {
+		Result struct {
+			Tools []mcp.Tool `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		t.Fatalf("decode tools/list response: %v\n%s", err, payload)
+	}
+	if len(envelope.Result.Tools) == 0 {
+		t.Fatal("tools/list returned no tools")
+	}
+	listed := map[string]bool{}
+	for _, tool := range envelope.Result.Tools {
+		listed[tool.Name] = true
+		if writeTools[tool.Name] {
+			continue
+		}
+		a := tool.Annotations
+		if a.ReadOnlyHint == nil || !*a.ReadOnlyHint {
+			t.Errorf("tool %q must advertise readOnlyHint=true", tool.Name)
+		}
+		if a.DestructiveHint == nil || *a.DestructiveHint {
+			t.Errorf("tool %q must advertise destructiveHint=false", tool.Name)
+		}
+		if a.IdempotentHint == nil || !*a.IdempotentHint {
+			t.Errorf("tool %q must advertise idempotentHint=true", tool.Name)
+		}
+		if a.OpenWorldHint == nil || *a.OpenWorldHint {
+			t.Errorf("tool %q must advertise openWorldHint=false", tool.Name)
+		}
+	}
+	for name := range writeTools {
+		if !listed[name] {
+			t.Errorf("writeTools lists %q, which is not registered", name)
+		}
+	}
+}
