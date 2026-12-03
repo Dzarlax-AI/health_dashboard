@@ -129,6 +129,21 @@ func withAuth(next http.Handler, apiKeys, usernames DBResolver, verifier oauth.T
 	})
 }
 
+// newReadOnlyTool builds a tool that advertises read-only behavior. Every
+// Health MCP tool only reads tenant data; mcp.NewTool otherwise defaults to
+// destructiveHint=true and openWorldHint=true, which misleads MCP clients.
+// A future tool that writes must use mcp.NewTool with honest annotations and
+// be listed in writeTools in server_test.go.
+func newReadOnlyTool(name string, options ...mcp.ToolOption) mcp.Tool {
+	options = append(options,
+		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(false),
+	)
+	return mcp.NewTool(name, options...)
+}
+
 func buildServer(resolve DBResolver) *server.MCPServer {
 	s := server.NewMCPServer("health-mcp", "1.0.0",
 		server.WithToolCapabilities(true),

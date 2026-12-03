@@ -32,7 +32,7 @@ func dateRange(fromStr, toStr string) (time.Time, time.Time, error) {
 }
 
 func registerWorkoutTools(s *server.MCPServer, _ DBResolver) {
-	s.AddTool(mcp.NewTool("list_workout_types",
+	s.AddTool(newReadOnlyTool("list_workout_types",
 		mcp.WithDescription(`Discover what workout types (Apple Health workout activity names) are stored. Returns distinct names with counts and the date range each was last seen. Call this first when the user asks about a specific kind of training — Apple Health uses ~80 names (e.g. "Outdoor Run", "Indoor Cycling", "Traditional Strength Training", "Functional Strength Training", "Walking", "Hiking", "Yoga", "Tennis", "HIIT", "Rowing", "Swimming"). list_workouts and workout_stats accept any of these as the optional 'name' filter.`),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		types, err := ctxdb.FromContext(ctx).ListWorkoutTypes()
@@ -42,7 +42,7 @@ func registerWorkoutTools(s *server.MCPServer, _ DBResolver) {
 		return jsonResult(map[string]any{"count": len(types), "types": types})
 	})
 
-	s.AddTool(mcp.NewTool("list_workouts",
+	s.AddTool(newReadOnlyTool("list_workouts",
 		mcp.WithDescription(`List Apple Health workouts (recorded on Apple Watch + iPhone) in a date range, sorted most-recent first. One row per workout with summary fields:
 
   external_id           — workout UUID (use with get_workout)
@@ -82,7 +82,7 @@ Per-second route polylines and per-minute HR sample arrays are NOT stored — th
 		})
 	})
 
-	s.AddTool(mcp.NewTool("get_workout",
+	s.AddTool(newReadOnlyTool("get_workout",
 		mcp.WithDescription("Fetch a single workout by its external_id (the HAE workout UUID returned in list_workouts)."),
 		mcp.WithString("external_id", mcp.Required(), mcp.Description("Workout UUID, e.g. '323DE7A8-9785-4397-959A-4928CD389BD9'")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -100,7 +100,7 @@ Per-second route polylines and per-minute HR sample arrays are NOT stored — th
 		return jsonResult(w)
 	})
 
-	s.AddTool(mcp.NewTool("workout_stats",
+	s.AddTool(newReadOnlyTool("workout_stats",
 		mcp.WithDescription(`Aggregate counters for workouts in a date range. Returns:
 
   count              — number of workouts in window
