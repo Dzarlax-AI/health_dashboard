@@ -323,7 +323,7 @@ func (s *DB) writeRecentHourlyCatalog(ctx context.Context, date string) error {
 func (s *DB) upsertHourlyAvgForDate(date string) error {
 	ctx, cancel := longCtx()
 	defer cancel()
-	q := aggregateSQL("live_hourly_avg")
+	q := aggregateSQL("live_hourly_avg") + liveHourlyChangeGuard
 	if _, err := s.pool.Exec(ctx, q, date, sumMetricSlice()); err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func (s *DB) upsertHourlySumForDate(date string) error {
 	if err := s.clearWithdrawnStepHours(ctx, "AND substring(date,1,10)=$1", date); err != nil {
 		return err
 	}
-	q := aggregateSQL("live_hourly_sum")
+	q := aggregateSQL("live_hourly_sum") + liveHourlyChangeGuard
 	if _, err := s.pool.Exec(ctx, q, date, sumMetricSlice()); err != nil {
 		return err
 	}

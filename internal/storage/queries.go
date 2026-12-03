@@ -795,9 +795,20 @@ func (s *DB) GetDashboard() (*DashboardResponse, error) {
 
 // dashboardLastUpdated preserves the documented receipt-time meaning of
 // DashboardResponse.LastUpdated independently of the cache snapshot cadence.
+//
+// received_at is unindexed and every writer (InsertRaw, bulk and import-run
+// inserts) takes the column default now(), i.e. its transaction start time.
+// A transaction that validates before inserting (sleep rollout batches) can
+// therefore get a later id with a slightly earlier received_at, so the newest
+// ids are not strictly ordered by received_at. Taking MAX over a small window
+// of the newest ids keeps the exact MAX(received_at) answer in practice while
+// reading only the PK index instead of scanning health_records on every
+// request. Any future writer that stores a historical received_at must not use
+// this shortcut.
 func (s *DB) dashboardLastUpdated(ctx context.Context) (string, error) {
 	var lastUpdated *string
-	if err := s.pool.QueryRow(ctx, `SELECT MAX(received_at) FROM health_records`).Scan(&lastUpdated); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT MAX(received_at) FROM (
+		SELECT received_at FROM health_records ORDER BY id DESC LIMIT 32) newest`).Scan(&lastUpdated); err != nil {
 		return "", fmt.Errorf("read dashboard receipt timestamp: %w", err)
 	}
 	if lastUpdated == nil {

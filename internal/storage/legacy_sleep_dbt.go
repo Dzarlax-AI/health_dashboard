@@ -33,7 +33,7 @@ sleep_picked_complete AS (SELECT complete AS ok FROM sleep_gate)`
 		"SLEEP_SELECTION_CTES": selection,
 		"SUM_WATCH_CONDITION":  sourcePriorityCondition("source", sumSourcePriority[0]),
 		"SUM_IPHONE_CONDITION": sourcePriorityCondition("source", sumSourcePriority[1]),
-	})
+	}) + liveDailyChangeGuard()
 }
 
 func legacySleepDBTSelectionSQL() string {

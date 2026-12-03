@@ -89,6 +89,7 @@ type Handler struct {
 	refreshCache          func(*storage.DB, []string, bool) error
 	sleepCandidateBatches bool
 	sleepCandidatePrepare bool
+	sleepRolloutWake      func() // optional; non-blocking signal after a durable sleep batch commit
 
 	hrZones health.HRZones // optional; zero value disables HR-zone computation on /health/workouts
 

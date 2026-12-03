@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,7 +27,16 @@ type storagePool interface {
 type cacheTransaction struct {
 	pgx.Tx
 	ctx context.Context
+	// decisionCapture memoizes the decision-journal capture flag for this
+	// transaction only (decisionCaptureUnknown until first probed).
+	decisionCapture atomic.Int32
 }
+
+const (
+	decisionCaptureUnknown int32 = iota
+	decisionCaptureEnabled
+	decisionCaptureDisabled
+)
 
 func (t *cacheTransaction) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	return t.Tx.Exec(t.ctx, sql, args...)

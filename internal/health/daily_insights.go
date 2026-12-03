@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -2265,12 +2266,30 @@ func validateNarrativeNumbers(text string, facts []DailyInsightNarrativeFact) er
 			}
 		}
 	}
-	for _, token := range narrativeNumericTokens(text) {
+	for _, token := range narrativeNumericTokens(stripNarrativeScaleBounds(text)) {
 		if !narrativeNumberIsAllowed(token, allowed) {
 			return fmt.Errorf("numeric text %q is not present in the server display catalog", token)
 		}
 	}
 	return nil
+}
+
+// narrativeScaleBoundsPattern matches the literal "0-100" range (also "0 to
+// 100", "0–100", "0 до 100", "0 do 100"; ASCII, no-break and narrow no-break
+// spaces) with numeric boundaries on both sides.
+// EnergyBank and readiness values are documented 0-100 scores, so a model that
+// says "on a 0-100 scale" names the scale, not a measured value. Only this exact
+// pair is exempt; "0-90", "10-100" or "0-100.5" still go through the catalog.
+var narrativeScaleBoundsPattern = regexp.MustCompile(`(?i)(^|[^\d.,])0[\s\x{00A0}\x{202F}]*(?:-|\x{2013}|\x{2014}|\x{2212}|to|\x{0434}\x{043e}|do)[\s\x{00A0}\x{202F}]*100([.,]?(?:$|[^\d.,]))`)
+
+func stripNarrativeScaleBounds(text string) string {
+	for {
+		next := narrativeScaleBoundsPattern.ReplaceAllString(text, "$1 $2")
+		if next == text {
+			return text
+		}
+		text = next
+	}
 }
 
 // Russian and Serbian prose commonly renders decimal fractions with a comma.

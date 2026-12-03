@@ -105,7 +105,7 @@ func NewWithExpectedIdentity(ctx context.Context, connStr, expected string) (*Re
 
 func openRegistry(ctx context.Context, config *pgxpool.Config) (*Registry, error) {
 	config.MaxConns = 5
-	config.MinConns = 1
+	config.MinConns = 0
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 
 	pool, err := pgxpool.NewWithConfig(ctx, config)

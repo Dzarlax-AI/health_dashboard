@@ -425,3 +425,78 @@ func TestApplyNilAIInsightKeepsIndependentServerInsight(t *testing.T) {
 		t.Fatalf("nil AI changed server fallback: out=%#v err=%v", out, err)
 	}
 }
+
+func aiInsightEnergyTestInput(t *testing.T, bank EnergyBank) AIInsightInput {
+	t.Helper()
+	bank.ActionVerdict, bank.VerdictReason = "moderate", "Reserve is steady."
+	snapshot := BuildDailyInsightSnapshot(&BriefingResponse{Date: "2026-12-03", EnergyBank: &bank}, "en")
+	if snapshot == nil {
+		t.Fatal("missing snapshot")
+	}
+	input, ok := BuildAIInsightInput(snapshot, "en", "energy", nil)
+	if !ok {
+		t.Fatalf("energy slot not eligible: %#v", snapshot.Domains)
+	}
+	return input
+}
+
+func validateEnergyAIText(input AIInsightInput, text string) error {
+	_, err := ValidateAIInsightSlot(input, AIInsightSlotResponse{Version: AIInsightVersion, Locale: "en", Slot: "energy",
+		Insight: &AIInsightSection{Text: text, FactIDs: []string{"energy_authoritative_state"}, Stance: "agree"}})
+	return err
+}
+
+func TestAIInsightEnergyAcceptsServerDisplayedZeroValues(t *testing.T) {
+	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 88, Capacity: 88, DrainSoFar: 0, Strain: 0, Stress: 0})
+	if err := validateEnergyAIText(input, "Drain is 0 so far, strain is 0 and stress is 0, so the 88 reserve is untouched."); err != nil {
+		t.Fatalf("displayed zero values rejected: %v", err)
+	}
+}
+
+func TestAIInsightEnergyScaleBoundsAreNotClaimedValues(t *testing.T) {
+	// Production 2026-12-03: no displayed value was 0, and the model described
+	// the score range ("0-100 scale"), whose leading 0 was rejected.
+	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, DrainSoFar: 22, Strain: 11, Stress: 9})
+	for _, text := range []string{
+		"Reserve is 62 of 84 on a 0-100 scale, with drain 22.",
+		"Reserve is 62 of 84 on a scale from 0 to 100.",
+		"Reserve is 62 of 84 on a 0–100 scale.",
+		"Reserve is 62 of 84 on a 0 – 100 scale.",
+	} {
+		if err := validateEnergyAIText(input, text); err != nil {
+			t.Errorf("scale description rejected for %q: %v", text, err)
+		}
+	}
+}
+
+func TestNarrativeScaleBoundsCoverRussianAndSerbianPhrasing(t *testing.T) {
+	for _, text := range []string{
+		"по шкале от 0 до 100",
+		"по шкале от 0\u00a0до\u00a0100",
+		"на шкали од 0 до 100",
+		"na skali od 0 do 100",
+		"скала 0\u202f–\u202f100",
+	} {
+		if tokens := narrativeNumericTokens(stripNarrativeScaleBounds(text)); len(tokens) != 0 {
+			t.Errorf("scale phrase %q left numeric tokens %v", text, tokens)
+		}
+	}
+	if tokens := narrativeNumericTokens(stripNarrativeScaleBounds("от 0 до 90")); len(tokens) == 0 {
+		t.Error("a 0-90 range must still be validated")
+	}
+}
+
+func TestAIInsightEnergyStillRejectsHallucinatedNumbers(t *testing.T) {
+	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, DrainSoFar: 22, Strain: 11, Stress: 9})
+	for _, text := range []string{
+		"Reserve is 62 of 84 with 0 drain.",             // a bare zero is still a claim
+		"Reserve is 62 of 84, drain 37.",                // invented value
+		"Reserve is 62 on a 0-90 scale.",                // not the 0-100 pair
+		"Reserve is 62 on a 10-100 scale.",              // not a 0-100 range
+		"Reserve is 62 of 84 on a 0-100 scale, drain 7", // scale exempt, drain is not
+	} {
+		if err := validateEnergyAIText(input, text); err == nil || !strings.Contains(err.Error(), "server display catalog") {
+			t.Errorf("text %q error = %v, want display catalog rejection", text, err)
+		}
+	}
+}
