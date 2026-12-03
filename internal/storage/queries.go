@@ -16,12 +16,19 @@ import (
 
 // MetricSummary is returned by ListMetrics.
 type MetricSummary struct {
-	Name  string
-	Units string
-	Count int
-	Min   string
-	Max   string
+	Name       string
+	Units      string
+	UnitStatus string
+	Count      int
+	Min        string
+	Max        string
 }
+
+const (
+	MetricUnitKnown   = "known"
+	MetricUnitUnknown = "unknown"
+	MetricUnitMixed   = "mixed"
+)
 
 // DataPoint is a single time-bucketed value returned by metric data queries.
 type DataPoint struct {
@@ -276,6 +283,23 @@ const hourlyCatalogSQL = `
 	FROM hourly_metrics
 	GROUP BY metric_name`
 
+// metricUnitEvidenceQuery batches unit evidence over the complete raw history
+// of the listed catalogue series, including the raw fallback used by
+// historical charts. Aliases are grouped under their canonical series. No unit
+// normalization or value conversion is performed; even equivalent spellings
+// remain conservatively mixed.
+func metricUnitEvidenceQuery() string {
+	canonical := canonicalMetricSQL("p.metric_name")
+	return `
+	SELECT ` + canonical + ` AS metric,
+	       COUNT(*) FILTER (WHERE NULLIF(BTRIM(p.units), '') IS NULL) AS missing,
+	       COUNT(DISTINCT NULLIF(BTRIM(p.units), '')) AS distinct_units,
+	       COALESCE(MIN(NULLIF(BTRIM(p.units), '')), '') AS unit
+	FROM metric_points p
+	WHERE ` + canonical + ` = ANY($1::text[])
+	GROUP BY 1`
+}
+
 func (s *DB) listMetricsContext(ctx context.Context, compatibilitySQL string) ([]MetricSummary, error) {
 	rows, err := s.pool.Query(ctx, hourlyCatalogSQL)
 	if err != nil {
@@ -302,6 +326,9 @@ func (s *DB) listMetricsContext(ctx context.Context, compatibilitySQL string) ([
 		return nil, err
 	}
 	out = append(out, compatible...)
+	if err := s.applyMetricUnitEvidence(ctx, out); err != nil {
+		return nil, err
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
@@ -313,6 +340,59 @@ func (s *DB) listMetricsContext(ctx context.Context, compatibilitySQL string) ([
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// applyMetricUnitEvidence sets a conservative unit and unit status for each
+// catalogue series without changing counts, dates or chart values. A unit
+// the compatibility projection already resolved is kept as known: its chart
+// values are expressed in that unit. Otherwise a unit is claimed only when
+// every raw sample carries the same non-empty unit.
+func (s *DB) applyMetricUnitEvidence(ctx context.Context, metrics []MetricSummary) error {
+	if len(metrics) == 0 {
+		return nil
+	}
+	names := make([]string, len(metrics))
+	for i := range metrics {
+		names[i] = metrics[i].Name
+	}
+	rows, err := s.pool.Query(ctx, metricUnitEvidenceQuery(), names)
+	if err != nil {
+		return fmt.Errorf("read metric unit evidence: %w", err)
+	}
+	defer rows.Close()
+	type evidence struct {
+		missing, distinct int64
+		unit              string
+	}
+	byName := make(map[string]evidence, len(metrics))
+	for rows.Next() {
+		var name string
+		var e evidence
+		if err := rows.Scan(&name, &e.missing, &e.distinct, &e.unit); err != nil {
+			return fmt.Errorf("scan metric unit evidence: %w", err)
+		}
+		byName[name] = e
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate metric unit evidence: %w", err)
+	}
+	for i := range metrics {
+		m := &metrics[i]
+		if m.Units != "" {
+			m.UnitStatus = MetricUnitKnown
+			continue
+		}
+		e := byName[m.Name]
+		switch {
+		case e.distinct > 1:
+			m.UnitStatus = MetricUnitMixed
+		case e.distinct == 1 && e.missing == 0:
+			m.Units, m.UnitStatus = e.unit, MetricUnitKnown
+		default:
+			m.UnitStatus = MetricUnitUnknown
+		}
+	}
+	return nil
 }
 
 func (s *DB) GetMetricData(metric, from, to, bucket, aggFunc string) ([]DataPoint, error) {
