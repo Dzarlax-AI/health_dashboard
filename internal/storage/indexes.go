@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +37,44 @@ func deploymentIndexMigrations() []indexMigration {
 		// stopped, while tenant provisioning runs before activation.
 		{"idx_health_records_completed_processed_at", `CREATE INDEX IF NOT EXISTS idx_health_records_completed_processed_at ON health_records (processed_at DESC) WHERE processing_status = 'complete' AND processed_at IS NOT NULL`},
 	}
+}
+
+// RetiredIndex is a legacy index that the tenant contract requires to be
+// absent. Retired indexes are dropped only by MigrateSchemaContractContext.
+type RetiredIndex struct {
+	Name  string
+	Table string
+}
+
+// TableStorageOption is a storage parameter (pg_class.reloptions entry, in
+// PostgreSQL's canonical "name=value" form) that the contract requires.
+type TableStorageOption struct {
+	Table  string
+	Option string
+}
+
+// retiredContractIndexes predate the declared contract and exist only in the
+// original single-user schema. Each duplicates a declared index:
+//   - idx_metric_points_name_date (metric_name, date) is a prefix of the
+//     unique metric_points_metric_name_date_source_key;
+//   - idx_mp_day (substring(date,1,10) DESC) duplicates idx_points_date;
+//   - idx_mp_name_day (metric_name, substring(date,1,10)) is identical to
+//     idx_points_metric_date.
+//
+// Dropping a name that does not exist is a no-op, so tenant schemas created
+// from the contract are unaffected.
+var retiredContractIndexes = []RetiredIndex{
+	{Name: "idx_metric_points_name_date", Table: "metric_points"},
+	{Name: "idx_mp_day", Table: "metric_points"},
+	{Name: "idx_mp_name_day", Table: "metric_points"},
+}
+
+// contractTableStorageOptions trigger autovacuum after 2% of rows change
+// instead of the 20% default. The large append-mostly tables otherwise wait
+// for hundreds of thousands of dead tuples between vacuums.
+var contractTableStorageOptions = []TableStorageOption{
+	{Table: "metric_points", Option: "autovacuum_vacuum_scale_factor=0.02"},
+	{Table: "hourly_metrics", Option: "autovacuum_vacuum_scale_factor=0.02"},
 }
 
 const (
@@ -185,6 +225,78 @@ func (s *DB) EnsureIndexesContext(ctx context.Context) error {
 // provisioning invokes this before tenant activation.
 func (s *DB) EnsureDeploymentIndexesContext(ctx context.Context) error {
 	return s.ensureIndexMigrationsContext(ctx, deploymentIndexMigrations())
+}
+
+// dropRetiredIndexesContext removes retired indexes from the current schema.
+// DROP INDEX CONCURRENTLY cannot run inside a transaction block, so each drop
+// is a single simple-protocol statement outside execStartupDDLContext. The
+// name is schema-qualified so search_path can never resolve it elsewhere. An
+// interrupted concurrent drop can leave an invalid index behind; it still
+// matches the catalog lookup and is dropped on the next run.
+func (s *DB) dropRetiredIndexesContext(ctx context.Context) error {
+	for _, index := range retiredContractIndexes {
+		var schema string
+		err := s.pool.QueryRow(ctx, `
+			SELECT ns.nspname
+			  FROM pg_class ic
+			  JOIN pg_namespace ns ON ns.oid=ic.relnamespace
+			  JOIN pg_index idx ON idx.indexrelid=ic.oid
+			  JOIN pg_class tbl ON tbl.oid=idx.indrelid
+			 WHERE ns.nspname=current_schema() AND ic.relname=$1 AND tbl.relname=$2`,
+			pgx.QueryExecModeSimpleProtocol, index.Name, index.Table).Scan(&schema)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("retired index catalog check %s: %w", index.Name, err)
+		}
+		dropCtx, cancel := context.WithTimeout(ctx, ddlIndexStatementTimeout)
+		_, err = s.pool.Exec(dropCtx, "DROP INDEX CONCURRENTLY IF EXISTS "+pgx.Identifier{schema, index.Name}.Sanitize(), pgx.QueryExecModeSimpleProtocol)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("drop retired index %s: %w", index.Name, err)
+		}
+	}
+	return nil
+}
+
+// ensureTableStorageOptionsContext applies contract storage parameters that
+// are not already present. ALTER TABLE ... SET takes SHARE UPDATE EXCLUSIVE,
+// which does not block reads or writes, but it still runs only on the
+// deployment/provisioning path together with the other contract changes.
+func (s *DB) ensureTableStorageOptionsContext(ctx context.Context) error {
+	for _, option := range contractTableStorageOptions {
+		present, err := s.hasTableStorageOptionContext(ctx, option)
+		if err != nil {
+			return fmt.Errorf("storage option catalog check %s: %w", option.Table, err)
+		}
+		if present {
+			continue
+		}
+		name, value, ok := strings.Cut(option.Option, "=")
+		if !ok {
+			return fmt.Errorf("malformed storage option %q", option.Option)
+		}
+		ddl := "ALTER TABLE " + pgx.Identifier{option.Table}.Sanitize() + " SET (" + name + " = " + value + ")"
+		if err := s.execStartupDDLContext(ctx, ddl, ddlColumnStatementTimeout); err != nil {
+			return fmt.Errorf("set storage option %s.%s: %w", option.Table, name, err)
+		}
+	}
+	return nil
+}
+
+func (s *DB) hasTableStorageOptionContext(ctx context.Context, option TableStorageOption) (bool, error) {
+	var present bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE($2 = ANY(c.reloptions), false)
+		  FROM pg_class c
+		  JOIN pg_namespace n ON n.oid=c.relnamespace
+		 WHERE n.nspname=current_schema() AND c.relname=$1 AND c.relkind IN ('r','p')`,
+		pgx.QueryExecModeSimpleProtocol, option.Table, option.Option).Scan(&present)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return present, err
 }
 
 func (s *DB) ensureIndexMigrationsContext(ctx context.Context, indexes []indexMigration) error {

@@ -20,7 +20,7 @@ import (
 // SchemaContractVersion is bumped whenever the declared tenant schema
 // contract changes. Existing tenants are not current until both the permanent
 // marker and registry metadata carry this version and checksum.
-const SchemaContractVersion = 24
+const SchemaContractVersion = 25
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally
@@ -37,6 +37,10 @@ type ContractManifest struct {
 	ColumnDefinitions []ColumnDefinition
 	Constraints       []ConstraintDefinition
 	RequiredRows      []RequiredRow
+	// RetiredIndexes must be absent; MigrateSchemaContractContext drops them.
+	RetiredIndexes []RetiredIndex
+	// TableStorageOptions must appear in pg_class.reloptions.
+	TableStorageOptions []TableStorageOption
 }
 
 // IndexDefinition is the semantic portion of CREATE INDEX that affects query
@@ -235,13 +239,15 @@ var schemaContract = ContractManifest{
 // VerifySchemaContract. The permanent tenant marker is verified separately.
 func SchemaContractManifest() ContractManifest {
 	out := ContractManifest{
-		Tables:            append([]string(nil), schemaContract.Tables...),
-		Indexes:           append([]string(nil), schemaContract.Indexes...),
-		IndexDefinitions:  append([]IndexDefinition(nil), schemaContract.IndexDefinitions...),
-		Columns:           make(map[string][]string, len(schemaContract.Columns)),
-		ColumnDefinitions: append([]ColumnDefinition(nil), schemaContract.ColumnDefinitions...),
-		Constraints:       append([]ConstraintDefinition(nil), schemaContract.Constraints...),
-		RequiredRows:      append([]RequiredRow(nil), schemaContract.RequiredRows...),
+		Tables:              append([]string(nil), schemaContract.Tables...),
+		Indexes:             append([]string(nil), schemaContract.Indexes...),
+		IndexDefinitions:    append([]IndexDefinition(nil), schemaContract.IndexDefinitions...),
+		Columns:             make(map[string][]string, len(schemaContract.Columns)),
+		ColumnDefinitions:   append([]ColumnDefinition(nil), schemaContract.ColumnDefinitions...),
+		Constraints:         append([]ConstraintDefinition(nil), schemaContract.Constraints...),
+		RequiredRows:        append([]RequiredRow(nil), schemaContract.RequiredRows...),
+		RetiredIndexes:      append([]RetiredIndex(nil), retiredContractIndexes...),
+		TableStorageOptions: append([]TableStorageOption(nil), contractTableStorageOptions...),
 	}
 	for i := range out.IndexDefinitions {
 		out.IndexDefinitions[i].Keys = append([]string(nil), out.IndexDefinitions[i].Keys...)
@@ -319,6 +325,17 @@ func SchemaContractChecksum() string {
 		for _, column := range columns {
 			fmt.Fprintf(&canonical, "required-row:%s.%s=%s\n", row.Table, column, row.Values[column])
 		}
+	}
+	sort.Slice(manifest.RetiredIndexes, func(i, j int) bool { return manifest.RetiredIndexes[i].Name < manifest.RetiredIndexes[j].Name })
+	for _, index := range manifest.RetiredIndexes {
+		fmt.Fprintf(&canonical, "retired-index:%s:table=%s\n", index.Name, index.Table)
+	}
+	sort.Slice(manifest.TableStorageOptions, func(i, j int) bool {
+		a, b := manifest.TableStorageOptions[i], manifest.TableStorageOptions[j]
+		return a.Table+":"+a.Option < b.Table+":"+b.Option
+	})
+	for _, option := range manifest.TableStorageOptions {
+		fmt.Fprintf(&canonical, "table-option:%s:%s\n", option.Table, option.Option)
 	}
 	fmt.Fprintf(&canonical, "hdbt-ddl:%x\n", sha256.Sum256([]byte(hdbtDDL)))
 	fmt.Fprintf(&canonical, "hdbt-decision-ddl:%x\n", sha256.Sum256([]byte(decisionJournalDDL)))
@@ -621,6 +638,12 @@ func (s *DB) MigrateSchemaContractContext(ctx context.Context) error {
 	if err := s.EnsureDeploymentIndexesContext(ctx); err != nil {
 		return err
 	}
+	if err := s.dropRetiredIndexesContext(ctx); err != nil {
+		return err
+	}
+	if err := s.ensureTableStorageOptionsContext(ctx); err != nil {
+		return err
+	}
 	return s.VerifySchemaContractContext(ctx)
 }
 
@@ -854,6 +877,30 @@ func (s *DB) VerifySchemaContractContext(ctx context.Context) error {
 		}
 		if !present {
 			return &SchemaContractMismatchError{Reason: "required row is missing"}
+		}
+	}
+	for _, retired := range manifest.RetiredIndexes {
+		var present bool
+		if err := s.pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1
+				  FROM pg_class ic
+				  JOIN pg_namespace ns ON ns.oid=ic.relnamespace
+				 WHERE ns.nspname=current_schema() AND ic.relname=$1 AND ic.relkind IN ('i','I')
+			)`, retired.Name).Scan(&present); err != nil {
+			return fmt.Errorf("verify retired index %s: %w", retired.Name, err)
+		}
+		if present {
+			addMissing("retired-index-present:" + retired.Name)
+		}
+	}
+	for _, option := range manifest.TableStorageOptions {
+		present, err := s.hasTableStorageOptionContext(ctx, option)
+		if err != nil {
+			return fmt.Errorf("verify storage option %s: %w", option.Table, err)
+		}
+		if !present {
+			addMissing("table-option:" + option.Table + ":" + option.Option)
 		}
 	}
 	if len(missing) > 0 {
