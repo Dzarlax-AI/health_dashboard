@@ -14,7 +14,8 @@ Traefik ownership into four boundaries:
   backend validates native `X-API-Key` credentials or the selected browser
   mode's credential (local session in existing mode, Access JWT in Cloudflare mode).
 - all legacy pages remain on the backend, with `/legacy` rewritten to `/`.
-- only `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, and `/assets/*` may move to the frontend.
+- only GET/HEAD requests for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` may move to the
+  frontend. Other methods on those paths stay on the backend.
 
 ## Prepare a release
 
@@ -38,6 +39,13 @@ digest, component digests, revisions, contract version, and route mode.
 The tenant schema release gate deliberately overrides the backend selection
 through `HEALTH_IMAGE`; the Compose definition gives that audited value
 precedence over `HEALTH_BACKEND_IMAGE`.
+
+The backend runtime env (root-only, holds secrets and APNs relay settings) is
+selected by `HEALTH_RUNTIME_ENV_FILE`. Pass `--runtime-env /path/to/runtime.env`
+once; later updates of the **same** output carry the saved path over, so the
+regenerated file works with the schema gate as installed. Without a saved or
+explicit value the line is omitted and Compose falls back to `.env`. The
+resolver parses only that key and accepts only plain path characters.
 
 ## Browser authentication profile
 
@@ -87,7 +95,7 @@ an IdP. See [the authentication migration guide](../../../docs/CLOUDFLARE_ACCESS
   `health_frontend_canary=1`. Set it manually for the configured `HEALTH_HOST`;
   it is
   not an authentication credential.
-- `cutover`: `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, and `/assets/*` default to the frontend.
+- `cutover`: GET/HEAD for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` default to the frontend.
 - `rollback`: Traefik discovery is disabled for the frontend, so the already
   running Go fallback owns `/` again. No database change is involved.
 

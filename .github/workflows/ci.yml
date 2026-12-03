@@ -270,6 +270,22 @@ jobs:
       - name: Test with race detector
         run: CGO_ENABLED=1 go test -race ./...
 
+  production-routing:
+    name: Production Routing Config
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify production pair resolver output
+        run: ./scripts/test-production-routing-config.sh
+
+      - name: Load rendered routes into Traefik
+        run: ./scripts/test-production-traefik-rules.sh
+
   container-smoke:
     name: Container Smoke & Restart
     needs: [build, db-tests, web]
@@ -447,7 +463,7 @@ jobs:
 
   docker-amd64:
     name: Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, container-smoke]
+    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' }}
     permissions:
@@ -519,7 +535,7 @@ jobs:
 
   docker-frontend-amd64:
     name: Frontend Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, container-smoke]
+    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' }}
     permissions:
@@ -874,6 +890,7 @@ jobs:
       - build
       - web
       - db-tests
+      - production-routing
       - container-smoke
       - docker-amd64
       - docker-frontend-amd64
@@ -889,13 +906,14 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
           DB_RESULT: ${{ needs.db-tests.result }}
+          ROUTING_RESULT: ${{ needs.production-routing.result }}
           CANDIDATE_RESULT: ${{ needs.container-smoke.result }}
           BACKEND_RELEASE_RESULT: ${{ needs.docker-amd64.result }}
           FRONTEND_RELEASE_RESULT: ${{ needs.docker-frontend-amd64.result }}
           RELEASED_PAIR_RESULT: ${{ needs.released-pair.result }}
         run: |
           set -eu
-          for result in "$DBT_WORKER_RESULT" "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$CANDIDATE_RESULT"; do
+          for result in "$DBT_WORKER_RESULT" "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
             test "$result" = success
           done
 
