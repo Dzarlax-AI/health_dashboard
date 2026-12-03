@@ -78,7 +78,7 @@ def registered():
                 for method in methods.split(","):
                     rows.add((path, method, access, kind))
             if "mcpserver" in file.parts:
-                for tool in re.findall(r's\.AddTool\(mcp\.NewTool\("([^"]+)"', source):
+                for tool in re.findall(r's\.AddTool\((?:mcp\.NewTool|newReadOnlyTool)\("([^"]+)"', source):
                     rows.add((tool, "tools/call", "mcp-auth", "mcp-tool"))
             if "mux.Handle(oauth.MetadataPath(cfg.Resource)," in source:
                 rows.add(("/.well-known/oauth-protected-resource/mcp", "GET", "public", "protocol"))
