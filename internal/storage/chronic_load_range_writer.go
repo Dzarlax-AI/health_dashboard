@@ -181,6 +181,12 @@ func (s *DB) backfillChronicLoadRange(
 		if errors.Is(err, errChronicCommitUnknown) {
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w; %d rows confirmed before it", chunkFrom.Format(isoDate), err, written)
 		}
+		if err != nil && s.maintenanceUnit {
+			// The runner owns the transaction and the gate. A replay here would
+			// run inside the same unit and could hide the failure from the
+			// runner's classification.
+			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w", chunkFrom.Format(isoDate), err)
+		}
 		if err != nil {
 			chronicRangeFallbacks.Add(1)
 			log.Printf("chronic load range writer fell back to per-date path from %s: %v", chunkFrom.Format(isoDate), err)
@@ -295,7 +301,7 @@ func (s *DB) writeChronicLoadChunk(
 			for kind, m := range map[string]map[string]int{TargetKindChronicLabel: priorChronic, TargetKindChronicAcuteDensity: priorAcuteDensity} {
 				m := m
 				floor := ""
-				if s.clipEventHistory {
+				if s.maintenanceUnit {
 					floor = p.t.AddDate(0, 0, -90).Format(isoDate)
 				}
 				raw, err := json.Marshal(chipDays(p.t, ewmaLookbackDays(ewmaWindowAdaptive), func(day string) (*float64, bool) {

@@ -102,7 +102,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				// A confirmed rollback leaves the cursor where it was: release the
 				// gate and retry the same dates as smaller units, each with its
 				// own gate hold, timeout and transaction. Anything else is fatal.
-				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRollbackConfirmed(err) && smaller > 0 {
+				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRetryable(ctx, unitCtx, err) && smaller > 0 {
 					log.Printf("maintenance %s %s..%s rolled back (%v); retrying in units of %d dates", current.Phase, date, last, err, smaller)
 					spanCap = smaller
 					return nil
@@ -213,16 +213,17 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 				s.cacheMu.Unlock()
 				return err
 			}
+			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			err = func() error {
 				defer s.cacheMu.Unlock()
-				unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
-				defer cancel()
 				return s.runCacheTransaction(unitCtx, func(unit *DB) error {
 					return unit.runMaintenanceUnit(unitCtx, phase, date, last, tz, loc, from, to)
 				})
 			}()
+			retryable := err != nil && maintenanceRetryable(ctx, unitCtx, err)
+			cancel()
 			if err != nil {
-				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRollbackConfirmed(err) && smaller > 0 {
+				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
 					log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
 					spanCap = smaller
 					continue

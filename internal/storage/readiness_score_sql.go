@@ -62,6 +62,13 @@ func (s *DB) readReadinessScores(ctx context.Context, reader string, inputs []re
 // answered the whole batch ("dbt") or the Go evaluator did ("go").
 // Dates are unique and ascending. A history window requires only one query.
 func (s *DB) readReadinessScoresSource(ctx context.Context, reader string, inputs []readinessScoreInput) ([]health.ReadinessProjection, string, error) {
+	return s.readReadinessScoresSourceMode(ctx, reader, inputs, false)
+}
+
+// readReadinessScoresSourceMode is readReadinessScoresSource; strict returns a
+// failed receipt capture as an error instead of falling back to an uncaptured
+// evaluation of the whole batch.
+func (s *DB) readReadinessScoresSourceMode(ctx context.Context, reader string, inputs []readinessScoreInput, strict bool) ([]health.ReadinessProjection, string, error) {
 	if len(inputs) == 0 {
 		return nil, "", nil
 	}
@@ -74,7 +81,7 @@ func (s *DB) readReadinessScoresSource(ctx context.Context, reader string, input
 			return published, ProvenanceDBT, nil
 		}
 	}
-	scores, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
+	scores, err := withDecisionJournalMode(ctx, s, strict, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
 		return db.evaluateReadinessScores(ctx, reader, inputs, payload, journal)
 	})
 	return scores, ProvenanceGo, err

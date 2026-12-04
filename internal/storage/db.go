@@ -26,10 +26,13 @@ type DB struct {
 	pool                    storagePool
 	cacheMu                 CachePriorityLock // serializes cache writes and lets queued foreground work run first
 
-	// clipEventHistory is set on a maintenance unit's DB. Event base rates then
-	// see only the 90 days before each date, as a single-date call that loads
-	// prior labels for [date-90, date-1] does, even when one call covers a range.
-	clipEventHistory bool
+	// maintenanceUnit is set on a maintenance unit's DB (one transaction owned by
+	// the runner). Event base rates then see only the 90 days before each date,
+	// as a single-date call that loads prior labels for [date-90, date-1] does,
+	// even when one call covers a range, and a range writer must not replay
+	// inside the unit: it returns its error so the runner's rollback ladder (or
+	// a fatal exit) decides.
+	maintenanceUnit bool
 
 	// dashboardRefreshes makes the request-visible snapshot state explicit
 	// without exposing the mutable cache tables. A completed snapshot remains

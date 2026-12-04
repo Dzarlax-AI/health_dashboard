@@ -16,8 +16,12 @@ import (
 // transaction, one call of the phase's range function. The units stay small
 // enough that foreground ingest regains the gate every few seconds, and large
 // enough that the per-call preloads (a 180-day window of source rows, prior
-// labels, source epochs) and the range writers' batching amortise.
-var maintenancePhaseChunkDates = 128
+// labels, source epochs) and the range writers' batching amortise. A unit that
+// is rolled back or times out is retried as 8, then 1 dates.
+var maintenancePhaseChunkDates = 32
+
+// maintenanceChunkTimeout is the budget of a unit that covers more than one date.
+var maintenanceChunkTimeout = 3 * time.Minute
 
 // maintenanceDerivedRange selects the batched readiness write. Tests switch it
 // off to run rebuildMaintenanceDependencies per date as the oracle for parity.
@@ -46,7 +50,7 @@ func maintenancePhaseSpan(phase string) (dates int, timeout time.Duration) {
 	}
 	timeout = 30 * time.Second
 	if dates > 1 {
-		timeout = 3 * time.Minute
+		timeout = maintenanceChunkTimeout
 	}
 	return dates, timeout
 }
@@ -97,6 +101,9 @@ func floorLookup(lookup DailyValueLookup, floor string) DailyValueLookup {
 // Every other failure, including an unknown commit outcome (08006, 08007, 40003,
 // transport errors), stays fatal and is never retried.
 func maintenanceRollbackConfirmed(err error) bool {
+	if errors.Is(err, errChronicCommitUnknown) || errors.Is(err, errBaselineCommitUnknown) {
+		return false
+	}
 	if errors.Is(err, pgx.ErrTxCommitRollback) {
 		return true
 	}
@@ -114,12 +121,27 @@ func daysBetween(from, to string) int {
 	return int(b.Sub(a).Hours()/24+0.5) + 1
 }
 
-// maintenanceSmallerSpan is the retry ladder after a confirmed rollback of a unit
-// that covered dates dates: 128 -> 16 -> 1 (0: nothing smaller, fail).
+// maintenanceRetryable reports whether a failed unit may be retried as smaller
+// units: a confirmed server rollback, or the unit's own deadline expiring while
+// the caller's context is still live (the unit's transaction is rolled back with
+// a background context, so nothing of it remains). Unknown commit outcomes are
+// never retried.
+func maintenanceRetryable(parent, unit context.Context, err error) bool {
+	if errors.Is(err, errChronicCommitUnknown) || errors.Is(err, errBaselineCommitUnknown) {
+		return false
+	}
+	if parent.Err() == nil && errors.Is(unit.Err(), context.DeadlineExceeded) {
+		return true
+	}
+	return maintenanceRollbackConfirmed(err)
+}
+
+// maintenanceSmallerSpan is the retry ladder after a rollback or timeout of a
+// unit that covered dates dates: 32 -> 8 -> 1 (0: nothing smaller, fail).
 func maintenanceSmallerSpan(dates int) int {
 	switch {
-	case dates > 16:
-		return 16
+	case dates > 8:
+		return 8
 	case dates > 1:
 		return 1
 	}
@@ -132,8 +154,8 @@ func maintenanceSmallerSpan(dates int) int {
 func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string, loc *time.Location, observationFrom, observationThrough string) error {
 	// The unit's DB lives for one transaction; clipping makes a range call see
 	// exactly the history the per-date calls it replaces were given.
-	s.clipEventHistory = true
-	defer func() { s.clipEventHistory = false }()
+	s.maintenanceUnit = true
+	defer func() { s.maintenanceUnit = false }()
 	switch phase {
 	case "baseline":
 		return s.upsertBaselineHROvernightRangeContext(ctx, from, to, loc)
@@ -267,9 +289,23 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 	}
 
 	if len(inputs) > 0 {
-		scores, _, err := s.readReadinessScoresSource(ctx, "history", inputs)
+		// Strict: if capturing the batch's receipts fails, one bad receipt must
+		// not silently drop the receipts of every date in the chunk. Fall back to
+		// one call per date, which keeps best-effort capture per date exactly as
+		// the per-date maintenance had it.
+		scores, _, err := s.readReadinessScoresSourceMode(ctx, "history", inputs, true)
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return err
+			}
+			scores = scores[:0]
+			for _, in := range inputs {
+				one, _, err := s.readReadinessScoresSourceMode(ctx, "history", []readinessScoreInput{in}, false)
+				if err != nil {
+					return err
+				}
+				scores = append(scores, one...)
+			}
 		}
 		if len(scores) != len(inputs) {
 			return fmt.Errorf("readiness history returned %d scores for %d dates", len(scores), len(inputs))

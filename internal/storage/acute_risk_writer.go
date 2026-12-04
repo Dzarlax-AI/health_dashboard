@@ -522,7 +522,7 @@ func (s *DB) saveEventBaseRateBaseline(
 	formulaVersion int,
 ) error {
 	floor := ""
-	if s.clipEventHistory {
+	if s.maintenanceUnit {
 		floor = t.AddDate(0, 0, -90).Format(isoDate)
 	}
 	rows, err := s.chipBaselines(ctx, t, epochStart, subScore, func(day string) (*float64, bool) {

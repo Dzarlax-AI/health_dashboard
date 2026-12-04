@@ -1111,7 +1111,7 @@ func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string)
 			r, e := s.pool.Query(ctx, `
 				SELECT d, `+sleepCrossValidationPickExpr("source_sum")+` AS val
 				FROM (
-				    SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty) AS source_sum
+				    SELECT SUBSTRING(date,1,10) AS d, source, SUM(qty ORDER BY qty) AS source_sum
 				    FROM metric_points
 				    WHERE metric_name = $1
 				      AND qty > 0
@@ -1125,7 +1125,7 @@ func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string)
 			err = e
 		} else {
 			r, e := s.pool.Query(ctx, `
-				SELECT SUBSTRING(date,1,10), `+agg+`(qty)
+				SELECT SUBSTRING(date,1,10), `+agg+`(qty ORDER BY qty)
 				FROM metric_points
 				WHERE metric_name = $1
 				  AND qty > 0

@@ -199,7 +199,7 @@ func runFullMaintenance(t *testing.T, db *DB) {
 
 // TestMaintenancePhaseChunksMatchPerDate runs the whole identity runner on a
 // 2024 fixture (both DST changes, gaps, an epoch boundary) once the legacy
-// per-date way and then with chunks of 1, 7 and 128 dates, and compares every
+// per-date way and then with chunks of 1, 7 and 32 dates, and compares every
 // table the phases write row for row.
 func TestMaintenancePhaseChunksMatchPerDate(t *testing.T) {
 	if testing.Short() {
@@ -229,7 +229,7 @@ func TestMaintenancePhaseChunksMatchPerDate(t *testing.T) {
 	if readiness < 200 {
 		t.Fatalf("fixture too weak: %d readiness rows", readiness)
 	}
-	for _, chunk := range []int{1, 7, 128} {
+	for _, chunk := range []int{1, 7, 32} {
 		t.Run(fmt.Sprintf("chunk=%d", chunk), func(t *testing.T) {
 			got := arm(phaseConfig{chunk: chunk, derivedRange: true, chronicBatched: true})
 			comparePhaseOutputs(t, fmt.Sprintf("chunk=%d", chunk), want, got)
@@ -272,7 +272,7 @@ func TestRepairHistoricalDependenciesChunksMatchPerDate(t *testing.T) {
 		return phaseOutputs(t, db)
 	}
 	want := arm(legacyPhases)
-	for _, chunk := range []int{1, 7, 128} {
+	for _, chunk := range []int{1, 7, 32} {
 		t.Run(fmt.Sprintf("chunk=%d", chunk), func(t *testing.T) {
 			got := arm(phaseConfig{chunk: chunk, derivedRange: true, chronicBatched: true})
 			comparePhaseOutputs(t, fmt.Sprintf("repair chunk=%d", chunk), want, got)
@@ -285,7 +285,7 @@ func TestRepairHistoricalDependenciesChunksMatchPerDate(t *testing.T) {
 // whole (every phase writes idempotent upserts).
 func TestMaintenanceUnitSpans(t *testing.T) {
 	last, timeout, err := maintenanceUnitEnd("recovery", "2024-03-01", "2024-12-31")
-	if err != nil || last != "2024-07-06" || timeout != 3*time.Minute {
+	if err != nil || last != "2024-04-01" || timeout != 3*time.Minute {
 		t.Fatalf("recovery unit = %s %v %v", last, timeout, err)
 	}
 	if last, _, _ = maintenanceUnitEnd("derived", "2024-12-20", "2024-12-31"); last != "2024-12-31" {
@@ -314,14 +314,18 @@ func TestMaintenanceRollbackRetryLadder(t *testing.T) {
 			t.Errorf("maintenanceRollbackConfirmed(%v) = %v, want %v", tc.err, got, tc.want)
 		}
 	}
-	if maintenanceSmallerSpan(128) != 16 || maintenanceSmallerSpan(16) != 1 || maintenanceSmallerSpan(1) != 0 {
-		t.Fatal("ladder is not 128 -> 16 -> 1")
+	if maintenanceSmallerSpan(32) != 8 || maintenanceSmallerSpan(8) != 1 || maintenanceSmallerSpan(1) != 0 {
+		t.Fatal("ladder is not 32 -> 8 -> 1")
+	}
+	if maintenanceRollbackConfirmed(fmt.Errorf("%w: %v", errChronicCommitUnknown, &pgconn.PgError{Code: "40001"})) ||
+		maintenanceRollbackConfirmed(fmt.Errorf("%w: x (after: %w)", errBaselineCommitUnknown, &pgconn.PgError{Code: "40001"})) {
+		t.Fatal("an unknown commit outcome must never be retried")
 	}
 	if n := daysBetween("2024-03-30", "2024-04-02"); n != 4 {
 		t.Fatalf("daysBetween = %d", n)
 	}
-	last, _, _ := maintenanceUnitEndCapped("recovery", "2024-03-01", "2024-12-31", 16)
-	if last != "2024-03-16" {
+	last, _, _ := maintenanceUnitEndCapped("recovery", "2024-03-01", "2024-12-31", 8)
+	if last != "2024-03-08" {
 		t.Fatalf("capped unit ends %s", last)
 	}
 }
@@ -419,7 +423,7 @@ func TestMaintenancePhaseMeasure(t *testing.T) {
 		return wall, stmts, units, phaseOutputs(t, db)
 	}
 	oldWall, oldStmts, oldUnits, want := run(legacyPhases)
-	newWall, newStmts, newUnits, got := run(phaseConfig{chunk: 128, derivedRange: true, chronicBatched: true})
+	newWall, newStmts, newUnits, got := run(phaseConfig{chunk: 32, derivedRange: true, chronicBatched: true})
 	comparePhaseOutputs(t, "bench", want, got)
 	for _, p := range phases {
 		t.Logf("%-9s old: %7d stmts %5d txns %9v | new: %7d stmts %4d txns %9v", p,
