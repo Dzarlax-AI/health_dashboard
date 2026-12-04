@@ -26,6 +26,7 @@ FORMULA = "aggregate_serving_v3"
 SCHEMA_VERSION = 27
 SCHEMA_CHECKSUM = "f5d9afb8f1bceba7acbe4884888a8b8011365a0c2f2e216e8eb61061444785cd"
 RUN_APPLICATION = "hdbt-run-"
+SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
 POINTS = "metric_name,date,source,qty,quality,health_record_id,origin,units,id,received_at,source_snapshot_at"
 DAILY = (
@@ -82,23 +83,59 @@ def grace_seconds(name, default):
     return float(setting(name, default, r"[0-9]{1,3}(\.[0-9])?"))
 
 
-def stop_process(proc):
-    """Escalate SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL on its group."""
+# Shutdown must fit Compose's 60 s stop_grace_period: both signal graces, the
+# SIGKILL settle (2 s) and the reaper (connect 5 s + patience 5 s + one query 3 s).
+SHUTDOWN_RESERVE = 15.0
+SHUTDOWN_BUDGET = 45.0
+
+
+def shutdown_graces():
     graces = (
-        (signal.SIGINT, grace_seconds("HEALTH_DBT_SIGINT_GRACE_SECONDS", "8")),
-        (signal.SIGTERM, grace_seconds("HEALTH_DBT_SIGTERM_GRACE_SECONDS", "4")),
+        grace_seconds("HEALTH_DBT_SIGINT_GRACE_SECONDS", "8"),
+        grace_seconds("HEALTH_DBT_SIGTERM_GRACE_SECONDS", "4"),
     )
-    for sig, grace in graces:
+    if sum(graces) > SHUTDOWN_BUDGET - SHUTDOWN_RESERVE:
+        raise WorkerError("configuration")
+    return graces
+
+
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def stop_group(proc, graces):
+    """Escalate SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL until dbt's
+    process group has no live member, whether or not its leader already exited.
+
+    The group id stays valid while any member lives, so it is safe to keep
+    signalling it after the leader is reaped. Returns True once the group is empty.
+    """
+    pgid = proc.pid
+
+    def settle(deadline):
+        while group_alive(pgid):
+            proc.poll()  # reap the leader: a zombie leader still keeps the group alive
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+        return True
+
+    for sig, grace in zip((signal.SIGINT, signal.SIGTERM), graces):
+        if not group_alive(pgid):
+            return True
         with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, sig)
-        try:
-            proc.wait(timeout=grace)
-            return
-        except subprocess.TimeoutExpired:
-            pass
+            os.killpg(pgid, sig)
+        if settle(time.monotonic() + grace):
+            return True
     with contextlib.suppress(ProcessLookupError):
-        os.killpg(proc.pid, signal.SIGKILL)
-    proc.wait()
+        os.killpg(pgid, signal.SIGKILL)
+    return settle(time.monotonic() + 2.0)
 
 
 BACKENDS = """from pg_stat_activity where application_name=%s and datname=current_database()
@@ -112,7 +149,7 @@ def reap_backends(config, application, patience=5.0):
             **config,
             connect_timeout=5,
             application_name="health-dbt-reaper",
-            options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=10s",
+            options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=3s",
         )
     except psycopg2.Error:
         return None
@@ -143,15 +180,24 @@ class Debounce:
     (published, nothing backfilling) and None otherwise. A run starts once the
     mark has been quiet for `quiet` seconds, or `cap` seconds after the first
     pending observation, whichever comes first. quiet=0 disables the delay.
+
+    A pending batch waits once: after its run starts, retries (a stale
+    publication, a failed build) go straight through until a run publishes
+    (`published()`) or the queue drains. While waiting, `wake` is the seconds
+    until the window can end, so the caller need not sleep a full poll.
     """
 
     def __init__(self, quiet, cap):
         self.quiet, self.cap = quiet, max(cap, quiet)
         self.first = self.last = self.seen = None
+        self.bypass = False
+        self.wake = None
 
     def ready(self, mark, now):
         if self.quiet <= 0 or mark is None:
-            self.first = None
+            self.first, self.bypass = None, False
+            return True
+        if self.bypass:
             return True
         if self.first is None:
             self.first = self.last = now
@@ -159,9 +205,27 @@ class Debounce:
         elif mark != self.seen:
             self.seen, self.last = mark, now
         if now - self.last >= self.quiet or now - self.first >= self.cap:
-            self.first = None
+            self.first, self.bypass = None, True
             return True
+        self.wake = max(0.1, min(self.quiet - (now - self.last), self.cap - (now - self.first)))
         return False
+
+    def published(self):
+        self.bypass = False
+
+
+def idle_poll_seconds():
+    return float(setting("HEALTH_DBT_IDLE_POLL_SECONDS", "10", r"[1-9][0-9]{0,2}"))
+
+
+def next_delay(result, failures, debounce, idle):
+    if failures:
+        return min(300, 5 * 2**failures)
+    if result == "building":
+        return 1
+    if result == "debouncing" and debounce is not None and debounce.wake:
+        return min(idle, debounce.wake)
+    return idle
 
 
 def debounce_from_environment():
@@ -526,6 +590,7 @@ def dbt_profile(config, schema):
 
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
+    graces = shutdown_graces()  # a bad setting must fail before dbt starts
     # Only run-invariant values go into --vars: dbt discards its partial-parse
     # state whenever they change. Per-run dates and the lease attempt travel in
     # the environment and are read by the macros only while executing.
@@ -588,7 +653,6 @@ def build(config, schema, dates, attempt, target="aggregates"):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        stopped = False
         try:
             deadline = time.monotonic() + 1800
             while proc.poll() is None:
@@ -597,15 +661,19 @@ def build(config, schema, dates, attempt, target="aggregates"):
             if proc.returncode:
                 raise WorkerError("dbt_build")
         finally:
-            if proc.poll() is None:
-                stopped = True
-                stop_process(proc)
-            if stopped or proc.returncode:
-                # A killed client does not stop a backend that is mid-query.
-                # Unknown (None) counts as a survivor. This replaces the in-flight
-                # failure category only; nothing is published on this path.
-                if reap_backends(config, application) != 0:
-                    raise WorkerError("dbt_backend_survived")
+            if proc.poll() is None or proc.returncode:
+                # The leader may be gone while a child still holds credentials, and
+                # a killed client does not stop a backend that is mid-query. Clean
+                # the process group first, then always attempt the database cleanup.
+                clean = False
+                try:
+                    clean = stop_group(proc, graces)
+                finally:
+                    remaining = reap_backends(config, application)
+                if not clean or remaining != 0:
+                    # Unknown (None) counts as a survivor. This replaces the in-flight
+                    # failure category only; nothing is published on this path.
+                    raise WorkerError(SURVIVED)
         results = json.loads((path / "target/run_results.json").read_text())["results"]
         models = {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"}
         if target == "native_catalog":
@@ -745,8 +813,8 @@ class DecisionReplay:
             return None
         try:
             return replay_decisions(conn, config, schema, batch)
-        except Exception:
-            if STOP.is_set():
+        except Exception as error:
+            if STOP.is_set() or (isinstance(error, WorkerError) and str(error) == SURVIVED):
                 raise
             # The decision cooldown never delays the aggregate loop.
             self.retry_after = time.monotonic() + 10
@@ -801,16 +869,25 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 cur.execute(
                     "update hdbt_state set heartbeat_at=now(),last_status='stale' where singleton and shadow_enabled"
                 )
-        if result in ("published", "building"):
+        if result != "stale" and debounce is not None:
+            debounce.published()
+        if result == "stale":
+            # Receipts are independent of the aggregate watermark; a stale attempt
+            # must not starve them. Their status never replaces "stale".
+            decisions.run(conn, config, schema, batch)
+        elif result in ("published", "building"):
             decision_status = decisions.run(conn, config, schema, batch)
             if result == "published" and decision_status:
                 return decision_status
         return result
     except Exception as error:
-        if authorized and not STOP.is_set() and not conn.closed:
+        category = str(error) if isinstance(error, WorkerError) else "database_error"
+        if category == SURVIVED:
+            # Even during shutdown: stop the canceller so the status write can land.
+            active_connection = None
+        if authorized and (category == SURVIVED or not STOP.is_set()) and not conn.closed:
             try:
                 with conn, conn.cursor() as cur:
-                    category = str(error) if isinstance(error, WorkerError) else "database_error"
                     cur.execute(
                         "update hdbt_state set heartbeat_at=now(),last_status=%s where singleton and shadow_enabled",
                         (category,),
@@ -843,6 +920,8 @@ def main():
     try:
         # One-shot runs and the installer never wait for a quiet window.
         debounce = None if args.once or args.install_native_catalog else debounce_from_environment()
+        idle = idle_poll_seconds()
+        shutdown_graces()
     except WorkerError as error:
         print(json.dumps({"status": str(error), "consecutive_failures": 1}), flush=True)
         return 1
@@ -853,6 +932,10 @@ def main():
             failures = 0
         except Exception as error:
             if STOP.is_set():
+                if isinstance(error, WorkerError) and str(error) == SURVIVED:
+                    # Unverified cleanup must not look like a clean stop.
+                    print(json.dumps({"status": SURVIVED, "consecutive_failures": failures + 1}), flush=True)
+                    return 1
                 return int(args.install_native_catalog)
             result = str(error) if isinstance(error, WorkerError) else "worker_error"
             failures = min(failures + 1, 6)
@@ -861,8 +944,7 @@ def main():
             return int(result != "catalog_installed")
         if args.once:
             return int(bool(failures))
-        delay = min(300, 5 * 2**failures) if failures else (1 if result == "building" else 10)
-        STOP.wait(delay)
+        STOP.wait(next_delay(result, failures, debounce, idle))
     return int(args.install_native_catalog)
 
 
