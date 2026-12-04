@@ -19,6 +19,9 @@ insert into baseline_fixture.selected_samples values
  ('fixture_one','resp','2001-03-04','2001-03-04 09:00+01',888,'suspect',9);
 create table baseline_fixture.raw_inputs as select * from baseline_fixture.selected_samples;
 delete from baseline_fixture.selected_samples where quality <> 'ok' or (channel='hrv' and observed_hour between 9 and 22);
+-- The Go reader sees hr_awake as three 5-minute buckets (hh:00, :05, :10);
+-- its newest observation is the :10 bucket, so the expected selection carries it.
+update baseline_fixture.selected_samples set observed_at = observed_at + interval '10 minutes' where channel='hr_awake';
 insert into baseline_fixture.captures
 select profile, row_number() over(partition by profile order by channel, day_no, win), channel,
        date '2001-03-01' + day_no, 'Europe/Belgrade', win
@@ -39,10 +42,20 @@ begin
       from baseline_fixture.raw_inputs where profile=%L and channel='hr_awake' and value is not null$q$,tenant,tenant);
     execute format($q$create view %I.daily_scores as select writer_day::text as date, value as baseline_hr_overnight
       from baseline_fixture.raw_inputs where profile=%L and channel='hr_overnight'$q$,tenant,tenant);
+    -- hr_awake is read from raw heart_rate points: three 5-minute buckets
+    -- carrying the hour value make one covered awake hour whose median of
+    -- 5-minute minima is that value. No sleep segments exist, so every day
+    -- uses the imputed 07:00-22:00 awake window, which contains hour 8.
     execute format($q$create view %I.metric_points as select value as qty, quality, case channel
       when 'hrv' then 'heart_rate_variability' when 'resp' then 'respiratory_rate' else 'wrist_temperature' end as metric_name,
-      to_char(observed_at,'YYYY-MM-DD HH24:MI:SS TZH') || '00' as date
-      from baseline_fixture.raw_inputs where profile=%L and channel in ('hrv','resp','temp') and value is not null$q$,tenant,tenant);
+      to_char(observed_at,'YYYY-MM-DD HH24:MI:SS TZH') || '00' as date, 'fixture'::text as source
+      from baseline_fixture.raw_inputs where profile=%L and channel in ('hrv','resp','temp') and value is not null
+      union all
+      select value, quality, 'heart_rate', to_char(observed_at + minute_offset,'YYYY-MM-DD HH24:MI:SS TZH') || '00', 'fixture'
+      from baseline_fixture.raw_inputs
+      cross join (values (interval '0 minutes'),(interval '5 minutes'),(interval '10 minutes')) m(minute_offset)
+      where profile=%L and channel='hr_awake' and value is not null$q$,tenant,tenant,tenant);
+    execute format('create table %I.settings(key text primary key, value text)', tenant);
   end loop;
 end $setup$;
 

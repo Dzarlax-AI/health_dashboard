@@ -21,8 +21,9 @@ func TestStressSignalWriterShadow(t *testing.T) {
 	exec(`insert into health_records (payload) values ('{}');
 	insert into daily_scores (date,baseline_hr_overnight)
 	select ('2026-03-20'::date-i)::text, case when i=0 then 66 else 60 end from generate_series(0,15)i;
-	insert into hourly_metrics(metric_name,hour,source,avg_val,min_val,max_val,sample_count)
-	select 'heart_rate',('2026-03-20'::date-i)::text||' 09:00','A',60,60,60,1 from generate_series(1,15)i;
+	insert into metric_points(health_record_id,metric_name,date,source,qty,quality)
+	select (select min(id) from health_records),'heart_rate',('2026-03-20'::date-i)::text||' 09:'||lpad((m*5)::text,2,'0')||':00 +0000','A',60,'ok'
+	from generate_series(1,15)i cross join generate_series(0,2) m;
 	insert into metric_points(health_record_id,metric_name,date,source,qty,quality)
 	select (select min(id) from health_records),metric,('2026-03-20'::date-i)::text||' 05:00:00 +0000','A',
 	case when i=0 then today else baseline end,'ok' from generate_series(0,15)i

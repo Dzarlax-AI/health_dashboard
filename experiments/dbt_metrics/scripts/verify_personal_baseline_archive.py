@@ -3,6 +3,13 @@
 
 Use the tenant's search_path and report timezone. Supply a half-open anchor date
 range to split large archives. Queries emit counts and never individual samples.
+
+Limitation: the hr_awake and hrv selectors below reproduce the pre-2026-12
+application selection (all hourly HR, calendar-day HRV). The application now
+uses awake-window 5-minute-minimum medians for hr_awake and a noon-to-noon
+night window for HRV; the awake windows come from the Go wake resolver and have
+no pure-SQL equivalent. Expect differences on those two channels for captures
+made after that change.
 """
 import argparse
 from pathlib import Path
