@@ -269,34 +269,48 @@ def tenant_id(config):
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
 
 
+def close_quietly(fd):
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 def open_private_root(root):
     """Open the cache root by walking it without following symlinks.
 
     Every ancestor must be owned by root or the worker and not writable by
     others unless sticky; the root itself must be the worker's own directory
     with no group/other write access. Afterwards only descriptor-relative
-    operations are used, so nobody else can swap a path component.
+    operations are used, so nobody else can swap a path component. Any
+    OSError returns None and closes every descriptor acquired so far.
     """
     path = Path(root)
     if not path.is_absolute() or any(part in (".", "..") for part in path.parts[1:]):
         return None
     euid = os.geteuid()
-    fd = os.open("/", DIRECTORY_FLAGS)
+    fd = None
     try:
+        fd = os.open("/", DIRECTORY_FLAGS)
         for name in path.parts[1:]:
             info = os.fstat(fd)
             if info.st_uid not in (0, euid) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
-                raise OSError("unsafe cache ancestor")
-            child = os.open(name, DIRECTORY_FLAGS, dir_fd=fd)
-            os.close(fd)
-            fd = child
+                return None
+            parent, fd = fd, None
+            try:
+                fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+            finally:
+                close_quietly(parent)
         info = os.fstat(fd)
         if info.st_uid != euid or info.st_mode & 0o022:
-            raise OSError("unsafe cache root")
-        return fd
+            return None
+        root_fd, fd = fd, None
+        return root_fd
     except OSError:
-        os.close(fd)
         return None
+    finally:
+        if fd is not None:
+            close_quietly(fd)
 
 
 class ParseCache:
@@ -322,24 +336,27 @@ class ParseCache:
         root_fd = open_private_root(root)
         if root_fd is None:
             return None
+        fd = None
         try:
             try:
                 os.mkdir(tenant, 0o700, dir_fd=root_fd)
             except FileExistsError:
                 pass
             fd = os.open(tenant, DIRECTORY_FLAGS, dir_fd=root_fd)
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                return None
+            cache, fd = cls(fd, f"{target}.msgpack"), None
+            return cache
         except OSError:
             return None
         finally:
-            os.close(root_fd)
-        info = os.fstat(fd)
-        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
-            os.close(fd)
-            return None
-        return cls(fd, f"{target}.msgpack")
+            close_quietly(root_fd)
+            if fd is not None:
+                close_quietly(fd)
 
     def close(self):
-        os.close(self.fd)
+        close_quietly(self.fd)
 
     def restore(self, target_dir):
         # Each invocation keeps its own target directory, so run_results.json
@@ -397,9 +414,10 @@ def build(config, schema, dates, attempt, target="aggregates"):
         password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
     )
     cache = ParseCache.open(tenant_id(config), target)
+    # The descriptor's cleanup is registered before anything else can fail.
     with (
-        tempfile.TemporaryDirectory(prefix="health-dbt-") as temp,
         contextlib.closing(cache) if cache else contextlib.nullcontext(),
+        tempfile.TemporaryDirectory(prefix="health-dbt-") as temp,
     ):
         path = Path(temp)
         (path / "profiles.yml").write_text(

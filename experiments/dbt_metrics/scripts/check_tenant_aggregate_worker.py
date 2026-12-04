@@ -2,7 +2,7 @@
 """Exercise the deployable worker against a fresh, isolated PostgreSQL tenant."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -647,10 +647,14 @@ def main():
     args = parser.parse_args()
     network = "health-dbt-test-" + secrets.token_hex(8)
     cache_volume = network + "-parse-cache" if args.worker_image else None
-    docker("network", "create", *(["--internal"] if args.worker_image else []), network, capture_output=True)
-    if cache_volume:
-        docker("volume", "create", cache_volume, capture_output=True)
-    try:
+    # Each resource's removal is registered as soon as it exists; ExitStack
+    # runs every callback (newest first) even if an earlier one fails.
+    with ExitStack() as cleanup:
+        docker("network", "create", *(["--internal"] if args.worker_image else []), network, capture_output=True)
+        cleanup.callback(docker, "network", "rm", network, capture_output=True)
+        if cache_volume:
+            docker("volume", "create", cache_volume, capture_output=True)
+            cleanup.callback(docker, "volume", "rm", "-f", cache_volume, capture_output=True)
         cid = docker(
             "run",
             "--rm",
@@ -680,12 +684,6 @@ def main():
                 exercise(args.worker_image, Path(tmp), network, cid, cache_volume)
         finally:
             docker("rm", "-f", cid, capture_output=True)
-    finally:
-        try:
-            docker("network", "rm", network, capture_output=True)
-        finally:
-            if cache_volume:
-                docker("volume", "rm", "-f", cache_volume, capture_output=True)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit checks for the worker's optional dbt partial-parse cache (no database needed)."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -181,6 +182,109 @@ class ParseCacheTest(unittest.TestCase):
         self.assertEqual(json.loads(seen["env"]["HEALTH_DBT_RUN_AFFECTED_DATES"]), ["2026-01-01"])
         self.assertEqual(seen["env"]["HEALTH_DBT_RUN_ATTEMPT"], "00000000-0000-4000-8000-000000000001")
         self.assertEqual((self.root / TENANT / "aggregates.msgpack").read_bytes(), b"parse-state")
+
+    def open_tracking_fds(self, **patches):
+        """Open the cache while recording every descriptor os.open returns."""
+        opened = []
+        real_open = os.open
+
+        def tracking_open(*args, **kwargs):
+            fd = real_open(*args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        with mock.patch("os.open", side_effect=tracking_open):
+            with contextlib.ExitStack() as stack:
+                for target, side_effect in patches.items():
+                    stack.enter_context(mock.patch(target, side_effect=side_effect))
+                cache = self.open()
+        return cache, opened
+
+    def assert_closed(self, fds):
+        self.assertTrue(fds, "expected the cache to acquire descriptors")
+        for fd in fds:
+            with self.assertRaises(OSError, msg=f"descriptor {fd} leaked"):
+                os.fstat(fd)
+
+    def test_fstat_failure_on_tenant_directory_closes_descriptors(self):
+        real_fstat = os.fstat
+        calls = []
+        tenant_call = len(self.root.parts) + 1  # ancestors, root, then tenant dir
+
+        def fstat(fd):
+            calls.append(fd)
+            if len(calls) == tenant_call:
+                raise OSError("fstat")
+            return real_fstat(fd)
+
+        cache, opened = self.open_tracking_fds(**{"os.fstat": fstat})
+        self.assertIsNone(cache)
+        self.assertEqual(len(calls), tenant_call)
+        self.assert_closed(opened)
+
+    def test_fstat_failure_during_root_walk_closes_descriptors(self):
+        cache, opened = self.open_tracking_fds(**{"os.fstat": OSError("fstat")})
+        self.assertIsNone(cache)
+        self.assert_closed(opened)
+
+    def test_open_failure_mid_walk_closes_descriptors(self):
+        real_open = os.open
+        def failing_open(path, *args, **kwargs):
+            if path == self.root.name:
+                raise OSError("open")
+            return real_open(path, *args, **kwargs)
+        opened = []
+        def tracking(path, *args, **kwargs):
+            fd = failing_open(path, *args, **kwargs)
+            opened.append(fd)
+            return fd
+        with mock.patch("os.open", side_effect=tracking):
+            self.assertIsNone(self.open())
+        self.assert_closed(opened)
+
+    def test_initial_root_open_failure_disables_cache(self):
+        real_open = os.open
+        def failing_open(path, *args, **kwargs):
+            if path == "/":
+                raise OSError("open /")
+            return real_open(path, *args, **kwargs)
+        with mock.patch("os.open", side_effect=failing_open):
+            self.assertIsNone(self.open())
+
+    def test_build_proceeds_without_cache_when_validation_fails(self):
+        config = {"user": "health_t_" + TENANT, "password": "synthetic", "host": "h", "dbname": "d", "port": 5432}
+        real_fstat = os.fstat
+        tenant_call = len(self.root.parts) + 1
+        calls = []
+
+        def fstat(fd):
+            calls.append(fd)
+            if len(calls) == tenant_call:
+                raise OSError("fstat")
+            return real_fstat(fd)
+
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": str(self.root)}), \
+                mock.patch.object(worker.subprocess, "Popen", FakeDbt), mock.patch("os.fstat", side_effect=fstat):
+            worker.build(config, "tenant_schema", ["2026-01-01"], "00000000-0000-4000-8000-000000000001")
+        self.assertFalse((self.root / TENANT / "aggregates.msgpack").exists())
+
+    def test_tmpdir_failure_closes_cache_descriptor(self):
+        config = {"user": "health_t_" + TENANT, "password": "synthetic", "host": "h", "dbname": "d", "port": 5432}
+        acquired = []
+        real_open = worker.ParseCache.open.__func__
+
+        def spying_open(cls, tenant, target):
+            cache = real_open(cls, tenant, target)
+            acquired.append(cache)
+            return cache
+
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": str(self.root)}), \
+                mock.patch.object(worker.ParseCache, "open", classmethod(spying_open)), \
+                mock.patch.object(worker.tempfile, "TemporaryDirectory", side_effect=OSError("no tmp")):
+            with self.assertRaises(OSError):
+                worker.build(config, "tenant_schema", ["2026-01-01"], "00000000-0000-4000-8000-000000000001")
+        self.assertIsNotNone(acquired[0])
+        self.assert_closed([acquired[0].fd])
 
 
 if __name__ == "__main__":
