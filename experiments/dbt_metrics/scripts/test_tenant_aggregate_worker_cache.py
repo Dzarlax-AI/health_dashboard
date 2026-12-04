@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Unit checks for the worker's optional dbt partial-parse cache (no database needed)."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "psycopg2" not in sys.modules:
+    # The cache never touches the database; stub the driver so the test runs on
+    # a bare CI Python.
+    stub = types.ModuleType("psycopg2")
+    stub.Error = Exception
+    stub.extensions = types.ModuleType("psycopg2.extensions")
+    stub.extensions.parse_dsn = lambda dsn: {}
+    sys.modules["psycopg2"] = stub
+    sys.modules["psycopg2.extensions"] = stub.extensions
+
+import tenant_aggregate_worker as worker  # noqa: E402
+
+TENANT = "0123456789abcdef0123456789abcdef"
+REAL_REPLACE, REAL_UNLINK = os.replace, os.unlink
+
+
+def failing_cache_io():
+    # Fail only the cache's staged-file calls; temporary-directory cleanup
+    # elsewhere keeps working.
+    def replace(*args, **kwargs):
+        if str(args[0]).startswith(".aggregates.msgpack."):
+            raise OSError("replace")
+        return REAL_REPLACE(*args, **kwargs)
+
+    def unlink(*args, **kwargs):
+        if str(args[0]).startswith(".aggregates.msgpack."):
+            raise OSError("unlink")
+        return REAL_UNLINK(*args, **kwargs)
+
+    return mock.patch("os.replace", side_effect=replace), mock.patch("os.unlink", side_effect=unlink)
+
+
+class FakeDbt:
+    """Stands in for `dbt build`: writes a passing receipt and parse state."""
+
+    def __init__(self, cmd, **_):
+        target = Path(cmd[cmd.index("--target-path") + 1])
+        target.mkdir(parents=True, exist_ok=True)
+        results = [
+            {"unique_id": f"model.p.{name}", "status": "success"}
+            for name in ("hourly_metrics", "daily_metrics", "step_hour_state", "retained_metric_points")
+        ] + [{"unique_id": "test.p.check", "status": "pass"}]
+        (target / "run_results.json").write_text(json.dumps({"results": results}))
+        (target / "partial_parse.msgpack").write_bytes(b"parse-state")
+        self.pid = os.getpid()
+        self.returncode = 0
+
+    def poll(self):
+        return 0
+
+
+class ParseCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(os.path.realpath(self.tmp.name))
+        self.root = self.base / "cache"
+        self.root.mkdir(mode=0o700)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def open(self, root=None, tenant=TENANT):
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": str(root or self.root)}):
+            return worker.ParseCache.open(tenant, "aggregates")
+
+    def test_private_root_round_trip(self):
+        cache = self.open()
+        self.assertIsNotNone(cache)
+        target = self.base / "run1"
+        target.mkdir()
+        (target / "partial_parse.msgpack").write_bytes(b"state")
+        cache.save(target)
+        cache.close()
+        self.assertEqual(oct((self.root / TENANT).stat().st_mode & 0o777), "0o700")
+        self.assertEqual(oct((self.root / TENANT / "aggregates.msgpack").stat().st_mode & 0o777), "0o600")
+        cache = self.open()
+        fresh = self.base / "run2"
+        cache.restore(fresh)
+        cache.close()
+        self.assertEqual((fresh / "partial_parse.msgpack").read_bytes(), b"state")
+
+    def test_disabled_when_unset_or_relative(self):
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": ""}):
+            self.assertIsNone(worker.ParseCache.open(TENANT, "aggregates"))
+        self.assertIsNone(self.open(root="relative/cache"))
+        self.assertIsNone(self.open(root=str(self.root) + "/../cache"))
+        self.assertIsNone(self.open(tenant="../escape"))
+
+    def test_rejects_shared_root(self):
+        self.root.chmod(0o770)
+        self.assertIsNone(self.open())
+        self.root.chmod(0o1777)
+        self.assertIsNone(self.open())
+
+    def test_rejects_symlinked_root_and_ancestor(self):
+        link = self.base / "link"
+        link.symlink_to(self.root)
+        self.assertIsNone(self.open(root=link))
+        nested = self.root / "inner"
+        nested.mkdir(mode=0o700)
+        self.assertIsNotNone(self.open(root=nested))
+        self.assertIsNone(self.open(root=link / "inner"))
+
+    def test_rejects_writable_non_sticky_ancestor(self):
+        nested = self.root / "inner"
+        nested.mkdir(mode=0o700)
+        self.root.chmod(0o777)
+        self.assertIsNone(self.open(root=nested))
+        self.root.chmod(0o1777)
+        cache = self.open(root=nested)
+        self.assertIsNotNone(cache)
+        cache.close()
+
+    def test_rejects_exposed_tenant_directory(self):
+        (self.root / TENANT).mkdir(mode=0o700)
+        (self.root / TENANT).chmod(0o750)
+        self.assertIsNone(self.open())
+        (self.root / TENANT).rmdir()
+        (self.root / TENANT).symlink_to(self.base)
+        self.assertIsNone(self.open())
+
+    def test_restore_ignores_symlinked_state(self):
+        cache = self.open()
+        secret = self.base / "secret"
+        secret.write_bytes(b"not parse state")
+        os.symlink(secret, "aggregates.msgpack", dir_fd=cache.fd)
+        target = self.base / "run"
+        cache.restore(target)
+        cache.close()
+        self.assertFalse((target / "partial_parse.msgpack").exists())
+
+    def test_save_failure_is_best_effort(self):
+        cache = self.open()
+        target = self.base / "run"
+        target.mkdir()
+        (target / "partial_parse.msgpack").write_bytes(b"state")
+        failing_replace, failing_unlink = failing_cache_io()
+        with failing_replace, failing_unlink as unlink:
+            cache.save(target)  # must not raise
+        self.assertEqual(len([c for c in unlink.call_args_list if str(c.args[0]).startswith(".aggregates")]), 1)
+        cache.close()
+
+    def test_build_publishes_when_cache_replace_and_cleanup_fail(self):
+        config = {"user": "health_t_" + TENANT, "password": "synthetic", "host": "h", "dbname": "d", "port": 5432}
+        failing_replace, failing_unlink = failing_cache_io()
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": str(self.root)}), \
+                mock.patch.object(worker.subprocess, "Popen", FakeDbt), failing_replace as replace, failing_unlink as unlink:
+            worker.build(config, "tenant_schema", ["2026-01-01"], "00000000-0000-4000-8000-000000000001")
+        self.assertTrue(any(str(c.args[0]).startswith(".aggregates") for c in replace.call_args_list))
+        self.assertTrue(any(str(c.args[0]).startswith(".aggregates") for c in unlink.call_args_list))
+        self.assertFalse((self.root / TENANT / "aggregates.msgpack").exists())
+
+    def test_build_passes_run_values_outside_vars(self):
+        seen = {}
+
+        class Capture(FakeDbt):
+            def __init__(self, cmd, env=None, **kwargs):
+                seen["vars"] = json.loads(cmd[cmd.index("--vars") + 1])
+                seen["env"] = env
+                super().__init__(cmd, **kwargs)
+
+        config = {"user": "health_t_" + TENANT, "password": "synthetic", "host": "h", "dbname": "d", "port": 5432}
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": str(self.root)}), \
+                mock.patch.object(worker.subprocess, "Popen", Capture):
+            worker.build(config, "tenant_schema", ["2026-01-01"], "00000000-0000-4000-8000-000000000001")
+        self.assertNotIn("affected_dates", seen["vars"])
+        self.assertNotIn("tenant_aggregate_attempt", seen["vars"])
+        self.assertEqual(json.loads(seen["env"]["HEALTH_DBT_RUN_AFFECTED_DATES"]), ["2026-01-01"])
+        self.assertEqual(seen["env"]["HEALTH_DBT_RUN_ATTEMPT"], "00000000-0000-4000-8000-000000000001")
+        self.assertEqual((self.root / TENANT / "aggregates.msgpack").read_bytes(), b"parse-state")
+
+
+if __name__ == "__main__":
+    unittest.main()

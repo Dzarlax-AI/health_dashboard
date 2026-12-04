@@ -60,16 +60,12 @@ jobs:
         id: classify
         env:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # bash runs with -eo pipefail, so a failing classifier cannot hide behind tee.
+        shell: bash
         run: |
           set -eu
           changed_paths="$RUNNER_TEMP/changed-paths.txt"
-          : > "$changed_paths"
-
-          if printf '%s\n' "$DIFF_BASE" | grep -Eq '^[0-9a-f]{40}$' &&
-            test "$DIFF_BASE" != 0000000000000000000000000000000000000000 &&
-            git cat-file -e "$DIFF_BASE^{commit}" 2>/dev/null; then
-            git diff --name-only "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths" || : > "$changed_paths"
-          fi
+          ./scripts/list-changed-paths.sh "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths"
 
           ./scripts/classify-image-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
           ./scripts/classify-dbt-worker-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
@@ -843,6 +839,8 @@ jobs:
           go-version-file: go.mod
       - name: Verify archive rehearsal safeguards and oracle
         run: python3 experiments/dbt_metrics/scripts/test_serving_archive.py
+      - name: Verify worker parse cache safeguards
+        run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_cache.py
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .

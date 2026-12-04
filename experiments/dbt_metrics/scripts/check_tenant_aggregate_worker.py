@@ -33,7 +33,7 @@ def wait_for(check):
         time.sleep(0.15)
 
 
-def exercise(image, directory, network, cid):
+def exercise(image, directory, network, cid, cache_volume=None):
     platform = (
         docker(
             "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", image, capture_output=True
@@ -114,17 +114,17 @@ def exercise(image, directory, network, cid):
     secret.write_text(f"postgresql://{role}:{password}@{dsn_host}:{dsn_port}/postgres?sslmode=disable")
     secret.chmod(0o444)
     # One parse cache per test run: successive worker invocations reuse dbt's
-    # partial-parse state the way a long-lived production worker would.
+    # partial-parse state the way a long-lived production worker would. The
+    # image uses a per-run named volume that starts owned by its worker user.
     parse_cache = directory / "parse-cache"
-    parse_cache.mkdir()
-    parse_cache.chmod(0o1777)  # the image runs as an unprivileged fixed uid
+    parse_cache.mkdir(mode=0o700)
     env = dict(
         HEALTH_DBT_WORKER_ENABLED="true",
         HEALTH_DBT_TENANT_ID=str(tenant),
         HEALTH_DBT_TENANT_SCHEMA=schema,
         HEALTH_DBT_BATCH_DAYS="1",
         HEALTH_DBT_TENANT_DSN_FILE="/run/tenant-dsn" if image else str(secret),
-        HEALTH_DBT_PARSE_CACHE_DIR="/var/cache/health-dbt" if image else str(parse_cache),
+        HEALTH_DBT_PARSE_CACHE_DIR="/var/cache/health-dbt" if image else os.path.realpath(parse_cache),
     )
 
     def worker(*, wait=True, extra=None, name=None, loop=False, expired_attempt=None, mounts=(), native_catalog=False):
@@ -167,7 +167,7 @@ else:
                 "-v",
                 f"{secret}:/run/tenant-dsn:ro",
                 "-v",
-                f"{parse_cache}:/var/cache/health-dbt",
+                f"{cache_volume}:/var/cache/health-dbt",
             ]
             for source, target in mounts:
                 cmd += ["-v", f"{source}:{target}:ro"]
@@ -646,7 +646,10 @@ def main():
     parser.add_argument("--worker-image")
     args = parser.parse_args()
     network = "health-dbt-test-" + secrets.token_hex(8)
+    cache_volume = network + "-parse-cache" if args.worker_image else None
     docker("network", "create", *(["--internal"] if args.worker_image else []), network, capture_output=True)
+    if cache_volume:
+        docker("volume", "create", cache_volume, capture_output=True)
     try:
         cid = docker(
             "run",
@@ -673,12 +676,16 @@ def main():
                     == 0
                 )
             )
-            with tempfile.TemporaryDirectory(prefix="health-dbt-integration-", ignore_cleanup_errors=True) as tmp:
-                exercise(args.worker_image, Path(tmp), network, cid)
+            with tempfile.TemporaryDirectory(prefix="health-dbt-integration-") as tmp:
+                exercise(args.worker_image, Path(tmp), network, cid, cache_volume)
         finally:
             docker("rm", "-f", cid, capture_output=True)
     finally:
-        docker("network", "rm", network, capture_output=True)
+        try:
+            docker("network", "rm", network, capture_output=True)
+        finally:
+            if cache_volume:
+                docker("volume", "rm", "-f", cache_volume, capture_output=True)
 
 
 if __name__ == "__main__":

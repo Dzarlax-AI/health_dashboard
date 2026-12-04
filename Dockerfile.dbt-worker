@@ -19,5 +19,8 @@ COPY experiments/dbt_metrics/models ./experiments/dbt_metrics/models
 COPY experiments/dbt_metrics/macros ./experiments/dbt_metrics/macros
 COPY experiments/dbt_metrics/tests ./experiments/dbt_metrics/tests
 COPY experiments/dbt_metrics/scripts/tenant_aggregate_worker.py experiments/dbt_metrics/scripts/native_catalog_vars.py experiments/dbt_metrics/scripts/profile_graph_catalog.py experiments/dbt_metrics/scripts/check_semantic_catalog.py ./experiments/dbt_metrics/scripts/
+# Private mount point for the optional dbt parse cache. A fresh named volume or
+# tmpfs mounted here starts owned by the worker user with mode 0700.
+RUN install -d -o 65532 -g 65532 -m 0700 /var/cache/health-dbt
 USER 65532:65532
 ENTRYPOINT ["/opt/dbt/bin/python", "/app/experiments/dbt_metrics/scripts/tenant_aggregate_worker.py"]

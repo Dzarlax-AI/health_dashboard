@@ -2,6 +2,7 @@
 """Maintain published hourly and daily dbt aggregates for one enrolled Health tenant."""
 
 import argparse
+import contextlib
 from datetime import date
 import json
 import os
@@ -265,59 +266,107 @@ def tenant_id(config):
     return config["user"].removeprefix("health_t_")
 
 
-def parse_cache(tenant, target):
-    """Return this tenant's partial-parse file for one dbt target, or None.
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
 
-    HEALTH_DBT_PARSE_CACHE_DIR is optional. The cache only saves parse time:
-    dbt itself discards the saved state and parses in full when its version,
-    the --vars, profile connection settings, dbt_project.yml or any project
-    file checksum differ. Anything unusual about the directory disables the
-    cache instead of failing the poll.
+
+def open_private_root(root):
+    """Open the cache root by walking it without following symlinks.
+
+    Every ancestor must be owned by root or the worker and not writable by
+    others unless sticky; the root itself must be the worker's own directory
+    with no group/other write access. Afterwards only descriptor-relative
+    operations are used, so nobody else can swap a path component.
     """
-    root = os.getenv("HEALTH_DBT_PARSE_CACHE_DIR", "")
-    if not root:
+    path = Path(root)
+    if not path.is_absolute() or any(part in (".", "..") for part in path.parts[1:]):
         return None
-    base = Path(root)
-    if not base.is_absolute() or base.is_symlink() or not base.is_dir():
-        return None
-    directory = base / tenant
+    euid = os.geteuid()
+    fd = os.open("/", DIRECTORY_FLAGS)
     try:
-        directory.mkdir(mode=0o700, exist_ok=True)
-        info = directory.lstat()
+        for name in path.parts[1:]:
+            info = os.fstat(fd)
+            if info.st_uid not in (0, euid) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
+                raise OSError("unsafe cache ancestor")
+            child = os.open(name, DIRECTORY_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if info.st_uid != euid or info.st_mode & 0o022:
+            raise OSError("unsafe cache root")
+        return fd
     except OSError:
+        os.close(fd)
         return None
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.geteuid()
-        or stat.S_IMODE(info.st_mode) & 0o077
-    ):
-        return None
-    return directory / f"{target}.msgpack"
 
 
-def restore_parse_state(cache, target_dir):
-    # Each invocation keeps its own target directory, so run_results.json is
-    # never shared; only a private copy of the saved parse state is seeded.
-    if cache is None:
-        return
-    try:
-        target_dir.mkdir()
-        data = cache.read_bytes()
-        (target_dir / "partial_parse.msgpack").write_bytes(data)
-    except OSError:
-        return
+class ParseCache:
+    """One tenant's saved dbt partial-parse state for one dbt target.
 
+    HEALTH_DBT_PARSE_CACHE_DIR is optional and must be a private per-worker
+    directory, such as the container's own tmpfs. The cache only saves parse
+    time: dbt discards the saved state and parses in full when its version, the
+    --vars, profile connection settings, dbt_project.yml or any project file
+    checksum differ. Any doubt about the directory disables the cache; it
+    never fails a poll.
+    """
 
-def save_parse_state(cache, target_dir):
-    if cache is None:
-        return
-    staged = cache.with_name(f".{cache.name}.{uuid.uuid4().hex}")
-    try:
-        staged.write_bytes((target_dir / "partial_parse.msgpack").read_bytes())
-        staged.chmod(0o600)
-        os.replace(staged, cache)
-    except OSError:
-        staged.unlink(missing_ok=True)
+    def __init__(self, directory_fd, name):
+        self.fd = directory_fd
+        self.name = name
+
+    @classmethod
+    def open(cls, tenant, target):
+        root = os.getenv("HEALTH_DBT_PARSE_CACHE_DIR", "")
+        if not root or not re.fullmatch(r"[0-9a-f]{32}", tenant):
+            return None
+        root_fd = open_private_root(root)
+        if root_fd is None:
+            return None
+        try:
+            try:
+                os.mkdir(tenant, 0o700, dir_fd=root_fd)
+            except FileExistsError:
+                pass
+            fd = os.open(tenant, DIRECTORY_FLAGS, dir_fd=root_fd)
+        except OSError:
+            return None
+        finally:
+            os.close(root_fd)
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            os.close(fd)
+            return None
+        return cls(fd, f"{target}.msgpack")
+
+    def close(self):
+        os.close(self.fd)
+
+    def restore(self, target_dir):
+        # Each invocation keeps its own target directory, so run_results.json
+        # is never shared; only a private copy of the saved state is seeded.
+        try:
+            source = os.open(self.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.fd)
+            with os.fdopen(source, "rb") as handle:
+                data = handle.read()
+            target_dir.mkdir(exist_ok=True)
+            (target_dir / "partial_parse.msgpack").write_bytes(data)
+        except OSError:
+            return
+
+    def save(self, target_dir):
+        # Best effort throughout: a cache problem never fails a published run.
+        staged = f".{self.name}.{uuid.uuid4().hex}"
+        try:
+            data = (target_dir / "partial_parse.msgpack").read_bytes()
+            out = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.fd)
+            with os.fdopen(out, "wb") as handle:
+                handle.write(data)
+            os.replace(staged, self.name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        except OSError:
+            try:
+                os.unlink(staged, dir_fd=self.fd)
+            except OSError:
+                pass
 
 
 def build(config, schema, dates, attempt, target="aggregates"):
@@ -347,7 +396,11 @@ def build(config, schema, dates, attempt, target="aggregates"):
         search_path=f"{schema},pg_catalog",
         password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
     )
-    with tempfile.TemporaryDirectory(prefix="health-dbt-") as temp:
+    cache = ParseCache.open(tenant_id(config), target)
+    with (
+        tempfile.TemporaryDirectory(prefix="health-dbt-") as temp,
+        contextlib.closing(cache) if cache else contextlib.nullcontext(),
+    ):
         path = Path(temp)
         (path / "profiles.yml").write_text(
             json.dumps({"health_dbt_metrics_pilot": {"target": "tenant", "outputs": {"tenant": profile}}})
@@ -360,8 +413,8 @@ def build(config, schema, dates, attempt, target="aggregates"):
             HEALTH_DBT_RUN_AFFECTED_DATES=json.dumps(dates),
             HEALTH_DBT_RUN_ATTEMPT=str(uuid.UUID(attempt)),
         )
-        cache = parse_cache(tenant_id(config), target)
-        restore_parse_state(cache, path / "target")
+        if cache:
+            cache.restore(path / "target")
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -410,7 +463,8 @@ def build(config, schema, dates, attempt, target="aggregates"):
             valid = valid and any(r["status"] == "pass" for r in results)
         if not valid:
             raise WorkerError("dbt_receipt")
-        save_parse_state(cache, path / "target")
+        if cache:
+            cache.save(path / "target")
 
 
 def publish(cur, generation, epoch, dates):
