@@ -140,7 +140,7 @@ func TestEnergyBankDBTParity(t *testing.T) {
 		return got
 	}
 	seed()
-	if err := db.SaveSettings(map[string]string{"energy.formula_version": "3"}); err != nil {
+	if err := db.SaveSettings(map[string]string{"energy.formula_version": "4"}); err != nil {
 		t.Fatal(err)
 	}
 	observed := check("first", "morning", "observed_intraday", "fresh", nil)

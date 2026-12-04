@@ -1,5 +1,7 @@
 {% macro energy_bank_v3(runs, days) %}
--- EnergyBank v2, formula revision 3. Each capture freezes the effective daily
+-- EnergyBank v2, formula revision 4 (revision 4: a night with sleep_total but no
+-- awake row has structural-zero awake time instead of being imputed, the same
+-- rule as Recovery Stability's ok_awake_structural_zero). Each capture freezes the effective daily
 -- inputs and coefficient settings of one computation. Later corrections have
 -- their own capture and cannot rewrite an observed intraday bucket.
 with recursive calendar as (
@@ -9,8 +11,8 @@ with recursive calendar as (
 ), raw as (
     select c.*, d.sleep_total, d.active_kcal, d.hr_load, d.stress_flags,
            case when d.sleep_total > 0 and d.deep is not null and d.rem is not null
-                     and d.awake is not null then
-                least(1.0, d.sleep_total/8.0) * (d.sleep_total/(d.sleep_total+d.awake))
+                     then
+                least(1.0, d.sleep_total/8.0) * (d.sleep_total/(d.sleep_total+coalesce(d.awake,0.0)))
                 * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
                                      - greatest(0.0,0.20-d.rem/d.sleep_total))
            end as sq,

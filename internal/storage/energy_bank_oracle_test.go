@@ -73,8 +73,10 @@ func calculateBankFromDays(days []dailyInputs, cfg EnergyConfig) (BankResult, fl
 		// should match its response to fully-missing data, not a
 		// pessimistic interpretation of "stages were really zero".
 		if d.SleepTotal != nil && *d.SleepTotal > 0 &&
-			d.SleepDeep != nil && d.SleepRem != nil && d.SleepAwake != nil {
-			sq[i] = health.SleepQuality(*d.SleepTotal, *d.SleepDeep, *d.SleepRem, *d.SleepAwake)
+			d.SleepDeep != nil && d.SleepRem != nil {
+			// A missing awake value on a night with sleep_total is a
+			// structural zero, not a data gap (formula version 4).
+			sq[i] = health.SleepQuality(*d.SleepTotal, *d.SleepDeep, *d.SleepRem, zeroIfNil(d.SleepAwake))
 		} else {
 			imputedSleep[i] = true
 		}

@@ -51,7 +51,7 @@ Project convention elsewhere is `date TEXT`; v2 keeps the column for query ergon
 Initial flag set for v2.0:
 
 ```text
-imputed_sleep      — SQ came from 7d trailing average (sensor data missing)
+imputed_sleep      — SQ came from 7d trailing average (sleep_total/deep/rem missing; since formula v4 a night with sleep_total but no awake row uses structural-zero awake, like Recovery Stability's ok_awake_structural_zero)
 imputed_activity   — drain came from 7d trailing average
 recovering         — within 3 days of stale-state recovery, computed via re-bootstrap
 bootstrap_tail     — within first 3 days after formula_version bump (transient state)
@@ -114,7 +114,7 @@ The v2.2 implementation computes `sustained_hr_load` using hourly z-shift integr
 ```text
 sleep_quality ∈ [0, 1] = duration_factor · efficiency_factor · structure_factor
    duration_factor   = clamp01(sleep_total_h / 8)
-   efficiency_factor = sleep_total / (sleep_total + sleep_awake)
+   efficiency_factor = sleep_total / (sleep_total + sleep_awake)   # missing sleep_awake on a night with sleep_total = structural 0 (formula v4)
    structure_factor  = max(0.5, 1.0 − max(0, 0.15 − deep_pct)
                                     − max(0, 0.20 − rem_pct))
 
@@ -159,7 +159,7 @@ A 90-day cross-user prototype run (two tenants: `health` and `health_mariia`) re
 **Fix: trailing-average imputation when input is missing.**
 
 ```text
-if sleep_metrics missing for day d:
+if sleep_total, deep or rem missing for day d:   # missing awake alone is NOT a gap (v4)
    sq[d] = avg(sleep_quality over last 7 days with valid, NON-IMPUTED data)
    snapshot.flags |= 'imputed_sleep'
 

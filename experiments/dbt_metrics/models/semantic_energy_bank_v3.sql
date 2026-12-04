@@ -4,7 +4,7 @@
 {% if var('decision_journal_replay', false) %}
 with journal as (
     select 'journal:'||input_hash as capture_id,inputs from {{ source('source_data','hdbt_decision_inputs') }}
-    where metric='energy_bank' and formula_version=3
+    where metric='energy_bank' and formula_version=4
 ), runs as (
     select * from {{ source('energy_capture','runs') }}
     union all

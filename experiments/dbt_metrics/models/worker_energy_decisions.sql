@@ -4,7 +4,7 @@ with journal as (
     select metric, decision_key, input_hash, formula_version, inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using(metric,decision_key,input_hash)
-    where metric='energy_bank' and formula_version=3
+    where metric='energy_bank' and formula_version=4
 ), runs as (
     select current_user::text as profile, j.input_hash as capture_id, r.*
     from journal j cross join lateral jsonb_to_record(j.inputs->'run') as r(

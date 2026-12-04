@@ -22,8 +22,8 @@ from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v3"
-SCHEMA_VERSION = 26
-SCHEMA_CHECKSUM = "3a1c19414edc0cccfc711b0caef6e46d36e7efc9866d2bb238f52a45f074cc39"
+SCHEMA_VERSION = 27
+SCHEMA_CHECKSUM = "f5d9afb8f1bceba7acbe4884888a8b8011365a0c2f2e216e8eb61061444785cd"
 JOURNAL = "_cache_maintenance_v1"
 POINTS = "metric_name,date,source,qty,quality,health_record_id,origin,units,id,received_at,source_snapshot_at"
 DAILY = (

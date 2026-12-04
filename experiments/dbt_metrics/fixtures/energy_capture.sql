@@ -2,7 +2,7 @@ create schema energy_capture;
 create table energy_capture.runs (
   profile text not null, capture_id text not null, target_day date not null,
   snapshot_kind text not null check (snapshot_kind in ('observed_intraday','retrospective_eod')),
-  formula_version int not null check (formula_version=3), alpha float8 not null, factor float8 not null,
+  formula_version int not null check (formula_version=4), alpha float8 not null, factor float8 not null,
   stress_enabled boolean not null, beta float8 not null, primary key(profile,capture_id)
 );
 create table energy_capture.days (
