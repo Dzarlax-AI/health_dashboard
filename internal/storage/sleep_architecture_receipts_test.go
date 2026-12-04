@@ -129,9 +129,9 @@ func checkNativeSRI(t *testing.T, db *DB) {
 	}
 	add(1, 6)
 	check(6, false)
-	add(0, 0)
+	add(7, 7)
 	original := check(7, true)
-	exec("update metric_points set qty=1 where metric_name='sleep_total' and substring(date,1,10)=current_date::text")
+	exec("update metric_points set qty=1 where metric_name='sleep_total' and substring(date,1,10)=(current_date-7)::text")
 	revised := check(7, true)
 	if original == revised {
 		t.Fatal("late SRI correction reused unchanged window")

@@ -136,8 +136,8 @@ func TestSleepRegularityShadow(t *testing.T) {
 //   - Each segment expands to a [start, start+qty hours] minute interval
 //     and OR-merges into a per-day [1440]bool mask. Cross-midnight segments
 //     spill into the next day.
-//   - Day comparisons go consecutive-pair: (d1,d2), (d2,d3) … so the
-//     denominator is (n-1)×1440 minute-pairs.
+//   - Day comparisons go calendar-adjacent pairs only (a missing day breaks
+//     the chain) over the completed days before the tenant-local today.
 func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 	if days < 7 {
 		days = 7
@@ -160,9 +160,9 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 		  AND qty > 0
 		  AND quality = 'ok'
 		  AND SUBSTRING(date, 12, 8) != '00:00:00'
-		  AND SUBSTRING(date, 1, 10) >= TO_CHAR(NOW() - INTERVAL '1 day' * $1, 'YYYY-MM-DD')
+		  AND SUBSTRING(date, 1, 10) >= $1
 		ORDER BY qty ASC, date ASC`,
-		days+1)
+		time.Now().In(s.reportTZLocation()).AddDate(0, 0, -(days + 1)).Format("2006-01-02"))
 	if err != nil {
 		return 0, 0, false
 	}
@@ -219,26 +219,23 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 		}
 		paintMask(masks, sg.start, sg.hours)
 	}
-	if len(masks) < 7 {
-		return 0, len(masks), false
-	}
-
-	// Consecutive-pair compare across sorted dates within the requested
-	// window (the SQL pulled days+1 days; trim to days).
-	sortedDates := make([]string, 0, len(masks))
-	for d := range masks {
-		sortedDates = append(sortedDates, d)
-	}
-	sortStringsAsc(sortedDates)
-	if len(sortedDates) > days {
-		sortedDates = sortedDates[len(sortedDates)-days:]
-	}
-
-	totalPairs := 0
-	matchPairs := 0
-	for i := 1; i < len(sortedDates); i++ {
-		prev := masks[sortedDates[i-1]]
-		cur := masks[sortedDates[i]]
+	// Window: the `days` completed tenant-local days before today. Only
+	// calendar-adjacent days compare; the unfinished anchor day is excluded.
+	today := time.Now().In(s.reportTZLocation())
+	first, last := today.AddDate(0, 0, -days).Format("2006-01-02"), today.AddDate(0, 0, -1).Format("2006-01-02")
+	nights = 0
+	totalPairs, matchPairs := 0, 0
+	for d, cur := range masks {
+		if d < first || d > last {
+			continue
+		}
+		nights++
+		at, _ := time.Parse("2006-01-02", d)
+		prevKey := at.AddDate(0, 0, -1).Format("2006-01-02")
+		prev, found := masks[prevKey]
+		if !found || prevKey < first {
+			continue
+		}
 		for m := 0; m < 1440; m++ {
 			totalPairs++
 			if prev[m] == cur[m] {
@@ -246,12 +243,11 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 			}
 		}
 	}
-	if totalPairs == 0 {
-		return 0, len(sortedDates), false
+	if nights < 7 || totalPairs < 6*1440 {
+		return 0, nights, false
 	}
 	p := float64(matchPairs) / float64(totalPairs)
-	sri = 200*p - 100
-	return sri, len(sortedDates), true
+	return 200*p - 100, nights, true
 }
 
 // paintMask OR-merges a sleep segment of `hours` length starting at `start`

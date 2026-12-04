@@ -8,8 +8,20 @@ import (
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 )
 
-// ComputeSRI compares the stored local sleep minutes on consecutive observed days.
+// sriFormulaVersion identifies the SRI window semantics. v2: calendar-adjacent
+// day pairs only, the unfinished anchor day is excluded, and the anchor is the
+// tenant-local date (v1 used lag() over observed days, included today, and used
+// the server clock).
+// The dbt model reads sri_window packets with the same version.
+const sriFormulaVersion = "2"
+
+// ComputeSRI compares the stored local sleep minutes on calendar-adjacent
+// completed days before the tenant-local today.
 func (s *DB) ComputeSRI(days int) (float64, int, bool) {
+	return s.computeSRIAt(days, time.Now())
+}
+
+func (s *DB) computeSRIAt(days int, now time.Time) (float64, int, bool) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	preferred, err := readPreferredSleepSource(ctx, s.pool)
@@ -19,10 +31,9 @@ func (s *DB) ComputeSRI(days int) (float64, int, bool) {
 	if days < 7 {
 		days = 7
 	}
-	var anchor, cutoff string
-	if err := s.pool.QueryRow(ctx, `select to_char(now(),'YYYY-MM-DD'),to_char(now()-interval '1 day'*$1,'YYYY-MM-DD')`, days+1).Scan(&anchor, &cutoff); err != nil {
-		return 0, 0, false
-	}
+	today := now.In(s.reportTZLocation())
+	anchor := today.Format("2006-01-02")
+	cutoff := today.AddDate(0, 0, -(days + 1)).Format("2006-01-02")
 	rows, err := s.pool.Query(ctx, `select date,source,metric_name,qty from metric_points
 		where metric_name in ('sleep_total','sleep_deep','sleep_core','sleep_unspecified','sleep_rem')
 		  and quality='ok' and qty>0 and source is not null and substring(date,12,8)<>'00:00:00'
@@ -69,15 +80,14 @@ func (s *DB) ComputeSRI(days int) (float64, int, bool) {
 	}
 	out, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (result, error) {
 		query := `with captures as (
-			select ''::text as profile,''::text as capture,$2::text as preferred_source,$1::int as days
+			select ''::text as profile,''::text as capture,$2::text as preferred_source,$1::int as days,($4::text)::date as anchor
 		),segments as (
 			select c.*,s.* from captures c cross join jsonb_to_recordset($3::jsonb)
 			s(observed_at timestamp,source text,metric_name text,qty float8)
 		), computed as (` + dbtmetrics.SleepRegularitySQL + `)`
-		args := []any{days, preferred, json.RawMessage(payload)}
+		args := []any{days, preferred, json.RawMessage(payload), anchor}
 		if journal {
 			query += sriReceiptSQL + decisionJournalInsertSQL
-			args = append(args, anchor)
 		}
 		var r result
 		err := db.pool.QueryRow(ctx, query+" select nights,sri from computed", args...).Scan(&r.nights, &r.score)
@@ -100,8 +110,8 @@ const sriReceiptSQL = `, daily_inputs as (
 ), decision_packets as (
 	select 'sri_day'::text metric,day decision_key,1 formula_version,inputs,'{}'::jsonb result from versions
 	union all
-	select 'sri_window',$4::text||'/'||$1::int,1,
-		jsonb_build_object('window_days',$1::int,'preferred_source',$2::text,'revisions',
+	select 'sri_window',$4::text||'/'||$1::int,` + sriFormulaVersion + `,
+		jsonb_build_object('window_days',$1::int,'anchor',$4::text,'preferred_source',$2::text,'revisions',
 			(select coalesce(jsonb_object_agg(day,hash),'{}'::jsonb) from versions)),
 		jsonb_build_object('nights',nights,'sri',sri) from computed
 )`

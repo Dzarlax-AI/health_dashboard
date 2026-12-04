@@ -227,6 +227,8 @@ Two paths, in priority order:
 
    Formula (Phillips & Czeisler 2017): `SRI = 200 × p − 100`, where `p` is the fraction of (minute, day) pairs whose sleep/wake state matches the same minute on the previous day, computed over a 14-day rolling window.
 
+   **Window and pairing (SRI formula v2).** The window is the 14 *completed* tenant-local calendar days before today: today is unfinished and is never compared, and "today" uses the tenant timezone (`timezone` setting / `REPORT_TZ`), not the server clock. A day is compared only with the calendar-adjacent previous day; a day with no sleep observation is unknown, not awake, so a skipped night breaks the chain instead of pairing day D with D−2. `p` is computed over the adjacent pairs actually present (`mismatch minutes / (pairs × 1440)`). SRI is available with ≥ 7 observed days and ≥ 6 adjacent pairs. v1 (observed-day `lag()`, window included today, server-clock anchor) is superseded; the decision-journal `sri_window` packet formula version is 2. New values apply forward only; no history was recomputed.
+
    | SRI | Points | Tier (UK Biobank 2025 [[33]](#ref-33)) |
    |---|---|---|
    | ≥ 75 | +1 | protective (HR 0.90 mortality) |
