@@ -10,7 +10,8 @@ samples as (
     and not ('imputed_sleep'=any(h.flags)) and not ('imputed_activity'=any(h.flags))
     and not ('bootstrap_tail'=any(h.flags))
     and (h.formula_version=d.formula_version or
-         (s.sample='compatible' and d.formula_version=2 and h.formula_version=1
+         (s.sample='compatible' and ((d.formula_version=2 and h.formula_version=1) or
+                                       (d.formula_version=4 and h.formula_version=3))
             and not d.stress_enabled and d.alpha_effective=0.08 and d.beta_effective=0))
     and ((d.alpha_effective=0.08 and d.beta_effective=0) or
          d.settings_changed is null or h.computed_at>=d.settings_changed)
