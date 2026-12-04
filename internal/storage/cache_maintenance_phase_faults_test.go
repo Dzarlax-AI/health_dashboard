@@ -408,6 +408,23 @@ func TestMaintenanceRetryableClassification(t *testing.T) {
 	if maintenanceRetryable(live, live, closed) {
 		t.Error("an unknown nested outcome without a deadline stays fatal")
 	}
+	deadlock := &pgconn.PgError{Code: "40P01"}
+	for name, marker := range map[string]error{
+		"chronic unknown": errChronicCommitUnknown, "baseline unknown": errBaselineCommitUnknown,
+		"sustained unknown": errSustainedCommitUnknown, "sustained release": errSustainedReleaseFailed,
+		"sustained protocol": errSustainedNeedsSimpleProtocol,
+	} {
+		wrapped := fmt.Errorf("%w: rollback failed: x (after: %w)", marker, deadlock)
+		if maintenanceRetryable(live, live, wrapped) || maintenanceRollbackConfirmed(wrapped) {
+			t.Errorf("%s wrapping 40P01 must be fatal", name)
+		}
+		if !maintenanceRetryable(live, expired, wrapped) {
+			t.Errorf("%s after a unit deadline (outer COMMIT never attempted) stays retryable", name)
+		}
+	}
+	if !maintenanceRetryable(live, live, fmt.Errorf("chunk: %w", deadlock)) {
+		t.Error("a plain 40P01 is retryable")
+	}
 	notSent := &safeToRetryErr{safe: true}
 	if !maintenanceRetryable(live, expired, &cacheCommitError{err: notSent}) {
 		t.Error("deadline before COMMIT was sent (SafeToRetry) must be retryable")
@@ -474,12 +491,35 @@ func assertLadderSpans(t *testing.T, seen []observedUnit) {
 			t.Fatalf("attempt %d = %v, want %d dates from %s (all: %v)", i, seen[i], n, first, seen[:4])
 		}
 	}
-	// After the 1-date unit succeeds the phase returns to the normal span,
-	// starting exactly one day later.
-	next, _ := addDay(first)
-	normalEnd, _, _ := maintenanceUnitEnd("chronic", next, "2024-03-31")
-	if seen[3].from != next || seen[3].to != normalEnd || daysBetween(seen[3].from, seen[3].to) != maintenancePhaseChunkDates {
-		t.Fatalf("4th attempt = %v, want %s..%s", seen[3], next, normalEnd)
+	// After the 1-date unit succeeds the runner keeps the reduced spans until the
+	// end of the interval whose 32-date unit failed: the rest of the 8-date
+	// interval one date at a time, the rest of the 32-date interval in 8-date
+	// units, and only then the normal span again.
+	idx := 3
+	day := first
+	end8 := seen[1].to
+	end32 := seen[0].to
+	for {
+		day, _ = addDay(day)
+		if day > end8 {
+			break
+		}
+		if idx >= len(seen) || seen[idx].from != day || seen[idx].to != day {
+			t.Fatalf("attempt %d = %v, want the single date %s (all: %v)", idx, seen[idx], day, seen)
+		}
+		idx++
+	}
+	for day <= end32 {
+		want, _, _ := maintenanceUnitEndCapped("chronic", day, end32, 8)
+		if idx >= len(seen) || seen[idx].from != day || seen[idx].to != want {
+			t.Fatalf("attempt %d = %v, want %s..%s inside the failed interval (all: %v)", idx, seen[idx], day, want, seen)
+		}
+		idx++
+		day, _ = addDay(want)
+	}
+	normalEnd, _, _ := maintenanceUnitEnd("chronic", day, "2024-03-31")
+	if idx >= len(seen) || seen[idx].from != day || seen[idx].to != normalEnd || daysBetween(day, normalEnd) < 2 {
+		t.Fatalf("attempt %d = %v, want the normal span %s..%s right after the failed interval", idx, seen[idx], day, normalEnd)
 	}
 }
 
@@ -652,6 +692,8 @@ type failingBatchPool struct {
 	fired atomic.Bool
 	phase func() string
 	hit   *string
+	// release makes the first RELEASE SAVEPOINT (a nested Commit) fail with 40P01.
+	release bool
 }
 
 func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -664,7 +706,17 @@ func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
 
 type failingBatchTx struct {
 	pgx.Tx
-	p *failingBatchPool
+	p     *failingBatchPool
+	depth int // 0: the unit's transaction, 1: a range writer's chunk savepoint
+}
+
+func (x *failingBatchTx) Commit(ctx context.Context) error {
+	if x.depth == 1 && x.p.release && x.p.phase() == "sustained" && x.p.fired.CompareAndSwap(false, true) {
+		*x.p.hit = x.p.phase()
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
+		return err
+	}
+	return x.Tx.Commit(ctx)
 }
 
 // Begin wraps the savepoint a nested range writer opens, so its statements are seen too.
@@ -673,7 +725,7 @@ func (x *failingBatchTx) Begin(ctx context.Context) (pgx.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &failingBatchTx{Tx: tx, p: x.p}, nil
+	return &failingBatchTx{Tx: tx, p: x.p, depth: x.depth + 1}, nil
 }
 
 func (x *failingBatchTx) fail(ctx context.Context, sql string) error {
@@ -761,5 +813,133 @@ func TestMaintenanceRangeWriterRollbackReachesRunner(t *testing.T) {
 			}
 			comparePhaseOutputs(t, tc.phase+" after step-down", want, phaseOutputs(t, db))
 		})
+	}
+}
+
+func TestMaintenanceLadderHoldsReducedSpanUntilIntervalEnd(t *testing.T) {
+	for _, phase := range []string{"chronic", "sustained"} {
+		var l maintenanceLadder
+		if l.capFor(phase, "2024-01-01") != 0 {
+			t.Fatal("no cap before a failure")
+		}
+		l.stepDown(phase, 8, "2024-01-28") // interval 2024-01-01..2024-01-28
+		if l.capFor(phase, "2024-01-01") != 8 || l.capFor(phase, "2024-01-21") != 8 {
+			t.Fatalf("%s: cap must hold inside the failed interval", phase)
+		}
+		l.stepDown(phase, 1, "2024-01-08") // an 8-date unit failed inside it
+		if l.capFor(phase, "2024-01-05") != 1 || l.capFor(phase, "2024-01-09") != 8 {
+			t.Fatalf("%s: nested frames", phase)
+		}
+		if l.capFor("other", "2024-01-09") != 0 {
+			t.Fatalf("%s: frames belong to their phase", phase)
+		}
+		if l.capFor(phase, "2024-01-29") != 0 {
+			t.Fatalf("%s: full span again right after the interval", phase)
+		}
+	}
+}
+
+// A failed RELEASE SAVEPOINT of a nested range writer that wraps 40P01 is not a
+// confirmed rollback of the unit: one attempt, a fatal error, cursor unchanged.
+func TestMaintenanceFailedReleaseWrappingDeadlockIsFatal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "sustained" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+		match: func(string) bool { return false }, release: true}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.Is(err, errSustainedReleaseFailed) || !errors.As(err, &pgErr) || pgErr.Code != "40P01" {
+		t.Fatalf("want a fatal release failure wrapping 40P01, got %v", err)
+	}
+	if len(spans) != 1 {
+		t.Fatalf("attempted sustained units: %v, want exactly one", spans)
+	}
+	st, lerr := db.LoadCacheMaintenance(context.Background())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if st.Phase != "sustained" || st.NextDate != spans[0].from {
+		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
+	}
+}
+
+// Dbt publishes some dates of a chunk with a result that differs from the
+// evaluator's. Each date must get the answer it would have had alone: the
+// published value where published, the evaluator elsewhere, whatever the chunk.
+func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	today := time.Date(2024, 3, 31, 0, 0, 0, 0, time.UTC)
+	arm := func(cfg phaseConfig) map[string][]string {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		restore := legacyPhases.apply()
+		runFullMaintenance(t, db)
+		restore()
+		for _, q := range []string{
+			`UPDATE hdbt_state SET shadow_enabled = true`,
+			`INSERT INTO hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
+			 SELECT metric, decision_key, input_hash, formula_version,
+			        jsonb_set(jsonb_set(result,'{RawScore}','77'),'{DisplayScore}','77')
+			   FROM hdbt_decision_inputs
+			  WHERE metric='readiness' AND decision_key LIKE 'history/2024-%'
+			    AND ((decision_key >= 'history/2024-02-10' AND decision_key <= 'history/2024-02-20')
+			      OR (decision_key >= 'history/2024-03-01' AND substring(decision_key,length(decision_key)-1)::int % 3 = 0))`,
+			`UPDATE daily_scores SET readiness = NULL, score_version = NULL WHERE date >= '2024-01-01'`,
+		} {
+			if _, err := db.pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionResultReads); err != nil {
+			t.Fatal(err)
+		}
+		defer cfg.apply()()
+		if err := db.RepairHistoricalDependencies(ctx, []string{"2024-02-01"}, "Europe/Belgrade", today); err != nil {
+			t.Fatal(err)
+		}
+		return phaseOutputs(t, db)
+	}
+	want := arm(legacyPhases)
+	published, evaluated := 0, 0
+	for _, r := range want["daily_scores"] {
+		switch {
+		case strings.Contains(r, `"readiness": 77,`):
+			published++
+		case strings.Contains(r, `"readiness": `) && !strings.Contains(r, `"readiness": null`):
+			evaluated++
+		}
+	}
+	if published < 10 || evaluated < 10 {
+		t.Fatalf("fixture does not mix published (%d) and evaluated (%d) dates", published, evaluated)
+	}
+	for _, chunk := range []int{8, 32} {
+		got := arm(phaseConfig{chunk: chunk, derivedRange: true, chronicBatched: true})
+		comparePhaseOutputs(t, fmt.Sprintf("partial publication chunk=%d", chunk), want, got)
 	}
 }

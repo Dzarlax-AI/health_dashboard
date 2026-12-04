@@ -177,3 +177,37 @@ func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.Raw
 	}
 	return scores[0], source, nil
 }
+
+// publishedReadinessScoresByDate returns the published dbt result of every date
+// of the batch that has one. A lookup failure answers no dates, as the batch
+// lookup does, so those dates are evaluated.
+func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) map[string]health.ReadinessProjection {
+	const query = `select e.input->>'Date',(r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
+        r.result->>'Confidence',r.result->>'CapReason' from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
+        join hdbt_decision_results r on r.metric='readiness'
+          and r.decision_key=$2||'/'||(e.input->>'Date') and r.formula_version=$3::integer
+          and r.input_hash=encode(sha256(convert_to(jsonb_build_array($3::integer,
+              jsonb_build_object('reader',$2::text,'effective',e.input))::text,'UTF8')),'hex')
+        where ` + decisionPublishedReadPredicate + ` order by e.ord`
+	hits, _, err := withPublishedDecision(ctx, s, func(db *DB) (map[string]health.ReadinessProjection, bool, error) {
+		rows, err := db.pool.Query(ctx, query, json.RawMessage(payload), reader, ScoreVersion)
+		if err != nil {
+			return nil, false, err
+		}
+		defer rows.Close()
+		out := map[string]health.ReadinessProjection{}
+		for rows.Next() {
+			var date string
+			var score health.ReadinessProjection
+			if err := rows.Scan(&date, &score.RawScore, &score.DisplayScore, &score.Confidence, &score.CapReason); err != nil {
+				return nil, false, err
+			}
+			out[date] = score
+		}
+		return out, true, rows.Err()
+	})
+	if err != nil || hits == nil {
+		return map[string]health.ReadinessProjection{}
+	}
+	return hits
+}

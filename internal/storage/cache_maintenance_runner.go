@@ -67,7 +67,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return err
 	}
-	spanCap := 0 // 0: the phase's own chunk; set after a confirmed rollback
+	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 	for state.NextDate != "" {
 		date := state.NextDate
 		if err := s.cacheMu.LockBackground(ctx); err != nil {
@@ -83,7 +83,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			}
 			last, unitTimeout := date, 30*time.Second
 			if current.Phase != "aggregates" {
-				if last, unitTimeout, err = maintenanceUnitEndCapped(current.Phase, date, current.EndDate, spanCap); err != nil {
+				if last, unitTimeout, err = maintenanceUnitEndCapped(current.Phase, date, current.EndDate, ladder.capFor(current.Phase, date)); err != nil {
 					return err
 				}
 			}
@@ -104,12 +104,11 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				// own gate hold, timeout and transaction. Anything else is fatal.
 				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRetryable(ctx, unitCtx, err) && smaller > 0 {
 					log.Printf("maintenance %s %s..%s rolled back (%v); retrying in units of %d dates", current.Phase, date, last, err, smaller)
-					spanCap = smaller
+					ladder.stepDown(current.Phase, smaller, last)
 					return nil
 				}
 				return fmt.Errorf("maintenance %s %s: %w", current.Phase, date, err)
 			}
-			spanCap = 0
 
 			next, err := addDay(last)
 			if err != nil {
@@ -203,12 +202,12 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 		return err
 	}
 	for _, phase := range []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"} {
-		spanCap := 0 // 0: the phase's own chunk; set after a confirmed rollback
+		var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 		for date := from; date <= to; {
 			if err := s.cacheMu.LockBackground(ctx); err != nil {
 				return err
 			}
-			last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, spanCap)
+			last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, ladder.capFor(phase, date))
 			if err != nil {
 				s.cacheMu.Unlock()
 				return err
@@ -225,12 +224,11 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 			if err != nil {
 				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
 					log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
-					spanCap = smaller
+					ladder.stepDown(phase, smaller, last)
 					continue
 				}
 				return fmt.Errorf("repair %s %s: %w", phase, date, err)
 			}
-			spanCap = 0
 			date, err = addDay(last)
 			if err != nil {
 				return err

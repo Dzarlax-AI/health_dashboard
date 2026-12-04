@@ -2,10 +2,13 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"time"
+
+	"health-receiver/internal/health"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -102,13 +105,31 @@ func floorLookup(lookup DailyValueLookup, floor string) DailyValueLookup {
 	}
 }
 
+// maintenanceFatalMarker reports whether err carries a range-writer sentinel
+// that says the outcome of a nested chunk is unknown or that its parent
+// transaction was left unusable (failed SAVEPOINT / RELEASE, failed rollback,
+// protocol mismatch). Such an error may also wrap a 40001/40P01 (the original
+// failure, or the release failing with a deadlock); the SQLSTATE must not turn
+// it into a retry.
+func maintenanceFatalMarker(err error) bool {
+	for _, marker := range []error{
+		errChronicCommitUnknown, errBaselineCommitUnknown,
+		errSustainedCommitUnknown, errSustainedReleaseFailed, errSustainedNeedsSimpleProtocol,
+	} {
+		if errors.Is(err, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // maintenanceRollbackConfirmed reports whether a failed unit is known to have
 // left nothing behind and may be retried as smaller units: the server rolled it
 // back (pgx.ErrTxCommitRollback, serialization failure 40001, deadlock 40P01).
 // Every other failure, including an unknown commit outcome (08006, 08007, 40003,
 // transport errors), stays fatal and is never retried.
 func maintenanceRollbackConfirmed(err error) bool {
-	if errors.Is(err, errChronicCommitUnknown) || errors.Is(err, errBaselineCommitUnknown) {
+	if maintenanceFatalMarker(err) {
 		return false
 	}
 	if errors.Is(err, pgx.ErrTxCommitRollback) {
@@ -145,13 +166,63 @@ func maintenanceRetryable(parent, unit context.Context, err error) bool {
 		}
 		return maintenanceRollbackConfirmed(commit.err)
 	}
-	// COMMIT was never attempted, so the transaction rolled back whatever the
-	// error says (a deadline closes the connection, and nested savepoint
-	// rollbacks then report "conn closed").
+	// Precedence for an error raised before the outer COMMIT:
+	//  1. the unit's own deadline expired with a live caller: the connection was
+	//     closed, so nested rollbacks report "conn closed" wrapped in a fatal
+	//     marker, yet the outer transaction never committed and rolled back. This
+	//     is retryable whatever the marker says;
+	//  2. otherwise a fatal marker wins over any SQLSTATE it wraps (a failed
+	//     RELEASE SAVEPOINT with 40P01, a failed rollback after a deadlock): the
+	//     outcome is not confirmed, so stop;
+	//  3. otherwise only a confirmed rollback is retryable.
 	if parent.Err() == nil && errors.Is(unit.Err(), context.DeadlineExceeded) {
 		return true
 	}
+	if maintenanceFatalMarker(err) {
+		return false
+	}
 	return maintenanceRollbackConfirmed(err)
+}
+
+// maintenanceLadder remembers the reduced spans a runner stepped down to. A
+// frame holds until the end of the interval whose unit failed, so a runner does
+// not return to the full span (and pay another full timeout while holding the
+// gate) inside an interval that is known to fail at that size; right after the
+// interval the phase's normal span is tried again. Frames nest: an 8-date unit
+// that fails inside a failed 32-date interval adds a 1-date frame for its own
+// interval, and the 8-date frame stays until the 32-date interval ends.
+type maintenanceLadder struct {
+	frames []maintenanceLadderFrame
+}
+
+type maintenanceLadderFrame struct {
+	phase string
+	span  int
+	until string
+}
+
+// stepDown records that the unit [from, last] of phase failed and is retried in
+// units of span dates.
+func (l *maintenanceLadder) stepDown(phase string, span int, last string) {
+	l.frames = append(l.frames, maintenanceLadderFrame{phase: phase, span: span, until: last})
+}
+
+// capFor returns the span limit for a unit of phase starting at date (0: none)
+// and forgets frames that no longer apply.
+func (l *maintenanceLadder) capFor(phase, date string) int {
+	kept := l.frames[:0]
+	limit := 0
+	for _, f := range l.frames {
+		if f.phase != phase || f.until < date {
+			continue
+		}
+		kept = append(kept, f)
+		if limit == 0 || f.span < limit {
+			limit = f.span
+		}
+	}
+	l.frames = kept
+	return limit
 }
 
 // maintenanceSmallerSpan is the retry ladder after a rollback or timeout of a
@@ -303,30 +374,9 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 	}
 
 	if len(inputs) > 0 {
-		// Strict: if capturing the batch's receipts fails, one bad receipt must
-		// not silently drop the receipts of every date in the chunk. Fall back to
-		// one call per date, which keeps best-effort capture per date exactly as
-		// the per-date maintenance had it.
-		scores, _, err := s.readReadinessScoresSourceMode(ctx, "history", inputs, true)
+		scores, err := s.scoreHistoryInputs(ctx, inputs)
 		if err != nil {
-			if ctx.Err() != nil || maintenanceRollbackConfirmed(err) {
-				return err
-			}
-			// Without a journal savepoint the scoring ran directly in the outer
-			// transaction. If the failure aborted it (25P02 on any statement), a
-			// per-date retry cannot work and would hide the original error from
-			// the runner: propagate it.
-			if _, probe := s.pool.Exec(ctx, `SELECT 1`); probe != nil {
-				return err
-			}
-			scores = scores[:0]
-			for _, in := range inputs {
-				one, _, err := s.readReadinessScoresSourceMode(ctx, "history", []readinessScoreInput{in}, false)
-				if err != nil {
-					return err
-				}
-				scores = append(scores, one...)
-			}
+			return err
 		}
 		if len(scores) != len(inputs) {
 			return fmt.Errorf("readiness history returned %d scores for %d dates", len(scores), len(inputs))
@@ -363,4 +413,69 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		d = next
 	}
 	return nil
+}
+
+// scoreHistoryInputs scores history inputs with the per-date semantics of the
+// old maintenance: a date whose decision is published by dbt takes the published
+// result, every other date is evaluated. Publication is looked up per date, so a
+// chunk that is only partly published gives each date the answer it would have
+// had alone, whatever its neighbours or the retry size.
+func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInput) ([]health.ReadinessProjection, error) {
+	published := map[string]health.ReadinessProjection{}
+	if s.profileGraphSchema == "" {
+		payload, err := json.Marshal(inputs)
+		if err != nil {
+			return nil, err
+		}
+		published = s.publishedReadinessScoresByDate(ctx, "history", payload)
+	}
+	misses := make([]readinessScoreInput, 0, len(inputs))
+	for _, in := range inputs {
+		if _, ok := published[in.Date]; !ok {
+			misses = append(misses, in)
+		}
+	}
+	var evaluated []health.ReadinessProjection
+	if len(misses) > 0 {
+		// Strict: if capturing the batch's receipts fails, one bad receipt must
+		// not silently drop the receipts of every date in the chunk. Fall back to
+		// one call per date, which keeps best-effort capture per date exactly as
+		// the per-date maintenance had it.
+		var err error
+		evaluated, _, err = s.readReadinessScoresSourceMode(ctx, "history", misses, true)
+		if err != nil {
+			if ctx.Err() != nil || maintenanceRollbackConfirmed(err) {
+				return nil, err
+			}
+			// Without a journal savepoint the scoring ran directly in the outer
+			// transaction. If the failure aborted it (25P02 on any statement), a
+			// per-date retry cannot work and would hide the original error from
+			// the runner: propagate it.
+			if _, probe := s.pool.Exec(ctx, `SELECT 1`); probe != nil {
+				return nil, err
+			}
+			evaluated = evaluated[:0]
+			for _, in := range misses {
+				one, _, err := s.readReadinessScoresSourceMode(ctx, "history", []readinessScoreInput{in}, false)
+				if err != nil {
+					return nil, err
+				}
+				evaluated = append(evaluated, one...)
+			}
+		}
+		if len(evaluated) != len(misses) {
+			return nil, fmt.Errorf("readiness history returned %d scores for %d dates", len(evaluated), len(misses))
+		}
+	}
+	out := make([]health.ReadinessProjection, 0, len(inputs))
+	next := 0
+	for _, in := range inputs {
+		if p, ok := published[in.Date]; ok {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, evaluated[next])
+		next++
+	}
+	return out, nil
 }
