@@ -27,9 +27,10 @@ var maintenanceChunkTimeout = 3 * time.Minute
 // off to run rebuildMaintenanceDependencies per date as the oracle for parity.
 var maintenanceDerivedRange = true
 
-// maintenanceSustainedChunkDates is 1 while sustained HR load has no range
-// function. Wiring one is a change of dispatchSustained plus this value.
-var maintenanceSustainedChunkDates = 1
+// maintenanceSustainedChunkDates is the span of one sustained HR load unit. A
+// 128-date chunk was measured at about 2.8 s with an 8.6 MB largest statement,
+// well inside maintenanceChunkTimeout.
+var maintenanceSustainedChunkDates = 128
 
 // maintenancePhaseSpan returns the chunk size and the unit timeout for a phase.
 // A span of one date keeps the original 30 s budget; ranges get the baseline
@@ -215,21 +216,11 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 }
 
 // dispatchSustained is the single place that decides how the sustained phase
-// writes a span. It has no range writer yet, so it walks the span per date;
-// maintenanceSustainedChunkDates is 1 and the span is always one date. To wire a
-// range function, call it here and raise maintenanceSustainedChunkDates.
+// writes a span: one call of the range writer, which opens a savepoint inside
+// the unit's transaction. Inside a unit a confirmed rollback returns here and
+// reaches the runner's ladder.
 func (s *DB) dispatchSustained(ctx context.Context, from, to string, loc *time.Location) error {
-	for date := from; date <= to; {
-		if _, err := s.upsertSustainedHRLoadForDateContext(ctx, date, loc); err != nil {
-			return err
-		}
-		next, err := addDay(date)
-		if err != nil {
-			return err
-		}
-		date = next
-	}
-	return nil
+	return s.upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
 }
 
 // rebuildMaintenanceDependenciesRange is rebuildMaintenanceDependencies for the

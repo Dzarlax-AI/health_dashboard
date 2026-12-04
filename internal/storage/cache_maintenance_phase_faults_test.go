@@ -556,7 +556,8 @@ func TestMaintenanceUnitTimeoutFollowsFinalSpan(t *testing.T) {
 		{"one-date tail", "derived", "2024-12-31", "2024-12-31", 0, "2024-12-31", 30 * time.Second},
 		{"two-date tail", "derived", "2024-12-30", "2024-12-31", 0, "2024-12-31", 3 * time.Minute},
 		{"cap larger than span", "passive", "2024-12-31", "2024-12-31", 8, "2024-12-31", 30 * time.Second},
-		{"sustained one date", "sustained", "2024-03-30", "2024-12-31", 0, "2024-03-30", 30 * time.Second},
+		{"sustained 128 dates", "sustained", "2024-03-30", "2024-12-31", 0, "2024-08-04", 3 * time.Minute},
+		{"sustained capped to 1", "sustained", "2024-03-30", "2024-12-31", 1, "2024-03-30", 30 * time.Second},
 	} {
 		last, timeout, err := maintenanceUnitEndCapped(tc.phase, tc.date, tc.through, tc.cap)
 		if err != nil || last != tc.wantLast || timeout != tc.want {
@@ -641,4 +642,124 @@ func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
 		t.Fatalf("fault fired=%v in phase %q, want derived", probe.fired.Load(), hitPhase)
 	}
 	comparePhaseOutputs(t, "after aborted derived unit", want, phaseOutputs(t, db))
+}
+
+// failingBatchPool raises a real 40P01 on the first statement that matches, which
+// aborts the savepoint's work like a deadlock does.
+type failingBatchPool struct {
+	storagePool
+	match func(sql string) bool
+	fired atomic.Bool
+	phase func() string
+	hit   *string
+}
+
+func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &failingBatchTx{Tx: tx, p: p}, nil
+}
+
+type failingBatchTx struct {
+	pgx.Tx
+	p *failingBatchPool
+}
+
+// Begin wraps the savepoint a nested range writer opens, so its statements are seen too.
+func (x *failingBatchTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := x.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &failingBatchTx{Tx: tx, p: x.p}, nil
+}
+
+func (x *failingBatchTx) fail(ctx context.Context, sql string) error {
+	if x.p.match(sql) && x.p.fired.CompareAndSwap(false, true) {
+		*x.p.hit = x.p.phase()
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
+		return err
+	}
+	return nil
+}
+func (x *failingBatchTx) Exec(ctx context.Context, sql string, a ...any) (pgconn.CommandTag, error) {
+	if err := x.fail(ctx, sql); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return x.Tx.Exec(ctx, sql, a...)
+}
+
+type failedRow struct{ err error }
+
+func (r failedRow) Scan(...any) error { return r.err }
+
+func (x *failingBatchTx) QueryRow(ctx context.Context, sql string, a ...any) pgx.Row {
+	if err := x.fail(ctx, sql); err != nil {
+		return failedRow{err}
+	}
+	return x.Tx.QueryRow(ctx, sql, a...)
+}
+func (x *failingBatchTx) Query(ctx context.Context, sql string, a ...any) (pgx.Rows, error) {
+	if err := x.fail(ctx, sql); err != nil {
+		return nil, err
+	}
+	return x.Tx.Query(ctx, sql, a...)
+}
+
+// A confirmed savepoint rollback of a range writer inside a maintenance unit must
+// reach the runner (ladder step-down with a fresh budget), not be replayed per
+// date inside the same unit.
+func TestMaintenanceRangeWriterRollbackReachesRunner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	want := referenceOutputs(t, from, to)
+	for _, tc := range []struct {
+		phase     string
+		match     func(string) bool
+		fallbacks func() int64
+	}{
+		{"baseline", func(sql string) bool { return sql == baselineMedianRangeSQL }, baselineRangeFallbacks.Load},
+		{"sustained", func(sql string) bool { return strings.Contains(sql, "unnest($9::int[], $10::int[], $11::float8[])") }, sustainedRangeFallbacks.Load},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			seedPhaseChunkFixture(t, db, from, to)
+			var spans []observedUnit
+			lastPhase := ""
+			maintenanceUnitObserver = func(phase, f, l string) {
+				lastPhase = phase
+				if phase == tc.phase {
+					spans = append(spans, observedUnit{f, l})
+				}
+			}
+			t.Cleanup(func() { maintenanceUnitObserver = nil })
+			var hit string
+			orig := db.pool
+			probe := &failingBatchPool{storagePool: orig, match: tc.match, phase: func() string { return lastPhase }, hit: &hit}
+			db.pool = probe
+			before := tc.fallbacks()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+			db.pool = orig
+			if err != nil {
+				t.Fatalf("runner should step down and finish: %v", err)
+			}
+			if !probe.fired.Load() || hit != tc.phase {
+				t.Fatalf("fault fired=%v in phase %q, want %s", probe.fired.Load(), hit, tc.phase)
+			}
+			if n := tc.fallbacks() - before; n != 0 {
+				t.Fatalf("range writer replayed per date inside the unit %d times", n)
+			}
+			if len(spans) < 2 || spans[1].from != spans[0].from || daysBetween(spans[1].from, spans[1].to) >= daysBetween(spans[0].from, spans[0].to) {
+				t.Fatalf("unit did not step down: %v", spans)
+			}
+			comparePhaseOutputs(t, tc.phase+" after step-down", want, phaseOutputs(t, db))
+		})
+	}
 }

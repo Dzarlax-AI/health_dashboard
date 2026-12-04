@@ -176,12 +176,20 @@ type phaseConfig struct {
 	chunk          int
 	derivedRange   bool
 	chronicBatched bool
+	sustained      int // sustained unit span; 0 follows chunk
 }
 
 func (c phaseConfig) apply() func() {
-	oc, od, ob := maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites
+	oc, od, ob, os := maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites, maintenanceSustainedChunkDates
 	maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites = c.chunk, c.derivedRange, c.chronicBatched
-	return func() { maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites = oc, od, ob }
+	maintenanceSustainedChunkDates = c.chunk
+	if c.sustained > 0 {
+		maintenanceSustainedChunkDates = c.sustained
+	}
+	return func() {
+		maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites = oc, od, ob
+		maintenanceSustainedChunkDates = os
+	}
 }
 
 // legacyPhases is the pre-chunking behaviour: one date per unit, per-date
@@ -235,6 +243,10 @@ func TestMaintenancePhaseChunksMatchPerDate(t *testing.T) {
 			comparePhaseOutputs(t, fmt.Sprintf("chunk=%d", chunk), want, got)
 		})
 	}
+	t.Run("production spans (32, sustained 128)", func(t *testing.T) {
+		got := arm(phaseConfig{chunk: 32, sustained: 128, derivedRange: true, chronicBatched: true})
+		comparePhaseOutputs(t, "production spans", want, got)
+	})
 }
 
 // TestRepairHistoricalDependenciesChunksMatchPerDate does the same for the
@@ -291,8 +303,11 @@ func TestMaintenanceUnitSpans(t *testing.T) {
 	if last, _, _ = maintenanceUnitEnd("derived", "2024-12-20", "2024-12-31"); last != "2024-12-31" {
 		t.Fatalf("clamp to through: %s", last)
 	}
-	if last, timeout, _ = maintenanceUnitEnd("sustained", "2024-03-01", "2024-12-31"); last != "2024-03-01" || timeout != 30*time.Second {
-		t.Fatalf("sustained stays per date: %s %v", last, timeout)
+	if last, timeout, _ = maintenanceUnitEnd("sustained", "2024-03-01", "2024-12-31"); last != "2024-07-06" || timeout != maintenanceChunkTimeout {
+		t.Fatalf("sustained unit is 128 dates: %s %v", last, timeout)
+	}
+	if maintenanceSmallerSpan(128) != 8 {
+		t.Fatal("sustained steps down 128 -> 8 -> 1")
 	}
 }
 

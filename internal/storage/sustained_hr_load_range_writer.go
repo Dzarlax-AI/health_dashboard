@@ -106,6 +106,12 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) || errors.Is(err, errSustainedNeedsSimpleProtocol) {
 			return fmt.Errorf("sustained HR load: chunk from %s: %w", chunkFrom, err)
 		}
+		if err != nil && s.maintenanceUnit && maintenanceRollbackConfirmed(err) {
+			// Inside a maintenance unit the runner owns the transaction and the
+			// gate: a confirmed rollback goes up for the ladder, not into a
+			// per-date replay in the same unit.
+			return fmt.Errorf("sustained HR load: chunk from %s: %w", chunkFrom, err)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
