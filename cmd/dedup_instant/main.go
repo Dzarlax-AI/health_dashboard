@@ -52,7 +52,8 @@ func main() {
 	flag.Var(&metrics, "metric", "Metric name to process (repeatable or comma-separated); default all")
 	batchDays := flag.Int("batch-days", 1, "UTC days per window/transaction")
 	limitDays := flag.Int("limit-days", 0, "Stop after this many windows containing duplicates (staged rollout); 0 = no limit")
-	backupTable := flag.String("backup-table", "", "With --apply: copy deleted rows (and refreshed survivors' previous state) into this tenant table first")
+	backupTable := flag.String("backup-table", "", "Required with --apply: copy deleted rows (and refreshed survivors' previous state) into this tenant table first")
+	noBackup := flag.Bool("no-backup", false, "With --apply: explicitly run without --backup-table (provenance of deleted renderings is then lost)")
 	sampleDays := flag.Int("sample-days", 5, "Before/after daily totals reported per metric")
 	examples := flag.Int("examples", 20, "Example groups that are kept (value conflicts, ineligible)")
 	batchTimeout := flag.Duration("batch-timeout", 2*time.Minute, "Deadline for one window transaction")
@@ -63,6 +64,15 @@ func main() {
 	}
 	if *backupTable != "" && !*apply {
 		log.Fatal("--backup-table requires --apply")
+	}
+	// The backup keeps the history of which rendering, receipt and import run
+	// each deleted row came from and which survivor replaced it. Losing that
+	// must be a deliberate choice, not a forgotten flag.
+	if *apply && *backupTable == "" && !*noBackup {
+		log.Fatal("--apply requires --backup-table (or an explicit --no-backup)")
+	}
+	if *noBackup && *backupTable != "" {
+		log.Fatal("--no-backup and --backup-table are mutually exclusive")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

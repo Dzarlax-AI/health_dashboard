@@ -94,7 +94,12 @@ isolated mode the tool authenticates as the tenant role.
    go run ./cmd/dedup_instant --schema health > dedup-dry.txt
    ```
 
-2. **Backup.** Pass `--backup-table` (recommended). The table is created as
+2. **Backup.** `--apply` requires `--backup-table` (an explicit `--no-backup`
+   is the only way around it). The backup is the history of the survivor
+   choice: each deleted row keeps its original text rendering, receipt
+   (`health_record_id`), import run, origin and snapshot, and
+   `dedup_survivor_id` names the row that replaced it. Keep the table after the
+   run; drop it only by a separate decision. The table is created as
    `LIKE metric_points` plus `dedup_role`, `dedup_survivor_id` and
    `deduped_at`. It receives every deleted row (`deleted`) and the previous
    state of every refreshed survivor (`survivor_before`), in the delete's
