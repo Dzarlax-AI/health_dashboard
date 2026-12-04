@@ -406,7 +406,7 @@ var translationsEn = map[string]string{
 	"admin_energy_backfill_confirm":    "This recomputes EnergyBank for every historical day. Continue?",
 	"admin_energy_backfill_starting":   "Starting…",
 	"admin_energy_backfill_progress":   "Processing day {done} of {total} · ok={ok}",
-	"admin_energy_backfill_done":       "Done: {ok} written · {skipped} skipped (insufficient lookback) · {errors} errors",
+	"admin_energy_backfill_done":       "Done: {ok} written · {preserved} observed preserved · {skipped} skipped (insufficient lookback) · {errors} errors",
 
 	// ─── Admin: data integrity / quality ───────────────────────
 	"admin_gaps_section_title":        "Data integrity",

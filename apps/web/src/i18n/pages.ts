@@ -146,7 +146,7 @@ const pageMessages = {
     energyBackfillConfirm: "Start retrospective EnergyBank backfill?",
     energyBackfillStarting: "Starting backfill…",
     energyBackfillProgress: "{done} / {total} days processed ({ok} ok)",
-    energyBackfillDone: "Done: {ok} ok, {skipped} skipped, {errors} errors",
+    energyBackfillDone: "Done: {ok} written, {preserved} observed preserved, {skipped} skipped, {errors} errors",
 
     // Admin
     adminTitle: "Administration",
@@ -438,7 +438,7 @@ const pageMessages = {
     energyBackfillConfirm: "Запустить ретроспективный пересчёт EnergyBank?",
     energyBackfillStarting: "Запуск пересчёта…",
     energyBackfillProgress: "Обработано {done} / {total} дней (успешно: {ok})",
-    energyBackfillDone: "Готово: успешно {ok}, пропущено {skipped}, ошибок {errors}",
+    energyBackfillDone: "Готово: записано {ok}, наблюдений сохранено {preserved}, пропущено {skipped}, ошибок {errors}",
 
     adminTitle: "Администрирование",
     adminScopeGlobal: "Общие",
@@ -729,7 +729,7 @@ const pageMessages = {
     energyBackfillConfirm: "Pokrenuti retrospektivni EnergyBank preračun?",
     energyBackfillStarting: "Pokretanje preračuna…",
     energyBackfillProgress: "Obrađeno {done} / {total} dana (uspešno: {ok})",
-    energyBackfillDone: "Završeno: uspešno {ok}, preskočeno {skipped}, greške {errors}",
+    energyBackfillDone: "Završeno: upisano {ok}, zapažanja sačuvano {preserved}, preskočeno {skipped}, greške {errors}",
 
     adminTitle: "Administracija",
     adminScopeGlobal: "Globalno",

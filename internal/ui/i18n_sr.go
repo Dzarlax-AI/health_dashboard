@@ -347,7 +347,7 @@ var translationsSr = map[string]string{
 	"admin_energy_backfill_confirm":             "Ovo će preračunati EnergyBank za svaki istorijski dan. Nastaviti?",
 	"admin_energy_backfill_starting":            "Pokretanje…",
 	"admin_energy_backfill_progress":            "Dan {done}/{total} · ok={ok}",
-	"admin_energy_backfill_done":                "Gotovo: {ok} upisano · {skipped} preskočeno · {errors} grešaka",
+	"admin_energy_backfill_done":                "Gotovo: {ok} upisano · {preserved} zapažanja sačuvano · {skipped} preskočeno · {errors} grešaka",
 	"admin_notify_schedule_morning":             "Sat jutarnjeg izveštaja",
 	"admin_notify_schedule_evening":             "Sat večernjeg izveštaja",
 	"admin_notify_weekday":                      "Radni dani",

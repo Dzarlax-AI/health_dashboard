@@ -385,7 +385,7 @@ var translationsRu = map[string]string{
 	"admin_energy_backfill_confirm":    "Это пересчитает EnergyBank за каждый исторический день. Продолжить?",
 	"admin_energy_backfill_starting":   "Запуск…",
 	"admin_energy_backfill_progress":   "День {done} из {total} · ok={ok}",
-	"admin_energy_backfill_done":       "Готово: {ok} записано · {skipped} пропущено (нет данных для lookback) · {errors} ошибок",
+	"admin_energy_backfill_done":       "Готово: {ok} записано · {preserved} наблюдений сохранено · {skipped} пропущено (нет данных для lookback) · {errors} ошибок",
 
 	"admin_gaps_section_title":        "Целостность данных",
 	"admin_gaps_check":                "Проверить пробелы",

@@ -122,6 +122,10 @@ func main() {
 	// CLI's existing "saw N dates, wrote M, skipped K, errored E"
 	// trace for wrapper scripts that parse stdout.
 	last := -1
+	dryNote := ""
+	if *dryRun {
+		dryNote = " (dry-run: ok is an estimate, preserved observed buckets not detected)"
+	}
 	progress, err := db.BackfillEnergyRange(ctx, *tzFlag, from, to, *dryRun, func(p storage.EnergyBackfillProgress) {
 		if p.Done == last {
 			return
@@ -131,13 +135,13 @@ func main() {
 		// on long backfills (650+ days). Skipped/errored dates still
 		// surface via the per-row log lines inside the function.
 		if p.Done == p.Total || p.Done%10 == 0 {
-			log.Printf("  %d/%d  ok=%d skipped=%d errs=%d", p.Done, p.Total, p.OK, p.Skipped, p.Errors)
+			log.Printf("  %d/%d  ok=%d preserved=%d skipped=%d errs=%d%s", p.Done, p.Total, p.OK, p.Preserved, p.Skipped, p.Errors, dryNote)
 		}
 	})
 	if err != nil {
 		log.Fatalf("backfill: %v", err)
 	}
-	log.Printf("done: ok=%d skipped=%d errs=%d", progress.OK, progress.Skipped, progress.Errors)
+	log.Printf("done: ok=%d preserved=%d skipped=%d errs=%d%s", progress.OK, progress.Preserved, progress.Skipped, progress.Errors, dryNote)
 
 	// Distribution overview — printed after the bank pass so the
 	// sustained_hr_load column reflects the freshly-computed values

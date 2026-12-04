@@ -72,7 +72,7 @@ func TestAdminEnergyBackfillJobPreservesObservedSnapshots(t *testing.T) {
 	digest := func() string {
 		var out string
 		if err := pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.ts_bucket), '[]'::jsonb)::text
-			FROM energy_snapshots e WHERE NOT ('backfilled' = ANY(e.flags))`).Scan(&out); err != nil {
+			FROM energy_snapshots e WHERE ('backfilled' = ANY(e.flags)) IS NOT TRUE`).Scan(&out); err != nil {
 			t.Fatal(err)
 		}
 		return out
@@ -83,8 +83,9 @@ func TestAdminEnergyBackfillJobPreservesObservedSnapshots(t *testing.T) {
 	for run := 1; run <= 2; run++ {
 		job := &energyBackfillJob{running: true, startedAt: time.Now()}
 		runBackfillJob(db, schema, "UTC", from, to, job)
-		if job.err != "" || job.progress.Errors != 0 || job.progress.OK == 0 {
-			t.Fatalf("run %d: job err=%q progress=%+v", run, job.err, job.progress)
+		// 8 days: 7 written, 1 observed 23:55 bucket preserved (not "written").
+		if p := job.progress; job.err != "" || p.Total != 8 || p.Done != 8 || p.OK != 7 || p.Preserved != 1 || p.Skipped != 0 || p.Errors != 0 {
+			t.Fatalf("run %d: job err=%q progress=%+v, want total=8 done=8 ok=7 preserved=1 skipped=0 errors=0", run, job.err, job.progress)
 		}
 		if got := digest(); got != want {
 			t.Fatalf("run %d: observed snapshots changed\nwant %s\ngot  %s", run, want, got)

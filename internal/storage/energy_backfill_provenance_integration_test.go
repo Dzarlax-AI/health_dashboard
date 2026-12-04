@@ -75,7 +75,7 @@ func observedEnergyDigest(t *testing.T, ctx context.Context, db *DB) string {
 	t.Helper()
 	var digest string
 	if err := db.pool.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.ts_bucket), '[]'::jsonb)::text
-		FROM energy_snapshots e WHERE NOT ('backfilled' = ANY(e.flags))`).Scan(&digest); err != nil {
+		FROM energy_snapshots e WHERE ('backfilled' = ANY(e.flags)) IS NOT TRUE`).Scan(&digest); err != nil {
 		t.Fatalf("digest observed energy snapshots: %v", err)
 	}
 	return digest
@@ -107,8 +107,13 @@ func TestEnergyBackfillNeverAltersObservedSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run %d: backfill: %v", run, err)
 		}
-		if p.Errors != 0 || p.OK == 0 {
-			t.Fatalf("run %d: progress = %+v, want OK>0 and no errors", run, p)
+		// 8 days: 6 free or synthetic EOD buckets are written; the 2 observed
+		// 23:55 buckets are preserved and must not be tallied as written.
+		if p.Total != 8 || p.Done != 8 || p.OK != 6 || p.Preserved != 2 || p.Skipped != 0 || p.Errors != 0 {
+			t.Fatalf("run %d: progress = %+v, want total=8 done=8 ok=6 preserved=2 skipped=0 errors=0", run, p)
+		}
+		if dry, err := db.BackfillEnergyRange(ctx, "UTC", f.from, f.to, true, nil); err != nil || dry.OK != 8 || dry.Preserved != 0 {
+			t.Fatalf("run %d: dry-run estimate = %+v err=%v, want ok=8 (estimate) preserved=0", run, dry, err)
 		}
 		if got := observedEnergyDigest(t, ctx, db); got != wantObserved {
 			t.Fatalf("run %d: observed snapshots changed: %s", run, firstJSONDifference(wantObserved, got))

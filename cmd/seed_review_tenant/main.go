@@ -188,7 +188,7 @@ func run(cfg seedConfig) error {
 	if err := backfillEnergy(ctx, db, cfg.timezone, from.Format(isoDate), to.Format(isoDate)); err != nil {
 		return err
 	}
-	if err := syncDailyEnergySnapshots(ctx, seedPool, from.Format(isoDate), to.Format(isoDate)); err != nil {
+	if err := syncDailyEnergySnapshots(ctx, seedPool, cfg.timezone, from.Format(isoDate), to.Format(isoDate)); err != nil {
 		return err
 	}
 
@@ -517,17 +517,21 @@ func backfillEnergy(ctx context.Context, db *storage.DB, tz, from, to string) er
 		}
 		lastDone = p.Done
 		if p.Done == p.Total || p.Done%10 == 0 {
-			fmt.Printf("energy backfill progress: %d/%d ok=%d skipped=%d errors=%d\n", p.Done, p.Total, p.OK, p.Skipped, p.Errors)
+			fmt.Printf("energy backfill progress: %d/%d ok=%d preserved=%d skipped=%d errors=%d\n", p.Done, p.Total, p.OK, p.Preserved, p.Skipped, p.Errors)
 		}
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("energy backfill: ok=%d skipped=%d errors=%d\n", progress.OK, progress.Skipped, progress.Errors)
+	fmt.Printf("energy backfill: ok=%d preserved=%d skipped=%d errors=%d\n", progress.OK, progress.Preserved, progress.Skipped, progress.Errors)
 	return nil
 }
 
-func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, from, to string) error {
+// syncDailyEnergySnapshots copies each date's end-of-day Energy value (the
+// 23:55 local bucket) into daily_scores. The bucket is selected by time, not
+// provenance: an observed EOD row legitimately wins over a backfilled one, and
+// midday snapshots of the same date must never be picked.
+func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, tz, from, to string) error {
 	tag, err := pool.Exec(ctx, `
 		UPDATE daily_scores ds
 		SET
@@ -543,7 +547,7 @@ func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, from, to 
 		FROM energy_snapshots es
 		WHERE ds.date = es.date
 		  AND ds.date BETWEEN $1 AND $2
-		  AND 'backfilled' = ANY(es.flags)`, from, to)
+		  AND es.ts_bucket = ((es.date || ' 23:55')::timestamp AT TIME ZONE $3)`, from, to, tz)
 	if err != nil {
 		return fmt.Errorf("sync daily energy snapshots: %w", err)
 	}
