@@ -83,94 +83,268 @@ def grace_seconds(name, default):
     return float(setting(name, default, r"[0-9]{1,3}(\.[0-9])?"))
 
 
-# Shutdown must fit Compose's 60 s stop_grace_period: both signal graces, the
-# SIGKILL settle (2 s) and the reaper (connect 5 s + patience 5 s + one query 3 s).
-SHUTDOWN_RESERVE = 15.0
-SHUTDOWN_BUDGET = 45.0
+# Every shutdown step shares one monotonic deadline that starts when cleanup
+# starts: the signal graces and the SIGKILL settle, then the backend reaper, then
+# the best-effort status write. The deadline must stay below Compose's 60 s
+# stop_grace_period, so it is capped at 50 s.
+KILL_SETTLE = 2.0
+REAPER_RESERVE = 6.0
+STATUS_RESERVE = 2.0
+SHUTDOWN_DEADLINE_MAX = 50.0
+DRAIN_SETTLE = 2.0
+
+
+def shutdown_deadline_seconds():
+    budget = float(setting("HEALTH_DBT_SHUTDOWN_DEADLINE_SECONDS", "45", r"[0-9]{1,2}(\.[0-9])?"))
+    if not KILL_SETTLE + REAPER_RESERVE + STATUS_RESERVE <= budget <= SHUTDOWN_DEADLINE_MAX:
+        raise WorkerError("configuration")
+    return budget
 
 
 def shutdown_graces():
+    """Return (SIGINT grace, SIGTERM grace, shutdown deadline), validated together."""
     graces = (
         grace_seconds("HEALTH_DBT_SIGINT_GRACE_SECONDS", "8"),
         grace_seconds("HEALTH_DBT_SIGTERM_GRACE_SECONDS", "4"),
     )
-    if sum(graces) > SHUTDOWN_BUDGET - SHUTDOWN_RESERVE:
+    budget = shutdown_deadline_seconds()
+    if sum(graces) + KILL_SETTLE + REAPER_RESERVE + STATUS_RESERVE > budget:
         raise WorkerError("configuration")
-    return graces
+    return (*graces, budget)
 
 
-def group_alive(pgid):
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+PR_SET_CHILD_SUBREAPER = 36
+_subreaper = None
 
 
-def stop_group(proc, graces):
-    """Escalate SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL until dbt's
-    process group has no live member, whether or not its leader already exited.
+def child_subreaper():
+    """On Linux, make this process the reaper of every orphaned dbt descendant (once).
 
-    The group id stays valid while any member lives, so it is safe to keep
-    signalling it after the leader is reaped. Returns True once the group is empty.
+    Then no dbt process can leave the worker's process tree, and a descendant's PID
+    cannot be reused until the worker itself reaps it. Returns False elsewhere or
+    if the kernel refuses; ownership then falls back to the process group.
     """
-    pgid = proc.pid
+    global _subreaper
+    if _subreaper is None:
+        _subreaper = False
+        if sys.platform.startswith("linux") and Path("/proc/self/stat").exists():
+            try:
+                import ctypes
 
-    def settle(deadline):
-        while group_alive(pgid):
-            proc.poll()  # reap the leader: a zombie leader still keeps the group alive
+                libc = ctypes.CDLL(None, use_errno=True)
+                _subreaper = libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
+            except (OSError, AttributeError):
+                _subreaper = False
+    return _subreaper
+
+
+def proc_table():
+    """pid -> (state, ppid, pgrp) for every visible process (Linux /proc)."""
+    table = {}
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            raw = Path(entry.path, "stat").read_text()
+        except OSError:
+            continue  # exited between scandir and read
+        fields = raw[raw.rindex(")") + 2:].split()
+        table[int(entry.name)] = (fields[0], int(fields[1]), int(fields[2]))
+    return table
+
+
+class OwnedTree:
+    """The dbt process tree of one build, and how to drain it.
+
+    Linux with the child subreaper: the leader is never reaped before the tree has
+    drained, so its PID, which is also the process group and session id, stays
+    allocated to this run and `killpg` cannot reach another group. Orphans come
+    back to the worker as direct children, which only the worker reaps, so their
+    PIDs are stable too. Ownership is every descendant of the worker except the
+    subtrees of children that existed before the build (none in production; the
+    worker runs one subprocess at a time). A descendant that left the group is
+    signalled only once it is a direct child: SIGKILL on its parents makes it one.
+
+    Elsewhere (macOS development, or a kernel that refused the subreaper) this is
+    best effort: the leader is reaped as soon as it exits and the numeric group id
+    is signalled until it is empty, so a reused id or a process that left the
+    group cannot be ruled out.
+    """
+
+    def __init__(self, proc, preexisting=frozenset()):
+        self.proc, self.pgid = proc, proc.pid
+        self.linux = child_subreaper()
+        self.preexisting = preexisting
+        self.status = None
+
+    @staticmethod
+    def children_before():
+        if not child_subreaper():
+            return frozenset()
+        me = os.getpid()
+        return frozenset(pid for pid, (_, ppid, _) in proc_table().items() if ppid == me)
+
+    def exited(self):
+        """True once the leader exited. On Linux the leader stays unreaped."""
+        if not self.linux:
+            return self.proc.poll() is not None
+        if self.status is None:
+            info = os.waitid(os.P_PID, self.pgid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if info is not None and info.si_pid:
+                self.status = info.si_status if info.si_code == os.CLD_EXITED else -info.si_status
+        return self.status is not None
+
+    def returncode(self):
+        return self.status if self.linux else self.proc.returncode
+
+    def _owned(self):
+        table, me = proc_table(), os.getpid()
+        children = {}
+        for pid, (_, ppid, _) in table.items():
+            children.setdefault(ppid, []).append(pid)
+        owned, todo = {}, [p for p in children.get(me, []) if p not in self.preexisting]
+        while todo:
+            pid = todo.pop()
+            owned[pid] = table[pid]
+            todo.extend(children.get(pid, []))
+        return owned
+
+    def live(self):
+        """Whether any owned process other than a zombie is left; reaps owned zombies."""
+        if not self.linux:
+            self.proc.poll()  # a zombie leader would keep the group alive
+            try:
+                os.killpg(self.pgid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            return True
+        me, alive = os.getpid(), False
+        for pid, (state, ppid, _) in self._owned().items():
+            if state in "ZX":
+                if ppid == me and pid != self.pgid:
+                    with contextlib.suppress(ChildProcessError):
+                        os.waitpid(pid, os.WNOHANG)
+            else:
+                alive = True
+        return alive
+
+    def signal(self, sig):
+        if not self.linux:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.pgid, sig)
+            return
+        # Safe: the leader is unreaped, so this group id is still this run's.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.pgid, sig)
+        me = os.getpid()
+        for pid, (state, ppid, pgrp) in self._owned().items():
+            if ppid == me and pgrp != self.pgid and state not in "ZX":
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, sig)  # an unreaped direct child: its PID is ours
+
+    def settle(self, deadline):
+        while self.live():
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.05)
         return True
 
-    for sig, grace in zip((signal.SIGINT, signal.SIGTERM), graces):
-        if not group_alive(pgid):
-            return True
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(pgid, sig)
-        if settle(time.monotonic() + grace):
-            return True
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(pgid, signal.SIGKILL)
-    return settle(time.monotonic() + 2.0)
+    def stop(self, graces, deadline):
+        """SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL until nothing owned is
+        alive, whether or not the leader already exited. True once drained."""
+        for sig, grace in zip((signal.SIGINT, signal.SIGTERM), graces):
+            if not self.live():
+                return True
+            self.signal(sig)
+            if self.settle(min(time.monotonic() + grace, deadline - KILL_SETTLE)):
+                return True
+        self.signal(signal.SIGKILL)
+        return self.settle(min(time.monotonic() + KILL_SETTLE, deadline))
+
+    def finish(self):
+        """Reap the leader and owned zombies; never blocks on a live process."""
+        self.proc.poll()
+        if self.linux:
+            self.live()
 
 
 BACKENDS = """from pg_stat_activity where application_name=%s and datname=current_database()
     and usename=current_user and pid<>pg_backend_pid()"""
 
 
-def reap_backends(config, application, patience=5.0):
-    """Cancel, then terminate, this run's backends. Return how many remain (None if unknown)."""
+def reap_backends(config, application, deadline):
+    """Cancel, then terminate, this run's backends until `deadline` (monotonic).
+
+    Returns how many remain, or None if that is unknown. Connecting, every query and
+    a dead network are all bounded by the deadline: connect_timeout and the server
+    statement_timeout come from the remaining time, and TCP keepalives plus
+    tcp_user_timeout stop the client from waiting on a broken transport.
+    """
+    remaining = deadline - time.monotonic()
+    if remaining < 3:  # libpq's shortest connect_timeout (2 s) plus one query
+        return None
+    # Roughly a third each for connecting, the cancel/terminate rounds and the final count.
+    query = min(3.0, max(0.5, remaining / 3))
+    query_ms = int(query * 1000)
     try:
         conn = psycopg2.connect(
             **config,
-            connect_timeout=5,
+            connect_timeout=max(2, int(min(5, remaining / 3))),
             application_name="health-dbt-reaper",
-            options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=3s",
+            options=f"-c search_path=pg_catalog -c lock_timeout={query_ms}ms -c statement_timeout={query_ms}",
+            keepalives=1,
+            keepalives_idle=1,
+            keepalives_interval=1,
+            keepalives_count=1,
+            tcp_user_timeout=query_ms,
         )
-    except psycopg2.Error:
+    except Exception:
         return None
     try:
         conn.autocommit = True
-        deadline = time.monotonic() + patience
         action = "pg_cancel_backend"
         with conn.cursor() as cur:
             while True:
                 cur.execute(f"select pid, {action}(pid) {BACKENDS}", (application,))
                 if not cur.fetchall():
                     return 0
-                if time.monotonic() >= deadline:
+                # Leave room for the final count, which is itself bounded by statement_timeout.
+                if time.monotonic() >= deadline - query - 0.2:
                     cur.execute(f"select count(*) {BACKENDS}", (application,))
                     return cur.fetchone()[0]
                 action = "pg_terminate_backend"
                 time.sleep(0.2)
-    except psycopg2.Error:
+    except Exception:
         return None
     finally:
-        conn.close()
+        with contextlib.suppress(Exception):
+            conn.close()
+
+
+def cleanup(tree, config, application, graces, budget):
+    """Drain the owned tree, then always reap this run's backends, within one deadline.
+
+    Raises WorkerError(SURVIVED) unless both are verified clean: a signalling error
+    counts as unverified, as does a reaper that cannot tell. The error carries the
+    deadline (for the status write) and the diagnostic fields.
+    """
+    deadline = time.monotonic() + budget
+    clean, signalling = False, None
+    try:
+        clean = tree.stop(graces, deadline - REAPER_RESERVE - STATUS_RESERVE)
+    except Exception as error:
+        signalling = type(error).__name__
+    finally:
+        remaining = reap_backends(config, application, deadline - STATUS_RESERVE)
+        if not clean or remaining != 0:
+            error = WorkerError(SURVIVED)
+            error.deadline = deadline
+            error.detail = {"processes_drained": clean, "backends_left": remaining}
+            if signalling:
+                error.detail["signalling_error"] = signalling
+            raise error
 
 
 class Debounce:
@@ -215,7 +389,7 @@ class Debounce:
 
 
 def idle_poll_seconds():
-    return float(setting("HEALTH_DBT_IDLE_POLL_SECONDS", "10", r"[1-9][0-9]{0,2}"))
+    return float(setting("HEALTH_DBT_IDLE_POLL_SECONDS", "5", r"[1-9][0-9]{0,2}"))
 
 
 def next_delay(result, failures, debounce, idle):
@@ -590,7 +764,7 @@ def dbt_profile(config, schema):
 
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
-    graces = shutdown_graces()  # a bad setting must fail before dbt starts
+    *graces, budget = shutdown_graces()  # a bad setting must fail before dbt starts
     # Only run-invariant values go into --vars: dbt discards its partial-parse
     # state whenever they change. Per-run dates and the lease attempt travel in
     # the environment and are read by the macros only while executing.
@@ -631,6 +805,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
         )
         if cache:
             cache.restore(path / "target")
+        preexisting = OwnedTree.children_before()
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -653,27 +828,30 @@ def build(config, schema, dates, attempt, target="aggregates"):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        tree = OwnedTree(proc, preexisting)
+        accepted = False
         try:
             deadline = time.monotonic() + 1800
-            while proc.poll() is None:
+            while not tree.exited():
                 if STOP.wait(0.25) or time.monotonic() >= deadline:
                     raise WorkerError("build_interrupted")
-            if proc.returncode:
+            if tree.returncode():
                 raise WorkerError("dbt_build")
+            # Even a successful leader may leave a child holding the tenant credential.
+            # The receipt is accepted only once the whole tree has drained.
+            if not tree.settle(time.monotonic() + DRAIN_SETTLE):
+                raise WorkerError("dbt_build")
+            accepted = True
         finally:
-            if proc.poll() is None or proc.returncode:
-                # The leader may be gone while a child still holds credentials, and
-                # a killed client does not stop a backend that is mid-query. Clean
-                # the process group first, then always attempt the database cleanup.
-                clean = False
-                try:
-                    clean = stop_group(proc, graces)
-                finally:
-                    remaining = reap_backends(config, application)
-                if not clean or remaining != 0:
-                    # Unknown (None) counts as a survivor. This replaces the in-flight
-                    # failure category only; nothing is published on this path.
-                    raise WorkerError(SURVIVED)
+            try:
+                if not accepted:
+                    # Interrupted, failed, or a lingering child: drain the tree, then
+                    # always attempt the database cleanup (a killed client does not stop
+                    # a backend that is mid-query). An unverified cleanup replaces the
+                    # in-flight category with SURVIVED; nothing is published on this path.
+                    cleanup(tree, config, application, graces, budget)
+            finally:
+                tree.finish()
         results = json.loads((path / "target/run_results.json").read_text())["results"]
         models = {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"}
         if target == "native_catalog":
@@ -882,12 +1060,26 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         return result
     except Exception as error:
         category = str(error) if isinstance(error, WorkerError) else "database_error"
+        timeout_ms = None
         if category == SURVIVED:
-            # Even during shutdown: stop the canceller so the status write can land.
+            # The diagnostic goes out first: the status write below is best effort and
+            # Compose may kill the worker while it waits.
+            print(json.dumps({"event": SURVIVED, **getattr(error, "detail", {})}), flush=True)
+            # Even during shutdown: stop the canceller so the status write can land,
+            # but only within what is left of the shutdown deadline.
             active_connection = None
-        if authorized and (category == SURVIVED or not STOP.is_set()) and not conn.closed:
+            left = getattr(error, "deadline", time.monotonic() + STATUS_RESERVE) - time.monotonic()
+            timeout_ms = int(min(STATUS_RESERVE, left) * 1000)
+        if (
+            authorized
+            and (category == SURVIVED or not STOP.is_set())
+            and not conn.closed
+            and (timeout_ms is None or timeout_ms >= 200)
+        ):
             try:
                 with conn, conn.cursor() as cur:
+                    if timeout_ms is not None:
+                        cur.execute("select set_config('statement_timeout', %s, true)", (f"{timeout_ms}ms",))
                     cur.execute(
                         "update hdbt_state set heartbeat_at=now(),last_status=%s where singleton and shadow_enabled",
                         (category,),
@@ -915,6 +1107,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: STOP.set())
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
     threading.Thread(target=cancel_on_shutdown, args=(read_fd,), daemon=True).start()
+    child_subreaper()  # Linux: every dbt descendant stays the worker's until reaped
     failures = 0
     decisions = DecisionReplay()
     try:
