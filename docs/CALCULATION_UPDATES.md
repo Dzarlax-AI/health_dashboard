@@ -258,36 +258,56 @@ a formula is enabled for users.
 before any switch is attempted. It never writes: the session is opened with
 `default_transaction_read_only=on` (refused if the server does not confirm it),
 and each report is one `REPEATABLE READ` `BEGIN READ ONLY` snapshot that is only
-rolled back. It reuses the production audit (`AuditSleepRolloutPreparation`
-internals, `loadPreparedSleepGoProjection`), so predicates cannot diverge.
+rolled back. It reuses the production audit, projection loader and gate
+predicates (`SleepRolloutAudit.RevisionBoundServable` /
+`LegacyPreparationComplete`, which the switch also calls) and the writer's flag
+and path selection (`SleepRolloutFlags.ActivationPath`).
 
 ```bash
 export SLEEP_ELIGIBILITY_DATABASE_URL=postgres://...   # preferred over --dsn (ps shows argv)
 sleep_rollout_eligibility --schema health_mariia          # one tenant, text
 sleep_rollout_eligibility --all --json                    # every active tenant in health_registry.users
+sleep_rollout_eligibility --schema health --assume-flags V2,GO_PROJECTION,SERVE --evidence
 ```
 
-Use an admin login for `--all`; a restricted tenant login works for `--schema`.
-Flags: `--list-limit N` (latest N dates per list, default 31), `--as-of RFC3339`.
-Exit status is 1 when any tenant could not be reported.
+Use an admin login for `--all`; a restricted tenant login works for
+`--schema`. Exit status is 1 when any tenant could not be reported.
 
-Per tenant it prints the rollout mode (`off`/`prepare`/`serve`/`unset`), the
-publication, the `sleep_go_projection` setting, the preparation window, the
-process flags as seen by the report process (production flags live in the
-server's compose environment and must be checked separately),
-`sleep_duration_comparison_enabled`, date lists (verified, unowned,
-retained-unknown, pending, missing-result, mismatched), unfinished work, and the
-decision:
+Two verdicts per tenant:
 
-- **legacy-switch**: no projection configured; audit from the preparation window
-  start to the tenant's today has every date matched, no unowned dates, no
-  unfinished candidate packets or mixed batches, no pending ingest or legacy
-  dirty dates, and no revision-bound selections.
-- **revision-bound**: projection loaded (window at most 14 dates, 1-16 sources)
-  and the revision-bound audit has `ProjectionReady` and at least one verified
-  projection date.
-- **none**: with every failing reason. "No eligible tenant" is a valid result.
+- **data readiness**: `legacy-switch`, `revision-bound` or `none` with every
+  failing reason.
+  - legacy-switch: no projection configured; the audit from the preparation
+    window start to the tenant's today has every date matched, no unowned dates,
+    no unfinished candidate packets (early observations included) or mixed
+    batches, no pending ingest or legacy dirty dates, no revision-bound selections.
+  - revision-bound: projection loaded (at most 14 dates, 1-16 sources) and the
+    audit is `ProjectionReady` with at least one verified date.
+- **switch eligibility**: `eligible` only when the writer, run with the flags
+  given by `--assume-flags V2,GO_PROJECTION,SERVE`, would take that same path.
+  Without `--assume-flags` it is `unverified_flags` and lists the required flags
+  (the report process usually does not see the server environment); wrong
+  flags give `blocked`. `--as-of` marks the report `simulation` and never
+  yields `eligible`, since the live tenant date decides the legacy gate.
 
-Only dates, counts, modes and reasons are printed. The legacy audit computes
-the same evidence fingerprint as the switch, which scans tuple versions of the
-input tables, so it can take minutes on a large tenant.
+`--all` carries `health_registry.users.tenant_id` and compares it with each
+schema's identity marker; a mismatch is an error for that tenant and no audit
+runs. Active rows with `db_isolation_ready=false` or a registry contract that
+differs from the build are listed as reasons. The live tenant-local date is
+computed per tenant when it is audited, with the same timezone resolution as the
+switch: the tenant `timezone` setting, else `REPORT_TZ`, so run the report with
+the server's `REPORT_TZ`.
+
+Cost: by default no tuple-version fingerprint is computed and known blockers
+short-circuit the per-day legacy audit (`--full-audit` forces it). `--evidence`
+computes the exact fingerprint `SwitchSleepRollout` compares, which scans all
+input tables, under `--evidence-timeout` (statement and lock timeout); a timeout
+marks the report `incomplete`. The revision-bound evidence is always printed
+because it is cheap.
+
+Output carries only strictly parsed dates, counts, normalized modes (unknown
+values print as `unknown`), fixed-text reasons, hex evidence and SQLSTATE or
+category error text. Date lists are deduplicated, counted, then truncated to the
+latest `--list-limit`. "pending" follows the path's own semantics (legacy:
+all unfinished packets plus dirty dates; revision-bound: packets touching the
+window); the tenant-wide backlog is listed separately.

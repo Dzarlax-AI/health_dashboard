@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -102,7 +104,7 @@ func (f *eligibilityFixture) ownedDay(offset int, withResult bool) {
 
 func (f *eligibilityFixture) eligibility() SleepRolloutEligibility {
 	f.t.Helper()
-	got, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{Now: f.now, ListLimit: 10})
+	got, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{ListLimit: 10})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -111,14 +113,14 @@ func (f *eligibilityFixture) eligibility() SleepRolloutEligibility {
 
 func (f *eligibilityFixture) expect(got SleepRolloutEligibility, path, reasonPart string) {
 	f.t.Helper()
-	if got.Decision.Path != path {
-		f.t.Fatalf("path=%s reasons=%v notes=%v want %s", got.Decision.Path, got.Decision.Reasons, got.Decision.Notes, path)
+	if got.DataReadiness.Path != path {
+		f.t.Fatalf("path=%s reasons=%v notes=%v want %s", got.DataReadiness.Path, got.DataReadiness.Reasons, got.DataReadiness.Notes, path)
 	}
-	if reasonPart != "" && !slices.ContainsFunc(got.Decision.Reasons, func(r string) bool { return strings.Contains(r, reasonPart) }) {
-		f.t.Fatalf("reasons %v lack %q", got.Decision.Reasons, reasonPart)
+	if reasonPart != "" && !slices.ContainsFunc(got.DataReadiness.Reasons, func(r string) bool { return strings.Contains(r, reasonPart) }) {
+		f.t.Fatalf("reasons %v lack %q", got.DataReadiness.Reasons, reasonPart)
 	}
-	if path != SleepRolloutPathNone && len(got.Decision.Reasons) != 0 {
-		f.t.Fatalf("eligible path has reasons: %v", got.Decision.Reasons)
+	if path != SleepRolloutPathNone && len(got.DataReadiness.Reasons) != 0 {
+		f.t.Fatalf("eligible path has reasons: %v", got.DataReadiness.Reasons)
 	}
 }
 
@@ -214,7 +216,7 @@ func TestSleepEligibilityLegacySwitchEligible(t *testing.T) {
 	f.legacy(-2, -2)
 	got := f.eligibility()
 	f.expect(got, SleepRolloutPathLegacySwitch, "")
-	if got.Audit.Kind != "legacy" || got.Audit.MatchedDates != 3 || got.Dates.Verified.Count != 3 || got.Audit.Evidence == "" {
+	if got.Audit.Kind != "legacy" || got.Audit.MatchedDates != 3 || got.Dates.Verified.Count != 3 {
 		t.Fatalf("unexpected audit: %+v", got.Audit)
 	}
 }
@@ -236,8 +238,8 @@ func TestSleepEligibilityLegacyNoneUnfinishedCandidate(t *testing.T) {
 		VALUES('watch','c1',1,$1::text::date,'\x00','{"id":"c1"}','null')`, f.day(0))
 	got := f.eligibility()
 	f.expect(got, SleepRolloutPathNone, "unfinished candidate")
-	if got.Unfinished.PendingPackets != 1 || got.Dates.Pending.Count == 0 {
-		t.Fatalf("unfinished: %+v pending=%+v", got.Unfinished, got.Dates.Pending)
+	if got.TenantBacklog.PendingCandidatePackets.Count != 1 || got.Dates.Pending.Count == 0 {
+		t.Fatalf("backlog: %+v pending=%+v", got.TenantBacklog, got.Dates.Pending)
 	}
 }
 
@@ -304,6 +306,297 @@ func TestSleepEligibilityRefusesInvalidSchemaName(t *testing.T) {
 		}
 		if _, err := OpenSleepRolloutReportDB(context.Background(), dsn, schema); err == nil {
 			t.Fatalf("accepted schema %q", schema)
+		}
+	}
+}
+
+func (f *eligibilityFixture) eligibilityWith(opts SleepRolloutEligibilityOptions) SleepRolloutEligibility {
+	f.t.Helper()
+	if opts.ListLimit == 0 {
+		opts.ListLimit = 10
+	}
+	got, err := f.report.SleepRolloutEligibility(context.Background(), opts)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return got
+}
+
+func allFlags() *SleepRolloutFlags {
+	return &SleepRolloutFlags{SleepV2: true, GoProjection: true, Serve: true}
+}
+
+func (f *eligibilityFixture) readyRevisionBound() {
+	f.projection(-2, 0, "watch")
+	for offset := -2; offset <= 0; offset++ {
+		f.ownedDay(offset, true)
+	}
+}
+
+func TestSleepEligibilitySwitchEligibilityUsesWriterPathSelection(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	// Without assumed flags the data decision stands but the switch is unverified.
+	got := f.eligibility()
+	if got.DataReadiness.Path != SleepRolloutPathRevisionBound || got.SwitchEligibility.Status != SleepSwitchUnverifiedFlags ||
+		len(got.SwitchEligibility.RequiredFlags) != 3 {
+		t.Fatalf("default: %+v %+v", got.DataReadiness, got.SwitchEligibility)
+	}
+	for _, tc := range []struct {
+		name   string
+		flags  SleepRolloutFlags
+		status string
+	}{
+		{"all flags", SleepRolloutFlags{true, true, true}, SleepSwitchEligible},
+		{"serve off", SleepRolloutFlags{true, true, false}, SleepSwitchBlocked},
+		{"v2 off", SleepRolloutFlags{false, true, true}, SleepSwitchBlocked},
+		{"projection flag off takes legacy path", SleepRolloutFlags{true, false, true}, SleepSwitchBlocked},
+	} {
+		flags := tc.flags
+		got := f.eligibilityWith(SleepRolloutEligibilityOptions{Now: time.Time{}, AssumeFlags: &flags})
+		if got.SwitchEligibility.Status != tc.status {
+			t.Fatalf("%s: %+v", tc.name, got.SwitchEligibility)
+		}
+		// The report's path agrees with the writer function it reuses.
+		want := flags.ActivationPath(true)
+		if tc.status == SleepSwitchEligible && want != SleepRolloutPathRevisionBound {
+			t.Fatalf("%s: writer path %q", tc.name, want)
+		}
+	}
+}
+
+func TestSleepEligibilitySimulationNeverDecidesSwitch(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{Now: f.now.AddDate(0, 0, -1), AssumeFlags: allFlags()})
+	if !got.Simulation || got.SwitchEligibility.Status != SleepSwitchSimulation {
+		t.Fatalf("%+v", got.SwitchEligibility)
+	}
+	if live := f.eligibility(); live.Simulation {
+		t.Fatal("live report labelled simulation")
+	}
+}
+
+func TestSleepEligibilityLegacySwitchEligibleWithAssumedFlags(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if got.SwitchEligibility.Status != SleepSwitchEligible || got.SwitchEligibility.Path != SleepRolloutPathLegacySwitch {
+		t.Fatalf("%+v", got.SwitchEligibility)
+	}
+	if got.Audit.Evidence != "" {
+		t.Fatal("evidence must be opt-in")
+	}
+	if !strings.Contains(strings.Join(got.SwitchEligibility.Reasons, " "), "--evidence") {
+		t.Fatalf("expected an evidence hint: %+v", got.SwitchEligibility)
+	}
+}
+
+func TestSleepEligibilityKnownBlockersShortCircuitTheAudit(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	f.exec(`INSERT INTO sleep_rollout_packets(source_id,candidate_id,revision,wake_date,raw_payload,candidate,legacy_payload)
+		VALUES('watch','c1',1,$1::text::date,'\x00','{"id":"c1"}','null')`, f.day(0))
+	got := f.eligibility()
+	if got.Audit != nil || got.AuditSkipped == "" || got.DataReadiness.Path != SleepRolloutPathNone {
+		t.Fatalf("expected a skipped audit: %+v", got)
+	}
+	full := f.eligibilityWith(SleepRolloutEligibilityOptions{FullAudit: true})
+	if full.Audit == nil || full.Audit.Evidence != "" {
+		t.Fatalf("full audit should run without evidence: %+v", full.Audit)
+	}
+}
+
+func TestSleepEligibilityEvidenceMatchesTheSwitchAndRejectsChange(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if got.SwitchEligibility.Status != SleepSwitchEligible || got.Audit.Evidence == "" {
+		t.Fatalf("%+v", got)
+	}
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	// Evidence changes after the report: the real switch rejects it.
+	f.setting("elig_unrelated", "changed")
+	if _, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, got.Audit.From, got.Audit.Through, got.Audit.Evidence, true); !errors.Is(err, ErrSleepRolloutEvidenceChanged) {
+		t.Fatalf("stale evidence must be rejected, got %v", err)
+	}
+	fresh := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true})
+	if fresh.Audit.Evidence == got.Audit.Evidence {
+		t.Fatal("evidence did not change")
+	}
+	publication, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, fresh.Audit.From, fresh.Audit.Through, fresh.Audit.Evidence, true)
+	if err != nil || !publication.Active || publication.Projection != nil {
+		t.Fatalf("reported hash must be accepted by the switch: %+v %v", publication, err)
+	}
+}
+
+func TestSleepEligibilityRevisionBoundParityWithTheSwitch(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: allFlags()})
+	if got.SwitchEligibility.Status != SleepSwitchEligible || got.Audit.Evidence == "" {
+		t.Fatalf("%+v", got)
+	}
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	f.exec(`UPDATE sleep_rollout_results SET generation=generation+1 WHERE day=$1::text::date`, f.day(0))
+	if _, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, got.Audit.From, got.Audit.Through, got.Audit.Evidence, true); !errors.Is(err, ErrSleepRolloutEvidenceChanged) {
+		t.Fatalf("stale evidence must be rejected, got %v", err)
+	}
+	fresh := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: allFlags()})
+	publication, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, fresh.Audit.From, fresh.Audit.Through, fresh.Audit.Evidence, true)
+	if err != nil || !publication.Active || publication.Projection == nil {
+		t.Fatalf("reported hash must be accepted by the switch: %+v %v", publication, err)
+	}
+}
+
+func TestSleepEligibilityNoDataReadinessMeansTheSwitchRejects(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.projection(-2, 0, "watch") // nothing owned
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: allFlags()})
+	if got.SwitchEligibility.Status != SleepSwitchBlocked {
+		t.Fatalf("%+v", got.SwitchEligibility)
+	}
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	if _, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, got.Audit.From, got.Audit.Through, got.Audit.Evidence, true); err == nil {
+		t.Fatal("the switch accepted data the report called not ready")
+	}
+}
+
+func TestSleepEligibilityRegistryIdentityMismatchIsAnError(t *testing.T) {
+	f := newEligibilityFixture(t)
+	registry := &RegistryTenant{Profile: "p", Schema: f.schema, TenantID: uuid.New(), IsolationReady: true,
+		ContractVersion: SchemaContractVersion, ContractChecksum: SchemaContractChecksum()}
+	_, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{Registry: registry})
+	if !errors.Is(err, ErrSleepRolloutTenantMismatch) {
+		t.Fatalf("a valid marker of another tenant must be rejected: %v", err)
+	}
+	registry.TenantID = uuid.Nil
+	if _, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{Registry: registry}); !errors.Is(err, ErrSleepRolloutTenantMismatch) {
+		t.Fatalf("a registry row without a tenant id must be rejected: %v", err)
+	}
+	registry.TenantID = f.tenant
+	f.setting(SleepRolloutModeSetting, "off")
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{Registry: registry})
+	if len(got.DataReadiness.Reasons) == 0 || got.DataReadiness.Path != SleepRolloutPathNone {
+		t.Fatalf("%+v", got.DataReadiness)
+	}
+	registry.IsolationReady = false
+	got = f.eligibilityWith(SleepRolloutEligibilityOptions{Registry: registry})
+	if !strings.Contains(strings.Join(got.DataReadiness.Reasons, " "), "db_isolation_ready") {
+		t.Fatalf("unready isolation must be surfaced: %+v", got.DataReadiness)
+	}
+}
+
+func TestSleepEligibilityPendingDatesAreDeduplicatedBeforeTruncation(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	dirty := map[string]uint64{}
+	for i := 1; i <= 40; i++ {
+		dirty[f.now.AddDate(0, 0, -i-10).Format(time.DateOnly)] = 1
+	}
+	// A packet date that is also dirty must be counted once.
+	overlap := f.now.AddDate(0, 0, -11).Format(time.DateOnly)
+	f.exec(`INSERT INTO sleep_rollout_packets(source_id,candidate_id,revision,wake_date,raw_payload,candidate,legacy_payload)
+		VALUES('watch','c1',1,$1::text::date,'\x00','{"id":"c1"}','null')`, overlap)
+	// An observation-only packet is a separate tenant-wide backlog but still blocks.
+	f.exec(`INSERT INTO sleep_rollout_packets(source_id,candidate_id,revision,wake_date,raw_payload,candidate,legacy_payload)
+		VALUES('watch','o1',1,$1::text::date,'\x00','{"observation":{}}','null')`, f.day(-1))
+	state, err := encodeCacheMaintenanceState(CacheMaintenanceState{Version: cacheMaintenanceJournalVersion, Generation: 1, Dirty: dirty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.setting(cacheMaintenanceSettingKey, state)
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{ListLimit: 31})
+	if got.Dates.Pending.Count != 41 || !got.Dates.Pending.Truncated || len(got.Dates.Pending.Dates) != 31 {
+		t.Fatalf("pending: %+v", got.Dates.Pending)
+	}
+	if got.TenantBacklog.PendingObservationPackets.Count != 1 || got.TenantBacklog.PendingCandidatePackets.Count != 1 {
+		t.Fatalf("backlog: %+v", got.TenantBacklog)
+	}
+	if !strings.Contains(strings.Join(got.DataReadiness.Reasons, " "), "early observations") {
+		t.Fatalf("an observation-only packet must block legacy: %v", got.DataReadiness.Reasons)
+	}
+}
+
+func TestSleepEligibilityRevisionBoundPendingUsesWindowSemantics(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	inside := f.day(-1)
+	f.exec(`INSERT INTO sleep_rollout_packets(source_id,candidate_id,revision,wake_date,raw_payload,candidate,legacy_payload)
+		VALUES('watch','in',1,$1::text::date,'\x00','{}','null')`, inside)
+	f.exec(`INSERT INTO sleep_rollout_packets(source_id,candidate_id,revision,wake_date,raw_payload,candidate,legacy_payload)
+		VALUES('watch','far',1,'2020-01-01','\x00','{}','null')`)
+	got := f.eligibility()
+	if got.Dates.Pending.Count != 1 || got.Dates.Pending.Dates[0] != inside {
+		t.Fatalf("only window-touching packets are path-pending: %+v", got.Dates.Pending)
+	}
+	if got.TenantBacklog.PendingCandidatePackets.Count != 2 {
+		t.Fatalf("tenant backlog should list both: %+v", got.TenantBacklog)
+	}
+}
+
+func TestSleepEligibilityEvidenceTimeoutMarksReportIncomplete(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	f.exec(`INSERT INTO health_records(payload) VALUES ('{}')`)
+	f.exec(`INSERT INTO metric_points(health_record_id,metric_name,date,qty,source)
+		SELECT (SELECT max(id) FROM health_records),'m',(date '2020-01-01'+(i%3000))::text||' '||lpad((i/3000)::text,6,'0'),1,'s'||i
+		FROM generate_series(1,300000) i`)
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, EvidenceTimeout: time.Millisecond,
+		AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if got.Incomplete == "" || got.Audit == nil || got.Audit.Evidence != "" || got.SwitchEligibility.Status != SleepSwitchIncomplete {
+		t.Fatalf("timeout must leave an incomplete report: %+v %+v", got.Incomplete, got.SwitchEligibility)
+	}
+	if got.Audit.ExpectedDates != 3 {
+		t.Fatalf("the audit survives the evidence timeout: %+v", got.Audit)
+	}
+}
+
+const sentinel = "SECRETSENTINEL"
+
+func TestSleepEligibilityOutputNeverEchoesStoredText(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, sentinel+"mode")
+	f.setting(sleepRolloutPreparationWindowSetting, `{"from":"`+sentinel+`","through":"`+sentinel+`"}`)
+	f.setting(SleepGoProjectionSetting, `{"from":"`+sentinel+`","through":"`+sentinel+`","sources":["`+sentinel+`"]}`)
+	f.setting(cacheMaintenanceSettingKey, `{"version":1,"`+sentinel+`":1}`)
+	f.setting(sleepRolloutPublicationSetting, `{"active":false,"from":"`+sentinel+`","through":"x"}`)
+	check := func(label string, got SleepRolloutEligibility) {
+		raw, err := json.Marshal(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), sentinel) {
+			t.Fatalf("%s leaked stored text: %s", label, raw)
+		}
+	}
+	got := f.eligibility()
+	if got.Mode != "unknown" {
+		t.Fatalf("mode %q", got.Mode)
+	}
+	check("unknown mode", got)
+	f.setting(SleepRolloutModeSetting, "prepare")
+	got = f.eligibility()
+	check("prepare, malformed window", got)
+	f.setting(sleepRolloutPublicationSetting, `{"active":false}`)
+	f.exec(`DELETE FROM settings WHERE key=$1`, SleepGoProjectionSetting)
+	got, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{FullAudit: true})
+	if err == nil {
+		check("legacy with a malformed journal", got)
+	} else if strings.Contains(SafeSleepRolloutReportError(err), sentinel) {
+		t.Fatal("error text leaked stored content")
+	}
+	for _, err := range []error{errors.New(sentinel), fmt.Errorf("wrap: %w", errors.New(sentinel))} {
+		if strings.Contains(SafeSleepRolloutReportError(err), sentinel) {
+			t.Fatal("unknown errors must be reduced to a category")
 		}
 	}
 }

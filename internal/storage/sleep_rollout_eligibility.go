@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"time"
@@ -19,19 +18,32 @@ import (
 // This file backs the read-only sleep rollout eligibility report. It never
 // writes: the pool is forced read-only at the session level and every report
 // runs inside BEGIN READ ONLY that is only ever rolled back. It reuses the
-// production audit and loaders; the only logic it adds is composing their
-// results into a path decision.
-
-// DefaultSleepRolloutEligibilityListLimit bounds each printed date list.
-const DefaultSleepRolloutEligibilityListLimit = 31
+// production audit, loaders and gate predicates; it only composes their results.
+//
+// Output hygiene: only strictly parsed dates, counts, normalized modes,
+// fixed-text reasons, hex evidence and SQLSTATE/category error text are emitted.
 
 const (
+	DefaultSleepRolloutEligibilityListLimit = 31
+	DefaultSleepRolloutEvidenceTimeout      = 120 * time.Second
+
 	SleepRolloutPathLegacySwitch  = "legacy-switch"
 	SleepRolloutPathRevisionBound = "revision-bound"
 	SleepRolloutPathNone          = "none"
+
+	SleepSwitchEligible        = "eligible"
+	SleepSwitchUnverifiedFlags = "unverified_flags"
+	SleepSwitchBlocked         = "blocked"
+	SleepSwitchIncomplete      = "incomplete"
+	SleepSwitchSimulation      = "simulation"
 )
 
-// SleepRolloutEligibilityDates is a bounded list: the most recent dates, ascending.
+// ErrSleepRolloutTenantMismatch means a schema's identity marker is not the
+// tenant the registry lists for it.
+var ErrSleepRolloutTenantMismatch = errors.New("tenant identity does not match the registry")
+
+// SleepRolloutEligibilityDates is a deduplicated list: Count is the full
+// number, Dates the most recent N ascending.
 type SleepRolloutEligibilityDates struct {
 	Count     int      `json:"count"`
 	Dates     []string `json:"dates"`
@@ -58,27 +70,30 @@ type SleepRolloutEligibilityPublication struct {
 	Problem       string `json:"problem,omitempty"`
 }
 
+type SleepRolloutEligibilityWindow struct {
+	From    string `json:"from"`
+	Through string `json:"through"`
+}
+
 type SleepRolloutEligibilityFlags struct {
-	SleepV2Enabled        bool `json:"HEALTH_SLEEP_V2_ENABLED"`
-	GoProjectionEnabled   bool `json:"HEALTH_SLEEP_GO_PROJECTION_ENABLED"`
-	ServeEnabled          bool `json:"HEALTH_SLEEP_SERVE_ENABLED"`
-	EarlyObservations     bool `json:"HEALTH_SLEEP_EARLY_OBSERVATIONS_ENABLED"`
-	ObservedInThisProcess bool `json:"observed_in_report_process"`
+	SleepV2      bool `json:"HEALTH_SLEEP_V2_ENABLED"`
+	GoProjection bool `json:"HEALTH_SLEEP_GO_PROJECTION_ENABLED"`
+	Serve        bool `json:"HEALTH_SLEEP_SERVE_ENABLED"`
 }
 
 type SleepRolloutEligibilityDateSets struct {
 	Verified        SleepRolloutEligibilityDates `json:"verified"`
 	Unowned         SleepRolloutEligibilityDates `json:"unowned"`
 	RetainedUnknown SleepRolloutEligibilityDates `json:"retained_unknown"`
-	Pending         SleepRolloutEligibilityDates `json:"pending"`
+	Pending         SleepRolloutEligibilityDates `json:"pending"` // per-path semantics
 	MissingResult   SleepRolloutEligibilityDates `json:"missing_result"`
 	Mismatched      SleepRolloutEligibilityDates `json:"mismatched"`
 }
 
-type SleepRolloutEligibilityUnfinished struct {
-	PendingPackets            int                          `json:"pending_candidate_packets"`
-	PendingObservationPackets int                          `json:"pending_observation_packets"`
-	PendingPacketDates        SleepRolloutEligibilityDates `json:"pending_candidate_packet_dates"`
+// SleepRolloutEligibilityBacklog is tenant-wide, independent of the path.
+type SleepRolloutEligibilityBacklog struct {
+	PendingCandidatePackets   SleepRolloutEligibilityDates `json:"pending_candidate_packet_dates"`
+	PendingObservationPackets SleepRolloutEligibilityDates `json:"pending_observation_packet_dates"`
 	PendingMixedBatches       int                          `json:"pending_mixed_batches"`
 	FailedMixedBatches        int                          `json:"failed_mixed_batches"`
 	PendingLegacyDates        SleepRolloutEligibilityDates `json:"pending_legacy_dates"`
@@ -86,13 +101,11 @@ type SleepRolloutEligibilityUnfinished struct {
 	RevisionBoundSelections   int                          `json:"revision_bound_selection_dates"`
 }
 
-// SleepRolloutEligibilityAudit carries the counters of the audit that decided
-// the path. Kind is "revision-bound" or "legacy".
 type SleepRolloutEligibilityAudit struct {
 	Kind                    string `json:"kind"`
 	From                    string `json:"from"`
 	Through                 string `json:"through"`
-	Evidence                string `json:"evidence"`
+	Evidence                string `json:"evidence,omitempty"`
 	ExpectedDates           int    `json:"expected_dates"`
 	MatchedDates            int    `json:"matched_dates"`
 	UnownedDates            int    `json:"unowned_dates"`
@@ -103,47 +116,56 @@ type SleepRolloutEligibilityAudit struct {
 	VerifiedProjectionDates int    `json:"verified_projection_dates"`
 }
 
-type SleepRolloutEligibilityDecision struct {
+// SleepRolloutDataReadiness says what the stored data supports, independent
+// of the process environment that will run the switch.
+type SleepRolloutDataReadiness struct {
 	Path    string   `json:"path"`
 	Reasons []string `json:"reasons"`
 	Notes   []string `json:"notes,omitempty"`
 }
 
+// SleepRolloutSwitchEligibility applies the writer's flag and path selection.
+type SleepRolloutSwitchEligibility struct {
+	Status        string                        `json:"status"`
+	Path          string                        `json:"path,omitempty"`
+	RequiredFlags []string                      `json:"required_flags,omitempty"`
+	AssumedFlags  *SleepRolloutEligibilityFlags `json:"assumed_flags,omitempty"`
+	Reasons       []string                      `json:"reasons,omitempty"`
+}
+
 type SleepRolloutEligibility struct {
 	Today                     string                             `json:"today"`
 	Timezone                  string                             `json:"timezone"`
+	Simulation                bool                               `json:"simulation"`
 	Mode                      string                             `json:"rollout_mode"`
 	Publication               SleepRolloutEligibilityPublication `json:"publication"`
 	Projection                SleepRolloutEligibilityProjection  `json:"sleep_go_projection"`
-	PreparationWindow         *sleepRolloutWindow                `json:"preparation_window,omitempty"`
+	PreparationWindow         *SleepRolloutEligibilityWindow     `json:"preparation_window,omitempty"`
 	DurationComparisonEnabled bool                               `json:"sleep_duration_comparison_enabled"`
-	ProcessFlags              SleepRolloutEligibilityFlags       `json:"process_flags"`
 	Audit                     *SleepRolloutEligibilityAudit      `json:"audit,omitempty"`
+	AuditSkipped              string                             `json:"audit_skipped,omitempty"`
+	Incomplete                string                             `json:"incomplete,omitempty"`
 	Dates                     SleepRolloutEligibilityDateSets    `json:"dates"`
-	Unfinished                SleepRolloutEligibilityUnfinished  `json:"unfinished_work"`
-	Decision                  SleepRolloutEligibilityDecision    `json:"decision"`
+	TenantBacklog             SleepRolloutEligibilityBacklog     `json:"tenant_backlog"`
+	DataReadiness             SleepRolloutDataReadiness          `json:"data_readiness"`
+	SwitchEligibility         SleepRolloutSwitchEligibility      `json:"switch_eligibility"`
 }
 
 type SleepRolloutEligibilityOptions struct {
+	// Now non-zero marks the report a simulation. Live reports take the
+	// tenant-local date from the clock at audit time.
 	Now       time.Time
 	ListLimit int
-}
-
-// RevisionBoundServable is the revision-bound serve gate used by
-// SwitchSleepRollout (sleep_rollout_publication.go, sleep_rollout_transition.go):
-// no owned date may miss a result generation, and at least one date must be
-// verified. It is a copy of the inline expression in those writers, kept here so
-// the report cannot drift silently from the report's own tests; the writers are
-// intentionally untouched.
-func (r SleepRolloutAudit) RevisionBoundServable() bool {
-	return r.ProjectionReady && r.VerifiedProjectionDates > 0
-}
-
-// LegacyPreparationComplete mirrors the legacy gate of SwitchSleepRollout over
-// the audit counters (the transaction-level gates are evaluated separately).
-func (r SleepRolloutAudit) LegacyPreparationComplete() bool {
-	return r.ExpectedDates > 0 && r.MatchedDates == r.ExpectedDates && r.UnownedDates == 0 &&
-		r.PendingMixedBatches == 0 && r.FailedMixedBatches == 0 && r.PendingCandidates == 0
+	// AssumeFlags are the flags the switch process would run with. Nil leaves
+	// switch eligibility unverified.
+	AssumeFlags *SleepRolloutFlags
+	// WithEvidence computes the legacy tuple fingerprint the switch compares.
+	WithEvidence    bool
+	EvidenceTimeout time.Duration
+	// FullAudit runs the per-day audit even when cheap blockers already decide.
+	FullAudit bool
+	// Registry carries the expected identity for --all.
+	Registry *RegistryTenant
 }
 
 // SleepRolloutReportDB is a pool that can only read.
@@ -160,7 +182,8 @@ func ValidSleepRolloutReportSchema(schema string) bool {
 
 // OpenSleepRolloutReportDB connects with default_transaction_read_only=on and
 // refuses to continue when the server does not confirm it. schema may be empty
-// (registry listing). Both an admin and a restricted tenant login work.
+// (registry listing). Both an admin and a restricted tenant login work. dsn may
+// be empty when libpq environment variables carry the connection.
 func OpenSleepRolloutReportDB(ctx context.Context, dsn, schema string) (*SleepRolloutReportDB, error) {
 	if schema != "" && !ValidSleepRolloutReportSchema(schema) {
 		return nil, errors.New("invalid schema name")
@@ -196,15 +219,21 @@ func OpenSleepRolloutReportDB(ctx context.Context, dsn, schema string) (*SleepRo
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("database connection failed: %s", SafeSleepRolloutReportError(err))
+		return nil, fmt.Errorf("database connection failed (%s)", SafeSleepRolloutReportError(err))
 	}
 	return &SleepRolloutReportDB{pool: pool}, nil
 }
 
 func (d *SleepRolloutReportDB) Close() { d.pool.Close() }
 
-// RegistryTenant is a profile and its schema from health_registry.users.
-type RegistryTenant struct{ Profile, Schema string }
+// RegistryTenant is one active health_registry.users row.
+type RegistryTenant struct {
+	Profile, Schema  string
+	TenantID         uuid.UUID // Nil when the registry has none
+	IsolationReady   bool
+	ContractVersion  int
+	ContractChecksum string
+}
 
 // ListRegistryTenants reads active profiles from the registry, read-only.
 func (d *SleepRolloutReportDB) ListRegistryTenants(ctx context.Context) ([]RegistryTenant, error) {
@@ -213,8 +242,8 @@ func (d *SleepRolloutReportDB) ListRegistryTenants(ctx context.Context) ([]Regis
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
-	rows, err := tx.Query(ctx, `SELECT username,schema_name FROM health_registry.users
-		WHERE provisioning_state='active' ORDER BY created_at ASC,schema_name ASC`)
+	rows, err := tx.Query(ctx, `SELECT username,schema_name,tenant_id,db_isolation_ready,schema_contract_version,schema_contract_checksum
+		FROM health_registry.users WHERE provisioning_state='active' ORDER BY created_at ASC,schema_name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -222,46 +251,81 @@ func (d *SleepRolloutReportDB) ListRegistryTenants(ctx context.Context) ([]Regis
 	var out []RegistryTenant
 	for rows.Next() {
 		var t RegistryTenant
-		if err := rows.Scan(&t.Profile, &t.Schema); err != nil {
+		var id *uuid.UUID
+		var version *int
+		var checksum *string
+		if err := rows.Scan(&t.Profile, &t.Schema, &id, &t.IsolationReady, &version, &checksum); err != nil {
 			return nil, err
+		}
+		if id != nil {
+			t.TenantID = *id
+		}
+		if version != nil {
+			t.ContractVersion = *version
+		}
+		if checksum != nil {
+			t.ContractChecksum = *checksum
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
-// SafeSleepRolloutReportError drops server-provided text, which may echo values.
+// SafeSleepRolloutReportError maps an error to an allowlisted category or
+// SQLSTATE. Server or stored text is never echoed.
 func SafeSleepRolloutReportError(err error) string {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
+	var contract *SchemaContractMismatchError
+	switch {
+	case errors.As(err, &pgErr):
 		return "database error SQLSTATE " + pgErr.Code
-	}
-	message := err.Error()
-	if len(message) > 200 {
-		message = message[:200]
-	}
-	return message
-}
-
-func processFlags() SleepRolloutEligibilityFlags {
-	on := func(name string) bool { return os.Getenv(name) == "1" }
-	return SleepRolloutEligibilityFlags{
-		SleepV2Enabled: on("HEALTH_SLEEP_V2_ENABLED"), GoProjectionEnabled: on("HEALTH_SLEEP_GO_PROJECTION_ENABLED"),
-		ServeEnabled: on("HEALTH_SLEEP_SERVE_ENABLED"), EarlyObservations: on("HEALTH_SLEEP_EARLY_OBSERVATIONS_ENABLED"),
-		ObservedInThisProcess: true,
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timed out"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, ErrSleepRolloutTenantMismatch):
+		return ErrSleepRolloutTenantMismatch.Error()
+	case errors.Is(err, ErrSleepRolloutDisabled):
+		return "sleep rollout is disabled"
+	case errors.As(err, &contract):
+		return "tenant schema contract mismatch"
+	default:
+		return "internal error (details withheld)"
 	}
 }
 
+func strictDate(s string) (string, bool) {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil || t.Format(time.DateOnly) != s {
+		return "", false
+	}
+	return s, true
+}
+
+func normalizeSleepRolloutMode(mode string) string {
+	switch mode {
+	case "off", "prepare", "serve":
+		return mode
+	}
+	return "unknown"
+}
+
+// boundedDates deduplicates the full set, then counts and truncates once.
 func boundedDates(dates []string, limit int) SleepRolloutEligibilityDates {
+	dates = unique(dates)
 	out := SleepRolloutEligibilityDates{Count: len(dates), Dates: []string{}}
-	dates = slices.Clone(dates)
-	slices.Sort(dates)
 	if limit > 0 && len(dates) > limit {
 		dates = dates[len(dates)-limit:]
 		out.Truncated = true
 	}
 	out.Dates = append(out.Dates, dates...)
 	return out
+}
+
+func unique(values []string) []string {
+	values = slices.Clone(values)
+	slices.Sort(values)
+	return slices.Compact(values)
 }
 
 func settingValue(ctx context.Context, tx pgx.Tx, key string) (string, bool, error) {
@@ -273,17 +337,22 @@ func settingValue(ctx context.Context, tx pgx.Tx, key string) (string, bool, err
 	return value, err == nil, err
 }
 
+type unfinishedWork struct {
+	packetDates, observationDates, dirtyDates []string
+	packets, observations                     int
+}
+
 // SleepRolloutEligibility reports which transition path, if any, the tenant
 // behind this pool is eligible for. One REPEATABLE READ read-only snapshot is
 // used throughout and is always rolled back.
 func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts SleepRolloutEligibilityOptions) (SleepRolloutEligibility, error) {
-	report := SleepRolloutEligibility{ProcessFlags: processFlags()}
-	report.Decision.Reasons = []string{}
+	var report SleepRolloutEligibility
+	report.DataReadiness.Reasons = []string{}
 	if opts.ListLimit == 0 {
 		opts.ListLimit = DefaultSleepRolloutEligibilityListLimit
 	}
-	if opts.Now.IsZero() {
-		opts.Now = time.Now()
+	if opts.EvidenceTimeout <= 0 {
+		opts.EvidenceTimeout = DefaultSleepRolloutEvidenceTimeout
 	}
 	tx, err := d.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -293,49 +362,83 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
 	loc := unit.reportTZLocation()
 	report.Timezone = loc.String()
-	report.Today = opts.Now.In(loc).Format(time.DateOnly)
-	none := func(reason string) { report.Decision.Reasons = append(report.Decision.Reasons, reason) }
+	now := time.Now()
+	if !opts.Now.IsZero() {
+		now, report.Simulation = opts.Now, true
+	}
+	report.Today = now.In(loc).Format(time.DateOnly)
+	none := func(reason string) {
+		report.DataReadiness.Reasons = append(report.DataReadiness.Reasons, reason)
+	}
 
-	// Settings.
 	mode, modePresent, err := settingValue(ctx, tx, SleepRolloutModeSetting)
 	if err != nil {
 		return report, err
 	}
 	report.Mode = "unset"
 	if modePresent {
-		report.Mode = mode
+		report.Mode = normalizeSleepRolloutMode(mode)
 	}
 	comparison, _, err := settingValue(ctx, tx, sleepComparisonSetting)
 	if err != nil {
 		return report, err
 	}
 	report.DurationComparisonEnabled = comparison == "true"
+	var windowMalformed bool
 	if raw, ok, err := settingValue(ctx, tx, sleepRolloutPreparationWindowSetting); err != nil {
 		return report, err
 	} else if ok {
 		var window sleepRolloutWindow
+		var from, through string
+		var fromOK, throughOK bool
 		if json.Unmarshal([]byte(raw), &window) == nil {
-			report.PreparationWindow = &window
+			from, fromOK = strictDate(window.From)
+			through, throughOK = strictDate(window.Through)
+		}
+		if fromOK && throughOK {
+			report.PreparationWindow = &SleepRolloutEligibilityWindow{From: from, Through: through}
+		} else {
+			windowMalformed = true
 		}
 	}
 
-	// Tenant contract and publication.
 	identity, identityErr := ReadTenantIdentityMarker(ctx, tx, "")
 	contractOK := identityErr == nil && identity.TenantID != uuid.Nil &&
 		identity.SchemaContractVersion == SchemaContractVersion && identity.SchemaContractChecksum == SchemaContractChecksum()
-	var publication *SleepRolloutPublication
-	var publicationErr error
-	publication, publicationErr = readSleepRolloutPublication(ctx, tx)
+	registryReasons := []string{}
+	if reg := opts.Registry; reg != nil {
+		if reg.TenantID == uuid.Nil {
+			return report, ErrSleepRolloutTenantMismatch
+		}
+		if identityErr == nil && identity.TenantID != reg.TenantID {
+			return report, ErrSleepRolloutTenantMismatch
+		}
+		if !reg.IsolationReady {
+			registryReasons = append(registryReasons, "registry row is active but db_isolation_ready is false")
+		}
+		if reg.ContractVersion != SchemaContractVersion || reg.ContractChecksum != SchemaContractChecksum() {
+			registryReasons = append(registryReasons, "registry schema contract does not match this build")
+		}
+	}
+
+	publication, publicationErr := readSleepRolloutPublication(ctx, tx)
 	if publicationErr != nil {
 		report.Publication.Problem = "publication unreadable or disagrees with the rollout mode"
 	}
 	if publication != nil {
-		report.Publication = SleepRolloutEligibilityPublication{Present: true, Active: publication.Active,
-			RevisionBound: publication.Projection != nil, From: publication.From, Through: publication.Through}
+		pub := SleepRolloutEligibilityPublication{Present: true, Active: publication.Active, RevisionBound: publication.Projection != nil}
+		from, fromOK := strictDate(publication.From)
+		through, throughOK := strictDate(publication.Through)
+		if fromOK && throughOK {
+			pub.From, pub.Through = from, through
+		} else {
+			pub.Problem = "publication window is malformed"
+		}
+		report.Publication = pub
 	}
 
 	// Projection: the publication's own, else the prepare-mode setting. The
-	// loader is independent of the process flags; they are reported separately.
+	// loader is independent of the process flags.
 	var projection *sleepGoProjection
 	rawProjection, projectionSet, err := settingValue(ctx, tx, SleepGoProjectionSetting)
 	if err != nil {
@@ -356,31 +459,43 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		}
 	}
 	if projection != nil {
-		report.Projection.Valid = true
-		report.Projection.From, report.Projection.Through = projection.From, projection.Through
-		report.Projection.Sources = len(projection.Sources)
-		report.Projection.Dates = inclusiveDays(projection.From, projection.Through)
+		from, fromOK := strictDate(projection.From)
+		through, throughOK := strictDate(projection.Through)
+		if fromOK && throughOK {
+			report.Projection.Valid = true
+			report.Projection.From, report.Projection.Through = from, through
+			report.Projection.Sources = len(projection.Sources)
+			report.Projection.Dates = inclusiveDays(from, through)
+		} else {
+			projection = nil
+			report.Projection.Problem = "projection window is malformed"
+		}
 	}
 	if projectionSet && mode != "prepare" && publication == nil {
-		report.Decision.Notes = append(report.Decision.Notes, "sleep_go_projection setting is ignored while the rollout mode is not prepare")
+		report.DataReadiness.Notes = append(report.DataReadiness.Notes, "sleep_go_projection setting is ignored while the rollout mode is not prepare")
 	}
 
+	var work unfinishedWork
 	if contractOK {
-		if err := collectUnfinishedSleepRolloutWork(ctx, tx, &report, opts.ListLimit); err != nil {
+		work, err = collectUnfinishedSleepRolloutWork(ctx, tx, &report, opts.ListLimit)
+		if err != nil {
 			return report, err
 		}
 	}
 
-	// Decision.
 	switch {
 	case identityErr != nil:
 		none("tenant identity marker is missing or unreadable")
 	case !contractOK:
 		none("tenant identity or schema contract does not match this build")
+	case len(registryReasons) > 0:
+		for _, r := range registryReasons {
+			none(r)
+		}
 	case publicationErr != nil:
 		none(report.Publication.Problem)
 	case !modePresent:
-		none("rollout mode is unset (no sleep_rollout_mode setting); legacy and revision-bound preparation never started")
+		none("rollout mode is unset (no sleep_rollout_mode setting); preparation never started")
 	case mode == "off":
 		none("rollout mode is off; preparation must be enabled first")
 	case mode == "serve":
@@ -394,22 +509,22 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 			return report, err
 		}
 	default:
-		if err := decideLegacy(ctx, tx, unit, &report, identity.TenantID, opts.ListLimit); err != nil {
+		if err := decideLegacy(ctx, tx, &report, identity.TenantID, work, windowMalformed, opts); err != nil {
 			return report, err
 		}
 	}
-	if len(report.Decision.Reasons) == 0 {
+	if len(report.DataReadiness.Reasons) == 0 {
 		switch {
 		case report.Audit != nil && report.Audit.Kind == "revision-bound":
-			report.Decision.Path = SleepRolloutPathRevisionBound
+			report.DataReadiness.Path = SleepRolloutPathRevisionBound
 		case report.Audit != nil && report.Audit.Kind == "legacy":
-			report.Decision.Path = SleepRolloutPathLegacySwitch
+			report.DataReadiness.Path = SleepRolloutPathLegacySwitch
 		}
 	}
-	if report.Decision.Path == "" {
-		report.Decision.Path = SleepRolloutPathNone
+	if report.DataReadiness.Path == "" {
+		report.DataReadiness.Path = SleepRolloutPathNone
 	}
-	addFlagNotes(&report)
+	report.SwitchEligibility = decideSwitch(report, projection != nil, opts)
 	return report, nil
 }
 
@@ -422,100 +537,132 @@ func inclusiveDays(from, through string) int {
 	return int(last.Sub(first).Hours()/24) + 1
 }
 
-// describeSleepProjectionProblem explains a loader refusal with counts only.
+// describeSleepProjectionProblem explains a loader refusal with counts and
+// fixed text only.
 func describeSleepProjectionProblem(raw string, loadErr error) string {
 	var p sleepGoProjection
 	if json.Unmarshal([]byte(raw), &p) == nil {
-		dates := inclusiveDays(p.From, p.Through)
+		dates := 0
+		if from, ok := strictDate(p.From); ok {
+			if through, ok := strictDate(p.Through); ok {
+				dates = inclusiveDays(from, through)
+			}
+		}
 		if dates == 0 || dates > 14 || len(p.Sources) == 0 || len(p.Sources) > 16 {
 			return fmt.Sprintf("projection window or source set rejected: %d dates (allowed 1-14), %d sources (allowed 1-16)", dates, len(p.Sources))
 		}
+	} else {
+		return "projection setting is not valid JSON"
 	}
-	return "projection rejected by the loader: " + SafeSleepRolloutReportError(loadErr)
+	return "projection rejected by the loader (" + SafeSleepRolloutReportError(loadErr) + ")"
 }
 
-func addFlagNotes(report *SleepRolloutEligibility) {
-	f := report.ProcessFlags
-	var missing []string
-	need := func(name string, on bool) {
-		if !on {
-			missing = append(missing, name)
+func requiredFlags(path string) []string {
+	switch path {
+	case SleepRolloutPathLegacySwitch:
+		return []string{"HEALTH_SLEEP_V2_ENABLED", "HEALTH_SLEEP_SERVE_ENABLED"}
+	case SleepRolloutPathRevisionBound:
+		return []string{"HEALTH_SLEEP_V2_ENABLED", "HEALTH_SLEEP_GO_PROJECTION_ENABLED", "HEALTH_SLEEP_SERVE_ENABLED"}
+	}
+	return nil
+}
+
+// decideSwitch runs the writer's own flag and path selection
+// (SleepRolloutFlags.ActivationPath) against the data decision.
+func decideSwitch(report SleepRolloutEligibility, projectionConfigured bool, opts SleepRolloutEligibilityOptions) SleepRolloutSwitchEligibility {
+	out := SleepRolloutSwitchEligibility{Path: report.DataReadiness.Path}
+	data := report.DataReadiness.Path
+	switch {
+	case report.Simulation:
+		out.Status = SleepSwitchSimulation
+		out.Reasons = []string{"--as-of was used: the tenant date is simulated and no switch decision is made"}
+	case data == SleepRolloutPathNone:
+		out.Status, out.Path = SleepSwitchBlocked, ""
+		out.Reasons = []string{"data is not ready for any path"}
+	case report.Incomplete != "":
+		out.Status = SleepSwitchIncomplete
+		out.Reasons = []string{"the report is incomplete: " + report.Incomplete}
+	case opts.AssumeFlags == nil:
+		out.Status = SleepSwitchUnverifiedFlags
+		out.RequiredFlags = requiredFlags(data)
+		out.Reasons = []string{"the switch process flags were not provided; pass --assume-flags to evaluate them"}
+	default:
+		flags := *opts.AssumeFlags
+		out.AssumedFlags = &SleepRolloutEligibilityFlags{SleepV2: flags.SleepV2, GoProjection: flags.GoProjection, Serve: flags.Serve}
+		writerPath := flags.ActivationPath(projectionConfigured)
+		switch {
+		case writerPath == "":
+			out.Status = SleepSwitchBlocked
+			out.Reasons = []string{"with these flags the switch is rejected before it starts (serve switch disabled)"}
+		case writerPath != data:
+			out.Status = SleepSwitchBlocked
+			out.Reasons = []string{fmt.Sprintf("with these flags the switch takes the %s path but the data is ready for %s", writerPath, data)}
+		default:
+			out.Status = SleepSwitchEligible
 		}
 	}
-	switch report.Decision.Path {
-	case SleepRolloutPathLegacySwitch:
-		need("HEALTH_SLEEP_V2_ENABLED", f.SleepV2Enabled)
-		need("HEALTH_SLEEP_SERVE_ENABLED", f.ServeEnabled)
-	case SleepRolloutPathRevisionBound:
-		need("HEALTH_SLEEP_V2_ENABLED", f.SleepV2Enabled)
-		need("HEALTH_SLEEP_GO_PROJECTION_ENABLED", f.GoProjectionEnabled)
-		need("HEALTH_SLEEP_SERVE_ENABLED", f.ServeEnabled)
+	if out.Status == SleepSwitchEligible && data == SleepRolloutPathLegacySwitch && report.Audit != nil && report.Audit.Evidence == "" {
+		out.Reasons = append(out.Reasons, "run with --evidence to obtain the hash the legacy switch requires")
 	}
-	if len(missing) > 0 {
-		report.Decision.Notes = append(report.Decision.Notes, fmt.Sprintf(
-			"flags not set in the report process and required for this path at switch time (and in the server): %v", missing))
-	}
+	return out
 }
 
-// Same queries as the audit for the mixed-batch counters; the decision itself
-// uses the audit's own numbers.
-func collectUnfinishedSleepRolloutWork(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibility, limit int) error {
-	u := &report.Unfinished
+// collectUnfinishedSleepRolloutWork fills the tenant-wide backlog. The full
+// date sets come back for per-path use before any truncation.
+func collectUnfinishedSleepRolloutWork(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibility, limit int) (unfinishedWork, error) {
+	var work unfinishedWork
+	b := &report.TenantBacklog
 	rows, err := tx.Query(ctx, `SELECT wake_date::text,(candidate ? 'observation') FROM sleep_rollout_packets WHERE applied_at IS NULL ORDER BY sequence`)
 	if err != nil {
-		return err
+		return work, err
 	}
-	var packetDates []string
 	for rows.Next() {
 		var date string
 		var observation bool
 		if err := rows.Scan(&date, &observation); err != nil {
 			rows.Close()
-			return err
+			return work, err
 		}
 		if observation {
-			u.PendingObservationPackets++
-			continue
+			work.observations++
+			work.observationDates = append(work.observationDates, date)
+		} else {
+			work.packets++
+			work.packetDates = append(work.packetDates, date)
 		}
-		u.PendingPackets++
-		packetDates = append(packetDates, date)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return work, err
 	}
-	u.PendingPacketDates = boundedDates(unique(packetDates), limit)
+	b.PendingCandidatePackets = boundedDates(work.packetDates, limit)
+	b.PendingObservationPackets = boundedDates(work.observationDates, limit)
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sleep_rollout_batches b
-		JOIN health_records h ON h.id=b.health_record_id WHERE h.processing_status='pending'`).Scan(&u.PendingMixedBatches); err != nil {
-		return err
+		JOIN health_records h ON h.id=b.health_record_id WHERE h.processing_status='pending'`).Scan(&b.PendingMixedBatches); err != nil {
+		return work, err
 	}
-	if u.FailedMixedBatches, err = unresolvedSleepRolloutBatches(ctx, tx); err != nil {
-		return err
+	if b.FailedMixedBatches, err = unresolvedSleepRolloutBatches(ctx, tx); err != nil {
+		return work, err
 	}
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM health_records WHERE processing_status='pending'`).Scan(&u.PendingHealthRecords); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM health_records WHERE processing_status='pending'`).Scan(&b.PendingHealthRecords); err != nil {
+		return work, err
 	}
-	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sleep_rollout_daily WHERE episode_selection IS NOT NULL`).Scan(&u.RevisionBoundSelections); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM sleep_rollout_daily WHERE episode_selection IS NOT NULL`).Scan(&b.RevisionBoundSelections); err != nil {
+		return work, err
 	}
-	var dirty []string
 	if raw, ok, err := settingValue(ctx, tx, cacheMaintenanceSettingKey); err != nil {
-		return err
+		return work, err
 	} else if ok {
 		if state, err := decodeCacheMaintenanceState(raw); err == nil {
 			for date := range state.Dirty {
-				dirty = append(dirty, date)
+				if clean, ok := strictDate(date); ok {
+					work.dirtyDates = append(work.dirtyDates, clean)
+				}
 			}
 		}
 	}
-	u.PendingLegacyDates = boundedDates(dirty, limit)
-	return nil
-}
-
-func unique(values []string) []string {
-	values = slices.Clone(values)
-	slices.Sort(values)
-	return slices.Compact(values)
+	b.PendingLegacyDates = boundedDates(work.dirtyDates, limit)
+	return work, nil
 }
 
 func decideRevisionBound(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibility, tenant uuid.UUID, projection *sleepGoProjection, limit int) error {
@@ -540,45 +687,86 @@ func decideRevisionBound(ctx context.Context, tx pgx.Tx, report *SleepRolloutEli
 	}
 	report.Dates.Verified, report.Dates.Unowned = boundedDates(verified, limit), boundedDates(unowned, limit)
 	report.Dates.RetainedUnknown, report.Dates.MissingResult = boundedDates(retained, limit), boundedDates(missing, limit)
-	report.Dates.Pending = report.Unfinished.PendingPacketDates
+	// The audit's window semantics: only packets that touch the projection window.
+	report.Dates.Pending = boundedDates(audit.pendingDates, limit)
+	reasons := &report.DataReadiness.Reasons
 	if !audit.ProjectionReady {
-		report.Decision.Reasons = append(report.Decision.Reasons, fmt.Sprintf(
-			"projection not ready: %d owned date(s) in the window miss a result generation", audit.MissingResults))
+		*reasons = append(*reasons, fmt.Sprintf("projection not ready: %d owned date(s) in the window miss a result generation", audit.MissingResults))
 	}
 	if audit.VerifiedProjectionDates == 0 {
-		report.Decision.Reasons = append(report.Decision.Reasons, fmt.Sprintf(
-			"no verified projection dates (%d unowned, %d retained-unknown of %d expected)",
+		*reasons = append(*reasons, fmt.Sprintf("no verified projection dates (%d unowned, %d retained-unknown of %d expected)",
 			audit.UnownedDates, len(retained), audit.ExpectedDates))
 	}
 	if audit.PendingCandidates > 0 {
-		report.Decision.Notes = append(report.Decision.Notes, fmt.Sprintf(
+		report.DataReadiness.Notes = append(report.DataReadiness.Notes, fmt.Sprintf(
 			"%d unfinished candidate packet(s) touch the window; they change the audit evidence but do not block the revision-bound predicate", audit.PendingCandidates))
 	}
-	if report.Decision.Reasons == nil || len(report.Decision.Reasons) == 0 {
-		if !audit.RevisionBoundServable() {
-			report.Decision.Reasons = append(report.Decision.Reasons, "revision-bound predicate not satisfied")
-		}
+	if len(*reasons) == 0 && !audit.RevisionBoundServable() {
+		*reasons = append(*reasons, "revision-bound predicate not satisfied")
 	}
 	return nil
 }
 
-func decideLegacy(ctx context.Context, tx pgx.Tx, unit *DB, report *SleepRolloutEligibility, tenant uuid.UUID, limit int) error {
-	window := report.PreparationWindow
-	if window == nil || window.From == "" {
-		report.Decision.Reasons = append(report.Decision.Reasons, "no sleep_rollout_preparation_window setting: legacy preparation has no start date")
-		return nil
+func decideLegacy(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibility, tenant uuid.UUID, work unfinishedWork,
+	windowMalformed bool, opts SleepRolloutEligibilityOptions) error {
+	limit := opts.ListLimit
+	reason := func(format string, args ...any) {
+		report.DataReadiness.Reasons = append(report.DataReadiness.Reasons, fmt.Sprintf(format, args...))
 	}
-	if _, err := time.Parse(time.DateOnly, window.From); err != nil || window.From > report.Today {
-		report.Decision.Reasons = append(report.Decision.Reasons, "preparation window start is invalid or after the tenant's today")
+	window := report.PreparationWindow
+	switch {
+	case windowMalformed:
+		reason("sleep_rollout_preparation_window is malformed")
+		return nil
+	case window == nil:
+		reason("no sleep_rollout_preparation_window setting: legacy preparation has no start date")
+		return nil
+	case window.From > report.Today:
+		reason("preparation window starts after the tenant's today")
 		return nil
 	}
 	if window.Through != report.Today {
-		report.Decision.Notes = append(report.Decision.Notes, fmt.Sprintf(
+		report.DataReadiness.Notes = append(report.DataReadiness.Notes, fmt.Sprintf(
 			"stored preparation window ends %s; the switch audit must end at the tenant's today (%s) and is evaluated that way", window.Through, report.Today))
 	}
-	audit, err := auditSleepRolloutInTransaction(ctx, tx, tenant, window.From, report.Today)
+	b := report.TenantBacklog
+	allPackets := work.packets + work.observations
+	cheap := func() {
+		if b.PendingMixedBatches != 0 || b.FailedMixedBatches != 0 {
+			reason("unfinished mixed batches: %d pending, %d failed", b.PendingMixedBatches, b.FailedMixedBatches)
+		}
+		if allPackets != 0 {
+			reason("%d unfinished candidate packet(s) (%d of them early observations)", allPackets, work.observations)
+		}
+		if b.PendingHealthRecords != 0 {
+			reason("%d accepted ordinary upload(s) not yet processed", b.PendingHealthRecords)
+		}
+		if b.PendingLegacyDates.Count != 0 {
+			reason("%d legacy calculation date(s) pending", b.PendingLegacyDates.Count)
+		}
+		if b.RevisionBoundSelections != 0 {
+			reason("%d revision-bound selection date(s) exist and need a configured projection", b.RevisionBoundSelections)
+		}
+	}
+	cheap()
+	// Legacy pending dates: unfinished packets (observations included, they
+	// block the writer) and legacy dirty dates, deduplicated as one set.
+	pending := append(append(slices.Clone(work.packetDates), work.observationDates...), work.dirtyDates...)
+	report.Dates.Pending = boundedDates(pending, limit)
+	if len(report.DataReadiness.Reasons) > 0 && !opts.FullAudit {
+		report.AuditSkipped = "known blockers decide the outcome; use --full-audit for the per-day audit"
+		return nil
+	}
+
+	audit, err := auditSleepRolloutCore(ctx, tx, tenant, window.From, report.Today, false)
 	if err != nil {
 		return err
+	}
+	if opts.WithEvidence {
+		audit.Evidence, report.Incomplete, err = legacyEvidence(ctx, tx, tenant, window.From, report.Today, opts.EvidenceTimeout)
+		if err != nil {
+			return err
+		}
 	}
 	report.Audit = auditSummary("legacy", audit)
 	var verified, unowned, missing, mismatched []string
@@ -597,10 +785,6 @@ func decideLegacy(ctx context.Context, tx pgx.Tx, unit *DB, report *SleepRollout
 	report.Dates.Verified, report.Dates.Unowned = boundedDates(verified, limit), boundedDates(unowned, limit)
 	report.Dates.MissingResult, report.Dates.Mismatched = boundedDates(missing, limit), boundedDates(mismatched, limit)
 	report.Dates.RetainedUnknown = boundedDates(nil, limit)
-	report.Dates.Pending = boundedDates(append(slices.Clone(report.Unfinished.PendingPacketDates.Dates), report.Unfinished.PendingLegacyDates.Dates...), limit)
-	reason := func(format string, args ...any) {
-		report.Decision.Reasons = append(report.Decision.Reasons, fmt.Sprintf(format, args...))
-	}
 	if audit.ExpectedDates == 0 {
 		reason("no expected dates in the audit range")
 	}
@@ -611,25 +795,42 @@ func decideLegacy(ctx context.Context, tx pgx.Tx, unit *DB, report *SleepRollout
 	if audit.UnownedDates != 0 {
 		reason("%d unowned date(s): no prepared sleep ownership", audit.UnownedDates)
 	}
-	if audit.PendingMixedBatches != 0 || audit.FailedMixedBatches != 0 {
-		reason("unfinished mixed batches: %d pending, %d failed", audit.PendingMixedBatches, audit.FailedMixedBatches)
-	}
-	if audit.PendingCandidates != 0 {
-		reason("%d unfinished candidate packet(s) (%d of them early observations)", audit.PendingCandidates, report.Unfinished.PendingObservationPackets)
-	}
-	if report.Unfinished.PendingHealthRecords != 0 {
-		reason("%d accepted ordinary upload(s) not yet processed", report.Unfinished.PendingHealthRecords)
-	}
-	if report.Unfinished.PendingLegacyDates.Count != 0 {
-		reason("%d legacy calculation date(s) pending", report.Unfinished.PendingLegacyDates.Count)
-	}
-	if report.Unfinished.RevisionBoundSelections != 0 {
-		reason("%d revision-bound selection date(s) exist and need a configured projection", report.Unfinished.RevisionBoundSelections)
-	}
-	if len(report.Decision.Reasons) == 0 && !audit.LegacyPreparationComplete() {
+	if len(report.DataReadiness.Reasons) == 0 && !audit.LegacyPreparationComplete() {
 		reason("legacy preparation predicate not satisfied")
 	}
 	return nil
+}
+
+// legacyEvidence computes the switch fingerprint inside a savepoint with
+// statement and lock timeouts; a timeout leaves the report incomplete instead
+// of failing it.
+func legacyEvidence(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, from, through string, timeout time.Duration) (string, string, error) {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	ms := timeout.Milliseconds()
+	for _, setting := range []string{"statement_timeout", "lock_timeout"} {
+		if _, err := sp.Exec(ctx, fmt.Sprintf("SET LOCAL %s = %d", setting, ms)); err != nil {
+			_ = sp.Rollback(ctx)
+			return "", "", err
+		}
+	}
+	evidenceCtx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
+	defer cancel()
+	evidence, err := sleepRolloutEvidence(evidenceCtx, sp, tenant, from, through)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "57014" || pgErr.Code == "55P03") {
+			if rbErr := sp.Rollback(ctx); rbErr != nil {
+				return "", "", rbErr
+			}
+			return "", "evidence fingerprint timed out", nil
+		}
+		_ = sp.Rollback(ctx)
+		return "", "", err
+	}
+	return evidence, "", sp.Commit(ctx)
 }
 
 func auditSummary(kind string, a SleepRolloutAudit) *SleepRolloutEligibilityAudit {

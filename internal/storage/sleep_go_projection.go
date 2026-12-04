@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ func (s *DB) sleepGoProjectionEnabled() bool {
 }
 
 func sleepGoProjectionProcessEnabled() bool {
-	return os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1" && os.Getenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED") == "1"
+	return SleepRolloutFlagsFromEnv().GoProjectionEnabled()
 }
 
 func loadSleepGoProjection(ctx context.Context, tx pgx.Tx) (*sleepGoProjection, error) {
