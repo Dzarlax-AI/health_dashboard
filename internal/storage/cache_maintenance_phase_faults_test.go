@@ -312,11 +312,7 @@ func TestMaintenanceChronicDeadlineStepsDownLadder(t *testing.T) {
 		t.Skip("multi-month fixture")
 	}
 	const from, to = "2024-01-01", "2024-03-31"
-	db0, cleanup0 := testDB(t)
-	seedPhaseChunkFixture(t, db0, from, to)
-	runFullMaintenance(t, db0)
-	want := phaseOutputs(t, db0)
-	cleanup0()
+	want := referenceOutputs(t, from, to)
 
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -478,9 +474,12 @@ func assertLadderSpans(t *testing.T, seen []observedUnit) {
 			t.Fatalf("attempt %d = %v, want %d dates from %s (all: %v)", i, seen[i], n, first, seen[:4])
 		}
 	}
-	// After the 1-date unit succeeds the phase returns to the normal span.
-	if daysBetween(seen[3].from, seen[3].to) == 1 && seen[3].from == first {
-		t.Fatalf("a successful 1-date unit was repeated: %v", seen[:4])
+	// After the 1-date unit succeeds the phase returns to the normal span,
+	// starting exactly one day later.
+	next, _ := addDay(first)
+	normalEnd, _, _ := maintenanceUnitEnd("chronic", next, "2024-03-31")
+	if seen[3].from != next || seen[3].to != normalEnd || daysBetween(seen[3].from, seen[3].to) != maintenancePhaseChunkDates {
+		t.Fatalf("4th attempt = %v, want %s..%s", seen[3], next, normalEnd)
 	}
 }
 
@@ -492,11 +491,7 @@ func TestMaintenanceLadderReachesSingleDateAfterRepeatedTimeouts(t *testing.T) {
 		t.Skip("multi-month fixture")
 	}
 	const from, to = "2024-01-01", "2024-03-31"
-	db0, cleanup0 := testDB(t)
-	seedPhaseChunkFixture(t, db0, from, to)
-	runFullMaintenance(t, db0)
-	want := phaseOutputs(t, db0)
-	cleanup0()
+	want := referenceOutputs(t, from, to)
 
 	old := maintenanceChunkTimeout
 	maintenanceChunkTimeout = 4 * time.Second
@@ -532,4 +527,118 @@ func TestMaintenanceLadderReachesSingleDateAfterRepeatedTimeouts(t *testing.T) {
 		}
 		assertLadderSpans(t, *seen)
 	})
+}
+
+// referenceOutputs runs the clean maintenance on its own database. The database
+// is released by defer, so a failure inside never leaves the shared fixture locked.
+func referenceOutputs(t *testing.T, from, to string) map[string][]string {
+	t.Helper()
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	runFullMaintenance(t, db)
+	return phaseOutputs(t, db)
+}
+
+func TestMaintenanceUnitTimeoutFollowsFinalSpan(t *testing.T) {
+	old := maintenanceChunkTimeout
+	maintenanceChunkTimeout = 3 * time.Minute
+	defer func() { maintenanceChunkTimeout = old }()
+	for _, tc := range []struct {
+		name, phase, date, through string
+		cap                        int
+		wantLast                   string
+		want                       time.Duration
+	}{
+		{"full chunk", "chronic", "2024-01-01", "2024-12-31", 0, "2024-02-01", 3 * time.Minute},
+		{"capped to 8", "chronic", "2024-01-01", "2024-12-31", 8, "2024-01-08", 3 * time.Minute},
+		{"capped to 1", "chronic", "2024-01-01", "2024-12-31", 1, "2024-01-01", 30 * time.Second},
+		{"one-date tail", "derived", "2024-12-31", "2024-12-31", 0, "2024-12-31", 30 * time.Second},
+		{"two-date tail", "derived", "2024-12-30", "2024-12-31", 0, "2024-12-31", 3 * time.Minute},
+		{"cap larger than span", "passive", "2024-12-31", "2024-12-31", 8, "2024-12-31", 30 * time.Second},
+		{"sustained one date", "sustained", "2024-03-30", "2024-12-31", 0, "2024-03-30", 30 * time.Second},
+	} {
+		last, timeout, err := maintenanceUnitEndCapped(tc.phase, tc.date, tc.through, tc.cap)
+		if err != nil || last != tc.wantLast || timeout != tc.want {
+			t.Errorf("%s: last=%s timeout=%v err=%v, want %s %v", tc.name, last, timeout, err, tc.wantLast, tc.want)
+		}
+	}
+}
+
+// abortingPool fails the first readiness scoring query with a real 40001, which
+// aborts the transaction like a serialization failure does.
+type abortingPool struct {
+	storagePool
+	fired atomic.Bool
+	phase func() string
+	hit   *string
+}
+
+func (p *abortingPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &abortingTx{Tx: tx, p: p}, nil
+}
+
+type abortingTx struct {
+	pgx.Tx
+	p *abortingPool
+}
+
+func (x *abortingTx) Query(ctx context.Context, sql string, a ...any) (pgx.Rows, error) {
+	if strings.HasSuffix(sql, readinessResultSQL) && x.p.fired.CompareAndSwap(false, true) {
+		*x.p.hit = x.p.phase()
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40001'; END $$`)
+		return nil, err
+	}
+	return x.Tx.Query(ctx, sql, a...)
+}
+
+// With decision capture off, derived scoring runs directly in the outer
+// transaction. A 40001 there aborts it: the error must reach the runner (ladder
+// step-down), not be swallowed by the per-date receipt fallback (25P02).
+func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	setCapture := func(t *testing.T, db *DB) {
+		if _, err := db.pool.Exec(context.Background(), `UPDATE settings SET value='false' WHERE key=$1`, SettingDecisionCapture); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want map[string][]string
+	func() {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		setCapture(t, db)
+		runFullMaintenance(t, db)
+		want = phaseOutputs(t, db)
+	}()
+
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	setCapture(t, db)
+	lastPhase := ""
+	var hitPhase string
+	maintenanceUnitObserver = func(phase, from, to string) { lastPhase = phase }
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	orig := db.pool
+	probe := &abortingPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hitPhase}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	if err != nil {
+		t.Fatalf("the runner should have stepped down and finished: %v", err)
+	}
+	if !probe.fired.Load() || hitPhase != "derived" {
+		t.Fatalf("fault fired=%v in phase %q, want derived", probe.fired.Load(), hitPhase)
+	}
+	comparePhaseOutputs(t, "after aborted derived unit", want, phaseOutputs(t, db))
 }

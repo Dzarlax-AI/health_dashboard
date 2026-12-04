@@ -64,7 +64,7 @@ func maintenanceUnitEnd(phase, date, through string) (last string, timeout time.
 // maintenanceUnitEndCapped is maintenanceUnitEnd with the span limited to
 // capDates dates (0: no cap). A capped unit is a retry after a confirmed rollback.
 func maintenanceUnitEndCapped(phase, date, through string, capDates int) (last string, timeout time.Duration, err error) {
-	dates, timeout := maintenancePhaseSpan(phase)
+	dates, _ := maintenancePhaseSpan(phase)
 	if capDates > 0 && dates > capDates {
 		dates = capDates
 	}
@@ -78,6 +78,12 @@ func maintenanceUnitEndCapped(phase, date, through string, capDates int) (last s
 	}
 	if last < date {
 		last = date
+	}
+	// The budget follows the span the unit really covers, after the retry cap
+	// and the clamp to through: a 1-date unit gets the single-date budget.
+	timeout = 30 * time.Second
+	if daysBetween(date, last) > 1 {
+		timeout = maintenanceChunkTimeout
 	}
 	return last, timeout, nil
 }
@@ -312,7 +318,14 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		// the per-date maintenance had it.
 		scores, _, err := s.readReadinessScoresSourceMode(ctx, "history", inputs, true)
 		if err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || maintenanceRollbackConfirmed(err) {
+				return err
+			}
+			// Without a journal savepoint the scoring ran directly in the outer
+			// transaction. If the failure aborted it (25P02 on any statement), a
+			// per-date retry cannot work and would hide the original error from
+			// the runner: propagate it.
+			if _, probe := s.pool.Exec(ctx, `SELECT 1`); probe != nil {
 				return err
 			}
 			scores = scores[:0]
