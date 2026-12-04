@@ -193,7 +193,7 @@ func TestSleepFreshnessBothReaders(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, sleep_total) VALUES ('2026-02-05', 7)`); err != nil {
 		t.Fatal(err)
 	}
-	if got := db.dailyScoreMetricEvidence("2026-02-05", "sleep_total", "sleep_total", "hr"); got.Status != "stale" {
+	if got := db.dailyScoreMetricEvidenceDetached("2026-02-05", "sleep_total", "sleep_total", "hr"); got.Status != "stale" {
 		t.Fatalf("default reader status = %s, want stale", got.Status)
 	}
 	rows, err := db.pool.Query(ctx, `SELECT date, sleep_total FROM daily_scores WHERE date < '2026-02-05' ORDER BY date DESC`)

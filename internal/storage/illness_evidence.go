@@ -28,37 +28,54 @@ func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, 
 }
 
 func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *health.MetricEvidenceInput) health.IllnessEvidenceInput {
-	loc := s.reportTZLocation()
-	resp := s.respiratoryEvidence(date, loc)
-	personalRHRCandidate := s.channelMetricEvidenceN(date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
+	// Every step below reads through ctx and is skipped once ctx is done, so a
+	// cancelled or expired caller is not held by locks or slow reads.
+	loc := s.reportTZLocationContext(ctx)
+	if ctx.Err() != nil {
+		return health.IllnessEvidenceInput{Date: date, SubjectiveCheckin: checkin}
+	}
+	resp := s.respiratoryEvidence(ctx, date, loc)
+	personalRHRCandidate := s.channelMetricEvidenceN(ctx, date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
 	personalRHR := personalRHRCandidate.in
 	in := health.IllnessEvidenceInput{
 		Date:               date,
 		RespiratoryRate:    resp,
-		RHR:                s.rhrEvidence(date, personalRHRCandidate),
-		HRV:                s.channelMetricEvidence(date, ChannelHRV, "heart_rate_variability", "ms", loc),
-		WristTempDeviation: s.channelMetricEvidence(date, ChannelTemp, "wrist_temperature", "degC", loc),
+		RHR:                s.rhrEvidence(ctx, date, personalRHRCandidate),
+		HRV:                s.channelMetricEvidence(ctx, date, ChannelHRV, "heart_rate_variability", "ms", loc),
+		WristTempDeviation: s.channelMetricEvidence(ctx, date, ChannelTemp, "wrist_temperature", "degC", loc),
 		SubjectiveCheckin:  checkin,
 	}
-	in.SpO2Average = s.dailyScoreMetricEvidence(date, "blood_oxygen_saturation", "spo2_avg", "%")
+	if ctx.Err() != nil {
+		return in
+	}
+	in.SpO2Average = s.dailyScoreMetricEvidence(ctx, date, "blood_oxygen_saturation", "spo2_avg", "%")
 	if sleep == nil {
-		sleep = s.dailyScoreMetricEvidence(date, "sleep_total", "sleep_total", "hr")
+		sleep = s.dailyScoreMetricEvidence(ctx, date, "sleep_total", "sleep_total", "hr")
 	}
 	in.SleepDisruption = sleep
+	if ctx.Err() != nil {
+		return in
+	}
 	// One load recomputation per date for the whole build: today's value
 	// feeds both the evidence signal and the 4-day pattern.
 	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays)
-	in.SustainedHRLoad = s.sustainedHRLoadEvidenceFrom(date, loads[date])
-	in.SpO2LowCluster = s.spO2ClusterEvidence(date)
-	in.StressFlags = s.freshStressFlags(date, in.HRV, in.WristTempDeviation, loc)
-	in.ObjectivePatternDays = s.objectiveIllnessPatternDays(in, personalRHR, loc)
-	in.AutonomicPatternDays = s.autonomicLoadPatternDays(date, loads)
+	in.SustainedHRLoad = s.sustainedHRLoadEvidenceFrom(ctx, date, loads[date])
+	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
+	if ctx.Err() != nil {
+		return in
+	}
+	in.StressFlags = s.freshStressFlags(ctx, date, in.HRV, in.WristTempDeviation, loc)
+	if ctx.Err() != nil {
+		return in
+	}
+	in.ObjectivePatternDays = s.objectiveIllnessPatternDays(ctx, in, personalRHR, loc)
+	in.AutonomicPatternDays = s.autonomicLoadPatternDays(ctx, date, loads)
 	return in
 }
 
-func (s *DB) respiratoryEvidence(date string, loc *time.Location) *health.MetricEvidenceInput {
-	channel := s.channelMetricEvidenceN(date, ChannelResp, "respiratory_rate", "br/min", loc)
-	daily := s.dailyScoreMetricEvidenceN(date, "respiratory_rate", "resp_avg", "br/min")
+func (s *DB) respiratoryEvidence(ctx context.Context, date string, loc *time.Location) *health.MetricEvidenceInput {
+	channel := s.channelMetricEvidenceN(ctx, date, ChannelResp, "respiratory_rate", "br/min", loc)
+	daily := s.dailyScoreMetricEvidenceN(ctx, date, "respiratory_rate", "resp_avg", "br/min")
 	picked := selectEvidenceByQuality(daily, channel)
 	if picked.source == evidenceSourceDaily {
 		picked.in.Method = "daily_scores_mean_std:resp_avg"
@@ -66,8 +83,8 @@ func (s *DB) respiratoryEvidence(date string, loc *time.Location) *health.Metric
 	return picked.in
 }
 
-func (s *DB) rhrEvidence(date string, channel evidenceCandidate) *health.MetricEvidenceInput {
-	daily := s.dailyScoreMetricEvidenceN(date, "resting_heart_rate", "rhr_avg", "bpm")
+func (s *DB) rhrEvidence(ctx context.Context, date string, channel evidenceCandidate) *health.MetricEvidenceInput {
+	daily := s.dailyScoreMetricEvidenceN(ctx, date, "resting_heart_rate", "rhr_avg", "bpm")
 	picked := selectEvidenceByQuality(daily, channel)
 	if picked.source == evidenceSourceDaily {
 		if strings.Contains(picked.in.Method, "metric_points") {
@@ -128,18 +145,18 @@ func selectEvidenceByQuality(daily, channel evidenceCandidate) evidenceCandidate
 	return channel
 }
 
-func (s *DB) channelMetricEvidence(date string, channel BaselineChannel, metric, unit string, loc *time.Location) *health.MetricEvidenceInput {
-	return s.channelMetricEvidenceN(date, channel, metric, unit, loc).in
+func (s *DB) channelMetricEvidence(ctx context.Context, date string, channel BaselineChannel, metric, unit string, loc *time.Location) *health.MetricEvidenceInput {
+	return s.channelMetricEvidenceN(ctx, date, channel, metric, unit, loc).in
 }
 
-func (s *DB) channelMetricEvidenceN(date string, channel BaselineChannel, metric, unit string, loc *time.Location) evidenceCandidate {
+func (s *DB) channelMetricEvidenceN(ctx context.Context, date string, channel BaselineChannel, metric, unit string, loc *time.Location) evidenceCandidate {
 	missing := evidenceCandidate{in: &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "personal_baseline_mad", Status: "missing"}, source: evidenceSourceChannel}
-	bl, ok := s.PersonalBaseline(date, channel, 30, loc)
-	if !ok {
+	bl, ok, err := s.PersonalBaselineContext(ctx, date, channel, 30, loc)
+	if err != nil || !ok {
 		return missing
 	}
-	today, todayOK := s.todayChannelMedian(date, channel, loc)
-	if !todayOK {
+	today, todayOK, err := s.todayChannelMedianContext(ctx, date, channel, loc)
+	if err != nil || !todayOK {
 		return missing
 	}
 	return evidenceCandidate{in: channelEvidenceFromBaseline(bl, today, metric, unit), n: bl.SampleCount, source: evidenceSourceChannel}
@@ -173,16 +190,22 @@ func channelEvidenceFromBaseline(bl PersonalBaselineResult, today float64, metri
 // personal-baseline state machine.
 const baselineStaleAge = 14 * 24 * time.Hour
 
-func (s *DB) dailyScoreMetricEvidence(date, metric, column, unit string) *health.MetricEvidenceInput {
-	return s.dailyScoreMetricEvidenceN(date, metric, column, unit).in
+func (s *DB) dailyScoreMetricEvidenceDetached(date, column, metric, unit string) *health.MetricEvidenceInput {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.dailyScoreMetricEvidence(ctx, date, column, metric, unit)
 }
 
-func (s *DB) dailyScoreMetricEvidenceN(date, metric, column, unit string) evidenceCandidate {
-	value, valueSource, ok := s.dailyMetricCurrentValue(date, metric, column)
+func (s *DB) dailyScoreMetricEvidence(ctx context.Context, date, metric, column, unit string) *health.MetricEvidenceInput {
+	return s.dailyScoreMetricEvidenceN(ctx, date, metric, column, unit).in
+}
+
+func (s *DB) dailyScoreMetricEvidenceN(ctx context.Context, date, metric, column, unit string) evidenceCandidate {
+	value, valueSource, ok := s.dailyMetricCurrentValue(ctx, date, metric, column)
 	if !ok {
 		return evidenceCandidate{in: &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "daily_scores_mean_std", Status: "missing"}, source: evidenceSourceDaily}
 	}
-	avg, sd, n, newest, ok := s.dailyScoreBaselineAged(date, column, 30)
+	avg, sd, n, newest, ok := s.dailyScoreBaselineAged(ctx, date, column, 30)
 	return evidenceCandidate{in: dailyEvidenceFromBaseline(date, metric, unit, valueSource, value, avg, sd, n, newest, ok), n: n, source: evidenceSourceDaily}
 }
 
@@ -219,10 +242,11 @@ func dailyBaselineFresh(date, newest string) bool {
 func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	return s.sustainedHRLoadEvidenceFrom(date, s.illnessLoadForDate(ctx, date))
+
+	return s.sustainedHRLoadEvidenceFrom(ctx, date, s.illnessLoadForDate(ctx, date))
 }
 
-func (s *DB) sustainedHRLoadEvidenceFrom(date string, load illnessLoad) *health.MetricEvidenceInput {
+func (s *DB) sustainedHRLoadEvidenceFrom(ctx context.Context, date string, load illnessLoad) *health.MetricEvidenceInput {
 	value, state := load.value, load.state
 	switch state {
 	case "stale":
@@ -232,7 +256,7 @@ func (s *DB) sustainedHRLoadEvidenceFrom(date string, load illnessLoad) *health.
 	case "ok":
 		return &health.MetricEvidenceInput{
 			Metric: "sustained_hr_load", Value: value, Unit: "z-hours",
-			Method: "sustained_hr_load_z", Status: "ok", ActivityContext: s.activityContextForDate(date),
+			Method: "sustained_hr_load_z", Status: "ok", ActivityContext: s.activityContextForDate(ctx, date),
 		}
 	}
 	return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "missing", ActivityContext: "unknown"}
@@ -331,9 +355,8 @@ func (s *DB) referenceHRLoadContext(ctx context.Context, date string, loc *time.
 	return *load, "ok"
 }
 
-func (s *DB) dailyScoreValue(date, column string) (float64, bool) {
-	ctx, cancel := queryCtx()
-	defer cancel()
+func (s *DB) dailyScoreValue(ctx context.Context, date, column string) (float64, bool) {
+
 	var v *float64
 	err := s.pool.QueryRow(ctx, `SELECT `+column+` FROM daily_scores WHERE date = $1`, date).Scan(&v)
 	if err != nil || v == nil || !isFiniteFloat(*v) {
@@ -342,23 +365,22 @@ func (s *DB) dailyScoreValue(date, column string) (float64, bool) {
 	return *v, true
 }
 
-func (s *DB) dailyMetricCurrentValue(date, metric, column string) (float64, string, bool) {
-	if value, ok := s.dailyScoreValue(date, column); ok {
+func (s *DB) dailyMetricCurrentValue(ctx context.Context, date, metric, column string) (float64, string, bool) {
+	if value, ok := s.dailyScoreValue(ctx, date, column); ok {
 		return value, "daily_scores", true
 	}
-	if value, ok := s.metricPointsDailyValue(date, metric); ok {
+	if value, ok := s.metricPointsDailyValue(ctx, date, metric); ok {
 		return value, "metric_points", true
 	}
 	return 0, "", false
 }
 
-func (s *DB) metricPointsDailyValue(date, metric string) (float64, bool) {
+func (s *DB) metricPointsDailyValue(ctx context.Context, date, metric string) (float64, bool) {
 	agg := "AVG(qty)"
 	if metric == "sleep_total" {
 		agg = "SUM(qty)"
 	}
-	ctx, cancel := queryCtx()
-	defer cancel()
+
 	var v *float64
 	err := s.pool.QueryRow(ctx, `
 		SELECT `+agg+`
@@ -373,11 +395,6 @@ func (s *DB) metricPointsDailyValue(date, metric string) (float64, bool) {
 	return *v, true
 }
 
-func (s *DB) dailyScoreBaseline(date, column string, days int) (avg, sd float64, n int, ok bool) {
-	avg, sd, n, _, ok = s.dailyScoreBaselineAged(date, column, days)
-	return
-}
-
 type dailyBaselineRow struct {
 	Date  string
 	Value float64
@@ -385,9 +402,8 @@ type dailyBaselineRow struct {
 
 // dailyScoreBaselineAged also reports the newest contributing day so callers
 // can reject a stale baseline.
-func (s *DB) dailyScoreBaselineAged(date, column string, days int) (avg, sd float64, n int, newest string, ok bool) {
-	ctx, cancel := queryCtx()
-	defer cancel()
+func (s *DB) dailyScoreBaselineAged(ctx context.Context, date, column string, days int) (avg, sd float64, n int, newest string, ok bool) {
+
 	if days <= 0 {
 		days = 30
 	}
@@ -421,6 +437,10 @@ func (s *DB) dailyScoreBaselineAged(date, column string, days int) (avg, sd floa
 func (s *DB) spO2ClusterEvidence(date string) *health.SpO2ClusterEvidence {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.spO2ClusterEvidenceContext(ctx, date)
+}
+
+func (s *DB) spO2ClusterEvidenceContext(ctx context.Context, date string) *health.SpO2ClusterEvidence {
 	rows, err := s.pool.Query(ctx, `with oxygen_samples as (
         select source, qty, quality from metric_points
         where metric_name='blood_oxygen_saturation' and substring(date,1,10)=$1
@@ -448,19 +468,18 @@ func (s *DB) spO2ClusterEvidence(date string) *health.SpO2ClusterEvidence {
 	return out
 }
 
-func (s *DB) stressFlagsForDate(date string) []string {
-	ctx, cancel := queryCtx()
-	defer cancel()
+func (s *DB) stressFlagsForDate(ctx context.Context, date string) []string {
+
 	var flags []string
 	_ = s.pool.QueryRow(ctx, `SELECT COALESCE(stress_flags, ARRAY[]::text[]) FROM daily_scores WHERE date = $1`, date).Scan(&flags)
 	return flags
 }
 
-func (s *DB) activityContextForDate(date string) string {
-	steps, stepsOK := s.dailyScoreValue(date, "steps")
-	cal, calOK := s.dailyScoreValue(date, "calories")
-	stepsBase := s.chronicAvg(date, "steps")
-	calBase := s.chronicAvg(date, "calories")
+func (s *DB) activityContextForDate(ctx context.Context, date string) string {
+	steps, stepsOK := s.dailyScoreValue(ctx, date, "steps")
+	cal, calOK := s.dailyScoreValue(ctx, date, "calories")
+	stepsBase := s.chronicAvgContext(ctx, date, "steps")
+	calBase := s.chronicAvgContext(ctx, date, "calories")
 	if !stepsOK && !calOK {
 		return "unknown"
 	}
@@ -470,7 +489,7 @@ func (s *DB) activityContextForDate(date string) string {
 	return "normal"
 }
 
-func (s *DB) objectiveIllnessPatternDays(current health.IllnessEvidenceInput, personalRHR *health.MetricEvidenceInput, loc *time.Location) int {
+func (s *DB) objectiveIllnessPatternDays(ctx context.Context, current health.IllnessEvidenceInput, personalRHR *health.MetricEvidenceInput, loc *time.Location) int {
 	days := 0
 	// The current day uses the same already-read observations. Objective
 	// support uses the personal RHR channel, even when stronger daily RHR
@@ -480,11 +499,11 @@ func (s *DB) objectiveIllnessPatternDays(current health.IllnessEvidenceInput, pe
 	}
 	for i := 1; i < 3; i++ {
 		date := subtractDays(current.Date, i)
-		resp := s.respiratoryEvidence(date, loc)
-		spo2 := s.dailyScoreMetricEvidence(date, "blood_oxygen_saturation", "spo2_avg", "%")
-		rhr := s.channelMetricEvidence(date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
-		hrv := s.channelMetricEvidence(date, ChannelHRV, "heart_rate_variability", "ms", loc)
-		temp := s.channelMetricEvidence(date, ChannelTemp, "wrist_temperature", "degC", loc)
+		resp := s.respiratoryEvidence(ctx, date, loc)
+		spo2 := s.dailyScoreMetricEvidence(ctx, date, "blood_oxygen_saturation", "spo2_avg", "%")
+		rhr := s.channelMetricEvidence(ctx, date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
+		hrv := s.channelMetricEvidence(ctx, date, ChannelHRV, "heart_rate_variability", "ms", loc)
+		temp := s.channelMetricEvidence(ctx, date, ChannelTemp, "wrist_temperature", "degC", loc)
 		if hasObjectiveIllnessPattern(resp, spo2, rhr, hrv, temp) {
 			days++
 		}
@@ -492,7 +511,7 @@ func (s *DB) objectiveIllnessPatternDays(current health.IllnessEvidenceInput, pe
 	return days
 }
 
-func (s *DB) autonomicLoadPatternDays(date string, loads map[string]illnessLoad) int {
+func (s *DB) autonomicLoadPatternDays(ctx context.Context, date string, loads map[string]illnessLoad) int {
 	days := 0
 	for i := 0; i < autonomicPatternWindowDays; i++ {
 		d := subtractDays(date, i)
@@ -500,7 +519,7 @@ func (s *DB) autonomicLoadPatternDays(date string, loads map[string]illnessLoad)
 		if !found || l.state != "ok" || l.value < health.IllnessLoadStrong {
 			continue
 		}
-		if s.activityContextForDate(d) != "normal" {
+		if s.activityContextForDate(ctx, d) != "normal" {
 			continue
 		}
 		days++
@@ -513,8 +532,8 @@ func (s *DB) autonomicLoadPatternDays(date string, loads map[string]illnessLoad)
 // from are all fresh (status ok). The writer computes the flag from whatever
 // baseline state exists, so a stored flag over stale baselines must not
 // become high-confidence evidence next to stale metric signals.
-func (s *DB) freshStressFlags(date string, hrv, temp *health.MetricEvidenceInput, loc *time.Location) []string {
-	flags := s.stressFlagsForDate(date)
+func (s *DB) freshStressFlags(ctx context.Context, date string, hrv, temp *health.MetricEvidenceInput, loc *time.Location) []string {
+	flags := s.stressFlagsForDate(ctx, date)
 	has := false
 	for _, f := range flags {
 		if f == "illness_signature" {
@@ -524,7 +543,7 @@ func (s *DB) freshStressFlags(date string, hrv, temp *health.MetricEvidenceInput
 	if !has {
 		return flags
 	}
-	resp := s.channelMetricEvidence(date, ChannelResp, "respiratory_rate", "br/min", loc)
+	resp := s.channelMetricEvidence(ctx, date, ChannelResp, "respiratory_rate", "br/min", loc)
 	return dropStaleIllnessSignature(flags, temp, resp, hrv)
 }
 

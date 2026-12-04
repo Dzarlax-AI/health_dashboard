@@ -618,6 +618,10 @@ func (s *DB) intradayPartialSum(date, metric string) float64 {
 func (s *DB) chronicAvg(lastDate, col string) float64 {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.chronicAvgContext(ctx, lastDate, col)
+}
+
+func (s *DB) chronicAvgContext(ctx context.Context, lastDate, col string) float64 {
 	var v *float64
 	q := fmt.Sprintf(`
 		SELECT AVG(%s) FROM daily_scores

@@ -43,41 +43,48 @@ func (c *countingPool) QueryRow(ctx context.Context, sql string, a ...any) pgx.R
 // Item 2: a stored illness_signature must not outlive its baselines.
 func TestStoredIllnessSignatureRequiresFreshChannelBaselines(t *testing.T) {
 	for _, stale := range []bool{false, true} {
-		db, cleanup := testDB(t)
-		const date = "2026-03-20"
-		seedSignatureChannels(t, db, date, stale)
-		ctx := context.Background()
-		// Today's shift: HRV down, wrist temperature and respiration up.
-		if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty = CASE metric_name
+		stale := stale
+		name := "fresh"
+		if stale {
+			name = "stale"
+		}
+		t.Run(name, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			t.Cleanup(cleanup)
+			const date = "2026-03-20"
+			seedSignatureChannels(t, db, date, stale)
+			ctx := context.Background()
+			// Today's shift: HRV down, wrist temperature and respiration up.
+			if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty = CASE metric_name
 			WHEN 'heart_rate_variability' THEN 40 WHEN 'wrist_temperature' THEN 36 ELSE 16 END
 			WHERE date LIKE $1`, date+"%"); err != nil {
-			t.Fatal(err)
-		}
-		ensureDailyRow(t, db, date)
-		res, err := db.UpsertSustainedHRLoadForDate(date, time.UTC)
-		if err != nil {
-			t.Fatal(err)
-		}
-		written := false
-		for _, f := range res.Flags {
-			written = written || f == "illness_signature"
-		}
-		if !written {
-			t.Fatalf("stale=%v: writer did not produce the stored flag: %v", stale, res.Flags)
-		}
-		in := db.BuildIllnessEvidenceInput(date, nil)
-		has := false
-		for _, f := range in.StressFlags {
-			has = has || f == "illness_signature"
-		}
-		got := health.ComputeIllnessSuspicion(in)
-		if stale && (has || got.Confidence == health.IllnessConfidenceHigh || got.Confidence == health.IllnessConfidenceModerate) {
-			t.Fatalf("stale baselines: flag=%v confidence=%s", has, got.Confidence)
-		}
-		if !stale && (!has || got.Confidence == health.IllnessConfidenceNone) {
-			t.Fatalf("fresh control: flag=%v confidence=%s", has, got.Confidence)
-		}
-		cleanup()
+				t.Fatal(err)
+			}
+			ensureDailyRow(t, db, date)
+			res, err := db.UpsertSustainedHRLoadForDate(date, time.UTC)
+			if err != nil {
+				t.Fatal(err)
+			}
+			written := false
+			for _, f := range res.Flags {
+				written = written || f == "illness_signature"
+			}
+			if !written {
+				t.Fatalf("stale=%v: writer did not produce the stored flag: %v", stale, res.Flags)
+			}
+			in := db.BuildIllnessEvidenceInput(date, nil)
+			has := false
+			for _, f := range in.StressFlags {
+				has = has || f == "illness_signature"
+			}
+			got := health.ComputeIllnessSuspicion(in)
+			if stale && (has || got.Confidence == health.IllnessConfidenceHigh || got.Confidence == health.IllnessConfidenceModerate) {
+				t.Fatalf("stale baselines: flag=%v confidence=%s", has, got.Confidence)
+			}
+			if !stale && (!has || got.Confidence == health.IllnessConfidenceNone) {
+				t.Fatalf("fresh control: flag=%v confidence=%s", has, got.Confidence)
+			}
+		})
 	}
 }
 
@@ -299,10 +306,55 @@ func TestIllnessEvidenceReusesLoadsAndHonoursContext(t *testing.T) {
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("cancelled context did not stop the load recomputation promptly")
 	}
-	if got.SustainedHRLoad.Status == "ok" || got.AutonomicPatternDays != 0 {
+	if (got.SustainedHRLoad != nil && got.SustainedHRLoad.Status == "ok") || got.AutonomicPatternDays != 0 {
 		t.Fatalf("cancelled build produced load evidence: %+v days=%d", got.SustainedHRLoad, got.AutonomicPatternDays)
 	}
+	_ = health.ComputeIllnessSuspicion(got) // a partial build must still classify without panicking
 	if _, err := counted.stressLoadInputsContext(ctx, "2026-02-05", time.UTC); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stressLoadInputsContext err = %v, want context.Canceled", err)
+	}
+}
+
+// Round 3: a caller's context must bound the whole evidence build, including
+// the timezone, channel, activity and history reads. A second connection holds
+// ACCESS EXCLUSIVE locks on the tables the build reads, so every query blocks
+// until the caller's context ends.
+func TestIllnessEvidenceBuildCancelsWhileBlockedOnLock(t *testing.T) {
+	db, cleanup := testDB(t)
+	t.Cleanup(cleanup)
+	ctx := context.Background()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, `LOCK TABLE settings, daily_scores, metric_points, health_records IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	callerCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		defer close(done)
+		db.BuildIllnessEvidenceInputContext(callerCtx, "2026-02-05", nil)
+	}()
+	select {
+	case <-done:
+		if d := time.Since(start); d > 2*time.Second {
+			t.Fatalf("build returned after %v, want prompt return once ctx expired", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("evidence build still blocked on a lock 5s after its context expired")
+	}
+
+	// Already-cancelled context: no step may wait on the lock at all.
+	dead, kill := context.WithCancel(ctx)
+	kill()
+	start = time.Now()
+	db.BuildIllnessEvidenceInputContext(dead, "2026-02-05", nil)
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("cancelled build took %v", d)
 	}
 }
