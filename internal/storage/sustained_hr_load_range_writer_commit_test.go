@@ -1,0 +1,280 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"math"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// sustainedCommitErrPool hands out real transactions; the first failFirst of
+// them roll back for real and then answer COMMIT with err, so the data stays
+// consistent for either classification. begins counts top-level Begin calls.
+type sustainedCommitErrPool struct {
+	storagePool
+	err       error
+	failFirst int
+	begins    atomic.Int64
+}
+
+func (p *sustainedCommitErrPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if int(p.begins.Add(1)) <= p.failFirst {
+		return &sustainedCommitErrTx{Tx: tx, err: p.err}, nil
+	}
+	return tx, nil
+}
+
+type sustainedCommitErrTx struct {
+	pgx.Tx
+	err error
+}
+
+func (x *sustainedCommitErrTx) Commit(ctx context.Context) error {
+	if err := x.Tx.Rollback(ctx); err != nil {
+		return err
+	}
+	return x.err
+}
+
+// sustainedSavepointFailTx is a real top-level transaction whose savepoints fail
+// RELEASE with err (after rolling the savepoint back), or fail to open at all.
+type sustainedSavepointFailTx struct {
+	pgx.Tx
+	err       error
+	failBegin bool
+}
+
+func (x *sustainedSavepointFailTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	if x.failBegin {
+		return nil, x.err
+	}
+	nested, err := x.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sustainedCommitErrTx{Tx: nested, err: x.err}, nil
+}
+
+func TestSustainedCommitClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		rolledBk bool
+	}{
+		{"pgx commit rollback", pgx.ErrTxCommitRollback, true},
+		{"serialization failure", &pgconn.PgError{Code: "40001"}, true},
+		{"deadlock", &pgconn.PgError{Code: "40P01"}, true},
+		{"transaction resolution unknown", &pgconn.PgError{Code: "08007"}, false},
+		{"statement completion unknown", &pgconn.PgError{Code: "40003"}, false},
+		{"connection failure", &pgconn.PgError{Code: "08006"}, false},
+		{"transport", errors.New("unexpected EOF"), false},
+	} {
+		if got := sustainedCommitRolledBack(tc.err); got != tc.rolledBk {
+			t.Errorf("%s: rolled back = %v, want %v", tc.name, got, tc.rolledBk)
+		}
+	}
+}
+
+func TestSustainedRangeWriterCommitOutcomes(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-12"
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+	enableCapture(t, db)
+	resetSustainedOutputs(t, db)
+	perDateSustainedRange(t, ctx, db, from, to, loc)
+	want, wantReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+	resetSustainedOutputs(t, db)
+	initial, initialReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+
+	// Unknown outcomes stop the range with nothing replayed or stored.
+	for _, code := range []string{"08007", "40003", "08006"} {
+		fallbacks := sustainedRangeFallbacks.Load()
+		pool := &sustainedCommitErrPool{storagePool: db.pool, err: &pgconn.PgError{Code: code}, failFirst: 1}
+		err := (&DB{pool: pool}).upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
+		if !errors.Is(err, errSustainedCommitUnknown) {
+			t.Fatalf("%s commit: err = %v, want errSustainedCommitUnknown", code, err)
+		}
+		if sustainedRangeFallbacks.Load() != fallbacks || pool.begins.Load() != 1 {
+			t.Fatalf("%s commit triggered a replay (%d begins)", code, pool.begins.Load())
+		}
+	}
+	compareSustained(t, "unknown commit stores nothing", initial, baselineSnapshot(t, db), initialReceipts, sustainedReceipts(t, db))
+
+	// A confirmed rollback replays per date, every date in its own transaction.
+	fallbacks := sustainedRangeFallbacks.Load()
+	pool := &sustainedCommitErrPool{storagePool: db.pool, err: pgx.ErrTxCommitRollback, failFirst: 1}
+	if err := (&DB{pool: pool}).upsertSustainedHRLoadRangeContext(ctx, from, to, loc); err != nil {
+		t.Fatal(err)
+	}
+	if sustainedRangeFallbacks.Load() != fallbacks+1 {
+		t.Fatal("confirmed rollback did not fall back")
+	}
+	if dates := int64(12); pool.begins.Load() != 1+dates {
+		t.Fatalf("begins = %d, want the chunk plus one transaction per replayed date (%d)", pool.begins.Load(), 1+dates)
+	}
+	compareSustained(t, "replay", want, baselineSnapshot(t, db), wantReceipts, sustainedReceipts(t, db))
+}
+
+// Inside a caller's transaction a failed SAVEPOINT or RELEASE leaves the parent
+// aborted: the writer must not replay, and must report the failure.
+func TestSustainedRangeWriterFailedSavepointDoesNotReplay(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-12"
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+	enableCapture(t, db)
+	resetSustainedOutputs(t, db)
+	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+
+	for _, tc := range []struct {
+		code      string
+		failBegin bool
+	}{{"40001", false}, {"40P01", false}, {"08007", false}, {"25P02", true}} {
+		tx, err := db.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unit := &DB{pool: &cacheTransaction{Tx: &sustainedSavepointFailTx{Tx: tx, err: &pgconn.PgError{Code: tc.code}, failBegin: tc.failBegin}, ctx: ctx}}
+		fallbacks, released := sustainedRangeFallbacks.Load(), sustainedRangeChunksReleased.Load()
+		err = unit.upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
+		_ = tx.Rollback(context.Background())
+		if !errors.Is(err, errSustainedReleaseFailed) {
+			t.Fatalf("%s: err = %v, want errSustainedReleaseFailed", tc.code, err)
+		}
+		if sustainedRangeFallbacks.Load() != fallbacks || sustainedRangeChunksReleased.Load() != released {
+			t.Fatalf("%s: replayed or counted a chunk after a failed savepoint", tc.code)
+		}
+	}
+	compareSustained(t, "failed savepoint stores nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
+
+	// A successful release inside a caller transaction is counted separately from
+	// durable top-level commits.
+	released, durable := sustainedRangeChunksReleased.Load(), sustainedRangeChunks.Load()
+	if err := db.runCacheTransaction(ctx, func(unit *DB) error {
+		return unit.upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if sustainedRangeChunksReleased.Load() != released+1 || sustainedRangeChunks.Load() != durable {
+		t.Fatal("savepoint release must count as released, not durable")
+	}
+}
+
+// REAL parity depends on the simple protocol; any other mode fails before work.
+func TestSustainedRangeWriterRequiresSimpleProtocol(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg := db.pool.(*pgxpool.Pool).Config().Copy()
+	for _, mode := range []pgx.QueryExecMode{pgx.QueryExecModeCacheStatement, pgx.QueryExecModeExec} {
+		cfg.ConnConfig.DefaultQueryExecMode = mode
+		pool, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		binary := &DB{pool: pool}
+		err = binary.upsertSustainedHRLoadRangeContext(ctx, "2024-03-01", "2024-03-02", time.UTC)
+		if !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+			t.Errorf("mode %v: err = %v", mode, err)
+		}
+		// also through a transaction of that pool
+		tx, terr := pool.Begin(ctx)
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+		if err := unit.upsertSustainedHRLoadRangeContext(ctx, "2024-03-01", "2024-03-02", time.UTC); !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+			t.Errorf("mode %v (transaction): err = %v", mode, err)
+		}
+		_ = tx.Rollback(ctx)
+		pool.Close()
+	}
+	if err := db.upsertSustainedHRLoadRangeContext(ctx, "2024-03-01", "2024-03-02", time.UTC); err != nil {
+		t.Fatalf("simple protocol pool: %v", err)
+	}
+}
+
+// The batched write stores the load as decimal text cast to real. It must equal
+// the per-date writer for midpoints between two reals, negative zero and
+// extremes, where float8->real and numeric->real casts can differ.
+func TestSustainedRangeWriteMatchesPerDateRealRounding(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var values []float64
+	for _, bits := range []uint32{0x3f800000, 0x41200001, 0x42f6e979, 0x3dcccccd, 0x4b7fffff, 0x00800000, 0x7f7ffffe} {
+		a := float64(math.Float32frombits(bits))
+		b := float64(math.Float32frombits(bits + 1))
+		mid := (a + b) / 2 // exactly between two reals
+		values = append(values, mid, math.Nextafter(mid, 0), math.Nextafter(mid, math.Inf(1)), a)
+	}
+	values = append(values, 0, math.Copysign(0, -1), 1.5e-45, 3.4028235e38, 123456789.123456789, 0.1+0.2)
+
+	dates := make([]string, len(values))
+	for i := range values {
+		dates[i] = time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format(isoDate)
+	}
+	insert := func() {
+		if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date) SELECT unnest($1::text[])`, dates); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert()
+	for i, v := range values {
+		res := SustainedHRLoadResult{SustainedHRLoadZ: v, Flags: []string{}}
+		if err := db.writeSustainedHRLoadRowContext(ctx, dates[i], res); err != nil {
+			t.Fatalf("per-date %v: %v", v, err)
+		}
+	}
+	snap := func() []string {
+		rows, err := db.pool.Query(ctx, `SELECT date||'|'||coalesce(sustained_hr_load::text,'null')||'|'||coalesce(stress_flags::text,'null') FROM daily_scores ORDER BY date`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var r string
+			if err := rows.Scan(&r); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, r)
+		}
+		return out
+	}
+	want := snap()
+
+	insert()
+	plan := make([]*sustainedRangeDate, len(values))
+	for i, v := range values {
+		plan[i] = &sustainedRangeDate{n: i, date: dates[i], res: SustainedHRLoadResult{SustainedHRLoadZ: v, Flags: []string{},
+			signalInputs: &stressSignalInputs{}}}
+	}
+	if err := db.sustainedRangeWrite(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	compareBaselineSnapshots(t, "real rounding", want, snap())
+}

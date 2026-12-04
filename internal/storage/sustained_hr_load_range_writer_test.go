@@ -4,8 +4,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // seedSustainedParityFixture extends the overnight-baseline fixture (heart rate
@@ -13,6 +18,10 @@ import (
 // DST days) with the channels the stress signals read: overnight HRV,
 // respiratory rate and wrist temperature (some days short, some suspect) and
 // the overnight HR baseline column.
+// sustainedFixtureDense adds prod-like overnight HRV (40) and respiratory (90)
+// samples per day; only the SQL-size measurement turns it on.
+var sustainedFixtureDense bool
+
 func seedSustainedParityFixture(t *testing.T, db *DB, loc *time.Location, from, to string, nightStepMin, dayStepMin int) {
 	t.Helper()
 	seedBaselineParityFixture(t, db, loc, from, to, nightStepMin, dayStepMin)
@@ -54,6 +63,14 @@ func seedSustainedParityFixture(t *testing.T, db *DB, loc *time.Location, from, 
 			}
 			add("heart_rate_variability", "ms", clock(12, 0), 90, "ok") // outside the overnight hours
 			add("heart_rate_variability", "ms", clock(23, 30), 41.7, "ok")
+		}
+		if sustainedFixtureDense {
+			for e := 0; e < 40; e++ {
+				add("heart_rate_variability", "ms", clock(0, 0).Add(time.Duration(e)*11*time.Minute+30*time.Second), 28+float64((i+e*7)%35)+0.1, "ok")
+			}
+			for e := 0; e < 90; e++ {
+				add("respiratory_rate", "br", clock(0, 10).Add(time.Duration(e)*5*time.Minute+30*time.Second), 12+float64((i+e*3)%12)/3, "ok")
+			}
 		}
 		if i%7 != 3 {
 			resp := 13 + float64((i*3)%9)/4
@@ -461,4 +478,132 @@ func TestSustainedRangeWriterWarmupBaseline(t *testing.T) {
 		t.Fatal("unexpected fallback")
 	}
 	compareSustained(t, "warmup", want, baselineSnapshot(t, db), wantReceipts, sustainedReceipts(t, db))
+}
+
+// sustainedSizePool records the approximate size of every statement (SQL plus
+// inlined arguments, ~20 bytes per number).
+type sustainedSizePool struct {
+	storagePool
+	max, total, stmts *atomic.Int64
+}
+
+func (p *sustainedSizePool) note(q string, a []any) {
+	n := int64(len(q))
+	for _, v := range a {
+		switch x := v.(type) {
+		case string:
+			n += int64(len(x))
+		case []string:
+			for _, e := range x {
+				n += int64(len(e)) + 3
+			}
+		case []*string:
+			for _, e := range x {
+				if e != nil {
+					n += int64(len(*e)) + 3
+				}
+			}
+		default:
+			if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice {
+				n += int64(rv.Len()) * 20
+			}
+		}
+	}
+	p.stmts.Add(1)
+	p.total.Add(n)
+	for {
+		m := p.max.Load()
+		if n <= m || p.max.CompareAndSwap(m, n) {
+			return
+		}
+	}
+}
+
+func (p *sustainedSizePool) Exec(ctx context.Context, q string, a ...any) (pgconn.CommandTag, error) {
+	p.note(q, a)
+	return p.storagePool.Exec(ctx, q, a...)
+}
+func (p *sustainedSizePool) Query(ctx context.Context, q string, a ...any) (pgx.Rows, error) {
+	p.note(q, a)
+	return p.storagePool.Query(ctx, q, a...)
+}
+func (p *sustainedSizePool) QueryRow(ctx context.Context, q string, a ...any) pgx.Row {
+	p.note(q, a)
+	return p.storagePool.QueryRow(ctx, q, a...)
+}
+func (p *sustainedSizePool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sustainedSizeTx{Tx: tx, p: p}, nil
+}
+
+type sustainedSizeTx struct {
+	pgx.Tx
+	p *sustainedSizePool
+}
+
+func (x *sustainedSizeTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	nested, err := x.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sustainedSizeTx{Tx: nested, p: x.p}, nil
+}
+func (x *sustainedSizeTx) Exec(ctx context.Context, q string, a ...any) (pgconn.CommandTag, error) {
+	x.p.note(q, a)
+	return x.Tx.Exec(ctx, q, a...)
+}
+func (x *sustainedSizeTx) Query(ctx context.Context, q string, a ...any) (pgx.Rows, error) {
+	x.p.note(q, a)
+	return x.Tx.Query(ctx, q, a...)
+}
+func (x *sustainedSizeTx) QueryRow(ctx context.Context, q string, a ...any) pgx.Row {
+	x.p.note(q, a)
+	return x.Tx.QueryRow(ctx, q, a...)
+}
+
+// TestSustainedRangeWriterSQLSize reports the largest statement of a capture-on
+// chunk at prod-like overnight density. Opt-in: HEALTH_BENCH_SUSTAINED_SIZE=1.
+func TestSustainedRangeWriterSQLSize(t *testing.T) {
+	if os.Getenv("HEALTH_BENCH_SUSTAINED_SIZE") != "1" {
+		t.Skip("set HEALTH_BENCH_SUSTAINED_SIZE=1")
+	}
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	loc, _ := time.LoadLocation("Europe/Belgrade")
+	sustainedFixtureDense = true
+	defer func() { sustainedFixtureDense = false }()
+	seedSustainedParityFixture(t, db, loc, "2024-01-01", "2024-06-30", 10, 5)
+	enableCapture(t, db)
+	if _, err := db.pool.Exec(ctx, `ANALYZE`); err != nil {
+		t.Fatal(err)
+	}
+	for _, chunk := range []int{128, 1024} {
+		old := sustainedRangeChunkDates
+		sustainedRangeChunkDates = chunk
+		resetSustainedOutputs(t, db)
+		p := &sustainedSizePool{storagePool: db.pool, max: new(atomic.Int64), total: new(atomic.Int64), stmts: new(atomic.Int64)}
+		start := time.Now()
+		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, "2024-02-01", "2024-02-01", loc); err != nil {
+			t.Fatal(err)
+		}
+		_ = start
+		// one chunk of `chunk` dates (clamped to the fixture)
+		to := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, chunk-1)
+		if to.After(time.Date(2024, 6, 30, 0, 0, 0, 0, time.UTC)) {
+			to = time.Date(2024, 6, 30, 0, 0, 0, 0, time.UTC)
+		}
+		p = &sustainedSizePool{storagePool: db.pool, max: new(atomic.Int64), total: new(atomic.Int64), stmts: new(atomic.Int64)}
+		start = time.Now()
+		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, "2024-02-01", to.Format(isoDate), loc); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("chunk=%d dates=%d: %d statements, largest ~%.1f MB, total ~%.1f MB, %v", chunk, int(to.Sub(time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)).Hours()/24)+1,
+			p.stmts.Load(), float64(p.max.Load())/1e6, float64(p.total.Load())/1e6, time.Since(start))
+		sustainedRangeChunkDates = old
+	}
 }

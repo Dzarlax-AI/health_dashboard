@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
@@ -24,13 +25,33 @@ import (
 // transaction that may still commit.
 var errSustainedCommitUnknown = errors.New("sustained HR load chunk commit outcome unknown")
 
+// errSustainedReleaseFailed marks a chunk whose SAVEPOINT could not be opened or
+// RELEASE SAVEPOINT failed inside a caller's transaction. pgx leaves the parent
+// transaction aborted, so nothing may be replayed in it: the owner of that
+// transaction must roll it back.
+var errSustainedReleaseFailed = errors.New("sustained HR load savepoint failed; parent transaction must be rolled back")
+
+// errSustainedNeedsSimpleProtocol is returned before any work when the pool does
+// not use the simple query protocol. REAL parity with the per-date writer depends
+// on its text results and inlined parameters (see the "today" median).
+var errSustainedNeedsSimpleProtocol = errors.New("sustained HR load range writer requires pgx.QueryExecModeSimpleProtocol")
+
 // sustainedRangeFallbacks counts chunks that fell back to the per-date writer.
 // Tests use it to prove a run completed on the batched path.
 var sustainedRangeFallbacks atomic.Int64
 
-// sustainedRangeChunkDates bounds one batched unit. A var only so tests can
-// lower it.
-var sustainedRangeChunkDates = 1024
+// sustainedRangeChunks counts chunks committed as top-level transactions
+// (durable); sustainedRangeChunksReleased counts chunks released as savepoints
+// inside a caller's transaction, which become durable only when the owner's
+// outer COMMIT succeeds. Tests use them to prove the batched path ran.
+var sustainedRangeChunks, sustainedRangeChunksReleased atomic.Int64
+
+// sustainedRangeChunkDates bounds one batched unit. The statement count per
+// chunk is fixed, but with decision capture on the SQL text grows with data
+// density: each baseline receipt carries its sample values (about 18 bytes per
+// value; ~4,500 values per date on a dense profile), so the default of 128 dates
+// keeps a chunk's largest statement near 10 MB. A var only so tests can change it.
+var sustainedRangeChunkDates = 128
 
 // sustainedBaselineWindowDays is the rolling baseline window the per-date path
 // passes to PersonalBaselineContext.
@@ -56,6 +77,9 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 	if _, err := time.ParseInLocation(isoDate, to, loc); err != nil {
 		return err
 	}
+	if err := requireSustainedSimpleProtocol(s.pool); err != nil {
+		return err
+	}
 	chunkFrom := from
 	for chunkFrom <= to {
 		if err := ctx.Err(); err != nil {
@@ -71,7 +95,7 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 			d = next
 		}
 		err := s.writeSustainedHRLoadChunk(ctx, dates, loc)
-		if errors.Is(err, errSustainedCommitUnknown) {
+		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) {
 			return fmt.Errorf("sustained HR load: chunk from %s: %w", chunkFrom, err)
 		}
 		if err != nil {
@@ -84,7 +108,7 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				if _, err := s.upsertSustainedHRLoadForDateContext(ctx, d, loc); err != nil {
+				if err := s.replaySustainedDate(ctx, d, loc); err != nil {
 					return err
 				}
 				next, err := addDay(d)
@@ -105,8 +129,13 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 }
 
 func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc *time.Location) error {
+	_, nested := s.pool.(*cacheTransaction)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		if nested {
+			// A failed SAVEPOINT may leave the caller's transaction aborted.
+			return fmt.Errorf("%w: %v", errSustainedReleaseFailed, err)
+		}
 		return err // nothing was sent
 	}
 	err = func() error {
@@ -130,13 +159,78 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		}
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		var pgErr *pgconn.PgError
-		_, savepoint := s.pool.(*cacheTransaction)
-		if errors.Is(err, pgx.ErrTxCommitRollback) || (!savepoint && errors.As(err, &pgErr)) {
-			return err // the server answered COMMIT with an error: not committed
+	if nested {
+		// Inside a caller's transaction Commit is RELEASE SAVEPOINT. A failure
+		// (including 40001/40P01) leaves the parent aborted: never replay here.
+		// A work error above is different: ROLLBACK TO SAVEPOINT succeeded, the
+		// parent is usable, and per-date replay is allowed. A released chunk is
+		// durable only when the owner's outer COMMIT succeeds.
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("%w: %v", errSustainedReleaseFailed, err)
 		}
+		sustainedRangeChunksReleased.Add(1)
+		return nil
+	}
+	if err := tx.Commit(ctx); err != nil {
+		if sustainedCommitRolledBack(err) {
+			return err // the transaction is known not to have committed
+		}
+		// Transport failure, 08007, 40003 or any other unclassified answer: the
+		// outcome is unknown and a replay could overwrite a newer writer.
 		return fmt.Errorf("%w: %v", errSustainedCommitUnknown, err)
+	}
+	sustainedRangeChunks.Add(1)
+	return nil
+}
+
+// sustainedCommitRolledBack reports whether a top-level COMMIT error guarantees
+// the transaction rolled back: pgx's own commit-rollback answer, or a
+// serialization failure / deadlock, which PostgreSQL only raises before committing.
+func sustainedCommitRolledBack(err error) bool {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "40001", "40P01":
+			return true
+		}
+	}
+	return false
+}
+
+// replaySustainedDate is the per-date fallback. Outside a caller's transaction
+// every date gets its own transaction (the maintenance boundary), so a
+// personal_baseline receipt can never commit without its date's write.
+func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Location) error {
+	if _, nested := s.pool.(*cacheTransaction); nested {
+		_, err := s.upsertSustainedHRLoadForDateContext(ctx, date, loc)
+		return err
+	}
+	return s.runCacheTransaction(ctx, func(unit *DB) error {
+		_, err := unit.upsertSustainedHRLoadForDateContext(ctx, date, loc)
+		return err
+	})
+}
+
+// requireSustainedSimpleProtocol fails loudly on a pool that is known not to use
+// the simple protocol. The "today" medians and the stored REAL values reproduce
+// the per-date writer's text results and inlined parameters; binary results
+// widen REAL to float64 differently. A pool whose configuration cannot be
+// inspected (test wrappers) is accepted.
+func requireSustainedSimpleProtocol(pool storagePool) error {
+	var mode pgx.QueryExecMode
+	switch p := pool.(type) {
+	case interface{ Config() *pgxpool.Config }:
+		mode = p.Config().ConnConfig.DefaultQueryExecMode
+	case interface{ Conn() *pgx.Conn }:
+		mode = p.Conn().Config().DefaultQueryExecMode
+	default:
+		return nil
+	}
+	if mode != pgx.QueryExecModeSimpleProtocol {
+		return errSustainedNeedsSimpleProtocol
 	}
 	return nil
 }
@@ -927,9 +1021,10 @@ func (db *DB) sustainedRangeSignals(ctx context.Context, plan []*sustainedRangeD
 }
 
 // sustainedWriteSQL mirrors writeSustainedHRLoadRowContext's UPDATE for many
-// dates. The load is sent as shortest-decimal text and cast numeric->real: the
-// per-date statement inlines the float64 as a numeric literal, and a float8->real
-// cast rounds ties differently.
+// dates. The load is sent as shortest-decimal text and cast straight to real. The
+// per-date statement inlines the float64 as quoted decimal text that PostgreSQL
+// parses directly as real; a float8->real or numeric->real cast of the same
+// value can round midpoints between two reals differently.
 func sustainedWriteSQL(receipts bool) string {
 	query := `with series as (
 		select t.n, array_agg(t.z order by t.p) as hour_z
@@ -939,7 +1034,7 @@ func sustainedWriteSQL(receipts bool) string {
 		       array_agg(t.covered order by t.p) as covered
 		  from unnest($12::int[], $13::int[], $14::timestamptz[], $15::float8[], $16::bool[]) as t(n, p, ts, hr, covered) group by t.n
 	), input as (
-		select u.n, u.dt, u.gated, u.ld::numeric::real as ld,
+		select u.n, u.dt, u.gated, u.ld::real as ld,
 		       array(select jsonb_array_elements_text(u.flags::jsonb)) as flags,
 		       s.hour_z, u.threshold, u.tmp, u.rsp, v.drp, v.rhr, v.day_hr,
 		       h.starts, h.hrs, h.covered, v.baseline, v.sd
