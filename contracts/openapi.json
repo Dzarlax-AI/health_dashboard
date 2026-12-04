@@ -2277,6 +2277,9 @@
             ],
             "type": "string"
           },
+          "provenance": {
+            "type": "string"
+          },
           "readiness_band": {
             "enum": [
               "",
@@ -4770,6 +4773,9 @@
               "array",
               "null"
             ]
+          },
+          "provenance": {
+            "type": "string"
           }
         },
         "required": [

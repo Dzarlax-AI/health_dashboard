@@ -47,23 +47,37 @@ const readinessDecisionPackets = `, decision_packets as (
     from scores s join jsonb_array_elements($1::jsonb) e(input) on e.input->>'Date'=s.target_date
 )`
 
-// Dates are unique and ascending. A history window requires only one query.
+// ReadinessProvenance values name the path that answered a readiness read.
+const (
+	ProvenanceGo  = "go"
+	ProvenanceDBT = "dbt"
+)
+
 func (s *DB) readReadinessScores(ctx context.Context, reader string, inputs []readinessScoreInput) ([]health.ReadinessProjection, error) {
+	scores, _, err := s.readReadinessScoresSource(ctx, reader, inputs)
+	return scores, err
+}
+
+// readReadinessScoresSource also reports whether published dbt decisions
+// answered the whole batch ("dbt") or the Go evaluator did ("go").
+// Dates are unique and ascending. A history window requires only one query.
+func (s *DB) readReadinessScoresSource(ctx context.Context, reader string, inputs []readinessScoreInput) ([]health.ReadinessProjection, string, error) {
 	if len(inputs) == 0 {
-		return nil, nil
+		return nil, "", nil
 	}
 	payload, err := json.Marshal(inputs)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if s.profileGraphSchema == "" {
 		if published, ok := s.publishedReadinessScores(ctx, reader, payload, len(inputs)); ok {
-			return published, nil
+			return published, ProvenanceDBT, nil
 		}
 	}
-	return withDecisionJournal(ctx, s, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
+	scores, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
 		return db.evaluateReadinessScores(ctx, reader, inputs, payload, journal)
 	})
+	return scores, ProvenanceGo, err
 }
 
 // A history request uses one snapshot for the entire batch. An absent receipt,
@@ -145,9 +159,14 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 }
 
 func (s *DB) morningReadinessProjection(ctx context.Context, d *health.RawMetrics) (health.ReadinessProjection, error) {
-	scores, err := s.readReadinessScores(ctx, "morning", []readinessScoreInput{morningReadinessInput(d)})
+	projection, _, err := s.morningReadinessProjectionSource(ctx, d)
+	return projection, err
+}
+
+func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.RawMetrics) (health.ReadinessProjection, string, error) {
+	scores, source, err := s.readReadinessScoresSource(ctx, "morning", []readinessScoreInput{morningReadinessInput(d)})
 	if err != nil {
-		return health.ReadinessProjection{}, err
+		return health.ReadinessProjection{}, "", err
 	}
-	return scores[0], nil
+	return scores[0], source, nil
 }

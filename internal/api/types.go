@@ -157,6 +157,9 @@ func NewAIBriefingResponse(
 // additively without changing the top-level JSON kind.
 type ReadinessHistoryResponse struct {
 	Points []health.ReadinessPoint `json:"points"`
+	// Provenance is "go" or "dbt" (published dbt decision). Omitted when the
+	// answering path does not record it, such as a cached history.
+	Provenance string `json:"provenance,omitempty"`
 }
 
 // EnergyHistoryDayResponse is the legacy day-level EnergyBank history shape.

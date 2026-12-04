@@ -1119,15 +1119,16 @@ func (h *Handler) stepDailySeries(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "expected an inclusive date range in YYYY-MM-DD format", http.StatusBadRequest)
 		return
 	}
-	points, err := h.tenantDB(r).MetricQuantitiesForContract(r.Context(), "step_count", from, to, "day", "SUM", false)
+	points, provenance, err := h.tenantDB(r).DailyStepSeriesWithProvenance(r.Context(), from, to)
 	if err != nil {
 		jsonError(w, "could not read the daily step series", http.StatusInternalServerError)
 		return
 	}
 	jsonResponse(w, struct {
-		Bucket string                   `json:"bucket"`
-		Points []storage.DailyStepPoint `json:"points"`
-	}{Bucket: "day", Points: points})
+		Bucket     string                   `json:"bucket"`
+		Points     []storage.DailyStepPoint `json:"points"`
+		Provenance string                   `json:"provenance,omitempty"`
+	}{Bucket: "day", Points: points, Provenance: provenance})
 }
 
 func validMetricStart(from, to string, all bool) bool {
@@ -1829,7 +1830,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-	pts, err := h.tenantDB(r).GetReadinessHistoryContext(r.Context(), days)
+	pts, provenance, err := h.tenantDB(r).GetReadinessHistoryWithProvenance(r.Context(), days)
 	if errors.Is(err, storage.ErrReadinessHistoryBusy) || errors.Is(err, context.DeadlineExceeded) {
 		http.Error(w, "readiness history temporarily unavailable", http.StatusServiceUnavailable)
 		return
@@ -1841,7 +1842,7 @@ func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	if pts == nil {
 		pts = []health.ReadinessPoint{}
 	}
-	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts})
+	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance})
 }
 
 // energyHistory serves the EnergyBank trend chart in two modes:

@@ -1574,6 +1574,7 @@ export interface components {
             }[] | null;
             /** @enum {string} */
             overall: "" | "good" | "fair" | "low";
+            provenance?: string;
             /** @enum {string} */
             readiness_band: "" | "optimal" | "fair" | "low";
             readiness_cap_reason?: string;
@@ -2170,6 +2171,7 @@ export interface components {
                 date: string;
                 score: number;
             }[] | null;
+            provenance?: string;
         };
         ReportHistoryDetail: {
             ai_metadata: unknown;
