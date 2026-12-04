@@ -264,6 +264,39 @@ func TestCatalogXMLArchiveSampleReusesStoredRendering(t *testing.T) {
 	assertPointState(t, db, archived, winter[0].Date, watch, 120, appleHealthXMLOrigin)
 }
 
+// With verified coverage, an archive copy resolved to a stored rendering must
+// survive the covered-row deletion even when its base row was not resolved
+// (here the stored base value differs, so the base keeps the wire date).
+func TestVerifiedCoverageKeepsResolvedArchiveRendering(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const watch = "Apple Watch"
+	archived := archiveSamplePrefix + "step_count"
+	winter := []MetricPoint{{MetricName: "step_count", Units: "count", Date: "2021-03-16 19:00:00 +0100", Qty: 120, Source: watch}}
+	summer := []MetricPoint{{MetricName: "step_count", Units: "count", Date: "2021-03-16 20:00:00 +0200", Qty: 120, Source: watch}}
+	commit := func(i int, batch []MetricPoint) {
+		t.Helper()
+		session, err := db.BeginAppleHealthXMLImport(ImportOptions{SourceName: "catalog-xml", SnapshotAt: time.Now().Add(time.Duration(i) * time.Minute), CatalogNormalized: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.AddPoints(batch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := session.Commit(); err != nil {
+			t.Fatalf("commit catalog import %d: %v", i, err)
+		}
+	}
+	commit(0, winter)
+	if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty=999 WHERE metric_name='step_count' AND date=$1`, winter[0].Date); err != nil {
+		t.Fatal(err)
+	}
+	commit(1, summer)
+	assertMetricRows(t, db, archived, watch, 1)
+	assertPointState(t, db, archived, winter[0].Date, watch, 120, appleHealthXMLOrigin)
+}
+
 func assertImportRun(t *testing.T, db *DB, metric, date, source string, want int64) {
 	t.Helper()
 	var got int64

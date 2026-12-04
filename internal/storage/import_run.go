@@ -513,6 +513,9 @@ func (s *ImportSession) promotePoints(ctx context.Context, tx pgx.Tx) (dailyPoin
 		  AND COALESCE(mp.source, '') = c.source
 		  AND SUBSTRING(mp.date, 1, 10) = c.local_date
 		  AND COALESCE(mp.source_snapshot_at, mp.received_at) <= $2
+		  -- An archive row this run just wrote may sit under a resolved stored
+		  -- rendering rather than the staged wire date; it is part of the export.
+		  AND (mp.import_run_id IS DISTINCT FROM $1 OR NOT starts_with(mp.metric_name, $5))
 		  AND NOT EXISTS (
 		      SELECT 1
 		        FROM import_stage_points st
