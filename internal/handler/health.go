@@ -143,7 +143,7 @@ func New(mgr *tenants.Manager, onNewData func(db *storage.DB, dates []string, ca
 	return h
 }
 
-func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, kind string) (result []storage.MetricPoint, dates []string, resultErr error) {
+func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, kind string, replay bool) (result []storage.MetricPoint, dates []string, resultErr error) {
 	started := time.Now()
 	defer func() {
 		log.Printf("ingest record=%d stage=points_and_derived duration=%s success=%t points=%d", id, time.Since(started), resultErr == nil, len(result))
@@ -154,7 +154,12 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 		return nil, nil, err
 	}
 	points := filterPointsByKind(parsed.Points, kind)
-	points, dates, err = db.InsertAcceptedPointsWithDates(id, points, parsed.NightSleepCoverage)
+	insert := db.InsertAcceptedPointsWithDates
+	if replay {
+		// A late replay must not replace a value stored by a newer receipt.
+		insert = db.ReplayAcceptedPointsWithDates
+	}
+	points, dates, err = insert(id, points, parsed.NightSleepCoverage)
 	if err != nil {
 		_ = db.SetHealthRecordProcessing(id, "pending", err)
 		return nil, nil, err
@@ -270,64 +275,73 @@ func (h *Handler) runLane(lane *ingestLane) {
 	}
 }
 
-// enqueue schedules the job on db's tenant lane. If that lane is full (very
-// large backlog) the job runs inline as a degraded-but-safe fallback rather
-// than being dropped.
+// enqueue schedules a job that must not be dropped (sync-session flushes) on
+// db's tenant lane. It ignores the queue cap and the closing flag: such jobs
+// are few, and Shutdown relies on the lane to run the final flushes. No job
+// ever runs outside its tenant lane.
 func (h *Handler) enqueue(db *storage.DB, job func()) {
+	h.enqueueLane(db, job, false)
+}
+
+// enqueueLane appends job to the tenant lane. A droppable job is refused (and
+// false returned) when the lane is full or the handler is closing; the caller
+// relies on the record staying durable as pending for a later replay.
+func (h *Handler) enqueueLane(db *storage.DB, job func(), droppable bool) bool {
+	lane := h.laneFor(db)
+	lane.mu.Lock()
+	if droppable && (h.closing.Load() || len(lane.queue) >= jobQueueSize) {
+		lane.mu.Unlock()
+		return false
+	}
 	h.jobsWG.Add(1)
 	queuedAt := time.Now()
 	jobID := h.jobSeq.Add(1)
-	wrapped := func() {
+	lane.queue = append(lane.queue, func() {
 		defer h.jobsWG.Done()
 		started := time.Now()
 		log.Printf("ingest job=%d stage=queue wait=%s", jobID, started.Sub(queuedAt))
 		defer func() { log.Printf("ingest job=%d stage=work duration=%s", jobID, time.Since(started)) }()
 		job()
-	}
-	if h.closing.Load() {
-		wrapped()
-		return
-	}
-	lane := h.laneFor(db)
-	lane.mu.Lock()
-	if len(lane.queue) >= jobQueueSize {
-		lane.mu.Unlock()
-		log.Printf("handler: tenant job queue full (%d), running inline", jobQueueSize)
-		wrapped()
-		return
-	}
-	lane.queue = append(lane.queue, wrapped)
+	})
 	start := !lane.running
 	lane.running = true
 	lane.mu.Unlock()
 	if start {
 		go h.runLane(lane)
 	}
+	return true
 }
 
 // enqueueRecord queues processing of one accepted record unless that record is
 // already queued or running (the HTTP path and the pending replay can both see
-// it). It reports whether the job was queued; done runs after the job.
+// it) or the lane cannot take it (full or closing). In the latter case the
+// raw payload stays pending in health_records and the replay (or the next
+// start) processes it. It reports whether the job was queued; done runs after
+// the job, and is not called when the record is not queued.
 func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func()) bool {
 	key := inflightKey{db: db, id: id}
 	if _, loaded := h.inflight.LoadOrStore(key, struct{}{}); loaded {
 		return false
 	}
-	h.enqueue(db, func() {
+	queued := h.enqueueLane(db, func() {
 		defer h.inflight.Delete(key)
 		if done != nil {
 			defer done()
 		}
 		job()
-	})
-	return true
+	}, true)
+	if !queued {
+		h.inflight.Delete(key)
+		log.Printf("record %d: tenant ingest lane unavailable (full or closing); left pending for replay", id)
+	}
+	return queued
 }
 
 // processRecordJob is the shared worker body for an accepted record: process,
 // then hand the dates to the normal post-ingest refresh path.
-func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind, sessionID string, sessionTotal int) func() {
+func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind, sessionID string, sessionTotal int, replay bool) func() {
 	return func() {
-		points, dates, err := h.processAcceptedRecord(db, id, body, kind)
+		points, dates, err := h.processAcceptedRecord(db, id, body, kind, replay)
 		if err != nil {
 			log.Printf("record %d: process accepted payload: %v", id, err)
 			return
@@ -435,7 +449,7 @@ func (h *Handler) replayPending(ctx context.Context, db *storage.DB) int {
 			afterID = record.ID
 			wg.Add(1)
 			if !h.enqueueRecord(db, record.ID, wg.Done,
-				h.processRecordJob(db, record.ID, []byte(record.Payload), record.ProcessingKind, "", 0)) {
+				h.processRecordJob(db, record.ID, []byte(record.Payload), record.ProcessingKind, "", 0, true)) {
 				wg.Done() // already queued or running
 				continue
 			}
@@ -714,7 +728,7 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.Header.Get(hdrSyncSession)
 	sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
 
-	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, "all", sessionID, sessionTotal))
+	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, "all", sessionID, sessionTotal, false))
 }
 
 func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
@@ -772,7 +786,7 @@ func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
 		sessionID := r.Header.Get(hdrSyncSession)
 		sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
 
-		h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, sessionID, sessionTotal))
+		h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, sessionID, sessionTotal, false))
 	}
 }
 

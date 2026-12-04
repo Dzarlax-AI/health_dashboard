@@ -20,9 +20,7 @@ func registerHealthIngest(ctx context.Context, mux *http.ServeMux, mgr *tenants.
 	replayCtx, stopReplay := context.WithCancel(ctx)
 	waitReplay := ingest.StartPendingReplay(replayCtx)
 	stopAndShutdown := func(ctx context.Context) error {
-		stopReplay()
-		waitReplay()
-		return ingest.Shutdown(ctx)
+		return shutdownIngest(ctx, ingest, stopReplay, waitReplay)
 	}
 	if !mgr.UsesIsolatedPools() {
 		return stopAndShutdown
@@ -40,8 +38,31 @@ func registerHealthIngest(ctx context.Context, mux *http.ServeMux, mgr *tenants.
 		case <-done:
 			return stopAndShutdown(ctx)
 		case <-ctx.Done():
+			// Still close the ingest lanes so they stop taking work.
+			_ = shutdownIngest(ctx, ingest, stopReplay, func() {})
 			return ctx.Err()
 		}
+	}
+}
+
+// shutdownIngest stops the pending replay and drains the ingest lanes within
+// ctx. A replay page blocked behind a tenant lock must not outlast the
+// shutdown deadline: when ctx expires first, the handler is still told to
+// close (so lanes stop taking record work) and the deadline error is returned
+// without waiting for the replay.
+func shutdownIngest(ctx context.Context, ingest *handler.Handler, stopReplay func(), waitReplay func()) error {
+	stopReplay()
+	replayDone := make(chan struct{})
+	go func() {
+		waitReplay()
+		close(replayDone)
+	}()
+	select {
+	case <-replayDone:
+		return ingest.Shutdown(ctx)
+	case <-ctx.Done():
+		_ = ingest.Shutdown(ctx)
+		return ctx.Err()
 	}
 }
 

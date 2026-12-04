@@ -534,6 +534,13 @@ func (s *DB) InsertPoints(recordID int64, points []MetricPoint) error {
 // insertPointsWithCacheDates returns the points as written, after equivalent
 // renderings were rewritten to their stored text, and the affected cache dates.
 func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([]MetricPoint, []string, error) {
+	return s.insertPointsWithCacheDatesOrdered(recordID, points, s.preserveNewerIngest)
+}
+
+// insertPointsWithCacheDatesOrdered is insertPointsWithCacheDates with an
+// explicit receipt-order policy: with preserveNewer, a stored value that came
+// from a newer receipt is never replaced (deferred ordering).
+func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPoint, preserveNewer bool) ([]MetricPoint, []string, error) {
 	if len(points) == 0 {
 		return points, nil, nil
 	}
@@ -553,7 +560,7 @@ func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([
 	if points, err = canonicalizeEquivalentPointDates(ctx, tx, recordID, points); err != nil {
 		return nil, nil, err
 	}
-	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, points, s.pointOrdering())
+	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, points, pointOrderingFor(preserveNewer))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -580,7 +587,11 @@ const (
 )
 
 func (s *DB) pointOrdering() ingestPointOrdering {
-	if s.preserveNewerIngest {
+	return pointOrderingFor(s.preserveNewerIngest)
+}
+
+func pointOrderingFor(preserveNewer bool) ingestPointOrdering {
+	if preserveNewer {
 		return deferredPointOrdering
 	}
 	return ordinaryPointOrdering
