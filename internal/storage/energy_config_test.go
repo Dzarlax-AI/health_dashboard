@@ -28,8 +28,8 @@ func TestDefaultEnergyConfig(t *testing.T) {
 	if d.AlphaFactorSource != "default" {
 		t.Errorf("AlphaFactorSource = %q, want default", d.AlphaFactorSource)
 	}
-	if d.FormulaVersion != 3 {
-		t.Errorf("FormulaVersion = %v, want 3 (causal missing-day imputation)", d.FormulaVersion)
+	if d.FormulaVersion != 4 {
+		t.Errorf("FormulaVersion = %v, want 4 (missing awake on a night with sleep_total is a structural zero)", d.FormulaVersion)
 	}
 }
 

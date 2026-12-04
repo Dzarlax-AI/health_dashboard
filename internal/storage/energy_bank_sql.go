@@ -21,7 +21,7 @@ const energyRunSQL = `with energy_run as (
 const energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id,
 	date::date as day, sleep_total::text::float8 as sleep_total,
 	sleep_deep::text::float8 as deep, sleep_rem::text::float8 as rem,
-	sleep_awake::text::float8 as awake, calories::text::float8 as active_kcal,
+	sleep_awake::text::float8 as awake, sleep_core::text::float8 as core, calories::text::float8 as active_kcal,
 	sustained_hr_load::text::float8 as hr_load, stress_flags
 	from daily_scores
 	where date between ($1::text::date-20)::text and $1::text`
@@ -30,10 +30,10 @@ const energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id
 // their own authoritative inputs. Preserve nil measurements and the dated flags
 // rather than re-reading newer data after the caller's selection.
 const energySelectedDaysSQL = `select ''::text as profile, ''::text as capture_id,
-	($1::text::date-21+i::int) as day, sleep_total, deep, rem, awake, active_kcal, hr_load,
+	($1::text::date-21+i::int) as day, sleep_total, deep, rem, awake, core, active_kcal, hr_load,
 	case when i=21 then $13::text[] end as stress_flags
-	from unnest($7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[])
-	with ordinality as r(sleep_total,deep,rem,awake,active_kcal,hr_load,i)`
+	from unnest($7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[], $14::float8[])
+	with ordinality as r(sleep_total,deep,rem,awake,active_kcal,hr_load,core,i)`
 
 const energyPacketSQL = `jsonb_build_object('run',(select to_jsonb(er)-'profile'-'capture_id' from energy_run er),
     'days',(select coalesce(jsonb_agg(to_jsonb(d)-'profile'-'capture_id' order by day),'[]'::jsonb) from energy_days d))`
@@ -62,8 +62,10 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 	if selected != nil {
 		source = energySelectedDaysSQL
 		var columns [6][]*float64
+		var core []*float64
 		for i := 0; i < energyWindowDays; i++ {
 			d := selected[subtractDays(date, energyWindowDays-1-i)]
+			core = append(core, d.SleepCore)
 			for col, value := range [...]*float64{d.SleepTotal, d.SleepDeep, d.SleepRem, d.SleepAwake, d.ActiveKcal, d.SustainedHRLoad} {
 				columns[col] = append(columns[col], value)
 			}
@@ -71,7 +73,7 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 		for _, column := range columns {
 			args = append(args, column)
 		}
-		args = append(args, selected[date].StressFlags)
+		args = append(args, selected[date].StressFlags, core)
 	}
 	// Compare the exact input packet and fetch the published answer in one snapshot.
 	// The trace also feeds the optional nap calculation and must match the same solver run.

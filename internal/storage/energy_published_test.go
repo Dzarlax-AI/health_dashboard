@@ -46,7 +46,7 @@ func TestEnergyPublishedDecisionRequiresCurrentInputs(t *testing.T) {
 	exec(`update hdbt_decision_queue set blocked_reason='result_conflict' where metric='energy_bank'`)
 	b, _ = read()
 	if b.Bank != first.Bank {
-		t.Fatal("quarantined result served instead of direct computation")
+		t.Fatalf("quarantined result served instead of direct computation: %d vs %d", b.Bank, first.Bank)
 	}
 	exec(`update hdbt_decision_queue set blocked_reason=null where metric='energy_bank'`)
 	cfg.AlphaFactor += 0.1

@@ -11,7 +11,11 @@ samples as (
     and not ('bootstrap_tail'=any(h.flags))
     and (h.formula_version=d.formula_version or
          (s.sample='compatible' and d.formula_version=2 and h.formula_version=1
-            and not d.stress_enabled and d.alpha_effective=0.08 and d.beta_effective=0))
+            and not d.stress_enabled and d.alpha_effective=0.08 and d.beta_effective=0) or
+         -- v4 changes only structural-zero awake nights, not drain coefficients,
+         -- so v3 stays compatible under any settings; the settings_changed
+         -- guard below still drops snapshots from before a settings change.
+         (s.sample='compatible' and d.formula_version=4 and h.formula_version=3))
     and ((d.alpha_effective=0.08 and d.beta_effective=0) or
          d.settings_changed is null or h.computed_at>=d.settings_changed)
 ), {{ energy_calibrated_bands_v1() }}

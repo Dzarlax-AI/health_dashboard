@@ -98,7 +98,11 @@ func DefaultEnergyConfig() EnergyConfig {
 		// from "this snapshot pre-dates the v2.2 audit trail".
 		// Version 3 makes missing-day fallback causal: retrospective
 		// snapshots never borrow observations from a future date.
-		FormulaVersion: 3,
+		// Version 4 treats a missing sleep_awake on a night that has
+		// sleep_total as a structural zero (hourly rows with
+		// sleep_awake = 0 are filtered by qty > 0), so a clean night is
+		// no longer imputed. Applies forward only; history is not recomputed.
+		FormulaVersion: 4,
 	}
 }
 

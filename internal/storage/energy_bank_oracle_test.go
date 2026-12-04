@@ -72,9 +72,12 @@ func calculateBankFromDays(days []dailyInputs, cfg EnergyConfig) (BankResult, fl
 		// trailing average — the formula's response to partial data
 		// should match its response to fully-missing data, not a
 		// pessimistic interpretation of "stages were really zero".
+		awake, awakeKnown := energyAwakeHours(d)
 		if d.SleepTotal != nil && *d.SleepTotal > 0 &&
-			d.SleepDeep != nil && d.SleepRem != nil && d.SleepAwake != nil {
-			sq[i] = health.SleepQuality(*d.SleepTotal, *d.SleepDeep, *d.SleepRem, *d.SleepAwake)
+			d.SleepDeep != nil && d.SleepRem != nil && awakeKnown {
+			// A missing awake value is a structural zero only when the stages
+			// sum to the total within 2% (formula version 4).
+			sq[i] = health.SleepQuality(*d.SleepTotal, *d.SleepDeep, *d.SleepRem, awake)
 		} else {
 			imputedSleep[i] = true
 		}

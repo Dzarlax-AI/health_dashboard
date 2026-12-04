@@ -383,10 +383,10 @@ else:
         create trigger fixture_pause_decision after insert on hdbt_decision_results for each statement
         execute function fixture_pause_decision();""")
     sql("""with fixtures(metric,version,inputs,result) as (values
-        ('energy_bank',3,'{"run":{"target_day":"2026-01-19","formula_version":3,"alpha":1,"factor":1,
+        ('energy_bank',4,'{"run":{"target_day":"2026-01-19","formula_version":4,"alpha":1,"factor":1,
             "stress_enabled":false,"beta":0,"snapshot_kind":"live"},"days":[]}'::jsonb,
             '{"Bank":50,"Display":50,"State":"stale","Flags":["imputed_sleep","imputed_activity"],
-             "FormulaVersion":3,"AlphaUsed":1,"TodayDrain":0,"TodayRestore":0,"Components":null}'::jsonb),
+             "FormulaVersion":4,"AlphaUsed":1,"TodayDrain":0,"TodayRestore":0,"Components":null}'::jsonb),
         ('today_decision',1,'{"readiness":75,"headline":"stress","illness":"","sleep":"",
             "guidance_action":null,"bank_action":null}'::jsonb,
             '{"mode":"active_recovery","evidence_domains":["recovery"],"signal_keys":["stress"]}'::jsonb))

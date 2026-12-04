@@ -14,7 +14,7 @@ models:
     config:
       enabled: "{{ var('energy_bank_shadow', false) }}"
     description: >-
-      EnergyBank v2 formula revision 3 before optional experimental nap credit.
+      EnergyBank v2 formula revision 4 before optional experimental nap credit.
       Uses 21 calendar days, the first seven for lookback and 14 forward transitions.
       Observed inputs are frozen at capture. Retrospective stale computations produce
       no EOD snapshot. The signed internal bank can exist when UI rendering is suppressed.

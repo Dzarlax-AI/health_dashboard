@@ -4,7 +4,7 @@ with journal as (
     select metric, decision_key, input_hash, formula_version, inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using(metric,decision_key,input_hash)
-    where metric='energy_bank' and formula_version=3
+    where metric='energy_bank' and formula_version=4
 ), runs as (
     select current_user::text as profile, j.input_hash as capture_id, r.*
     from journal j cross join lateral jsonb_to_record(j.inputs->'run') as r(
@@ -13,7 +13,7 @@ with journal as (
 ), days as (
     select current_user::text as profile, j.input_hash as capture_id, d.*
     from journal j cross join lateral jsonb_to_recordset(j.inputs->'days') as d(
-        day date, sleep_total float8, deep float8, rem float8, awake float8,
+        day date, sleep_total float8, deep float8, rem float8, awake float8, core float8,
         active_kcal float8, hr_load float8, stress_flags text[])
 ), solved as ({{ energy_bank_v3('runs','days') }})
 select j.metric,j.decision_key,j.input_hash,j.formula_version,

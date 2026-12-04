@@ -171,6 +171,35 @@ func TestComputeUserVerdictBands_UsesCompatibleFormulaWarmup(t *testing.T) {
 	}
 }
 
+// Formula v4 differs from v3 only for nights with total+deep+rem and no awake
+// row, so v3 snapshots stay compatible and personal bands do not re-warm.
+func TestComputeUserVerdictBands_V3SnapshotsCompatibleWithV4(t *testing.T) {
+	db, cleanup := testEnergyDB(t)
+	defer cleanup()
+	if err := db.SaveSettings(map[string]string{"energy.formula_version": "4"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]energySnapshotSeed, 0, 35)
+	for i := 0; i < 5; i++ {
+		rows = append(rows, energySnapshot(bandTestDate(i), 20, 70+i, 4, nil))
+	}
+	for i := 5; i < 35; i++ {
+		rows = append(rows, energySnapshot(bandTestDate(i), 20, 30+i, 3, nil))
+	}
+	insertEnergySnapshots(t, db, rows...)
+
+	bands, err := db.ComputeUserVerdictBands(context.Background())
+	if err != nil {
+		t.Fatalf("ComputeUserVerdictBands: %v", err)
+	}
+	if bands.CalibrationMode != "personal_mixed_formula_warmup" {
+		t.Fatalf("CalibrationMode = %q, want personal_mixed_formula_warmup", bands.CalibrationMode)
+	}
+	if bands.UsedDays != 35 || bands.LatestFormulaDays != 5 || bands.CompatibleFormulaDays != 35 {
+		t.Fatalf("counts used:%d latest:%d compatible:%d, want 35/5/35", bands.UsedDays, bands.LatestFormulaDays, bands.CompatibleFormulaDays)
+	}
+}
+
 func TestComputeUserVerdictBands_CountsOneDateAcrossCompatibleFormulas(t *testing.T) {
 	db, cleanup := testEnergyDB(t)
 	defer cleanup()
@@ -547,5 +576,35 @@ func insertEnergySnapshots(t *testing.T, db *DB, rows ...energySnapshotSeed) {
 		VALUES `+strings.Join(values, ", "), args...)
 	if err != nil {
 		t.Fatalf("insert %d energy snapshots: %v", len(rows), err)
+	}
+}
+
+// v4 does not change drain coefficients, so non-default energy settings keep
+// v3 snapshots compatible. Only rows from before a settings change drop out.
+func TestComputeUserVerdictBands_V3CompatibleWithV4UnderCustomSettings(t *testing.T) {
+	db, cleanup := testEnergyDB(t)
+	defer cleanup()
+	if err := db.SaveSettings(map[string]string{"energy.formula_version": "4",
+		"energy.alpha_factor": "1.2", "energy.stress_drain_enabled": "true"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]energySnapshotSeed, 0, 35)
+	for i := 0; i < 5; i++ {
+		rows = append(rows, energySnapshot(bandTestDate(i), 20, 70+i, 4, nil))
+	}
+	for i := 5; i < 35; i++ {
+		rows = append(rows, energySnapshot(bandTestDate(i), 20, 30+i, 3, nil))
+	}
+	insertEnergySnapshots(t, db, rows...)
+
+	bands, err := db.ComputeUserVerdictBands(context.Background())
+	if err != nil {
+		t.Fatalf("ComputeUserVerdictBands: %v", err)
+	}
+	if bands.CalibrationMode != "personal_mixed_formula_warmup" {
+		t.Fatalf("CalibrationMode = %q, want personal_mixed_formula_warmup", bands.CalibrationMode)
+	}
+	if bands.LatestFormulaDays != 5 || bands.CompatibleFormulaDays != 35 {
+		t.Fatalf("counts latest:%d compatible:%d, want 5/35", bands.LatestFormulaDays, bands.CompatibleFormulaDays)
 	}
 }
