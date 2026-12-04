@@ -4,6 +4,8 @@ set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 classifier="$script_dir/classify-image-changes.sh"
+dbt_worker_classifier="$script_dir/classify-dbt-worker-changes.sh"
+changed_paths_lister="$script_dir/list-changed-paths.sh"
 manifest="$script_dir/create-compatibility-manifest.py"
 resolver="$script_dir/resolve-release-image.sh"
 fake_docker="$script_dir/fixtures/fake-release-docker.sh"
@@ -28,6 +30,18 @@ assert_classification() {
 		fail "$name: expected backend=$expected_backend, got backend=$actual_backend"
 	[ "$actual_frontend" = "$expected_frontend" ] ||
 		fail "$name: expected frontend=$expected_frontend, got frontend=$actual_frontend"
+
+	tests_run=$((tests_run + 1))
+}
+
+assert_dbt_worker() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$dbt_worker_classifier" | sed -n 's/^dbt_worker=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "dbt worker $name: expected dbt_worker=$expected, got dbt_worker=$actual"
 
 	tests_run=$((tests_run + 1))
 }
@@ -100,6 +114,64 @@ assert_classification "mixed paths" 'apps/web/src/app.html
 internal/ui/handler.go
 ' true true
 assert_classification "empty input" '' true true
+
+assert_dbt_worker "frontend and docs only" 'apps/web/src/app.html
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+docs/DBT_WORKER.md
+contracts/openapi.json
+README.md
+' false
+assert_dbt_worker "backend source" 'internal/ui/handler.go
+' true
+assert_dbt_worker "command source" 'cmd/server/main.go
+' true
+assert_dbt_worker "dbt project" 'experiments/dbt_metrics/macros/pilot_config.sql
+' true
+assert_dbt_worker "dbt project readme" 'experiments/dbt_metrics/README.md
+' true
+assert_dbt_worker "worker image" 'Dockerfile.dbt-worker
+' true
+assert_dbt_worker "go modules" 'go.sum
+' true
+assert_dbt_worker "workflow" '.github/workflows/ci.yml
+' true
+assert_dbt_worker "scripts" 'scripts/classify-dbt-worker-changes.sh
+' true
+assert_dbt_worker "root go file" 'root.go
+' true
+assert_dbt_worker "unknown directory" 'deploy/compose.yml
+' true
+assert_dbt_worker "mixed paths" 'apps/web/src/app.html
+internal/storage/sql/hdbt_v17.sql
+' true
+assert_dbt_worker "empty input" '' true
+
+# A rename across the skip allowlist must still report the guarded source path.
+rename_repo=$(mktemp -d)
+(
+	cd "$rename_repo"
+	git init -q
+	git config user.email ci@example.invalid
+	git config user.name ci
+	mkdir -p experiments/dbt_metrics/macros docs
+	printf 'select 1\n' > experiments/dbt_metrics/macros/moved.sql
+	git add -A
+	git commit -qm base
+	git mv experiments/dbt_metrics/macros/moved.sql docs/moved.sql
+	git commit -qm move
+) || fail "could not build rename fixture repository"
+rename_base=$(git -C "$rename_repo" rev-parse HEAD~1)
+rename_paths=$(cd "$rename_repo" && "$changed_paths_lister" "$rename_base" HEAD)
+rm -rf "$rename_repo"
+printf '%s\n' "$rename_paths" | grep -qx 'experiments/dbt_metrics/macros/moved.sql' ||
+	fail "rename listing lost the source path: $rename_paths"
+assert_dbt_worker "rename out of worker tree" "$rename_paths
+" true
+assert_classification "rename out of backend tree" "$rename_paths
+" true true
+assert_dbt_worker "unknown diff base" "$(cd "$script_dir" && "$changed_paths_lister" not-a-sha HEAD)" true
 
 valid_output=$(
 	"$manifest" \

@@ -2,6 +2,7 @@
 """Maintain published hourly and daily dbt aggregates for one enrolled Health tenant."""
 
 import argparse
+import contextlib
 from datetime import date
 import json
 import os
@@ -260,15 +261,141 @@ def capture(cur, batch, attempt):
     return generation, epoch, core
 
 
+def tenant_id(config):
+    # configuration() pins the login to health_t_<tenant uuid hex>.
+    return config["user"].removeprefix("health_t_")
+
+
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+
+
+def close_quietly(fd):
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def open_private_root(root):
+    """Open the cache root by walking it without following symlinks.
+
+    Every ancestor must be owned by root or the worker and not writable by
+    others unless sticky; the root itself must be the worker's own directory
+    with no group/other write access. Afterwards only descriptor-relative
+    operations are used, so nobody else can swap a path component. Any
+    OSError returns None and closes every descriptor acquired so far.
+    """
+    path = Path(root)
+    if not path.is_absolute() or any(part in (".", "..") for part in path.parts[1:]):
+        return None
+    euid = os.geteuid()
+    fd = None
+    try:
+        fd = os.open("/", DIRECTORY_FLAGS)
+        for name in path.parts[1:]:
+            info = os.fstat(fd)
+            if info.st_uid not in (0, euid) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
+                return None
+            parent, fd = fd, None
+            try:
+                fd = os.open(name, DIRECTORY_FLAGS, dir_fd=parent)
+            finally:
+                close_quietly(parent)
+        info = os.fstat(fd)
+        if info.st_uid != euid or info.st_mode & 0o022:
+            return None
+        root_fd, fd = fd, None
+        return root_fd
+    except OSError:
+        return None
+    finally:
+        if fd is not None:
+            close_quietly(fd)
+
+
+class ParseCache:
+    """One tenant's saved dbt partial-parse state for one dbt target.
+
+    HEALTH_DBT_PARSE_CACHE_DIR is optional and must be a private per-worker
+    directory, such as the container's own tmpfs. The cache only saves parse
+    time: dbt discards the saved state and parses in full when its version, the
+    --vars, profile connection settings, dbt_project.yml or any project file
+    checksum differ. Any doubt about the directory disables the cache; it
+    never fails a poll.
+    """
+
+    def __init__(self, directory_fd, name):
+        self.fd = directory_fd
+        self.name = name
+
+    @classmethod
+    def open(cls, tenant, target):
+        root = os.getenv("HEALTH_DBT_PARSE_CACHE_DIR", "")
+        if not root or not re.fullmatch(r"[0-9a-f]{32}", tenant):
+            return None
+        root_fd = open_private_root(root)
+        if root_fd is None:
+            return None
+        fd = None
+        try:
+            try:
+                os.mkdir(tenant, 0o700, dir_fd=root_fd)
+            except FileExistsError:
+                pass
+            fd = os.open(tenant, DIRECTORY_FLAGS, dir_fd=root_fd)
+            info = os.fstat(fd)
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+                return None
+            cache, fd = cls(fd, f"{target}.msgpack"), None
+            return cache
+        except OSError:
+            return None
+        finally:
+            close_quietly(root_fd)
+            if fd is not None:
+                close_quietly(fd)
+
+    def close(self):
+        close_quietly(self.fd)
+
+    def restore(self, target_dir):
+        # Each invocation keeps its own target directory, so run_results.json
+        # is never shared; only a private copy of the saved state is seeded.
+        try:
+            source = os.open(self.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.fd)
+            with os.fdopen(source, "rb") as handle:
+                data = handle.read()
+            target_dir.mkdir(exist_ok=True)
+            (target_dir / "partial_parse.msgpack").write_bytes(data)
+        except OSError:
+            return
+
+    def save(self, target_dir):
+        # Best effort throughout: a cache problem never fails a published run.
+        staged = f".{self.name}.{uuid.uuid4().hex}"
+        try:
+            data = (target_dir / "partial_parse.msgpack").read_bytes()
+            out = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.fd)
+            with os.fdopen(out, "wb") as handle:
+                handle.write(data)
+            os.replace(staged, self.name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
+        except OSError:
+            try:
+                os.unlink(staged, dir_fd=self.fd)
+            except OSError:
+                pass
+
+
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
+    # Only run-invariant values go into --vars: dbt discards its partial-parse
+    # state whenever they change. Per-run dates and the lease attempt travel in
+    # the environment and are read by the macros only while executing.
     variables = dict(
         tenant_aggregate_worker=True,
         hdbt_decision_worker=decisions,
         semantic_source_schema=schema,
         verified_step_withdrawals=True,
-        affected_dates=dates,
-        tenant_aggregate_attempt=attempt,
     )
     if target == "native_catalog":
         from native_catalog_vars import native_catalog_vars
@@ -286,7 +413,12 @@ def build(config, schema, dates, attempt, target="aggregates"):
         search_path=f"{schema},pg_catalog",
         password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
     )
-    with tempfile.TemporaryDirectory(prefix="health-dbt-") as temp:
+    cache = ParseCache.open(tenant_id(config), target)
+    # The descriptor's cleanup is registered before anything else can fail.
+    with (
+        contextlib.closing(cache) if cache else contextlib.nullcontext(),
+        tempfile.TemporaryDirectory(prefix="health-dbt-") as temp,
+    ):
         path = Path(temp)
         (path / "profiles.yml").write_text(
             json.dumps({"health_dbt_metrics_pilot": {"target": "tenant", "outputs": {"tenant": profile}}})
@@ -296,7 +428,11 @@ def build(config, schema, dates, attempt, target="aggregates"):
             HOME=temp,
             DBT_SEND_ANONYMOUS_USAGE_STATS="false",
             DBT_ENV_SECRET_TENANT_PASSWORD=config["password"],
+            HEALTH_DBT_RUN_AFFECTED_DATES=json.dumps(dates),
+            HEALTH_DBT_RUN_ATTEMPT=str(uuid.UUID(attempt)),
         )
+        if cache:
+            cache.restore(path / "target")
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -345,6 +481,8 @@ def build(config, schema, dates, attempt, target="aggregates"):
             valid = valid and any(r["status"] == "pass" for r in results)
         if not valid:
             raise WorkerError("dbt_receipt")
+        if cache:
+            cache.save(path / "target")
 
 
 def publish(cur, generation, epoch, dates):

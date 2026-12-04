@@ -49,6 +49,7 @@ jobs:
     outputs:
       backend: ${{ steps.classify.outputs.backend }}
       frontend: ${{ steps.classify.outputs.frontend }}
+      dbt_worker: ${{ steps.classify.outputs.dbt_worker }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -59,18 +60,15 @@ jobs:
         id: classify
         env:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        # bash runs with -eo pipefail, so a failing classifier cannot hide behind tee.
+        shell: bash
         run: |
           set -eu
           changed_paths="$RUNNER_TEMP/changed-paths.txt"
-          : > "$changed_paths"
-
-          if printf '%s\n' "$DIFF_BASE" | grep -Eq '^[0-9a-f]{40}$' &&
-            test "$DIFF_BASE" != 0000000000000000000000000000000000000000 &&
-            git cat-file -e "$DIFF_BASE^{commit}" 2>/dev/null; then
-            git diff --name-only "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths" || : > "$changed_paths"
-          fi
+          ./scripts/list-changed-paths.sh "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths"
 
           ./scripts/classify-image-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
+          ./scripts/classify-dbt-worker-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build, Vet & Test
@@ -826,6 +824,10 @@ jobs:
 
   dbt-worker:
     name: Tenant dbt worker image
+    # Pull requests that touch only paths the worker cannot reach skip this job;
+    # pushes to main and manual runs always build it (it feeds publish-dbt-worker).
+    needs: [classify-image-changes]
+    if: ${{ github.event_name != 'pull_request' || needs.classify-image-changes.outputs.dbt_worker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -837,6 +839,8 @@ jobs:
           go-version-file: go.mod
       - name: Verify archive rehearsal safeguards and oracle
         run: python3 experiments/dbt_metrics/scripts/test_serving_archive.py
+      - name: Verify worker parse cache safeguards
+        run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_cache.py
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .
@@ -901,7 +905,9 @@ jobs:
       - name: Enforce required CI outcomes
         env:
           REF_NAME: ${{ github.ref }}
+          EVENT_NAME: ${{ github.event_name }}
           DBT_WORKER_RESULT: ${{ needs.dbt-worker.result }}
+          DBT_WORKER_REQUIRED: ${{ needs.classify-image-changes.outputs.dbt_worker }}
           CLASSIFY_RESULT: ${{ needs.classify-image-changes.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
@@ -913,9 +919,16 @@ jobs:
           RELEASED_PAIR_RESULT: ${{ needs.released-pair.result }}
         run: |
           set -eu
-          for result in "$DBT_WORKER_RESULT" "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
+          for result in "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
             test "$result" = success
           done
+
+          # Only a pull request classified as unable to affect the worker may skip it.
+          if test "$EVENT_NAME" = pull_request && test "$DBT_WORKER_REQUIRED" = false; then
+            test "$DBT_WORKER_RESULT" = skipped
+          else
+            test "$DBT_WORKER_RESULT" = success
+          fi
 
           if test "$REF_NAME" = refs/heads/main; then
             test "$BACKEND_RELEASE_RESULT" = success
