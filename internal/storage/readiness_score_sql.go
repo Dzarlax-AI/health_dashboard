@@ -8,6 +8,8 @@ import (
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Arrays retain the exact order supplied by the history, warm, cold or
@@ -78,19 +80,65 @@ func (s *DB) readReadinessScoresSourceMode(ctx context.Context, reader string, i
 		return nil, "", err
 	}
 	if s.profileGraphSchema == "" {
-		if published, ok := s.publishedReadinessScores(ctx, reader, payload, len(inputs)); ok {
+		published, ok, err := s.publishedReadinessScores(ctx, reader, payload, len(inputs))
+		if err != nil {
+			return nil, "", err
+		}
+		if ok {
 			return published, ProvenanceDBT, nil
 		}
 	}
-	scores, err := withDecisionJournalMode(ctx, s, strict, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
+	scores, err := s.evaluateReadinessMisses(ctx, reader, inputs, strict)
+	return scores, ProvenanceGo, err
+}
+
+// evaluateReadinessMisses evaluates inputs with the Go evaluator under the
+// decision journal, without looking at publications. Callers that already know
+// which dates are unpublished use it so no second lookup can swallow an error.
+func (s *DB) evaluateReadinessMisses(ctx context.Context, reader string, inputs []readinessScoreInput, strict bool) ([]health.ReadinessProjection, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	payload, err := json.Marshal(inputs)
+	if err != nil {
+		return nil, err
+	}
+	return withDecisionJournalMode(ctx, s, strict, func(db *DB, journal bool) ([]health.ReadinessProjection, error) {
 		return db.evaluateReadinessScores(ctx, reader, inputs, payload, journal)
 	})
-	return scores, ProvenanceGo, err
+}
+
+// publicationLookupFatal reports the lookup errors that must reach the caller
+// instead of being treated as "not published": a spent context, a confirmed
+// rollback, or a savepoint/commit marker. Other lookup errors keep the historical
+// behaviour of the live readers (evaluate locally).
+func publicationLookupFatal(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+		maintenanceRollbackConfirmed(err) || maintenanceFatalMarker(err)
+}
+
+// publicationDecodeError marks a row of a publication that cannot be decoded
+// (a NULL or mistyped field); with PostgreSQL data exceptions (class 22) it is
+// the only kind of lookup failure the per-date fallback may absorb.
+type publicationDecodeError struct{ err error }
+
+func (e *publicationDecodeError) Error() string {
+	return "decode published readiness: " + e.err.Error()
+}
+func (e *publicationDecodeError) Unwrap() error { return e.err }
+
+func publicationMalformed(err error) bool {
+	var decode *publicationDecodeError
+	if errors.As(err, &decode) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && len(pgErr.Code) == 5 && pgErr.Code[:2] == "22"
 }
 
 // A history request uses one snapshot for the entire batch. An absent receipt,
 // including a late input revision, keeps the ordinary evaluator on the same request.
-func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payload []byte, count int) ([]health.ReadinessProjection, bool) {
+func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payload []byte, count int) ([]health.ReadinessProjection, bool, error) {
 	const query = `select (r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
         r.result->>'Confidence',r.result->>'CapReason' from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
         join hdbt_decision_results r on r.metric='readiness'
@@ -114,7 +162,10 @@ func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payloa
 		}
 		return scores, len(scores) == count, rows.Err()
 	})
-	return scores, found && err == nil
+	if err != nil && publicationLookupFatal(ctx, err) {
+		return nil, false, err
+	}
+	return scores, found && err == nil, nil
 }
 
 func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs []readinessScoreInput, payload []byte, journal bool) ([]health.ReadinessProjection, error) {
@@ -192,10 +243,10 @@ func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.Raw
 // on under a deadline that is already spent; this holds for the single-date
 // lookups too.
 func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
-	propagate := func(err error) bool {
-		return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-			maintenanceRollbackConfirmed(err) || maintenanceFatalMarker(err)
-	}
+	// Only an explicit cast/decode failure may fall back to per-date lookups;
+	// every other error (a missing privilege, a rollback, a deadline, a broken
+	// savepoint) goes to the caller.
+	propagate := func(err error) bool { return !publicationMalformed(err) }
 	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
 	if err == nil {
 		return hits, nil
@@ -242,7 +293,7 @@ func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload
 			var date string
 			var score health.ReadinessProjection
 			if err := rows.Scan(&date, &score.RawScore, &score.DisplayScore, &score.Confidence, &score.CapReason); err != nil {
-				return nil, false, err
+				return nil, false, &publicationDecodeError{err}
 			}
 			out[date] = score
 		}

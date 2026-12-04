@@ -1124,3 +1124,129 @@ func TestMaintenanceChronicFailedReleaseIsFatalWithoutReplay(t *testing.T) {
 		t.Fatalf("attempts %v, fallbacks %d: a failed release must not be retried or replayed", spans, chronicRangeFallbacks.Load()-before)
 	}
 }
+
+func TestPublicationLookupErrorClassification(t *testing.T) {
+	live := context.Background()
+	for _, tc := range []struct {
+		name      string
+		err       error
+		malformed bool
+		fatal     bool
+	}{
+		{"invalid text representation", &pgconn.PgError{Code: "22P02"}, true, false},
+		{"numeric out of range", &pgconn.PgError{Code: "22003"}, true, false},
+		{"decode", &publicationDecodeError{errors.New("cannot scan NULL")}, true, false},
+		{"insufficient privilege", &pgconn.PgError{Code: "42501"}, false, false},
+		{"deadlock", &pgconn.PgError{Code: "40P01"}, false, true},
+		{"savepoint marker", fmt.Errorf("%w: release: %w", errPublicationSavepointFailed, &pgconn.PgError{Code: "40P01"}), false, true},
+	} {
+		if got := publicationMalformed(tc.err); got != tc.malformed {
+			t.Errorf("%s: malformed = %v, want %v", tc.name, got, tc.malformed)
+		}
+		if got := publicationLookupFatal(live, tc.err); got != tc.fatal {
+			t.Errorf("%s: fatal = %v, want %v", tc.name, got, tc.fatal)
+		}
+	}
+	wrapped := fmt.Errorf("%w: release: %w", errPublicationSavepointFailed, &pgconn.PgError{Code: "40P01"})
+	if maintenanceRetryable(live, live, wrapped) {
+		t.Error("a failed publication savepoint wrapping 40P01 must be fatal")
+	}
+}
+
+// An operational lookup error (a missing privilege) is not a malformed
+// publication: it reaches the runner, no local score is written and the cursor
+// stays where the unit started.
+func TestMaintenancePublicationLookupOperationalErrorIsFatal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "derived" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit, code: "42501",
+		match: func(sql string) bool {
+			return strings.Contains(sql, "join hdbt_decision_results r on r.metric='readiness'")
+		}}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+		t.Fatalf("want the 42501 lookup error at the runner, got %v", err)
+	}
+	if len(spans) != 1 {
+		t.Fatalf("derived units attempted: %v, want exactly one", spans)
+	}
+	st, lerr := db.LoadCacheMaintenance(context.Background())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if st.Phase != "derived" || st.NextDate != spans[0].from {
+		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
+	}
+	var scored int
+	if err := db.pool.QueryRow(context.Background(), `select count(*) from daily_scores where readiness is not null and score_version = $1`, ScoreVersion).Scan(&scored); err != nil {
+		t.Fatal(err)
+	}
+	if scored != 0 {
+		t.Fatalf("%d local scores were written after the lookup failed", scored)
+	}
+}
+
+// A failed RELEASE SAVEPOINT of the publication lookup wrapping 40P01 is fatal:
+// one attempt, no retry, cursor unchanged.
+func TestMaintenancePublicationSavepointReleaseFailureIsFatal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "derived" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+		match: func(string) bool { return false }, release: true, releasePhase: "derived"}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.Is(err, errPublicationSavepointFailed) || !errors.As(err, &pgErr) || pgErr.Code != "40P01" {
+		t.Fatalf("want a fatal publication savepoint failure wrapping 40P01, got %v", err)
+	}
+	if len(spans) != 1 {
+		t.Fatalf("derived units attempted: %v, want exactly one", spans)
+	}
+	st, lerr := db.LoadCacheMaintenance(context.Background())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if st.Phase != "derived" || st.NextDate != spans[0].from {
+		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
+	}
+}

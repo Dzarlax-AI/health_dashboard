@@ -115,6 +115,7 @@ func maintenanceFatalMarker(err error) bool {
 	for _, marker := range []error{
 		errChronicCommitUnknown, errBaselineCommitUnknown,
 		errSustainedCommitUnknown, errSustainedReleaseFailed, errSustainedNeedsSimpleProtocol,
+		errPublicationSavepointFailed,
 	} {
 		if errors.Is(err, marker) {
 			return true
@@ -444,7 +445,7 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		// one call per date, which keeps best-effort capture per date exactly as
 		// the per-date maintenance had it.
 		var err error
-		evaluated, _, err = s.readReadinessScoresSourceMode(ctx, "history", misses, true)
+		evaluated, err = s.evaluateReadinessMisses(ctx, "history", misses, true)
 		if err != nil {
 			if ctx.Err() != nil || maintenanceRollbackConfirmed(err) {
 				return nil, err
@@ -458,7 +459,7 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 			}
 			evaluated = evaluated[:0]
 			for _, in := range misses {
-				one, _, err := s.readReadinessScoresSourceMode(ctx, "history", []readinessScoreInput{in}, false)
+				one, err := s.evaluateReadinessMisses(ctx, "history", []readinessScoreInput{in}, false)
 				if err != nil {
 					return nil, err
 				}
