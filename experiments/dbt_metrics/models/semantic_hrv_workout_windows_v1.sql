@@ -11,11 +11,14 @@ with workouts as (
 ), report_zone as (
     -- Same resolution order as the app's tenant report clock: explicit
     -- semantic_timezone override, then the tenant settings.timezone row
-    -- (validated against the IANA catalogue), then UTC. No zone is hardcoded.
+    -- (validated against the IANA catalogue) when that relation exists,
+    -- then UTC. The shadow harness has no settings relation and passes
+    -- semantic_timezone instead. No zone is hardcoded.
+    {%- set settings_rel = adapter.get_relation(database=target.database, schema=target.schema, identifier='settings') if execute else none %}
     select coalesce(
         {% if var('semantic_timezone', none) %}'{{ var("semantic_timezone") }}'::text,{% endif %}
-        (select t.name from {{ adapter.quote(target.schema) }}.settings s
-          join pg_timezone_names t on t.name=s.value where s.key='timezone'),
+        {% if settings_rel is not none %}(select t.name from {{ settings_rel }} s
+          join pg_timezone_names t on t.name=s.value where s.key='timezone'),{% endif %}
         'UTC') as name
 ), windows as (
     select id,kind,start_at,end_at,period,

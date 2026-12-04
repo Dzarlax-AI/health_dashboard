@@ -89,7 +89,7 @@ def run(lab, pg, profile, recovery, night_card_only=False, night_card_html=None)
                    'dbname':name,'schema':'dbt_output','threads':1}
         (lab/'profiles.yml').write_text(yaml.safe_dump({'health_dbt_metrics_pilot':{'target':'local','outputs':{'local':configs}}}))
         dbt = [PILOT/'.venv/bin/dbt','build','--project-dir',PILOT,'--profiles-dir',lab,'--target-path',lab/'target',
-               '--log-path',lab/'logs','--vars','{sleep_duration_reference: true, semantic_shadow: true}',
+               '--log-path',lab/'logs','--vars','{sleep_duration_reference: true, semantic_shadow: true, semantic_timezone: Europe/Belgrade}',
                '--select','sleep_duration_reference_v1','semantic_*']
         execute(dbt,env)
         results = json.loads((lab/'target/run_results.json').read_text())['results']
