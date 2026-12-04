@@ -553,3 +553,28 @@ func TestSameBatchCorrectionKeepsBothQuantities(t *testing.T) {
 	assertPointState(t, db, steps, xmlStored, watch, 130, appleHealthXMLOrigin)
 	assertPointState(t, db, steps, xmlOther, watch, 120, appleHealthXMLOrigin)
 }
+
+// Repeated rows of one incoming text key in a live batch resolve as one key:
+// the last value is effective and lands on the stored rendering, and the
+// superseded value does not survive as a separate observation.
+func TestLiveBatchRepeatedKeyResolvesByEffectiveValue(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	const watch = "Apple Watch"
+	stored := "2026-03-16 19:06:32 +0100"
+	other := "2026-03-16 20:06:32 +0200"
+	first := insertTestRawRecord(t, db, "live-first")
+	if err := db.InsertPoints(first, []MetricPoint{{MetricName: "heart_rate", Units: "count/min", Date: stored, Qty: 60, Source: watch}}); err != nil {
+		t.Fatal(err)
+	}
+	batch := insertTestRawRecord(t, db, "live-batch")
+	if err := db.InsertPoints(batch, []MetricPoint{
+		{MetricName: "heart_rate", Units: "count/min", Date: other, Qty: 62, Source: watch},
+		{MetricName: "heart_rate", Units: "count/min", Date: other, Qty: 60, Source: watch},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertPointState(t, db, "heart_rate", stored, watch, 60, "live")
+	assertPointMissing(t, db, "heart_rate", other, watch)
+	assertMetricRows(t, db, "heart_rate", watch, 1)
+}

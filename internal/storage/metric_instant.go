@@ -186,24 +186,34 @@ func canonicalizeEquivalentPointDates(ctx context.Context, tx pgx.Tx, recordID i
 }
 
 // liveEquivalentDatesSQL resolves one live batch in a single statement. Live
-// rows carry origin 'live'; their grain follows the receipt, read once.
+// rows carry origin 'live'; their grain follows the receipt, read once. Like
+// the staged path, only the effective (last) point of each incoming text key
+// is resolved, and the result applies to every row of that key, so the
+// sequential upserts still end with the effective value on one key.
 var liveEquivalentDatesSQL = `
 	WITH g AS MATERIALIZED (
 		SELECT COALESCE((SELECT ` + receiptGrainSQL("r.content_type") + ` FROM health_records r WHERE r.id=$6),'legacy_live') AS grain
 	), probe AS MATERIALIZED (
 		SELECT u.ord, u.metric_name, u.source, u.date, u.units, u.qty::real AS qty, g.grain,
-		       ` + metricInstantSQL("u.date") + ` AS instant
+		       max(u.ord) OVER (PARTITION BY u.metric_name, u.date, COALESCE(u.source,'')) AS last_ord
 		  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::float8[]) WITH ORDINALITY AS u(metric_name, source, date, units, qty, ord)
 		 CROSS JOIN g
 		 WHERE substring(u.date,22,4)<>'0000'
+	), effective AS MATERIALIZED (
+		SELECT metric_name, source, date, units, qty, grain, ` + metricInstantSQL("date") + ` AS instant
+		  FROM probe WHERE ord=last_ord
+	), resolved AS MATERIALIZED (
+		SELECT p.metric_name, p.source, p.date, m.stored FROM effective p ` + equivalentStoredLateralSQL("p") + `
+		 WHERE p.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
+		   -- The batch itself writes the stored text key with another effective
+		   -- value (a correction): keep this rendering apart so neither
+		   -- quantity is lost.
+		   AND NOT EXISTS (SELECT FROM effective x WHERE x.metric_name=p.metric_name AND x.date=m.stored
+		       AND COALESCE(x.source,'')=COALESCE(p.source,'')
+		       AND (x.qty IS DISTINCT FROM p.qty OR x.units IS DISTINCT FROM p.units))
 	)
-	SELECT p.ord::int, m.stored FROM probe p ` + equivalentStoredLateralSQL("p") + `
-	 WHERE p.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
-	   -- The batch itself writes the stored text key with another value (a
-	   -- correction): keep this rendering apart so neither quantity is lost.
-	   AND NOT EXISTS (SELECT FROM probe x WHERE x.metric_name=p.metric_name AND x.date=m.stored
-	       AND COALESCE(x.source,'')=COALESCE(p.source,'')
-	       AND (x.qty IS DISTINCT FROM p.qty OR x.units IS DISTINCT FROM p.units))`
+	SELECT a.ord::int, r.stored FROM probe a
+	  JOIN resolved r ON r.metric_name=a.metric_name AND r.date=a.date AND COALESCE(r.source,'')=COALESCE(a.source,'')`
 
 // canonicalizeStagedEquivalentDates applies the same identity to an XML import
 // before deletion, archive and upsert decisions read the staging rows. It runs
