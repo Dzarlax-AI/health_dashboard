@@ -25,13 +25,20 @@ func hdbtDirtyStepDates(ctx context.Context, tx pgx.Tx, from, to string) ([]stri
 // returns control to the ordinary v6 reader. An enrolled stale publication
 // uses chronological minute sums, including when the Go dirty queue was ACKed.
 func readHDBTSteps(ctx context.Context, tx pgx.Tx, from, to string, generation *uint64) ([]DailyStepPoint, bool, error) {
+	points, enabled, _, err := readHDBTStepsSource(ctx, tx, from, to, generation)
+	return points, enabled, err
+}
+
+// readHDBTStepsSource also reports whether the certified publication answered
+// (published). A fallback read is enabled but not published.
+func readHDBTStepsSource(ctx context.Context, tx pgx.Tx, from, to string, generation *uint64) ([]DailyStepPoint, bool, bool, error) {
 	if from == "" {
 		from = "0001-01-01"
 	}
 	var enabled, compatible, ready bool
 	var watermark *string
 	var points []DailyStepPoint
-	var complete bool
+	var complete, repaired bool
 	err := pgx.BeginFunc(ctx, tx, func(unit pgx.Tx) error {
 		if err := unit.QueryRow(ctx, `select shadow_enabled and read_enabled,
              initialized and formula_id=$1,ready,source_generation::text
@@ -67,6 +74,7 @@ func readHDBTSteps(ctx context.Context, tx pgx.Tx, from, to string, generation *
 				return err
 			}
 			if len(dirty) > 0 {
+				repaired = true
 				query += " and date<>all($3::text[]) union all select * from (" + currentHDBTStepsSQL(true) + ") changed"
 				args = append(args, dirty)
 			}
@@ -76,10 +84,11 @@ func readHDBTSteps(ctx context.Context, tx pgx.Tx, from, to string, generation *
 		return err
 	})
 	if !enabled {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
 	if err == nil && complete {
-		return points, true, nil
+		// A request-time repair recomputes dirty dates, so it is not a clean publication.
+		return points, true, !repaired, nil
 	}
 	// Use retained withdrawal evidence when it is available. If it cannot be
 	// read, let the ordinary reader certify its own cache against the Go journal.
@@ -90,9 +99,9 @@ func readHDBTSteps(ctx context.Context, tx pgx.Tx, from, to string, generation *
 	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42501") {
-		return nil, false, errHDBTStepEvidenceUnavailable
+		return nil, false, false, errHDBTStepEvidenceUnavailable
 	}
-	return points, true, err
+	return points, true, false, err
 }
 
 func collectHDBTSteps(ctx context.Context, tx pgx.Tx, query string, args ...any) ([]DailyStepPoint, error) {

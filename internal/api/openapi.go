@@ -98,6 +98,9 @@ func GenerateOpenAPI() ([]byte, error) {
 		{"HealthBriefingResponse", []string{"readiness_band"}, []string{"", "optimal", "fair", "low"}},
 		{"HealthBriefingResponse", []string{"readiness_today_band"}, []string{"", "optimal", "fair", "low"}},
 		{"HealthBriefingResponse", []string{"energy_bank_status"}, []string{"stale"}},
+		{"HealthBriefingResponse", []string{"readiness_provenance"}, []string{"go", "dbt"}},
+		{"ReadinessHistoryResponse", []string{"provenance"}, []string{"go", "dbt"}},
+		{"MetricQuantityResponse", []string{"provenance"}, []string{"go", "dbt"}},
 		{"SleepDurationBalanceResponse", []string{"state"}, []string{"complete", "incomplete"}},
 		{"SleepDurationBalanceResponse", []string{"confidence"}, []string{"normal", "low"}},
 	} {

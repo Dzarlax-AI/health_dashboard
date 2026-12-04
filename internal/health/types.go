@@ -565,11 +565,15 @@ type BriefingResponse struct {
 	ReadinessTip   string `json:"readiness_tip"`
 	// ReadinessRawScore is the uncapped numeric formula output. Existing
 	// ReadinessScore remains the display score for compatibility and safety.
-	ReadinessRawScore     int                         `json:"readiness_raw_score"`
-	ReadinessDisplayScore int                         `json:"readiness_display_score"`
-	ReadinessConfidence   string                      `json:"readiness_confidence,omitempty"`
-	ReadinessCapReason    string                      `json:"readiness_cap_reason,omitempty"`
-	ReadinessComponents   []ReadinessComponentSummary `json:"readiness_components,omitempty"`
+	ReadinessRawScore     int    `json:"readiness_raw_score"`
+	ReadinessDisplayScore int    `json:"readiness_display_score"`
+	ReadinessConfidence   string `json:"readiness_confidence,omitempty"`
+	ReadinessCapReason    string `json:"readiness_cap_reason,omitempty"`
+	// ReadinessProvenance is the origin of the displayed readiness score: "go"
+	// or "dbt" (published dbt projection with no later Go change). Omitted on
+	// paths that do not record it, such as sleep-rollout briefings.
+	ReadinessProvenance string                      `json:"readiness_provenance,omitempty"`
+	ReadinessComponents []ReadinessComponentSummary `json:"readiness_components,omitempty"`
 	// ReadinessServing is the canonical serving/freshness contract for
 	// dashboards, MCP clients, and future confidence UI. The older
 	// top-level readiness_confidence/readiness_cap_reason/components fields

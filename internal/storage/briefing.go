@@ -693,7 +693,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 		}
 	}
 
-	projection, err := s.morningReadinessProjection(ctx, data)
+	projection, projectionSource, err := s.morningReadinessProjectionSource(ctx, data)
 	if err != nil {
 		return nil, err
 	}
@@ -957,8 +957,24 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if err != nil {
 		return nil, err
 	}
+	resp.ReadinessProvenance = briefingReadinessProvenance(projectionSource, projection, resp)
 
 	return resp, nil
+}
+
+// briefingReadinessProvenance names the origin of the displayed readiness
+// score. It is "dbt" only when the published projection supplied the score and
+// no later Go step (for example a headline cap) changed the displayed score,
+// confidence or cap reason. Rollout briefings never call this and omit the field.
+func briefingReadinessProvenance(source string, projection health.ReadinessProjection, resp *health.BriefingResponse) string {
+	if source != ProvenanceDBT || resp == nil {
+		return ProvenanceGo
+	}
+	if resp.ReadinessRawScore != projection.RawScore || resp.ReadinessDisplayScore != projection.DisplayScore ||
+		resp.ReadinessConfidence != projection.Confidence || resp.ReadinessCapReason != projection.CapReason {
+		return ProvenanceGo
+	}
+	return ProvenanceDBT
 }
 
 const (
@@ -980,6 +996,15 @@ func (s *DB) GetReadinessHistory(outputDays int) ([]health.ReadinessPoint, error
 }
 
 func (s *DB) GetReadinessHistoryContext(ctx context.Context, outputDays int) ([]health.ReadinessPoint, error) {
+	pts, _, err := s.GetReadinessHistoryWithProvenance(ctx, outputDays)
+	return pts, err
+}
+
+// GetReadinessHistoryWithProvenance also reports the path that answered:
+// "go" for the served sleep path, "dbt" when published decisions answered the
+// computed history, and "" when a cached Go-side history answered (its origin is
+// not recorded with the cache).
+func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
 	outputDays = ReadinessHistoryDays(outputDays)
 	// Active histories use the live formula for each date. Bound the time
 	// spent on that snapshot and reserve the tenant pool for sync and reads.
@@ -1002,28 +1027,28 @@ func (s *DB) GetReadinessHistoryContext(ctx context.Context, outputDays int) ([]
 		return readErr
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if handled {
-		return out, nil
+		return out, ProvenanceGo, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	cached, err := s.readinessFromCache(outputDays)
 	if err == nil && s.isCacheRecent(cached) {
 		fillReadinessBands(cached)
-		return cached, nil
+		return cached, "", nil
 	}
-	pts, err := s.computeReadinessHistory(outputDays)
+	pts, source, err := s.computeReadinessHistorySource(outputDays)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if s.profileGraphSchema == "" {
 		go s.saveReadinessScores(pts)
 	}
 	fillReadinessBands(pts)
-	return pts, nil
+	return pts, source, nil
 }
 
 // fillReadinessBands populates the Band field for every point using
@@ -1042,23 +1067,33 @@ func fillReadinessBands(pts []health.ReadinessPoint) {
 // For each output day D it uses HRV/RHR/sleep data from D-29..D
 // (most-recent-first) and evaluates the shared dbt score for all dates in one query.
 func (s *DB) computeReadinessHistory(outputDays int) ([]health.ReadinessPoint, error) {
+	pts, _, err := s.computeReadinessHistorySource(outputDays)
+	return pts, err
+}
+
+func (s *DB) computeReadinessHistorySource(outputDays int) ([]health.ReadinessPoint, string, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 
 	// Determine the latest date from data (not server time) to avoid TZ mismatch.
 	var lastDate *string
 	if err := s.pool.QueryRow(ctx, `SELECT SUBSTRING(date,1,10) FROM metric_points ORDER BY SUBSTRING(date,1,10) DESC LIMIT 1`).Scan(&lastDate); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if lastDate == nil {
-		return nil, fmt.Errorf("no metric data found")
+		return nil, "", fmt.Errorf("no metric data found")
 	}
-	return s.computeReadinessHistoryAt(ctx, outputDays, *lastDate)
+	return s.computeReadinessHistoryAtSource(ctx, outputDays, *lastDate)
 }
 
 // computeReadinessHistoryAt retains calendar lookback semantics while allowing
 // maintenance to compute one historical output date with a bounded query.
 func (s *DB) computeReadinessHistoryAt(ctx context.Context, outputDays int, lastDate string) ([]health.ReadinessPoint, error) {
+	pts, _, err := s.computeReadinessHistoryAtSource(ctx, outputDays, lastDate)
+	return pts, err
+}
+
+func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int, lastDate string) ([]health.ReadinessPoint, string, error) {
 	window := 30
 	total := outputDays + window
 	fromDate := subtractDays(lastDate, total)
@@ -1116,15 +1151,15 @@ func (s *DB) computeReadinessHistoryAt(ctx context.Context, outputDays int, last
 
 	hrvMap, err := fetch("heart_rate_variability", "AVG", false)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	rhrMap, err := fetch("resting_heart_rate", "AVG", false)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	sleepMap, err := fetch("sleep_total", "SUM", true)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	// Build a sorted list of all days we have any data for.
@@ -1156,15 +1191,15 @@ func (s *DB) computeReadinessHistoryAt(ctx context.Context, outputDays int, last
 			RHR:   calendarAlignedValues(rhrMap, d, window),
 			Sleep: calendarAlignedValues(sleepMap, d, window)})
 	}
-	scores, err := s.readReadinessScores(ctx, "history", inputs)
+	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	out := make([]health.ReadinessPoint, 0, len(inputs))
 	for i, p := range scores {
 		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore})
 	}
-	return out, nil
+	return out, source, nil
 }
 
 // calendarAlignedValues never promotes an older observation into the anchor

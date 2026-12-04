@@ -31,12 +31,19 @@ func LegacyMetricQuantityAggregation(metric string) string {
 // includes the whole history. Daily totals use the same journal and publication
 // checks as the compatibility chart, including observed zeros and corrections.
 func (s *DB) MetricQuantitiesForContract(ctx context.Context, metric, from, to, bucket, agg string, legacy bool) ([]MetricQuantityPoint, error) {
+	points, _, err := s.MetricQuantitiesForContractWithProvenance(ctx, metric, from, to, bucket, agg, legacy)
+	return points, err
+}
+
+// MetricQuantitiesForContractWithProvenance reports the origin of daily step
+// sums ("dbt" or "go"). Other metrics return an empty provenance.
+func (s *DB) MetricQuantitiesForContractWithProvenance(ctx context.Context, metric, from, to, bucket, agg string, legacy bool) ([]MetricQuantityPoint, string, error) {
 	if metric == "step_count" && bucket == "day" && agg == "SUM" {
-		return s.DailyStepSeries(ctx, from, to)
+		return s.DailyStepSeriesWithProvenance(ctx, from, to)
 	}
 	points, err := s.MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", bucket, agg, legacy)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	values := make([]MetricQuantityPoint, len(points))
 	for i, point := range points {
@@ -49,7 +56,7 @@ func (s *DB) MetricQuantitiesForContract(ctx context.Context, metric, from, to, 
 		}
 		values[i] = MetricQuantityPoint{Date: point.Date, Qty: qty}
 	}
-	return values, nil
+	return values, "", nil
 }
 
 const publishedStepSeries = `select date, steps::float8 as qty from daily_scores
@@ -58,27 +65,41 @@ const publishedStepSeries = `select date, steps::float8 as qty from daily_scores
 // DailyStepSeries uses a single database snapshot so a concurrent source edit
 // cannot land between checking its dirty generation and reading the rollup.
 func (s *DB) DailyStepSeries(ctx context.Context, from, to string) ([]DailyStepPoint, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var points []DailyStepPoint
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var err error
-		points, err = s.dailyStepSeriesTx(ctx, tx, from, to)
-		return err
-	})
+	points, _, err := s.DailyStepSeriesWithProvenance(ctx, from, to)
 	return points, err
 }
 
+// DailyStepSeriesWithProvenance reports "dbt" only when the certified dbt
+// publication answered the whole range, and "go" for every other path.
+func (s *DB) DailyStepSeriesWithProvenance(ctx context.Context, from, to string) ([]DailyStepPoint, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var points []DailyStepPoint
+	var source string
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		points, source, err = s.dailyStepSeriesTxSource(ctx, tx, from, to)
+		return err
+	})
+	return points, source, err
+}
+
 func (s *DB) dailyStepSeriesTx(ctx context.Context, tx pgx.Tx, from, to string) ([]DailyStepPoint, error) {
+	points, _, err := s.dailyStepSeriesTxSource(ctx, tx, from, to)
+	return points, err
+}
+
+func (s *DB) dailyStepSeriesTxSource(ctx context.Context, tx pgx.Tx, from, to string) ([]DailyStepPoint, string, error) {
 	if s.profileGraphSchema != "" {
 		unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, profileGraphSchema: s.profileGraphSchema}
-		return unit.catalogStepHistory(ctx, from, to)
+		points, err := unit.catalogStepHistory(ctx, from, to)
+		return points, ProvenanceGo, err
 	}
 	var state CacheMaintenanceState
 	var raw string
 	err := tx.QueryRow(ctx, "select value from settings where key=$1", cacheMaintenanceSettingKey).Scan(&raw)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
+		return nil, "", err
 	}
 	// Missing or unrecognizable journal metadata cannot certify the rollup.
 	var generation *uint64
@@ -89,7 +110,7 @@ func (s *DB) dailyStepSeriesTx(ctx context.Context, tx pgx.Tx, from, to string) 
 			generation = &state.Generation
 		}
 	}
-	series, enabled, err := readHDBTSteps(ctx, tx, from, to, generation)
+	series, enabled, published, err := readHDBTStepsSource(ctx, tx, from, to, generation)
 	var dirty []string
 	var unverifiedHistory bool
 	if errors.Is(err, errHDBTStepEvidenceUnavailable) {
@@ -102,10 +123,13 @@ func (s *DB) dailyStepSeriesTx(ctx context.Context, tx pgx.Tx, from, to string) 
 		})
 		unverifiedHistory = lookupErr != nil
 	} else if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if enabled {
-		return series, nil
+		if published {
+			return series, ProvenanceDBT, nil
+		}
+		return series, ProvenanceGo, nil
 	}
 	args := []any{from, to}
 	query := publishedStepSeries
@@ -126,9 +150,10 @@ func (s *DB) dailyStepSeriesTx(ctx context.Context, tx pgx.Tx, from, to string) 
 	}
 	rows, err := tx.Query(ctx, query+" order by date", args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[DailyStepPoint])
+	points, err := pgx.CollectRows(rows, pgx.RowToStructByPos[DailyStepPoint])
+	return points, ProvenanceGo, err
 }
 
 // Retain the observation calendar and genuine extrema while sharing certified

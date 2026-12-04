@@ -1589,6 +1589,8 @@ export interface components {
             readiness_confidence?: string;
             readiness_display_score: number;
             readiness_label: string;
+            /** @enum {string} */
+            readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
             readiness_score: number;
             readiness_serving?: {
@@ -1865,6 +1867,8 @@ export interface components {
                 date: string;
                 qty: number;
             }[];
+            /** @enum {string} */
+            provenance?: "go" | "dbt";
         };
         MetricRangeResponse: {
             max: string;
@@ -2170,6 +2174,8 @@ export interface components {
                 date: string;
                 score: number;
             }[] | null;
+            /** @enum {string} */
+            provenance?: "go" | "dbt";
         };
         ReportHistoryDetail: {
             ai_metadata: unknown;
