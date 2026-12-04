@@ -31,12 +31,19 @@ func LegacyMetricQuantityAggregation(metric string) string {
 // includes the whole history. Daily totals use the same journal and publication
 // checks as the compatibility chart, including observed zeros and corrections.
 func (s *DB) MetricQuantitiesForContract(ctx context.Context, metric, from, to, bucket, agg string, legacy bool) ([]MetricQuantityPoint, error) {
+	points, _, err := s.MetricQuantitiesForContractWithProvenance(ctx, metric, from, to, bucket, agg, legacy)
+	return points, err
+}
+
+// MetricQuantitiesForContractWithProvenance reports the origin of daily step
+// sums ("dbt" or "go"). Other metrics return an empty provenance.
+func (s *DB) MetricQuantitiesForContractWithProvenance(ctx context.Context, metric, from, to, bucket, agg string, legacy bool) ([]MetricQuantityPoint, string, error) {
 	if metric == "step_count" && bucket == "day" && agg == "SUM" {
-		return s.DailyStepSeries(ctx, from, to)
+		return s.DailyStepSeriesWithProvenance(ctx, from, to)
 	}
 	points, err := s.MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", bucket, agg, legacy)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	values := make([]MetricQuantityPoint, len(points))
 	for i, point := range points {
@@ -49,7 +56,7 @@ func (s *DB) MetricQuantitiesForContract(ctx context.Context, metric, from, to, 
 		}
 		values[i] = MetricQuantityPoint{Date: point.Date, Qty: qty}
 	}
-	return values, nil
+	return values, "", nil
 }
 
 const publishedStepSeries = `select date, steps::float8 as qty from daily_scores

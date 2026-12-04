@@ -155,11 +155,14 @@ func NewAIBriefingResponse(
 
 // ReadinessHistoryResponse wraps readiness points so the response can grow
 // additively without changing the top-level JSON kind.
+//
+// Provenance is the origin of the scores: "go" or "dbt" (published decisions
+// supplied every score in the window). Bands are derived from scores by the
+// server and are not separately attributed. Omitted when unrecorded, such as
+// for a cached history.
 type ReadinessHistoryResponse struct {
-	Points []health.ReadinessPoint `json:"points"`
-	// Provenance is "go" or "dbt" (published dbt decision). Omitted when the
-	// answering path does not record it, such as a cached history.
-	Provenance string `json:"provenance,omitempty"`
+	Points     []health.ReadinessPoint `json:"points"`
+	Provenance string                  `json:"provenance,omitempty"`
 }
 
 // EnergyHistoryDayResponse is the legacy day-level EnergyBank history shape.

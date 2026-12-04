@@ -701,7 +701,6 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if err != nil {
 		return nil, err
 	}
-	resp.Provenance = projectionSource
 	resp.SleepRegularityIndex = data.SleepRegularityIndex
 	resp.SleepRegularityNights = data.SleepRegularityNights
 	if resp.Sleep != nil && data.ReadinessEvidence != nil {
@@ -958,8 +957,24 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if err != nil {
 		return nil, err
 	}
+	resp.ReadinessProvenance = briefingReadinessProvenance(projectionSource, projection, resp)
 
 	return resp, nil
+}
+
+// briefingReadinessProvenance names the origin of the displayed readiness
+// score. It is "dbt" only when the published projection supplied the score and
+// no later Go step (for example a headline cap) changed the displayed score,
+// confidence or cap reason. Rollout briefings never call this and omit the field.
+func briefingReadinessProvenance(source string, projection health.ReadinessProjection, resp *health.BriefingResponse) string {
+	if source != ProvenanceDBT || resp == nil {
+		return ProvenanceGo
+	}
+	if resp.ReadinessRawScore != projection.RawScore || resp.ReadinessDisplayScore != projection.DisplayScore ||
+		resp.ReadinessConfidence != projection.Confidence || resp.ReadinessCapReason != projection.CapReason {
+		return ProvenanceGo
+	}
+	return ProvenanceDBT
 }
 
 const (

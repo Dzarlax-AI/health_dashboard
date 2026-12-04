@@ -2277,9 +2277,6 @@
             ],
             "type": "string"
           },
-          "provenance": {
-            "type": "string"
-          },
           "readiness_band": {
             "enum": [
               "",
@@ -2337,6 +2334,13 @@
             "type": "integer"
           },
           "readiness_label": {
+            "type": "string"
+          },
+          "readiness_provenance": {
+            "enum": [
+              "go",
+              "dbt"
+            ],
             "type": "string"
           },
           "readiness_raw_score": {
@@ -3458,6 +3462,13 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "provenance": {
+            "enum": [
+              "go",
+              "dbt"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -4775,6 +4786,10 @@
             ]
           },
           "provenance": {
+            "enum": [
+              "go",
+              "dbt"
+            ],
             "type": "string"
           }
         },

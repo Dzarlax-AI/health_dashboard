@@ -1119,7 +1119,7 @@ func (h *Handler) stepDailySeries(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "expected an inclusive date range in YYYY-MM-DD format", http.StatusBadRequest)
 		return
 	}
-	points, provenance, err := h.tenantDB(r).DailyStepSeriesWithProvenance(r.Context(), from, to)
+	points, provenance, err := h.tenantDB(r).MetricQuantitiesForContractWithProvenance(r.Context(), "step_count", from, to, "day", "SUM", false)
 	if err != nil {
 		jsonError(w, "could not read the daily step series", http.StatusInternalServerError)
 		return
@@ -1785,7 +1785,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if quantity {
-		points, err := db.MetricQuantitiesForContract(r.Context(), metric, from, to, bucket, aggFunc, version == metriccontract.Legacy)
+		points, provenance, err := db.MetricQuantitiesForContractWithProvenance(r.Context(), metric, from, to, bucket, aggFunc, version == metriccontract.Legacy)
 		if err != nil {
 			jsonError(w, "could not read metric quantities", http.StatusInternalServerError)
 			return
@@ -1793,7 +1793,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		if points == nil {
 			points = []storage.MetricQuantityPoint{}
 		}
-		jsonResponse(w, clientapi.MetricQuantityResponse{Metric: metric, Bucket: bucket, Agg: aggFunc, Points: points})
+		jsonResponse(w, clientapi.MetricQuantityResponse{Metric: metric, Bucket: bucket, Agg: aggFunc, Points: points, Provenance: provenance})
 		return
 	}
 	if q.Get("by_source") == "1" {

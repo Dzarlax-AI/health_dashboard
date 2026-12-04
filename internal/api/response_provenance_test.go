@@ -21,3 +21,14 @@ func TestReadinessHistoryProvenanceIsOptional(t *testing.T) {
 		t.Fatalf("unset provenance must be omitted: %s: %v", plain, err)
 	}
 }
+
+func TestMetricQuantityProvenanceIsOptional(t *testing.T) {
+	with, err := json.Marshal(MetricQuantityResponse{Metric: "step_count", Bucket: "day", Agg: "SUM", Provenance: "dbt"})
+	if err != nil || !strings.Contains(string(with), `"provenance":"dbt"`) {
+		t.Fatalf("dbt quantity %s: %v", with, err)
+	}
+	without, err := json.Marshal(MetricQuantityResponse{Metric: "active_energy", Bucket: "day", Agg: "SUM"})
+	if err != nil || strings.Contains(string(without), "provenance") {
+		t.Fatalf("unset quantity provenance must be omitted: %s: %v", without, err)
+	}
+}

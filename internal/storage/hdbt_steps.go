@@ -38,7 +38,7 @@ func readHDBTStepsSource(ctx context.Context, tx pgx.Tx, from, to string, genera
 	var enabled, compatible, ready bool
 	var watermark *string
 	var points []DailyStepPoint
-	var complete bool
+	var complete, repaired bool
 	err := pgx.BeginFunc(ctx, tx, func(unit pgx.Tx) error {
 		if err := unit.QueryRow(ctx, `select shadow_enabled and read_enabled,
              initialized and formula_id=$1,ready,source_generation::text
@@ -74,6 +74,7 @@ func readHDBTStepsSource(ctx context.Context, tx pgx.Tx, from, to string, genera
 				return err
 			}
 			if len(dirty) > 0 {
+				repaired = true
 				query += " and date<>all($3::text[]) union all select * from (" + currentHDBTStepsSQL(true) + ") changed"
 				args = append(args, dirty)
 			}
@@ -86,7 +87,8 @@ func readHDBTStepsSource(ctx context.Context, tx pgx.Tx, from, to string, genera
 		return nil, false, false, nil
 	}
 	if err == nil && complete {
-		return points, true, true, nil
+		// A request-time repair recomputes dirty dates, so it is not a clean publication.
+		return points, true, !repaired, nil
 	}
 	// Use retained withdrawal evidence when it is available. If it cannot be
 	// read, let the ordinary reader certify its own cache against the Go journal.

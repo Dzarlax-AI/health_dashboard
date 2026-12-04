@@ -569,9 +569,10 @@ type BriefingResponse struct {
 	ReadinessDisplayScore int    `json:"readiness_display_score"`
 	ReadinessConfidence   string `json:"readiness_confidence,omitempty"`
 	ReadinessCapReason    string `json:"readiness_cap_reason,omitempty"`
-	// Provenance names the path that produced the readiness section: "go" or
-	// "dbt" (published dbt decision). Omitted when the path does not record it.
-	Provenance          string                      `json:"provenance,omitempty"`
+	// ReadinessProvenance is the origin of the displayed readiness score: "go"
+	// or "dbt" (published dbt projection with no later Go change). Omitted on
+	// paths that do not record it, such as sleep-rollout briefings.
+	ReadinessProvenance string                      `json:"readiness_provenance,omitempty"`
 	ReadinessComponents []ReadinessComponentSummary `json:"readiness_components,omitempty"`
 	// ReadinessServing is the canonical serving/freshness contract for
 	// dashboards, MCP clients, and future confidence UI. The older

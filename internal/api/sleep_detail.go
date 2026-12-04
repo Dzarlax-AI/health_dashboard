@@ -31,6 +31,8 @@ type MetricQuantityResponse struct {
 	Bucket string                        `json:"bucket"`
 	Agg    string                        `json:"agg"`
 	Points []storage.MetricQuantityPoint `json:"points"`
+	// Provenance is "dbt" or "go" for daily step sums; omitted for other metrics.
+	Provenance string `json:"provenance,omitempty"`
 }
 
 type MetricDataResponse struct {

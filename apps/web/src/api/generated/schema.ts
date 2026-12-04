@@ -1574,7 +1574,6 @@ export interface components {
             }[] | null;
             /** @enum {string} */
             overall: "" | "good" | "fair" | "low";
-            provenance?: string;
             /** @enum {string} */
             readiness_band: "" | "optimal" | "fair" | "low";
             readiness_cap_reason?: string;
@@ -1590,6 +1589,8 @@ export interface components {
             readiness_confidence?: string;
             readiness_display_score: number;
             readiness_label: string;
+            /** @enum {string} */
+            readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
             readiness_score: number;
             readiness_serving?: {
@@ -1866,6 +1867,8 @@ export interface components {
                 date: string;
                 qty: number;
             }[];
+            /** @enum {string} */
+            provenance?: "go" | "dbt";
         };
         MetricRangeResponse: {
             max: string;
@@ -2171,7 +2174,8 @@ export interface components {
                 date: string;
                 score: number;
             }[] | null;
-            provenance?: string;
+            /** @enum {string} */
+            provenance?: "go" | "dbt";
         };
         ReportHistoryDetail: {
             ai_metadata: unknown;
