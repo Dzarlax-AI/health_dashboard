@@ -161,6 +161,15 @@ func maintenanceRollbackConfirmed(err error) bool {
 // statement that deadlocked can safely fall back); the marker and context
 // parts apply everywhere.
 func maintenanceMustPropagate(ctx context.Context, err error) bool {
+	return propagateUnitError(ctx, err, true)
+}
+
+// propagateUnitError is maintenanceMustPropagate with the confirmed-rollback
+// part switched by inUnit. A statement on a pooled connection that rolled back
+// (40001/40P01) left nothing behind and its caller may fall back safely; only a
+// transaction-bound read inside a maintenance unit hands it to the runner. The
+// marker and context parts apply to every caller.
+func propagateUnitError(ctx context.Context, err error, inUnit bool) bool {
 	if err == nil {
 		return false
 	}
@@ -173,7 +182,7 @@ func maintenanceMustPropagate(ctx context.Context, err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
 	}
-	return maintenanceRollbackConfirmed(err)
+	return inUnit && maintenanceRollbackConfirmed(err)
 }
 
 // daysBetween is the number of dates in the inclusive span [from, to].

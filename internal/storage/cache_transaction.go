@@ -159,3 +159,10 @@ func (s *DB) withAggregatePublication(ctx context.Context, write func(*DB) error
 	}
 	return s.runCacheTransaction(ctx, run)
 }
+
+// inCacheUnit reports whether s reads through a maintenance unit's transaction
+// (as opposed to a pooled connection).
+func (s *DB) inCacheUnit() bool {
+	_, ok := s.pool.(*cacheTransaction)
+	return ok
+}

@@ -1169,9 +1169,22 @@ func TestPublicationLookupErrorClassification(t *testing.T) {
 		if got := publicationMalformed(tc.err); got != tc.malformed {
 			t.Errorf("%s: malformed = %v, want %v", tc.name, got, tc.malformed)
 		}
-		if got := publicationLookupFatal(live, tc.err); got != tc.fatal {
-			t.Errorf("%s: fatal = %v, want %v", tc.name, got, tc.fatal)
+		// Inside a unit a confirmed rollback is fatal; on a pooled connection only
+		// a marker or a spent context is.
+		unit := &DB{pool: &cacheTransaction{}}
+		if got := unit.publicationLookupFatal(live, tc.err); got != tc.fatal {
+			t.Errorf("%s: unit fatal = %v, want %v", tc.name, got, tc.fatal)
 		}
+		pooled := &DB{}
+		wantPooled := tc.fatal && !maintenanceRollbackConfirmed(tc.err)
+		if got := pooled.publicationLookupFatal(live, tc.err); got != wantPooled {
+			t.Errorf("%s: pooled fatal = %v, want %v", tc.name, got, wantPooled)
+		}
+	}
+	cancelled, stop := context.WithCancel(live)
+	stop()
+	if !(&DB{}).publicationLookupFatal(cancelled, &pgconn.PgError{Code: "40001"}) {
+		t.Error("a spent context must propagate on a pooled read")
 	}
 	wrapped := fmt.Errorf("%w: release: %w", errPublicationSavepointFailed, &pgconn.PgError{Code: "40P01"})
 	if maintenanceRetryable(live, live, wrapped) {
@@ -1326,5 +1339,52 @@ func TestMaintenanceDecisionJournalReleaseFailureIsFatal(t *testing.T) {
 	}
 	if st.Phase != "chronic" || st.NextDate != spans[0].from {
 		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
+	}
+}
+
+// rollbackLookupPool fails the optional publication lookup with a confirmed
+// rollback on its first statement, as a live pooled read can see it.
+type rollbackLookupPool struct {
+	storagePool
+	fired atomic.Bool
+}
+
+func (p *rollbackLookupPool) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "join hdbt_decision_results r on r.metric='readiness'") && p.fired.CompareAndSwap(false, true) {
+		return nil, &pgconn.PgError{Code: "40001", Message: "injected serialization failure"}
+	}
+	return p.storagePool.Query(ctx, sql, args...)
+}
+
+// A live read on a pooled connection is not a maintenance unit: a 40001 from the
+// optional publication lookup has already rolled back that statement, so the read
+// falls back to the local evaluator and returns its score.
+func TestLiveReadinessReadFallsBackOnLookupRollback(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	inputs := []readinessScoreInput{{Date: "2026-01-18"}, {Date: "2026-01-19"}}
+	want, err := db.readReadinessScores(ctx, "history", inputs)
+	if err != nil || len(want) != 2 {
+		t.Fatalf("baseline %v: %v", want, err)
+	}
+	orig := db.pool
+	probe := &rollbackLookupPool{storagePool: orig}
+	db.pool = probe
+	got, err := db.readReadinessScores(ctx, "history", inputs)
+	db.pool = orig
+	if err != nil {
+		t.Fatalf("a pooled live read must fall back, got %v", err)
+	}
+	if !probe.fired.Load() {
+		t.Fatal("the injected 40001 never fired")
+	}
+	if len(got) != len(want) {
+		t.Fatalf("scores %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("score %d = %v, want local %v", i, got[i], want[i])
+		}
 	}
 }
