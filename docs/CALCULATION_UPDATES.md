@@ -251,3 +251,43 @@ credits within the local date. It does not replay historical bank versions or
 persist any credit. Dates prepared before the flag was enabled may have no
 episode evidence. Calibration and real-device validation are required before
 a formula is enabled for users.
+
+## Sleep rollout eligibility report (read-only)
+
+`cmd/sleep_rollout_eligibility` tells which transition path a tenant can take
+before any switch is attempted. It never writes: the session is opened with
+`default_transaction_read_only=on` (refused if the server does not confirm it),
+and each report is one `REPEATABLE READ` `BEGIN READ ONLY` snapshot that is only
+rolled back. It reuses the production audit (`AuditSleepRolloutPreparation`
+internals, `loadPreparedSleepGoProjection`), so predicates cannot diverge.
+
+```bash
+export SLEEP_ELIGIBILITY_DATABASE_URL=postgres://...   # preferred over --dsn (ps shows argv)
+sleep_rollout_eligibility --schema health_mariia          # one tenant, text
+sleep_rollout_eligibility --all --json                    # every active tenant in health_registry.users
+```
+
+Use an admin login for `--all`; a restricted tenant login works for `--schema`.
+Flags: `--list-limit N` (latest N dates per list, default 31), `--as-of RFC3339`.
+Exit status is 1 when any tenant could not be reported.
+
+Per tenant it prints the rollout mode (`off`/`prepare`/`serve`/`unset`), the
+publication, the `sleep_go_projection` setting, the preparation window, the
+process flags as seen by the report process (production flags live in the
+server's compose environment and must be checked separately),
+`sleep_duration_comparison_enabled`, date lists (verified, unowned,
+retained-unknown, pending, missing-result, mismatched), unfinished work, and the
+decision:
+
+- **legacy-switch**: no projection configured; audit from the preparation window
+  start to the tenant's today has every date matched, no unowned dates, no
+  unfinished candidate packets or mixed batches, no pending ingest or legacy
+  dirty dates, and no revision-bound selections.
+- **revision-bound**: projection loaded (window at most 14 dates, 1-16 sources)
+  and the revision-bound audit has `ProjectionReady` and at least one verified
+  projection date.
+- **none**: with every failing reason. "No eligible tenant" is a valid result.
+
+Only dates, counts, modes and reasons are printed. The legacy audit computes
+the same evidence fingerprint as the switch, which scans tuple versions of the
+input tables, so it can take minutes on a large tenant.
