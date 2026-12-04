@@ -138,7 +138,7 @@ func run(cfg config) error {
 	defer pool.Close()
 	if cfg.reset {
 		for _, q := range []string{
-			`DELETE FROM metric_points WHERE source LIKE 'BenchSeed%'`,
+			`TRUNCATE metric_points`, // bench-only schema; far faster than DELETE with indexes
 			`DELETE FROM health_records WHERE automation_name = '` + recordName + `'`,
 		} {
 			if _, err := pool.Exec(ctx, q); err != nil {
@@ -146,7 +146,10 @@ func run(cfg config) error {
 			}
 		}
 	}
-	return load(ctx, pool, gen)
+	if err := load(ctx, pool, gen); err != nil {
+		return err
+	}
+	return migrateContract(ctx, cfg)
 }
 
 // load bulk-inserts health_records (one per received local day) and then all
@@ -302,8 +305,33 @@ func ensureTenant(ctx context.Context, cfg config) error {
 		return fmt.Errorf("open tenant db: %w", err)
 	}
 	defer db.Close()
-	if err := db.EnsureAllTables(); err != nil {
+	// Tables only (primary/unique keys included). The rest of the production
+	// contract and its indexes are applied after the load, see migrateContract.
+	if err := db.EnsureAllTablesContext(ctx); err != nil {
 		return fmt.Errorf("ensure tenant tables: %w", err)
 	}
+	return nil
+}
+
+// migrateContract applies the production tenant provisioning path
+// (MigrateSchemaContractContext: remaining contract tables, regular and
+// deployment indexes such as idx_points_metric_instant, storage options, and
+// contract verification) on the already-loaded schema. Building the secondary
+// indexes after COPY is faster than maintaining them row by row and matches an
+// offline deployment migration.
+func migrateContract(ctx context.Context, cfg config) error {
+	db, err := storage.NewWithSchema(ctx, cfg.dbURL, cfg.schema)
+	if err != nil {
+		return fmt.Errorf("open tenant db: %w", err)
+	}
+	defer db.Close()
+	start := time.Now()
+	if err := db.MigrateSchemaContractContext(ctx); err != nil {
+		return fmt.Errorf("migrate schema contract: %w", err)
+	}
+	if err := db.SeedEmptyMetricCatalog(ctx); err != nil {
+		return fmt.Errorf("seed metric catalog: %w", err)
+	}
+	fmt.Printf("schema contract migrated (indexes built): elapsed=%s\n", time.Since(start).Round(time.Millisecond))
 	return nil
 }

@@ -22,6 +22,9 @@ go run ./cmd/seed_bench_tenant --dry-run   # generate + print row count and sha2
 - `--late-fraction` of points get `received_at` 2..9 days after the measured date.
   A ring-like second source (`BenchSeed RingConn`) is present on about 55% of days
   in the last 60% of the history.
+- Schema: tables are created first, rows are loaded with `COPY`, then the production
+  tenant migration (`MigrateSchemaContractContext`, incl. deployment indexes such as
+  `idx_points_metric_instant`) builds all secondary indexes on the loaded data.
 - Loading uses `COPY` into `metric_points` (plus one `health_records` row per
   received day) at roughly 100k rows/s; `--reset` (default) first removes prior
   `BenchSeed%` rows.
