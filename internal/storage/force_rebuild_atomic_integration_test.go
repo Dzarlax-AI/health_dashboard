@@ -90,3 +90,30 @@ func TestBuildDailyMetricsReturnsColumnError(t *testing.T) {
 		t.Fatal("BackfillAggregates published despite a column error")
 	}
 }
+
+// The force rebuild must hold the maintenance journal before it clears any
+// aggregate rows, matching historical maintenance's lock order (journal, then
+// hourly rows); the inverse order can deadlock with a concurrent backfill.
+func TestForceRebuildLocksMaintenanceJournalBeforeClear(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedForceRebuildFixture(t, db)
+	var probeErr error
+	forceRebuildAfterClearHook = func() error {
+		tx, err := db.pool.Begin(t.Context()) // separate pool connection
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(t.Context())
+		var v string
+		probeErr = tx.QueryRow(t.Context(), `SELECT value FROM settings WHERE key = $1 FOR UPDATE NOWAIT`, cacheMaintenanceSettingKey).Scan(&v)
+		return nil
+	}
+	defer func() { forceRebuildAfterClearHook = nil }()
+	if err := db.BackfillAggregates(true); err != nil {
+		t.Fatal(err)
+	}
+	if probeErr == nil || !strings.Contains(probeErr.Error(), "55P03") {
+		t.Fatalf("maintenance journal was not locked after the clear: %v", probeErr)
+	}
+}

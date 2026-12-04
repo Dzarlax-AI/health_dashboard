@@ -519,6 +519,14 @@ func (s *DB) forceRebuildAggregatesLocked() error {
 	ctx, cancel := context.WithTimeout(context.Background(), forceRebuildTimeout)
 	defer cancel()
 	err := s.runCacheTransaction(ctx, func(unit *DB) error {
+		// Take the maintenance journal before touching aggregate rows. Historical
+		// maintenance and aggregate publication lock the journal first and then
+		// write hourly rows; clearing first and reaching the journal later (via
+		// withAggregatePublication) would invert that order and can deadlock
+		// against a concurrent server or standalone backfill.
+		if _, err := lockCacheMaintenanceRow(ctx, unit.pool.(*cacheTransaction)); err != nil {
+			return fmt.Errorf("lock cache maintenance journal: %w", err)
+		}
 		// A legacy step hour can be the last surviving record of its measurements.
 		// The hourly step writer replaces it once the source evidence is sufficient.
 		for _, query := range []string{"DELETE FROM minute_metrics", "DELETE FROM hourly_metrics WHERE metric_name <> 'step_count'"} {
