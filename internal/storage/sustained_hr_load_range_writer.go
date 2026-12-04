@@ -95,7 +95,7 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 			d = next
 		}
 		err := s.writeSustainedHRLoadChunk(ctx, dates, loc)
-		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) {
+		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) || errors.Is(err, errSustainedNeedsSimpleProtocol) {
 			return fmt.Errorf("sustained HR load: chunk from %s: %w", chunkFrom, err)
 		}
 		if err != nil {
@@ -137,6 +137,14 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 			return fmt.Errorf("%w: %v", errSustainedReleaseFailed, err)
 		}
 		return err // nothing was sent
+	}
+	// The pool's configured mode is not enough: a BeforeConnect hook may switch the
+	// connection that actually runs this chunk. Check it before any statement.
+	if c := tx.Conn(); c != nil && c.Config().DefaultQueryExecMode != pgx.QueryExecModeSimpleProtocol {
+		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
+			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errSustainedCommitUnknown, rbErr, errSustainedNeedsSimpleProtocol)
+		}
+		return errSustainedNeedsSimpleProtocol
 	}
 	err = func() error {
 		var pool storagePool

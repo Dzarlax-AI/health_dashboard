@@ -278,3 +278,52 @@ func TestSustainedRangeWriteMatchesPerDateRealRounding(t *testing.T) {
 	}
 	compareBaselineSnapshots(t, "real rounding", want, snap())
 }
+
+// A simple-protocol pool whose BeforeConnect hook switches the real connection to
+// the extended protocol must be rejected on the connection that runs the chunk.
+func TestSustainedRangeWriterRejectsHookSwitchedConnection(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-05"
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+	enableCapture(t, db)
+	resetSustainedOutputs(t, db)
+	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+
+	cfg := db.pool.(*pgxpool.Pool).Config().Copy()
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	cfg.BeforeConnect = func(_ context.Context, cc *pgx.ConnConfig) error {
+		cc.DefaultQueryExecMode = pgx.QueryExecModeCacheStatement
+		return nil
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := requireSustainedSimpleProtocol(pool); err != nil {
+		t.Fatalf("pool config should look like simple protocol: %v", err)
+	}
+	fallbacks := sustainedRangeFallbacks.Load()
+	err = (&DB{pool: pool}).upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
+	if !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+		t.Fatalf("err = %v, want errSustainedNeedsSimpleProtocol", err)
+	}
+	if sustainedRangeFallbacks.Load() != fallbacks {
+		t.Fatal("hook-switched connection fell back to the per-date writer")
+	}
+	// inside a caller transaction (savepoint) as well
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if err := unit.upsertSustainedHRLoadRangeContext(ctx, from, to, loc); !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+		t.Fatalf("nested err = %v", err)
+	}
+	_ = tx.Rollback(ctx)
+	compareSustained(t, "rejected connection writes nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
+}
