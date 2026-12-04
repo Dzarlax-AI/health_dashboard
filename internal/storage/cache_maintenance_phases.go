@@ -141,6 +141,41 @@ func maintenanceRollbackConfirmed(err error) bool {
 	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
 }
 
+// maintenanceMustPropagate reports whether err has to reach the maintenance
+// runner untouched: a fatal marker (unknown outcome or a nested savepoint that
+// left the unit unusable), a confirmed server rollback (40001, 40P01,
+// pgx.ErrTxCommitRollback), or a spent context (the caller's, or one carried in
+// the error chain).
+//
+// It has precedence over EVERY fallback, miss-translation or replay decision
+// reachable from a maintenance unit: per-date replays in the range writers, the
+// uncaptured-calculation fallback of the decision journal, "not published"
+// mappings (pgx.ErrNoRows, 42P01), malformed-publication handling, and
+// liveness probes. Those paths are only valid for errors that leave the unit's
+// transaction usable and its outcome known; an error combined with a marker (for
+// example ErrNoRows wrapped together with a failed ROLLBACK TO SAVEPOINT) must
+// never be absorbed because one of its wrapped errors looks harmless. Check it
+// first, then apply the fallback to what remains.
+//
+// Callers outside a unit may skip the confirmed-rollback part (a pooled
+// statement that deadlocked can safely fall back); the marker and context
+// parts apply everywhere.
+func maintenanceMustPropagate(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if maintenanceFatalMarker(err) {
+		return true
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	return maintenanceRollbackConfirmed(err)
+}
+
 // daysBetween is the number of dates in the inclusive span [from, to].
 func daysBetween(from, to string) int {
 	a, errA := time.Parse(isoDate, from)
@@ -448,7 +483,10 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		var err error
 		evaluated, err = s.evaluateReadinessMisses(ctx, "history", misses, true)
 		if err != nil {
-			if ctx.Err() != nil || maintenanceRollbackConfirmed(err) {
+			// First, before the liveness probe and the per-date replay: a fatal
+			// marker (failed journal savepoint), a confirmed rollback or a spent
+			// context goes to the runner as it is.
+			if maintenanceMustPropagate(ctx, err) {
 				return nil, err
 			}
 			// Without a journal savepoint the scoring ran directly in the outer

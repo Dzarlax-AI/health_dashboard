@@ -719,6 +719,13 @@ type failingBatchPool struct {
 	// journalRelease makes the first RELEASE of a savepoint opened inside a chunk
 	// savepoint (the decision journal's) fail with 40P01 during releasePhase.
 	journalRelease bool
+	// commitNth fails the Nth depth-1 RELEASE of releasePhase. With commitSynthetic
+	// the 40P01 is returned without touching the server, so the savepoint stays
+	// open and the unit's transaction remains usable (the case that makes a
+	// liveness probe succeed).
+	commitNth       int32
+	commitSynthetic bool
+	commits         atomic.Int32
 }
 
 func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -736,6 +743,15 @@ type failingBatchTx struct {
 }
 
 func (x *failingBatchTx) Commit(ctx context.Context) error {
+	if x.depth == 1 && x.p.commitNth > 0 && x.p.phase() == x.releasePhase() && x.p.commits.Add(1) == x.p.commitNth {
+		x.p.fired.Store(true)
+		*x.p.hit = x.p.phase()
+		if x.p.commitSynthetic {
+			return &pgconn.PgError{Code: "40P01", Message: "injected release failure"}
+		}
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
+		return err
+	}
 	if x.depth == 2 && x.p.journalRelease && x.p.phase() == x.releasePhase() && x.p.fired.CompareAndSwap(false, true) {
 		*x.p.hit = x.p.phase()
 		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)

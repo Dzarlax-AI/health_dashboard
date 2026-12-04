@@ -54,6 +54,11 @@ func withPublishedDecision[T any](ctx context.Context, s *DB, read func(*DB) (T,
 	} else {
 		result, found, err = read(s)
 	}
+	// Precedence: an error combined with a savepoint failure (a failed ROLLBACK
+	// TO SAVEPOINT wraps the lookup's own ErrNoRows / 42P01) is never a miss.
+	if err != nil && maintenanceFatalMarker(err) {
+		return result, found, err
+	}
 	var pgError *pgconn.PgError
 	if errors.Is(err, pgx.ErrNoRows) || (errors.As(err, &pgError) && pgError.Code == "42P01") {
 		return result, false, nil

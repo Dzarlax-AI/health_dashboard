@@ -180,8 +180,7 @@ func (s *DB) backfillChronicLoadRange(
 			// unit's transaction is unusable, so neither replay nor retry applies.
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w; %d rows confirmed before it", chunkFrom.Format(isoDate), err, written)
 		}
-		if err != nil && s.maintenanceUnit && (maintenanceRollbackConfirmed(err) ||
-			errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+		if err != nil && s.maintenanceUnit && maintenanceMustPropagate(nil, err) {
 			// The runner owns the transaction and the gate. A confirmed rollback
 			// or a deadline goes up so it can release the gate and retry smaller
 			// with a fresh budget; replaying here would run inside the same unit.

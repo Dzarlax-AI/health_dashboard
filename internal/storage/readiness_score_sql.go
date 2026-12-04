@@ -113,8 +113,7 @@ func (s *DB) evaluateReadinessMisses(ctx context.Context, reader string, inputs 
 // rollback, or a savepoint/commit marker. Other lookup errors keep the historical
 // behaviour of the live readers (evaluate locally).
 func publicationLookupFatal(ctx context.Context, err error) bool {
-	return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		maintenanceRollbackConfirmed(err) || maintenanceFatalMarker(err)
+	return ctx.Err() != nil || maintenanceMustPropagate(ctx, err)
 }
 
 // publicationDecodeError marks a row of a publication that cannot be decoded
@@ -128,6 +127,11 @@ func (e *publicationDecodeError) Error() string {
 func (e *publicationDecodeError) Unwrap() error { return e.err }
 
 func publicationMalformed(err error) bool {
+	// A decode or class-22 error combined with a savepoint failure (for example a
+	// failed rollback after it) is not a malformed publication: fatal first.
+	if maintenanceFatalMarker(err) {
+		return false
+	}
 	var decode *publicationDecodeError
 	if errors.As(err, &decode) {
 		return true
@@ -246,7 +250,10 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 	// Only an explicit cast/decode failure may fall back to per-date lookups;
 	// every other error (a missing privilege, a rollback, a deadline, a broken
 	// savepoint) goes to the caller.
-	propagate := func(err error) bool { return !publicationMalformed(err) }
+	// maintenanceMustPropagate comes first so a marker, a confirmed rollback or a
+	// spent context can never be read as malformed, at the batch lookup and at
+	// each single-date lookup alike.
+	propagate := func(err error) bool { return maintenanceMustPropagate(ctx, err) || !publicationMalformed(err) }
 	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
 	if err == nil {
 		return hits, nil

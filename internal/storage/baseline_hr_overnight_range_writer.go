@@ -97,10 +97,10 @@ func (s *DB) upsertBaselineHROvernightRangeContext(ctx context.Context, from, to
 			d = next
 		}
 		err := s.writeBaselineHROvernightChunk(ctx, dates, loc)
-		if errors.Is(err, errBaselineCommitUnknown) {
+		if err != nil && maintenanceFatalMarker(err) {
 			return fmt.Errorf("overnight HR baseline: chunk from %s: %w", chunkFrom, err)
 		}
-		if err != nil && s.maintenanceUnit && maintenanceRollbackConfirmed(err) {
+		if err != nil && s.maintenanceUnit && maintenanceMustPropagate(ctx, err) {
 			// Inside a maintenance unit the runner owns the transaction and the
 			// gate: a confirmed rollback goes up so it can release the gate and
 			// retry smaller with a fresh budget, not replay per date in this unit.

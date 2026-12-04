@@ -68,10 +68,16 @@ func (s *DB) evaluateDailyDecision(ctx context.Context, b *health.BriefingRespon
 			and r.decision_key=$6 and r.formula_version=1 and r.input_hash=
 			encode(sha256(convert_to(jsonb_build_array(1,` + todayInputPacket + `)::text,'UTF8')),'hex')
 			where ` + decisionPublishedReadPredicate
-		_, usePublished, _ = withPublishedDecision(ctx, s, func(db *DB) (bool, bool, error) {
+		var lookupErr error
+		_, usePublished, lookupErr = withPublishedDecision(ctx, s, func(db *DB) (bool, bool, error) {
 			err := db.pool.QueryRow(ctx, lookup, keyArgs...).Scan(&mode, &domain)
 			return err == nil, err == nil, err
 		})
+		// Any other lookup error keeps the ordinary calculation; a marker, a
+		// confirmed rollback or a spent context reaches the caller first.
+		if _, inUnit := s.pool.(*cacheTransaction); inUnit && maintenanceMustPropagate(ctx, lookupErr) {
+			return nil, lookupErr
+		}
 		if usePublished {
 			if !journal {
 				return health.RenderDailyDecision(b, mode, []string{domain}), nil
