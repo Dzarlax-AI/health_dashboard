@@ -127,9 +127,15 @@ func daysBetween(from, to string) int {
 // a background context, so nothing of it remains). Unknown commit outcomes are
 // never retried.
 func maintenanceRetryable(parent, unit context.Context, err error) bool {
-	if errors.Is(err, errChronicCommitUnknown) || errors.Is(err, errBaselineCommitUnknown) {
-		return false
+	var commit *cacheCommitError
+	if errors.As(err, &commit) {
+		// The outer COMMIT was attempted: only a confirmed rollback is retryable,
+		// a deadline or transport error there leaves the outcome unknown.
+		return maintenanceRollbackConfirmed(commit.err)
 	}
+	// COMMIT was never attempted, so the transaction rolled back whatever the
+	// error says (a deadline closes the connection, and nested savepoint
+	// rollbacks then report "conn closed").
 	if parent.Err() == nil && errors.Is(unit.Err(), context.DeadlineExceeded) {
 		return true
 	}

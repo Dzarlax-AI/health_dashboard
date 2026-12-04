@@ -80,8 +80,19 @@ func (s *DB) runCacheTransaction(ctx context.Context, run func(*DB) error) error
 	if err := run(unit); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return &cacheCommitError{err: err}
+	}
+	return nil
 }
+
+// cacheCommitError marks an error returned by the outer COMMIT itself. Only
+// such an error can leave the outcome unknown; any error before COMMIT was
+// attempted means the transaction rolled back.
+type cacheCommitError struct{ err error }
+
+func (e *cacheCommitError) Error() string { return e.err.Error() }
+func (e *cacheCommitError) Unwrap() error { return e.err }
 
 // Source corrections hold the tenant journal before changing any points. Take
 // the same lock before reading aggregate inputs so a second server cannot

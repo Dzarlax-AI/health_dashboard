@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -300,4 +302,114 @@ func TestMaintenanceUnitTimeoutStepsDownLadder(t *testing.T) {
 		t.Fatalf("fault did not fire and retry: %d %v", calls, err)
 	}
 	comparePhaseOutputs(t, "after timeout retry", want, phaseOutputs(t, db))
+}
+
+// A deadline in the middle of a chronic write closes the connection; the nested
+// savepoint rollback then reports a closed connection. No COMMIT was attempted,
+// so the unit rolled back and must step down the ladder.
+func TestMaintenanceChronicDeadlineStepsDownLadder(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db0, cleanup0 := testDB(t)
+	seedPhaseChunkFixture(t, db0, from, to)
+	runFullMaintenance(t, db0)
+	want := phaseOutputs(t, db0)
+	cleanup0()
+
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	if _, err := db.pool.Exec(context.Background(), `create sequence t9_fault_seq`); err != nil {
+		t.Fatal(err)
+	}
+	installFault(t, db, `create or replace function t9_fault() returns trigger language plpgsql as $$ begin
+			if new.sub_score = 'chronic_load' and new.date >= '2024-02-10' and nextval('t9_fault_seq') = 1 then
+				perform pg_sleep(10);
+			end if;
+			return new;
+		end $$`,
+		`create trigger t9_fault before insert on target_snapshots for each row execute function t9_fault()`,
+		`drop trigger if exists t9_fault on target_snapshots`, `drop function if exists t9_fault()`, `drop sequence if exists t9_fault_seq`)
+	old := maintenanceChunkTimeout
+	maintenanceChunkTimeout = 5 * time.Second
+	defer func() { maintenanceChunkTimeout = old }()
+	before := chronicRangeFallbacks.Load()
+	runFullMaintenance(t, db)
+	if n := chronicRangeFallbacks.Load() - before; n != 0 {
+		t.Fatalf("chronic replayed per date inside the unit %d times", n)
+	}
+	var calls int
+	if err := db.pool.QueryRow(context.Background(), `select last_value from t9_fault_seq`).Scan(&calls); err != nil || calls < 2 {
+		t.Fatalf("fault did not fire and retry: %d %v", calls, err)
+	}
+	comparePhaseOutputs(t, "after chronic deadline retry", want, phaseOutputs(t, db))
+}
+
+// A deadline that expires during the outer COMMIT leaves the outcome unknown:
+// the runner must fail without retrying smaller and without moving the cursor.
+func TestMaintenanceDeadlineDuringOuterCommitIsFatal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	if _, err := db.pool.Exec(context.Background(), `create sequence t10_fault_seq`); err != nil {
+		t.Fatal(err)
+	}
+	installFault(t, db, `create or replace function t10_fault() returns trigger language plpgsql as $$ begin
+			if new.sub_score = 'passive_efficiency' and new.date >= '2024-02-10' and nextval('t10_fault_seq') = 1 then
+				perform pg_sleep(10);
+			end if;
+			return null;
+		end $$`,
+		`create constraint trigger t10_fault after insert on target_snapshots deferrable initially deferred for each row execute function t10_fault()`,
+		`drop trigger if exists t10_fault on target_snapshots`, `drop function if exists t10_fault()`, `drop sequence if exists t10_fault_seq`)
+	old := maintenanceChunkTimeout
+	maintenanceChunkTimeout = 5 * time.Second
+	defer func() { maintenanceChunkTimeout = old }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	if err == nil {
+		t.Fatal("a deadline during the outer COMMIT must be fatal")
+	}
+	var commit *cacheCommitError
+	if !errors.As(err, &commit) {
+		t.Fatalf("error does not come from the outer COMMIT: %v", err)
+	}
+	var calls int
+	if err := db.pool.QueryRow(context.Background(), `select last_value from t10_fault_seq`).Scan(&calls); err != nil || calls != 1 {
+		t.Fatalf("unit was retried after an unknown commit: calls=%d %v", calls, err)
+	}
+	st, err := db.LoadCacheMaintenance(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Phase != "passive" || st.NextDate > "2024-02-10" {
+		t.Fatalf("cursor moved past the failed unit: %s %s", st.Phase, st.NextDate)
+	}
+}
+
+func TestMaintenanceRetryableClassification(t *testing.T) {
+	live := context.Background()
+	expired, cancel := context.WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-expired.Done()
+	closed := fmt.Errorf("%w: conn closed", errChronicCommitUnknown)
+	if !maintenanceRetryable(live, expired, closed) {
+		t.Error("conn closed after a unit deadline, before COMMIT, must be retryable")
+	}
+	if maintenanceRetryable(live, expired, &cacheCommitError{err: context.DeadlineExceeded}) {
+		t.Error("deadline during the outer COMMIT must be fatal")
+	}
+	if !maintenanceRetryable(live, live, &cacheCommitError{err: &pgconn.PgError{Code: "40001"}}) {
+		t.Error("confirmed rollback at COMMIT must be retryable")
+	}
+	if maintenanceRetryable(live, live, closed) {
+		t.Error("an unknown nested outcome without a deadline stays fatal")
+	}
 }
