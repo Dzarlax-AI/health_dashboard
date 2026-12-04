@@ -196,6 +196,22 @@ Inputs: sleep_total, sleep_deep, sleep_rem, sleep_awake (≥ 3 days required).
 Baseline here is `avg(all available days)` — the sleep section uses a simple
 duration-based point scale, not the ratio model.
 
+**Night alignment.** The section reads calendar-aligned nights
+(`internal/health/aligned_daily.go`): each night's deep, REM and awake values
+come from that same night, never from the latest night where the stage
+happened to be recorded. "Recent" is the 3 most recent nights with recorded
+sleep in the 30-day window. The deep-share and awake bonuses require all
+three of those nights to carry the value. A night with no awake row counts as
+0 h awake only under the structural-zero rule below; otherwise its awake time
+is unknown. The displayed deep/REM shares are the latest recorded night's own
+stages (omitted when that night has none).
+
+**Structural-zero awake** (same rule as `ok_awake_structural_zero`): hourly
+rollups drop `sleep_awake` rows with `qty = 0`, so a night with `sleep_total`,
+no awake row, and staged sleep (deep + REM + core) within 2% of `sleep_total`
+woke 0 h. Coarse-only nights (RingConn, iPhone) and nights whose stages do not
+add up keep awake unknown.
+
 **Duration score** [[8]](#ref-8):
 
 | Recent avg sleep | Points |
@@ -358,6 +374,13 @@ Fires when **≥ 2** of the following stress markers are simultaneously true:
 | Sleep debt | today < **6.5 h** | Functional debt zone — below AASM ≥ 7 h [[8]](#ref-8) but above U-curve worst-case (< 5 h) [[20]](#ref-20). |
 | HRV depression | z-score ≤ **−1.0** vs personal baseline | 1 SD below baseline; matches the dynamic-threshold approach already used in `scoreRecovery` (Beattie 2024 [[6]](#ref-6), Plews 2014 [[18]](#ref-18)). |
 | Sleep fragmentation | awake_today > **0.5 h** | Same threshold used by `scoreSleep` for the consolidated-sleep bonus. |
+
+"Today" is the LastDate calendar day. Every marker reads a calendar-aligned
+series and needs a value on that day: an RHR, sleep or awake value from an
+earlier day never stands in for today, so a stale reading cannot fire the
+stress headline or its Readiness cap. Baselines are the values from calendar
+days 8–30 (at least 2 of them, and 9 days with data in total). Awake uses the
+structural-zero rule from the Sleep section.
 
 > **Why ≥ 2 signals?** Single-marker triggers have too many benign explanations
 > (alcohol, late workout, stressful day at work). Two or more *simultaneous*
@@ -814,14 +837,33 @@ Requires: ≥ 7 days of both steps and sleep data, and at least 1 day in each ca
 
 ## Sleep Analysis panel
 
-Shows averages over the last **3 nights**:
+`response.sleep` (Go `computeSleepAnalysis`, SQL macro
+`weekly_sleep_analysis`; both read `health.WeeklySleepInputs`). Inputs are the
+**7 calendar nights ending at LastDate**, newest first, with `null` for a night
+without data. Nights without recorded sleep are skipped, never replaced by an
+older night.
 
 | Field | Calculation |
 |---|---|
-| Deep sleep | avg(sleep_deep last 3 days) — in hours |
-| REM sleep | avg(sleep_rem last 3 days) — in hours |
-| Awake time | avg(sleep_awake last 3 days) — in hours |
-| Efficiency | `(total_sleep − awake) / total_sleep × 100` — green if ≥ 85% |
+| Nights | nights with sleep_total > 0 in the 7-day window |
+| Total | avg(sleep_total) over those nights — in hours |
+| Deep / REM sleep | avg over the same nights where the stage is recorded — in hours |
+| Awake time | avg over the same nights where awake is known (structural zero included) — in hours |
+| Efficiency | LastDate night only: `sleep_total / (sleep_total + awake) × 100` — green if ≥ 85%; 0 (unset) when that night is missing or its awake time is unknown |
+
+`sleep_total` is **asleep** time for every source: the Apple Health XML
+importer emits it for asleep stages only and skips InBed
+(`internal/applehealth/parse.go`), Health Auto Export's `totalSleep` excludes
+awake (`internal/handler/health.go`), and the iOS client sums deep + REM +
+core (+ unspecified for unstaged sources) without awake or in-bed records
+(health-sync `HealthKitManager.swift`). Time in bed is therefore
+`sleep_total + awake`, the same efficiency as Energy Bank and Recovery
+Stability. Before this change the panel used `(total − awake) / total`, which
+under-reported (7 h + 1 h → 85.7% instead of 87.5%).
+
+The weekly decision-capture receipt carries these aligned arrays as
+`weekly_inputs_v2`; older `weekly_inputs_v1` receipts (per-metric compacted
+arrays) are not replayed by the weekly catalog model.
 
 ---
 
@@ -851,19 +893,19 @@ Alerts are **not score components** — they flag potential health issues based 
 
 ### Respiratory rate anomaly [[21]](#ref-21) [[22]](#ref-22)
 
-Triggers when the 7-day average RR deviates **> 2 SD** from the baseline (days 8+). Requires ≥ 9 days of RR data.
+Triggers when the 7-day average RR deviates **> 2 SD** from the baseline. Windows are calendar-aligned: recent = the last 7 calendar days ending at LastDate (≥ 4 days with data), baseline = calendar days 8–30 (≥ 2 days), ≥ 9 days with data in total.
 
 RR elevation often appears **1–2 days before** other markers during infection. Mishra et al. (2024) achieved 95% specificity for respiratory infection detection using a multi-signal algorithm (HR, RR, HRV). Used as an alert rather than a score component because false positives can be triggered by exercise, poor sleep, stress, and alcohol.
 
 ### Wrist temperature anomaly [[23]](#ref-23) [[24]](#ref-24)
 
-Triggers when the 7-day average wrist temperature deviates **> 2 SD** from the baseline. Requires ≥ 9 days of data.
+Triggers when the 7-day average wrist temperature deviates **> 2 SD** from the baseline. Same calendar-aligned windows and coverage as the RR alert.
 
 Temperature anomalies as small as 0.4°C over 2–3 weeks can be detected with < 10% error rate (Fuller et al. 2024, n = 63,153). Useful for early fever/inflammation detection. Not all users have Apple Watch wrist temperature data — the alert gracefully degrades if data is unavailable.
 
 ### HRV coefficient of variation (CV) [[18]](#ref-18) [[19]](#ref-19)
 
-Triggers when the 7-day HRV CV exceeds **15%**, suggesting autonomic instability or overreaching.
+Triggers when the HRV CV over the last 7 calendar days (≥ 4 days with data) exceeds **15%**, suggesting autonomic instability or overreaching.
 
 The CV of the 7-day rolling average is a strong indicator of maladaptation to training load (Plews et al. 2012, 2014). High CV indicates inconsistent recovery patterns even when the average HRV looks normal. Used as a supplement to the HRV sub-score, which only evaluates the mean.
 

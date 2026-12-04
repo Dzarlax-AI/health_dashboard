@@ -55,9 +55,7 @@ func (s *DB) BuildHistoricalDailyInsightSnapshot(ctx context.Context, date, lang
 	if data == nil {
 		return nil, fmt.Errorf("no retained metrics for historical insight date %s", date)
 	}
-	if len(data.WristTemp) == 0 {
-		data.WristTemp = s.fetchDailyMetric("wrist_temperature", date, 30, "AVG")
-	}
+	s.supplementWristTemp(data, date)
 	s.populateHistoricalActivityContext(data, date)
 
 	projection, err := s.morningReadinessProjection(ctx, data)

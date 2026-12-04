@@ -101,7 +101,7 @@ func TestScoreSleep_StatusFloorPreventsShortSleepGood(t *testing.T) {
 	}
 }
 
-func TestComputeSleepAnalysis_IgnoresZeroNightsAndClampsEfficiency(t *testing.T) {
+func TestComputeSleepAnalysis_IgnoresZeroNightsAndUsesTimeInBedEfficiency(t *testing.T) {
 	got := computeSleepAnalysis(RawMetrics{
 		Sleep: []float64{5, 0, 7},
 		Deep:  []float64{1, 0, 1.4},
@@ -117,8 +117,9 @@ func TestComputeSleepAnalysis_IgnoresZeroNightsAndClampsEfficiency(t *testing.T)
 	if got.TotalAvg != 6 {
 		t.Fatalf("TotalAvg = %v, want 6", got.TotalAvg)
 	}
-	if got.Efficiency != 0 {
-		t.Fatalf("Efficiency = %v, want clamp to 0", got.Efficiency)
+	// sleep_total is asleep time: 5 h asleep + 6 h awake = 5/11 in bed.
+	if got.Efficiency != 45.5 {
+		t.Fatalf("Efficiency = %v, want 45.5", got.Efficiency)
 	}
 }
 

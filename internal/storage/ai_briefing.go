@@ -203,9 +203,7 @@ func (s *DB) GetRawMetrics() *health.RawMetrics {
 	if data == nil {
 		data = s.rawMetricsFromPoints(activityDate)
 	}
-	if len(data.WristTemp) == 0 {
-		data.WristTemp = s.fetchDailyMetric("wrist_temperature", activityDate, 30, "AVG")
-	}
+	s.supplementWristTemp(data, activityDate)
 
 	// Prepend today's sleep as index [0] — last night is already complete.
 	if hasTodayData {

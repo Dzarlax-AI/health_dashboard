@@ -6,12 +6,21 @@ import (
 )
 
 func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
-	if len(d.Sleep) == 0 {
+	// Calendar-aligned nights with recorded sleep, newest first. Stage and
+	// awake values are read from the same night as its duration; the legacy
+	// per-metric slices are compacted independently and cannot be paired.
+	nights := recordedNights(alignedSleepSeries(d, alignedWindowDays))
+	if len(nights) == 0 {
 		return nil
 	}
+	durations := make([]float64, len(nights))
+	for i, night := range nights {
+		durations[i] = *night.Sleep
+	}
 	sec := &BriefingSection{Key: "sleep", Title: ls["sec_sleep"], Icon: "moon"}
-	recent := avg(d.Sleep[:min(3, len(d.Sleep))])
-	baseline := avg(d.Sleep)
+	recentNights := nights[:min(3, len(nights))]
+	recent := avg(durations[:len(recentNights)])
+	baseline := avg(durations)
 
 	score := 0
 	if recent >= 7 {
@@ -22,10 +31,25 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		score += 1
 	}
 
+	// Deep share and wake time need all three recent nights to carry the
+	// value; a night without stages is not filled from another night.
+	pairedRecent := func(pick func(sleepNight) *float64) ([]float64, bool) {
+		if len(recentNights) < 3 {
+			return nil, false
+		}
+		out := make([]float64, 0, len(recentNights))
+		for _, night := range recentNights {
+			v := pick(night)
+			if v == nil {
+				return nil, false
+			}
+			out = append(out, *v)
+		}
+		return out, true
+	}
 	deepPct := 0.0
-	if len(d.Deep) >= 3 && recent > 0 {
-		recentDeep := avg(d.Deep[:min(3, len(d.Deep))])
-		deepPct = recentDeep / recent * 100
+	if deep, ok := pairedRecent(func(n sleepNight) *float64 { return n.Deep }); ok && recent > 0 {
+		deepPct = avg(deep) / recent * 100
 		if deepPct >= 15 {
 			score += 2
 		} else if deepPct >= 10 {
@@ -33,9 +57,8 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		}
 	}
 
-	if len(d.Awake) >= 3 {
-		recentAwake := avg(d.Awake[:min(3, len(d.Awake))])
-		if recentAwake < 0.5 {
+	if awake, ok := pairedRecent(func(n sleepNight) *float64 { return n.Awake }); ok {
+		if avg(awake) < 0.5 {
 			score++
 		}
 	}
@@ -59,15 +82,17 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		if *d.SleepRegularityIndex >= 75 {
 			score++
 		}
-	} else if len(d.Sleep) >= 7 {
-		sleepSD = stddev(d.Sleep)
+	} else if len(durations) >= 7 {
+		sleepSD = stddev(durations)
 		if sleepSD <= 0.5 {
 			score++
 		}
 	}
 
-	// Display values use today (index 0); scoring uses 3-day avg above.
-	todaySleep := d.Sleep[0]
+	// Display values use the most recent recorded night; scoring uses the
+	// 3-night average above. Its stage shares come from the same night.
+	latest := nights[0]
+	todaySleep := *latest.Sleep
 
 	// Status floor: never claim "good" when the 3-day average is under 6h, even
 	// if deep%/regularity points pile up. Otherwise the summary ("you're sleeping
@@ -100,13 +125,14 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		Note: durationNote, Trend: trend(todayPct, false),
 	})
 
-	// Legacy series are undated here. For a published night, the current
-	// values (including a confirmed zero) come only from that night's block.
-	showDeep, showREM := deepPct > 0, true
+	// For a published night, the current values (including a confirmed
+	// zero) come only from that night's block, and only when the displayed
+	// night is the LastDate night.
+	var showDeep, showREM bool
 	todayDeepPct, todayRemPct := 0.0, 0.0
 	if d.SleepStagesDateAligned {
 		showDeep, showREM = false, false
-		if evidence := d.ReadinessEvidence; evidence != nil && todaySleep > 0 {
+		if evidence := d.ReadinessEvidence; evidence != nil && todaySleep > 0 && latest.Index == 0 {
 			if stage := evidence.SleepDeep.Value; stage != nil {
 				todayDeepPct, showDeep = *stage/todaySleep*100, true
 			}
@@ -114,12 +140,15 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 				todayRemPct, showREM = *stage/todaySleep*100, true
 			}
 		}
-	} else if todaySleep > 0 {
-		if len(d.Deep) > 0 {
-			todayDeepPct = d.Deep[0] / todaySleep * 100
+	} else {
+		// Display availability follows the displayed night's own stages, not
+		// the coverage of the 3-night scoring window (deepPct).
+		showDeep, showREM = false, false
+		if todaySleep > 0 && latest.Deep != nil {
+			todayDeepPct, showDeep = *latest.Deep/todaySleep*100, true
 		}
-		if len(d.REM) > 0 {
-			todayRemPct = d.REM[0] / todaySleep * 100
+		if todaySleep > 0 && latest.REM != nil {
+			todayRemPct, showREM = *latest.REM/todaySleep*100, true
 		}
 	}
 	if showDeep {
@@ -172,7 +201,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 			Label: ls["lbl_sleep_regularity"], Value: val,
 			Note: regNote, Trend: regTrend,
 		})
-	} else if len(d.Sleep) >= 7 {
+	} else if len(durations) >= 7 {
 		regNote := ls["sleep_reg_moderate"]
 		regTrend := "stable"
 		if sleepSD <= 0.5 {
@@ -190,45 +219,58 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	return sec
 }
 
+// computeSleepAnalysis is the Go twin of the weekly_sleep_analysis macro.
+// Both read WeeklySleepInputs: newest-first calendar-aligned arrays where
+// index 0 is the LastDate night and nil means no data.
 func computeSleepAnalysis(d RawMetrics) *SleepAnalysis {
-	if len(d.Sleep) == 0 {
+	return weeklySleepAnalysis(WeeklySleepInputs(d))
+}
+
+func weeklySleepAnalysis(sleep, deep, rem, awake []*float64) *SleepAnalysis {
+	if len(sleep) == 0 {
 		return nil
 	}
 	sa := SleepAnalysis{}
-
-	// Weekly summary: use up to 7 most-recent nights, skip zeros (no data).
-	const window = 7
-	n := min(window, len(d.Sleep))
-	var validNights int
-	var totalSum float64
+	at := func(values []*float64, i int) *float64 {
+		if i < len(values) {
+			return values[i]
+		}
+		return nil
+	}
+	n := min(weeklySleepWindow, len(sleep))
+	var totals, deeps, rems, awakes []float64
 	for i := 0; i < n; i++ {
-		if d.Sleep[i] > 0 {
-			validNights++
-			totalSum += d.Sleep[i]
+		total := at(sleep, i)
+		if total == nil || *total <= 0 {
+			continue
+		}
+		totals = append(totals, *total)
+		// Stage averages are taken over the same recorded nights.
+		if v := at(deep, i); v != nil {
+			deeps = append(deeps, *v)
+		}
+		if v := at(rem, i); v != nil {
+			rems = append(rems, *v)
+		}
+		if v := at(awake, i); v != nil {
+			awakes = append(awakes, *v)
 		}
 	}
-	sa.Nights = validNights
-	if validNights > 0 {
-		sa.TotalAvg = math.Round(totalSum/float64(validNights)*100) / 100
-		if len(d.Deep) > 0 {
-			sa.DeepAvg = math.Round(avg(d.Deep[:min(n, len(d.Deep))])*100) / 100
+	round2 := func(values []float64) float64 {
+		if len(values) == 0 {
+			return 0
 		}
-		if len(d.REM) > 0 {
-			sa.REMAvg = math.Round(avg(d.REM[:min(n, len(d.REM))])*100) / 100
-		}
-		if len(d.Awake) > 0 {
-			sa.AwakeAvg = math.Round(avg(d.Awake[:min(n, len(d.Awake))])*100) / 100
-		}
+		return math.Round(avg(values)*100) / 100
 	}
+	sa.Nights = len(totals)
+	sa.TotalAvg, sa.DeepAvg, sa.REMAvg, sa.AwakeAvg = round2(totals), round2(deeps), round2(rems), round2(awakes)
 
-	// Efficiency based on last night only.
-	todaySleep := d.Sleep[0]
-	if todaySleep > 0 && len(d.Awake) > 0 {
-		awakeTonight := d.Awake[0]
-		sa.Efficiency = math.Round((todaySleep-awakeTonight)/todaySleep*100*10) / 10
-		if sa.Efficiency < 0 {
-			sa.Efficiency = 0
-		}
+	// Efficiency of the LastDate night only: asleep / (asleep + awake).
+	// sleep_total is asleep time for every source (HAE totalSleep, the XML
+	// importer and the iOS client exclude awake and in-bed records), so
+	// adding awake gives time in bed. Unknown awake leaves it unset.
+	if total, wake := at(sleep, 0), at(awake, 0); total != nil && *total > 0 && wake != nil && *total+*wake > 0 {
+		sa.Efficiency = math.Round(*total/(*total+*wake)*100*10) / 10
 	}
 	return &sa
 }
