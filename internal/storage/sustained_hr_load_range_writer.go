@@ -140,11 +140,11 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 	}
 	// The pool's configured mode is not enough: a BeforeConnect hook may switch the
 	// connection that actually runs this chunk. Check it before any statement.
-	if c := tx.Conn(); c != nil && c.Config().DefaultQueryExecMode != pgx.QueryExecModeSimpleProtocol {
+	if perr := requireSustainedTxSimpleProtocol(tx); perr != nil {
 		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
-			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errSustainedCommitUnknown, rbErr, errSustainedNeedsSimpleProtocol)
+			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errSustainedCommitUnknown, rbErr, perr)
 		}
-		return errSustainedNeedsSimpleProtocol
+		return perr
 	}
 	err = func() error {
 		var pool storagePool
@@ -180,7 +180,7 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		return nil
 	}
 	if err := tx.Commit(ctx); err != nil {
-		if sustainedCommitRolledBack(err) {
+		if commitKnownRolledBack(err) {
 			return err // the transaction is known not to have committed
 		}
 		// Transport failure, 08007, 40003 or any other unclassified answer: the
@@ -191,10 +191,10 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 	return nil
 }
 
-// sustainedCommitRolledBack reports whether a top-level COMMIT error guarantees
+// commitKnownRolledBack (shared by the baseline and sustained range writers) reports whether a top-level COMMIT error guarantees
 // the transaction rolled back: pgx's own commit-rollback answer, or a
 // serialization failure / deadlock, which PostgreSQL only raises before committing.
-func sustainedCommitRolledBack(err error) bool {
+func commitKnownRolledBack(err error) bool {
 	if errors.Is(err, pgx.ErrTxCommitRollback) {
 		return true
 	}
@@ -212,14 +212,29 @@ func sustainedCommitRolledBack(err error) bool {
 // every date gets its own transaction (the maintenance boundary), so a
 // personal_baseline receipt can never commit without its date's write.
 func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Location) error {
-	if _, nested := s.pool.(*cacheTransaction); nested {
-		_, err := s.upsertSustainedHRLoadForDateContext(ctx, date, loc)
-		return err
-	}
-	return s.runCacheTransaction(ctx, func(unit *DB) error {
+	run := func(unit *DB) error {
+		// A new connection may differ from the chunk's: check it before any statement.
+		if ct, ok := unit.pool.(*cacheTransaction); ok {
+			if err := requireSustainedTxSimpleProtocol(ct.Tx); err != nil {
+				return err
+			}
+		}
 		_, err := unit.upsertSustainedHRLoadForDateContext(ctx, date, loc)
 		return err
-	})
+	}
+	if _, nested := s.pool.(*cacheTransaction); nested {
+		return run(s)
+	}
+	return s.runCacheTransaction(ctx, run)
+}
+
+// requireSustainedTxSimpleProtocol checks the connection that actually runs a
+// transaction; a BeforeConnect hook can differ from the pool's configuration.
+func requireSustainedTxSimpleProtocol(tx pgx.Tx) error {
+	if c := tx.Conn(); c != nil && c.Config().DefaultQueryExecMode != pgx.QueryExecModeSimpleProtocol {
+		return errSustainedNeedsSimpleProtocol
+	}
+	return nil
 }
 
 // requireSustainedSimpleProtocol fails loudly on a pool that is known not to use

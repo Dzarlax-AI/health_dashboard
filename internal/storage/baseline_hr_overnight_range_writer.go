@@ -9,9 +9,6 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // errBaselineCommitUnknown marks a chunk whose commit outcome is unknown. The
@@ -141,8 +138,13 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		days[i] = d
 	}
 
+	_, nested := s.pool.(*cacheTransaction)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		if nested {
+			// A failed SAVEPOINT may leave the caller's transaction aborted: no replay.
+			return fmt.Errorf("%w: begin savepoint: %w", errBaselineCommitUnknown, err)
+		}
 		return err // nothing was sent
 	}
 	err = func() error {
@@ -219,10 +221,12 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		var pgErr *pgconn.PgError
-		_, savepoint := s.pool.(*cacheTransaction)
-		if errors.Is(err, pgx.ErrTxCommitRollback) || (!savepoint && errors.As(err, &pgErr)) {
-			return err // the server answered COMMIT with an error: not committed
+		if nested {
+			// RELEASE SAVEPOINT failed: the parent may be aborted, never replay.
+			return fmt.Errorf("%w: release savepoint: %w", errBaselineCommitUnknown, err)
+		}
+		if commitKnownRolledBack(err) {
+			return err // the transaction is known not to have committed
 		}
 		return fmt.Errorf("%w: %v", errBaselineCommitUnknown, err)
 	}

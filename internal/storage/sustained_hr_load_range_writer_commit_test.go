@@ -79,7 +79,7 @@ func TestSustainedCommitClassification(t *testing.T) {
 		{"connection failure", &pgconn.PgError{Code: "08006"}, false},
 		{"transport", errors.New("unexpected EOF"), false},
 	} {
-		if got := sustainedCommitRolledBack(tc.err); got != tc.rolledBk {
+		if got := commitKnownRolledBack(tc.err); got != tc.rolledBk {
 			t.Errorf("%s: rolled back = %v, want %v", tc.name, got, tc.rolledBk)
 		}
 	}
@@ -320,10 +320,17 @@ func TestSustainedRangeWriterRejectsHookSwitchedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
 	if err := unit.upsertSustainedHRLoadRangeContext(ctx, from, to, loc); !errors.Is(err, errSustainedNeedsSimpleProtocol) {
 		t.Fatalf("nested err = %v", err)
 	}
-	_ = tx.Rollback(ctx)
+	// the per-date replay path checks its own connection too
+	if err := unit.replaySustainedDate(ctx, from, loc); !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+		t.Fatalf("nested replay err = %v", err)
+	}
+	if err := (&DB{pool: pool}).replaySustainedDate(ctx, from, loc); !errors.Is(err, errSustainedNeedsSimpleProtocol) {
+		t.Fatalf("standalone replay err = %v", err)
+	}
 	compareSustained(t, "rejected connection writes nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
 }
