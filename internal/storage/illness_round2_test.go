@@ -368,6 +368,9 @@ type lockAfterSettingsPool struct {
 	t      *testing.T
 	tx     pgx.Tx
 	locked bool
+	// onLocked runs once the lock is held; the test starts its cancellation
+	// clock there so slow runners cannot shorten the blocked window.
+	onLocked func()
 }
 
 type lockAfterRow struct {
@@ -387,6 +390,9 @@ func (r lockAfterRow) Scan(dest ...any) error {
 		r.p.tx = tx
 		if _, lerr := tx.Exec(context.Background(), `LOCK TABLE settings IN ACCESS EXCLUSIVE MODE`); lerr != nil {
 			r.p.t.Error(lerr)
+		}
+		if r.p.onLocked != nil {
+			r.p.onLocked()
 		}
 	}
 	return err
@@ -423,18 +429,28 @@ func TestIllnessEvidenceBuildDoesNotRereadSettingsOnLoadPath(t *testing.T) {
 		}
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	lockedAt := make(chan time.Time, 1)
+	hp.onLocked = func() {
+		lockedAt <- time.Now()
+		time.AfterFunc(300*time.Millisecond, cancel)
+	}
 	done := make(chan struct{})
-	start := time.Now()
 	go func() {
 		defer close(done)
 		db.BuildIllnessEvidenceInputContext(ctx, "2026-02-05", nil)
 	}()
+	var start time.Time
+	select {
+	case start = <-lockedAt:
+	case <-time.After(30 * time.Second):
+		t.Fatal("build never reached the measured-load row")
+	}
 	select {
 	case <-done:
-		if d := time.Since(start); d > 700*time.Millisecond {
-			t.Fatalf("build returned after %v with settings locked", d)
+		if d := time.Since(start); d > 1500*time.Millisecond {
+			t.Fatalf("build returned %v after the lock was taken (cancel at 300ms)", d)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("build still blocked on the settings lock after its context expired")
