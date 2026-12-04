@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Aggregate contract 9 fixtures (review findings #7 and #8). Synthetic data only.
 
@@ -107,6 +110,43 @@ func TestSleepLiveMidnightSummaryStillWins(t *testing.T) {
 		{"sleep_total", day + " 01:00:00 +0100", "Apple Watch", "live", 2, live},
 		{"sleep_total", day + " 00:00:00 +0200", "Apple Watch", "apple_health_xml", 3, archive},
 	})
+	contract9Daily(t, db, day, "sleep_total", "sleep_total", 7)
+}
+
+// A live midnight summary that lands on the key of an archive fragment
+// replaces the fragment's qty. Before the fix, the recent-RingConn inflation
+// guard kept 1.5 h while relabelling the row live, and contract 9 then read
+// that fragment as the summary.
+func TestSleepLiveSummaryReplacesArchiveFragmentAtSameKey(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	archive := contract9Receipt(t, db, "apple-health-import")
+	day := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	if _, err := db.pool.Exec(t.Context(), `UPDATE health_records SET received_at=now()-interval '10 days' WHERE id=$1`, archive); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []contract9Point{
+		{"sleep_total", day + " 00:00:00 +0100", "RingConn", "apple_health_xml", 1.5, archive},
+		{"sleep_total", day + " 01:30:00 +0100", "RingConn", "apple_health_xml", 3, archive},
+		{"sleep_total", day + " 05:00:00 +0100", "RingConn", "apple_health_xml", 2.5, archive},
+	} {
+		contract9Insert(t, db, []contract9Point{p})
+	}
+	if _, err := db.pool.Exec(t.Context(), `UPDATE metric_points SET source_snapshot_at=now()-interval '10 days', received_at=now()-interval '10 days'`); err != nil {
+		t.Fatal(err)
+	}
+	live := contract9Receipt(t, db, "application/json")
+	if err := db.InsertPoints(live, []MetricPoint{{MetricName: "sleep_total", Units: "hr", Date: day + " 00:00:00 +0100", Source: "RingConn", Qty: 7}}); err != nil {
+		t.Fatal(err)
+	}
+	var qty float64
+	var origin string
+	if err := db.pool.QueryRow(t.Context(), `SELECT qty::float8,origin FROM metric_points WHERE metric_name='sleep_total' AND date=$1`, day+" 00:00:00 +0100").Scan(&qty, &origin); err != nil {
+		t.Fatal(err)
+	}
+	if qty != 7 || origin != "live" {
+		t.Fatalf("collided row qty=%v origin=%s, want live 7", qty, origin)
+	}
 	contract9Daily(t, db, day, "sleep_total", "sleep_total", 7)
 }
 

@@ -35,7 +35,10 @@ def main():
         c.execute("""select wake_date,duration_hours,source,source_epoch,algorithm_version,input_hash,
                         capture_completeness,duration_assessment from source_data.completed_night_sleep""")
         nights = c.fetchall()
-        c.execute("""select date,source,metric_name,qty::float8 from source_data.metric_points
+        c.execute("""select date,source,metric_name,qty::float8,
+                p.origin='apple_health_xml' or exists(select 1 from source_data.health_records r where r.id=p.health_record_id
+                  and r.content_type in ('apple-health-import','apple-health-import; catalog=1'))
+            from source_data.metric_points p
             where metric_name in ('sleep_deep','sleep_core','sleep_rem','sleep_awake','sleep_unspecified')
               and source is not null and quality='ok' and date ~ '[-+]([0-9]{2}:?[0-9]{2})$'""")
         intervals, stages, _, _ = prepare_sleep(dict(calendar=calendar,completed_night_sleep=nights,

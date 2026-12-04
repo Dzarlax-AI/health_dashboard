@@ -634,6 +634,11 @@ var archivedSampleDateSQL = `COALESCE(` + equivalentStoredDateSQL("$8", "mp.sour
 //     latter UPSERT replaced 8.14h with 1.08h. Real total swings
 //     exceed 50% vanishingly rarely — when they do, the next sync run
 //     converges naturally.
+//
+// None of the three applies when the existing row is an Apple Health archive
+// row (origin apple_health_xml or an import receipt): that row is an interval
+// fragment, not a summary, and the update relabels it as live. Keeping the
+// fragment's qty would turn it into the source's midnight summary.
 var upsertMetricPointSQL = `WITH archived AS (
 		INSERT INTO metric_points
 		    (health_record_id,metric_name,units,date,qty,source,origin,import_run_id,source_snapshot_at,quality,received_at)
@@ -657,6 +662,14 @@ var upsertMetricPointSQL = `WITH archived AS (
 		ON CONFLICT(metric_name, date, source) DO UPDATE SET
 			received_at = NOW(),
 			qty = CASE
+				-- The guards below protect one live summary from another. An
+				-- Apple Health archive row is an interval fragment, so a live
+				-- value at the same key replaces its qty (aggregate contract 9
+				-- would otherwise read a fragment's qty as the live summary).
+				WHEN metric_points.origin = 'apple_health_xml' OR EXISTS (
+				  SELECT 1 FROM health_records WHERE id=metric_points.health_record_id
+				    AND content_type IN ('apple-health-import','apple-health-import; catalog=1'))
+				THEN excluded.qty
 				WHEN metric_points.metric_name LIKE 'sleep_%'
 				  AND SUBSTRING(metric_points.date, 12, 8) = '00:00:00'
 				  AND metric_points.source LIKE '%RingConn%'
