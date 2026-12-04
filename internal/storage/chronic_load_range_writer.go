@@ -9,9 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
@@ -345,17 +342,16 @@ func (s *DB) writeChronicLoadChunk(
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		var pgErr *pgconn.PgError
-		_, savepoint := s.pool.(*cacheTransaction)
-		if errors.Is(err, pgx.ErrTxCommitRollback) || (!savepoint && errors.As(err, &pgErr)) {
-			// The server answered a top-level COMMIT with an error (e.g. a
-			// serialization failure): the transaction did not commit.
+		// Inside a caller's transaction Commit is RELEASE SAVEPOINT: any failure
+		// leaves the parent unusable, so it is never a confirmed rollback.
+		// A top-level COMMIT is confirmed rolled back only by the shared
+		// classifier (pgx's commit-rollback answer, 40001, 40P01); 40003, 08007,
+		// transport errors and every other answer leave the outcome unknown, and
+		// replaying could overwrite a newer writer.
+		if !nested && commitKnownRolledBack(err) {
 			return 0, err
 		}
-		// Transport failure, or RELEASE SAVEPOINT failing inside a caller's
-		// transaction: the outcome is unknown. Replaying could overwrite a
-		// newer writer.
-		return 0, fmt.Errorf("%w: %v", errChronicCommitUnknown, err)
+		return 0, fmt.Errorf("%w: commit: %w", errChronicCommitUnknown, err)
 	}
 	return len(plan), nil
 }

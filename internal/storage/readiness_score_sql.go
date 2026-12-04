@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -184,29 +185,42 @@ func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.Raw
 // one by one, so valid neighbours keep their published scores and only the
 // malformed date is evaluated, as a per-date lookup would have it. A lookup that
 // fails for a single date answers no result for it.
-func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) map[string]health.ReadinessProjection {
+//
+// The fallback is only for decode and cast errors. A confirmed rollback
+// (40001/40P01) or a context error is returned to the caller, so the unit that
+// owns the transaction can release the gate and retry smaller instead of going
+// on under a deadline that is already spent; this holds for the single-date
+// lookups too.
+func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
+	propagate := func(err error) bool {
+		return ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
+			maintenanceRollbackConfirmed(err) || maintenanceFatalMarker(err)
+	}
 	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
 	if err == nil {
-		return hits
+		return hits, nil
+	}
+	if propagate(err) {
+		return nil, err
 	}
 	out := map[string]health.ReadinessProjection{}
 	var items []json.RawMessage
 	if json.Unmarshal(payload, &items) != nil {
-		return out
+		return out, nil
 	}
 	for _, item := range items {
-		if ctx.Err() != nil {
-			return map[string]health.ReadinessProjection{}
-		}
 		one, err := s.publishedReadinessBatch(ctx, reader, append(append([]byte{'['}, item...), ']'))
 		if err != nil {
+			if propagate(err) {
+				return nil, err
+			}
 			continue
 		}
 		for d, p := range one {
 			out[d] = p
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {

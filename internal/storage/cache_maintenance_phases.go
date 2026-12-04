@@ -427,7 +427,9 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		if err != nil {
 			return nil, err
 		}
-		published = s.publishedReadinessScoresByDate(ctx, "history", payload)
+		if published, err = s.publishedReadinessScoresByDate(ctx, "history", payload); err != nil {
+			return nil, err
+		}
 	}
 	misses := make([]readinessScoreInput, 0, len(inputs))
 	for _, in := range inputs {

@@ -420,6 +420,14 @@ func TestMaintenanceRetryableClassification(t *testing.T) {
 			t.Errorf("%s after a unit deadline (outer COMMIT never attempted) stays retryable", name)
 		}
 	}
+	for name, code := range map[string]string{"40003": "40003", "08007": "08007"} {
+		if maintenanceRollbackConfirmed(&pgconn.PgError{Code: code}) || commitKnownRolledBack(&pgconn.PgError{Code: code}) {
+			t.Errorf("%s is not a confirmed rollback", name)
+		}
+	}
+	if !commitKnownRolledBack(&pgconn.PgError{Code: "40001"}) || !commitKnownRolledBack(&pgconn.PgError{Code: "40P01"}) {
+		t.Error("40001 and 40P01 are confirmed rollbacks")
+	}
 	beginFailed := fmt.Errorf("%w: begin savepoint: %w", errChronicCommitUnknown, deadlock)
 	if maintenanceRetryable(live, live, beginFailed) {
 		t.Error("a failed chronic SAVEPOINT wrapping 40P01 must be fatal")
@@ -702,7 +710,10 @@ type failingBatchPool struct {
 	phase func() string
 	hit   *string
 	// release makes the first RELEASE SAVEPOINT (a nested Commit) fail with 40P01.
-	release bool
+	release      bool
+	wrote        atomic.Bool // a statement touching target_snapshots went through
+	releasePhase string      // phase whose chunk RELEASE fails (default sustained)
+	code         string      // SQLSTATE of the injected failure (default 40P01)
 }
 
 func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -720,7 +731,7 @@ type failingBatchTx struct {
 }
 
 func (x *failingBatchTx) Commit(ctx context.Context) error {
-	if x.depth == 1 && x.p.release && x.p.phase() == "sustained" && x.p.fired.CompareAndSwap(false, true) {
+	if x.depth == 1 && x.p.release && (x.p.releasePhase != "chronic" || x.p.wrote.Load()) && x.p.phase() == x.releasePhase() && x.p.fired.CompareAndSwap(false, true) {
 		*x.p.hit = x.p.phase()
 		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
 		return err
@@ -737,10 +748,30 @@ func (x *failingBatchTx) Begin(ctx context.Context) (pgx.Tx, error) {
 	return &failingBatchTx{Tx: tx, p: x.p, depth: x.depth + 1}, nil
 }
 
+func (x *failingBatchTx) releasePhase() string {
+	if x.p.releasePhase == "" {
+		return "sustained"
+	}
+	return x.p.releasePhase
+}
+
+// SendBatch is how range writers write rows; count it as a write.
+func (x *failingBatchTx) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	x.p.wrote.Store(true)
+	return x.Tx.SendBatch(ctx, b)
+}
+
 func (x *failingBatchTx) fail(ctx context.Context, sql string) error {
+	if sql == chronicRangeTargetUpsertSQL || sql == chronicRangeBaselineUpsertSQL {
+		x.p.wrote.Store(true)
+	}
 	if x.p.match(sql) && x.p.fired.CompareAndSwap(false, true) {
 		*x.p.hit = x.p.phase()
-		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
+		code := x.p.code
+		if code == "" {
+			code = "40P01"
+		}
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '`+code+`'; END $$`)
 		return err
 	}
 	return nil
@@ -919,17 +950,29 @@ func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
 			  WHERE metric='readiness' AND decision_key LIKE 'history/2024-%'
 			    AND ((decision_key >= 'history/2024-02-10' AND decision_key <= 'history/2024-02-20')
 			      OR (decision_key >= 'history/2024-03-01' AND substring(decision_key,length(decision_key)-1)::int % 3 = 0))`,
-			// A malformed publication (non-integer RawScore) and one without
-			// Confidence sit between valid published neighbours.
-			`UPDATE hdbt_decision_results SET result = jsonb_set(result,'{RawScore}','"x"')
-			  WHERE metric='readiness' AND decision_key='history/2024-02-12'`,
-			`UPDATE hdbt_decision_results SET result = result - 'Confidence'
-			  WHERE metric='readiness' AND decision_key='history/2024-03-06'`,
-			`UPDATE daily_scores SET readiness = NULL, score_version = NULL WHERE date >= '2024-01-01'`,
 		} {
 			if _, err := db.pool.Exec(ctx, q); err != nil {
 				t.Fatal(err)
 			}
+		}
+		// A malformed publication (non-integer RawScore) and one without
+		// Confidence sit between valid published neighbours, on populated dates.
+		for _, q := range []string{
+			`UPDATE hdbt_decision_results SET result = jsonb_set(result,'{RawScore}','"x"')
+			  WHERE metric='readiness' AND decision_key='history/2024-02-18'`,
+			`UPDATE hdbt_decision_results SET result = result - 'Confidence'
+			  WHERE metric='readiness' AND decision_key='history/2024-03-06'`,
+		} {
+			tag, err := db.pool.Exec(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tag.RowsAffected() != 1 {
+				t.Fatalf("fault injection touched %d rows: %s", tag.RowsAffected(), q)
+			}
+		}
+		if _, err := db.pool.Exec(ctx, `UPDATE daily_scores SET readiness = NULL, score_version = NULL WHERE date >= '2024-01-01'`); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionResultReads); err != nil {
 			t.Fatal(err)
@@ -999,4 +1042,85 @@ func TestMaintenanceChronicReceiptFailureCompletes(t *testing.T) {
 		t.Fatal("the capture failure did not exercise the per-date replay")
 	}
 	comparePhaseOutputs(t, "chronic receipt failure", want, got)
+}
+
+// A confirmed rollback in the publication lookup of a derived unit must reach the
+// runner (step down with a fresh budget), not be absorbed by the per-date
+// malformed-publication fallback.
+func TestMaintenanceDerivedPublicationLookupRollbackReachesRunner(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	want := referenceOutputs(t, from, to)
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "derived" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit, code: "40001",
+		match: func(sql string) bool {
+			return strings.Contains(sql, "join hdbt_decision_results r on r.metric='readiness'")
+		}}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	if err != nil {
+		t.Fatalf("runner should step down and finish: %v", err)
+	}
+	if !probe.fired.Load() || hit != "derived" {
+		t.Fatalf("fault fired=%v in phase %q, want derived", probe.fired.Load(), hit)
+	}
+	if len(spans) < 2 || spans[1].from != spans[0].from || daysBetween(spans[1].from, spans[1].to) >= daysBetween(spans[0].from, spans[0].to) {
+		t.Fatalf("derived unit did not step down: %v", spans)
+	}
+	comparePhaseOutputs(t, "derived after lookup rollback", want, phaseOutputs(t, db))
+}
+
+// A failed RELEASE SAVEPOINT of the chronic chunk is fatal and never replayed.
+func TestMaintenanceChronicFailedReleaseIsFatalWithoutReplay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "chronic" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+		match: func(string) bool { return false }, release: true, releasePhase: "chronic"}
+	db.pool = probe
+	before := chronicRangeFallbacks.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.Is(err, errChronicCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != "40P01" {
+		t.Fatalf("want a fatal release failure wrapping 40P01, got %v", err)
+	}
+	if len(spans) != 1 || chronicRangeFallbacks.Load() != before {
+		t.Fatalf("attempts %v, fallbacks %d: a failed release must not be retried or replayed", spans, chronicRangeFallbacks.Load()-before)
+	}
 }
