@@ -58,8 +58,15 @@ func TestSleepDedupClause_PrefersMidnightSummary(t *testing.T) {
 		// summary, and the inner EXISTS must require a midnight summary
 		// row to exist. That combination drops fragments when a summary
 		// is present.
-		if !strings.Contains(clause, `SUBSTRING(date, 12, 8) != '00:00:00'`) {
-			t.Errorf("%s: outer predicate must target non-midnight rows; got: %s", metric, clause)
+		// Aggregate contract 9: the outer row is exempt only when it is itself
+		// a summary, i.e. a midnight row that is not an Apple Health archive
+		// interval. Archive fragments at 00:00:00 are filtered like any other.
+		if !strings.Contains(clause, `SUBSTRING(metric_points.date, 12, 8) = '00:00:00'`) ||
+			!strings.Contains(clause, `metric_points.origin IS DISTINCT FROM 'apple_health_xml'`) {
+			t.Errorf("%s: outer predicate must exempt only non-archive midnight summaries; got: %s", metric, clause)
+		}
+		if !strings.Contains(clause, `p2.origin IS DISTINCT FROM 'apple_health_xml'`) {
+			t.Errorf("%s: an archive row must never act as a summary; got: %s", metric, clause)
 		}
 		if !strings.Contains(clause, `SUBSTRING(p2.date, 12, 8) = '00:00:00'`) {
 			t.Errorf("%s: inner EXISTS must require a midnight summary row; got: %s", metric, clause)

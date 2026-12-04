@@ -1,0 +1,172 @@
+package storage
+
+import "testing"
+
+// Aggregate contract 9 fixtures (review findings #7 and #8). Synthetic data only.
+
+type contract9Point struct {
+	metric, date, source, origin string
+	qty                          float64
+	receipt                      int64
+}
+
+func contract9Receipt(t *testing.T, db *DB, contentType string) int64 {
+	t.Helper()
+	id, err := db.InsertRaw(Record{ContentType: contentType, Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func contract9Insert(t *testing.T, db *DB, points []contract9Point) {
+	t.Helper()
+	for _, p := range points {
+		units := "hr"
+		if p.metric == "step_count" {
+			units = "count"
+		}
+		if _, err := db.pool.Exec(t.Context(), `INSERT INTO metric_points
+			(health_record_id,metric_name,units,date,qty,source,origin) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			p.receipt, p.metric, units, p.date, p.qty, p.source, p.origin); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// contract9Daily checks the live writer, the bounded maintenance writer and the
+// daily chart reader agree on one value.
+func contract9Daily(t *testing.T, db *DB, day, column, metric string, want float64) {
+	t.Helper()
+	check := func(writer string) {
+		t.Helper()
+		var got *float64
+		if err := db.pool.QueryRow(t.Context(), `SELECT `+column+`::float8 FROM daily_scores WHERE date=$1`, day).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", writer, err)
+		}
+		if got == nil || *got != want {
+			t.Fatalf("%s: %s on %s = %v, want %v", writer, column, day, got, want)
+		}
+	}
+	if err := db.UpsertRecentCache([]string{day}, false); err != nil {
+		t.Fatal(err)
+	}
+	check("live")
+	if _, err := db.pool.Exec(t.Context(), `DELETE FROM daily_scores WHERE date=$1`, day); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RebuildHistoricalCacheDate(t.Context(), day); err != nil {
+		t.Fatal(err)
+	}
+	check("maintenance")
+	for _, legacy := range []bool{false, true} {
+		rows, err := db.MetricDataForContract(metric, day, day+" 23:59:59", "day", "SUM", legacy)
+		if err != nil || len(rows) != 1 || rows[0].Qty != want {
+			t.Fatalf("chart legacy=%v: %v %v, want %v", legacy, rows, err, want)
+		}
+	}
+}
+
+// Finding #7: an Apple Health archive interval that starts at exactly
+// 00:00:00 is a fragment, not the device's day summary. Before contract 9 it
+// suppressed every other fragment of the night for that metric and source.
+func TestSleepArchiveMidnightFragmentIsNotSummary(t *testing.T) {
+	for _, tc := range []struct{ name, origin, content string }{
+		{"xml_origin", "apple_health_xml", "application/json"},
+		{"pre_origin_import_receipt", "live", "apple-health-import"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			receipt := contract9Receipt(t, db, tc.content)
+			const day = "2026-03-10"
+			var points []contract9Point
+			for _, metric := range []string{"sleep_core", "sleep_total"} {
+				points = append(points,
+					contract9Point{metric, day + " 00:00:00 +0100", "Apple Watch", tc.origin, 0.5, receipt},
+					contract9Point{metric, day + " 01:30:00 +0100", "Apple Watch", tc.origin, 2, receipt},
+					contract9Point{metric, day + " 04:00:00 +0100", "Apple Watch", tc.origin, 1.5, receipt})
+			}
+			contract9Insert(t, db, points)
+			contract9Daily(t, db, day, "sleep_total", "sleep_total", 4)
+			contract9Daily(t, db, day, "sleep_core", "sleep_core", 4)
+		})
+	}
+}
+
+// A live midnight summary keeps precedence over same-day fragments, including
+// archive fragments of the same source.
+func TestSleepLiveMidnightSummaryStillWins(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	live := contract9Receipt(t, db, "application/json")
+	archive := contract9Receipt(t, db, "apple-health-import")
+	const day = "2026-03-11"
+	contract9Insert(t, db, []contract9Point{
+		{"sleep_total", day + " 00:00:00 +0100", "Apple Watch", "live", 7, live},
+		{"sleep_total", day + " 01:00:00 +0100", "Apple Watch", "live", 2, live},
+		{"sleep_total", day + " 00:00:00 +0200", "Apple Watch", "apple_health_xml", 3, archive},
+	})
+	contract9Daily(t, db, day, "sleep_total", "sleep_total", 7)
+}
+
+// Finding #8: a live Watch hour and an archive rendering of the same physical
+// hour under another offset (export-time DST) used to count twice, both across
+// sources and across grains of one source.
+func TestStepOffsetSpellingsOfOnePhysicalHourCountOnce(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	live := contract9Receipt(t, db, "application/json; metrics-contract=2")
+	archive := contract9Receipt(t, db, "apple-health-import")
+	const day = "2026-03-15"
+	contract9Insert(t, db, []contract9Point{
+		// 09:00Z: Watch hour total versus iPhone archive samples rendered at +0200.
+		{"step_count", day + " 10:00:00 +0100", "Apple Watch", "live", 500, live},
+		{"step_count", day + " 11:10:00 +0200", "iPhone", "apple_health_xml", 300, archive},
+		{"step_count", day + " 11:40:00 +0200", "iPhone", "apple_health_xml", 100, archive},
+		// 11:00Z: the same Watch measured both as an hour total and as archive samples.
+		{"step_count", day + " 12:00:00 +0100", "Apple Watch", "live", 250, live},
+		{"step_count", day + " 13:20:00 +0200", "Apple Watch", "apple_health_xml", 200, archive},
+		// 14:00Z: a distinct hour that only the iPhone archive observed still counts.
+		{"step_count", day + " 16:05:00 +0200", "iPhone", "apple_health_xml", 40, archive},
+	})
+	contract9Daily(t, db, day, "steps", "step_count", 790)
+	// The hour chart keeps one label per physical hour (the winning source's).
+	rows, err := db.MetricDataForContract("step_count", day, day+" 23:59:59", "hour", "SUM", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, row := range rows {
+		got[row.Date] = row.Qty
+	}
+	want := map[string]float64{day + " 10:00": 500, day + " 12:00": 250, day + " 16:00": 40}
+	if len(got) != len(want) {
+		t.Fatalf("hour chart %v, want %v", got, want)
+	}
+	for hour, qty := range want {
+		if got[hour] != qty {
+			t.Fatalf("hour chart %v, want %v", got, want)
+		}
+	}
+}
+
+// A clock-change repeat of a wall hour has two instants and still counts twice.
+// Spellings whose labels fall on different dates remain separate (documented
+// residual of contract 9), so every single-date reader agrees with ranged ones.
+func TestStepPhysicalHourKeepsDistinctInstantsAndLabelDates(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	live := contract9Receipt(t, db, "application/json; metrics-contract=2")
+	archive := contract9Receipt(t, db, "apple-health-import")
+	contract9Insert(t, db, []contract9Point{
+		{"step_count", "2026-10-25 02:00:00 +0200", "Apple Watch", "live", 12, live},
+		{"step_count", "2026-10-25 02:00:00 +0100", "Apple Watch", "live", 12, live},
+		// 2026-03-15 23:00Z labelled on two different dates.
+		{"step_count", "2026-03-16 00:00:00 +0100", "Apple Watch", "live", 30, live},
+		{"step_count", "2026-03-15 23:10:00 +0000", "iPhone", "apple_health_xml", 20, archive},
+	})
+	contract9Daily(t, db, "2026-10-25", "steps", "step_count", 24)
+	contract9Daily(t, db, "2026-03-16", "steps", "step_count", 30)
+	contract9Daily(t, db, "2026-03-15", "steps", "step_count", 20)
+}

@@ -27,8 +27,10 @@ var keepSleepPointMacro string
 
 // KeepSleepPointSQL keeps midnight summaries for a device when present.
 // The runtime query references metric_points without an outer table alias.
+// A row from an Apple Health archive import is always an interval fragment,
+// even when it starts at exactly 00:00:00, so it never acts as a summary.
 func KeepSleepPointSQL() string {
-	return strings.NewReplacer("{{ relation }}", "metric_points", "{{ outer_row }}", "metric_points").Replace(macroBody(keepSleepPointMacro))
+	return strings.NewReplacer("{{ relation }}", "metric_points", "{{ outer_row }}", "metric_points", "{{ receipts }}", "health_records").Replace(macroBody(keepSleepPointMacro))
 }
 
 //go:embed macros/metric_lists.sql

@@ -294,7 +294,7 @@ Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 
 ## Sleep Dedup
 
-`sleepDedupClause()` in `aggregates.go` excludes midnight summary records (00:00:00) when real sleep fragments exist for the same day+source. Applied to all sleep_* metrics in raw queries and hourly cache building.
+`sleepDedupClause()` in `aggregates.go` keeps a source's midnight summary record (00:00:00) and drops that source's other fragments of the same metric and calendar day. Since aggregate contract 9 an Apple Health archive row (`origin='apple_health_xml'` or an `apple-health-import` receipt) is always a fragment, even at exactly 00:00:00, and never acts as a summary. Applied to all sleep_* metrics in raw queries and hourly cache building.
 
 ## Sleep Source Cross-Validation
 
