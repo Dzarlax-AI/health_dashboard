@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func checkNativeSleepArchitecture(t *testing.T, db *DB) {
@@ -102,12 +103,15 @@ func checkNativeSRI(t *testing.T, db *DB) {
 	// All earlier fixture rows and the mutations below belong to the caller's
 	// rollback-only catalog integration test transaction.
 	exec("delete from metric_points where metric_name in ('sleep_total','sleep_deep','sleep_core','sleep_unspecified','sleep_rem')")
+	// Fixture dates count back from the same tenant-local anchor ComputeSRI
+	// uses, not the database session's current_date.
+	anchor := time.Now().In(db.reportTZLocation()).Format("2006-01-02")
 	add := func(first, last int) {
 		t.Helper()
 		exec(`with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
 			insert into metric_points(metric_name,date,source,qty,health_record_id)
-			select 'sleep_total',(current_date-i)::text||' 02:15:59.999999999 +0200','Watch',2,id
-			from receipt cross join generate_series($1::int,$2::int) i`, first, last)
+			select 'sleep_total',($3::date-i)::text||' 02:15:59.999999999 +0200','Watch',2,id
+			from receipt cross join generate_series($1::int,$2::int) i`, first, last, anchor)
 	}
 	check := func(wantN int, wantAvailable bool) string {
 		t.Helper()
@@ -131,7 +135,7 @@ func checkNativeSRI(t *testing.T, db *DB) {
 	check(6, false)
 	add(7, 7)
 	original := check(7, true)
-	exec("update metric_points set qty=1 where metric_name='sleep_total' and substring(date,1,10)=(current_date-7)::text")
+	exec("update metric_points set qty=1 where metric_name='sleep_total' and substring(date,1,10)=($1::date-7)::text", anchor)
 	revised := check(7, true)
 	if original == revised {
 		t.Fatal("late SRI correction reused unchanged window")
