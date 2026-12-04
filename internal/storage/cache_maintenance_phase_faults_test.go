@@ -412,4 +412,124 @@ func TestMaintenanceRetryableClassification(t *testing.T) {
 	if maintenanceRetryable(live, live, closed) {
 		t.Error("an unknown nested outcome without a deadline stays fatal")
 	}
+	notSent := &safeToRetryErr{safe: true}
+	if !maintenanceRetryable(live, expired, &cacheCommitError{err: notSent}) {
+		t.Error("deadline before COMMIT was sent (SafeToRetry) must be retryable")
+	}
+	if maintenanceRetryable(live, expired, &cacheCommitError{err: &safeToRetryErr{safe: false}}) {
+		t.Error("deadline after COMMIT was sent must stay fatal")
+	}
+	if maintenanceRetryable(live, live, &cacheCommitError{err: notSent}) {
+		t.Error("without a unit deadline a not-sent COMMIT error is not classified as retryable")
+	}
+	parentGone, stop := context.WithCancel(context.Background())
+	stop()
+	if maintenanceRetryable(parentGone, expired, &cacheCommitError{err: notSent}) {
+		t.Error("a cancelled caller is never retried")
+	}
+}
+
+type safeToRetryErr struct{ safe bool }
+
+func (e *safeToRetryErr) Error() string     { return "context deadline exceeded" }
+func (e *safeToRetryErr) SafeToRetry() bool { return e.safe }
+func (e *safeToRetryErr) Unwrap() error     { return context.DeadlineExceeded }
+
+type observedUnit struct{ from, to string }
+
+// installChronicDoubleTimeout makes the first two attempts that write a chronic
+// row sleep past the unit deadline, so the original span and the first smaller
+// span both expire and only a third attempt can succeed.
+func installChronicDoubleTimeout(t *testing.T, db *DB, seq string) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `create sequence `+seq); err != nil {
+		t.Fatal(err)
+	}
+	installFault(t, db, `create or replace function `+seq+`_f() returns trigger language plpgsql as $$ begin
+			if new.sub_score = 'chronic_load' and nextval('`+seq+`') <= 2 then
+				perform pg_sleep(10);
+			end if;
+			return new;
+		end $$`,
+		`create trigger `+seq+`_t before insert on target_snapshots for each row execute function `+seq+`_f()`,
+		`drop trigger if exists `+seq+`_t on target_snapshots`, `drop function if exists `+seq+`_f()`, `drop sequence if exists `+seq)
+}
+
+func observeChronicUnits(t *testing.T) *[]observedUnit {
+	var seen []observedUnit
+	maintenanceUnitObserver = func(phase, from, to string) {
+		if phase == "chronic" {
+			seen = append(seen, observedUnit{from, to})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	return &seen
+}
+
+func assertLadderSpans(t *testing.T, seen []observedUnit) {
+	t.Helper()
+	if len(seen) < 4 {
+		t.Fatalf("too few chronic attempts: %v", seen)
+	}
+	first := seen[0].from
+	want := []int{32, 8, 1}
+	for i, n := range want {
+		if seen[i].from != first || daysBetween(seen[i].from, seen[i].to) != n {
+			t.Fatalf("attempt %d = %v, want %d dates from %s (all: %v)", i, seen[i], n, first, seen[:4])
+		}
+	}
+	// After the 1-date unit succeeds the phase returns to the normal span.
+	if daysBetween(seen[3].from, seen[3].to) == 1 && seen[3].from == first {
+		t.Fatalf("a successful 1-date unit was repeated: %v", seen[:4])
+	}
+}
+
+// Both the original 32-date unit and the 8-date retry expire; only the 1-date
+// unit may succeed. The startup runner and the repair loop must both walk the
+// whole ladder.
+func TestMaintenanceLadderReachesSingleDateAfterRepeatedTimeouts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db0, cleanup0 := testDB(t)
+	seedPhaseChunkFixture(t, db0, from, to)
+	runFullMaintenance(t, db0)
+	want := phaseOutputs(t, db0)
+	cleanup0()
+
+	old := maintenanceChunkTimeout
+	maintenanceChunkTimeout = 4 * time.Second
+	defer func() { maintenanceChunkTimeout = old }()
+
+	t.Run("startup runner", func(t *testing.T) {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		installChronicDoubleTimeout(t, db, "t11_seq")
+		seen := observeChronicUnits(t)
+		runFullMaintenance(t, db)
+		assertLadderSpans(t, *seen)
+		comparePhaseOutputs(t, "startup ladder", want, phaseOutputs(t, db))
+	})
+
+	t.Run("repair loop", func(t *testing.T) {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		runFullMaintenance(t, db)
+		installChronicDoubleTimeout(t, db, "t12_seq")
+		// Force chronic rows to be rewritten so the trigger fires.
+		if _, err := db.pool.Exec(context.Background(), `DELETE FROM target_snapshots WHERE sub_score = 'chronic_load'`); err != nil {
+			t.Fatal(err)
+		}
+		seen := observeChronicUnits(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		today := time.Date(2024, 3, 31, 0, 0, 0, 0, time.UTC)
+		if err := db.RepairHistoricalDependencies(ctx, []string{"2024-02-15"}, "Europe/Belgrade", today); err != nil {
+			t.Fatal(err)
+		}
+		assertLadderSpans(t, *seen)
+	})
 }

@@ -131,6 +131,11 @@ func maintenanceRetryable(parent, unit context.Context, err error) bool {
 	if errors.As(err, &commit) {
 		// The outer COMMIT was attempted: only a confirmed rollback is retryable,
 		// a deadline or transport error there leaves the outcome unknown.
+		if parent.Err() == nil && errors.Is(unit.Err(), context.DeadlineExceeded) && pgconn.SafeToRetry(commit.err) {
+			// The deadline expired after the callback but before COMMIT was
+			// sent: nothing reached the server, the unit rolled back.
+			return true
+		}
 		return maintenanceRollbackConfirmed(commit.err)
 	}
 	// COMMIT was never attempted, so the transaction rolled back whatever the
@@ -157,11 +162,17 @@ func maintenanceSmallerSpan(dates int) int {
 // runMaintenanceUnit writes one phase for the inclusive span [from, to] inside
 // the caller's transaction. observationFrom and observationThrough are the whole
 // run's horizon, which Recovery needs to judge candidate maturity.
+// maintenanceUnitObserver, when set by a test, sees every attempted unit.
+var maintenanceUnitObserver func(phase, from, to string)
+
 func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string, loc *time.Location, observationFrom, observationThrough string) error {
 	// The unit's DB lives for one transaction; clipping makes a range call see
 	// exactly the history the per-date calls it replaces were given.
 	s.maintenanceUnit = true
 	defer func() { s.maintenanceUnit = false }()
+	if maintenanceUnitObserver != nil {
+		maintenanceUnitObserver(phase, from, to)
+	}
 	switch phase {
 	case "baseline":
 		return s.upsertBaselineHROvernightRangeContext(ctx, from, to, loc)
