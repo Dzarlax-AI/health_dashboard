@@ -285,6 +285,131 @@ func TestMaintenanceEnergyConfigLookupDeadlockStepsDown(t *testing.T) {
 	}
 }
 
+// A deadlock while a unit preloads the source-epoch catalogue is returned, so the
+// unit steps down; the output equals a clean run (no per-date fallback inside an
+// aborted transaction).
+func TestMaintenanceEpochPreloadDeadlockStepsDown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	want := referenceOutputs(t, from, to)
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var units []observedUnit
+	var phases []string
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		units = append(units, observedUnit{f, l})
+		phases = append(phases, phase)
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+		match: func(sql string) bool {
+			return strings.Contains(sql, "FROM source_epochs") && strings.Contains(sql, "confirmed = TRUE") && !strings.Contains(sql, "LIMIT 1")
+		}}
+	db.pool = probe
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	if err != nil {
+		t.Fatalf("the runner should step down and finish: %v", err)
+	}
+	if hit == "" {
+		t.Fatal("the epoch preload fault never fired")
+	}
+	retried := false
+	for i := 1; i < len(units); i++ {
+		if phases[i] == hit && phases[i-1] == hit && units[i].from == units[i-1].from {
+			retried = true
+		}
+	}
+	if !retried {
+		t.Fatalf("units %v %v: the %s unit must be retried from its own start", phases, units, hit)
+	}
+	comparePhaseOutputs(t, "after a deadlock in the epoch preload", want, phaseOutputs(t, db))
+}
+
+// Inside a maintenance unit the first failed date ends the chunk (the outer
+// transaction discards everything); outside a unit the writer still attempts the
+// remaining dates and reports the first error.
+func TestMaintenanceWriterStopsAtFirstDateError(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	injected := errors.New("injected date failure")
+	t.Cleanup(func() { recoveryStabilityRowHook = nil; maintenanceUnitObserver = nil })
+
+	t.Run("outside a unit every date is attempted", func(t *testing.T) {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		var attempted []string
+		recoveryStabilityRowHook = func(date string) error {
+			attempted = append(attempted, date)
+			if len(attempted) == 1 {
+				return injected
+			}
+			return nil
+		}
+		epochs, err := db.loadSourceEpochRunCache()
+		if err != nil {
+			t.Fatal(err)
+		}
+		written, err := db.backfillRecoveryStabilitySnapshotsForMaintenance("2024-02-01", "2024-02-05", "", "", epochs, false)
+		if !errors.Is(err, injected) || len(attempted) != 5 || written != 4 {
+			t.Fatalf("written=%d attempted=%v err=%v, want 4 written, 5 attempted and the first error", written, attempted, err)
+		}
+	})
+
+	t.Run("inside a unit the first error stops the chunk", func(t *testing.T) {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		var attempted []string
+		var unit observedUnit
+		lastPhase := ""
+		maintenanceUnitObserver = func(phase, f, l string) {
+			lastPhase = phase
+			if phase == "recovery" && unit.from == "" {
+				unit = observedUnit{f, l}
+			}
+		}
+		recoveryStabilityRowHook = func(date string) error {
+			if lastPhase != "recovery" {
+				return nil
+			}
+			attempted = append(attempted, date)
+			if len(attempted) == 1 {
+				return injected
+			}
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+		if !errors.Is(err, injected) {
+			t.Fatalf("want the injected failure at the runner, got %v", err)
+		}
+		if len(attempted) != 1 {
+			t.Fatalf("dates attempted after the first failure: %v, want exactly one", attempted)
+		}
+		st, lerr := db.LoadCacheMaintenance(context.Background())
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		if st.Phase != "recovery" || st.NextDate != unit.from {
+			t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, unit.from)
+		}
+	})
+}
+
 // The strict config reader keeps GetEnergyConfig's defaults and parsing.
 func TestEnergyConfigStrictMatchesGetEnergyConfig(t *testing.T) {
 	if testing.Short() {

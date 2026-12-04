@@ -136,7 +136,8 @@ func (s *DB) PersonalBaseline(
 ) (PersonalBaselineResult, bool) {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	result, ok, _ := s.PersonalBaselineContext(ctx, date, channel, windowDays, loc)
+	result, ok, err := s.PersonalBaselineContext(ctx, date, channel, windowDays, loc)
+	s.noteSwallowedUnitError(err)
 	return result, ok
 }
 

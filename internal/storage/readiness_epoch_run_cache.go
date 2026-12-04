@@ -25,7 +25,19 @@ type sourceEpochRunCache struct {
 	db      *DB
 }
 
+// loadSourceEpochRunCache preloads the catalogue. Outside a maintenance unit a
+// failed read keeps the documented fallback to per-date lookups. Inside a unit
+// (a transaction-bound handle) the error is returned: a failure there aborts the
+// transaction, so a per-date retry could only surface as a later 25P02 and hide
+// a deadlock the runner would have stepped down on.
 func (s *DB) loadSourceEpochRunCache() (*sourceEpochRunCache, error) {
+	_, inUnit := s.pool.(*cacheTransaction)
+	fallback := func(err error) (*sourceEpochRunCache, error) {
+		if inUnit {
+			return nil, fmt.Errorf("load source epoch catalogue: %w", err)
+		}
+		return &sourceEpochRunCache{db: s}, nil
+	}
 	ctx, cancel := queryCtx()
 	defer cancel()
 	rows, err := s.pool.Query(ctx, `
@@ -35,7 +47,7 @@ func (s *DB) loadSourceEpochRunCache() (*sourceEpochRunCache, error) {
 		 ORDER BY start_date DESC
 	`, SourceEpochKindIngest)
 	if err != nil {
-		return &sourceEpochRunCache{db: s}, nil
+		return fallback(err)
 	}
 	defer rows.Close()
 
@@ -46,12 +58,12 @@ func (s *DB) loadSourceEpochRunCache() (*sourceEpochRunCache, error) {
 	for rows.Next() {
 		var window sourceEpochWindow
 		if err := rows.Scan(&window.epochID, &window.startDate, &window.endDate); err != nil {
-			return &sourceEpochRunCache{db: s}, nil
+			return fallback(err)
 		}
 		cache.windows = append(cache.windows, window)
 	}
 	if err := rows.Err(); err != nil {
-		return &sourceEpochRunCache{db: s}, nil
+		return fallback(err)
 	}
 	return cache, nil
 }
