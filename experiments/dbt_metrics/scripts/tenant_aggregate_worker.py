@@ -25,6 +25,8 @@ PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v3"
 SCHEMA_VERSION = 27
 SCHEMA_CHECKSUM = "f5d9afb8f1bceba7acbe4884888a8b8011365a0c2f2e216e8eb61061444785cd"
+RUN_APPLICATION = "hdbt-run-"
+SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
 POINTS = "metric_name,date,source,qty,quality,health_record_id,origin,units,id,received_at,source_snapshot_at"
 DAILY = (
@@ -44,7 +46,7 @@ def cancel_on_shutdown(read_fd):
     # CPython can defer the Python signal handler while its main thread waits
     # inside libpq. The low-level signal handler writes this byte immediately.
     os.read(read_fd, 1)
-    STOP.set()
+    request_stop()
     while (conn := active_connection) is not None and not conn.closed:
         try:
             conn.cancel()
@@ -55,6 +57,553 @@ def cancel_on_shutdown(read_fd):
 
 class WorkerError(Exception):
     """Safe, fixed diagnostic category for a failed poll."""
+
+
+def setting(name, default, pattern):
+    value = os.getenv(name, default)
+    if not re.fullmatch(pattern, value):
+        raise WorkerError("configuration")
+    return value
+
+
+def dbt_session_options(schema, application):
+    # dbt-postgres passes its own `options` (the search_path) to libpq, and
+    # libpq then ignores PGOPTIONS. The profile therefore leaves search_path and
+    # application_name empty and every dbt session gets them, plus the timeouts,
+    # through PGOPTIONS. The names are fixed or validated, so none contain spaces.
+    statement = setting("HEALTH_DBT_STATEMENT_TIMEOUT", "20min", r"[1-9][0-9]{0,8}(ms|s|min)")
+    lock = setting("HEALTH_DBT_LOCK_TIMEOUT", "30s", r"[1-9][0-9]{0,8}(ms|s|min)")
+    return (
+        f"-c search_path={schema},pg_catalog -c statement_timeout={statement} "
+        f"-c lock_timeout={lock} -c application_name={application}"
+    )
+
+
+def grace_seconds(name, default):
+    return float(setting(name, default, r"[0-9]{1,3}(\.[0-9])?"))
+
+
+# Every shutdown step shares one monotonic deadline that starts when cleanup
+# starts: the signal graces and the SIGKILL settle, then the backend reaper, then
+# the best-effort status write. The deadline must stay below Compose's 60 s
+# stop_grace_period, so it is capped at 50 s.
+KILL_SETTLE = 2.0
+REAPER_RESERVE = 6.0
+STATUS_RESERVE = 3.0
+STATUS_MIN = 2.0  # write_status_by starts only with this much left: below the reserve
+SHUTDOWN_DEADLINE_MAX = 50.0
+DRAIN_SETTLE = 2.0
+
+
+def shutdown_deadline_seconds():
+    budget = float(setting("HEALTH_DBT_SHUTDOWN_DEADLINE_SECONDS", "45", r"[0-9]{1,2}(\.[0-9])?"))
+    if not KILL_SETTLE + REAPER_RESERVE + STATUS_RESERVE <= budget <= SHUTDOWN_DEADLINE_MAX:
+        raise WorkerError("configuration")
+    return budget
+
+
+def shutdown_graces():
+    """Return (SIGINT grace, SIGTERM grace, shutdown deadline), validated together."""
+    graces = (
+        grace_seconds("HEALTH_DBT_SIGINT_GRACE_SECONDS", "8"),
+        grace_seconds("HEALTH_DBT_SIGTERM_GRACE_SECONDS", "4"),
+    )
+    budget = shutdown_deadline_seconds()
+    if sum(graces) + KILL_SETTLE + REAPER_RESERVE + STATUS_RESERVE > budget:
+        raise WorkerError("configuration")
+    return (*graces, budget)
+
+
+PR_SET_CHILD_SUBREAPER = 36
+_subreaper = None
+
+
+def child_subreaper():
+    """On Linux, make this process the reaper of every orphaned dbt descendant (once).
+
+    Then no dbt process can leave the worker's process tree, and a descendant's PID
+    cannot be reused until the worker itself reaps it. Returns False elsewhere or
+    if the kernel refuses; ownership then falls back to the process group.
+    """
+    global _subreaper
+    if _subreaper is None:
+        _subreaper = False
+        if sys.platform.startswith("linux") and Path("/proc/self/stat").exists():
+            try:
+                import ctypes
+
+                libc = ctypes.CDLL(None, use_errno=True)
+                _subreaper = libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
+            except (OSError, AttributeError):
+                _subreaper = False
+    return _subreaper
+
+
+def proc_table():
+    """pid -> (state, ppid, pgrp) for every visible process (Linux /proc)."""
+    table = {}
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            raw = Path(entry.path, "stat").read_text()
+        except OSError:
+            continue  # exited between scandir and read
+        fields = raw[raw.rindex(")") + 2:].split()
+        table[int(entry.name)] = (fields[0], int(fields[1]), int(fields[2]))
+    return table
+
+
+class OwnedTree:
+    """The dbt process tree of one build, and how to drain it.
+
+    Linux with the child subreaper: the leader is never reaped before the tree has
+    drained, so its PID, which is also the process group and session id, stays
+    allocated to this run and `killpg` cannot reach another group. Orphans come
+    back to the worker as direct children, which only the worker reaps, so their
+    PIDs are stable too. Ownership is every descendant of the worker except the
+    subtrees of children that existed before the build (none in production; the
+    worker runs one subprocess at a time). A descendant that left the group is
+    signalled only once it is a direct child: SIGKILL on its parents makes it one.
+
+    Elsewhere (macOS development, or a kernel that refused the subreaper) this is
+    best effort: the leader is reaped as soon as it exits and the numeric group id
+    is signalled until it is empty, so a reused id or a process that left the
+    group cannot be ruled out.
+    """
+
+    def __init__(self, proc, preexisting=frozenset()):
+        self.proc, self.pgid = proc, proc.pid
+        self.linux = child_subreaper()
+        self.preexisting = preexisting
+        self.status = None
+
+    @staticmethod
+    def children_before():
+        if not child_subreaper():
+            return frozenset()
+        me = os.getpid()
+        return frozenset(pid for pid, (_, ppid, _) in proc_table().items() if ppid == me)
+
+    def exited(self):
+        """True once the leader exited. On Linux the leader stays unreaped."""
+        if not self.linux:
+            return self.proc.poll() is not None
+        if self.status is None:
+            info = os.waitid(os.P_PID, self.pgid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if info is not None and info.si_pid:
+                self.status = info.si_status if info.si_code == os.CLD_EXITED else -info.si_status
+        return self.status is not None
+
+    def returncode(self):
+        return self.status if self.linux else self.proc.returncode
+
+    def _owned(self):
+        table, me = proc_table(), os.getpid()
+        children = {}
+        for pid, (_, ppid, _) in table.items():
+            children.setdefault(ppid, []).append(pid)
+        owned, todo = {}, [p for p in children.get(me, []) if p not in self.preexisting]
+        while todo:
+            pid = todo.pop()
+            owned[pid] = table[pid]
+            todo.extend(children.get(pid, []))
+        return owned
+
+    def _scan_live(self):
+        """One consistent scan: (any owned process alive, owned zombie direct children).
+
+        /proc is read entry by entry, so a process that forks and exits during the
+        read could hide its new child. The scan only counts as proof of an empty
+        tree if the namespace's last allocated PID did not move across it (no
+        process was created meanwhile); otherwise it is repeated. If that counter
+        is unreadable, two consecutive empty scans are required instead.
+        """
+        me = os.getpid()
+        empty_before = False
+        for _ in range(50):
+            before = last_pid()
+            owned = self._owned()
+            after = last_pid()
+            alive = any(state not in "ZX" for state, _, _ in owned.values())
+            zombies = [pid for pid, (state, ppid, _) in owned.items()
+                       if state in "ZX" and ppid == me and pid != self.pgid]
+            if alive:
+                return True, zombies
+            if before is not None and before == after:
+                return False, zombies
+            if before is None and empty_before:
+                return False, zombies
+            empty_before = True
+        return True, []  # never quiet enough to prove it: treat as alive
+
+    def live(self):
+        """Whether any owned process other than a zombie is left; reaps owned zombies."""
+        if not self.linux:
+            self.proc.poll()  # a zombie leader would keep the group alive
+            try:
+                os.killpg(self.pgid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            return True
+        alive, zombies = self._scan_live()
+        for pid in zombies:  # reaped only after the decision, never the leader
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(pid, os.WNOHANG)
+        return alive
+
+    def signal(self, sig):
+        if not self.linux:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.pgid, sig)
+            return
+        # Safe: the leader is unreaped, so this group id is still this run's.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.pgid, sig)
+        me = os.getpid()
+        for pid, (state, ppid, pgrp) in self._owned().items():
+            if ppid == me and pgrp != self.pgid and state not in "ZX":
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, sig)  # an unreaped direct child: its PID is ours
+
+    def settle(self, deadline, resignal=None):
+        while self.live():
+            if time.monotonic() >= deadline:
+                return False
+            if resignal is not None and self.linux:
+                # A process can become a direct child (and so signallable) only once
+                # its parent has died, which may happen during this very phase. Off
+                # Linux the group signal already reached every process it can.
+                self.signal(resignal)
+            time.sleep(0.05)
+        return True
+
+    def stop(self, graces, deadline):
+        """SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL until nothing owned is
+        alive, whether or not the leader already exited. True once drained."""
+        for sig, grace in zip((signal.SIGINT, signal.SIGTERM), graces):
+            if not self.live():
+                return True
+            self.signal(sig)
+            if self.settle(min(time.monotonic() + grace, deadline - KILL_SETTLE)):
+                return True
+        self.signal(signal.SIGKILL)
+        return self.settle(min(time.monotonic() + KILL_SETTLE, deadline), resignal=signal.SIGKILL)
+
+    def finish(self, keep_leader=False):
+        """Reap owned zombies, and the leader unless `keep_leader`; never blocks.
+
+        An unverified run keeps its leader unreaped, so its group id stays pinned
+        for the retry that must still clean it up.
+        """
+        if not keep_leader:
+            self.proc.poll()
+        if self.linux:
+            self.live()
+
+
+def last_pid():
+    try:
+        return int(Path("/proc/sys/kernel/ns_last_pid").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+_inflight = {}
+_inflight_lock = threading.Lock()
+
+
+def bounded(deadline, function, *args, key=None):
+    """Run `function` in a daemon thread; give up at `deadline` (monotonic).
+
+    libpq timeouts are relative and per step (connect_timeout per address, a peer
+    that acknowledges TCP but never answers a query is not bounded at all), so the
+    absolute deadline is enforced here. A call that overruns is abandoned, with its
+    connection, in its thread. Returns (finished, value); re-raises its error.
+
+    With a `key`, at most one call per key is ever outstanding: while an abandoned
+    call for the key is still blocked, a new request waits for it (up to its own
+    deadline) instead of starting another, so a silent peer cannot pile up threads
+    and connections across retries. The old call's result is never reused.
+    """
+    if key is not None:
+        with _inflight_lock:
+            previous = _inflight.get(key)
+        if previous is not None and previous.is_alive():
+            previous.join(max(0.0, deadline - time.monotonic()))
+            if previous.is_alive():
+                return False, None
+    box = {}
+
+    def run():
+        try:
+            box["value"] = function(*args)
+        except BaseException as error:  # noqa: BLE001 - handed to the caller
+            box["error"] = error
+        finally:
+            if key is not None:
+                with _inflight_lock:
+                    if _inflight.get(key) is threading.current_thread():
+                        del _inflight[key]
+
+    thread = threading.Thread(target=run, daemon=True)
+    if key is not None:
+        with _inflight_lock:
+            _inflight[key] = thread
+    thread.start()
+    thread.join(max(0.0, deadline - time.monotonic()))
+    if thread.is_alive():
+        return False, None
+    if "error" in box:
+        raise box["error"]
+    return True, box["value"]
+
+
+BACKENDS = """from pg_stat_activity where application_name=%s and datname=current_database()
+    and usename=current_user and pid<>pg_backend_pid()"""
+
+
+def short_connection(config, deadline, application, search_path="pg_catalog"):
+    remaining = deadline - time.monotonic()
+    query_ms = int(min(3.0, max(0.5, remaining / 3)) * 1000)
+    return psycopg2.connect(
+        **config,
+        connect_timeout=max(2, int(min(5, remaining / 3))),
+        application_name=application,
+        options=f"-c search_path={search_path} -c lock_timeout={query_ms}ms -c statement_timeout={query_ms}",
+        keepalives=1,
+        keepalives_idle=1,
+        keepalives_interval=1,
+        keepalives_count=1,
+        tcp_user_timeout=query_ms,
+    ), query_ms / 1000
+
+
+def _reap(config, application, deadline):
+    conn, query = short_connection(config, deadline, "health-dbt-reaper")
+    try:
+        conn.autocommit = True
+        action = "pg_cancel_backend"
+        with conn.cursor() as cur:
+            while True:
+                cur.execute(f"select pid, {action}(pid) {BACKENDS}", (application,))
+                if not cur.fetchall():
+                    return 0
+                # Leave room for the final count, which is itself bounded by statement_timeout.
+                if time.monotonic() >= deadline - query - 0.2:
+                    cur.execute(f"select count(*) {BACKENDS}", (application,))
+                    return cur.fetchone()[0]
+                action = "pg_terminate_backend"
+                time.sleep(0.2)
+    finally:
+        with contextlib.suppress(Exception):
+            conn.close()
+
+
+def reap_backends(config, application, deadline):
+    """Cancel, then terminate, this run's backends until `deadline` (monotonic).
+
+    Returns how many remain, or None if that is unknown (no connection, an error,
+    or no answer by the deadline).
+    """
+    if deadline - time.monotonic() < 3:  # libpq's shortest connect_timeout plus one query
+        return None
+    try:
+        finished, remaining = bounded(deadline, _reap, config, application, deadline, key=("reap", application))
+    except Exception:
+        return None
+    return remaining if finished else None
+
+
+def _write_status(config, schema, deadline, category):
+    conn, _ = short_connection(config, deadline, "health-dbt-worker", f"pg_catalog,{schema}")
+    try:
+        # Autocommit: if the reply is lost, no open transaction is left holding the
+        # hdbt_state row lock that publication needs.
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute(
+                "update hdbt_state set heartbeat_at=now(),last_status=%s where singleton and shadow_enabled",
+                (category,),
+            )
+    finally:
+        with contextlib.suppress(Exception):
+            conn.close()
+
+
+def write_status_by(config, schema, deadline, category):
+    """Best-effort status write on its own short connection, abandoned at `deadline`."""
+    if deadline - time.monotonic() < STATUS_MIN:
+        return False
+    try:
+        # One status write at a time: a blocked one is waited for, never duplicated.
+        return bounded(deadline, _write_status, config, schema, deadline, category, key=("status",))[0]
+    except Exception:
+        return False
+
+
+# The run whose cleanup could not be verified, as (tree, config, application). No
+# new dbt build starts until a retry verifies it gone: its processes keep their
+# pinned group, its backends keep their tag, and the next build must not inherit
+# them as "preexisting".
+unverified = None
+
+
+def cleanup(tree, config, application, graces, budget):
+    """Drain the owned tree, then always reap this run's backends, within one deadline.
+
+    Raises WorkerError(SURVIVED) unless both are verified clean: a signalling error
+    counts as unverified, as does a reaper that cannot tell. The error carries the
+    deadline (for the status write) and the diagnostic fields, and the run is kept
+    in `unverified` for the next attempt.
+    """
+    global unverified
+    deadline = time.monotonic() + budget
+    clean, signalling = False, None
+    try:
+        clean = tree.stop(graces, deadline - REAPER_RESERVE - STATUS_RESERVE)
+    except Exception as error:
+        signalling = type(error).__name__
+    finally:
+        remaining = reap_backends(config, application, deadline - STATUS_RESERVE)
+        if not clean or remaining != 0:
+            unverified = (tree, config, application)
+            detail = {"processes_drained": clean, "backends_left": remaining}
+            if signalling:
+                detail["signalling_error"] = signalling
+            raise survived(deadline, detail)
+        if unverified is not None and unverified[0] is tree:
+            unverified = None
+
+
+def signal_deadline():
+    """The absolute shutdown deadline once a stop was requested, else None."""
+    if stop_requested_at is None:
+        return None
+    try:
+        budget = shutdown_deadline_seconds()
+    except WorkerError:
+        budget = SHUTDOWN_DEADLINE_MAX
+    return stop_requested_at + budget
+
+
+def status_deadline(deadline):
+    """A status-write deadline never extends past the shutdown deadline of a stop;
+    once that has passed, the write is skipped."""
+    limit = signal_deadline()
+    return deadline if limit is None else min(deadline, limit)
+
+
+def survived(deadline, detail):
+    error = WorkerError(SURVIVED)
+    error.deadline, error.detail = status_deadline(deadline), detail
+    return error
+
+
+def finish_tree(tree, keep_leader):
+    """tree.finish(), where any failure counts as unverified cleanup."""
+    global unverified
+    try:
+        tree.finish(keep_leader=keep_leader)
+    except Exception as error:
+        unverified = unverified or (tree, None, None)
+        raise survived(time.monotonic() + STATUS_RESERVE,
+                       {"processes_drained": False, "finalization_error": type(error).__name__}) from None
+
+
+def clear_unverified(graces, budget):
+    """Retry the cleanup of an unverified run; raise SURVIVED while it stays unverified."""
+    global unverified
+    if unverified is None:
+        return
+    tree, config, application = unverified
+    if config is None:  # only finalization failed: the processes must still be shown gone
+        try:
+            drained = tree.stop(graces, time.monotonic() + budget - STATUS_RESERVE)
+        except Exception as error:
+            raise survived(time.monotonic() + STATUS_RESERVE,
+                           {"processes_drained": False, "signalling_error": type(error).__name__}) from None
+        if not drained:
+            raise survived(time.monotonic() + STATUS_RESERVE, {"processes_drained": False})
+    else:
+        cleanup(tree, config, application, graces, budget)
+    finish_tree(tree, keep_leader=False)
+    unverified = None
+
+
+class Debounce:
+    """Turn a burst of dirty-date notifications into one run.
+
+    `mark` is the newest dirty generation while the tenant is in steady state
+    (published, nothing backfilling) and None otherwise. A run starts once the
+    mark has been quiet for `quiet` seconds, or `cap` seconds after the first
+    pending observation, whichever comes first. quiet=0 disables the delay.
+
+    A pending batch waits once: after its run starts, retries (a stale
+    publication, a failed build) go straight through until a run publishes
+    (`published()`) or the queue drains. While waiting, `wake` is the seconds
+    until the window can end, so the caller need not sleep a full poll.
+    """
+
+    def __init__(self, quiet, cap):
+        self.quiet, self.cap = quiet, max(cap, quiet)
+        self.first = self.last = self.seen = None
+        self.bypass = False
+        self.wake = None
+
+    def ready(self, mark, now):
+        if self.quiet <= 0 or mark is None:
+            self.first, self.bypass = None, False
+            return True
+        if self.bypass:
+            return True
+        if self.first is None:
+            self.first = self.last = now
+            self.seen = mark
+        elif mark != self.seen:
+            self.seen, self.last = mark, now
+        if now - self.last >= self.quiet or now - self.first >= self.cap:
+            self.first, self.bypass = None, True
+            return True
+        self.wake = max(0.1, min(self.quiet - (now - self.last), self.cap - (now - self.first)))
+        return False
+
+    def published(self):
+        self.bypass = False
+
+
+def idle_poll_seconds():
+    return float(setting("HEALTH_DBT_IDLE_POLL_SECONDS", "5", r"[1-9][0-9]{0,2}"))
+
+
+def next_delay(result, failures, debounce, idle):
+    if failures:
+        return min(300, 5 * 2**failures)
+    if result == "building":
+        return 1
+    if result == "debouncing" and debounce is not None and debounce.wake:
+        return min(idle, debounce.wake)
+    return idle
+
+
+def debounce_from_environment():
+    pattern = r"[0-9]{1,3}(\.[0-9])?"
+    quiet = float(setting("HEALTH_DBT_DEBOUNCE_QUIET_SECONDS", "5", pattern))
+    cap = float(setting("HEALTH_DBT_DEBOUNCE_MAX_SECONDS", "30", pattern))
+    return Debounce(quiet, cap)
+
+
+def steady_dirty_mark(cur):
+    cur.execute(
+        """select s.shadow_enabled and s.initialized and s.formula_id=%s and s.ready
+            and not exists(select from hdbt_backfill), (select max(generation) from hdbt_dirty)
+        from hdbt_state s where s.singleton""",
+        (FORMULA,),
+    )
+    row = cur.fetchone()
+    return row[1] if row and row[0] else None
 
 
 def configuration():
@@ -386,8 +935,25 @@ class ParseCache:
                 pass
 
 
+def dbt_profile(config, schema):
+    return dict(
+        config,
+        type="postgres",
+        schema=schema,
+        threads=1,
+        # Empty: PGOPTIONS carries both (see dbt_session_options).
+        search_path="",
+        application_name="",
+        password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
+    )
+
+
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
+    *graces, budget = shutdown_graces()  # a bad setting must fail before dbt starts
+    clear_unverified(graces, stop_budget(budget))  # never start dbt while an earlier run may survive
+    if STOP.is_set():
+        raise WorkerError("build_interrupted")
     # Only run-invariant values go into --vars: dbt discards its partial-parse
     # state whenever they change. Per-run dates and the lease attempt travel in
     # the environment and are read by the macros only while executing.
@@ -405,14 +971,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
         selectors = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions"]
     else:
         selectors = ["+daily_metrics"]
-    profile = dict(
-        config,
-        type="postgres",
-        schema=schema,
-        threads=1,
-        search_path=f"{schema},pg_catalog",
-        password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
-    )
+    profile = dbt_profile(config, schema)
     cache = ParseCache.open(tenant_id(config), target)
     # The descriptor's cleanup is registered before anything else can fail.
     with (
@@ -424,7 +983,9 @@ def build(config, schema, dates, attempt, target="aggregates"):
             json.dumps({"health_dbt_metrics_pilot": {"target": "tenant", "outputs": {"tenant": profile}}})
         )
         env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "LANG", "TMPDIR") if k in os.environ}
+        application = RUN_APPLICATION + str(uuid.UUID(attempt))
         env.update(
+            PGOPTIONS=dbt_session_options(schema, application),
             HOME=temp,
             DBT_SEND_ANONYMOUS_USAGE_STATS="false",
             DBT_ENV_SECRET_TENANT_PASSWORD=config["password"],
@@ -433,6 +994,9 @@ def build(config, schema, dates, attempt, target="aggregates"):
         )
         if cache:
             cache.restore(path / "target")
+        preexisting = OwnedTree.children_before()
+        if STOP.is_set():
+            raise WorkerError("build_interrupted")  # nothing started, nothing to clean
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -455,21 +1019,41 @@ def build(config, schema, dates, attempt, target="aggregates"):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        tree = OwnedTree(proc, preexisting)
+        accepted = False
         try:
             deadline = time.monotonic() + 1800
-            while proc.poll() is None:
+            while not tree.exited():
                 if STOP.wait(0.25) or time.monotonic() >= deadline:
                     raise WorkerError("build_interrupted")
-            if proc.returncode:
+            if tree.returncode():
                 raise WorkerError("dbt_build")
+            # Even a successful leader may leave a child holding the tenant credential.
+            # The receipt is accepted only once the whole tree has drained.
+            if not tree.settle(time.monotonic() + DRAIN_SETTLE):
+                raise WorkerError("dbt_build")
+            accepted = True
         finally:
-            if proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGTERM)
+            pending = None
+            try:
+                if not accepted:
+                    # Interrupted, failed, or a lingering child: drain the tree, then
+                    # always attempt the database cleanup (a killed client does not stop
+                    # a backend that is mid-query). An unverified cleanup replaces the
+                    # in-flight category with SURVIVED; nothing is published on this path.
+                    cleanup(tree, config, application, graces, stop_budget(budget))
+            except WorkerError as error:
+                pending = error
+                raise
+            finally:
                 try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
+                    # An unverified run keeps its leader (and so its group id) pinned.
+                    finish_tree(tree, keep_leader=unverified is not None and unverified[0] is tree)
+                except WorkerError as error:
+                    if pending is None:
+                        raise
+                    # Keep the cleanup's category and deadline; add what finalization saw.
+                    pending.detail.update(error.detail, processes_drained=False)
         results = json.loads((path / "target/run_results.json").read_text())["results"]
         models = {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"}
         if target == "native_catalog":
@@ -609,15 +1193,15 @@ class DecisionReplay:
             return None
         try:
             return replay_decisions(conn, config, schema, batch)
-        except Exception:
-            if STOP.is_set():
+        except Exception as error:
+            if STOP.is_set() or (isinstance(error, WorkerError) and str(error) == SURVIVED):
                 raise
             # The decision cooldown never delays the aggregate loop.
             self.retry_after = time.monotonic() + 10
             return "decision_retry"
 
 
-def once(schema, tenant, config, batch, decisions, install_native_catalog=False):
+def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None):
     global active_connection
     authorized = False
     conn = psycopg2.connect(
@@ -638,9 +1222,21 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False)
             )
             if not cur.fetchone()[0]:
                 return "busy"
+        if unverified is not None:
+            # Under the tenant lock and before any capture: an earlier run that may
+            # still hold the credential or a backend must be shown gone first.
+            graces = shutdown_graces()
+            clear_unverified(graces[:2], stop_budget(graces[2]))
+            if STOP.is_set():
+                return "stopped"  # the stop arrived while the old run drained: start nothing new
         if install_native_catalog:
             build(config, schema, [], str(uuid.uuid4()), target="native_catalog")
             return "catalog_installed"
+        if debounce is not None:
+            with conn, conn.cursor() as cur:
+                mark = steady_dirty_mark(cur)
+            if not debounce.ready(mark, time.monotonic()):
+                return "debouncing"
         with conn, conn.cursor() as cur:
             attempt = str(uuid.uuid4())
             candidate = capture(cur, batch, attempt)
@@ -660,16 +1256,32 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False)
                 cur.execute(
                     "update hdbt_state set heartbeat_at=now(),last_status='stale' where singleton and shadow_enabled"
                 )
-        if result in ("published", "building"):
+        if result != "stale" and debounce is not None:
+            debounce.published()
+        if result == "stale":
+            # Receipts are independent of the aggregate watermark; a stale attempt
+            # must not starve them. Their status never replaces "stale".
+            decisions.run(conn, config, schema, batch)
+        elif result in ("published", "building"):
             decision_status = decisions.run(conn, config, schema, batch)
             if result == "published" and decision_status:
                 return decision_status
         return result
     except Exception as error:
+        category = str(error) if isinstance(error, WorkerError) else "database_error"
+        if category == SURVIVED:
+            # The diagnostic goes out first: the status write is best effort. It uses its
+            # own short connection in a thread abandoned at the shutdown deadline, so
+            # neither a silent peer nor the control connection can hold the worker past it.
+            print(json.dumps({"event": SURVIVED, **getattr(error, "detail", {})}), flush=True)
+            if authorized:
+                write_status_by(config, schema,
+                                status_deadline(getattr(error, "deadline", time.monotonic() + STATUS_RESERVE)),
+                                SURVIVED)
+            raise
         if authorized and not STOP.is_set() and not conn.closed:
             try:
                 with conn, conn.cursor() as cur:
-                    category = str(error) if isinstance(error, WorkerError) else "database_error"
                     cur.execute(
                         "update hdbt_state set heartbeat_at=now(),last_status=%s where singleton and shadow_enabled",
                         (category,),
@@ -680,6 +1292,41 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False)
     finally:
         active_connection = None
         conn.close()
+
+
+stop_requested_at = None
+
+
+def stop_budget(budget):
+    """The cleanup budget: whole before a stop, then only what is left of the
+    shutdown deadline counted from the signal."""
+    if stop_requested_at is None:
+        return budget
+    return max(0.0, min(budget, stop_requested_at + budget - time.monotonic()))
+
+
+def request_stop():
+    global stop_requested_at
+    if stop_requested_at is None:
+        stop_requested_at = time.monotonic()
+    STOP.set()
+
+
+def stop_exit(code):
+    """Every daemon stop goes through here: a quarantined run is retried once more,
+    within what is left of the shutdown deadline, and an exit is clean only if it
+    is verified gone."""
+    if unverified is None:
+        return code
+    try:
+        *graces, budget = shutdown_graces()
+        clear_unverified(graces, stop_budget(budget))
+    except Exception as error:
+        detail = getattr(error, "detail", None) or {"processes_drained": False}
+        print(json.dumps({"event": SURVIVED, **detail}), flush=True)
+        print(json.dumps({"status": SURVIVED, "consecutive_failures": 1}), flush=True)
+        return 1
+    return code
 
 
 def main():
@@ -694,18 +1341,32 @@ def main():
     read_fd, write_fd = os.pipe()
     os.set_blocking(write_fd, False)
     signal.set_wakeup_fd(write_fd)
-    signal.signal(signal.SIGTERM, lambda *_: STOP.set())
-    signal.signal(signal.SIGINT, lambda *_: STOP.set())
+    signal.signal(signal.SIGTERM, lambda *_: request_stop())
+    signal.signal(signal.SIGINT, lambda *_: request_stop())
     threading.Thread(target=cancel_on_shutdown, args=(read_fd,), daemon=True).start()
+    child_subreaper()  # Linux: every dbt descendant stays the worker's until reaped
     failures = 0
     decisions = DecisionReplay()
+    try:
+        # One-shot runs and the installer never wait for a quiet window.
+        debounce = None if args.once or args.install_native_catalog else debounce_from_environment()
+        idle = idle_poll_seconds()
+        shutdown_graces()
+    except WorkerError as error:
+        print(json.dumps({"status": str(error), "consecutive_failures": 1}), flush=True)
+        return 1
     while not STOP.is_set():
         try:
-            result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog)
+            result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog,
+                          debounce=debounce)
             failures = 0
         except Exception as error:
             if STOP.is_set():
-                return int(args.install_native_catalog)
+                if isinstance(error, WorkerError) and str(error) == SURVIVED:
+                    # Unverified cleanup must not look like a clean stop.
+                    print(json.dumps({"status": SURVIVED, "consecutive_failures": failures + 1}), flush=True)
+                    return 1
+                return stop_exit(int(args.install_native_catalog))
             result = str(error) if isinstance(error, WorkerError) else "worker_error"
             failures = min(failures + 1, 6)
         print(json.dumps({"status": result, "consecutive_failures": failures}), flush=True)
@@ -713,9 +1374,8 @@ def main():
             return int(result != "catalog_installed")
         if args.once:
             return int(bool(failures))
-        delay = min(300, 5 * 2**failures) if failures else (1 if result == "building" else 10)
-        STOP.wait(delay)
-    return int(args.install_native_catalog)
+        STOP.wait(next_delay(result, failures, debounce, idle))
+    return stop_exit(int(args.install_native_catalog))
 
 
 if __name__ == "__main__":

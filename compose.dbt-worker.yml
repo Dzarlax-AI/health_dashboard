@@ -19,6 +19,16 @@ services:
       # lives only as long as this tenant's container. Never share it between
       # workers. Set it to an empty value to disable the cache.
       HEALTH_DBT_PARSE_CACHE_DIR: ${HEALTH_DBT_PARSE_CACHE_DIR-/var/cache/health-dbt}
+      # Freshness, dbt session limits and shutdown (docs/DBT_WORKER.md). The
+      # shutdown deadline must stay below stop_grace_period; the worker rejects > 50.
+      HEALTH_DBT_IDLE_POLL_SECONDS: ${HEALTH_DBT_IDLE_POLL_SECONDS:-5}
+      HEALTH_DBT_DEBOUNCE_QUIET_SECONDS: ${HEALTH_DBT_DEBOUNCE_QUIET_SECONDS:-5}
+      HEALTH_DBT_DEBOUNCE_MAX_SECONDS: ${HEALTH_DBT_DEBOUNCE_MAX_SECONDS:-30}
+      HEALTH_DBT_STATEMENT_TIMEOUT: ${HEALTH_DBT_STATEMENT_TIMEOUT:-20min}
+      HEALTH_DBT_LOCK_TIMEOUT: ${HEALTH_DBT_LOCK_TIMEOUT:-30s}
+      HEALTH_DBT_SIGINT_GRACE_SECONDS: ${HEALTH_DBT_SIGINT_GRACE_SECONDS:-8}
+      HEALTH_DBT_SIGTERM_GRACE_SECONDS: ${HEALTH_DBT_SIGTERM_GRACE_SECONDS:-4}
+      HEALTH_DBT_SHUTDOWN_DEADLINE_SECONDS: ${HEALTH_DBT_SHUTDOWN_DEADLINE_SECONDS:-45}
     secrets: [dbt_tenant_dsn]
     restart: unless-stopped
     stop_grace_period: 60s

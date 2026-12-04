@@ -841,6 +841,27 @@ jobs:
         run: python3 experiments/dbt_metrics/scripts/test_serving_archive.py
       - name: Verify worker parse cache safeguards
         run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_cache.py
+      # Runs every case, database ones included: a disposable PostgreSQL (same pinned
+      # image as the other checks) on a loopback port, plus the locked dbt environment.
+      - name: Verify worker timeouts, shutdown and debounce safeguards
+        run: |
+          set -euo pipefail
+          pg_password="$(openssl rand -hex 16)"
+          cid="$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$pg_password" \
+            postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          mapping="$(docker port "$cid" 5432/tcp | head -n1)"
+          python3 -m venv "$RUNNER_TEMP/worker-venv"
+          "$RUNNER_TEMP/worker-venv/bin/pip" install --quiet -r experiments/dbt_metrics/requirements.lock psycopg2-binary
+          PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
+            HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
+            python experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_hardening.py
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .
