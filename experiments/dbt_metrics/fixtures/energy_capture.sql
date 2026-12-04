@@ -7,7 +7,7 @@ create table energy_capture.runs (
 );
 create table energy_capture.days (
   profile text not null, capture_id text not null, day date not null,
-  sleep_total float8, deep float8, rem float8, awake float8,
+  sleep_total float8, deep float8, rem float8, awake float8, core float8,
   active_kcal float8, hr_load float8, stress_flags text[],
   primary key(profile,capture_id,day), foreign key(profile,capture_id) references energy_capture.runs
 );

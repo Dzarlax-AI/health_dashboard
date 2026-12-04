@@ -106,7 +106,7 @@ func (s *DB) loadServedSleepBankInputs(ctx context.Context, date string, blocks 
 			continue
 		}
 		input := inputs[day]
-		input.SleepTotal, input.SleepDeep, input.SleepRem, input.SleepAwake = block.Total, block.Deep, block.REM, block.Awake
+		input.SleepTotal, input.SleepDeep, input.SleepRem, input.SleepAwake, input.SleepCore = block.Total, block.Deep, block.REM, block.Awake, block.Core
 		inputs[day] = input
 	}
 	return inputs, nil

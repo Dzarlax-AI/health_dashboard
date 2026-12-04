@@ -1,7 +1,8 @@
 {% macro energy_bank_v3(runs, days) %}
 -- EnergyBank v2, formula revision 4 (revision 4: a night with sleep_total but no
--- awake row has structural-zero awake time instead of being imputed, the same
--- rule as Recovery Stability's ok_awake_structural_zero). Each capture freezes the effective daily
+-- awake row has structural-zero awake time instead of being imputed when its
+-- stages sum to the total within 2%, the same rule as Recovery Stability's
+-- ok_awake_structural_zero). Each capture freezes the effective daily
 -- inputs and coefficient settings of one computation. Later corrections have
 -- their own capture and cannot rewrite an observed intraday bucket.
 with recursive calendar as (
@@ -11,8 +12,8 @@ with recursive calendar as (
 ), raw as (
     select c.*, d.sleep_total, d.active_kcal, d.hr_load, d.stress_flags,
            case when d.sleep_total > 0 and d.deep is not null and d.rem is not null
-                     then
-                least(1.0, d.sleep_total/8.0) * (d.sleep_total/(d.sleep_total+coalesce(d.awake,0.0)))
+                     and d.awake_eff is not null then
+                least(1.0, d.sleep_total/8.0) * (d.sleep_total/(d.sleep_total+d.awake_eff))
                 * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
                                      - greatest(0.0,0.20-d.rem/d.sleep_total))
            end as sq,
@@ -24,8 +25,17 @@ with recursive calendar as (
                             and d.hr_load > 0 and d.hr_load < 'Infinity'::float8
                        then d.hr_load*c.beta else 0.0 end
            end as drain
-    from calendar c left join {{ days }} d
-      using (profile, capture_id, day)
+    from calendar c left join (
+        -- Missing awake is a structural zero only when the stages account for
+        -- the night (ok_awake_structural_zero: staged>0 and |staged-total|/total
+        -- <= 2%); otherwise it stays unknown and the night is imputed.
+        select x.*, case when x.awake is not null then x.awake
+                         when coalesce(x.deep,0)+coalesce(x.rem,0)+coalesce(x.core,0) > 0
+                              and x.sleep_total > 0
+                              and abs(coalesce(x.deep,0)+coalesce(x.rem,0)+coalesce(x.core,0)-x.sleep_total)
+                                  /x.sleep_total <= 0.020000001 then 0.0 end as awake_eff
+        from {{ days }} x
+    ) d using (profile, capture_id, day)
 ), filled as (
     select d.*, coalesce(d.sq,h.sleep_fallback,0) as effective_sq,
            coalesce(d.drain,h.drain_fallback,0) as effective_drain

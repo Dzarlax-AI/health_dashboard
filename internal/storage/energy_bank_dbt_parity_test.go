@@ -91,15 +91,15 @@ func TestEnergyBankDBTParity(t *testing.T) {
 		// protocol. Preserve that decimal representation when freezing as float8.
 		// Use independent SQL for the ordinary daily cache; overlay the frozen
 		// projected fields explicitly to exercise source switches and withdrawals.
-		exec(`INSERT INTO energy_capture.days (profile,capture_id,day,sleep_total,deep,rem,awake,active_kcal,hr_load,stress_flags)
+		exec(`INSERT INTO energy_capture.days (profile,capture_id,day,sleep_total,deep,rem,awake,core,active_kcal,hr_load,stress_flags)
 			SELECT $1,$2,date::date,sleep_total::text::float8,sleep_deep::text::float8,sleep_rem::text::float8,
-                sleep_awake::text::float8,calories::text::float8,sustained_hr_load::text::float8,stress_flags
+                sleep_awake::text::float8,sleep_core::text::float8,calories::text::float8,sustained_hr_load::text::float8,stress_flags
 			FROM daily_scores WHERE date BETWEEN $3 AND $4`, profile, id, subtractDays(anchor, 20), anchor)
 		for day, block := range projected {
-			exec(`INSERT INTO energy_capture.days(profile,capture_id,day,sleep_total,deep,rem,awake)
-				VALUES($1,$2,$3::text::date,$4,$5,$6,$7) ON CONFLICT(profile,capture_id,day)
-				DO UPDATE SET sleep_total=excluded.sleep_total, deep=excluded.deep, rem=excluded.rem, awake=excluded.awake`,
-				profile, id, day, block.Total, block.Deep, block.REM, block.Awake)
+			exec(`INSERT INTO energy_capture.days(profile,capture_id,day,sleep_total,deep,rem,awake,core)
+				VALUES($1,$2,$3::text::date,$4,$5,$6,$7,$8) ON CONFLICT(profile,capture_id,day)
+				DO UPDATE SET sleep_total=excluded.sleep_total, deep=excluded.deep, rem=excluded.rem, awake=excluded.awake, core=excluded.core`,
+				profile, id, day, block.Total, block.Deep, block.REM, block.Awake, block.Core)
 		}
 		var state string
 		var flags []string

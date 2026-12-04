@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -76,6 +77,7 @@ type dailyInputs struct {
 	SleepDeep  *float64 // hours
 	SleepRem   *float64 // hours
 	SleepAwake *float64 // hours
+	SleepCore  *float64 // hours; used only to validate a structural-zero awake
 	ActiveKcal *float64 // kcal
 	// A missing §4.4 HR load contributes zero to drain.
 	SustainedHRLoad *float64
@@ -152,7 +154,7 @@ func (s *DB) ComputeBankForDate(ctx context.Context, tz, asOfDate string) (BankR
 
 func (s *DB) loadDailyEnergyInputs(ctx context.Context, from, to string) (map[string]dailyInputs, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT date, sleep_total, sleep_deep, sleep_rem, sleep_awake, calories,
+		SELECT date, sleep_total, sleep_deep, sleep_rem, sleep_awake, sleep_core, calories,
 		       sustained_hr_load, stress_flags
 		FROM daily_scores
 		WHERE date >= $1 AND date <= $2`,
@@ -165,13 +167,13 @@ func (s *DB) loadDailyEnergyInputs(ctx context.Context, from, to string) (map[st
 	byDate := make(map[string]dailyInputs, energyWindowDays)
 	for rows.Next() {
 		var date string
-		var st, sd, sr, sa, kcal, shl *float64
+		var st, sd, sr, sa, sc, kcal, shl *float64
 		var sf []string
-		if err := rows.Scan(&date, &st, &sd, &sr, &sa, &kcal, &shl, &sf); err != nil {
+		if err := rows.Scan(&date, &st, &sd, &sr, &sa, &sc, &kcal, &shl, &sf); err != nil {
 			return nil, err
 		}
 		byDate[date] = dailyInputs{
-			SleepTotal: st, SleepDeep: sd, SleepRem: sr, SleepAwake: sa,
+			SleepTotal: st, SleepDeep: sd, SleepRem: sr, SleepAwake: sa, SleepCore: sc,
 			ActiveKcal: kcal, SustainedHRLoad: shl, StressFlags: sf,
 		}
 	}
@@ -180,6 +182,30 @@ func (s *DB) loadDailyEnergyInputs(ctx context.Context, from, to string) (map[st
 	}
 
 	return byDate, nil
+}
+
+// energyStructuralZeroTolerance mirrors health.structuralZeroTolerance
+// (Recovery Stability ok_awake_structural_zero) and the 0.020000001 literal in
+// energy_bank_v3.sql.
+const energyStructuralZeroTolerance = 0.02
+
+// energyAwakeHours resolves the awake time used by the Energy sleep-quality
+// factor. A reported value is used as is. A missing value is a structural 0
+// (hourly sleep_awake=0 rows are filtered by qty>0) only when the staged hours
+// account for sleep_total within 2%; otherwise it stays unknown (ok=false) and
+// the night is imputed. Same rule as Recovery Stability.
+func energyAwakeHours(d dailyInputs) (awake float64, ok bool) {
+	if d.SleepAwake != nil {
+		return *d.SleepAwake, true
+	}
+	if d.SleepTotal == nil || *d.SleepTotal <= 0 {
+		return 0, false
+	}
+	staged := zeroIfNil(d.SleepDeep) + zeroIfNil(d.SleepRem) + zeroIfNil(d.SleepCore)
+	if staged > 0 && math.Abs(staged-*d.SleepTotal)/(*d.SleepTotal) <= energyStructuralZeroTolerance+1e-9 {
+		return 0, true
+	}
+	return 0, false
 }
 
 func zeroIfNil(p *float64) float64 {

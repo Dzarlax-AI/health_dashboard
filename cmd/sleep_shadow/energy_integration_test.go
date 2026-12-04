@@ -314,8 +314,11 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		t.Fatalf("an empty date reused legacy sleep: %+v", gap)
 	}
 	post(profile, packet("A", 3, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, false), "applied", 200)
-	if got := readSnapshot(newDay); !slices.Contains(got.flags, "imputed_sleep") || got.components["sleep_total_h"] != 6 {
-		t.Fatalf("unknown Awake was treated as zero: %+v", got)
+	// Formula v4: unknown Awake is a structural zero when the staged hours
+	// (core+deep+rem = 6) account for sleep_total, the same rule as Recovery
+	// Stability's ok_awake_structural_zero, so the recorded stages are used.
+	if got := readSnapshot(newDay); slices.Contains(got.flags, "imputed_sleep") || got.bank != 4 {
+		t.Fatalf("fully staged night with unknown Awake should be a structural zero: %+v", got)
 	}
 	post(profile, packet("A", 4, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
 	if got := readSnapshot(newDay); slices.Contains(got.flags, "imputed_sleep") || got.bank != 4 {

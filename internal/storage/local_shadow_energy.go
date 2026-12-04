@@ -155,7 +155,7 @@ func (s *DB) loadLocalShadowEnergyInputs(ctx context.Context, profile, from, to 
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.wake_date::text,d.sleep_seconds/3600,d.deep_seconds/3600,
-		       d.rem_seconds/3600,d.awake_seconds/3600
+		       d.rem_seconds/3600,d.awake_seconds/3600,d.core_seconds/3600
 		FROM sleep_shadow.recalculation r
 		LEFT JOIN sleep_shadow.daily d USING (profile,wake_date)
 		WHERE r.profile=$1 AND r.wake_date BETWEEN $2::text::date AND $3::text::date`, profile, from, to)
@@ -169,14 +169,14 @@ func applySleepEnergyRows(inputs map[string]dailyInputs, rows pgx.Rows, err erro
 	defer rows.Close()
 	for rows.Next() {
 		var date string
-		var total, deep, rem, awake *float64
-		if err := rows.Scan(&date, &total, &deep, &rem, &awake); err != nil {
+		var total, deep, rem, awake, core *float64
+		if err := rows.Scan(&date, &total, &deep, &rem, &awake, &core); err != nil {
 			return nil, err
 		}
-		// A published empty date clears all four fields. Only unpublished
+		// A published empty date clears all five fields. Only unpublished
 		// days retain the legacy sleep block.
 		input := inputs[date]
-		input.SleepTotal, input.SleepDeep, input.SleepRem, input.SleepAwake = total, deep, rem, awake
+		input.SleepTotal, input.SleepDeep, input.SleepRem, input.SleepAwake, input.SleepCore = total, deep, rem, awake, core
 		inputs[date] = input
 	}
 	return inputs, rows.Err()

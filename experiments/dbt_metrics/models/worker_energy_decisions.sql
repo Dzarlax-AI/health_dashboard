@@ -13,7 +13,7 @@ with journal as (
 ), days as (
     select current_user::text as profile, j.input_hash as capture_id, d.*
     from journal j cross join lateral jsonb_to_recordset(j.inputs->'days') as d(
-        day date, sleep_total float8, deep float8, rem float8, awake float8,
+        day date, sleep_total float8, deep float8, rem float8, awake float8, core float8,
         active_kcal float8, hr_load float8, stress_flags text[])
 ), solved as ({{ energy_bank_v3('runs','days') }})
 select j.metric,j.decision_key,j.input_hash,j.formula_version,

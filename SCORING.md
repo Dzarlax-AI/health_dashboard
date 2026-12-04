@@ -540,7 +540,7 @@ contraction-mapping form:
 ```
 sleep_quality ∈ [0, 1] = duration_factor · efficiency_factor · structure_factor
    duration_factor   = clamp01(sleep_total_h / 8)
-   efficiency_factor = sleep_total / (sleep_total + sleep_awake)   # missing sleep_awake on a night with sleep_total = structural 0 (formula v4)
+   efficiency_factor = sleep_total / (sleep_total + sleep_awake)   # missing sleep_awake = structural 0 only if deep+rem+core is within 2% of sleep_total (formula v4)
    structure_factor  = max(0.5, 1.0 − max(0, 0.15 − deep_pct)
                                     − max(0, 0.20 − rem_pct))   # ≤ 1.0
 
@@ -610,7 +610,7 @@ catastrophic bank collapse (drain still applies, restore is suppressed —
 intermediate days integrate to deep negative territory). Fix:
 
 ```
-if sleep_total, deep or rem missing for day d:   # missing awake alone is NOT a gap (v4)
+if sleep_total, deep or rem missing for day d:   # missing awake is not a gap when stages sum to total ±2% (v4)
    sq[d] = avg(sleep_quality over last 7 days with valid, NON-IMPUTED data)
    flags |= 'imputed_sleep'
 ```

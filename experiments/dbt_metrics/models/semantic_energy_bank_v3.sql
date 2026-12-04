@@ -15,9 +15,9 @@ with journal as (
 ), days as (
     select * from {{ source('energy_capture','days') }}
     union all
-    select current_user::text,j.capture_id,d.day,d.sleep_total,d.deep,d.rem,d.awake,d.active_kcal,d.hr_load,d.stress_flags
+    select current_user::text,j.capture_id,d.day,d.sleep_total,d.deep,d.rem,d.awake,d.core,d.active_kcal,d.hr_load,d.stress_flags
     from journal j cross join lateral jsonb_to_recordset(j.inputs->'days') as d(
-        day date,sleep_total float8,deep float8,rem float8,awake float8,active_kcal float8,hr_load float8,stress_flags text[])
+        day date,sleep_total float8,deep float8,rem float8,awake float8,core float8,active_kcal float8,hr_load float8,stress_flags text[])
 )
 select * from ({{ energy_bank_v3('runs', 'days') }}) as replay
 {% else %}
