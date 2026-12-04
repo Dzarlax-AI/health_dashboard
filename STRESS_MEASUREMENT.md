@@ -351,9 +351,28 @@ Where:
   avoids a schema/code change at that point — flip the value in
   `/admin`, recompute via `cmd/energy_backfill`.
 - `MIN_COVERAGE = 8 hours` of HR samples inside the awake window;
-  otherwise emit `stale_stress` flag and set `sustained_hr_load = 0`
-  (drain falls back to v2.0 kcal-only for the day). Coverage gate is
+  otherwise emit `stale_stress` flag and store `sustained_hr_load` as
+  NULL ("not measured", never 0 — a 0 would read as an ok, normal day;
+  drain treats NULL like 0 and falls back to v2.0 kcal-only for the day). Coverage gate is
   a §0 blocker — must land before β goes non-zero.
+
+**Illness classifier use of the load (own scale, own thresholds).**
+`sustained_hr_load` is a sum of z-hours above `energy.z_threshold`, not a
+z-score. The illness classifier judges it with `health.IllnessLoadMild = 1.5`
+and `IllnessLoadStrong = 2.0` (z-hours at the reference threshold 0.5), never
+with the physiological z-thresholds. If a tenant changed `energy.z_threshold`,
+the illness evidence recomputes the day's load at the reference threshold
+instead of comparing the stored value. A day flagged `stale_stress` or
+`data_accruing` is surfaced as `stale` evidence, never `ok`. RHR/respiration
+evidence picks ONE estimator by quality (usable status, then baseline sample
+count, ties to the median/MAD channel) instead of the larger of two z-scores;
+a baseline whose newest sample is older than 14 days is `stale`, not `ok`
+(any sample count). A day whose awake hours pass the 8 h coverage gate but have
+no usable hourly z-value is unmeasured (NULL load, `stale_stress`), not 0. A
+stored `illness_signature` flag only counts as evidence while the temperature,
+respiration and HRV baselines are all fresh. `stress_signals` journal receipts
+are formula version 2 (NULL for unmeasured days, load at REAL precision); v1
+receipts replay with their original semantics.
 
 **Why hourly sustained, not daily average.** A day-average `hr_shift
 × awake_hours` would assign the same drain to (a) 4 hours of

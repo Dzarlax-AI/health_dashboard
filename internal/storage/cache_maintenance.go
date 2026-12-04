@@ -20,7 +20,7 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // AuxiliaryCacheVersion covers historical cache calculations not included in
 // AggregateContractChecksum or ScoreVersion. Bump it when their semantics
 // change.
-const AuxiliaryCacheVersion = 1
+const AuxiliaryCacheVersion = 2 // v2: gated (stale/accruing) sustained_hr_load days store NULL, not 0
 
 const cacheMaintenanceJournalVersion = 1
 

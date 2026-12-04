@@ -103,6 +103,10 @@ def fixtures():
             row['hour_z'] = [2.1, 1.1, None, 2.0, 1.1]
         if i % 8 == 4:
             row['hour_z'] = [None, 1.01, 1.01, 1.01, 1.01]
+        if i % 8 == 5:
+            row['hour_z'] = [None, None]  # no usable hour: unmeasured (null) load
+        if i % 8 == 6:
+            row['hour_z'] = [0.2, None, 0.3]  # finite, below threshold: measured 0
         if i % 9 == 0:
             row['resp'] = None
     return rows

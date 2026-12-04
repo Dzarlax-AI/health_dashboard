@@ -63,24 +63,32 @@ func (s *DB) WakeTimeForDateContext(ctx context.Context, date string, loc *time.
 	if err != nil {
 		return 0, 0, false, false, err
 	}
-	midnightD := d                       // 00:00 local of date d (start of d)
-	midnightDPlus1 := d.AddDate(0, 0, 1) // 00:00 local of d+1
-	// Wide query window: d-1 12:00 local through d+2 12:00 local. Covers
-	// the night ending on d (likely starts d-1 evening) and the night
-	// starting on d (likely ends d+1 morning), with margin for late
-	// risers / late sleepers.
-	winStart := d.AddDate(0, 0, -1).Add(12 * time.Hour)
-	winEnd := d.AddDate(0, 0, 2).Add(12 * time.Hour)
-
+	winStart, winEnd := wakeWindow(d)
 	raws, qerr := s.fetchAsleepSegmentsContext(ctx, winStart, winEnd)
 	if qerr != nil {
 		return 0, 0, false, false, qerr
 	}
-
 	preferred, err := readPreferredSleepSource(ctx, s.pool)
 	if err != nil {
 		return 0, 0, false, false, err
 	}
+	wakeHour, sleepOnsetHour, imputed = wakeFromSegments(raws, preferred, d, loc)
+	return wakeHour, sleepOnsetHour, imputed, true, nil
+}
+
+// wakeWindow is the wide query window: d-1 12:00 local through d+2 12:00
+// local. It covers the night ending on d (likely starts d-1 evening) and the
+// night starting on d (likely ends d+1 morning), with margin for late risers
+// and late sleepers.
+func wakeWindow(d time.Time) (time.Time, time.Time) {
+	return d.AddDate(0, 0, -1).Add(12 * time.Hour), d.AddDate(0, 0, 2).Add(12 * time.Hour)
+}
+
+// wakeFromSegments is the pure selection step shared by the single-date and
+// batched resolvers.
+func wakeFromSegments(raws []rawSleepSegment, preferred string, d time.Time, loc *time.Location) (wakeHour, sleepOnsetHour float64, imputed bool) {
+	midnightD := d                       // 00:00 local of date d (start of d)
+	midnightDPlus1 := d.AddDate(0, 0, 1) // 00:00 local of d+1
 	auto := mergeBySource(raws)
 	wake, wakeOK := pickMainSleep(auto, midnightD)
 	onset, onsetOK := pickMainSleep(auto, midnightDPlus1)
@@ -103,11 +111,81 @@ func (s *DB) WakeTimeForDateContext(ctx context.Context, date string, loc *time.
 	if !wakeOK || !onsetOK {
 		// imputed_awake_window flag path. Both fields fall back together
 		// so downstream consumers don't mix real + fake on the same day.
-		return 7.0, 22.0, true, true, nil
+		return 7.0, 22.0, true
 	}
-	wakeLocal := wake.End.In(loc)
-	onsetLocal := onset.Start.In(loc)
-	return hourOfDay(wakeLocal), hourOfDay(onsetLocal), false, true, nil
+	return hourOfDay(wake.End.In(loc)), hourOfDay(onset.Start.In(loc)), false
+}
+
+// WakeTimes is one resolved day of WakeTimesForDatesContext.
+type WakeTimes struct {
+	WakeHour, OnsetHour float64
+	Imputed             bool
+}
+
+// WakeTimesForDatesContext resolves many dates with three statements in total
+// (window bounds, one widened segment read, preferred source) instead of two
+// reads per date. Results equal WakeTimeForDateContext date by date.
+func (s *DB) WakeTimesForDatesContext(ctx context.Context, dates []time.Time, loc *time.Location) ([]WakeTimes, error) {
+	if len(dates) == 0 {
+		return nil, nil
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	los := make([]time.Time, len(dates))
+	his := make([]time.Time, len(dates))
+	for i, d := range dates {
+		los[i], his[i] = wakeWindow(d)
+	}
+	// Day-string bounds exactly as the single-date query derives them.
+	rows, err := s.pool.Query(ctx, `SELECT TO_CHAR(lo, 'YYYY-MM-DD'), TO_CHAR(hi, 'YYYY-MM-DD')
+		FROM unnest($1::timestamptz[], $2::timestamptz[]) WITH ORDINALITY AS w(lo, hi, n) ORDER BY n`, los, his)
+	if err != nil {
+		return nil, err
+	}
+	var loDay, hiDay []string
+	for rows.Next() {
+		var lo, hi string
+		if err := rows.Scan(&lo, &hi); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		loDay, hiDay = append(loDay, lo), append(hiDay, hi)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	minLo, maxHi := los[0], his[0]
+	for i := range los {
+		if los[i].Before(minLo) {
+			minLo = los[i]
+		}
+		if his[i].After(maxHi) {
+			maxHi = his[i]
+		}
+	}
+	all, err := s.fetchAsleepSegmentsContext(ctx, minLo, maxHi)
+	if err != nil {
+		return nil, err
+	}
+	preferred, err := readPreferredSleepSource(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]WakeTimes, len(dates))
+	for i, d := range dates {
+		var raws []rawSleepSegment
+		for _, r := range all {
+			if r.Day < loDay[i] || r.Day > hiDay[i] || !r.End.After(los[i]) || !r.Start.Before(his[i]) {
+				continue
+			}
+			raws = append(raws, r)
+		}
+		w, o, imputed := wakeFromSegments(raws, preferred, d, loc)
+		out[i] = WakeTimes{WakeHour: w, OnsetHour: o, Imputed: imputed}
+	}
+	return out, nil
 }
 
 // sleepSegment is a merged asleep-state interval.
@@ -142,6 +220,7 @@ type rawSleepSegment struct {
 	Start  time.Time
 	End    time.Time
 	Source string
+	Day    string // SUBSTRING(date,1,10) of the stored point
 }
 
 // fetchAsleepSegments queries metric_points for asleep-state fragments
@@ -178,7 +257,7 @@ func (s *DB) fetchAsleepSegmentsContext(ctx context.Context, winStart, winEnd ti
 		if !end.After(winStart) || !start.Before(winEnd) {
 			continue
 		}
-		raws = append(raws, rawSleepSegment{Start: start, End: end, Source: source})
+		raws = append(raws, rawSleepSegment{Start: start, End: end, Source: source, Day: dateStr[:10]})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

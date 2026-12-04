@@ -82,7 +82,7 @@ func (s *DB) getLocalShadowReadiness(ctx context.Context, profile, date string) 
 	return s.readinessWithSleep(ctx, date, blocks, baseline)
 }
 
-func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[string]*LocalShadowSleep, baseline []float64) (*LocalShadowReadiness, error) {
+func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[string]*LocalShadowSleep, baseline sleepBaseline) (*LocalShadowReadiness, error) {
 	data := s.rawMetricsFromDailyScores(date)
 	if data == nil {
 		data = s.rawMetricsFromPoints(date)
@@ -103,9 +103,9 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	}
 	var sleepDisruption *health.MetricEvidenceInput
 	if block := blocks[date]; block != nil {
-		sleepDisruption = localShadowSleepDisruption(block.Total, baseline)
+		sleepDisruption = localShadowSleepDisruption(date, block.Total, baseline)
 	}
-	input := s.buildIllnessEvidenceInput(date, checkin, sleepDisruption)
+	input := s.buildIllnessEvidenceInput(ctx, date, checkin, sleepDisruption)
 	resp.IllnessSuspicion, err = s.classifyIllness(ctx, input)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	}, nil
 }
 
-func (s *DB) loadLocalShadowSleep(ctx context.Context, profile, date string) (map[string]*LocalShadowSleep, []float64, error) {
+func (s *DB) loadLocalShadowSleep(ctx context.Context, profile, date string) (map[string]*LocalShadowSleep, sleepBaseline, error) {
 	// Read ownership and all sleep fields in the same snapshot. A recalculated
 	// date without a daily row owns the absence as well as a published night.
 	rows, err := s.pool.Query(ctx, `
@@ -133,13 +133,13 @@ func (s *DB) loadLocalShadowSleep(ctx context.Context, profile, date string) (ma
 	return readSleepBlocks(rows, err, date)
 }
 
-func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalShadowSleep, []float64, error) {
+func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalShadowSleep, sleepBaseline, error) {
 	if err != nil {
-		return nil, nil, err
+		return nil, sleepBaseline{}, err
 	}
 	defer rows.Close()
 	blocks := make(map[string]*LocalShadowSleep)
-	var baseline []float64
+	var baseline sleepBaseline
 	for rows.Next() {
 		var day string
 		var generation *int64
@@ -147,7 +147,7 @@ func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalSh
 		var block LocalShadowSleep
 		if err := rows.Scan(&day, &generation, &block.Candidate, &block.Revision, &block.Total,
 			&block.Deep, &block.REM, &block.Core, &block.Unspecified, &block.Awake, &block.Conflict, &legacy); err != nil {
-			return nil, nil, err
+			return nil, sleepBaseline{}, err
 		}
 		value := legacy
 		if generation != nil {
@@ -156,7 +156,10 @@ func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalSh
 			value = block.Total
 		}
 		if day != date && value != nil && *value > 0 && isFiniteFloat(*value) {
-			baseline = append(baseline, *value)
+			baseline.Values = append(baseline.Values, *value)
+			if day > baseline.Newest {
+				baseline.Newest = day
+			}
 		}
 	}
 	return blocks, baseline, rows.Err()
@@ -251,21 +254,33 @@ func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShad
 	e.SleepQuality = sleepQualityEvidence(data.LastDate, e.SleepDuration.SourceDate, block.Total, block.Deep, block.Awake)
 }
 
-func localShadowSleepDisruption(current *float64, baseline []float64) *health.MetricEvidenceInput {
+// sleepBaseline is the prior-night sleep-total history plus the date of its
+// newest contributing night. Newest is empty only when the caller could not
+// date its values; freshness is then not enforced.
+type sleepBaseline struct {
+	Values []float64
+	Newest string
+}
+
+func localShadowSleepDisruption(date string, current *float64, baseline sleepBaseline) *health.MetricEvidenceInput {
 	e := &health.MetricEvidenceInput{Metric: "sleep_total", Unit: "hr", Method: "local_shadow_sleep", Status: "missing"}
 	if current == nil {
 		return e
 	}
 	e.Value = *current
-	if len(baseline) >= 7 {
-		if sd := stddevFloat(baseline); sd > 0 {
+	if len(baseline.Values) >= 7 {
+		if sd := stddevFloat(baseline.Values); sd > 0 {
 			e.Status = "ok"
-			e.Baseline = avgFloat(baseline)
+			// Same §4.1 freshness bound as every other illness estimator.
+			if baseline.Newest != "" && !dailyBaselineFresh(date, baseline.Newest) {
+				e.Status = "stale"
+			}
+			e.Baseline = avgFloat(baseline.Values)
 			e.ZScore = (e.Value - e.Baseline) / sd
 			return e
 		}
 	}
-	if len(baseline) > 0 {
+	if len(baseline.Values) > 0 {
 		e.Status = "warmup"
 	}
 	return e

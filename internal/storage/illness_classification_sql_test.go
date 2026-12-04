@@ -62,6 +62,19 @@ func TestIllnessClassificationShadow(t *testing.T) {
 	metric := func(z float64) *health.MetricEvidenceInput {
 		return &health.MetricEvidenceInput{Status: "ok", ZScore: z}
 	}
+	// Sustained load is judged on Value (z-hours), not ZScore: a fixture that
+	// only set ZScore would silently exercise none of the load rules.
+	loadMetric := func(v float64) *health.MetricEvidenceInput {
+		return &health.MetricEvidenceInput{Status: "ok", Value: v, Unit: "z-hours"}
+	}
+	prodrome := func(days int) health.IllnessEvidenceInput {
+		load := loadMetric(health.IllnessLoadStrong)
+		load.ActivityContext = "normal"
+		return health.IllnessEvidenceInput{RHR: metric(1), SustainedHRLoad: load, AutonomicPatternDays: days}
+	}
+	if got := health.ComputeIllnessSuspicion(prodrome(2)); got.Pattern != health.IllnessPatternAutonomicProdrome {
+		t.Fatalf("fixture must exercise the prodrome rule, got %q", got.Pattern)
+	}
 	for bits := 0; bits < 256; bits++ {
 		in := health.IllnessEvidenceInput{}
 		if bits&1 != 0 {
@@ -83,7 +96,7 @@ func TestIllnessClassificationShadow(t *testing.T) {
 			in.ObjectivePatternDays = 2
 		}
 		if bits&64 != 0 {
-			in.SustainedHRLoad = metric(2)
+			in.SustainedHRLoad = loadMetric(2)
 			in.SustainedHRLoad.ActivityContext = "high"
 		}
 		if bits&128 != 0 {
@@ -95,7 +108,7 @@ func TestIllnessClassificationShadow(t *testing.T) {
 		for _, z := range []float64{math.Nextafter(value, 0), value, math.Nextafter(value, 3)} {
 			for _, days := range []int{1, 2, 3} {
 				for _, activity := range []string{"normal", "high", "unknown"} {
-					in := health.IllnessEvidenceInput{RHR: metric(z), HRV: metric(-z), RespiratoryRate: metric(z), SustainedHRLoad: metric(2), AutonomicPatternDays: days}
+					in := health.IllnessEvidenceInput{RHR: metric(z), HRV: metric(-z), RespiratoryRate: metric(z), SustainedHRLoad: loadMetric(2), AutonomicPatternDays: days}
 					in.SustainedHRLoad.ActivityContext = activity
 					check(in)
 				}
@@ -118,7 +131,7 @@ func TestIllnessClassificationShadow(t *testing.T) {
 		for _, v := range []float64{math.Nextafter(boundary, 0), boundary, math.Nextafter(boundary, 3)} {
 			check(health.IllnessEvidenceInput{RespiratoryRate: metric(2), SleepDisruption: metric(-v), WristTempDeviation: metric(v), SpO2Average: metric(-v)})
 			for _, days := range []int{1, 2, 3} {
-				load := metric(v)
+				load := loadMetric(v)
 				load.ActivityContext = "normal"
 				check(health.IllnessEvidenceInput{RHR: metric(1), SustainedHRLoad: load, AutonomicPatternDays: days, ObjectivePatternDays: days})
 			}
@@ -154,6 +167,8 @@ func TestIllnessClassificationReaders(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, "insert into daily_scores(date,sleep_total,stress_flags) values($1,4,array['illness_signature'])", date); err != nil {
 		t.Fatal(err)
 	}
+	// The stored signature needs fresh temperature, respiration and HRV baselines.
+	seedSignatureChannels(t, db, date, false)
 	check := func(want string) {
 		t.Helper()
 		gate, err := db.EvaluateLowSleepPromptUsefulness(date, strongLowSleepCandidate())

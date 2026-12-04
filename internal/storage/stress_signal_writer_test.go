@@ -38,13 +38,15 @@ func TestStressSignalWriterShadow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var actual float64
+		var stored *float64
 		var got []string
-		if err := db.pool.QueryRow(ctx, `select sustained_hr_load,stress_flags from daily_scores where date=$1`, day).Scan(&actual, &got); err != nil {
+		if err := db.pool.QueryRow(ctx, `select sustained_hr_load,stress_flags from daily_scores where date=$1`, day).Scan(&stored, &got); err != nil {
 			t.Fatal(err)
 		}
-		if actual != load || !slices.Equal(got, flags) {
-			t.Fatalf("load %v flags %v; want %v, %v", actual, got, load, flags)
+		// load < 0 means a gated (unmeasured) day, stored as NULL rather than 0.
+		nullWant := load < 0
+		if (stored == nil) != nullWant || (stored != nil && *stored != load) || !slices.Equal(got, flags) {
+			t.Fatalf("load %v flags %v; want %v, %v", stored, got, load, flags)
 		}
 	}
 	check(12, "acute_stress", "sustained_load", "illness_signature", "recovery_debt")
@@ -56,7 +58,7 @@ func TestStressSignalWriterShadow(t *testing.T) {
 	check(9, "acute_stress", "parasympathetic_rebound")
 	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2)='08';
 	update metric_points set qty=40 where metric_name='heart_rate_variability' and date like '2026-03-20%'`)
-	check(0, "stale_stress", "illness_signature", "recovery_debt")
+	check(-1, "stale_stress", "illness_signature", "recovery_debt")
 	exec(`update metric_points set quality='invalid' where metric_name='wrist_temperature' and date like '2026-03-20%'`)
-	check(0, "stale_stress", "recovery_debt")
+	check(-1, "stale_stress", "recovery_debt")
 }

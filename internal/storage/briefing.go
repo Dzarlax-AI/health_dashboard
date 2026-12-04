@@ -618,6 +618,10 @@ func (s *DB) intradayPartialSum(date, metric string) float64 {
 func (s *DB) chronicAvg(lastDate, col string) float64 {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.chronicAvgContext(ctx, lastDate, col)
+}
+
+func (s *DB) chronicAvgContext(ctx context.Context, lastDate, col string) float64 {
 	var v *float64
 	q := fmt.Sprintf(`
 		SELECT AVG(%s) FROM daily_scores
@@ -850,9 +854,9 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 
 	var sleepDisruption *health.MetricEvidenceInput
 	if sleep != nil && sleep.blocks[*lastDate] != nil {
-		sleepDisruption = localShadowSleepDisruption(sleep.blocks[*lastDate].Total, sleep.baseline)
+		sleepDisruption = localShadowSleepDisruption(*lastDate, sleep.blocks[*lastDate].Total, sleep.baseline)
 	}
-	illnessInput := s.buildIllnessEvidenceInput(*lastDate, resp.SubjectiveCheckin, sleepDisruption)
+	illnessInput := s.buildIllnessEvidenceInput(ctx, *lastDate, resp.SubjectiveCheckin, sleepDisruption)
 	resp.IllnessSuspicion, err = s.classifyIllness(ctx, illnessInput)
 	if err != nil {
 		return nil, err

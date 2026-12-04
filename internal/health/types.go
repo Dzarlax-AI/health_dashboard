@@ -319,7 +319,7 @@ type IllnessEvidenceSignal struct {
 	Category        string               `json:"category"`  // respiratory | oxygen | autonomic | temperature | sleep | subjective | stress_flag
 	Direction       string               `json:"direction"` // high | low | present | missing
 	Strength        string               `json:"strength"`  // weak | mild | strong | missing | warmup
-	Status          string               `json:"status"`    // ok | missing | warmup | confounded
+	Status          string               `json:"status"`    // ok | missing | warmup | stale | confounded
 	Contributes     bool                 `json:"contributes"`
 	Value           *float64             `json:"value,omitempty"`
 	Baseline        *float64             `json:"baseline,omitempty"`
@@ -359,7 +359,7 @@ type MetricEvidenceInput struct {
 	ZScore          float64
 	Unit            string
 	Method          string
-	Status          string // ok | missing | warmup
+	Status          string // ok | missing | warmup | stale; only ok may classify (never as normal)
 	ActivityContext string // normal | high | unknown; used by sustained_hr_load
 }
 

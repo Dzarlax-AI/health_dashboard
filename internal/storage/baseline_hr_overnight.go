@@ -128,6 +128,24 @@ func (s *DB) upsertBaselineHROvernightForDateContext(ctx context.Context, date s
 // Falls back to UTC on missing/invalid env to match the rest of the
 // codebase (energy_compute.go etc.) — keeps multi-tenant rollout
 // non-fatal even when one tenant's TZ env is misconfigured.
+// reportTZLocationContext is reportTZLocation bounded by ctx; a failed read
+// falls back to the environment value, like the unbounded form.
+func (s *DB) reportTZLocationContext(ctx context.Context) *time.Location {
+	tz := os.Getenv("REPORT_TZ")
+	var val *string
+	if err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'timezone'`).Scan(&val); err == nil && val != nil && *val != "" {
+		tz = *val
+	}
+	if tz == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || loc == nil {
+		return time.UTC
+	}
+	return loc
+}
+
 func (s *DB) reportTZLocation() *time.Location {
 	tz := s.GetSetting("timezone", os.Getenv("REPORT_TZ"))
 	if tz == "" {

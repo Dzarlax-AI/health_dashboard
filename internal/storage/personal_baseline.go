@@ -404,12 +404,17 @@ func (s *DB) baselineSource(ctx context.Context, channel BaselineChannel, from, 
 	}
 	const dateLayout = "2006-01-02 15:04:05 -0700"
 	var starts, ends []string
+	var days []time.Time
 	for day := localClock(from, 0, 0, loc); day.Before(until); day = localClock(day, 1, 0, loc) {
-		wakeHour, onsetHour, _, _, err := s.WakeTimeForDateContext(ctx, day.Format(time.DateOnly), loc)
-		if err != nil {
-			return "", nil, err
-		}
-		start, end := resolveAwakeBounds(day, wakeHour, onsetHour, loc)
+		days = append(days, day)
+	}
+	// One batched wake-window read for the whole baseline window.
+	wakes, err := s.WakeTimesForDatesContext(ctx, days, loc)
+	if err != nil {
+		return "", nil, err
+	}
+	for i, day := range days {
+		start, end := resolveAwakeBounds(day, wakes[i].WakeHour, wakes[i].OnsetHour, loc)
 		if !end.After(start) {
 			continue
 		}

@@ -16,7 +16,7 @@ var ErrReadinessHistoryBusy = errors.New("readiness history is already being cal
 
 type rolloutBriefingSleep struct {
 	blocks   map[string]*LocalShadowSleep
-	baseline []float64
+	baseline sleepBaseline
 }
 
 func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.BriefingResponse, bool, error) {

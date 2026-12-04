@@ -43,6 +43,8 @@ func TestBuildIllnessEvidenceInput_UsesDailyRHRFallbackAndAutonomicPattern(t *te
 		}
 	}
 
+	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), daysRange("2026-02-02", 4), 69, 8)
+
 	in := db.BuildIllnessEvidenceInput("2026-02-05", nil)
 	if in.RHR == nil || in.RHR.Status != "ok" {
 		t.Fatalf("RHR evidence = %+v, want daily fallback ok", in.RHR)
