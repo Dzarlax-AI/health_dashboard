@@ -105,8 +105,9 @@ func TestSustainedRangeWriterCommitOutcomes(t *testing.T) {
 		fallbacks := sustainedRangeFallbacks.Load()
 		pool := &sustainedCommitErrPool{storagePool: db.pool, err: &pgconn.PgError{Code: code}, failFirst: 1}
 		err := (&DB{pool: pool}).upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
-		if !errors.Is(err, errSustainedCommitUnknown) {
-			t.Fatalf("%s commit: err = %v, want errSustainedCommitUnknown", code, err)
+		var pgErr *pgconn.PgError
+		if !errors.Is(err, errSustainedCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != code {
+			t.Fatalf("%s commit: err = %v, want errSustainedCommitUnknown wrapping the PgError", code, err)
 		}
 		if sustainedRangeFallbacks.Load() != fallbacks || pool.begins.Load() != 1 {
 			t.Fatalf("%s commit triggered a replay (%d begins)", code, pool.begins.Load())
@@ -155,8 +156,9 @@ func TestSustainedRangeWriterFailedSavepointDoesNotReplay(t *testing.T) {
 		fallbacks, released := sustainedRangeFallbacks.Load(), sustainedRangeChunksReleased.Load()
 		err = unit.upsertSustainedHRLoadRangeContext(ctx, from, to, loc)
 		_ = tx.Rollback(context.Background())
-		if !errors.Is(err, errSustainedReleaseFailed) {
-			t.Fatalf("%s: err = %v, want errSustainedReleaseFailed", tc.code, err)
+		var pgErr *pgconn.PgError
+		if !errors.Is(err, errSustainedReleaseFailed) || !errors.As(err, &pgErr) || pgErr.Code != tc.code {
+			t.Fatalf("%s: err = %v, want errSustainedReleaseFailed wrapping the PgError", tc.code, err)
 		}
 		if sustainedRangeFallbacks.Load() != fallbacks || sustainedRangeChunksReleased.Load() != released {
 			t.Fatalf("%s: replayed or counted a chunk after a failed savepoint", tc.code)
@@ -333,4 +335,70 @@ func TestSustainedRangeWriterRejectsHookSwitchedConnection(t *testing.T) {
 		t.Fatalf("standalone replay err = %v", err)
 	}
 	compareSustained(t, "rejected connection writes nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
+}
+
+// A rollback that cannot be confirmed (stalled or failed) is fatal and never
+// replayed, and keeps both the sentinel and the cause.
+type sustainedRollbackFailTx struct {
+	pgx.Tx
+	err error
+}
+
+func (x *sustainedRollbackFailTx) Rollback(ctx context.Context) error {
+	_ = x.Tx.Rollback(ctx)
+	return x.err
+}
+
+type sustainedRollbackFailPool struct {
+	storagePool
+	err    error
+	cancel context.CancelFunc // cancels the work context once the transaction is open
+}
+
+func (p *sustainedRollbackFailPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.cancel != nil {
+		p.cancel()
+	}
+	return &sustainedRollbackFailTx{Tx: tx, err: p.err}, nil
+}
+
+func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-05"
+	seedBaselineParityFixture(t, db, loc, from, to, 3, 60)
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+
+	// a work error (cancelled work context) followed by a failing ROLLBACK
+	cause := &pgconn.PgError{Code: "57P01"}
+	workCtx, cancelWork := context.WithCancel(ctx)
+	defer cancelWork()
+	bp := &sustainedRollbackFailPool{storagePool: db.pool, err: cause, cancel: cancelWork}
+	fallbacks := baselineRangeFallbacks.Load()
+	err := (&DB{pool: bp}).upsertBaselineHROvernightRangeContext(workCtx, from, to, loc)
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+		t.Fatalf("baseline: err = %v, want the rollback cause in the chain", err)
+	}
+	if baselineRangeFallbacks.Load() != fallbacks {
+		t.Fatal("baseline replayed after an unconfirmed rollback")
+	}
+	workCtx, cancelWork = context.WithCancel(ctx)
+	defer cancelWork()
+	bp.cancel = cancelWork
+	fallbacks = sustainedRangeFallbacks.Load()
+	err = (&DB{pool: bp}).upsertSustainedHRLoadRangeContext(workCtx, from, to, loc)
+	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+		t.Fatalf("sustained: err = %v, want the rollback cause in the chain", err)
+	}
+	if sustainedRangeFallbacks.Load() != fallbacks {
+		t.Fatal("sustained replayed after an unconfirmed rollback")
+	}
 }

@@ -134,15 +134,15 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 	if err != nil {
 		if nested {
 			// A failed SAVEPOINT may leave the caller's transaction aborted.
-			return fmt.Errorf("%w: %v", errSustainedReleaseFailed, err)
+			return fmt.Errorf("%w: %w", errSustainedReleaseFailed, err)
 		}
 		return err // nothing was sent
 	}
 	// The pool's configured mode is not enough: a BeforeConnect hook may switch the
 	// connection that actually runs this chunk. Check it before any statement.
 	if perr := requireSustainedTxSimpleProtocol(tx); perr != nil {
-		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
-			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errSustainedCommitUnknown, rbErr, perr)
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
+			return fmt.Errorf("%w: rollback failed: %w (after: %w)", errSustainedCommitUnknown, rbErr, perr)
 		}
 		return perr
 	}
@@ -162,8 +162,8 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 	}()
 	if err != nil {
 		// The chunk is only known to be gone once the rollback itself succeeds.
-		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
-			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errSustainedCommitUnknown, rbErr, err)
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
+			return fmt.Errorf("%w: rollback failed: %w (after: %w)", errSustainedCommitUnknown, rbErr, err)
 		}
 		return err
 	}
@@ -174,7 +174,7 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		// parent is usable, and per-date replay is allowed. A released chunk is
 		// durable only when the owner's outer COMMIT succeeds.
 		if err := tx.Commit(ctx); err != nil {
-			return fmt.Errorf("%w: %v", errSustainedReleaseFailed, err)
+			return fmt.Errorf("%w: %w", errSustainedReleaseFailed, err)
 		}
 		sustainedRangeChunksReleased.Add(1)
 		return nil
@@ -185,10 +185,24 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		}
 		// Transport failure, 08007, 40003 or any other unclassified answer: the
 		// outcome is unknown and a replay could overwrite a newer writer.
-		return fmt.Errorf("%w: %v", errSustainedCommitUnknown, err)
+		return fmt.Errorf("%w: %w", errSustainedCommitUnknown, err)
 	}
 	sustainedRangeChunks.Add(1)
 	return nil
+}
+
+// rangeWriterCleanupTimeout bounds ROLLBACK / ROLLBACK TO SAVEPOINT after a failed
+// chunk. The cleanup context survives cancellation of the work context (so the
+// rollback still runs after a deadline) but cannot stall the caller for long.
+const rangeWriterCleanupTimeout = 10 * time.Second
+
+// rollbackWithCleanupTimeout rolls tx back on an independent, finite context
+// shared by the baseline and sustained range writers. A non-nil result means the
+// rollback is unconfirmed, which callers must treat as fatal (never replay).
+func rollbackWithCleanupTimeout(ctx context.Context, tx pgx.Tx) error {
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rangeWriterCleanupTimeout)
+	defer cancel()
+	return tx.Rollback(cctx)
 }
 
 // commitKnownRolledBack (shared by the baseline and sustained range writers) reports whether a top-level COMMIT error guarantees

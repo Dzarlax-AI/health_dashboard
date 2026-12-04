@@ -30,8 +30,9 @@ func TestBaselineRangeWriterCommitOutcomes(t *testing.T) {
 		fallbacks := baselineRangeFallbacks.Load()
 		pool := &sustainedCommitErrPool{storagePool: db.pool, err: &pgconn.PgError{Code: code}, failFirst: 1}
 		err := (&DB{pool: pool}).upsertBaselineHROvernightRangeContext(ctx, from, to, loc)
-		if !errors.Is(err, errBaselineCommitUnknown) {
-			t.Fatalf("%s commit: err = %v, want errBaselineCommitUnknown", code, err)
+		var pgErr *pgconn.PgError
+		if !errors.Is(err, errBaselineCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != code {
+			t.Fatalf("%s commit: err = %v, want errBaselineCommitUnknown wrapping the PgError", code, err)
 		}
 		if baselineRangeFallbacks.Load() != fallbacks {
 			t.Fatalf("%s commit triggered a replay", code)

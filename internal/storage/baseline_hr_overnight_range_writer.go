@@ -215,8 +215,8 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 	}()
 	if err != nil {
 		// The chunk is only known to be gone once the rollback itself succeeds.
-		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
-			return fmt.Errorf("%w: rollback failed: %v (after: %w)", errBaselineCommitUnknown, rbErr, err)
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
+			return fmt.Errorf("%w: rollback failed: %w (after: %w)", errBaselineCommitUnknown, rbErr, err)
 		}
 		return err
 	}
@@ -228,7 +228,7 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		if commitKnownRolledBack(err) {
 			return err // the transaction is known not to have committed
 		}
-		return fmt.Errorf("%w: %v", errBaselineCommitUnknown, err)
+		return fmt.Errorf("%w: %w", errBaselineCommitUnknown, err)
 	}
 	return nil
 }
