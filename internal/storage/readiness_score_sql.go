@@ -179,9 +179,37 @@ func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.Raw
 }
 
 // publishedReadinessScoresByDate returns the published dbt result of every date
-// of the batch that has one. A lookup failure answers no dates, as the batch
-// lookup does, so those dates are evaluated.
+// of the batch that has one. If the batch lookup fails (a malformed publication
+// fails the cast or the scan for the whole statement), the dates are resolved
+// one by one, so valid neighbours keep their published scores and only the
+// malformed date is evaluated, as a per-date lookup would have it. A lookup that
+// fails for a single date answers no result for it.
 func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) map[string]health.ReadinessProjection {
+	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
+	if err == nil {
+		return hits
+	}
+	out := map[string]health.ReadinessProjection{}
+	var items []json.RawMessage
+	if json.Unmarshal(payload, &items) != nil {
+		return out
+	}
+	for _, item := range items {
+		if ctx.Err() != nil {
+			return map[string]health.ReadinessProjection{}
+		}
+		one, err := s.publishedReadinessBatch(ctx, reader, append(append([]byte{'['}, item...), ']'))
+		if err != nil {
+			continue
+		}
+		for d, p := range one {
+			out[d] = p
+		}
+	}
+	return out
+}
+
+func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
 	const query = `select e.input->>'Date',(r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
         r.result->>'Confidence',r.result->>'CapReason' from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
         join hdbt_decision_results r on r.metric='readiness'
@@ -206,8 +234,11 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 		}
 		return out, true, rows.Err()
 	})
-	if err != nil || hits == nil {
-		return map[string]health.ReadinessProjection{}
+	if err != nil {
+		return nil, err
 	}
-	return hits
+	if hits == nil {
+		hits = map[string]health.ReadinessProjection{}
+	}
+	return hits, nil
 }

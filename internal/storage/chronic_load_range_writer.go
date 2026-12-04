@@ -181,10 +181,14 @@ func (s *DB) backfillChronicLoadRange(
 		if errors.Is(err, errChronicCommitUnknown) {
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w; %d rows confirmed before it", chunkFrom.Format(isoDate), err, written)
 		}
-		if err != nil && s.maintenanceUnit {
-			// The runner owns the transaction and the gate. A replay here would
-			// run inside the same unit and could hide the failure from the
-			// runner's classification.
+		if err != nil && s.maintenanceUnit && (maintenanceRollbackConfirmed(err) ||
+			errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+			// The runner owns the transaction and the gate. A confirmed rollback
+			// or a deadline goes up so it can release the gate and retry smaller
+			// with a fresh budget; replaying here would run inside the same unit.
+			// Any other failure (a rejected optional decision receipt, say) keeps
+			// the per-date replay below, which writes the snapshots and skips only
+			// what cannot be stored, exactly as before chunking.
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w", chunkFrom.Format(isoDate), err)
 		}
 		if err != nil {
@@ -267,8 +271,14 @@ func (s *DB) writeChronicLoadChunk(
 
 	// Phases B-D run atomically. A rollback also discards decision receipts,
 	// so a failed chunk leaves exactly what the per-date replay will rebuild.
+	_, nested := s.pool.(*cacheTransaction)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		if nested {
+			// A failed SAVEPOINT may leave the caller's transaction aborted, so
+			// the bare SQLSTATE must never read as a confirmed rollback.
+			return 0, fmt.Errorf("%w: begin savepoint: %w", errChronicCommitUnknown, err)
+		}
 		return 0, err // nothing was sent
 	}
 	err = func() error {

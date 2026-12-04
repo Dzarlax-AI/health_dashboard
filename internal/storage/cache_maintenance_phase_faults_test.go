@@ -195,7 +195,7 @@ func TestMaintenanceChronicDoesNotFallBackInsideUnit(t *testing.T) {
 		comparePhaseOutputs(t, "chronic after ladder retry", want, phaseOutputs(t, db))
 	})
 
-	t.Run("other errors are fatal and not masked", func(t *testing.T) {
+	t.Run("a failure the per-date replay cannot fix still reaches the runner", func(t *testing.T) {
 		db, cleanup := testDB(t)
 		defer cleanup()
 		seedPhaseChunkFixture(t, db, from, to)
@@ -212,9 +212,7 @@ func TestMaintenanceChronicDoesNotFallBackInsideUnit(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "injected hard failure") {
 			t.Fatalf("expected the chronic failure to reach the runner, got %v", err)
 		}
-		if n := chronicRangeFallbacks.Load() - before; n != 0 {
-			t.Fatalf("chronic replayed per date inside the unit %d times", n)
-		}
+		_ = before // a non-rollback failure replays per date (and fails again there)
 	})
 }
 
@@ -422,6 +420,10 @@ func TestMaintenanceRetryableClassification(t *testing.T) {
 			t.Errorf("%s after a unit deadline (outer COMMIT never attempted) stays retryable", name)
 		}
 	}
+	beginFailed := fmt.Errorf("%w: begin savepoint: %w", errChronicCommitUnknown, deadlock)
+	if maintenanceRetryable(live, live, beginFailed) {
+		t.Error("a failed chronic SAVEPOINT wrapping 40P01 must be fatal")
+	}
 	if !maintenanceRetryable(live, live, fmt.Errorf("chunk: %w", deadlock)) {
 		t.Error("a plain 40P01 is retryable")
 	}
@@ -495,6 +497,13 @@ func assertLadderSpans(t *testing.T, seen []observedUnit) {
 	// end of the interval whose 32-date unit failed: the rest of the 8-date
 	// interval one date at a time, the rest of the 32-date interval in 8-date
 	// units, and only then the normal span again.
+	at := func(i int, want string) observedUnit {
+		t.Helper()
+		if i >= len(seen) {
+			t.Fatalf("attempt %d is missing, want %s; spans seen: %v", i, want, seen)
+		}
+		return seen[i]
+	}
 	idx := 3
 	day := first
 	end8 := seen[1].to
@@ -504,22 +513,22 @@ func assertLadderSpans(t *testing.T, seen []observedUnit) {
 		if day > end8 {
 			break
 		}
-		if idx >= len(seen) || seen[idx].from != day || seen[idx].to != day {
-			t.Fatalf("attempt %d = %v, want the single date %s (all: %v)", idx, seen[idx], day, seen)
+		if u := at(idx, "the single date "+day); u.from != day || u.to != day {
+			t.Fatalf("attempt %d = %v, want the single date %s (all: %v)", idx, u, day, seen)
 		}
 		idx++
 	}
 	for day <= end32 {
 		want, _, _ := maintenanceUnitEndCapped("chronic", day, end32, 8)
-		if idx >= len(seen) || seen[idx].from != day || seen[idx].to != want {
-			t.Fatalf("attempt %d = %v, want %s..%s inside the failed interval (all: %v)", idx, seen[idx], day, want, seen)
+		if u := at(idx, day+".."+want); u.from != day || u.to != want {
+			t.Fatalf("attempt %d = %v, want %s..%s inside the failed interval (all: %v)", idx, u, day, want, seen)
 		}
 		idx++
 		day, _ = addDay(want)
 	}
 	normalEnd, _, _ := maintenanceUnitEnd("chronic", day, "2024-03-31")
-	if idx >= len(seen) || seen[idx].from != day || seen[idx].to != normalEnd || daysBetween(day, normalEnd) < 2 {
-		t.Fatalf("attempt %d = %v, want the normal span %s..%s right after the failed interval", idx, seen[idx], day, normalEnd)
+	if u := at(idx, "the normal span "+day+".."+normalEnd); u.from != day || u.to != normalEnd || daysBetween(day, normalEnd) < 2 {
+		t.Fatalf("attempt %d = %v, want the normal span %s..%s right after the failed interval", idx, u, day, normalEnd)
 	}
 }
 
@@ -910,6 +919,12 @@ func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
 			  WHERE metric='readiness' AND decision_key LIKE 'history/2024-%'
 			    AND ((decision_key >= 'history/2024-02-10' AND decision_key <= 'history/2024-02-20')
 			      OR (decision_key >= 'history/2024-03-01' AND substring(decision_key,length(decision_key)-1)::int % 3 = 0))`,
+			// A malformed publication (non-integer RawScore) and one without
+			// Confidence sit between valid published neighbours.
+			`UPDATE hdbt_decision_results SET result = jsonb_set(result,'{RawScore}','"x"')
+			  WHERE metric='readiness' AND decision_key='history/2024-02-12'`,
+			`UPDATE hdbt_decision_results SET result = result - 'Confidence'
+			  WHERE metric='readiness' AND decision_key='history/2024-03-06'`,
 			`UPDATE daily_scores SET readiness = NULL, score_version = NULL WHERE date >= '2024-01-01'`,
 		} {
 			if _, err := db.pool.Exec(ctx, q); err != nil {
@@ -942,4 +957,46 @@ func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
 		got := arm(phaseConfig{chunk: chunk, derivedRange: true, chronicBatched: true})
 		comparePhaseOutputs(t, fmt.Sprintf("partial publication chunk=%d", chunk), want, got)
 	}
+}
+
+// A rejected optional decision receipt inside a chronic chunk is not a rollback
+// of the unit: the chunk replays per date, writes every snapshot and skips only
+// that receipt, so maintenance completes with the output of a per-date run.
+func TestMaintenanceChronicReceiptFailureCompletes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	arm := func(cfg phaseConfig) (map[string][]string, CacheMaintenanceState) {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedPhaseChunkFixture(t, db, from, to)
+		installFault(t, db, `create or replace function t13_fault() returns trigger language plpgsql as $$ begin
+				if new.metric = 'chip_features' and new.decision_key like '2024-02-12/%' then raise exception 'injected capture failure'; end if;
+				return new;
+			end $$`,
+			`create trigger t13_fault before insert on hdbt_decision_inputs for each row execute function t13_fault()`,
+			`drop trigger if exists t13_fault on hdbt_decision_inputs`, `drop function if exists t13_fault()`)
+		defer cfg.apply()()
+		defer func() {
+			_, _ = db.pool.Exec(context.Background(), `drop trigger if exists t13_fault on hdbt_decision_inputs`)
+			_, _ = db.pool.Exec(context.Background(), `drop function if exists t13_fault()`)
+		}()
+		runFullMaintenance(t, db)
+		st, err := db.LoadCacheMaintenance(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return phaseOutputs(t, db), st
+	}
+	want, _ := arm(legacyPhases)
+	before := chronicRangeFallbacks.Load()
+	got, st := arm(phaseConfig{chunk: 32, derivedRange: true, chronicBatched: true})
+	if st.NextDate != "" {
+		t.Fatalf("cursor did not reach the end: %s %s", st.Phase, st.NextDate)
+	}
+	if chronicRangeFallbacks.Load() == before {
+		t.Fatal("the capture failure did not exercise the per-date replay")
+	}
+	comparePhaseOutputs(t, "chronic receipt failure", want, got)
 }
