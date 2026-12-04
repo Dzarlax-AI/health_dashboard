@@ -14,12 +14,15 @@ with workouts as (
     -- (validated against the IANA catalogue) when that relation exists,
     -- then UTC. The shadow harness has no settings relation and passes
     -- semantic_timezone instead. No zone is hardcoded.
+    {%- if var('semantic_timezone', none) %}
+    select '{{ var("semantic_timezone") }}'::text as name
+    {%- else %}
     {%- set settings_rel = adapter.get_relation(database=target.database, schema=target.schema, identifier='settings') if execute else none %}
     select coalesce(
-        {% if var('semantic_timezone', none) %}'{{ var("semantic_timezone") }}'::text,{% endif %}
         {% if settings_rel is not none %}(select t.name from {{ settings_rel }} s
           join pg_timezone_names t on t.name=s.value where s.key='timezone'),{% endif %}
         'UTC') as name
+    {%- endif %}
 ), windows as (
     select id,kind,start_at,end_at,period,
            case when period='during' then active
