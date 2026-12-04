@@ -507,3 +507,87 @@ func TestRangeWritersPanicRollsBack(t *testing.T) {
 	compareBaselineSnapshots(t, "panic stores nothing", before, baselineSnapshot(t, db))
 	compareSustained(t, "panic stores nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
 }
+
+// analyzeFixtureTables refreshes statistics for the fixture tables only,
+// schema-qualified, instead of the whole database.
+func analyzeFixtureTables(t testing.TB, ctx context.Context, db *DB) {
+	t.Helper()
+	var schema string
+	if err := db.pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"metric_points", "daily_scores", "health_records"} {
+		if _, err := db.pool.Exec(ctx, `ANALYZE `+pgx.Identifier{schema, table}.Sanitize()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// sustainedSleepTx injects a long pg_sleep before the first query of a savepoint,
+// on the context it is handed.
+type sustainedSleepTx struct {
+	pgx.Tx
+	slept *atomic.Bool
+}
+
+func (x *sustainedSleepTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	nested, err := x.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sustainedSleepTx{Tx: nested, slept: x.slept}, nil
+}
+
+func (x *sustainedSleepTx) sleep(ctx context.Context) {
+	if x.slept.CompareAndSwap(false, true) {
+		_, _ = x.Tx.Exec(ctx, `SELECT pg_sleep(30)`)
+	}
+}
+
+func (x *sustainedSleepTx) Query(ctx context.Context, q string, a ...any) (pgx.Rows, error) {
+	x.sleep(ctx)
+	return x.Tx.Query(ctx, q, a...)
+}
+
+func (x *sustainedSleepTx) QueryRow(ctx context.Context, q string, a ...any) pgx.Row {
+	x.sleep(ctx)
+	return x.Tx.QueryRow(ctx, q, a...)
+}
+
+// A savepoint chunk must run on the range context, not the parent unit's longer
+// one: a short range deadline ends a stalled chunk promptly.
+func TestSustainedRangeWriterNestedChunkUsesRangeDeadline(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	parent, cancelParent := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancelParent()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-05"
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+	resetSustainedOutputs(t, db)
+	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+
+	tx, err := db.pool.Begin(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	unit := &DB{pool: &cacheTransaction{Tx: &sustainedSleepTx{Tx: tx, slept: new(atomic.Bool)}, ctx: parent}}
+
+	short, cancelShort := context.WithTimeout(parent, 1500*time.Millisecond)
+	defer cancelShort()
+	start := time.Now()
+	err = unit.upsertSustainedHRLoadRangeContext(short, from, to, loc)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected the stalled chunk to fail")
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("returned after %v, want about the 1.5s range deadline", elapsed)
+	}
+	if parent.Err() != nil {
+		t.Fatal("the parent context must not be affected")
+	}
+	_ = tx.Rollback(context.Background())
+	compareSustained(t, "stalled nested chunk stores nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
+}

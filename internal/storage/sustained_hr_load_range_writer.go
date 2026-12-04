@@ -70,6 +70,11 @@ const sustainedBaselineWindowDays = 30
 // number of statements per chunk. A chunk that is confirmed rolled back is
 // replayed, with everything after it, through the per-date writer. An unknown
 // commit outcome is fatal.
+//
+// Concurrency invariant: callers must hold the tenant cache mutex (cache
+// maintenance and historical repair do). Like the per-date writer it runs under
+// READ COMMITTED with no publication lock, so a concurrent writer of the same
+// daily_scores rows is not supported and could be overwritten by older inputs.
 func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to string, loc *time.Location) error {
 	if loc == nil {
 		loc = time.UTC
@@ -161,7 +166,9 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 	err = func() error {
 		var pool storagePool
 		if ct, ok := tx.(*cacheTransaction); ok {
-			pool = ct
+			// A savepoint inherits the parent unit's context; bind every statement of
+			// the chunk to the range context (the shorter deadline) instead.
+			pool = &cacheTransaction{Tx: ct.Tx, ctx: ctx}
 		} else {
 			pool = &cacheTransaction{Tx: tx, ctx: ctx}
 		}
@@ -238,6 +245,9 @@ func commitKnownRolledBack(err error) bool {
 // replaySustainedDate is the per-date fallback. Outside a caller's transaction
 // every date gets its own transaction (the maintenance boundary), so a
 // personal_baseline receipt can never commit without its date's write.
+//
+// Like the range writer, it requires the caller to hold the tenant cache mutex;
+// a concurrent writer of the same rows is not supported.
 func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Location) error {
 	if ct, nested := s.pool.(*cacheTransaction); nested {
 		// The caller owns the transaction (and its rollback).

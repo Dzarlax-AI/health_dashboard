@@ -368,9 +368,7 @@ func TestSustainedRangeWriterMeasure(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM metric_points`).Scan(&points); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `ANALYZE`); err != nil {
-		t.Fatal(err)
-	}
+	analyzeFixtureTables(t, ctx, db)
 
 	oldC := &baselineStmtCounter{}
 	oldDB := &DB{pool: &baselineCountPool{storagePool: db.pool, c: oldC}}
@@ -581,9 +579,7 @@ func TestSustainedRangeWriterSQLSize(t *testing.T) {
 	// lookback (2022-02-01 + 1023 days = 2024-11-20).
 	seedSustainedParityFixture(t, db, loc, "2022-01-01", "2024-12-31", 10, 5)
 	enableCapture(t, db)
-	if _, err := db.pool.Exec(ctx, `ANALYZE`); err != nil {
-		t.Fatal(err)
-	}
+	analyzeFixtureTables(t, ctx, db)
 	first := time.Date(2022, 2, 1, 0, 0, 0, 0, time.UTC)
 	for _, chunk := range []int{128, 1024} {
 		old := sustainedRangeChunkDates
@@ -591,6 +587,7 @@ func TestSustainedRangeWriterSQLSize(t *testing.T) {
 		resetSustainedOutputs(t, db)
 		to := first.AddDate(0, 0, chunk-1)
 		p := &sustainedSizePool{storagePool: db.pool, max: new(atomic.Int64), total: new(atomic.Int64), stmts: new(atomic.Int64)}
+		chunksBefore, fallbacksBefore := sustainedRangeChunks.Load(), sustainedRangeFallbacks.Load()
 		start := time.Now()
 		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, first.Format(isoDate), to.Format(isoDate), loc); err != nil {
 			t.Fatal(err)
@@ -598,6 +595,12 @@ func TestSustainedRangeWriterSQLSize(t *testing.T) {
 		dates := int(to.Sub(first).Hours()/24) + 1
 		if dates != chunk {
 			t.Fatalf("measured %d dates, want %d", dates, chunk)
+		}
+		if got := sustainedRangeChunks.Load() - chunksBefore; got != 1 {
+			t.Fatalf("committed %d chunks, want exactly 1", got)
+		}
+		if sustainedRangeFallbacks.Load() != fallbacksBefore {
+			t.Fatal("measurement fell back to the per-date writer")
 		}
 		t.Logf("chunk=%d dates=%d: %d statements, largest ~%.1f MB, total ~%.1f MB (%.0f KB/date), %v", chunk, dates,
 			p.stmts.Load(), float64(p.max.Load())/1e6, float64(p.total.Load())/1e6, float64(p.total.Load())/1e3/float64(dates), time.Since(start))

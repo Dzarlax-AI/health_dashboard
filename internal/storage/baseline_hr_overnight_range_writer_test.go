@@ -444,9 +444,7 @@ func TestBaselineRangeWriterMeasure(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM metric_points`).Scan(&points); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.pool.Exec(ctx, `ANALYZE`); err != nil {
-		t.Fatal(err)
-	}
+	analyzeFixtureTables(t, ctx, db)
 
 	// Old path as the runner uses it: one transaction per date.
 	oldC := &baselineStmtCounter{}
