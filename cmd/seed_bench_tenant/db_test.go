@@ -54,6 +54,9 @@ func dsnFor(t testing.TB, admin, db string) string {
 // reserve creates an empty, unmarked database with an EXCLUSIVE CREATE
 // DATABASE and only then registers its teardown, so a name collision can never
 // make a test delete a database it did not create.
+// Test assumption: these tests run against a dedicated disposable cluster where
+// no other client creates or drops health_bench* databases (the oid lookup and
+// the check-then-drop are not atomic across processes).
 func reserve(t *testing.T, admin, name string) {
 	t.Helper()
 	if err := createExclusive(admin, name); err != nil {
@@ -125,7 +128,8 @@ func (o *ownedDB) Bind(t *testing.T) {
 	o.oid, o.bound = oid, true
 }
 
-// dropIfOID force-drops name only if it still has the given oid.
+// dropIfOID force-drops name only if it still has the given oid. Same
+// dedicated-cluster assumption as reserve: lookup and drop are not atomic.
 func dropIfOID(admin, name string, oid uint32) bool {
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, admin)
@@ -714,60 +718,75 @@ func TestMarkerRequiresCreatedOID(t *testing.T) {
 }
 
 // Test teardown must not delete a replacement database with the same name.
+// replaceDB drops name and creates a same-named replacement, returning the
+// replacement's oid captured immediately after its successful creation.
+func replaceDB(t *testing.T, admin, name string) uint32 {
+	t.Helper()
+	ctx := context.Background()
+	a, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close(ctx)
+	if _, err := a.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
+		t.Fatal(err)
+	}
+	var oid uint32
+	if err := a.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&oid); err != nil {
+		t.Fatal(err)
+	}
+	return oid
+}
+
 func TestDropIfOIDSkipsReplacement(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
 	reserve(t, admin, name)
 	ctx := context.Background()
-	a, _ := pgx.Connect(ctx, admin)
-	defer a.Close(ctx)
-	var oid uint32
-	a.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&oid)
-	a.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)")
-	if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil { // replacement instance
+	a, err := pgx.Connect(ctx, admin)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if dropIfOID(admin, name, oid) {
+	defer a.Close(ctx)
+	var orig uint32
+	if err := a.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&orig); err != nil {
+		t.Fatal(err)
+	}
+	repl := replaceDB(t, admin, name)
+	// The replacement belongs to this test: its teardown uses the captured oid only.
+	t.Cleanup(func() { dropIfOID(admin, name, repl) })
+	if dropIfOID(admin, name, orig) {
 		t.Fatal("teardown dropped a replacement database with a different oid")
 	}
 	if !exists(t, admin, name) {
 		t.Fatal("replacement database is gone")
 	}
-	// The replacement was created by this test, so it is dropped explicitly here;
-	// the reserve() teardown (bound to the ORIGINAL oid) must leave it alone.
-	t.Cleanup(func() {
-		var cur uint32
-		c, err := pgx.Connect(context.Background(), admin)
-		if err != nil {
-			return
-		}
-		defer c.Close(context.Background())
-		c.QueryRow(context.Background(), `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&cur)
-		dropIfOID(admin, name, cur)
-	})
 }
 
-// After every cleanup has run, the replacement must still be there: checked by a
-// sub-test pair so the outer teardown order is exercised.
+// After every cleanup of the sub-test has run, the replacement must still exist.
 func TestReserveTeardownSkipsReplacement(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	t.Run("create", func(t *testing.T) {
+	var repl uint32
+	ok := t.Run("create", func(t *testing.T) {
 		reserve(t, admin, name)
-		ctx := context.Background()
-		a, _ := pgx.Connect(ctx, admin)
-		defer a.Close(ctx)
-		a.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)")
-		if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
-			t.Fatal(err)
-		}
-	}) // reserve's teardown runs here, with the original oid
+		repl = replaceDB(t, admin, name)
+	}) // reserve's teardown (original oid) runs here
+	if !ok || repl == 0 {
+		t.Fatal("sub-test failed; replacement never created")
+	}
+	t.Cleanup(func() { dropIfOID(admin, name, repl) })
 	if !exists(t, admin, name) {
 		t.Fatal("reserve teardown deleted a same-named replacement")
 	}
-	var cur uint32
-	c, _ := pgx.Connect(context.Background(), admin)
-	c.QueryRow(context.Background(), `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&cur)
-	c.Close(context.Background())
-	dropIfOID(admin, name, cur)
+}
+
+// Positive routing case: an explicit default target_session_attrs=any is fine.
+func TestClusterConfigAllowsSessionAttrsAny(t *testing.T) {
+	if _, err := newCluster("host=a port=1 user=u dbname=health_bench target_session_attrs=any", ""); err != nil {
+		t.Fatalf("target_session_attrs=any rejected: %v", err)
+	}
 }

@@ -148,10 +148,10 @@ func newCluster(dsn, adminDSN string) (*cluster, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse --dsn: %w", err)
 	}
-	// Exactly one route: multi-host lists and target_session_attrs can send
-	// later connections to a different server.
+	// Exactly one route: multi-host lists and a non-default target_session_attrs
+	// (the default, "any", is allowed) can send later connections to a different server.
 	if unsafeRoute(target) {
-		return nil, errors.New("--dsn must name a single host and must not use target_session_attrs")
+		return nil, errors.New("--dsn must name a single host and must not set target_session_attrs other than any")
 	}
 	admin := target.Copy()
 	admin.Database = "postgres"
@@ -163,7 +163,7 @@ func newCluster(dsn, adminDSN string) (*cluster, error) {
 			return nil, fmt.Errorf("--admin-dsn must name the canonical maintenance database \"postgres\", not %q (the lifecycle lock lives there)", admin.Database)
 		}
 		if unsafeRoute(admin) {
-			return nil, errors.New("--admin-dsn must name a single host and must not use target_session_attrs")
+			return nil, errors.New("--admin-dsn must name a single host and must not set target_session_attrs other than any")
 		}
 		if admin.Host != target.Host || admin.Port != target.Port {
 			return nil, fmt.Errorf("--admin-dsn (%s:%d) and --dsn (%s:%d) must name the same server", admin.Host, admin.Port, target.Host, target.Port)
@@ -229,7 +229,7 @@ func guardedPool(ctx context.Context, dsn string, id identity, schema string, ma
 		return nil, fmt.Errorf("parse pg config: %w", err)
 	}
 	if unsafeRoute(config.ConnConfig) {
-		return nil, errors.New("multi-host DSNs and target_session_attrs are not allowed")
+		return nil, errors.New("multi-host DSNs and target_session_attrs other than any are not allowed")
 	}
 	config.MaxConns = maxConns
 	config.MinConns = 0

@@ -19,7 +19,7 @@ go run ./cmd/seed_bench_tenant --dry-run --xml-out /tmp/export.xml
   credentials preserved) with database `postgres`; an explicit `--admin-dsn` must
   name the same host and port, and server identity (`pg_control_system()`) and the
   database oid are re-proven before anything destructive.
-- `--dsn` must be a single host without `target_session_attrs`; `--admin-dsn` must name
+- `--dsn` must be a single host; `target_session_attrs=any` (the default) is allowed, other values are not; `--admin-dsn` must name
   database `postgres` (the one canonical maintenance database). Every write-capable
   storage pool re-checks server id, database oid and marker on each new connection
   (the registry package only takes a DSN, so its writes are bracketed by checks).
@@ -71,6 +71,10 @@ go run ./cmd/seed_bench_tenant --dry-run --xml-out /tmp/export.xml
   anything the recompute under test builds.
 - `sleep_total` per night is derived (about 27 rows on Watch nights, above the
   18.7 seen in production, where `sleep_core` is the calibrated 18).
+
+Run the tool and its DB tests only against a dedicated disposable cluster where no other
+client creates or drops `health_bench*` databases: oid lookups and check-then-drop are
+not atomic across processes.
 
 Tests: `go test ./cmd/seed_bench_tenant/`; the DB tests also need
 `HEALTH_DB_TESTS=1 READINESS_TEST_DSN=postgres://postgres@127.0.0.1:55434/postgres?sslmode=disable`
