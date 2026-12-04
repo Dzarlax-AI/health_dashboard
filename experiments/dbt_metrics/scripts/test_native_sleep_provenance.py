@@ -8,6 +8,7 @@ data in a temporary schema); it is skipped without that variable.
 import os
 import subprocess
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from jinja2 import Environment, StrictUndefined
@@ -47,6 +48,23 @@ def render(name, refs):
 class ArchiveProvenanceTests(unittest.TestCase):
     def test_verifier_treats_archive_midnight_as_interval(self):
         self.assertEqual(verifier_rows(), EXPECTED)
+
+    def test_matched_night_retains_archive_midnight_interval(self):
+        # A completed 2.5 h night that wakes on 2026-03-10 links to the XML
+        # fragments; the midnight fragment must stay in the session with its
+        # own start, end and stage instead of being consumed as a summary.
+        segments = [(d, s, m, h, o == "apple_health_xml" or (c or "").startswith("apple-health-import"))
+                    for d, s, m, h, o, c in ROWS]
+        data = {"calendar": [("2026-03-10",)],
+                "completed_night_sleep": [("2026-03-10", 2.5, "Watch", None, None, None, "complete", "plausible")],
+                "segment": segments}
+        intervals, _, reasons, _ = prepare_sleep(data, ZONE)
+        self.assertEqual(reasons, {"matched_session": 1})
+        utc = timezone.utc
+        self.assertEqual(
+            [(day, source, start, end, stage) for day, source, start, end, stage, *_ in intervals],
+            [("2026-03-10", "Watch", datetime(2026, 3, 9, 23, 0, tzinfo=utc), datetime(2026, 3, 9, 23, 30, tzinfo=utc), "sleep_core"),
+             ("2026-03-10", "Watch", datetime(2026, 3, 10, 0, 0, tzinfo=utc), datetime(2026, 3, 10, 2, 0, tzinfo=utc), "sleep_core")])
 
     def test_legacy_four_field_segments_unchanged(self):
         data = {"calendar": [], "completed_night_sleep": [],
