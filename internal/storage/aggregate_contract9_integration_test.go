@@ -151,6 +151,33 @@ func TestStepOffsetSpellingsOfOnePhysicalHourCountOnce(t *testing.T) {
 	}
 }
 
+// Distinct observations of one source and grain stored under two offset
+// spellings of the same physical hour are added, not reduced to one spelling.
+// Renderings of a single observation (same source, grain, qty and instant)
+// still count once.
+func TestStepSameSourceSpellingsSumDistinctObservationsOnly(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	archive := contract9Receipt(t, db, "apple-health-import")
+	const day = "2026-03-17"
+	contract9Insert(t, db, []contract9Point{
+		// Both in 09:00-10:00Z: two different samples.
+		{"step_count", day + " 10:10:00 +0100", "Apple Watch", "apple_health_xml", 100, archive},
+		{"step_count", day + " 11:40:00 +0200", "Apple Watch", "apple_health_xml", 200, archive},
+		// 12:30Z rendered twice: one sample.
+		{"step_count", day + " 13:30:00 +0100", "Apple Watch", "apple_health_xml", 70, archive},
+		{"step_count", day + " 14:30:00 +0200", "Apple Watch", "apple_health_xml", 70, archive},
+	})
+	contract9Daily(t, db, day, "steps", "step_count", 370)
+	rows, err := db.MetricDataForContract("step_count", day, day+" 23:59:59", "hour", "SUM", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Date != day+" 10:00" || rows[0].Qty != 300 || rows[1].Date != day+" 13:00" || rows[1].Qty != 70 {
+		t.Fatalf("hour chart %+v, want 10:00=300 and 13:00=70", rows)
+	}
+}
+
 // A clock-change repeat of a wall hour has two instants and still counts twice.
 // Spellings whose labels fall on different dates remain separate (documented
 // residual of contract 9), so every single-date reader agrees with ranged ones.
