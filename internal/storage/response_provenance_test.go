@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"health-receiver/internal/health"
 )
 
@@ -237,9 +238,72 @@ func TestBriefingReadinessProvenanceFinalJSON(t *testing.T) {
 		t.Fatalf("Go-applied cap must report go: %s", got)
 	}
 
-	// Sleep-rollout briefings never set the field, so it is omitted entirely.
-	rollout := &health.BriefingResponse{ReadinessRawScore: 78, ReadinessDisplayScore: 78, ReadinessConfidence: "final"}
-	if got := marshal(rollout); strings.Contains(got, "readiness_provenance") || strings.Contains(got, `"provenance"`) {
-		t.Fatalf("rollout response must omit provenance: %s", got)
+}
+
+// A sleep-rollout briefing must omit readiness_provenance even though the shared
+// builder would report a published readiness projection for the same day.
+func TestRolloutBriefingOmitsReadinessProvenance(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	const date = "2026-03-31"
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_EARLY_OBSERVATIONS_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "")
+	if err := db.EnsureTenantIdentity(ctx, uuid.New(), uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores(date,hrv_avg,rhr_avg,sleep_total)
+		SELECT ($1::date-i)::text,42+i%3,60+i%4,7.5 FROM generate_series(0,29) i`, date); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source) VALUES('step_count',$1,'fixture')`, date+" 07:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(sleepGoProjection{From: date, Through: date, Sources: []string{"watch", "ring"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSettings(map[string]string{SleepRolloutModeSetting: "prepare", SleepGoProjectionSetting: string(raw), SettingDecisionCapture: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, "update hdbt_state set shadow_enabled=true"); err != nil {
+		t.Fatal(err)
+	}
+	plain := &DB{pool: db.pool}
+	rollout := &DB{pool: db.pool, sleepRolloutTenant: true}
+
+	// The first build journals the readiness inputs; matching receipts then publish them.
+	if _, err := plain.GetHealthBriefing("en"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, "insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSettings(map[string]string{SettingDecisionResultReads: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	published, err := plain.GetHealthBriefing("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if published.ReadinessProvenance != ProvenanceDBT {
+		t.Fatalf("fixture must publish the shared readiness projection, got %q", published.ReadinessProvenance)
+	}
+
+	response, handled, err := rollout.sleepRolloutBriefing("en", false)
+	if err != nil || !handled || response == nil {
+		t.Fatalf("rollout did not handle the briefing: handled=%v err=%v", handled, err)
+	}
+	if response.ReadinessScore == 0 {
+		t.Fatal("rollout briefing has no readiness score")
+	}
+	body, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), `"readiness_provenance"`) {
+		t.Fatalf("rollout briefing must omit readiness_provenance: %s", body)
 	}
 }

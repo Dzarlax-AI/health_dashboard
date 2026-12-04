@@ -62,6 +62,11 @@ func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.Briefin
 		response, err = unit.getHealthBriefing(lang, rolloutCurrentEnergy(date, bank), overlay)
 		return err
 	})
+	if handled && response != nil {
+		// The rollout serves readiness from its own sleep path, so the published
+		// projection's origin does not describe this response.
+		response.ReadinessProvenance = ""
+	}
 	return response, handled, err
 }
 
