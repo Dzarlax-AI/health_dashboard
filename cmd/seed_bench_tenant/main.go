@@ -150,7 +150,7 @@ func newCluster(dsn, adminDSN string) (*cluster, error) {
 	}
 	// Exactly one route: multi-host lists and target_session_attrs can send
 	// later connections to a different server.
-	if multiRoute(target) || strings.Contains(strings.ToLower(dsn), "target_session_attrs") || os.Getenv("PGTARGETSESSIONATTRS") != "" {
+	if unsafeRoute(target) {
 		return nil, errors.New("--dsn must name a single host and must not use target_session_attrs")
 	}
 	admin := target.Copy()
@@ -162,7 +162,7 @@ func newCluster(dsn, adminDSN string) (*cluster, error) {
 		if admin.Database != "postgres" {
 			return nil, fmt.Errorf("--admin-dsn must name the canonical maintenance database \"postgres\", not %q (the lifecycle lock lives there)", admin.Database)
 		}
-		if multiRoute(admin) || strings.Contains(strings.ToLower(adminDSN), "target_session_attrs") {
+		if unsafeRoute(admin) {
 			return nil, errors.New("--admin-dsn must name a single host and must not use target_session_attrs")
 		}
 		if admin.Host != target.Host || admin.Port != target.Port {
@@ -187,6 +187,14 @@ func multiRoute(c *pgx.ConnConfig) bool {
 		}
 	}
 	return false
+}
+
+// unsafeRoute inspects the PARSED config (so service files, PGSERVICE and the
+// PG* environment count, and passwords containing option names do not):
+// several hosts, or a target_session_attrs other than the default (pgconn
+// installs a ValidateConnect hook only then).
+func unsafeRoute(c *pgx.ConnConfig) bool {
+	return multiRoute(c) || c.ValidateConnect != nil
 }
 
 // identity is the verified fixture: server, database oid and name.
@@ -220,8 +228,8 @@ func guardedPool(ctx context.Context, dsn string, id identity, schema string, ma
 	if err != nil {
 		return nil, fmt.Errorf("parse pg config: %w", err)
 	}
-	if multiRoute(config.ConnConfig) {
-		return nil, errors.New("multi-host DSNs are not allowed")
+	if unsafeRoute(config.ConnConfig) {
+		return nil, errors.New("multi-host DSNs and target_session_attrs are not allowed")
 	}
 	config.MaxConns = maxConns
 	config.MinConns = 0

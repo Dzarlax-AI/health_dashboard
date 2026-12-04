@@ -59,7 +59,19 @@ func reserve(t *testing.T, admin, name string) {
 	if err := createExclusive(admin, name); err != nil {
 		t.Fatalf("could not exclusively create %s (left untouched): %v", name, err)
 	}
-	t.Cleanup(func() { dropOwned(admin, name) })
+	ctx := context.Background()
+	a, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oid uint32
+	err = a.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&oid)
+	a.Close(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Teardown drops only the instance created here, never a same-named replacement.
+	t.Cleanup(func() { dropIfOID(admin, name, oid) })
 }
 
 func createExclusive(admin, name string) error {
@@ -127,15 +139,6 @@ func dropIfOID(admin, name string, oid uint32) bool {
 	}
 	_, err = c.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
 	return err == nil
-}
-
-func dropOwned(admin, name string) {
-	c, err := pgx.Connect(context.Background(), admin)
-	if err != nil {
-		return
-	}
-	defer c.Close(context.Background())
-	c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
 }
 
 func exists(t *testing.T, admin, name string) bool {
@@ -587,7 +590,7 @@ func TestClusterConfigRejectsUnsafeRoutes(t *testing.T) {
 	for name, tc := range map[string]struct{ dsn, admin string }{
 		"multi-host":            {"postgres://u@a:1,b:1/health_bench", ""},
 		"target_session_attrs":  {"postgres://u@a:1/health_bench?target_session_attrs=primary", ""},
-		"keyword attrs":         {"host=a port=1 user=u dbname=health_bench target_session_attrs=any", ""},
+		"keyword attrs":         {"host=a port=1 user=u dbname=health_bench target_session_attrs=read-write", ""},
 		"admin in other db":     {"postgres://u@a:1/health_bench", "postgres://u@a:1/template1"},
 		"admin multi-host":      {"postgres://u@a:1/health_bench", "postgres://u@a:1,b:1/postgres"},
 		"admin on other server": {"postgres://u@a:1/health_bench", "postgres://u@b:1/postgres"},
@@ -598,6 +601,35 @@ func TestClusterConfigRejectsUnsafeRoutes(t *testing.T) {
 	}
 	if _, err := newCluster("postgres://u@a:1/health_bench", "postgres://u@a:1/postgres"); err != nil {
 		t.Errorf("canonical admin dsn rejected: %v", err)
+	}
+	// A password that merely contains the option name is not a routing setting.
+	if _, err := newCluster("host=a port=1 user=u password='target_session_attrs=primary' dbname=health_bench", ""); err != nil {
+		t.Errorf("password containing the option name rejected: %v", err)
+	}
+	// Environment-provided routing counts too.
+	t.Setenv("PGTARGETSESSIONATTRS", "read-write")
+	if _, err := newCluster("postgres://u@a:1/health_bench", ""); err == nil {
+		t.Error("PGTARGETSESSIONATTRS accepted")
+	}
+}
+
+func TestClusterConfigRejectsServiceFileRoutes(t *testing.T) {
+	dir := t.TempDir()
+	svc := filepath.Join(dir, "pg_service.conf")
+	conf := "[multi]\nhost=a.example,b.example\nport=5432,5432\ndbname=health_bench\nuser=u\n" +
+		"[attrs]\nhost=a.example\nport=5432\ndbname=health_bench\nuser=u\ntarget_session_attrs=read-write\n" +
+		"[ok]\nhost=a.example\nport=5432\ndbname=health_bench\nuser=u\n"
+	if err := os.WriteFile(svc, []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PGSERVICEFILE", svc)
+	for _, name := range []string{"multi", "attrs"} {
+		if _, err := newCluster("service="+name, ""); err == nil {
+			t.Errorf("service profile %q with unsafe routing accepted", name)
+		}
+	}
+	if _, err := newCluster("service=ok", ""); err != nil {
+		t.Errorf("safe service profile rejected: %v", err)
 	}
 }
 
@@ -701,4 +733,41 @@ func TestDropIfOIDSkipsReplacement(t *testing.T) {
 	if !exists(t, admin, name) {
 		t.Fatal("replacement database is gone")
 	}
+	// The replacement was created by this test, so it is dropped explicitly here;
+	// the reserve() teardown (bound to the ORIGINAL oid) must leave it alone.
+	t.Cleanup(func() {
+		var cur uint32
+		c, err := pgx.Connect(context.Background(), admin)
+		if err != nil {
+			return
+		}
+		defer c.Close(context.Background())
+		c.QueryRow(context.Background(), `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&cur)
+		dropIfOID(admin, name, cur)
+	})
+}
+
+// After every cleanup has run, the replacement must still be there: checked by a
+// sub-test pair so the outer teardown order is exercised.
+func TestReserveTeardownSkipsReplacement(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	t.Run("create", func(t *testing.T) {
+		reserve(t, admin, name)
+		ctx := context.Background()
+		a, _ := pgx.Connect(ctx, admin)
+		defer a.Close(ctx)
+		a.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)")
+		if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
+			t.Fatal(err)
+		}
+	}) // reserve's teardown runs here, with the original oid
+	if !exists(t, admin, name) {
+		t.Fatal("reserve teardown deleted a same-named replacement")
+	}
+	var cur uint32
+	c, _ := pgx.Connect(context.Background(), admin)
+	c.QueryRow(context.Background(), `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&cur)
+	c.Close(context.Background())
+	dropIfOID(admin, name, cur)
 }
