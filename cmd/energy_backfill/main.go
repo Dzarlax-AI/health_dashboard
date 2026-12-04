@@ -29,8 +29,8 @@
 //                      before flipping settings.energy.stress_drain_enabled.
 //
 // The cmd is idempotent: re-running with the same range overwrites
-// previously-backfilled rows. Live intraday snapshots live in
-// different 5-min buckets and are never touched.
+// previously-backfilled rows. Observed snapshots, including one that
+// already occupies a 23:55 EOD bucket, are never replaced.
 //
 // The iteration loop, validation, and write logic all live in
 // `internal/storage.(*DB).BackfillEnergyRange` so the per-user

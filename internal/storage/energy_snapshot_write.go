@@ -9,6 +9,17 @@ import (
 
 const energySnapshotStaleFlag = "energy_stale"
 
+// energySnapshotProvenanceGuard is the provenance rule for every replacing
+// energy_snapshots write. A row without the `backfilled` flag is an observed
+// snapshot: immutable evidence of what was known at that time. Synthetic
+// (`backfilled`) writes may replace only synthetic rows, so a historical
+// backfill colliding with an observed bucket (e.g. 23:55) leaves it intact.
+// Observed writes keep last-write-wins within their bucket (live intraday
+// refreshes) and may supersede a synthetic estimate. Startup maintenance
+// (writeHistoricalEnergyBucket) applies the same rule to its synthetic rows.
+const energySnapshotProvenanceGuard = `WHERE 'backfilled' = ANY(energy_snapshots.flags)
+			OR NOT ('backfilled' = ANY(EXCLUDED.flags))`
+
 // UpsertEnergySnapshot writes one EnergyBank v2 snapshot row keyed by
 // the 5-minute ts_bucket. Multiple ingests landing in the same bucket
 // upsert into the same row, last-write-wins; the caller is expected to
@@ -27,8 +38,8 @@ func (s *DB) UpsertEnergySnapshot(ctx context.Context, tz string, res BankResult
 // UpsertEnergySnapshotAt is the bucket-parameterised core of
 // UpsertEnergySnapshot. Live ingest passes time.Now(); cmd/energy_backfill
 // passes an explicit EOD timestamp per historical date so retrospective
-// rows land in dedicated 23:55-local buckets and never collide with live
-// intraday snapshots.
+// rows land in dedicated 23:55-local buckets. A backfilled result never
+// replaces an observed row in that bucket (see energySnapshotProvenanceGuard).
 func (s *DB) UpsertEnergySnapshotAt(ctx context.Context, tz string, ts time.Time, res BankResult) error {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -75,7 +86,8 @@ func (s *DB) writeEnergySnapshotAt(ctx context.Context, loc *time.Location, ts t
 			formula_version = EXCLUDED.formula_version,
 			components      = EXCLUDED.components,
 			flags           = EXCLUDED.flags,
-			computed_at     = NOW()`
+			computed_at     = NOW()
+		` + energySnapshotProvenanceGuard
 	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO energy_snapshots (
