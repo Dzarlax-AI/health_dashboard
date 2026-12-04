@@ -264,6 +264,13 @@ func (s *ImportSession) touchLease(ctx context.Context) error {
 }
 
 func (s *ImportSession) Commit() (ImportCounters, error) {
+	// Resolve offset renderings of already stored instants before the promote
+	// transaction, outside cacheMu and its five-minute budget.
+	if err := s.resolveEquivalentRenderings(); err != nil {
+		s.markFailedAndCleanup(err.Error())
+		return s.counters, err
+	}
+
 	s.db.cacheMu.Lock()
 	defer s.db.cacheMu.Unlock()
 
@@ -360,6 +367,42 @@ func importCoverageDates(ctx context.Context, tx pgx.Tx, runID int64) ([]string,
 		return nil, fmt.Errorf("iterate import coverage dates: %w", err)
 	}
 	return dates, nil
+}
+
+// equivalentRenderingTimeout bounds the staged rendering resolution. It is
+// linear in staged keys (one instant index probe and at most one staging row
+// update per key); a full re-export of a multi-million-row history needs
+// minutes, so it has its own budget instead of sharing the promote one.
+const equivalentRenderingTimeout = 30 * time.Minute
+
+// resolveEquivalentRenderings rewrites staged keys that repeat a stored
+// observation under another nonzero offset to the stored text, in its own
+// transaction before promotion. It reads metric_points without cacheMu, so
+// live ingest is not blocked while it runs. A row that lands between this
+// pass and the promote transaction is not merged; that can only leave one
+// duplicate rendering, the pre-v26 behavior, never misdate a point: a
+// rewritten key keeps the instant of its staged rendering. If a newer live
+// update changes the resolved row meanwhile, the promote keeps the usual
+// snapshot precedence, so that newer value wins over the staged observation.
+func (s *ImportSession) resolveEquivalentRenderings() error {
+	ctx, cancel := context.WithTimeout(context.Background(), equivalentRenderingTimeout)
+	defer cancel()
+	tx, err := s.db.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin equivalent rendering resolution: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var leaseOwned bool
+	if err := tx.QueryRow(ctx, `SELECT true FROM import_runs WHERE id=$1 AND status='running' AND lease_token=$2 FOR UPDATE`, s.runID, s.leaseToken).Scan(&leaseOwned); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = errors.New("active import lease is no longer owned")
+		}
+		return err
+	}
+	if err := canonicalizeStagedEquivalentDates(ctx, tx, s.runID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *ImportSession) failCommit(tx pgx.Tx, cause error) (ImportCounters, error) {
@@ -472,6 +515,9 @@ func (s *ImportSession) promotePoints(ctx context.Context, tx pgx.Tx) (dailyPoin
 		  AND COALESCE(mp.source, '') = c.source
 		  AND SUBSTRING(mp.date, 1, 10) = c.local_date
 		  AND COALESCE(mp.source_snapshot_at, mp.received_at) <= $2
+		  -- An archive row this run just wrote may sit under a resolved stored
+		  -- rendering rather than the staged wire date; it is part of the export.
+		  AND (mp.import_run_id IS DISTINCT FROM $1 OR NOT starts_with(mp.metric_name, $5))
 		  AND NOT EXISTS (
 		      SELECT 1
 		        FROM import_stage_points st
@@ -595,15 +641,42 @@ func (s *ImportSession) positiveStepChangesBeforeImport(ctx context.Context, tx 
 // Core SUM metrics retain their original key for the existing v1 caches.
 // Only hour-aligned archive samples can collide with the live v2 wire key.
 func (s *ImportSession) preserveArchiveHourBoundarySamples(ctx context.Context, tx pgx.Tx) ([]byte, error) {
-	const incoming = `
-		WITH incoming AS (
-			SELECT DISTINCT ON (metric_name, date, source) metric_name, date, source, units, qty
+	// The archive key keeps an existing rendering of the same instant, like
+	// the wire key resolved by canonicalizeStagedEquivalentDates. Two staged
+	// keys can resolve to one archive rendering; the last staged one wins, so
+	// the upsert never affects one row twice.
+	//
+	// The hour-boundary filter reads the staged wire date after that
+	// canonicalization on purpose: the archive copy exists because the base
+	// row is written under that text, which is what a live v2 hour key can
+	// collide with. Every DST transition shifts whole hours except Lord Howe
+	// (30 min), so the alignment of both renderings almost always agrees.
+	incoming := `
+		WITH staged AS MATERIALIZED (
+			SELECT DISTINCT ON (metric_name, date, source) metric_name, date, source, units, qty, staged_seq
 			FROM import_stage_points
 			WHERE import_run_id=$3 AND metric_name=ANY($5::text[]) AND SUBSTRING(date,15,5)='00:00'
 			ORDER BY metric_name,date,source,staged_seq DESC
+		), keyed AS MATERIALIZED (
+			SELECT $6||s.metric_name AS metric_name, s.date, s.source, s.units, s.qty,
+			       'archive_sample'::text AS grain, ` + metricInstantSQL("s.date") + ` AS instant
+			FROM staged s WHERE substring(s.date,22,4)<>'0000'
+		), resolved AS MATERIALIZED (
+			SELECT k.metric_name, k.date, k.source, m.stored FROM keyed k ` + equivalentStoredLateralSQL("k") + `
+			WHERE k.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
+			  -- A staged sample already under the stored text with another value
+			  -- keeps both observations apart.
+			  AND NOT EXISTS (SELECT FROM staged x WHERE $6||x.metric_name=k.metric_name AND x.date=m.stored
+			      AND COALESCE(x.source,'')=COALESCE(k.source,'')
+			      AND (x.qty::real IS DISTINCT FROM k.qty::real OR x.units IS DISTINCT FROM k.units))
+		), incoming AS (
+			SELECT DISTINCT ON (s.metric_name, COALESCE(r.stored, s.date), s.source)
+			       s.metric_name, s.date, s.source, s.units, s.qty, COALESCE(r.stored, s.date) AS archive_date
+			FROM staged s LEFT JOIN resolved r ON r.metric_name=$6||s.metric_name AND r.date=s.date AND r.source=s.source
+			ORDER BY s.metric_name, COALESCE(r.stored, s.date), s.source, s.staged_seq DESC
 		)`
 	const upsert = `INSERT INTO metric_points (health_record_id,metric_name,date,source,units,qty,origin,import_run_id,source_snapshot_at)
-		SELECT $1,$6||metric_name,date,source,units,qty,$2,$3,$4 FROM incoming
+		SELECT $1,$6||metric_name,archive_date,source,units,qty,$2,$3,$4 FROM incoming
 		ON CONFLICT(metric_name,date,source) DO UPDATE SET
 		    health_record_id=excluded.health_record_id, units=excluded.units, qty=excluded.qty,
 		    import_run_id=excluded.import_run_id, source_snapshot_at=excluded.source_snapshot_at
@@ -614,7 +687,7 @@ func (s *ImportSession) preserveArchiveHourBoundarySamples(ctx context.Context, 
 	if s.mayInvalidatePoint {
 		err = tx.QueryRow(ctx, incoming+`, invalidated AS MATERIALIZED (
 			SELECT p.id,substring(p.date,1,16) AS minute,p.source
-			FROM incoming i JOIN metric_points p ON p.metric_name=$6||i.metric_name AND p.date=i.date AND p.source=i.source
+			FROM incoming i JOIN metric_points p ON p.metric_name=$6||i.metric_name AND p.date=i.archive_date AND p.source=i.source
 			WHERE i.metric_name='step_count' AND i.qty<=0 AND p.qty>0 AND p.quality='ok'
 		), upserted AS (`+upsert+` RETURNING id)
 		SELECT jsonb_agg(DISTINCT jsonb_build_array(minute,coalesce(source,'')))

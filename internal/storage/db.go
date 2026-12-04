@@ -499,13 +499,15 @@ func (s *DB) SetHealthRecordProcessing(id int64, status string, processingErr er
 // For sleep midnight summaries: allow upward corrections up to +30%,
 // but block larger jumps that indicate Health Auto Export accumulation bug.
 func (s *DB) InsertPoints(recordID int64, points []MetricPoint) error {
-	_, err := s.insertPointsWithCacheDates(recordID, points)
+	_, _, err := s.insertPointsWithCacheDates(recordID, points)
 	return err
 }
 
-func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([]string, error) {
+// insertPointsWithCacheDates returns the points as written, after equivalent
+// renderings were rewritten to their stored text, and the affected cache dates.
+func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([]MetricPoint, []string, error) {
 	if len(points) == 0 {
-		return nil, nil
+		return points, nil, nil
 	}
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
@@ -513,25 +515,31 @@ func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer tx.Rollback(ctx)
 	state, err := lockCacheMaintenanceRow(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if points, err = canonicalizeEquivalentPointDates(ctx, tx, recordID, points); err != nil {
+		return nil, nil, err
 	}
 	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, points, s.pointOrdering())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dates := uniqueStepDates(append(cacheDatesFromPoints(points), aliases...))
 	if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dates, repairs.hrvDates, repairs.withdrawals...); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dates, tx.Commit(ctx)
+	if err = tx.Commit(ctx); err != nil {
+		return nil, nil, err
+	}
+	return points, dates, nil
 }
 
 type ingestPointOrdering int
@@ -549,6 +557,10 @@ func (s *DB) pointOrdering() ingestPointOrdering {
 	}
 	return ordinaryPointOrdering
 }
+
+// archivedSampleDateSQL keeps an archive sample under an existing rendering of
+// the same instant instead of creating a second archive row.
+var archivedSampleDateSQL = `COALESCE(` + equivalentStoredDateSQL("$8", "mp.source", "mp.date", "mp.units", "mp.qty", "'archive_sample'") + `,mp.date)`
 
 // Three guards on the sleep_% UPDATE branch — all protect the cached
 // per-night aggregate from being clobbered by garbage records that share
@@ -583,10 +595,10 @@ func (s *DB) pointOrdering() ingestPointOrdering {
 //     latter UPSERT replaced 8.14h with 1.08h. Real total swings
 //     exceed 50% vanishingly rarely — when they do, the next sync run
 //     converges naturally.
-const upsertMetricPointSQL = `WITH archived AS (
+var upsertMetricPointSQL = `WITH archived AS (
 		INSERT INTO metric_points
 		    (health_record_id,metric_name,units,date,qty,source,origin,import_run_id,source_snapshot_at,quality,received_at)
-		SELECT mp.health_record_id,$8,mp.units,mp.date,mp.qty,mp.source,'apple_health_xml',mp.import_run_id,
+		SELECT mp.health_record_id,$8,mp.units,` + archivedSampleDateSQL + `,mp.qty,mp.source,'apple_health_xml',mp.import_run_id,
 		       mp.source_snapshot_at,mp.quality,mp.received_at
 		FROM metric_points mp
 		WHERE $8<>'' AND mp.metric_name=$2 AND mp.date=$4 AND mp.source=$6

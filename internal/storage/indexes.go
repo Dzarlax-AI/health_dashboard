@@ -36,6 +36,11 @@ func deploymentIndexMigrations() []indexMigration {
 		// the duration of the build. The fleet migration runs with the service
 		// stopped, while tenant provisioning runs before activation.
 		{"idx_health_records_completed_processed_at", `CREATE INDEX IF NOT EXISTS idx_health_records_completed_processed_at ON health_records (processed_at DESC) WHERE processing_status = 'complete' AND processed_at IS NOT NULL`},
+		// Contract v26: rendering-independent observation lookup used by live
+		// ingest and XML promotion (see metric_instant.go). A regular build over
+		// the multi-million-row metric_points blocks writes, so it is a
+		// deployment index built only while the tenant is offline.
+		metricInstantIndexMigration(),
 	}
 }
 

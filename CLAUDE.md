@@ -260,6 +260,7 @@ struct fields; the writers wrap them in `json.RawMessage` internally.
 - `idx_points_metric_date` — `(metric_name, SUBSTRING(date, 1, 10))`
 - `idx_points_date` — `(SUBSTRING(date, 1, 10))` — also serves MAX(day) via a backward scan
 - Contract v25 drops the legacy duplicates `idx_mp_name_day`, `idx_mp_day` and `idx_metric_points_name_date` through `MigrateSchemaContractContext`; the unique key `(metric_name, date, source)` serves `(metric_name, date)` lookups
+- `idx_points_metric_instant` (contract v26, deployment index) — `(metric_name, <immutable UTC instant of date>)`; built only by `MigrateSchemaContractContext`. Serves the write-time observation identity in `metric_instant.go`: a live or XML point that repeats a stored observation (same metric key, source, contract 6 grain, units, REAL qty and instant) under another **nonzero** offset rendering is rewritten to the stored text, then follows the unchanged exact-key precedence. UTC (`+0000`) renderings keep contract 6 read-time aliasing; a different qty or grain stays a separate row. Lookups are set-based (one LATERAL index probe per key, receipts by primary key); XML imports resolve in their own transaction before the promote transaction and keep the export-rendered `local_date` for coverage
 - `idx_mp_name_units` — partial index for units lookup
 - `idx_hm_name_day` — `(metric_name, SUBSTRING(hour, 1, 10))`
 - `idx_hm_day_desc` — `(SUBSTRING(hour, 1, 10) DESC)`
