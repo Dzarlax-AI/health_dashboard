@@ -618,12 +618,43 @@ sys.exit(3)  # the leader fails and exits while its child lives on
         popen.assert_not_called()
 
     def test_stop_before_launch_starts_no_process(self):
-        worker.request_stop()
+        # The stop lands after build()'s first STOP check, while it prepares the launch:
+        # only the guard right before Popen can catch it.
         self.addCleanup(worker.STOP.clear)
-        with mock.patch.object(worker.subprocess, "Popen") as popen, self.assertRaises(worker.WorkerError) as raised:
+
+        def children_before():
+            worker.request_stop()
+            return frozenset()
+
+        with mock.patch.object(worker.OwnedTree, "children_before", side_effect=children_before) as hook, \
+                mock.patch.object(worker.subprocess, "Popen") as popen, \
+                self.assertRaises(worker.WorkerError) as raised:
             self.build()
+        hook.assert_called_once()
         self.assertEqual(str(raised.exception), "build_interrupted")
         popen.assert_not_called()
+
+    def test_status_write_after_an_expired_stop_deadline_is_skipped(self):
+        clock = [1000.0]
+        worker.stop_requested_at = 1000.0 - 46  # SIGTERM 46 s ago: the 45 s deadline has passed
+        with mock.patch.object(worker.time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertEqual(worker.stop_budget(45.0), 0.0)
+            for raise_it in (
+                lambda: worker.finish_tree(FakeTree(finish=OSError()), keep_leader=False),
+                lambda: worker.clear_unverified((8.0, 4.0), worker.stop_budget(45.0)),
+            ):
+                worker.unverified = (FakeTree(stop=False), None, None)  # drain-only retry fails
+                with self.assertRaises(worker.WorkerError) as raised:
+                    raise_it()
+                self.assertLessEqual(raised.exception.deadline, 1000.0 - 1)
+                with mock.patch.object(worker, "bounded") as bounded:
+                    self.assertFalse(worker.write_status_by({}, "s", raised.exception.deadline, worker.SURVIVED))
+                bounded.assert_not_called()
+            # Before any stop, the same failure keeps its normal status window.
+            worker.stop_requested_at = None
+            with self.assertRaises(worker.WorkerError) as raised:
+                worker.finish_tree(FakeTree(finish=OSError()), keep_leader=False)
+            self.assertEqual(raised.exception.deadline, 1000.0 + worker.STATUS_RESERVE)
 
     def test_cleanup_after_a_stop_gets_only_the_rest_of_the_deadline(self):
         self.assertEqual(worker.stop_budget(45.0), 45.0)

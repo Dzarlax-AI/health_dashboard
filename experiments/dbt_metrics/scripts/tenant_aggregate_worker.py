@@ -478,9 +478,27 @@ def cleanup(tree, config, application, graces, budget):
             unverified = None
 
 
+def signal_deadline():
+    """The absolute shutdown deadline once a stop was requested, else None."""
+    if stop_requested_at is None:
+        return None
+    try:
+        budget = shutdown_deadline_seconds()
+    except WorkerError:
+        budget = SHUTDOWN_DEADLINE_MAX
+    return stop_requested_at + budget
+
+
+def status_deadline(deadline):
+    """A status-write deadline never extends past the shutdown deadline of a stop;
+    once that has passed, the write is skipped."""
+    limit = signal_deadline()
+    return deadline if limit is None else min(deadline, limit)
+
+
 def survived(deadline, detail):
     error = WorkerError(SURVIVED)
-    error.deadline, error.detail = deadline, detail
+    error.deadline, error.detail = status_deadline(deadline), detail
     return error
 
 
@@ -1257,7 +1275,8 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             # neither a silent peer nor the control connection can hold the worker past it.
             print(json.dumps({"event": SURVIVED, **getattr(error, "detail", {})}), flush=True)
             if authorized:
-                write_status_by(config, schema, getattr(error, "deadline", time.monotonic() + STATUS_RESERVE),
+                write_status_by(config, schema,
+                                status_deadline(getattr(error, "deadline", time.monotonic() + STATUS_RESERVE)),
                                 SURVIVED)
             raise
         if authorized and not STOP.is_set() and not conn.closed:
