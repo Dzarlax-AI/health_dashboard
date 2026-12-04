@@ -530,8 +530,30 @@ func backfillEnergy(ctx context.Context, db *storage.DB, tz, from, to string) er
 // syncDailyEnergySnapshots copies each date's end-of-day Energy value (the
 // 23:55 local bucket) into daily_scores. The bucket is selected by time, not
 // provenance: an observed EOD row legitimately wins over a backfilled one, and
-// midday snapshots of the same date must never be picked.
+// midday snapshots of the same date must never be picked. Bucket instants come
+// from the same Go helper the historical writer uses, so DST-repeated hours
+// resolve identically. Stale snapshots (energy_stale) carry no usable bank and
+// are never projected, mirroring the briefing's suppression.
 func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, tz, from, to string) error {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return fmt.Errorf("load tz %q: %w", tz, err)
+	}
+	var dates []string
+	var buckets []time.Time
+	for d := from; d <= to; {
+		ts, err := storage.HistoricalEnergyBucket(d, loc)
+		if err != nil {
+			return fmt.Errorf("energy bucket %s: %w", d, err)
+		}
+		dates = append(dates, d)
+		buckets = append(buckets, ts)
+		t, err := time.Parse(isoDate, d)
+		if err != nil {
+			return err
+		}
+		d = t.AddDate(0, 0, 1).Format(isoDate)
+	}
 	tag, err := pool.Exec(ctx, `
 		UPDATE daily_scores ds
 		SET
@@ -545,9 +567,10 @@ func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, tz, from,
 			END,
 			computed_at = NOW()::TEXT
 		FROM energy_snapshots es
+		JOIN unnest($1::text[], $2::timestamptz[]) AS b(date, ts_bucket)
+		  ON b.date = es.date AND b.ts_bucket = es.ts_bucket
 		WHERE ds.date = es.date
-		  AND ds.date BETWEEN $1 AND $2
-		  AND es.ts_bucket = ((es.date || ' 23:55')::timestamp AT TIME ZONE $3)`, from, to, tz)
+		  AND ('energy_stale' = ANY(es.flags)) IS NOT TRUE`, dates, buckets)
 	if err != nil {
 		return fmt.Errorf("sync daily energy snapshots: %w", err)
 	}
