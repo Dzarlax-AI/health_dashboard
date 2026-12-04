@@ -25,6 +25,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v3"
 SCHEMA_VERSION = 27
 SCHEMA_CHECKSUM = "f5d9afb8f1bceba7acbe4884888a8b8011365a0c2f2e216e8eb61061444785cd"
+RUN_APPLICATION = "hdbt-run-"
 JOURNAL = "_cache_maintenance_v1"
 POINTS = "metric_name,date,source,qty,quality,health_record_id,origin,units,id,received_at,source_snapshot_at"
 DAILY = (
@@ -55,6 +56,130 @@ def cancel_on_shutdown(read_fd):
 
 class WorkerError(Exception):
     """Safe, fixed diagnostic category for a failed poll."""
+
+
+def setting(name, default, pattern):
+    value = os.getenv(name, default)
+    if not re.fullmatch(pattern, value):
+        raise WorkerError("configuration")
+    return value
+
+
+def dbt_session_options(schema, application):
+    # dbt-postgres passes its own `options` (the search_path) to libpq, and
+    # libpq then ignores PGOPTIONS. The profile therefore leaves search_path and
+    # application_name empty and every dbt session gets them, plus the timeouts,
+    # through PGOPTIONS. The names are fixed or validated, so none contain spaces.
+    statement = setting("HEALTH_DBT_STATEMENT_TIMEOUT", "20min", r"[1-9][0-9]{0,8}(ms|s|min)")
+    lock = setting("HEALTH_DBT_LOCK_TIMEOUT", "30s", r"[1-9][0-9]{0,8}(ms|s|min)")
+    return (
+        f"-c search_path={schema},pg_catalog -c statement_timeout={statement} "
+        f"-c lock_timeout={lock} -c application_name={application}"
+    )
+
+
+def grace_seconds(name, default):
+    return float(setting(name, default, r"[0-9]{1,3}(\.[0-9])?"))
+
+
+def stop_process(proc):
+    """Escalate SIGINT (dbt cancels its queries) -> SIGTERM -> SIGKILL on its group."""
+    graces = (
+        (signal.SIGINT, grace_seconds("HEALTH_DBT_SIGINT_GRACE_SECONDS", "8")),
+        (signal.SIGTERM, grace_seconds("HEALTH_DBT_SIGTERM_GRACE_SECONDS", "4")),
+    )
+    for sig, grace in graces:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, sig)
+        try:
+            proc.wait(timeout=grace)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+BACKENDS = """from pg_stat_activity where application_name=%s and datname=current_database()
+    and usename=current_user and pid<>pg_backend_pid()"""
+
+
+def reap_backends(config, application, patience=5.0):
+    """Cancel, then terminate, this run's backends. Return how many remain (None if unknown)."""
+    try:
+        conn = psycopg2.connect(
+            **config,
+            connect_timeout=5,
+            application_name="health-dbt-reaper",
+            options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=10s",
+        )
+    except psycopg2.Error:
+        return None
+    try:
+        conn.autocommit = True
+        deadline = time.monotonic() + patience
+        action = "pg_cancel_backend"
+        with conn.cursor() as cur:
+            while True:
+                cur.execute(f"select pid, {action}(pid) {BACKENDS}", (application,))
+                if not cur.fetchall():
+                    return 0
+                if time.monotonic() >= deadline:
+                    cur.execute(f"select count(*) {BACKENDS}", (application,))
+                    return cur.fetchone()[0]
+                action = "pg_terminate_backend"
+                time.sleep(0.2)
+    except psycopg2.Error:
+        return None
+    finally:
+        conn.close()
+
+
+class Debounce:
+    """Turn a burst of dirty-date notifications into one run.
+
+    `mark` is the newest dirty generation while the tenant is in steady state
+    (published, nothing backfilling) and None otherwise. A run starts once the
+    mark has been quiet for `quiet` seconds, or `cap` seconds after the first
+    pending observation, whichever comes first. quiet=0 disables the delay.
+    """
+
+    def __init__(self, quiet, cap):
+        self.quiet, self.cap = quiet, max(cap, quiet)
+        self.first = self.last = self.seen = None
+
+    def ready(self, mark, now):
+        if self.quiet <= 0 or mark is None:
+            self.first = None
+            return True
+        if self.first is None:
+            self.first = self.last = now
+            self.seen = mark
+        elif mark != self.seen:
+            self.seen, self.last = mark, now
+        if now - self.last >= self.quiet or now - self.first >= self.cap:
+            self.first = None
+            return True
+        return False
+
+
+def debounce_from_environment():
+    pattern = r"[0-9]{1,3}(\.[0-9])?"
+    quiet = float(setting("HEALTH_DBT_DEBOUNCE_QUIET_SECONDS", "30", pattern))
+    cap = float(setting("HEALTH_DBT_DEBOUNCE_MAX_SECONDS", "90", pattern))
+    return Debounce(quiet, cap)
+
+
+def steady_dirty_mark(cur):
+    cur.execute(
+        """select s.shadow_enabled and s.initialized and s.formula_id=%s and s.ready
+            and not exists(select from hdbt_backfill), (select max(generation) from hdbt_dirty)
+        from hdbt_state s where s.singleton""",
+        (FORMULA,),
+    )
+    row = cur.fetchone()
+    return row[1] if row and row[0] else None
 
 
 def configuration():
@@ -386,6 +511,19 @@ class ParseCache:
                 pass
 
 
+def dbt_profile(config, schema):
+    return dict(
+        config,
+        type="postgres",
+        schema=schema,
+        threads=1,
+        # Empty: PGOPTIONS carries both (see dbt_session_options).
+        search_path="",
+        application_name="",
+        password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
+    )
+
+
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
     # Only run-invariant values go into --vars: dbt discards its partial-parse
@@ -405,14 +543,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
         selectors = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions"]
     else:
         selectors = ["+daily_metrics"]
-    profile = dict(
-        config,
-        type="postgres",
-        schema=schema,
-        threads=1,
-        search_path=f"{schema},pg_catalog",
-        password="{{ env_var('DBT_ENV_SECRET_TENANT_PASSWORD') }}",
-    )
+    profile = dbt_profile(config, schema)
     cache = ParseCache.open(tenant_id(config), target)
     # The descriptor's cleanup is registered before anything else can fail.
     with (
@@ -424,7 +555,9 @@ def build(config, schema, dates, attempt, target="aggregates"):
             json.dumps({"health_dbt_metrics_pilot": {"target": "tenant", "outputs": {"tenant": profile}}})
         )
         env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "LANG", "TMPDIR") if k in os.environ}
+        application = RUN_APPLICATION + str(uuid.UUID(attempt))
         env.update(
+            PGOPTIONS=dbt_session_options(schema, application),
             HOME=temp,
             DBT_SEND_ANONYMOUS_USAGE_STATS="false",
             DBT_ENV_SECRET_TENANT_PASSWORD=config["password"],
@@ -455,6 +588,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        stopped = False
         try:
             deadline = time.monotonic() + 1800
             while proc.poll() is None:
@@ -464,12 +598,12 @@ def build(config, schema, dates, attempt, target="aggregates"):
                 raise WorkerError("dbt_build")
         finally:
             if proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGTERM)
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
+                stopped = True
+                stop_process(proc)
+            if stopped or proc.returncode:
+                # A killed client does not stop a backend that is mid-query.
+                if reap_backends(config, application) != 0:
+                    print('{"status":"dbt_backend_survived"}', file=sys.stderr, flush=True)
         results = json.loads((path / "target/run_results.json").read_text())["results"]
         models = {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"}
         if target == "native_catalog":
@@ -617,7 +751,7 @@ class DecisionReplay:
             return "decision_retry"
 
 
-def once(schema, tenant, config, batch, decisions, install_native_catalog=False):
+def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None):
     global active_connection
     authorized = False
     conn = psycopg2.connect(
@@ -641,6 +775,11 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False)
         if install_native_catalog:
             build(config, schema, [], str(uuid.uuid4()), target="native_catalog")
             return "catalog_installed"
+        if debounce is not None:
+            with conn, conn.cursor() as cur:
+                mark = steady_dirty_mark(cur)
+            if not debounce.ready(mark, time.monotonic()):
+                return "debouncing"
         with conn, conn.cursor() as cur:
             attempt = str(uuid.uuid4())
             candidate = capture(cur, batch, attempt)
@@ -699,9 +838,16 @@ def main():
     threading.Thread(target=cancel_on_shutdown, args=(read_fd,), daemon=True).start()
     failures = 0
     decisions = DecisionReplay()
+    try:
+        # One-shot runs and the installer never wait for a quiet window.
+        debounce = None if args.once or args.install_native_catalog else debounce_from_environment()
+    except WorkerError as error:
+        print(json.dumps({"status": str(error), "consecutive_failures": 1}), flush=True)
+        return 1
     while not STOP.is_set():
         try:
-            result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog)
+            result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog,
+                          debounce=debounce)
             failures = 0
         except Exception as error:
             if STOP.is_set():
