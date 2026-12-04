@@ -260,15 +260,76 @@ def capture(cur, batch, attempt):
     return generation, epoch, core
 
 
+def tenant_id(config):
+    # configuration() pins the login to health_t_<tenant uuid hex>.
+    return config["user"].removeprefix("health_t_")
+
+
+def parse_cache(tenant, target):
+    """Return this tenant's partial-parse file for one dbt target, or None.
+
+    HEALTH_DBT_PARSE_CACHE_DIR is optional. The cache only saves parse time:
+    dbt itself discards the saved state and parses in full when its version,
+    the --vars, profile connection settings, dbt_project.yml or any project
+    file checksum differ. Anything unusual about the directory disables the
+    cache instead of failing the poll.
+    """
+    root = os.getenv("HEALTH_DBT_PARSE_CACHE_DIR", "")
+    if not root:
+        return None
+    base = Path(root)
+    if not base.is_absolute() or base.is_symlink() or not base.is_dir():
+        return None
+    directory = base / tenant
+    try:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        info = directory.lstat()
+    except OSError:
+        return None
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) & 0o077
+    ):
+        return None
+    return directory / f"{target}.msgpack"
+
+
+def restore_parse_state(cache, target_dir):
+    # Each invocation keeps its own target directory, so run_results.json is
+    # never shared; only a private copy of the saved parse state is seeded.
+    if cache is None:
+        return
+    try:
+        target_dir.mkdir()
+        data = cache.read_bytes()
+        (target_dir / "partial_parse.msgpack").write_bytes(data)
+    except OSError:
+        return
+
+
+def save_parse_state(cache, target_dir):
+    if cache is None:
+        return
+    staged = cache.with_name(f".{cache.name}.{uuid.uuid4().hex}")
+    try:
+        staged.write_bytes((target_dir / "partial_parse.msgpack").read_bytes())
+        staged.chmod(0o600)
+        os.replace(staged, cache)
+    except OSError:
+        staged.unlink(missing_ok=True)
+
+
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
+    # Only run-invariant values go into --vars: dbt discards its partial-parse
+    # state whenever they change. Per-run dates and the lease attempt travel in
+    # the environment and are read by the macros only while executing.
     variables = dict(
         tenant_aggregate_worker=True,
         hdbt_decision_worker=decisions,
         semantic_source_schema=schema,
         verified_step_withdrawals=True,
-        affected_dates=dates,
-        tenant_aggregate_attempt=attempt,
     )
     if target == "native_catalog":
         from native_catalog_vars import native_catalog_vars
@@ -296,7 +357,11 @@ def build(config, schema, dates, attempt, target="aggregates"):
             HOME=temp,
             DBT_SEND_ANONYMOUS_USAGE_STATS="false",
             DBT_ENV_SECRET_TENANT_PASSWORD=config["password"],
+            HEALTH_DBT_RUN_AFFECTED_DATES=json.dumps(dates),
+            HEALTH_DBT_RUN_ATTEMPT=str(uuid.UUID(attempt)),
         )
+        cache = parse_cache(tenant_id(config), target)
+        restore_parse_state(cache, path / "target")
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -345,6 +410,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
             valid = valid and any(r["status"] == "pass" for r in results)
         if not valid:
             raise WorkerError("dbt_receipt")
+        save_parse_state(cache, path / "target")
 
 
 def publish(cur, generation, epoch, dates):

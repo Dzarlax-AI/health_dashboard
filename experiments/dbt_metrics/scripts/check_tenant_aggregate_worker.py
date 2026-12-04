@@ -113,12 +113,18 @@ def exercise(image, directory, network, cid):
     secret = directory / "dsn"
     secret.write_text(f"postgresql://{role}:{password}@{dsn_host}:{dsn_port}/postgres?sslmode=disable")
     secret.chmod(0o444)
+    # One parse cache per test run: successive worker invocations reuse dbt's
+    # partial-parse state the way a long-lived production worker would.
+    parse_cache = directory / "parse-cache"
+    parse_cache.mkdir()
+    parse_cache.chmod(0o1777)  # the image runs as an unprivileged fixed uid
     env = dict(
         HEALTH_DBT_WORKER_ENABLED="true",
         HEALTH_DBT_TENANT_ID=str(tenant),
         HEALTH_DBT_TENANT_SCHEMA=schema,
         HEALTH_DBT_BATCH_DAYS="1",
         HEALTH_DBT_TENANT_DSN_FILE="/run/tenant-dsn" if image else str(secret),
+        HEALTH_DBT_PARSE_CACHE_DIR="/var/cache/health-dbt" if image else str(parse_cache),
     )
 
     def worker(*, wait=True, extra=None, name=None, loop=False, expired_attempt=None, mounts=(), native_catalog=False):
@@ -160,6 +166,8 @@ else:
                 "/tmp:rw,nosuid,nodev",
                 "-v",
                 f"{secret}:/run/tenant-dsn:ro",
+                "-v",
+                f"{parse_cache}:/var/cache/health-dbt",
             ]
             for source, target in mounts:
                 cmd += ["-v", f"{source}:{target}:ro"]
@@ -665,7 +673,7 @@ def main():
                     == 0
                 )
             )
-            with tempfile.TemporaryDirectory(prefix="health-dbt-integration-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="health-dbt-integration-", ignore_cleanup_errors=True) as tmp:
                 exercise(args.worker_image, Path(tmp), network, cid)
         finally:
             docker("rm", "-f", cid, capture_output=True)

@@ -49,6 +49,7 @@ jobs:
     outputs:
       backend: ${{ steps.classify.outputs.backend }}
       frontend: ${{ steps.classify.outputs.frontend }}
+      dbt_worker: ${{ steps.classify.outputs.dbt_worker }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -71,6 +72,7 @@ jobs:
           fi
 
           ./scripts/classify-image-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
+          ./scripts/classify-dbt-worker-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build, Vet & Test
@@ -826,6 +828,10 @@ jobs:
 
   dbt-worker:
     name: Tenant dbt worker image
+    # Pull requests that touch only paths the worker cannot reach skip this job;
+    # pushes to main and manual runs always build it (it feeds publish-dbt-worker).
+    needs: [classify-image-changes]
+    if: ${{ github.event_name != 'pull_request' || needs.classify-image-changes.outputs.dbt_worker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -901,7 +907,9 @@ jobs:
       - name: Enforce required CI outcomes
         env:
           REF_NAME: ${{ github.ref }}
+          EVENT_NAME: ${{ github.event_name }}
           DBT_WORKER_RESULT: ${{ needs.dbt-worker.result }}
+          DBT_WORKER_REQUIRED: ${{ needs.classify-image-changes.outputs.dbt_worker }}
           CLASSIFY_RESULT: ${{ needs.classify-image-changes.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
@@ -913,9 +921,16 @@ jobs:
           RELEASED_PAIR_RESULT: ${{ needs.released-pair.result }}
         run: |
           set -eu
-          for result in "$DBT_WORKER_RESULT" "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
+          for result in "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
             test "$result" = success
           done
+
+          # Only a pull request classified as unable to affect the worker may skip it.
+          if test "$EVENT_NAME" = pull_request && test "$DBT_WORKER_REQUIRED" = false; then
+            test "$DBT_WORKER_RESULT" = skipped
+          else
+            test "$DBT_WORKER_RESULT" = success
+          fi
 
           if test "$REF_NAME" = refs/heads/main; then
             test "$BACKEND_RELEASE_RESULT" = success

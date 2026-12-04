@@ -14,6 +14,9 @@ services:
       HEALTH_DBT_TENANT_SCHEMA: ${HEALTH_DBT_TENANT_SCHEMA:?set tenant schema}
       HEALTH_DBT_BATCH_DAYS: ${HEALTH_DBT_BATCH_DAYS:-16}
       HEALTH_DBT_TENANT_DSN_FILE: /run/secrets/dbt_tenant_dsn
+      # Container-private tmpfs: dbt partial-parse state lives only as long as this
+      # tenant's container. Set it to an empty value to disable the cache.
+      HEALTH_DBT_PARSE_CACHE_DIR: ${HEALTH_DBT_PARSE_CACHE_DIR-/tmp}
     secrets: [dbt_tenant_dsn]
     restart: unless-stopped
     stop_grace_period: 60s

@@ -1,9 +1,20 @@
+{# The tenant worker passes its per-run date batch through the environment and
+   reads it only while executing. Parse-time --vars therefore stay identical
+   between runs, so dbt can reuse its partial-parse state; every other caller
+   still uses --vars affected_dates. #}
+{% macro requested_affected_dates() %}
+  {% if var('tenant_aggregate_worker', false) and execute %}
+    {{ return(fromjson(env_var('HEALTH_DBT_RUN_AFFECTED_DATES'))) }}
+  {% endif %}
+  {{ return(var('affected_dates', [])) }}
+{% endmacro %}
+
 {% macro affected_dates_filter(column_name) -%}
   {% if var('tenant_aggregate_worker', false) %}
     {{ column_name }} in (select date from {{ source('source_data','calendar') }})
-  {% elif var('affected_dates', []) | length > 0 %}
+  {% elif requested_affected_dates() | length > 0 %}
     {{ column_name }} = ANY(ARRAY[
-      {% for date_value in var('affected_dates') %}
+      {% for date_value in requested_affected_dates() %}
         '{{ date_value }}'{% if not loop.last %}, {% endif %}
       {% endfor %}
     ]::text[])
@@ -15,7 +26,7 @@
 {# Only step aggregates need adjacent stored dates when one offset rendering changes.
    The source capture remains bounded to the caller's requested dates. #}
 {% macro step_affected_dates_filter(column_name) -%}
-  {% set requested = var('affected_dates', []) %}
+  {% set requested = requested_affected_dates() %}
   {% if var('tenant_aggregate_worker', false) %}
     {{ column_name }} in (select date from {{ source('source_data','calendar') }})
   {% elif requested %}
@@ -27,7 +38,7 @@
 {%- endmacro %}
 
 {% macro validate_affected_dates() %}
-  {% set values = var('affected_dates', []) %}
+  {% set values = requested_affected_dates() %}
   {% if values is string or values is mapping or values is not sequence %}
     {{ exceptions.raise_compiler_error('affected_dates must be a list of YYYY-MM-DD strings') }}
   {% endif %}
@@ -68,7 +79,7 @@
 {% endmacro %}
 
 {% macro delete_hourly_affected_days() %}
-  {% if is_incremental() and var('affected_dates', []) | length > 0 %}
+  {% if is_incremental() and requested_affected_dates() | length > 0 %}
     DELETE FROM {{ this }} WHERE {{ affected_dates_filter('substring(hour,1,10)') }}
       or (metric_name='step_count' and {{ step_affected_dates_filter('substring(hour,1,10)') }})
   {% endif %}
