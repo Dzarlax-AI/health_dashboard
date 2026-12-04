@@ -577,33 +577,30 @@ func TestSustainedRangeWriterSQLSize(t *testing.T) {
 	loc, _ := time.LoadLocation("Europe/Belgrade")
 	sustainedFixtureDense = true
 	defer func() { sustainedFixtureDense = false }()
-	seedSustainedParityFixture(t, db, loc, "2024-01-01", "2024-06-30", 10, 5)
+	// 2022-01-01..2024-12-31: room for a true 1024-date chunk after the 30-day
+	// lookback (2022-02-01 + 1023 days = 2024-11-20).
+	seedSustainedParityFixture(t, db, loc, "2022-01-01", "2024-12-31", 10, 5)
 	enableCapture(t, db)
 	if _, err := db.pool.Exec(ctx, `ANALYZE`); err != nil {
 		t.Fatal(err)
 	}
+	first := time.Date(2022, 2, 1, 0, 0, 0, 0, time.UTC)
 	for _, chunk := range []int{128, 1024} {
 		old := sustainedRangeChunkDates
 		sustainedRangeChunkDates = chunk
 		resetSustainedOutputs(t, db)
+		to := first.AddDate(0, 0, chunk-1)
 		p := &sustainedSizePool{storagePool: db.pool, max: new(atomic.Int64), total: new(atomic.Int64), stmts: new(atomic.Int64)}
 		start := time.Now()
-		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, "2024-02-01", "2024-02-01", loc); err != nil {
+		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, first.Format(isoDate), to.Format(isoDate), loc); err != nil {
 			t.Fatal(err)
 		}
-		_ = start
-		// one chunk of `chunk` dates (clamped to the fixture)
-		to := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, chunk-1)
-		if to.After(time.Date(2024, 6, 30, 0, 0, 0, 0, time.UTC)) {
-			to = time.Date(2024, 6, 30, 0, 0, 0, 0, time.UTC)
+		dates := int(to.Sub(first).Hours()/24) + 1
+		if dates != chunk {
+			t.Fatalf("measured %d dates, want %d", dates, chunk)
 		}
-		p = &sustainedSizePool{storagePool: db.pool, max: new(atomic.Int64), total: new(atomic.Int64), stmts: new(atomic.Int64)}
-		start = time.Now()
-		if err := (&DB{pool: p}).upsertSustainedHRLoadRangeContext(ctx, "2024-02-01", to.Format(isoDate), loc); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("chunk=%d dates=%d: %d statements, largest ~%.1f MB, total ~%.1f MB, %v", chunk, int(to.Sub(time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)).Hours()/24)+1,
-			p.stmts.Load(), float64(p.max.Load())/1e6, float64(p.total.Load())/1e6, time.Since(start))
+		t.Logf("chunk=%d dates=%d: %d statements, largest ~%.1f MB, total ~%.1f MB (%.0f KB/date), %v", chunk, dates,
+			p.stmts.Load(), float64(p.max.Load())/1e6, float64(p.total.Load())/1e6, float64(p.total.Load())/1e3/float64(dates), time.Since(start))
 		sustainedRangeChunkDates = old
 	}
 }

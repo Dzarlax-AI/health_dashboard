@@ -395,7 +395,7 @@ func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
 	fallbacks := baselineRangeFallbacks.Load()
 	err := (&DB{pool: bp}).upsertBaselineHROvernightRangeContext(workCtx, from, to, loc)
 	var pgErr *pgconn.PgError
-	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" || !errors.Is(err, context.Canceled) {
 		t.Fatalf("baseline: err = %v, want the rollback cause in the chain", err)
 	}
 	if !errors.Is(err, errBaselineCommitUnknown) {
@@ -421,7 +421,7 @@ func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
 	bp.cancel = cancelWork
 	fallbacks = sustainedRangeFallbacks.Load()
 	err = (&DB{pool: bp}).upsertSustainedHRLoadRangeContext(workCtx, from, to, loc)
-	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" || !errors.Is(err, context.Canceled) {
 		t.Fatalf("sustained: err = %v, want the rollback cause in the chain", err)
 	}
 	if !errors.Is(err, errSustainedCommitUnknown) {
@@ -441,8 +441,69 @@ func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
 	bp.cancel = cancelBad
 	defer cancelBad()
 	err = (&DB{pool: bp}).replaySustainedDate(ctxBad, from, loc)
-	if err == nil || !errors.Is(err, errSustainedCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
-		t.Fatalf("replay: err = %v, want errSustainedCommitUnknown with the PgError in the chain", err)
+	if err == nil || !errors.Is(err, errSustainedCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != "57P01" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("replay: err = %v, want errSustainedCommitUnknown with the PgError and context.Canceled in the chain", err)
 	}
 	checkRollbackCtx("replay")
+}
+
+// A panic in the chunk's work must not leave a transaction open on a checked-out
+// connection: the deferred guard rolls it back.
+type sustainedPanicPool struct {
+	storagePool
+	armed bool
+}
+
+type sustainedPanicTx struct{ pgx.Tx }
+
+func (p *sustainedPanicPool) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := p.storagePool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &sustainedPanicTx{Tx: tx}, nil
+}
+
+func (x *sustainedPanicTx) QueryRow(ctx context.Context, q string, a ...any) pgx.Row {
+	panic("injected compute panic")
+}
+
+func (x *sustainedPanicTx) Query(ctx context.Context, q string, a ...any) (pgx.Rows, error) {
+	panic("injected compute panic")
+}
+
+func TestRangeWritersPanicRollsBack(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	loc := time.UTC
+	const from, to = "2024-03-01", "2024-03-05"
+	seedBaselineParityFixture(t, db, loc, from, to, 3, 60)
+	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
+	resetBaselineColumn(t, db)
+	resetSustainedOutputs(t, db)
+	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
+
+	pool := db.pool.(*pgxpool.Pool)
+	for name, run := range map[string]func(*DB) error{
+		"sustained chunk":  func(d *DB) error { return d.upsertSustainedHRLoadRangeContext(ctx, from, to, loc) },
+		"sustained replay": func(d *DB) error { return d.replaySustainedDate(ctx, from, loc) },
+		"baseline chunk":   func(d *DB) error { return d.upsertBaselineHROvernightRangeContext(ctx, from, to, loc) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: expected the injected panic", name)
+				}
+			}()
+			_ = run(&DB{pool: &sustainedPanicPool{storagePool: db.pool}})
+		}()
+		// the guard's rollback is synchronous; the connection must be back
+		if n := pool.Stat().AcquiredConns(); n != 0 {
+			t.Fatalf("%s: %d connections still checked out after a recovered panic", name, n)
+		}
+	}
+	compareBaselineSnapshots(t, "panic stores nothing", before, baselineSnapshot(t, db))
+	compareSustained(t, "panic stores nothing", before, baselineSnapshot(t, db), beforeReceipts, sustainedReceipts(t, db))
 }

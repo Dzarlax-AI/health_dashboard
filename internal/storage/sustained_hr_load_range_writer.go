@@ -50,7 +50,10 @@ var sustainedRangeChunks, sustainedRangeChunksReleased atomic.Int64
 // chunk is fixed, but with decision capture on the SQL text grows with data
 // density: each baseline receipt carries its sample values (about 18 bytes per
 // value; ~4,500 values per date on a dense profile), so the default of 128 dates
-// keeps a chunk's largest statement near 10 MB. A var only so tests can change it.
+// keeps a chunk's largest statement near 9 MB (measured: ~8.6 MB largest and
+// ~10.6 MB total at 128 dates, ~83 KB of SQL text per date, so ~69 MB largest at
+// 1,024 dates; see TestSustainedRangeWriterSQLSize). A var only so tests can
+// change it.
 var sustainedRangeChunkDates = 128
 
 // sustainedBaselineWindowDays is the rolling baseline window the per-date path
@@ -138,9 +141,18 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		}
 		return err // nothing was sent
 	}
+	// A panic in the work must not leave the transaction open on a checked-out
+	// connection: roll back (bounded) unless an explicit commit/rollback took over.
+	settled := false
+	defer func() {
+		if !settled {
+			_ = rollbackWithCleanupTimeout(ctx, tx)
+		}
+	}()
 	// The pool's configured mode is not enough: a BeforeConnect hook may switch the
 	// connection that actually runs this chunk. Check it before any statement.
 	if perr := requireSustainedTxSimpleProtocol(tx); perr != nil {
+		settled = true
 		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
 			return fmt.Errorf("%w: rollback failed: %w (after: %w)", errSustainedCommitUnknown, rbErr, perr)
 		}
@@ -160,6 +172,7 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		}
 		return db.sustainedRangeWrite(ctx, plan)
 	}()
+	settled = true // every path below commits or rolls back explicitly
 	if err != nil {
 		// The chunk is only known to be gone once the rollback itself succeeds.
 		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
@@ -240,6 +253,14 @@ func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Loc
 	if err != nil {
 		return err
 	}
+	// A panic in the work must not leave the transaction open on a checked-out
+	// connection: roll back (bounded) unless an explicit commit/rollback took over.
+	settled := false
+	defer func() {
+		if !settled {
+			_ = rollbackWithCleanupTimeout(ctx, tx)
+		}
+	}()
 	err = func() error {
 		// A new connection may differ from the chunk's: check it before any statement.
 		if err := requireSustainedTxSimpleProtocol(tx); err != nil {
@@ -249,6 +270,7 @@ func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Loc
 		_, err := unit.upsertSustainedHRLoadForDateContext(ctx, date, loc)
 		return err
 	}()
+	settled = true
 	if err != nil {
 		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
 			return fmt.Errorf("%w: replay of %s: rollback failed: %w (after: %w)", errSustainedCommitUnknown, date, rbErr, err)

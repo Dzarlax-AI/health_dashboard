@@ -147,6 +147,14 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		}
 		return err // nothing was sent
 	}
+	// A panic in the work must not leave the transaction open on a checked-out
+	// connection: roll back (bounded) unless an explicit commit/rollback took over.
+	settled := false
+	defer func() {
+		if !settled {
+			_ = rollbackWithCleanupTimeout(ctx, tx)
+		}
+	}()
 	err = func() error {
 		var pool storagePool
 		if ct, ok := tx.(*cacheTransaction); ok {
@@ -213,6 +221,7 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		_, err = db.pool.Exec(ctx, baselineWriteRangeSQL, outDates, outValues)
 		return err
 	}()
+	settled = true // every path below commits or rolls back explicitly
 	if err != nil {
 		// The chunk is only known to be gone once the rollback itself succeeds.
 		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
