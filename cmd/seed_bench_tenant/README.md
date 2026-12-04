@@ -19,6 +19,10 @@ go run ./cmd/seed_bench_tenant --dry-run --xml-out /tmp/export.xml
   credentials preserved) with database `postgres`; an explicit `--admin-dsn` must
   name the same host and port, and server identity (`pg_control_system()`) and the
   database oid are re-proven before anything destructive.
+- `--dsn` must be a single host without `target_session_attrs`; `--admin-dsn` must name
+  database `postgres` (the one canonical maintenance database). Every write-capable
+  storage pool re-checks server id, database oid and marker on each new connection
+  (the registry package only takes a DSN, so its writes are bracketed by checks).
 - One advisory lock on the maintenance database is held for the whole run
   (verification, drop/create, load, cleanup); an overlapping run is refused.
 - `--create-db` drops the database only if it already carries the

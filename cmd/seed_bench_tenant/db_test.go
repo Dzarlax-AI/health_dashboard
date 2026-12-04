@@ -73,26 +73,60 @@ func createExclusive(admin, name string) error {
 	return err
 }
 
-// ownCLIDatabase registers teardown for a database the CLI is about to create.
-// The name must not exist yet; the teardown additionally requires the bench
-// marker, so a pre-existing foreign database is never dropped.
-func ownCLIDatabase(t *testing.T, admin, name string) {
+// ownedDB tracks a database the CLI is about to create. Teardown only drops the
+// exact instance (oid) the test observed after a successful run, never a
+// database that merely has the same name.
+type ownedDB struct {
+	admin, name string
+	oid         uint32
+	bound       bool
+}
+
+func ownCLIDatabase(t *testing.T, admin, name string) *ownedDB {
 	t.Helper()
 	if exists(t, admin, name) {
 		t.Fatalf("database %s already exists; refusing to adopt it", name)
 	}
+	o := &ownedDB{admin: admin, name: name}
 	t.Cleanup(func() {
-		c, err := pgx.Connect(context.Background(), dsnFor(nil, admin, name))
-		if err != nil {
-			return
-		}
-		var m *string
-		c.QueryRow(context.Background(), `SELECT to_regclass('public.`+markerTable+`')::text`).Scan(&m)
-		c.Close(context.Background())
-		if m != nil {
-			dropOwned(admin, name)
+		if o.bound {
+			dropIfOID(admin, name, o.oid)
 		}
 	})
+	return o
+}
+
+// Bind records the oid of the database the CLI just created (marker required).
+func (o *ownedDB) Bind(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, dsnFor(t, o.admin, o.name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	var m *string
+	var oid uint32
+	if err := c.QueryRow(ctx, `SELECT to_regclass('public.`+markerTable+`')::text, (SELECT oid FROM pg_database WHERE datname=current_database())`).Scan(&m, &oid); err != nil || m == nil {
+		t.Fatalf("database %s is not a marked bench fixture (err=%v)", o.name, err)
+	}
+	o.oid, o.bound = oid, true
+}
+
+// dropIfOID force-drops name only if it still has the given oid.
+func dropIfOID(admin, name string, oid uint32) bool {
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		return false
+	}
+	defer c.Close(ctx)
+	var cur uint32
+	if err := c.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&cur); err != nil || cur != oid {
+		return false
+	}
+	_, err = c.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
+	return err == nil
 }
 
 func dropOwned(admin, name string) {
@@ -125,12 +159,13 @@ func smallCfg(admin, name string, out *bytes.Buffer) config {
 func TestEndToEndSmallWindow(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	ownCLIDatabase(t, admin, name)
+	own := ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	cfg := smallCfg(admin, name, &out)
 	if err := run(cfg); err != nil {
 		t.Fatalf("run: %v\n%s", err, out.String())
 	}
+	own.Bind(t)
 	if strings.Contains(out.String(), "password") && strings.Contains(out.String(), "=") {
 		t.Fatalf("output may leak credentials:\n%s", out.String())
 	}
@@ -301,11 +336,12 @@ func TestReserveRefusesExistingName(t *testing.T) {
 func TestRefusesForeignSchemaAndNonBenchName(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	ownCLIDatabase(t, admin, name)
+	own := ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	if err := run(smallCfg(admin, name, &out)); err != nil {
 		t.Fatal(err)
 	}
+	own.Bind(t)
 	ctx := context.Background()
 	c, _ := pgx.Connect(ctx, dsnFor(t, admin, name))
 	defer c.Close(ctx)
@@ -355,7 +391,7 @@ func TestRefusesForeignSchemaAndNonBenchName(t *testing.T) {
 func TestMidLoadFailureLeavesNoHalfState(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	ownCLIDatabase(t, admin, name)
+	own := ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	cfg := smallCfg(admin, name, &out)
 	cfg.failAfterRecords = 5000
@@ -369,6 +405,7 @@ func TestMidLoadFailureLeavesNoHalfState(t *testing.T) {
 	if err := run(cfg); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
+	own.Bind(t)
 }
 
 // A staging failure in the FINAL batch (flushed by the parser after EOF, where
@@ -408,7 +445,7 @@ func TestFinalBatchStagingFailureFailsRun(t *testing.T) {
 func TestConcurrentRunsAreSerialized(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	ownCLIDatabase(t, admin, name)
+	own := ownCLIDatabase(t, admin, name)
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range errs {
@@ -434,6 +471,7 @@ func TestConcurrentRunsAreSerialized(t *testing.T) {
 	if ok != 1 || locked != 1 {
 		t.Fatalf("ok=%d locked=%d errs=%v", ok, locked, errs)
 	}
+	own.Bind(t)
 	ctx := context.Background()
 	c, err := pgx.Connect(ctx, dsnFor(t, admin, name))
 	if err != nil {
@@ -446,7 +484,8 @@ func TestConcurrentRunsAreSerialized(t *testing.T) {
 	}
 }
 
-// startCluster launches a second throwaway PostgreSQL server.
+// startCluster launches a second throwaway PostgreSQL server reachable only
+// through a Unix socket inside a private (0700) temp directory: no TCP listener.
 func startCluster(t *testing.T) string {
 	t.Helper()
 	initdb, err := exec.LookPath("initdb")
@@ -458,6 +497,7 @@ func startCluster(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { os.RemoveAll(dir) }) // registered first: runs last, even if startup is skipped
 	env := append(os.Environ(), "LC_ALL=en_US.UTF-8")
 	cmd := exec.Command(initdb, "-D", filepath.Join(dir, "pg"), "-U", "postgres", "--auth=trust")
 	cmd.Env = env
@@ -465,7 +505,7 @@ func startCluster(t *testing.T) string {
 		t.Skipf("initdb failed: %v %s", err, out)
 	}
 	port := 56000 + rand.IntN(2000)
-	cmd = exec.Command(pgctl, "-D", filepath.Join(dir, "pg"), "-o", "-p "+strconv.Itoa(port)+" -k "+dir+" -c listen_addresses=127.0.0.1", "-l", filepath.Join(dir, "log"), "-w", "start")
+	cmd = exec.Command(pgctl, "-D", filepath.Join(dir, "pg"), "-o", "-p "+strconv.Itoa(port)+" -k "+dir+" -c listen_addresses=", "-l", filepath.Join(dir, "log"), "-w", "start")
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("pg_ctl start failed: %v %s", err, out)
@@ -474,9 +514,8 @@ func startCluster(t *testing.T) string {
 		c := exec.Command(pgctl, "-D", filepath.Join(dir, "pg"), "-m", "fast", "stop")
 		c.Env = env
 		c.Run()
-		os.RemoveAll(dir)
 	})
-	return "postgres://postgres@127.0.0.1:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
+	return "postgres://postgres@/postgres?host=" + url.QueryEscape(dir) + "&port=" + strconv.Itoa(port) + "&sslmode=disable"
 }
 
 // --dsn on one cluster with a valid marker must never authorize dropping a
@@ -486,10 +525,11 @@ func TestRefusesDifferentClusters(t *testing.T) {
 	adminB := startCluster(t)
 	name := newBenchName(t)
 	var out bytes.Buffer
-	ownCLIDatabase(t, adminA, name)
+	own := ownCLIDatabase(t, adminA, name)
 	if err := run(smallCfg(adminA, name, &out)); err != nil { // marked fixture on cluster A
 		t.Fatal(err)
 	}
+	own.Bind(t)
 	reserve(t, adminB, name) // unmarked same-named database on cluster B
 	ctx := context.Background()
 	cb, err := pgx.Connect(ctx, dsnFor(t, adminB, name))
@@ -515,7 +555,7 @@ func TestRefusesDifferentClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ac.Close(ctx)
-	if err := verifyTarget(ctx, cl, ac, false); err == nil || !strings.Contains(err.Error(), "different PostgreSQL clusters") {
+	if _, err := verifyTarget(ctx, cl, ac, false); err == nil || !strings.Contains(err.Error(), "different PostgreSQL clusters") {
 		t.Fatalf("want cluster-identity refusal, got %v", err)
 	}
 	var v int
@@ -540,5 +580,125 @@ func TestAdminConfigPreservesCredentialsAndTLS(t *testing.T) {
 	}
 	if _, err := newCluster("host=a port=1 user=u dbname=health_bench", "host=b port=1 user=u dbname=postgres"); err == nil {
 		t.Fatal("admin-dsn on another host accepted")
+	}
+}
+
+func TestClusterConfigRejectsUnsafeRoutes(t *testing.T) {
+	for name, tc := range map[string]struct{ dsn, admin string }{
+		"multi-host":            {"postgres://u@a:1,b:1/health_bench", ""},
+		"target_session_attrs":  {"postgres://u@a:1/health_bench?target_session_attrs=primary", ""},
+		"keyword attrs":         {"host=a port=1 user=u dbname=health_bench target_session_attrs=any", ""},
+		"admin in other db":     {"postgres://u@a:1/health_bench", "postgres://u@a:1/template1"},
+		"admin multi-host":      {"postgres://u@a:1/health_bench", "postgres://u@a:1,b:1/postgres"},
+		"admin on other server": {"postgres://u@a:1/health_bench", "postgres://u@b:1/postgres"},
+	} {
+		if _, err := newCluster(tc.dsn, tc.admin); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := newCluster("postgres://u@a:1/health_bench", "postgres://u@a:1/postgres"); err != nil {
+		t.Errorf("canonical admin dsn rejected: %v", err)
+	}
+}
+
+// Every physical connection is checked against the verified identity: a route
+// change (different oid) or a missing marker fails closed.
+func TestGuardRejectsMismatchedIdentity(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	own := ownCLIDatabase(t, admin, name)
+	var out bytes.Buffer
+	if err := run(smallCfg(admin, name, &out)); err != nil {
+		t.Fatal(err)
+	}
+	own.Bind(t)
+	ctx := context.Background()
+	target := dsnFor(t, admin, name)
+	c, err := pgx.Connect(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	sid, err := sysID(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := identity{sysID: sid, oid: own.oid, name: name}
+	if err := checkIdentity(ctx, c, good); err != nil {
+		t.Fatalf("matching identity rejected: %v", err)
+	}
+	for label, bad := range map[string]identity{
+		"oid":   {sysID: sid, oid: own.oid + 1, name: name},
+		"sysid": {sysID: sid + 1, oid: own.oid, name: name},
+		"name":  {sysID: sid, oid: own.oid, name: "health_bench_other"},
+	} {
+		if err := checkIdentity(ctx, c, bad); err == nil {
+			t.Errorf("mismatched %s accepted", label)
+		}
+	}
+	// The pool-level guard refuses to hand out a connection on mismatch.
+	if _, err := guardedPool(ctx, target, identity{sysID: sid, oid: own.oid + 1, name: name}, "", 1); err == nil {
+		t.Error("guarded pool opened with a mismatched oid")
+	}
+	p, err := guardedPool(ctx, target, good, defaultSchema, 1)
+	if err != nil {
+		t.Fatalf("guarded pool with the right identity: %v", err)
+	}
+	p.Close()
+}
+
+// The marker is written only into the database instance this run created.
+func TestMarkerRequiresCreatedOID(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	reserve(t, admin, name)
+	ctx := context.Background()
+	cl, err := newCluster(dsnFor(t, admin, name), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac, err := pgx.ConnectConfig(ctx, cl.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ac.Close(ctx)
+	oid, found, err := dbOID(ctx, ac, name)
+	if err != nil || !found {
+		t.Fatal("reserved database not found")
+	}
+	if err := writeMarker(ctx, cl, ac, oid+1); err == nil {
+		t.Fatal("marker written for a mismatched oid")
+	}
+	c, _ := pgx.Connect(ctx, dsnFor(t, admin, name))
+	defer c.Close(ctx)
+	var m *string
+	c.QueryRow(ctx, `SELECT to_regclass('public.`+markerTable+`')::text`).Scan(&m)
+	if m != nil {
+		t.Fatal("target was marked despite the oid mismatch")
+	}
+	if err := writeMarker(ctx, cl, ac, oid); err != nil {
+		t.Fatalf("marker with the right oid: %v", err)
+	}
+}
+
+// Test teardown must not delete a replacement database with the same name.
+func TestDropIfOIDSkipsReplacement(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	reserve(t, admin, name)
+	ctx := context.Background()
+	a, _ := pgx.Connect(ctx, admin)
+	defer a.Close(ctx)
+	var oid uint32
+	a.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&oid)
+	a.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)")
+	if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil { // replacement instance
+		t.Fatal(err)
+	}
+	if dropIfOID(admin, name, oid) {
+		t.Fatal("teardown dropped a replacement database with a different oid")
+	}
+	if !exists(t, admin, name) {
+		t.Fatal("replacement database is gone")
 	}
 }
