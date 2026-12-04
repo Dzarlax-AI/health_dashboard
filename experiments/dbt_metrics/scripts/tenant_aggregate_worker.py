@@ -933,7 +933,9 @@ def dbt_profile(config, schema):
 def build(config, schema, dates, attempt, target="aggregates"):
     decisions = target == "decisions"
     *graces, budget = shutdown_graces()  # a bad setting must fail before dbt starts
-    clear_unverified(graces, budget)  # never start dbt while an earlier run may survive
+    clear_unverified(graces, stop_budget(budget))  # never start dbt while an earlier run may survive
+    if STOP.is_set():
+        raise WorkerError("build_interrupted")
     # Only run-invariant values go into --vars: dbt discards its partial-parse
     # state whenever they change. Per-run dates and the lease attempt travel in
     # the environment and are read by the macros only while executing.
@@ -975,6 +977,8 @@ def build(config, schema, dates, attempt, target="aggregates"):
         if cache:
             cache.restore(path / "target")
         preexisting = OwnedTree.children_before()
+        if STOP.is_set():
+            raise WorkerError("build_interrupted")  # nothing started, nothing to clean
         proc = subprocess.Popen(
             [
                 "dbt",
@@ -1019,7 +1023,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
                     # always attempt the database cleanup (a killed client does not stop
                     # a backend that is mid-query). An unverified cleanup replaces the
                     # in-flight category with SURVIVED; nothing is published on this path.
-                    cleanup(tree, config, application, graces, budget)
+                    cleanup(tree, config, application, graces, stop_budget(budget))
             except WorkerError as error:
                 pending = error
                 raise
@@ -1204,7 +1208,9 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             # Under the tenant lock and before any capture: an earlier run that may
             # still hold the credential or a backend must be shown gone first.
             graces = shutdown_graces()
-            clear_unverified(graces[:2], graces[2])
+            clear_unverified(graces[:2], stop_budget(graces[2]))
+            if STOP.is_set():
+                return "stopped"  # the stop arrived while the old run drained: start nothing new
         if install_native_catalog:
             build(config, schema, [], str(uuid.uuid4()), target="native_catalog")
             return "catalog_installed"
@@ -1272,6 +1278,14 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
 stop_requested_at = None
 
 
+def stop_budget(budget):
+    """The cleanup budget: whole before a stop, then only what is left of the
+    shutdown deadline counted from the signal."""
+    if stop_requested_at is None:
+        return budget
+    return max(0.0, min(budget, stop_requested_at + budget - time.monotonic()))
+
+
 def request_stop():
     global stop_requested_at
     if stop_requested_at is None:
@@ -1287,8 +1301,7 @@ def stop_exit(code):
         return code
     try:
         *graces, budget = shutdown_graces()
-        started = stop_requested_at if stop_requested_at is not None else time.monotonic()
-        clear_unverified(graces, max(0.0, started + budget - time.monotonic()))
+        clear_unverified(graces, stop_budget(budget))
     except Exception as error:
         detail = getattr(error, "detail", None) or {"processes_drained": False}
         print(json.dumps({"event": SURVIVED, **detail}), flush=True)

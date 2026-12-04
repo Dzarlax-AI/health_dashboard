@@ -582,6 +582,56 @@ sys.exit(3)  # the leader fails and exits while its child lives on
         self.assertEqual(str(raised.exception), worker.SURVIVED)
         capture.assert_not_called()
 
+    def stopping_tree(self):
+        tree = FakeTree()
+
+        def drain(graces, deadline):
+            worker.request_stop()  # SIGTERM lands while the old run drains successfully
+            return True
+
+        tree.stop = drain
+        self.addCleanup(worker.STOP.clear)
+        return tree
+
+    def test_stop_during_a_successful_quarantine_retry_starts_nothing_in_a_poll(self):
+        worker.unverified = (self.stopping_tree(), self.CONFIG, worker.RUN_APPLICATION + "old")
+        conn = mock.MagicMock()
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=conn), mock.patch.object(
+            worker, "authorize"
+        ), mock.patch.object(worker, "steady_dirty_mark", return_value=None), mock.patch.object(
+            worker, "capture"
+        ) as capture, mock.patch.object(worker, "reap_backends", return_value=0), mock.patch.object(
+            worker.subprocess, "Popen"
+        ) as popen:
+            self.assertEqual(worker.once("s", "t", self.CONFIG, 1, mock.Mock()), "stopped")
+        capture.assert_not_called()
+        popen.assert_not_called()
+        self.assertIsNone(worker.unverified)
+
+    def test_stop_during_a_successful_quarantine_retry_starts_nothing_in_a_build(self):
+        worker.unverified = (self.stopping_tree(), self.CONFIG, worker.RUN_APPLICATION + "old")
+        with mock.patch.object(worker.subprocess, "Popen") as popen, mock.patch.object(
+            worker, "reap_backends", return_value=0
+        ), self.assertRaises(worker.WorkerError) as raised:
+            self.build()
+        self.assertEqual(str(raised.exception), "build_interrupted")
+        popen.assert_not_called()
+
+    def test_stop_before_launch_starts_no_process(self):
+        worker.request_stop()
+        self.addCleanup(worker.STOP.clear)
+        with mock.patch.object(worker.subprocess, "Popen") as popen, self.assertRaises(worker.WorkerError) as raised:
+            self.build()
+        self.assertEqual(str(raised.exception), "build_interrupted")
+        popen.assert_not_called()
+
+    def test_cleanup_after_a_stop_gets_only_the_rest_of_the_deadline(self):
+        self.assertEqual(worker.stop_budget(45.0), 45.0)
+        worker.stop_requested_at = time.monotonic() - 40
+        self.assertLessEqual(worker.stop_budget(45.0), 5.0)
+        worker.stop_requested_at = time.monotonic() - 60
+        self.assertEqual(worker.stop_budget(45.0), 0.0)
+
     def test_finalization_failure_is_unverified_cleanup(self):
         self.assertEqual(self.run_build(FakeTree(stop=True, finish=OSError()), 0)[0], worker.SURVIVED)
         self.assertEqual(self.run_build(FakeTree(stop=False, finish=OSError()), 0)[0], worker.SURVIVED)
