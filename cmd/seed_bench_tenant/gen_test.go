@@ -64,18 +64,23 @@ func TestOffsetsAndDST(t *testing.T) {
 				t.Fatalf("duplicate unique key %s", k)
 			}
 			seen[k] = true
-			if r.Metric == "basal_energy_burned" {
+			if r.Metric == "basal_energy_burned" && r.Source == sourceWatch {
 				basal[r.Date[:10]]++
+				if r.Date[:10] == "2026-03-29" && strings.HasPrefix(r.Date[11:13], "02") {
+					t.Fatalf("local 02:xx exists in the spring-forward gap: %s", r.Date)
+				}
 			}
 		})
 	}
 	if !offsets["+0100"] || !offsets["+0200"] || len(offsets) != 2 {
 		t.Fatalf("expected exactly +0100 and +0200, got %v", offsets)
 	}
-	// Hourly basal rows: one per real hour; no duplicated or missing local hours
-	// beyond the DST gap/overlap.
-	if basal["2026-03-29"] != 23 || basal["2026-10-25"] != 25 || basal["2026-06-01"] != 24 {
-		t.Fatalf("basal hours: spring=%d fall=%d normal=%d", basal["2026-03-29"], basal["2026-10-25"], basal["2026-06-01"])
+	// Basal samples span the real day length, so the 23h day must not be denser
+	// than the 25h day by more than the +-10% sampling jitter allows.
+	for _, d := range []string{"2026-03-29", "2026-10-25", "2026-06-01"} {
+		if n := basal[d]; n < 150 || n > 200 {
+			t.Fatalf("basal rows on %s = %d, want ~176", d, n)
+		}
 	}
 }
 
@@ -87,7 +92,7 @@ func TestFallBackOverlapKeepsBothOffsets(t *testing.T) {
 	}
 	var a, b bool
 	g.GenerateDay(i, func(r Row) {
-		if r.Metric == "basal_energy_burned" && strings.HasPrefix(r.Date, "2026-10-25 02:00:00") {
+		if r.Metric == "basal_energy_burned" && r.Source == sourceWatch && r.Date[11:13] == "02" {
 			if strings.HasSuffix(r.Date, "+0200") {
 				a = true
 			}
@@ -97,40 +102,83 @@ func TestFallBackOverlapKeepsBothOffsets(t *testing.T) {
 		}
 	})
 	if !a || !b {
-		t.Fatalf("expected 02:00 in both +0200 and +0100 on fall-back day (a=%v b=%v)", a, b)
+		t.Fatalf("expected 02:xx in both +0200 and +0100 on fall-back day (a=%v b=%v)", a, b)
 	}
 }
 
+// prodRates are production rows/day per metric|source over days present
+// (heart_rate and friends calibrated from the largest tenant, last 12 months).
 func TestDensityPerDay(t *testing.T) {
-	g := testGen(t, 100, "2026-12-01", DensityProd, 11, 0)
+	g := testGen(t, 800, "2026-12-01", DensityProd, 11, 0)
+	recentFrom := g.Days - 365
 	counts := map[string]int{}
+	days := map[string]map[int]bool{}
+	var recentRows int
 	for i := 0; i < g.Days; i++ {
-		g.GenerateDay(i, func(r Row) { counts[r.Metric+"|"+r.Source]++ })
+		g.GenerateDay(i, func(r Row) {
+			if i < recentFrom {
+				return
+			}
+			k := r.Metric + "|" + r.Source
+			counts[k]++
+			if days[k] == nil {
+				days[k] = map[int]bool{}
+			}
+			days[k][i] = true
+			recentRows++
+		})
 	}
-	per := func(k string) float64 { return float64(counts[k]) / float64(g.Days) }
-	within := func(name string, v, lo, hi float64) {
-		if v < lo || v > hi {
-			t.Errorf("%s per day = %.1f, want [%.0f, %.0f]", name, v, lo, hi)
+	W, P, R := sourceWatch, sourcePhone, sourceRing
+	want := []struct {
+		metric, source string
+		perDay         float64
+		presence       float64 // fraction of recent days present, 0 = don't check
+	}{
+		{"heart_rate", W, 593.6, 1}, {"heart_rate", R, 195, 0.55},
+		{"physical_effort", W, 333.1, 1}, {"active_energy", W, 215.4, 1}, {"active_energy", R, 57.6, 0.55},
+		{"basal_energy_burned", W, 176.5, 1}, {"basal_energy_burned", R, 66.9, 0.55},
+		{"walking_running_distance", W, 99.5, 1}, {"walking_running_distance", P, 25.1, 0.67},
+		{"respiratory_rate", W, 60.3, 0.99}, {"step_count", W, 57.7, 1}, {"step_count", R, 33.5, 0.55},
+		{"step_count", P, 25.1, 0.67}, {"apple_stand_time", W, 43.6, 1}, {"apple_stand_hour", W, 34.1, 0.58},
+		{"environmental_audio", W, 67.3, 0.58}, {"environmental_audio_exposure", W, 46.3, 0.8},
+		{"walking_step_length", P, 34.3, 0.99}, {"walking_speed", P, 34.3, 0.99},
+		{"walking_double_support_percentage", P, 25.5, 0.79}, {"walking_double_support", P, 34.3, 0.58},
+		{"blood_oxygen_saturation", R, 59.7, 0.55}, {"blood_oxygen_saturation", W, 30.2, 1},
+		{"headphone_audio_exposure", P, 30.9, 0.77}, {"headphone_audio", P, 35.2, 0.57},
+		{"sleep_total", W, 18.7, 0.99}, {"sleep_core", W, 18.0, 0.99},
+		{"apple_exercise_time", W, 17.6, 1}, {"heart_rate_variability", W, 15.3, 1},
+	}
+	for _, w := range want {
+		k := w.metric + "|" + w.source
+		nd := len(days[k])
+		if nd == 0 {
+			t.Errorf("%s: no rows", k)
+			continue
+		}
+		got := float64(counts[k]) / float64(nd)
+		if got < w.perDay*0.9 || got > w.perDay*1.1 {
+			t.Errorf("%s: %.1f rows/day present, want %.1f +-10%%", k, got, w.perDay)
+		}
+		if w.presence > 0 {
+			if pr := float64(nd) / 365; pr < w.presence-0.08 || pr > w.presence+0.08 {
+				t.Errorf("%s: present on %.2f of days, want ~%.2f", k, pr, w.presence)
+			}
 		}
 	}
-	within("watch heart_rate", per("heart_rate|"+sourceWatch), 330, 480)
-	within("watch hrv", per("heart_rate_variability|"+sourceWatch), 3, 5)
-	within("rhr", per("resting_heart_rate|"+sourceWatch), 1, 1)
-	within("phone steps", per("step_count|"+sourcePhone), 14, 16)
-	stages := per("sleep_core|"+sourceWatch) + per("sleep_deep|"+sourceWatch) + per("sleep_rem|"+sourceWatch) + per("sleep_awake|"+sourceWatch)
-	within("sleep stage rows", stages, 20, 70)
-	ringHR := per("heart_rate|" + sourceRing)
-	if ringHR <= 0 || ringHR > 100 {
-		t.Errorf("ring heart_rate per day = %.1f", ringHR)
-	}
-	if counts["sleep_unspecified|"+sourceRing] == 0 {
+	if counts["sleep_unspecified|"+R] == 0 {
 		t.Error("no sleep_unspecified rows from second source")
 	}
-	var total int
-	for _, n := range counts {
-		total += n
+	if avg := float64(recentRows) / 365; avg < 2000 || avg > 2450 {
+		t.Errorf("recent total %.0f rows/day, want ~2250", avg)
 	}
-	within("total", float64(total)/float64(g.Days), 450, 800)
+}
+
+func TestFullCorpusTotal(t *testing.T) {
+	g := testGen(t, 3500, "2026-12-01", DensityProd, 1, 0.03)
+	_, n := hashOf(g)
+	if n < 6_630_000 || n > 8_970_000 {
+		t.Fatalf("3500-day total = %d, want 7.8M +-15%%", n)
+	}
 }
 
 func TestLateFraction(t *testing.T) {

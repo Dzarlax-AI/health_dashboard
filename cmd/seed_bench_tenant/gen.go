@@ -150,43 +150,89 @@ func (c GenConfig) GenerateDay(i int, emit func(Row)) {
 		return
 	}
 
-	// ---- prod density ----
-	// Heart rate: ~5 min awake (watch removal gaps), ~2 min overnight.
-	hrAt := func(t time.Time, base float64, source string) {
-		add("heart_rate", "count/min", t, base+r.NormFloat64()*3, 0, source)
-	}
-	for t := onset; t.Before(wake); t = t.Add(time.Duration(105+r.IntN(31)) * time.Second) {
-		if r.Float64() < 0.07 {
-			continue
+	// ---- prod density (calibrated to production per-metric/source rates) ----
+	// sample emits ~n rows (varying +-10%) spread over [from, to) with a
+	// per-sample random phase, so times never collide within one call.
+	sample := func(metric, units, source string, n float64, from, to time.Time, mean, sd float64, places int) {
+		if !to.After(from) {
+			return
 		}
-		depth := math.Sin(math.Pi * t.Sub(onset).Hours() / math.Max(wake.Sub(onset).Hours(), 1))
-		hrAt(t, rhr+2-4*depth, sourceWatch)
-	}
-	for t := wake; t.Before(nextBed); t = t.Add(time.Duration(270+r.IntN(61)) * time.Second) {
-		if r.Float64() < 0.1 {
-			continue
+		cnt := int(math.Round(n * (0.9 + 0.2*r.Float64())))
+		if cnt < 1 {
+			return
 		}
-		hourF := float64(t.In(loc).Hour()) + float64(t.In(loc).Minute())/60
-		bump := 14 + 10*math.Sin((hourF-8)/14*math.Pi)
-		if r.Float64() < 0.08 { // short workout
-			bump += 45 + r.Float64()*40
+		step := to.Sub(from) / time.Duration(cnt)
+		for k := 0; k < cnt; k++ {
+			t := from.Add(time.Duration(k)*step + time.Duration(0.8*r.Float64()*float64(step))).Truncate(time.Second)
+			add(metric, units, t, mean+r.NormFloat64()*sd, places, source)
 		}
-		hrAt(t, rhr+bump, sourceWatch)
 	}
+	present := func(salt uint64, p float64) bool { return c.rng(i, 100+salt).Float64() < p }
 
-	// HRV a few times per night, SpO2 and respiration spot rows.
-	nh := 3 + r.IntN(3)
-	for k := 0; k < nh; k++ {
-		t := onset.Add(time.Duration(float64(wake.Sub(onset)) * (float64(k) + 0.5 + 0.3*r.Float64()) / float64(nh)))
-		add("heart_rate_variability", "ms", t, hrv+r.NormFloat64()*6, 1, sourceWatch)
+	// Heart rate: dense overnight, sparser while awake (Watch ~594/day).
+	sample("heart_rate", "count/min", sourceWatch, 270, onset, wake, rhr-1, 3, 0)
+	sample("heart_rate", "count/min", sourceWatch, 324, wake, nextBed, rhr+20, 9, 0)
+	sample("heart_rate_variability", "ms", sourceWatch, 15.3, onset, wake, hrv, 7, 1)
+
+	watchSpecs := []struct {
+		metric, units string
+		n, p          float64
+		win           int // 0 all day, 1 awake, 2 night
+		mean, sd      float64
+		places        int
+	}{
+		{"physical_effort", "kcal/hr·kg", 333.1, 1, 1, 3.5, 1.5, 2},
+		{"active_energy", "kcal", 215.4, 1, 1, 2.5, 1.5, 2},
+		{"basal_energy_burned", "kcal", 176.5, 1, 0, 1.1, 0.1, 2},
+		{"walking_running_distance", "km", 99.5, 1, 1, 0.03, 0.01, 3},
+		{"respiratory_rate", "br/min", 60.3, 0.99, 0, 15.8, 0.8, 1},
+		{"step_count", "count", 57.7, 1, 1, steps / 57.7, steps / 120, 0},
+		{"apple_stand_time", "min", 43.6, 1, 1, 1, 0.3, 1},
+		{"apple_stand_hour", "count", 34.1, 0.58, 1, 1, 0, 0},
+		{"environmental_audio", "dBASPL", 67.3, 0.58, 1, 55, 8, 1},
+		{"environmental_audio_exposure", "dBASPL", 46.3, 0.8, 1, 58, 8, 1},
+		{"blood_oxygen_saturation", "%", 30.2, 1, 0, 97.2, 0.8, 1},
+		{"sleep_total", "hr", 17.7, 0.99, 2, 0.4, 0.15, 2},
+		{"apple_exercise_time", "min", 17.6, 1, 1, 3, 1.5, 1},
 	}
-	for k := 0; k < 4; k++ {
-		t := onset.Add(time.Duration(float64(wake.Sub(onset)) * (float64(k) + r.Float64()) / 4))
-		add("respiratory_rate", "br/min", t, 15.8+r.NormFloat64()*0.6, 1, sourceWatch)
-		add("blood_oxygen_saturation", "%", t.Add(2*time.Minute), 97.2+r.NormFloat64()*0.8, 1, sourceWatch)
+	phoneSpecs := []struct {
+		metric, units string
+		n, p          float64
+		mean, sd      float64
+		places        int
+	}{
+		{"walking_running_distance", "km", 25.1, 0.67, 0.08, 0.03, 3},
+		{"step_count", "count", 25.1, 0.67, 150, 60, 0},
+		{"walking_step_length", "cm", 34.3, 0.99, 70, 5, 1},
+		{"walking_speed", "km/hr", 34.3, 0.99, 4.8, 0.6, 2},
+		{"walking_double_support_percentage", "%", 25.5, 0.79, 30, 3, 1},
+		{"walking_double_support", "%", 34.3, 0.58, 30, 3, 1},
+		{"headphone_audio_exposure", "dBASPL", 30.9, 0.77, 70, 8, 1},
+		{"headphone_audio", "dBASPL", 35.2, 0.57, 70, 8, 1},
+	}
+	win := func(w int) (time.Time, time.Time) {
+		switch w {
+		case 1:
+			return wake, nextBed
+		case 2:
+			return onset, wake
+		}
+		return dayStart, dayEnd
+	}
+	for k, sp := range watchSpecs {
+		if present(uint64(k), sp.p) {
+			f, t := win(sp.win)
+			sample(sp.metric, sp.units, sourceWatch, sp.n, f, t, sp.mean, sp.sd, sp.places)
+		}
+	}
+	for k, sp := range phoneSpecs {
+		if present(uint64(50+k), sp.p) {
+			sample(sp.metric, sp.units, sourcePhone, sp.n, wake, nextBed, sp.mean, sp.sd, sp.places)
+		}
 	}
 
 	// Sleep stages: fragmented per-segment rows (date = segment start, qty = hours).
+	// sleep_core is split into short pieces (~18 rows/night in production).
 	t := onset
 	cycle := 0
 	seg := func(metric string, minutes float64) {
@@ -203,16 +249,23 @@ func (c GenConfig) GenerateDay(i int, emit func(Row)) {
 		}
 		t = end
 	}
+	core := func(minutes float64) {
+		for minutes > 0 {
+			d := math.Min(minutes, 12+r.Float64()*14)
+			seg("sleep_core", d)
+			minutes -= d
+		}
+	}
 	for t.Before(wake) {
-		seg("sleep_core", 20+r.Float64()*35)
+		core(20 + r.Float64()*35)
 		if r.Float64() < 0.35 {
 			seg("sleep_awake", 1+r.Float64()*6)
-			seg("sleep_core", 5+r.Float64()*15)
+			core(5 + r.Float64()*15)
 		}
 		if cycle < 3 {
 			seg("sleep_deep", 12+r.Float64()*20)
 		}
-		seg("sleep_core", 8+r.Float64()*15)
+		core(8 + r.Float64()*15)
 		seg("sleep_rem", 8+float64(cycle)*6+r.Float64()*15)
 		if r.Float64() < 0.5 {
 			seg("sleep_awake", 1+r.Float64()*5)
@@ -220,46 +273,19 @@ func (c GenConfig) GenerateDay(i int, emit func(Row)) {
 		cycle++
 	}
 
-	// Second source: ring worn from ~30% into the history, ~65% of nights.
-	ringNight := i > c.Days*3/10 && c.rng(i, 3).Float64() < 0.65
-	if ringNight {
+	// Second source (ring): worn in the latter ~60% of the history on ~55% of days.
+	if i > c.Days*2/5 && c.rng(i, 3).Float64() < 0.55 {
 		rr := c.rng(i, 4)
-		for tt := onset; tt.Before(wake); tt = tt.Add(time.Duration(285+rr.IntN(31)) * time.Second) {
-			add("heart_rate", "count/min", tt, rhr+1-3*rr.Float64()+rr.NormFloat64()*2, 0, sourceRing)
-		}
-		nr := 3 + rr.IntN(4)
-		for k := 0; k < nr; k++ {
-			tt := onset.Add(time.Duration(float64(wake.Sub(onset)) * (float64(k) + 0.5) / float64(nr)))
-			add("heart_rate_variability", "ms", tt, hrv*1.1+rr.NormFloat64()*7, 1, sourceRing)
-		}
+		sample("heart_rate", "count/min", sourceRing, 195, onset, wake, rhr+1, 4, 0)
+		sample("blood_oxygen_saturation", "%", sourceRing, 59.7, onset, wake, 96.8, 1, 1)
+		sample("heart_rate_variability", "ms", sourceRing, 4.5, onset, wake, hrv*1.1, 7, 1)
+		sample("sleep_total", "hr", sourceRing, 32.9, onset, wake, 0.25, 0.1, 2)
+		sample("active_energy", "kcal", sourceRing, 57.6, wake, nextBed, 5, 3, 2)
+		sample("basal_energy_burned", "kcal", sourceRing, 66.9, dayStart, dayEnd, 4.5, 0.3, 2)
+		sample("step_count", "count", sourceRing, 33.5, wake, nextBed, steps/33.5, steps/90, 0)
 		add("sleep_total", "hr", dayStart, sleepH*0.97, 2, sourceRing)
 		if rr.Float64() < 0.25 {
 			add("sleep_unspecified", "hr", bed, sleepH*0.97, 2, sourceRing)
-		}
-	}
-
-	// Hourly metrics over the real number of hours in the local day (23/25 on DST days).
-	hours := int(dayEnd.Sub(dayStart) / time.Hour)
-	for h := 0; h < hours; h++ {
-		ht := dayStart.Add(time.Duration(h) * time.Hour)
-		lh := ht.In(loc).Hour()
-		add("basal_energy_burned", "kcal", ht, 65+r.NormFloat64()*2, 2, sourceWatch)
-		if lh < 7 || lh > 22 {
-			continue
-		}
-		w := math.Max(0.2, 1+0.8*math.Sin((float64(lh)-7)/15*math.Pi*2-1.2))
-		hs := steps / 16 * w * (0.7 + 0.6*r.Float64())
-		add("step_count", "count", ht, hs, 0, sourcePhone)
-		if r.Float64() < 0.4 {
-			add("step_count", "count", ht, hs*(0.85+0.2*r.Float64()), 0, sourceWatch)
-		}
-		add("active_energy", "kcal", ht, hs*0.04+r.Float64()*10, 2, sourceWatch)
-		add("walking_running_distance", "km", ht, hs*0.00074, 3, sourcePhone)
-		if hs > steps/16*1.1 {
-			add("apple_exercise_time", "min", ht, 5+r.Float64()*30, 1, sourceWatch)
-		}
-		if lh >= 8 && lh <= 17 {
-			add("time_in_daylight", "min", ht, r.Float64()*25, 1, sourceWatch)
 		}
 	}
 }
