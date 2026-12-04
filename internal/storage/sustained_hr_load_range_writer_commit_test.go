@@ -342,9 +342,17 @@ func TestSustainedRangeWriterRejectsHookSwitchedConnection(t *testing.T) {
 type sustainedRollbackFailTx struct {
 	pgx.Tx
 	err error
+	bad string
 }
 
 func (x *sustainedRollbackFailTx) Rollback(ctx context.Context) error {
+	// The cleanup context must be live and bounded even after the work context died.
+	if ctx.Err() != nil {
+		x.bad = "rollback context already cancelled"
+	}
+	if dl, ok := ctx.Deadline(); !ok || time.Until(dl) > rangeWriterCleanupTimeout {
+		x.bad = "rollback context has no deadline within rangeWriterCleanupTimeout"
+	}
 	_ = x.Tx.Rollback(ctx)
 	return x.err
 }
@@ -353,6 +361,7 @@ type sustainedRollbackFailPool struct {
 	storagePool
 	err    error
 	cancel context.CancelFunc // cancels the work context once the transaction is open
+	txs    []*sustainedRollbackFailTx
 }
 
 func (p *sustainedRollbackFailPool) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -363,7 +372,9 @@ func (p *sustainedRollbackFailPool) Begin(ctx context.Context) (pgx.Tx, error) {
 	if p.cancel != nil {
 		p.cancel()
 	}
-	return &sustainedRollbackFailTx{Tx: tx, err: p.err}, nil
+	x := &sustainedRollbackFailTx{Tx: tx, err: p.err}
+	p.txs = append(p.txs, x)
+	return x, nil
 }
 
 func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
@@ -387,9 +398,24 @@ func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
 	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
 		t.Fatalf("baseline: err = %v, want the rollback cause in the chain", err)
 	}
+	if !errors.Is(err, errBaselineCommitUnknown) {
+		t.Fatalf("baseline: err = %v, want errBaselineCommitUnknown", err)
+	}
 	if baselineRangeFallbacks.Load() != fallbacks {
 		t.Fatal("baseline replayed after an unconfirmed rollback")
 	}
+	checkRollbackCtx := func(label string) {
+		if len(bp.txs) == 0 {
+			t.Fatalf("%s: no transaction was rolled back", label)
+		}
+		for _, x := range bp.txs {
+			if x.bad != "" {
+				t.Fatalf("%s: %s", label, x.bad)
+			}
+		}
+		bp.txs = nil
+	}
+	checkRollbackCtx("baseline")
 	workCtx, cancelWork = context.WithCancel(ctx)
 	defer cancelWork()
 	bp.cancel = cancelWork
@@ -398,7 +424,25 @@ func TestRangeWritersUnconfirmedRollbackIsFatal(t *testing.T) {
 	if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
 		t.Fatalf("sustained: err = %v, want the rollback cause in the chain", err)
 	}
+	if !errors.Is(err, errSustainedCommitUnknown) {
+		t.Fatalf("sustained: err = %v, want errSustainedCommitUnknown", err)
+	}
 	if sustainedRangeFallbacks.Load() != fallbacks {
 		t.Fatal("sustained replayed after an unconfirmed rollback")
 	}
+	checkRollbackCtx("sustained")
+
+	// the top-level per-date replay owns its transaction: an unconfirmed rollback
+	// there is fatal and keeps both errors
+	bp.cancel = nil
+	rbCause := &pgconn.PgError{Code: "57P01"}
+	bp.err = rbCause
+	ctxBad, cancelBad := context.WithCancel(ctx)
+	bp.cancel = cancelBad
+	defer cancelBad()
+	err = (&DB{pool: bp}).replaySustainedDate(ctxBad, from, loc)
+	if err == nil || !errors.Is(err, errSustainedCommitUnknown) || !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+		t.Fatalf("replay: err = %v, want errSustainedCommitUnknown with the PgError in the chain", err)
+	}
+	checkRollbackCtx("replay")
 }

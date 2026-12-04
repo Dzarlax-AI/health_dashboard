@@ -226,20 +226,42 @@ func commitKnownRolledBack(err error) bool {
 // every date gets its own transaction (the maintenance boundary), so a
 // personal_baseline receipt can never commit without its date's write.
 func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Location) error {
-	run := func(unit *DB) error {
-		// A new connection may differ from the chunk's: check it before any statement.
-		if ct, ok := unit.pool.(*cacheTransaction); ok {
-			if err := requireSustainedTxSimpleProtocol(ct.Tx); err != nil {
-				return err
-			}
+	if ct, nested := s.pool.(*cacheTransaction); nested {
+		// The caller owns the transaction (and its rollback).
+		if err := requireSustainedTxSimpleProtocol(ct.Tx); err != nil {
+			return err
 		}
-		_, err := unit.upsertSustainedHRLoadForDateContext(ctx, date, loc)
+		_, err := s.upsertSustainedHRLoadForDateContext(ctx, date, loc)
 		return err
 	}
-	if _, nested := s.pool.(*cacheTransaction); nested {
-		return run(s)
+	// Own the transaction instead of runCacheTransaction, whose deferred rollback
+	// ignores its error and uses an unbounded context.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	return s.runCacheTransaction(ctx, run)
+	err = func() error {
+		// A new connection may differ from the chunk's: check it before any statement.
+		if err := requireSustainedTxSimpleProtocol(tx); err != nil {
+			return err
+		}
+		unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, profileGraphSchema: s.profileGraphSchema}
+		_, err := unit.upsertSustainedHRLoadForDateContext(ctx, date, loc)
+		return err
+	}()
+	if err != nil {
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
+			return fmt.Errorf("%w: replay of %s: rollback failed: %w (after: %w)", errSustainedCommitUnknown, date, rbErr, err)
+		}
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		if commitKnownRolledBack(err) {
+			return err
+		}
+		return fmt.Errorf("%w: replay of %s: %w", errSustainedCommitUnknown, date, err)
+	}
+	return nil
 }
 
 // requireSustainedTxSimpleProtocol checks the connection that actually runs a
