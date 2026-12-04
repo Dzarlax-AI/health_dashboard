@@ -79,7 +79,15 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
-			unitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			unitTimeout := 30 * time.Second
+			last := date // last date this unit covers; only the baseline phase spans a range
+			if current.Phase == "baseline" {
+				unitTimeout = 3 * time.Minute
+				if last, err = baselineChunkEnd(date, current.EndDate); err != nil {
+					return err
+				}
+			}
+			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			defer cancel()
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
 				switch current.Phase {
@@ -89,7 +97,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 					}
 					return unit.rebuildHistoricalAggregateDate(unitCtx, date)
 				case "baseline":
-					return unit.upsertBaselineHROvernightForDateContext(unitCtx, date, loc)
+					return unit.upsertBaselineHROvernightRangeContext(unitCtx, date, last, loc)
 				case "sustained":
 					_, err := unit.upsertSustainedHRLoadForDateContext(unitCtx, date, loc)
 					return err
@@ -103,7 +111,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				return fmt.Errorf("maintenance %s %s: %w", current.Phase, date, err)
 			}
 
-			next, err := addDay(date)
+			next, err := addDay(last)
 			if err != nil {
 				return err
 			}
@@ -199,14 +207,23 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 			if err := s.cacheMu.LockBackground(ctx); err != nil {
 				return err
 			}
+			last := date
+			unitTimeout := 30 * time.Second
+			if phase == "baseline" {
+				unitTimeout = 3 * time.Minute
+				if last, err = baselineChunkEnd(date, to); err != nil {
+					s.cacheMu.Unlock()
+					return err
+				}
+			}
 			err = func() error {
 				defer s.cacheMu.Unlock()
-				unitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 				defer cancel()
 				return s.runCacheTransaction(unitCtx, func(unit *DB) error {
 					switch phase {
 					case "baseline":
-						return unit.upsertBaselineHROvernightForDateContext(unitCtx, date, loc)
+						return unit.upsertBaselineHROvernightRangeContext(unitCtx, date, last, loc)
 					case "sustained":
 						_, err := unit.upsertSustainedHRLoadForDateContext(unitCtx, date, loc)
 						return err
@@ -218,7 +235,7 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 			if err != nil {
 				return fmt.Errorf("repair %s %s: %w", phase, date, err)
 			}
-			date, err = addDay(date)
+			date, err = addDay(last)
 			if err != nil {
 				return err
 			}

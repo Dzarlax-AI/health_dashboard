@@ -2,6 +2,12 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Overnight baseline range writer (no formula change)
+
+The baseline phase of full recompute and of historical repair now writes `daily_scores.baseline_hr_overnight` for up to 128 dates per maintenance unit instead of one date per transaction. Only the execution strategy changed. The formula, the wake-window rule, the `quality='ok'` filter, the median, the fallback 03:00 to 06:00 window and the rule that a date without a valid median is left untouched are the same, and `AggregateContractVersion` is not bumped.
+
+A unit resolves wake times with the batched resolver (`WakeTimesForDatesContext`, already tested for per-date equality), then reads every window's median in one statement and updates all rows in one statement: five statements per chunk instead of about four per date. Each chunk is a savepoint inside the unit's transaction. A confirmed rollback replays the remaining dates through the per-date writer. An unknown commit outcome stops the run. The per-date writer stays in place for the live Today pass and single-date rebuilds. `TestBaselineRangeWriterMatchesPerDate` compares the whole `daily_scores` table row for row against the per-date path over a fixture with two DST changes.
+
 ## Aggregate contract 9
 
 `AggregateContractVersion` 8 was the shared-formula release (#295) and was not described separately here. Contract 9 changes two rollup rules.
