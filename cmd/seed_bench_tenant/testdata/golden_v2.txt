@@ -1,0 +1,44 @@
+generator_version 2
+points 63375
+sha256 0c8b155a88d34cceb7efae01e84c26358ebabf4eeb685702983516bb7b912541
+active_energy|BenchSeed Apple Watch 6529
+active_energy|BenchSeed RingConn 451
+apple_exercise_time|BenchSeed Apple Watch 529
+apple_stand_hour|BenchSeed Apple Watch 407
+apple_stand_hour|BenchSeed iPhone 170
+apple_stand_time|BenchSeed Apple Watch 1306
+basal_energy_burned|BenchSeed Apple Watch 5236
+basal_energy_burned|BenchSeed RingConn 552
+blood_oxygen_saturation|BenchSeed Apple Watch 920
+blood_oxygen_saturation|BenchSeed RingConn 483
+environmental_audio_exposure|BenchSeed Apple Watch 2241
+headphone_audio_exposure|BenchSeed iPhone 1251
+heart_rate_variability|BenchSeed Apple Watch 454
+heart_rate_variability|BenchSeed RingConn 33
+heart_rate|BenchSeed Apple Watch 17704
+heart_rate|BenchSeed RingConn 1552
+physical_effort|BenchSeed Apple Watch 10126
+respiratory_rate|BenchSeed Apple Watch 1695
+resting_heart_rate|BenchSeed Apple Watch 30
+sleep_awake|BenchSeed Apple Watch 107
+sleep_awake|BenchSeed RingConn 22
+sleep_core|BenchSeed Apple Watch 573
+sleep_core|BenchSeed RingConn 259
+sleep_deep|BenchSeed Apple Watch 90
+sleep_deep|BenchSeed RingConn 21
+sleep_rem|BenchSeed Apple Watch 127
+sleep_rem|BenchSeed RingConn 29
+sleep_total|BenchSeed Apple Watch 790
+sleep_total|BenchSeed RingConn 310
+sleep_unspecified|BenchSeed RingConn 1
+step_count|BenchSeed Apple Watch 1728
+step_count|BenchSeed RingConn 264
+step_count|BenchSeed iPhone 524
+vo2_max|BenchSeed Apple Watch 5
+walking_double_support_percentage|BenchSeed iPhone 1175
+walking_heart_rate_average|BenchSeed Apple Watch 30
+walking_running_distance|BenchSeed Apple Watch 2988
+walking_running_distance|BenchSeed iPhone 575
+walking_speed|BenchSeed iPhone 1008
+walking_step_length|BenchSeed iPhone 1050
+wrist_temperature|BenchSeed Apple Watch 30
