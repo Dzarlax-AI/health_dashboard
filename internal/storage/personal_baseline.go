@@ -429,18 +429,28 @@ func (s *DB) baselineSource(ctx context.Context, channel BaselineChannel, from, 
 // MinBucketsPerHour coverage rule that decides whether an hour is scored.
 // Each sample's clock is its raw point date so staleness keeps using
 // point timestamps.
+//
+// Samples are read per awake window through a correlated LATERAL subquery;
+// OFFSET 0 keeps it from being flattened into one heart_rate scan. The
+// planner still picks the inner path: on analyzed data it is an index range
+// probe on (metric_name, date) with both window bounds in the index
+// condition, which is where the speedup comes from.
+// Overlapping windows can yield a point twice, which is harmless: the
+// five_min stage keeps only MIN/MAX per bucket and counts buckets, so the
+// output equals the EXISTS semi-join it replaces under the same collation.
 var hrAwakeBaselineSQL = `
 	WITH windows AS (
 	    SELECT lo, hi FROM unnest($1::text[], $2::text[]) AS w(lo, hi)
 	), ts_samples AS (
 	    SELECT p.date::timestamptz AS ts, p.qty, p.date AS clock
-	      FROM metric_points p
-	     WHERE p.metric_name = 'heart_rate'
-	       AND p.quality = 'ok'
-	       AND p.date >= (SELECT min(lo) FROM windows)
-	       AND p.date <  (SELECT max(hi) FROM windows)
-	       AND EXISTS (SELECT FROM windows w WHERE p.date >= w.lo AND p.date < w.hi)
-	       AND pg_input_is_valid(p.date, 'timestamp with time zone')
+	      FROM windows w
+	      CROSS JOIN LATERAL (
+	        SELECT p.date, p.qty FROM metric_points p
+	         WHERE p.metric_name = 'heart_rate'
+	           AND p.date >= w.lo AND p.date < w.hi
+	           AND p.quality = 'ok'
+	           AND pg_input_is_valid(p.date, 'timestamp with time zone')
+	        OFFSET 0) p
 	), five_min AS (
 	    SELECT date_trunc('hour', ts) AS hour_bucket,
 	           date_trunc('hour', ts)
