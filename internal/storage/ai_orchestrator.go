@@ -86,7 +86,15 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 		record()
 		return s.GetAIInsightCombined(today, lang)
 	}
-	if aiBundleCacheComplete(s.GetAIBlocksFull(today, lang), bundleHash) {
+	cachedBlocks, cacheErr := s.GetAIBlocksFullStrict(today, lang)
+	if cacheErr != nil {
+		// An unreadable cache is not a miss: do not spend a provider call.
+		status.State, status.ReasonCode = DailyInsightStateFailed, "cache_read_failed"
+		record()
+		log.Printf("EnsureTodayAIInsight: read cache: %v", cacheErr)
+		return ""
+	}
+	if aiBundleCacheComplete(cachedBlocks, bundleHash) {
 		status.State, status.ReasonCode = DailyInsightStateReady, "ready"
 		record()
 		s.aiRegenLastFailAt.Delete(failureKey)

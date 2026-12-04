@@ -374,6 +374,10 @@ func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.Da
 			out = append(out, v)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		log.Printf("metricPointDailySums %s: %v", metric, err)
+		return nil
+	}
 	return out
 }
 
@@ -427,6 +431,10 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 			if err := rows.Scan(&dv.Date, &dv.Val); err == nil {
 				out = append(out, dv)
 			}
+		}
+		if err := rows.Err(); err != nil {
+			log.Printf("rawMetricsFromPoints %s: %v", metric, err)
+			return nil
 		}
 		return out
 	}
@@ -922,6 +930,11 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 					resp.Sleep.Sources = append(resp.Sleep.Sources, ss)
 				}
 			}
+			if err := sleepRows.Err(); err != nil {
+				// Do not publish a partial per-source breakdown.
+				log.Printf("getHealthBriefing sleep sources: %v", err)
+				resp.Sleep.Sources = nil
+			}
 		}
 	}
 
@@ -1197,6 +1210,10 @@ func (s *DB) fetchDailyMetric(metric, lastDate string, days int, agg string) []f
 		if err := rows.Scan(&v); err == nil {
 			vals = append(vals, v)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("fetchDailyMetric %s: %v", metric, err)
+		return nil
 	}
 	return vals
 }

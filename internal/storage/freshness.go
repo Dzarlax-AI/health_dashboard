@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,12 @@ func (s *DB) MetricsLastSeen(metrics ...string) map[string]time.Time {
 		if t, perr := parseMetricDate(dateStr); perr == nil {
 			out[name] = t
 		}
+	}
+	if err := rows.Err(); err != nil {
+		// Same outcome as a failed query: no freshness information, never a
+		// silently partial map.
+		log.Printf("MetricsLastSeen iterate: %v", err)
+		return map[string]time.Time{}
 	}
 	return out
 }

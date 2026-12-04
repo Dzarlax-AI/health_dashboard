@@ -68,6 +68,10 @@ func (s *DB) GetTypicalWakeTime(days int, locations ...*time.Location) (int, int
 		}
 		minutes = append(minutes, h*60+m)
 	}
+	if err := rows.Err(); err != nil {
+		// A truncated sample would skew the median; fall back as "unknown".
+		return 0, 0, false
+	}
 	if len(minutes) < 7 {
 		return 0, 0, false
 	}

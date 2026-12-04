@@ -294,8 +294,20 @@ func canonicalAIBlockTexts(full map[string]*AIBlock) map[string]string {
 }
 
 // GetAIBlocksFull returns every stored row including inputs_hash. Always
-// returns an initialized map (empty on query error).
+// returns an initialized map (empty on database error, which is logged).
+// Callers that would spend a provider call on a cache miss must use
+// GetAIBlocksFullStrict so a read failure is not mistaken for a miss.
 func (s *DB) GetAIBlocksFull(date, lang string) map[string]*AIBlock {
+	out, err := s.GetAIBlocksFullStrict(date, lang)
+	if err != nil {
+		log.Printf("GetAIBlocksFull %s/%s: %v", date, lang, err)
+		return make(map[string]*AIBlock)
+	}
+	return out
+}
+
+// GetAIBlocksFullStrict is GetAIBlocksFull with the database error returned.
+func (s *DB) GetAIBlocksFullStrict(date, lang string) (map[string]*AIBlock, error) {
 	out := make(map[string]*AIBlock)
 	ctx, cancel := queryCtx()
 	defer cancel()
@@ -303,7 +315,7 @@ func (s *DB) GetAIBlocksFull(date, lang string) map[string]*AIBlock {
 		`SELECT block, text, inputs_hash, created_at FROM ai_briefing_blocks WHERE date = $1 AND lang = $2`,
 		date, lang)
 	if err != nil {
-		return out
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -312,7 +324,12 @@ func (s *DB) GetAIBlocksFull(date, lang string) map[string]*AIBlock {
 			out[b.Block] = b
 		}
 	}
-	return out
+	if err := rows.Err(); err != nil {
+		// A truncated block set would look like a cache miss and trigger a
+		// paid regeneration; report it as unreadable instead.
+		return nil, err
+	}
+	return out, nil
 }
 
 // GetAIInsightCombined returns SYNTHESIS directly when present. For dates that

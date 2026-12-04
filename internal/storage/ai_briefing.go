@@ -72,15 +72,29 @@ func (s *DB) GetAIBriefing(date, lang string) string {
 }
 
 // HasSentMorningReport returns true when the morning AI report has already been sent today.
+//
+// Fail-closed: on a database error it reports true ("already sent") so the
+// at-most-once send paths do not risk a duplicate. Callers that proceed when
+// it is true must use HasSentMorningReportErr instead.
 func (s *DB) HasSentMorningReport(date string) bool {
+	sent, err := s.HasSentMorningReportErr(date)
+	if err != nil {
+		log.Printf("HasSentMorningReport %s: %v (treating as sent)", date, err)
+		return true
+	}
+	return sent
+}
+
+// HasSentMorningReportErr is HasSentMorningReport with the error returned.
+func (s *DB) HasSentMorningReportErr(date string) (bool, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var exists bool
-	s.pool.QueryRow(ctx,
+	err := s.pool.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM ai_briefings WHERE date = $1 AND sent_at IS NOT NULL)`,
 		date,
 	).Scan(&exists)
-	return exists
+	return exists, err
 }
 
 // HasSettledMorningReport reports whether the morning lane must stop for a date.
@@ -88,14 +102,28 @@ func (s *DB) HasSentMorningReport(date string) bool {
 // deliveries stay settled at-most-once. Definitive failures (`failed`) and
 // stale (>=30s) zero-attempt reservations backed by an archived report_history
 // row remain recoverable so the scheduler can finish delivery after a crash.
+//
+// Fail-closed like HasSentMorningReport: a database error reports true so the
+// lane stops instead of risking a duplicate delivery.
 func (s *DB) HasSettledMorningReport(date string) bool {
-	if s.HasSentMorningReport(date) {
+	settled, err := s.HasSettledMorningReportErr(date)
+	if err != nil {
+		log.Printf("HasSettledMorningReport %s: %v (treating as settled)", date, err)
 		return true
+	}
+	return settled
+}
+
+// HasSettledMorningReportErr is HasSettledMorningReport with the error returned.
+func (s *DB) HasSettledMorningReportErr(date string) (bool, error) {
+	sent, err := s.HasSentMorningReportErr(date)
+	if err != nil || sent {
+		return sent, err
 	}
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var settled bool
-	s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		SELECT EXISTS(
 			SELECT 1
 			  FROM notification_deliveries n
@@ -122,7 +150,7 @@ func (s *DB) HasSettledMorningReport(date string) bool {
 			     )
 			   )
 		)`, "report:morning:"+date).Scan(&settled)
-	return settled
+	return settled, err
 }
 
 // MarkMorningReportSent records that today's morning report was sent.

@@ -1,6 +1,9 @@
 package storage
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // WeeklyQualityStats summarises data-quality findings over a window. Used by
 // the weekly Telegram digest and by /api/admin/quality-audit (week view).
@@ -59,6 +62,9 @@ func (s *DB) WeeklyQualityReport(days int) (WeeklyQualityStats, error) {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return stats, fmt.Errorf("weekly quality counts: %w", err)
+	}
 
 	// Missed sleep nights: dates within the window that have no sleep_total
 	// row at all. We reconstruct the expected list from now-N to now and diff
@@ -78,14 +84,18 @@ func (s *DB) WeeklyQualityReport(days int) (WeeklyQualityStats, error) {
 		   AND qty > 0
 		   AND SUBSTRING(date,1,10) >= TO_CHAR(NOW() - INTERVAL '1 day' * $1, 'YYYY-MM-DD')`,
 		days)
-	if err == nil {
-		for rows2.Next() {
-			var d string
-			if rows2.Scan(&d) == nil {
-				delete(expected, d)
-			}
+	if err != nil {
+		return stats, fmt.Errorf("weekly quality sleep nights: %w", err)
+	}
+	for rows2.Next() {
+		var d string
+		if rows2.Scan(&d) == nil {
+			delete(expected, d)
 		}
-		rows2.Close()
+	}
+	rows2.Close()
+	if err := rows2.Err(); err != nil {
+		return stats, fmt.Errorf("weekly quality sleep nights iterate: %w", err)
 	}
 	for d := range expected {
 		stats.MissedSleepNights = append(stats.MissedSleepNights, d)

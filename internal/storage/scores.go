@@ -137,6 +137,9 @@ func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 		}
 		pts = append(pts, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("readinessFromCache iterate: %w", err)
+	}
 	// reverse to ascending order
 	for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
 		pts[i], pts[j] = pts[j], pts[i]
@@ -205,7 +208,13 @@ func (s *DB) InvalidateRecentScores(days int) {
 // BackfillScores (re)computes readiness scores for all dates that have health
 // data.  If force=true the entire cache is cleared first; otherwise only rows
 // with an outdated score_version are removed before computing.
+//
+// It holds cacheMu like every other cache writer (ingest, aggregate backfill):
+// without it a long score backfill could overwrite readiness/metric values the
+// ingest path had just refreshed.
 func (s *DB) BackfillScores(force bool) error {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
 	ctx, cancel := longCtx()
 	defer cancel()
 	if force {
@@ -215,7 +224,7 @@ func (s *DB) BackfillScores(force bool) error {
 			return fmt.Errorf("clear readiness cache: %w", err)
 		}
 		if err := s.BuildDailyMetrics(true); err != nil {
-			log.Printf("rebuild daily metrics during force score backfill: %v", err)
+			return fmt.Errorf("rebuild daily metrics during force score backfill: %w", err)
 		}
 		log.Println("daily_scores fully rebuilt (readiness + metrics)")
 	} else {

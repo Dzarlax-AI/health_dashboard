@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 )
@@ -432,29 +433,8 @@ func (s *DB) BackfillAggregates(force bool) error {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
-	ctx, cancel := longCtx()
-	defer cancel()
 	if force {
-		// A legacy step hour can be the last surviving record of its measurements.
-		// The hourly step writer replaces it once the source evidence is sufficient.
-		tx, err := s.pool.Begin(ctx)
-		if err != nil {
-			return fmt.Errorf("begin force clear: %w", err)
-		}
-		for _, query := range []string{"DELETE FROM minute_metrics", "DELETE FROM hourly_metrics WHERE metric_name <> 'step_count'"} {
-			if _, err := tx.Exec(ctx, query); err != nil {
-				tx.Rollback(ctx)
-				return fmt.Errorf("clear aggregate caches: %w", err)
-			}
-		}
-		if err := MarkMetricCatalogHoursChangedTx(ctx, tx); err != nil {
-			tx.Rollback(ctx)
-			return fmt.Errorf("mark force clear: %w", err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return fmt.Errorf("commit force clear: %w", err)
-		}
-		log.Println("cache tables cleared except retained step hours")
+		return s.forceRebuildAggregatesLocked()
 	}
 
 	metrics, err := s.listMetricNames()
@@ -498,17 +478,90 @@ func (s *DB) BackfillAggregates(force bool) error {
 	if err := s.BuildDailyMetrics(force); err != nil {
 		return fmt.Errorf("daily metrics: %w", err)
 	}
-	// The rebuild can exceed the five-minute context created at function entry.
-	// Publish with a fresh deadline so a successful cache generation is always
-	// made visible to request readers.
+	return s.publishRebuiltSnapshotLocked()
+}
+
+// publishRebuiltSnapshotLocked publishes the dashboard snapshot after a
+// successful rebuild. The rebuild can exceed the five-minute context created
+// at function entry, so it gets a fresh deadline. Callers must not reach it
+// when any rebuild stage failed.
+func (s *DB) publishRebuiltSnapshotLocked() error {
 	snapshotCtx, cancelSnapshot := longCtx()
 	defer cancelSnapshot()
 	if err := s.refreshDashboardSnapshotLocked(snapshotCtx); err != nil {
 		return fmt.Errorf("dashboard snapshot: %w", err)
 	}
-
 	log.Println("backfill aggregates done")
 	return nil
+}
+
+// forceRebuildTimeout bounds the single transaction of a force rebuild. The
+// rebuild takes minutes on a large history, well past the 5-minute longCtx
+// used by incremental stages.
+const forceRebuildTimeout = 45 * time.Minute
+
+// forceRebuildAfterClearHook is a test seam: it runs inside the force-rebuild
+// transaction right after the caches were cleared. Returning an error aborts
+// (and rolls back) the rebuild.
+var forceRebuildAfterClearHook func() error
+
+// forceRebuildAggregatesLocked clears and rebuilds minute/hourly aggregates and
+// the daily metric columns in ONE transaction. Readers keep seeing the previous
+// generation (MVCC) until the commit, and any failure rolls the clear back
+// instead of leaving empty or half-built caches. The transaction owns a single
+// connection (a serial rebuild instead of two parallel workers), so it is
+// lighter on the per-tenant pool than the incremental path. Callers hold cacheMu.
+//
+// The per-date baseline_hr_overnight / sustained_hr_load passes run after the
+// commit: they only overwrite columns in place, tolerate per-date failures by
+// design, and a failed statement would otherwise poison the whole transaction.
+func (s *DB) forceRebuildAggregatesLocked() error {
+	ctx, cancel := context.WithTimeout(context.Background(), forceRebuildTimeout)
+	defer cancel()
+	err := s.runCacheTransaction(ctx, func(unit *DB) error {
+		// Take the maintenance journal before touching aggregate rows. Historical
+		// maintenance and aggregate publication lock the journal first and then
+		// write hourly rows; clearing first and reaching the journal later (via
+		// withAggregatePublication) would invert that order and can deadlock
+		// against a concurrent server or standalone backfill.
+		if _, err := lockCacheMaintenanceRow(ctx, unit.pool.(*cacheTransaction)); err != nil {
+			return fmt.Errorf("lock cache maintenance journal: %w", err)
+		}
+		// A legacy step hour can be the last surviving record of its measurements.
+		// The hourly step writer replaces it once the source evidence is sufficient.
+		for _, query := range []string{"DELETE FROM minute_metrics", "DELETE FROM hourly_metrics WHERE metric_name <> 'step_count'"} {
+			if _, err := unit.pool.Exec(ctx, query); err != nil {
+				return fmt.Errorf("clear aggregate caches: %w", err)
+			}
+		}
+		if err := MarkMetricCatalogHoursChangedTx(ctx, unit.pool); err != nil {
+			return fmt.Errorf("mark force clear: %w", err)
+		}
+		if forceRebuildAfterClearHook != nil {
+			if err := forceRebuildAfterClearHook(); err != nil {
+				return err
+			}
+		}
+		metrics, err := unit.listMetricNames()
+		if err != nil {
+			return fmt.Errorf("list metrics: %w", err)
+		}
+		log.Printf("force rebuild aggregates: %d metrics", len(metrics))
+		for _, m := range metrics {
+			if err := unit.buildHourlyMetric(m, aggFuncFor(m), true); err != nil {
+				return fmt.Errorf("hourly %s: %w", m, err)
+			}
+		}
+		if err := unit.buildDailyMetricColumns(true); err != nil {
+			return fmt.Errorf("daily metrics: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.buildDailyDerivedColumns(true)
+	return s.publishRebuiltSnapshotLocked()
 }
 
 // BuildDailyMetrics fills the metric columns of daily_scores from hourly_metrics.
@@ -520,11 +573,28 @@ func (s *DB) BackfillAggregates(force bool) error {
 // SUM metrics, where mixing sources per metric does not produce nonsensical
 // ratios.
 func (s *DB) BuildDailyMetrics(force bool) error {
+	if err := s.buildDailyMetricColumns(force); err != nil {
+		return err
+	}
+	s.buildDailyDerivedColumns(force)
+	log.Printf("daily metrics filled (%d columns + sleep block + baseline_hr_overnight + sustained_hr_load)", len(dailyMetricSpecs))
+	return nil
+}
+
+// buildDailyMetricColumns fills the per-metric columns and the sleep block and
+// returns the first column error. Inside a maintenance transaction the single
+// connection forces serial execution; otherwise two workers run in parallel.
+func (s *DB) buildDailyMetricColumns(force bool) error {
 	specs := dailyMetricSpecs
 
-	const dailyConcurrency = 2
+	dailyConcurrency := 2
+	if _, inTx := s.pool.(*cacheTransaction); inTx {
+		dailyConcurrency = 1
+	}
 	sem := make(chan struct{}, dailyConcurrency)
 	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
 	for _, sp := range specs {
 		wg.Add(1)
 		sem <- struct{}{}
@@ -533,10 +603,18 @@ func (s *DB) BuildDailyMetrics(force bool) error {
 			defer func() { <-sem }()
 			if err := s.buildDailyMetricCol(sp.column, sp.metric, force); err != nil {
 				log.Printf("  daily %s (%s): %v", sp.column, sp.metric, err)
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = fmt.Errorf("daily %s (%s): %w", sp.column, sp.metric, err)
+				}
+				errMu.Unlock()
 			}
 		}(sp)
 	}
 	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
 
 	if err := s.buildDailySleepBlock(force); err != nil {
 		// This path is the sole backfill writer for the sleep block now,
@@ -544,7 +622,12 @@ func (s *DB) BuildDailyMetrics(force bool) error {
 		// the operator noticing. Fail the rebuild and let upstream retry.
 		return fmt.Errorf("daily sleep block: %w", err)
 	}
+	return nil
+}
 
+// buildDailyDerivedColumns runs the best-effort per-date passes (each logs and
+// continues on individual-date errors).
+func (s *DB) buildDailyDerivedColumns(force bool) {
 	// v2.2 baseline_hr_overnight backfill. Runs AFTER the sleep block so
 	// `WakeTimeForDate` sees the freshest per-segment data. Per-date Go
 	// helper rather than a single SQL because the window resolution
@@ -559,9 +642,6 @@ func (s *DB) BuildDailyMetrics(force bool) error {
 	// baseline_hr_overnight is independent but recomputed for
 	// consistency), so MUST run last in the chain.
 	s.buildSustainedHRLoadAll(force)
-
-	log.Printf("daily metrics filled (%d columns + sleep block + baseline_hr_overnight + sustained_hr_load)", len(specs))
-	return nil
 }
 
 // buildBaselineHROvernightAll iterates over distinct dates present in
@@ -634,7 +714,9 @@ func (s *DB) buildDailyMetricCol(col, metric string, force bool) error {
 		// Refresh last 7 days + fill new dates (catches late-arriving data
 		// from offline devices like Apple Watch syncing after a week).
 		var maxDate *string
-		s.pool.QueryRow(ctx, `SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = $1`, metric).Scan(&maxDate)
+		if err := s.pool.QueryRow(ctx, `SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = $1`, metric).Scan(&maxDate); err != nil {
+			return fmt.Errorf("read last cached day for %s: %w", metric, err)
+		}
 		if metric == "step_count" {
 			// Zero-only sources have no positive legacy hourly cell.
 			if err := s.pool.QueryRow(ctx, `select greatest($1::text,max(substring(date,1,10))) from metric_points where metric_name in ($2,'__healthkit_archive_sample:step_count')`, maxDate, metric).Scan(&maxDate); err != nil {
@@ -674,18 +756,34 @@ func (s *DB) buildDailyMetricCol(col, metric string, force bool) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var date string
-		var val float64
-		if rows.Scan(&date, &val) != nil {
-			continue
-		}
-		s.pool.Exec(ctx,
-			aggregateSQLWith("legacy_daily_upsert", map[string]string{"COLUMN": col}), date, val)
+	type dayTotal struct {
+		date string
+		val  float64
 	}
-	return rows.Err()
+	var totals []dayTotal
+	for rows.Next() {
+		var t dayTotal
+		if err := rows.Scan(&t.date, &t.val); err != nil {
+			rows.Close()
+			return err
+		}
+		totals = append(totals, t)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+
+	// Rows are fully read first: inside a maintenance transaction the single
+	// connection cannot run an Exec while a cursor is open.
+	upsert := aggregateSQLWith("legacy_daily_upsert", map[string]string{"COLUMN": col})
+	for _, t := range totals {
+		if _, err := s.pool.Exec(ctx, upsert, t.date, t.val); err != nil {
+			return fmt.Errorf("upsert %s: %w", t.date, err)
+		}
+	}
+	return nil
 }
 
 // isSleepMetric returns true for sleep_* metrics that may have both a midnight
@@ -715,9 +813,11 @@ func (s *DB) buildDailySleepBlock(force bool) error {
 	var args []any
 	if !force {
 		var maxDate *string
-		s.pool.QueryRow(ctx,
+		if err := s.pool.QueryRow(ctx,
 			`SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = 'sleep_total'`,
-		).Scan(&maxDate)
+		).Scan(&maxDate); err != nil {
+			return fmt.Errorf("read last sleep day: %w", err)
+		}
 		if maxDate == nil {
 			return nil
 		}
@@ -766,9 +866,13 @@ func (s *DB) buildHourlyMetric(metric, agg string, force bool) error {
 	if !force {
 		// Refresh last 7 days + append new data (catches late-arriving data).
 		var lastCached *string
-		s.pool.QueryRow(ctx,
+		// A failed probe must not look like "nothing cached": that would
+		// silently turn an incremental refresh into a full-history rebuild.
+		if err := s.pool.QueryRow(ctx,
 			`SELECT MAX(hour) FROM hourly_metrics WHERE metric_name = $1`, metric,
-		).Scan(&lastCached)
+		).Scan(&lastCached); err != nil {
+			return fmt.Errorf("read last cached hour for %s: %w", metric, err)
+		}
 		if lastCached != nil {
 			refreshFromOpt = subtractDaysStr((*lastCached)[:10], 7)
 			fromClause = "AND SUBSTRING(date,1,10) >= $2"

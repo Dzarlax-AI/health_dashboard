@@ -164,12 +164,21 @@ func fireOne(bot *Bot, db *storage.DB, cfg Config, baseURL string, p ProactiveNo
 	// and trigger a duplicate fire. Date-string compare is bulletproof.
 	key := proactiveSentKey(p.Name)
 	if p.Cadence > 0 {
-		last := db.GetSetting(key, "")
+		// A failed read must not look like "never sent": that would
+		// re-send a nudge whose cadence has not elapsed. Skip this tick.
+		last, err := db.GetSettingStrict(key)
+		if err != nil {
+			log.Printf("proactive %s: cadence read failed, skipping: %v", p.Name, err)
+			return
+		}
 		if last == "" && p.LegacyKey != "" {
 			// One-shot migration fallback; cleared on the next
 			// successful send by the SaveSettings call at the
 			// end of fireOne.
-			last = db.GetSetting(p.LegacyKey, "")
+			if last, err = db.GetSettingStrict(p.LegacyKey); err != nil {
+				log.Printf("proactive %s: legacy cadence read failed, skipping: %v", p.Name, err)
+				return
+			}
 		}
 		if last != "" {
 			if t, err := time.ParseInLocation("2006-01-02", last, loc); err == nil {
