@@ -59,11 +59,12 @@ func TestSyncDailyEnergySnapshotsUsesExactEODBucketRegardlessOfProvenance(t *tes
 		bank        int
 		flags       []string
 	}{
-		{"2026-03-10", "12:30", 90, []string{}},             // midday observation
-		{"2026-03-10", "23:55", 30, []string{}},             // observed EOD wins
-		{"2026-03-11", "23:55", 55, []string{"backfilled"}}, // synthetic EOD
-		{"2026-03-11", "23:50", 10, []string{}},             // near-miss bucket
-		{"2026-03-12", "08:00", 77, []string{"backfilled"}}, // no EOD bucket at all
+		{"2026-03-10", "12:30", 90, []string{}},              // midday observation
+		{"2026-03-10", "23:55", 30, []string{}},              // observed EOD wins
+		{"2026-03-11", "23:55", 55, []string{"backfilled"}},  // synthetic EOD
+		{"2026-03-11", "23:50", 10, []string{}},              // near-miss bucket
+		{"2026-03-12", "08:00", 77, []string{"backfilled"}},  // no EOD bucket at all
+		{"2026-03-13", "23:55", 0, []string{"energy_stale"}}, // stale EOD must not project
 	} {
 		if _, err := pool.Exec(ctx, `INSERT INTO energy_snapshots
 			(ts_bucket,date,bank,drain_delta,restore_delta,formula_version,components,flags,computed_at)
