@@ -294,8 +294,15 @@ func (s *DB) writeChronicLoadChunk(
 			p.baselineDays = make(map[string]json.RawMessage, 2)
 			for kind, m := range map[string]map[string]int{TargetKindChronicLabel: priorChronic, TargetKindChronicAcuteDensity: priorAcuteDensity} {
 				m := m
+				floor := ""
+				if s.clipEventHistory {
+					floor = p.t.AddDate(0, 0, -90).Format(isoDate)
+				}
 				raw, err := json.Marshal(chipDays(p.t, ewmaLookbackDays(ewmaWindowAdaptive), func(day string) (*float64, bool) {
 					label, ok := m[day]
+					if day < floor {
+						ok = false
+					}
 					value := float64(label)
 					return &value, ok
 				}))

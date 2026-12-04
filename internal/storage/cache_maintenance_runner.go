@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"log"
 	"sort"
 	"time"
 
@@ -66,6 +67,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return err
 	}
+	spanCap := 0 // 0: the phase's own chunk; set after a confirmed rollback
 	for state.NextDate != "" {
 		date := state.NextDate
 		if err := s.cacheMu.LockBackground(ctx); err != nil {
@@ -79,37 +81,35 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
-			unitTimeout := 30 * time.Second
-			last := date // last date this unit covers; only the baseline phase spans a range
-			if current.Phase == "baseline" {
-				unitTimeout = 3 * time.Minute
-				if last, err = baselineChunkEnd(date, current.EndDate); err != nil {
+			last, unitTimeout := date, 30*time.Second
+			if current.Phase != "aggregates" {
+				if last, unitTimeout, err = maintenanceUnitEndCapped(current.Phase, date, current.EndDate, spanCap); err != nil {
 					return err
 				}
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			defer cancel()
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
-				switch current.Phase {
-				case "aggregates":
+				if current.Phase == "aggregates" {
 					if current.ForegroundDates[date] || s.cacheAppliedGenerations[date] != 0 {
 						return nil
 					}
 					return unit.rebuildHistoricalAggregateDate(unitCtx, date)
-				case "baseline":
-					return unit.upsertBaselineHROvernightRangeContext(unitCtx, date, last, loc)
-				case "sustained":
-					_, err := unit.upsertSustainedHRLoadForDateContext(unitCtx, date, loc)
-					return err
-				case "recovery", "passive", "acute", "chronic", "derived":
-					return unit.rebuildMaintenancePhase(unitCtx, current.Phase, date, tz, current.FromDate, current.EndDate)
-				default:
-					return fmt.Errorf("unsupported maintenance phase %q", current.Phase)
 				}
+				return unit.runMaintenanceUnit(unitCtx, current.Phase, date, last, tz, loc, current.FromDate, current.EndDate)
 			})
 			if err != nil {
+				// A confirmed rollback leaves the cursor where it was: release the
+				// gate and retry the same dates as smaller units, each with its
+				// own gate hold, timeout and transaction. Anything else is fatal.
+				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRollbackConfirmed(err) && smaller > 0 {
+					log.Printf("maintenance %s %s..%s rolled back (%v); retrying in units of %d dates", current.Phase, date, last, err, smaller)
+					spanCap = smaller
+					return nil
+				}
 				return fmt.Errorf("maintenance %s %s: %w", current.Phase, date, err)
 			}
+			spanCap = 0
 
 			next, err := addDay(last)
 			if err != nil {
@@ -203,38 +203,33 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 		return err
 	}
 	for _, phase := range []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"} {
+		spanCap := 0 // 0: the phase's own chunk; set after a confirmed rollback
 		for date := from; date <= to; {
 			if err := s.cacheMu.LockBackground(ctx); err != nil {
 				return err
 			}
-			last := date
-			unitTimeout := 30 * time.Second
-			if phase == "baseline" {
-				unitTimeout = 3 * time.Minute
-				if last, err = baselineChunkEnd(date, to); err != nil {
-					s.cacheMu.Unlock()
-					return err
-				}
+			last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, spanCap)
+			if err != nil {
+				s.cacheMu.Unlock()
+				return err
 			}
 			err = func() error {
 				defer s.cacheMu.Unlock()
 				unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 				defer cancel()
 				return s.runCacheTransaction(unitCtx, func(unit *DB) error {
-					switch phase {
-					case "baseline":
-						return unit.upsertBaselineHROvernightRangeContext(unitCtx, date, last, loc)
-					case "sustained":
-						_, err := unit.upsertSustainedHRLoadForDateContext(unitCtx, date, loc)
-						return err
-					default:
-						return unit.rebuildMaintenancePhase(unitCtx, phase, date, tz, from, to)
-					}
+					return unit.runMaintenanceUnit(unitCtx, phase, date, last, tz, loc, from, to)
 				})
 			}()
 			if err != nil {
+				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRollbackConfirmed(err) && smaller > 0 {
+					log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
+					spanCap = smaller
+					continue
+				}
 				return fmt.Errorf("repair %s %s: %w", phase, date, err)
 			}
+			spanCap = 0
 			date, err = addDay(last)
 			if err != nil {
 				return err
@@ -243,27 +238,4 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 	}
 
 	return nil
-}
-
-func (s *DB) rebuildMaintenancePhase(ctx context.Context, phase, date, tz, observationFrom, observationThrough string) error {
-	var err error
-	switch phase {
-	case "recovery":
-		var epochs *sourceEpochRunCache
-		epochs, err = s.loadSourceEpochRunCache()
-		if err == nil {
-			_, err = s.backfillRecoveryStabilitySnapshotsForMaintenance(date, date, observationFrom, observationThrough, epochs)
-		}
-	case "passive":
-		_, err = s.BackfillPassiveEfficiencySnapshots(date, date)
-	case "acute":
-		_, err = s.BackfillAcuteRiskSnapshots(date, date)
-	case "chronic":
-		_, err = s.BackfillChronicLoadSnapshots(date, date)
-	case "derived":
-		err = s.rebuildMaintenanceDependencies(ctx, date, tz)
-	default:
-		return fmt.Errorf("unsupported dependency phase %q", phase)
-	}
-	return err
 }

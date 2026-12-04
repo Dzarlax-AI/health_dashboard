@@ -135,14 +135,20 @@ func (s *DB) BackfillRecoveryStabilitySnapshots(from, to string) (int, error) {
 }
 
 func (s *DB) backfillRecoveryStabilitySnapshots(from, to string, epochs *sourceEpochRunCache) (int, error) {
-	return s.backfillRecoveryStabilitySnapshotsForMaintenance(from, to, "", "", epochs)
+	return s.backfillRecoveryStabilitySnapshotsForMaintenance(from, to, "", "", epochs, false)
 }
 
 // backfillRecoveryStabilitySnapshotsForMaintenance retains the full-run
 // observation horizon when maintenance dispatches one target date at a time.
 // Candidate maturity uses the furthest observed date, including when a night
 // inside its forward window is missing.
-func (s *DB) backfillRecoveryStabilitySnapshotsForMaintenance(from, to, observationFrom, observationThrough string, epochs *sourceEpochRunCache) (int, error) {
+//
+// clipHistory makes each date see the history a single-date call would have
+// loaded: nothing older than ewmaWindowSlow days before that date. Only the
+// feature replay's 540-day primary_days walk reaches past that, so a range
+// call without the clip would write more history into those payloads than the
+// per-date maintenance it replaces.
+func (s *DB) backfillRecoveryStabilitySnapshotsForMaintenance(from, to, observationFrom, observationThrough string, epochs *sourceEpochRunCache, clipHistory bool) (int, error) {
 	fromT, err := time.Parse(isoDate, from)
 	if err != nil {
 		return 0, fmt.Errorf("BackfillRecoveryStabilitySnapshots: parse from: %w", err)
@@ -238,7 +244,11 @@ func (s *DB) backfillRecoveryStabilitySnapshotsForMaintenance(from, to, observat
 	var firstErr error
 	for d := fromT; !d.After(toT); d = d.AddDate(0, 0, 1) {
 		date := d.Format(isoDate)
-		if err := s.writeRecoveryStabilityRow(context.Background(), d, date, epochs, byDate, effByDate, captureByDate, archByDate[date], latestObservedSleepDate); err != nil {
+		floor := ""
+		if clipHistory {
+			floor = d.AddDate(0, 0, -ewmaWindowSlow).Format(isoDate)
+		}
+		if err := s.writeRecoveryStabilityRowClipped(context.Background(), d, date, epochs, byDate, effByDate, captureByDate, archByDate[date], latestObservedSleepDate, floor); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -259,6 +269,23 @@ func (s *DB) writeRecoveryStabilityRow(
 	captureByDate map[string]health.SleepCaptureConfidenceResult,
 	archFields SleepArchitectureFeatureFields,
 	latestObservedSleepDate string,
+) error {
+	return s.writeRecoveryStabilityRowClipped(ctx, t, date, epochs, byDate, effByDate, captureByDate, archFields, latestObservedSleepDate, "")
+}
+
+// writeRecoveryStabilityRowClipped is writeRecoveryStabilityRow with the feature
+// replay's history clipped at historyFloor (empty: unclipped).
+func (s *DB) writeRecoveryStabilityRowClipped(
+	ctx context.Context,
+	t time.Time,
+	date string,
+	epochs *sourceEpochRunCache,
+	byDate map[string]health.SleepRow,
+	effByDate map[string]health.SleepEfficiencyResult,
+	captureByDate map[string]health.SleepCaptureConfidenceResult,
+	archFields SleepArchitectureFeatureFields,
+	latestObservedSleepDate string,
+	historyFloor string,
 ) error {
 
 	epoch, epochStart := epochs.resolve(date) // empty epoch start means no clipping
@@ -337,7 +364,7 @@ func (s *DB) writeRecoveryStabilityRow(
 				r.Date = day
 				rows = append(rows, r)
 			}
-			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), sleepEfficiencyLookup(effByDate)), "sleep": rows}
+			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(sleepEfficiencyLookup(effByDate), historyFloor)), "sleep": rows}
 		},
 		Date:           date,
 		SubScore:       SubScoreRecoveryStability,

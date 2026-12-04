@@ -1093,12 +1093,15 @@ func (s *DB) computeReadinessHistoryAt(ctx context.Context, outputDays int, last
 	return pts, err
 }
 
-func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int, lastDate string) ([]health.ReadinessPoint, string, error) {
-	window := 30
-	total := outputDays + window
-	fromDate := subtractDays(lastDate, total)
+// readinessHistoryWindowDays is the calendar lookback each readiness history
+// point scores over (the anchor day and the 29 before it).
+const readinessHistoryWindowDays = 30
 
-	// Fetch date-keyed maps for the full look-back period.
+// readinessSourceMaps reads the per-day HRV, resting HR and sleep series that
+// feed the readiness score for the inclusive range [fromDate, lastDate]. It is
+// shared by the single-date history path and the maintenance range path so both
+// read exactly the same rows.
+func (s *DB) readinessSourceMaps(ctx context.Context, fromDate, lastDate string) (hrvMap, rhrMap, sleepMap map[string]float64, err error) {
 	fetch := func(metric, agg string, isSleep bool) (map[string]float64, error) {
 		var pgxRows pgx.Rows
 		var err error
@@ -1149,15 +1152,24 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 		return m, pgxRows.Err()
 	}
 
-	hrvMap, err := fetch("heart_rate_variability", "AVG", false)
-	if err != nil {
-		return nil, "", err
+	if hrvMap, err = fetch("heart_rate_variability", "AVG", false); err != nil {
+		return nil, nil, nil, err
 	}
-	rhrMap, err := fetch("resting_heart_rate", "AVG", false)
-	if err != nil {
-		return nil, "", err
+	if rhrMap, err = fetch("resting_heart_rate", "AVG", false); err != nil {
+		return nil, nil, nil, err
 	}
-	sleepMap, err := fetch("sleep_total", "SUM", true)
+	if sleepMap, err = fetch("sleep_total", "SUM", true); err != nil {
+		return nil, nil, nil, err
+	}
+	return hrvMap, rhrMap, sleepMap, nil
+}
+
+func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int, lastDate string) ([]health.ReadinessPoint, string, error) {
+	window := readinessHistoryWindowDays
+	total := outputDays + window
+	fromDate := subtractDays(lastDate, total)
+
+	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, fromDate, lastDate)
 	if err != nil {
 		return nil, "", err
 	}

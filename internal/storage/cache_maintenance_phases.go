@@ -1,0 +1,309 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// maintenancePhaseChunkDates is the number of dates one recovery, passive,
+// acute, chronic or derived maintenance unit covers: one cacheMu hold, one
+// transaction, one call of the phase's range function. The units stay small
+// enough that foreground ingest regains the gate every few seconds, and large
+// enough that the per-call preloads (a 180-day window of source rows, prior
+// labels, source epochs) and the range writers' batching amortise.
+var maintenancePhaseChunkDates = 128
+
+// maintenanceDerivedRange selects the batched readiness write. Tests switch it
+// off to run rebuildMaintenanceDependencies per date as the oracle for parity.
+var maintenanceDerivedRange = true
+
+// maintenanceSustainedChunkDates is 1 while sustained HR load has no range
+// function. Wiring one is a change of dispatchSustained plus this value.
+var maintenanceSustainedChunkDates = 1
+
+// maintenancePhaseSpan returns the chunk size and the unit timeout for a phase.
+// A span of one date keeps the original 30 s budget; ranges get the baseline
+// phase's 3 minutes.
+func maintenancePhaseSpan(phase string) (dates int, timeout time.Duration) {
+	switch phase {
+	case "baseline":
+		dates = baselineMaintenanceChunkDates
+	case "sustained":
+		dates = maintenanceSustainedChunkDates
+	case "recovery", "passive", "acute", "chronic", "derived":
+		dates = maintenancePhaseChunkDates
+	default:
+		dates = 1
+	}
+	if dates < 1 {
+		dates = 1
+	}
+	timeout = 30 * time.Second
+	if dates > 1 {
+		timeout = 3 * time.Minute
+	}
+	return dates, timeout
+}
+
+// maintenanceUnitEnd returns the last date the unit starting at date covers:
+// date plus the phase's chunk, clamped to through.
+func maintenanceUnitEnd(phase, date, through string) (last string, timeout time.Duration, err error) {
+	return maintenanceUnitEndCapped(phase, date, through, 0)
+}
+
+// maintenanceUnitEndCapped is maintenanceUnitEnd with the span limited to
+// capDates dates (0: no cap). A capped unit is a retry after a confirmed rollback.
+func maintenanceUnitEndCapped(phase, date, through string, capDates int) (last string, timeout time.Duration, err error) {
+	dates, timeout := maintenancePhaseSpan(phase)
+	if capDates > 0 && dates > capDates {
+		dates = capDates
+	}
+	t, err := time.Parse(isoDate, date)
+	if err != nil {
+		return "", 0, err
+	}
+	last = t.AddDate(0, 0, dates-1).Format(isoDate)
+	if through != "" && last > through {
+		last = through
+	}
+	if last < date {
+		last = date
+	}
+	return last, timeout, nil
+}
+
+// floorLookup hides every day before floor from lookup (empty floor: no clip).
+func floorLookup(lookup DailyValueLookup, floor string) DailyValueLookup {
+	if floor == "" {
+		return lookup
+	}
+	return func(date string) (*float64, bool) {
+		if date < floor {
+			return nil, false
+		}
+		return lookup(date)
+	}
+}
+
+// maintenanceRollbackConfirmed reports whether a failed unit is known to have
+// left nothing behind and may be retried as smaller units: the server rolled it
+// back (pgx.ErrTxCommitRollback, serialization failure 40001, deadlock 40P01).
+// Every other failure, including an unknown commit outcome (08006, 08007, 40003,
+// transport errors), stays fatal and is never retried.
+func maintenanceRollbackConfirmed(err error) bool {
+	if errors.Is(err, pgx.ErrTxCommitRollback) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
+}
+
+// daysBetween is the number of dates in the inclusive span [from, to].
+func daysBetween(from, to string) int {
+	a, errA := time.Parse(isoDate, from)
+	b, errB := time.Parse(isoDate, to)
+	if errA != nil || errB != nil {
+		return 1
+	}
+	return int(b.Sub(a).Hours()/24+0.5) + 1
+}
+
+// maintenanceSmallerSpan is the retry ladder after a confirmed rollback of a unit
+// that covered dates dates: 128 -> 16 -> 1 (0: nothing smaller, fail).
+func maintenanceSmallerSpan(dates int) int {
+	switch {
+	case dates > 16:
+		return 16
+	case dates > 1:
+		return 1
+	}
+	return 0
+}
+
+// runMaintenanceUnit writes one phase for the inclusive span [from, to] inside
+// the caller's transaction. observationFrom and observationThrough are the whole
+// run's horizon, which Recovery needs to judge candidate maturity.
+func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string, loc *time.Location, observationFrom, observationThrough string) error {
+	// The unit's DB lives for one transaction; clipping makes a range call see
+	// exactly the history the per-date calls it replaces were given.
+	s.clipEventHistory = true
+	defer func() { s.clipEventHistory = false }()
+	switch phase {
+	case "baseline":
+		return s.upsertBaselineHROvernightRangeContext(ctx, from, to, loc)
+	case "sustained":
+		return s.dispatchSustained(ctx, from, to, loc)
+	case "recovery":
+		epochs, err := s.loadSourceEpochRunCache()
+		if err != nil {
+			return err
+		}
+		_, err = s.backfillRecoveryStabilitySnapshotsForMaintenance(from, to, observationFrom, observationThrough, epochs, true)
+		return err
+	case "passive":
+		if err := validateReadinessDateRange(from, to, "BackfillPassiveEfficiencySnapshots"); err != nil {
+			return err
+		}
+		epochs, err := s.loadSourceEpochRunCache()
+		if err != nil {
+			return err
+		}
+		_, err = s.backfillPassiveEfficiencySnapshotsClipped(from, to, epochs, true)
+		return err
+	case "acute":
+		_, err := s.BackfillAcuteRiskSnapshots(from, to)
+		return err
+	case "chronic":
+		_, err := s.BackfillChronicLoadSnapshots(from, to)
+		return err
+	case "derived":
+		return s.rebuildMaintenanceDependenciesRange(ctx, from, to, tz)
+	default:
+		return fmt.Errorf("unsupported maintenance phase %q", phase)
+	}
+}
+
+// dispatchSustained is the single place that decides how the sustained phase
+// writes a span. It has no range writer yet, so it walks the span per date;
+// maintenanceSustainedChunkDates is 1 and the span is always one date. To wire a
+// range function, call it here and raise maintenanceSustainedChunkDates.
+func (s *DB) dispatchSustained(ctx context.Context, from, to string, loc *time.Location) error {
+	for date := from; date <= to; {
+		if _, err := s.upsertSustainedHRLoadForDateContext(ctx, date, loc); err != nil {
+			return err
+		}
+		next, err := addDay(date)
+		if err != nil {
+			return err
+		}
+		date = next
+	}
+	return nil
+}
+
+// rebuildMaintenanceDependenciesRange is rebuildMaintenanceDependencies for the
+// inclusive span [from, to]: readiness for every date in two reads and one
+// UPDATE, then the historical Energy repair per date in the same transaction.
+//
+// Readiness parity. computeReadinessHistoryAt(ctx, 1, d) scores d from the
+// calendar window d-29..d of three metric series and writes the score only when
+// d itself has data (otherwise its single output is an earlier date, which the
+// caller discards). The range path reads the same series for [from-31, to],
+// builds the same input for each date that has data, and scores them in one
+// "history" call. Scoring is a pure function of the input; it reads nothing from
+// daily_scores, so no date depends on a score written earlier in the span.
+// readiness and score_version are INTEGER columns, so the batched UPDATE needs
+// no cast tricks.
+//
+// Receipts. Each scored date journals (history/<date>, input hash) exactly as the
+// per-date call did. A date without data also journaled its predecessor when one
+// lay within 31 days, scored over a window clipped at d-31; to keep receipts
+// identical those dates still go through the original per-date call, which is
+// rare (a calendar day with none of the three metrics).
+func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, tz string) error {
+	fromT, err := time.Parse(isoDate, from)
+	if err != nil {
+		return err
+	}
+	if _, err := time.Parse(isoDate, to); err != nil {
+		return err
+	}
+	if !maintenanceDerivedRange {
+		for d := from; d <= to; {
+			if err := s.rebuildMaintenanceDependencies(ctx, d, tz); err != nil {
+				return err
+			}
+			next, err := addDay(d)
+			if err != nil {
+				return err
+			}
+			d = next
+		}
+		return nil
+	}
+	if to < from {
+		return fmt.Errorf("derived maintenance span %s..%s is reversed", from, to)
+	}
+	window := readinessHistoryWindowDays
+	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, fromT.AddDate(0, 0, -(window+1)).Format(isoDate), to)
+	if err != nil {
+		return err
+	}
+	has := make(map[string]bool, len(hrvMap)+len(rhrMap)+len(sleepMap))
+	for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
+		for d := range m {
+			has[d] = true
+		}
+	}
+	var inputs []readinessScoreInput
+	var gaps []string
+	for d := from; d <= to; {
+		if has[d] {
+			inputs = append(inputs, readinessScoreInput{Date: d,
+				HRV:   calendarAlignedValues(hrvMap, d, window),
+				RHR:   calendarAlignedValues(rhrMap, d, window),
+				Sleep: calendarAlignedValues(sleepMap, d, window)})
+		} else {
+			// Only a predecessor inside the per-date read window (d-31..d-1)
+			// could have made the per-date call do anything.
+			for back := 1; back <= window+1; back++ {
+				if has[subtractDays(d, back)] {
+					gaps = append(gaps, d)
+					break
+				}
+			}
+		}
+		next, err := addDay(d)
+		if err != nil {
+			return err
+		}
+		d = next
+	}
+
+	if len(inputs) > 0 {
+		scores, _, err := s.readReadinessScoresSource(ctx, "history", inputs)
+		if err != nil {
+			return err
+		}
+		if len(scores) != len(inputs) {
+			return fmt.Errorf("readiness history returned %d scores for %d dates", len(scores), len(inputs))
+		}
+		dates := make([]string, len(inputs))
+		values := make([]int32, len(inputs))
+		for i, p := range scores {
+			dates[i], values[i] = inputs[i].Date, int32(p.RawScore)
+		}
+		if _, err := s.pool.Exec(ctx, `
+			UPDATE daily_scores d SET readiness = u.v, score_version = $3
+			  FROM unnest($1::text[], $2::int[]) AS u(dt, v)
+			 WHERE d.date = u.dt`, dates, values, ScoreVersion); err != nil {
+			return err
+		}
+	}
+	sort.Strings(gaps)
+	for _, d := range gaps {
+		if _, err := s.computeReadinessHistoryAt(ctx, 1, d); err != nil {
+			return err
+		}
+	}
+
+	for d := from; d <= to; {
+		if d < s.Today() { // Only completed historical days receive synthetic EOD rows.
+			if err := s.repairHistoricalEnergyDate(ctx, d, tz); err != nil {
+				return err
+			}
+		}
+		next, err := addDay(d)
+		if err != nil {
+			return err
+		}
+		d = next
+	}
+	return nil
+}
