@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"math"
 	"strings"
 	"time"
@@ -21,11 +22,12 @@ func (s *DB) BuildIllnessEvidenceInput(date string, checkin *health.SubjectiveCh
 func (s *DB) buildIllnessEvidenceInput(date string, checkin *health.SubjectiveCheckinSummary, sleep *health.MetricEvidenceInput) health.IllnessEvidenceInput {
 	loc := s.reportTZLocation()
 	resp := s.respiratoryEvidence(date, loc)
-	personalRHR := s.channelMetricEvidence(date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
+	personalRHRCandidate := s.channelMetricEvidenceN(date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
+	personalRHR := personalRHRCandidate.in
 	in := health.IllnessEvidenceInput{
 		Date:               date,
 		RespiratoryRate:    resp,
-		RHR:                s.rhrEvidence(date, personalRHR),
+		RHR:                s.rhrEvidence(date, personalRHRCandidate),
 		HRV:                s.channelMetricEvidence(date, ChannelHRV, "heart_rate_variability", "ms", loc),
 		WristTempDeviation: s.channelMetricEvidence(date, ChannelTemp, "wrist_temperature", "degC", loc),
 		SubjectiveCheckin:  checkin,
@@ -44,53 +46,104 @@ func (s *DB) buildIllnessEvidenceInput(date string, checkin *health.SubjectiveCh
 }
 
 func (s *DB) respiratoryEvidence(date string, loc *time.Location) *health.MetricEvidenceInput {
-	channel := s.channelMetricEvidence(date, ChannelResp, "respiratory_rate", "br/min", loc)
-	daily := s.dailyScoreMetricEvidence(date, "respiratory_rate", "resp_avg", "br/min")
-	if strongerEvidence(daily, channel, true) {
-		daily.Method = "daily_scores_mean_std:resp_avg"
-		return daily
+	channel := s.channelMetricEvidenceN(date, ChannelResp, "respiratory_rate", "br/min", loc)
+	daily := s.dailyScoreMetricEvidenceN(date, "respiratory_rate", "resp_avg", "br/min")
+	picked := selectEvidenceByQuality(daily, channel)
+	if picked.source == evidenceSourceDaily {
+		picked.in.Method = "daily_scores_mean_std:resp_avg"
 	}
-	return channel
+	return picked.in
 }
 
-func (s *DB) rhrEvidence(date string, channel *health.MetricEvidenceInput) *health.MetricEvidenceInput {
-	daily := s.dailyScoreMetricEvidence(date, "resting_heart_rate", "rhr_avg", "bpm")
-	if strongerEvidence(daily, channel, true) {
-		if strings.Contains(daily.Method, "metric_points") {
-			daily.Method += ":rhr_avg"
+func (s *DB) rhrEvidence(date string, channel evidenceCandidate) *health.MetricEvidenceInput {
+	daily := s.dailyScoreMetricEvidenceN(date, "resting_heart_rate", "rhr_avg", "bpm")
+	picked := selectEvidenceByQuality(daily, channel)
+	if picked.source == evidenceSourceDaily {
+		if strings.Contains(picked.in.Method, "metric_points") {
+			picked.in.Method += ":rhr_avg"
 		} else {
-			daily.Method = "daily_scores_mean_std:rhr_avg"
+			picked.in.Method = "daily_scores_mean_std:rhr_avg"
 		}
+	}
+	return picked.in
+}
+
+const (
+	evidenceSourceChannel = "channel"
+	evidenceSourceDaily   = "daily"
+)
+
+// evidenceCandidate is one estimator's reading plus the quality inputs used
+// to choose between estimators: how many baseline samples back it.
+type evidenceCandidate struct {
+	in     *health.MetricEvidenceInput
+	n      int
+	source string
+}
+
+func evidenceStatusRank(in *health.MetricEvidenceInput) int {
+	if in == nil {
+		return 0
+	}
+	switch in.Status {
+	case "ok":
+		return 4
+	case "warmup":
+		return 3
+	case "stale":
+		return 2
+	case "missing":
+		return 1
+	}
+	return 0
+}
+
+// selectEvidenceByQuality chooses ONE estimator by data quality: a usable
+// (ok) reading beats a warmup/stale/missing one; between two ok readings the
+// one backed by more baseline samples wins; ties go to the robust
+// median/MAD channel estimator. It never picks by comparing z-scores: taking
+// the larger of two z-scores of the same quantity is an upward-biased
+// estimator that manufactures illness signal from estimator noise.
+func selectEvidenceByQuality(daily, channel evidenceCandidate) evidenceCandidate {
+	dr, cr := evidenceStatusRank(daily.in), evidenceStatusRank(channel.in)
+	switch {
+	case dr > cr:
+		return daily
+	case cr > dr:
+		return channel
+	case dr == 4 && daily.n > channel.n:
 		return daily
 	}
 	return channel
-}
-
-func strongerEvidence(candidate, current *health.MetricEvidenceInput, highIsBad bool) bool {
-	if candidate == nil || candidate.Status != "ok" {
-		return false
-	}
-	if current == nil || current.Status != "ok" {
-		return true
-	}
-	if highIsBad {
-		return candidate.ZScore > current.ZScore
-	}
-	return candidate.ZScore < current.ZScore
 }
 
 func (s *DB) channelMetricEvidence(date string, channel BaselineChannel, metric, unit string, loc *time.Location) *health.MetricEvidenceInput {
+	return s.channelMetricEvidenceN(date, channel, metric, unit, loc).in
+}
+
+func (s *DB) channelMetricEvidenceN(date string, channel BaselineChannel, metric, unit string, loc *time.Location) evidenceCandidate {
+	missing := evidenceCandidate{in: &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "personal_baseline_mad", Status: "missing"}, source: evidenceSourceChannel}
 	bl, ok := s.PersonalBaseline(date, channel, 30, loc)
 	if !ok {
-		return &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "personal_baseline_mad", Status: "missing"}
+		return missing
 	}
 	today, todayOK := s.todayChannelMedian(date, channel, loc)
 	if !todayOK {
-		return &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "personal_baseline_mad", Status: "missing"}
+		return missing
 	}
+	return evidenceCandidate{in: channelEvidenceFromBaseline(bl, today, metric, unit), n: bl.SampleCount, source: evidenceSourceChannel}
+}
+
+// channelEvidenceFromBaseline classifies a channel reading against its
+// baseline. A baseline whose newest sample is older than the staleness bound
+// is "stale", never "ok"; a short baseline is "warmup".
+func channelEvidenceFromBaseline(bl PersonalBaselineResult, today float64, metric, unit string) *health.MetricEvidenceInput {
 	status := "ok"
 	if bl.State == CalibrationWarmup {
 		status = "warmup"
+		if bl.SampleCount >= 7 && bl.NewestAge > baselineStaleAge {
+			status = "stale"
+		}
 	}
 	if bl.MADSD <= 0 || !isFiniteFloat(bl.MADSD) {
 		return &health.MetricEvidenceInput{
@@ -105,12 +158,24 @@ func (s *DB) channelMetricEvidence(date string, channel BaselineChannel, metric,
 	}
 }
 
+// baselineStaleAge is the §4.1 staleness bound (14 days) shared with the
+// personal-baseline state machine.
+const baselineStaleAge = 14 * 24 * time.Hour
+
 func (s *DB) dailyScoreMetricEvidence(date, metric, column, unit string) *health.MetricEvidenceInput {
+	return s.dailyScoreMetricEvidenceN(date, metric, column, unit).in
+}
+
+func (s *DB) dailyScoreMetricEvidenceN(date, metric, column, unit string) evidenceCandidate {
 	value, valueSource, ok := s.dailyMetricCurrentValue(date, metric, column)
 	if !ok {
-		return &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "daily_scores_mean_std", Status: "missing"}
+		return evidenceCandidate{in: &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "daily_scores_mean_std", Status: "missing"}, source: evidenceSourceDaily}
 	}
-	avg, sd, n, ok := s.dailyScoreBaseline(date, column, 30)
+	avg, sd, n, newest, ok := s.dailyScoreBaselineAged(date, column, 30)
+	return evidenceCandidate{in: dailyEvidenceFromBaseline(date, metric, unit, valueSource, value, avg, sd, n, newest, ok), n: n, source: evidenceSourceDaily}
+}
+
+func dailyEvidenceFromBaseline(date, metric, unit, valueSource string, value, avg, sd float64, n int, newest string, ok bool) *health.MetricEvidenceInput {
 	if !ok {
 		status := "missing"
 		if n > 0 {
@@ -118,23 +183,105 @@ func (s *DB) dailyScoreMetricEvidence(date, metric, column, unit string) *health
 		}
 		return &health.MetricEvidenceInput{Metric: metric, Value: value, Unit: unit, Method: "daily_scores_mean_std", Status: status}
 	}
-	z := (value - avg) / sd
 	method := "daily_scores_mean_std"
 	if valueSource == "metric_points" {
 		method = "metric_points_current:daily_scores_mean_std"
 	}
-	return &health.MetricEvidenceInput{Metric: metric, Value: value, Baseline: avg, ZScore: z, Unit: unit, Method: method, Status: "ok"}
+	// A baseline whose newest day is older than the §4.1 bound is stale: the
+	// z-score would compare today against a distant past.
+	status := "ok"
+	if !dailyBaselineFresh(date, newest) {
+		status = "stale"
+	}
+	return &health.MetricEvidenceInput{Metric: metric, Value: value, Baseline: avg, ZScore: (value - avg) / sd, Unit: unit, Method: method, Status: status}
+}
+
+func dailyBaselineFresh(date, newest string) bool {
+	d, err1 := time.Parse(isoDate, date)
+	nw, err2 := time.Parse(isoDate, newest)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return d.Sub(nw) <= baselineStaleAge
 }
 
 func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
+	value, state := s.illnessLoadForDate(date)
+	switch state {
+	case "stale":
+		// Coverage gap or day still accruing: the stored 0 means "not
+		// measured", not "normal". Never classifiable as ok.
+		return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "stale", ActivityContext: "unknown"}
+	case "ok":
+		return &health.MetricEvidenceInput{
+			Metric: "sustained_hr_load", Value: value, Baseline: 0, ZScore: value,
+			Method: "sustained_hr_load_z", Status: "ok", ActivityContext: s.activityContextForDate(date),
+		}
+	}
+	return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "missing", ActivityContext: "unknown"}
+}
+
+// illnessLoadForDate returns the sustained HR load on the scale the illness
+// thresholds (health.IllnessLoadMild/Strong) were validated on, plus a state:
+// ok | stale | missing. The persisted load depends on the tenant's
+// energy.z_threshold, so when that setting differs from the reference the
+// load is recomputed from the stored-baseline hourly series at the reference
+// threshold instead of being compared against thresholds it was not built for.
+func (s *DB) illnessLoadForDate(date string) (float64, string) {
+	for _, f := range s.stressFlagsForDate(date) {
+		if f == "stale_stress" || f == "data_accruing" {
+			return 0, "stale"
+		}
+	}
 	value, ok := s.dailyScoreValue(date, "sustained_hr_load")
 	if !ok {
-		return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "missing", ActivityContext: "unknown"}
+		return 0, "missing"
 	}
-	return &health.MetricEvidenceInput{
-		Metric: "sustained_hr_load", Value: value, Baseline: 0, ZScore: value,
-		Method: "sustained_hr_load_z", Status: "ok", ActivityContext: s.activityContextForDate(date),
+	ctx, cancel := queryCtx()
+	defer cancel()
+	threshold, err := s.energyZThresholdContext(ctx)
+	if err != nil {
+		return 0, "missing"
 	}
+	if math.Abs(threshold-health.IllnessLoadReferenceZThreshold) < 1e-9 {
+		return value, "ok"
+	}
+	ref, ok := s.referenceHRLoadContext(ctx, date, s.reportTZLocation())
+	if !ok {
+		return 0, "missing"
+	}
+	return ref, "ok"
+}
+
+// referenceHRLoadContext recomputes the day's load at the reference z
+// threshold. Same series, baseline and SQL as the writer; only the threshold
+// differs.
+func (s *DB) referenceHRLoadContext(ctx context.Context, date string, loc *time.Location) (float64, bool) {
+	bl, ok, err := s.PersonalBaselineContext(ctx, date, ChannelHRAwake, 30, loc)
+	if err != nil || !ok {
+		return 0, false
+	}
+	series, ok, err := s.HourlyHRSeriesForAwakeWindowContext(ctx, date, loc)
+	if err != nil || !ok || len(series) == 0 {
+		return 0, false
+	}
+	heartRates := make([]float64, len(series))
+	covered := make([]bool, len(series))
+	for i, h := range series {
+		heartRates[i], covered[i] = h.Median5minMinHR, h.CoverageOK
+	}
+	var hourZ []float64
+	var overshoot float64
+	if err := s.pool.QueryRow(ctx, hourlyStressSeriesSQL, heartRates, covered, bl.Median, bl.MADSD).Scan(&hourZ, &overshoot); err != nil {
+		return 0, false
+	}
+	var load float64
+	var flags []string
+	if err := s.pool.QueryRow(ctx, dbtmetrics.BriefingStressSignalsSQL(), hourZ, health.IllnessLoadReferenceZThreshold,
+		nil, nil, nil, nil, nil).Scan(&load, &flags); err != nil || !isFiniteFloat(load) {
+		return 0, false
+	}
+	return load, true
 }
 
 func (s *DB) dailyScoreValue(date, column string) (float64, bool) {
@@ -180,33 +327,48 @@ func (s *DB) metricPointsDailyValue(date, metric string) (float64, bool) {
 }
 
 func (s *DB) dailyScoreBaseline(date, column string, days int) (avg, sd float64, n int, ok bool) {
+	avg, sd, n, _, ok = s.dailyScoreBaselineAged(date, column, days)
+	return
+}
+
+type dailyBaselineRow struct {
+	Date  string
+	Value float64
+}
+
+// dailyScoreBaselineAged also reports the newest contributing day so callers
+// can reject a stale baseline.
+func (s *DB) dailyScoreBaselineAged(date, column string, days int) (avg, sd float64, n int, newest string, ok bool) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	if days <= 0 {
 		days = 30
 	}
 	samples, err := readDailyCatalogRows(ctx, s, `
-        SELECT `+column+` FROM %s AS daily_scores
+        SELECT substring(date::text,1,10), `+column+`::float8 FROM %s AS daily_scores
         WHERE date >= $1 AND date < $2 AND `+column+` IS NOT NULL AND `+column+` > 0`,
-		pgx.RowTo[float64], subtractDays(date, days), date)
+		pgx.RowToStructByPos[dailyBaselineRow], subtractDays(date, days), date)
 	if err != nil {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
 	var vals []float64
-	for _, v := range samples {
-		if isFiniteFloat(v) {
-			vals = append(vals, v)
+	for _, r := range samples {
+		if isFiniteFloat(r.Value) {
+			vals = append(vals, r.Value)
+			if r.Date > newest {
+				newest = r.Date
+			}
 		}
 	}
 	if len(vals) < 7 {
-		return 0, 0, len(vals), false
+		return 0, 0, len(vals), newest, false
 	}
 	avg = avgFloat(vals)
 	sd = stddevFloat(vals)
 	if sd <= 0 {
-		return avg, 0, len(vals), false
+		return avg, 0, len(vals), newest, false
 	}
-	return avg, sd, len(vals), true
+	return avg, sd, len(vals), newest, true
 }
 
 func (s *DB) spO2ClusterEvidence(date string) *health.SpO2ClusterEvidence {
@@ -287,8 +449,8 @@ func (s *DB) autonomicLoadPatternDays(date string) int {
 	days := 0
 	for i := 0; i < 4; i++ {
 		d := subtractDays(date, i)
-		load, ok := s.dailyScoreValue(d, "sustained_hr_load")
-		if !ok || load < 2.0 {
+		load, state := s.illnessLoadForDate(d)
+		if state != "ok" || load < health.IllnessLoadStrong {
 			continue
 		}
 		if s.activityContextForDate(d) != "normal" {

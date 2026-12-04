@@ -12,6 +12,20 @@ const (
 	IllnessPatternMixed             = "mixed"
 )
 
+// Sustained HR load is NOT a z-score. It is the daily sum of (hour z minus
+// threshold) over awake hours above the energy z-threshold (z-hours), so it
+// has its own scale and its own illness thresholds, independent of the
+// physiological z-thresholds used for RHR/HRV/respiration/temperature. The
+// numbers were validated against the default energy z-threshold (see
+// docs/ai-plans/2026-06-03-illness-autonomic-prodrome.html); evidence must be
+// built at IllnessLoadReferenceZThreshold regardless of the tenant's
+// energy.z_threshold setting.
+const (
+	IllnessLoadMild                = 1.5
+	IllnessLoadStrong              = 2.0
+	IllnessLoadReferenceZThreshold = 0.5
+)
+
 type illnessSignalEval struct {
 	signal            IllnessEvidenceSignal
 	contributes       bool
@@ -436,9 +450,9 @@ func evalSustainedHRLoad(in *MetricEvidenceInput) []illnessSignalEval {
 	strength := ""
 	strong := false
 	switch {
-	case in.ZScore >= 2.0:
+	case in.Value >= IllnessLoadStrong:
 		strength, strong = "strong", true
-	case in.ZScore >= 1.5:
+	case in.Value >= IllnessLoadMild:
 		strength = "mild"
 	}
 	if strength == "" {
@@ -465,7 +479,7 @@ func evalAutonomicProdrome(in IllnessEvidenceInput) []illnessSignalEval {
 	if load == nil || rhr == nil || load.Status != "ok" || rhr.Status != "ok" {
 		return nil
 	}
-	if load.ZScore < 2.0 || load.ActivityContext != "normal" {
+	if load.Value < IllnessLoadStrong || load.ActivityContext != "normal" {
 		return nil
 	}
 	rhrZ := rhr.ZScore

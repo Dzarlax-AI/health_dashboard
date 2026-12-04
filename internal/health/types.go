@@ -359,7 +359,7 @@ type MetricEvidenceInput struct {
 	ZScore          float64
 	Unit            string
 	Method          string
-	Status          string // ok | missing | warmup
+	Status          string // ok | missing | warmup | stale; only ok may classify (never as normal)
 	ActivityContext string // normal | high | unknown; used by sustained_hr_load
 }
 

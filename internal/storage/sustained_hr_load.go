@@ -46,6 +46,11 @@ type SustainedHRLoadResult struct {
 	SustainedHRLoadZ    float64
 	HROvershootBpmHours float64
 	Flags               []string
+	// Gated is true when the load could not be measured (coverage gap,
+	// accruing day, cold baseline, no series). SustainedHRLoadZ is then 0 only
+	// as a numeric placeholder: the writer stores NULL ("not measured"), never
+	// a 0 that reads as an ok, normal day.
+	Gated bool
 }
 
 // A receipt preserves the exact ordered awake-window observations, including
@@ -166,6 +171,7 @@ func (s *DB) ComputeSustainedHRLoadForDateContext(
 	}
 
 	if gated != "" {
+		res.Gated = true
 		res.Flags = append(res.Flags, gated)
 		// Multi-channel flags still apply — they read independent
 		// autonomic channels. Pass nil hourZ; meanFiniteHourZ
@@ -304,7 +310,12 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
 		v := res.SustainedHRLoadZ
 		load = &v
 	}
-	const update = `UPDATE daily_scores SET sustained_hr_load=coalesce($2,sustained_hr_load),
+	loadExpr := "coalesce($2,sustained_hr_load)"
+	if res.Gated {
+		// Constant text, not user data: a gated day is explicitly unmeasured.
+		loadExpr = "(case when true then null::double precision else $2::float8 end)"
+	}
+	update := `UPDATE daily_scores SET sustained_hr_load=` + loadExpr + `,
 		stress_flags=$3 where date=$1`
 	args := []any{date, load, flags}
 	write := func(db *DB, capture bool) (bool, error) {
