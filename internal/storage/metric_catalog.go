@@ -18,9 +18,12 @@ const (
 	metricCatalogSourceKey = "_metric_catalog_source_generation"
 	metricCatalogHoursKey  = "_metric_catalog_hours_generation"
 	metricCatalogFormat    = 1
-	// Shared by tenant roles and by the preparation command within this database.
-	metricCatalogBuildLock int64 = 0x484B434154414C47
 )
+
+// metricCatalogBuildLockSQL names the catalog build lock for the current
+// tenant schema. Tenant roles and the preparation command share it within one
+// schema only, so a rebuild in one tenant never blocks another tenant.
+const metricCatalogBuildLockSQL = `hashtextextended('metric_catalog:' || current_schema(), 0)`
 
 var (
 	ErrMetricCatalogUnavailable = errors.New("metric catalog is being prepared")
@@ -157,7 +160,7 @@ func (s *DB) refreshMetricCatalog(ctx context.Context, reconcileAfter time.Time,
 		}
 	}
 	var locked bool
-	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, metricCatalogBuildLock).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(`+metricCatalogBuildLockSQL+`)`).Scan(&locked); err != nil {
 		return false, err
 	}
 	if !locked {

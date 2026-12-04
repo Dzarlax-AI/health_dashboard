@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -328,4 +329,59 @@ func metricCatalogHistory(t *testing.T, db *DB) [][]byte {
 		t.Fatal(err)
 	}
 	return [][]byte{raw, hourly}
+}
+
+func TestMetricCatalogBuildLockIsPerTenantSchema(t *testing.T) {
+	tenantA, cleanupA := setupInboxTestDB(t, "catalog_lock_a")
+	defer cleanupA()
+	tenantB, cleanupB := setupInboxTestDB(t, "catalog_lock_b")
+	defer cleanupB()
+	ctx := t.Context()
+
+	holder, err := tenantA.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback(context.Background())
+	var held bool
+	if err := holder.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(`+metricCatalogBuildLockSQL+`)`).Scan(&held); err != nil || !held {
+		t.Fatalf("holder did not take tenant A catalog lock: held=%t err=%v", held, err)
+	}
+
+	if err := tenantA.PrepareMetricCatalog(ctx); !errors.Is(err, ErrMetricCatalogBusy) {
+		t.Fatalf("tenant A rebuild while its own lock is held: %v", err)
+	}
+	buildCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := tenantB.PrepareMetricCatalog(buildCtx); err != nil {
+		t.Fatalf("tenant B blocked by tenant A catalog lock: %v", err)
+	}
+}
+
+func TestMetricCatalogProbeFailureKeepsOuterTransactionUsable(t *testing.T) {
+	db, cleanup := setupInboxTestDB(t, "catalog_probe")
+	defer cleanup()
+	ctx := t.Context()
+
+	err := db.runCacheTransaction(ctx, func(unit *DB) error {
+		probeErr := unit.probeInSavepoint(ctx, func(probe *DB) error {
+			_, err := probe.pool.Exec(ctx, `SELECT 1/0`)
+			return err
+		})
+		if probeErr == nil {
+			return errors.New("failing probe unexpectedly succeeded")
+		}
+		var one int
+		if err := unit.pool.QueryRow(ctx, `SELECT 1`).Scan(&one); err != nil {
+			return err
+		}
+		// A missing native view is an ordinary miss inside the same unit.
+		if _, err := unit.nativeCatalogRelation(ctx, "tenant_native_metric_read_v1"); !errors.Is(err, ErrNativeCatalogUnavailable) {
+			return fmt.Errorf("native relation probe in transaction: %v", err)
+		}
+		return unit.pool.QueryRow(ctx, `SELECT 2`).Scan(&one)
+	})
+	if err != nil {
+		t.Fatalf("outer transaction aborted by probe: %v", err)
+	}
 }

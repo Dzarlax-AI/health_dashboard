@@ -178,14 +178,34 @@ func (s *DB) ReadCatalogMetricPage(ctx context.Context, request CatalogMetricReq
 	return page, nil
 }
 
+// probeInSavepoint runs a read-only probe that may fail. Inside a unit
+// transaction the probe gets its own savepoint, so a failure rolls back only
+// the probe and the enclosing transaction stays usable (no SQLSTATE 25P02).
+func (s *DB) probeInSavepoint(ctx context.Context, probe func(*DB) error) error {
+	if _, inTx := s.pool.(*cacheTransaction); !inTx {
+		return probe(s)
+	}
+	savepoint, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer savepoint.Rollback(context.Background())
+	if err := probe(&DB{pool: &cacheTransaction{Tx: savepoint, ctx: ctx}}); err != nil {
+		return err
+	}
+	return savepoint.Commit(ctx)
+}
+
 func (s *DB) nativeCatalogRelation(ctx context.Context, view string) (string, error) {
 	var tenantSchema string
-	err := s.pool.QueryRow(ctx, `select n.nspname from pg_namespace n
+	err := s.probeInSavepoint(ctx, func(probe *DB) error {
+		return probe.pool.QueryRow(ctx, `select n.nspname from pg_namespace n
             join pg_class c on c.relnamespace=n.oid and c.relname=$2
             where n.nspname=current_schema() and n.nspname not in ('public','information_schema','health_registry')
               and c.relkind='v' and c.relowner=n.nspowner and c.relowner=current_user::regrole and c.reloptions @> array['security_invoker=true']
               and exists(select from settings where key=$1 and value='true'
                   and tableoid=to_regclass(format('%I.settings',current_schema())))`, SettingNativeCatalogReads, view).Scan(&tenantSchema)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNativeCatalogUnavailable
 	}
