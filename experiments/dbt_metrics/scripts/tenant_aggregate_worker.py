@@ -46,7 +46,7 @@ def cancel_on_shutdown(read_fd):
     # CPython can defer the Python signal handler while its main thread waits
     # inside libpq. The low-level signal handler writes this byte immediately.
     os.read(read_fd, 1)
-    STOP.set()
+    request_stop()
     while (conn := active_connection) is not None and not conn.closed:
         try:
             conn.cancel()
@@ -89,7 +89,8 @@ def grace_seconds(name, default):
 # stop_grace_period, so it is capped at 50 s.
 KILL_SETTLE = 2.0
 REAPER_RESERVE = 6.0
-STATUS_RESERVE = 2.0
+STATUS_RESERVE = 3.0
+STATUS_MIN = 2.0  # write_status_by starts only with this much left: below the reserve
 SHUTDOWN_DEADLINE_MAX = 50.0
 DRAIN_SETTLE = 2.0
 
@@ -310,14 +311,30 @@ def last_pid():
         return None
 
 
-def bounded(deadline, function, *args):
+_inflight = {}
+_inflight_lock = threading.Lock()
+
+
+def bounded(deadline, function, *args, key=None):
     """Run `function` in a daemon thread; give up at `deadline` (monotonic).
 
     libpq timeouts are relative and per step (connect_timeout per address, a peer
     that acknowledges TCP but never answers a query is not bounded at all), so the
     absolute deadline is enforced here. A call that overruns is abandoned, with its
     connection, in its thread. Returns (finished, value); re-raises its error.
+
+    With a `key`, at most one call per key is ever outstanding: while an abandoned
+    call for the key is still blocked, a new request waits for it (up to its own
+    deadline) instead of starting another, so a silent peer cannot pile up threads
+    and connections across retries. The old call's result is never reused.
     """
+    if key is not None:
+        with _inflight_lock:
+            previous = _inflight.get(key)
+        if previous is not None and previous.is_alive():
+            previous.join(max(0.0, deadline - time.monotonic()))
+            if previous.is_alive():
+                return False, None
     box = {}
 
     def run():
@@ -325,8 +342,16 @@ def bounded(deadline, function, *args):
             box["value"] = function(*args)
         except BaseException as error:  # noqa: BLE001 - handed to the caller
             box["error"] = error
+        finally:
+            if key is not None:
+                with _inflight_lock:
+                    if _inflight.get(key) is threading.current_thread():
+                        del _inflight[key]
 
     thread = threading.Thread(target=run, daemon=True)
+    if key is not None:
+        with _inflight_lock:
+            _inflight[key] = thread
     thread.start()
     thread.join(max(0.0, deadline - time.monotonic()))
     if thread.is_alive():
@@ -386,7 +411,7 @@ def reap_backends(config, application, deadline):
     if deadline - time.monotonic() < 3:  # libpq's shortest connect_timeout plus one query
         return None
     try:
-        finished, remaining = bounded(deadline, _reap, config, application, deadline)
+        finished, remaining = bounded(deadline, _reap, config, application, deadline, key=("reap", application))
     except Exception:
         return None
     return remaining if finished else None
@@ -395,7 +420,10 @@ def reap_backends(config, application, deadline):
 def _write_status(config, schema, deadline, category):
     conn, _ = short_connection(config, deadline, "health-dbt-worker", f"pg_catalog,{schema}")
     try:
-        with conn, conn.cursor() as cur:
+        # Autocommit: if the reply is lost, no open transaction is left holding the
+        # hdbt_state row lock that publication needs.
+        conn.autocommit = True
+        with conn.cursor() as cur:
             cur.execute(
                 "update hdbt_state set heartbeat_at=now(),last_status=%s where singleton and shadow_enabled",
                 (category,),
@@ -407,10 +435,11 @@ def _write_status(config, schema, deadline, category):
 
 def write_status_by(config, schema, deadline, category):
     """Best-effort status write on its own short connection, abandoned at `deadline`."""
-    if deadline - time.monotonic() < 2.2:  # libpq's shortest connect_timeout plus a query
+    if deadline - time.monotonic() < STATUS_MIN:
         return False
     try:
-        return bounded(deadline, _write_status, config, schema, deadline, category)[0]
+        # One status write at a time: a blocked one is waited for, never duplicated.
+        return bounded(deadline, _write_status, config, schema, deadline, category, key=("status",))[0]
     except Exception:
         return False
 
@@ -1240,6 +1269,34 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         conn.close()
 
 
+stop_requested_at = None
+
+
+def request_stop():
+    global stop_requested_at
+    if stop_requested_at is None:
+        stop_requested_at = time.monotonic()
+    STOP.set()
+
+
+def stop_exit(code):
+    """Every daemon stop goes through here: a quarantined run is retried once more,
+    within what is left of the shutdown deadline, and an exit is clean only if it
+    is verified gone."""
+    if unverified is None:
+        return code
+    try:
+        *graces, budget = shutdown_graces()
+        started = stop_requested_at if stop_requested_at is not None else time.monotonic()
+        clear_unverified(graces, max(0.0, started + budget - time.monotonic()))
+    except Exception as error:
+        detail = getattr(error, "detail", None) or {"processes_drained": False}
+        print(json.dumps({"event": SURVIVED, **detail}), flush=True)
+        print(json.dumps({"status": SURVIVED, "consecutive_failures": 1}), flush=True)
+        return 1
+    return code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
@@ -1252,8 +1309,8 @@ def main():
     read_fd, write_fd = os.pipe()
     os.set_blocking(write_fd, False)
     signal.set_wakeup_fd(write_fd)
-    signal.signal(signal.SIGTERM, lambda *_: STOP.set())
-    signal.signal(signal.SIGINT, lambda *_: STOP.set())
+    signal.signal(signal.SIGTERM, lambda *_: request_stop())
+    signal.signal(signal.SIGINT, lambda *_: request_stop())
     threading.Thread(target=cancel_on_shutdown, args=(read_fd,), daemon=True).start()
     child_subreaper()  # Linux: every dbt descendant stays the worker's until reaped
     failures = 0
@@ -1277,7 +1334,7 @@ def main():
                     # Unverified cleanup must not look like a clean stop.
                     print(json.dumps({"status": SURVIVED, "consecutive_failures": failures + 1}), flush=True)
                     return 1
-                return int(args.install_native_catalog)
+                return stop_exit(int(args.install_native_catalog))
             result = str(error) if isinstance(error, WorkerError) else "worker_error"
             failures = min(failures + 1, 6)
         print(json.dumps({"status": result, "consecutive_failures": failures}), flush=True)
@@ -1286,7 +1343,7 @@ def main():
         if args.once:
             return int(bool(failures))
         STOP.wait(next_delay(result, failures, debounce, idle))
-    return int(args.install_native_catalog)
+    return stop_exit(int(args.install_native_catalog))
 
 
 if __name__ == "__main__":

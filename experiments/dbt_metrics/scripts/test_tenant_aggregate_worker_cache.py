@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import types
 import unittest
@@ -44,8 +45,9 @@ def failing_cache_io():
     return mock.patch("os.replace", side_effect=replace), mock.patch("os.unlink", side_effect=unlink)
 
 
-class FakeDbt:
-    """Stands in for `dbt build`: writes a passing receipt and parse state."""
+class FakeDbt(subprocess.Popen):
+    """Stands in for `dbt build`: writes a passing receipt and parse state, then runs
+    a real, trivial child, so the worker's process ownership sees a real exit."""
 
     def __init__(self, cmd, **_):
         target = Path(cmd[cmd.index("--target-path") + 1])
@@ -56,11 +58,7 @@ class FakeDbt:
         ] + [{"unique_id": "test.p.check", "status": "pass"}]
         (target / "run_results.json").write_text(json.dumps({"results": results}))
         (target / "partial_parse.msgpack").write_bytes(b"parse-state")
-        self.pid = os.getpid()
-        self.returncode = 0
-
-    def poll(self):
-        return 0
+        super().__init__([sys.executable, "-c", "pass"], start_new_session=True)
 
 
 class ParseCacheTest(unittest.TestCase):

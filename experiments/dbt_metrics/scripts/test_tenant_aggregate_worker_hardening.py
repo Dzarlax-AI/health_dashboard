@@ -161,6 +161,12 @@ class FakeTree:
             raise self.finish_error
 
 
+def settle_threads(before, timeout=5):
+    """Join threads main() started (its shutdown canceller), so none sets STOP later."""
+    for thread in set(threading.enumerate()) - before:
+        thread.join(timeout)
+
+
 def wait_until(check, timeout=60):
     deadline = time.monotonic() + timeout
     while not check():
@@ -174,10 +180,10 @@ class SilentProxy:
     server reply from the first simple query on: the peer acknowledges at the TCP
     level and never answers, which no libpq timeout bounds."""
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, trigger=None):
         import socket
 
-        self.target = (host, port)
+        self.target, self.trigger, self.accepted = (host, port), trigger, 0
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         self.sockets = [self.listener]
@@ -192,13 +198,15 @@ class SilentProxy:
             except OSError:
                 return
             server = socket.create_connection(self.target)
+            self.accepted += 1
             self.sockets += [client, server]
             frozen = threading.Event()
-            threading.Thread(target=self.upstream, args=(client, server, frozen), daemon=True).start()
+            threading.Thread(target=self.upstream, args=(client, server, frozen, self.trigger),
+                             daemon=True).start()
             threading.Thread(target=self.downstream, args=(server, client, frozen), daemon=True).start()
 
     @staticmethod
-    def upstream(client, server, frozen):
+    def upstream(client, server, frozen, trigger=None):
         buffer, startup = b"", True
         while True:
             try:
@@ -223,7 +231,7 @@ class SilentProxy:
                     size = int.from_bytes(buffer[1:5], "big") + 1
                     if len(buffer) < size:
                         break
-                    if buffer[:1] == b"Q":
+                    if buffer[:1] == b"Q" and (trigger is None or trigger in buffer[:size]):
                         frozen.set()
                     buffer = buffer[size:]
             with contextlib.suppress(OSError):
@@ -243,7 +251,13 @@ class SilentProxy:
                     client.sendall(data)
 
     def close(self):
+        import socket
+
         for sock in self.sockets:
+            # shutdown() first: on Linux close() alone neither sends FIN nor wakes a
+            # thread blocked in recv() on the same socket.
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
             with contextlib.suppress(OSError):
                 sock.close()
 
@@ -252,8 +266,9 @@ class TestCase(unittest.TestCase):
     """Every case starts and ends without an unverified run left by another."""
 
     def setUp(self):
-        worker.unverified = None
+        worker.unverified = worker.stop_requested_at = None
         self.addCleanup(setattr, worker, "unverified", None)
+        self.addCleanup(setattr, worker, "stop_requested_at", None)
 
 
 class DebounceTest(TestCase):
@@ -409,6 +424,7 @@ class MainTest(TestCase):
             raise error
 
         saved = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        threads = set(threading.enumerate())
         out = io.StringIO()
         try:
             with mock.patch.dict(os.environ, {"HEALTH_DBT_WORKER_ENABLED": "true"}), mock.patch.object(
@@ -418,6 +434,7 @@ class MainTest(TestCase):
             ), contextlib.redirect_stdout(out):
                 code = worker.main()
         finally:
+            settle_threads(threads)  # main()'s canceller may still be setting STOP
             worker.STOP.clear()
             signal.set_wakeup_fd(-1)
             signal.signal(signal.SIGTERM, saved[0])
@@ -719,6 +736,7 @@ time.sleep(300)
                 os.kill(os.getpid(), signal.SIGTERM)  # the real handler sets STOP
 
             saved = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+            threads = set(threading.enumerate())
             out = io.StringIO()
             env = {"HEALTH_DBT_WORKER_ENABLED": "true", "PATH": f"{temp}:{os.environ['PATH']}",
                    "HEALTH_DBT_PARSE_CACHE_DIR": ""}
@@ -743,6 +761,7 @@ time.sleep(300)
                         stack.enter_context(patch)
                     code = worker.main()
             finally:
+                settle_threads(threads)  # main()'s canceller may still be setting STOP
                 worker.STOP.clear()
                 signal.set_wakeup_fd(-1)
                 signal.signal(signal.SIGTERM, saved[0])
@@ -834,6 +853,122 @@ time.sleep(300)
         started = time.monotonic()
         self.assertIsNone(worker.reap_backends({}, "x", time.monotonic() + 1))
         self.assertLess(time.monotonic() - started, 0.1)
+
+
+class QuarantineStopTest(TestCase):
+    """SIGTERM while a quarantined run waits for its retry."""
+
+    CONFIG = {"user": "health_t_" + "0" * 32, "password": "p"}
+
+    def run_main(self, polls, delay=10):
+        calls = []
+
+        def fake_once(*args, **kwargs):
+            calls.append(1)
+            return polls[len(calls) - 1]()
+
+        def sigterm_in_backoff():
+            wait_until(lambda: "dbt_backend_survived" in out.getvalue(), timeout=30)
+            time.sleep(0.2)  # main() is now inside STOP.wait(backoff)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        saved = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        threads = set(threading.enumerate())
+        out = io.StringIO()
+        try:
+            threading.Thread(target=sigterm_in_backoff, daemon=True).start()
+            with mock.patch.dict(os.environ, {"HEALTH_DBT_WORKER_ENABLED": "true"}), mock.patch.object(
+                worker, "once", fake_once
+            ), mock.patch.object(worker, "configuration", return_value=("s", "t", self.CONFIG, 1)), mock.patch.object(
+                sys, "argv", ["worker"]
+            ), mock.patch.object(worker, "next_delay", return_value=delay), mock.patch.object(
+                worker, "reap_backends", return_value=0
+            ), contextlib.redirect_stdout(out):
+                code = worker.main()
+        finally:
+            settle_threads(threads)  # main()'s canceller may still be setting STOP
+            worker.STOP.clear()
+            signal.set_wakeup_fd(-1)
+            signal.signal(signal.SIGTERM, saved[0])
+            signal.signal(signal.SIGINT, saved[1])
+        return code, [json.loads(line) for line in out.getvalue().splitlines()], len(calls)
+
+    def survive(self, tree):
+        def poll():
+            worker.unverified = (tree, self.CONFIG, worker.RUN_APPLICATION + "old")
+            raise worker.WorkerError(worker.SURVIVED)
+        return poll
+
+    def test_sigterm_during_backoff_with_a_survivor_exits_nonzero(self):
+        tree = FakeTree(stop=False)
+        code, lines, calls = self.run_main([self.survive(tree)])
+        self.assertEqual((code, calls), (1, 1))
+        self.assertEqual(lines[-2]["event"], worker.SURVIVED)
+        self.assertEqual(lines[-1]["status"], worker.SURVIVED)
+
+    def test_sigterm_during_backoff_exits_cleanly_once_the_survivor_is_gone(self):
+        tree = FakeTree(stop=False)
+
+        def poll():
+            self.survive(tree)()
+
+        code, _, _ = self.run_main([poll])
+        self.assertEqual(code, 1)
+        tree.stop_result = True  # the same situation, but the last retry verifies it gone
+        code, _, _ = self.run_main([self.survive(tree)])
+        self.assertEqual(code, 0)
+        self.assertIsNone(worker.unverified)
+
+    def test_failed_poll_during_stop_still_checks_the_quarantine(self):
+        # The next poll fails for another reason before reaching the quarantine check.
+        tree = FakeTree(stop=False)
+
+        def failing_after_stop():
+            wait_until(worker.STOP.is_set, timeout=30)
+            raise RuntimeError("connect failed")
+
+        code, lines, calls = self.run_main([self.survive(tree), failing_after_stop], delay=0.05)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[-1]["status"], worker.SURVIVED)
+
+    def test_the_status_window_left_by_cleanup_is_enough_to_write(self):
+        tree = mock.Mock()
+        tree.stop.side_effect = lambda graces, deadline: time.sleep(max(0, deadline - time.monotonic())) or False
+
+        def slow_reaper(config, application, deadline):
+            time.sleep(max(0, deadline - time.monotonic()))
+            return None
+
+        with mock.patch.object(worker, "reap_backends", slow_reaper), self.assertRaises(worker.WorkerError) as raised:
+            worker.cleanup(tree, {}, "x", (0.5, 0.5), 11.0)  # the smallest valid deadline
+        error = raised.exception
+        with mock.patch.object(worker, "bounded", return_value=(True, None)) as bounded:
+            worker.write_status_by({}, "s", error.deadline, worker.SURVIVED)
+        bounded.assert_called_once()  # attempted, not skipped
+        finalization = FakeTree(finish=OSError())
+        with self.assertRaises(worker.WorkerError) as raised:
+            worker.finish_tree(finalization, keep_leader=False)
+        self.assertGreaterEqual(raised.exception.deadline - time.monotonic(), worker.STATUS_MIN)
+
+    def test_one_outstanding_call_per_key(self):
+        release, started = threading.Event(), []
+        self.addCleanup(release.set)
+
+        def blocked():
+            started.append(1)
+            release.wait()
+            return "late"
+
+        for _ in range(4):  # four consecutive deadlines against the same blocked call
+            self.assertEqual(worker.bounded(time.monotonic() + 0.1, blocked, key=("reap", "a")), (False, None))
+        self.assertEqual(len(started), 1)
+        self.assertEqual(worker.bounded(time.monotonic() + 0.1, blocked, key=("reap", "b")), (False, None))
+        self.assertEqual(len(started), 2)  # another attempt has its own slot
+        release.set()
+        wait_until(lambda: ("reap", "a") not in worker._inflight and ("reap", "b") not in worker._inflight,
+                   timeout=5)
+        # The finished call's late result is never reused: a fresh call runs.
+        self.assertEqual(worker.bounded(time.monotonic() + 1, lambda: "fresh", key=("reap", "a")), (True, "fresh"))
 
 
 @needs_pg
@@ -993,10 +1128,16 @@ json.dump({{"results": results}}, open(val("--target-path") + "/run_results.json
         self.assertLess(time.monotonic() - started, 50)
         self.assertEqual(self.tenant.count(worker.RUN_APPLICATION), 0)
 
-    def silent(self):
-        proxy = SilentProxy(self.tenant.config["host"], self.tenant.config["port"])
+    def proxy(self, trigger=None):
+        proxy = SilentProxy(self.tenant.config["host"], self.tenant.config["port"], trigger=trigger)
+        # Cleanups run last-in first-out: close the proxy, then let the abandoned calls
+        # (now failing on a closed socket) release their keys before the next case.
+        self.addCleanup(wait_until, lambda: not worker._inflight, 15)
         self.addCleanup(proxy.close)
-        return dict(self.tenant.config, host="127.0.0.1", port=proxy.port)
+        return proxy, dict(self.tenant.config, host="127.0.0.1", port=proxy.port)
+
+    def silent(self):
+        return self.proxy()[1]
 
     def test_reaper_is_abandoned_at_its_deadline_by_a_silent_peer(self):
         config = self.silent()
@@ -1028,6 +1169,39 @@ json.dump({{"results": results}}, open(val("--target-path") + "/run_results.json
             cur.execute(f"select last_status from {schema}.hdbt_state")
             self.assertEqual(cur.fetchone()[0], worker.SURVIVED)
         conn.close()
+
+    def status_table(self):
+        schema = "hdbt_status_" + uuid.uuid4().hex[:12]
+        conn = psycopg2.connect(**admin_config())
+        with conn, conn.cursor() as cur:
+            cur.execute(f"create schema {schema} authorization {self.tenant.user}")
+        conn.close()
+        self.addCleanup(self.drop_schema, schema)
+        conn = self.tenant.connect("setup")
+        with conn, conn.cursor() as cur:
+            cur.execute(f"create table {schema}.hdbt_state(singleton bool, shadow_enabled bool, "
+                        "heartbeat_at timestamptz, last_status text)")
+            cur.execute(f"insert into {schema}.hdbt_state values(true,true,null,'idle')")
+        conn.close()
+        return schema
+
+    def test_lost_status_reply_leaves_no_row_lock(self):
+        schema = self.status_table()
+        _, config = self.proxy(trigger=b"update hdbt_state")
+        self.assertFalse(worker.write_status_by(config, schema, time.monotonic() + 3, worker.SURVIVED))
+        conn = self.tenant.connect("publisher")
+        self.addCleanup(conn.close)
+        with conn, conn.cursor() as cur:
+            cur.execute("set local lock_timeout = '1s'")
+            cur.execute(f"select last_status from {schema}.hdbt_state for update")
+            self.assertEqual(cur.fetchone()[0], worker.SURVIVED)  # committed, and not locked
+
+    def test_consecutive_reaper_deadlines_keep_one_connection(self):
+        proxy, config = self.proxy()
+        application = worker.RUN_APPLICATION + str(uuid.uuid4())
+        for _ in range(3):
+            self.assertIsNone(worker.reap_backends(config, application, time.monotonic() + 3.1))
+        self.assertEqual(proxy.accepted, 1)
 
     def drop_schema(self, schema):
         conn = psycopg2.connect(**admin_config())
