@@ -175,7 +175,9 @@ func (s *DB) backfillChronicLoadRange(
 		// Work on copies: the maps advance only when the chunk commits.
 		chronic, density := cloneIntMap(priorChronic), cloneIntMap(priorAcuteDensity)
 		n, err := s.writeChronicLoadChunk(chunkFrom, chunkTo, epochs, cfg, recoveryByDate, recoveryLookup, acute, chronic, density, archByDate)
-		if errors.Is(err, errChronicCommitUnknown) {
+		if err != nil && maintenanceFatalMarker(err) {
+			// Includes a failed decision-journal or publication savepoint: the
+			// unit's transaction is unusable, so neither replay nor retry applies.
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w; %d rows confirmed before it", chunkFrom.Format(isoDate), err, written)
 		}
 		if err != nil && s.maintenanceUnit && (maintenanceRollbackConfirmed(err) ||

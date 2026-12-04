@@ -410,7 +410,9 @@ func TestMaintenanceRetryableClassification(t *testing.T) {
 	for name, marker := range map[string]error{
 		"chronic unknown": errChronicCommitUnknown, "baseline unknown": errBaselineCommitUnknown,
 		"sustained unknown": errSustainedCommitUnknown, "sustained release": errSustainedReleaseFailed,
-		"sustained protocol": errSustainedNeedsSimpleProtocol,
+		"sustained protocol":    errSustainedNeedsSimpleProtocol,
+		"publication savepoint": errPublicationSavepointFailed, "journal savepoint": errDecisionJournalSavepointFailed,
+		"aggregate savepoint": errAggregateSavepointFailed,
 	} {
 		wrapped := fmt.Errorf("%w: rollback failed: x (after: %w)", marker, deadlock)
 		if maintenanceRetryable(live, live, wrapped) || maintenanceRollbackConfirmed(wrapped) {
@@ -714,6 +716,9 @@ type failingBatchPool struct {
 	wrote        atomic.Bool // a statement touching target_snapshots went through
 	releasePhase string      // phase whose chunk RELEASE fails (default sustained)
 	code         string      // SQLSTATE of the injected failure (default 40P01)
+	// journalRelease makes the first RELEASE of a savepoint opened inside a chunk
+	// savepoint (the decision journal's) fail with 40P01 during releasePhase.
+	journalRelease bool
 }
 
 func (p *failingBatchPool) Begin(ctx context.Context) (pgx.Tx, error) {
@@ -731,6 +736,11 @@ type failingBatchTx struct {
 }
 
 func (x *failingBatchTx) Commit(ctx context.Context) error {
+	if x.depth == 2 && x.p.journalRelease && x.p.phase() == x.releasePhase() && x.p.fired.CompareAndSwap(false, true) {
+		*x.p.hit = x.p.phase()
+		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
+		return err
+	}
 	if x.depth == 1 && x.p.release && (x.p.releasePhase != "chronic" || x.p.wrote.Load()) && x.p.phase() == x.releasePhase() && x.p.fired.CompareAndSwap(false, true) {
 		*x.p.hit = x.p.phase()
 		_, err := x.Tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '40P01'; END $$`)
@@ -1247,6 +1257,58 @@ func TestMaintenancePublicationSavepointReleaseFailureIsFatal(t *testing.T) {
 		t.Fatal(lerr)
 	}
 	if st.Phase != "derived" || st.NextDate != spans[0].from {
+		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
+	}
+}
+
+// A failed RELEASE of the decision journal's savepoint with strict capture on is
+// fatal: one attempt, no retry or per-date replay, cursor unchanged.
+func TestMaintenanceDecisionJournalReleaseFailureIsFatal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedPhaseChunkFixture(t, db, from, to)
+	var capture string
+	if err := db.pool.QueryRow(context.Background(), `select value from settings where key=$1`, SettingDecisionCapture).Scan(&capture); err != nil || capture != "true" {
+		t.Fatalf("strict capture must be on: %q %v", capture, err)
+	}
+	var spans []observedUnit
+	lastPhase := ""
+	maintenanceUnitObserver = func(phase, f, l string) {
+		lastPhase = phase
+		if phase == "chronic" {
+			spans = append(spans, observedUnit{f, l})
+		}
+	}
+	t.Cleanup(func() { maintenanceUnitObserver = nil })
+	var hit string
+	orig := db.pool
+	probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+		match: func(string) bool { return false }, journalRelease: true, releasePhase: "chronic"}
+	db.pool = probe
+	before := chronicRangeFallbacks.Load()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+	db.pool = orig
+	var pgErr *pgconn.PgError
+	if err == nil || !errors.Is(err, errDecisionJournalSavepointFailed) || !errors.As(err, &pgErr) || pgErr.Code != "40P01" {
+		t.Fatalf("want a fatal journal savepoint failure wrapping 40P01, got %v", err)
+	}
+	if hit != "chronic" {
+		t.Fatalf("fault fired in %q, want chronic", hit)
+	}
+	if len(spans) != 1 || chronicRangeFallbacks.Load() != before {
+		t.Fatalf("attempts %v, fallbacks %d: must not be retried or replayed", spans, chronicRangeFallbacks.Load()-before)
+	}
+	st, lerr := db.LoadCacheMaintenance(context.Background())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if st.Phase != "chronic" || st.NextDate != spans[0].from {
 		t.Fatalf("cursor moved: %s %s, unit started at %s", st.Phase, st.NextDate, spans[0].from)
 	}
 }

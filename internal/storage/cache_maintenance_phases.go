@@ -115,7 +115,8 @@ func maintenanceFatalMarker(err error) bool {
 	for _, marker := range []error{
 		errChronicCommitUnknown, errBaselineCommitUnknown,
 		errSustainedCommitUnknown, errSustainedReleaseFailed, errSustainedNeedsSimpleProtocol,
-		errPublicationSavepointFailed,
+		errPublicationSavepointFailed, errDecisionJournalSavepointFailed,
+		errAggregateSavepointFailed,
 	} {
 		if errors.Is(err, marker) {
 			return true

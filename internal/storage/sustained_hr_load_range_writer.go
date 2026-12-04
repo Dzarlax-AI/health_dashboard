@@ -103,7 +103,8 @@ func (s *DB) upsertSustainedHRLoadRangeContext(ctx context.Context, from, to str
 			d = next
 		}
 		err := s.writeSustainedHRLoadChunk(ctx, dates, loc)
-		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) || errors.Is(err, errSustainedNeedsSimpleProtocol) {
+		if errors.Is(err, errSustainedCommitUnknown) || errors.Is(err, errSustainedReleaseFailed) || errors.Is(err, errSustainedNeedsSimpleProtocol) ||
+			(err != nil && maintenanceFatalMarker(err)) { // incl. a failed journal or publication savepoint
 			return fmt.Errorf("sustained HR load: chunk from %s: %w", chunkFrom, err)
 		}
 		if err != nil && s.maintenanceUnit && maintenanceRollbackConfirmed(err) {

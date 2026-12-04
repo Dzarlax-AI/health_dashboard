@@ -4,11 +4,10 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
 
 //go:embed sql/hdbt_decision_inputs.sql
@@ -53,6 +52,12 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 func withStrictDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool) (T, error)) (T, error) {
 	return withDecisionJournalMode(ctx, s, true, read)
 }
+
+// errDecisionJournalSavepointFailed marks a journal SAVEPOINT that could not be
+// opened, rolled back or released inside a maintenance unit. The parent
+// transaction is then aborted or in an unknown state, whatever SQLSTATE the
+// error wraps.
+var errDecisionJournalSavepointFailed = errors.New("decision journal savepoint failed; parent transaction must be rolled back")
 
 func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, read func(*DB, bool) (T, error)) (T, error) {
 	if s.profileGraphSchema != "" {
@@ -109,11 +114,38 @@ func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, rea
 	var err error
 	if unit != nil {
 		known := unit.decisionCapture.Load() == decisionCaptureEnabled
-		err = pgx.BeginFunc(ctx, unit, func(tx pgx.Tx) error {
-			return attempt(&DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}, known)
-		})
+		err = func() error {
+			save, beginErr := unit.Begin(ctx)
+			if beginErr != nil {
+				return fmt.Errorf("%w: begin: %w", errDecisionJournalSavepointFailed, beginErr)
+			}
+			settled := false
+			defer func() {
+				if !settled { // a panic in the attempt
+					_ = rollbackWithCleanupTimeout(ctx, save)
+				}
+			}()
+			workErr := attempt(&DB{pool: &cacheTransaction{Tx: save, ctx: ctx}}, known)
+			settled = true
+			if workErr != nil {
+				// The work error stays as it is once the savepoint is rolled back.
+				if rbErr := rollbackWithCleanupTimeout(ctx, save); rbErr != nil {
+					return fmt.Errorf("%w: rollback failed: %w (after: %w)", errDecisionJournalSavepointFailed, rbErr, workErr)
+				}
+				return workErr
+			}
+			if commitErr := save.Commit(ctx); commitErr != nil {
+				return fmt.Errorf("%w: release: %w", errDecisionJournalSavepointFailed, commitErr)
+			}
+			return nil
+		}()
 	} else {
 		err = attempt(s, false)
+	}
+	// A failed savepoint leaves the unit's transaction aborted or unknown;
+	// neither the ordinary calculation nor a per-decision fallback may run on it.
+	if err != nil && maintenanceFatalMarker(err) {
+		return result, err
 	}
 	if err == nil && enabled {
 		return result, nil

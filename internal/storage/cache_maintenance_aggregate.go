@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -129,6 +130,10 @@ func (s *DB) listMetricNamesContext(ctx context.Context, date string) ([]string,
 	return out, rows.Err()
 }
 
+// errAggregateSavepointFailed marks the sleep-hour rebuild's SAVEPOINT failing to
+// open, roll back or release inside a maintenance unit; fatal like the others.
+var errAggregateSavepointFailed = errors.New("aggregate rebuild savepoint failed; parent transaction must be rolled back")
+
 func (s *DB) rebuildHistoricalHourlyMetric(ctx context.Context, date, metric string) error {
 	name := "legacy_hourly_avg"
 	if aggFuncFor(metric) == "SUM" {
@@ -143,18 +148,41 @@ func (s *DB) rebuildHistoricalHourlyMetric(ctx context.Context, date, metric str
 		return err
 	}
 
+	_, nested := s.pool.(*cacheTransaction)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		if nested { // SAVEPOINT inside a maintenance unit
+			return fmt.Errorf("%w: begin: %w", errAggregateSavepointFailed, err)
+		}
 		return err
 	}
-	defer tx.Rollback(ctx)
+	settled := false
+	defer func() {
+		if !settled { // a panic
+			_ = rollbackWithCleanupTimeout(ctx, tx)
+		}
+	}()
+	fail := func(workErr error) error {
+		settled = true
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil && nested {
+			return fmt.Errorf("%w: rollback failed: %w (after: %w)", errAggregateSavepointFailed, rbErr, workErr)
+		}
+		return workErr
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM hourly_metrics WHERE metric_name = $1 AND SUBSTRING(hour,1,10) = $2`, metric, date); err != nil {
-		return fmt.Errorf("delete stale sleep hours: %w", err)
+		return fail(fmt.Errorf("delete stale sleep hours: %w", err))
 	}
 	if _, err := tx.Exec(ctx, query, metric, date); err != nil {
-		return fmt.Errorf("insert sleep hours: %w", err)
+		return fail(fmt.Errorf("insert sleep hours: %w", err))
 	}
-	return tx.Commit(ctx)
+	settled = true
+	if err := tx.Commit(ctx); err != nil {
+		if nested { // RELEASE SAVEPOINT failed: the unit's transaction state is unknown
+			return fmt.Errorf("%w: release: %w", errAggregateSavepointFailed, err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *DB) rebuildHistoricalDailyMetric(ctx context.Context, date, col, metric string) error {
