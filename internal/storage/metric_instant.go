@@ -198,7 +198,12 @@ var liveEquivalentDatesSQL = `
 		 WHERE substring(u.date,22,4)<>'0000'
 	)
 	SELECT p.ord::int, m.stored FROM probe p ` + equivalentStoredLateralSQL("p") + `
-	 WHERE p.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL`
+	 WHERE p.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
+	   -- The batch itself writes the stored text key with another value (a
+	   -- correction): keep this rendering apart so neither quantity is lost.
+	   AND NOT EXISTS (SELECT FROM probe x WHERE x.metric_name=p.metric_name AND x.date=m.stored
+	       AND COALESCE(x.source,'')=COALESCE(p.source,'')
+	       AND (x.qty IS DISTINCT FROM p.qty OR x.units IS DISTINCT FROM p.units))`
 
 // canonicalizeStagedEquivalentDates applies the same identity to an XML import
 // before deletion, archive and upsert decisions read the staging rows. It runs
@@ -234,12 +239,20 @@ func stagedEquivalentDatesSQL() string {
 			  FROM import_stage_points
 			 WHERE import_run_id=$1 AND substring(date,22,4)<>'0000'
 			 GROUP BY metric_name COLLATE "C", date COLLATE "C", source COLLATE "C", metric_name, date, source
-		), resolved AS MATERIALIZED (
-			SELECT e.seqs, m.stored
+		), candidates AS MATERIALIZED (
+			SELECT e.metric_name, e.source, e.units, e.qty, e.seqs, m.stored
 			  FROM effective e ` + equivalentStoredLateralSQL("e") + `
 			 -- An exact text key keeps the unchanged path, so re-importing an
 			 -- export from the same season changes nothing here.
 			 WHERE e.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
+		), resolved AS MATERIALIZED (
+			-- A run that also stages the stored text key with another value
+			-- (a correction) keeps this rendering apart: two quantities never
+			-- share one key. Equality join, so the check is one anti-join.
+			SELECT c.seqs, c.stored FROM candidates c
+			 WHERE NOT EXISTS (SELECT FROM effective x WHERE x.metric_name=c.metric_name AND x.date=c.stored
+			       AND COALESCE(x.source,'')=COALESCE(c.source,'')
+			       AND (x.qty::real IS DISTINCT FROM c.qty::real OR x.units IS DISTINCT FROM c.units))
 		)
 		UPDATE import_stage_points sp
 		   SET date=r.stored

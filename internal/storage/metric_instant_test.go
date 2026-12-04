@@ -519,3 +519,37 @@ func TestHourSumZeroRenderingIsMerged(t *testing.T) {
 	insertTestReceipt(t, db, "legacy-repeat", "test", energy("2026-03-17 20:00:00 +0200"))
 	assertMetricRows(t, db, "active_energy", watch, 3)
 }
+
+// A batch that corrects the stored key and also repeats the old value under
+// another rendering must keep both quantities (live and XML).
+func TestSameBatchCorrectionKeepsBothQuantities(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	const watch = "Apple Watch"
+	stored := "2026-03-16 19:06:32 +0100"
+	other := "2026-03-16 20:06:32 +0200"
+	first := insertTestRawRecord(t, db, "live-first")
+	if err := db.InsertPoints(first, []MetricPoint{{MetricName: "heart_rate", Units: "count/min", Date: stored, Qty: 60, Source: watch}}); err != nil {
+		t.Fatal(err)
+	}
+	batch := insertTestRawRecord(t, db, "live-batch")
+	if err := db.InsertPoints(batch, []MetricPoint{
+		{MetricName: "heart_rate", Units: "count/min", Date: stored, Qty: 62, Source: watch},
+		{MetricName: "heart_rate", Units: "count/min", Date: other, Qty: 60, Source: watch},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertPointState(t, db, "heart_rate", stored, watch, 62, "live")
+	assertPointState(t, db, "heart_rate", other, watch, 60, "live")
+
+	const steps = "step_count"
+	xmlStored := "2021-03-16 19:00:00 +0100"
+	xmlOther := "2021-03-16 20:00:00 +0200"
+	commitTestXML(t, db, "xml-first", []MetricPoint{{MetricName: steps, Units: "count", Date: xmlStored, Qty: 120, Source: watch}}, time.Now())
+	commitTestXML(t, db, "xml-correction", []MetricPoint{
+		{MetricName: steps, Units: "count", Date: xmlStored, Qty: 130, Source: watch},
+		{MetricName: steps, Units: "count", Date: xmlOther, Qty: 120, Source: watch},
+	}, time.Now().Add(time.Minute))
+	assertPointState(t, db, steps, xmlStored, watch, 130, appleHealthXMLOrigin)
+	assertPointState(t, db, steps, xmlOther, watch, 120, appleHealthXMLOrigin)
+}

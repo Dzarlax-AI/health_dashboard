@@ -380,8 +380,10 @@ const equivalentRenderingTimeout = 30 * time.Minute
 // transaction before promotion. It reads metric_points without cacheMu, so
 // live ingest is not blocked while it runs. A row that lands between this
 // pass and the promote transaction is not merged; that can only leave one
-// duplicate rendering, the pre-v26 behavior, never lose or misdate a point:
-// a rewritten key keeps the instant of its staged rendering.
+// duplicate rendering, the pre-v26 behavior, never misdate a point: a
+// rewritten key keeps the instant of its staged rendering. If a newer live
+// update changes the resolved row meanwhile, the promote keeps the usual
+// snapshot precedence, so that newer value wins over the staged observation.
 func (s *ImportSession) resolveEquivalentRenderings() error {
 	ctx, cancel := context.WithTimeout(context.Background(), equivalentRenderingTimeout)
 	defer cancel()
@@ -662,6 +664,11 @@ func (s *ImportSession) preserveArchiveHourBoundarySamples(ctx context.Context, 
 		), resolved AS MATERIALIZED (
 			SELECT k.metric_name, k.date, k.source, m.stored FROM keyed k ` + equivalentStoredLateralSQL("k") + `
 			WHERE k.instant IS NOT NULL AND NOT m.exact AND m.stored IS NOT NULL
+			  -- A staged sample already under the stored text with another value
+			  -- keeps both observations apart.
+			  AND NOT EXISTS (SELECT FROM staged x WHERE $6||x.metric_name=k.metric_name AND x.date=m.stored
+			      AND COALESCE(x.source,'')=COALESCE(k.source,'')
+			      AND (x.qty::real IS DISTINCT FROM k.qty::real OR x.units IS DISTINCT FROM k.units))
 		), incoming AS (
 			SELECT DISTINCT ON (s.metric_name, COALESCE(r.stored, s.date), s.source)
 			       s.metric_name, s.date, s.source, s.units, s.qty, COALESCE(r.stored, s.date) AS archive_date
