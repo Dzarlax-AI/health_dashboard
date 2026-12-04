@@ -9,6 +9,17 @@ import (
 
 const energySnapshotStaleFlag = "energy_stale"
 
+// energySnapshotProvenanceGuard is the provenance rule for every replacing
+// energy_snapshots write. A row without the `backfilled` flag is an observed
+// snapshot: immutable evidence of what was known at that time. Synthetic
+// (`backfilled`) writes may replace only synthetic rows, so a historical
+// backfill colliding with an observed bucket (e.g. 23:55) leaves it intact.
+// Observed writes keep last-write-wins within their bucket (live intraday
+// refreshes) and may supersede a synthetic estimate. Startup maintenance
+// (writeHistoricalEnergyBucket) applies the same rule to its synthetic rows.
+const energySnapshotProvenanceGuard = `WHERE 'backfilled' = ANY(energy_snapshots.flags)
+			OR NOT ('backfilled' = ANY(EXCLUDED.flags))`
+
 // UpsertEnergySnapshot writes one EnergyBank v2 snapshot row keyed by
 // the 5-minute ts_bucket. Multiple ingests landing in the same bucket
 // upsert into the same row, last-write-wins; the caller is expected to
@@ -27,8 +38,8 @@ func (s *DB) UpsertEnergySnapshot(ctx context.Context, tz string, res BankResult
 // UpsertEnergySnapshotAt is the bucket-parameterised core of
 // UpsertEnergySnapshot. Live ingest passes time.Now(); cmd/energy_backfill
 // passes an explicit EOD timestamp per historical date so retrospective
-// rows land in dedicated 23:55-local buckets and never collide with live
-// intraday snapshots.
+// rows land in dedicated 23:55-local buckets. A backfilled result never
+// replaces an observed row in that bucket (see energySnapshotProvenanceGuard).
 func (s *DB) UpsertEnergySnapshotAt(ctx context.Context, tz string, ts time.Time, res BankResult) error {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
@@ -37,7 +48,26 @@ func (s *DB) UpsertEnergySnapshotAt(ctx context.Context, tz string, ts time.Time
 	return s.writeEnergySnapshotAt(ctx, loc, ts, res, true)
 }
 
+// UpsertEnergySnapshotAtReport is UpsertEnergySnapshotAt that also reports
+// whether a row was actually written. written=false with a nil error means the
+// provenance guard preserved an existing observed snapshot.
+func (s *DB) UpsertEnergySnapshotAtReport(ctx context.Context, tz string, ts time.Time, res BankResult) (written bool, err error) {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return false, err
+	}
+	rows, err := s.writeEnergySnapshotRows(ctx, loc, ts, res, true)
+	return rows > 0, err
+}
+
 func (s *DB) writeEnergySnapshotAt(ctx context.Context, loc *time.Location, ts time.Time, res BankResult, replace bool) error {
+	_, err := s.writeEnergySnapshotRows(ctx, loc, ts, res, replace)
+	return err
+}
+
+// writeEnergySnapshotRows returns the number of rows inserted or updated.
+// Zero means the conflict was left untouched (guard, or DO NOTHING).
+func (s *DB) writeEnergySnapshotRows(ctx context.Context, loc *time.Location, ts time.Time, res BankResult, replace bool) (int64, error) {
 	tsBucket := ts.In(loc).Truncate(5 * time.Minute)
 	dateStr := tsBucket.Format(isoDate)
 
@@ -60,7 +90,7 @@ func (s *DB) writeEnergySnapshotAt(ctx context.Context, loc *time.Location, ts t
 	if res.Components != nil {
 		raw, err := json.Marshal(res.Components)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		components = raw
 	}
@@ -75,9 +105,10 @@ func (s *DB) writeEnergySnapshotAt(ctx context.Context, loc *time.Location, ts t
 			formula_version = EXCLUDED.formula_version,
 			components      = EXCLUDED.components,
 			flags           = EXCLUDED.flags,
-			computed_at     = NOW()`
+			computed_at     = NOW()
+		` + energySnapshotProvenanceGuard
 	}
-	_, err := s.pool.Exec(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO energy_snapshots (
 			ts_bucket, date, bank, drain_delta, restore_delta,
 			formula_version, components, flags, computed_at
@@ -86,5 +117,8 @@ func (s *DB) writeEnergySnapshotAt(ctx context.Context, loc *time.Location, ts t
 		`+onConflict,
 		tsBucket, dateStr, res.Bank, res.TodayDrain, res.TodayRestore,
 		res.FormulaVersion, components, flags)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

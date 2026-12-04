@@ -65,7 +65,7 @@ func TestJWTVerifierSyntheticClaims(t *testing.T) {
 		{"wrong audience", sign(issuer, "https://other.example.test/mcp", scope, "subject-1", validExpiry), false},
 		{"wrong scope", sign(issuer, audience, "profile", "subject-1", validExpiry), true},
 		{"empty subject", sign(issuer, audience, scope, "", validExpiry), false},
-		{"invalid signature", valid[:len(valid)-2] + "ab", false},
+		{"invalid signature", tamperSignature(t, valid), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,4 +115,21 @@ func TestResourceMetadataAndConfig(t *testing.T) {
 	if _, err := ConfigFromEnv(get); err == nil {
 		t.Fatal("accepted non-HTTPS resource")
 	}
+}
+
+// tamperSignature changes one base64url character in the middle of the
+// signature segment. Every bit of a middle character maps to signature bytes
+// (unlike trailing padding bits), so the decoded signature always differs.
+func tamperSignature(t *testing.T, token string) string {
+	t.Helper()
+	dot := strings.LastIndexByte(token, '.')
+	if dot < 0 || len(token)-dot < 8 {
+		t.Fatalf("token has no signature segment: %q", token)
+	}
+	i := dot + 1 + (len(token)-dot-1)/2
+	replacement := byte('A')
+	if token[i] == 'A' {
+		replacement = 'B'
+	}
+	return token[:i] + string(replacement) + token[i+1:]
 }

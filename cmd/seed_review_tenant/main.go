@@ -188,7 +188,7 @@ func run(cfg seedConfig) error {
 	if err := backfillEnergy(ctx, db, cfg.timezone, from.Format(isoDate), to.Format(isoDate)); err != nil {
 		return err
 	}
-	if err := syncDailyEnergySnapshots(ctx, seedPool, from.Format(isoDate), to.Format(isoDate)); err != nil {
+	if err := syncDailyEnergySnapshots(ctx, seedPool, cfg.timezone, from.Format(isoDate), to.Format(isoDate)); err != nil {
 		return err
 	}
 
@@ -517,17 +517,43 @@ func backfillEnergy(ctx context.Context, db *storage.DB, tz, from, to string) er
 		}
 		lastDone = p.Done
 		if p.Done == p.Total || p.Done%10 == 0 {
-			fmt.Printf("energy backfill progress: %d/%d ok=%d skipped=%d errors=%d\n", p.Done, p.Total, p.OK, p.Skipped, p.Errors)
+			fmt.Printf("energy backfill progress: %d/%d ok=%d preserved=%d skipped=%d errors=%d\n", p.Done, p.Total, p.OK, p.Preserved, p.Skipped, p.Errors)
 		}
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("energy backfill: ok=%d skipped=%d errors=%d\n", progress.OK, progress.Skipped, progress.Errors)
+	fmt.Printf("energy backfill: ok=%d preserved=%d skipped=%d errors=%d\n", progress.OK, progress.Preserved, progress.Skipped, progress.Errors)
 	return nil
 }
 
-func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, from, to string) error {
+// syncDailyEnergySnapshots copies each date's end-of-day Energy value (the
+// 23:55 local bucket) into daily_scores. The bucket is selected by time, not
+// provenance: an observed EOD row legitimately wins over a backfilled one, and
+// midday snapshots of the same date must never be picked. Bucket instants come
+// from the same Go helper the historical writer uses, so DST-repeated hours
+// resolve identically. Stale snapshots (energy_stale) carry no usable bank and
+// are never projected, mirroring the briefing's suppression.
+func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, tz, from, to string) error {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return fmt.Errorf("load tz %q: %w", tz, err)
+	}
+	var dates []string
+	var buckets []time.Time
+	for d := from; d <= to; {
+		ts, err := storage.HistoricalEnergyBucket(d, loc)
+		if err != nil {
+			return fmt.Errorf("energy bucket %s: %w", d, err)
+		}
+		dates = append(dates, d)
+		buckets = append(buckets, ts)
+		t, err := time.Parse(isoDate, d)
+		if err != nil {
+			return err
+		}
+		d = t.AddDate(0, 0, 1).Format(isoDate)
+	}
 	tag, err := pool.Exec(ctx, `
 		UPDATE daily_scores ds
 		SET
@@ -541,9 +567,10 @@ func syncDailyEnergySnapshots(ctx context.Context, pool *pgxpool.Pool, from, to 
 			END,
 			computed_at = NOW()::TEXT
 		FROM energy_snapshots es
+		JOIN unnest($1::text[], $2::timestamptz[]) AS b(date, ts_bucket)
+		  ON b.date = es.date AND b.ts_bucket = es.ts_bucket
 		WHERE ds.date = es.date
-		  AND ds.date BETWEEN $1 AND $2
-		  AND 'backfilled' = ANY(es.flags)`, from, to)
+		  AND ('energy_stale' = ANY(es.flags)) IS NOT TRUE`, dates, buckets)
 	if err != nil {
 		return fmt.Errorf("sync daily energy snapshots: %w", err)
 	}

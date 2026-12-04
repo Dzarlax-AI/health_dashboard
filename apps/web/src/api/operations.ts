@@ -230,6 +230,7 @@ export interface EnergyBackfillProgress {
   errors: number;
   from: string;
   ok: number;
+  preserved?: number;
   skipped: number;
   to: string;
   total: number;

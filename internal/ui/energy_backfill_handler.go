@@ -277,6 +277,6 @@ func runBackfillJob(db *storage.DB, schema, tz, from, to string, job *energyBack
 		log.Printf("[%s] energy-backfill error: %v", schema, err)
 	}
 	job.mu.Unlock()
-	log.Printf("[%s] energy-backfill done: ok=%d skipped=%d errs=%d from=%s to=%s",
-		schema, progress.OK, progress.Skipped, progress.Errors, from, to)
+	log.Printf("[%s] energy-backfill done: ok=%d preserved=%d skipped=%d errs=%d from=%s to=%s",
+		schema, progress.OK, progress.Preserved, progress.Skipped, progress.Errors, from, to)
 }

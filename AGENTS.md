@@ -205,8 +205,8 @@ energy_snapshots   — EnergyBank v2 state-machine snapshots, PRIMARY KEY
                      pre-existing Apple Health data. Skips dates where
                      the formula returns `state="stale"` (insufficient
                      21-day lookback — always the case for the first ~14
-                     days of any history). Live intraday snapshots live
-                     in different 5-min buckets and are never touched.
+                     days of any history). Observed (non-`backfilled`)
+                     snapshots are never replaced, even in a 23:55 bucket.
 
 target_snapshots   — Readiness redesign Phase 0 daily target writes,
                      PRIMARY KEY (date, sub_score, target_kind). Stores

@@ -31,6 +31,13 @@ func (s *DB) writeHistoricalEnergyResult(ctx context.Context, date string, loc *
 	return s.writeHistoricalEnergyBucket(ctx, date, ts, res)
 }
 
+// HistoricalEnergyBucket is the absolute 23:55-local EOD bucket the historical
+// Energy writers (backfill, maintenance) use for a date. Exported so readers
+// that must find those rows resolve DST-repeated hours identically.
+func HistoricalEnergyBucket(date string, loc *time.Location) (time.Time, error) {
+	return historicalEnergyBucket(date, loc)
+}
+
 func historicalEnergyBucket(date string, loc *time.Location) (time.Time, error) {
 	ts, err := time.ParseInLocation("2006-01-02 15:04", date+" 23:55", loc)
 	return ts.Truncate(5 * time.Minute), err

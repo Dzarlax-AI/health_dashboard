@@ -1466,6 +1466,9 @@
               "ok": {
                 "type": "integer"
               },
+              "preserved": {
+                "type": "integer"
+              },
               "skipped": {
                 "type": "integer"
               },

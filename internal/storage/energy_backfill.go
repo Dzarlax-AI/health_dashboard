@@ -11,14 +11,19 @@ import (
 // All fields are populated even on error so the caller / UI can render
 // a partial result. Fields parallel the cmd/energy_backfill summary line.
 type EnergyBackfillProgress struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	TZ      string `json:"tz"`
-	Total   int    `json:"total"`   // total days in the window (To − From + 1)
-	Done    int    `json:"done"`    // days processed so far
-	OK      int    `json:"ok"`
-	Skipped int    `json:"skipped"` // stale state — insufficient lookback
-	Errors  int    `json:"errors"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	TZ    string `json:"tz"`
+	Total int    `json:"total"` // total days in the window (To − From + 1)
+	Done  int    `json:"done"`  // days processed so far
+	// OK is rows actually written; with dryRun it is an ESTIMATE of rows a
+	// live run would attempt (it cannot know about preserved observations).
+	OK      int `json:"ok"`
+	Skipped int `json:"skipped"` // stale state — insufficient lookback
+	// Preserved counts dates whose 23:55 bucket already holds an observed
+	// snapshot, which the provenance guard left untouched. Never counted in OK.
+	Preserved int `json:"preserved,omitempty"`
+	Errors    int `json:"errors"`
 }
 
 // BackfillEnergyRange replays the v2 formula over [from, to] and writes
@@ -35,8 +40,8 @@ type EnergyBackfillProgress struct {
 // Same safety contract as the original cmd loop: dates outside the
 // validated YYYY-MM-DD format produce a startup error rather than a
 // runaway lex-compare loop (validation up front).
-// dryRun=true skips the UpsertEnergySnapshotAt call but still counts OK
-// — used by cmd/energy_backfill --dry-run for distribution sanity-checks
+// dryRun=true skips the write but still counts OK as an estimate (Preserved
+// stays 0) — used by cmd/energy_backfill --dry-run for distribution sanity-checks
 // against production data without mutating it.
 func (s *DB) BackfillEnergyRange(
 	ctx context.Context,
@@ -79,11 +84,13 @@ func (s *DB) BackfillEnergyRange(
 				p.Errors++
 			} else if dryRun {
 				p.OK++
-			} else if err := s.UpsertEnergySnapshotAt(ctx, tz, ts, res); err != nil {
+			} else if written, err := s.UpsertEnergySnapshotAtReport(ctx, tz, ts, res); err != nil {
 				log.Printf("[ENERGY_BACKFILL] %s write: %v", d, err)
 				p.Errors++
-			} else {
+			} else if written {
 				p.OK++
+			} else {
+				p.Preserved++
 			}
 		}
 
@@ -160,4 +167,3 @@ func (s *DB) ResolveBackfillDateRange(ctx context.Context, tz, from, to string) 
 	}
 	return from, to, nil
 }
-

@@ -1232,6 +1232,7 @@ export function SettingsPage() {
                     {energyStatus.done
                       ? tp(locale, "energyBackfillDone", {
                           ok: energyStatus.progress.ok,
+                          preserved: energyStatus.progress.preserved ?? 0,
                           skipped: energyStatus.progress.skipped,
                           errors: energyStatus.progress.errors,
                         })

@@ -601,6 +601,7 @@ function renderEnergyBackfillProgress(s) {
   if (s.done) {
     var msg = '{{T .Lang "admin_energy_backfill_done"}}'
       .replace('{ok}', p.ok || 0)
+      .replace('{preserved}', p.preserved || 0)
       .replace('{skipped}', p.skipped || 0)
       .replace('{errors}', p.errors || 0);
     if (s.error) msg += ' · ' + s.error;
