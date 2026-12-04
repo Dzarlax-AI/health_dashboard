@@ -29,6 +29,7 @@ func TestRunValidatesFlags(t *testing.T) {
 		"positional":    {"--dsn", "postgres://x", "--schema", "health", "extra"},
 		"bad flag name": {"--dsn", "postgres://x", "--schema", "health", "--assume-flags", "V2,BOGUS"},
 		"bad as-of":     {"--dsn", "postgres://x", "--schema", "health", "--as-of", "yesterday"},
+		"empty as-of":   {"--dsn", "postgres://x", "--schema", "health", "--as-of="},
 	} {
 		t.Setenv(dsnEnv, "")
 		if _, err := run(context.Background(), args, &bytes.Buffer{}); err == nil {

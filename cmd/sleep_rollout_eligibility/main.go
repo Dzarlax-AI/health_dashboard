@@ -79,7 +79,8 @@ func run(parent context.Context, args []string, out io.Writer) (bool, error) {
 		return false, errors.New("--list-limit must be positive")
 	}
 	var simulated time.Time
-	simulate := *asOf != ""
+	simulate := false
+	flags.Visit(func(f *flag.Flag) { simulate = simulate || f.Name == "as-of" })
 	if simulate {
 		t, err := time.Parse(time.RFC3339, *asOf)
 		if err != nil {

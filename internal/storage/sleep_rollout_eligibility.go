@@ -470,6 +470,11 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 	case publication != nil && publication.Projection != nil:
 		projection = publication.Projection
 		report.Projection.Origin = "publication"
+		if err := validateSleepGoProjection(projection); err != nil {
+			// Same validator as the prepare-setting loader, before any audit.
+			projection = nil
+			report.Projection.Problem = "stored publication projection fails the window/source validation"
+		}
 	case contractOK && mode == "prepare" && projectionSet:
 		report.Projection.Origin = "setting"
 		loaded, err := loadPreparedSleepGoProjection(ctx, tx)
@@ -543,7 +548,7 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		none("rollout mode is serve but no active publication exists (inconsistent state)")
 	case mode != "prepare":
 		none("rollout mode has an unrecognized value")
-	case projectionSet && projection == nil && report.Projection.Problem != "" && !ignoreProjectionProblem:
+	case projection == nil && report.Projection.Problem != "" && !ignoreProjectionProblem:
 		none(report.Projection.Problem)
 	case path == SleepRolloutPathRevisionBound && projection != nil:
 		if err := decideRevisionBound(ctx, tx, &report, identity.TenantID, projection, opts.ListLimit); err != nil {
@@ -666,6 +671,12 @@ func decideSwitch(report SleepRolloutEligibility, projectionConfigured bool, opt
 	case report.Simulation:
 		out.Status = SleepSwitchSimulation
 		out.Reasons = []string{"--as-of was used: the tenant date is simulated and no switch decision is made"}
+	case data == SleepRolloutPathNone && opts.AssumeFlags == nil && report.Audit != nil && report.Audit.Kind == "revision-bound":
+		// Only the revision-bound path was evaluated; the legacy path applies
+		// when the projection flag is off and has not been looked at.
+		out.Status, out.Path = SleepSwitchUnverifiedFlags, ""
+		out.RequiredFlags = requiredFlags(SleepRolloutPathLegacySwitch)
+		out.Reasons = []string{"revision-bound data is not ready; the legacy path (projection flag off) was not evaluated: pass --assume-flags V2,SERVE to evaluate it"}
 	case data == SleepRolloutPathNone:
 		out.Status, out.Path = SleepSwitchBlocked, ""
 		out.Reasons = []string{"data is not ready for any path"}

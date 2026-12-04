@@ -618,6 +618,11 @@ func TestSleepEligibilityLegacyPathWithStoredProjectionMatchesTheWriter(t *testi
 	// The report process environment must not influence the evaluation.
 	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
 	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	// The default invocation cannot rule out the legacy path it has not evaluated.
+	def := f.eligibilityWith(SleepRolloutEligibilityOptions{})
+	if def.SwitchEligibility.Status != SleepSwitchUnverifiedFlags || len(def.SwitchEligibility.RequiredFlags) != 2 {
+		t.Fatalf("default invocation must be unverified, not blocked: %+v", def.SwitchEligibility)
+	}
 	got := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
 	if got.DataReadiness.Path != SleepRolloutPathLegacySwitch || got.SwitchEligibility.Status != SleepSwitchEligible || got.Audit.Kind != "legacy" {
 		t.Fatalf("%+v %+v", got.DataReadiness, got.SwitchEligibility)
@@ -732,5 +737,35 @@ func TestSleepEligibilityServeModeWithoutPublicationIsInconsistent(t *testing.T)
 	f.expect(got, SleepRolloutPathNone, "inconsistent state")
 	if got.Publication.Present {
 		t.Fatalf("%+v", got.Publication)
+	}
+}
+
+func TestSleepEligibilityOversizedPublicationProjectionIsRejectedBeforeTheAudit(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, "prepare")
+	f.setting(sleepRolloutPublicationSetting, fmt.Sprintf(
+		`{"active":false,"tenant":%q,"from":%q,"through":%q,"projection":{"from":%q,"through":%q,"sources":["watch"]}}`,
+		f.tenant, f.day(-30), f.day(0), f.day(-30), f.day(0)))
+	got := f.eligibility()
+	if got.Audit != nil || got.Projection.Valid || got.DataReadiness.Path != SleepRolloutPathNone ||
+		!strings.Contains(strings.Join(got.DataReadiness.Reasons, " "), "validation") {
+		t.Fatalf("an oversized publication projection must not reach the audit: %+v %+v", got.Projection, got.DataReadiness)
+	}
+	// A reversed window and an empty source set are rejected the same way.
+	for _, projection := range []string{
+		fmt.Sprintf(`{"from":%q,"through":%q,"sources":["watch"]}`, f.day(0), f.day(-1)),
+		fmt.Sprintf(`{"from":%q,"through":%q,"sources":[]}`, f.day(-1), f.day(0)),
+	} {
+		f.setting(sleepRolloutPublicationSetting, fmt.Sprintf(`{"active":false,"tenant":%q,"from":%q,"through":%q,"projection":%s}`,
+			f.tenant, f.day(-1), f.day(0), projection))
+		if r := f.eligibility(); r.Audit != nil || r.Projection.Valid {
+			t.Fatalf("invalid publication projection accepted: %s", projection)
+		}
+	}
+	// A valid one still reaches the audit.
+	f.setting(sleepRolloutPublicationSetting, fmt.Sprintf(`{"active":false,"tenant":%q,"from":%q,"through":%q,"projection":{"from":%q,"through":%q,"sources":["watch"]}}`,
+		f.tenant, f.day(-1), f.day(0), f.day(-1), f.day(0)))
+	if r := f.eligibility(); r.Audit == nil || !r.Projection.Valid {
+		t.Fatalf("valid publication projection must be audited: %+v", r.Projection)
 	}
 }

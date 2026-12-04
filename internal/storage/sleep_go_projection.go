@@ -61,16 +61,8 @@ func loadPreparedSleepGoProjection(ctx context.Context, tx pgx.Tx) (*sleepGoProj
 	if err := json.Unmarshal([]byte(raw), &projection); err != nil {
 		return nil, errors.New("invalid Go sleep projection settings")
 	}
-	first, firstErr := time.Parse(time.DateOnly, projection.From)
-	last, lastErr := time.Parse(time.DateOnly, projection.Through)
-	if firstErr != nil || lastErr != nil || last.Before(first) || last.Sub(first) > 13*24*time.Hour ||
-		len(projection.Sources) == 0 || len(projection.Sources) > 16 {
-		return nil, errors.New("invalid Go sleep projection window or source set")
-	}
-	for _, source := range projection.Sources {
-		if strings.TrimSpace(source) == "" || len(source) > 256 {
-			return nil, errors.New("invalid Go sleep projection source")
-		}
+	if err := validateSleepGoProjection(&projection); err != nil {
+		return nil, err
 	}
 	slices.Sort(projection.Sources)
 	projection.Sources = slices.Compact(projection.Sources)
@@ -83,6 +75,23 @@ func loadPreparedSleepGoProjection(ctx context.Context, tx pgx.Tx) (*sleepGoProj
 		return nil, errors.New("Go sleep projection tenant contract is unverified")
 	}
 	return &projection, nil
+}
+
+// validateSleepGoProjection holds the window and source checks of the prepare
+// loader; the eligibility report applies it to publication projections too.
+func validateSleepGoProjection(projection *sleepGoProjection) error {
+	first, firstErr := time.Parse(time.DateOnly, projection.From)
+	last, lastErr := time.Parse(time.DateOnly, projection.Through)
+	if firstErr != nil || lastErr != nil || last.Before(first) || last.Sub(first) > 13*24*time.Hour ||
+		len(projection.Sources) == 0 || len(projection.Sources) > 16 {
+		return errors.New("invalid Go sleep projection window or source set")
+	}
+	for _, source := range projection.Sources {
+		if strings.TrimSpace(source) == "" || len(source) > 256 {
+			return errors.New("invalid Go sleep projection source")
+		}
+	}
+	return nil
 }
 
 func (p *sleepGoProjection) admits(date string, selection storedSleepSelection) bool {
