@@ -666,9 +666,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	}
 
 	// Supplement wrist_temperature (not in daily_scores) for anomaly detection.
-	if len(data.WristTemp) == 0 {
-		data.WristTemp = s.fetchDailyMetric("wrist_temperature", *lastDate, 30, "AVG")
-	}
+	s.supplementWristTemp(data, *lastDate)
 
 	// Intraday partial-day sums + chronic 28-day baselines for Energy Bank.
 	// Source-deduplicated via MAX-per-hour across devices (same pattern as
@@ -1193,6 +1191,67 @@ func calendarAlignedValues(values map[string]float64, anchor string, window int)
 
 // fetchDailyMetric reads a single metric's daily values from metric_points.
 // Used for metrics not stored in daily_scores (e.g. wrist_temperature).
+// supplementWristTemp fills wrist_temperature, which daily_scores does not
+// carry, for alert detection. The dated rows need the values too: the aligned
+// alert window reads Daily whenever dated rows exist and ignores the
+// compacted slice.
+func (s *DB) supplementWristTemp(data *health.RawMetrics, lastDate string) {
+	if data == nil || len(data.WristTemp) != 0 {
+		return
+	}
+	dated := s.fetchDailyMetricByDate("wrist_temperature", lastDate, 30, "AVG")
+	byDate := make(map[string]float64, len(dated))
+	data.WristTemp = make([]float64, 0, len(dated))
+	for _, p := range dated {
+		data.WristTemp = append(data.WristTemp, p.val)
+		byDate[p.date] = p.val
+	}
+	for i := range data.Daily {
+		if data.Daily[i].WristTemp == nil {
+			if v, ok := byDate[data.Daily[i].Date]; ok {
+				value := v
+				data.Daily[i].WristTemp = &value
+			}
+		}
+	}
+}
+
+type datedDailyValue struct {
+	date string
+	val  float64
+}
+
+// fetchDailyMetricByDate is fetchDailyMetric with each value's local date,
+// newest first.
+func (s *DB) fetchDailyMetricByDate(metric, lastDate string, days int, agg string) []datedDailyValue {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `
+		SELECT SUBSTRING(date,1,10), `+agg+`(qty)
+		FROM metric_points
+		WHERE metric_name = $1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
+		GROUP BY SUBSTRING(date,1,10)
+		ORDER BY SUBSTRING(date,1,10) DESC
+		LIMIT $4`,
+		metric, subtractDays(lastDate, days), lastDate, days)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var vals []datedDailyValue
+	for rows.Next() {
+		var v datedDailyValue
+		if err := rows.Scan(&v.date, &v.val); err == nil {
+			vals = append(vals, v)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("fetchDailyMetricByDate %s: %v", metric, err)
+		return nil
+	}
+	return vals
+}
+
 func (s *DB) fetchDailyMetric(metric, lastDate string, days int, agg string) []float64 {
 	ctx, cancel := queryCtx()
 	defer cancel()
