@@ -103,6 +103,8 @@ Single binary HTTP server (`cmd/server/main.go`) that wires together several pac
 
 - **`cmd/backfill`** — standalone CLI to rebuild caches. Flags: `--force` / `-f`.
 
+- **`cmd/dedup_instant`** — one-off removal of pre-v26 instant-equivalent `metric_points` renderings (DST re-export duplicates). Dry-run by default; `--apply` deletes per UTC-day transaction under the cache-journal lock and marks both local days dirty through the normal journal. Runbook: `docs/INSTANT_DEDUP.md`.
+
 - **`cmd/import`** — standalone CLI to import Apple Health export files. Flags: `--file`, `--batch`, `--pause`, `--dry-run`; `--pause` is retained for compatibility but staged imports ignore per-batch sleeps. Streams XML to avoid memory overload and uses the same `storage.ImportSession` path as Admin UI.
 
 ## Data Flow
