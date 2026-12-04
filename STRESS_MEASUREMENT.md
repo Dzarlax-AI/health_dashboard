@@ -366,7 +366,13 @@ instead of comparing the stored value. A day flagged `stale_stress` or
 `data_accruing` is surfaced as `stale` evidence, never `ok`. RHR/respiration
 evidence picks ONE estimator by quality (usable status, then baseline sample
 count, ties to the median/MAD channel) instead of the larger of two z-scores;
-a baseline whose newest sample is older than 14 days is `stale`, not `ok`.
+a baseline whose newest sample is older than 14 days is `stale`, not `ok`
+(any sample count). A day whose awake hours pass the 8 h coverage gate but have
+no usable hourly z-value is unmeasured (NULL load, `stale_stress`), not 0. A
+stored `illness_signature` flag only counts as evidence while the temperature,
+respiration and HRV baselines are all fresh. `stress_signals` journal receipts
+are formula version 2 (NULL for unmeasured days, load at REAL precision); v1
+receipts replay with their original semantics.
 
 **Why hourly sustained, not daily average.** A day-average `hr_shift
 × awake_hours` would assign the same drain to (a) 4 hours of

@@ -16,10 +16,18 @@ import (
 // the evaluated local date. The health package scores this object; storage
 // owns the date alignment and aggregate source summaries.
 func (s *DB) BuildIllnessEvidenceInput(date string, checkin *health.SubjectiveCheckinSummary) health.IllnessEvidenceInput {
-	return s.buildIllnessEvidenceInput(date, checkin, nil)
+	ctx, cancel := longCtx()
+	defer cancel()
+	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
 }
 
-func (s *DB) buildIllnessEvidenceInput(date string, checkin *health.SubjectiveCheckinSummary, sleep *health.MetricEvidenceInput) health.IllnessEvidenceInput {
+// BuildIllnessEvidenceInputContext is the caller-bounded form: the load
+// recomputation honours ctx cancellation.
+func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary) health.IllnessEvidenceInput {
+	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
+}
+
+func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *health.MetricEvidenceInput) health.IllnessEvidenceInput {
 	loc := s.reportTZLocation()
 	resp := s.respiratoryEvidence(date, loc)
 	personalRHRCandidate := s.channelMetricEvidenceN(date, ChannelHROvernight, "resting_heart_rate", "bpm", loc)
@@ -37,11 +45,14 @@ func (s *DB) buildIllnessEvidenceInput(date string, checkin *health.SubjectiveCh
 		sleep = s.dailyScoreMetricEvidence(date, "sleep_total", "sleep_total", "hr")
 	}
 	in.SleepDisruption = sleep
-	in.SustainedHRLoad = s.sustainedHRLoadEvidence(date)
+	// One load recomputation per date for the whole build: today's value
+	// feeds both the evidence signal and the 4-day pattern.
+	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays)
+	in.SustainedHRLoad = s.sustainedHRLoadEvidenceFrom(date, loads[date])
 	in.SpO2LowCluster = s.spO2ClusterEvidence(date)
-	in.StressFlags = s.stressFlagsForDate(date)
+	in.StressFlags = s.freshStressFlags(date, in.HRV, in.WristTempDeviation, loc)
 	in.ObjectivePatternDays = s.objectiveIllnessPatternDays(in, personalRHR, loc)
-	in.AutonomicPatternDays = s.autonomicLoadPatternDays(date)
+	in.AutonomicPatternDays = s.autonomicLoadPatternDays(date, loads)
 	return in
 }
 
@@ -141,7 +152,7 @@ func channelEvidenceFromBaseline(bl PersonalBaselineResult, today float64, metri
 	status := "ok"
 	if bl.State == CalibrationWarmup {
 		status = "warmup"
-		if bl.SampleCount >= 7 && bl.NewestAge > baselineStaleAge {
+		if bl.NewestAge > baselineStaleAge {
 			status = "stale"
 		}
 	}
@@ -206,7 +217,13 @@ func dailyBaselineFresh(date, newest string) bool {
 }
 
 func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
-	value, state := s.illnessLoadForDate(date)
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.sustainedHRLoadEvidenceFrom(date, s.illnessLoadForDate(ctx, date))
+}
+
+func (s *DB) sustainedHRLoadEvidenceFrom(date string, load illnessLoad) *health.MetricEvidenceInput {
+	value, state := load.value, load.state
 	switch state {
 	case "stale":
 		// Coverage gap or day still accruing: the stored 0 means "not
@@ -232,9 +249,31 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 // no gate flag); the value itself is rebuilt at the reference threshold.
 // Row, load and flags are read in one statement so they cannot disagree, and
 // any read error is "missing", never "ok".
-func (s *DB) illnessLoadForDate(date string) (float64, string) {
-	ctx, cancel := queryCtx()
-	defer cancel()
+func (s *DB) illnessLoadForDate(ctx context.Context, date string) illnessLoad {
+	v, st := s.illnessLoadValue(ctx, date)
+	return illnessLoad{value: v, state: st}
+}
+
+// illnessLoad is one date's reference-scale load and its state
+// (ok | stale | missing).
+type illnessLoad struct {
+	value float64
+	state string
+}
+
+const autonomicPatternWindowDays = 4
+
+// illnessLoadWindow resolves the loads for date and the days before it once.
+func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int) map[string]illnessLoad {
+	out := make(map[string]illnessLoad, days)
+	for i := 0; i < days; i++ {
+		d := subtractDays(date, i)
+		out[d] = s.illnessLoadForDate(ctx, d)
+	}
+	return out
+}
+
+func (s *DB) illnessLoadValue(ctx context.Context, date string) (float64, string) {
 	var stored *float64
 	var flags []string
 	err := s.pool.QueryRow(ctx, `SELECT sustained_hr_load, COALESCE(stress_flags, ARRAY[]::text[])
@@ -279,7 +318,14 @@ func (s *DB) referenceHRLoadContext(ctx context.Context, date string, loc *time.
 	var load *float64
 	var flags []string
 	if err := s.pool.QueryRow(ctx, dbtmetrics.BriefingStressSignalsSQL(), hourZ, health.IllnessLoadReferenceZThreshold,
-		nil, nil, nil, nil, nil).Scan(&load, &flags); err != nil || load == nil || !isFiniteFloat(*load) {
+		nil, nil, nil, nil, nil).Scan(&load, &flags); err != nil {
+		return 0, "missing"
+	}
+	if load == nil {
+		// No usable hourly z-value: unmeasured, same as the writer's gate.
+		return 0, "stale"
+	}
+	if !isFiniteFloat(*load) {
 		return 0, "missing"
 	}
 	return *load, "ok"
@@ -446,12 +492,12 @@ func (s *DB) objectiveIllnessPatternDays(current health.IllnessEvidenceInput, pe
 	return days
 }
 
-func (s *DB) autonomicLoadPatternDays(date string) int {
+func (s *DB) autonomicLoadPatternDays(date string, loads map[string]illnessLoad) int {
 	days := 0
-	for i := 0; i < 4; i++ {
+	for i := 0; i < autonomicPatternWindowDays; i++ {
 		d := subtractDays(date, i)
-		load, state := s.illnessLoadForDate(d)
-		if state != "ok" || load < health.IllnessLoadStrong {
+		l, found := loads[d]
+		if !found || l.state != "ok" || l.value < health.IllnessLoadStrong {
 			continue
 		}
 		if s.activityContextForDate(d) != "normal" {
@@ -460,6 +506,41 @@ func (s *DB) autonomicLoadPatternDays(date string) int {
 		days++
 	}
 	return days
+}
+
+// freshStressFlags returns the stored stress flags, dropping illness_signature
+// unless the temperature, respiration and HRV channel baselines it was built
+// from are all fresh (status ok). The writer computes the flag from whatever
+// baseline state exists, so a stored flag over stale baselines must not
+// become high-confidence evidence next to stale metric signals.
+func (s *DB) freshStressFlags(date string, hrv, temp *health.MetricEvidenceInput, loc *time.Location) []string {
+	flags := s.stressFlagsForDate(date)
+	has := false
+	for _, f := range flags {
+		if f == "illness_signature" {
+			has = true
+		}
+	}
+	if !has {
+		return flags
+	}
+	resp := s.channelMetricEvidence(date, ChannelResp, "respiratory_rate", "br/min", loc)
+	return dropStaleIllnessSignature(flags, temp, resp, hrv)
+}
+
+func dropStaleIllnessSignature(flags []string, channels ...*health.MetricEvidenceInput) []string {
+	for _, c := range channels {
+		if c == nil || c.Status != "ok" {
+			out := make([]string, 0, len(flags))
+			for _, f := range flags {
+				if f != "illness_signature" {
+					out = append(out, f)
+				}
+			}
+			return out
+		}
+	}
+	return flags
 }
 
 func hasObjectiveIllnessPattern(resp, spo2, rhr, hrv, temp *health.MetricEvidenceInput) bool {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"log"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,6 +52,9 @@ type SustainedHRLoadResult struct {
 	// as a numeric placeholder: the writer stores NULL ("not measured"), never
 	// a 0 that reads as an ok, normal day.
 	Gated bool
+	// loadUnmeasured is set by the shared stress SQL when the hourly series
+	// holds no finite z-value.
+	loadUnmeasured bool
 }
 
 // A receipt preserves the exact ordered awake-window observations, including
@@ -142,9 +146,17 @@ func (s *DB) ComputeSustainedHRLoadForDateContext(
 	if err != nil {
 		return SustainedHRLoadResult{}, false, err
 	}
+	flagsBefore := len(res.Flags)
 	err = s.applyStressSignals(ctx, date, loc, hourZ, threshold, &res)
 	if err != nil {
 		return SustainedHRLoadResult{}, false, err
+	}
+	if res.loadUnmeasured {
+		// Enough clock hours passed the coverage gate but none has a usable
+		// hourly z-value (every hour failed the 3-bucket density rule): the
+		// load was not measured, which is a coverage gap, not a 0.
+		res.Gated = true
+		res.Flags = slices.Insert(res.Flags, flagsBefore, "stale_stress")
 	}
 
 	res.signalInputs.series = series
@@ -222,7 +234,7 @@ func (s *DB) stressLoadInputsContext(ctx context.Context, date string, loc *time
 			// §4.1: a baseline whose newest sample is older than 14 days
 			// is classed warmup by the state machine; remember WHY so the
 			// illness reader can refuse to treat it as a fresh baseline.
-			in.baselineStale = bl.SampleCount >= 7 && bl.NewestAge > baselineStaleAge
+			in.baselineStale = bl.NewestAge > baselineStaleAge
 		}
 	}
 
@@ -353,7 +365,7 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
 		if capture && res.signalInputs != nil {
 			i := res.signalInputs
 			query = `with saved as (` + update + ` returning date, sustained_hr_load), decision_packets as (
-				select 'stress_signals'::text metric,date decision_key,1 formula_version,
+				select 'stress_signals'::text metric,date decision_key,2 formula_version,
 				jsonb_build_object('hour_z',$4::float8[],'z_threshold',$5::float8,
 				 'temp',$6::float8,'resp',$7::float8,'drop',$8::float8,'rhr',$9::float8,'day_hr',$10::float8) || case when $11::timestamptz[] is null then '{}'::jsonb
                     else jsonb_build_object('stress_hours',(select jsonb_agg(jsonb_build_object(

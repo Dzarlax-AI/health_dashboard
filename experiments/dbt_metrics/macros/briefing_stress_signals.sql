@@ -7,9 +7,10 @@ with hours as (
            over (order by position) as run_id
     from hours
 )
--- A day with no hourly series was not measured: its load is NULL, never 0.
--- A measured day with no hour above the threshold is a genuine 0.
-select case when coalesce(cardinality(i.hour_z), 0) = 0 then null
+-- A day with no usable hourly z-value (no series, or every hour NaN) was not
+-- measured: its load is NULL, never 0. A measured day with no hour above the
+-- threshold is a genuine 0.
+select case when not exists(select from hours where z is not null) then null
        else coalesce((select sum(z - i.threshold order by position) from hours
                  where i.threshold > '-Infinity'::float8 and i.threshold < 'Infinity'::float8
                    and z > i.threshold), 0) end as load,

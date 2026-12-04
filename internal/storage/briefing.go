@@ -852,7 +852,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if sleep != nil && sleep.blocks[*lastDate] != nil {
 		sleepDisruption = localShadowSleepDisruption(*lastDate, sleep.blocks[*lastDate].Total, sleep.baseline)
 	}
-	illnessInput := s.buildIllnessEvidenceInput(*lastDate, resp.SubjectiveCheckin, sleepDisruption)
+	illnessInput := s.buildIllnessEvidenceInput(ctx, *lastDate, resp.SubjectiveCheckin, sleepDisruption)
 	resp.IllnessSuspicion, err = s.classifyIllness(ctx, illnessInput)
 	if err != nil {
 		return nil, err

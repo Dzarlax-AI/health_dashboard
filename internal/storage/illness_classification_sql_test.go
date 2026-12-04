@@ -167,6 +167,8 @@ func TestIllnessClassificationReaders(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, "insert into daily_scores(date,sleep_total,stress_flags) values($1,4,array['illness_signature'])", date); err != nil {
 		t.Fatal(err)
 	}
+	// The stored signature needs fresh temperature, respiration and HRV baselines.
+	seedSignatureChannels(t, db, date, false)
 	check := func(want string) {
 		t.Helper()
 		gate, err := db.EvaluateLowSleepPromptUsefulness(date, strongLowSleepCandidate())

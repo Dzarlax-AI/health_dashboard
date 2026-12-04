@@ -10,6 +10,17 @@ import (
 
 // Captured rows shared with the dbt comparison. The headline is an input to
 // section coherence; the oracle derives it with the complete serving function.
+// oracleLoad follows the nullable contract: a series without a finite hourly
+// z-value was not measured (null); a finite series below the threshold is 0.
+func oracleLoad(hourZ []float64, threshold float64) any {
+	for _, z := range hourZ {
+		if !math.IsNaN(z) && !math.IsInf(z, 0) {
+			return SustainedHRLoad(hourZ, threshold)
+		}
+	}
+	return nil
+}
+
 func TestBriefingComponentsOracle(t *testing.T) {
 	path := os.Getenv("BRIEFING_COMPONENTS_FIXTURE")
 	if path == "" {
@@ -77,7 +88,7 @@ func TestBriefingComponentsOracle(t *testing.T) {
 		walking := ComputeWalkingHREligibility(WalkingHRRow{Value: in.Walking})
 		rows = append(rows, map[string]any{
 			"decision_mode": decision.Mode, "decision_domain": decision.EvidenceDomains[0], "weekly_sleep": computeSleepAnalysis(in.Raw), "zone_input": NewWorkoutZoneInput(in.Samples, in.End, zones), "zone_seconds": ComputeTimeInZones(in.Samples, in.End, zones), "headline": headline, "trends": trends, "sections": sections, "overall": b.Overall, "correlation": correlation,
-			"load": SustainedHRLoad(hourZ, threshold), "acute": AcuteStress(hourZ), "sustained": SustainedLoadFlag(hourZ),
+			"load": oracleLoad(hourZ, threshold), "acute": AcuteStress(hourZ), "sustained": SustainedLoadFlag(hourZ),
 			"illness_signature": IllnessSignature(in.Temp, in.Resp, in.Drop), "recovery_debt": RecoveryDebt(in.Drop, in.RHR),
 			"rebound": ParasympatheticRebound(in.DayHR, in.Drop), "walking_reason": walking.EligibilityReason,
 		})

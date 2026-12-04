@@ -170,6 +170,8 @@ func (s *DB) applyStressSignals(ctx context.Context, date string, loc *time.Loca
 	}
 	if load != nil {
 		result.SustainedHRLoadZ = *load
+	} else {
+		result.loadUnmeasured = true
 	}
 	result.signalInputs = inputs
 	result.Flags = append(result.Flags, signals...)

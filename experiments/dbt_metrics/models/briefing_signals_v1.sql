@@ -12,7 +12,15 @@ steps as (
                where h->>'Date'=s->>'Date' order by i desc limit 1) matched on true
  group by 1,2
 )
-select c.profile,c.capture,signals.*,
+select c.profile,c.capture,
+  -- v1 receipts replay with their original semantics (empty series -> 0).
+  -- v2 receipts replay NULL for an unmeasured day and compare at the REAL
+  -- precision the daily_scores column stored when the receipt was captured.
+  case (inputs->>'stress_formula_version')::int
+       when 1 then coalesce(signals.load, 0)
+       when 2 then signals.load::real::text::float8
+       else signals.load end as load,
+  signals.acute, signals.sustained, signals.illness_signature, signals.recovery_debt, signals.rebound,
   case when inputs ? 'stress_capture_v1' then null
        when inputs->>'walking' is null then 'no_walking_hr' when (inputs->>'walking')::float8 between 50 and 180 then 'ok'
        else 'walking_hr_out_of_range' end as walking_reason, case when not (inputs ? 'stress_capture_v1') then coalesce(paired.series,'[]') end as correlation

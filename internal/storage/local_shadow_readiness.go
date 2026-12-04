@@ -105,7 +105,7 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	if block := blocks[date]; block != nil {
 		sleepDisruption = localShadowSleepDisruption(date, block.Total, baseline)
 	}
-	input := s.buildIllnessEvidenceInput(date, checkin, sleepDisruption)
+	input := s.buildIllnessEvidenceInput(ctx, date, checkin, sleepDisruption)
 	resp.IllnessSuspicion, err = s.classifyIllness(ctx, input)
 	if err != nil {
 		return nil, err
