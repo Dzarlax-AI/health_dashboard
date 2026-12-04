@@ -131,6 +131,33 @@ func TestScoreSleep_SparseStagesAreNotBorrowedFromAnotherNight(t *testing.T) {
 	}
 }
 
+func TestScoreSleep_LatestStagedNightShowsDeepDespiteCoarseNeighbour(t *testing.T) {
+	// The displayed deep share uses only the latest night. A coarse night
+	// inside the 3-night scoring window must not hide it.
+	d := readerMetrics("2026-03-10", []alignedFixtureDay{
+		watchNight(0, 7, fp(0.2)),
+		{Offset: 1, Sleep: fp(6), Unspec: fp(6)},
+		watchNight(2, 7, fp(0.2)),
+		watchNight(3, 7, fp(0.2)),
+	})
+	sec := scoreSleep(d, GetStrings("en"))
+	if sec == nil {
+		t.Fatal("scoreSleep returned nil")
+	}
+	var deep, rem bool
+	for _, detail := range sec.Details {
+		switch detail.Label {
+		case GetStrings("en")["lbl_deep_sleep"]:
+			deep = true
+		case GetStrings("en")["lbl_rem"]:
+			rem = true
+		}
+	}
+	if !deep || !rem {
+		t.Fatalf("latest staged night details deep=%v rem=%v, want both shown: %+v", deep, rem, sec.Details)
+	}
+}
+
 // staleStressFixture has 30 days of steady history; the LastDate day and the
 // two before it carry only steps. Three days ago RHR was +7 bpm and sleep
 // 5.5 h with 1.2 h awake.

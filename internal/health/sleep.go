@@ -128,7 +128,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	// For a published night, the current values (including a confirmed
 	// zero) come only from that night's block, and only when the displayed
 	// night is the LastDate night.
-	showDeep, showREM := deepPct > 0, true
+	var showDeep, showREM bool
 	todayDeepPct, todayRemPct := 0.0, 0.0
 	if d.SleepStagesDateAligned {
 		showDeep, showREM = false, false
@@ -140,12 +140,15 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 				todayRemPct, showREM = *stage/todaySleep*100, true
 			}
 		}
-	} else if todaySleep > 0 {
-		if latest.Deep != nil {
-			todayDeepPct = *latest.Deep / todaySleep * 100
+	} else {
+		// Display availability follows the displayed night's own stages, not
+		// the coverage of the 3-night scoring window (deepPct).
+		showDeep, showREM = false, false
+		if todaySleep > 0 && latest.Deep != nil {
+			todayDeepPct, showDeep = *latest.Deep/todaySleep*100, true
 		}
-		if latest.REM != nil {
-			todayRemPct = *latest.REM / todaySleep * 100
+		if todaySleep > 0 && latest.REM != nil {
+			todayRemPct, showREM = *latest.REM/todaySleep*100, true
 		}
 	}
 	if showDeep {
