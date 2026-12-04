@@ -117,6 +117,7 @@ func auditRevisionBoundSleepRollout(ctx context.Context, tx pgx.Tx, report Sleep
 		if affectsWindow {
 			fmt.Fprintln(digest, "pending", sequence)
 			report.PendingCandidates++
+			report.pendingDates = append(report.pendingDates, wake)
 		}
 	}
 	if err := pending.Err(); err != nil {
@@ -191,7 +192,7 @@ func switchRevisionBoundSleepRollout(ctx context.Context, tx pgx.Tx, tenant uuid
 	if report.Evidence != evidence {
 		return publication, ErrSleepRolloutEvidenceChanged
 	}
-	if active && (!report.ProjectionReady || report.VerifiedProjectionDates == 0) {
+	if active && !report.RevisionBoundServable() {
 		return publication, errors.New("sleep projection has no verified dates or has an incomplete result")
 	}
 	mode := "prepare"

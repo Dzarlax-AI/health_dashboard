@@ -16,6 +16,7 @@ import (
 type SleepRolloutAudit struct {
 	projection              *sleepGoProjection
 	projectionBoundary      int64
+	pendingDates            []string               // wake dates of the unfinished packets counted in PendingCandidates
 	VerifiedProjectionDates int                    `json:"verified_projection_dates,omitempty"`
 	ProjectionReady         bool                   `json:"projection_ready,omitempty"`
 	Evidence                string                 `json:"evidence"`
@@ -47,6 +48,20 @@ type SleepRolloutAuditDay struct {
 // Go formulas and tenant inputs from a single read-only database snapshot.
 // Revision-bound windows check the reader's eligibility and generation fence
 // instead of comparing the legacy preparation result on another projection.
+// RevisionBoundServable is the revision-bound serve gate: no owned date may
+// miss a result generation, and at least one date must be verified. Both
+// SwitchSleepRollout checks and the eligibility report call it.
+func (r SleepRolloutAudit) RevisionBoundServable() bool {
+	return r.ProjectionReady && r.VerifiedProjectionDates > 0
+}
+
+// LegacyPreparationComplete is the legacy serve gate over the audit counters;
+// the locked transaction-level gates stay in the writer.
+func (r SleepRolloutAudit) LegacyPreparationComplete() bool {
+	return r.ExpectedDates > 0 && r.MatchedDates == r.ExpectedDates && r.UnownedDates == 0 &&
+		r.PendingMixedBatches == 0 && r.FailedMixedBatches == 0 && r.PendingCandidates == 0
+}
+
 func (s *DB) AuditSleepRolloutPreparation(ctx context.Context, tenantID uuid.UUID, from, through string) (SleepRolloutAudit, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -57,6 +72,14 @@ func (s *DB) AuditSleepRolloutPreparation(ctx context.Context, tenantID uuid.UUI
 }
 
 func auditSleepRolloutInTransaction(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, through string) (SleepRolloutAudit, error) {
+	return auditSleepRolloutCore(ctx, tx, tenantID, from, through, true, false)
+}
+
+// withEvidence=false skips the full-table tuple fingerprint (legacy path only);
+// every other counter is identical. ignoreProjection=true forces the legacy
+// audit regardless of process flags (the report evaluates the path the writer
+// would take under assumed flags). Writers always pass true, false.
+func auditSleepRolloutCore(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, through string, withEvidence, ignoreProjection bool) (SleepRolloutAudit, error) {
 	report := SleepRolloutAudit{From: from, Through: through, Dates: []SleepRolloutAuditDay{}}
 	start, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -72,17 +95,22 @@ func auditSleepRolloutInTransaction(ctx context.Context, tx pgx.Tx, tenantID uui
 	if err := verifySleepRolloutTenant(ctx, tx, tenantID); err != nil {
 		return report, err
 	}
-	projection, err := transitionSleepProjection(ctx, tx)
-	if err != nil {
-		return report, err
+	var projection *sleepGoProjection
+	if !ignoreProjection {
+		projection, err = transitionSleepProjection(ctx, tx)
+		if err != nil {
+			return report, err
+		}
 	}
 	if projection != nil {
 		return auditRevisionBoundSleepRollout(ctx, tx, report, tenantID, projection)
 	}
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	report.Evidence, err = sleepRolloutEvidence(ctx, tx, tenantID, from, through)
-	if err != nil {
-		return report, err
+	if withEvidence {
+		report.Evidence, err = sleepRolloutEvidence(ctx, tx, tenantID, from, through)
+		if err != nil {
+			return report, err
+		}
 	}
 	if err := tx.QueryRow(ctx, `
 		SELECT COUNT(*) FROM sleep_rollout_batches b

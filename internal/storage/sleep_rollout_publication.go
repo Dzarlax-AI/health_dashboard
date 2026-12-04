@@ -107,7 +107,40 @@ func readSleepRolloutPublication(ctx context.Context, query ContractCatalog) (*S
 }
 
 func (s *DB) sleepRolloutServeEnabled() bool {
-	return s.sleepRolloutTenant && os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1" && os.Getenv("HEALTH_SLEEP_SERVE_ENABLED") == "1"
+	return s.sleepRolloutTenant && SleepRolloutFlagsFromEnv().ServeEnabled()
+}
+
+// SleepRolloutFlags are the process switches that choose how a transition runs.
+// The writer and the read-only eligibility report both evaluate them here.
+type SleepRolloutFlags struct {
+	SleepV2      bool // HEALTH_SLEEP_V2_ENABLED
+	GoProjection bool // HEALTH_SLEEP_GO_PROJECTION_ENABLED
+	Serve        bool // HEALTH_SLEEP_SERVE_ENABLED
+}
+
+func SleepRolloutFlagsFromEnv() SleepRolloutFlags {
+	return SleepRolloutFlags{
+		SleepV2:      os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1",
+		GoProjection: os.Getenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED") == "1",
+		Serve:        os.Getenv("HEALTH_SLEEP_SERVE_ENABLED") == "1",
+	}
+}
+
+func (f SleepRolloutFlags) ServeEnabled() bool        { return f.SleepV2 && f.Serve }
+func (f SleepRolloutFlags) GoProjectionEnabled() bool { return f.SleepV2 && f.GoProjection }
+
+// ActivationPath is the path SwitchSleepRollout takes to publish under these
+// flags, given whether a projection is configured for the tenant. The empty
+// path means the switch is rejected before it opens a transaction.
+func (f SleepRolloutFlags) ActivationPath(projectionConfigured bool) string {
+	switch {
+	case !f.ServeEnabled():
+		return ""
+	case f.GoProjectionEnabled() && projectionConfigured:
+		return "revision-bound"
+	default:
+		return "legacy-switch"
+	}
 }
 
 func (s *DB) withActiveSleepRollout(ctx context.Context, read func(*DB, SleepRolloutPublication) error) (bool, error) {
@@ -201,7 +234,7 @@ func (s *DB) SwitchSleepRollout(ctx context.Context, tenant uuid.UUID, from, thr
 			if report.Evidence != evidence {
 				return publication, ErrSleepRolloutEvidenceChanged
 			}
-			if active && (!report.ProjectionReady || report.VerifiedProjectionDates == 0) {
+			if active && !report.RevisionBoundServable() {
 				return publication, errors.New("sleep projection has no verified dates or has an incomplete result")
 			}
 		}
@@ -274,8 +307,7 @@ func (s *DB) SwitchSleepRollout(ctx context.Context, tenant uuid.UUID, from, thr
 		if err != nil {
 			return publication, err
 		}
-		if report.ExpectedDates == 0 || report.MatchedDates != report.ExpectedDates || report.UnownedDates != 0 ||
-			report.PendingMixedBatches != 0 || report.FailedMixedBatches != 0 || report.PendingCandidates != 0 {
+		if !report.LegacyPreparationComplete() {
 			return publication, errors.New("sleep rollout preparation is incomplete")
 		}
 		var revisionBound bool

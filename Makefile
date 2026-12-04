@@ -174,7 +174,11 @@ test-db-insights-notifications:
 	HEALTH_DB_TESTS=1 go test ./internal/notify -run '^(TestMorningDelivery|TestArchived|TestDaytime|TestProactive)' -count=1 -timeout=120s
 	HEALTH_DB_TESTS=1 go test ./internal/ui -run '^(TestReportHistory|TestDaytimeSettings)' -count=1 -timeout=120s
 
-test-db: test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance
+test-db: test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-sleep-eligibility
+
+test-db-sleep-eligibility:
+	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^TestSleepEligibility' -count=1 -timeout=180s
+	HEALTH_DB_TESTS=1 go test ./cmd/sleep_rollout_eligibility -count=1 -timeout=120s
 
 test-db-dashboard:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot$$' -count=1 -timeout=60s
