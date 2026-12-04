@@ -394,9 +394,16 @@ func (h *Handler) replayTenantLoop(ctx context.Context, db *storage.DB) {
 	if interval <= 0 {
 		interval = pendingReplayInterval
 	}
+	// The first pass runs shortly after start so records stranded by a restart
+	// recover promptly (as the old startup recovery did); later passes use the
+	// full interval with +-25% jitter so tenants do not replay in lockstep.
+	first := true
 	for {
-		// Jitter +-25% so tenants do not replay in lockstep.
 		d := interval*3/4 + time.Duration(rand.Int63n(int64(interval/2)+1))
+		if first {
+			d = time.Duration(rand.Int63n(int64(interval/9) + 1))
+			first = false
+		}
 		select {
 		case <-ctx.Done():
 			return
