@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -356,5 +357,89 @@ func TestIllnessEvidenceBuildCancelsWhileBlockedOnLock(t *testing.T) {
 	db.BuildIllnessEvidenceInputContext(dead, "2026-02-05", nil)
 	if d := time.Since(start); d > 500*time.Millisecond {
 		t.Fatalf("cancelled build took %v", d)
+	}
+}
+
+// lockAfterSettingsPool takes an ACCESS EXCLUSIVE lock on settings once the
+// first stored-load row has been scanned, i.e. when the build is on a measured
+// day and about to recompute its reference load.
+type lockAfterSettingsPool struct {
+	storagePool
+	t      *testing.T
+	tx     pgx.Tx
+	locked bool
+}
+
+type lockAfterRow struct {
+	pgx.Row
+	p *lockAfterSettingsPool
+}
+
+func (r lockAfterRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	if !r.p.locked {
+		r.p.locked = true
+		tx, berr := r.p.storagePool.Begin(context.Background())
+		if berr != nil {
+			r.p.t.Error(berr)
+			return err
+		}
+		r.p.tx = tx
+		if _, lerr := tx.Exec(context.Background(), `LOCK TABLE settings IN ACCESS EXCLUSIVE MODE`); lerr != nil {
+			r.p.t.Error(lerr)
+		}
+	}
+	return err
+}
+
+func (p *lockAfterSettingsPool) QueryRow(ctx context.Context, sql string, a ...any) pgx.Row {
+	row := p.storagePool.QueryRow(ctx, sql, a...)
+	if !p.locked && strings.Contains(sql, "COALESCE(stress_flags") {
+		return lockAfterRow{Row: row, p: p}
+	}
+	return row
+}
+
+// Round 4: the measured-load path must reuse the already resolved location
+// instead of re-reading settings under its own detached timeout.
+func TestIllnessEvidenceBuildDoesNotRereadSettingsOnLoadPath(t *testing.T) {
+	db, cleanup := testDB(t)
+	t.Cleanup(cleanup)
+	days := daysRange("2026-02-02", 4)
+	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), days, 69, 8)
+	for _, d := range daysRange("2026-01-01", 36) {
+		if _, err := db.pool.Exec(context.Background(), `INSERT INTO daily_scores (date, steps, calories, sustained_hr_load)
+			VALUES ($1, 4000, 2100, 1.0) ON CONFLICT (date) DO UPDATE SET steps=4000, calories=2100, sustained_hr_load=1.0`, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orig := db.pool
+	hp := &lockAfterSettingsPool{storagePool: orig, t: t}
+	db.pool = hp
+	t.Cleanup(func() {
+		db.pool = orig
+		if hp.tx != nil {
+			_ = hp.tx.Rollback(context.Background())
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		defer close(done)
+		db.BuildIllnessEvidenceInputContext(ctx, "2026-02-05", nil)
+	}()
+	select {
+	case <-done:
+		if d := time.Since(start); d > 700*time.Millisecond {
+			t.Fatalf("build returned after %v with settings locked", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("build still blocked on the settings lock after its context expired")
+	}
+	if !hp.locked || hp.tx == nil {
+		t.Fatal("settings lock was never taken; test did not exercise the load path")
 	}
 }

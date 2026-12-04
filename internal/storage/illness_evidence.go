@@ -58,7 +58,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	}
 	// One load recomputation per date for the whole build: today's value
 	// feeds both the evidence signal and the 4-day pattern.
-	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays)
+	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays, loc)
 	in.SustainedHRLoad = s.sustainedHRLoadEvidenceFrom(ctx, date, loads[date])
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
 	if ctx.Err() != nil {
@@ -243,7 +243,7 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 	ctx, cancel := queryCtx()
 	defer cancel()
 
-	return s.sustainedHRLoadEvidenceFrom(ctx, date, s.illnessLoadForDate(ctx, date))
+	return s.sustainedHRLoadEvidenceFrom(ctx, date, s.illnessLoadForDate(ctx, date, s.reportTZLocationContext(ctx)))
 }
 
 func (s *DB) sustainedHRLoadEvidenceFrom(ctx context.Context, date string, load illnessLoad) *health.MetricEvidenceInput {
@@ -273,8 +273,8 @@ func (s *DB) sustainedHRLoadEvidenceFrom(ctx context.Context, date string, load 
 // no gate flag); the value itself is rebuilt at the reference threshold.
 // Row, load and flags are read in one statement so they cannot disagree, and
 // any read error is "missing", never "ok".
-func (s *DB) illnessLoadForDate(ctx context.Context, date string) illnessLoad {
-	v, st := s.illnessLoadValue(ctx, date)
+func (s *DB) illnessLoadForDate(ctx context.Context, date string, loc *time.Location) illnessLoad {
+	v, st := s.illnessLoadValue(ctx, date, loc)
 	return illnessLoad{value: v, state: st}
 }
 
@@ -288,16 +288,16 @@ type illnessLoad struct {
 const autonomicPatternWindowDays = 4
 
 // illnessLoadWindow resolves the loads for date and the days before it once.
-func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int) map[string]illnessLoad {
+func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int, loc *time.Location) map[string]illnessLoad {
 	out := make(map[string]illnessLoad, days)
 	for i := 0; i < days; i++ {
 		d := subtractDays(date, i)
-		out[d] = s.illnessLoadForDate(ctx, d)
+		out[d] = s.illnessLoadForDate(ctx, d, loc)
 	}
 	return out
 }
 
-func (s *DB) illnessLoadValue(ctx context.Context, date string) (float64, string) {
+func (s *DB) illnessLoadValue(ctx context.Context, date string, loc *time.Location) (float64, string) {
 	var stored *float64
 	var flags []string
 	err := s.pool.QueryRow(ctx, `SELECT sustained_hr_load, COALESCE(stress_flags, ARRAY[]::text[])
@@ -314,7 +314,7 @@ func (s *DB) illnessLoadValue(ctx context.Context, date string) (float64, string
 	if stored == nil || !isFiniteFloat(*stored) {
 		return 0, "missing"
 	}
-	return s.referenceHRLoadContext(ctx, date, s.reportTZLocation())
+	return s.referenceHRLoadContext(ctx, date, loc)
 }
 
 // referenceHRLoadContext recomputes the day's load at the reference z
