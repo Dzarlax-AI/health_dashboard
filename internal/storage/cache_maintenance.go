@@ -20,7 +20,13 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // AuxiliaryCacheVersion covers historical cache calculations not included in
 // AggregateContractChecksum or ScoreVersion. Bump it when their semantics
 // change.
-const AuxiliaryCacheVersion = 2 // v2: gated (stale/accruing) sustained_hr_load days store NULL, not 0
+//
+// v2: gated (stale/accruing) sustained_hr_load days store NULL, not 0.
+// v3: the readiness source series (HRV/RHR averages and sleep sums in
+// readinessSourceMaps) aggregate in a deterministic qty order. REAL sums are
+// order dependent, so rounded sleep totals, and with them the readiness input
+// hashes and receipts, can differ from what unordered aggregation stored.
+const AuxiliaryCacheVersion = 3
 
 const cacheMaintenanceJournalVersion = 1
 
@@ -56,8 +62,14 @@ type CacheMaintenanceState struct {
 // CacheMaintenanceIdentity identifies the code contracts that determine
 // historical aggregate and score cache contents.
 func CacheMaintenanceIdentity() string {
+	return cacheMaintenanceIdentityFor(AuxiliaryCacheVersion)
+}
+
+// cacheMaintenanceIdentityFor builds the identity for a given auxiliary version
+// (tests compare it with the previous version's identity).
+func cacheMaintenanceIdentityFor(auxiliary int) string {
 	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d",
-		AggregateContractChecksum(), ScoreVersion, AuxiliaryCacheVersion, DefaultEnergyConfig().FormulaVersion,
+		AggregateContractChecksum(), ScoreVersion, auxiliary, DefaultEnergyConfig().FormulaVersion,
 		recoveryStabilityFormulaVersion, recoveryStabilityFeatureVersion,
 		passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion,
 		acuteRiskFormulaVersion, acuteRiskFeatureVersion,

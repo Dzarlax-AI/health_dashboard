@@ -231,6 +231,92 @@ func TestMaintenanceFatalJournalErrorSkipsProbeAndReplay(t *testing.T) {
 	}
 }
 
+// A deadlock during the historical Energy config lookup (settings) inside a unit
+// must reach the runner and step the unit down, not be replaced by default
+// settings that leave the transaction aborted (25P02 on the next statement).
+// The final output equals a clean run.
+func TestMaintenanceEnergyConfigLookupDeadlockStepsDown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	const from, to = "2024-01-01", "2024-03-31"
+	want := referenceOutputs(t, from, to)
+	for _, arm := range []struct{ name, fragment string }{
+		// The Energy repair's own config query.
+		{"energy config query", "FROM settings WHERE key = ANY"},
+		// Any settings read of the derived phase, whichever helper issues it
+		// (GetSetting, the timezone readers): swallowed errors are recorded and
+		// surfaced by the unit runner.
+		{"any settings read", "FROM settings WHERE key"},
+	} {
+		t.Run(arm.name, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			seedPhaseChunkFixture(t, db, from, to)
+			var spans []observedUnit
+			lastPhase := ""
+			maintenanceUnitObserver = func(phase, f, l string) {
+				lastPhase = phase
+				if phase == "derived" {
+					spans = append(spans, observedUnit{f, l})
+				}
+			}
+			t.Cleanup(func() { maintenanceUnitObserver = nil })
+			var hit string
+			orig := db.pool
+			probe := &failingBatchPool{storagePool: orig, phase: func() string { return lastPhase }, hit: &hit,
+				match: func(sql string) bool { return lastPhase == "derived" && strings.Contains(sql, arm.fragment) }}
+			db.pool = probe
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
+			db.pool = orig
+			if err != nil {
+				t.Fatalf("the runner should step down and finish: %v", err)
+			}
+			if hit != "derived" {
+				t.Fatalf("fault fired in %q, want derived", hit)
+			}
+			if len(spans) < 2 || spans[1].from != spans[0].from {
+				t.Fatalf("derived units %v: the failed unit must be retried from its own start", spans)
+			}
+			comparePhaseOutputs(t, "after a deadlock in a settings read", want, phaseOutputs(t, db))
+		})
+	}
+}
+
+// The strict config reader keeps GetEnergyConfig's defaults and parsing.
+func TestEnergyConfigStrictMatchesGetEnergyConfig(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs a database")
+	}
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	check := func(label string) {
+		t.Helper()
+		strict, err := db.energyConfigStrict(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := db.GetEnergyConfig(); got != strict {
+			t.Fatalf("%s: strict %+v != %+v", label, strict, got)
+		}
+	}
+	check("defaults")
+	if err := db.SaveSettings(map[string]string{
+		"energy.alpha": "0.123", "energy.beta": "oops", "energy.stress_drain_enabled": "true",
+		"energy.alpha_factor_source": "manual", "energy.formula_version": "3", "energy.z_threshold": "",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check("overrides")
+	if err := db.SaveSettings(map[string]string{"energy.alpha_factor_source": "bogus", "energy.formula_version": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	check("invalid values")
+}
+
 // (a) A confirmed rollback while capturing a historical Energy receipt (the
 // non-strict journal) propagates inside a unit: the runner retries smaller and
 // the receipt is written, instead of committing the Energy row without it.

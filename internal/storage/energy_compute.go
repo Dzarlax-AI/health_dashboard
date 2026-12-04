@@ -140,7 +140,10 @@ func (s *DB) ComputeBankForDate(ctx context.Context, tz, asOfDate string) (BankR
 			if !hasProjectedEnergyInput(asOfDate, blocks) {
 				bank, err = unit.ComputeBankForDate(ctx, tz, asOfDate)
 			} else {
-				bank, err = unit.computeServedSleepBank(ctx, asOfDate, blocks, unit.GetEnergyConfig())
+				var cfg EnergyConfig
+				if cfg, err = unit.energyConfigFor(ctx); err == nil {
+					bank, err = unit.computeServedSleepBank(ctx, asOfDate, blocks, cfg)
+				}
 			}
 			return err
 		})
@@ -148,7 +151,11 @@ func (s *DB) ComputeBankForDate(ctx context.Context, tz, asOfDate string) (BankR
 			return bank, err
 		}
 	}
-	res, _, err := s.readEnergyBankSQL(ctx, asOfDate, s.GetEnergyConfig(), nil)
+	cfg, err := s.energyConfigFor(ctx)
+	if err != nil {
+		return BankResult{}, err
+	}
+	res, _, err := s.readEnergyBankSQL(ctx, asOfDate, cfg, nil)
 	return res, err
 }
 

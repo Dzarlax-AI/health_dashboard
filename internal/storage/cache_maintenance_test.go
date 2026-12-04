@@ -157,6 +157,17 @@ func TestCacheMaintenanceIdentityIncludesCurrentContracts(t *testing.T) {
 	if two := CacheMaintenanceIdentity(); two != one {
 		t.Fatalf("identity changed without contract change: %q != %q", one, two)
 	}
+	// The ordered readiness source aggregation (auxiliary v3) must not match the
+	// identity a tenant completed under v2, or its scores would never rebuild.
+	if AuxiliaryCacheVersion < 3 {
+		t.Fatalf("AuxiliaryCacheVersion = %d, want >= 3 (deterministic readiness source order)", AuxiliaryCacheVersion)
+	}
+	if cacheMaintenanceIdentityFor(2) == one {
+		t.Fatal("the identity did not change with the auxiliary version")
+	}
+	if cacheMaintenanceIdentityFor(AuxiliaryCacheVersion) != one {
+		t.Fatal("CacheMaintenanceIdentity must be cacheMaintenanceIdentityFor(AuxiliaryCacheVersion)")
+	}
 }
 
 func TestCacheMaintenanceJournalDatabaseRoundTripAndIsolation(t *testing.T) {

@@ -135,6 +135,8 @@ func (s *DB) reportTZLocationContext(ctx context.Context) *time.Location {
 	var val *string
 	if err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'timezone'`).Scan(&val); err == nil && val != nil && *val != "" {
 		tz = *val
+	} else if err != nil {
+		s.noteSwallowedUnitError(err)
 	}
 	if tz == "" {
 		return time.UTC

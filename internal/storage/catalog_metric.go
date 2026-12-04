@@ -189,7 +189,7 @@ func (s *DB) probeInSavepoint(ctx context.Context, probe func(*DB) error) error 
 	if err != nil {
 		return err
 	}
-	defer savepoint.Rollback(context.Background())
+	defer func() { _ = rollbackWithCleanupTimeout(ctx, savepoint) }()
 	if err := probe(&DB{pool: &cacheTransaction{Tx: savepoint, ctx: ctx}}); err != nil {
 		return err
 	}

@@ -416,7 +416,7 @@ func (s *ImportSession) resolveEquivalentRenderings() error {
 }
 
 func (s *ImportSession) failCommit(tx pgx.Tx, cause error) (ImportCounters, error) {
-	if err := tx.Rollback(context.Background()); err != nil {
+	if err := rollbackWithCleanupTimeout(context.Background(), tx); err != nil {
 		log.Printf("rollback import %d promote transaction: %v", s.runID, err)
 	}
 	s.markFailedAndCleanup(cause.Error())

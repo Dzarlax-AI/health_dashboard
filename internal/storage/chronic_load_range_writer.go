@@ -337,7 +337,7 @@ func (s *DB) writeChronicLoadChunk(
 		// Statement or validation failure. The chunk is only known to be gone
 		// once the rollback itself succeeds; otherwise a replay could race a
 		// transaction that is still open or committed.
-		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
 			return 0, fmt.Errorf("%w: rollback failed: %v (after: %w)", errChronicCommitUnknown, rbErr, err)
 		}
 		return 0, err
