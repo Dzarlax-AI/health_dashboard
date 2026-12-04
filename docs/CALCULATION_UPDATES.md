@@ -290,9 +290,12 @@ Two verdicts per tenant:
   flags give `blocked`. `--as-of` marks the report `simulation` and never
   yields `eligible`, since the live tenant date decides the legacy gate.
 
-`--all` carries `health_registry.users.tenant_id` and compares it with each
-schema's identity marker; a mismatch is an error for that tenant and no audit
-runs. Active rows with `db_isolation_ready=false` or a registry contract that
+With `--assume-flags` the report evaluates the path the writer would take
+under those flags (a stored projection does not force the revision-bound audit
+when the projection flag is off). `--all` carries `health_registry.users.tenant_id`
+and reads each schema's identity marker first; a missing, incomplete or
+mismatched marker is an error for that tenant and nothing else is read from it.
+Registry labels that are not plain identifiers print as placeholders. Active rows with `db_isolation_ready=false` or a registry contract that
 differs from the build are listed as reasons. The live tenant-local date is
 computed per tenant when it is audited, with the same timezone resolution as the
 switch: the tenant `timezone` setting, else `REPORT_TZ`, so run the report with

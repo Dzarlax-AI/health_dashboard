@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"time"
@@ -37,6 +38,11 @@ const (
 	SleepSwitchIncomplete      = "incomplete"
 	SleepSwitchSimulation      = "simulation"
 )
+
+// ErrSleepRolloutIdentityUnverified means a registry-listed schema has no
+// readable, complete identity marker, so nothing in it can be attributed to
+// the registry profile.
+var ErrSleepRolloutIdentityUnverified = errors.New("tenant identity could not be established")
 
 // ErrSleepRolloutTenantMismatch means a schema's identity marker is not the
 // tenant the registry lists for it.
@@ -152,8 +158,10 @@ type SleepRolloutEligibility struct {
 }
 
 type SleepRolloutEligibilityOptions struct {
-	// Now non-zero marks the report a simulation. Live reports take the
+	// Simulate (or a non-zero Now) marks the report a simulation using Now as
+	// the clock, even when Now is the zero instant. Live reports take the
 	// tenant-local date from the clock at audit time.
+	Simulate  bool
 	Now       time.Time
 	ListLimit int
 	// AssumeFlags are the flags the switch process would run with. Nil leaves
@@ -285,6 +293,8 @@ func SafeSleepRolloutReportError(err error) string {
 		return "canceled"
 	case errors.Is(err, ErrSleepRolloutTenantMismatch):
 		return ErrSleepRolloutTenantMismatch.Error()
+	case errors.Is(err, ErrSleepRolloutIdentityUnverified):
+		return ErrSleepRolloutIdentityUnverified.Error()
 	case errors.Is(err, ErrSleepRolloutDisabled):
 		return "sleep rollout is disabled"
 	case errors.As(err, &contract):
@@ -359,17 +369,35 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		return report, err
 	}
 	defer tx.Rollback(context.Background())
-	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	loc := unit.reportTZLocation()
-	report.Timezone = loc.String()
-	now := time.Now()
-	if !opts.Now.IsZero() {
-		now, report.Simulation = opts.Now, true
-	}
-	report.Today = now.In(loc).Format(time.DateOnly)
 	none := func(reason string) {
 		report.DataReadiness.Reasons = append(report.DataReadiness.Reasons, reason)
 	}
+
+	// Identity first: with a registry binding, nothing is read from a schema
+	// whose marker cannot be established or does not match.
+	identity, identityErr := readIdentityInSavepoint(ctx, tx)
+	var markerMismatch *SchemaContractMismatchError
+	if identityErr != nil && !errors.As(identityErr, &markerMismatch) {
+		return report, identityErr
+	}
+	if reg := opts.Registry; reg != nil {
+		if identityErr != nil || identity.TenantID == uuid.Nil {
+			return report, ErrSleepRolloutIdentityUnverified
+		}
+		if reg.TenantID == uuid.Nil || identity.TenantID != reg.TenantID {
+			return report, ErrSleepRolloutTenantMismatch
+		}
+	}
+	loc, err := reportLocation(ctx, tx)
+	if err != nil {
+		return report, err
+	}
+	report.Timezone = loc.String()
+	now := time.Now()
+	if opts.Simulate || !opts.Now.IsZero() {
+		now, report.Simulation = opts.Now, true
+	}
+	report.Today = now.In(loc).Format(time.DateOnly)
 
 	mode, modePresent, err := settingValue(ctx, tx, SleepRolloutModeSetting)
 	if err != nil {
@@ -402,17 +430,10 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		}
 	}
 
-	identity, identityErr := ReadTenantIdentityMarker(ctx, tx, "")
 	contractOK := identityErr == nil && identity.TenantID != uuid.Nil &&
 		identity.SchemaContractVersion == SchemaContractVersion && identity.SchemaContractChecksum == SchemaContractChecksum()
 	registryReasons := []string{}
 	if reg := opts.Registry; reg != nil {
-		if reg.TenantID == uuid.Nil {
-			return report, ErrSleepRolloutTenantMismatch
-		}
-		if identityErr == nil && identity.TenantID != reg.TenantID {
-			return report, ErrSleepRolloutTenantMismatch
-		}
 		if !reg.IsolationReady {
 			registryReasons = append(registryReasons, "registry row is active but db_isolation_ready is false")
 		}
@@ -475,6 +496,24 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		report.DataReadiness.Notes = append(report.DataReadiness.Notes, "sleep_go_projection setting is ignored while the rollout mode is not prepare")
 	}
 
+	// The path the writer would take. With assumed flags it follows
+	// SleepRolloutFlags.ActivationPath; otherwise a configured projection is
+	// the primary candidate.
+	projectionConfigured := projection != nil || report.Projection.Problem != ""
+	path := SleepRolloutPathLegacySwitch
+	if projectionConfigured {
+		path = SleepRolloutPathRevisionBound
+	}
+	flagsDecidePath := false
+	if opts.AssumeFlags != nil {
+		if chosen := opts.AssumeFlags.ActivationPath(projectionConfigured); chosen != "" {
+			path, flagsDecidePath = chosen, true
+		}
+	}
+	// With the projection flag assumed off the writer never loads the
+	// projection setting, so an invalid setting does not matter.
+	ignoreProjectionProblem := flagsDecidePath && path == SleepRolloutPathLegacySwitch && publicationProjection(publication) == nil
+
 	var work unfinishedWork
 	if contractOK {
 		work, err = collectUnfinishedSleepRolloutWork(ctx, tx, &report, opts.ListLimit)
@@ -498,18 +537,20 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		none("rollout mode is unset (no sleep_rollout_mode setting); preparation never started")
 	case mode == "off":
 		none("rollout mode is off; preparation must be enabled first")
-	case mode == "serve":
+	case mode == "serve" && publication != nil && publication.Active:
 		none("already serving (publication active); no transition is needed")
+	case mode == "serve":
+		none("rollout mode is serve but no active publication exists (inconsistent state)")
 	case mode != "prepare":
 		none("rollout mode has an unrecognized value")
-	case projectionSet && projection == nil && report.Projection.Problem != "":
+	case projectionSet && projection == nil && report.Projection.Problem != "" && !ignoreProjectionProblem:
 		none(report.Projection.Problem)
-	case projection != nil:
+	case path == SleepRolloutPathRevisionBound && projection != nil:
 		if err := decideRevisionBound(ctx, tx, &report, identity.TenantID, projection, opts.ListLimit); err != nil {
 			return report, err
 		}
 	default:
-		if err := decideLegacy(ctx, tx, &report, identity.TenantID, work, windowMalformed, opts); err != nil {
+		if err := decideLegacy(ctx, tx, &report, identity.TenantID, work, windowMalformed, publicationProjection(publication) != nil, opts); err != nil {
 			return report, err
 		}
 	}
@@ -524,8 +565,57 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 	if report.DataReadiness.Path == "" {
 		report.DataReadiness.Path = SleepRolloutPathNone
 	}
-	report.SwitchEligibility = decideSwitch(report, projection != nil, opts)
+	if opts.AssumeFlags == nil && projectionConfigured && path == SleepRolloutPathRevisionBound {
+		report.DataReadiness.Notes = append(report.DataReadiness.Notes,
+			"with the projection flag off the switch would take the legacy path instead; pass --assume-flags to evaluate it")
+	}
+	report.SwitchEligibility = decideSwitch(report, projectionConfigured, opts)
 	return report, nil
+}
+
+// readIdentityInSavepoint keeps a missing marker table (an error inside the
+// snapshot) from aborting the rest of the report.
+func readIdentityInSavepoint(ctx context.Context, tx pgx.Tx) (TenantIdentity, error) {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return TenantIdentity{}, err
+	}
+	identity, readErr := ReadTenantIdentityMarker(ctx, sp, "")
+	if readErr != nil {
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return identity, rbErr
+		}
+		return identity, readErr
+	}
+	return identity, sp.Commit(ctx)
+}
+
+func publicationProjection(p *SleepRolloutPublication) *sleepGoProjection {
+	if p == nil {
+		return nil
+	}
+	return p.Projection
+}
+
+// reportLocation resolves the tenant timezone like DB.reportTZLocation (the
+// tenant timezone setting, else REPORT_TZ, else UTC) but returns read errors
+// instead of logging them and silently falling back to UTC.
+func reportLocation(ctx context.Context, tx pgx.Tx) (*time.Location, error) {
+	tz, ok, err := settingValue(ctx, tx, "timezone")
+	if err != nil {
+		return nil, err
+	}
+	if !ok || tz == "" {
+		tz = os.Getenv("REPORT_TZ")
+	}
+	if tz == "" {
+		return time.UTC, nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || loc == nil {
+		return time.UTC, nil
+	}
+	return loc, nil
 }
 
 func inclusiveDays(from, through string) int {
@@ -708,10 +798,16 @@ func decideRevisionBound(ctx context.Context, tx pgx.Tx, report *SleepRolloutEli
 }
 
 func decideLegacy(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibility, tenant uuid.UUID, work unfinishedWork,
-	windowMalformed bool, opts SleepRolloutEligibilityOptions) error {
+	windowMalformed, publicationHoldsProjection bool, opts SleepRolloutEligibilityOptions) error {
 	limit := opts.ListLimit
 	reason := func(format string, args ...any) {
 		report.DataReadiness.Reasons = append(report.DataReadiness.Reasons, fmt.Sprintf(format, args...))
+	}
+	if publicationHoldsProjection {
+		// The writer's legacy audit follows a stored publication projection into
+		// the revision-bound audit, which cannot satisfy the legacy gate.
+		reason("a stored revision-bound publication exists; the legacy path cannot be used")
+		return nil
 	}
 	window := report.PreparationWindow
 	switch {
@@ -758,7 +854,7 @@ func decideLegacy(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibilit
 		return nil
 	}
 
-	audit, err := auditSleepRolloutCore(ctx, tx, tenant, window.From, report.Today, false)
+	audit, err := auditSleepRolloutCore(ctx, tx, tenant, window.From, report.Today, false, true)
 	if err != nil {
 		return err
 	}
@@ -804,6 +900,9 @@ func decideLegacy(ctx context.Context, tx pgx.Tx, report *SleepRolloutEligibilit
 // legacyEvidence computes the switch fingerprint inside a savepoint with
 // statement and lock timeouts; a timeout leaves the report incomplete instead
 // of failing it.
+// computeSleepRolloutEvidence is replaceable in tests to exercise deadline handling.
+var computeSleepRolloutEvidence = sleepRolloutEvidence
+
 func legacyEvidence(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, from, through string, timeout time.Duration) (string, string, error) {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
@@ -816,11 +915,19 @@ func legacyEvidence(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, from, thro
 			return "", "", err
 		}
 	}
-	evidenceCtx, cancel := context.WithTimeout(ctx, timeout+10*time.Second)
+	// The Go deadline bounds the whole fingerprint; the SQL timeouts bound each
+	// statement. Either one leaves the completed audit marked incomplete.
+	evidenceCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	evidence, err := sleepRolloutEvidence(evidenceCtx, sp, tenant, from, through)
+	evidence, err := computeSleepRolloutEvidence(evidenceCtx, sp, tenant, from, through)
 	if err != nil {
 		var pgErr *pgconn.PgError
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			// The connection may be unusable after a client-side deadline; the
+			// audit is already in memory and nothing else reads this snapshot.
+			_ = sp.Rollback(context.Background())
+			return "", "evidence fingerprint timed out", nil
+		}
 		if errors.As(err, &pgErr) && (pgErr.Code == "57014" || pgErr.Code == "55P03") {
 			if rbErr := sp.Rollback(ctx); rbErr != nil {
 				return "", "", rbErr

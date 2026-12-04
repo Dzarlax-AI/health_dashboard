@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"os"
 	"strings"
 	"testing"
 
@@ -185,7 +187,7 @@ func TestRunReportsAllTenantsIdentityAndLimitedLogin(t *testing.T) {
 	}
 	for _, secret := range []string{"password", s.cfg.Password, "postgres://"} {
 		if secret != "" && strings.Contains(out.String(), secret) {
-			t.Fatalf("output contains %q", secret)
+			t.Fatal("output contains a credential-like string")
 		}
 	}
 
@@ -231,16 +233,16 @@ func TestRunNeverPrintsStoredTextAndLabelsSimulation(t *testing.T) {
 		"sleep_rollout_publication":         `{"from":"` + sentinel + `"}`,
 		"sleep_duration_comparison_enabled": sentinel,
 	})
-	for _, args := range [][]string{
-		{"--dsn", s.dsn, "--schema", "health"},
-		{"--dsn", s.dsn, "--schema", "health", "--json", "--as-of", "2026-12-04T10:00:00Z", "--assume-flags", "V2,SERVE", "--evidence", "--full-audit"},
+	for name, args := range map[string][]string{
+		"text":      {"--dsn", s.dsn, "--schema", "health"},
+		"json/full": {"--dsn", s.dsn, "--schema", "health", "--json", "--as-of", "2026-12-04T10:00:00Z", "--assume-flags", "V2,SERVE", "--evidence", "--full-audit"},
 	} {
 		var out bytes.Buffer
 		if _, err := run(context.Background(), args, &out); err != nil {
-			t.Fatal(err)
+			t.Fatalf("case %s failed", name) // the error text could echo arguments
 		}
 		if strings.Contains(out.String(), sentinel) {
-			t.Fatalf("output leaked stored text for %v: %s", args, out.String())
+			t.Fatalf("case %s: output leaked stored text", name)
 		}
 	}
 	// Simulation label in text.
@@ -252,5 +254,103 @@ func TestRunNeverPrintsStoredTextAndLabelsSimulation(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "SIMULATION") {
 		t.Fatalf("missing simulation label: %s", out.String())
+	}
+}
+
+func TestRunZeroAsOfIsASimulation(t *testing.T) {
+	s := newScratchDB(t)
+	s.tenant(t, "health", uuid.New(), map[string]string{"sleep_rollout_mode": "off"})
+	var out bytes.Buffer
+	if _, err := run(context.Background(), []string{"--dsn", s.dsn, "--schema", "health", "--json",
+		"--as-of", "0001-01-01T00:00:00Z", "--assume-flags", "V2,GO_PROJECTION,SERVE"}, &out); err != nil {
+		t.Fatal("run failed")
+	}
+	var reports []tenantReport
+	if err := json.Unmarshal(out.Bytes(), &reports); err != nil {
+		t.Fatal(err)
+	}
+	r := reports[0].Report
+	if !r.Simulation || r.SwitchEligibility.Status != storage.SleepSwitchSimulation {
+		t.Fatalf("the zero instant must still be a simulation: %+v", r.SwitchEligibility)
+	}
+}
+
+func TestRunUsesTheTenantTimezoneAcrossTheDateBoundary(t *testing.T) {
+	s := newScratchDB(t)
+	s.tenant(t, "health", uuid.New(), map[string]string{"sleep_rollout_mode": "off", "timezone": "Pacific/Auckland"})
+	var out bytes.Buffer
+	// 20:00 UTC on 2026-12-04 is already 2026-12-05 in Auckland (UTC+13).
+	if _, err := run(context.Background(), []string{"--dsn", s.dsn, "--schema", "health", "--json", "--as-of", "2026-12-04T20:00:00Z"}, &out); err != nil {
+		t.Fatal("run failed")
+	}
+	var reports []tenantReport
+	if err := json.Unmarshal(out.Bytes(), &reports); err != nil {
+		t.Fatal(err)
+	}
+	if got := reports[0].Report; got.Today != "2026-12-05" || got.Timezone != "Pacific/Auckland" {
+		t.Fatalf("today=%s tz=%s", got.Today, got.Timezone)
+	}
+}
+
+func TestRunRegistryLabelsAndMissingMarkerNeverReachTheOutput(t *testing.T) {
+	s := newScratchDB(t)
+	s.registry(t)
+	good, empty := uuid.New(), uuid.New()
+	s.tenant(t, "health", good, map[string]string{"sleep_rollout_mode": "off"})
+	s.tenant(t, "health_empty", empty, map[string]string{"sleep_rollout_mode": "SECRETSENTINEL"})
+	if _, err := s.pool.Exec(context.Background(), "DELETE FROM health_empty.__tenant_identity"); err != nil {
+		t.Skip("marker table cannot be emptied in this server")
+	}
+	s.register(t, "evil\nprofile\x1b[31m", "health", "active", good, true)
+	s.register(t, "plain", "bad\nschema;DROP", "active", uuid.New(), true)
+	s.register(t, "unverified", "health_empty", "active", empty, true)
+	for _, mode := range []string{"text", "json"} {
+		args := []string{"--dsn", s.dsn, "--all"}
+		if mode == "json" {
+			args = append(args, "--json")
+		}
+		var out bytes.Buffer
+		failed, err := run(context.Background(), args, &out)
+		if err != nil || !failed {
+			t.Fatalf("%s: a rejected tenant must fail the run", mode)
+		}
+		text := out.String()
+		if mode == "text" && (strings.Contains(text, "\x1b") || strings.Contains(text, "evil\nprofile") || strings.Contains(text, "DROP")) {
+			t.Fatal("registry label altered the text layout")
+		}
+		if strings.Contains(text, "DROP") || strings.Contains(text, "SECRETSENTINEL") || strings.Contains(text, "evil") {
+			t.Fatalf("%s: raw registry or schema text reached the output", mode)
+		}
+		if !strings.Contains(text, "(invalid schema name)") || !strings.Contains(text, "could not be established") {
+			t.Fatalf("%s: missing placeholders or the identity error", mode)
+		}
+	}
+}
+
+func TestRunDoesNotLogDatabaseErrors(t *testing.T) {
+	s := newScratchDB(t)
+	ctx := context.Background()
+	s.tenant(t, "health", uuid.New(), map[string]string{"sleep_rollout_mode": "off"})
+	role := strings.ReplaceAll("elig_nosel_"+uuid.NewString()[:8], "-", "_")
+	if _, err := s.adminDB.Exec(ctx, fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD 'pw'", role)); err != nil {
+		t.Skip("the test login cannot CREATE ROLE")
+	}
+	t.Cleanup(func() {
+		_, _ = s.pool.Exec(context.Background(), fmt.Sprintf("DROP OWNED BY %s", role))
+		_, _ = s.adminDB.Exec(context.Background(), fmt.Sprintf("DROP ROLE IF EXISTS %s", role))
+	})
+	if _, err := s.pool.Exec(ctx, fmt.Sprintf("GRANT USAGE ON SCHEMA health TO %s", role)); err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	var out bytes.Buffer
+	failed, err := run(ctx, []string{"--dsn", keywordDSN(s.cfg, s.name, role, "pw"), "--schema", "health"}, &out)
+	if err != nil || !failed || !strings.Contains(out.String(), "SQLSTATE 42501") {
+		t.Fatalf("expected a sanitized permission error entry (failed=%v): %s", failed, strings.ReplaceAll(out.String(), "pw", "***"))
+	}
+	if logged.Len() != 0 {
+		t.Fatal("the run wrote to the log")
 	}
 }

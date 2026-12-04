@@ -14,9 +14,11 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the tenant-local date must not silently fall back to UTC
 
 	"health-receiver/internal/storage"
 )
@@ -77,7 +79,8 @@ func run(parent context.Context, args []string, out io.Writer) (bool, error) {
 		return false, errors.New("--list-limit must be positive")
 	}
 	var simulated time.Time
-	if *asOf != "" {
+	simulate := *asOf != ""
+	if simulate {
 		t, err := time.Parse(time.RFC3339, *asOf)
 		if err != nil {
 			return false, errors.New("invalid --as-of")
@@ -91,6 +94,10 @@ func run(parent context.Context, args []string, out io.Writer) (bool, error) {
 	if *evidenceTimeout <= 0 {
 		return false, errors.New("--evidence-timeout must be positive")
 	}
+	// Library helpers log some database errors verbatim; the report must not.
+	previousLog := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(previousLog)
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -119,14 +126,15 @@ func run(parent context.Context, args []string, out io.Writer) (bool, error) {
 	var reports []tenantReport
 	failed := false
 	for _, t := range targets {
-		entry := tenantReport{Profile: t.profile, Schema: t.schema}
+		entry := tenantReport{Profile: safeProfileLabel(t.profile), Schema: t.schema}
 		if !storage.ValidSleepRolloutReportSchema(t.schema) {
+			entry.Schema = "(invalid schema name)"
 			entry.Error = "registry schema name is not a plain identifier; skipped"
 		} else if db, err := storage.OpenSleepRolloutReportDB(ctx, *dsn, t.schema); err != nil {
 			entry.Error = err.Error()
 		} else {
 			report, err := db.SleepRolloutEligibility(ctx, storage.SleepRolloutEligibilityOptions{
-				Now: simulated, ListLimit: *limit, AssumeFlags: assumed, WithEvidence: *evidence,
+				Simulate: simulate, Now: simulated, ListLimit: *limit, AssumeFlags: assumed, WithEvidence: *evidence,
 				EvidenceTimeout: *evidenceTimeout, FullAudit: *fullAudit, Registry: t.registry})
 			db.Close()
 			if err != nil {
@@ -147,6 +155,17 @@ func run(parent context.Context, args []string, out io.Writer) (bool, error) {
 		renderText(out, entry)
 	}
 	return failed, nil
+}
+
+var profileLabel = regexp.MustCompile(`^[A-Za-z0-9_.@+-]{1,64}$`)
+
+// safeProfileLabel keeps registry profile names that are plain labels and
+// replaces anything else so it cannot alter the output layout.
+func safeProfileLabel(profile string) string {
+	if profile == "" || profileLabel.MatchString(profile) {
+		return profile
+	}
+	return "(invalid profile label)"
 }
 
 func parseAssumedFlags(value string) (*storage.SleepRolloutFlags, error) {

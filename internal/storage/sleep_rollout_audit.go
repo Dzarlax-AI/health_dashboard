@@ -72,12 +72,14 @@ func (s *DB) AuditSleepRolloutPreparation(ctx context.Context, tenantID uuid.UUI
 }
 
 func auditSleepRolloutInTransaction(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, through string) (SleepRolloutAudit, error) {
-	return auditSleepRolloutCore(ctx, tx, tenantID, from, through, true)
+	return auditSleepRolloutCore(ctx, tx, tenantID, from, through, true, false)
 }
 
 // withEvidence=false skips the full-table tuple fingerprint (legacy path only);
-// every other counter is identical. Writers always pass true.
-func auditSleepRolloutCore(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, through string, withEvidence bool) (SleepRolloutAudit, error) {
+// every other counter is identical. ignoreProjection=true forces the legacy
+// audit regardless of process flags (the report evaluates the path the writer
+// would take under assumed flags). Writers always pass true, false.
+func auditSleepRolloutCore(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, through string, withEvidence, ignoreProjection bool) (SleepRolloutAudit, error) {
 	report := SleepRolloutAudit{From: from, Through: through, Dates: []SleepRolloutAuditDay{}}
 	start, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -93,9 +95,12 @@ func auditSleepRolloutCore(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, f
 	if err := verifySleepRolloutTenant(ctx, tx, tenantID); err != nil {
 		return report, err
 	}
-	projection, err := transitionSleepProjection(ctx, tx)
-	if err != nil {
-		return report, err
+	var projection *sleepGoProjection
+	if !ignoreProjection {
+		projection, err = transitionSleepProjection(ctx, tx)
+		if err != nil {
+			return report, err
+		}
 	}
 	if projection != nil {
 		return auditRevisionBoundSleepRollout(ctx, tx, report, tenantID, projection)

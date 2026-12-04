@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"health-receiver/internal/testdb"
 )
@@ -598,5 +599,138 @@ func TestSleepEligibilityOutputNeverEchoesStoredText(t *testing.T) {
 		if strings.Contains(SafeSleepRolloutReportError(err), sentinel) {
 			t.Fatal("unknown errors must be reduced to a category")
 		}
+	}
+}
+
+func (f *eligibilityFixture) storedProjection(valid bool) {
+	f.t.Helper()
+	if valid {
+		f.setting(SleepGoProjectionSetting, fmt.Sprintf(`{"from":%q,"through":%q,"sources":["watch"]}`, f.day(-2), f.day(0)))
+	} else {
+		f.setting(SleepGoProjectionSetting, `{"from":"x"}`)
+	}
+}
+
+func TestSleepEligibilityLegacyPathWithStoredProjectionMatchesTheWriter(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	f.storedProjection(true)
+	// The report process environment must not influence the evaluation.
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if got.DataReadiness.Path != SleepRolloutPathLegacySwitch || got.SwitchEligibility.Status != SleepSwitchEligible || got.Audit.Kind != "legacy" {
+		t.Fatalf("%+v %+v", got.DataReadiness, got.SwitchEligibility)
+	}
+	// The real switch, run with exactly the assumed flags, accepts this state.
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	publication, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, got.Audit.From, got.Audit.Through, got.Audit.Evidence, true)
+	if err != nil || !publication.Active || publication.Projection != nil {
+		t.Fatalf("the writer must accept the reported legacy state: %+v %v", publication, err)
+	}
+}
+
+func TestSleepEligibilityProjectionFlagSelectsTheRevisionBoundAudit(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2) // legacy-ready, but the stored projection owns nothing
+	f.storedProjection(true)
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: allFlags()})
+	if got.SwitchEligibility.Status != SleepSwitchBlocked || got.DataReadiness.Path != SleepRolloutPathNone || got.Audit == nil || got.Audit.Kind != "revision-bound" {
+		t.Fatalf("with the projection flag the writer takes the revision-bound path: %+v %+v", got.DataReadiness, got.SwitchEligibility)
+	}
+}
+
+func TestSleepEligibilityInvalidProjectionIsIgnoredOnlyWhenTheFlagIsOff(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	f.storedProjection(false)
+	off := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if off.SwitchEligibility.Status != SleepSwitchEligible {
+		t.Fatalf("flag off: %+v %+v", off.DataReadiness, off.SwitchEligibility)
+	}
+	on := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: allFlags()})
+	if on.SwitchEligibility.Status != SleepSwitchBlocked || len(on.DataReadiness.Reasons) == 0 {
+		t.Fatalf("flag on: %+v %+v", on.DataReadiness, on.SwitchEligibility)
+	}
+}
+
+func TestSleepEligibilityRegistryRequiresAnEstablishedIdentity(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, "off")
+	f.exec(`DELETE FROM __tenant_identity`)
+	registry := &RegistryTenant{Profile: "p", Schema: f.schema, TenantID: f.tenant, IsolationReady: true,
+		ContractVersion: SchemaContractVersion, ContractChecksum: SchemaContractChecksum()}
+	_, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{Registry: registry})
+	if !errors.Is(err, ErrSleepRolloutIdentityUnverified) {
+		t.Fatalf("an empty marker must be an error in registry mode: %v", err)
+	}
+	// Without a registry binding the report still explains the blocker.
+	got := f.eligibility()
+	if got.DataReadiness.Path != SleepRolloutPathNone {
+		t.Fatalf("%+v", got.DataReadiness)
+	}
+}
+
+func TestSleepEligibilityExplicitZeroClockIsASimulation(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{Simulate: true, AssumeFlags: allFlags()})
+	if !got.Simulation || got.SwitchEligibility.Status != SleepSwitchSimulation || got.Today != "0001-01-01" {
+		t.Fatalf("%+v today=%s", got.SwitchEligibility, got.Today)
+	}
+}
+
+func TestSleepEligibilityTenantTimezoneAcrossTheDateBoundary(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting("timezone", "Pacific/Auckland")
+	utc := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC) // already 2026-12-05 in Auckland
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{Simulate: true, Now: utc})
+	if got.Today != "2026-12-05" || got.Timezone != "Pacific/Auckland" {
+		t.Fatalf("today=%s tz=%s", got.Today, got.Timezone)
+	}
+	// The report's resolver agrees with the writer-side resolver.
+	tx, err := f.admin.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	loc, err := reportLocation(context.Background(), tx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: context.Background()}}
+	if err != nil || loc.String() != unit.reportTZLocation().String() {
+		t.Fatalf("resolver mismatch: %v %v", loc, err)
+	}
+}
+
+func TestSleepEligibilityEvidenceDeadlineKeepsTheAudit(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	original := computeSleepRolloutEvidence
+	defer func() { computeSleepRolloutEvidence = original }()
+	// Cumulative time across statements exhausts the Go deadline; no SQLSTATE.
+	computeSleepRolloutEvidence = func(context.Context, pgx.Tx, uuid.UUID, string, string) (string, error) {
+		return "", fmt.Errorf("timeout: %w", context.DeadlineExceeded)
+	}
+	got := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if got.Incomplete == "" || got.Audit == nil || got.Audit.ExpectedDates != 3 || got.SwitchEligibility.Status != SleepSwitchIncomplete {
+		t.Fatalf("the audit must survive: %+v", got)
+	}
+	// Any other failure is still an error.
+	computeSleepRolloutEvidence = func(context.Context, pgx.Tx, uuid.UUID, string, string) (string, error) {
+		return "", errors.New("boom")
+	}
+	if _, err := f.report.SleepRolloutEligibility(context.Background(), SleepRolloutEligibilityOptions{WithEvidence: true}); err == nil {
+		t.Fatal("a non-timeout failure must not be swallowed")
+	}
+}
+
+func TestSleepEligibilityServeModeWithoutPublicationIsInconsistent(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, "serve")
+	got := f.eligibility()
+	f.expect(got, SleepRolloutPathNone, "inconsistent state")
+	if got.Publication.Present {
+		t.Fatalf("%+v", got.Publication)
 	}
 }
