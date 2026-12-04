@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // One-off removal of instant-equivalent metric_points renderings written
@@ -368,7 +369,23 @@ func clearInstantDedupCells(ctx context.Context, tx pgx.Tx, cells []byte) error 
 			return fmt.Errorf("clear emptied daily %s %s: %w", d[0], d[1], err)
 		}
 	}
-	if hourly.RowsAffected() > 0 || len(days) > 0 {
+	// The sleep block (live_daily / legacy_daily_sleep, DailyRetainedSleepSQL)
+	// keeps every prior sleep_* field when the rebuilt sleep_total is NULL, so
+	// a local day whose last sleep input was a deleted rendering would keep the
+	// duplicate's night forever. Invalidate that day's block only when no
+	// sleep input of any metric or source remains; days that still have input
+	// keep the normal incomplete-source retention. The dbt worker converges
+	// through the hdbt_daily_withdrawals rows recorded for the same deletes.
+	sleepTag, err := tx.Exec(ctx, cte+` UPDATE daily_scores d
+		SET sleep_total=NULL, sleep_deep=NULL, sleep_rem=NULL, sleep_core=NULL, sleep_awake=NULL, sleep_unspecified=NULL
+		WHERE d.date IN (SELECT DISTINCT c.day FROM cells c WHERE c.metric = ANY($2))
+		  AND NOT EXISTS (SELECT FROM metric_points p WHERE p.metric_name = ANY($2)
+		      AND substring(p.date,1,10)=d.date AND p.quality='ok' AND p.qty>0)`,
+		json.RawMessage(cells), sleepMetricNames)
+	if err != nil {
+		return fmt.Errorf("clear emptied sleep blocks: %w", err)
+	}
+	if hourly.RowsAffected() > 0 || len(days) > 0 || sleepTag.RowsAffected() > 0 {
 		return MarkMetricCatalogHoursChangedTx(ctx, tx)
 	}
 	return nil
@@ -507,6 +524,13 @@ func (s *DB) DedupInstantRenderings(ctx context.Context, opts InstantDedupOption
 		return report, nil
 	}
 	report.From, report.To = from.Format(time.DateOnly), to.AddDate(0, 0, -1).Format(time.DateOnly)
+	if opts.Apply {
+		release, err := s.holdImportDedupLock(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
 	if backup != "" {
 		if err := s.ensureInstantDedupBackup(ctx, backup); err != nil {
 			return nil, err
@@ -627,16 +651,10 @@ func (s *DB) applyInstantDedupWindow(ctx context.Context, backup string, metrics
 	if err != nil {
 		return out, err
 	}
-	// An XML import resolves staged renderings outside this lock, before its
-	// promotion. Refuse to run beside a live import lease.
-	var running int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM import_runs
-		WHERE status='running' AND COALESCE(heartbeat_at, started_at) > now() - $1::interval`,
-		fmt.Sprintf("%d seconds", int(abandonedRunningImportAge.Seconds()))).Scan(&running); err != nil {
-		return out, fmt.Errorf("check active imports: %w", err)
-	}
-	if running > 0 {
-		return out, errors.New("an Apple Health XML import is running; retry after it finishes")
+	// The run holds the import exclusion lock, so no lease can start; this
+	// re-check only guards against a lease that predates the run.
+	if err := refuseRunningImportLease(ctx, tx); err != nil {
+		return out, err
 	}
 	var raw, stepCells, withdrawals, cells []byte
 	var hrvDates []string
@@ -886,4 +904,67 @@ func FormatInstantDedupReport(r *InstantDedupReport) string {
 		}
 	}
 	return b.String()
+}
+
+// ErrImportLeaseRunning reports an Apple Health XML import in progress.
+var ErrImportLeaseRunning = errors.New("an Apple Health XML import is running; retry after it finishes")
+
+type importLeaseQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// refuseRunningImportLease fails while a live import lease exists. A lease
+// whose heartbeat is older than abandonedRunningImportAge is abandoned.
+func refuseRunningImportLease(ctx context.Context, q importLeaseQuerier) error {
+	var running int
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM import_runs
+		WHERE status='running' AND COALESCE(heartbeat_at, started_at) > now() - $1::interval`,
+		fmt.Sprintf("%d seconds", int(abandonedRunningImportAge.Seconds()))).Scan(&running); err != nil {
+		return fmt.Errorf("check active imports: %w", err)
+	}
+	if running > 0 {
+		return ErrImportLeaseRunning
+	}
+	return nil
+}
+
+// holdImportDedupLock takes the tenant's import exclusion key (see
+// import_dedup_lock.go) on a dedicated session for the whole apply run, then
+// refuses if an import lease already exists. It never waits: an import that
+// is creating or resolving its lease makes the run fail immediately. The
+// window transactions run on other pooled sessions and take the journal row
+// lock after this key, the documented order.
+func (s *DB) holdImportDedupLock(ctx context.Context) (func(), error) {
+	pool, ok := s.pool.(*pgxpool.Pool)
+	if !ok {
+		return nil, errors.New("instant dedup apply needs a connection pool")
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var locked bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(`+importDedupLockKeySQL+`)`).Scan(&locked); err != nil {
+		conn.Release()
+		return nil, fmt.Errorf("take import exclusion lock: %w", err)
+	}
+	if !locked {
+		conn.Release()
+		return nil, errors.New("an Apple Health XML import (or another dedup run) holds the import exclusion lock; retry after it finishes")
+	}
+	release := func() {
+		// A fresh context: the run's context may already be cancelled.
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlockCtx, `SELECT pg_advisory_unlock(`+importDedupLockKeySQL+`)`); err != nil {
+			// Never return a session that may still hold the key to the pool.
+			_ = conn.Conn().Close(unlockCtx)
+		}
+		conn.Release()
+	}
+	if err := refuseRunningImportLease(ctx, conn); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }

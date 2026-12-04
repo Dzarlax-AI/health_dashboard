@@ -98,12 +98,19 @@ func (s *DB) BeginAppleHealthXMLImport(opts ImportOptions) (*ImportSession, erro
 	}
 	var runID int64
 	leaseToken := uuid.New()
-	if err := s.pool.QueryRow(ctx, `
+	// The lease is created under the instant-dedup exclusion key, so a
+	// running dedup refuses the import instead of racing it (import_dedup_lock.go).
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tryImportDedupXactLock(ctx, tx); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
 		INSERT INTO import_runs (origin, source_name, snapshot_at, status, heartbeat_at, lease_token)
 		VALUES ($1, $2, $3, 'running', NOW(), $4)
 		RETURNING id`,
-		opts.Origin, opts.SourceName, runSnapshot, leaseToken,
-	).Scan(&runID); err != nil {
+			opts.Origin, opts.SourceName, runSnapshot, leaseToken,
+		).Scan(&runID)
+	}); err != nil {
 		return nil, fmt.Errorf("acquire active import lease: %w", err)
 	}
 
@@ -392,6 +399,9 @@ func (s *ImportSession) resolveEquivalentRenderings() error {
 		return fmt.Errorf("begin equivalent rendering resolution: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := tryImportDedupXactLock(ctx, tx); err != nil {
+		return err
+	}
 	var leaseOwned bool
 	if err := tx.QueryRow(ctx, `SELECT true FROM import_runs WHERE id=$1 AND status='running' AND lease_token=$2 FOR UPDATE`, s.runID, s.leaseToken).Scan(&leaseOwned); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

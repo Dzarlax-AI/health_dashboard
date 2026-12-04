@@ -50,20 +50,42 @@ Source never changes, because it is part of the group key.
 
 ## Concurrency and repair
 
-Each `--apply` window is one transaction, in this order:
+Before the first window, an `--apply` run takes the tenant's import exclusion
+lock: the advisory key `hashtextextended('health/xml-import-dedup/' ||
+current_schema(), 0)`, held on a dedicated session for the whole run. XML
+import lease creation and staged-rendering resolution, the two import steps
+that run outside the journal lock, take the same key per transaction. Both
+sides only try the key and never wait:
+
+- A run started while an import holds the key, or while a live import lease
+  exists (`running`, heartbeat in the last 24 hours), refuses before it
+  deletes anything.
+- An import started while a run holds the key fails with "instant dedup is
+  running for this tenant; retry the import after it finishes".
+
+So an import can never resolve against a rendering the run then deletes.
+Lock order is advisory key, then journal row. Promotion takes only the
+journal row, as before, and nobody waits on the key, so there is no deadlock.
+
+Each window is then one transaction, in this order:
 
 1. Lock the cache-maintenance journal row. Live ingest, XML promotion, Auto
    Export removal, the quality sweep and cache maintenance all take this lock
-   before they touch `metric_points`. No tenant advisory lock exists for
-   imports.
-2. Refuse to run while an `import_runs` lease is `running` with a heartbeat
-   in the last 24 hours. An import resolves its renderings outside the lock.
+   before they touch `metric_points`.
+2. Re-check that no import lease is running (a lease that predates the run).
 3. Delete the rows, refresh the survivor and write the optional backup.
 4. Clear the hourly and minute cache cells that only deleted rows supported.
    Set a daily `calories`, `exercise_min`, `rhr_avg`, `spo2_avg`, `vo2_avg` or
    `resp_avg` value to NULL when its local day lost its last usable input. The
    aggregate writers upsert cells that still have points but never remove an
-   emptied cell, and the daily writer keeps old values with COALESCE.
+   emptied cell, and the daily writer keeps old values with COALESCE. The
+   sleep block is retained the same way: every prior `sleep_*` field survives
+   a rebuild whose `sleep_total` is NULL. When a deleted rendering was the
+   last sleep input (any sleep metric and source) of its local day, all of
+   that day's `sleep_*` columns are set to NULL. A day that still has sleep
+   input keeps the normal retention until its rebuild. The dbt worker
+   converges through the `hdbt_daily_withdrawals` rows recorded for the same
+   deletes, which drop its prior sleep block for that date.
 5. Repair step hours with `repairWithdrawnSteps`.
 6. Record dirty dates with the same function as other source mutations
    (`recordCacheDirtyWithHRVRepairsTx`). It writes the journal generation,
