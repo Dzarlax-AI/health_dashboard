@@ -154,7 +154,11 @@ type SleepRolloutEligibility struct {
 	Dates                     SleepRolloutEligibilityDateSets    `json:"dates"`
 	TenantBacklog             SleepRolloutEligibilityBacklog     `json:"tenant_backlog"`
 	DataReadiness             SleepRolloutDataReadiness          `json:"data_readiness"`
-	SwitchEligibility         SleepRolloutSwitchEligibility      `json:"switch_eligibility"`
+	// LegacyAlternative is evaluated when no flags are assumed and the
+	// revision-bound path is not ready: with the projection flag off the
+	// writer takes the legacy path instead.
+	LegacyAlternative *SleepRolloutDataReadiness    `json:"legacy_alternative,omitempty"`
+	SwitchEligibility SleepRolloutSwitchEligibility `json:"switch_eligibility"`
 }
 
 type SleepRolloutEligibilityOptions struct {
@@ -573,6 +577,17 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 	if opts.AssumeFlags == nil && projectionConfigured && path == SleepRolloutPathRevisionBound {
 		report.DataReadiness.Notes = append(report.DataReadiness.Notes,
 			"with the projection flag off the switch would take the legacy path instead; pass --assume-flags to evaluate it")
+		reached := contractOK && identityErr == nil && publicationErr == nil && len(registryReasons) == 0 && mode == "prepare"
+		if len(report.DataReadiness.Reasons) > 0 && reached {
+			// What the legacy path actually requires, evaluated on a scratch copy.
+			alt := SleepRolloutEligibility{Today: report.Today, PreparationWindow: report.PreparationWindow, TenantBacklog: report.TenantBacklog}
+			altOpts := opts
+			altOpts.WithEvidence = false
+			if err := decideLegacy(ctx, tx, &alt, identity.TenantID, work, windowMalformed, publicationProjection(publication) != nil, altOpts); err != nil {
+				return report, err
+			}
+			report.LegacyAlternative = &SleepRolloutDataReadiness{Path: SleepRolloutPathLegacySwitch, Reasons: append([]string{}, alt.DataReadiness.Reasons...)}
+		}
 	}
 	report.SwitchEligibility = decideSwitch(report, projectionConfigured, opts)
 	return report, nil
@@ -671,12 +686,12 @@ func decideSwitch(report SleepRolloutEligibility, projectionConfigured bool, opt
 	case report.Simulation:
 		out.Status = SleepSwitchSimulation
 		out.Reasons = []string{"--as-of was used: the tenant date is simulated and no switch decision is made"}
-	case data == SleepRolloutPathNone && opts.AssumeFlags == nil && report.Audit != nil && report.Audit.Kind == "revision-bound":
-		// Only the revision-bound path was evaluated; the legacy path applies
-		// when the projection flag is off and has not been looked at.
-		out.Status, out.Path = SleepSwitchUnverifiedFlags, ""
+	case data == SleepRolloutPathNone && opts.AssumeFlags == nil && report.LegacyAlternative != nil && len(report.LegacyAlternative.Reasons) == 0:
+		// The legacy path's own requirements are met; only the projection flag
+		// decides whether the switch takes it.
+		out.Status, out.Path = SleepSwitchUnverifiedFlags, SleepRolloutPathLegacySwitch
 		out.RequiredFlags = requiredFlags(SleepRolloutPathLegacySwitch)
-		out.Reasons = []string{"revision-bound data is not ready; the legacy path (projection flag off) was not evaluated: pass --assume-flags V2,SERVE to evaluate it"}
+		out.Reasons = []string{"revision-bound data is not ready, but the legacy path is ready: it applies only with the projection flag off; pass --assume-flags V2,SERVE to confirm"}
 	case data == SleepRolloutPathNone:
 		out.Status, out.Path = SleepSwitchBlocked, ""
 		out.Reasons = []string{"data is not ready for any path"}

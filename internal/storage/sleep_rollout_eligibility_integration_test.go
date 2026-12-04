@@ -769,3 +769,52 @@ func TestSleepEligibilityOversizedPublicationProjectionIsRejectedBeforeTheAudit(
 		t.Fatalf("valid publication projection must be audited: %+v", r.Projection)
 	}
 }
+
+// Default invocation, malformed prepare projection setting, legacy-ready data:
+// the writer accepts legacy under V2,SERVE, so the verdict is not "blocked".
+func TestSleepEligibilityDefaultVerdictIgnoresAMalformedProjectionSetting(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	f.storedProjection(false)
+	def := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true})
+	if def.SwitchEligibility.Status != SleepSwitchUnverifiedFlags || def.LegacyAlternative == nil || len(def.LegacyAlternative.Reasons) != 0 {
+		t.Fatalf("default: %+v alt=%+v", def.SwitchEligibility, def.LegacyAlternative)
+	}
+	assumed := f.eligibilityWith(SleepRolloutEligibilityOptions{WithEvidence: true, AssumeFlags: &SleepRolloutFlags{SleepV2: true, Serve: true}})
+	if assumed.SwitchEligibility.Status != SleepSwitchEligible {
+		t.Fatalf("assumed: %+v", assumed.SwitchEligibility)
+	}
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "")
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	if pub, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, assumed.Audit.From, assumed.Audit.Through, assumed.Audit.Evidence, true); err != nil || !pub.Active {
+		t.Fatalf("the writer must accept what the default verdict left open: %+v %v", pub, err)
+	}
+}
+
+// Default invocation, inactive publication owning a valid projection with no
+// verified dates: the publication rules the legacy path out for every flag set.
+func TestSleepEligibilityDefaultVerdictBlockedByAPublicationProjection(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, "prepare")
+	f.setting(sleepRolloutPublicationSetting, fmt.Sprintf(`{"active":false,"tenant":%q,"from":%q,"through":%q,"projection":{"from":%q,"through":%q,"sources":["watch"]}}`,
+		f.tenant, f.day(-1), f.day(0), f.day(-1), f.day(0)))
+	def := f.eligibility()
+	if def.SwitchEligibility.Status != SleepSwitchBlocked || def.LegacyAlternative == nil || len(def.LegacyAlternative.Reasons) == 0 {
+		t.Fatalf("default: %+v alt=%+v", def.SwitchEligibility, def.LegacyAlternative)
+	}
+	for _, flags := range []SleepRolloutFlags{{SleepV2: true, Serve: true}, {SleepV2: true, GoProjection: true, Serve: true}} {
+		flags := flags
+		if got := f.eligibilityWith(SleepRolloutEligibilityOptions{AssumeFlags: &flags}); got.SwitchEligibility.Status != SleepSwitchBlocked {
+			t.Fatalf("flags %+v: %+v", flags, got.SwitchEligibility)
+		}
+	}
+	// The real writer agrees under V2,SERVE: the legacy path is rejected.
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
+	if _, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, f.day(-1), f.day(0), "unused", true); err == nil {
+		t.Fatal("the writer accepted a legacy switch despite a stored publication projection")
+	}
+}
