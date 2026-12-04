@@ -64,6 +64,9 @@ type config struct {
 
 	// failAfterRecords aborts the XML stream after N records (tests only).
 	failAfterRecords int
+	// stageHook runs before each staged batch (1-based); an error fails that
+	// batch (tests only).
+	stageHook func(batch int) error
 }
 
 func main() {
@@ -124,21 +127,51 @@ func dbNameFromDSN(dsn string) (string, error) {
 	return cc.Database, nil
 }
 
-func withDatabase(dsn, db string) (string, error) {
-	cc, err := pgconn.ParseConfig(dsn)
+// cluster pins the target and the maintenance connection to ONE server: the
+// maintenance config is a copy of the parsed target config (all TLS, routing and
+// credentials preserved) with only the database changed. An explicit
+// --admin-dsn must name the same host and port; the server identity is proven
+// again with pg_control_system() before anything destructive happens.
+type cluster struct {
+	name   string
+	target *pgx.ConnConfig
+	admin  *pgx.ConnConfig
+}
+
+func newCluster(dsn, adminDSN string) (*cluster, error) {
+	name, err := dbNameFromDSN(dsn)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	cc.Database = db
-	// Rebuild a keyword DSN; passwords are never printed by this tool.
-	parts := []string{"host=" + cc.Host, fmt.Sprintf("port=%d", cc.Port), "user=" + cc.User, "dbname=" + db}
-	if cc.Password != "" {
-		parts = append(parts, "password="+cc.Password)
+	target, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse --dsn: %w", err)
 	}
-	if cc.TLSConfig == nil {
-		parts = append(parts, "sslmode=disable")
+	admin := target.Copy()
+	admin.Database = "postgres"
+	if adminDSN != "" {
+		if admin, err = pgx.ParseConfig(adminDSN); err != nil {
+			return nil, fmt.Errorf("parse --admin-dsn: %w", err)
+		}
+		if admin.Host != target.Host || admin.Port != target.Port {
+			return nil, fmt.Errorf("--admin-dsn (%s:%d) and --dsn (%s:%d) must name the same server", admin.Host, admin.Port, target.Host, target.Port)
+		}
 	}
-	return strings.Join(parts, " "), nil
+	return &cluster{name: name, target: target, admin: admin}, nil
+}
+
+func sysID(ctx context.Context, c *pgx.Conn) (int64, error) {
+	var id int64
+	err := c.QueryRow(ctx, `SELECT system_identifier FROM pg_control_system()`).Scan(&id)
+	return id, err
+}
+
+func dbOID(ctx context.Context, c *pgx.Conn, name string) (oid uint32, found bool, err error) {
+	err = c.QueryRow(ctx, `SELECT oid FROM pg_database WHERE datname=$1`, name).Scan(&oid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return oid, err == nil, err
 }
 
 func run(cfg config) error {
@@ -171,39 +204,74 @@ func run(cfg config) error {
 		return nil
 	}
 
-	dbName, err := dbNameFromDSN(cfg.dsn)
+	cl, err := newCluster(cfg.dsn, cfg.adminDSN)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 
-	created := false
-	if cfg.createDB {
-		admin := cfg.adminDSN
-		if admin == "" {
-			if admin, err = withDatabase(cfg.dsn, "postgres"); err != nil {
-				return err
-			}
-		}
-		if err := recreateBenchDB(ctx, admin, cfg.dsn, dbName); err != nil {
-			return err
-		}
-		created = true
-	}
-
-	lock, err := lockAndVerifyTarget(ctx, cfg.dsn, dbName)
+	admin, err := pgx.ConnectConfig(ctx, cl.admin)
 	if err != nil {
+		return fmt.Errorf("connect maintenance database: %w", err)
+	}
+	defer admin.Close(context.Background())
+	// One lifecycle lock on the maintenance database covers verification,
+	// recreation, load and cleanup (advisory locks are per database, and the
+	// maintenance database is common to every run against this cluster).
+	h := fnv.New64a()
+	h.Write([]byte("seed_bench_tenant:" + cl.name))
+	var got bool
+	if err := admin.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, int64(h.Sum64())).Scan(&got); err != nil {
 		return err
 	}
-	defer lock.Close(context.Background())
+	if !got {
+		return fmt.Errorf("another seed_bench_tenant run holds the lock for %q", cl.name)
+	}
+
+	var createdOID uint32
+	created := false
+	if cfg.createDB {
+		oid, found, err := dbOID(ctx, admin, cl.name)
+		if err != nil {
+			return err
+		}
+		if found {
+			if err := verifyTarget(ctx, cl, admin, false); err != nil {
+				return fmt.Errorf("refusing to drop existing database %q: %w", cl.name, err)
+			}
+			// Verification just proved this very database (same server, same oid).
+			if now, _, err := dbOID(ctx, admin, cl.name); err != nil || now != oid {
+				return fmt.Errorf("database %q changed during verification", cl.name)
+			}
+			if _, err := admin.Exec(ctx, "DROP DATABASE "+quoteIdent(cl.name)+" WITH (FORCE)"); err != nil {
+				return fmt.Errorf("drop bench database: %w", err)
+			}
+		}
+		if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoteIdent(cl.name)); err != nil {
+			return fmt.Errorf("create bench database: %w", err)
+		}
+		created = true
+		if createdOID, _, err = dbOID(ctx, admin, cl.name); err != nil {
+			return err
+		}
+		if err := writeMarker(ctx, cl, admin, createdOID); err != nil {
+			dropCreated(cl, admin, createdOID)
+			return err
+		}
+	}
+	if err := verifyTarget(ctx, cl, admin, true); err != nil {
+		if created {
+			dropCreated(cl, admin, createdOID)
+		}
+		return err
+	}
 
 	if err := loadCorpus(ctx, cfg, gen, out); err != nil {
 		if created {
 			// We created this database in this run: leave no half-loaded state.
-			lock.Close(context.Background())
-			if derr := dropBenchDB(context.Background(), cfg, dbName); derr != nil {
-				err = fmt.Errorf("%w (cleanup drop failed: %v)", err, derr)
+			if derr := dropCreated(cl, admin, createdOID); derr != nil {
+				err = fmt.Errorf("%w (cleanup: %v)", err, derr)
 			}
 		}
 		return err
@@ -211,126 +279,110 @@ func run(cfg config) error {
 	return nil
 }
 
-func quoteIdent(s string) string { return pgx.Identifier{s}.Sanitize() }
-
-func adminDSNFor(cfg config) (string, error) {
-	if cfg.adminDSN != "" {
-		return cfg.adminDSN, nil
-	}
-	return withDatabase(cfg.dsn, "postgres")
-}
-
-func dropBenchDB(ctx context.Context, cfg config, name string) error {
-	admin, err := adminDSNFor(cfg)
+// dropCreated drops the database this run created, but only if it is still the
+// same instance (oid) and the lock-holding maintenance connection is alive.
+func dropCreated(cl *cluster, admin *pgx.Conn, oid uint32) error {
+	ctx := context.Background()
+	now, found, err := dbOID(ctx, admin, cl.name)
 	if err != nil {
 		return err
 	}
-	conn, err := pgx.Connect(ctx, admin)
+	if !found {
+		return nil
+	}
+	if now != oid {
+		return fmt.Errorf("database %q is no longer the instance this run created; not dropping it", cl.name)
+	}
+	_, err = admin.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(cl.name)+" WITH (FORCE)")
+	return err
+}
+
+// writeMarker connects to the target through the pinned config, proves it is
+// the database just created (same server and oid) and writes the marker.
+func writeMarker(ctx context.Context, cl *cluster, admin *pgx.Conn, oid uint32) error {
+	conn, err := pgx.ConnectConfig(ctx, cl.target)
 	if err != nil {
 		return err
 	}
 	defer conn.Close(ctx)
-	_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
-	return err
-}
-
-// recreateBenchDB drops the database only when it already is a marked bench
-// database, then creates a fresh one and writes the marker.
-func recreateBenchDB(ctx context.Context, adminDSN, targetDSN, name string) error {
-	admin, err := pgx.Connect(ctx, adminDSN)
-	if err != nil {
-		return fmt.Errorf("connect admin database: %w", err)
-	}
-	defer admin.Close(ctx)
-	var exists bool
-	if err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)`, name).Scan(&exists); err != nil {
+	if err := sameDatabase(ctx, cl, admin, conn); err != nil {
 		return err
 	}
-	if exists {
-		l, err := lockAndVerifyTarget(ctx, targetDSN, name)
-		if err != nil {
-			return fmt.Errorf("refusing to drop existing database %q: %w", name, err)
-		}
-		l.Close(ctx)
-		if _, err := admin.Exec(ctx, "DROP DATABASE "+quoteIdent(name)+" WITH (FORCE)"); err != nil {
-			return fmt.Errorf("drop bench database: %w", err)
-		}
-	}
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
-		return fmt.Errorf("create bench database: %w", err)
-	}
-	conn, err := pgx.Connect(ctx, targetDSN)
-	if err != nil {
+	if _, err := conn.Exec(ctx, `CREATE TABLE public.`+markerTable+` (created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+		INSERT INTO public.`+markerTable+` (created_by) VALUES ('`+markerCreator+`')`); err != nil {
 		return err
 	}
-	defer conn.Close(ctx)
-	_, err = conn.Exec(ctx, `CREATE TABLE public.`+markerTable+` (created_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
-		INSERT INTO public.`+markerTable+` (created_by) VALUES ('`+markerCreator+`')`)
-	return err
+	return nil
 }
 
-type targetLock struct{ conn *pgx.Conn }
-
-func (l *targetLock) Close(ctx context.Context) {
-	if l != nil && l.conn != nil {
-		l.conn.Close(ctx)
-		l.conn = nil
-	}
-}
-
-// lockAndVerifyTarget takes a session advisory lock on the database and proves
-// it is an exclusively bench-owned database before anything is written: the
-// marker exists with the right creator and no foreign schema is present.
-func lockAndVerifyTarget(ctx context.Context, dsn, name string) (*targetLock, error) {
-	conn, err := pgx.Connect(ctx, dsn)
+// sameDatabase proves the target connection and the maintenance connection
+// talk to the same server and that the target's current database is the one the
+// maintenance connection sees under that name.
+func sameDatabase(ctx context.Context, cl *cluster, admin, target *pgx.Conn) error {
+	a, err := sysID(ctx, admin)
 	if err != nil {
-		return nil, fmt.Errorf("connect bench database: %w", err)
+		return fmt.Errorf("read maintenance server identity: %w", err)
 	}
-	h := fnv.New64a()
-	h.Write([]byte("seed_bench_tenant:" + name))
-	var got bool
-	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, int64(h.Sum64())).Scan(&got); err != nil || !got {
-		conn.Close(ctx)
-		if err == nil {
-			err = errors.New("another seed_bench_tenant run holds the lock")
-		}
-		return nil, err
+	b, err := sysID(ctx, target)
+	if err != nil {
+		return fmt.Errorf("read target server identity: %w", err)
 	}
-	fail := func(format string, args ...any) (*targetLock, error) {
-		conn.Close(ctx)
-		return nil, fmt.Errorf(format, args...)
+	if a != b {
+		return errors.New("--dsn and the maintenance connection reach different PostgreSQL clusters")
 	}
 	var cur string
-	if err := conn.QueryRow(ctx, `SELECT current_database()`).Scan(&cur); err != nil || cur != name {
-		return fail("connected database %q does not match %q", cur, name)
+	var tOID uint32
+	if err := target.QueryRow(ctx, `SELECT current_database(), (SELECT oid FROM pg_database WHERE datname=current_database())`).Scan(&cur, &tOID); err != nil {
+		return err
+	}
+	aOID, found, err := dbOID(ctx, admin, cl.name)
+	if err != nil || !found || cur != cl.name || aOID != tOID {
+		return fmt.Errorf("target connection is not database %q of the maintenance server", cl.name)
+	}
+	return nil
+}
+
+// verifyTarget proves, before anything is written, that the database is an
+// exclusively bench-owned fixture on the pinned cluster: marker with the right
+// creator, no schema other than the bench ones, and (pristine) no tenant yet.
+func verifyTarget(ctx context.Context, cl *cluster, admin *pgx.Conn, pristine bool) error {
+	conn, err := pgx.ConnectConfig(ctx, cl.target)
+	if err != nil {
+		return fmt.Errorf("connect bench database: %w", err)
+	}
+	defer conn.Close(ctx)
+	if err := sameDatabase(ctx, cl, admin, conn); err != nil {
+		return err
 	}
 	var marker *string
 	if err := conn.QueryRow(ctx, `SELECT to_regclass('public.`+markerTable+`')::text`).Scan(&marker); err != nil || marker == nil {
-		return fail("database %q has no %s marker: not a bench fixture", name, markerTable)
+		return fmt.Errorf("database %q has no %s marker: not a bench fixture", cl.name, markerTable)
 	}
 	var creator string
 	if err := conn.QueryRow(ctx, `SELECT created_by FROM public.`+markerTable+` LIMIT 1`).Scan(&creator); err != nil || creator != markerCreator {
-		return fail("database %q marker is not owned by %s", name, markerCreator)
+		return fmt.Errorf("database %q marker is not owned by %s", cl.name, markerCreator)
 	}
-	rows, err := conn.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\_%' AND nspname NOT IN ('information_schema','public','health_registry',$1)`, defaultSchema)
-	if err != nil {
-		return fail("list schemas: %v", err)
+	var foreign string
+	if err := conn.QueryRow(ctx, `SELECT COALESCE(string_agg(nspname, ',' ORDER BY nspname), '') FROM pg_namespace
+		WHERE nspname NOT LIKE 'pg\_%' AND nspname NOT IN ('information_schema','public','health_registry',$1)`, defaultSchema).Scan(&foreign); err != nil {
+		return fmt.Errorf("list schemas: %w", err)
 	}
-	var foreign []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return fail("scan schema: %v", err)
+	if foreign != "" {
+		return fmt.Errorf("database %q contains foreign schemas [%s]", cl.name, foreign)
+	}
+	if pristine {
+		var present string
+		if err := conn.QueryRow(ctx, `SELECT COALESCE(string_agg(nspname, ',' ORDER BY nspname), '') FROM pg_namespace WHERE nspname IN ('health_registry',$1)`, defaultSchema).Scan(&present); err != nil {
+			return err
 		}
-		foreign = append(foreign, n)
+		if present != "" {
+			return fmt.Errorf("database %q is already provisioned (%s); use --create-db to recreate it", cl.name, present)
+		}
 	}
-	rows.Close()
-	if len(foreign) > 0 {
-		return fail("database %q contains foreign schemas %v", name, foreign)
-	}
-	return &targetLock{conn: conn}, nil
+	return nil
 }
+
+func quoteIdent(s string) string { return pgx.Identifier{s}.Sanitize() }
 
 // loadCorpus provisions the tenant inside the verified database and imports
 // the generated export through the real ImportSession.
@@ -346,20 +398,6 @@ func loadCorpus(ctx context.Context, cfg config, gen GenConfig, out io.Writer) e
 		return fmt.Errorf("open tenant db: %w", err)
 	}
 	defer db.Close()
-	var existing int64
-	cc, err := pgx.Connect(ctx, cfg.dsn)
-	if err != nil {
-		return err
-	}
-	err = cc.QueryRow(ctx, `SELECT count(*) FROM `+quoteIdent(defaultSchema)+`.metric_points`).Scan(&existing)
-	cc.Close(ctx)
-	if err != nil {
-		return fmt.Errorf("count existing points: %w", err)
-	}
-	if existing > 0 {
-		return fmt.Errorf("tenant already holds %d points; use --create-db to recreate the bench database", existing)
-	}
-
 	start := time.Now()
 	session, err := db.BeginAppleHealthXMLImport(storage.ImportOptions{
 		SourceName:         "apple-health-bench-import",
@@ -372,14 +410,32 @@ func loadCorpus(ctx context.Context, cfg config, gen GenConfig, out io.Writer) e
 	}
 	pr, pw := io.Pipe()
 	go func() { pw.CloseWithError(streamXML(gen, pw, cfg.failAfterRecords)) }()
-	var parsed int64
+	// The first staging error is retained: the parser flushes its final partial
+	// batch after EOF and then returns nil, so closing the pipe cannot report it.
+	var stageErr error
+	batch := 0
 	parseErr := applehealth.ParseXMLWithOptions(pr, applehealth.EmitOptions{Points: func(pts []storage.MetricPoint) {
-		parsed += int64(len(pts))
-		if err := session.AddPoints(pts); err != nil {
+		if stageErr != nil {
+			return
+		}
+		batch++
+		var err error
+		if cfg.stageHook != nil {
+			err = cfg.stageHook(batch)
+		}
+		if err == nil {
+			err = session.AddPoints(pts)
+		}
+		if err != nil {
+			stageErr = err
 			pr.CloseWithError(err)
 		}
 	}})
 	pr.Close()
+	if stageErr != nil {
+		session.Abort(stageErr)
+		return fmt.Errorf("stage points (batch %d): %w", batch, stageErr)
+	}
 	if parseErr != nil {
 		session.Abort(parseErr)
 		return fmt.Errorf("import stream: %w", parseErr)

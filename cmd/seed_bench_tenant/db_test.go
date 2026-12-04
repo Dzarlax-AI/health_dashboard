@@ -7,10 +7,14 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
+	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -35,23 +39,69 @@ func newBenchName(t *testing.T) string {
 	return fmt.Sprintf("health_bench_t%08x", rand.Uint32())
 }
 
-func dsnFor(t *testing.T, admin, db string) string {
-	d, err := withDatabase(admin, db)
-	if err != nil {
-		t.Fatal(err)
+func dsnFor(t testing.TB, admin, db string) string {
+	if t != nil {
+		t.Helper()
 	}
-	return d
+	u, err := url.Parse(admin)
+	if err != nil {
+		panic(err)
+	}
+	u.Path = "/" + db
+	return u.String()
 }
 
-func dropAtEnd(t *testing.T, admin, name string) {
+// reserve creates an empty, unmarked database with an EXCLUSIVE CREATE
+// DATABASE and only then registers its teardown, so a name collision can never
+// make a test delete a database it did not create.
+func reserve(t *testing.T, admin, name string) {
+	t.Helper()
+	if err := createExclusive(admin, name); err != nil {
+		t.Fatalf("could not exclusively create %s (left untouched): %v", name, err)
+	}
+	t.Cleanup(func() { dropOwned(admin, name) })
+}
+
+func createExclusive(admin, name string) error {
+	ctx := context.Background()
+	a, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		return err
+	}
+	defer a.Close(ctx)
+	_, err = a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name))
+	return err
+}
+
+// ownCLIDatabase registers teardown for a database the CLI is about to create.
+// The name must not exist yet; the teardown additionally requires the bench
+// marker, so a pre-existing foreign database is never dropped.
+func ownCLIDatabase(t *testing.T, admin, name string) {
+	t.Helper()
+	if exists(t, admin, name) {
+		t.Fatalf("database %s already exists; refusing to adopt it", name)
+	}
 	t.Cleanup(func() {
-		c, err := pgx.Connect(context.Background(), admin)
+		c, err := pgx.Connect(context.Background(), dsnFor(nil, admin, name))
 		if err != nil {
 			return
 		}
-		defer c.Close(context.Background())
-		c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
+		var m *string
+		c.QueryRow(context.Background(), `SELECT to_regclass('public.`+markerTable+`')::text`).Scan(&m)
+		c.Close(context.Background())
+		if m != nil {
+			dropOwned(admin, name)
+		}
 	})
+}
+
+func dropOwned(admin, name string) {
+	c, err := pgx.Connect(context.Background(), admin)
+	if err != nil {
+		return
+	}
+	defer c.Close(context.Background())
+	c.Exec(context.Background(), "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
 }
 
 func exists(t *testing.T, admin, name string) bool {
@@ -75,7 +125,7 @@ func smallCfg(admin, name string, out *bytes.Buffer) config {
 func TestEndToEndSmallWindow(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	dropAtEnd(t, admin, name)
+	ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	cfg := smallCfg(admin, name, &out)
 	if err := run(cfg); err != nil {
@@ -161,6 +211,14 @@ func TestEndToEndSmallWindow(t *testing.T) {
 	if err := db.BackfillScores(true); err != nil {
 		t.Fatalf("backfill scores: %v", err)
 	}
+	var scored, versioned int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FILTER (WHERE readiness BETWEEN 0 AND 100), count(*) FILTER (WHERE score_version = $1)
+		FROM `+defaultSchema+`.daily_scores WHERE date >= '2026-10-08'`, storage.ScoreVersion).Scan(&scored, &versioned); err != nil {
+		t.Fatal(err)
+	}
+	if scored < 10 || versioned < 10 {
+		t.Fatalf("readiness/score_version missing after BackfillScores: scored=%d versioned=%d", scored, versioned)
+	}
 	srows, err := conn.Query(ctx, `SELECT date, sleep_total, steps FROM `+defaultSchema+`.daily_scores WHERE date >= '2026-10-08' ORDER BY date`)
 	if err != nil {
 		t.Fatal(err)
@@ -192,18 +250,9 @@ func TestEndToEndSmallWindow(t *testing.T) {
 func TestRefusesUnmarkedDatabase(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	dropAtEnd(t, admin, name)
+	reserve(t, admin, name)
 	ctx := context.Background()
-	a, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer a.Close(ctx)
-	if _, err := a.Exec(ctx, "CREATE DATABASE "+quoteIdent(name)); err != nil {
-		t.Fatal(err)
-	}
-	target := dsnFor(t, admin, name)
-	c, err := pgx.Connect(ctx, target)
+	c, err := pgx.Connect(ctx, dsnFor(t, admin, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,17 +280,34 @@ func TestRefusesUnmarkedDatabase(t *testing.T) {
 	}
 }
 
+// A test must never adopt (and later delete) a database it did not create.
+func TestReserveRefusesExistingName(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	reserve(t, admin, name)
+	ctx := context.Background()
+	c, _ := pgx.Connect(ctx, dsnFor(t, admin, name))
+	defer c.Close(ctx)
+	c.Exec(ctx, `CREATE TABLE public.sentinel(v int); INSERT INTO public.sentinel VALUES (7)`)
+	if err := createExclusive(admin, name); err == nil {
+		t.Fatal("exclusive create accepted an existing database name")
+	}
+	var v int
+	if err := c.QueryRow(ctx, `SELECT v FROM public.sentinel`).Scan(&v); err != nil || v != 7 {
+		t.Fatalf("pre-existing database damaged: %v %v", v, err)
+	}
+}
+
 func TestRefusesForeignSchemaAndNonBenchName(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	dropAtEnd(t, admin, name)
+	ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	if err := run(smallCfg(admin, name, &out)); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	target := dsnFor(t, admin, name)
-	c, _ := pgx.Connect(ctx, target)
+	c, _ := pgx.Connect(ctx, dsnFor(t, admin, name))
 	defer c.Close(ctx)
 	if _, err := c.Exec(ctx, `CREATE SCHEMA health_production_copy; CREATE TABLE health_production_copy.t(v int)`); err != nil {
 		t.Fatal(err)
@@ -261,12 +327,23 @@ func TestRefusesForeignSchemaAndNonBenchName(t *testing.T) {
 	if err := c.QueryRow(ctx, `SELECT count(*) FROM health_production_copy.t`).Scan(&n); err != nil {
 		t.Fatalf("foreign schema damaged: %v", err)
 	}
-	// An occupied marked tenant is rejected without --create-db.
 	c.Exec(ctx, `DROP SCHEMA health_production_copy CASCADE`)
+
+	// A provisioned (even if emptied) fixture is refused without --create-db,
+	// before any registry/schema DDL runs, and its state is untouched.
+	var before, after string
+	q := `SELECT (SELECT count(*) FROM health_registry.users)||'/'||(SELECT count(*) FROM health_bench.metric_points)||'/'||(SELECT count(*) FROM health_bench.import_runs)`
+	c.QueryRow(ctx, q).Scan(&before)
+	c.Exec(ctx, `TRUNCATE health_bench.metric_points CASCADE`) // zero points but stale derived state remains
+	c.QueryRow(ctx, q).Scan(&before)
 	cfg := smallCfg(admin, name, &out)
 	cfg.createDB = false
-	if err := run(cfg); err == nil || !strings.Contains(err.Error(), "already holds") {
-		t.Fatalf("want occupied-tenant refusal, got %v", err)
+	if err := run(cfg); err == nil || !strings.Contains(err.Error(), "already provisioned") {
+		t.Fatalf("want already-provisioned refusal, got %v", err)
+	}
+	c.QueryRow(ctx, q).Scan(&after)
+	if before != after {
+		t.Fatalf("refused run changed state: %s -> %s", before, after)
 	}
 	// Non-bench database names never reach the database.
 	cfg = smallCfg(admin, "health", &out)
@@ -278,7 +355,7 @@ func TestRefusesForeignSchemaAndNonBenchName(t *testing.T) {
 func TestMidLoadFailureLeavesNoHalfState(t *testing.T) {
 	admin := adminDSN(t)
 	name := newBenchName(t)
-	dropAtEnd(t, admin, name)
+	ownCLIDatabase(t, admin, name)
 	var out bytes.Buffer
 	cfg := smallCfg(admin, name, &out)
 	cfg.failAfterRecords = 5000
@@ -288,11 +365,180 @@ func TestMidLoadFailureLeavesNoHalfState(t *testing.T) {
 	if exists(t, admin, name) {
 		t.Fatal("failed load left a half-loaded bench database behind")
 	}
-	// A rerun against the same name succeeds from scratch.
 	cfg.failAfterRecords = 0
-	deadline := time.Now().Add(5 * time.Minute)
-	_ = deadline
 	if err := run(cfg); err != nil {
 		t.Fatalf("rerun: %v", err)
+	}
+}
+
+// A staging failure in the FINAL batch (flushed by the parser after EOF, where
+// closing the pipe cannot signal it) must still fail the run and publish nothing.
+func TestFinalBatchStagingFailureFailsRun(t *testing.T) {
+	admin := adminDSN(t)
+	g := testGen(t, 30, "2026-11-01", DensityProd, 4)
+	batches := 0
+	parsePointsBatches(t, g, func() { batches++ })
+	if batches < 2 {
+		t.Fatalf("batches=%d", batches)
+	}
+	name := newBenchName(t)
+	ownCLIDatabase(t, admin, name)
+	var out bytes.Buffer
+	cfg := smallCfg(admin, name, &out)
+	cfg.stageHook = func(b int) error {
+		if b == batches {
+			return fmt.Errorf("injected failure in final batch %d", b)
+		}
+		return nil
+	}
+	err := run(cfg)
+	if err == nil || !strings.Contains(err.Error(), "final batch") {
+		t.Fatalf("want final-batch failure, got %v", err)
+	}
+	if strings.Contains(out.String(), "import committed") {
+		t.Fatalf("run reported a commit after a failed batch:\n%s", out.String())
+	}
+	if exists(t, admin, name) {
+		t.Fatal("database survived the failed run")
+	}
+}
+
+// Two overlapping runs for one target: one wins, the other is refused by the
+// lifecycle lock and must not disturb the winner's database.
+func TestConcurrentRunsAreSerialized(t *testing.T) {
+	admin := adminDSN(t)
+	name := newBenchName(t)
+	ownCLIDatabase(t, admin, name)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var out bytes.Buffer
+			errs[i] = run(smallCfg(admin, name, &out))
+		}()
+	}
+	wg.Wait()
+	var ok, locked int
+	for _, e := range errs {
+		switch {
+		case e == nil:
+			ok++
+		case strings.Contains(e.Error(), "holds the lock"):
+			locked++
+		default:
+			t.Fatalf("unexpected error: %v", e)
+		}
+	}
+	if ok != 1 || locked != 1 {
+		t.Fatalf("ok=%d locked=%d errs=%v", ok, locked, errs)
+	}
+	ctx := context.Background()
+	c, err := pgx.Connect(ctx, dsnFor(t, admin, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	var n int
+	if err := c.QueryRow(ctx, `SELECT count(*) FROM health_bench.metric_points`).Scan(&n); err != nil || n == 0 {
+		t.Fatalf("winner's data missing: n=%d err=%v", n, err)
+	}
+}
+
+// startCluster launches a second throwaway PostgreSQL server.
+func startCluster(t *testing.T) string {
+	t.Helper()
+	initdb, err := exec.LookPath("initdb")
+	if err != nil {
+		t.Skip("initdb not on PATH")
+	}
+	pgctl, _ := exec.LookPath("pg_ctl")
+	dir, err := os.MkdirTemp("", "pgb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "LC_ALL=en_US.UTF-8")
+	cmd := exec.Command(initdb, "-D", filepath.Join(dir, "pg"), "-U", "postgres", "--auth=trust")
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("initdb failed: %v %s", err, out)
+	}
+	port := 56000 + rand.IntN(2000)
+	cmd = exec.Command(pgctl, "-D", filepath.Join(dir, "pg"), "-o", "-p "+strconv.Itoa(port)+" -k "+dir+" -c listen_addresses=127.0.0.1", "-l", filepath.Join(dir, "log"), "-w", "start")
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("pg_ctl start failed: %v %s", err, out)
+	}
+	t.Cleanup(func() {
+		c := exec.Command(pgctl, "-D", filepath.Join(dir, "pg"), "-m", "fast", "stop")
+		c.Env = env
+		c.Run()
+		os.RemoveAll(dir)
+	})
+	return "postgres://postgres@127.0.0.1:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
+}
+
+// --dsn on one cluster with a valid marker must never authorize dropping a
+// same-named unmarked database on the cluster named by --admin-dsn.
+func TestRefusesDifferentClusters(t *testing.T) {
+	adminA := adminDSN(t)
+	adminB := startCluster(t)
+	name := newBenchName(t)
+	var out bytes.Buffer
+	ownCLIDatabase(t, adminA, name)
+	if err := run(smallCfg(adminA, name, &out)); err != nil { // marked fixture on cluster A
+		t.Fatal(err)
+	}
+	reserve(t, adminB, name) // unmarked same-named database on cluster B
+	ctx := context.Background()
+	cb, err := pgx.Connect(ctx, dsnFor(t, adminB, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cb.Close(ctx)
+	cb.Exec(ctx, `CREATE TABLE public.sentinel(v int); INSERT INTO public.sentinel VALUES (99)`)
+
+	// Same host/port mismatch is refused up front.
+	cfg := smallCfg(adminA, name, &out)
+	cfg.adminDSN = adminB
+	if err := run(cfg); err == nil || !strings.Contains(err.Error(), "same server") {
+		t.Fatalf("want same-server refusal, got %v", err)
+	}
+	// Even with equal host:port aliases (127.0.0.1 vs localhost style) the
+	// server identity check must catch a different cluster: simulate by
+	// bypassing the host check and calling the verifier directly.
+	cl, _ := newCluster(dsnFor(t, adminA, name), "")
+	cl.admin, _ = pgx.ParseConfig(dsnFor(t, adminB, "postgres"))
+	ac, err := pgx.ConnectConfig(ctx, cl.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ac.Close(ctx)
+	if err := verifyTarget(ctx, cl, ac, false); err == nil || !strings.Contains(err.Error(), "different PostgreSQL clusters") {
+		t.Fatalf("want cluster-identity refusal, got %v", err)
+	}
+	var v int
+	if err := cb.QueryRow(ctx, `SELECT v FROM public.sentinel`).Scan(&v); err != nil || v != 99 {
+		t.Fatalf("sentinel on the other cluster damaged: %v %v", v, err)
+	}
+}
+
+func TestAdminConfigPreservesCredentialsAndTLS(t *testing.T) {
+	cl, err := newCluster("host=db.example port=6432 user='a b' password='p\\'q r' dbname=health_bench sslmode=require", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.admin.Database != "postgres" || cl.target.Database != "health_bench" {
+		t.Fatalf("databases: admin=%q target=%q", cl.admin.Database, cl.target.Database)
+	}
+	if cl.admin.User != "a b" || cl.admin.Password != "p'q r" || cl.admin.Host != "db.example" || cl.admin.Port != 6432 {
+		t.Fatalf("credentials/routing lost: %+v", cl.admin.Config.Host)
+	}
+	if cl.admin.TLSConfig == nil {
+		t.Fatal("TLS settings lost in the maintenance config")
+	}
+	if _, err := newCluster("host=a port=1 user=u dbname=health_bench", "host=b port=1 user=u dbname=postgres"); err == nil {
+		t.Fatal("admin-dsn on another host accepted")
 	}
 }

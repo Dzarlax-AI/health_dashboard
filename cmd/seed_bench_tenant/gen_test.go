@@ -370,3 +370,16 @@ func TestBenchDatabaseNameRules(t *testing.T) {
 		}
 	}
 }
+
+// parsePointsBatches counts the parser's Points callbacks (including the final
+// partial flush after EOF).
+func parsePointsBatches(t testing.TB, g GenConfig, each func()) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(g.WriteXML(pw)) }()
+	err := applehealth.ParseXMLWithOptions(pr, applehealth.EmitOptions{Points: func([]storage.MetricPoint) { each() }})
+	pr.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -15,12 +15,18 @@ go run ./cmd/seed_bench_tenant --dry-run --xml-out /tmp/export.xml
 ## Safety
 
 - The target database name must match `^health_bench(_[a-z0-9]+)?$`.
+- The maintenance connection is a copy of the parsed `--dsn` config (TLS, routing,
+  credentials preserved) with database `postgres`; an explicit `--admin-dsn` must
+  name the same host and port, and server identity (`pg_control_system()`) and the
+  database oid are re-proven before anything destructive.
+- One advisory lock on the maintenance database is held for the whole run
+  (verification, drop/create, load, cleanup); an overlapping run is refused.
 - `--create-db` drops the database only if it already carries the
   `bench_fixture_marker` table written by this tool, then recreates it and writes
-  the marker (`--admin-dsn` defaults to the `--dsn` host with database `postgres`).
-- Before any write, under an advisory lock, the tool refuses a database without
-  the marker or containing any schema other than `public`, `health_registry` and
-  `health_bench`. Without `--create-db` the tenant must be empty.
+  the marker. Failure cleanup drops only the instance (oid) this run created.
+- Before any write the tool refuses a database without the marker, containing any
+  schema other than `public`, `health_registry` and `health_bench`, or (without
+  `--create-db`) already provisioned. Refusals run no DDL.
 - Registry objects, the tenant schema and the login are created only inside that
   database through the production paths (registry, `MigrateSchemaContractContext`).
   Generated credentials are never printed.
