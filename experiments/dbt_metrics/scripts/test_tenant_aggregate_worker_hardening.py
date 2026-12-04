@@ -130,8 +130,8 @@ def kill_leftover(pid):
 class FakeTree:
     """Stands in for OwnedTree when only build()'s decisions are under test."""
 
-    def __init__(self, returncode=1, drains=True, stop=True):
-        self.code, self.drains, self.stop_result = returncode, drains, stop
+    def __init__(self, returncode=1, drains=True, stop=True, finish=None):
+        self.code, self.drains, self.stop_result, self.finish_error = returncode, drains, stop, finish
         self.finished = False
 
     def __call__(self, proc, preexisting=frozenset()):
@@ -155,8 +155,10 @@ class FakeTree:
             raise self.stop_result
         return self.stop_result
 
-    def finish(self):
-        self.finished = True
+    def finish(self, keep_leader=False):
+        self.finished, self.kept_leader = True, keep_leader
+        if self.finish_error is not None:
+            raise self.finish_error
 
 
 def wait_until(check, timeout=60):
@@ -167,7 +169,94 @@ def wait_until(check, timeout=60):
         time.sleep(0.1)
 
 
-class DebounceTest(unittest.TestCase):
+class SilentProxy:
+    """TCP proxy to PostgreSQL that forwards the handshake, then swallows every
+    server reply from the first simple query on: the peer acknowledges at the TCP
+    level and never answers, which no libpq timeout bounds."""
+
+    def __init__(self, host, port):
+        import socket
+
+        self.target = (host, port)
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.sockets = [self.listener]
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        import socket
+
+        while True:
+            try:
+                client, _ = self.listener.accept()
+            except OSError:
+                return
+            server = socket.create_connection(self.target)
+            self.sockets += [client, server]
+            frozen = threading.Event()
+            threading.Thread(target=self.upstream, args=(client, server, frozen), daemon=True).start()
+            threading.Thread(target=self.downstream, args=(server, client, frozen), daemon=True).start()
+
+    @staticmethod
+    def upstream(client, server, frozen):
+        buffer, startup = b"", True
+        while True:
+            try:
+                data = client.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            buffer += data
+            while True:  # walk message boundaries to spot the first 'Q'
+                if startup:
+                    if len(buffer) < 8:
+                        break
+                    size = int.from_bytes(buffer[:4], "big")
+                    code = int.from_bytes(buffer[4:8], "big")
+                    if len(buffer) < size:
+                        break
+                    buffer, startup = buffer[size:], code == 80877103  # SSLRequest: startup follows
+                else:
+                    if len(buffer) < 5:
+                        break
+                    size = int.from_bytes(buffer[1:5], "big") + 1
+                    if len(buffer) < size:
+                        break
+                    if buffer[:1] == b"Q":
+                        frozen.set()
+                    buffer = buffer[size:]
+            with contextlib.suppress(OSError):
+                server.sendall(data)
+
+    @staticmethod
+    def downstream(server, client, frozen):
+        while True:
+            try:
+                data = server.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            if not frozen.is_set():
+                with contextlib.suppress(OSError):
+                    client.sendall(data)
+
+    def close(self):
+        for sock in self.sockets:
+            with contextlib.suppress(OSError):
+                sock.close()
+
+
+class TestCase(unittest.TestCase):
+    """Every case starts and ends without an unverified run left by another."""
+
+    def setUp(self):
+        worker.unverified = None
+        self.addCleanup(setattr, worker, "unverified", None)
+
+
+class DebounceTest(TestCase):
     def poll(self, debounce, marks, step=10.0):
         """Poll every `step` seconds; return the times at which a run would start."""
         runs, now = [], 0.0
@@ -271,7 +360,7 @@ class DebounceTest(unittest.TestCase):
             self.assertIsNone(worker.steady_dirty_mark(cur))
 
 
-class OnceTest(unittest.TestCase):
+class OnceTest(TestCase):
     """Drive once() with its collaborators replaced."""
 
     def run_once(self, debounce, decisions, publish, clock):
@@ -313,7 +402,7 @@ class OnceTest(unittest.TestCase):
             self.assertEqual(replay.run(None, {}, "s", 1), "decision_retry")
 
 
-class MainTest(unittest.TestCase):
+class MainTest(TestCase):
     def run_main(self, error):
         def fake_once(*args, **kwargs):
             worker.STOP.set()  # a SIGTERM arrived while the build was being stopped
@@ -344,7 +433,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main(worker.WorkerError("build_interrupted")), (0, ""))
 
 
-class BuildCleanupTest(unittest.TestCase):
+class BuildCleanupTest(TestCase):
     CONFIG = {"user": "health_t_" + "0" * 32, "password": "p"}
 
     def build(self, **patches):
@@ -370,6 +459,7 @@ class BuildCleanupTest(unittest.TestCase):
             self.assertEqual(worker.shutdown_graces(), (8.0, 4.0, 50.0))
 
     def run_build(self, tree, remaining):
+        worker.unverified = None  # each call stands alone unless a case says otherwise
         with mock.patch.object(worker.subprocess, "Popen"), mock.patch.object(
             worker, "OwnedTree", tree
         ), mock.patch.object(worker, "reap_backends", return_value=remaining) as reap:
@@ -437,6 +527,100 @@ sys.exit(3)  # the leader fails and exits while its child lives on
             with self.assertRaises(ProcessLookupError):
                 os.kill(child, 0)
 
+
+    def test_unverified_run_blocks_the_next_build_until_verified_gone(self):
+        tree = FakeTree(stop=False)
+        self.assertEqual(self.run_build(tree, 0)[0], worker.SURVIVED)
+        self.assertTrue(tree.kept_leader)  # its group id stays pinned for the retry
+        self.assertIs(worker.unverified[0], tree)
+        first_tag = worker.unverified[2]
+        # Next daemon poll: still alive, so dbt must not start; the old tag is reaped again.
+        with mock.patch.object(worker.subprocess, "Popen") as popen, mock.patch.object(
+            worker, "reap_backends", return_value=0
+        ) as reap, self.assertRaises(worker.WorkerError) as raised:
+            self.build()
+        self.assertEqual(str(raised.exception), worker.SURVIVED)
+        popen.assert_not_called()
+        self.assertEqual(reap.call_args.args[1], first_tag)
+        # Once the old run is verified gone, the next build starts and the old leader is reaped.
+        tree.stop_result = True
+        with mock.patch.object(worker.subprocess, "Popen") as popen, mock.patch.object(
+            worker, "OwnedTree", FakeTree(stop=True)
+        ), mock.patch.object(worker, "reap_backends", return_value=0), self.assertRaises(worker.WorkerError):
+            self.build()  # the new FakeTree then fails as dbt_build
+        popen.assert_called_once()
+        self.assertFalse(tree.kept_leader)
+        self.assertIsNone(worker.unverified)
+
+    def test_unverified_run_stops_a_poll_before_capture(self):
+        worker.unverified = (FakeTree(stop=False), self.CONFIG, worker.RUN_APPLICATION + "old")
+        conn = mock.MagicMock()
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=conn), mock.patch.object(
+            worker, "authorize"
+        ), mock.patch.object(worker, "capture") as capture, mock.patch.object(
+            worker, "reap_backends", return_value=0
+        ), mock.patch.object(worker, "write_status_by", return_value=True), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(worker.WorkerError) as raised:
+                worker.once("s", "t", self.CONFIG, 1, mock.Mock())
+        self.assertEqual(str(raised.exception), worker.SURVIVED)
+        capture.assert_not_called()
+
+    def test_finalization_failure_is_unverified_cleanup(self):
+        self.assertEqual(self.run_build(FakeTree(stop=True, finish=OSError()), 0)[0], worker.SURVIVED)
+        self.assertEqual(self.run_build(FakeTree(stop=False, finish=OSError()), 0)[0], worker.SURVIVED)
+
+    def test_a_scan_proves_an_empty_tree_only_if_no_process_was_created_meanwhile(self):
+        tree = worker.OwnedTree(mock.Mock(pid=4242))
+        tree.linux = True
+        zombie_only = {5000: ("Z", os.getpid(), 4242)}  # a scan that missed a fork-and-exit
+        with mock.patch.object(worker, "proc_table", return_value=zombie_only), mock.patch.object(
+            worker, "last_pid", side_effect=iter(range(100, 10000))
+        ), mock.patch.object(worker.os, "waitpid") as waitpid:
+            self.assertTrue(tree.live())  # never a quiet scan: not certified
+        waitpid.assert_not_called()
+        with mock.patch.object(worker, "proc_table", return_value=zombie_only), mock.patch.object(
+            worker, "last_pid", return_value=100
+        ), mock.patch.object(worker.os, "waitpid") as waitpid:
+            self.assertFalse(tree.live())
+        waitpid.assert_called_once_with(5000, os.WNOHANG)
+        table = mock.Mock(return_value=zombie_only)
+        with mock.patch.object(worker, "proc_table", table), mock.patch.object(
+            worker, "last_pid", return_value=None
+        ), mock.patch.object(worker.os, "waitpid"):
+            self.assertFalse(tree.live())
+        self.assertEqual(table.call_count, 2)  # without the counter: two empty scans
+
+    @needs_subreaper
+    def test_linux_descendant_adopted_during_sigkill_is_killed(self):
+        # The escaped grandchild's parent ignores SIGINT and SIGTERM, so it is alive
+        # (and the grandchild not yet a direct child) when SIGKILL is first sent.
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp, "escaped.pid")
+            parent = Path(temp, "parent.py")
+            parent.write_text(f"""import os, signal, subprocess, sys, time
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+subprocess.Popen([sys.executable, "-c", "import os,signal,time;os.setsid();"
+    "signal.signal(signal.SIGINT,signal.SIG_IGN);signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+    "open({str(marker)!r},'w').write(str(os.getpid()));time.sleep(300)"])
+time.sleep(300)
+""")
+            fake_dbt(temp, f"""import os, subprocess, sys, time
+subprocess.Popen([sys.executable, {str(parent)!r}])
+while not os.path.exists({str(marker)!r}):
+    time.sleep(0.05)
+sys.exit(3)
+""")
+            env = {"PATH": f"{temp}:{os.environ['PATH']}", "HEALTH_DBT_SIGINT_GRACE_SECONDS": "0.5",
+                   "HEALTH_DBT_SIGTERM_GRACE_SECONDS": "0.5", "HEALTH_DBT_PARSE_CACHE_DIR": ""}
+            with mock.patch.dict(os.environ, env), mock.patch.object(worker, "reap_backends", return_value=0):
+                with self.assertRaises(worker.WorkerError) as raised:
+                    worker.build(self.CONFIG, "s", [], str(uuid.uuid4()))
+            escaped = int(marker.read_text())
+            if not gone(escaped):
+                kill_leftover(escaped)
+                self.fail("adopted descendant survived SIGKILL")
+            self.assertEqual(str(raised.exception), "dbt_build")
 
     def test_exit_zero_with_valid_receipt_and_lingering_child_fails(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -515,10 +699,10 @@ sys.exit(3)
         self.assertEqual(proc.returncode, 0)
 
 
-class ShutdownTest(unittest.TestCase):
+class ShutdownTest(TestCase):
     """SIGTERM while signalling fails: through main(), once() and build()."""
 
-    def test_signalling_failure_during_shutdown_exits_nonzero(self):
+    def run_shutdown(self, failures):
         with tempfile.TemporaryDirectory() as temp:
             marker = Path(temp, "dbt.pid")
             fake_dbt(temp, f"""import os, time
@@ -547,8 +731,9 @@ time.sleep(300)
                 mock.patch.object(worker, "authorize"),
                 mock.patch.object(worker, "steady_dirty_mark", return_value=None),
                 mock.patch.object(worker, "capture", return_value=(1, "epoch", ["2026-01-01"])),
-                mock.patch.object(worker.OwnedTree, "stop", side_effect=OSError("EPERM")),
                 mock.patch.object(worker, "reap_backends", return_value=0),
+                mock.patch.object(worker, "write_status_by", return_value=True),
+                *failures,
                 contextlib.redirect_stdout(out),
             )
             try:
@@ -564,17 +749,32 @@ time.sleep(300)
                 signal.signal(signal.SIGINT, saved[1])
                 for pid in leader:
                     kill_leftover(pid)
-            self.assertEqual(code, 1)
-            lines = [json.loads(line) for line in out.getvalue().splitlines()]
-            self.assertEqual(lines[0], {"event": worker.SURVIVED, "processes_drained": False,
-                                        "backends_left": 0, "signalling_error": "OSError"})
-            self.assertEqual(lines[-1]["status"], worker.SURVIVED)
+            return code, [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_signalling_failure_during_shutdown_exits_nonzero(self):
+        code, lines = self.run_shutdown((mock.patch.object(worker.OwnedTree, "stop", side_effect=OSError("EPERM")),))
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], {"event": worker.SURVIVED, "processes_drained": False,
+                                    "backends_left": 0, "signalling_error": "OSError"})
+        self.assertEqual(lines[-1]["status"], worker.SURVIVED)
+
+    def test_signalling_and_finalization_failures_during_shutdown_exit_nonzero(self):
+        # The process scan fails in stop() and again in finalization: still SURVIVED,
+        # with both errors in the diagnostic, and exit 1.
+        failures = [mock.patch.object(worker.OwnedTree, "live", side_effect=OSError("scan"))]
+        if not LINUX_TREE:  # finalization scans only on Linux: make finish itself fail
+            failures.append(mock.patch.object(worker.OwnedTree, "finish", side_effect=OSError("scan")))
+        code, lines = self.run_shutdown(tuple(failures))
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], {"event": worker.SURVIVED, "processes_drained": False, "backends_left": 0,
+                                    "signalling_error": "OSError", "finalization_error": "OSError"})
+        self.assertEqual(lines[-1]["status"], worker.SURVIVED)
 
     def test_diagnostic_precedes_a_bounded_status_write(self):
         conn, order = mock.MagicMock(), []
         conn.closed = False
         cur = conn.cursor.return_value.__enter__.return_value
-        cur.execute.side_effect = lambda sql, *a: order.append(("sql", sql, a))
+        cur.execute.side_effect = lambda sql, *a: order.append(("control", sql))
         error = worker.WorkerError(worker.SURVIVED)
         error.deadline, error.detail = time.monotonic() + 1.0, {"backends_left": None}
         out = io.StringIO()
@@ -585,32 +785,37 @@ time.sleep(300)
             return len(text)
 
         out.write = write
+        status = mock.Mock(side_effect=lambda *a: order.append(("status", a)) or True)
         with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=conn), mock.patch.object(
             worker, "authorize"
         ), mock.patch.object(worker, "steady_dirty_mark", return_value=None), mock.patch.object(
             worker, "capture", return_value=(1, "epoch", ["2026-01-01"])
-        ), mock.patch.object(worker, "build", side_effect=error), contextlib.redirect_stdout(out):
+        ), mock.patch.object(worker, "build", side_effect=error), mock.patch.object(
+            worker, "write_status_by", status
+        ), contextlib.redirect_stdout(out):
             with self.assertRaises(worker.WorkerError):
-                worker.once("s", "t", {}, 1, mock.Mock())
-        logs = [i for i, item in enumerate(order) if item[0] == "log"]
-        timeout = next(i for i, item in enumerate(order) if item[0] == "sql" and "statement_timeout" in item[1])
-        self.assertEqual(order[logs[0]][1], {"event": worker.SURVIVED, "backends_left": None})
-        self.assertLess(logs[0], timeout)
-        milliseconds = int(order[timeout][2][0][0].removesuffix("ms"))
-        self.assertTrue(200 <= milliseconds <= 1000, milliseconds)
-        self.assertIn("last_status", order[timeout + 1][1])
-        # Past the deadline the write is skipped, the diagnostic is not.
-        order.clear()
-        error.deadline = time.monotonic() - 1
-        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=conn), mock.patch.object(
-            worker, "authorize"
-        ), mock.patch.object(worker, "steady_dirty_mark", return_value=None), mock.patch.object(
-            worker, "capture", return_value=(1, "epoch", ["2026-01-01"])
-        ), mock.patch.object(worker, "build", side_effect=error), contextlib.redirect_stdout(out):
-            with self.assertRaises(worker.WorkerError):
-                worker.once("s", "t", {}, 1, mock.Mock())
-        self.assertFalse(any(item[0] == "sql" and "last_status" in item[1] for item in order))
-        self.assertTrue(any(item[0] == "log" for item in order))
+                worker.once("s", "t", {"user": "u"}, 1, mock.Mock())
+        self.assertEqual([item[0] for item in order if item[0] != "control"], ["log", "status"])
+        self.assertEqual(next(x[1] for x in order if x[0] == "log"),
+                         {"event": worker.SURVIVED, "backends_left": None})
+        # Through the bounded writer with the cleanup deadline, never the control connection.
+        self.assertEqual(status.call_args.args, ({"user": "u"}, "s", error.deadline, worker.SURVIVED))
+        self.assertFalse(any(x[0] == "control" and "last_status" in x[1] for x in order))
+
+    def test_status_writer_gives_up_at_once_without_time(self):
+        started = time.monotonic()
+        self.assertFalse(worker.write_status_by({}, "s", time.monotonic() + 1, worker.SURVIVED))
+        self.assertLess(time.monotonic() - started, 0.1)
+
+    def test_bounded_abandons_a_call_at_the_deadline(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        started = time.monotonic()
+        self.assertEqual(worker.bounded(time.monotonic() + 0.3, release.wait), (False, None))
+        self.assertLess(time.monotonic() - started, 0.6)
+        self.assertEqual(worker.bounded(time.monotonic() + 1, lambda: 7), (True, 7))
+        with self.assertRaises(KeyError):
+            worker.bounded(time.monotonic() + 1, {}.__getitem__, "x")
 
     def test_cleanup_respects_one_deadline(self):
         # A stuck tree and an unreachable database still finish within the budget.
@@ -632,8 +837,9 @@ time.sleep(300)
 
 
 @needs_pg
-class DatabaseTest(unittest.TestCase):
+class DatabaseTest(TestCase):
     def setUp(self):
+        super().setUp()
         self.tenant, self.other = Tenant(), Tenant()
         self.addCleanup(self.tenant.drop)
         self.addCleanup(self.other.drop)
@@ -786,6 +992,48 @@ json.dump({{"results": results}}, open(val("--target-path") + "/run_results.json
         self.assertIn("statement timeout", done.stdout + done.stderr)
         self.assertLess(time.monotonic() - started, 50)
         self.assertEqual(self.tenant.count(worker.RUN_APPLICATION), 0)
+
+    def silent(self):
+        proxy = SilentProxy(self.tenant.config["host"], self.tenant.config["port"])
+        self.addCleanup(proxy.close)
+        return dict(self.tenant.config, host="127.0.0.1", port=proxy.port)
+
+    def test_reaper_is_abandoned_at_its_deadline_by_a_silent_peer(self):
+        config = self.silent()
+        started = time.monotonic()
+        self.assertIsNone(worker.reap_backends(config, worker.RUN_APPLICATION + "x", time.monotonic() + 4))
+        self.assertLess(time.monotonic() - started, 4.5)
+
+    def test_status_write_is_abandoned_at_its_deadline_by_a_silent_peer(self):
+        config = self.silent()
+        started = time.monotonic()
+        self.assertFalse(worker.write_status_by(config, "probe_schema", time.monotonic() + 3, worker.SURVIVED))
+        self.assertLess(time.monotonic() - started, 3.5)
+
+    def test_status_writer_reaches_a_real_database(self):
+        schema = "hdbt_status_" + uuid.uuid4().hex[:12]
+        with psycopg2.connect(**admin_config()) as conn, conn.cursor() as cur:
+            cur.execute(f"create schema {schema} authorization {self.tenant.user}")
+        conn.close()
+        self.addCleanup(self.drop_schema, schema)
+        conn = self.tenant.connect("setup")
+        with conn, conn.cursor() as cur:
+            cur.execute(f"create table {schema}.hdbt_state(singleton bool, shadow_enabled bool, "
+                        "heartbeat_at timestamptz, last_status text)")
+            cur.execute(f"insert into {schema}.hdbt_state values(true,true,null,'idle')")
+        conn.close()
+        self.assertTrue(worker.write_status_by(self.tenant.config, schema, time.monotonic() + 5, worker.SURVIVED))
+        conn = self.tenant.connect("check")
+        with conn, conn.cursor() as cur:
+            cur.execute(f"select last_status from {schema}.hdbt_state")
+            self.assertEqual(cur.fetchone()[0], worker.SURVIVED)
+        conn.close()
+
+    def drop_schema(self, schema):
+        conn = psycopg2.connect(**admin_config())
+        with conn, conn.cursor() as cur:
+            cur.execute(f"drop schema if exists {schema} cascade")
+        conn.close()
 
     def test_reaper_reports_unknown_when_database_is_unreachable(self):
         self.assertIsNone(worker.reap_backends(dict(self.tenant.config, port=1), "x", time.monotonic() + 3))
