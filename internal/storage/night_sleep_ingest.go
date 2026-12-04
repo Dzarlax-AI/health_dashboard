@@ -51,7 +51,9 @@ func (s *DB) InsertAcceptedPoints(recordID int64, points []MetricPoint, coverage
 	return accepted, err
 }
 
-// InsertAcceptedPointsWithDates returns all cache dates affected by the committed batch.
+// InsertAcceptedPointsWithDates returns the accepted points as written (a
+// repeated observation carries its stored rendering) and all cache dates
+// affected by the committed batch.
 func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint, coverage []NightSleepCoverageCommitment) ([]MetricPoint, []string, error) {
 	ordinary := make([]MetricPoint, 0, len(points))
 	var nightPoints []MetricPoint
@@ -63,8 +65,11 @@ func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 		}
 	}
 	if len(nightPoints) == 0 {
-		dates, err := s.insertPointsWithCacheDates(recordID, points)
-		return points, dates, err
+		written, dates, err := s.insertPointsWithCacheDates(recordID, points)
+		if err != nil {
+			return nil, nil, err
+		}
+		return written, dates, nil
 	}
 
 	loc := s.reportTZLocation()
@@ -85,6 +90,9 @@ func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 	// lock order as ordinary ingestion and XML promotion.
 	cacheState, err := lockCacheMaintenanceRow(ctx, tx)
 	if err != nil {
+		return nil, nil, err
+	}
+	if ordinary, err = canonicalizeEquivalentPointDates(ctx, tx, recordID, ordinary); err != nil {
 		return nil, nil, err
 	}
 	var received time.Time

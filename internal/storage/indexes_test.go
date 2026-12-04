@@ -51,8 +51,13 @@ func TestPendingIndexMigrationsSkipsExistingIndexes(t *testing.T) {
 
 func TestDeploymentIndexDefinition(t *testing.T) {
 	indexes := deploymentIndexMigrations()
-	if len(indexes) != 1 {
-		t.Fatalf("deployment indexes = %d, want 1", len(indexes))
+	if len(indexes) != 2 {
+		t.Fatalf("deployment indexes = %d, want 2", len(indexes))
+	}
+	if instant := indexes[1]; instant.name != metricPointInstantIndex ||
+		!strings.Contains(instant.ddl, "ON metric_points (metric_name, ") || strings.Contains(instant.ddl, "::timestamp") {
+		// A text::timestamp(tz) cast is only STABLE and cannot be indexed.
+		t.Fatalf("instant deployment index = %q: %s", instant.name, instant.ddl)
 	}
 	index := indexes[0]
 	if index.name != "idx_health_records_completed_processed_at" {
