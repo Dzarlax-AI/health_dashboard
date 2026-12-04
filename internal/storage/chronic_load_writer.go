@@ -55,6 +55,7 @@ import (
 //	    semantics unchanged; the v2 stamp covers all writer rows
 //	    written under the same writer pass.
 const chronicLoadFormulaVersion = 2
+
 // Feature version 3: z45 uses a prior-only baseline window (chip_feature_windows_v1).
 const chronicLoadFeatureVersion = 3
 
@@ -209,6 +210,10 @@ func (s *DB) BackfillChronicLoadSnapshots(from, to string) (int, error) {
 	return s.backfillChronicLoadSnapshots(from, to, epochs)
 }
 
+// chronicLoadBatchWrites selects the batched range writer. Tests switch it off
+// to run the per-date path as the oracle for output parity.
+var chronicLoadBatchWrites = true
+
 func (s *DB) backfillChronicLoadSnapshots(from, to string, epochs *sourceEpochRunCache) (int, error) {
 	fromT, err := time.Parse(isoDate, from)
 	if err != nil {
@@ -257,6 +262,40 @@ func (s *DB) backfillChronicLoadSnapshots(from, to string, epochs *sourceEpochRu
 		return 0, err
 	}
 
+	// Fast path: bounded SQL round-trips per chunk of dates, each chunk atomic.
+	// Any anomaly (SQL error, unexpected row counts, validation failure, failed
+	// receipt capture) rolls that chunk back and replays it and the remaining
+	// dates through the per-date path below, which owns the historical
+	// partial-write and first-error semantics. Committed chunks are kept.
+	if !chronicLoadBatchWrites {
+		return s.backfillChronicLoadPerDate(fromT, toT, epochs, cfg, recoveryByDate, recoveryLookup, acute,
+			priorChronic, priorAcuteDensity, archByDate)
+	}
+	written, resume, fatal := s.backfillChronicLoadRange(fromT, toT, epochs, cfg, recoveryByDate, recoveryLookup, acute,
+		priorChronic, priorAcuteDensity, archByDate)
+	if fatal != nil {
+		return written, fatal
+	}
+	if resume.After(toT) {
+		return written, nil
+	}
+	n, err := s.backfillChronicLoadPerDate(resume, toT, epochs, cfg, recoveryByDate, recoveryLookup, acute,
+		priorChronic, priorAcuteDensity, archByDate)
+	return written + n, err
+}
+
+// backfillChronicLoadPerDate is the original one-date-at-a-time writer. It is
+// the fallback for the batched range path and the oracle for its tests.
+func (s *DB) backfillChronicLoadPerDate(
+	fromT, toT time.Time,
+	epochs *sourceEpochRunCache,
+	cfg health.ChronicLoadConfig,
+	recoveryByDate map[string]recoveryRolling3dRow,
+	recoveryLookup DailyValueLookup,
+	acute map[string]int,
+	priorChronic, priorAcuteDensity map[string]int,
+	archByDate map[string]SleepArchitectureFeatureFields,
+) (int, error) {
 	written := 0
 	var firstErr error
 	for d := fromT; !d.After(toT); d = d.AddDate(0, 0, 1) {
@@ -303,11 +342,7 @@ func (s *DB) writeChronicLoadRow(
 	}
 
 	if !warmupMet {
-		cov := mustMarshal(map[string]any{
-			"paired_count":      pairedCount,
-			"warmup_min_paired": health.ChronicLoadWarmupMinPaired,
-			"reason_detail":     "eligible Recovery rolling_3d count below warmup threshold within current source_epoch",
-		})
+		cov := chronicLoadWarmupCoverage(pairedCount)
 		labels, err := s.chipTargets(ctx, chipTargetWindow{date: date, subScore: SubScoreChronicLoad, paired: pairedCount, breach: cfg.MinBreachDays, density: cfg.MinAcuteDensity}, TargetKindChronicLabel, TargetKindChronicAcuteDensity)
 		if err != nil {
 			return err
@@ -353,60 +388,8 @@ func (s *DB) writeChronicLoadRow(
 	// acute counts — they are tracked separately so the per-target
 	// observability gate below can decide whether a negative label is
 	// honest or whether the unobserved days could have flipped it.
-	type dayCell struct {
-		Date             string   `json:"date"`
-		Recovery         *float64 `json:"recovery_3d,omitempty"`
-		BaselineM        *float64 `json:"baseline_mean,omitempty"`
-		BaselineSD       *float64 `json:"baseline_sd,omitempty"`
-		Z                *float64 `json:"z,omitempty"`
-		Breach           bool     `json:"breach"`
-		RecoveryObserved bool     `json:"recovery_observed"`
-		AcuteOR          int      `json:"acute_or"`
-		AcuteObserved    bool     `json:"acute_observed"`
-	}
-	cells := make([]dayCell, 0, health.ChronicLoadForwardWindowDays)
-	var breachCount, acuteCount int
-	var observedRecoveryDays, observedAcuteDays int
-
-	for i := 1; i <= health.ChronicLoadForwardWindowDays; i++ {
-		c := t.AddDate(0, 0, i)
-		ds := c.Format(isoDate)
-		cell := dayCell{Date: ds}
-
-		// Acute density contribution. A row in acuteOrByDate means
-		// Acute Risk eligibly evaluated that day (LoadAcuteOrEventRows
-		// filters to eligible=TRUE), so its presence is enough to
-		// count the day as "observed" regardless of the 0/1 label.
-		if v, ok := acuteOrByDate[ds]; ok {
-			cell.AcuteOR = v
-			cell.AcuteObserved = true
-			observedAcuteDays++
-			if v == 1 {
-				acuteCount++
-			}
-		}
-
-		// Deterioration check.
-		row, hasRow := recoveryByDate[ds]
-		if !hasRow || !row.Eligible || row.Value == nil {
-			cells = append(cells, cell)
-			continue
-		}
-		cell.RecoveryObserved = true
-		observedRecoveryDays++
-		cell.Recovery = ptrFloat(*row.Value)
-		mean, sd, _ := windowStatsBefore(c, health.ChronicLoadBaselineWindowDays, epochStart, recoveryLookup)
-		cell.BaselineM = mean
-		cell.BaselineSD = sd
-		if z := zScoreOrNil(*row.Value, mean, sd); z != nil {
-			cell.Z = z
-			if *z < health.ChronicLoadDeteriorationZThreshold {
-				cell.Breach = true
-				breachCount++
-			}
-		}
-		cells = append(cells, cell)
-	}
+	fw := chronicLoadForwardWindow(t, epochStart, recoveryByDate, recoveryLookup, acuteOrByDate)
+	cells := fw.cells
 
 	// Per-target observability gate. The rule is bidirectional: a
 	// label is honest only when the missing days could not flip it.
@@ -425,31 +408,12 @@ func (s *DB) writeChronicLoadRow(
 	// gate noticing. Codex review on PR #97 caught the near-threshold
 	// corruption; the fix replaces the old constant requirement with
 	// the bidirectional max-possible check.
-	missingRecoveryDays := health.ChronicLoadForwardWindowDays - observedRecoveryDays
-	missingAcuteDays := health.ChronicLoadForwardWindowDays - observedAcuteDays
-	maxPossibleBreaches := breachCount + missingRecoveryDays
-	maxPossibleAcuteEvents := acuteCount + missingAcuteDays
-
 	labels, err := s.chipTargets(ctx, chipTargetWindow{date: date, subScore: SubScoreChronicLoad, paired: pairedCount, breach: cfg.MinBreachDays, density: cfg.MinAcuteDensity, days: cells}, TargetKindChronicLabel, TargetKindChronicAcuteDensity)
 	if err != nil {
 		return err
 	}
 
-	cov := mustMarshal(map[string]any{
-		"forward_window_days":       health.ChronicLoadForwardWindowDays,
-		"breach_count":              breachCount,
-		"breach_threshold":          cfg.MinBreachDays,
-		"breach_z_threshold":        health.ChronicLoadDeteriorationZThreshold,
-		"observed_recovery_days":    observedRecoveryDays,
-		"missing_recovery_days":     missingRecoveryDays,
-		"max_possible_breaches":     maxPossibleBreaches,
-		"acute_or_count":            acuteCount,
-		"acute_density_threshold":   cfg.MinAcuteDensity,
-		"observed_acute_days":       observedAcuteDays,
-		"missing_acute_days":        missingAcuteDays,
-		"max_possible_acute_events": maxPossibleAcuteEvents,
-		"per_day":                   cells,
-	})
+	cov := chronicLoadCoverage(fw, cfg)
 
 	for _, tk := range []string{TargetKindChronicLabel, TargetKindChronicAcuteDensity} {
 		if err := s.saveChipTarget(date, SubScoreChronicLoad, tk, epoch, chronicLoadFormulaVersion, labels[tk], cov); err != nil {

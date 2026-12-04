@@ -41,6 +41,20 @@ const decisionCaptureProbeSQL = `select (current_setting('transaction_read_only'
 // every result in a bulk score query. Older or read-only handles keep the
 // original solver. A failed receipt insert cannot abort a caller's transaction.
 func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool) (T, error)) (T, error) {
+	return withDecisionJournalMode(ctx, s, false, read)
+}
+
+// withStrictDecisionJournal is withDecisionJournal for a statement covering
+// many decisions. Unjournaled evaluation is accepted only when capture is
+// confirmed off (or bypassed for a profile graph). A failed flag probe, savepoint
+// or journaled attempt is returned as an error rather than silently dropping the
+// receipts of every decision in the statement; the caller falls back to
+// per-decision writes, which keep best-effort capture at their own granularity.
+func withStrictDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool) (T, error)) (T, error) {
+	return withDecisionJournalMode(ctx, s, true, read)
+}
+
+func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, read func(*DB, bool) (T, error)) (T, error) {
 	if s.profileGraphSchema != "" {
 		return read(s, false)
 	}
@@ -57,6 +71,9 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 			if err := unit.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
 				if ctx.Err() != nil {
 					return result, ctx.Err()
+				}
+				if strict {
+					return result, err
 				}
 				return read(s, false)
 			}
@@ -103,6 +120,9 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
+	}
+	if strict && err != nil {
+		return result, err
 	}
 	if err != nil && enabled {
 		log.Print("dbt decision capture failed; using ordinary calculation")
