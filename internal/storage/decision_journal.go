@@ -32,6 +32,11 @@ const decisionPublishedReadPredicate = `exists (
       and (q.metric,q.decision_key,q.input_hash)=(r.metric,r.decision_key,r.input_hash)
 )`
 
+const decisionCaptureProbeSQL = `select (current_setting('transaction_read_only')='off'
+            and to_regclass(format('%I.hdbt_decision_inputs',current_schema()))=to_regclass('hdbt_decision_inputs')
+            and to_regclass(format('%I.settings',current_schema()))=to_regclass('settings')
+            and exists(select from settings where key=$1 and value='true')) is true`
+
 // Only an enabled writer pays for JSON packaging. One flag lookup covers
 // every result in a bulk score query. Older or read-only handles keep the
 // original solver. A failed receipt insert cannot abort a caller's transaction.
@@ -41,22 +46,57 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 	}
 	var result T
 	var enabled bool
-	attempt := func(db *DB) error {
-		err := db.pool.QueryRow(ctx, `select (current_setting('transaction_read_only')='off'
-            and to_regclass(format('%I.hdbt_decision_inputs',current_schema()))=to_regclass('hdbt_decision_inputs')
-            and to_regclass(format('%I.settings',current_schema()))=to_regclass('settings')
-            and exists(select from settings where key=$1 and value='true')) is true`, SettingDecisionCapture).Scan(&enabled)
-		if err != nil || !enabled {
-			return err
+	var unit *cacheTransaction
+	if u, ok := s.pool.(*cacheTransaction); ok {
+		unit = u
+		// After the first probe in this transaction succeeded, the referenced
+		// relations are known to exist, so a disabled writer re-checks the flag
+		// directly on the unit without opening a savepoint. The re-check keeps a
+		// flag written earlier in the same transaction visible.
+		if unit.decisionCapture.Load() == decisionCaptureDisabled {
+			if err := unit.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+				if ctx.Err() != nil {
+					return result, ctx.Err()
+				}
+				return read(s, false)
+			}
+			if !enabled {
+				return read(s, false)
+			}
+			unit.decisionCapture.Store(decisionCaptureEnabled)
 		}
+	}
+	attempt := func(db *DB, known bool) error {
+		if !known {
+			err := db.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled)
+			if err != nil {
+				return err
+			}
+			if unit != nil {
+				state := decisionCaptureDisabled
+				if enabled {
+					state = decisionCaptureEnabled
+				}
+				unit.decisionCapture.Store(state)
+			}
+		} else {
+			enabled = true
+		}
+		if !enabled {
+			return nil
+		}
+		var err error
 		result, err = read(db, true)
 		return err
 	}
 	var err error
-	if unit, ok := s.pool.(*cacheTransaction); ok {
-		err = pgx.BeginFunc(ctx, unit, func(tx pgx.Tx) error { return attempt(&DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}) })
+	if unit != nil {
+		known := unit.decisionCapture.Load() == decisionCaptureEnabled
+		err = pgx.BeginFunc(ctx, unit, func(tx pgx.Tx) error {
+			return attempt(&DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}, known)
+		})
 	} else {
-		err = attempt(s)
+		err = attempt(s, false)
 	}
 	if err == nil && enabled {
 		return result, nil

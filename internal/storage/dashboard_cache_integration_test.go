@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +112,56 @@ func TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot(t *testing.T) {
 	}
 	if card := cards["resting_heart_rate"]; card.Value != 55 || card.Prev != 55 {
 		t.Fatalf("resting_heart_rate = %#v, want prior cached value for slow metric", card)
+	}
+}
+
+func TestDashboardLastUpdatedUsesNewestReceiptViaPrimaryKey(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	got, err := db.dashboardLastUpdated(ctx)
+	if err != nil || got != "" {
+		t.Fatalf("empty table = (%q, %v), want empty string", got, err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO health_records (processing_status) VALUES ('complete')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var want string
+	if err := db.pool.QueryRow(ctx, `SELECT MAX(received_at) FROM health_records`).Scan(&want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = db.dashboardLastUpdated(ctx); err != nil || got != want {
+		t.Fatalf("last updated = (%q, %v), want MAX(received_at) %q", got, err, want)
+	}
+
+	// Index-capability check on the production statement: with seqscan
+	// disabled, the bounded newest-receipts subquery must be servable from the
+	// primary key. It does not assert the planner's normal choice.
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN `+dashboardLastUpdatedSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	if !strings.Contains(plan.String(), "health_records_pkey") || strings.Contains(plan.String(), "Seq Scan") {
+		t.Fatalf("dashboard receipt probe is not PK-backed:\n%s", plan.String())
 	}
 }

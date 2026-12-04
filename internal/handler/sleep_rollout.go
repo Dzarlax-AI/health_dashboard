@@ -15,7 +15,9 @@ import (
 
 // SleepRolloutHandler uses the server's API-key resolver. The resolver must
 // return an isolated, verified tenant pool and may not derive it from payload data.
-func SleepRolloutHandler(resolve func(*http.Request) (*storage.DB, bool)) http.HandlerFunc {
+// onAccepted, when set, is called after a batch commits so the rollout worker
+// can start immediately; it must not block.
+func SleepRolloutHandler(resolve func(*http.Request) (*storage.DB, bool), onAccepted ...func()) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		db, ok := resolve(r)
 		if !ok {
@@ -59,6 +61,13 @@ func SleepRolloutHandler(resolve func(*http.Request) (*storage.DB, bool)) http.H
 			log.Printf("sleep rollout: durable acceptance failed")
 			http.Error(w, "sleep packet could not be accepted", http.StatusServiceUnavailable)
 		default:
+			if status == "accepted" {
+				for _, notify := range onAccepted {
+					if notify != nil {
+						notify()
+					}
+				}
+			}
 			w.Header().Set("Content-Type", "application/json")
 			if status == "accepted" {
 				w.WriteHeader(http.StatusAccepted)

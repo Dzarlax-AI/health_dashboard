@@ -99,12 +99,13 @@ func NewWithSchema(ctx context.Context, connString, schema string) (*DB, error) 
 	if err != nil {
 		return nil, fmt.Errorf("parse pg config: %w", err)
 	}
-	// Pool budget per tenant — see "Pool budget" note below. With 2 tenants
-	// this caps us at 2 × 8 = 16 connections from this service even under
-	// peak (force backfill + busy ingest), leaving headroom for authentik
-	// and the rest of the stack on a shared 50-conn Postgres.
+	// Pool budget: production Postgres has max_connections=100, shared with
+	// authentik and other services. With 5 tenants × MaxConns=8 = 40 max
+	// connections from tenant pools, plus the registry and graph pools.
+	// MinConns=0 so idle tenants hold no backends; MaxConnIdleTime=5m
+	// releases burst connections promptly.
 	config.MaxConns = 8
-	config.MinConns = 2
+	config.MinConns = 0
 	config.MaxConnIdleTime = 5 * time.Minute
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	// Quote the schema identifier via pgx.Identifier rather than raw
@@ -146,7 +147,7 @@ func RestrictedTenantPoolConfig(baseDSN, user, password, schema string) (*pgxpoo
 	config.ConnConfig.RuntimeParams["search_path"] = schema
 	config.AfterConnect = nil
 	config.MaxConns = 8
-	config.MinConns = 2
+	config.MinConns = 0
 	config.MaxConnIdleTime = 5 * time.Minute
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	return config, nil
@@ -339,9 +340,10 @@ func New(ctx context.Context, connString string) (*DB, error) {
 	}
 	// Pool budget — see NewWithSchema for the rationale. Single-tenant
 	// gets a slightly larger budget (no second pool eating into the
-	// shared 50-conn Postgres ceiling).
+	// shared max_connections=100 Postgres ceiling). MinConns=0 so idle
+	// pools hold no backends.
 	config.MaxConns = 12
-	config.MinConns = 2
+	config.MinConns = 0
 	config.MaxConnIdleTime = 5 * time.Minute
 	// Disable automatic prepared statement caching — it causes lock contention
 	// when multiple goroutines prepare the same statement concurrently.

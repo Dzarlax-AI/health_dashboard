@@ -27,6 +27,10 @@ func (h *Handler) EnableSleepCandidateBatches(prepare bool) {
 	h.sleepCandidatePrepare = prepare
 }
 
+// SetSleepRolloutWake registers a non-blocking callback invoked after a sleep
+// candidate batch is durably accepted. Call it before serving requests.
+func (h *Handler) SetSleepRolloutWake(wake func()) { h.sleepRolloutWake = wake }
+
 // acceptSleepCandidateBatch handles the optional extension on eligible tenants.
 // handled is false when the request must take the ordinary legacy path.
 func (h *Handler) acceptSleepCandidateBatch(w http.ResponseWriter, r *http.Request, db *storage.DB, record storage.Record, body []byte) (int64, bool) {
@@ -97,6 +101,9 @@ func (h *Handler) acceptSleepCandidateBatch(w http.ResponseWriter, r *http.Reque
 		log.Print("health ingest: sleep candidate batch acceptance failed")
 		http.Error(w, "sleep candidate batch could not be accepted", http.StatusServiceUnavailable)
 	default:
+		if h.sleepRolloutWake != nil {
+			h.sleepRolloutWake()
+		}
 		w.Header().Set(sleepCandidatesAckHeader, batchID.String())
 		return id, true
 	}

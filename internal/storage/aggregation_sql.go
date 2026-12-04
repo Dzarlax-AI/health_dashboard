@@ -73,6 +73,26 @@ func aggregateSQLWith(name string, replacements map[string]string) string {
 	return q
 }
 
+// Change guards for the live hourly/daily upserts. They are appended in Go
+// rather than written into sql/aggregates/*.sql on purpose: AggregateContractChecksum
+// hashes those files, and the checksum feeds CacheMaintenanceIdentity, so editing
+// them would force a historical cache rebuild on every tenant for a change that
+// does not alter any stored value. A guarded DO UPDATE skips rows whose
+// updated columns are unchanged, so a repeated sync writes no dead tuples/WAL.
+// Each guard must list exactly the columns the statement's SET updates.
+const liveHourlyChangeGuard = ` WHERE (hourly_metrics.avg_val, hourly_metrics.min_val, hourly_metrics.max_val, hourly_metrics.sample_count)
+    IS DISTINCT FROM (EXCLUDED.avg_val, EXCLUDED.min_val, EXCLUDED.max_val, EXCLUDED.sample_count)`
+
+// liveDailyChangeGuard compares the retained (COALESCE-with-prior) values the
+// live_daily SET would store. computed_at is deliberately excluded: it is
+// always new, so including it would defeat the guard. Unchanged days keep
+// their previous computed_at, which no reader consumes.
+func liveDailyChangeGuard() string {
+	return ` WHERE EXISTS (SELECT 1 FROM (SELECT ` + dbtmetrics.DailyRetainedValuesSQL("excluded", "daily_scores", "false") + `) r
+    WHERE (daily_scores.hrv_avg, daily_scores.rhr_avg, daily_scores.sleep_total, daily_scores.sleep_deep, daily_scores.sleep_rem, daily_scores.sleep_core, daily_scores.sleep_awake, daily_scores.sleep_unspecified, daily_scores.steps, daily_scores.calories, daily_scores.exercise_min, daily_scores.spo2_avg, daily_scores.vo2_avg, daily_scores.resp_avg)
+    IS DISTINCT FROM (r.hrv_avg, r.rhr_avg, r.sleep_total, r.sleep_deep, r.sleep_rem, r.sleep_core, r.sleep_awake, r.sleep_unspecified, r.steps, r.calories, r.exercise_min, r.spo2_avg, r.vo2_avg, r.resp_avg))`
+}
+
 // AggregateContractVersion identifies the current aggregation policy and SQL
 // contract. It is for reports and comparisons; cache rows do not store it.
 const AggregateContractVersion = "8"
