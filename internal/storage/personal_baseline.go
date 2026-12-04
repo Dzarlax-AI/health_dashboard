@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"math"
+	"strconv"
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -18,10 +19,12 @@ import (
 type BaselineChannel string
 
 const (
-	// ChannelHRAwake — median hourly_metrics.heart_rate.avg_val for
-	// hour-of-day ∈ awake_window[d] over the rolling 30-day window.
-	// The §4.4 hourly z-series consumer reads this for sustained
-	// load detection.
+	// ChannelHRAwake — per-hour medians of 5-minute HR minima for the
+	// covered hours inside each prior day's own awake_window over the
+	// rolling 30-day window. This is the same estimator and the same
+	// window resolver (WakeTimeForDate + resolveAwakeBounds) as the
+	// §4.4 hour_hr series it is compared against, so sleep hours and
+	// postural spikes never enter the baseline.
 	ChannelHRAwake BaselineChannel = "hr_awake"
 
 	// ChannelHROvernight — median daily_scores.baseline_hr_overnight
@@ -167,13 +170,17 @@ func (s *DB) evaluatePersonalBaseline(ctx context.Context, date string, channel 
 	if err != nil {
 		return PersonalBaselineResult{}, false, err
 	}
-	// Window is [d - windowDays, d - 1] inclusive — per §4.1
-	// "rolling 30d ending BEFORE the day being scored" so the
-	// current day's data never leaks into its own baseline.
-	from := d.AddDate(0, 0, -windowDays).In(loc)
-	until := d.In(loc)
+	// Per §4.1 the baseline is the rolling window ending BEFORE the
+	// observation being scored, so the current day's (or night's) data
+	// never leaks into its own baseline. Staleness is measured from the
+	// local midnight that starts the anchor day for every channel.
+	from, until := channelBaselineWindow(channel, d, windowDays, loc)
+	asOf := d
 
-	source, fromKey, untilKey := baselineSampleSource(channel, from, until, loc)
+	source, sourceArgs, err := s.baselineSource(ctx, channel, from, until, loc)
+	if err != nil {
+		return PersonalBaselineResult{}, false, err
+	}
 	if source == "" {
 		return PersonalBaselineResult{State: CalibrationCold}, false, nil
 	}
@@ -208,7 +215,7 @@ func (s *DB) evaluatePersonalBaseline(ctx context.Context, date string, channel 
             (select coalesce(jsonb_agg(value order by value),'[]') from samples)`
 		scan = append(scan, &values)
 	}
-	err = s.pool.QueryRow(ctx, query+" from stats", fromKey, untilKey).Scan(scan...)
+	err = s.pool.QueryRow(ctx, query+" from stats", sourceArgs...).Scan(scan...)
 	if err != nil {
 		log.Printf("PersonalBaseline %s/%s: %v", date, channel, err)
 		return PersonalBaselineResult{}, false, err
@@ -225,7 +232,7 @@ func (s *DB) evaluatePersonalBaseline(ctx context.Context, date string, channel 
 	}
 	var ageNS *int64
 	if !newest.IsZero() {
-		ns := until.Sub(newest).Nanoseconds()
+		ns := asOf.Sub(newest).Nanoseconds()
 		ageNS = &ns
 	}
 	var result PersonalBaselineResult
@@ -284,12 +291,9 @@ func percentileSorted(sorted []float64, p float64) float64 {
 // timestamp (for the §4.1 14-day staleness check).
 //
 // Per-channel SQL:
-//   - hr_awake: hourly_metrics.avg_val for heart_rate where
-//     hour-of-day falls in the per-day awake window. We approximate
-//     by counting all rows in the window — the awake-window
-//     restriction is more precisely enforced by the §4.4 consumer
-//     when it computes hour-level z-scores; the baseline here is
-//     for spread estimation, not point comparison.
+//   - hr_awake: per-hour median of 5-minute HR minima for covered
+//     hours (≥ MinBucketsPerHour buckets) inside each day's awake
+//     window — the same estimator as the §4.4 hour_hr series.
 //   - hr_overnight: daily_scores.baseline_hr_overnight column (one
 //     row per date).
 //   - hrv / resp / temp: metric_points.qty filtered by metric_name
@@ -311,11 +315,14 @@ func (s *DB) fetchBaselineSamplesContext(
 	loc *time.Location,
 ) ([]float64, time.Time, error) {
 
-	sql, fromKey, untilKey := baselineSampleSource(channel, from, until, loc)
+	sql, args, err := s.baselineSource(ctx, channel, from, until, loc)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
 	if sql == "" {
 		return nil, time.Time{}, nil
 	}
-	rows, err := s.pool.Query(ctx, sql, fromKey, untilKey)
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -341,6 +348,114 @@ func (s *DB) fetchBaselineSamplesContext(
 	return values, newest, rows.Err()
 }
 
+// localClock returns the wall-clock instant `hour`:00 on the calendar day
+// `days` after the calendar day of d, in loc. Calendar arithmetic (not
+// fixed 24h/12h durations) keeps every boundary on the intended local wall
+// clock across DST transitions: a "noon" boundary on a 23h or 25h day is
+// still 12:00 local, and a "midnight" boundary is still the local day start.
+func localClock(d time.Time, days, hour int, loc *time.Location) time.Time {
+	d = d.In(loc)
+	return time.Date(d.Year(), d.Month(), d.Day()+days, hour, 0, 0, 0, loc)
+}
+
+// nightAnchorHour splits nights for overnight channels: a night belongs
+// to the day it ends on, and the observation window for day D is
+// [D−1 12:00, D 12:00) local. Without it the calendar day D carries the
+// tail of last night (00:00–09:00) plus the start of tonight
+// (23:00–24:00), which belongs to D+1.
+const nightAnchorHour = 12
+
+// channelTodayWindow is the [from, until) window of the observation that
+// a channel's baseline is compared against for anchor day d.
+func channelTodayWindow(channel BaselineChannel, d time.Time, loc *time.Location) (time.Time, time.Time) {
+	if channel == ChannelHRV {
+		return localClock(d, -1, nightAnchorHour, loc), localClock(d, 0, nightAnchorHour, loc)
+	}
+	return localClock(d, 0, 0, loc), localClock(d, 1, 0, loc)
+}
+
+// channelBaselineWindow is the rolling [from, until) baseline window for
+// anchor day d. It ends exactly where channelTodayWindow starts, so the
+// observation never leaks into its own baseline and both windows share
+// the same night/day split.
+func channelBaselineWindow(channel BaselineChannel, d time.Time, windowDays int, loc *time.Location) (time.Time, time.Time) {
+	if windowDays <= 0 {
+		windowDays = 30
+	}
+	if channel == ChannelHRV {
+		return localClock(d, -1-windowDays, nightAnchorHour, loc), localClock(d, -1, nightAnchorHour, loc)
+	}
+	return localClock(d, -windowDays, 0, loc), localClock(d, 0, 0, loc)
+}
+
+// baselineSource resolves the per-channel sample SQL and its arguments.
+// hr_awake needs each day's awake window, which comes from the same
+// WakeTimeForDate resolver as the hour_hr series it is compared against.
+func (s *DB) baselineSource(ctx context.Context, channel BaselineChannel, from, until time.Time, loc *time.Location) (string, []any, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	if channel != ChannelHRAwake {
+		sql, fromKey, untilKey := baselineSampleSource(channel, from, until, loc)
+		if sql == "" {
+			return "", nil, nil
+		}
+		return sql, []any{fromKey, untilKey}, nil
+	}
+	const dateLayout = "2006-01-02 15:04:05 -0700"
+	var starts, ends []string
+	for day := localClock(from, 0, 0, loc); day.Before(until); day = localClock(day, 1, 0, loc) {
+		wakeHour, onsetHour, _, _, err := s.WakeTimeForDateContext(ctx, day.Format(time.DateOnly), loc)
+		if err != nil {
+			return "", nil, err
+		}
+		start, end := resolveAwakeBounds(day, wakeHour, onsetHour, loc)
+		if !end.After(start) {
+			continue
+		}
+		starts = append(starts, start.In(loc).Format(dateLayout))
+		ends = append(ends, end.In(loc).Format(dateLayout))
+	}
+	return hrAwakeBaselineSQL, []any{starts, ends}, nil
+}
+
+// hrAwakeBaselineSQL mirrors HourlyHRSeriesForAwakeWindow's per-hour
+// estimator: 5-minute minima, their median per hour, and the
+// MinBucketsPerHour coverage rule that decides whether an hour is scored.
+// Each sample's clock is its raw point date so staleness keeps using
+// point timestamps.
+var hrAwakeBaselineSQL = `
+	WITH windows AS (
+	    SELECT lo, hi FROM unnest($1::text[], $2::text[]) AS w(lo, hi)
+	), ts_samples AS (
+	    SELECT p.date::timestamptz AS ts, p.qty, p.date AS clock
+	      FROM metric_points p
+	     WHERE p.metric_name = 'heart_rate'
+	       AND p.quality = 'ok'
+	       AND p.date >= (SELECT min(lo) FROM windows)
+	       AND p.date <  (SELECT max(hi) FROM windows)
+	       AND EXISTS (SELECT FROM windows w WHERE p.date >= w.lo AND p.date < w.hi)
+	       AND pg_input_is_valid(p.date, 'timestamp with time zone')
+	), five_min AS (
+	    SELECT date_trunc('hour', ts) AS hour_bucket,
+	           date_trunc('hour', ts)
+	               + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
+	           MIN(qty) AS bucket_min,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM ts_samples
+	     GROUP BY 1, 2
+	)
+	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS value,
+	       MAX(clock COLLATE "C") AS clock
+	  FROM five_min
+	 GROUP BY hour_bucket
+	HAVING COUNT(*) >= ` + strconv.Itoa(MinBucketsPerHour)
+
+// baselineSampleSource returns the point-range SQL for the channels whose
+// samples are selected by one [from, until) range. Boundaries are local
+// wall-clock instants built with calendar arithmetic (see localClock);
+// each key carries its own UTC offset, so a window spanning a DST change
+// starts and ends on the intended local day boundaries.
 func baselineSampleSource(channel BaselineChannel, from, until time.Time, loc *time.Location) (string, string, string) {
 	const dateLayout = "2006-01-02 15:04:05 -0700"
 	fromStr := from.In(loc).Format(dateLayout)
@@ -349,15 +464,6 @@ func baselineSampleSource(channel BaselineChannel, from, until time.Time, loc *t
 	untilDay := until.In(loc).Format("2006-01-02")
 
 	switch channel {
-	case ChannelHRAwake:
-		// hourly_metrics.hour is TEXT "YYYY-MM-DD HH:00" — same
-		// string range comparison works.
-		return `
-			SELECT avg_val, hour
-			  FROM hourly_metrics
-			 WHERE metric_name = 'heart_rate'
-			   AND hour >= $1
-			   AND hour <  $2`, fromStr[:13], untilStr[:13]
 	case ChannelHROvernight:
 		return `
 			SELECT baseline_hr_overnight, date
@@ -370,8 +476,9 @@ func baselineSampleSource(channel BaselineChannel, from, until time.Time, loc *t
 		// reports HRV during Breathe sessions / post-exercise /
 		// nocturnal, and the nocturnal subset is the cleanest
 		// baseline. Heuristic: samples whose hour-of-day falls
-		// between 23:00 and 09:00. Whole-night median for users
-		// without standardised Breathe routine.
+		// between 23:00 and 09:00. Callers pass noon-to-noon windows
+		// (channelTodayWindow / channelBaselineWindow), so each night
+		// is counted once, on the day it ends.
 		return `
 			SELECT qty, date
 			  FROM metric_points

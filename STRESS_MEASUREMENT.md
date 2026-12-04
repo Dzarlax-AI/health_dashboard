@@ -183,10 +183,14 @@ the baselines and validate them.
 For each user, compute daily:
 
 ```text
-baseline_hr_awake[d]     = median of hourly_metrics.heart_rate.avg_val
-                           for hour-of-day ∈ awake_window[d]
+baseline_hr_awake[d]     = median of hour_hr[h] (§4.4: median of 5-min
+                           HR minima in hour h, covered hours only —
+                           ≥3 of 12 five-minute buckets)
+                           for h ∈ awake_window[k] of each day k
                            over days [d−30, d−1]
-                           (use median not mean — robust to outlier days)
+                           (same estimator and same WakeTimeForDate
+                           window as the hour_hr series it is compared
+                           with; sleep hours never enter the baseline)
 sd_hr_awake[d]           = max(MAD-based SD of the above, SD_FLOOR_HR)
 
 # SD_FLOOR_HR = 3.0 bpm.
@@ -215,8 +219,14 @@ baseline_hr_overnight[d] = median HR over the LAST 3 HOURS of the
                            This is what daily_scores.rhr_avg should be
                            but currently isn't (§0 blocker 1).
 
-baseline_hrv[d]          = median heart_rate_variability over [d−30, d−1]
-                           filtered to overnight samples only.
+baseline_hrv[d]          = median heart_rate_variability over the 30
+                           nights ending d−30 .. d−1, i.e. local
+                           [d−31 12:00, d−1 12:00), filtered to
+                           overnight samples (23:00–09:00) only.
+                           today_overnight_hrv uses the night ending
+                           on d: [d−1 12:00, d 12:00). Boundaries are
+                           local wall clock (calendar arithmetic), so
+                           23h/25h DST days keep noon/midnight edges.
                            Caveat: with ~5 events/day, ~5 nocturnal
                            samples per 30 days, baseline is thin.
 
@@ -232,7 +242,7 @@ population norms — they are noise (different RHR ranges for athletes
 vs sedentary, different HRV ranges by age/sex/genetics).
 
 **Storage**: baselines are NOT persisted, recomputed on demand from
-`metric_points` and `hourly_metrics`. Same convention as
+`metric_points` and `daily_scores` (overnight RHR). Same convention as
 `ENERGY_BANK.md` § 1 ("Baseline is never persisted — recomputed from
 metric_points overnight RHR samples on every recompute pass").
 

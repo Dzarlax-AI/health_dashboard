@@ -20,7 +20,10 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // AuxiliaryCacheVersion covers historical cache calculations not included in
 // AggregateContractChecksum or ScoreVersion. Bump it when their semantics
 // change.
-const AuxiliaryCacheVersion = 1
+//
+// 2: hr_awake baseline from awake-window 5-minute-minimum medians and the
+// noon-to-noon night HRV window (daily_scores.sustained_hr_load/stress_flags).
+const AuxiliaryCacheVersion = 2
 
 const cacheMaintenanceJournalVersion = 1
 

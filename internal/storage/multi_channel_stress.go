@@ -9,13 +9,14 @@ import (
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 )
 
-// todayChannelMedian returns the median of `channel`'s samples taken
-// on `date` (one 24h window in `loc`). Reuses fetchBaselineSamples so
-// the per-channel SQL shapes (hourly_metrics.heart_rate.avg_val for
-// hr_awake, daily_scores.baseline_hr_overnight for hr_overnight,
-// metric_points.qty + overnight-hour filter for hrv, etc.) stay in one
-// place and can't drift between the baseline window read and the
-// "today" read.
+// todayChannelMedian returns the median of `channel`'s samples for the
+// observation window of `date` (channelTodayWindow: the local calendar
+// day, or for HRV the night ending on `date`, noon D−1 .. noon D). Reuses
+// fetchBaselineSamples so the per-channel SQL shapes (per-hour 5-minute
+// minima for hr_awake, daily_scores.baseline_hr_overnight for
+// hr_overnight, metric_points.qty + overnight-hour filter for hrv, etc.)
+// stay in one place and can't drift between the baseline window read and
+// the "today" read.
 //
 // Returns ok=false when there are no samples on `date` or the DB call
 // errored — both treated as "no signal", caller skips the flag.
@@ -35,8 +36,7 @@ func (s *DB) todayChannelMedianContext(ctx context.Context, date string, channel
 	if err != nil {
 		return 0, false, err
 	}
-	from := d.In(loc)
-	until := d.AddDate(0, 0, 1).In(loc)
+	from, until := channelTodayWindow(channel, d, loc)
 	samples, _, err := s.fetchBaselineSamplesContext(ctx, channel, from, until, loc)
 	if err != nil {
 		return 0, false, err
