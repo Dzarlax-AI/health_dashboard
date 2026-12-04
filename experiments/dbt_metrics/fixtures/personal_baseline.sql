@@ -19,6 +19,9 @@ insert into baseline_fixture.selected_samples values
  ('fixture_one','resp','2001-03-04','2001-03-04 09:00+01',888,'suspect',9);
 create table baseline_fixture.raw_inputs as select * from baseline_fixture.selected_samples;
 delete from baseline_fixture.selected_samples where quality <> 'ok' or (channel='hrv' and observed_hour between 9 and 22);
+-- The Go reader sees hr_awake as three 5-minute buckets (hh:00, :05, :10);
+-- its newest observation is the :10 bucket, so the expected selection carries it.
+update baseline_fixture.selected_samples set observed_at = observed_at + interval '10 minutes' where channel='hr_awake';
 insert into baseline_fixture.captures
 select profile, row_number() over(partition by profile order by channel, day_no, win), channel,
        date '2001-03-01' + day_no, 'Europe/Belgrade', win
