@@ -8,6 +8,12 @@ The baseline phase of full recompute and of historical repair now writes `daily_
 
 A unit resolves wake times with the batched resolver (`WakeTimesForDatesContext`, already tested for per-date equality), then reads every window's median in one statement and updates all rows in one statement: five statements per chunk instead of about four per date. Each chunk is a savepoint inside the unit's transaction. A confirmed rollback replays the remaining dates through the per-date writer. An unknown commit outcome stops the run. The per-date writer stays in place for the live Today pass and single-date rebuilds. `TestBaselineRangeWriterMatchesPerDate` compares the whole `daily_scores` table row for row against the per-date path over a fixture with two DST changes.
 
+## Sustained HR load range writer (no formula change)
+
+`upsertSustainedHRLoadRangeContext(ctx, from, to, loc)` writes `daily_scores.sustained_hr_load` and `stress_flags` for a date range with a fixed number of statements per chunk (at most 1024 dates) instead of about 35 statements per date. Only the execution strategy changes. The coverage gate, awake-HR baseline, hourly series, dbt hourly-stress and stress-signal macros, `energy.z_threshold`, the gated/NULL rules, the `stress_signals` and `personal_baseline` decision receipts and `AggregateContractVersion` are unchanged.
+
+A chunk resolves wake windows with the batched resolver for the chunk and its 30-day lookback, counts coverage and builds the 5-minute buckets once per window, merges them per date, and evaluates the dbt macros over all dates in one statement each (HRV, temperature, respiratory and overnight-HR channels included). The load is written as shortest-decimal text cast `numeric -> real`, as the per-date literal is. Each chunk is a savepoint inside the unit's transaction; a confirmed rollback (receipts included) replays the remaining dates through the per-date writer, and an unknown commit outcome stops the run. `TestSustainedRangeWriterMatchesPerDate` compares `daily_scores` and every receipt (except `captured_at`) with the per-date path, with capture on and off, over a fixture with both DST changes.
+
 ## Aggregate contract 9
 
 `AggregateContractVersion` 8 was the shared-formula release (#295) and was not described separately here. Contract 9 changes two rollup rules.
