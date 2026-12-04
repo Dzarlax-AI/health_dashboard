@@ -841,6 +841,10 @@ jobs:
         run: python3 experiments/dbt_metrics/scripts/test_serving_archive.py
       - name: Verify worker parse cache safeguards
         run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_cache.py
+      # Pure checks only (debounce, shutdown categories): this job has no host PostgreSQL,
+      # dbt or psycopg2. The database-backed cases skip without HEALTH_WORKER_TEST_DSN.
+      - name: Verify worker timeouts, shutdown and debounce safeguards
+        run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_hardening.py
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .

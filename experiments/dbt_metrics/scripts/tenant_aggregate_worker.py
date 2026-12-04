@@ -166,8 +166,8 @@ class Debounce:
 
 def debounce_from_environment():
     pattern = r"[0-9]{1,3}(\.[0-9])?"
-    quiet = float(setting("HEALTH_DBT_DEBOUNCE_QUIET_SECONDS", "30", pattern))
-    cap = float(setting("HEALTH_DBT_DEBOUNCE_MAX_SECONDS", "90", pattern))
+    quiet = float(setting("HEALTH_DBT_DEBOUNCE_QUIET_SECONDS", "5", pattern))
+    cap = float(setting("HEALTH_DBT_DEBOUNCE_MAX_SECONDS", "30", pattern))
     return Debounce(quiet, cap)
 
 
@@ -602,8 +602,10 @@ def build(config, schema, dates, attempt, target="aggregates"):
                 stop_process(proc)
             if stopped or proc.returncode:
                 # A killed client does not stop a backend that is mid-query.
+                # Unknown (None) counts as a survivor. This replaces the in-flight
+                # failure category only; nothing is published on this path.
                 if reap_backends(config, application) != 0:
-                    print('{"status":"dbt_backend_survived"}', file=sys.stderr, flush=True)
+                    raise WorkerError("dbt_backend_survived")
         results = json.loads((path / "target/run_results.json").read_text())["results"]
         models = {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"}
         if target == "native_catalog":

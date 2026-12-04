@@ -65,27 +65,28 @@ class DebounceTest(unittest.TestCase):
         return runs
 
     def test_burst_inside_quiet_window_is_one_run(self):
-        debounce = worker.Debounce(30, 90)
-        # Five notifications over 20 s, then silence.
-        marks = [1, 2, 3, 4, 5] + [5] * 8
-        self.assertEqual(len(self.poll(debounce, marks, step=4.0)), 1)
+        debounce = worker.Debounce(5, 30)
+        # Five notifications 4 s apart (inside the 5 s window), then silence.
+        marks = [1, 2, 3, 4, 5, 5, 5]
+        self.assertEqual(self.poll(debounce, marks, step=4.0), [24.0])
 
     def test_steady_state_without_dirty_never_waits(self):
-        debounce = worker.Debounce(30, 90)
+        debounce = worker.Debounce(5, 30)
         self.assertEqual(self.poll(debounce, [None] * 5), [0.0, 10.0, 20.0, 30.0, 40.0])
 
     def test_first_run_after_idle_waits_quiet_window_only(self):
-        debounce = worker.Debounce(30, 90)
-        self.assertEqual(self.poll(debounce, [None, None, 7, 7, 7, 7, 7, 7]), [0.0, 10.0, 50.0])
+        debounce = worker.Debounce(5, 30)
+        runs = self.poll(debounce, [None, None, 7, 7, 7, 7, 7, 7, None], step=1.0)
+        self.assertEqual(runs, [0.0, 1.0, 7.0, 8.0])  # pending seen at 2 s, runs after 5 s quiet
 
     def test_continuous_stream_runs_at_the_cap(self):
-        debounce = worker.Debounce(30, 90)
-        runs = self.poll(debounce, list(range(1, 40)), step=10.0)
-        self.assertEqual(runs[0], 90.0)
-        self.assertTrue(all(b - a == 100.0 or b - a == 90.0 for a, b in zip(runs, runs[1:])), runs)
+        debounce = worker.Debounce(5, 30)
+        runs = self.poll(debounce, list(range(1, 100)), step=1.0)  # a new generation every second
+        self.assertEqual(runs[0], 30.0)
+        self.assertTrue(all(b - a == 31.0 for a, b in zip(runs, runs[1:])), runs)
 
     def test_disabled_and_cap_not_below_quiet(self):
-        self.assertEqual(self.poll(worker.Debounce(0, 90), [1, 2, 3]), [0.0, 10.0, 20.0])
+        self.assertEqual(self.poll(worker.Debounce(0, 30), [1, 2, 3]), [0.0, 10.0, 20.0])
         self.assertEqual(worker.Debounce(30, 5).cap, 30)
 
     def test_environment_validation(self):
@@ -96,6 +97,30 @@ class DebounceTest(unittest.TestCase):
             with self.assertRaises(worker.WorkerError):
                 worker.dbt_session_options("s", "a")
 
+    def test_defaults_match_the_freshness_target(self):
+        with mock.patch.dict(os.environ, clear=True):
+            debounce = worker.debounce_from_environment()
+        self.assertEqual((debounce.quiet, debounce.cap), (5.0, 30.0))
+
+    def test_surviving_backend_becomes_the_failure_category(self):
+        proc = mock.Mock(pid=1, returncode=1)
+        proc.poll.return_value = 1
+        for remaining in (2, None):
+            with self.subTest(remaining=remaining), mock.patch.object(
+                worker.subprocess, "Popen", return_value=proc
+            ), mock.patch.object(worker, "reap_backends", return_value=remaining), mock.patch.dict(
+                os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": ""}
+            ):
+                with self.assertRaises(worker.WorkerError) as raised:
+                    worker.build({"user": "u", "password": "p"}, "s", [], str(uuid.uuid4()))
+            self.assertEqual(str(raised.exception), "dbt_backend_survived")
+        with mock.patch.object(worker.subprocess, "Popen", return_value=proc), mock.patch.object(
+            worker, "reap_backends", return_value=0
+        ), mock.patch.dict(os.environ, {"HEALTH_DBT_PARSE_CACHE_DIR": ""}):
+            with self.assertRaises(worker.WorkerError) as raised:
+                worker.build({"user": "u", "password": "p"}, "s", [], str(uuid.uuid4()))
+        self.assertEqual(str(raised.exception), "dbt_build")
+
     @needs_pg
     def test_dirty_notifications_through_the_real_mark_query(self):
         with psycopg2.connect(**pg_config()) as conn, conn.cursor() as cur:
@@ -104,8 +129,8 @@ class DebounceTest(unittest.TestCase):
             cur.execute("create temp table hdbt_dirty(date text primary key, generation bigint)")
             cur.execute("create temp table hdbt_backfill(date text)")
             cur.execute("insert into hdbt_state values(true,true,true,%s,true)", (worker.FORMULA,))
-            debounce, runs, now = worker.Debounce(30, 90), 0, 0.0
-            for tick in range(12):  # a 2 minute stream, then quiet
+            debounce, runs, now = worker.Debounce(5, 30), 0, 0.0
+            for tick in range(20):  # four notifications 1 s apart, then quiet
                 if tick < 4:
                     cur.execute("insert into hdbt_dirty values(%s,%s) on conflict(date) do update"
                                 " set generation=excluded.generation", (f"2026-01-0{tick + 1}", tick + 1))
@@ -113,7 +138,7 @@ class DebounceTest(unittest.TestCase):
                 if debounce.ready(mark, now) and mark is not None:  # None: nothing to run
                     runs += 1
                     cur.execute("delete from hdbt_dirty")
-                now += 10.0
+                now += 1.0
             self.assertEqual(runs, 1)
             # Bootstrap (backfill pending) is never delayed.
             cur.execute("insert into hdbt_dirty values('2026-02-01',99); insert into hdbt_backfill values('x')")
