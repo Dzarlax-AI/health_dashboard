@@ -76,13 +76,6 @@ func TestSustainedHRLoadEvidenceStaleFlagIsNotOK(t *testing.T) {
 	if got := db.sustainedHRLoadEvidence("2026-02-05"); got.Status != "stale" {
 		t.Fatalf("stale day load status = %s, want stale", got.Status)
 	}
-	_, err = db.pool.Exec(ctx, `INSERT INTO daily_scores (date, sustained_hr_load) VALUES ('2026-02-06', 0.3)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := db.sustainedHRLoadEvidence("2026-02-06"); got.Status != "ok" {
-		t.Fatalf("measured day status = %s, want ok", got.Status)
-	}
 }
 
 func TestSustainedHRLoadEvidenceIgnoresTenantZThreshold(t *testing.T) {

@@ -162,10 +162,14 @@ func (s *DB) applyStressSignals(ctx context.Context, date string, loc *time.Loca
 		resp: availableStressShift(respZ, respOK), drop: availableStressShift(hrvDrop, hrvOK),
 		rhr: availableStressShift(rhrShift, rhrOK), dayHR: availableStressShift(dayHRShift, dayHROK)}
 	var signals []string
+	var load *float64 // NULL: no hourly series, the load was not measured
 	err = s.pool.QueryRow(ctx, dbtmetrics.BriefingStressSignalsSQL(), inputs.hourZ, inputs.threshold,
-		inputs.temp, inputs.resp, inputs.drop, inputs.rhr, inputs.dayHR).Scan(&result.SustainedHRLoadZ, &signals)
+		inputs.temp, inputs.resp, inputs.drop, inputs.rhr, inputs.dayHR).Scan(&load, &signals)
 	if err != nil {
 		return err
+	}
+	if load != nil {
+		result.SustainedHRLoadZ = *load
 	}
 	result.signalInputs = inputs
 	result.Flags = append(result.Flags, signals...)

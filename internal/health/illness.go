@@ -466,6 +466,10 @@ func evalSustainedHRLoad(in *MetricEvidenceInput) []illnessSignalEval {
 	}
 	sig := metricSignal(in, "sustained_hr_load", "metric", "support", "autonomic", "high", strength, "Daytime HR load is elevated; activity context: "+activityContext(in.ActivityContext)+".")
 	sig.Status = status
+	// Load is z-hours above the reference threshold, not a z-score: report it
+	// as value + unit and do not present it as z_score/baseline/delta.
+	sig.ZScore, sig.Baseline, sig.DeltaAbs = nil, nil, nil
+	sig.Unit = "z-hours"
 	return []illnessSignalEval{{signal: sig, contributes: false, strong: strong, strongConfounder: strongConfounder}}
 }
 

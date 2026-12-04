@@ -492,10 +492,10 @@ func studyIntersects(a, b []sleepstudy.Span) bool {
 
 func studyHours(d time.Duration) *float64 { h := d.Hours(); return &h }
 
-func (s *DB) studySleepBaseline(ctx context.Context, date string, blocks map[string]*LocalShadowSleep) ([]float64, error) {
+func (s *DB) studySleepBaseline(ctx context.Context, date string, blocks map[string]*LocalShadowSleep) (sleepBaseline, error) {
 	rows, err := s.pool.Query(ctx, `SELECT date,sleep_total FROM daily_scores WHERE date BETWEEN $1 AND $2`, subtractDays(date, 30), subtractDays(date, 1))
 	if err != nil {
-		return nil, err
+		return sleepBaseline{}, err
 	}
 	defer rows.Close()
 	legacy := map[string]*float64{}
@@ -503,11 +503,11 @@ func (s *DB) studySleepBaseline(ctx context.Context, date string, blocks map[str
 		var d string
 		var value *float64
 		if err = rows.Scan(&d, &value); err != nil {
-			return nil, err
+			return sleepBaseline{}, err
 		}
 		legacy[d] = value
 	}
-	var result []float64
+	var result sleepBaseline
 	for i := 1; i <= 30; i++ {
 		day := subtractDays(date, i)
 		value := legacy[day]
@@ -515,7 +515,10 @@ func (s *DB) studySleepBaseline(ctx context.Context, date string, blocks map[str
 			value = b.Total
 		}
 		if value != nil && *value > 0 && isFiniteFloat(*value) {
-			result = append(result, *value)
+			result.Values = append(result.Values, *value)
+			if result.Newest == "" {
+				result.Newest = day
+			}
 		}
 	}
 	return result, rows.Err()

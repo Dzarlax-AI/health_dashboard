@@ -214,7 +214,7 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 		return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "stale", ActivityContext: "unknown"}
 	case "ok":
 		return &health.MetricEvidenceInput{
-			Metric: "sustained_hr_load", Value: value, Baseline: 0, ZScore: value,
+			Metric: "sustained_hr_load", Value: value, Unit: "z-hours",
 			Method: "sustained_hr_load_z", Status: "ok", ActivityContext: s.activityContextForDate(date),
 		}
 	}
@@ -223,65 +223,66 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 
 // illnessLoadForDate returns the sustained HR load on the scale the illness
 // thresholds (health.IllnessLoadMild/Strong) were validated on, plus a state:
-// ok | stale | missing. The persisted load depends on the tenant's
-// energy.z_threshold, so when that setting differs from the reference the
-// load is recomputed from the stored-baseline hourly series at the reference
-// threshold instead of being compared against thresholds it was not built for.
+// ok | stale | missing.
+//
+// The persisted daily_scores.sustained_hr_load was built at whatever
+// energy.z_threshold was live when the day was written, and that provenance is
+// not stored, so the stored number is never compared against illness
+// thresholds. It only tells us whether the writer measured the day (non-NULL,
+// no gate flag); the value itself is rebuilt at the reference threshold.
+// Row, load and flags are read in one statement so they cannot disagree, and
+// any read error is "missing", never "ok".
 func (s *DB) illnessLoadForDate(date string) (float64, string) {
-	for _, f := range s.stressFlagsForDate(date) {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	var stored *float64
+	var flags []string
+	err := s.pool.QueryRow(ctx, `SELECT sustained_hr_load, COALESCE(stress_flags, ARRAY[]::text[])
+		FROM daily_scores WHERE date = $1`, date).Scan(&stored, &flags)
+	if err != nil {
+		return 0, "missing"
+	}
+	// Legacy rows hold (0, stale_stress): the flag alone makes them stale.
+	for _, f := range flags {
 		if f == "stale_stress" || f == "data_accruing" {
 			return 0, "stale"
 		}
 	}
-	value, ok := s.dailyScoreValue(date, "sustained_hr_load")
-	if !ok {
+	if stored == nil || !isFiniteFloat(*stored) {
 		return 0, "missing"
 	}
-	ctx, cancel := queryCtx()
-	defer cancel()
-	threshold, err := s.energyZThresholdContext(ctx)
-	if err != nil {
-		return 0, "missing"
-	}
-	if math.Abs(threshold-health.IllnessLoadReferenceZThreshold) < 1e-9 {
-		return value, "ok"
-	}
-	ref, ok := s.referenceHRLoadContext(ctx, date, s.reportTZLocation())
-	if !ok {
-		return 0, "missing"
-	}
-	return ref, "ok"
+	return s.referenceHRLoadContext(ctx, date, s.reportTZLocation())
 }
 
 // referenceHRLoadContext recomputes the day's load at the reference z
-// threshold. Same series, baseline and SQL as the writer; only the threshold
-// differs.
-func (s *DB) referenceHRLoadContext(ctx context.Context, date string, loc *time.Location) (float64, bool) {
-	bl, ok, err := s.PersonalBaselineContext(ctx, date, ChannelHRAwake, 30, loc)
-	if err != nil || !ok {
-		return 0, false
+// threshold through the writer's own prerequisite read (coverage gate,
+// baseline, series), so a day is measurable here exactly when the writer
+// could measure it. A baseline older than 14 days is stale, not ok.
+func (s *DB) referenceHRLoadContext(ctx context.Context, date string, loc *time.Location) (float64, string) {
+	in, err := s.stressLoadInputsContext(ctx, date, loc)
+	if err != nil {
+		return 0, "missing"
 	}
-	series, ok, err := s.HourlyHRSeriesForAwakeWindowContext(ctx, date, loc)
-	if err != nil || !ok || len(series) == 0 {
-		return 0, false
+	if in.gated != "" || in.baselineStale {
+		return 0, "stale"
 	}
-	heartRates := make([]float64, len(series))
-	covered := make([]bool, len(series))
-	for i, h := range series {
+	heartRates := make([]float64, len(in.series))
+	covered := make([]bool, len(in.series))
+	for i, h := range in.series {
 		heartRates[i], covered[i] = h.Median5minMinHR, h.CoverageOK
 	}
 	var hourZ []float64
 	var overshoot float64
-	if err := s.pool.QueryRow(ctx, hourlyStressSeriesSQL, heartRates, covered, bl.Median, bl.MADSD).Scan(&hourZ, &overshoot); err != nil {
-		return 0, false
+	if err := s.pool.QueryRow(ctx, hourlyStressSeriesSQL, heartRates, covered, in.bl.Median, in.bl.MADSD).Scan(&hourZ, &overshoot); err != nil {
+		return 0, "missing"
 	}
-	var load float64
+	var load *float64
 	var flags []string
 	if err := s.pool.QueryRow(ctx, dbtmetrics.BriefingStressSignalsSQL(), hourZ, health.IllnessLoadReferenceZThreshold,
-		nil, nil, nil, nil, nil).Scan(&load, &flags); err != nil || !isFiniteFloat(load) {
-		return 0, false
+		nil, nil, nil, nil, nil).Scan(&load, &flags); err != nil || load == nil || !isFiniteFloat(*load) {
+		return 0, "missing"
 	}
-	return load, true
+	return *load, "ok"
 }
 
 func (s *DB) dailyScoreValue(date, column string) (float64, bool) {

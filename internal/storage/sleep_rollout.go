@@ -374,7 +374,7 @@ func (s *DB) calculateSleepRolloutResult(ctx context.Context, date string, cfg E
 	return readiness, bank, err
 }
 
-func (s *DB) loadRolloutSleepWindow(ctx context.Context, date string, window sleepRolloutWindow) (map[string]*LocalShadowSleep, []float64, error) {
+func (s *DB) loadRolloutSleepWindow(ctx context.Context, date string, window sleepRolloutWindow) (map[string]*LocalShadowSleep, sleepBaseline, error) {
 	rows, err := s.pool.Query(ctx, `SELECT day::text,
 		CASE WHEN $3<>'' AND day::text BETWEEN $3 AND $4 THEN COALESCE(d.generation,0) ELSE d.generation END,
 		d.candidate,d.revision,d.sleep_seconds/3600,d.deep_seconds/3600,d.rem_seconds/3600,d.core_seconds/3600,

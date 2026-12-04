@@ -101,73 +101,13 @@ func (s *DB) ComputeSustainedHRLoadForDateContext(
 	}
 
 	res := SustainedHRLoadResult{Flags: []string{}}
-
-	// Coverage gate (§0 blocker 3 / §4.4 MIN_COVERAGE = 8 hours).
-	// Below threshold, the per-hour HR samples don't cover enough of
-	// the awake window to compute a trustworthy sustained-load
-	// integral. Flag and short-circuit before the heavier baseline
-	// query.
-	// HR coverage / baseline / series gates short-circuit the
-	// sustained_hr_load integral path. The §4.3 multi-channel flags
-	// (illness_signature, recovery_debt, parasympathetic_rebound)
-	// MUST still run on those days — temp/resp/HRV/overnight-RHR
-	// channels have their own §4.1 calibration state machines and
-	// shouldn't be silenced by an HR-only gate. Stash the gated flag
-	// and fall through to the shared multi-channel call below.
-	gated := ""
-	coverage, ok, err := s.HRCoverageHoursContext(ctx, date, loc)
+	in, err := s.stressLoadInputsContext(ctx, date, loc)
 	if err != nil {
 		return SustainedHRLoadResult{}, false, err
 	}
-	if !ok {
-		// Hard DB error — log already done by HRCoverageHours.
-		// Treat as "no data" rather than failing the orchestrator.
-		gated = "stale_stress"
-	}
-	if gated == "" && coverage < health.MinHRCoverageHours {
-		// Distinguish the in-progress case (day still has hours to
-		// accumulate HR) from the post-hoc case (day ended with a real
-		// coverage gap — watch off, sync break). Same gate behaviour
-		// either way (sustained-load drain falls back to v2.0 kcal),
-		// but the verdict layer and UI carry very different
-		// connotations: "still gathering" vs "sensor problem".
-		gated = "stale_stress"
-		if _, awakeEnd, okBounds, boundsErr := s.AwakeWindowBoundsContext(ctx, date, loc); boundsErr != nil {
-			return SustainedHRLoadResult{}, false, boundsErr
-		} else if okBounds && time.Now().In(loc).Before(awakeEnd) {
-			gated = "data_accruing"
-		}
-	}
-
-	// Personal baseline (§4.1). Cold state (<3 samples) gates the
-	// channel; warmup state passes through with a flag so PR-9
-	// verdict layer softens the narrative.
-	var bl PersonalBaselineResult
-	if gated == "" {
-		var blOK bool
-		bl, blOK, err = s.PersonalBaselineContext(ctx, date, ChannelHRAwake, 30, loc)
-		if err != nil {
-			return SustainedHRLoadResult{}, false, err
-		}
-		if !blOK {
-			gated = "stale_stress"
-		} else if bl.State == CalibrationWarmup {
-			res.Flags = append(res.Flags, "calibration_warmup")
-		}
-	}
-
-	// Per-hour HR series over the awake window. WakeTimeForDate is
-	// invoked inside; imputed window → still works against fixed
-	// 07:00-22:00 fallback.
-	var series []HourlyHRStat
-	if gated == "" {
-		series, ok, err = s.HourlyHRSeriesForAwakeWindowContext(ctx, date, loc)
-		if err != nil {
-			return SustainedHRLoadResult{}, false, err
-		}
-		if !ok || len(series) == 0 {
-			gated = "stale_stress"
-		}
+	gated, bl, series := in.gated, in.bl, in.series
+	if in.warmup {
+		res.Flags = append(res.Flags, "calibration_warmup")
 	}
 
 	if gated != "" {
@@ -212,6 +152,95 @@ func (s *DB) ComputeSustainedHRLoadForDateContext(
 	res.signalInputs.baselineSD = bl.MADSD
 
 	return res, true, nil
+}
+
+// stressLoadInputs is the shared prerequisite read for the daily HR load: the
+// coverage gate, awake-window baseline and hourly series. The writer and the
+// illness reader's reference-scale recomputation both go through it so they
+// cannot disagree about when a day is measurable.
+type stressLoadInputs struct {
+	gated         string // "", stale_stress or data_accruing
+	warmup        bool
+	baselineStale bool
+	bl            PersonalBaselineResult
+	series        []HourlyHRStat
+}
+
+func (s *DB) stressLoadInputsContext(ctx context.Context, date string, loc *time.Location) (stressLoadInputs, error) {
+	var in stressLoadInputs
+	// Coverage gate (§0 blocker 3 / §4.4 MIN_COVERAGE = 8 hours).
+	// Below threshold, the per-hour HR samples don't cover enough of
+	// the awake window to compute a trustworthy sustained-load
+	// integral. Flag and short-circuit before the heavier baseline
+	// query.
+	// HR coverage / baseline / series gates short-circuit the
+	// sustained_hr_load integral path. The §4.3 multi-channel flags
+	// (illness_signature, recovery_debt, parasympathetic_rebound)
+	// MUST still run on those days — temp/resp/HRV/overnight-RHR
+	// channels have their own §4.1 calibration state machines and
+	// shouldn't be silenced by an HR-only gate. Stash the gated flag
+	// and fall through to the shared multi-channel call below.
+	gated := ""
+	coverage, ok, err := s.HRCoverageHoursContext(ctx, date, loc)
+	if err != nil {
+		return in, err
+	}
+	if !ok {
+		// Hard DB error — log already done by HRCoverageHours.
+		// Treat as "no data" rather than failing the orchestrator.
+		gated = "stale_stress"
+	}
+	if gated == "" && coverage < health.MinHRCoverageHours {
+		// Distinguish the in-progress case (day still has hours to
+		// accumulate HR) from the post-hoc case (day ended with a real
+		// coverage gap — watch off, sync break). Same gate behaviour
+		// either way (sustained-load drain falls back to v2.0 kcal),
+		// but the verdict layer and UI carry very different
+		// connotations: "still gathering" vs "sensor problem".
+		gated = "stale_stress"
+		if _, awakeEnd, okBounds, boundsErr := s.AwakeWindowBoundsContext(ctx, date, loc); boundsErr != nil {
+			return in, boundsErr
+		} else if okBounds && time.Now().In(loc).Before(awakeEnd) {
+			gated = "data_accruing"
+		}
+	}
+
+	// Personal baseline (§4.1). Cold state (<3 samples) gates the
+	// channel; warmup state passes through with a flag so PR-9
+	// verdict layer softens the narrative.
+	var bl PersonalBaselineResult
+	if gated == "" {
+		var blOK bool
+		bl, blOK, err = s.PersonalBaselineContext(ctx, date, ChannelHRAwake, 30, loc)
+		if err != nil {
+			return in, err
+		}
+		if !blOK {
+			gated = "stale_stress"
+		} else if bl.State == CalibrationWarmup {
+			in.warmup = true
+			// §4.1: a baseline whose newest sample is older than 14 days
+			// is classed warmup by the state machine; remember WHY so the
+			// illness reader can refuse to treat it as a fresh baseline.
+			in.baselineStale = bl.SampleCount >= 7 && bl.NewestAge > baselineStaleAge
+		}
+	}
+
+	// Per-hour HR series over the awake window. WakeTimeForDate is
+	// invoked inside; imputed window → still works against fixed
+	// 07:00-22:00 fallback.
+	var series []HourlyHRStat
+	if gated == "" {
+		series, ok, err = s.HourlyHRSeriesForAwakeWindowContext(ctx, date, loc)
+		if err != nil {
+			return in, err
+		}
+		if !ok || len(series) == 0 {
+			gated = "stale_stress"
+		}
+	}
+	in.gated, in.bl, in.series = gated, bl, series
+	return in, nil
 }
 
 // Preserve gaps in the ordered signal series expected by the daily load calculation.
@@ -323,7 +352,7 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
 		params := args
 		if capture && res.signalInputs != nil {
 			i := res.signalInputs
-			query = `with saved as (` + update + ` returning date), decision_packets as (
+			query = `with saved as (` + update + ` returning date, sustained_hr_load), decision_packets as (
 				select 'stress_signals'::text metric,date decision_key,1 formula_version,
 				jsonb_build_object('hour_z',$4::float8[],'z_threshold',$5::float8,
 				 'temp',$6::float8,'resp',$7::float8,'drop',$8::float8,'rhr',$9::float8,'day_hr',$10::float8) || case when $11::timestamptz[] is null then '{}'::jsonb
@@ -332,7 +361,7 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
                         'baseline',$14::float8,'sd',$15::float8) order by h.ord)
                         from unnest($11::timestamptz[],$12::float8[],$13::boolean[]) with ordinality
                         h(start_at,hr,covered,ord))) end inputs,
-				jsonb_build_object('load',$2::float8,'flags',$3::text[]) result from saved
+				jsonb_build_object('load',saved.sustained_hr_load,'flags',$3::text[]) result from saved
 			)` + decisionJournalInsertSQL + " select count(*) from saved"
 			var starts []time.Time
 			var heartRates []float64

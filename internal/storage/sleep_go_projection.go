@@ -106,7 +106,7 @@ const readySleepGoProjectionSQL = `
 		OR (d.episode_selection->>'state'='measured' AND d.episode_selection->>'accounted_seconds' IS NOT NULL))
 	AND EXISTS(SELECT 1 FROM sleep_rollout_results r WHERE r.day=d.wake_date AND r.generation>=d.generation)`
 
-func (s *DB) loadReaderSleepWindow(ctx context.Context, date string, publication SleepRolloutPublication) (map[string]*LocalShadowSleep, []float64, error) {
+func (s *DB) loadReaderSleepWindow(ctx context.Context, date string, publication SleepRolloutPublication) (map[string]*LocalShadowSleep, sleepBaseline, error) {
 	projection := publication.goProjection
 	if projection == nil {
 		return s.loadRolloutSleepWindow(ctx, date, publication.window())

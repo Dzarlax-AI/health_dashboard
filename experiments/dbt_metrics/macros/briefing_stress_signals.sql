@@ -7,9 +7,12 @@ with hours as (
            over (order by position) as run_id
     from hours
 )
-select coalesce((select sum(z - i.threshold order by position) from hours
+-- A day with no hourly series was not measured: its load is NULL, never 0.
+-- A measured day with no hour above the threshold is a genuine 0.
+select case when coalesce(cardinality(i.hour_z), 0) = 0 then null
+       else coalesce((select sum(z - i.threshold order by position) from hours
                  where i.threshold > '-Infinity'::float8 and i.threshold < 'Infinity'::float8
-                   and z > i.threshold), 0) as load,
+                   and z > i.threshold), 0) end as load,
        exists(select from hours where z > 2) as acute,
        exists(select from runs where z > 1 group by run_id having count(*) >= 4) as sustained,
        coalesce(i.temp > 1 and i.temp < 'Infinity'::float8
