@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand"
 	"net/http"
 	"slices"
 	"strconv"
@@ -38,10 +39,22 @@ const (
 	sessionTimeout      = 90 * time.Second
 )
 
-// jobQueueSize bounds the in-flight backlog of InsertPoints work. A single
-// worker drains the queue serially, keeping DB pool usage predictable
-// (one connection in use from this path at a time, regardless of POST burst).
+// jobQueueSize bounds the queued InsertPoints backlog of one tenant. Each
+// tenant has its own serial lane, so a tenant holds at most one ingest job
+// (and one pool connection from this path) at a time, and a slow tenant never
+// delays another. maxIngestConcurrency additionally bounds how many lanes run
+// at once across all tenants (the per-tenant pool budget is MaxConns=8).
 const jobQueueSize = 256
+const maxIngestConcurrency = 4
+
+// Pending-record replay: rows left in processing_status='pending' (failed
+// InsertPoints, lost queue after restart) are re-processed periodically.
+const (
+	pendingReplayInterval = 90 * time.Second
+	pendingReplayGrace    = 2 * time.Minute
+	pendingReplayPage     = 200
+	replaySupervisorTick  = 30 * time.Second
+)
 const maxIngestBodyBytes = 16 << 20
 
 type syncSessionKey struct {
@@ -93,7 +106,15 @@ type Handler struct {
 
 	hrZones health.HRZones // optional; zero value disables HR-zone computation on /health/workouts
 
-	jobs     chan func()
+	// Per-tenant ingest lanes, keyed by tenant DB. Created lazily.
+	lanesMu  sync.Mutex
+	lanes    map[*storage.DB]*ingestLane
+	laneSem  chan struct{} // bounds concurrently running lanes; nil means unbounded
+	inflight sync.Map      // inflightKey -> struct{}: records queued or being processed
+
+	replayInterval time.Duration
+	replayGrace    time.Duration
+
 	jobsWG   sync.WaitGroup
 	timersWG sync.WaitGroup
 	closing  atomic.Bool
@@ -108,38 +129,18 @@ type Handler struct {
 // HR-zone columns NULL on workout ingest; configure via HEALTH_HR_ZONES_BPM.
 func New(mgr *tenants.Manager, onNewData func(db *storage.DB, dates []string, cacheReady bool), zones health.HRZones) *Handler {
 	h := &Handler{
-		mgr:          mgr,
-		onNewData:    onNewData,
-		refreshCache: (*storage.DB).UpsertRecentCache,
-		hrZones:      zones,
-		jobs:         make(chan func(), jobQueueSize),
-		sessions:     make(map[syncSessionKey]*syncSession),
-		sessionWait:  sessionTimeout,
+		mgr:            mgr,
+		onNewData:      onNewData,
+		refreshCache:   (*storage.DB).UpsertRecentCache,
+		hrZones:        zones,
+		lanes:          make(map[*storage.DB]*ingestLane),
+		laneSem:        make(chan struct{}, maxIngestConcurrency),
+		replayInterval: pendingReplayInterval,
+		replayGrace:    pendingReplayGrace,
+		sessions:       make(map[syncSessionKey]*syncSession),
+		sessionWait:    sessionTimeout,
 	}
-	go h.runWorker()
-	h.recoverPendingRecords()
 	return h
-}
-
-func (h *Handler) recoverPendingRecords() {
-	for _, db := range h.mgr.ActiveDBs(context.Background()) {
-		records, err := db.PendingHealthRecords(1000)
-		if err != nil {
-			log.Printf("handler: list pending accepted records: %v", err)
-			continue
-		}
-		for _, record := range records {
-			record := record
-			h.enqueue(func() {
-				points, dates, err := h.processAcceptedRecord(db, record.ID, []byte(record.Payload), record.ProcessingKind)
-				if err != nil {
-					log.Printf("record %d: recover accepted payload: %v", record.ID, err)
-					return
-				}
-				h.finalizeChunk("", 0, db, dates, affectsReadiness(points))
-			})
-		}
-	}
 }
 
 func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, kind string) (result []storage.MetricPoint, dates []string, resultErr error) {
@@ -218,17 +219,61 @@ func filterPointsByKind(all []storage.MetricPoint, kind string) []storage.Metric
 	return points
 }
 
-// runWorker drains the job queue serially. One in-flight InsertPoints / cache
-// flush at a time → predictable DB pool usage even under chunked re-sync bursts.
-func (h *Handler) runWorker() {
-	for job := range h.jobs {
+// ingestLane is the serial FIFO of one tenant. Jobs of a tenant never overlap
+// and keep their enqueue order; lanes of different tenants run independently.
+type ingestLane struct {
+	mu      sync.Mutex
+	queue   []func()
+	running bool
+}
+
+type inflightKey struct {
+	db *storage.DB
+	id int64
+}
+
+func (h *Handler) laneFor(db *storage.DB) *ingestLane {
+	h.lanesMu.Lock()
+	defer h.lanesMu.Unlock()
+	if h.lanes == nil {
+		h.lanes = make(map[*storage.DB]*ingestLane)
+	}
+	lane := h.lanes[db]
+	if lane == nil {
+		lane = &ingestLane{}
+		h.lanes[db] = lane
+	}
+	return lane
+}
+
+// runLane drains one tenant lane serially and exits when it is empty; the next
+// enqueue starts a new goroutine.
+func (h *Handler) runLane(lane *ingestLane) {
+	for {
+		lane.mu.Lock()
+		if len(lane.queue) == 0 {
+			lane.running = false
+			lane.mu.Unlock()
+			return
+		}
+		job := lane.queue[0]
+		lane.queue[0] = nil
+		lane.queue = lane.queue[1:]
+		lane.mu.Unlock()
+		if h.laneSem != nil {
+			h.laneSem <- struct{}{}
+		}
 		job()
+		if h.laneSem != nil {
+			<-h.laneSem
+		}
 	}
 }
 
-// enqueue tries to schedule the job. If the queue is full (very large backlog)
-// we run the job inline as a degraded-but-safe fallback rather than dropping it.
-func (h *Handler) enqueue(job func()) {
+// enqueue schedules the job on db's tenant lane. If that lane is full (very
+// large backlog) the job runs inline as a degraded-but-safe fallback rather
+// than being dropped.
+func (h *Handler) enqueue(db *storage.DB, job func()) {
 	h.jobsWG.Add(1)
 	queuedAt := time.Now()
 	jobID := h.jobSeq.Add(1)
@@ -243,12 +288,158 @@ func (h *Handler) enqueue(job func()) {
 		wrapped()
 		return
 	}
-	select {
-	case h.jobs <- wrapped:
-	default:
-		log.Printf("handler: job queue full (%d), running inline", jobQueueSize)
+	lane := h.laneFor(db)
+	lane.mu.Lock()
+	if len(lane.queue) >= jobQueueSize {
+		lane.mu.Unlock()
+		log.Printf("handler: tenant job queue full (%d), running inline", jobQueueSize)
 		wrapped()
+		return
 	}
+	lane.queue = append(lane.queue, wrapped)
+	start := !lane.running
+	lane.running = true
+	lane.mu.Unlock()
+	if start {
+		go h.runLane(lane)
+	}
+}
+
+// enqueueRecord queues processing of one accepted record unless that record is
+// already queued or running (the HTTP path and the pending replay can both see
+// it). It reports whether the job was queued; done runs after the job.
+func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func()) bool {
+	key := inflightKey{db: db, id: id}
+	if _, loaded := h.inflight.LoadOrStore(key, struct{}{}); loaded {
+		return false
+	}
+	h.enqueue(db, func() {
+		defer h.inflight.Delete(key)
+		if done != nil {
+			defer done()
+		}
+		job()
+	})
+	return true
+}
+
+// processRecordJob is the shared worker body for an accepted record: process,
+// then hand the dates to the normal post-ingest refresh path.
+func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind, sessionID string, sessionTotal int) func() {
+	return func() {
+		points, dates, err := h.processAcceptedRecord(db, id, body, kind)
+		if err != nil {
+			log.Printf("record %d: process accepted payload: %v", id, err)
+			return
+		}
+		log.Printf("record %d: saved %d points (kind %s)", id, len(points), kind)
+		h.finalizeChunk(sessionID, sessionTotal, db, dates, affectsReadiness(points))
+	}
+}
+
+// StartPendingReplay periodically re-processes pending health_records of every
+// active tenant until ctx is cancelled. The returned function waits for the
+// supervisor and all tenant loops to exit.
+func (h *Handler) StartPendingReplay(ctx context.Context) (wait func()) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		running := map[*storage.DB]context.CancelFunc{}
+		defer func() {
+			for _, cancel := range running {
+				cancel()
+			}
+		}()
+		reconcile := func() {
+			active := h.mgr.ActiveDBs(ctx)
+			current := make(map[*storage.DB]bool, len(active))
+			for _, db := range active {
+				current[db] = true
+				if _, ok := running[db]; ok {
+					continue
+				}
+				tctx, cancel := context.WithCancel(ctx)
+				running[db] = cancel
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					h.replayTenantLoop(tctx, db)
+				}()
+			}
+			for db, cancel := range running {
+				if !current[db] {
+					cancel()
+					delete(running, db)
+				}
+			}
+		}
+		reconcile()
+		t := time.NewTicker(replaySupervisorTick)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				reconcile()
+			}
+		}
+	}()
+	return wg.Wait
+}
+
+func (h *Handler) replayTenantLoop(ctx context.Context, db *storage.DB) {
+	interval := h.replayInterval
+	if interval <= 0 {
+		interval = pendingReplayInterval
+	}
+	for {
+		// Jitter +-25% so tenants do not replay in lockstep.
+		d := interval*3/4 + time.Duration(rand.Int63n(int64(interval/2)+1))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d):
+		}
+		h.replayPending(ctx, db)
+	}
+}
+
+// replayPending pages through pending records older than the grace period and
+// processes each on the tenant lane, waiting for a page to finish before
+// reading the next. It returns the number of records it queued.
+func (h *Handler) replayPending(ctx context.Context, db *storage.DB) int {
+	grace := h.replayGrace
+	if grace < 0 {
+		grace = pendingReplayGrace
+	}
+	cutoff := time.Now().Add(-grace)
+	var afterID int64
+	queued := 0
+	for ctx.Err() == nil && !h.closing.Load() {
+		records, err := db.PendingHealthRecordsPage(cutoff, afterID, pendingReplayPage)
+		if err != nil {
+			log.Printf("handler: list pending accepted records: %v", err)
+			return queued
+		}
+		var wg sync.WaitGroup
+		for _, record := range records {
+			afterID = record.ID
+			wg.Add(1)
+			if !h.enqueueRecord(db, record.ID, wg.Done,
+				h.processRecordJob(db, record.ID, []byte(record.Payload), record.ProcessingKind, "", 0)) {
+				wg.Done() // already queued or running
+				continue
+			}
+			queued++
+		}
+		wg.Wait()
+		if len(records) < pendingReplayPage {
+			return queued
+		}
+	}
+	return queued
 }
 
 // Shutdown stops session timers, flushes their accepted work, and waits for
@@ -270,7 +461,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	}
 	h.sessMu.Unlock()
 	for _, session := range sessions {
-		h.enqueue(func() { h.flushSyncSession(session) })
+		h.enqueue(session.db, func() { h.flushSyncSession(session) })
 	}
 	h.timersWG.Wait()
 	return h.waitForIngestJobs(ctx)
@@ -392,7 +583,7 @@ func (h *Handler) finishSyncChunk(part storage.IngestSyncSession, db *storage.DB
 			}
 			delete(h.sessions, key)
 			h.sessMu.Unlock()
-			h.enqueue(func() { h.flushSyncSession(session) })
+			h.enqueue(session.db, func() { h.flushSyncSession(session) })
 		})
 		h.sessions[key] = session
 	}
@@ -516,15 +707,7 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.Header.Get(hdrSyncSession)
 	sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
 
-	h.enqueue(func() {
-		points, dates, err := h.processAcceptedRecord(db, id, body, "all")
-		if err != nil {
-			log.Printf("record %d: process accepted payload: %v", id, err)
-			return
-		}
-		log.Printf("record %d: saved %d points", id, len(points))
-		h.finalizeChunk(sessionID, sessionTotal, db, dates, affectsReadiness(points))
-	})
+	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, "all", sessionID, sessionTotal))
 }
 
 func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
@@ -582,15 +765,7 @@ func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
 		sessionID := r.Header.Get(hdrSyncSession)
 		sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
 
-		h.enqueue(func() {
-			points, dates, err := h.processAcceptedRecord(db, id, body, kind)
-			if err != nil {
-				log.Printf("record %d: process accepted payload: %v", id, err)
-				return
-			}
-			log.Printf("record %d: saved %d points (filtered %s)", id, len(points), kind)
-			h.finalizeChunk(sessionID, sessionTotal, db, dates, affectsReadiness(points))
-		})
+		h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, sessionID, sessionTotal))
 	}
 }
 

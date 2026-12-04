@@ -481,6 +481,34 @@ func (s *DB) PendingHealthRecords(limit int) ([]PendingHealthRecord, error) {
 	return out, rows.Err()
 }
 
+// PendingHealthRecordsPage returns one keyset page (id > afterID, ascending) of
+// pending accepted records received at or before receivedBefore. The grace
+// cutoff keeps the periodic replay from racing the in-flight ingest worker.
+// A page shorter than limit is the last one.
+func (s *DB) PendingHealthRecordsPage(receivedBefore time.Time, afterID int64, limit int) ([]PendingHealthRecord, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 1000
+	}
+	ctx, cancel := queryCtx()
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT id,payload,processing_kind FROM health_records
+		WHERE processing_status='pending' AND processing_kind<>$1 AND id>$2 AND received_at<=$3
+		ORDER BY id LIMIT $4`, sleepCandidateProcessingKind, afterID, receivedBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingHealthRecord
+	for rows.Next() {
+		var record PendingHealthRecord
+		if err := rows.Scan(&record.ID, &record.Payload, &record.ProcessingKind); err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
 func (s *DB) SetHealthRecordProcessing(id int64, status string, processingErr error) error {
 	if status != "pending" && status != "complete" && status != "failed" {
 		return errors.New("invalid health record processing status")

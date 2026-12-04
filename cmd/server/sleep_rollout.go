@@ -17,8 +17,15 @@ func registerHealthIngest(ctx context.Context, mux *http.ServeMux, mgr *tenants.
 	wake := newSleepWake()
 	ingest.SetSleepRolloutWake(wake.Notify)
 	registerSleepRollout(mux, mgr, sleepEnabled, wake.Notify)
+	replayCtx, stopReplay := context.WithCancel(ctx)
+	waitReplay := ingest.StartPendingReplay(replayCtx)
+	stopAndShutdown := func(ctx context.Context) error {
+		stopReplay()
+		waitReplay()
+		return ingest.Shutdown(ctx)
+	}
 	if !mgr.UsesIsolatedPools() {
-		return ingest.Shutdown
+		return stopAndShutdown
 	}
 	ingest.EnableSleepCandidateBatches(sleepEnabled)
 	workerCtx, stop := context.WithCancel(ctx)
@@ -31,7 +38,7 @@ func registerHealthIngest(ctx context.Context, mux *http.ServeMux, mgr *tenants.
 		stop()
 		select {
 		case <-done:
-			return ingest.Shutdown(ctx)
+			return stopAndShutdown(ctx)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
