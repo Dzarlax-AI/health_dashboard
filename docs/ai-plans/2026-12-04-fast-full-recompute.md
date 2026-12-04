@@ -1,285 +1,344 @@
-# План: быстрый полный пересчёт истории (perf-волна)
+# План: dbt как единый слой расчётов — быстрый полный пересчёт и объяснимость
 
-**Revision 1 · Draft · Требует одобрения**
+**Revision 4 · Draft · Требует одобрения**
 
-База: `health_processing` `origin/main` @ `3564ec5` (aggregate contract 9, schema contract 27). Формат и правила исполнения — как в `2026-12-03-review-remediation.md` (юнит = ветка/PR, исполнитель в своём worktree, отдельный ревьюер на реальный diff).
+База: `origin/main` @ `c285303` (#320 partial parse воркера; aggregate contract 9; schema contract 27). Формат исполнения как в `2026-12-03-review-remediation.md`: юнит = ветка/PR, отдельный worktree, ревьюер на реальный diff.
 
-## 1. Цель и критерии приёмки
+**История ревизий.**
+- R1: оптимизация Go по окнам и параллелизму.
+- R2: Go batch-движок скоринга.
+- **R3 (решение владельца):** dbt — единственный слой расчётов, включая скоринг. Go отвечает за ingest, API, оркестрацию (запустить dbt, дождаться публикации) и provenance. Go batch-движок как цель снят. От R1/R2 остаются граф горизонтов (теперь в meta моделей dbt), харнесс, гейт эквивалентности и опасности детерминизма.
+- **R4:** Phase 0 = фреймворк выката, обобщённый из выката сна (PR #280/#286). Его первый шаг — довести сон с prepare до serve на проде как доказательство работоспособности. Phase 1 = пилот readiness на этом фреймворке.
 
-**Позиция владельца.** Формулы в проекте меняются часто, все данные числовые, математика простая, поэтому пересчёт должен стоить дёшево.
+## 1. Цели и критерии
 
-**Жёсткое требование (H1).** Полный пересчёт самого крупного тенанта (admin: ~3 500 дней с 2014 года, `metric_points` ~3,6 ГБ) на прод-VPS занимает **меньше 1 часа**. Это стартовый rebuild, который запускается любым изменением `CacheMaintenanceIdentity`.
-**Желательная цель (S1).** Тот же пересчёт за ≤10–15 мин.
-**Вторая цель (H2).** Стоимость derive на один sync перестаёт зависеть от окна «min(dirty) − 17 дней → сегодня». Сейчас sync маленького тенанта занимает 11–25 с, цель — ≤3–5 с. Поздние данные за старую дату D пересчитывают ровно D и объявленных зависимых.
+1. **H1.** Полный пересчёт крупнейшего тенанта (admin: ~3 500 дней с 2014 года, `metric_points` ~3,6 ГБ) на VPS (4 vCPU, 7 ГБ, load ~1,1, пять тенантных воркеров) занимает **< 1 ч**, стретч — ≤10–15 мин.
+2. **H2.** Свежесть после sync: опубликованные пересчитанные оценки — p50 ≤ 15 с, p95 ≤ 60 с. В промежутке читатели получают «published clean + live для dirty».
+3. **E1. Объяснимость — первоклассное требование.** Пользователь видит, почему у него такая оценка: входы, baselines, компоненты, веса, вклады и что сдвинуло оценку против вчера и против baseline, с версией формулы.
+4. **X1. Эксперименты.** Вариант модели прогоняется на всей истории в shadow, сравнивается с текущим и продвигается без записи в серверные таблицы.
+5. **Одна точка изменения.** Формула меняется в одной модели или макросе. Go не дублирует математику.
 
-**Общие критерии:**
-- Каждый юнит, который должен быть «чистой производительностью», доказывает побайтовое равенство производных таблиц и decision-journal captures с эталонным полным пересчётом. Инструмент — G1, сравнение без волатильных колонок, их список в G1.
-- Юниты B, C и D дополнительно проходят тест эквивалентности инкрементального пути (G2) и выборочный прод-верификатор (G3).
-- Каждое утверждение о выигрыше подтверждено бенчмарком G1 на Linux-PG с `en_US.utf8`, а не только на Mac.
-- Изменения, которые меняют сохраняемый результат, помечены и идут с бампом версии, записью в CALCULATION_UPDATES.md и пересчётом (§4, колонка «Выход»).
+**Гейт для каждого перевода писателя.** dbt-владелец побайтово равен текущей Go-реализации:
+- на fuzz-фикстурах за несколько лет;
+- на shadow-diff всей истории на проде (только с разрешения).
 
-**Вне объёма (на каждое нужно отдельное разрешение):** commit/push/PR/merge, деплой и передеплой воркеров, любые прод-мутации и прогоны на проде (включая G3 и backfill A1), смена семантики «локальной даты» (§5, A-sem).
+Если результат расходится намеренно, это бамп версии формулы, запись в CALCULATION_UPDATES.md и пересчёт.
 
-## 2. Измеренные факты (2026-12-04) и что из них следует
+**Вне объёма (на каждое нужно отдельное разрешение):** commit/push/PR/merge, деплой и передеплой воркеров, прогоны и флаги на проде, релиз iOS (`health-sync`), смена семантики «локальной даты».
 
-| Факт | Источник в коде | Следствие |
+## 2. Факты и инвентарь dbt-аналогов
+
+**Стоимость сейчас** (локально, мс/день): sustained 304 (`hrAwakeBaselineSQL` 234; после P1 ≈ 95), aggregates 113, recovery 30, chronic 28, acute 10, derived 7, passive 7, baseline 2. На проде полный rebuild admin занимает 1,2–3,5 ч, множитель m = 2,5–7 (glibc `en_US.utf8`, диапазонные сравнения TEXT). Путь: `cache_maintenance_runner.go:37-161`, ~1,2–1,4 млн запросов.
+
+**Ключевой вывод инвентаря.** Математика формул уже живёт в **общих dbt-макросах**: Go исполняет их в рантайме через `dbtmetrics.*SQL` (`macro_body.go`), то есть одна точка изменения формулы уже есть. Не хватает трёх вещей:
+- **нативной сборки входов** в dbt (окна, выбор сэмплов, eligibility, эпохи, wake-окна). Сейчас её делает Go, а модели в основном **переигрывают захваченные Go-входы** (`hdbt_decision_inputs`, pilot captures);
+- **публикации** результатов воркером;
+- **чтения** опубликованного набора серверными читателями.
+
+Воркер сейчас запускает только `+daily_metrics`, `metric_read_v1` и decision-replay (`tenant_aggregate_worker.py:403-407`).
+
+| Область | dbt-модели | Входы | Статус | Пробелы до владения |
+|---|---|---|---|---|
+| Агрегаты | `retained_metric_points`, `step_hour_state`, `hourly_metrics`, `daily_metrics` | нативные (`metric_points`, `health_records`) | **владелец в воркере**. Читатели: шаги (флаг, admin), hourly-чарты и daily-каталог (admin, «всё или ничего») | Full-history режим (батч 16 дней); перевод читателей; вывод Go-rebuild |
+| Сон | `native_night_calendar_v1`, `native_sleep_*`, `semantic_sleep_day/intervals/continuity/quality/stages_v1`, `semantic_main_night_metrics_v1`, `sleep_duration_reference_v1` (view с v13), `sleep_duration_balance_v1`, `sleep_regularity_index_v1`, `sleep_architecture_*`, `wake_candidate_v1`/`wake_confirmation_v1` | частично нативные; зависят от Go-таблиц `completed_night_sleep` (`completed_night_sleep.go:38`), `sleep_stage_day`; SRI, архитектура и wake — replay | shadow и parity в CI (`semantic_*_test.go`), воркер их не запускает | Нативная сборка `completed_night_sleep` (выбор эпизода — stateful); запуск в воркере |
+| HRV | `semantic_hrv_observation/night/daily_v1`, `semantic_hrv_workout*`, `hrv_receipt_points_v1` | нативные плюс `completed_night_sleep` / `daily_hrv` | shadow | Как у сна |
+| Personal baselines | `personal_baseline_v1`, `hrv_fixed_window_baseline_v1` | replay (captures + receipts) | макрос исполняется Go в проде | Нативные окна выборок (`baselineSampleSource`), DST-окна |
+| Sustained / stress | `stress_hour_z_v1` | replay `captured_inputs` | только часовой z | **Нет**: awake-HR baseline, load, flags, `baseline_hr_overnight` |
+| Recovery / passive / acute / chronic | `chip_baseline/targets/feature_windows/recovery_sleep/calibration/display_v1`, `native_feature_replay_v1`, `recorded_feature_decision_v1`, `archived_target/features/naive_baseline_v1` | replay `chip_captures` и receipts | chip-макросы исполняются Go | Нативная сборка фич и таргетов (форвард-окна +3/+14), EWMA (180/45, lookback 540), эпохи; публикация `target_snapshots`/`feature_snapshots`/`naive_baselines` |
+| Readiness | `semantic_readiness_score_v1`, `semantic_readiness_hrv_component_v1`, `captured_readiness_component_v1`, `hdbt_readiness_decisions` | replay (`readiness_score_inputs`, receipts) | decision-replay в воркере (admin) | Нативные входы HRV/RHR/sleep и baselines за 30 дней; illness как вход |
+| Energy | `semantic_energy_bank_v3`, `semantic_energy_guidance_v1`, `semantic_energy_legacy_v1`, `worker_energy_decisions` | replay (`energy_capture`, receipts) | солвер исполняется Go (`energyRunSQL`); replay в воркере (admin) | Нативные 21-дневные runs из `daily_metrics` + sustained; EOD-цепочка |
+| Illness | `illness_suspicion_v1`, `captured_illness_evidence_v1` | replay | shadow | Stateful-классификатор; нативные каналы |
+| Today / брифинг | `worker_today_decisions`, `briefing_*_v1` | replay | admin | После скоринга |
+
+**Вывод:**
+- Агрегаты готовы к владению.
+- Сон и HRV ближе всех, но упираются в Go-таблицу `completed_night_sleep`.
+- Формулы скоринга готовы как макросы, но входы собирает Go.
+- Для sustained и awake-HR baseline моделей нет вообще. Это самая дорогая часть пересчёта.
+
+## 3. Целевая архитектура
+
+```text
+metric_points ─► dbt (воркер тенанта, всегда запущен)
+                  агрегаты ─► baselines ─► sustained ─► recovery/passive/acute ─► chronic
+                       └──► сон/HRV ─► readiness ─► Energy EOD ─► Today/брифинг
+                  каждый скоринг-узел ─► score_explanation (единый контракт)
+                  публикация по поколению (hdbt_state.source_generation) ─► pg_notify
+Go: ingest → hdbt_dirty; API читает published (+ live overlay для dirty); оркестрация; provenance
+```
+
+- **Граф = DAG dbt плюс горизонты в `meta` модели**: `meta: {back_days, forward_days, formula_version, owner_since}`. Значения из кода (R1, проверены):
+
+  | Узел | Back | Forward |
+  |---|---|---|
+  | агрегаты | 2 (halo шагов 4) | 2 |
+  | baseline_hr_overnight | 0 | 1 |
+  | sustained | 0 | 31 |
+  | recovery, passive | 3 | 540 |
+  | acute | 3 | 180 |
+  | chronic | 17 | 540 (транзитивно) |
+  | readiness | 0 | 30 |
+  | energy | 0 | 20, транзитивно ~52 |
+
+  Воркер раскрывает dirty D в `[D − Back*, min(today, D + Forward*)]` по транзитивному замыканию из `manifest.json`. Это обобщение текущих `date_window(days, 2)` / `date_window(days, 4)` (`tenant_aggregate_worker.py:216-217`). Если у модели нет meta, используется широкое окно `[min − 17, today]`; тест проверяет наличие meta у каждой опубликованной модели.
+- **Полный rebuild** = `dbt build --full-refresh --select <узел>+`: set-based по всей истории, материализация во временные relations и атомарная публикация по поколению.
+- **Инкрементальный путь** = те же модели на раскрытом множестве дат (текущий механизм `hdbt_i_*`).
+- **Version-scoped**: бамп `formula_version` узла запускает `--select узел+`.
+- **Провенанс**: в ответах опциональное поле источника (`go`/`dbt`), как 4-d remediation, плюс `formula_version` и `generation`.
+
+**Рекуррентная математика в SQL:**
+- **EWMA.** Пользовательский агрегат `health_ewma(value float8, alpha float8 [, eligible bool])` через `CREATE AGGREGATE` с состоянием `(s, initialized)`. Используется как оконная функция `OVER (ORDER BY day ROWS BETWEEN 539 PRECEDING AND CURRENT ROW)`.
+  - Текущий `windowEWMA` (`sub_score_window_helpers.go:105`) на каждое t заново проходит окно `max(3N, 90)` с клиппингом по эпохе. Поэтому нужен фрейм, а не бесконечная цепочка: 3 500 × 540 переходов ≈ 2 млн, это секунды.
+  - Клиппинг по эпохе — `PARTITION BY`/фильтр по `source_epoch`.
+- **Цепочки «вчера → сегодня»** (Energy). Солвер `energy_bank_v3` уже итерирует 21-дневное окно на каждый run. Set-based: runs × days через LATERAL. Если появится настоящая цепочка состояния, агрегат с состоянием станет оконной функцией с `ROWS UNBOUNDED PRECEDING`.
+- **Скользящие медианы и перцентили.** `percentile_cont` в PG не бывает оконной функцией, поэтому используется **LATERAL-подзапрос на 30-дневное окно** на дату (≈ 3 500 × ≤500 значений). Для awake-HR медиана 5-мин минимумов считается один раз на час (модель `hr_hour_stats`), окно читает часы, а не сырые точки.
+- **Где живут функции.** В schema contract (`MigrateSchemaContractContext`, бамп `SchemaContractVersion` и `SCHEMA_VERSION`/`SCHEMA_CHECKSUM` воркера, видны в `tenant_isolation --mode audit`). dbt-макросы только оборачивают вызов. Создавать функции из `on-run-start` нельзя: это объекты вне аудита и ACL-контракта.
+
+**Почему одним слоем.** Прозрачность, быстрые эксперименты и одна точка изменения. Цена — перенос нативной сборки входов в SQL и правила читаемости (§7).
+
+## 4. Гейт эквивалентности и детерминизм
+
+- **Оракул** — текущий Go-путь. На время перевода он остаётся shadow и fallback за флагом.
+- **Сравнение** — побайтово равные опубликованные таблицы и receipts против Go-таблиц. Инструмент — отпечаток G1: хэш по таблице и дате без волатильных `computed_at`, `updated_at`, `created_at`, `captured_at`, `heartbeat_at` и серийных id.
+- **Фикстуры:** несколько лет, оба смещения, DST, fuzz поздних данных, правки, удаления и withdrawals, XML поверх live. Обязательный кейс: поздние данные за старую дату D пачкают D и объявленных зависимых, включая более ранние дни с форвард-таргетами на D.
+- **Прод:** shadow-diff всей истории по тенанту (`cmd/recompute_verify`, только с разрешения).
+
+**Опасности, каждая с тестом:**
+1. **Порядок суммирования.** Parallel aggregate в PG меняет порядок float-сумм, поэтому в сессии воркера `max_parallel_workers_per_gather=0` (`PGOPTIONS`, вместе с 3-d remediation). Порядок `ORDER BY` в `array_agg` и json фиксируется.
+2. **REAL против float8.** `metric_points.qty` и колонки `daily_scores` имеют тип REAL. Go читает их как `::text::float8` (`energy_bank_sql.go`). dbt повторяет ровно этот путь.
+3. **Определение перцентиля.** Только `percentile_cont`, как сейчас.
+4. **FMA.** Go на arm64 может сливать `x*y + z`, а прод на amd64 — нет. Эталон для EWMA и Energy — Go на amd64 (CI ubuntu); Mac-прогоны в этом месте не эталон.
+5. **Атрибуция дня и TZ.** Day key — собственное смещение рендеринга (`substring(date,1,10)`), окна строятся через `localClock` в TZ тенанта, DST.
+6. **NULL против измеренного нуля.** Структурный ноль awake, `qty > 0`.
+7. **Записи, зависящие от истории.** `coalesce($2, sustained_hr_load)` (`sustained_hr_load.go:302`), baseline при `!ok` не пишет, Energy не трогает live-строки. dbt-материализация «с нуля» этого не воспроизводит. Решение: зафиксировать текущее поведение в фикстурах, а различие объявить **out** с бампом версии при переводе соответствующего узла.
+8. **Хэш receipt.** `sha256(jsonb_build_array(formula_version, inputs)::text)` (`decision_journal.go:116-122`), считается только в SQL. Receipts и explanation формируются одной моделью.
+
+## 5. Юниты и порядок
+
+Параллельные треки: **T (< 1 ч)** и **Phase 0 → Phase 1** (фреймворк на основе выката сна, затем пилот readiness). После них **Phase 2** — масштабирование по писателям. Колонка «Выход»: **perf** — результат побайтово равен; **out** — бамп и пересчёт; **schema** — бамп контракта и передеплой 5 воркеров (шаг 6 workspace CLAUDE.md).
+
+### Трек T — меньше часа
+
+| # | Юнит | Выход | Приёмка |
+|---|---|---|---|
+| T0 | **G1 харнесс.** `cmd/seed_review_tenant --days 3500 --density prod-like` (сейчас `defaultDays = 120`). Бенчмарк Go-пути и `dbt build` (`run_results.json` timings) на CI ubuntu PG17 `--locale=en_US.UTF-8`. Отпечаток. Логи фаз и ETA на проде | — | Бюджет мс/день и на модель с допуском 20 % |
+| T1 | **Разделение идентичности.** `CacheMaintenanceIdentity` по узлам, журнал v2 в два шага (`cache_maintenance.go:99` отвергает неизвестную версию). Бамп скоринга больше не перестраивает Go-агрегаты | perf | Прежняя строка хэша пиннится; тест «бамп energy не трогает aggregates» |
+| T2 | **Full-history режим воркера.** `HEALTH_DBT_BATCH_DAYS=365` или `--full-refresh` для bootstrap и formula-change (сейчас 16, `tenant_aggregate_worker.py:89`); модели агрегатов set-based без циклов по датам; fleet-семафор — один full rebuild на VPS | perf | Время admin по G1; отпечаток равен инкрементальному |
+| T3 | **Awake-HR baseline + sustained + stress flags + `baseline_hr_overnight` в dbt.** Новые модели: `hr_5min_min` → `hr_hour_stats` → `hr_awake_baseline` (LATERAL 30 дней) → `sustained_hr_load` (+ flags). Каналы resp/temp/HRV — через `personal_baseline` на нативных окнах. Go-писатели — shadow/fallback (`HEALTH_DBT_OWNER_SUSTAINED`). Читатели Energy, Readiness и Today читают published | perf, или out по опасности 7 | Гейт §4; ≥14 дней shadow без расхождений |
+| T4 | **Временный быстрый выигрыш в Go:** chronic одним range-вызовом (25 → 7,7 мс/день), пока chronic не переведён | perf | Отпечаток равен |
+| T5 | **Агрегаты: перевод читателей (overlay) и вывод Go-rebuild** — §6, R-a…R-e | perf | Критерии вывода §8 |
+
+### Опыт выката сна: шаблон для фреймворка
+
+Источники:
+- `2026-11-19-sleep-rollout.html` (PR #280);
+- `2026-11-22-sleep-comparison-sql-contract.html`;
+- `2026-11-22-today-sleep-explanation.html` (PR #286/#287);
+- код `sleep_rollout*.go`, `sleep_go_projection.go`, `cmd/sleep_shadow`.
+
+**Состояние прода (read-only, 2026-12-04):**
+- `sleep_rollout_mode = prepare` только у admin: 121 строка `sleep_rollout_results`, shadow, **не serve**;
+- у остальных 4 тенантов режим не задан, результатов 0;
+- `sleep_duration_comparison_enabled = true` у admin;
+- `HEALTH_SLEEP_V2_ENABLED=1`.
+
+Механизм построен, но переход на serve не доведён.
+
+**Что сработало (переиспользуемое):**
+- **Режимы тенанта `off → prepare → serve`** в `settings` (`SleepRolloutModeSetting`, `sleep_rollout_batch.go:62,112`). В prepare результаты считаются в shadow, читатели остаются на прежнем пути.
+- **Публикация как запись тенанта** (`SleepRolloutPublication`: окно, `packet_boundary`, `evidence`, `sleep_rollout_publication.go:20-31`).
+  - `evidence` — fingerprint набора таблиц по версиям кортежей.
+  - Переключение `SwitchSleepRollout` (`:184`) принимает **ровно тот отчёт аудита, который смотрел оператор**, и fence-ит окно в одной транзакции. Если входы изменились после аудита, возвращается `ErrSleepRolloutEvidenceChanged`.
+- **Двойной ключ на serve:** процессный флаг `HEALTH_SLEEP_SERVE_ENABLED=1` (`:109-111`) и режим тенанта. Откат = `active=false` или снятие флага, без копирования строк.
+- **Snapshot-читатель с fallback:** `withActiveSleepRollout` / `readSleepRolloutSnapshot` (`:113-121`). Даты вне опубликованного окна или с неоднозначным покрытием остаются на прежнем пути (`sleep_go_projection.go:99-109`).
+- **Общий SQL-контракт как объект схемы:** view `sleep_duration_reference_v1`, `security_invoker`, владелец, ACL, checksum в schema contract. Today, Sleep, MCP и исследования читают один объект.
+- **Объяснение из той же версии результата, которую видит пользователь** (`fact_version`/hash). Архив отправленного отчёта хранит прежний текст.
+- **Проверка понятности пользователем** нашла служебный идентификатор в карточке (#287). Отсюда правило: в UI нет внутренних id, окно и причины поздних изменений объясняются словами.
+- **Приёмка на двух изолированных профилях:** включено и выключено, права, отсутствие доступа между профилями, record/compare.
+
+**Что не сработало или осталось открытым:**
+- **Serve не доведён до прода.** Переключение требует ручного шага оператора с отчётом аудита (`cmd/sleep_shadow`), и шаг так и не был сделан. Нужен регламентированный, повторяемый cutover-раннбук и критерии выхода.
+- **Окно подготовки ограничено** (`sleep_rollout_preparation_window`): это не вся история, поэтому паритет на всей истории не доказан.
+- **Двойники читателей.** Формулы Readiness и Energy остались в Go, поэтому для serve появились параллельные функции `servedSleepReadinessHistory`, `servedSleepEnergyHistory`, `computeServedSleepBank`, `sleepRolloutBriefing` (`sleep_rollout_serving.go:22-349`). Каждый потребитель получил «served-двойник». **Антипаттерн для фреймворка:** публикуется результат узла, а потребители читают опубликованный вход своего узла, а не держат свои двойники.
+- **Расчёт в Go с исполнением dbt-макросов, а не в воркере.** Модели dbt служили только для паритета.
+- **Не измерены:** задержка после естественной синхронизации; повторная оценка понятности.
+
+**Специфично для сна (не обобщать):**
+- проводной формат `sleep_candidates_v1`, ревизии и ретракции (`sleep_rollout_revision.go`, `sleepwire`);
+- атрибуция по `wake_zone`;
+- выбор эпизода (`sleep_rollout_selection.go`);
+- правила слотов наблюдений Energy;
+- `legacy_sleep_dbt_enabled`;
+- `ACK`-заголовок кандидатов.
+
+### Phase 0 — фреймворк выката на основе сна
+
+| # | Юнит | Содержание | Приёмка |
+|---|---|---|---|
+| **0.1** | **Довести переход сна на serve** — доказательство, что схема работает от начала до конца | (1) Расширить окно подготовки admin до всей истории или явно согласованного окна. (2) `cmd/sleep_shadow` audit: `pendingSleepRolloutLegacyDates = 0`, паритет summary, readiness-history и Energy history против legacy на окне, отчёт сохранить. (3) `HEALTH_SLEEP_SERVE_ENABLED=1` и `SwitchSleepRollout(..., evidence, active=true)` по просмотренному отчёту. (4) Пост-проверки. (5) Затем prepare → serve для остальных 4 тенантов по очереди. Все шаги на проде — по отдельному разрешению на каждый | Ответы Today, Sleep, Energy, readiness-history и MCP до и после переключения совпадают, кроме задокументированных расхождений. Тест отката (`active=false`) на проде. Задержка после естественного sync измерена (p50/p95). 7 дней без fallback-ошибок. Затем повтор на каждом тенанте |
+| **0.2** | **Обобщить механизм** в `internal/storage/rollout`: режим на (тенант, узел) `rollout_mode:<узел>` = `off/prepare/serve`, публикация `{узел, formula_version, generation, окно, evidence}`, переключение с аудитом и fence, `withPublished(узел, …)` с fallback на Go-путь, двойной ключ (процессный флаг + тенант). Публикатор — dbt-воркер (`hdbt_state.source_generation`), а не Go | Сон переводится на общий механизм без изменения поведения: отпечаток и ответы те же. Тесты на двух изолированных профилях |
+| **0.3** | **Гейт паритета как инструмент:** `cmd/rollout_audit --node <узел> --from --to` — отпечаток G1 published против Go-оракула, fuzz-фикстуры (§4), отчёт = `evidence` для переключения | Повторяемый отчёт; изменение входов после аудита блокирует переключение |
+| **0.4** | **Контракт объяснения** (§9) по образцу объяснения сна: из той же версии результата, архив хранит показанное, без служебных id в UI, общий макрос `score_explanation` | Объяснение сна сводится к общему контракту без изменения ответа; `make contract-check` |
+| **0.5** | **Правило «без двойников»:** потребитель читает опубликованный вход своего узла. Served-двойники сна (`servedSleepReadinessHistory`, `servedSleepEnergyHistory`, `computeServedSleepBank`) удаляются, когда Readiness и Energy получают dbt-владельцев (Phase 1–2) | Lint-список двойников с датой удаления (§8) |
+
+### Phase 1 — пилот readiness на фреймворке
+
+**Почему readiness:**
+- это самый частый вопрос «почему такая оценка»;
+- формула и HRV-компонент уже есть как макросы и replay (`semantic_readiness_score_v1`, `semantic_readiness_hrv_component_v1`);
+- горизонт умеренный: Forward 30, без EWMA;
+- входы — дневные HRV/RHR/sleep и их baseline. Sleep после 0.1 уже опубликован, поэтому readiness становится **первым потребителем, который читает опубликованный вход** вместо served-двойника.
+
+Energy хуже как пилот: она рекуррентная и зависит от sustained (T3). Recovery требует EWMA-540 и эпох.
+
+| # | Юнит | Содержание |
 |---|---|---|
-| Прод: полный rebuild admin ≈ 1,2–3,5 ч, derive ≈ 0,9 с на календарный день. Прод в 2,5–7 раз медленнее Mac | glibc `en_US.utf8`; диапазонные сравнения TEXT идут через `strcoll`, а равенство — через `memcmp` | Множитель прода — главная неопределённость оценок. G1 должен воспроизводить его на Linux |
-| Стартовый путь идёт по фазам: aggregates → baseline → sustained → recovery → passive → acute → chronic → derived. Каждая дата в своей транзакции под `cacheMu.LockBackground`, курсор журнала шагает на 1 день | `internal/storage/cache_maintenance_runner.go:37-161` (цикл `for state.NextDate`), `main.go:743-771` | 8 фаз × 3 500 дат = ~28 тыс. транзакций и ~392 запроса на день |
-| Тенанты обрабатываются последовательно одним воркером | `cmd/server/main.go:670-712` (`startupBackfillQueue`) | Пересчёт всего флита = сумма по тенантам |
-| Затраты на день локально: sustained 304 мс (60 %, из них `hrAwakeBaselineSQL` 234), aggregates 113 (hourly INSERT 86–92), recovery 30, chronic 28, acute 10, derived 7, passive 7, baseline 2. **Итого ≈ 501 мс/день → ~29 мин локально** | `personal_baseline.go:427`, `cache_maintenance_aggregate.go:57` | Сначала sustained и aggregates, потом остальное |
-| Окно derive: `from = min(dirty) − 14 − (14 + 3 − 14) = min − 17`, `to = today`, 7 писателей, каждая дата в своей транзакции | `readiness_redesign_orchestrator.go:20-45`, `cache_maintenance_runner.go:185-229` | Sync за сегодня пересчитывает ≥18 дней × 7 писателей |
-| `RefreshChangedCache` при >8 датах вызывает `RecomputeReadinessSince(min)`, то есть ещё один суффикс до последней даты | `cache_maintenance_runner.go:14-32` | Входит в C |
-| Recovery, passive, acute и chronic на **каждую** дату заново загружают 180+3 дня сна (`loadFrom = from − ewmaWindowSlow`) и прогоняют `assessRecoverySleepRows` | `recovery_stability_writer.go:180-213`, `passive_efficiency_writer.go:111`, `acute_risk_writer.go:106`, `chronic_load_writer.go:230` | Вызов писателя на диапазон амортизирует загрузку. Для chronic выигрыш измерен (25 → 7,7 мс/день), recovery на диапазоне оказался медленнее (§E1) |
-| Все даты и часы хранятся как TEXT: `metric_points.date = "2026-02-01 10:00:00 +0100"`, `hourly_metrics.hour`, `hdbt_*`, `daily_*.date` | `db.go:213-226` | Сравнения по разным смещениям лексикографически неверны и медленны |
-| Уже есть IMMUTABLE-выражение instant и индекс `idx_points_metric_instant (metric_name, instant)` (контракт v26) | `metric_instant.go:16-50` | В A0 им можно пользоваться без DDL |
-| Охват A на main: ~71 Go-файл и 78 тестов упоминают `metric_points`, 46 SQL/dbt, 27 Python, ~176 мест разбора строковых дат | grep | A разбит на 5 юнитов |
+| P1-a | **Нативный readiness в dbt** | `readiness_inputs_v1`: HRV и RHR из `daily_metrics`, sleep из опубликованного сна 0.1, baselines за 30 дней. Illness на время пилота — вход из Go-receipt, явный пробел (D-ill). Затем `readiness_score_v1` и `readiness_explanation_v1` (контракт 0.4). Go-путь `computeReadinessHistoryAt` и `servedSleepReadinessHistory` — оракул и fallback через `rollout_mode:readiness` |
+| P1-b | **API, web, iOS** | Аддитивное `explanation` в ответах readiness и Today, генерация из Go-типов (`make contract-generate`, `npm --prefix apps/web run contract:generate`, `make contract-check`). Web: «Почему такая оценка». iOS: sheet, ленивое декодирование; релиз — отдельное разрешение. Проверка понятности с пользователем, как в #287 |
+| P1-c | **Свежесть** | Цепочка §6, замер p50/p95 после естественного sync на проде (с разрешения) |
+| P1-d | **Cutover** | Раннбук 0.1: prepare на всей истории → аудит 0.3 → serve на admin → остальные тенанты |
 
-**Уже в работе (не входит в план, это пререквизиты P):**
-- **P1** — LATERAL-перепись `hrAwakeBaselineSQL` (234 → 25 мс), `WaitForIdle` с учётом прогресса, снапшот дашборда один раз на батч. Ветка `perf/recompute-quick-wins`.
-- **P2** — пакетное разрешение wake-окон `WakeTimesForDatesContext`. Ветка `fix/illness-classifier`.
+**Критерии выхода из Phase 1** (до масштабирования):
+- побайтовый паритет readiness на всей истории admin и одного малого тенанта;
+- свежесть p95 ≤ 60 с;
+- объяснение на web и в API, iOS — по готовности;
+- 14 дней serve без fallback-срабатываний;
+- `servedSleepReadinessHistory` удалён;
+- ретро: время на перенос входов и читаемость моделей.
 
-## 3. Граф зависимостей писателей (основа B, C и D)
+### Оценки полного пересчёта (admin, прод)
 
-Это одно декларативное описание в Go, в духе dbt: `internal/storage/writer_graph.go`. Для каждого писателя в нём указаны:
-- `Name`;
-- `Version` — та часть `CacheMaintenanceIdentity`, которая к нему относится;
-- `Inputs` — писатели и сырые таблицы, которые он читает;
-- `Back` — на сколько дней раньше D нужно переписать строки, потому что строка t читает форвард-таргеты t+1…t+Back;
-- `Forward` — на сколько дней после D простирается чтение назад: строка t читает t−Forward…t;
-- `RunDate` / `RunRange`.
+| После | Бамп скоринга | Бамп агрегатов (full) | Комментарий |
+|---|---|---|---|
+| сейчас | 1,2–3,5 ч | 1,2–3,5 ч | измерено |
+| P1/P2 (в работе) | 43 мин – 2,0 ч | то же | агрегаты всё равно идут |
+| T1 | 26–73 мин | 43 мин – 2,0 ч | скоринг 179 мс/день локально × m |
+| T3 + T4 | **10–29 мин → M1 (H1 для частого случая)** | 26–75 мин | dbt sustained 1–3 мин (set-based), остаток Go 64 мс/день × 3 500 × m; худший случай ~40 мин |
+| T2 + T5 | 10–29 мин | **16–44 мин → M1b** | dbt агрегаты по всей истории 6–15 мин (оценка) + остаток |
+| Phase 2 завершена | **≈ 8–20 мин → S1** | ≈ 10–25 мин | весь граф set-based в dbt; скоринг над дневными и часовыми рядами — секунды–минуты |
 
-Из графа выводятся три вещи:
-- **(a) расширение dirty-дат (B, C).** Dirty D переписывает у писателя w интервал `[D − Back*(w), min(today, D + Forward*(w))]`, где `*` — транзитивное замыкание по `Inputs`.
-- **(b) инвалидация по версиям (D).** Аналог `dbt build --select w+`: бамп версии w перезапускает w и его потомков.
-- **(c) матрица тестов эквивалентности (G2).** На каждого писателя и каждое ребро графа генерируется сценарий «поздняя точка на краю окна».
+**Неопределённости:**
+- m — доля collation, Q1;
+- IO на 4 vCPU при скане 3,6 ГБ — оценка агрегатов 6–15 мин, замер в T0/T2;
+- вклад разбора текстовых дат в каждой dbt-модели (см. §10).
 
-**Фоллбэк.** Если у писателя горизонт не объявлен или помечен `Unknown`, используется сегодняшнее широкое окно `[min − 17, today]`. Тест проверяет, что каждый case в `cache_maintenance_runner.go` и `RepairHistoricalDependencies` есть в графе.
+**M1 надёжно < 1 ч после T3 + T4**, при условии T1. Это происходит параллельно с Phase 0 и Phase 1, без ожидания Phase 2.
 
-**Константы из кода.** Это предварительные значения: B1 фиксирует их тестом, а G2 подтверждает.
+## 6. Свежесть, читатели и живость
 
-| Писатель | Читает (назад) | Форвард-таргет | Back | Forward (прямой) | Источник |
-|---|---|---|---|---|---|
-| aggregates (hourly + daily + sleep block) | дату D; шаговые алиасы соседних дат | — | 1 | 1 | `cache_maintenance_aggregate.go:57`, `stepAliasDates` в `aggregates.go:230` |
-| baseline_hr_overnight | ночь D: wake(D) − 3 ч, захватывает вечер D−1 | — | 0 | 1 | `baseline_hr_overnight.go:110`, `resolveBaselineWindow` |
-| sustained (+ stress_flags) | awake-HR baseline за 30 дней; канальные baseline `channelBaselineWindow` = d−31 полдень … d−1 полдень; `daily_scores.baseline_hr_overnight` | — | 0 | 31 | `personal_baseline.go:167,381-388`, `sustained_hr_load.go:265` |
-| recovery_stability | сон [t−180, t+3]; chip `primary_days` = `ewmaLookbackDays(180)` = 540 | t+1…t+3 | 3 | 540 | `recovery_stability_writer.go:63,180-181,340`; `sub_score_window_helpers.go:149` |
-| passive_efficiency | [t−180, t+3]; chips 540 | t+1…t+3 | 3 | 540 | `passive_efficiency_writer.go:111-112,197` |
-| acute_risk | [t−180, t+3]; статистики за 45 дней; chips `chipDays(t, 180)` | t+1…t+3 | 3 | 180 | `acute_risk_writer.go:106-107,209-211,287,387` |
-| chronic_load | [t−180, t+14]; recovery-лейблы t+1…t+14, которые сами читают +3; acute-события в окне; chips `chipDays(t, 180)` | t+1…t+14 | 14 + 3 = **17** | 180 (транзитивно через recovery 540) | `chronic_load_writer.go:230-231,339,371,398`; `cache_maintenance_runner.go:191-193` |
-| derived: readiness | окно 30 дней | — | 0 | 30 | `briefing.go:1057-1060` |
-| derived: energy EOD | окно 21 день по `daily_scores`, включая `sustained_hr_load` и `stress_flags` | — | 0 | 20 | `energy_compute.go:88`, `cache_maintenance_energy.go:11` |
+- **Цепочка.**
+  1. Ingest пишет `hdbt_dirty` (триггер enrollment).
+  2. Воркер (всегда запущен; debounce 3-f: 2–5 с для малых sync, 30 с для импорта) раскрывает даты по `meta`, запускает `dbt build` на множестве дат (partial parse #320) и публикует в одной транзакции с ACK.
+  3. В той же транзакции — `pg_notify('hdbt_published', schema)`.
+  4. Go-слушатель (fallback-поллинг `published_at` раз в 30 с) инвалидирует кэши и снапшоты.
+- **Overlay-читатель** — обобщение `readHDBTSteps` (`hdbt_steps.go`): published clean-даты плюс live для `hdbt_dirty ∪ hdbt_backfill` (±2, halo 4), fencing по поколению.
+  - Сейчас hourly-чарты и daily-каталог работают по схеме «всё или ничего» (`published_chart_hours.go:39-44`, `daily_catalog_reader.go:33-45`).
+  - Пока Go-писатель скоринга жив, live для dirty-дат даёт он. После вывода — последнее опубликованное значение с пометкой «обновляется» (`stale_since`).
+- **Today, брифинг, push.**
+  - AI-слоты и утренний отчёт ждут поколение, покрывающее сегодня. Бюджет — существующие 3 мин отчёта; после него отправляется с текущим опубликованным и пометкой.
+  - Push и проактивные сообщения отправляются после публикации, не на ingest.
+  - Брифинг собирается из опубликованного снапшота (5-c remediation).
+- **SLO и мониторинг:**
+  - heartbeat ≤ 2 мин;
+  - лаг (поколение − watermark) p95 ≤ 60 с, алерт > 5 мин;
+  - backlog `hdbt_dirty`/`hdbt_backfill`;
+  - время build по моделям из `run_results.json`.
 
-**Транзитивно:**
-- energy: 20 + 31 (sustained) + 1 = **D+52**;
-- readiness: **D+62**, если читает sustained/baselines (проверить в B1);
-- recovery/passive/chronic: **D+540**, acute: **D+180**. Поэтому для любого sync в пределах полугода–полутора лет окно у них по-прежнему идёт «до сегодня».
+  Всё это видно в admin status и логах, без значений здоровья. Если воркер лежит, overlay отдаёт live/stale, API работает. Аварийный флаг Go-писателя действует до вывода (§8).
+- **UI во время full rebuild.**
+  - Баннер «пересчитываем историю (N %)».
+  - Отдаются прежние опубликованные значения: атомарная замена по поколению, пустых данных не бывает.
+  - Объяснение показывает версию формулы данных.
+- **Ресурсы VPS:**
+  - full rebuild тенантов — последовательно (fleet-семафор = 1, D3 remediation);
+  - инкрементальные сборки — ≤ 2 одновременно;
+  - `threads=1`;
+  - `work_mem` сессии воркера 64 МБ;
+  - `statement_timeout` для full-режима повышен отдельно;
+  - запас по памяти ~5 × 150 МБ процессов воркеров плюс PG.
+- **R-a…R-e (агрегаты, T5).** Overlay → перевод читателей по одному: входы скоринга, `/api/metrics/data`, Today/дашборд, Readiness и Energy API, MCP, отчёты и AI-evidence, каталог. Для каждого: dual-read shadow с подсчётом расхождений и parity против Go-агрегата, затем решение ADR #27 (`hdbt_daily_metrics` канонический, в `daily_scores` остаются только скоринговые колонки), затем вывод Go-rebuild (фаза `aggregates` и агрегатная часть `UpsertRecentCache`).
 
-**Важная поправка к исходной гипотезе.** Значения «sustained +30, chronic +14, recovery +3» — это разные величины:
-- **+3 и +14 (+3)** — это `Back`, форвард-таргеты. Они определяют, насколько **раньше** D нужно переписать строки, и это уже ровно те −17 в сегодняшнем коде;
-- **Forward** у EWMA- и chip-писателей равен 180–540 дням, а не 3.
+## 7. Правила читаемости моделей
 
-Поэтому:
-- B/C экономят в основном на писателях с малым Back и Forward: aggregates, baseline, sustained, derived. Также на том, что дни с D−17 по D−4 нужны **только** chronic;
-- для поздних данных старше ~1,5 года EWMA-писатели ограничиваются D+540 (acute — D+180), а energy и readiness — D+52 и D+62;
-- **обрезать EWMA-горизонт нельзя** без изменения результата: вклад дня затухает как α(1−α)^k, но не обнуляется.
+- Маленькие модели: одна ответственность и ≤ ~150 строк SQL. Stateful-писатели (выбор эпизода сна, состояния калибровки baseline, illness) дробятся на цепочку моделей.
+- Каждая колонка документирована в `.yml` (единицы, окно, NULL против 0). Тесты `unique`/`not_null`/`accepted_values`.
+- **dbt unit tests** на граничные случаи: DST, пропуск ночи, структурный ноль awake, граница эпохи, поздние данные.
+- В Jinja-макросах минимум логики: макрос — переиспользуемое выражение, а не программа. Математика в SQL, а не в Jinja-циклах.
+- `meta` с горизонтами и `formula_version` обязательны для публикуемых моделей (тест).
+- `dbt docs generate` и lineage публикуются для внутренней прозрачности: статический артефакт за Cloudflare Access, по разрешению.
 
-**Связь с dbt-воркером.** `tenant_aggregate_worker.py:216-231` для core-дат батча берёт `neighborhood = date_window(days, 2)`: календарь ±2 занятых дня. Для шаговых точек берётся `halo = date_window(days, 4)`. В терминах графа это узел `dbt_aggregate` с `Back = Forward = 2` и входом `steps` с halo 4. Предлагается:
-- держать этот узел в том же графе как внешний (`External: true`);
-- генерировать из графа JSON-манифест (`make contract-generate`);
-- в `schema_contract_test.go` / `check_tenant_aggregate_worker.py` пиннить, что константы воркера совпадают с манифестом. Это тот же приём, что 4-b из плана remediation;
-- поведение воркера не меняется.
+## 8. Критерии вывода из эксплуатации (на каждого писателя)
 
-**Почему Go-писатели не переносятся в dbt:**
-1. DAG в dbt строится на уровне моделей, а не дат. Нам нужна инвалидация по интервалам дат каждого писателя, а `--select w+` в dbt пересобирает модель целиком или требует ручного инкрементального DSL.
-2. Каждый вызов dbt — это контейнер, parse и соединения: секунды накладных расходов на sync, а мы целимся в ≤3–5 с.
-3. Паритет Go↔dbt уже есть (`*_dbt_parity_test.go`, `run_go_contract.py`). Перенос — переписывание без выигрыша по H1.
+Писатель выводится, только когда выполнены все условия:
+1. Побайтовый паритет на всей истории всех тенантов (или объяснённые расхождения с бампом).
+2. 14 дней shadow на проде без расхождений.
+3. Все читатели переключены. Lint-тест запрещает чтение Go-таблицы или колонки этого выхода.
+4. **Go-код писателя и его флаг удалены не позже чем через 4 недели после переключения.** Срок фиксируется в журнале плана; просрочка блокирует перевод следующего писателя.
 
-Граф заимствует у dbt только идею: декларативные зависимости и `select w+`.
+Бессрочная двойная система запрещена.
 
-## 4. Юниты, порядок и оценки
+## 9. Контракт объяснения (0.4, до переводов; по образцу объяснения сна)
 
-Колонка «Выход»: **perf** означает, что результат обязан быть побайтово равен эталону (G1). **out** означает, что меняется сохраняемый результат: нужен бамп и пересчёт. **schema** означает аддитивный DDL с бампом `SchemaContractVersion` и `SCHEMA_VERSION` воркера, то есть передеплой 5 воркеров (шаг 6 workspace CLAUDE.md).
+```text
+explanation = {
+  score, date, formula_version, generation, input_hash,
+  inputs:      [{key, value, unit, source, window:{from,to}, quality, n}],
+  baselines:   [{key, center, spread, n, window, state}],
+  components:  [{key, raw, normalized, weight, contribution}],
+  total,
+  movers: {
+    vs_previous_day: [{component, delta_contribution, cause_input, delta_input}],
+    vs_baseline:     [{component, z, contribution}]
+  },
+  limitations: [{code}]
+}
+```
 
-Оценка «после шага» дана для admin, 3 500 дней. Множитель прода m — 2,5–7 до A0, ожидаемо 1,5–3,5 после A0. Это гипотеза, G1 измеряет её до мержа A0.
+- Каждый скоринг-узел выдаёт explanation одним общим макросом.
+- Ранжирование movers по |Δ contribution|.
+- Тексты локализуются на клиенте по `code`/`key`, модель тексты не генерирует.
+- API — аддитивные опциональные поля, генерируются из Go-типов.
+- `input_hash` = хэш receipt (опасность 8).
 
-| # | Юнит | Зависит от | Выход | Локально, мс/день → мин | Прод (диапазон) |
-|---|---|---|---|---|---|
-| 0 | Сейчас | — | — | 501 → 29 | 1,2–3,5 ч (измерено) |
-| P | P1 + P2 (в работе) | — | perf | ~292 → 17 | 43 мин – 2,0 ч |
-| 1 | **G1** бенчмарк, отпечаток rebuild, логи по фазам | P | perf | — | — (измерение множителя m) |
-| 2 | **A0** горячие диапазонные чтения без TEXT-collation | G1 | perf\* | ~240 → 14 | 21–49 мин (при m = 7: 98 мин) |
-| 3 | **E1** чанковый журнал (31 день), range-вызовы, меньше транзакций | G1 | perf | ~215 → 12,5 | 19–44 мин |
-| 4 | **F1** параллельные даты в фазе (3 воркера) + 2 тенанта одновременно | E1 | perf | ~128 → 7,5 | **11–26 мин; при m = 7 — 52 мин** → **M1: надёжно < 1 ч** |
-| 5 | **G2** тест эквивалентности инкрементальный путь ↔ полный rebuild | G1 | — | — | — |
-| 6 | **B1** граф писателей (§3), без смены поведения | G2 | perf | — | — |
-| 7 | **B2 + C** горизонты на sync и поздних данных; ingest-путь | B1, G2 | perf | — | sync 11–25 с → ~2–5 с (H2) |
-| 8 | **G3** прод-верификатор (shadow + diff выборки дат) | B1 | — | — | — |
-| 9 | **D** инвалидация по версиям (journal v2) | B1, E1 | perf | бамп одного писателя: energy/readiness <1 мин, chronic ~0,5 мин, sustained ~2–5 мин | |
-| 10 | **A1** типизированные колонки + online backfill | G1 | schema | — | — |
-| 11 | **A2 + E2** горячие читатели на typed; set-based hourly rebuild по чанку | A1, E1 | perf\* | ~100 → 6 | **9–20 мин → S1** |
-| 12 | **A3** остальной Go на typed | A2 | perf | — | — |
-| 13 | **A4** dbt-модели на typed | A1 | schema (+out, если паритет расходится) | — | — |
-| 14 | **A5** Python-верификаторы | A4 | — | — | — |
-| 15 | **G4** CI-бюджет ужесточить до S1 | A2 | — | — | — |
+## 10. Эксперименты, типизированное время, прочее
 
-\* A0 и A2 — perf **только при условии**, что G1 на Linux `en_US.utf8` показал побайтовое равенство. Текстовые диапазоны под `en_US` и сравнение по instant могут расходиться на границах окон для строк с разными смещениями. Расхождение переводит юнит в **out**: нужен бамп (`AuxiliaryCacheVersion` или соответствующая версия писателя), запись в CALCULATION_UPDATES.md и пересчёт.
+- **Эксперименты (X1).**
+  - Переменная `var('experiment', '<имя>')` строит варианты моделей в relations с префиксом `hdbt_x_<имя>_*` в схеме тенанта, под ролью самого тенанта.
+  - Другие тенанты недоступны: изоляция `tenant_isolation`.
+  - Серверные читатели читают только allowlist published relations.
+  - Модель diff сравнивает вариант и текущее по датам и компонентам, плюс отчёт по распределениям.
+  - Продвижение = PR с изменением модели и бампом `formula_version`, затем version-scoped rebuild.
+  - Ограничители: без шага публикации, TTL-удаление `hdbt_x_*`, off-peak, fleet-семафор, `statement_timeout`. На проде — только с разрешения. По умолчанию используется локальная синтетика T0.
+- **Типизированное время.** Снова важно, но не для M1.
+  - Каждая set-based dbt-модель парсит `metric_points.date` построчно (`metricInstantSQL`, `substring`), а full-history сканы делают это миллионы раз на модель.
+  - После замера T2: если разбор дат и TEXT-сравнения ≥ 30 % времени full rebuild, добавить `ts timestamptz`, `local_date date` (= собственное смещение рендеринга, семантика сохраняется), `utc_offset_min`, для hourly — `hour_ts`/`local_hour`.
+  - Значения из одной IMMUTABLE-функции поверх `metricInstantTemplate` (`metric_instant.go`). Online backfill батчами по id с `lock_timeout`, индексы через `CREATE INDEX CONCURRENTLY`. Это schema-бамп и передеплой.
+  - Ставится перед Phase 2, если порог достигнут, иначе после.
+  - **COLLATE "C" на колонках — нет**: пересборка индексов под `ACCESS EXCLUSIVE` и тихая смена порядка (`en_US` игнорирует `+`/`-`).
+- **Journal и receipts.** Семантика `hdbt_decision_inputs` (ключ `(metric, decision_key, input_hash)`, `on conflict do nothing`, capture по `SettingDecisionCapture`) сохраняется. Во время перевода Go-shadow пишет receipts, dbt-владелец — свои, сравнение по `input_hash`.
 
-**Вехи.**
-- **M1 (H1, < 1 ч надёжно) — после F1 (шаг 4).** Оценка 11–26 мин при ожидаемом m. В худшем случае, если A0 не снизит множитель и m останется 7, выходит ~52 мин: всё ещё меньше часа, но запас узкий. Неопределённость в первую очередь в m и в числе vCPU на VPS (Q2). Вероятно, H1 будет достигнута уже после A0 + E1 (19–44 мин), но «надёжно» — только с F1.
-- **S1 (≤10–15 мин) — после A2 + E2** (9–20 мин). Нижняя граница требует m ≤ 2.
-- Для частого случая — бамп одной формулы — **D** даёт минуты независимо от S1.
-
-Порядок выбран так, чтобы первыми шли самые выгодные perf-юниты без схемных изменений (A0, E1, F1): они достигают M1 без передеплоя воркеров. Потом идёт корректность инкрементального пути (G2 → B → C → D). Схемная часть (A1…A5) идёт последней, она дольше всего и нужна для S1.
-
-### G1 — бенчмарк и отпечаток rebuild (perf-инфраструктура)
-
-- **Синтетический тенант.** Расширить `cmd/seed_review_tenant` (сейчас `defaultDays = 120`) флагами `--days 3500 --density prod-like`: HR каждые 5 мин, HRV, сон со стадиями, шаги из двух источников, точки на DST-переходах, оба рендеринга `+0100` и `+0200`. Кроме того, можно загружать анонимизированный дамп, если владелец даст отдельное разрешение.
-- **Харнесс.** `internal/storage/recompute_bench_test.go` (под `HEALTH_DB_TESTS=1`): полный `RunCacheMaintenance` на N дней. Результат пишется в JSON: мс/день по фазам и число запросов (pgx tracer).
-- **Бюджетная проверка.** Порог в мс/день на фазу с допуском 20 %. CI-job на ubuntu с PG17, `initdb --locale=en_US.UTF-8`, чтобы воспроизвести collation прода. Mac/Homebrew использует побайтовую collation и маскирует проблему.
-- **Отпечаток rebuild** (`cmd/recompute_fingerprint` или хелпер в тестах): хэш по таблице и дате для `daily_scores`, `hourly_metrics`, `*_snapshots` (recovery/passive/acute/chronic), `energy_snapshots`, decision journal captures.
-  - Волатильные колонки исключаются явным списком: `computed_at`, `updated_at`, `created_at`, `heartbeat_at`, серийные `id` снапшотов и journal, `xmin`. Ключи сравнения — бизнес-ключи (date, ts_bucket, decision_key, metric).
-- **Прод-наблюдаемость.**
-  - Лог по завершении каждой фазы: `[schema] maintenance phase=sustained days=… duration=… ms_per_day=… queries=…`.
-  - Прогресс раз в 60 с: фаза, `next_date`, ETA.
-  - Тег `CacheMaintenanceIdentity`.
-  - Без данных и секретов.
-- **Риск:** Docker без места. Бюджетная проверка живёт в CI, локальный прогон — по возможности.
-- **Откат:** код только тестовый и логирующий.
-
-### A0 — горячие диапазонные чтения без TEXT-collation (perf\*)
-
-- Перевести `hrAwakeBaselineSQL` (после P1) и диапазонные выборки baseline (`baselineSampleSource`: HRV/resp/temp, `personal_baseline.go:450-500`) с `p.date >= $lo AND p.date < $hi` + `pg_input_is_valid` + `date::timestamptz` на `metricInstantSQL("p.date")` между timestamp-границами. Это IMMUTABLE-выражение, которое уже покрыто индексом `idx_points_metric_instant`. DDL нет.
-- Выборки по дню через `SUBSTRING(date,1,10) = $1` оставить: равенство идёт через `memcmp`, это быстро.
-- Для `hourly_metrics.hour` диапазонов, где instant-индекса нет, использовать query-level `COLLATE "C"` и `CREATE INDEX CONCURRENTLY … (metric_name, hour COLLATE "C")`. Только для 1–2 измеренно горячих предикатов.
-- **COLLATE "C" на уровне колонки — не делать.**
-  - `ALTER COLUMN … COLLATE "C"` перестраивает все индексы на `date` (UNIQUE-ключ, `idx_metric_points_name_date`, substring-индексы, instant) под `ACCESS EXCLUSIVE` на таблице 3,6 ГБ, то есть минуты простоя.
-  - Кроме того, это молча меняет порядок для всех читателей. `en_US` игнорирует пунктуацию на первом уровне, поэтому `+`/`-` в смещении сейчас не различаются.
-  - Как интерим годится только вариант на уровне запроса плюс concurrent-индексы. Это нужно, если A2 дальше чем через ~2 недели.
-- **Тесты.** Отпечаток G1 полного rebuild до и после на Linux `en_US`, побайтово. Отдельная фикстура: точки на границе awake-окна в обоих смещениях. EXPLAIN показывает Index Scan по `idx_points_metric_instant`.
-- **Выигрыш:** sustained и baseline-читатели ~−40 мс/день локально. Главное — множитель прода на этих запросах.
-- **Откат:** revert. Схема не меняется (concurrent-индекс можно удалить).
-
-### E1 — чанковый журнал и range-вызовы (perf)
-
-- Курсор журнала шагает на `chunk = 31` день: `AdvanceCacheMaintenance(ctx, chunkEnd+1)`. Возобновление по-прежнему с начала незавершённого чанка.
-- Транзакция строится на чанк, но под ограничением времени удержания `cacheMu`: чанк делится на под-транзакции ≤2 с, после каждой — уступка foreground (`LockBackground`). Сейчас 30 с на дату (`cache_maintenance_runner.go:78`).
-- **chronic** вызывается одним `BackfillChronicLoadSnapshots(chunkFrom, chunkTo)`: измерено 25 → 7,7 мс/день.
-- **acute и passive** — замерить range против per-date в G1 и включить только при выигрыше.
-- **recovery** оставить per-date: на диапазоне он измеренно медленнее. Причину проверить в Q3: вероятно, `assessRecoverySleepRows` на 180+N строк и одна большая транзакция. Для recovery chunk = 1.
-- **derived:** `rebuildMaintenanceDependencies` делает readiness по одной дате через `computeReadinessHistoryAt(1, date)`. Перейти на `computeReadinessHistoryAt(chunkLen, chunkEnd)`, если отпечаток идентичен.
-- **Формат журнала.** Поля прежние, семантика `NextDate` — граница чанка. `cacheMaintenanceJournalVersion` не бампается: старый бинарь продолжит с границы чанка, это совместимо.
-- **Тесты.** Отпечаток идентичен. Прерывание посреди чанка и возобновление дают тот же отпечаток. Foreground-ingest во время чанка ждёт ≤2 с (тест с `CachePriorityLock`).
-- **Выигрыш:** −20…−25 мс/день, примерно −2 тыс. транзакций на фазу. Больше на проде, где fsync и commit дороже.
-
-### F1 — параллелизм (perf) → веха M1
-
-- **Даты внутри фазы.** Пул из 3 воркеров для aggregates, baseline, sustained (и recovery, если G1 подтвердит). Условие допуска фазы: писатель читает только выходы **предыдущих** фаз и сырые таблицы. Это фиксируется в графе (B1); до B1 — списком в коде с тестом.
-- **aggregates.** Шаговые алиасы связывают D−1/D/D+1 (`refreshHistoricalAliasNeighbors`). Поэтому воркеры берут непересекающиеся непрерывные под-чанки, а граничные даты под-чанков доделываются последовательно после пула.
-- **`cacheMu`.** Добавить в `CachePriorityLock` режим `LockBackgroundShared`: фоновые юниты совместимы друг с другом, foreground эксклюзивен и имеет приоритет (как сейчас). Ingest по-прежнему никогда не идёт параллельно с maintenance-записью. Проверка `ForegroundDates` / `cacheAppliedGenerations` в aggregates остаётся на юнит.
-- **Тенанты.** `startupBackfillQueue` получает 2 воркера: крупный и мелкие тенанты не ждут друг друга. Время самого крупного тенанта не уменьшается, флита — да.
-- **Бюджет соединений.** Пул тенанта `MaxConns = 8` (`db.go:107,149`). Maintenance использует ≤3, остаются ≥5 для API и ingest. 2 тенанта × 3 = 6 backend сверх текущих ~14 у Health при `max_connections = 100`. Плюс dbt-воркеры, которые просыпаются на dirty после rebuild. Флаг `HEALTH_MAINTENANCE_PARALLELISM` (по умолчанию 3, 1 = прежнее поведение).
-- **Тесты.** Отпечаток параллельного rebuild равен последовательному (×5 прогонов, `-race`). Тест на голодание foreground. Счётчик соединений.
-- **Риск:** CPU и IO прода (Q2). При 2 vCPU выигрыш ~×1,5, а не ×2,5. Это учтено в верхней границе оценки.
-- **Откат:** флаг = 1.
-
-### G2 — эквивалентность инкрементального пути (условие приёмки B, C и D)
-
-- Фикстура на несколько месяцев (≥120 дней, оба смещения, DST) и детерминированный fuzz с seed.
-  - Шаги: поздние точки на случайные **старые** даты, правки qty, удаления и withdrawals, XML-импорт поверх live, точки на краях Back/Forward каждого писателя. Матрица генерируется из графа (§3с).
-  - После каждого шага прогоняется инкрементальный путь (sync / `RepairHistoricalDependencies` / D-инвалидация). В конце — полный rebuild с нуля на копии.
-  - Требование: **побайтово равные производные таблицы и journal captures** (отпечаток G1).
-- **Обязательный кейс:** поздние данные за старую дату D пачкают D и всех объявленных зависимых, включая **более ранние** дни, чьи форвард-таргеты или лейблы читают D: chronic t ∈ [D−17, D−1], recovery/passive/acute t ∈ [D−3, D−1]. Пачкаются не только «свежие» дни.
-- Запускается в CI с PG; локально — Homebrew PG17 (workspace CLAUDE.md).
-
-### B1 — граф писателей (perf, без смены поведения)
-
-- `writer_graph.go` по §3. `CacheMaintenanceIdentity` строится как хэш версий узлов: значение побайтово прежнее, тест-пин. Тест «все фазы есть в графе». Генерация манифеста для dbt-узла.
-- Константы Back и Forward из таблицы §3 подтверждаются тестом-пертурбацией: изменить вход на D, сделать полный пересчёт, убедиться, что изменились только даты внутри объявленного интервала. Если изменилось что-то вне интервала, граф неверен и тест красный.
-
-### B2 + C — горизонты на sync и ingest-путь (perf)
-
-- `RepairHistoricalDependencies` и `RunReadinessRedesignBackfillForDatesAt` строят интервалы для каждого писателя из графа: `[D − Back*, min(today, D + Forward*)]`, объединённые по dirty-датам.
-  - Пример для sync «сегодня»: aggregates и baseline — 1–2 даты, sustained и derived — 1–2, recovery/passive/acute — 4, chronic — 18, но одним range-вызовом.
-  - Итого ~30 юнитов дата×писатель вместо 126, тяжёлые фазы — только на свежих датах.
-- **C.** `RefreshChangedCache` убирает суффикс `RecomputeReadinessSince(min)`: readiness берёт интервал из графа. Полные писатели запускаются только на свежих датах. Для дат D−17…D−4 запускается только forward-target обновление chronic, для D−3…D−1 — recovery/passive/acute. Поздняя старая дата получает свой интервал (EWMA до D+540, energy D+52 и т. д.).
-- **Фоллбэк:** если у писателя нет горизонта или `Unknown`, используется широкое окно `[min−17, today]`. Флаг `HEALTH_DERIVE_HORIZONS=off` возвращает прежнее окно целиком.
-- **Приёмка:** G2 зелёный. G3 на проде (с разрешения) — 0 расхождений на выборке. Счётчик запросов на sync. p50 и p95 времени sync в логах.
-- **Откат:** флаг off.
-
-### G3 — прод-верификатор (дёшево, read-only по результату)
-
-- `cmd/recompute_verify --schema … --sample 60`. Выборка дат: случайные, последние 30, DST-края, даты последних поздних импортов.
-- Для каждой даты писатели запускаются в транзакции с `ROLLBACK` под `LockBackground`, свежий результат сравнивается с сохранёнными строками по отпечатку G1. Отчёт содержит только расхождения, без значений здоровья.
-- Запуск на проде — только с отдельного разрешения. Блокировки короткие, по одной дате.
-
-### D — инвалидация по версиям (perf; journal v2)
-
-- Журнал v2: `CompletedVersions map[writer]string`, `Target map[writer]string`, курсор на писателя или фазу.
-  - Бамп версии w запускает `select w+`: только w и потомков по графу, в порядке топосортировки, на полном диапазоне.
-  - Бамп `AggregateContractChecksum` по-прежнему запускает всё.
-- **Миграция.** v1 с `CompletedIdentity == CacheMaintenanceIdentity()` трактуется как «все узлы на текущих версиях». Иначе — полный rebuild.
-- **Откат.** Старый бинарь на v2 упадёт на `normalizeCacheMaintenanceState` (`cache_maintenance.go:99`, «unsupported journal version»). Поэтому:
-  1. сначала релиз, который **читает** v2, но пишет v1;
-  2. затем релиз, который пишет v2.
-
-  Откат на первый безопасен.
-- **Приёмка:** G2 с бампом каждой версии по очереди: частичный пересчёт равен полному. Тест «бамп energy не трогает sustained».
-- **Выигрыш:** типичный бамп формулы занимает минуты, а не полный rebuild.
-
-### A1 — типизированные колонки (schema, contract v28)
-
-- **`metric_points`:** `ts timestamptz` (instant), `local_date date`, `utc_offset_min smallint`.
-- **`hourly_metrics`:** `hour_ts timestamptz`, `local_date date`, `local_hour smallint`.
-- **Daily-таблицы:** `date_d date` там, где `date` — ключ, в A3.
-- Все колонки NULLable. Исходный TEXT остаётся для provenance и UNIQUE-ключа.
-- **Семантика «локальной даты» = собственное смещение рендеринга:** `local_date = substring(date,1,10)::date`. Это ровно сегодняшний day key, поэтому DST-сдвиги атрибуции, выбранные в #313, не меняются. Дата в TZ тенанта — отдельное решение A-sem (§5) с пересчётом.
-- **Источник значений.** Одна IMMUTABLE SQL-функция `health_instant(text)` на основе `metricInstantTemplate` и `health_local_date(text)`. Go на insert пишет те же значения, тест сверяет Go и SQL. Для писателей, которые ещё не обновлены, нужен BEFORE INSERT-триггер, иначе останутся NULL.
-- **Backfill по тенантам.** Online, батчами по `id` (20–50 тыс. строк), каждый батч в своей транзакции, `lock_timeout = 2s`, пауза между батчами. Курсор хранится в `_typed_time_backfill(schema, last_id)`, возобновляемый. Индексы создаются **после** backfill через `CREATE INDEX CONCURRENTLY`: `(metric_name, ts)`, `(metric_name, local_date)`, `hourly (metric_name, hour_ts)`.
-- **Риск: bloat.** UPDATE каждой строки ≈ +100 % размера таблицы до VACUUM. Нужны батчи с `VACUUM (metric_points)` каждые ~N батчей, мониторинг диска на VPS.
-- **Альтернатива**, если bloat неприемлем: не материализовывать колонки, а использовать только expression-индексы на `health_instant(date)` / `health_local_date(date)`. Это не требует backfill, но dbt и Python тогда обязаны вызывать функцию.
-- Прогон на проде — по отдельному разрешению, после деплоя гейта и передеплоя воркеров (`SCHEMA_VERSION`).
-- **Откат:** колонки аддитивные, старый код их игнорирует. Индексы можно удалить.
-
-### A2 + E2 — горячие читатели на typed и set-based hourly (perf\*)
-
-- **A2.** Baselines, aggregates (hourly и daily rebuild), ключ дедупа по instant (`metric_instant.go` → `ts`) читают `ts` и `local_date`. Убрать `pg_input_is_valid` и `date::timestamptz` на строку.
-- **E2.** `rebuildHistoricalHourlyMetric`: вместо цикла по метрикам на дату (`cache_maintenance_aggregate.go:73-77`) — один `INSERT … SELECT … GROUP BY metric_name, hour_ts` на чанк с тем же правилом SUM/AVG (`dailyMetricSpecs`). Если SQL-файлы aggregate contract меняются, меняется `AggregateContractChecksum`, и это **полный пересчёт**. Поэтому:
-  - либо Go-обёртка исполняет те же SQL с диапазоном (checksum прежний; так сделано в 0-d remediation);
-  - либо юнит выпускается вместе с ближайшим формульным бампом.
-- **Тесты:** отпечаток G1 и `run_go_contract.py --compare`.
-- **Выигрыш:** aggregates 113 → ~25–35 мс/день, остаток collation-штрафа на проде уходит.
-
-### A3 / A4 / A5 — остальное (perf или schema)
-
-- **A3:** ~71 Go-файл по пакетам, механически, haiku/sonnet. Правило: новые запросы только на typed-колонках. Lint-тест запрещает `date::timestamptz` и `SUBSTRING(date` в новых SQL (allowlist на legacy).
-- **A4:** dbt-макросы и модели (`step_point_inputs.sql` и др., 46 файлов) переходят на `ts` и `local_date`. Это бамп `SCHEMA_VERSION`, parity-тесты и передеплой воркеров. Если паритет расходится (исправление сравнения по смещениям), юнит становится **out**: bump aggregate contract и пересчёт.
-- **A5:** 27 Python-файлов, верификаторы и worker-SQL.
-
-## 5. Открытые вопросы и решения
+## 11. Открытые вопросы
 
 | ID | Вопрос | Метод | Блокирует |
 |---|---|---|---|
-| Q1 | Какая доля множителя 2,5–7× приходится на collation, а какая на CPU и IO | G1 на Linux `en_US` против `C` на одной машине | Оценки A0 и M1 |
-| Q2 | vCPU и нагрузка общего PG на VPS | read-only `nproc` / `pg_stat_activity` — **только с разрешения** | Параллелизм F1 |
-| Q3 | Почему recovery на диапазоне медленнее | профиль `backfillRecoveryStabilitySnapshotsForMaintenance` на 31 дне | E1 для recovery |
-| Q4 | Читает ли readiness sustained и baselines, то есть точный Forward\* derived | B1, тест-пертурбация | B2 |
-| D1 | Материализовать typed-колонки (A1) или только expression-индексы | Рекомендация: материализовать, но решение принимается после замера bloat на копии | A1 |
-| A-sem | Перейти на `local_date` в TZ тенанта | Не в этой волне. Отдельный план: out с полным пересчётом | — |
+| Q1 | Доля collation в m | T0: `en_US` против `C` | Оценки |
+| Q2 | Время батча dbt и full-history на проде | Логи воркера — **только с разрешения** | T2, M1b |
+| Q3 | Range-вызов recovery медленнее | Профиль | Phase 2 |
+| D-27 | ADR #27: `hdbt_daily_metrics` канонический | Владелец | R-d/R-e |
+| D-ill | Illness как вход из Go в пилоте readiness | Рекомендация: да, явный пробел до Phase 2.4 | P1-a |
 
-## 6. Риски и откат (сводно)
+## 12. Риски и откат
 
-- **Тихая порча старых дат (B/C/D).** Закрывается G2 (побайтовое равенство), G3 на проде, фоллбэком на широкое окно и флагами `HEALTH_DERIVE_HORIZONS` / `HEALTH_MAINTENANCE_PARALLELISM`.
-- **Collation-расхождения (A0/A2).** Паритет считается только на Linux `en_US`. При расхождении юнит становится out с бампом, без тихих изменений.
-- **Параллелизм:** голодание foreground, соединения. Закрывается `LockBackgroundShared` с приоритетом, ≤3 соединений на тенанта, флагом.
-- **Backfill A1:** bloat и диск. Закрывается батчами, VACUUM, `lock_timeout`, возобновлением, отдельным разрешением.
-- **Journal v2:** двухшаговый релиз (сначала чтение, потом запись).
-- **Схема v28 / A4:** гейт деплоя и передеплой 5 воркеров. Откат через `release.env.before-<sha>` / `worker.env.before-<sha>` (шаг 7 workspace CLAUDE.md).
+- **Расхождение dbt-владельца** → снять флаг владельца: читатели возвращаются к Go-писателю (до вывода).
+- **Задержка свежести** → overlay live/stale, аварийный Go-fallback.
+- **Нагрузка на VPS** → fleet-семафор, `threads=1`, последовательный full rebuild.
+- **Нечитаемые модели** → правила §7, ревью на читаемость.
+- **Схемные шаги** (агрегаты EWMA, typed time) → гейт деплоя и передеплой 5 воркеров, откат через `release.env.before-<sha>` / `worker.env.before-<sha>` (шаг 7 workspace CLAUDE.md).
+- **Двойная система затягивается** → жёсткий срок §8.
 
-## 7. Одобрение
+## 13. Одобрение
 
-- **Требует одобрения:** Revision 1, порядок §4, решения D1 и A-sem («не в этой волне»).
-- **Отдельно:** commit/push/PR на каждый юнит; read-only Q2; деплой и передеплой; G3, backfill A1 и любые прогоны на проде.
-- **Поставка:** один PR на юнит. A0, E1, F1 могут идти одной серией до M1.
+- **Требует одобрения:** Revision 4 (архитектура §3, треки §5: Phase 0 начинается с перехода сна на serve, контракт §9, правила §7–8), решения D-27, D-ill.
+- **Отдельно:** commit/push/PR на каждый юнит; Q2; каждый шаг перехода сна на serve и последующих переходов (флаг процесса, режим тенанта, `SwitchSleepRollout`); деплой и передеплой; shadow-diff и прогоны на проде; релиз iOS; публикация dbt docs.
 
 _Журнал выполнения — заполняется по ходу работ._
