@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -440,14 +441,39 @@ func (s *DB) GetSettingExists(key string) bool {
 }
 
 // GetSetting returns the value for key, or fallback if not found.
+//
+// A database error other than "no rows" also yields the fallback (the
+// signature cannot carry it) but is logged; callers that gate an expensive or
+// non-idempotent action on a stored value must use GetSettingStrict.
 func (s *DB) GetSetting(key, fallback string) string {
+	val, err := s.GetSettingStrict(key)
+	if err != nil {
+		log.Printf("GetSetting %s: %v", key, err)
+		return fallback
+	}
+	if val == "" {
+		return fallback
+	}
+	return val
+}
+
+// GetSettingStrict returns the stored value, "" when the key is absent or
+// empty, and an error only for real database failures (pgx.ErrNoRows is not
+// one).
+func (s *DB) GetSettingStrict(key string) (string, error) {
 	var val *string
 	ctx, cancel := queryCtx()
 	defer cancel()
-	if err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, key).Scan(&val); err != nil || val == nil || *val == "" {
-		return fallback
+	if err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, key).Scan(&val); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
 	}
-	return *val
+	if val == nil {
+		return "", nil
+	}
+	return *val, nil
 }
 
 // SaveSettings upserts a map of key→value pairs into the settings table.

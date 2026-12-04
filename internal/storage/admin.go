@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"time"
 
@@ -89,6 +90,9 @@ func (s *DB) GetDataGaps(minGapDays, minHours int) ([]DataGap, error) {
 			continue
 		}
 		days = append(days, di)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("GetDataGaps iterate: %w", err)
 	}
 	if len(days) == 0 {
 		return nil, nil

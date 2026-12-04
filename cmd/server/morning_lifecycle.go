@@ -173,7 +173,17 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 			return
 		}
 	}
-	if (!inboxEnabled && !telegramEnabled) || (!db.HasSentMorningReport(today) && !db.HasPublishedMorningInboxReport(today)) {
+	if !inboxEnabled && !telegramEnabled {
+		return
+	}
+	// This gate proceeds when a report WAS sent, so the fail-closed boolean
+	// would turn a database error into a prompt. Treat an error as "not sent".
+	sentMorning, sentErr := db.HasSentMorningReportErr(today)
+	if sentErr != nil {
+		log.Printf("morning follow-up: sent check failed: %v", sentErr)
+		return
+	}
+	if !sentMorning && !db.HasPublishedMorningInboxReport(today) {
 		return
 	}
 	if !trySendWakeFeedbackAfterMorning(bot, db, cfg, today, now, inboxEnabled, telegramEnabled && telegramWebhookReady) {

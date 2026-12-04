@@ -706,7 +706,9 @@ func (s *DB) buildDailyMetricCol(col, metric string, force bool) error {
 		// Refresh last 7 days + fill new dates (catches late-arriving data
 		// from offline devices like Apple Watch syncing after a week).
 		var maxDate *string
-		s.pool.QueryRow(ctx, `SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = $1`, metric).Scan(&maxDate)
+		if err := s.pool.QueryRow(ctx, `SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = $1`, metric).Scan(&maxDate); err != nil {
+			return fmt.Errorf("read last cached day for %s: %w", metric, err)
+		}
 		if metric == "step_count" {
 			// Zero-only sources have no positive legacy hourly cell.
 			if err := s.pool.QueryRow(ctx, `select greatest($1::text,max(substring(date,1,10))) from metric_points where metric_name in ($2,'__healthkit_archive_sample:step_count')`, maxDate, metric).Scan(&maxDate); err != nil {
@@ -803,9 +805,11 @@ func (s *DB) buildDailySleepBlock(force bool) error {
 	var args []any
 	if !force {
 		var maxDate *string
-		s.pool.QueryRow(ctx,
+		if err := s.pool.QueryRow(ctx,
 			`SELECT MAX(SUBSTRING(hour,1,10)) FROM hourly_metrics WHERE metric_name = 'sleep_total'`,
-		).Scan(&maxDate)
+		).Scan(&maxDate); err != nil {
+			return fmt.Errorf("read last sleep day: %w", err)
+		}
 		if maxDate == nil {
 			return nil
 		}
@@ -854,9 +858,13 @@ func (s *DB) buildHourlyMetric(metric, agg string, force bool) error {
 	if !force {
 		// Refresh last 7 days + append new data (catches late-arriving data).
 		var lastCached *string
-		s.pool.QueryRow(ctx,
+		// A failed probe must not look like "nothing cached": that would
+		// silently turn an incremental refresh into a full-history rebuild.
+		if err := s.pool.QueryRow(ctx,
 			`SELECT MAX(hour) FROM hourly_metrics WHERE metric_name = $1`, metric,
-		).Scan(&lastCached)
+		).Scan(&lastCached); err != nil {
+			return fmt.Errorf("read last cached hour for %s: %w", metric, err)
+		}
 		if lastCached != nil {
 			refreshFromOpt = subtractDaysStr((*lastCached)[:10], 7)
 			fromClause = "AND SUBSTRING(date,1,10) >= $2"

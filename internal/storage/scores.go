@@ -137,6 +137,9 @@ func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 		}
 		pts = append(pts, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("readinessFromCache iterate: %w", err)
+	}
 	// reverse to ascending order
 	for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
 		pts[i], pts[j] = pts[j], pts[i]
