@@ -123,7 +123,7 @@ func (h *Handler) ProcessSleepCandidateMetrics(ctx context.Context, db *storage.
 			// ordinary part durably so the next valid receipt can proceed.
 			return unit.SetHealthRecordProcessing(record.ID, "failed", err)
 		}
-		points, affected, err := h.processAcceptedRecord(unit, record.ID, body, "all")
+		points, affected, err := h.processAcceptedRecord(unit, record.ID, body, "all", false)
 		if err != nil {
 			return err
 		}

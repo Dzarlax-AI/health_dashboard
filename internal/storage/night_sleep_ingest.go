@@ -55,6 +55,18 @@ func (s *DB) InsertAcceptedPoints(recordID int64, points []MetricPoint, coverage
 // repeated observation carries its stored rendering) and all cache dates
 // affected by the committed batch.
 func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint, coverage []NightSleepCoverageCommitment) ([]MetricPoint, []string, error) {
+	return s.insertAcceptedPointsOrdered(recordID, points, coverage, s.preserveNewerIngest)
+}
+
+// ReplayAcceptedPointsWithDates is InsertAcceptedPointsWithDates for a record
+// that is processed late (periodic pending replay). It uses deferred receipt
+// ordering: a stored value written by a newer receipt is kept, while keys with
+// no newer value are still filled.
+func (s *DB) ReplayAcceptedPointsWithDates(recordID int64, points []MetricPoint, coverage []NightSleepCoverageCommitment) ([]MetricPoint, []string, error) {
+	return s.insertAcceptedPointsOrdered(recordID, points, coverage, true)
+}
+
+func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, coverage []NightSleepCoverageCommitment, preserveNewer bool) ([]MetricPoint, []string, error) {
 	ordinary := make([]MetricPoint, 0, len(points))
 	var nightPoints []MetricPoint
 	for _, point := range points {
@@ -65,7 +77,7 @@ func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 		}
 	}
 	if len(nightPoints) == 0 {
-		written, dates, err := s.insertPointsWithCacheDates(recordID, points)
+		written, dates, err := s.insertPointsWithCacheDatesOrdered(recordID, points, preserveNewer)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -103,7 +115,7 @@ func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 	accepted := ordinary
 	var extraDates []string
 	for _, entry := range entries {
-		applied, displacedDate, err := applyNightIngestEntry(ctx, tx, entry, recordID, received, loc, s.pointOrdering())
+		applied, displacedDate, err := applyNightIngestEntry(ctx, tx, entry, recordID, received, loc, pointOrderingFor(preserveNewer))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -117,7 +129,7 @@ func (s *DB) InsertAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 			extraDates = append(extraDates, displacedDate)
 		}
 	}
-	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, ordinary, s.pointOrdering())
+	aliases, repairs, err := insertPointsAndAliasDatesTx(ctx, tx, recordID, ordinary, pointOrderingFor(preserveNewer))
 	if err != nil {
 		return nil, nil, err
 	}
