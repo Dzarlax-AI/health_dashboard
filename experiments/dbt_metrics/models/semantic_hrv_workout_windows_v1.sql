@@ -8,6 +8,21 @@ with workouts as (
     from (select id::text as id,name as kind,start_time as start_at,end_time as end_at
           from {{ source('archive_records','workouts') }}) persisted_workouts
     {% else %}from {{ source('source_data','workout') }}{% endif %}
+), report_zone as (
+    -- Same resolution order as the app's tenant report clock: explicit
+    -- semantic_timezone override, then the tenant settings.timezone row
+    -- (validated against the IANA catalogue) when that relation exists,
+    -- then UTC. The shadow harness has no settings relation and passes
+    -- semantic_timezone instead. No zone is hardcoded.
+    {%- if var('semantic_timezone', none) %}
+    select '{{ var("semantic_timezone") }}'::text as name
+    {%- else %}
+    {%- set settings_rel = adapter.get_relation(database=target.database, schema=target.schema, identifier='settings') if execute else none %}
+    select coalesce(
+        {% if settings_rel is not none %}(select t.name from {{ settings_rel }} s
+          join pg_timezone_names t on t.name=s.value where s.key='timezone'),{% endif %}
+        'UTC') as name
+    {%- endif %}
 ), windows as (
     select id,kind,start_at,end_at,period,
            case when period='during' then active
@@ -48,6 +63,6 @@ select w.id,w.kind,w.start_at,w.end_at,w.period,s.source,
 from windows w
 {% if not var('tenant_native_catalog', false) %}
 join {{ source('source_data','calendar') }} c
-  on c.date=(w.start_at at time zone '{{ var("semantic_timezone","Europe/Belgrade") }}')::date::text
+  on c.date=(w.start_at at time zone (select name from report_zone))::date::text
 {% endif %}
 left join counts s on s.id=w.id and s.period=w.period

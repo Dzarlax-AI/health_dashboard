@@ -415,7 +415,10 @@ func TestChipDBTFeatureWindows(t *testing.T) {
 			today, _ := lookup(date.Format(isoDate))
 			var z, dAdaptive, dSlow *float64
 			if today != nil {
-				z = zScoreOrNil(*today, m45, sd)
+				// z45 scores today against the 45 days strictly before it;
+				// the reference day must not shape its own baseline.
+				priorMean, priorSD, _ := windowStatsBefore(date, 45, epoch, lookup)
+				z = zScoreOrNil(*today, priorMean, priorSD)
 				if adaptive != nil {
 					dAdaptive = ptrFloat(*today - *adaptive)
 				}

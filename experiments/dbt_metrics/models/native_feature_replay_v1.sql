@@ -7,7 +7,7 @@ with receipts as (
     from {{ source('source_data','hdbt_decision_inputs') }}
     where metric='chip_features' and formula_version=1 and jsonb_typeof(inputs->'primary_days')='array'
       and (inputs->>'sub_score',(inputs->>'feature_version')::int) in
-          (('recovery_stability',3),('passive_efficiency',1),('acute_risk',1),('chronic_load',2))
+          (('recovery_stability',3),('passive_efficiency',1),('acute_risk',2),('chronic_load',3))
 ), streams as (
     select r.revision||':'||k as case_id,r.revision,k,r.as_of_date,r.epoch_start,r.inputs->k as days
     from receipts r cross join (values ('primary_days'),('rhr_days')) s(k) where jsonb_typeof(r.inputs->k)='array'

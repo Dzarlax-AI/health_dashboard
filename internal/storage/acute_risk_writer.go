@@ -40,7 +40,8 @@ import (
 )
 
 const acuteRiskFormulaVersion = 1
-const acuteRiskFeatureVersion = 1
+// Feature version 2: z45 uses a prior-only baseline window (chip_feature_windows_v1).
+const acuteRiskFeatureVersion = 2
 
 // LoadAutonomicRows pulls hrv_avg, rhr_avg from daily_scores for the
 // inclusive date range. Rows are returned in ascending date order;

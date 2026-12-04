@@ -45,6 +45,27 @@ func TestChronicLoadConfigSanitize(t *testing.T) {
 			wantAcuteDensity: ChronicLoadMinAcuteDensity,
 		},
 		{
+			name:             "MinBreachDays above forward window can never fire and is replaced",
+			in:               ChronicLoadConfig{MinBreachDays: ChronicLoadForwardWindowDays + 1, MinAcuteDensity: 9},
+			wantCorrected:    true,
+			wantBreachDays:   ChronicLoadMinBreachDays,
+			wantAcuteDensity: 9,
+		},
+		{
+			name:             "MinAcuteDensity above forward window can never fire and is replaced",
+			in:               ChronicLoadConfig{MinBreachDays: 6, MinAcuteDensity: ChronicLoadForwardWindowDays + 1},
+			wantCorrected:    true,
+			wantBreachDays:   6,
+			wantAcuteDensity: ChronicLoadMinAcuteDensity,
+		},
+		{
+			name:             "bounds are inclusive at the forward window length",
+			in:               ChronicLoadConfig{MinBreachDays: ChronicLoadForwardWindowDays, MinAcuteDensity: ChronicLoadForwardWindowDays},
+			wantCorrected:    false,
+			wantBreachDays:   ChronicLoadForwardWindowDays,
+			wantAcuteDensity: ChronicLoadForwardWindowDays,
+		},
+		{
 			name:             "both invalid replaced with defaults",
 			in:               ChronicLoadConfig{MinBreachDays: 0, MinAcuteDensity: 0},
 			wantCorrected:    true,
