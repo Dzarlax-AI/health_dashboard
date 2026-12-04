@@ -1,4 +1,8 @@
 {% macro weekly_sleep_analysis() %}
+/* Inputs are newest-first calendar-aligned arrays: index 1 is the LastDate
+   night and NULL is no data (Go health.WeeklySleepInputs). Stage averages use
+   the same recorded nights as the duration average. sleep_total is asleep
+   time, so efficiency is asleep / (asleep + awake). */
 with windows as (
     select *,least(7,coalesce(cardinality(sleep),0)) as window_size from weekly_inputs
 ), stats as (
@@ -6,9 +10,9 @@ with windows as (
     from windows w cross join lateral (
         select count(*) filter(where sleep[i]>0) as nights,
                avg(sleep[i] order by i) filter(where sleep[i]>0) as total_avg,
-               avg(deep[i] order by i) as deep_avg,
-               avg(rem[i] order by i) as rem_avg,
-               avg(awake[i] order by i) as awake_avg
+               avg(deep[i] order by i) filter(where sleep[i]>0) as deep_avg,
+               avg(rem[i] order by i) filter(where sleep[i]>0) as rem_avg,
+               avg(awake[i] order by i) filter(where sleep[i]>0) as awake_avg
         from generate_series(1,w.window_size) n(i)
     ) s
 ), metrics as (
@@ -18,7 +22,8 @@ with windows as (
         ('deep_avg',case when nights>0 then deep_avg end,100),
         ('rem_avg',case when nights>0 then rem_avg end,100),
         ('awake_avg',case when nights>0 then awake_avg end,100),
-        ('efficiency',case when sleep[1]>0 then greatest(0,(sleep[1]-awake[1])/sleep[1]*100) end,10)
+        ('efficiency',case when sleep[1]>0 and awake[1] is not null and sleep[1]+awake[1]>0
+                           then sleep[1]/(sleep[1]+awake[1])*100 end,10)
     ) v(name,value,scale)
 )
 select profile,capture,case when window_size>0 then

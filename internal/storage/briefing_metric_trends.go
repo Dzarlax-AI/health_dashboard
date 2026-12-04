@@ -38,7 +38,9 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics) (map[str
 		return nil, nil, nil, nil, err
 	}
 	var sections map[string]string
-	err = s.pool.QueryRow(ctx, briefingMetricsQuery, d.Steps, d.RHR, d.HRV, d.Resp, metric, cardSleep, d.Sleep, d.Deep, d.REM, d.Awake, json.RawMessage(evidence), json.RawMessage(sectionInput)).Scan(&trends, &weekly, &quality, &sections)
+	// The weekly summary reads calendar-aligned nights (nil = no data).
+	sleep, deep, rem, awake := health.WeeklySleepInputs(*d)
+	err = s.pool.QueryRow(ctx, briefingMetricsQuery, d.Steps, d.RHR, d.HRV, d.Resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput)).Scan(&trends, &weekly, &quality, &sections)
 	return trends, weekly, &quality, sections, err
 }
 

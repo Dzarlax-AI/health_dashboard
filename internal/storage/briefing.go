@@ -45,7 +45,11 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 		return nil
 	}
 	// appendIfPositive only appends real positive values — NULL or zero days
-	// are skipped so they don't dilute averages used in scoring.
+	// are skipped so they don't dilute averages used in scoring. Each legacy
+	// slice therefore compacts its own missing days: Awake[0] and Sleep[0]
+	// may be different nights. Sleep analysis, the headline and alerts read
+	// the calendar-aligned d.Daily rows instead (health/aligned_daily.go);
+	// keep every value on its own date there.
 	appendIfPositive := func(dst *[]float64, p *float64) {
 		if p != nil && *p > 0 {
 			*dst = append(*dst, *p)

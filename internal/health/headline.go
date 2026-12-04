@@ -67,14 +67,43 @@ func computeHeadline(d RawMetrics, ls LangStrings) *HeadlineSignal {
 	return detectMaxDeviation(d, ls)
 }
 
+// headlineSeries holds the calendar-aligned inputs of the headline. Index 0
+// is the LastDate day; a marker without a LastDate value cannot fire, so a
+// days-old RHR, sleep or awake value never stands in for today.
+type headlineSeries struct {
+	rhr, hrv, sleep []*float64
+	awake           *float64
+}
+
+func newHeadlineSeries(d RawMetrics) headlineSeries {
+	out := headlineSeries{
+		rhr:   alignedMetric(d, alignedWindowDays, d.RHR, func(r DailyHealthMetrics) *float64 { return r.RHR }),
+		hrv:   alignedMetric(d, alignedWindowDays, d.HRV, func(r DailyHealthMetrics) *float64 { return r.HRV }),
+		sleep: alignedMetric(d, alignedWindowDays, d.Sleep, func(r DailyHealthMetrics) *float64 { return r.Sleep }),
+	}
+	if nights := alignedSleepSeries(d, 1); len(nights) > 0 {
+		out.awake = nights[0].Awake
+	}
+	return out
+}
+
+// todaySleep is the LastDate night's duration, or 0 when it is missing.
+func (h headlineSeries) todaySleep() float64 {
+	if len(h.sleep) == 0 || h.sleep[0] == nil {
+		return 0
+	}
+	return *h.sleep[0]
+}
+
 // detectStressSignals returns (true, deltas) iff ≥2 of the stress markers
-// are present. The returned deltas describe each contributing metric
-// (with z-score where the baseline supports it).
+// are present on the LastDate day. The returned deltas describe each
+// contributing metric (with z-score where the baseline supports it).
 func detectStressSignals(d RawMetrics) (bool, []HeadlineMetricDelta) {
+	h := newHeadlineSeries(d)
 	var signals []HeadlineMetricDelta
 
 	// RHR: ≥ +5 bpm above baseline (MDPI HF 2025)
-	if delta, ok := metricDelta(d.RHR, "resting_heart_rate", "bpm"); ok {
+	if delta, ok := alignedDelta(h.rhr, "resting_heart_rate", "bpm"); ok {
 		if delta.DeltaAbs >= rhrElevateAbsBpm {
 			signals = append(signals, delta)
 		}
@@ -84,27 +113,20 @@ func detectStressSignals(d RawMetrics) (bool, []HeadlineMetricDelta) {
 	// The signal fires from the absolute value alone; baseline-relative fields
 	// are only populated when there's enough history to compute them, so we
 	// don't ship a delta with a fake `baseline=0`.
-	if len(d.Sleep) > 0 && d.Sleep[0] > 0 && d.Sleep[0] < sleepDebtThresholdH {
+	if today := h.todaySleep(); today > 0 && today < sleepDebtThresholdH {
 		delta := HeadlineMetricDelta{
 			Metric: "sleep_total",
-			Value:  d.Sleep[0],
+			Value:  today,
 			Unit:   "h",
 		}
-		if len(d.Sleep) >= minBaseline+2 {
-			base := avg(safeSlice(d.Sleep, 7, len(d.Sleep)))
-			if base > 0 {
-				sd := stddev(safeSlice(d.Sleep, 7, len(d.Sleep)))
-				delta.Baseline = base
-				delta.DeltaAbs = d.Sleep[0] - base
-				delta.DeltaPct = pctChange(d.Sleep[0], base)
-				delta.ZScore = zScore(d.Sleep[0], base, sd)
-			}
+		if md, ok := alignedDelta(h.sleep, "sleep_total", "h"); ok {
+			delta = md
 		}
 		signals = append(signals, delta)
 	}
 
 	// HRV: z-score ≤ -1 (1 SD below personal baseline)
-	if delta, ok := metricDelta(d.HRV, "heart_rate_variability", "ms"); ok {
+	if delta, ok := alignedDelta(h.hrv, "heart_rate_variability", "ms"); ok {
 		if delta.ZScore <= hrvDepressedZ {
 			// HRV depression sign is "low value vs baseline" — DeltaAbs is
 			// already negative; we keep the sign so the UI can show "−5 ms".
@@ -112,13 +134,14 @@ func detectStressSignals(d RawMetrics) (bool, []HeadlineMetricDelta) {
 		}
 	}
 
-	// Awake: > 0.5h fragmented sleep. awakeFragmentedH here is a clinical
-	// threshold, not a personal baseline — we keep Baseline at zero rather
-	// than misrepresent the threshold as the user's "norm".
-	if len(d.Awake) > 0 && d.Awake[0] > awakeFragmentedH {
+	// Awake: > 0.5h fragmented sleep on the LastDate night. awakeFragmentedH
+	// here is a clinical threshold, not a personal baseline — we keep
+	// Baseline at zero rather than misrepresent the threshold as the user's
+	// "norm".
+	if h.awake != nil && *h.awake > awakeFragmentedH {
 		signals = append(signals, HeadlineMetricDelta{
 			Metric: "sleep_awake",
-			Value:  d.Awake[0],
+			Value:  *h.awake,
 			Unit:   "h",
 		})
 	}
@@ -126,10 +149,13 @@ func detectStressSignals(d RawMetrics) (bool, []HeadlineMetricDelta) {
 	return len(signals) >= stressSignalsRequired, signals
 }
 
-// detectSleepDebt fires when sleep is short but other markers are normal:
-// caller can then highlight just sleep without the multi-signal stress wording.
+// detectSleepDebt fires when the LastDate night is short but other markers
+// are normal: caller can then highlight just sleep without the multi-signal
+// stress wording.
 func detectSleepDebt(d RawMetrics, ls LangStrings) *HeadlineSignal {
-	if len(d.Sleep) == 0 || d.Sleep[0] >= sleepDebtThresholdH || d.Sleep[0] <= 0 {
+	h := newHeadlineSeries(d)
+	today := h.todaySleep()
+	if today <= 0 || today >= sleepDebtThresholdH {
 		return nil
 	}
 	// Same guard as in detectStressSignals: emit a baseline-relative delta
@@ -137,17 +163,17 @@ func detectSleepDebt(d RawMetrics, ls LangStrings) *HeadlineSignal {
 	// to a Value-only delta so we don't ship zero-baseline garbage.
 	delta := HeadlineMetricDelta{
 		Metric: "sleep_total",
-		Value:  d.Sleep[0],
+		Value:  today,
 		Unit:   "h",
 	}
-	if md, ok := metricDelta(d.Sleep, "sleep_total", "h"); ok {
+	if md, ok := alignedDelta(h.sleep, "sleep_total", "h"); ok {
 		delta = md
 	}
 	return &HeadlineSignal{
 		Key:      "sleep_debt",
 		Severity: "warning",
 		Title:    ls["headline_sleep_debt_title"],
-		Detail:   fmt.Sprintf(ls["headline_sleep_debt_detail"], d.Sleep[0]),
+		Detail:   fmt.Sprintf(ls["headline_sleep_debt_detail"], today),
 		Metrics:  []HeadlineMetricDelta{delta},
 	}
 }
@@ -156,14 +182,15 @@ func detectSleepDebt(d RawMetrics, ls LangStrings) *HeadlineSignal {
 // Used when nothing rises to "stress"/"sleep_debt" — keeps the briefing
 // focused on the one number that deviates most from the user's normal.
 func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
+	h := newHeadlineSeries(d)
 	candidates := []struct {
 		name string
 		unit string
-		vals []float64
+		vals []*float64
 	}{
-		{"heart_rate_variability", "ms", d.HRV},
-		{"resting_heart_rate", "bpm", d.RHR},
-		{"sleep_total", "h", d.Sleep},
+		{"heart_rate_variability", "ms", h.hrv},
+		{"resting_heart_rate", "bpm", h.rhr},
+		{"sleep_total", "h", h.sleep},
 	}
 
 	var best HeadlineMetricDelta
@@ -171,7 +198,7 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 	bestAbsZ := 0.0
 	evaluated := false // becomes true the moment any candidate produces a valid delta
 	for _, c := range candidates {
-		delta, ok := metricDelta(c.vals, c.name, c.unit)
+		delta, ok := alignedDelta(c.vals, c.name, c.unit)
 		if !ok {
 			continue
 		}
@@ -228,28 +255,6 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 		Detail:   formatDeviationDetail(best, ls),
 		Metrics:  []HeadlineMetricDelta{best},
 	}
-}
-
-// metricDelta builds a HeadlineMetricDelta from a slice (most-recent-first)
-// using the standard 7d-recent / day8+ baseline split.
-// Returns ok=false if there isn't enough data for a meaningful baseline.
-func metricDelta(vals []float64, metric, unit string) (HeadlineMetricDelta, bool) {
-	if len(vals) < minBaseline+2 || vals[0] <= 0 {
-		return HeadlineMetricDelta{}, false
-	}
-	today := vals[0]
-	base := avg(safeSlice(vals, 7, len(vals)))
-	sd := stddev(safeSlice(vals, 7, len(vals)))
-	z := zScore(today, base, sd)
-	return HeadlineMetricDelta{
-		Metric:   metric,
-		Value:    today,
-		Baseline: base,
-		DeltaAbs: today - base,
-		DeltaPct: pctChange(today, base),
-		ZScore:   z,
-		Unit:     unit,
-	}, true
 }
 
 func formatStressDetail(signals []HeadlineMetricDelta, ls LangStrings) string {

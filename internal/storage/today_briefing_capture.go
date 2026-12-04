@@ -32,8 +32,9 @@ func todayBriefingCapture(b *health.BriefingResponse) (json.RawMessage, json.Raw
 	packet := map[string]any{"reader": "morning", "effective": morningReadinessInput(d),
 		"headline": headline, "final_illness": illness,
 		"raw": map[string]any{"ReadinessEvidence": d.ReadinessEvidence}, "decision": decision,
-		"weekly_inputs_v1": map[string]any{"Sleep": d.Sleep[:min(7, len(d.Sleep))], "Deep": d.Deep[:min(7, len(d.Deep))],
-			"REM": d.REM[:min(7, len(d.REM))], "Awake": d.Awake[:min(7, len(d.Awake))]},
+		// v2: calendar-aligned nights (index 0 = LastDate, null = no data).
+		// v1 receipts carried per-metric compacted arrays and are not replayed.
+		"weekly_inputs_v2": weeklyCaptureInputs(*d),
 	}
 	metric, sleep := d.SleepCardSeries()
 	// The live selector returns at most 30 observations. A larger future input
@@ -62,4 +63,9 @@ func todayBriefingCapture(b *health.BriefingResponse) (json.RawMessage, json.Raw
 		return nil, nil, err
 	}
 	return json.RawMessage(inputs), json.RawMessage(observed), nil
+}
+
+func weeklyCaptureInputs(d health.RawMetrics) map[string]any {
+	sleep, deep, rem, awake := health.WeeklySleepInputs(d)
+	return map[string]any{"Sleep": sleep, "Deep": deep, "REM": rem, "Awake": awake}
 }
