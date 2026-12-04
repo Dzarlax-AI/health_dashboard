@@ -10,9 +10,11 @@
 //                            EWMA45 baseline by >1σ on ≥5 days inside
 //                            the forward window t+1..t+14.
 //
-//   chronic_acute_density  — secondary: ≥3 Acute Risk OR-events
-//                            (event_t1_t3 = 1, eligible) inside the
-//                            same forward window. Counts the *primary*
+//   chronic_acute_density  — secondary: ≥ MinAcuteDensity Acute Risk
+//                            OR-events (event_t1_t3 = 1, eligible)
+//                            inside the same forward window (default 7,
+//                            tenant-configurable; see ChronicLoadConfig).
+//                            Counts the *primary*
 //                            Acute Risk label, not strict — strict is
 //                            too rare (~2% base rate) to make a
 //                            meaningful density signal.
@@ -127,18 +129,19 @@ func DefaultChronicLoadConfig() ChronicLoadConfig {
 	}
 }
 
-// Sanitize replaces non-positive overrides with the defaults. Used to
-// keep a misconfigured settings row from producing nonsense labels
-// (threshold=0 would mark every day positive). Returns true when any
-// field was corrected so the caller can surface a warning.
+// Sanitize replaces overrides outside [1, ChronicLoadForwardWindowDays]
+// with the defaults. Non-positive values would mark every day positive;
+// values above the forward window length can never be reached, so the
+// label would silently never fire. Returns true when any field was
+// corrected so the caller can surface a warning.
 func (c ChronicLoadConfig) Sanitize() (ChronicLoadConfig, bool) {
 	out := c
 	corrected := false
-	if out.MinBreachDays <= 0 {
+	if out.MinBreachDays <= 0 || out.MinBreachDays > ChronicLoadForwardWindowDays {
 		out.MinBreachDays = ChronicLoadMinBreachDays
 		corrected = true
 	}
-	if out.MinAcuteDensity <= 0 {
+	if out.MinAcuteDensity <= 0 || out.MinAcuteDensity > ChronicLoadForwardWindowDays {
 		out.MinAcuteDensity = ChronicLoadMinAcuteDensity
 		corrected = true
 	}

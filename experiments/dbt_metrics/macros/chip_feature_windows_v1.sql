@@ -15,15 +15,21 @@ with selected as (
            count(value) filter (where included and age<45) as n45,
            count(value) filter (where included and age<180) as n180,
            sum(value order by age) filter (where included and age<45) as sum45,
-           sum(value*value order by age) filter (where included and age<45) as sqsum45
+           sum(value*value order by age) filter (where included and age<45) as sqsum45,
+           -- Prior-only baseline for z45: ages 1..45, so today never scores itself.
+           count(value) filter (where included and age between 1 and 45) as np45,
+           sum(value order by age) filter (where included and age between 1 and 45) as psum45,
+           sum(value*value order by age) filter (where included and age between 1 and 45) as psqsum45
     from (select *, value is not null and (epoch_start is null or as_of_date-age>=epoch_start) as included from selected) v
     group by case_id
 ), stats as (
     select *,case when n45>=2 then sum45/n45 end as mean45,
-        case when n45>=2 then sqrt(greatest(0,(sqsum45-(n45*(sum45/n45))*(sum45/n45))/(n45-1))) end as sd45
+        case when n45>=2 then sqrt(greatest(0,(sqsum45-(n45*(sum45/n45))*(sum45/n45))/(n45-1))) end as sd45,
+        case when np45>=2 then psum45/np45 end as pmean45,
+        case when np45>=2 then sqrt(greatest(0,(psqsum45-(np45*(psum45/np45))*(psum45/np45))/(np45-1))) end as psd45
     from windows
 )
-select w.case_id,today,mean7,mean30,mean45,sd45,case when sd45>0 then (today-mean45)/sd45 end as z45,
+select w.case_id,today,mean7,mean30,mean45,sd45,case when psd45>0 then (today-pmean45)/psd45 end as z45,
        n7,n45,n180,coalesce(cardinality(adaptive),0) as adaptive_n,coalesce(cardinality(slow),0) as slow_n,
        e.adaptive_value,e.slow_value,today-e.adaptive_value as delta_adaptive,today-e.slow_value as delta_slow
 from stats w

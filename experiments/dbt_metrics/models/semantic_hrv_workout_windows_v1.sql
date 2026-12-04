@@ -8,6 +8,15 @@ with workouts as (
     from (select id::text as id,name as kind,start_time as start_at,end_time as end_at
           from {{ source('archive_records','workouts') }}) persisted_workouts
     {% else %}from {{ source('source_data','workout') }}{% endif %}
+), report_zone as (
+    -- Same resolution order as the app's tenant report clock: explicit
+    -- semantic_timezone override, then the tenant settings.timezone row
+    -- (validated against the IANA catalogue), then UTC. No zone is hardcoded.
+    select coalesce(
+        {% if var('semantic_timezone', none) %}'{{ var("semantic_timezone") }}'::text,{% endif %}
+        (select t.name from {{ adapter.quote(target.schema) }}.settings s
+          join pg_timezone_names t on t.name=s.value where s.key='timezone'),
+        'UTC') as name
 ), windows as (
     select id,kind,start_at,end_at,period,
            case when period='during' then active
@@ -48,6 +57,6 @@ select w.id,w.kind,w.start_at,w.end_at,w.period,s.source,
 from windows w
 {% if not var('tenant_native_catalog', false) %}
 join {{ source('source_data','calendar') }} c
-  on c.date=(w.start_at at time zone '{{ var("semantic_timezone","Europe/Belgrade") }}')::date::text
+  on c.date=(w.start_at at time zone (select name from report_zone))::date::text
 {% endif %}
 left join counts s on s.id=w.id and s.period=w.period
