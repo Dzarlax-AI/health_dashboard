@@ -234,6 +234,16 @@ func renderText(out io.Writer, entry tenantReport) {
 	for _, reason := range sw.Reasons {
 		fmt.Fprintf(out, "    reason: %s\n", reason)
 	}
+	if alt := r.LegacyAlternative; alt != nil {
+		if len(alt.Reasons) == 0 {
+			fmt.Fprintln(out, "  legacy alternative (projection flag off): READY")
+		} else {
+			fmt.Fprintln(out, "  legacy alternative (projection flag off): NOT READY")
+			for _, reason := range alt.Reasons {
+				fmt.Fprintf(out, "    reason: %s\n", reason)
+			}
+		}
+	}
 	if r.Incomplete != "" {
 		fmt.Fprintf(out, "  INCOMPLETE: %s\n", r.Incomplete)
 	}

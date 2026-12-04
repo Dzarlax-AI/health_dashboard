@@ -575,8 +575,6 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 		report.DataReadiness.Path = SleepRolloutPathNone
 	}
 	if opts.AssumeFlags == nil && projectionConfigured && path == SleepRolloutPathRevisionBound {
-		report.DataReadiness.Notes = append(report.DataReadiness.Notes,
-			"with the projection flag off the switch would take the legacy path instead; pass --assume-flags to evaluate it")
 		reached := contractOK && identityErr == nil && publicationErr == nil && len(registryReasons) == 0 && mode == "prepare"
 		if len(report.DataReadiness.Reasons) > 0 && reached {
 			// What the legacy path actually requires, evaluated on a scratch copy.
@@ -587,6 +585,10 @@ func (d *SleepRolloutReportDB) SleepRolloutEligibility(ctx context.Context, opts
 				return report, err
 			}
 			report.LegacyAlternative = &SleepRolloutDataReadiness{Path: SleepRolloutPathLegacySwitch, Reasons: append([]string{}, alt.DataReadiness.Reasons...)}
+		}
+		if report.LegacyAlternative == nil {
+			report.DataReadiness.Notes = append(report.DataReadiness.Notes,
+				"with the projection flag off the switch would take the legacy path instead; pass --assume-flags to evaluate it")
 		}
 	}
 	report.SwitchEligibility = decideSwitch(report, projectionConfigured, opts)

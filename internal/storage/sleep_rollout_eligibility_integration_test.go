@@ -797,12 +797,15 @@ func TestSleepEligibilityDefaultVerdictIgnoresAMalformedProjectionSetting(t *tes
 // verified dates: the publication rules the legacy path out for every flag set.
 func TestSleepEligibilityDefaultVerdictBlockedByAPublicationProjection(t *testing.T) {
 	f := newEligibilityFixture(t)
-	f.setting(SleepRolloutModeSetting, "prepare")
+	f.legacy(-2, -2) // otherwise legacy-ready data
 	f.setting(sleepRolloutPublicationSetting, fmt.Sprintf(`{"active":false,"tenant":%q,"from":%q,"through":%q,"projection":{"from":%q,"through":%q,"sources":["watch"]}}`,
-		f.tenant, f.day(-1), f.day(0), f.day(-1), f.day(0)))
+		f.tenant, f.day(-2), f.day(0), f.day(-2), f.day(0)))
 	def := f.eligibility()
 	if def.SwitchEligibility.Status != SleepSwitchBlocked || def.LegacyAlternative == nil || len(def.LegacyAlternative.Reasons) == 0 {
 		t.Fatalf("default: %+v alt=%+v", def.SwitchEligibility, def.LegacyAlternative)
+	}
+	if strings.Contains(strings.Join(def.DataReadiness.Notes, " "), "--assume-flags") {
+		t.Fatalf("legacy was already evaluated; no rerun advice expected: %v", def.DataReadiness.Notes)
 	}
 	for _, flags := range []SleepRolloutFlags{{SleepV2: true, Serve: true}, {SleepV2: true, GoProjection: true, Serve: true}} {
 		flags := flags
@@ -810,11 +813,24 @@ func TestSleepEligibilityDefaultVerdictBlockedByAPublicationProjection(t *testin
 			t.Fatalf("flags %+v: %+v", flags, got.SwitchEligibility)
 		}
 	}
-	// The real writer agrees under V2,SERVE: the legacy path is rejected.
+	// The real writer agrees under V2,SERVE with the projection flag cleared:
+	// with the current legacy fingerprint it gets past the evidence check and
+	// is rejected by the preparation gate, not by stale evidence.
 	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
 	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "")
+	tx, err := f.admin.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, err := sleepRolloutEvidence(context.Background(), tx, f.tenant, f.day(-2), f.day(0))
+	_ = tx.Rollback(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	restricted := &DB{pool: f.admin, sleepRolloutTenant: true}
-	if _, err := restricted.SwitchSleepRollout(context.Background(), f.tenant, f.day(-1), f.day(0), "unused", true); err == nil {
-		t.Fatal("the writer accepted a legacy switch despite a stored publication projection")
+	_, err = restricted.SwitchSleepRollout(context.Background(), f.tenant, f.day(-2), f.day(0), evidence, true)
+	if err == nil || errors.Is(err, ErrSleepRolloutEvidenceChanged) || !strings.Contains(err.Error(), "preparation is incomplete") {
+		t.Fatalf("expected the preparation-gate rejection, got %v", err)
 	}
 }
