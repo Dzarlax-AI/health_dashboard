@@ -175,7 +175,19 @@ func TestDensityPerDay(t *testing.T) {
 
 func TestFullCorpusTotal(t *testing.T) {
 	g := testGen(t, 3500, "2026-12-01", DensityProd, 1, 0.03)
-	_, n := hashOf(g)
+	seen := map[string]struct{}{}
+	h := NewHasher()
+	for i := 0; i < g.Days; i++ {
+		g.GenerateDay(i, func(r Row) {
+			k := r.Metric + "|" + r.Date + "|" + r.Source
+			if _, dup := seen[k]; dup {
+				t.Fatalf("duplicate unique key %s", k)
+			}
+			seen[k] = struct{}{}
+			h.Add(r)
+		})
+	}
+	n := h.Rows
 	if n < 6_630_000 || n > 8_970_000 {
 		t.Fatalf("3500-day total = %d, want 7.8M +-15%%", n)
 	}

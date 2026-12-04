@@ -164,6 +164,9 @@ func (c GenConfig) GenerateDay(i int, emit func(Row)) {
 		step := to.Sub(from) / time.Duration(cnt)
 		for k := 0; k < cnt; k++ {
 			t := from.Add(time.Duration(k)*step + time.Duration(0.8*r.Float64()*float64(step))).Truncate(time.Second)
+			if t.Equal(dayStart) { // reserved for the local-midnight aggregate rows
+				continue
+			}
 			add(metric, units, t, mean+r.NormFloat64()*sd, places, source)
 		}
 	}
