@@ -634,6 +634,14 @@ var archivedSampleDateSQL = `COALESCE(` + equivalentStoredDateSQL("$8", "mp.sour
 //     latter UPSERT replaced 8.14h with 1.08h. Real total swings
 //     exceed 50% vanishingly rarely — when they do, the next sync run
 //     converges naturally.
+//
+// None of the three applies when the existing row is an Apple Health archive
+// row (origin apple_health_xml or an import receipt): that row is an interval
+// fragment, not a summary, and the update relabels it as live. Keeping the
+// fragment's qty would turn it into the source's midnight summary. A positive
+// live value replaces it; a live zero skips the whole update (qty, receipt and
+// provenance stay), because relabelling the fragment would also make it a
+// summary.
 var upsertMetricPointSQL = `WITH archived AS (
 		INSERT INTO metric_points
 		    (health_record_id,metric_name,units,date,qty,source,origin,import_run_id,source_snapshot_at,quality,received_at)
@@ -657,6 +665,14 @@ var upsertMetricPointSQL = `WITH archived AS (
 		ON CONFLICT(metric_name, date, source) DO UPDATE SET
 			received_at = NOW(),
 			qty = CASE
+				-- The guards below protect one live summary from another. An
+				-- Apple Health archive row is an interval fragment, so a live
+				-- value at the same key replaces its qty (aggregate contract 9
+				-- would otherwise read a fragment's qty as the live summary).
+				WHEN metric_points.origin = 'apple_health_xml' OR EXISTS (
+				  SELECT 1 FROM health_records WHERE id=metric_points.health_record_id
+				    AND content_type IN ('apple-health-import','apple-health-import; catalog=1'))
+				THEN excluded.qty
 				WHEN metric_points.metric_name LIKE 'sleep_%'
 				  AND SUBSTRING(metric_points.date, 12, 8) = '00:00:00'
 				  AND metric_points.source LIKE '%RingConn%'
@@ -680,7 +696,15 @@ var upsertMetricPointSQL = `WITH archived AS (
 			origin = 'live',
 			import_run_id = NULL,
 			source_snapshot_at = excluded.source_snapshot_at
-		WHERE $7=2 OR CASE
+		-- A live zero never displaces a positive archive sleep fragment. A
+		-- partial sync can emit 0 when its window misses the sleep block, and
+		-- relabelling the fragment as live would make it a midnight summary.
+		WHERE NOT (
+		  metric_points.metric_name LIKE 'sleep_%' AND excluded.qty = 0 AND metric_points.qty > 0
+		  AND (metric_points.origin = 'apple_health_xml' OR EXISTS (
+		    SELECT 1 FROM health_records WHERE id=metric_points.health_record_id
+		      AND content_type IN ('apple-health-import','apple-health-import; catalog=1')))
+		) AND ($7=2 OR CASE
 		  WHEN $7=3 AND metric_points.origin <> 'live' THEN false
 		  WHEN $8<>'' AND EXISTS (
 		   SELECT 1 FROM health_records WHERE id=$1 AND content_type='application/json; metrics-contract=2'
@@ -700,7 +724,7 @@ var upsertMetricPointSQL = `WITH archived AS (
 		      <= COALESCE((SELECT received_at FROM health_records WHERE id=$1), NOW())
 		    END
 		  ELSE true
-		END`
+		END)`
 
 func insertPointsTx(ctx context.Context, tx pgx.Tx, recordID int64, points []MetricPoint, ordering ingestPointOrdering) error {
 	previous, err := previousStepPoints(ctx, tx, points)

@@ -48,7 +48,19 @@ func PhysicalStepHoursSQL(points, cached string) string {
 
 func physicalStepHoursSQL(points, cached string, ordered bool) string {
 	return strings.NewReplacer("{{ step_source_candidates(points,cached, ordered_steps) }}", physicalStepSourceHoursSQL(points, cached, ordered),
+		"{{ step_physical_hour('c.hour','c.utc_offset') }}", StepPhysicalHourSQL("c.hour", "c.utc_offset"),
 		"{{ step_source_order('source','avg_val') }}", StepSourceOrderSQL("source", "avg_val")).Replace(stepMacroBody(physicalStepHoursMacro, ordered))
+}
+
+//go:embed macros/step_physical_hour.sql
+var stepPhysicalHourMacro string
+
+// StepPhysicalHourSQL keys a source hour by the UTC instant of its local-hour
+// start within its label date. Offset-free and unparseable labels keep their
+// wall-hour key, as before aggregate contract 9.
+func StepPhysicalHourSQL(hour, utcOffset string) string {
+	return strings.NewReplacer(`{{ step_instant(hour ~ "||':00 '||" ~ utc_offset) }}`, StepInstantSQL(hour+"||':00 '||"+utcOffset),
+		"{{ hour }}", hour, "{{ utc_offset }}", utcOffset).Replace(macroBody(stepPhysicalHourMacro))
 }
 
 //go:embed macros/step_source_candidates.sql
@@ -64,6 +76,7 @@ func physicalStepSourceHoursSQL(points, cached string, ordered bool) string {
 		"{{ ambiguous_step_hours('step_input') }}", AmbiguousStepHoursSQL("step_input"),
 		"{{ reconciled_step_alias_cells('step_input','frozen_cache', ordered_steps) }}", reconciledStepAliasCellsSQL("step_input", "frozen_cache", ordered),
 		"{{ step_wall_rows('uncached_wall_points', ordered_steps) }}", stepWallRowsSQL("uncached_wall_points", ordered),
+		"{{ step_physical_hour('g.hour','g.utc_offset') }}", StepPhysicalHourSQL("g.hour", "g.utc_offset"),
 		"{{ incomplete_step_hours('step_input','wall_cache', ordered_steps) }}", incompleteStepHoursSQL("step_input", "wall_cache", ordered)).Replace(stepMacroBody(stepSourceCandidatesMacro, ordered))
 }
 

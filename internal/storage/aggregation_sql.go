@@ -95,7 +95,7 @@ func liveDailyChangeGuard() string {
 
 // AggregateContractVersion identifies the current aggregation policy and SQL
 // contract. It is for reports and comparisons; cache rows do not store it.
-const AggregateContractVersion = "8"
+const AggregateContractVersion = "9"
 
 // AggregateContractChecksum is stable for a given policy catalog and embedded
 // SQL set, independent of filesystem ordering and map iteration.

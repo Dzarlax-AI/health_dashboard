@@ -23,6 +23,8 @@ METRICS = {"active_energy":"calories","heart_rate_variability":"hrv_avg","respir
            **{m:m for m in SLEEP}}
 AVGS = ("heart_rate_variability","respiratory_rate")
 NAMES = ",".join("'"+n+"'" for n in METRICS)
+# The restored archive carries no receipts; origin alone marks XML fragments.
+NO_RECEIPTS = "(select null::bigint as id,null::text as content_type where false)"
 
 
 def macros():
@@ -73,7 +75,7 @@ def emit():
     yield """create temp table days as select date from source_data.daily_scores union select date from source_data.hdbt_daily_metrics
       union select distinct left(date,10) from points;"""
     yield f"""create temp table model_hours as with valid_points as (
-      select p.* from points p where left(metric_name,6)<>'sleep_' or {f["keep_sleep_point"]("points","p")}
+      select p.* from points p where left(metric_name,6)<>'sleep_' or {f["keep_sleep_point"]("points","p",NO_RECEIPTS)}
     ), sum_points as (select * from valid_points where metric_name not in {AVGS}),
     avg_points as (select * from valid_points where metric_name in {AVGS})
     {f["hourly_avg_rows"]("avg_points")} union all {f["hourly_sum_rows"]("sum_points",True)};"""
@@ -81,11 +83,12 @@ def emit():
       select *,left(date,10) day_key,left(date,13)||':00' hour_key,left(date,16) minute_key
       from points where quality='ok' and qty>0
     ), midnight as (select distinct metric_name,source,day_key from pos
-      where left(metric_name,6)='sleep_' and substring(date,12,8)='00:00:00'),
+      where left(metric_name,6)='sleep_' and substring(date,12,8)='00:00:00'
+        and origin is distinct from 'apple_health_xml'),
     minutes as (
       select p.metric_name,p.source,p.hour_key,p.minute_key,max(p.qty)::real high,min(p.qty)::real low
       from pos p left join midnight m using(metric_name,source,day_key)
-      where p.metric_name not in {AVGS} and (m.source is null or substring(p.date,12,8)='00:00:00')
+      where p.metric_name not in {AVGS} and (m.source is null or (substring(p.date,12,8)='00:00:00' and p.origin is distinct from 'apple_health_xml'))
       group by 1,2,3,4)
     select metric_name,hour_key as hour,source,avg(qty order by date collate "C")::real avg_val,
       min(qty)::real min_val,max(qty)::real max_val,count(*)::int sample_count

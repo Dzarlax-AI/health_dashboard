@@ -82,7 +82,10 @@ def check_nights(cur, schema, view):
     zone = cur.fetchone()
     intervals, summaries = [], []
     if zone and zone[0]:
-        cur.execute(f"""select date,source,metric_name,qty::float8 from {schema}.metric_points
+        cur.execute(f"""select date,source,metric_name,qty::float8,
+            p.origin='apple_health_xml' or exists(select 1 from {schema}.health_records r where r.id=p.health_record_id
+              and r.content_type in ('apple-health-import','apple-health-import; catalog=1'))
+            from {schema}.metric_points p
             where quality='ok' and source<>'' and metric_name in
             ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')
             and lower(units) in ('h','hr','hrs','hour','hours') and date ~ '(Z|[+-][0-9]{{2}}:?[0-9]{{2}})$'

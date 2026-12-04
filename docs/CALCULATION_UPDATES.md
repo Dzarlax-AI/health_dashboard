@@ -2,6 +2,20 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Aggregate contract 9
+
+`AggregateContractVersion` 8 was the shared-formula release (#295) and was not described separately here. Contract 9 changes two rollup rules.
+
+**History is rebuilt at startup.** The contract checksum is part of `CacheMaintenanceIdentity`. The first start of a release with contract 9 therefore finds an unknown identity, and `RunCacheMaintenance` rebuilds each tenant's whole history. The range runs from the earliest date in `metric_points` or `daily_scores` through the latest. The worker repeats the range once per phase, in this order: aggregates (hourly and daily caches), overnight baseline, sustained HR, Recovery, Passive Efficiency, Acute Risk, Chronic Load, and the derived readiness and Energy writers. Each unit is one date in its own transaction with a 30-second deadline. The worker runs one tenant at a time and gives way to foreground ingest between units. Expect roughly (days of history) × (eight phases) short transactions per tenant, so plan for minutes to tens of minutes of background database load after the deploy. The cursor is persisted, so a restart resumes where it stopped. Synthetic `backfilled` Energy EOD rows are recalculated. Observed intraday Energy snapshots are kept.
+
+**Sleep midnight summaries.** A row from an Apple Health archive import is always an interval fragment, even when it starts at exactly `00:00:00`. Such a row has `origin='apple_health_xml'` or, for imports older than the `origin` column, an `apple-health-import` receipt. Before contract 9, one archive interval that started at midnight counted as the source's day summary. It then dropped every other fragment of that metric, source and calendar day. Only a non-archive midnight row can now act as a summary, and it still takes precedence over fragments from the same source and day, including archive fragments. The rule lives in `keep_sleep_point.sql` and reaches every writer and raw reader through `sleepDedupClause`. The dbt hourly model and the native stage-day model use the same rule.
+
+**Step physical hours.** The hourly source selection and the per-source grain selection now identify an hour by the UTC instant at which its local hour starts, within the label's calendar date. Before contract 9 the key was the wall hour together with the offset text. A live Watch hour stored as `10:00 +0100` and an archive rendering of the same hour as `11:xx +0200` therefore counted twice, both across sources and across grains of one source. Now they compete as one hour under the usual Watch > iPhone > other ranking, and the label of the winning cell is kept. A clock-change repeat of a wall hour still has two instants and counts twice. Offset-free labels keep the wall-hour key.
+
+Known limit: when two spellings of one hour fall on different calendar dates (for example `00:00 +0100` and `23:00 +0000` the day before), both still count. Every single-date writer and reader would need the neighboring date to resolve that pair. Keeping the date in the key keeps single-date writers, ranged charts and the dbt worker in agreement. The pair can occur only for the hour next to midnight when two offsets are present.
+
+Sleep fragments from a source without a summary are still assigned to the calendar date on which each fragment starts. A night that crosses midnight is therefore split between two dates. Assigning fragments to a noon-to-noon wake date would change sleep day grouping in every sleep reader and would require refreshing neighboring dates. That change is outside contract 9.
+
 ## Aggregate contract 7
 
 Positive, accepted observations are ordered by their original timestamp before an hourly
@@ -98,7 +112,7 @@ Historical hourly aggregation applies its catalog and default rule.
 
 Sleep selection has a conservative divergence check (minimum above one hour,
 maximum greater than minimum × 1.4), then Watch/RingConn/maximum priority.
-Midnight summaries take precedence over fragments from the same source/day.
+Non-archive midnight summaries take precedence over fragments from the same source/day (contract 9).
 Incomplete picked sleep preserves the previous daily block. A complete
 coarse replacement can clear prior stage values. Ordinary nullable daily
 fields use COALESCE. Non-sleep hourly upserts can retain an old row when all

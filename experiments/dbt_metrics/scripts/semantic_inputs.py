@@ -58,11 +58,15 @@ def prepare_sleep(data, timezone_name="Europe/Belgrade"):
     by_source = defaultdict(list)
     summaries = defaultdict(set)
     boundary_counts = Counter()
-    for stamp, source, stage, hours in data['segment']:
+    for segment in data['segment']:
+        # An optional fifth field marks Apple Health archive provenance. Such a
+        # row is always an interval, even at exactly midnight (contract 9).
+        stamp, source, stage, hours = segment[:4]
+        archived = len(segment) > 4 and bool(segment[4])
         start = instant(stamp)
         local = start.astimezone(zone)
         writer_midnight = stamp[11:19] == '00:00:00' and start.microsecond == 0
-        if writer_midnight or (local.strftime('%H:%M:%S') == '00:00:00' and local.microsecond == 0):
+        if not archived and (writer_midnight or (local.strftime('%H:%M:%S') == '00:00:00' and local.microsecond == 0)):
             # A writer may repeat a midnight summary with an offset variant.
             # Equal recorded quantities represent one observation. Conflicting
             # values retain the presence of the key without picking a winner.

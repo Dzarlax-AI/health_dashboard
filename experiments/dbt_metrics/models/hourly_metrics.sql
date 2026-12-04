@@ -6,7 +6,7 @@ WITH valid_points AS (
     FROM {{ ref('retained_metric_points') }} p
     WHERE {{ affected_dates_filter('SUBSTRING(date, 1, 10)') }}
       AND (metric_name NOT LIKE 'sleep\_%' ESCAPE '\'
-           OR {{ keep_sleep_point(ref('retained_metric_points'), 'p') }})
+           OR {{ keep_sleep_point(ref('retained_metric_points'), 'p', source('source_data','health_records')) }})
 ),
 sum_points as (
     select * from valid_points

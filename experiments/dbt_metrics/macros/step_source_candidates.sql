@@ -25,10 +25,23 @@ minutes as (
     select substring(minute,1,13)||':00' as hour,utc_offset,source,grain,
            sum(quantity{% if ordered_steps %} order by minute collate "C"{% endif %}) as avg_val,min(lo) as min_val,max(hi) as max_val
     from minutes group by substring(minute,1,13),utc_offset,source,grain
+), physical_grains as (
+    -- Two offset spellings of the same local-hour start on one label date are
+    -- one measurement interval. Distinct observations of a source and grain are
+    -- added across spellings; renderings of one observation (same source,
+    -- grain, qty and instant) were already left uncounted by the point inputs.
+    select physical_hour,source,grain,
+           (array_agg(hour order by (utc_offset='+0000'),hour collate "C",utc_offset collate "C"))[1] as hour,
+           (array_agg(utc_offset order by (utc_offset='+0000'),hour collate "C",utc_offset collate "C"))[1] as utc_offset,
+           sum(avg_val{% if ordered_steps %} order by hour collate "C",utc_offset collate "C"{% endif %}) as avg_val,
+           min(min_val) as min_val,max(max_val) as max_val
+    from (select g.*,{{ step_physical_hour('g.hour','g.utc_offset') }} as physical_hour from grains g) grains
+    where not exists (select from held_cache c where c.hour=grains.hour)
+    group by physical_hour,source,grain
 ), sources as (
-    select distinct on(hour,utc_offset,source) hour,utc_offset,source,avg_val,min_val,max_val
-    from grains where not exists (select from held_cache c where c.hour=grains.hour)
-    order by hour,utc_offset,source,(grain='hour_sum') desc,(grain='legacy_live') desc
+    select distinct on(physical_hour,source) hour,utc_offset,source,avg_val,min_val,max_val
+    from physical_grains
+    order by physical_hour,source,(grain='hour_sum') desc,(grain='legacy_live') desc
 ), candidates as (
     select * from sources union all
     select hour,''::text,source,avg_val,min_val,max_val from uncached_wall_rows union all
