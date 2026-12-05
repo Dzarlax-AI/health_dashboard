@@ -1,0 +1,242 @@
+{
+  "status": "calculated",
+  "date": "2026-11-20",
+  "reader": "morning",
+  "as_of": "2026-11-20T07:30:00+01:00",
+  "formula_version": 3,
+  "source_generation": "1187",
+  "input_hash": "fixture-g1",
+  "inputs": [
+    {
+      "key": "hrv_current_ms",
+      "value": 52,
+      "unit": "ms",
+      "window": "same_day",
+      "quality": "ok",
+      "n": 5
+    },
+    {
+      "key": "hrv_recent7_mean_ms",
+      "value": 50,
+      "unit": "ms",
+      "window": "7d",
+      "n": 7
+    },
+    {
+      "key": "rhr_today",
+      "value": 54,
+      "unit": "bpm",
+      "window": "same_day",
+      "n": 1
+    },
+    {
+      "key": "sleep_today_h",
+      "value": 5.8,
+      "unit": "h",
+      "window": "same_day",
+      "n": 1
+    },
+    {
+      "key": "sleep_recent7_mean_h",
+      "value": 5.8,
+      "unit": "h",
+      "window": "7d",
+      "n": 7
+    },
+    {
+      "key": "sleep_recent7_sd_h",
+      "value": 0.37796447300922725,
+      "unit": "h",
+      "window": "7d",
+      "n": 7
+    },
+    {
+      "key": "sleep_quality_low",
+      "value": 1,
+      "unit": "bool",
+      "window": "same_day",
+      "n": 1
+    }
+  ],
+  "baselines": [
+    {
+      "key": "hrv",
+      "center": 48,
+      "spread": 4,
+      "n": 23,
+      "window": "days_8_30",
+      "state": "valid"
+    },
+    {
+      "key": "rhr",
+      "center": null,
+      "spread": null,
+      "n": 6,
+      "window": "days_8_30",
+      "state": "insufficient_observations"
+    },
+    {
+      "key": "sleep",
+      "center": 7.0,
+      "spread": 0.5,
+      "n": 4,
+      "window": "days_8_30",
+      "state": "valid"
+    }
+  ],
+  "components": [
+    {
+      "key": "hrv",
+      "z": 0.8,
+      "z_terms": [
+        {
+          "key": "today_vs_baseline",
+          "z": 1.0,
+          "coefficient": 0.6
+        },
+        {
+          "key": "recent7_vs_baseline",
+          "z": 0.5,
+          "coefficient": 0.4
+        }
+      ],
+      "weight_nominal": 0.4,
+      "weight_effective": 0.5333333333333333,
+      "contribution": 0.32,
+      "points": 6.4
+    },
+    {
+      "key": "sleep",
+      "z": -2.9,
+      "z_terms": [
+        {
+          "key": "today_vs_baseline",
+          "z": -2.4,
+          "coefficient": 0.6
+        },
+        {
+          "key": "recent7_vs_baseline",
+          "z": -2.4,
+          "coefficient": 0.4
+        },
+        {
+          "key": "duration_penalty",
+          "z": -0.5,
+          "coefficient": 1
+        },
+        {
+          "key": "variability_penalty",
+          "z": 0,
+          "coefficient": 1
+        }
+      ],
+      "weight_nominal": 0.35,
+      "weight_effective": 0.4666666666666667,
+      "contribution": -1.015,
+      "points": -20.3
+    }
+  ],
+  "steps": {
+    "intercept": 70,
+    "scale": 15,
+    "numerator": -0.695,
+    "denominator": 0.75,
+    "pre_clip": 56.1,
+    "clip": [
+      0,
+      100
+    ],
+    "clipped": 56.1,
+    "rounded": 56,
+    "caps": [
+      {
+        "stage": "sleep_quality",
+        "reason": "sleep_quality_low",
+        "before": 56,
+        "after": 46
+      },
+      {
+        "stage": "ceiling",
+        "reason": "sleep_quality_low",
+        "limit": 65,
+        "before": 46,
+        "after": 46
+      }
+    ]
+  },
+  "raw_score": 56,
+  "displayed": 46,
+  "band": "low",
+  "confidence": "provisional",
+  "cap_reason": "sleep_quality_low",
+  "previous_day": null,
+  "baseline": {
+    "window_from": "2026-10-21",
+    "window_through": "2026-11-19",
+    "n": 24,
+    "displayed": 70,
+    "components": [
+      {
+        "key": "hrv",
+        "points": 1.2,
+        "n": 24
+      },
+      {
+        "key": "rhr",
+        "points": 0.5,
+        "n": 20
+      },
+      {
+        "key": "sleep",
+        "points": -1.7,
+        "n": 24
+      }
+    ],
+    "caps": [
+      {
+        "reason": "sleep_quality_low",
+        "effect": -0.5,
+        "n": 1
+      }
+    ]
+  },
+  "movers_vs_previous_day": [],
+  "movers_vs_baseline": [
+    {
+      "kind": "component",
+      "key": "sleep",
+      "delta_points": -18.6
+    },
+    {
+      "kind": "cap",
+      "key": "sleep_quality_low",
+      "delta_points": -9.5
+    },
+    {
+      "kind": "component",
+      "key": "hrv",
+      "delta_points": 5.2
+    },
+    {
+      "kind": "component",
+      "key": "rhr",
+      "delta_points": -0.5,
+      "note": "absent_today"
+    },
+    {
+      "kind": "residual",
+      "key": "rounding_and_nonlinearity",
+      "delta_points": -0.6
+    }
+  ],
+  "limitations": [
+    {
+      "code": "previous_day_unavailable"
+    },
+    {
+      "code": "component_unavailable",
+      "component": "rhr",
+      "reason": "insufficient_observations"
+    }
+  ]
+}

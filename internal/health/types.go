@@ -580,9 +580,12 @@ type BriefingResponse struct {
 	// remain for compatibility, but clients should prefer this grouped
 	// object when they need to render freshness or uncertainty states.
 	ReadinessServing *ReadinessServingState `json:"readiness_serving,omitempty"`
-	RecoverySource   string                 `json:"recovery_source,omitempty"`
-	RecoveryPct      int                    `json:"recovery_pct"`
-	ReadinessToday   int                    `json:"readiness_today"` // today only vs baseline
+	// ReadinessExplanation is the optional, reconstructable breakdown of the
+	// displayed readiness score. No handler populates it yet.
+	ReadinessExplanation *ReadinessExplanation `json:"readiness_explanation,omitempty"`
+	RecoverySource       string                `json:"recovery_source,omitempty"`
+	RecoveryPct          int                   `json:"recovery_pct"`
+	ReadinessToday       int                   `json:"readiness_today"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
 	ReadinessTodayBand    string                  `json:"readiness_today_band"`
 	ReadinessTodayLabel   string                  `json:"readiness_today_label"`

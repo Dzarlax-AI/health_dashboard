@@ -1,0 +1,532 @@
+{
+  "window_from": "2026-10-21",
+  "window_through": "2026-11-19",
+  "rows": [
+    {
+      "date": "2026-10-22",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.2,
+      "caps": [],
+      "displayed": 69
+    },
+    {
+      "date": "2026-10-23",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.2,
+      "caps": [],
+      "displayed": 69
+    },
+    {
+      "date": "2026-10-24",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.2,
+      "caps": [],
+      "displayed": 69
+    },
+    {
+      "date": "2026-10-26",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.2,
+      "caps": [],
+      "displayed": 69
+    },
+    {
+      "date": "2026-10-27",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-10-28",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-10-29",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-10-30",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-10-31",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-02",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-03",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": 5.2
+        }
+      ],
+      "pre_clip": 77,
+      "caps": [
+        {
+          "stage": "sleep_quality",
+          "reason": "sleep_quality_low",
+          "before": 77,
+          "after": 65
+        },
+        {
+          "stage": "ceiling",
+          "reason": "sleep_quality_low",
+          "limit": 65,
+          "before": 65,
+          "after": 65
+        }
+      ],
+      "displayed": 65
+    },
+    {
+      "date": "2026-11-04",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-05",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-06",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-07",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-09",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-10",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-11",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-13",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-14",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-15",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-16",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-17",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    },
+    {
+      "date": "2026-11-18",
+      "reader": "morning",
+      "formula_version": 3,
+      "components": [
+        {
+          "key": "hrv",
+          "points": 1.2
+        },
+        {
+          "key": "rhr",
+          "points": 0.6
+        },
+        {
+          "key": "sleep",
+          "points": -2.0
+        }
+      ],
+      "pre_clip": 69.8,
+      "caps": [],
+      "displayed": 70
+    }
+  ]
+}

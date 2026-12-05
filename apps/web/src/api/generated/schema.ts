@@ -1588,6 +1588,129 @@ export interface components {
             }[] | null;
             readiness_confidence?: string;
             readiness_display_score: number;
+            readiness_explanation?: {
+                as_of: string;
+                /** @enum {string} */
+                band: "optimal" | "fair" | "low";
+                baseline: {
+                    caps: {
+                        effect: number;
+                        n?: number;
+                        reason: string;
+                    }[] | null;
+                    components: {
+                        key: string;
+                        n?: number;
+                        points: number;
+                    }[] | null;
+                    date?: string;
+                    displayed: number;
+                    n?: number;
+                    window_from?: string;
+                    window_through?: string;
+                } | null;
+                baselines: {
+                    center: number | null;
+                    key: string;
+                    n: number;
+                    spread: number | null;
+                    /** @enum {string} */
+                    state: "valid" | "insufficient_observations" | "zero_spread";
+                    window: string;
+                }[] | null;
+                cap_reason?: string;
+                components: {
+                    contribution: number;
+                    key: string;
+                    points: number;
+                    weight_effective: number;
+                    weight_nominal: number;
+                    z: number;
+                    z_terms: {
+                        coefficient: number;
+                        key: string;
+                        z: number;
+                    }[] | null;
+                }[] | null;
+                /** @enum {string} */
+                confidence?: "final" | "provisional" | "low";
+                date: string;
+                displayed: number;
+                formula_version: number;
+                input_hash: string;
+                inputs: {
+                    key: string;
+                    n: number;
+                    quality?: string;
+                    source?: string;
+                    unit: string;
+                    value: number | null;
+                    window: string;
+                }[] | null;
+                limitations: {
+                    /** @enum {string} */
+                    code: "previous_day_unavailable" | "baseline_unavailable" | "component_unavailable";
+                    component?: string;
+                    reason?: string;
+                }[] | null;
+                movers_vs_baseline: {
+                    delta_points: number;
+                    key: string;
+                    /** @enum {string} */
+                    kind: "component" | "cap" | "residual";
+                    /** @enum {string} */
+                    note?: "absent_today" | "absent_before";
+                }[] | null;
+                movers_vs_previous_day: {
+                    delta_points: number;
+                    key: string;
+                    /** @enum {string} */
+                    kind: "component" | "cap" | "residual";
+                    /** @enum {string} */
+                    note?: "absent_today" | "absent_before";
+                }[] | null;
+                previous_day: {
+                    caps: {
+                        effect: number;
+                        n?: number;
+                        reason: string;
+                    }[] | null;
+                    components: {
+                        key: string;
+                        n?: number;
+                        points: number;
+                    }[] | null;
+                    date?: string;
+                    displayed: number;
+                    n?: number;
+                    window_from?: string;
+                    window_through?: string;
+                } | null;
+                raw_score: number;
+                /** @enum {string} */
+                reader: "morning" | "history";
+                source_generation?: string;
+                /** @enum {string} */
+                status: "calculated" | "neutral_no_components";
+                steps: {
+                    caps: {
+                        after: number;
+                        before: number;
+                        limit?: number;
+                        reason: string;
+                        /** @enum {string} */
+                        stage: "evidence" | "sleep_quality" | "ceiling";
+                    }[] | null;
+                    clip: number[] | null;
+                    clipped: number;
+                    denominator: number;
+                    intercept: number;
+                    numerator: number;
+                    pre_clip: number;
+                    rounded: number;
+                    scale: number;
+                };
+            };
             readiness_label: string;
             /** @enum {string} */
             readiness_provenance?: "go" | "dbt";
