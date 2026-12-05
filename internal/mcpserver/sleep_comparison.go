@@ -28,6 +28,12 @@ func registerSleepComparisonTool(s *server.MCPServer) {
 		if _, err := health.ParseSleepComparisonDate(date); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		return mcp.NewToolResultJSON(api.SleepDurationComparisonResponse{Comparison: db.GetSleepDurationComparison(ctx, date)})
+		comparison := db.GetSleepDurationComparison(ctx, date)
+		if comparison != nil {
+			// Same canonical fact as GET /api/sleep/comparison, including its
+			// explanation key.
+			comparison.ExplanationKey = health.SleepDurationExplanationKey
+		}
+		return mcp.NewToolResultJSON(api.SleepDurationComparisonResponse{Comparison: comparison})
 	})
 }
