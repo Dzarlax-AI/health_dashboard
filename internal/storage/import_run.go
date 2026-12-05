@@ -174,6 +174,7 @@ func (s *DB) ensureAppleHealthImportSchema(ctx context.Context) error {
 }
 
 func (s *ImportSession) AddPoints(points []MetricPoint) error {
+	points = dropImplausiblePoints(points, "ImportSession.AddPoints")
 	if len(points) == 0 {
 		return nil
 	}
@@ -194,7 +195,7 @@ func (s *ImportSession) AddPoints(points []MetricPoint) error {
 		if len(localDate) > 10 {
 			localDate = localDate[:10]
 		}
-		if localDate == "" || IsBeforeEarliestPlausibleHealthDate(p.Date) {
+		if localDate == "" {
 			continue
 		}
 		s.hasStepPoints = s.hasStepPoints || p.MetricName == "step_count"

@@ -67,6 +67,7 @@ func (s *DB) ReplayAcceptedPointsWithDates(recordID int64, points []MetricPoint,
 }
 
 func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, coverage []NightSleepCoverageCommitment, preserveNewer bool) ([]MetricPoint, []string, error) {
+	points = dropImplausiblePoints(points, "InsertAcceptedPoints")
 	ordinary := make([]MetricPoint, 0, len(points))
 	var nightPoints []MetricPoint
 	for _, point := range points {

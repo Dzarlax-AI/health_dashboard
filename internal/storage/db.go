@@ -549,6 +549,7 @@ func (s *DB) insertPointsWithCacheDates(recordID int64, points []MetricPoint) ([
 // explicit receipt-order policy: with preserveNewer, a stored value that came
 // from a newer receipt is never replaced (deferred ordering).
 func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPoint, preserveNewer bool) ([]MetricPoint, []string, error) {
+	points = dropImplausiblePoints(points, "InsertPoints")
 	if len(points) == 0 {
 		return points, nil, nil
 	}
@@ -735,6 +736,7 @@ var upsertMetricPointSQL = `WITH archived AS (
 		END)`
 
 func insertPointsTx(ctx context.Context, tx pgx.Tx, recordID int64, points []MetricPoint, ordering ingestPointOrdering) error {
+	points = dropImplausiblePoints(points, "insertPointsTx")
 	previous, err := previousStepPoints(ctx, tx, points)
 	if err != nil {
 		return fmt.Errorf("read previous step values: %w", err)

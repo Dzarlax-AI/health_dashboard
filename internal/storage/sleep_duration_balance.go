@@ -122,6 +122,11 @@ func (s *DB) ApplyIngestSleepPeriodSnapshot(ctx context.Context, recordID int64,
 }
 
 func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, coverage SleepPeriodCoverageCommitment, episodes []CompletedSleepEpisodeCommitment) (bool, error) {
+	// The period and its episodes are skipped together; reconciliation would
+	// otherwise walk every day from the epoch date.
+	if skipImplausibleSleepDate("applySleepPeriodSnapshot", coverage.WakeDate) {
+		return false, nil
+	}
 	if err := validateSleepPeriodCoverageCommitment(coverage, s.reportTZLocation()); err != nil {
 		return false, err
 	}
@@ -591,6 +596,9 @@ func sleepDurationBalanceInputHash(loc *time.Location, goals []health.SleepGoal,
 // fourteen-day window after one period or goal correction. It deliberately
 // stops at throughDate supplied by the caller; no fabricated future state.
 func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, throughDate string, now time.Time) error {
+	if fromDate < EarliestPlausibleHealthDate {
+		fromDate = EarliestPlausibleHealthDate // never walk decades of empty days
+	}
 	loc := s.reportTZLocation()
 	start, err := time.ParseInLocation("2006-01-02", fromDate, loc)
 	if err != nil {
