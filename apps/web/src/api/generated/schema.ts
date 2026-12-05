@@ -955,6 +955,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sleep/nights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-night sleep stages with the canonical sleep-efficiency verdict */
+        get: operations["getSleepNights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/today-insights": {
         parameters: {
             query?: never;
@@ -1972,6 +1989,16 @@ export interface components {
                 }[] | null;
                 source: string;
             }[] | null;
+            summary?: {
+                aggregation: string;
+                avg: number;
+                last: number;
+                max: number;
+                min: number;
+                points: number;
+                /** @enum {string} */
+                rule: "unweighted_mean_of_bucket_values";
+            };
         };
         MetricGapsResponse: {
             gaps: {
@@ -2291,6 +2318,13 @@ export interface components {
             to: string;
         };
         ReadinessHistoryResponse: {
+            change?: {
+                delta: number;
+                from_date: string;
+                from_score: number;
+                to_date: string;
+                to_score: number;
+            };
             points: {
                 /** @enum {string} */
                 band?: "optimal" | "fair" | "low";
@@ -2461,6 +2495,22 @@ export interface components {
                 goal_hours: number;
                 version: string;
             } | null;
+        };
+        SleepNightsResponse: {
+            from: string;
+            nights: {
+                asleep_hours?: number;
+                awake_hours?: number;
+                core_hours?: number;
+                date: string;
+                deep_hours?: number;
+                efficiency?: number;
+                efficiency_eligible: boolean;
+                efficiency_reason: string;
+                rem_hours?: number;
+                unspecified_hours?: number;
+            }[] | null;
+            to: string;
         };
         StatusMessage: {
             message: string;
@@ -6461,6 +6511,62 @@ export interface operations {
                 };
             };
             /** @description The backend could not update or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    getSleepNights: {
+        parameters: {
+            query?: {
+                /** @description First wake date in YYYY-MM-DD. Defaults to 29 days before to. */
+                from?: string;
+                /** @description Last wake date in YYYY-MM-DD. Defaults to tenant-local today. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SleepNightsResponse"];
+                };
+            };
+            /** @description Invalid date range. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
             500: {
                 headers: {
                     [name: string]: unknown;

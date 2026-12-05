@@ -163,6 +163,8 @@ func NewAIBriefingResponse(
 type ReadinessHistoryResponse struct {
 	Points     []health.ReadinessPoint `json:"points"`
 	Provenance string                  `json:"provenance,omitempty"`
+	// Change is last minus first score over Points; omitted below two points.
+	Change *ReadinessChange `json:"change,omitempty"`
 }
 
 // EnergyHistoryDayResponse is the legacy day-level EnergyBank history shape.
