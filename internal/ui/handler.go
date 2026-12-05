@@ -213,6 +213,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/derived-metrics", h.guard(h.derivedMetrics))
 	mux.HandleFunc("GET /api/sleep/comparison", h.guard(h.sleepDurationComparison))
 	mux.HandleFunc("GET /api/sleep/balance", h.guard(h.sleepDurationBalance))
+	mux.HandleFunc("GET /api/sleep/nights", h.guard(h.sleepNights))
 	mux.HandleFunc("GET /api/sleep/goal", h.guard(h.sleepGoal))
 	mux.HandleFunc("PUT /api/sleep/goal", h.guard(h.sleepGoal))
 	mux.HandleFunc("/api/dashboard", h.guard(h.dashboard))
@@ -1821,10 +1822,11 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonResponse(w, clientapi.MetricDataResponse{
-		Metric: metric,
-		Bucket: bucket,
-		Agg:    aggFunc,
-		Points: points,
+		Metric:  metric,
+		Bucket:  bucket,
+		Agg:     aggFunc,
+		Points:  points,
+		Summary: clientapi.NewMetricDataSummary(points, aggFunc),
 	})
 }
 
@@ -1842,7 +1844,7 @@ func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	if pts == nil {
 		pts = []health.ReadinessPoint{}
 	}
-	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance})
+	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance, Change: clientapi.NewReadinessChange(pts)})
 }
 
 // energyHistory serves the EnergyBank trend chart in two modes:

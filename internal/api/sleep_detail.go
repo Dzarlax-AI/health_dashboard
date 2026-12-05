@@ -42,6 +42,9 @@ type MetricDataResponse struct {
 	BySource       bool                       `json:"by_source,omitempty"`
 	Points         []storage.DataPoint        `json:"points,omitempty"`
 	PointsBySource []storage.SourceDataPoints `json:"points_by_source,omitempty"`
+	// Summary is the server's last/avg/min/max over Points. Omitted for
+	// by_source responses and when there are no points.
+	Summary *MetricDataSummary `json:"summary,omitempty"`
 }
 
 type MetricRangeResponse struct {

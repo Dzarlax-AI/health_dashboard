@@ -3990,6 +3990,45 @@
               "array",
               "null"
             ]
+          },
+          "summary": {
+            "additionalProperties": false,
+            "properties": {
+              "aggregation": {
+                "type": "string"
+              },
+              "avg": {
+                "type": "number"
+              },
+              "last": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "min": {
+                "type": "number"
+              },
+              "points": {
+                "type": "integer"
+              },
+              "rule": {
+                "enum": [
+                  "unweighted_mean_of_bucket_values"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "last",
+              "avg",
+              "min",
+              "max",
+              "points",
+              "aggregation",
+              "rule"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -5363,6 +5402,34 @@
       "ReadinessHistoryResponse": {
         "additionalProperties": false,
         "properties": {
+          "change": {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "type": "integer"
+              },
+              "from_date": {
+                "type": "string"
+              },
+              "from_score": {
+                "type": "integer"
+              },
+              "to_date": {
+                "type": "string"
+              },
+              "to_score": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "from_date",
+              "to_date",
+              "from_score",
+              "to_score",
+              "delta"
+            ],
+            "type": "object"
+          },
           "points": {
             "items": {
               "additionalProperties": false,
@@ -6067,6 +6134,70 @@
         },
         "required": [
           "goal"
+        ],
+        "type": "object"
+      },
+      "SleepNightsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "nights": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "asleep_hours": {
+                  "type": "number"
+                },
+                "awake_hours": {
+                  "type": "number"
+                },
+                "core_hours": {
+                  "type": "number"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "deep_hours": {
+                  "type": "number"
+                },
+                "efficiency": {
+                  "type": "number"
+                },
+                "efficiency_eligible": {
+                  "type": "boolean"
+                },
+                "efficiency_reason": {
+                  "type": "string"
+                },
+                "rem_hours": {
+                  "type": "number"
+                },
+                "unspecified_hours": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "date",
+                "efficiency_eligible",
+                "efficiency_reason"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "nights"
         ],
         "type": "object"
       },
@@ -13573,6 +13704,96 @@
           }
         },
         "summary": "Set a manual versioned sleep-duration goal"
+      }
+    },
+    "/api/sleep/nights": {
+      "get": {
+        "operationId": "getSleepNights",
+        "parameters": [
+          {
+            "description": "First wake date in YYYY-MM-DD. Defaults to 29 days before to.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last wake date in YYYY-MM-DD. Defaults to tenant-local today.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SleepNightsResponse"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid date range."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not load or encode the tenant response."
+          }
+        },
+        "summary": "Per-night sleep stages with the canonical sleep-efficiency verdict"
       }
     },
     "/api/today-insights": {

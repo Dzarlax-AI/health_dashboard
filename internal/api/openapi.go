@@ -64,6 +64,7 @@ func GenerateOpenAPI() ([]byte, error) {
 		"NotificationSettingsRequest":     NotificationSettingsRequest{},
 		"SettingsUpdateResponse":          SettingsUpdateResponse{},
 		"SleepDurationBalanceResponse":    SleepDurationBalanceResponse{},
+		"SleepNightsResponse":             SleepNightsResponse{},
 		"SleepDurationComparisonResponse": SleepDurationComparisonResponse{},
 		"SleepGoalRequest":                SleepGoalRequest{},
 		"SleepGoalResponse":               SleepGoalResponse{},
@@ -348,6 +349,16 @@ func clientPaths() map[string]any {
 		jsonResponseRef("SleepDurationBalanceResponse"),
 	)
 	sleepBalanceOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
+	sleepNightsOperation := getOperation(
+		"getSleepNights",
+		"Per-night sleep stages with the canonical sleep-efficiency verdict",
+		[]any{
+			dateQueryParameter("from", "First wake date in YYYY-MM-DD. Defaults to 29 days before to."),
+			dateQueryParameter("to", "Last wake date in YYYY-MM-DD. Defaults to tenant-local today."),
+		},
+		jsonResponseRef("SleepNightsResponse"),
+	)
+	sleepNightsOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date range.")
 	sleepComparisonOperation := getOperation(
 		"getSleepDurationComparison", "Main-night duration compared with the preceding 30 calendar dates",
 		[]any{dateQueryParameter("date", "Tenant-local wake date in YYYY-MM-DD. Defaults to today.")},
@@ -471,6 +482,7 @@ func clientPaths() map[string]any {
 			"get": derivedMetricsOperation,
 		},
 		"/api/sleep/comparison": map[string]any{"get": sleepComparisonOperation},
+		"/api/sleep/nights":     map[string]any{"get": sleepNightsOperation},
 		"/api/sleep/balance": map[string]any{
 			"get": sleepBalanceOperation,
 		},
