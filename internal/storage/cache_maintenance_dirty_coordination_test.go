@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"sync"
 	"testing"
@@ -22,6 +23,13 @@ func dirtyDates(t *testing.T, db *DB) map[string]uint64 {
 // was still durably dirty when the maintenance finish woke the dependent stages
 // (those are the dates the coordinator would capture).
 func runDirtyAbsorption(t *testing.T, today string, applied, remarked, pending, outside []string) map[string]int {
+	t.Helper()
+	return runDirtyAbsorptionFailing(t, today, false, applied, remarked, pending, outside)
+}
+
+// runDirtyAbsorptionFailing optionally makes the first absorption fail with a
+// transient error; the run is then repeated, as the startup requeue does.
+func runDirtyAbsorptionFailing(t *testing.T, today string, failFirstAbsorb bool, applied, remarked, pending, outside []string) map[string]int {
 	t.Helper()
 	const from, to = "2024-01-01", "2024-01-31"
 	db, cleanup := testDB(t)
@@ -74,6 +82,31 @@ func runDirtyAbsorption(t *testing.T, today string, applied, remarked, pending, 
 		}
 		return db.CompleteCacheDirty(ctx, captured) // the coordinator's completion
 	}
+	if failFirstAbsorb {
+		fired := false
+		maintenanceAbsorbHook = func() error {
+			if fired {
+				return nil
+			}
+			fired = true
+			return errors.New("injected transient absorption failure")
+		}
+		t.Cleanup(func() { maintenanceAbsorbHook = nil })
+		if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err == nil || !fired {
+			t.Fatalf("expected the injected absorption failure, got %v (fired=%v)", err, fired)
+		}
+		state, err := db.LoadCacheMaintenance(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The transition did not commit: the retry repeats absorption.
+		if state.Phase != CacheMaintenancePhaseAggregates || state.NextDate != to {
+			t.Fatalf("after the failed absorption the cursor is %s %s, want aggregates %s", state.Phase, state.NextDate, to)
+		}
+		if len(seen) != 0 {
+			t.Fatalf("finish ran before absorption succeeded: %v", seen)
+		}
+	}
 	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err != nil {
 		t.Fatalf("RunCacheMaintenance: %v", err)
 	}
@@ -110,6 +143,24 @@ func TestFullRecomputeAbsorbsAppliedDirtyDatesOnly(t *testing.T) {
 	seen := runDirtyAbsorption(t, "2024-01-31", append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
 	if want := wantOnce(earlyWindow, remarked, pending, outside); !reflect.DeepEqual(seen, want) {
 		t.Fatalf("durable dirty dates at finish = %v, want %v (absorbed: %v)", seen, want, applied)
+	}
+}
+
+// A transient failure of the absorption step rolls back the aggregate-to-baseline
+// transition with it, so the retry repeats absorption and ends with the same set
+// of dates as a clean run.
+func TestAbsorptionFailureIsRetriedWithThePhaseTransition(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
+	}
+	applied := []string{"2024-01-20", "2024-01-21"}
+	earlyWindow := []string{"2024-01-10"}
+	remarked := []string{"2024-01-25"}
+	pending := []string{"2024-01-22"}
+	outside := []string{"2023-06-01", "2025-03-01"}
+	seen := runDirtyAbsorptionFailing(t, "2024-01-31", true, append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
+	if want := wantOnce(earlyWindow, remarked, pending, outside); !reflect.DeepEqual(seen, want) {
+		t.Fatalf("durable dirty dates at finish = %v, want the clean-run set %v", seen, want)
 	}
 }
 

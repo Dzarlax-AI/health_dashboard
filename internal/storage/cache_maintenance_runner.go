@@ -117,18 +117,24 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
-			previous := state
-			state, err = s.AdvanceCacheMaintenance(ctx, next)
-			if err != nil {
-				return err
-			}
-			if current.Phase == CacheMaintenancePhaseAggregates && previous.Phase == CacheMaintenancePhaseAggregates && state.Phase != CacheMaintenancePhaseAggregates {
-				// Every aggregate unit is done and the gate is still held.
-				if _, err := s.absorbAppliedDirty(ctx, state.FromDate, state.EndDate, maintenanceToday(s)); err != nil {
-					return fmt.Errorf("absorb applied dirty dates: %w", err)
+			today := maintenanceToday(s)
+			state, err = s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState) error {
+				wasAggregates := st.Phase == CacheMaintenancePhaseAggregates
+				if err := advanceCacheMaintenanceState(st, next); err != nil {
+					return err
 				}
-			}
-			return nil
+				if wasAggregates && st.Phase != CacheMaintenancePhaseAggregates {
+					// Every aggregate unit is done and the gate is still held.
+					// Absorption and the phase transition commit together: a failed
+					// absorption leaves the cursor in the aggregate phase and the
+					// retry repeats both.
+					if _, err := s.absorbAppliedDirtyTx(ctx, tx, st, today); err != nil {
+						return fmt.Errorf("absorb applied dirty dates: %w", err)
+					}
+				}
+				return nil
+			})
+			return err
 		}()
 		if err != nil {
 			return err
@@ -187,7 +193,10 @@ const maintenanceRepairLeadDays = 17
 // against. Tests replace it.
 var maintenanceToday = func(s *DB) string { return s.Today() }
 
-// absorbAppliedDirty clears the durable dirty entries that a foreground refresh
+// maintenanceAbsorbHook lets a test fail the absorption step.
+var maintenanceAbsorbHook func() error
+
+// absorbAppliedDirtyTx clears the durable dirty entries that a foreground refresh
 // of this process already applied at exactly that generation and whose whole
 // repair window this run recomputes: date-17 >= from and to >= today. A
 // correction repairs date-17 through today, and the run stops at a fixed end
@@ -201,51 +210,54 @@ var maintenanceToday = func(s *DB) string { return s.Today() }
 // row lock, so a mutation committed after the foreground refresh carries a newer
 // generation and stays dirty. Entries with a pending HRV repair and entries this
 // process never applied (an older run, a restart) are kept as well.
-func (s *DB) absorbAppliedDirty(ctx context.Context, from, to, today string) (int, error) {
+func (s *DB) absorbAppliedDirtyTx(ctx context.Context, tx pgx.Tx, state *CacheMaintenanceState, today string) (int, error) {
+	if maintenanceAbsorbHook != nil {
+		if err := maintenanceAbsorbHook(); err != nil {
+			return 0, err
+		}
+	}
+	from, to := state.FromDate, state.EndDate
 	if to < today {
 		return 0, nil // the run does not reach today: no window is fully covered
 	}
+	var candidates []string
+	for date, generation := range state.Dirty {
+		if date >= from && date <= to && subtractDays(date, maintenanceRepairLeadDays) >= from &&
+			generation != 0 && s.cacheAppliedGenerations[date] == generation {
+			candidates = append(candidates, date)
+		}
+	}
+	if len(candidates) == 0 {
+		return 0, nil
+	}
+	sort.Strings(candidates)
+	rows, err := tx.Query(ctx, `SELECT SUBSTRING(key, $2::integer) FROM settings WHERE key = ANY(SELECT $1 || day FROM unnest($3::text[]) AS dates(day))`,
+		hrvRepairKeyPrefix, len(hrvRepairKeyPrefix)+1, candidates)
+	if err != nil {
+		return 0, err
+	}
+	repairPending := map[string]bool{}
+	for rows.Next() {
+		var date string
+		if err := rows.Scan(&date); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		repairPending[date] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, err
+	}
 	absorbed := 0
-	_, err := s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState) error {
-		var candidates []string
-		for date, generation := range state.Dirty {
-			if date >= from && date <= to && subtractDays(date, maintenanceRepairLeadDays) >= from &&
-				generation != 0 && s.cacheAppliedGenerations[date] == generation {
-				candidates = append(candidates, date)
-			}
+	for _, date := range candidates {
+		if !repairPending[date] {
+			delete(state.Dirty, date)
+			absorbed++
 		}
-		if len(candidates) == 0 {
-			return nil
-		}
-		sort.Strings(candidates)
-		rows, err := tx.Query(ctx, `SELECT SUBSTRING(key, $2::integer) FROM settings WHERE key = ANY(SELECT $1 || day FROM unnest($3::text[]) AS dates(day))`,
-			hrvRepairKeyPrefix, len(hrvRepairKeyPrefix)+1, candidates)
-		if err != nil {
-			return err
-		}
-		repairPending := map[string]bool{}
-		for rows.Next() {
-			var date string
-			if err := rows.Scan(&date); err != nil {
-				rows.Close()
-				return err
-			}
-			repairPending[date] = true
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		for _, date := range candidates {
-			if !repairPending[date] {
-				delete(state.Dirty, date)
-				absorbed++
-			}
-		}
-		return nil
-	})
-	return absorbed, err
+	}
+	return absorbed, nil
 }
 
 func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string) error {
