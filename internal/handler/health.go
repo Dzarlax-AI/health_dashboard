@@ -1070,10 +1070,14 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 // wake date before storage.EarliestPlausibleHealthDate would otherwise make
 // balance reconciliation walk every day since then. Valid entries are kept.
 func dropImplausibleSleepCoverage(p *payload) {
+	// wake_date is a pure date and must be an exact calendar date to be judged;
+	// metric_date is a timestamp and keeps the prefix rule. Anything else falls
+	// through to strict validation instead of being dropped silently.
 	before := storage.IsBeforeEarliestPlausibleHealthDate
+	beforeDay := storage.IsBeforeEarliestPlausibleHealthDay
 	night := p.Data.NightSleepCoverage[:0:0]
 	for _, item := range p.Data.NightSleepCoverage {
-		if before(item.WakeDate) || before(item.MetricDate) {
+		if beforeDay(item.WakeDate) || before(item.MetricDate) {
 			log.Printf("[QUALITY] drop night sleep coverage (wake_date=%q metric_date=%q): before %s", item.WakeDate, item.MetricDate, storage.EarliestPlausibleHealthDate)
 			continue
 		}
@@ -1091,7 +1095,7 @@ func dropImplausibleSleepCoverage(p *payload) {
 	}
 	droppedPeriods := map[periodBinding]bool{}
 	for _, item := range p.Data.SleepPeriodCoverage {
-		if before(item.WakeDate) {
+		if beforeDay(item.WakeDate) {
 			droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] = true
 			log.Printf("[QUALITY] drop sleep period coverage (wake_date=%q): before %s", item.WakeDate, storage.EarliestPlausibleHealthDate)
 			continue
@@ -1106,7 +1110,7 @@ func dropImplausibleSleepCoverage(p *payload) {
 		// else stays so the existing validation rejects the sleep-period block;
 		// silently dropping it would turn a valid period into an empty one and
 		// erase its saved episodes.
-		if before(item.WakeDate) && droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] {
+		if beforeDay(item.WakeDate) && droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] {
 			continue
 		}
 		episodes = append(episodes, item)

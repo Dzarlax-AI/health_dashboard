@@ -228,7 +228,7 @@ func instantDedupPlanSQL() string {
 		       first_value(received_at) OVER wf AS fresh_received_at
 		  FROM keyed k
 		WINDOW w AS (PARTITION BY metric_name, src, instant),
-		       wh AS (w ORDER BY date COLLATE "C", id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING),
+		       wh AS (w ORDER BY (date COLLATE "C" < '` + EarliestPlausibleHealthDate + `'), date COLLATE "C", id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING),
 		       wf AS (w ORDER BY freshness DESC, id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
 	)`
 }

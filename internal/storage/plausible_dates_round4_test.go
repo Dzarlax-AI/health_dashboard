@@ -36,7 +36,7 @@ func TestIsBeforeEarliestPlausibleHealthDateOnlyJudgesRealDates(t *testing.T) {
 	}
 }
 
-func TestStaleTargetWithOnlyEpochDataSettlesAndSecondRunIsNoop(t *testing.T) {
+func TestStaleTargetWithOnlyEpochDataSettlesAndJournalStaysStable(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

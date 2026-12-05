@@ -14,7 +14,7 @@ func rawPeriod(wake, epoch, generation string) string {
 // A malformed wake date is not judged as pre-cutoff: it must reach validation
 // and reject the block instead of being dropped beside a valid period.
 func TestMalformedSleepWakeDateIsRejectedNotDropped(t *testing.T) {
-	for _, bad := range []string{"1bad-input", "1999-02-30"} {
+	for _, bad := range []string{"1bad-input", "1999-02-30", "1970-01-01junk"} {
 		body := sleepUpload([]string{rawPeriod(bad, "e1", "g1"), periodJSON("2026-06-10")}, []string{episodeJSON("2026-06-10")})
 		parsed, err := parseMetricPayload([]byte(body))
 		if err != nil {
@@ -38,13 +38,15 @@ func TestIngestMalformedSleepWakeDateKeepsSavedNight(t *testing.T) {
 	}
 	// The valid complete period carries no episodes; a malformed period used to
 	// be dropped, which turned the block into "complete with zero episodes".
-	bad := sleepUpload([]string{rawPeriod("1bad-input", "e1", "g1"), periodJSON("2026-06-10")}, nil)
-	if err := processUpload(t, db, bad); err != nil {
-		t.Fatalf("upload must still be accepted: %v", err)
-	}
-	after := savedEpisodes(t, ctx, pool, "2026-06-10")
-	if strings.Join(after, ",") != strings.Join(before, ",") {
-		t.Fatalf("saved night changed: before=%v after=%v", before, after)
+	for _, malformed := range []string{"1bad-input", "1970-01-01junk"} {
+		bad := sleepUpload([]string{rawPeriod(malformed, "e1", "g1"), periodJSON("2026-06-10")}, nil)
+		if err := processUpload(t, db, bad); err != nil {
+			t.Fatalf("%s: upload must still be accepted: %v", malformed, err)
+		}
+		after := savedEpisodes(t, ctx, pool, "2026-06-10")
+		if strings.Join(after, ",") != strings.Join(before, ",") {
+			t.Fatalf("%s: saved night changed: before=%v after=%v", malformed, before, after)
+		}
 	}
 }
 

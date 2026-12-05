@@ -1,6 +1,9 @@
 package storage
 
-import "log"
+import (
+	"log"
+	"time"
+)
 
 // dropImplausiblePoints is the lowest-layer guard for raw metric points: every
 // writer into metric_points (or its import staging) passes its batch through
@@ -29,10 +32,24 @@ func dropImplausiblePoints(points []MetricPoint, writer string) []MetricPoint {
 	return kept
 }
 
+// IsBeforeEarliestPlausibleHealthDay is IsBeforeEarliestPlausibleHealthDate for
+// a pure date field (a wake date): the whole value must be an exact calendar
+// date. Anything else, such as "1970-01-01junk", is not judged and reaches the
+// caller's strict validation.
+func IsBeforeEarliestPlausibleHealthDay(day string) bool {
+	parsed, err := time.Parse(isoDate, day)
+	return err == nil && parsed.Format(isoDate) == day && day < EarliestPlausibleHealthDate
+}
+
 // skipImplausibleSleepDate reports whether a sleep coverage or episode write
-// dated before EarliestPlausibleHealthDate must be skipped, logging the skip.
-func skipImplausibleSleepDate(writer string, dates ...string) bool {
-	for _, date := range dates {
+// must be skipped, logging the skip: its wake day (a pure date) or any of the
+// given timestamps is before EarliestPlausibleHealthDate.
+func skipImplausibleSleepDate(writer, wakeDay string, timestamps ...string) bool {
+	if IsBeforeEarliestPlausibleHealthDay(wakeDay) {
+		log.Printf("[QUALITY] %s skipped 1 write dated %q before %s", writer, wakeDay, EarliestPlausibleHealthDate)
+		return true
+	}
+	for _, date := range timestamps {
 		if IsBeforeEarliestPlausibleHealthDate(date) {
 			log.Printf("[QUALITY] %s skipped 1 write dated %q before %s", writer, date, EarliestPlausibleHealthDate)
 			return true
