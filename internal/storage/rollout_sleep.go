@@ -61,6 +61,8 @@ func (sleepRolloutProducer) Audit(ctx context.Context, db *DB, tenant uuid.UUID,
 		return audit, nil
 	}
 	audit.Ready = report.LegacyPreparationComplete()
+	diff := sleepOracleDiff(report.Dates)
+	audit.Diff = &diff
 	if report.ExpectedDates == 0 || report.MatchedDates != report.ExpectedDates {
 		audit.Reasons = append(audit.Reasons, "dates_not_matched")
 	}

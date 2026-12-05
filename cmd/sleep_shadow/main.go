@@ -18,12 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"health-receiver/internal/rolloutcli"
 	"health-receiver/internal/sleepshadow"
 	"health-receiver/internal/storage"
-	"health-receiver/internal/tenants"
 )
 
 func main() {
@@ -110,18 +109,11 @@ func run(args []string, clock func() time.Time) error {
 	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if auditServer {
-		tenantID, err := uuid.Parse(*auditTenant)
-		if err != nil || tenantID == uuid.Nil || config.ConnConfig.User != tenants.TenantRoleName(tenantID) {
-			return errors.New("server audit requires the expected tenant's PostgreSQL login")
-		}
-		db, err := storage.NewRestrictedTenant(startup, dsn, config.ConnConfig.User, config.ConnConfig.Password, *auditSchema)
+		db, tenantID, err := rolloutcli.OpenTenant(startup, dsn, *auditTenant, *auditSchema)
 		if err != nil {
 			return err
 		}
 		defer db.Close()
-		if err := db.AssertIdentity(startup, config.ConnConfig.User, *auditSchema); err != nil {
-			return err
-		}
 		if !compareAt.IsZero() {
 			report, err := db.CompareEnergyNapShadow(ctx, tenantID, compareAt)
 			if err != nil {

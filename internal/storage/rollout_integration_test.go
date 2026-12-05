@@ -186,3 +186,60 @@ func TestRolloutTransitionFromMissingModeIsOff(t *testing.T) {
 		t.Fatalf("hook saw %q", seen)
 	}
 }
+
+// A change of inputs after the audit blocks the switch: the old evidence is
+// refused with every setting byte-identical, and a fresh audit succeeds.
+func (f *eligibilityFixture) staleEvidenceBlocksSwitch(db *DB, from, through, touch string) {
+	f.t.Helper()
+	ctx := context.Background()
+	old, err := db.AuditRollout(ctx, RolloutNodeSleep, f.tenant, from, through)
+	if err != nil || !old.Ready {
+		f.t.Fatalf("audit %+v %v", old, err)
+	}
+	f.exec(touch) // content-neutral update: only the tuple version changes
+	before := f.rolloutSettingsSnapshot()
+	if _, err := db.SwitchRollout(ctx, RolloutNodeSleep, f.tenant, from, through, old.Evidence, true); !errors.Is(err, ErrSleepRolloutEvidenceChanged) {
+		f.t.Fatalf("stale evidence must be refused, got %v", err)
+	}
+	after := f.rolloutSettingsSnapshot()
+	for key, value := range before {
+		if after[key] != value {
+			f.t.Fatalf("%s changed by the refused switch: %q -> %q", key, value, after[key])
+		}
+	}
+	fresh, err := db.AuditRollout(ctx, RolloutNodeSleep, f.tenant, from, through)
+	if err != nil || !fresh.Ready || fresh.Evidence == old.Evidence {
+		f.t.Fatalf("fresh audit %+v %v", fresh, err)
+	}
+	if _, err := db.SwitchRollout(ctx, RolloutNodeSleep, f.tenant, from, through, fresh.Evidence, true); err != nil {
+		f.t.Fatal(err)
+	}
+	if transition := f.lastTransition(); transition.Evidence != fresh.Evidence || transition.To != RolloutModeServe {
+		f.t.Fatalf("transition %+v", transition)
+	}
+}
+
+func TestRolloutLegacyChangedInputBlocksSwitch(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.legacy(-2, -2)
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	db := &DB{pool: f.admin, sleepRolloutTenant: true}
+	audit, err := db.AuditRollout(context.Background(), RolloutNodeSleep, f.tenant, f.day(-2), f.day(0))
+	if err != nil || audit.Diff == nil || !audit.Diff.Equal() || audit.Diff.Matched != 3 {
+		t.Fatalf("legacy audit carries a clean oracle diff: %+v %v", audit.Diff, err)
+	}
+	f.staleEvidenceBlocksSwitch(db, f.day(-2), f.day(0),
+		`UPDATE sleep_rollout_daily SET sleep_seconds=sleep_seconds WHERE wake_date=`+"'"+f.day(-1)+"'::date")
+}
+
+func TestRolloutRevisionBoundChangedInputBlocksSwitch(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	db := &DB{pool: f.admin, sleepRolloutTenant: true}
+	f.staleEvidenceBlocksSwitch(db, f.day(-2), f.day(0),
+		`UPDATE sleep_rollout_results SET energy=energy WHERE day=`+"'"+f.day(-1)+"'::date")
+}
