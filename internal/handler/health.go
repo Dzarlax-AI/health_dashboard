@@ -11,7 +11,6 @@ import (
 	"math/rand"
 	"net/http"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,7 +153,6 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 		_ = db.SetHealthRecordProcessing(id, "failed", err)
 		return nil, nil, err
 	}
-	logImplausibleDrops(parsed.ImplausibleDrops)
 	points := filterPointsByKind(parsed.Points, kind)
 	insert := db.InsertAcceptedPointsWithDates
 	if replay {
@@ -854,10 +852,6 @@ type parsedMetricPayload struct {
 	SleepPeriodCoverage    []storage.SleepPeriodCoverageCommitment
 	SleepPeriodCoverageErr []error
 	CompletedSleepEpisodes map[string][]storage.CompletedSleepEpisodeCommitment
-	// ImplausibleDrops is reported by the parser and logged once, where the
-	// record is stored. Intake and worker validation parse the same body again
-	// and must not log it.
-	ImplausibleDrops implausibleDrops
 }
 
 type basePoint struct {
@@ -879,14 +873,11 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 		return parsedMetricPayload{}, err
 	}
 	var points []storage.MetricPoint
-	droppedPoints := map[string]int{}
 	for _, m := range p.Data.Metrics {
 		for _, raw := range m.Data {
-			points = append(points, filterImpossible(filterImplausibleDates(extractPoints(m.Name, m.Units, raw), droppedPoints))...)
+			points = append(points, filterImpossible(extractPoints(m.Name, m.Units, raw))...)
 		}
 	}
-	nightsDropped, periodsDropped, episodesDropped := dropImplausibleSleepCoverage(&p)
-	drops := implausibleDrops{points: droppedPoints, nights: nightsDropped, periods: periodsDropped, episodes: episodesDropped}
 	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
 	validCoverage := make([]storage.NightSleepCoverageCommitment, 0, len(coverage))
 	for _, commitment := range coverage {
@@ -919,7 +910,6 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 		Points: points, NightSleepCoverage: validCoverage, NightSleepCoverageErr: coverageErrs,
 		SleepPeriodCoverage: periodCoverage, SleepPeriodCoverageErr: periodCoverageErrs,
 		CompletedSleepEpisodes: episodes,
-		ImplausibleDrops:       drops,
 	}, nil
 }
 
@@ -1070,124 +1060,6 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 				pt.MetricName, pt.Qty, pt.Source, pt.Date)
 			logged[key] = true
 		}
-	}
-	return out
-}
-
-// dropImplausibleSleepCoverage applies the same date cutoff to the sleep
-// coverage commitments and completed episodes of one upload. Coverage with a
-// wake date before storage.EarliestPlausibleHealthDate would otherwise make
-// balance reconciliation walk every day since then. Valid entries are kept.
-//
-// It returns the number of dropped night coverage items, period items and
-// episodes, for the single per-request summary line.
-func dropImplausibleSleepCoverage(p *payload) (nights, periodsDropped, episodesDropped int) {
-	// wake_date is a pure date and must be an exact calendar date to be judged;
-	// metric_date is a timestamp and must be a well-formed one. Anything else
-	// falls through to strict validation instead of being dropped silently.
-	before := storage.IsImplausibleMetricTime
-	beforeDay := storage.IsBeforeEarliestPlausibleHealthDay
-	night := p.Data.NightSleepCoverage[:0:0]
-	for _, item := range p.Data.NightSleepCoverage {
-		if beforeDay(item.WakeDate) || before(item.MetricDate) {
-			nights++
-			continue
-		}
-		night = append(night, item)
-	}
-	p.Data.NightSleepCoverage = night
-	periods := p.Data.SleepPeriodCoverage[:0:0]
-	// An episode binds to a period by wake date, source epoch and sync
-	// generation (parseCompletedSleepEpisodes). The key mirrors all three.
-	// A struct key compares the fields exactly; a joined string could collide
-	// on a separator that JSON allows inside client text.
-	type periodBinding struct{ wake, epoch, generation string }
-	bindingKey := func(wake, epoch, generation string) periodBinding {
-		return periodBinding{wake, epoch, generation}
-	}
-	droppedPeriods := map[periodBinding]bool{}
-	for _, item := range p.Data.SleepPeriodCoverage {
-		if beforeDay(item.WakeDate) {
-			droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] = true
-			periodsDropped++
-			continue
-		}
-		periods = append(periods, item)
-	}
-	p.Data.SleepPeriodCoverage = periods
-	episodes := p.Data.CompletedSleepEpisodes[:0:0]
-	for _, item := range p.Data.CompletedSleepEpisodes {
-		// An episode leaves only together with the epoch period it provably
-		// belongs to: same wake date, source epoch and sync generation. Anything
-		// else stays so the existing validation rejects the sleep-period block;
-		// silently dropping it would turn a valid period into an empty one and
-		// erase its saved episodes.
-		if beforeDay(item.WakeDate) && droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] {
-			episodesDropped++
-			continue
-		}
-		episodes = append(episodes, item)
-	}
-	p.Data.CompletedSleepEpisodes = episodes
-	return nights, periodsDropped, episodesDropped
-}
-
-// implausibleDrops counts what one payload lost to the date cutoff. Points are
-// keyed by a fixed label (see dropMetricLabel), never by client text.
-type implausibleDrops struct {
-	points                    map[string]int
-	nights, periods, episodes int
-}
-
-// dropMetricLabel returns the metric name when the server knows it and "other"
-// for anything else, so client-supplied names never reach the log.
-func dropMetricLabel(name string) string {
-	if storage.SumMetrics[name] || name == "nap_total" || name == "night_sleep_total" {
-		return name
-	}
-	if _, _, ok := health.QualityRange(name); ok {
-		return name
-	}
-	return "other"
-}
-
-// logImplausibleDrops writes one [QUALITY] line when anything was discarded
-// before the cutoff. Only fixed labels and counts are logged: unknown metric
-// names, sources and raw timestamps are client-supplied text.
-func logImplausibleDrops(d implausibleDrops) {
-	if len(d.points) == 0 && d.nights == 0 && d.periods == 0 && d.episodes == 0 {
-		return
-	}
-	names := make([]string, 0, len(d.points))
-	total := 0
-	for name, n := range d.points {
-		names = append(names, name)
-		total += n
-	}
-	sort.Strings(names)
-	parts := make([]string, 0, len(names))
-	for _, name := range names {
-		parts = append(parts, fmt.Sprintf("%s=%d", name, d.points[name]))
-	}
-	log.Printf("[QUALITY] dropped before %s: %d points (%s), %d night sleep coverage, %d sleep periods, %d sleep episodes",
-		storage.EarliestPlausibleHealthDate, total, strings.Join(parts, ","), d.nights, d.periods, d.episodes)
-}
-
-// filterImplausibleDates drops points dated before
-// storage.EarliestPlausibleHealthDate (typically a client epoch-zero
-// timestamp) without failing the rest of the batch. Only a fully well-formed
-// timestamp is judged; a malformed one passes through so the existing
-// validation still rejects it.
-//
-// Discards are counted per metric label into dropped; the caller reports them.
-func filterImplausibleDates(in []storage.MetricPoint, dropped map[string]int) []storage.MetricPoint {
-	out := in[:0]
-	for _, pt := range in {
-		if storage.IsImplausibleMetricTime(pt.Date) {
-			dropped[dropMetricLabel(pt.MetricName)]++
-			continue
-		}
-		out = append(out, pt)
 	}
 	return out
 }

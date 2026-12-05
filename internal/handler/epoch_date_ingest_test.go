@@ -13,21 +13,6 @@ const epochBatch = `{"data":{"metrics":[{"name":"active_energy","units":"kcal","
 {"source":"Watch","date":"2026-06-10 08:00:00 +0200","qty":7},
 {"source":"Watch","date":"2026-06-10 09:00:00 +0200","qty":9}]}]}}`
 
-func TestParseMetricPayloadDropsEpochDates(t *testing.T) {
-	parsed, err := parseMetricPayload([]byte(epochBatch))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(parsed.Points) != 2 {
-		t.Fatalf("points=%d, want 2: %+v", len(parsed.Points), parsed.Points)
-	}
-	for _, p := range parsed.Points {
-		if storage.IsBeforeEarliestPlausibleHealthDate(p.Date) {
-			t.Fatalf("epoch point kept: %+v", p)
-		}
-	}
-}
-
 func TestIngestSkipsEpochPointAndStoresRest(t *testing.T) {
 	ctx := context.Background()
 	dsn := testdb.DSN(t)

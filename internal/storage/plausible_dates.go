@@ -54,17 +54,15 @@ func IsBeforeEarliestPlausibleHealthDay(day string) bool {
 
 // skipImplausibleSleepDate reports whether a sleep coverage or episode write
 // must be skipped, logging the skip: its wake day (a pure date) or any of the
-// given timestamps is before EarliestPlausibleHealthDate.
+// given timestamps is before EarliestPlausibleHealthDate. The log carries only
+// the writer name and a count, never client-supplied dates or names.
 func skipImplausibleSleepDate(writer, wakeDay string, timestamps ...string) bool {
-	if IsBeforeEarliestPlausibleHealthDay(wakeDay) {
-		log.Printf("[QUALITY] %s skipped 1 write dated %q before %s", writer, wakeDay, EarliestPlausibleHealthDate)
-		return true
-	}
+	skip := IsBeforeEarliestPlausibleHealthDay(wakeDay)
 	for _, date := range timestamps {
-		if IsImplausibleMetricTime(date) {
-			log.Printf("[QUALITY] %s skipped 1 write dated %q before %s", writer, date, EarliestPlausibleHealthDate)
-			return true
-		}
+		skip = skip || IsImplausibleMetricTime(date)
 	}
-	return false
+	if skip {
+		log.Printf("[QUALITY] %s skipped 1 write dated before %s", writer, EarliestPlausibleHealthDate)
+	}
+	return skip
 }

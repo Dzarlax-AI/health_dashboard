@@ -46,27 +46,8 @@ func sleepUpload(periods, episodes []string) string {
 		`"sleep_period_coverage":[` + strings.Join(periods, ",") + `],"completed_sleep_episodes":[` + strings.Join(episodes, ",") + `]}}`
 }
 
-func TestParseMetricPayloadDropsEpochSleepCoverageKeepsValid(t *testing.T) {
-	body := sleepUpload(
-		[]string{periodJSON("1970-01-01"), periodJSON("2026-06-10")},
-		[]string{episodeJSON("1970-01-01"), episodeJSON("2026-06-10")})
-	parsed, err := parseMetricPayload([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(parsed.SleepPeriodCoverageErr) != 0 {
-		t.Fatalf("coverage errors: %v", parsed.SleepPeriodCoverageErr)
-	}
-	if len(parsed.SleepPeriodCoverage) != 1 || parsed.SleepPeriodCoverage[0].WakeDate != "2026-06-10" {
-		t.Fatalf("coverage = %+v", parsed.SleepPeriodCoverage)
-	}
-	if len(parsed.CompletedSleepEpisodes) != 1 || len(parsed.CompletedSleepEpisodes["2026-06-10"]) != 1 {
-		t.Fatalf("episodes = %+v", parsed.CompletedSleepEpisodes)
-	}
-}
-
-// A stray epoch episode without an epoch period must not be dropped silently:
-// that would make the valid period look complete with zero episodes.
+// The parser does not judge the cutoff; a stray epoch episode without an epoch
+// period is rejected by validation exactly as before the cutoff existed.
 func TestParseMetricPayloadKeepsStrayEpochEpisodeForValidation(t *testing.T) {
 	body := sleepUpload([]string{periodJSON("2026-06-10")}, []string{episodeJSON("1970-01-01")})
 	parsed, err := parseMetricPayload([]byte(body))

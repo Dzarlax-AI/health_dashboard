@@ -203,10 +203,18 @@ remain opt-in; a skipped integration test is not a successful DB check.
 timestamp (1970-01-01) once made the maintenance range walk about 16,700 empty
 dates per phase.
 
-- Every raw writer (point inserts, XML import, bulk insert, sleep coverage and
-  episodes) skips rows dated before the cutoff and logs `[QUALITY] ... skipped N
-  of M points dated before ...`. The batch is not failed. No DB CHECK
-  constraint exists.
+- The cutoff is enforced at the storage write layer only. The receiver's
+  parsing and validation (`internal/handler`) do not judge it, so a payload is
+  accepted or rejected exactly as it was before the cutoff existed, and the
+  storage writers then discard what is too old. Every raw writer (point
+  inserts, XML import, bulk insert, sleep coverage, sleep periods with their
+  episodes) skips rows dated before the cutoff and logs one `[QUALITY]` line
+  with the writer name and counts only, never client names, sources or
+  timestamps. The batch is not failed. Only a well-formed timestamp or an exact
+  calendar date is judged (`IsImplausibleMetricTime`,
+  `IsBeforeEarliestPlausibleHealthDay`); malformed values keep their previous
+  behaviour. A skipped epoch period never deletes or replaces another night's
+  saved episodes. No DB CHECK constraint exists.
 - `CacheMaintenanceDateRange`, the journal cursor, dirty entries, repair
   windows and equivalent-instant resolution ignore pre-cutoff dates. A tenant
   with only such rows has an empty range, and its repeated maintenance runs

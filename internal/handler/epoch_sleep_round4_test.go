@@ -49,18 +49,3 @@ func TestIngestMalformedSleepWakeDateKeepsSavedNight(t *testing.T) {
 		}
 	}
 }
-
-// Distinct (source_epoch, sync_generation) pairs must not collide through an
-// embedded separator, which JSON allows inside client strings.
-func TestEpochEpisodeBindingKeyDoesNotCollideOnSeparator(t *testing.T) {
-	dropped := `{"wake_date":"1970-01-01","source_epoch":"a","capture_completeness":"complete","sync_generation":"b\u001fc","covered_interval_start":"1969-12-31T12:00:00Z","covered_interval_end":"1970-01-01T12:00:00Z"}`
-	episode := `{"wake_date":"1970-01-01","source":"Watch","source_epoch":"a\u001fb","sync_generation":"c","start":"1970-01-01T01:00:00Z","end":"1970-01-01T05:00:00Z"}`
-	body := sleepUpload([]string{dropped, periodJSON("2026-06-10")}, []string{episode})
-	parsed, err := parseMetricPayload([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(parsed.SleepPeriodCoverageErr) == 0 || len(parsed.SleepPeriodCoverage) != 0 {
-		t.Fatalf("colliding episode was dropped: errs=%v coverage=%+v", parsed.SleepPeriodCoverageErr, parsed.SleepPeriodCoverage)
-	}
-}
