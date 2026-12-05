@@ -744,7 +744,7 @@ func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, sch
 	notifyDefaults storage.NotifyConfig, refreshToday func([]string, bool), coordinator *storage.TodayDerivedStateCoordinator) {
 	var run func()
 	run = func() {
-		err := db.RunCacheMaintenance(queue.ctx, tenantTZOrUTC(db, notifyDefaults, schema), func(dates []string) error {
+		err := runStartupCacheMaintenance(queue.ctx, db, notifyDefaults, schema, func(dates []string) error {
 			// The runner passes no dates: this only wakes the coordinator, which
 			// captures the durable dirty journal itself.
 			refreshToday(dates, len(dates) == 0)
@@ -844,6 +844,60 @@ func runCacheBackfill(db *storage.DB, force bool) error {
 // auditable rather than implicit.
 var tenantTZWarned sync.Map // schema → struct{}, "warned about empty TZ already"
 
+// tzSettingReader is the strict settings read the timezone resolution needs.
+type tzSettingReader interface {
+	GetSettingStrict(key string) (string, error)
+}
+
+// tenantTZStrict resolves the report timezone like tenantTZOrUTC, but a failed
+// settings read is returned instead of silently becoming the default: a
+// caller that makes date-sensitive decisions (cache maintenance absorption, the
+// historical repair window) must not run on a wrong zone. An absent or empty
+// setting still falls back to the configured default, then to UTC.
+func tenantTZStrict(db tzSettingReader, defaults storage.NotifyConfig, schema string) (string, error) {
+	tz, err := db.GetSettingStrict("timezone")
+	if err != nil {
+		return "", fmt.Errorf("read timezone setting: %w", err)
+	}
+	if tz == "" {
+		tz = defaults.Timezone
+	}
+	if tz != "" {
+		return tz, nil
+	}
+	if _, loaded := tenantTZWarned.LoadOrStore(schema, struct{}{}); !loaded {
+		log.Printf("[ENERGY_V2] schema=%s timezone unset (no settings.timezone, no REPORT_TZ env) — falling back to UTC", schema)
+	}
+	return "UTC", nil
+}
+
+// startupMaintenanceDB is what one startup maintenance attempt needs.
+type startupMaintenanceDB interface {
+	tzSettingReader
+	RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error) error
+}
+
+// runStartupCacheMaintenance resolves the timezone strictly before it starts:
+// a settings read error is returned (the caller's requeue retries) and no
+// maintenance runs on a possibly wrong zone.
+func runStartupCacheMaintenance(ctx context.Context, db startupMaintenanceDB, defaults storage.NotifyConfig, schema string, finish func([]string) error) error {
+	tz, err := tenantTZStrict(db, defaults, schema)
+	if err != nil {
+		return err
+	}
+	return db.RunCacheMaintenance(ctx, tz, finish)
+}
+
+// repairWindowNow is the tenant-local "now" for the historical repair window,
+// from a strictly read timezone; an unset or unknown zone uses the process
+// location as tenantLocalNow always did.
+func repairWindowNow(tz string) time.Time {
+	if l, err := time.LoadLocation(tz); err == nil && tz != "" {
+		return time.Now().In(l)
+	}
+	return time.Now().In(time.Local)
+}
+
 func tenantTZOrUTC(db *storage.DB, defaults storage.NotifyConfig, schema string) string {
 	tz := db.GetNotifyConfig(defaults).Timezone
 	if tz != "" {
@@ -877,7 +931,13 @@ func makeTodayDerivedStateRefresh(ctx context.Context, db *storage.DB, schema st
 			log.Printf("[%s] today derived state: rebuilding %d date(s)", schema, len(affected))
 			return db.RefreshChangedCache(ctx, affected)
 		}, func(affected []string) error {
-			return db.RepairHistoricalDependencies(ctx, affected, tenantTZOrUTC(db, defaults, schema), tenantLocalNow(db, defaults))
+			// A failed timezone read returns an error: the coordinator retries
+			// the stage instead of repairing a window on the wrong zone.
+			tz, err := tenantTZStrict(db, defaults, schema)
+			if err != nil {
+				return err
+			}
+			return db.RepairHistoricalDependencies(ctx, affected, tz, repairWindowNow(tz))
 		}, func() string {
 			return tenantTZOrUTC(db, defaults, schema)
 		}, func() error {
