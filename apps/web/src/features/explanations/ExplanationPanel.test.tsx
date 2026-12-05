@@ -1,0 +1,99 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ExplanationView } from "../../api/client";
+import { ExplanationBlocks } from "./ExplanationBlocks";
+import { ExplanationPanel } from "./ExplanationPanel";
+
+const view = {
+  key: "readiness",
+  date: "2026-11-20",
+  rule_version: "readiness_score:3",
+  lang: "en",
+  title: "Why this score: 46",
+  value: { text: "46", band: "low" },
+  status: "calculated",
+  blocks: [
+    {
+      type: "equation",
+      terms: [
+        { label: "Base", text: "70" },
+        { label: "HRV", text: "+6.4", tone: "positive" },
+        { label: "Result", text: "46", result: true },
+      ],
+    },
+    {
+      type: "contributions",
+      title: "Components",
+      scale: 25,
+      items: [
+        { label: "HRV", text: "+6.4", value: 6.4, tone: "positive" },
+        { label: "Resting heart rate", text: "not enough history" },
+      ],
+    },
+    { type: "hologram", title: "Future block", text: "must never be drawn", items: [{ text: "ghost item" }] },
+    { type: "notes", tone: "warning", items: [{ text: "cap: low sleep quality (56 → 46)", tone: "warning" }] },
+    { type: "text", text: "Plain paragraph." },
+  ],
+} as unknown as ExplanationView;
+
+describe("ExplanationBlocks", () => {
+  it("skips unknown block types and ignores unknown fields", () => {
+    const withUnknownField = {
+      blocks: [...(view.blocks ?? []), { type: "facts", items: [{ label: "n", text: "23", surprise: true }], future: 1 }],
+    } as unknown as ExplanationView;
+    const { container } = render(<ExplanationBlocks view={withUnknownField} />);
+    expect(screen.queryByText("must never be drawn")).not.toBeInTheDocument();
+    expect(screen.queryByText("ghost item")).not.toBeInTheDocument();
+    expect(screen.queryByText("Future block")).not.toBeInTheDocument();
+    expect(container.querySelector('[data-block-type="hologram"]')).toBeNull();
+    const rendered = [...container.querySelectorAll("[data-block-type]")].map((el) => el.getAttribute("data-block-type"));
+    expect(rendered).toEqual(["equation", "contributions", "notes", "text", "facts"]);
+  });
+
+  it("shows server text verbatim and never computes", () => {
+    render(<ExplanationBlocks view={view} />);
+    expect(screen.getAllByText("+6.4").length).toBeGreaterThan(0);
+    expect(screen.getByText("not enough history")).toBeInTheDocument();
+    expect(screen.getByText("cap: low sleep quality (56 → 46)")).toBeInTheDocument();
+    expect(screen.getByText("Plain paragraph.")).toBeInTheDocument();
+  });
+
+  it("does not treat inherited object keys as block types", () => {
+    const { container } = render(
+      <ExplanationBlocks view={{ blocks: [{ type: "constructor" }, { type: "toString" }] } as unknown as ExplanationView} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("ExplanationPanel", () => {
+  it("renders nothing without an explanation key", () => {
+    const { container } = render(<ExplanationPanel locale="en" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("is collapsed by default and fetches the explanation on first expand", async () => {
+    const load = vi.fn().mockResolvedValue(view);
+    render(<ExplanationPanel locale="en" explanationKey="readiness" load={load} />);
+    const toggle = screen.getByRole("button", { name: /Why this score/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    expect(await screen.findByText("Why this score: 46")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load.mock.calls[0][0]).toBe("readiness");
+    expect(load.mock.calls[0][1]).toBe("en");
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(await screen.findByText("Why this score: 46")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a message when loading fails", async () => {
+    const load = vi.fn().mockRejectedValue(new Error("boom"));
+    render(<ExplanationPanel locale="en" explanationKey="readiness" load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: /Why this score/ }));
+    await waitFor(() => expect(screen.getByText("Could not load the explanation.")).toBeInTheDocument());
+  });
+});

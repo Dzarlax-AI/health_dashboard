@@ -17,7 +17,9 @@ func (h *Handler) sleepDurationComparison(w http.ResponseWriter, r *http.Request
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	jsonResponse(w, clientapi.SleepDurationComparisonResponse{
-		Comparison: db.GetSleepDurationComparison(r.Context(), date),
-	})
+	comparison := db.GetSleepDurationComparison(r.Context(), date)
+	if comparison != nil {
+		comparison.ExplanationKey = health.SleepDurationExplanationKey
+	}
+	jsonResponse(w, clientapi.SleepDurationComparisonResponse{Comparison: comparison})
 }

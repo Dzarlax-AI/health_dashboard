@@ -30,7 +30,7 @@ export interface DashboardViewModel {
   degradedResources: readonly string[];
   checkinAnswer?: string;
   todayInsights?: TodayInsightsResponse;
-  readinessExplanation?: HealthBriefingResponse["readiness_explanation"];
+  readinessExplanationKey?: string;
 }
 
 export function clampPercent(value: number): number {
@@ -134,6 +134,6 @@ export function buildDashboardViewModel(
         ? briefing.subjective_checkin.answer
         : undefined,
     todayInsights,
-    readinessExplanation: briefing.readiness_explanation,
+    readinessExplanationKey: briefing.readiness_explanation_key,
   };
 }

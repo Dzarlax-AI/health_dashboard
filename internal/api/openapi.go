@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/storage"
@@ -32,6 +33,7 @@ func GenerateOpenAPI() ([]byte, error) {
 		"DashboardResponse":               storage.DashboardResponse{},
 		"DerivedMetricsResponse":          DerivedMetricsResponse{},
 		"EnergyHistoryDayResponse":        EnergyHistoryDayResponse{},
+		"ExplanationView":                 explain.ExplanationView{},
 		"EnergyHistoryHourResponse":       EnergyHistoryHourResponse{},
 		"HealthBriefingResponse":          health.BriefingResponse{},
 		"MetricCatalogResponse":           []MetricCatalogItem{},
@@ -365,6 +367,19 @@ func clientPaths() map[string]any {
 		jsonResponseRef("SleepDurationComparisonResponse"),
 	)
 	sleepComparisonOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
+	explanationOperation := getOperation(
+		"getExplanation",
+		"Server-localized explanation view-model for one value",
+		[]any{
+			requiredPathEnumParameter("key", "Explanation key, as announced by an explanation_key field.", explain.KeyReadiness, explain.KeySleepDuration),
+			dateQueryParameter("date", "Tenant-local date in YYYY-MM-DD. Defaults to the date of the current value."),
+			langParameter(),
+		},
+		jsonResponseRef("ExplanationView"),
+	)
+	explanationOperation["description"] = explain.ContractNote
+	explanationOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
+	explanationOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown key, or no explanation exists for that key and date.")
 	sleepGoalGetOperation := getOperation(
 		"getSleepGoal",
 		"Effective manual sleep-duration goal",
@@ -481,6 +496,7 @@ func clientPaths() map[string]any {
 		"/api/derived-metrics": map[string]any{
 			"get": derivedMetricsOperation,
 		},
+		"/api/explanations/{key}": map[string]any{"get": explanationOperation},
 		"/api/sleep/comparison": map[string]any{"get": sleepComparisonOperation},
 		"/api/sleep/nights":     map[string]any{"get": sleepNightsOperation},
 		"/api/sleep/balance": map[string]any{

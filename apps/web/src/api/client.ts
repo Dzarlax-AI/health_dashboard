@@ -11,6 +11,8 @@ export type DerivedMetricsResponse = components["schemas"]["DerivedMetricsRespon
 export type MetricDataResponse = components["schemas"]["MetricDataResponse"] | components["schemas"]["MetricQuantityResponse"];
 export type MetricRangeResponse = components["schemas"]["MetricRangeResponse"];
 export type ReadinessHistoryResponse = components["schemas"]["ReadinessHistoryResponse"];
+export type ExplanationView = components["schemas"]["ExplanationView"];
+export type ExplanationBlock = NonNullable<ExplanationView["blocks"]>[number];
 export type SectionResponse = components["schemas"]["SectionResponse"];
 export type EnergyHistoryDayResponse =
   components["schemas"]["EnergyHistoryDayResponse"];
@@ -378,6 +380,20 @@ export async function putNotificationPreferences(
 ): Promise<NotificationPreferencesResponse> {
   const { data, error, response } = await client.PUT("/api/notifications/preferences", {
     body,
+    signal,
+  });
+  return requireData(data, error, response);
+}
+
+export async function getExplanation(
+  key: string,
+  locale: Locale,
+  signal?: AbortSignal,
+  date?: string,
+): Promise<ExplanationView> {
+  const { data, error, response } = await client.GET("/api/explanations/{key}", {
+    // The path key is an enum in the contract; unknown keys are answered 404 by the server.
+    params: { path: { key: key as "readiness" | "sleep_duration" }, query: { lang: locale, date } },
     signal,
   });
   return requireData(data, error, response);
