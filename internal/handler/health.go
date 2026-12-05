@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"net/http"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -873,12 +874,14 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 		return parsedMetricPayload{}, err
 	}
 	var points []storage.MetricPoint
+	droppedPoints := map[string]int{}
 	for _, m := range p.Data.Metrics {
 		for _, raw := range m.Data {
-			points = append(points, filterImplausibleDates(filterImpossible(extractPoints(m.Name, m.Units, raw)))...)
+			points = append(points, filterImplausibleDates(filterImpossible(extractPoints(m.Name, m.Units, raw)), droppedPoints)...)
 		}
 	}
-	dropImplausibleSleepCoverage(&p)
+	nightsDropped, periodsDropped, episodesDropped := dropImplausibleSleepCoverage(&p)
+	logImplausibleDrops(droppedPoints, nightsDropped, periodsDropped, episodesDropped)
 	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
 	validCoverage := make([]storage.NightSleepCoverageCommitment, 0, len(coverage))
 	for _, commitment := range coverage {
@@ -1069,7 +1072,10 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 // coverage commitments and completed episodes of one upload. Coverage with a
 // wake date before storage.EarliestPlausibleHealthDate would otherwise make
 // balance reconciliation walk every day since then. Valid entries are kept.
-func dropImplausibleSleepCoverage(p *payload) {
+//
+// It returns the number of dropped night coverage items, period items and
+// episodes, for the single per-request summary line.
+func dropImplausibleSleepCoverage(p *payload) (nights, periodsDropped, episodesDropped int) {
 	// wake_date is a pure date and must be an exact calendar date to be judged;
 	// metric_date is a timestamp and keeps the prefix rule. Anything else falls
 	// through to strict validation instead of being dropped silently.
@@ -1078,7 +1084,7 @@ func dropImplausibleSleepCoverage(p *payload) {
 	night := p.Data.NightSleepCoverage[:0:0]
 	for _, item := range p.Data.NightSleepCoverage {
 		if beforeDay(item.WakeDate) || before(item.MetricDate) {
-			log.Printf("[QUALITY] drop night sleep coverage (wake_date=%q metric_date=%q): before %s", item.WakeDate, item.MetricDate, storage.EarliestPlausibleHealthDate)
+			nights++
 			continue
 		}
 		night = append(night, item)
@@ -1097,7 +1103,7 @@ func dropImplausibleSleepCoverage(p *payload) {
 	for _, item := range p.Data.SleepPeriodCoverage {
 		if beforeDay(item.WakeDate) {
 			droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] = true
-			log.Printf("[QUALITY] drop sleep period coverage (wake_date=%q): before %s", item.WakeDate, storage.EarliestPlausibleHealthDate)
+			periodsDropped++
 			continue
 		}
 		periods = append(periods, item)
@@ -1111,22 +1117,48 @@ func dropImplausibleSleepCoverage(p *payload) {
 		// silently dropping it would turn a valid period into an empty one and
 		// erase its saved episodes.
 		if beforeDay(item.WakeDate) && droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] {
+			episodesDropped++
 			continue
 		}
 		episodes = append(episodes, item)
 	}
 	p.Data.CompletedSleepEpisodes = episodes
+	return nights, periodsDropped, episodesDropped
+}
+
+// logImplausibleDrops writes one [QUALITY] line per request when anything was
+// discarded before the cutoff. Only metric names and counts are logged: the
+// source and raw timestamps are client-supplied text.
+func logImplausibleDrops(points map[string]int, nights, periods, episodes int) {
+	if len(points) == 0 && nights == 0 && periods == 0 && episodes == 0 {
+		return
+	}
+	names := make([]string, 0, len(points))
+	total := 0
+	for name, n := range points {
+		names = append(names, name)
+		total += n
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s=%d", name, points[name]))
+	}
+	log.Printf("[QUALITY] dropped before %s: %d points (%s), %d night sleep coverage, %d sleep periods, %d sleep episodes",
+		storage.EarliestPlausibleHealthDate, total, strings.Join(parts, ","), nights, periods, episodes)
 }
 
 // filterImplausibleDates drops points dated before
 // storage.EarliestPlausibleHealthDate (typically a client epoch-zero
 // timestamp) without failing the rest of the batch.
-func filterImplausibleDates(in []storage.MetricPoint) []storage.MetricPoint {
+//
+// Discards are counted per metric into dropped; the caller logs one summary line
+// per request, with no client-supplied source or timestamp text.
+func filterImplausibleDates(in []storage.MetricPoint, dropped map[string]int) []storage.MetricPoint {
 	out := in[:0]
 	for _, pt := range in {
 		if storage.IsBeforeEarliestPlausibleHealthDate(pt.Date) {
-			log.Printf("[QUALITY] drop %s (source=%q date=%q): before %s",
-				pt.MetricName, pt.Source, pt.Date, storage.EarliestPlausibleHealthDate)
+			dropped[pt.MetricName]++
 			continue
 		}
 		out = append(out, pt)
