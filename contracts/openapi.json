@@ -2333,6 +2333,614 @@
           "readiness_display_score": {
             "type": "integer"
           },
+          "readiness_explanation": {
+            "additionalProperties": false,
+            "properties": {
+              "as_of": {
+                "type": "string"
+              },
+              "band": {
+                "enum": [
+                  "optimal",
+                  "fair",
+                  "low"
+                ],
+                "type": "string"
+              },
+              "baseline": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "caps": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "effect": {
+                              "type": "number"
+                            },
+                            "n": {
+                              "type": "integer"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "effect"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "components": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "n": {
+                              "type": "integer"
+                            },
+                            "points": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "points"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "displayed": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "window_from": {
+                        "type": "string"
+                      },
+                      "window_through": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "displayed",
+                      "components",
+                      "caps"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "baselines": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "center": {
+                      "oneOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "n": {
+                      "type": "integer"
+                    },
+                    "spread": {
+                      "oneOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "valid",
+                        "insufficient_observations",
+                        "zero_spread"
+                      ],
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "center",
+                    "spread",
+                    "n",
+                    "window",
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "cap_reason": {
+                "type": "string"
+              },
+              "components": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "contribution": {
+                      "type": "number"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "points": {
+                      "type": "number"
+                    },
+                    "weight_effective": {
+                      "type": "number"
+                    },
+                    "weight_nominal": {
+                      "type": "number"
+                    },
+                    "z": {
+                      "type": "number"
+                    },
+                    "z_terms": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "type": "number"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "z": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "z",
+                          "coefficient"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "z",
+                    "z_terms",
+                    "weight_nominal",
+                    "weight_effective",
+                    "contribution",
+                    "points"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "confidence": {
+                "enum": [
+                  "final",
+                  "provisional",
+                  "low"
+                ],
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              },
+              "displayed": {
+                "type": "integer"
+              },
+              "formula_version": {
+                "type": "integer"
+              },
+              "input_hash": {
+                "type": "string"
+              },
+              "inputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "n": {
+                      "type": "integer"
+                    },
+                    "quality": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "unit": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "oneOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "window": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value",
+                    "unit",
+                    "window",
+                    "n"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "limitations": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "previous_day_unavailable",
+                        "baseline_unavailable",
+                        "component_unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "component": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "movers_vs_baseline": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delta_points": {
+                      "type": "number"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "component",
+                        "cap",
+                        "residual"
+                      ],
+                      "type": "string"
+                    },
+                    "note": {
+                      "enum": [
+                        "absent_today",
+                        "absent_before"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "delta_points"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "movers_vs_previous_day": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delta_points": {
+                      "type": "number"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "component",
+                        "cap",
+                        "residual"
+                      ],
+                      "type": "string"
+                    },
+                    "note": {
+                      "enum": [
+                        "absent_today",
+                        "absent_before"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "delta_points"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "previous_day": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "caps": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "effect": {
+                              "type": "number"
+                            },
+                            "n": {
+                              "type": "integer"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "reason",
+                            "effect"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "components": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "n": {
+                              "type": "integer"
+                            },
+                            "points": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "points"
+                          ],
+                          "type": "object"
+                        },
+                        "type": [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "displayed": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "window_from": {
+                        "type": "string"
+                      },
+                      "window_through": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "displayed",
+                      "components",
+                      "caps"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "raw_score": {
+                "type": "integer"
+              },
+              "reader": {
+                "enum": [
+                  "morning",
+                  "history"
+                ],
+                "type": "string"
+              },
+              "source_generation": {
+                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "calculated",
+                  "neutral_no_components"
+                ],
+                "type": "string"
+              },
+              "steps": {
+                "additionalProperties": false,
+                "properties": {
+                  "caps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "after": {
+                          "type": "integer"
+                        },
+                        "before": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "stage": {
+                          "enum": [
+                            "evidence",
+                            "sleep_quality",
+                            "ceiling"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "stage",
+                        "reason",
+                        "before",
+                        "after"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "clip": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "clipped": {
+                    "type": "number"
+                  },
+                  "denominator": {
+                    "type": "number"
+                  },
+                  "intercept": {
+                    "type": "number"
+                  },
+                  "numerator": {
+                    "type": "number"
+                  },
+                  "pre_clip": {
+                    "type": "number"
+                  },
+                  "rounded": {
+                    "type": "integer"
+                  },
+                  "scale": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "intercept",
+                  "scale",
+                  "numerator",
+                  "denominator",
+                  "pre_clip",
+                  "clip",
+                  "clipped",
+                  "rounded",
+                  "caps"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "status",
+              "date",
+              "reader",
+              "as_of",
+              "formula_version",
+              "input_hash",
+              "inputs",
+              "baselines",
+              "components",
+              "steps",
+              "raw_score",
+              "displayed",
+              "band",
+              "previous_day",
+              "baseline",
+              "movers_vs_previous_day",
+              "movers_vs_baseline",
+              "limitations"
+            ],
+            "type": "object"
+          },
           "readiness_label": {
             "type": "string"
           },
