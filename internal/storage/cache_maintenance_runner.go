@@ -35,10 +35,26 @@ func (s *DB) RefreshChangedCache(ctx context.Context, dates []string) error {
 	return s.RecomputeReadinessSince(sorted[0])
 }
 
+// MaintenanceOption adjusts one RunCacheMaintenance call.
+type MaintenanceOption func(*maintenanceOptions)
+
+type maintenanceOptions struct{ noAbsorb bool }
+
+// WithoutAbsorption keeps every dirty entry durable at the phase transition.
+// Use it when the tenant timezone is unset: the runner's location is then only
+// a UTC stand-in, while the repair stages judge dates in the process location.
+func WithoutAbsorption() MaintenanceOption {
+	return func(o *maintenanceOptions) { o.noAbsorb = true }
+}
+
 // RunCacheMaintenance resumes startup recovery without holding the cache lock
 // across the historical range. The caller runs one installation-wide worker.
 // finish must synchronously refresh Today and drain durable dirty generations.
-func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error) error {
+func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error, opts ...MaintenanceOption) error {
+	var options maintenanceOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
 	if err := s.reconcileHRVRepairDirty(ctx); err != nil {
 		return fmt.Errorf("restore HRV repair obligations: %w", err)
 	}
@@ -136,6 +152,10 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 					// Absorption and the phase transition commit together: a failed
 					// absorption leaves the cursor in the aggregate phase and the
 					// retry repeats both.
+					if options.noAbsorb {
+						log.Printf("cache maintenance: dirty-date absorption disabled (tenant timezone unset)")
+						return nil
+					}
 					if !s.absorptionZoneUnchanged(ctx, tx, startZone, loc) {
 						// Fail safe: every entry stays durable, the transition still
 						// commits. That only costs extra work, never a lost update.

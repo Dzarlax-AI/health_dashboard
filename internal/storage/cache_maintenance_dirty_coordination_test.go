@@ -52,7 +52,7 @@ func runDirtyAbsorptionFailing(t *testing.T, today string, failFirstAbsorb bool,
 
 // runDirtyAbsorptionAt runs the recompute over 2024-01-01..to with the runner's
 // clock fixed at now (zero: the real clock).
-func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsorb bool, applied, remarked, pending, outside []string) map[string]int {
+func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsorb bool, applied, remarked, pending, outside []string, opts ...MaintenanceOption) map[string]int {
 	t.Helper()
 	const from = "2024-01-01"
 	db, cleanup := testDB(t)
@@ -115,7 +115,7 @@ func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsor
 			return errors.New("injected transient absorption failure")
 		}
 		t.Cleanup(func() { maintenanceAbsorbHook = nil })
-		if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err == nil || !fired {
+		if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish, opts...); err == nil || !fired {
 			t.Fatalf("expected the injected absorption failure, got %v (fired=%v)", err, fired)
 		}
 		state, err := db.LoadCacheMaintenance(ctx)
@@ -130,7 +130,7 @@ func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsor
 			t.Fatalf("finish ran before absorption succeeded: %v", seen)
 		}
 	}
-	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err != nil {
+	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish, opts...); err != nil {
 		t.Fatalf("RunCacheMaintenance: %v", err)
 	}
 	if left := dirtyDates(t, db); len(left) != 0 {
@@ -233,6 +233,21 @@ func TestAbsorptionSkippedWhenZoneChangedOrUnreadable(t *testing.T) {
 				t.Fatalf("durable dirty dates at finish = %v, want %v (nothing absorbed)", seen, want)
 			}
 		})
+	}
+}
+
+// With the tenant timezone unset the caller disables absorption: no dirty
+// generation is deleted at the transition, even one a foreground refresh applied
+// at exactly its generation, and the run still completes every phase.
+func TestRunCacheMaintenanceWithoutAbsorptionKeepsEveryGeneration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
+	}
+	applied := []string{"2024-01-20", "2024-01-21"}
+	pending := []string{"2024-01-22"}
+	seen := runDirtyAbsorptionAt(t, localNoon("2024-01-31"), "2024-01-31", false, applied, nil, pending, nil, WithoutAbsorption())
+	if want := wantOnce(applied, pending); !reflect.DeepEqual(seen, want) {
+		t.Fatalf("durable dirty dates at finish = %v, want %v (nothing absorbed)", seen, want)
 	}
 }
 
