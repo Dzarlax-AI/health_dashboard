@@ -120,3 +120,17 @@ func TestRolloutNodesListsSleep(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCompareOracleRowsValueDivergenceBeatsLaterDuplicate(t *testing.T) {
+	want := row("k", OracleIntField("a", 1), OracleIntField("b", 2))
+	got := row("k", OracleIntField("a", 9), OracleIntField("b", 2), OracleIntField("b", 2))
+	diff := CompareOracleRows([]OracleRow{want}, []OracleRow{got})
+	if diff.FirstDiverging == nil || diff.FirstDiverging.Field != "a" || diff.FirstDiverging.Reason != OracleReasonValue {
+		t.Fatalf("%+v", diff.FirstDiverging)
+	}
+	same := row("k", OracleIntField("a", 1), OracleIntField("b", 2), OracleIntField("b", 2))
+	diff = CompareOracleRows([]OracleRow{want}, []OracleRow{same})
+	if diff.FirstDiverging == nil || diff.FirstDiverging.Field != "b" || diff.FirstDiverging.Reason != OracleReasonDuplicateField {
+		t.Fatalf("%+v", diff.FirstDiverging)
+	}
+}

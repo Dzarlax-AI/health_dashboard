@@ -216,14 +216,20 @@ func indexOracleRows(rows []OracleRow) (map[string]OracleRow, []string) {
 // firstOracleMismatch walks the expected fields in declared order, then the
 // actual-only fields in their order.
 func firstOracleMismatch(key string, expected, actual []OracleField) *OracleMismatch {
+	// A duplicate actual field is reported only after the declared-order walk,
+	// so an earlier value divergence is still the first one named.
 	byName := make(map[string]OracleField, len(actual))
-	seen := make(map[string]bool, len(expected))
-	for _, f := range actual {
+	var duplicate *OracleField
+	for i, f := range actual {
 		if _, ok := byName[f.Name]; ok {
-			return &OracleMismatch{Key: key, Field: f.Name, Reason: OracleReasonDuplicateField, Actual: f.String()}
+			if duplicate == nil {
+				duplicate = &actual[i]
+			}
+			continue
 		}
 		byName[f.Name] = f
 	}
+	seen := make(map[string]bool, len(expected))
 	for _, w := range expected {
 		if seen[w.Name] {
 			return &OracleMismatch{Key: key, Field: w.Name, Reason: OracleReasonDuplicateField, Expected: w.String()}
@@ -238,6 +244,9 @@ func firstOracleMismatch(key string, expected, actual []OracleField) *OracleMism
 		case !w.equal(g):
 			return &OracleMismatch{Key: key, Field: w.Name, Reason: OracleReasonValue, Expected: w.String(), Actual: g.String()}
 		}
+	}
+	if duplicate != nil {
+		return &OracleMismatch{Key: key, Field: duplicate.Name, Reason: OracleReasonDuplicateField, Actual: duplicate.String()}
 	}
 	for _, g := range actual {
 		if !seen[g.Name] {
