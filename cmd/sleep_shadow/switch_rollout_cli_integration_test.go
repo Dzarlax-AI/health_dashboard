@@ -82,7 +82,9 @@ func TestSwitchServerModePrintsRolloutPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		if _, err := admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
 	})
 	cfg := config.Copy()
 	cfg.ConnConfig.Database = strings.Trim(name, "\"")
@@ -109,9 +111,16 @@ func TestSwitchServerModePrintsRolloutPublication(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Cleanups run last-in first-out: the restricted pool is closed before this
+	// runs, and root closes after it. The role owns the schema, so its objects
+	// go first.
 	t.Cleanup(func() {
-		root.Close()
-		admin.Exec(context.Background(), "DROP ROLE IF EXISTS "+roleSQL)
+		if _, err := root.Exec(context.Background(), "DROP OWNED BY "+roleSQL); err != nil {
+			t.Error(err)
+		}
+		if _, err := admin.Exec(context.Background(), "DROP ROLE "+roleSQL); err != nil {
+			t.Error(err)
+		}
 	})
 	base := fmt.Sprintf("host=%s port=%d dbname=%s sslmode=disable", cfg.ConnConfig.Host, cfg.ConnConfig.Port, cfg.ConnConfig.Database)
 	db, err := storage.NewRestrictedTenant(ctx, base, role, password, schema)

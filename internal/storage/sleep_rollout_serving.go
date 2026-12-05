@@ -61,7 +61,7 @@ func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.B
 			}
 		} else {
 			// A rolled-back or legacy-only date is answered by the legacy lane.
-			unit.servingTrace.Mark(date, ServingPathLegacy)
+			unit.markLegacySleepDate(date)
 			bank, err = unit.ComputeBankForDate(ctx, unit.reportTZLocation().String(), date)
 			if err != nil {
 				return err
@@ -81,6 +81,10 @@ func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.B
 // markReaderSleepWindow marks every date of the loaded window with the path of
 // its value: a block means the rollout owns the date (the projection, or the
 // served publication), no block means the ordinary legacy value is used.
+// The trace is a superset for windowed readers: it marks every date loaded into
+// the reader window, including dates a later calculation discards (for example
+// Energy's shorter projected-input window), so Path may say mixed when only
+// legacy values were used.
 func (s *DB) markReaderSleepWindow(date string, publication SleepRolloutPublication, blocks map[string]*LocalShadowSleep) {
 	if s.servingTrace == nil {
 		return
@@ -97,6 +101,16 @@ func (s *DB) markReaderSleepWindow(date string, publication SleepRolloutPublicat
 			s.servingTrace.Mark(day, ServingPathLegacy)
 		}
 	}
+}
+
+// markLegacySleepDate marks a date answered by the legacy lane together with the
+// preceding day, whose sleep also feeds the score of that date.
+func (s *DB) markLegacySleepDate(date string) {
+	if s.servingTrace == nil {
+		return
+	}
+	s.servingTrace.Mark(date, ServingPathLegacy)
+	s.servingTrace.Mark(subtractDays(date, 1), ServingPathLegacy)
 }
 
 func (s *DB) latestSleepRolloutDate(ctx context.Context, active bool, projection *sleepGoProjection) (string, error) {
@@ -216,7 +230,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 			legacyByDate[point.Date] = point
 			if point.Date >= start && point.Date < publication.From {
 				points = append(points, point)
-				s.servingTrace.Mark(point.Date, ServingPathLegacy)
+				s.markLegacySleepDate(point.Date)
 			}
 		}
 	}
@@ -229,7 +243,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 			subtractDays(date, rolloutReadinessBaselineDays) > projection.Through {
 			if point, ok := legacyByDate[date]; ok {
 				points = append(points, point)
-				s.servingTrace.Mark(date, ServingPathLegacy)
+				s.markLegacySleepDate(date)
 			}
 			day = day.AddDate(0, 0, 1)
 			continue

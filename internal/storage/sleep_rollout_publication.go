@@ -175,6 +175,7 @@ func (s *DB) readSleepRolloutSnapshotTraced(ctx context.Context, activeOnly bool
 	if err != nil {
 		return false, trace, err
 	}
+	stored := publication != nil // a prepare-time projection alone is not a publication
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, servingTrace: trace}
 	if publication != nil && publication.Projection != nil {
 		if err := verifySleepRolloutTenant(ctx, tx, publication.Tenant); err != nil {
@@ -202,11 +203,13 @@ func (s *DB) readSleepRolloutSnapshotTraced(ctx context.Context, activeOnly bool
 		// Serve can be disabled while observations from the old pilot persist.
 		publication.Active = publication.Active && enabled
 	}
-	converted, err := rolloutPublicationFromSleep(*publication)
-	if err != nil {
-		return false, trace, err
+	if stored {
+		converted, err := rolloutPublicationFromSleep(*publication)
+		if err != nil {
+			return false, trace, err
+		}
+		trace.Publication = &converted
 	}
-	trace.Publication = &converted
 	if err := read(unit, *publication); err != nil {
 		return true, trace, err
 	}

@@ -114,9 +114,13 @@ func (s *DB) AuditRollout(ctx context.Context, node RolloutNode, tenant uuid.UUI
 // ServingTrace records the path of each date used by the branch and snapshot
 // that produced a response. There is no separate predicting read.
 type ServingTrace struct {
-	Node        RolloutNode
-	Path        ServingPath            // derived from Dates; legacy when nothing is marked
-	Dates       map[string]ServingPath // date used by the response -> path of its value
+	Node RolloutNode
+	Path ServingPath // derived from Dates; legacy when nothing is marked
+	// Dates maps a date to the path of its value. For windowed readers it is a
+	// superset: every date loaded into the reader window is marked, including
+	// dates a calculation later discards, so Path may be mixed when only legacy
+	// values were used.
+	Dates       map[string]ServingPath
 	Publication *RolloutPublication
 
 	mu sync.Mutex

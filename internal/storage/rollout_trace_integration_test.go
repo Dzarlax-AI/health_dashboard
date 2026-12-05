@@ -29,7 +29,7 @@ func TestServingTraceMixedWhenBaselineIsPartlyProjected(t *testing.T) {
 		if err != nil || !handled {
 			t.Fatalf("offset %d: handled=%v err=%v", offset, handled, err)
 		}
-		if trace.Path != ServingPathMixed || trace.Node != RolloutNodeSleep || trace.Publication == nil || len(trace.Publication.Detail) == 0 {
+		if trace.Path != ServingPathMixed || trace.Node != RolloutNodeSleep || trace.Publication != nil {
 			t.Fatalf("offset %d: %+v", offset, trace)
 		}
 		if len(trace.Dates) != rolloutReadinessBaselineDays+1 {
@@ -200,5 +200,40 @@ func TestServingTraceDoesNotChangeResponses(t *testing.T) {
 	traced, detached := capture(false), capture(true)
 	if !slices.Equal(traced, detached) {
 		t.Fatalf("responses differ with the trace attached:\n%q\n%q", traced, detached)
+	}
+}
+
+func TestServingTraceLegacyHistoryMarksTheDayBeforeToo(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.projection(-40, -38, "watch")
+	for offset := -40; offset <= -38; offset++ {
+		f.ownedDay(offset, true)
+	}
+	db := f.projectionDB(t)
+	f.exec(`WITH r AS (INSERT INTO health_records (content_type, payload) VALUES ('application/json', '{}') RETURNING id)
+		INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source, quality)
+		SELECT r.id, m.name, m.unit, (CURRENT_DATE+i)::text||' 07:00:00 +0000', m.qty, 'Watch', 'ok'
+		FROM r, generate_series(-70,0) i,
+		(VALUES ('heart_rate_variability','ms',55),('resting_heart_rate','bpm',57),('sleep_total','hr',8)) m(name,unit,qty)`)
+	f.exec(`INSERT INTO hourly_metrics(metric_name,hour,source,avg_val,sample_count) VALUES ('heart_rate',$1,'watch',60,1)`, f.day(0)+" 12:00")
+	handled, trace, err := db.readSleepRolloutSnapshotTraced(context.Background(), true, func(unit *DB, publication SleepRolloutPublication) error {
+		points, err := unit.servedSleepReadinessHistory(context.Background(), publication, 2)
+		if len(points) != 2 {
+			t.Fatalf("points %+v", points)
+		}
+		return err
+	})
+	if err != nil || !handled {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	// Both output dates are more than 30 days past the projection: legacy only,
+	// and the preceding day of the first one feeds its score as well.
+	for _, offset := range []int{-2, -1, 0} {
+		if trace.Dates[f.day(offset)] != ServingPathLegacy {
+			t.Fatalf("%s: %+v", f.day(offset), trace.Dates)
+		}
+	}
+	if trace.Path != ServingPathLegacy {
+		t.Fatalf("path %s dates %+v", trace.Path, trace.Dates)
 	}
 }
