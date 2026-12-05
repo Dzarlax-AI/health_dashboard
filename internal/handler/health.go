@@ -882,7 +882,7 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 	droppedPoints := map[string]int{}
 	for _, m := range p.Data.Metrics {
 		for _, raw := range m.Data {
-			points = append(points, filterImplausibleDates(filterImpossible(extractPoints(m.Name, m.Units, raw)), droppedPoints)...)
+			points = append(points, filterImpossible(filterImplausibleDates(extractPoints(m.Name, m.Units, raw), droppedPoints))...)
 		}
 	}
 	nightsDropped, periodsDropped, episodesDropped := dropImplausibleSleepCoverage(&p)
@@ -1183,7 +1183,7 @@ func logImplausibleDrops(d implausibleDrops) {
 func filterImplausibleDates(in []storage.MetricPoint, dropped map[string]int) []storage.MetricPoint {
 	out := in[:0]
 	for _, pt := range in {
-		if storage.ValidateIngestMetricTime(pt.Date) == nil && storage.IsBeforeEarliestPlausibleHealthDate(pt.Date) {
+		if storage.IsImplausibleMetricTime(pt.Date) {
 			dropped[dropMetricLabel(pt.MetricName)]++
 			continue
 		}

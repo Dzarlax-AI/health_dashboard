@@ -15,7 +15,7 @@ import (
 func dropImplausiblePoints(points []MetricPoint, writer string) []MetricPoint {
 	dropped := 0
 	for _, p := range points {
-		if IsBeforeEarliestPlausibleHealthDate(p.Date) {
+		if IsImplausibleMetricTime(p.Date) {
 			dropped++
 		}
 	}
@@ -24,12 +24,23 @@ func dropImplausiblePoints(points []MetricPoint, writer string) []MetricPoint {
 	}
 	kept := make([]MetricPoint, 0, len(points)-dropped)
 	for _, p := range points {
-		if !IsBeforeEarliestPlausibleHealthDate(p.Date) {
+		if !IsImplausibleMetricTime(p.Date) {
 			kept = append(kept, p)
 		}
 	}
 	log.Printf("[QUALITY] %s skipped %d of %d points dated before %s", writer, dropped, len(points), EarliestPlausibleHealthDate)
 	return kept
+}
+
+// IsImplausibleMetricTime is the one predicate for a metric point timestamp, shared
+// by the receiver and every point writer: true only when the whole value is a
+// well-formed ingest timestamp (ValidateIngestMetricTime) dated before
+// EarliestPlausibleHealthDate. A malformed value, such as "1970-01-01junk", is
+// not judged and keeps whatever behaviour it had before the cutoff existed. The
+// cheap 10-character prefix check runs first so contemporary timestamps never
+// pay for the full parse.
+func IsImplausibleMetricTime(ts string) bool {
+	return IsBeforeEarliestPlausibleHealthDate(ts) && ValidateIngestMetricTime(ts) == nil
 }
 
 // IsBeforeEarliestPlausibleHealthDay is IsBeforeEarliestPlausibleHealthDate for

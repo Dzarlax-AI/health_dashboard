@@ -94,14 +94,21 @@ func TestMixedIntakeLogsOneSummaryLine(t *testing.T) {
 	if err := db.MigrateSchemaContractContext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := db.InsertRaw(storage.Record{ContentType: "application/json", Payload: epochBatch, PendingProcessing: true, ProcessingKind: "all"})
+	// An epoch heart_rate with Avg 0 fails both the date and the range check; the
+	// date filter runs first so the range filter never logs it.
+	mixed := `{"data":{"metrics":[
+		{"name":"heart_rate","units":"count/min","data":[{"source":"Watch","date":"1970-01-01 00:00:00 +0000","Avg":0}]},
+		{"name":"active_energy","units":"kcal","data":[
+		{"source":"Watch","date":"1970-01-01 00:00:00 +0000","qty":5},
+		{"source":"Watch","date":"2026-06-10 08:00:00 +0200","qty":7}]}]}}`
+	id, err := db.InsertRaw(storage.Record{ContentType: "application/json", Payload: mixed, PendingProcessing: true, ProcessingKind: "all"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := newLaneHandler()
 	h.refreshCache = func(*storage.DB, []string, bool) error { return nil }
 	buf := captureLog(t)
-	body := []byte(epochBatch)
+	body := []byte(mixed)
 	// The mixed sleep-candidate path parses the same body for intake validation,
 	// again for worker validation, and once more where the record is stored.
 	for i := 0; i < 2; i++ {
@@ -112,7 +119,10 @@ func TestMixedIntakeLogsOneSummaryLine(t *testing.T) {
 	if _, _, err := h.processAcceptedRecord(db, id, body, "all", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(buf.String(), "[QUALITY] dropped before"); got != 1 {
-		t.Fatalf("want exactly one summary line, got %d:\n%s", got, buf.String())
+	if got := strings.Count(buf.String(), "[QUALITY]"); got != 1 {
+		t.Fatalf("want exactly one quality line across all parses, got %d:\n%s", got, buf.String())
+	}
+	if !strings.Contains(buf.String(), "[QUALITY] dropped before") || !strings.Contains(buf.String(), "2 points (active_energy=1,heart_rate=1)") {
+		t.Fatalf("unexpected summary:\n%s", buf.String())
 	}
 }

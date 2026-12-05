@@ -174,14 +174,19 @@ func (s *DB) ensureAppleHealthImportSchema(ctx context.Context) error {
 }
 
 func (s *ImportSession) AddPoints(points []MetricPoint) error {
-	points = dropImplausiblePoints(points, "ImportSession.AddPoints")
 	if len(points) == 0 {
 		return nil
 	}
 	ctx, cancel := longCtx()
 	defer cancel()
+	// Every nonempty input batch heartbeats and verifies lease ownership, even
+	// when the cutoff filter then leaves nothing to stage.
 	if err := s.touchLease(ctx); err != nil {
 		return err
+	}
+	points = dropImplausiblePoints(points, "ImportSession.AddPoints")
+	if len(points) == 0 {
+		return nil
 	}
 
 	rows := make([][]any, 0, len(points))
