@@ -58,6 +58,7 @@ type RolloutAudit struct {
 	Ready    bool            `json:"ready"`    // the node's switch predicate
 	Reasons  []string        `json:"reasons,omitempty"`
 	Report   json.RawMessage `json:"report,omitempty"` // full node report (sleep: SleepRolloutAudit)
+	Diff     *OracleDiff     `json:"diff,omitempty"`   // typed oracle comparison by key, when the node has one
 }
 
 type RolloutTransition struct {
