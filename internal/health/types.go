@@ -584,8 +584,8 @@ type BriefingResponse struct {
 	// displayed readiness score. No handler populates it yet.
 	ReadinessExplanation *ReadinessExplanation `json:"readiness_explanation,omitempty"`
 	RecoverySource       string                `json:"recovery_source,omitempty"`
-	RecoveryPct      int                    `json:"recovery_pct"`
-	ReadinessToday   int                    `json:"readiness_today"` // today only vs baseline
+	RecoveryPct          int                   `json:"recovery_pct"`
+	ReadinessToday       int                   `json:"readiness_today"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
 	ReadinessTodayBand    string                  `json:"readiness_today_band"`
 	ReadinessTodayLabel   string                  `json:"readiness_today_label"`
