@@ -19,7 +19,8 @@ func dirtyDates(t *testing.T, db *DB) map[string]uint64 {
 
 // runDirtyAbsorption seeds the dirty sets, runs a full recompute over
 // 2024-01-01..2024-01-31 with the given "today", and returns how often each date
-// reached the dependent stages.
+// was still durably dirty when the maintenance finish woke the dependent stages
+// (those are the dates the coordinator would capture).
 func runDirtyAbsorption(t *testing.T, today string, applied, remarked, pending, outside []string) map[string]int {
 	t.Helper()
 	const from, to = "2024-01-01", "2024-01-31"
@@ -59,20 +60,17 @@ func runDirtyAbsorption(t *testing.T, today string, applied, remarked, pending, 
 			t.Fatal(err)
 		}
 	}
-	var mu sync.Mutex
 	seen := map[string]int{}
 	finish := func(dates []string) error {
-		mu.Lock()
-		for _, d := range dates {
-			seen[d]++
+		if len(dates) != 0 {
+			t.Errorf("the maintenance finish must only wake the stages, got dates %v", dates)
 		}
-		mu.Unlock()
-		if len(dates) == 0 {
-			return nil
-		}
-		captured, err := db.CaptureCacheDirty(ctx, dates)
+		captured, err := db.CaptureCacheDirty(ctx, nil) // what the coordinator captures
 		if err != nil {
 			return err
+		}
+		for d := range captured {
+			seen[d]++
 		}
 		return db.CompleteCacheDirty(ctx, captured) // the coordinator's completion
 	}
@@ -99,7 +97,7 @@ func wantOnce(sets ...[]string) map[string]int {
 // applied at the current generation, when the run covers the date's whole repair
 // window (date-17 >= from, end >= today). Dates dirtied again after that
 // refresh, dates nothing applied, dates whose window starts before the run and
-// dates outside the range still reach the dependent stages, each exactly once.
+// dates outside the range stay durable for the dependent stages, each once.
 func TestFullRecomputeAbsorbsAppliedDirtyDatesOnly(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multi-week fixture")
@@ -111,13 +109,13 @@ func TestFullRecomputeAbsorbsAppliedDirtyDatesOnly(t *testing.T) {
 	outside := []string{"2023-06-01", "2025-03-01"}
 	seen := runDirtyAbsorption(t, "2024-01-31", append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
 	if want := wantOnce(earlyWindow, remarked, pending, outside); !reflect.DeepEqual(seen, want) {
-		t.Fatalf("dates handed to the dependent stages = %v, want %v (absorbed: %v)", seen, want, applied)
+		t.Fatalf("durable dirty dates at finish = %v, want %v (absorbed: %v)", seen, want, applied)
 	}
 }
 
 // A run that ends before the tenant-local today does not cover the repair window
 // of any correction (date-17 through today): nothing is absorbed and every
-// applied date still gets its downstream repair.
+// applied date stays durable for its downstream repair.
 func TestFullRecomputeEndingBeforeTodayAbsorbsNothing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multi-week fixture")
@@ -126,178 +124,183 @@ func TestFullRecomputeEndingBeforeTodayAbsorbsNothing(t *testing.T) {
 	pending := []string{"2024-01-22"}
 	seen := runDirtyAbsorption(t, "", applied, nil, pending, nil) // real today is long after the range
 	if want := wantOnce(applied, pending); !reflect.DeepEqual(seen, want) {
-		t.Fatalf("dates handed to the dependent stages = %v, want %v", seen, want)
+		t.Fatalf("durable dirty dates at finish = %v, want %v", seen, want)
 	}
 }
 
-// An ingest-triggered coordinator pass that has captured a generation and is
-// still deriving owns it: the maintenance finish must not pend the date again.
-func TestMaintenanceFinishSkipsGenerationsClaimedByIngestPass(t *testing.T) {
-	if testing.Short() {
-		t.Skip("multi-week fixture")
+// coordinatorHarness drives the real coordinator with counting callbacks. The
+// first rebuild blocks until release is closed.
+type coordinatorHarness struct {
+	t           *testing.T
+	ctx         context.Context
+	db          *DB
+	coordinator *TodayDerivedStateCoordinator
+	entered     chan struct{}
+	release     chan struct{}
+	timeout     time.Duration
+
+	mu      sync.Mutex
+	rebuilt map[string]int
+	derived map[string]int // derive is RepairHistoricalDependencies in production
+	once    sync.Once
+}
+
+func newCoordinatorHarness(t *testing.T, ctx context.Context, db *DB) *coordinatorHarness {
+	h := &coordinatorHarness{t: t, ctx: ctx, db: db, entered: make(chan struct{}, 1), release: make(chan struct{}),
+		timeout: 150 * time.Millisecond, rebuilt: map[string]int{}, derived: map[string]int{}}
+	h.coordinator = NewTodayDerivedStateCoordinator(nil)
+	h.coordinator.refreshEnergy = func(context.Context, *DB, string, string) bool { return true }
+	h.coordinator.repeatDelay = 10 * time.Millisecond
+	return h
+}
+
+func (h *coordinatorHarness) rebuild(dates []string) error {
+	h.once.Do(func() { h.entered <- struct{}{} })
+	<-h.release
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range dates {
+		h.rebuilt[d]++
 	}
+	return nil
+}
+
+func (h *coordinatorHarness) derive(dates []string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range dates {
+		h.derived[d]++
+	}
+	return nil
+}
+
+func (h *coordinatorHarness) trigger(dates []string, cacheReady bool) {
+	h.coordinator.TriggerRefresh(h.ctx, h.db, "test", TodayDerivedRefresh{Dates: dates, CacheReady: cacheReady},
+		h.rebuild, h.derive, func() string { return "UTC" }, nil)
+}
+
+// finish is the production callback shape: wake the coordinator, then wait for
+// idle with a bounded budget.
+func (h *coordinatorHarness) finish(dates []string) error {
+	h.trigger(dates, len(dates) == 0)
+	waitCtx, stop := context.WithTimeout(h.ctx, h.timeout)
+	defer stop()
+	return h.coordinator.WaitForIdle(waitCtx, h.db)
+}
+
+func (h *coordinatorHarness) waitEntered() {
+	h.t.Helper()
+	select {
+	case <-h.entered:
+	case <-time.After(30 * time.Second):
+		h.t.Fatal("the coordinator pass never started")
+	}
+}
+
+func (h *coordinatorHarness) assertOnce(dates []string) {
+	h.t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range dates {
+		if h.rebuilt[d] != 1 || h.derived[d] != 1 {
+			h.t.Errorf("%s: rebuilt %d, repaired %d times, want once each", d, h.rebuilt[d], h.derived[d])
+		}
+	}
+}
+
+func seedDirtyHarness(t *testing.T, dirty []string) (*DB, func(), context.Context, context.CancelFunc, *coordinatorHarness) {
+	t.Helper()
 	const from, to = "2024-01-01", "2024-01-14"
 	db, cleanup := testDB(t)
-	defer cleanup()
 	seedPhaseChunkFixture(t, db, from, to)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	dirty := []string{"2024-01-05", "2024-01-06"}
-	if err := db.MarkCacheDirty(ctx, dirty); err != nil { // ingest marks before its writes
+	if err := db.MarkCacheDirty(ctx, dirty); err != nil {
 		t.Fatal(err)
 	}
-	coordinator := NewTodayDerivedStateCoordinator(nil)
-	coordinator.refreshEnergy = func(context.Context, *DB, string, string) bool { return true }
-	coordinator.repeatDelay = 10 * time.Millisecond
-	entered, release := make(chan struct{}, 1), make(chan struct{})
-	var mu sync.Mutex
-	rebuilt, derived := map[string]int{}, map[string]int{}
-	var once sync.Once
-	rebuild := func(dates []string) error {
-		once.Do(func() { entered <- struct{}{} })
-		<-release
-		mu.Lock()
-		for _, d := range dates {
-			rebuilt[d]++
-		}
-		mu.Unlock()
-		return nil
-	}
-	derive := func(dates []string) error {
-		mu.Lock()
-		for _, d := range dates {
-			derived[d]++
-		}
-		mu.Unlock()
-		return nil
-	}
-	trigger := func(dates []string, ready bool) {
-		coordinator.TriggerRefresh(ctx, db, "test", TodayDerivedRefresh{Dates: dates, CacheReady: ready},
-			rebuild, derive, func() string { return "UTC" }, nil)
-	}
-	trigger(dirty, false) // the ingest-triggered pass
-	select {
-	case <-entered:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the ingest pass never started")
-	}
-	timeout := 150 * time.Millisecond
-	finish := func(dates []string) error {
-		trigger(dates, len(dates) == 0)
-		waitCtx, stop := context.WithTimeout(ctx, timeout)
-		defer stop()
-		return coordinator.WaitForIdle(waitCtx, db)
-	}
-	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err == nil {
-		t.Fatal("expected a WaitForIdle timeout while the ingest pass is in flight")
-	}
-	close(release)
-	timeout = 30 * time.Second
-	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err != nil {
-		t.Fatalf("final run: %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	for _, d := range dirty {
-		if rebuilt[d] != 1 || derived[d] != 1 {
-			t.Errorf("%s: rebuilt %d, derived %d times, want once each", d, rebuilt[d], derived[d])
-		}
-	}
+	return db, cleanup, ctx, cancel, newCoordinatorHarness(t, ctx, db)
 }
 
-// A requeue after a WaitForIdle timeout must not pend the in-flight set again:
-// every dirty date is rebuilt and derived exactly once.
+// A requeue after a WaitForIdle timeout only wakes the coordinator again: the
+// dirty dates, captured once from the journal, are rebuilt and repaired once.
 func TestWaitForIdleTimeoutDoesNotRependInFlightDates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multi-week fixture")
 	}
-	const from, to = "2024-01-01", "2024-01-14"
-	db, cleanup := testDB(t)
-	defer cleanup()
-	seedPhaseChunkFixture(t, db, from, to)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	if _, err := db.BeginCacheMaintenance(ctx, from, to); err != nil {
-		t.Fatal(err)
-	}
 	dirty := []string{"2024-01-05", "2024-01-06", "2024-01-07", "2024-01-08"}
-	if err := db.MarkCacheDirty(ctx, dirty); err != nil {
-		t.Fatal(err)
-	}
-
-	coordinator := NewTodayDerivedStateCoordinator(nil)
-	coordinator.refreshEnergy = func(context.Context, *DB, string, string) bool { return true }
-	coordinator.repeatDelay = 10 * time.Millisecond
-	release := make(chan struct{})
-	var mu sync.Mutex
-	rebuilt, derived := map[string]int{}, map[string]int{}
-	rebuild := func(dates []string) error {
-		<-release // a slow first pass
-		mu.Lock()
-		for _, d := range dates {
-			rebuilt[d]++
-		}
-		mu.Unlock()
-		return nil
-	}
-	derive := func(dates []string) error {
-		mu.Lock()
-		for _, d := range dates {
-			derived[d]++
-		}
-		mu.Unlock()
-		return nil
-	}
-	timeout := 150 * time.Millisecond
-	finish := func(dates []string) error {
-		coordinator.TriggerRefresh(ctx, db, "test", TodayDerivedRefresh{Dates: dates, CacheReady: len(dates) == 0},
-			rebuild, derive, func() string { return "UTC" }, nil)
-		waitCtx, stop := context.WithTimeout(ctx, timeout)
-		defer stop()
-		return coordinator.WaitForIdle(waitCtx, db)
-	}
-
+	db, cleanup, ctx, cancel, h := seedDirtyHarness(t, dirty)
+	defer cleanup()
+	defer cancel()
 	// The first run times out waiting on the blocked pass; its requeue runs while
 	// that pass is still in flight and times out again.
 	for i := 0; i < 2; i++ {
-		if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err == nil {
+		if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", h.finish); err == nil {
 			t.Fatalf("run %d: expected a WaitForIdle timeout", i+1)
 		}
 	}
-	close(release)
-	timeout = 30 * time.Second
-	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err != nil {
+	close(h.release)
+	h.timeout = 30 * time.Second
+	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", h.finish); err != nil {
 		t.Fatalf("final run: %v", err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	for _, d := range dirty {
-		if rebuilt[d] != 1 || derived[d] != 1 {
-			t.Errorf("%s: rebuilt %d, derived %d times, want once each", d, rebuilt[d], derived[d])
-		}
-	}
+	h.assertOnce(dirty)
 	if left := dirtyDates(t, db); len(left) != 0 {
 		t.Fatalf("dirty dates left: %v", left)
 	}
 }
 
-// A date dirtied again after it was handed over is handed over again, once.
-func TestUndeliveredDirtyDatesResubmitsNewerGenerations(t *testing.T) {
-	db := &DB{}
-	first := db.undeliveredDirtyDates(map[string]uint64{"2024-01-01": 1, "2024-01-02": 1})
-	if !reflect.DeepEqual(first, []string{"2024-01-01", "2024-01-02"}) {
-		t.Fatalf("first submission %v", first)
+// An ingest-triggered coordinator pass that has captured a generation and is
+// still deriving owns it. Maintenance, which has read the same dirty set, then
+// finishes: each date is rebuilt once and repaired once.
+func TestMaintenanceFinishAfterIngestPassCapturedSameGeneration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
 	}
-	if again := db.undeliveredDirtyDates(map[string]uint64{"2024-01-01": 1, "2024-01-02": 1}); len(again) != 0 {
-		t.Fatalf("same generations resubmitted: %v", again)
+	dirty := []string{"2024-01-05", "2024-01-06"}
+	db, cleanup, ctx, cancel, h := seedDirtyHarness(t, dirty)
+	defer cleanup()
+	defer cancel()
+	finish := func(dates []string) error {
+		// Ordering: maintenance has read the dirty dates; only now does the ingest
+		// pass capture the same generation, before the maintenance finish runs.
+		h.trigger(dirty, false)
+		h.waitEntered()
+		return h.finish(dates)
 	}
-	next := db.undeliveredDirtyDates(map[string]uint64{"2024-01-01": 1, "2024-01-02": 2})
-	if !reflect.DeepEqual(next, []string{"2024-01-02"}) {
-		t.Fatalf("a newer generation must be submitted again, got %v", next)
+	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err == nil {
+		t.Fatal("expected a WaitForIdle timeout while the ingest pass is in flight")
 	}
-	// A completed date leaves the ledger; dirtied later it is new work.
-	db.undeliveredDirtyDates(map[string]uint64{"2024-01-01": 1})
-	if got := db.undeliveredDirtyDates(map[string]uint64{"2024-01-01": 1, "2024-01-02": 2}); !reflect.DeepEqual(got, []string{"2024-01-02"}) {
-		t.Fatalf("a date dirtied again after completion must be submitted, got %v", got)
+	close(h.release)
+	h.timeout = 30 * time.Second
+	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", h.finish); err != nil {
+		t.Fatalf("final run: %v", err)
+	}
+	h.assertOnce(dirty)
+}
+
+// A date read at generation 1 and dirtied again before the coordinator captures
+// the journal is processed once, at generation 2; generation 1 is never
+// re-pended.
+func TestMaintenanceFinishProcessesNewerGenerationOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
+	}
+	dirty := []string{"2024-01-05", "2024-01-06"}
+	db, cleanup, ctx, cancel, h := seedDirtyHarness(t, dirty) // generation 1
+	defer cleanup()
+	defer cancel()
+	close(h.release) // no blocked pass in this scenario
+	h.timeout = 30 * time.Second
+	finish := func(dates []string) error {
+		if err := db.MarkCacheDirty(ctx, dirty[:1]); err != nil { // generation 2 for one date
+			return err
+		}
+		return h.finish(dates)
+	}
+	if err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", finish); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	h.assertOnce(dirty)
+	if left := dirtyDates(t, db); len(left) != 0 {
+		t.Fatalf("dirty dates left: %v", left)
 	}
 }

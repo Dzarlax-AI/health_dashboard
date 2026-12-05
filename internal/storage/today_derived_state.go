@@ -387,8 +387,6 @@ func captureTodayCacheDirty(ctx context.Context, db *DB, dates map[string]bool) 
 	for date, generation := range captured {
 		dates[date] = dates[date] || db.cacheAppliedGenerations[date] != generation
 	}
-	// This pass now owns these generations until it completes or requeues them.
-	db.noteDirtyClaimed(captured)
 	return captured, nil
 }
 

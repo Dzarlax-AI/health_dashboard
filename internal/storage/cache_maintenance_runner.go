@@ -142,15 +142,13 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		if finish == nil {
 			return fmt.Errorf("cache maintenance needs a dependent-stage callback")
 		}
-		// Dates this process already handed to the dependent stages at their
-		// current generation are in flight (or done): the coordinator owns their
-		// retries, so a requeue after a wait timeout must not pend them again.
-		if dates := s.undeliveredDirtyDates(state.Dirty); len(dates) != 0 {
-			if err := finish(dates); err != nil {
-				return err
-			}
-		}
 	}
+	// finish only wakes the dependent stages; it is never given dates. The
+	// coordinator captures the durable journal itself (every dirty date with its
+	// generation, atomically) and completes exactly what it captured, so the
+	// journal is the single source of truth: a requeue after a wait timeout, an
+	// ingest pass already deriving a generation, or a date dirtied again can never
+	// be pended twice or lost by a stale snapshot taken here.
 	if finish != nil {
 		if err := finish(nil); err != nil {
 			return err
@@ -248,54 +246,6 @@ func (s *DB) absorbAppliedDirty(ctx context.Context, from, to, today string) (in
 		return nil
 	})
 	return absorbed, err
-}
-
-// undeliveredDirtyDates returns, sorted, the dirty dates whose current
-// generation has not been submitted to the dependent stages by this process, and
-// records them as submitted. A date dirtied again carries a newer generation and
-// is returned again. Ledger entries of dates that are no longer dirty are pruned.
-func (s *DB) undeliveredDirtyDates(dirty map[string]uint64) []string {
-	s.maintenanceSubmittedMu.Lock()
-	defer s.maintenanceSubmittedMu.Unlock()
-	if s.maintenanceSubmitted == nil {
-		s.maintenanceSubmitted = make(map[string]uint64)
-	}
-	for date := range s.maintenanceSubmitted {
-		if _, ok := dirty[date]; !ok {
-			delete(s.maintenanceSubmitted, date)
-		}
-	}
-	var dates []string
-	for date, generation := range dirty {
-		if s.maintenanceSubmitted[date] == generation {
-			continue
-		}
-		s.maintenanceSubmitted[date] = generation
-		dates = append(dates, date)
-	}
-	sort.Strings(dates)
-	return dates
-}
-
-// noteDirtyClaimed records generations that a coordinator pass has captured and
-// is deriving: they are handed over for the purposes of undeliveredDirtyDates,
-// so a maintenance finish does not pend them a second time. A failed pass keeps
-// its batch for retry, and a completed one clears the durable entry, which
-// prunes the ledger.
-func (s *DB) noteDirtyClaimed(captured map[string]uint64) {
-	if len(captured) == 0 {
-		return
-	}
-	s.maintenanceSubmittedMu.Lock()
-	defer s.maintenanceSubmittedMu.Unlock()
-	if s.maintenanceSubmitted == nil {
-		s.maintenanceSubmitted = make(map[string]uint64)
-	}
-	for date, generation := range captured {
-		if generation > s.maintenanceSubmitted[date] {
-			s.maintenanceSubmitted[date] = generation
-		}
-	}
 }
 
 func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string) error {

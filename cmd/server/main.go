@@ -745,6 +745,8 @@ func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, sch
 	var run func()
 	run = func() {
 		err := db.RunCacheMaintenance(queue.ctx, tenantTZOrUTC(db, notifyDefaults, schema), func(dates []string) error {
+			// The runner passes no dates: this only wakes the coordinator, which
+			// captures the durable dirty journal itself.
 			refreshToday(dates, len(dates) == 0)
 			waitCtx, cancel := context.WithTimeout(queue.ctx, 30*time.Second)
 			defer cancel()
