@@ -115,6 +115,14 @@ const readySleepGoProjectionSQL = `
 	AND EXISTS(SELECT 1 FROM sleep_rollout_results r WHERE r.day=d.wake_date AND r.generation>=d.generation)`
 
 func (s *DB) loadReaderSleepWindow(ctx context.Context, date string, publication SleepRolloutPublication) (map[string]*LocalShadowSleep, sleepBaseline, error) {
+	blocks, baseline, err := s.loadReaderSleepWindowBlocks(ctx, date, publication)
+	if err == nil {
+		s.markReaderSleepWindow(date, publication, blocks)
+	}
+	return blocks, baseline, err
+}
+
+func (s *DB) loadReaderSleepWindowBlocks(ctx context.Context, date string, publication SleepRolloutPublication) (map[string]*LocalShadowSleep, sleepBaseline, error) {
 	projection := publication.goProjection
 	if projection == nil {
 		return s.loadRolloutSleepWindow(ctx, date, publication.window())

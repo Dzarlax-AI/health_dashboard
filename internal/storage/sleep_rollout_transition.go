@@ -156,7 +156,7 @@ func pendingSleepProjectionTouches(from, through, wake string, previousWake *str
 	return false, nil
 }
 
-func switchRevisionBoundSleepRollout(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, from, through, evidence string, active bool) (SleepRolloutPublication, error) {
+func switchRevisionBoundSleepRollout(ctx context.Context, tx pgx.Tx, tenant uuid.UUID, from, through, evidence string, active bool, recordTransition sleepRolloutTransitionRecorder) (SleepRolloutPublication, error) {
 	var publication SleepRolloutPublication
 	// Fence settings edits with the mode change. Candidate writers already
 	// share the rollout advisory lock held by the caller.
@@ -204,5 +204,5 @@ func switchRevisionBoundSleepRollout(ctx context.Context, tx pgx.Tx, tenant uuid
 	} else {
 		publication.Packet = current.Packet
 	}
-	return saveSleepRolloutPublication(ctx, tx, mode, publication)
+	return saveSleepRolloutPublication(ctx, tx, mode, publication, recordTransition)
 }

@@ -152,24 +152,33 @@ func (s *DB) withSleepRolloutPublication(ctx context.Context, read func(*DB, Sle
 }
 
 func (s *DB) readSleepRolloutSnapshot(ctx context.Context, activeOnly bool, read func(*DB, SleepRolloutPublication) error) (bool, error) {
+	handled, _, err := s.readSleepRolloutSnapshotTraced(ctx, activeOnly, read)
+	return handled, err
+}
+
+// readSleepRolloutSnapshotTraced also returns the ServingTrace of the branch
+// and snapshot that answered. The reader's unit carries the trace, so the
+// source choice of every date marks it. An unhandled request traces legacy.
+func (s *DB) readSleepRolloutSnapshotTraced(ctx context.Context, activeOnly bool, read func(*DB, SleepRolloutPublication) error) (bool, *ServingTrace, error) {
+	trace := &ServingTrace{Node: RolloutNodeSleep, Path: ServingPathLegacy}
 	enabled := s.sleepRolloutServeEnabled()
 	projectionEnabled := s.sleepGoProjectionEnabled()
 	if !s.sleepRolloutTenant {
-		return false, nil
+		return false, trace, nil
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return false, err
+		return false, trace, err
 	}
 	defer tx.Rollback(context.Background())
 	publication, err := readSleepRolloutPublication(ctx, tx)
 	if err != nil {
-		return false, err
+		return false, trace, err
 	}
-	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, servingTrace: trace}
 	if publication != nil && publication.Projection != nil {
 		if err := verifySleepRolloutTenant(ctx, tx, publication.Tenant); err != nil {
-			return false, err
+			return false, trace, err
 		}
 		resolved := publication.readerPublication()
 		resolved.Active = resolved.Active && enabled
@@ -177,26 +186,31 @@ func (s *DB) readSleepRolloutSnapshot(ctx context.Context, activeOnly bool, read
 	} else if (publication == nil || !publication.Active || !enabled) && projectionEnabled {
 		projection, err := loadSleepGoProjection(ctx, tx)
 		if err != nil {
-			return false, err
+			return false, trace, err
 		}
 		if projection != nil {
 			publication = &SleepRolloutPublication{From: projection.From, Through: projection.Through, goProjection: projection}
 		}
 	}
 	if publication == nil || (activeOnly && publication.goProjection == nil && (!enabled || !publication.Active)) {
-		return false, nil
+		return false, trace, nil
 	}
 	if publication.goProjection == nil {
 		if err := verifySleepRolloutTenant(ctx, tx, publication.Tenant); err != nil {
-			return false, err
+			return false, trace, err
 		}
 		// Serve can be disabled while observations from the old pilot persist.
 		publication.Active = publication.Active && enabled
 	}
-	if err := read(unit, *publication); err != nil {
-		return true, err
+	converted, err := rolloutPublicationFromSleep(*publication)
+	if err != nil {
+		return false, trace, err
 	}
-	return true, tx.Commit(ctx)
+	trace.Publication = &converted
+	if err := read(unit, *publication); err != nil {
+		return true, trace, err
+	}
+	return true, trace, tx.Commit(ctx)
 }
 
 func pendingSleepRolloutLegacyDates(ctx context.Context, tx pgx.Tx) (int, error) {
@@ -214,7 +228,15 @@ func pendingSleepRolloutLegacyDates(ctx context.Context, tx pgx.Tx) (int, error)
 
 // SwitchSleepRollout changes the active reader and candidate mode together.
 // The local operator supplies the exact report reviewed before the switch.
+// It is the compatibility form of SwitchRollout for the sleep node and records
+// the same transition.
 func (s *DB) SwitchSleepRollout(ctx context.Context, tenant uuid.UUID, from, through, evidence string, active bool) (SleepRolloutPublication, error) {
+	return s.switchSleepRolloutRecorded(ctx, tenant, from, through, evidence, active)
+}
+
+// switchSleepRollout is the switching body. recordTransition runs inside the
+// shared save helper before its Commit, so both branches are covered.
+func (s *DB) switchSleepRollout(ctx context.Context, tenant uuid.UUID, from, through, evidence string, active bool, recordTransition sleepRolloutTransitionRecorder) (SleepRolloutPublication, error) {
 	var publication SleepRolloutPublication
 	if !s.sleepRolloutTenant || tenant == uuid.Nil || evidence == "" {
 		return publication, errors.New("sleep rollout transition requires a restricted tenant and reviewed audit")
@@ -251,7 +273,7 @@ func (s *DB) SwitchSleepRollout(ctx context.Context, tenant uuid.UUID, from, thr
 		return publication, err
 	}
 	if reviewed != nil {
-		return switchRevisionBoundSleepRollout(ctx, tx, tenant, from, through, evidence, active)
+		return switchRevisionBoundSleepRollout(ctx, tx, tenant, from, through, evidence, active, recordTransition)
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('health/sleep-rollout-legacy/' || current_schema(),0))`); err != nil {
 		return publication, err
@@ -327,18 +349,33 @@ func (s *DB) SwitchSleepRollout(ctx context.Context, tenant uuid.UUID, from, thr
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(sequence),0) FROM sleep_rollout_packets`).Scan(&publication.Packet); err != nil {
 		return publication, err
 	}
-	return saveSleepRolloutPublication(ctx, tx, mode, publication)
+	return saveSleepRolloutPublication(ctx, tx, mode, publication, recordTransition)
 }
 
-func saveSleepRolloutPublication(ctx context.Context, tx pgx.Tx, mode string, publication SleepRolloutPublication) (SleepRolloutPublication, error) {
+// sleepRolloutTransitionRecorder writes the transition inside the switching
+// transaction. from is the mode read before the upsert; to is the mode written.
+type sleepRolloutTransitionRecorder func(tx pgx.Tx, from, to string, p SleepRolloutPublication) error
+
+func saveSleepRolloutPublication(ctx context.Context, tx pgx.Tx, mode string, publication SleepRolloutPublication, recordTransition sleepRolloutTransitionRecorder) (SleepRolloutPublication, error) {
 	raw, err := json.Marshal(publication)
 	if err != nil {
+		return publication, err
+	}
+	// The caller holds LOCK TABLE settings, so the previous mode cannot change
+	// before the upsert below. It must be read before that upsert.
+	previous := "off"
+	if err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key=$1`, SleepRolloutModeSetting).Scan(&previous); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return publication, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,$2),($3,$4)
 		ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_at=NOW()::text`,
 		SleepRolloutModeSetting, mode, sleepRolloutPublicationSetting, string(raw)); err != nil {
 		return publication, err
+	}
+	if recordTransition != nil {
+		if err := recordTransition(tx, previous, mode, publication); err != nil {
+			return publication, err
+		}
 	}
 	return publication, tx.Commit(ctx)
 }

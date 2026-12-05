@@ -133,7 +133,7 @@ func run(args []string, clock func() time.Time) error {
 			return json.NewEncoder(os.Stdout).Encode(report)
 		}
 		if *serverMode != "" {
-			publication, err := db.SwitchSleepRollout(ctx, tenantID, *auditFrom, *auditThrough, *serverEvidence, *serverMode == "serve")
+			publication, err := db.SwitchRollout(ctx, storage.RolloutNodeSleep, tenantID, *auditFrom, *auditThrough, *serverEvidence, *serverMode == "serve")
 			if err != nil {
 				return err
 			}
