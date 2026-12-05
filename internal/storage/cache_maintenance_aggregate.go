@@ -18,13 +18,20 @@ import (
 const EarliestPlausibleHealthDate = "2000-01-01"
 
 // IsBeforeEarliestPlausibleHealthDate reports whether a stored-format date
-// (YYYY-MM-DD prefix) is earlier than EarliestPlausibleHealthDate. Values
-// without a leading date are not judged and report false.
+// (YYYY-MM-DD prefix) is earlier than EarliestPlausibleHealthDate. Only a
+// well-formed prefix that is a real calendar date is judged; anything else
+// (malformed text, an impossible day) reports false and falls through to the
+// caller's existing validation.
 func IsBeforeEarliestPlausibleHealthDate(date string) bool {
-	if len(date) < 10 || date[0] < '0' || date[0] > '9' {
+	if len(date) < len(isoDate) {
 		return false
 	}
-	return date[:10] < EarliestPlausibleHealthDate
+	prefix := date[:len(isoDate)]
+	if prefix >= EarliestPlausibleHealthDate {
+		return false
+	}
+	parsed, err := time.Parse(isoDate, prefix)
+	return err == nil && parsed.Format(isoDate) == prefix
 }
 
 // CacheMaintenanceDateRange returns the inclusive lexical date range touched

@@ -1083,10 +1083,13 @@ func dropImplausibleSleepCoverage(p *payload) {
 	periods := p.Data.SleepPeriodCoverage[:0:0]
 	// An episode binds to a period by wake date, source epoch and sync
 	// generation (parseCompletedSleepEpisodes). The key mirrors all three.
-	bindingKey := func(wake, epoch, generation string) string {
-		return wake + "\x1f" + epoch + "\x1f" + generation
+	// A struct key compares the fields exactly; a joined string could collide
+	// on a separator that JSON allows inside client text.
+	type periodBinding struct{ wake, epoch, generation string }
+	bindingKey := func(wake, epoch, generation string) periodBinding {
+		return periodBinding{wake, epoch, generation}
 	}
-	droppedPeriods := map[string]bool{}
+	droppedPeriods := map[periodBinding]bool{}
 	for _, item := range p.Data.SleepPeriodCoverage {
 		if before(item.WakeDate) {
 			droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] = true

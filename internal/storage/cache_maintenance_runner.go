@@ -71,6 +71,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			return err
 		}
 		if empty {
+			// An obsolete interrupted target has nothing left to walk. Drop it
+			// as an empty tenant would have none, keeping dirty work, so the
+			// next run is a plain no-op instead of repeating these checks.
+			if state, err = s.settleObsoleteMaintenanceTarget(ctx); err != nil {
+				return err
+			}
 			if len(state.Dirty) == 0 {
 				return nil
 			}
@@ -255,6 +261,23 @@ func (s *DB) narrowClampedMaintenanceRange(ctx context.Context, state CacheMaint
 		if st.Phase != CacheMaintenancePhaseComplete && st.NextDate != "" && st.NextDate < first {
 			st.NextDate = first
 		}
+		return nil
+	})
+}
+
+// settleObsoleteMaintenanceTarget clears an interrupted target whose
+// calculation identity is no longer current when the source has no plausible
+// date to walk. The cursor, phase and range go with it (a cursor without a
+// target is invalid); dirty obligations and the completed identity stay.
+func (s *DB) settleObsoleteMaintenanceTarget(ctx context.Context) (CacheMaintenanceState, error) {
+	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
+		if st.TargetIdentity == "" || st.TargetIdentity == CacheMaintenanceIdentity() {
+			return nil
+		}
+		st.TargetIdentity = ""
+		st.Phase = ""
+		st.FromDate, st.NextDate, st.EndDate = "", "", ""
+		st.ForegroundDates = make(map[string]bool)
 		return nil
 	})
 }
