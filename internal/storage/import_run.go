@@ -179,8 +179,18 @@ func (s *ImportSession) AddPoints(points []MetricPoint) error {
 	}
 	ctx, cancel := longCtx()
 	defer cancel()
+	// Every nonempty input batch heartbeats and verifies lease ownership, even
+	// when the cutoff filter then leaves nothing to stage.
 	if err := s.touchLease(ctx); err != nil {
 		return err
+	}
+	received := len(points)
+	points = dropImplausiblePoints(points, "ImportSession.AddPoints")
+	// Cutoff discards count as parsed. Commit derives skipped points from
+	// parsed minus distinct, so they show up there and the totals add up.
+	s.counters.ParsedPoints += int64(received - len(points))
+	if len(points) == 0 {
+		return nil
 	}
 
 	rows := make([][]any, 0, len(points))

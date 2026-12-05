@@ -93,6 +93,9 @@ func equivalentMatchSQL(metric, source, date, units, qty, grain, instant string)
 func equivalentFilterSQL(source, date, units, qty, grain string) string {
 	return `COALESCE(eq.source,'')=COALESCE(` + source + `,'')
 		   AND eq.date<>` + date + ` AND substring(eq.date,22,4)<>'0000'
+		   -- A stored row before the plausible cutoff is never an equivalent
+		   -- rendering: rewriting a valid point to its key would store nothing.
+		   AND eq.date>='` + EarliestPlausibleHealthDate + `' COLLATE "C"
 		   AND eq.units IS NOT DISTINCT FROM ` + units + `
 		   AND eq.qty=(` + qty + `)::real AND eq.quality='ok'
 		   AND (eq.qty>0 OR (eq.qty=0 AND ` + grain + `='hour_sum'))

@@ -24,6 +24,9 @@ func readinessRedesignRoutineWindow(dates []string, today time.Time) (string, st
 		if _, err := time.Parse(isoDate, d); err != nil {
 			continue
 		}
+		if IsBeforeEarliestPlausibleHealthDate(d) {
+			continue // an epoch-zero date must not open a decades-long repair window
+		}
 		if minDate == "" || d < minDate {
 			minDate = d
 		}

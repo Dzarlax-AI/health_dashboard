@@ -217,7 +217,16 @@ func lockCacheMaintenanceRow(ctx context.Context, tx pgx.Tx) (CacheMaintenanceSt
 	if err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1 FOR UPDATE`, cacheMaintenanceSettingKey).Scan(&raw); err != nil {
 		return CacheMaintenanceState{}, fmt.Errorf("lock cache maintenance journal: %w", err)
 	}
-	return decodeCacheMaintenanceState(raw)
+	state, err := decodeCacheMaintenanceState(raw)
+	if err != nil {
+		return CacheMaintenanceState{}, err
+	}
+	if settleImplausibleCacheState(&state) {
+		if err := saveCacheMaintenanceRow(ctx, tx, state); err != nil {
+			return CacheMaintenanceState{}, err
+		}
+	}
+	return state, nil
 }
 
 func saveCacheMaintenanceRow(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState) error {
@@ -242,11 +251,23 @@ func (s *DB) withCacheMaintenanceTx(ctx context.Context, update func(pgx.Tx, *Ca
 		return CacheMaintenanceState{}, err
 	}
 	if update != nil {
+		before, err := encodeCacheMaintenanceState(state)
+		if err != nil {
+			return CacheMaintenanceState{}, err
+		}
 		if err := update(tx, &state); err != nil {
 			return CacheMaintenanceState{}, err
 		}
-		if err := saveCacheMaintenanceRow(ctx, tx, state); err != nil {
+		// An update that changed nothing writes nothing, so idle runs leave the
+		// journal row (and its updated_at) untouched.
+		after, err := encodeCacheMaintenanceState(state)
+		if err != nil {
 			return CacheMaintenanceState{}, err
+		}
+		if after != before {
+			if err := saveCacheMaintenanceRow(ctx, tx, state); err != nil {
+				return CacheMaintenanceState{}, err
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -312,7 +333,56 @@ func normalizeDirtyDates(dates []string) ([]string, error) {
 	return out, nil
 }
 
+// plausibleCacheDates drops dates before EarliestPlausibleHealthDate so an
+// epoch-zero correction never becomes a dirty obligation.
+func plausibleCacheDates(dates []string) []string {
+	out := dates[:0:0]
+	for _, date := range dates {
+		if !IsBeforeEarliestPlausibleHealthDate(date) {
+			out = append(out, date)
+		}
+	}
+	return out
+}
+
+// settleImplausibleCacheState removes obligations dated before
+// EarliestPlausibleHealthDate and clamps a saved range or cursor up to it, so a
+// journal written before the guard cannot restart repair phases from 1970. The
+// phase and any outstanding work at or after the cutoff are kept. It reports
+// whether the state changed.
+func settleImplausibleCacheState(state *CacheMaintenanceState) bool {
+	changed := false
+	for date := range state.Dirty {
+		if IsBeforeEarliestPlausibleHealthDate(date) {
+			delete(state.Dirty, date)
+			changed = true
+		}
+	}
+	for date := range state.ForegroundDates {
+		if IsBeforeEarliestPlausibleHealthDate(date) {
+			delete(state.ForegroundDates, date)
+			changed = true
+		}
+	}
+	if state.TargetIdentity == "" {
+		return changed
+	}
+	clamp := func(date *string) {
+		if *date != "" && IsBeforeEarliestPlausibleHealthDate(*date) {
+			*date = EarliestPlausibleHealthDate
+			changed = true
+		}
+	}
+	clamp(&state.FromDate)
+	clamp(&state.EndDate)
+	if state.Phase != CacheMaintenancePhaseComplete {
+		clamp(&state.NextDate)
+	}
+	return changed
+}
+
 func markCacheDirtyState(state *CacheMaintenanceState, dates []string) error {
+	dates = plausibleCacheDates(dates)
 	if len(dates) == 0 {
 		return nil
 	}

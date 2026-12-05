@@ -28,7 +28,11 @@ them.
 
 ## Which row survives
 
-The bytewise-first rendering survives (`ORDER BY date COLLATE "C"`). This is
+The bytewise-first rendering survives (`ORDER BY date COLLATE "C"`), with one
+exception: in a group that crosses the 2000-01-01 cutoff (see
+`docs/CALCULATION_UPDATES.md`, "Earliest plausible date"), the rendering on or
+after the cutoff survives, never a pre-cutoff one. Groups wholly on one side of
+the cutoff are unaffected. This is
 the row v26's resolver treats as "stored" and the row aggregate contract 6
 already counts for steps:
 

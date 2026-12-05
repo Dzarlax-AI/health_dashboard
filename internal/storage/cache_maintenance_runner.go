@@ -62,12 +62,25 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return err
 	}
+	if state, err = s.narrowClampedMaintenanceRange(ctx, state); err != nil {
+		return err
+	}
 	if state.TargetIdentity != CacheMaintenanceIdentity() && (state.CompletedIdentity != CacheMaintenanceIdentity() || state.TargetIdentity != "") {
 		from, to, empty, err := s.CacheMaintenanceDateRange(ctx)
 		if err != nil {
 			return err
 		}
 		if empty {
+			// An obsolete interrupted target has nothing left to walk. Drop it
+			// as an empty tenant would have none, keeping dirty work, so the
+			// next run is a plain no-op instead of repeating these checks.
+			// With no target there is nothing to settle: skip the journal
+			// transaction so a repeated run writes nothing.
+			if state.TargetIdentity != "" {
+				if state, err = s.settleObsoleteMaintenanceTarget(ctx); err != nil {
+					return err
+				}
+			}
 			if len(state.Dirty) == 0 {
 				return nil
 			}
@@ -214,6 +227,61 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			_, err := unit.FinishCacheMaintenance(ctx)
 			return err
 		}
+		return nil
+	})
+}
+
+// narrowClampedMaintenanceRange finishes the settle of a journal whose range
+// started before EarliestPlausibleHealthDate: loading clamped FromDate to the
+// cutoff, but the real history may start years later, and every remaining phase
+// would still walk the empty stretch. It moves FromDate to the first valid
+// source date (the CacheMaintenanceDateRange query) and NextDate up to it only
+// when the cursor is earlier, so progress already past it is preserved.
+func (s *DB) narrowClampedMaintenanceRange(ctx context.Context, state CacheMaintenanceState) (CacheMaintenanceState, error) {
+	if state.TargetIdentity == "" || state.FromDate != EarliestPlausibleHealthDate {
+		return state, nil
+	}
+	first, _, empty, err := s.CacheMaintenanceDateRange(ctx)
+	if err != nil {
+		return state, err
+	}
+	if !empty && first <= state.FromDate {
+		return state, nil
+	}
+	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
+		if st.TargetIdentity == "" || st.FromDate != EarliestPlausibleHealthDate {
+			return nil
+		}
+		if empty || first > st.EndDate {
+			// No plausible source date lies inside the journal's range, so there
+			// is nothing for the historical phases to walk. Complete the cursor
+			// the way an empty range does and keep every dirty obligation: the
+			// finish step still drains them before the identity is published.
+			st.Phase = CacheMaintenancePhaseComplete
+			st.NextDate = ""
+			return nil
+		}
+		st.FromDate = first
+		if st.Phase != CacheMaintenancePhaseComplete && st.NextDate != "" && st.NextDate < first {
+			st.NextDate = first
+		}
+		return nil
+	})
+}
+
+// settleObsoleteMaintenanceTarget clears an interrupted target whose
+// calculation identity is no longer current when the source has no plausible
+// date to walk. The cursor, phase and range go with it (a cursor without a
+// target is invalid); dirty obligations and the completed identity stay.
+func (s *DB) settleObsoleteMaintenanceTarget(ctx context.Context) (CacheMaintenanceState, error) {
+	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
+		if st.TargetIdentity == "" || st.TargetIdentity == CacheMaintenanceIdentity() {
+			return nil
+		}
+		st.TargetIdentity = ""
+		st.Phase = ""
+		st.FromDate, st.NextDate, st.EndDate = "", "", ""
+		st.ForegroundDates = make(map[string]bool)
 		return nil
 	})
 }

@@ -15,6 +15,7 @@ var hdbtDDL string
 const hdbtFormula = "aggregate_serving_v3"
 
 func markAggregateDatesDirty(ctx context.Context, tx pgx.Tx, state *CacheMaintenanceState, dates []string) error {
+	dates = plausibleCacheDates(dates)
 	if len(dates) == 0 {
 		return nil
 	}

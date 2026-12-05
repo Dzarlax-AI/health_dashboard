@@ -9,6 +9,7 @@ import (
 // parsed metric_points. Duplicates are silently ignored (ON CONFLICT DO NOTHING).
 // Returns the number of rows actually inserted.
 func (s *DB) BulkInsertPoints(description string, points []MetricPoint) (int, error) {
+	points = dropImplausiblePoints(points, "BulkInsertPoints")
 	if len(points) == 0 {
 		return 0, nil
 	}

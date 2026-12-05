@@ -89,6 +89,9 @@ func (s *DB) SaveNightSleepCoverageCommitment(ctx context.Context, commitment Ni
 }
 
 func saveNightSleepCoverage(ctx context.Context, writer ContractCatalog, commitment NightSleepCoverageCommitment) error {
+	if skipImplausibleSleepDate("saveNightSleepCoverage", commitment.WakeDate, commitment.MetricDate) {
+		return nil
+	}
 	_, err := writer.Exec(ctx, `
 		INSERT INTO night_sleep_coverage_commitments(
 			wake_date,source,metric_date,source_epoch,capture_completeness,
@@ -338,6 +341,9 @@ func (s *DB) SaveCompletedNightSleep(ctx context.Context, night health.Completed
 func saveCompletedNightSleep(ctx context.Context, writer ContractCatalog, night health.CompletedNightSleep, diagnostics any) error {
 	if night.WakeDate == "" || night.InputHash == "" || night.AlgorithmVersion == "" {
 		return fmt.Errorf("invalid completed night identity")
+	}
+	if skipImplausibleSleepDate("saveCompletedNightSleep", night.WakeDate) {
+		return nil
 	}
 	payload, err := json.Marshal(diagnostics)
 	if err != nil {
