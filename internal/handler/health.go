@@ -1081,8 +1081,10 @@ func dropImplausibleSleepCoverage(p *payload) {
 	}
 	p.Data.NightSleepCoverage = night
 	periods := p.Data.SleepPeriodCoverage[:0:0]
+	droppedPeriods := map[string]bool{}
 	for _, item := range p.Data.SleepPeriodCoverage {
 		if before(item.WakeDate) {
+			droppedPeriods[item.WakeDate] = true
 			log.Printf("[QUALITY] drop sleep period coverage (wake_date=%q): before %s", item.WakeDate, storage.EarliestPlausibleHealthDate)
 			continue
 		}
@@ -1091,7 +1093,11 @@ func dropImplausibleSleepCoverage(p *payload) {
 	p.Data.SleepPeriodCoverage = periods
 	episodes := p.Data.CompletedSleepEpisodes[:0:0]
 	for _, item := range p.Data.CompletedSleepEpisodes {
-		if before(item.WakeDate) {
+		// An episode leaves only together with the epoch period it belongs to.
+		// A stray epoch episode stays so the existing "no matching coverage"
+		// validation rejects the sleep-period block; silently dropping it would
+		// turn a valid period into an empty one and erase its saved episodes.
+		if before(item.WakeDate) && droppedPeriods[item.WakeDate] {
 			continue
 		}
 		episodes = append(episodes, item)

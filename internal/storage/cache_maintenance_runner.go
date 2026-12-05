@@ -62,6 +62,9 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return err
 	}
+	if state, err = s.narrowClampedMaintenanceRange(ctx, state); err != nil {
+		return err
+	}
 	if state.TargetIdentity != CacheMaintenanceIdentity() && (state.CompletedIdentity != CacheMaintenanceIdentity() || state.TargetIdentity != "") {
 		from, to, empty, err := s.CacheMaintenanceDateRange(ctx)
 		if err != nil {
@@ -213,6 +216,35 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		if state.TargetIdentity != "" {
 			_, err := unit.FinishCacheMaintenance(ctx)
 			return err
+		}
+		return nil
+	})
+}
+
+// narrowClampedMaintenanceRange finishes the settle of a journal whose range
+// started before EarliestPlausibleHealthDate: loading clamped FromDate to the
+// cutoff, but the real history may start years later, and every remaining phase
+// would still walk the empty stretch. It moves FromDate to the first valid
+// source date (the CacheMaintenanceDateRange query) and NextDate up to it only
+// when the cursor is earlier, so progress already past it is preserved.
+func (s *DB) narrowClampedMaintenanceRange(ctx context.Context, state CacheMaintenanceState) (CacheMaintenanceState, error) {
+	if state.TargetIdentity == "" || state.FromDate != EarliestPlausibleHealthDate {
+		return state, nil
+	}
+	first, _, empty, err := s.CacheMaintenanceDateRange(ctx)
+	if err != nil {
+		return state, err
+	}
+	if empty || first <= state.FromDate || first > state.EndDate {
+		return state, nil
+	}
+	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
+		if st.TargetIdentity == "" || st.FromDate != EarliestPlausibleHealthDate || first > st.EndDate {
+			return nil
+		}
+		st.FromDate = first
+		if st.Phase != CacheMaintenancePhaseComplete && st.NextDate != "" && st.NextDate < first {
+			st.NextDate = first
 		}
 		return nil
 	})
