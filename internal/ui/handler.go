@@ -211,6 +211,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/metrics/range", h.guard(h.metricRange))
 	mux.HandleFunc("/api/metrics/data", h.guard(h.metricData))
 	mux.HandleFunc("GET /api/derived-metrics", h.guard(h.derivedMetrics))
+	mux.HandleFunc("GET /api/explanations/{key}", h.guard(h.explanation))
 	mux.HandleFunc("GET /api/sleep/comparison", h.guard(h.sleepDurationComparison))
 	mux.HandleFunc("GET /api/sleep/balance", h.guard(h.sleepDurationBalance))
 	mux.HandleFunc("GET /api/sleep/nights", h.guard(h.sleepNights))
@@ -2029,6 +2030,9 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	if resp != nil {
 		today := db.Today()
 		resp.SleepDurationComparison = db.GetSleepDurationComparison(r.Context(), today)
+		if resp.SleepDurationComparison != nil {
+			resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey
+		}
 		resp.AIInsight = db.GetAIInsightCombined(today, lang)
 		if resp.AIInsight == "" {
 			aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)

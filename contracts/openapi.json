@@ -1671,6 +1671,169 @@
         },
         "type": "object"
       },
+      "ExplanationView": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "items": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "detail": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "tone": {
+                        "enum": [
+                          "positive",
+                          "negative",
+                          "neutral",
+                          "warning",
+                          "info"
+                        ],
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "scale": {
+                  "type": "number"
+                },
+                "terms": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "result": {
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "tone": {
+                        "enum": [
+                          "positive",
+                          "negative",
+                          "neutral",
+                          "warning",
+                          "info"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "tone": {
+                  "enum": [
+                    "positive",
+                    "negative",
+                    "neutral",
+                    "warning",
+                    "info"
+                  ],
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "lang": {
+            "enum": [
+              "en",
+              "ru",
+              "sr"
+            ],
+            "type": "string"
+          },
+          "rule_version": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "additionalProperties": false,
+            "properties": {
+              "band": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "date",
+          "rule_version",
+          "lang",
+          "title",
+          "value",
+          "status",
+          "blocks"
+        ],
+        "type": "object"
+      },
       "HealthBriefingResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2941,6 +3104,9 @@
             ],
             "type": "object"
           },
+          "readiness_explanation_key": {
+            "type": "string"
+          },
           "readiness_label": {
             "type": "string"
           },
@@ -3244,6 +3410,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "explanation_key": {
+                "type": "string"
               },
               "fact_version": {
                 "type": "string"
@@ -6012,6 +6181,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "explanation_key": {
+                    "type": "string"
                   },
                   "fact_version": {
                     "type": "string"
@@ -10905,6 +11077,133 @@
           }
         },
         "summary": "EnergyBank day or intraday history"
+      }
+    },
+    "/api/explanations/{key}": {
+      "get": {
+        "description": "Returns a list of display blocks. v1 block types: equation, contributions, changes, facts, notes, text. Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions. Every number is a pre-formatted string in text; a numeric value exists only to size a bar. Clients never calculate or format numbers. tone is one of positive, negative, neutral, warning, info and carries meaning only. All wording is localized by the server.",
+        "operationId": "getExplanation",
+        "parameters": [
+          {
+            "description": "Explanation key, as announced by an explanation_key field.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "readiness",
+                "sleep_duration"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tenant-local date in YYYY-MM-DD. Defaults to the date of the current value.",
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "ru",
+                "sr"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationView"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid date."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unknown key, or no explanation exists for that key and date."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not load or encode the tenant response."
+          }
+        },
+        "summary": "Server-localized explanation view-model for one value"
       }
     },
     "/api/health-briefing": {

@@ -32,7 +32,13 @@ type SleepDurationComparison struct {
 	RuleVersion           string     `json:"rule_version"`
 	ObservedAt            *time.Time `json:"observed_at,omitempty"`
 	FactVersion           string     `json:"fact_version,omitempty"`
+	// ExplanationKey is "sleep_duration" when GET /api/explanations/sleep_duration
+	// can explain this comparison. Set by transport handlers, never stored.
+	ExplanationKey string `json:"explanation_key,omitempty"`
 }
+
+// SleepDurationExplanationKey is the explanation key of a sleep duration comparison.
+const SleepDurationExplanationKey = "sleep_duration"
 
 // ParseSleepComparisonDate requires a calendar date whose 30-day window can
 // also be encoded with four-digit years.

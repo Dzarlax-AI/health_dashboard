@@ -550,4 +550,5 @@ func (s *DB) attachReadinessExplanation(ctx context.Context, resp *health.Briefi
 		return
 	}
 	resp.ReadinessExplanation = e
+	resp.ReadinessExplanationKey = "readiness"
 }

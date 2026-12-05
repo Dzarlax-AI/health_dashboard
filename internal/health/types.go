@@ -583,6 +583,10 @@ type BriefingResponse struct {
 	// ReadinessExplanation is the optional, reconstructable breakdown of the
 	// displayed readiness score. No handler populates it yet.
 	ReadinessExplanation *ReadinessExplanation `json:"readiness_explanation,omitempty"`
+	// ReadinessExplanationKey is "readiness" exactly when GET
+	// /api/explanations/readiness can explain this score. Clients show a
+	// "Why?" affordance only when it is present.
+	ReadinessExplanationKey string `json:"readiness_explanation_key,omitempty"`
 	RecoverySource       string                `json:"recovery_source,omitempty"`
 	RecoveryPct          int                   `json:"recovery_pct"`
 	ReadinessToday       int                   `json:"readiness_today"` // today only vs baseline
