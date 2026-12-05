@@ -9,9 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
@@ -178,8 +175,19 @@ func (s *DB) backfillChronicLoadRange(
 		// Work on copies: the maps advance only when the chunk commits.
 		chronic, density := cloneIntMap(priorChronic), cloneIntMap(priorAcuteDensity)
 		n, err := s.writeChronicLoadChunk(chunkFrom, chunkTo, epochs, cfg, recoveryByDate, recoveryLookup, acute, chronic, density, archByDate)
-		if errors.Is(err, errChronicCommitUnknown) {
+		if err != nil && maintenanceFatalMarker(err) {
+			// Includes a failed decision-journal or publication savepoint: the
+			// unit's transaction is unusable, so neither replay nor retry applies.
 			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w; %d rows confirmed before it", chunkFrom.Format(isoDate), err, written)
+		}
+		if err != nil && s.maintenanceUnit && maintenanceMustPropagate(nil, err) {
+			// The runner owns the transaction and the gate. A confirmed rollback
+			// or a deadline goes up so it can release the gate and retry smaller
+			// with a fresh budget; replaying here would run inside the same unit.
+			// Any other failure (a rejected optional decision receipt, say) keeps
+			// the per-date replay below, which writes the snapshots and skips only
+			// what cannot be stored, exactly as before chunking.
+			return written, chunkFrom, fmt.Errorf("BackfillChronicLoadSnapshots: chunk from %s: %w", chunkFrom.Format(isoDate), err)
 		}
 		if err != nil {
 			chronicRangeFallbacks.Add(1)
@@ -261,8 +269,14 @@ func (s *DB) writeChronicLoadChunk(
 
 	// Phases B-D run atomically. A rollback also discards decision receipts,
 	// so a failed chunk leaves exactly what the per-date replay will rebuild.
+	_, nested := s.pool.(*cacheTransaction)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		if nested {
+			// A failed SAVEPOINT may leave the caller's transaction aborted, so
+			// the bare SQLSTATE must never read as a confirmed rollback.
+			return 0, fmt.Errorf("%w: begin savepoint: %w", errChronicCommitUnknown, err)
+		}
 		return 0, err // nothing was sent
 	}
 	err = func() error {
@@ -294,8 +308,15 @@ func (s *DB) writeChronicLoadChunk(
 			p.baselineDays = make(map[string]json.RawMessage, 2)
 			for kind, m := range map[string]map[string]int{TargetKindChronicLabel: priorChronic, TargetKindChronicAcuteDensity: priorAcuteDensity} {
 				m := m
+				floor := ""
+				if s.maintenanceUnit {
+					floor = p.t.AddDate(0, 0, -90).Format(isoDate)
+				}
 				raw, err := json.Marshal(chipDays(p.t, ewmaLookbackDays(ewmaWindowAdaptive), func(day string) (*float64, bool) {
 					label, ok := m[day]
+					if day < floor {
+						ok = false
+					}
 					value := float64(label)
 					return &value, ok
 				}))
@@ -316,23 +337,22 @@ func (s *DB) writeChronicLoadChunk(
 		// Statement or validation failure. The chunk is only known to be gone
 		// once the rollback itself succeeds; otherwise a replay could race a
 		// transaction that is still open or committed.
-		if rbErr := tx.Rollback(context.Background()); rbErr != nil {
+		if rbErr := rollbackWithCleanupTimeout(ctx, tx); rbErr != nil {
 			return 0, fmt.Errorf("%w: rollback failed: %v (after: %w)", errChronicCommitUnknown, rbErr, err)
 		}
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		var pgErr *pgconn.PgError
-		_, savepoint := s.pool.(*cacheTransaction)
-		if errors.Is(err, pgx.ErrTxCommitRollback) || (!savepoint && errors.As(err, &pgErr)) {
-			// The server answered a top-level COMMIT with an error (e.g. a
-			// serialization failure): the transaction did not commit.
+		// Inside a caller's transaction Commit is RELEASE SAVEPOINT: any failure
+		// leaves the parent unusable, so it is never a confirmed rollback.
+		// A top-level COMMIT is confirmed rolled back only by the shared
+		// classifier (pgx's commit-rollback answer, 40001, 40P01); 40003, 08007,
+		// transport errors and every other answer leave the outcome unknown, and
+		// replaying could overwrite a newer writer.
+		if !nested && commitKnownRolledBack(err) {
 			return 0, err
 		}
-		// Transport failure, or RELEASE SAVEPOINT failing inside a caller's
-		// transaction: the outcome is unknown. Replaying could overwrite a
-		// newer writer.
-		return 0, fmt.Errorf("%w: %v", errChronicCommitUnknown, err)
+		return 0, fmt.Errorf("%w: commit: %w", errChronicCommitUnknown, err)
 	}
 	return len(plan), nil
 }

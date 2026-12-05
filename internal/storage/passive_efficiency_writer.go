@@ -96,6 +96,14 @@ func (s *DB) BackfillPassiveEfficiencySnapshots(from, to string) (int, error) {
 }
 
 func (s *DB) backfillPassiveEfficiencySnapshots(from, to string, epochs *sourceEpochRunCache) (int, error) {
+	return s.backfillPassiveEfficiencySnapshotsClipped(from, to, epochs, false)
+}
+
+// backfillPassiveEfficiencySnapshotsClipped is the range writer. clipHistory
+// makes each date see the history a single-date call would have loaded (nothing
+// older than ewmaWindowSlow days before it); only the feature replay's 540-day
+// primary_days walk reaches past that.
+func (s *DB) backfillPassiveEfficiencySnapshotsClipped(from, to string, epochs *sourceEpochRunCache, clipHistory bool) (int, error) {
 	fromT, err := time.Parse(isoDate, from)
 	if err != nil {
 		return 0, fmt.Errorf("BackfillPassiveEfficiencySnapshots: parse from: %w", err)
@@ -127,9 +135,18 @@ func (s *DB) backfillPassiveEfficiencySnapshots(from, to string, epochs *sourceE
 	var firstErr error
 	for d := fromT; !d.After(toT); d = d.AddDate(0, 0, 1) {
 		date := d.Format(isoDate)
-		if err := s.writePassiveEfficiencyRow(context.Background(), d, date, epochs, rowByDate, verdictByDate); err != nil {
+		floor := ""
+		if clipHistory {
+			floor = d.AddDate(0, 0, -ewmaWindowSlow).Format(isoDate)
+		}
+		if err := s.writePassiveEfficiencyRowClipped(context.Background(), d, date, epochs, rowByDate, verdictByDate, floor); err != nil {
 			if firstErr == nil {
 				firstErr = err
+			}
+			if s.maintenanceUnit {
+				// The unit's transaction is discarded on any error, so the rest
+				// of the chunk would only hold the gate for nothing.
+				return written, firstErr
 			}
 			continue
 		}
@@ -145,6 +162,20 @@ func (s *DB) writePassiveEfficiencyRow(
 	epochs *sourceEpochRunCache,
 	rowByDate map[string]health.WalkingHRRow,
 	verdict map[string]health.WalkingHREligibilityResult,
+) error {
+	return s.writePassiveEfficiencyRowClipped(ctx, t, date, epochs, rowByDate, verdict, "")
+}
+
+// writePassiveEfficiencyRowClipped is writePassiveEfficiencyRow with the feature
+// replay's history clipped at historyFloor (empty: unclipped).
+func (s *DB) writePassiveEfficiencyRowClipped(
+	ctx context.Context,
+	t time.Time,
+	date string,
+	epochs *sourceEpochRunCache,
+	rowByDate map[string]health.WalkingHRRow,
+	verdict map[string]health.WalkingHREligibilityResult,
+	historyFloor string,
 ) error {
 	epoch, epochStart := epochs.resolve(date)
 
@@ -194,7 +225,7 @@ func (s *DB) writePassiveEfficiencyRow(
 	}
 	if err := s.SaveFeatureSnapshot(FeatureSnapshot{
 		replayInputs: func() map[string]any {
-			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), walkingHRLookup(verdict))}
+			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(walkingHRLookup(verdict), historyFloor))}
 		},
 		Date:           date,
 		SubScore:       SubScorePassiveEfficiency,

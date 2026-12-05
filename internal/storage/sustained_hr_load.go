@@ -85,7 +85,8 @@ func (s *DB) ComputeSustainedHRLoadForDate(
 ) (SustainedHRLoadResult, bool) {
 	ctx, cancel := longCtx()
 	defer cancel()
-	result, ok, _ := s.ComputeSustainedHRLoadForDateContext(ctx, date, loc)
+	result, ok, err := s.ComputeSustainedHRLoadForDateContext(ctx, date, loc)
+	s.noteSwallowedUnitError(err)
 	return result, ok
 }
 

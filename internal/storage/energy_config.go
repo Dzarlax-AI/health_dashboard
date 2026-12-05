@@ -1,6 +1,9 @@
 package storage
 
-import "strconv"
+import (
+	"context"
+	"strconv"
+)
 
 // EnergyConfig holds the formula coefficients and personalisation state
 // for EnergyBank v2 (and the v2.2 stress-drain extension). Values are
@@ -131,6 +134,74 @@ func (s *DB) GetEnergyConfig() EnergyConfig {
 		AlphaFactorSource:  src,
 		FormulaVersion:     getSettingInt(s, "energy.formula_version", d.FormulaVersion),
 	}
+}
+
+var energyConfigKeys = []string{
+	"energy.alpha_factor_source", "energy.alpha", "energy.beta", "energy.z_threshold",
+	"energy.stress_drain_enabled", "energy.alpha_factor", "energy.formula_version",
+}
+
+// energyConfigStrict is GetEnergyConfig with its database errors returned: one
+// settings query, the same defaults and parsing for a missing or unparseable
+// value. GetEnergyConfig substitutes defaults for a failed read, which inside a
+// maintenance unit would hide a deadlock (or any error that aborts the
+// transaction) behind a later 25P02 instead of stepping the unit down.
+func (s *DB) energyConfigStrict(ctx context.Context) (EnergyConfig, error) {
+	rows, err := s.pool.Query(ctx, `SELECT key, value FROM settings WHERE key = ANY($1::text[])`, energyConfigKeys)
+	if err != nil {
+		return EnergyConfig{}, err
+	}
+	raw := make(map[string]string, len(energyConfigKeys))
+	for rows.Next() {
+		var key string
+		var value *string
+		if err := rows.Scan(&key, &value); err != nil {
+			rows.Close()
+			return EnergyConfig{}, err
+		}
+		if value != nil {
+			raw[key] = *value
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return EnergyConfig{}, err
+	}
+	d := DefaultEnergyConfig()
+	floatOf := func(key string, fallback float64) float64 {
+		if n, err := strconv.ParseFloat(raw[key], 64); raw[key] != "" && err == nil {
+			return n
+		}
+		return fallback
+	}
+	src := raw["energy.alpha_factor_source"]
+	switch src {
+	case "default", "auto", "manual":
+	default:
+		src = d.AlphaFactorSource
+	}
+	formula := d.FormulaVersion
+	if n, err := strconv.Atoi(raw["energy.formula_version"]); raw["energy.formula_version"] != "" && err == nil {
+		formula = n
+	}
+	return EnergyConfig{
+		Alpha:              floatOf("energy.alpha", d.Alpha),
+		Beta:               floatOf("energy.beta", d.Beta),
+		ZThreshold:         floatOf("energy.z_threshold", d.ZThreshold),
+		StressDrainEnabled: parseSettingBool(raw["energy.stress_drain_enabled"], d.StressDrainEnabled),
+		AlphaFactor:        floatOf("energy.alpha_factor", d.AlphaFactor),
+		AlphaFactorSource:  src,
+		FormulaVersion:     formula,
+	}, nil
+}
+
+// energyConfigFor reads the configuration for a computation. Inside a
+// maintenance unit (a tx-bound handle) a read error is returned so the runner
+// classifies it; elsewhere the historical default-on-error behaviour stays.
+func (s *DB) energyConfigFor(ctx context.Context) (EnergyConfig, error) {
+	if s.inMaintenanceUnit() {
+		return s.energyConfigStrict(ctx)
+	}
+	return s.GetEnergyConfig(), nil
 }
 
 func getSettingFloat(s *DB, key string, fallback float64) float64 {

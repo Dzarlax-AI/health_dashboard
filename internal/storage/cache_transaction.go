@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
@@ -75,13 +76,73 @@ func (s *DB) runCacheTransaction(ctx context.Context, run func(*DB) error) error
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(context.Background())
+	// The cleanup runs while the caller still holds cacheMu: bound it, so an
+	// unreachable server cannot hold the gate indefinitely.
+	defer func() { _ = rollbackWithCleanupTimeout(ctx, tx) }()
+	// Helpers that cannot return an error (GetSetting and the timezone readers)
+	// substitute a default when their query fails. Inside a unit they report the
+	// error here when it must reach the runner, so a deadlock they swallowed is
+	// neither committed over nor replaced by the 25P02 of the next statement.
+	poison := &unitSwallowed{}
+	ctx = context.WithValue(ctx, unitSwallowedKey{}, poison)
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	if err := run(unit); err != nil {
-		return err
+	runErr := run(unit)
+	if swallowed := poison.get(); swallowed != nil {
+		// A fatal marker already carries its own outcome; anything else yields to
+		// the root cause (the follow-on error of an aborted transaction is not
+		// the failure).
+		if runErr == nil || !maintenanceFatalMarker(runErr) {
+			return swallowed
+		}
 	}
-	return tx.Commit(ctx)
+	if runErr != nil {
+		return runErr
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return &cacheCommitError{err: err}
+	}
+	return nil
 }
+
+type unitSwallowedKey struct{}
+
+// unitSwallowed keeps the first error that a default-substituting helper
+// swallowed inside a unit and that maintenanceMustPropagate says must surface.
+type unitSwallowed struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (u *unitSwallowed) get() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.err
+}
+
+// noteSwallowedUnitError is called by helpers that return a default instead of
+// an error. It only records inside a maintenance unit and only for errors that
+// must propagate; everywhere else behaviour is unchanged.
+func (s *DB) noteSwallowedUnitError(err error) {
+	ct, ok := s.pool.(*cacheTransaction)
+	if !ok || ct.ctx == nil || err == nil || !s.inMaintenanceUnit() || !maintenanceMustPropagate(ct.ctx, err) {
+		return
+	}
+	if u, _ := ct.ctx.Value(unitSwallowedKey{}).(*unitSwallowed); u != nil {
+		u.mu.Lock()
+		if u.err == nil {
+			u.err = err
+		}
+		u.mu.Unlock()
+	}
+}
+
+// cacheCommitError marks an error returned by the outer COMMIT itself. Only
+// such an error can leave the outcome unknown; any error before COMMIT was
+// attempted means the transaction rolled back.
+type cacheCommitError struct{ err error }
+
+func (e *cacheCommitError) Error() string { return e.err.Error() }
+func (e *cacheCommitError) Unwrap() error { return e.err }
 
 // Source corrections hold the tenant journal before changing any points. Take
 // the same lock before reading aggregate inputs so a second server cannot
@@ -97,4 +158,26 @@ func (s *DB) withAggregatePublication(ctx context.Context, write func(*DB) error
 		return run(s)
 	}
 	return s.runCacheTransaction(ctx, run)
+}
+
+type maintenanceOwnedKey struct{}
+
+// markMaintenanceUnit tags a context as belonging to a transaction owned by the
+// maintenance runner, which retries it smaller after a confirmed rollback. Only
+// the runner sets it: a *cacheTransaction by itself is also a live read-only
+// snapshot (sleep rollout history) or an ingest-side unit, and those keep the
+// historical fallbacks.
+func markMaintenanceUnit(ctx context.Context) context.Context {
+	return context.WithValue(ctx, maintenanceOwnedKey{}, true)
+}
+
+// inMaintenanceUnit reports whether s reads through a transaction owned by the
+// maintenance runner (explicit ownership, not the wrapper type).
+func (s *DB) inMaintenanceUnit() bool {
+	ct, ok := s.pool.(*cacheTransaction)
+	if !ok || ct.ctx == nil {
+		return false
+	}
+	owned, _ := ct.ctx.Value(maintenanceOwnedKey{}).(bool)
+	return owned
 }

@@ -137,6 +137,11 @@ func (s *DB) backfillAcuteRiskSnapshots(from, to string, epochs *sourceEpochRunC
 			if firstErr == nil {
 				firstErr = err
 			}
+			if s.maintenanceUnit {
+				// The unit's transaction is discarded on any error, so the rest
+				// of the chunk would only hold the gate for nothing.
+				return written, firstErr
+			}
 			continue
 		}
 		written++
@@ -521,8 +526,15 @@ func (s *DB) saveEventBaseRateBaseline(
 	epoch, epochStart string,
 	formulaVersion int,
 ) error {
+	floor := ""
+	if s.maintenanceUnit {
+		floor = t.AddDate(0, 0, -90).Format(isoDate)
+	}
 	rows, err := s.chipBaselines(ctx, t, epochStart, subScore, func(day string) (*float64, bool) {
 		label, ok := eventByDate[day]
+		if day < floor {
+			ok = false
+		}
 		value := float64(label)
 		return &value, ok
 	}, targetKind)

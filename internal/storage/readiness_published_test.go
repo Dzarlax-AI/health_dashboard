@@ -28,7 +28,10 @@ func TestReadinessPublicationMatchesExactInputAndCompleteRange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		results, found := unit.publishedReadinessScores(ctx, "history", b, len(inputs))
+		results, found, lookupErr := unit.publishedReadinessScores(ctx, "history", b, len(inputs))
+		if lookupErr != nil {
+			t.Fatal(lookupErr)
+		}
 		if found != want || (found && (len(results) != len(inputs) || results[0].RawScore != 70)) {
 			t.Fatalf("published lookup found=%v scores=%v", found, results)
 		}

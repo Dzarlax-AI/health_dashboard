@@ -1063,6 +1063,8 @@ func (s *DB) ResolveSourceEpoch(date string) (string, error) {
 	`, SourceEpochKindIngest, date).Scan(&epoch)
 	if err != nil {
 		// pgx returns ErrNoRows when there's no match; surface as sentinel.
+		// A unit-level error that must propagate is recorded for the runner.
+		s.noteSwallowedUnitError(err)
 		return SentinelSourceEpoch, nil
 	}
 	return epoch, nil

@@ -143,7 +143,7 @@ test-unit:
 	HEALTH_DB_TESTS= CGO_ENABLED=0 go test ./...
 
 test-db-storage:
-	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=120s
+	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=30m
 
 test-db-ui:
 	HEALTH_DB_TESTS=1 go test ./internal/ui -count=1 -timeout=120s

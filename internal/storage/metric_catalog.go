@@ -144,7 +144,7 @@ func (s *DB) refreshMetricCatalog(ctx context.Context, reconcileAfter time.Time,
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback(context.Background())
+	defer func() { _ = rollbackWithCleanupTimeout(ctx, tx) }()
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
 	snapshot, err := unit.readMetricCatalog(ctx)
 	if err != nil && !errors.Is(err, ErrMetricCatalogUnavailable) {

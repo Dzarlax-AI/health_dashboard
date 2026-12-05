@@ -435,6 +435,7 @@ func (s *DB) GetSettingExists(key string) bool {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM settings WHERE key = $1)`, key).Scan(&exists); err != nil {
+		s.noteSwallowedUnitError(err)
 		return false
 	}
 	return exists
@@ -449,6 +450,7 @@ func (s *DB) GetSetting(key, fallback string) string {
 	val, err := s.GetSettingStrict(key)
 	if err != nil {
 		log.Printf("GetSetting %s: %v", key, err)
+		s.noteSwallowedUnitError(err)
 		return fallback
 	}
 	if val == "" {
