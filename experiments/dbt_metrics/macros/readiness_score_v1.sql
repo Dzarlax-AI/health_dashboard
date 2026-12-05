@@ -3,7 +3,12 @@ with stats as (
     select c.*, r.n as rhr_n, r.today as rhr_today,r.recent as rhr_recent,
            r.baseline as rhr_base,r.sd as rhr_sd,
            s.n as sleep_n,s.today as sleep_today,s.recent as sleep_recent,
-           s.baseline as sleep_base,s.sd as sleep_sd,s.recent_sd as sleep_recent_sd
+           s.baseline as sleep_base,s.sd as sleep_sd,s.recent_sd as sleep_recent_sd,
+           case when s.recent<5 then -1.5 when s.recent<5.5 then -1
+                when s.recent<6 then -0.5 when s.recent>=10 then -1
+                when s.recent>=9.5 then -0.5 else 0 end as sleep_duration_penalty,
+           case when s.recent<0.1 then 0 when s.recent_sd/s.recent*100>25 then -0.5
+                when s.recent_sd/s.recent*100>15 then -0.25 else 0 end as sleep_variability_penalty
     from {{ captures }} c
     cross join lateral (
         select count(*) as n,max(v) filter(where pos=1) as today,
@@ -26,11 +31,7 @@ with stats as (
         case when sleep_n>=9 and (reader='history' or sleep_present) then
             case when sleep_sd<1e-9 then 0 else
                 0.6*((sleep_today-sleep_base)/sleep_sd)+0.4*((sleep_recent-sleep_base)/sleep_sd) end
-            + case when sleep_recent<5 then -1.5 when sleep_recent<5.5 then -1
-                   when sleep_recent<6 then -0.5 when sleep_recent>=10 then -1
-                   when sleep_recent>=9.5 then -0.5 else 0 end
-            + case when sleep_recent<0.1 then 0 when sleep_recent_sd/sleep_recent*100>25 then -0.5
-                   when sleep_recent_sd/sleep_recent*100>15 then -0.25 else 0 end
+            + sleep_duration_penalty + sleep_variability_penalty
         end as sleep_z
     from stats
 ), weighted as {{ materialization }} (
@@ -83,6 +84,35 @@ select case_id,profile,target_date,reader,
        case when captured then case when display_score>=80 then 'optimal' when display_score>=50 then 'fair' else 'low' end end as band,
        case when captured and reader='morning' then case when illness='high' then 'low'
            when cap_reason is not null then 'provisional' else 'final' end end as confidence,
-       case when captured then cap_reason end as cap_reason
+       case when captured then cap_reason end as cap_reason,
+       -- Additive explanation outputs. They never feed the columns above and
+       -- sleep_z is built from the same penalty columns that are exposed here.
+       case when captured then evidence_reason end as evidence_reason,
+       case when captured then after_evidence end as after_evidence,
+       case when captured then after_quality end as after_quality,
+       case when captured then numerator end as numerator,
+       case when captured then denominator end as denominator,
+       case when captured then low_sleep_quality end as low_sleep_quality,
+       case when captured then rhr_z end as rhr_z,
+       case when captured then sleep_z end as sleep_z,
+       case when captured then rhr_n end as rhr_n,
+       case when captured then rhr_today end as rhr_today,
+       case when captured then rhr_recent end as rhr_recent,
+       case when captured then rhr_base end as rhr_base,
+       case when captured then rhr_sd end as rhr_sd,
+       case when captured then sleep_n end as sleep_n,
+       case when captured then sleep_today end as sleep_today,
+       case when captured then sleep_recent end as sleep_recent,
+       case when captured then sleep_base end as sleep_base,
+       case when captured then sleep_sd end as sleep_sd,
+       case when captured then sleep_recent_sd end as sleep_recent_sd,
+       case when captured and sleep_z is not null then sleep_duration_penalty end as sleep_duration_penalty,
+       case when captured and sleep_z is not null then sleep_variability_penalty end as sleep_variability_penalty,
+       case when captured then current_ms end as hrv_current_ms,
+       case when captured then recent7_mean_ms end as hrv_recent7_mean_ms,
+       case when captured then baseline_mean_ms end as hrv_baseline_mean_ms,
+       case when captured then baseline_sd_ms end as hrv_baseline_sd_ms,
+       case when captured and hrv_reason is null then z_today end as hrv_z_today,
+       case when captured and hrv_reason is null then z_trend end as hrv_z_trend
 from result
 {% endmacro %}

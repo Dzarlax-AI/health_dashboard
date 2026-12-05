@@ -2,6 +2,7 @@
 {{ config(enabled=native or var('readiness_score_shadow', false), materialized='ephemeral' if native else 'view', post_hook="alter view {{ this }} set (security_invoker = true)") }}
 with {% if not native %}captures as (
     select s.*, h.weighted_z as hrv_weighted_z, h.component_weight as hrv_weight,
+           h.current_ms, h.recent7_mean_ms, h.baseline_mean_ms, h.baseline_sd_ms, h.z_today, h.z_trend,
            h.evidence_present as hrv_present, h.skip_reason as hrv_reason,
            h.snapshot_state='captured' and h.skip_reason is distinct from 'invalid_snapshot' as captured
     from {{ source('readiness_captures','readiness_score_inputs') }} s
