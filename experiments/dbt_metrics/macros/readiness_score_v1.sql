@@ -3,7 +3,12 @@ with stats as (
     select c.*, r.n as rhr_n, r.today as rhr_today,r.recent as rhr_recent,
            r.baseline as rhr_base,r.sd as rhr_sd,
            s.n as sleep_n,s.today as sleep_today,s.recent as sleep_recent,
-           s.baseline as sleep_base,s.sd as sleep_sd,s.recent_sd as sleep_recent_sd
+           s.baseline as sleep_base,s.sd as sleep_sd,s.recent_sd as sleep_recent_sd,
+           case when s.recent<5 then -1.5 when s.recent<5.5 then -1
+                when s.recent<6 then -0.5 when s.recent>=10 then -1
+                when s.recent>=9.5 then -0.5 else 0 end as sleep_duration_penalty,
+           case when s.recent<0.1 then 0 when s.recent_sd/s.recent*100>25 then -0.5
+                when s.recent_sd/s.recent*100>15 then -0.25 else 0 end as sleep_variability_penalty
     from {{ captures }} c
     cross join lateral (
         select count(*) as n,max(v) filter(where pos=1) as today,
@@ -19,11 +24,6 @@ with stats as (
     ) s
 ), contributions as (
     select *,
-        case when sleep_recent<5 then -1.5 when sleep_recent<5.5 then -1
-             when sleep_recent<6 then -0.5 when sleep_recent>=10 then -1
-             when sleep_recent>=9.5 then -0.5 else 0 end as sleep_duration_penalty,
-        case when sleep_recent<0.1 then 0 when sleep_recent_sd/sleep_recent*100>25 then -0.5
-             when sleep_recent_sd/sleep_recent*100>15 then -0.25 else 0 end as sleep_variability_penalty,
         case when rhr_n>=9 and (reader='history' or rhr_present) then
             case when rhr_sd<1e-9 then 0 else
                 -0.6*((rhr_today-rhr_base)/rhr_sd)-0.4*((rhr_recent-rhr_base)/rhr_sd) end
@@ -31,11 +31,7 @@ with stats as (
         case when sleep_n>=9 and (reader='history' or sleep_present) then
             case when sleep_sd<1e-9 then 0 else
                 0.6*((sleep_today-sleep_base)/sleep_sd)+0.4*((sleep_recent-sleep_base)/sleep_sd) end
-            + case when sleep_recent<5 then -1.5 when sleep_recent<5.5 then -1
-                   when sleep_recent<6 then -0.5 when sleep_recent>=10 then -1
-                   when sleep_recent>=9.5 then -0.5 else 0 end
-            + case when sleep_recent<0.1 then 0 when sleep_recent_sd/sleep_recent*100>25 then -0.5
-                   when sleep_recent_sd/sleep_recent*100>15 then -0.25 else 0 end
+            + sleep_duration_penalty + sleep_variability_penalty
         end as sleep_z
     from stats
 ), weighted as {{ materialization }} (
@@ -90,7 +86,7 @@ select case_id,profile,target_date,reader,
            when cap_reason is not null then 'provisional' else 'final' end end as confidence,
        case when captured then cap_reason end as cap_reason,
        -- Additive explanation outputs. They never feed the columns above and
-       -- the penalty columns repeat, not replace, the inline sleep_z terms.
+       -- sleep_z is built from the same penalty columns that are exposed here.
        case when captured then evidence_reason end as evidence_reason,
        case when captured then after_evidence end as after_evidence,
        case when captured then after_quality end as after_quality,

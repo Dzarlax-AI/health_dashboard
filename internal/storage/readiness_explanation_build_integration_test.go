@@ -2,6 +2,9 @@ package storage
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	"health-receiver/internal/health"
@@ -85,7 +88,7 @@ func TestReadinessExplanationBuilder(t *testing.T) {
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			in := explanationInput(date, c.mutate)
-			e, err := db.buildMorningReadinessExplanation(ctx, in, db.reportTZLocation())
+			e, err := db.buildMorningReadinessExplanation(ctx, in, "", "", db.reportTZLocation())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -110,7 +113,7 @@ func TestReadinessExplanationMissingPreviousDay(t *testing.T) {
 	defer done()
 	const date = "2026-03-31"
 	seedExplanationHistory(t, db, date, true)
-	e, err := db.buildMorningReadinessExplanation(t.Context(), explanationInput(date, nil), db.reportTZLocation())
+	e, err := db.buildMorningReadinessExplanation(t.Context(), explanationInput(date, nil), "", "", db.reportTZLocation())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +128,7 @@ func TestReadinessExplanationMissingPreviousDay(t *testing.T) {
 	}
 
 	// No history at all: baseline absent as well.
-	empty, err := db.buildMorningReadinessExplanation(t.Context(), explanationInput("2024-01-15", nil), db.reportTZLocation())
+	empty, err := db.buildMorningReadinessExplanation(t.Context(), explanationInput("2024-01-15", nil), "", "", db.reportTZLocation())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,5 +188,111 @@ func TestBriefingReadinessExplanationSetting(t *testing.T) {
 	rb, _ := json.Marshal(b)
 	if string(ra) != string(rb) {
 		t.Fatalf("response changed beyond the explanation field:\noff: %s\non:  %s", ra, rb)
+	}
+}
+
+// The briefing applies a headline cap and the final illness cap after the
+// evidence-only solver; the explanation replays the macro with that final
+// context so it reproduces the displayed score and carries the ceiling stage.
+func TestReadinessExplanationFinalContext(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	const date = "2026-03-31"
+	seedExplanationHistory(t, db, date, false)
+	high := func(in *readinessScoreInput) { in.HRV[0] = 80 }
+	cases := []struct {
+		name, headline, illness, reason string
+		displayed, limit                int
+	}{
+		{"stress headline caps above 65", "stress", "", "stress_headline", 65, 65},
+		{"final illness high", "balanced", "high", "illness_suspicion_high", 45, 45},
+		{"final illness moderate", "balanced", "moderate", "illness_suspicion_moderate", 65, 65},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := explanationInput(date, high)
+			plain, err := db.buildMorningReadinessExplanation(ctx, in, "", "", db.reportTZLocation())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plain.RawScore < 80 || plain.Displayed != plain.RawScore || len(plain.Steps.Caps) != 0 {
+				t.Fatalf("fixture must score above the cap without context: %+v", plain.Steps)
+			}
+			e, err := db.buildMorningReadinessExplanation(ctx, in, c.headline, c.illness, db.reportTZLocation())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := health.VerifyReadinessExplanation(*e); err != nil {
+				t.Fatal(err)
+			}
+			last := e.Steps.Caps[len(e.Steps.Caps)-1]
+			if e.Displayed != c.displayed || e.CapReason != c.reason || last.Stage != "ceiling" ||
+				last.Reason != c.reason || last.Limit == nil || *last.Limit != c.limit || last.Before != e.RawScore {
+				t.Fatalf("displayed %d reason %q caps %+v", e.Displayed, e.CapReason, e.Steps.Caps)
+			}
+			if e.InputHash != plain.InputHash {
+				t.Fatal("input hash must stay the hash of the effective receipt input")
+			}
+		})
+	}
+}
+
+// Moving the sleep penalties into one earlier CTE must not change any existing
+// output: the macro on main and the current macro agree on every existing column.
+func TestReadinessMacroExistingOutputsUnchanged(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	raw, err := os.ReadFile("testdata/readiness_score_v1_main.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.TrimSpace(string(raw))
+	_, body, _ = strings.Cut(body, "\n")
+	body = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(body), "{% endmacro %}"))
+	body = strings.NewReplacer("{{ captures }}", "captures", "{{ materialization }}", "materialized").Replace(body)
+	cut := strings.LastIndex(readinessScoresSQL, "scores as (")
+	oldSQL := readinessScoresSQL[:cut] + "scores as (" + body + ")\n"
+	const cols = `case_id,profile,target_date,reader,status,hrv_contribution,rhr_contribution,sleep_contribution,hrv_skip_reason,rhr_skip_reason,sleep_skip_reason,weighted_sum,available_weight,raw_score,display_score,band,confidence,cap_reason`
+	query := func(sql string) string {
+		return sql + ` select coalesce(jsonb_agg(to_jsonb(r) order by target_date),'[]'::jsonb)::text from (select ` + cols + ` from scores) r`
+	}
+
+	var inputs []readinessScoreInput
+	sleepLevels := []float64{4.6, 5.2, 5.8, 7, 9.6, 10.4}
+	for i, level := range sleepLevels {
+		for j, spread := range []float64{0, 0.2, 2} {
+			in := explanationInput(fmt.Sprintf("2026-01-%02d", 1+i*3+j), func(in *readinessScoreInput) {
+				for n := range in.Sleep {
+					in.Sleep[n] = level + spread*float64(n%3-1)
+				}
+				in.LowQuality, in.Provisional = j == 1, i%2 == 0
+				in.Illness = []string{"", "moderate", "high"}[(i+j)%3]
+				in.RHRPresent = i != 2
+			})
+			inputs = append(inputs, in)
+		}
+	}
+	short := explanationInput("2026-02-20", func(in *readinessScoreInput) { in.Sleep, in.RHR = in.Sleep[:5], in.RHR[:8] })
+	flat := explanationInput("2026-02-21", func(in *readinessScoreInput) {
+		for n := range in.Sleep {
+			in.Sleep[n], in.HRV[n] = 7, 50
+		}
+	})
+	none := explanationInput("2026-02-22", func(in *readinessScoreInput) { in.HRVPresent, in.RHRPresent, in.SleepPresent = false, false, false })
+	inputs = append(inputs, short, flat, none)
+	payload, _ := json.Marshal(inputs)
+	for _, reader := range []string{"morning", "history"} {
+		var before, after string
+		if err := db.pool.QueryRow(ctx, query(oldSQL), json.RawMessage(payload), reader).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.pool.QueryRow(ctx, query(readinessScoresSQL), json.RawMessage(payload), reader).Scan(&after); err != nil {
+			t.Fatal(err)
+		}
+		if before != after || len(before) < 100 {
+			t.Fatalf("%s outputs changed:\nbefore %s\nafter  %s", reader, before, after)
+		}
 	}
 }

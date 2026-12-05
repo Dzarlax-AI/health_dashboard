@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"health-receiver/internal/health"
@@ -34,6 +35,20 @@ const readinessExplainResultSQL = ` select target_date,status,raw_score,display_
 		jsonb_build_object('reader',$2::text,'effective',e.input))::text,'UTF8')),'hex')
 	 from jsonb_array_elements($1::jsonb) e(input) where e.input->>'Date'=scores.target_date)
 	from scores order by target_date`
+
+// readinessExplainScoresSQL is readinessScoresSQL with the final briefing
+// context: $4 is the headline key and $5 the final illness confidence, merged
+// with the evidence illness exactly as the decision replay does (high over
+// moderate over the evidence value). readinessScoresSQL itself is unchanged.
+var readinessExplainScoresSQL = func() string {
+	const from = `"Illness" as illness, ''::text as headline,`
+	const to = `case when 'high' in ("Illness",$5::text) then 'high' when 'moderate' in ("Illness",$5::text) then 'moderate'
+		else "Illness" end as illness, $4::text as headline,`
+	if strings.Count(readinessScoresSQL, from) != 1 {
+		panic("readinessScoresSQL no longer has the headline/illness projection the explanation builder rewrites")
+	}
+	return strings.Replace(readinessScoresSQL, from, to, 1)
+}()
 
 // readinessMacroRow is one readiness_score_v1 output row with the additive
 // explanation columns. Nullable columns are pointers.
@@ -63,7 +78,7 @@ type readinessMacroRow struct {
 
 // readReadinessMacroRows evaluates the macro in Go for the inputs, in input
 // order, without publications and without journaling.
-func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs []readinessScoreInput) ([]readinessMacroRow, error) {
+func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs []readinessScoreInput, headline, finalIllness string) ([]readinessMacroRow, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
@@ -71,7 +86,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, readinessScoresSQL+readinessExplainResultSQL, json.RawMessage(payload), reader, ScoreVersion)
+	rows, err := s.pool.Query(ctx, readinessExplainScoresSQL+readinessExplainResultSQL, json.RawMessage(payload), reader, ScoreVersion, headline, finalIllness)
 	if err != nil {
 		return nil, err
 	}
@@ -476,14 +491,14 @@ func (s *DB) readinessHistoryDecisions(ctx context.Context, from, through string
 		dates = append(dates, d)
 	}
 	sort.Strings(dates)
-	return s.readReadinessMacroRows(ctx, "history", readinessHistoryInputs(dates, hrvMap, rhrMap, sleepMap))
+	return s.readReadinessMacroRows(ctx, "history", readinessHistoryInputs(dates, hrvMap, rhrMap, sleepMap), "", "")
 }
 
 // buildMorningReadinessExplanation evaluates the macro for the morning input
 // and the history decisions of the previous 30 dates, then builds the verified
-// explanation. loc is the tenant location used for as_of.
-func (s *DB) buildMorningReadinessExplanation(ctx context.Context, in readinessScoreInput, loc *time.Location) (*health.ReadinessExplanation, error) {
-	rows, err := s.readReadinessMacroRows(ctx, "morning", []readinessScoreInput{in})
+// explanation. headline and finalIllness are the briefing's final context. loc is the tenant location used for as_of.
+func (s *DB) buildMorningReadinessExplanation(ctx context.Context, in readinessScoreInput, headline, finalIllness string, loc *time.Location) (*health.ReadinessExplanation, error) {
+	rows, err := s.readReadinessMacroRows(ctx, "morning", []readinessScoreInput{in}, headline, finalIllness)
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +530,16 @@ func (s *DB) attachReadinessExplanation(ctx context.Context, resp *health.Briefi
 	omit := func(reason string, err error) {
 		slog.Debug("readiness explanation omitted", "reason", reason, "date", data.LastDate, "source", source, "error", err)
 	}
-	e, err := s.buildMorningReadinessExplanation(ctx, morningReadinessInput(data), s.reportTZLocationContext(ctx))
+	// The same final context the decision replay captures: the headline key and
+	// the final illness classification the briefing applied its caps with.
+	headline, finalIllness := "", ""
+	if resp.Headline != nil {
+		headline = resp.Headline.Key
+	}
+	if resp.IllnessSuspicion != nil {
+		finalIllness = resp.IllnessSuspicion.Confidence
+	}
+	e, err := s.buildMorningReadinessExplanation(ctx, morningReadinessInput(data), headline, finalIllness, s.reportTZLocationContext(ctx))
 	if err != nil {
 		omit("build_failed", err)
 		return
