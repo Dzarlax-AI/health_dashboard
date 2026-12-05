@@ -1083,9 +1083,9 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 // episodes, for the single per-request summary line.
 func dropImplausibleSleepCoverage(p *payload) (nights, periodsDropped, episodesDropped int) {
 	// wake_date is a pure date and must be an exact calendar date to be judged;
-	// metric_date is a timestamp and keeps the prefix rule. Anything else falls
-	// through to strict validation instead of being dropped silently.
-	before := storage.IsBeforeEarliestPlausibleHealthDate
+	// metric_date is a timestamp and must be a well-formed one. Anything else
+	// falls through to strict validation instead of being dropped silently.
+	before := storage.IsImplausibleMetricTime
 	beforeDay := storage.IsBeforeEarliestPlausibleHealthDay
 	night := p.Data.NightSleepCoverage[:0:0]
 	for _, item := range p.Data.NightSleepCoverage {

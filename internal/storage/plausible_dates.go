@@ -61,7 +61,7 @@ func skipImplausibleSleepDate(writer, wakeDay string, timestamps ...string) bool
 		return true
 	}
 	for _, date := range timestamps {
-		if IsBeforeEarliestPlausibleHealthDate(date) {
+		if IsImplausibleMetricTime(date) {
 			log.Printf("[QUALITY] %s skipped 1 write dated %q before %s", writer, date, EarliestPlausibleHealthDate)
 			return true
 		}

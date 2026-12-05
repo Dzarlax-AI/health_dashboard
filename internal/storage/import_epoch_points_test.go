@@ -16,8 +16,12 @@ func TestImportAddPointsSkipsPointsBeforeCutoff(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("stage points: %v", err)
 	}
-	if _, err := session.Commit(); err != nil {
+	counters, err := session.Commit()
+	if err != nil {
 		t.Fatalf("commit import: %v", err)
+	}
+	if counters.ParsedPoints != 2 || counters.InsertedPoints != 1 || counters.SkippedPoints != 1 {
+		t.Fatalf("counters parsed=%d inserted=%d skipped=%d, want 2/1/1", counters.ParsedPoints, counters.InsertedPoints, counters.SkippedPoints)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
