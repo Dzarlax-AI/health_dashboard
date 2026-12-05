@@ -236,6 +236,23 @@ func TestAbsorptionSkippedWhenZoneChangedOrUnreadable(t *testing.T) {
 	}
 }
 
+// The shared fixture DB must not carry foreground-applied generations from one
+// test into the next: the tables are truncated, the in-memory map is not.
+func TestFixtureResetClearsAppliedGenerations(t *testing.T) {
+	db, cleanup := testDB(t)
+	db.cacheMu.Lock()
+	db.cacheAppliedGenerations = map[string]uint64{"2024-01-20": 9}
+	db.cacheMu.Unlock()
+	cleanup()
+	db, cleanup = testDB(t)
+	defer cleanup()
+	db.cacheMu.Lock()
+	defer db.cacheMu.Unlock()
+	if n := len(db.cacheAppliedGenerations); n != 0 {
+		t.Fatalf("applied generations survived the fixture reset: %v", db.cacheAppliedGenerations)
+	}
+}
+
 // A run that ends before the tenant-local today does not cover the repair window
 // of any correction (date-17 through today): nothing is absorbed and every
 // applied date stays durable for its downstream repair.
