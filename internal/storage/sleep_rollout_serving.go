@@ -20,12 +20,18 @@ type rolloutBriefingSleep struct {
 }
 
 func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.BriefingResponse, bool, error) {
+	response, handled, _, err := s.sleepRolloutBriefingTraced(lang, legacyOnly)
+	return response, handled, err
+}
+
+// sleepRolloutBriefingTraced also returns the trace of the snapshot that answered.
+func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var response *health.BriefingResponse
 	// Treat a rolled-back publication as a legacy current calculation. A
 	// historical five-minute observation from the pilot is still preserved.
-	handled, err := s.withSleepRolloutPublication(ctx, func(unit *DB, publication SleepRolloutPublication) error {
+	handled, trace, err := s.readSleepRolloutSnapshotTraced(ctx, false, func(unit *DB, publication SleepRolloutPublication) error {
 		active := publication.goProjection != nil || (publication.Active && !legacyOnly)
 		date, err := unit.latestSleepRolloutDate(ctx, active, publication.goProjection)
 		if err != nil {
@@ -54,6 +60,8 @@ func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.Briefin
 				return err
 			}
 		} else {
+			// A rolled-back or legacy-only date is answered by the legacy lane.
+			unit.markLegacySleepDate(date)
 			bank, err = unit.ComputeBankForDate(ctx, unit.reportTZLocation().String(), date)
 			if err != nil {
 				return err
@@ -67,7 +75,42 @@ func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.Briefin
 		// projection's origin does not describe this response.
 		response.ReadinessProvenance = ""
 	}
-	return response, handled, err
+	return response, handled, trace, err
+}
+
+// markReaderSleepWindow marks every date of the loaded window with the path of
+// its value: a block means the rollout owns the date (the projection, or the
+// served publication), no block means the ordinary legacy value is used.
+// The trace is a superset for windowed readers: it marks every date loaded into
+// the reader window, including dates a later calculation discards (for example
+// Energy's shorter projected-input window), so Path may say mixed when only
+// legacy values were used.
+func (s *DB) markReaderSleepWindow(date string, publication SleepRolloutPublication, blocks map[string]*LocalShadowSleep) {
+	if s.servingTrace == nil {
+		return
+	}
+	owned := ServingPathServed
+	if publication.goProjection != nil {
+		owned = ServingPathProjection
+	}
+	for i := 0; i <= rolloutReadinessBaselineDays; i++ {
+		day := subtractDays(date, i)
+		if blocks[day] != nil {
+			s.servingTrace.Mark(day, owned)
+		} else {
+			s.servingTrace.Mark(day, ServingPathLegacy)
+		}
+	}
+}
+
+// markLegacySleepDate marks a date answered by the legacy lane together with the
+// preceding day, whose sleep also feeds the score of that date.
+func (s *DB) markLegacySleepDate(date string) {
+	if s.servingTrace == nil {
+		return
+	}
+	s.servingTrace.Mark(date, ServingPathLegacy)
+	s.servingTrace.Mark(subtractDays(date, 1), ServingPathLegacy)
 }
 
 func (s *DB) latestSleepRolloutDate(ctx context.Context, active bool, projection *sleepGoProjection) (string, error) {
@@ -149,6 +192,11 @@ func (s *DB) servedSleepSummary(ctx context.Context, publication SleepRolloutPub
 		if total != nil {
 			night.Total = *total
 			out = append(out, night)
+			if publication.goProjection != nil {
+				s.servingTrace.Mark(night.Date, ServingPathProjection)
+			} else {
+				s.servingTrace.Mark(night.Date, ServingPathServed)
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -157,6 +205,7 @@ func (s *DB) servedSleepSummary(ctx context.Context, publication SleepRolloutPub
 	for _, night := range legacy {
 		if !published[night.Date] && (publication.goProjection != nil || night.Date < publication.From || night.Date > publication.Through) {
 			out = append(out, night)
+			s.servingTrace.Mark(night.Date, ServingPathLegacy)
 		}
 	}
 	slices.SortFunc(out, func(a, b SleepNight) int { return strings.Compare(a.Date, b.Date) })
@@ -181,6 +230,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 			legacyByDate[point.Date] = point
 			if point.Date >= start && point.Date < publication.From {
 				points = append(points, point)
+				s.markLegacySleepDate(point.Date)
 			}
 		}
 	}
@@ -193,6 +243,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 			subtractDays(date, rolloutReadinessBaselineDays) > projection.Through {
 			if point, ok := legacyByDate[date]; ok {
 				points = append(points, point)
+				s.markLegacySleepDate(date)
 			}
 			day = day.AddDate(0, 0, 1)
 			continue
@@ -207,6 +258,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 		if publication.goProjection != nil && len(blocks) == 0 {
 			if point, ok := legacyByDate[date]; ok {
 				points = append(points, point)
+				s.servingTrace.Mark(date, ServingPathLegacy)
 			}
 		} else {
 			readiness, err := s.readinessWithSleep(ctx, date, blocks, baseline)
