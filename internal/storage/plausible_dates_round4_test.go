@@ -36,7 +36,7 @@ func TestIsBeforeEarliestPlausibleHealthDateOnlyJudgesRealDates(t *testing.T) {
 	}
 }
 
-func TestStaleTargetWithOnlyEpochDataSettlesAndJournalStaysStable(t *testing.T) {
+func TestStaleTargetWithOnlyEpochDataSettlesAndSecondRunWritesNothing(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -71,8 +71,19 @@ func TestStaleTargetWithOnlyEpochDataSettlesAndJournalStaysStable(t *testing.T) 
 	if first.TargetIdentity != "" || first.Phase != "" || first.FromDate != "" || first.NextDate != "" || first.EndDate != "" {
 		t.Fatalf("stale target not settled: %#v", first)
 	}
+	rawRow := func() (string, string) {
+		var value, updated string
+		if err := db.pool.QueryRow(ctx, `SELECT value, updated_at FROM settings WHERE key = $1`, cacheMaintenanceSettingKey).Scan(&value, &updated); err != nil {
+			t.Fatal(err)
+		}
+		return value, updated
+	}
+	firstValue, firstUpdated := rawRow()
 	if err := db.RunCacheMaintenance(ctx, "UTC", finish); err != nil {
 		t.Fatalf("second run: %v", err)
+	}
+	if secondValue, secondUpdated := rawRow(); secondValue != firstValue || secondUpdated != firstUpdated {
+		t.Fatalf("second run wrote the journal row: updated_at %s -> %s", firstUpdated, secondUpdated)
 	}
 	second, err := db.LoadCacheMaintenance(ctx)
 	if err != nil {

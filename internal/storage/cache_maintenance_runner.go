@@ -74,8 +74,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			// An obsolete interrupted target has nothing left to walk. Drop it
 			// as an empty tenant would have none, keeping dirty work, so the
 			// next run is a plain no-op instead of repeating these checks.
-			if state, err = s.settleObsoleteMaintenanceTarget(ctx); err != nil {
-				return err
+			// With no target there is nothing to settle: skip the journal
+			// transaction so a repeated run writes nothing.
+			if state.TargetIdentity != "" {
+				if state, err = s.settleObsoleteMaintenanceTarget(ctx); err != nil {
+					return err
+				}
 			}
 			if len(state.Dirty) == 0 {
 				return nil

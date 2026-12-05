@@ -251,11 +251,23 @@ func (s *DB) withCacheMaintenanceTx(ctx context.Context, update func(pgx.Tx, *Ca
 		return CacheMaintenanceState{}, err
 	}
 	if update != nil {
+		before, err := encodeCacheMaintenanceState(state)
+		if err != nil {
+			return CacheMaintenanceState{}, err
+		}
 		if err := update(tx, &state); err != nil {
 			return CacheMaintenanceState{}, err
 		}
-		if err := saveCacheMaintenanceRow(ctx, tx, state); err != nil {
+		// An update that changed nothing writes nothing, so idle runs leave the
+		// journal row (and its updated_at) untouched.
+		after, err := encodeCacheMaintenanceState(state)
+		if err != nil {
 			return CacheMaintenanceState{}, err
+		}
+		if after != before {
+			if err := saveCacheMaintenanceRow(ctx, tx, state); err != nil {
+				return CacheMaintenanceState{}, err
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

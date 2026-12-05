@@ -197,6 +197,28 @@ unknown metrics and compares live, legacy-force and legacy-incremental
 snapshots against the recorded implementation. Ordinary DB integration tests
 remain opt-in; a skipped integration test is not a successful DB check.
 
+## Earliest plausible date
+
+`storage.EarliestPlausibleHealthDate` is `2000-01-01`. A client epoch-zero
+timestamp (1970-01-01) once made the maintenance range walk about 16,700 empty
+dates per phase.
+
+- Every raw writer (point inserts, XML import, bulk insert, sleep coverage and
+  episodes) skips rows dated before the cutoff and logs `[QUALITY] ... skipped N
+  of M points dated before ...`. The batch is not failed. No DB CHECK
+  constraint exists.
+- `CacheMaintenanceDateRange`, the journal cursor, dirty entries, repair
+  windows and equivalent-instant resolution ignore pre-cutoff dates. A tenant
+  with only such rows has an empty range, and its repeated maintenance runs
+  write nothing.
+- Only well-formed dates are judged; a malformed date is left to the existing
+  validation.
+
+Accepted limitation: if a dedup or HRV deletion removes an already-published
+pre-cutoff row, the aggregate it fed is not marked dirty (`markAggregateDatesDirty`
+filters those dates). Production holds no such rows and the writers cannot create
+new ones, so this is not repaired.
+
 ## Startup recovery and historical corrections
 
 Startup uses the tenant-local `_cache_maintenance_v1` journal in `settings`.
