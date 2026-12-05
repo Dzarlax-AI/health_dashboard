@@ -15,26 +15,30 @@ import (
 
 // periodJSON is a complete period for wakeDate over the tenant-local
 // noon-to-noon window (UTC in these tests).
-func periodJSON(wake string) string {
+func periodJSON(wake string) string { return periodJSONGen(wake, "g1") }
+
+func periodJSONGen(wake, generation string) string {
 	d, err := time.Parse("2006-01-02", wake)
 	if err != nil {
 		panic(err)
 	}
 	end := d.Add(12 * time.Hour)
 	start := end.AddDate(0, 0, -1)
-	return fmt.Sprintf(`{"wake_date":%q,"source_epoch":"e1","capture_completeness":"complete","sync_generation":"g1","covered_interval_start":%q,"covered_interval_end":%q}`,
-		wake, start.Format(time.RFC3339), end.Format(time.RFC3339))
+	return fmt.Sprintf(`{"wake_date":%q,"source_epoch":"e1","capture_completeness":"complete","sync_generation":%q,"covered_interval_start":%q,"covered_interval_end":%q}`,
+		wake, generation, start.Format(time.RFC3339), end.Format(time.RFC3339))
 }
 
 // episodeJSON is a 6h episode ending 05:00 on its wake date.
-func episodeJSON(wake string) string {
+func episodeJSON(wake string) string { return episodeJSONGen(wake, "g1") }
+
+func episodeJSONGen(wake, generation string) string {
 	d, err := time.Parse("2006-01-02", wake)
 	if err != nil {
 		panic(err)
 	}
 	end := d.Add(5 * time.Hour)
-	return fmt.Sprintf(`{"wake_date":%q,"source":"Watch","source_epoch":"e1","sync_generation":"g1","start":%q,"end":%q}`,
-		wake, end.Add(-6*time.Hour).Format(time.RFC3339), end.Format(time.RFC3339))
+	return fmt.Sprintf(`{"wake_date":%q,"source":"Watch","source_epoch":"e1","sync_generation":%q,"start":%q,"end":%q}`,
+		wake, generation, end.Add(-6*time.Hour).Format(time.RFC3339), end.Format(time.RFC3339))
 }
 
 func sleepUpload(periods, episodes []string) string {

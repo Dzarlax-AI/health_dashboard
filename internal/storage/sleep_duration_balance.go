@@ -596,9 +596,6 @@ func sleepDurationBalanceInputHash(loc *time.Location, goals []health.SleepGoal,
 // fourteen-day window after one period or goal correction. It deliberately
 // stops at throughDate supplied by the caller; no fabricated future state.
 func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, throughDate string, now time.Time) error {
-	if fromDate < EarliestPlausibleHealthDate {
-		fromDate = EarliestPlausibleHealthDate // never walk decades of empty days
-	}
 	loc := s.reportTZLocation()
 	start, err := time.ParseInLocation("2006-01-02", fromDate, loc)
 	if err != nil {
@@ -607,6 +604,12 @@ func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, 
 	through, err := time.ParseInLocation("2006-01-02", throughDate, loc)
 	if err != nil {
 		return err
+	}
+	if IsBeforeEarliestPlausibleHealthDate(fromDate) {
+		// Never walk decades of empty days. Both bounds were validated first.
+		if start, err = time.ParseInLocation("2006-01-02", EarliestPlausibleHealthDate, loc); err != nil {
+			return err
+		}
 	}
 	for day := start; !day.After(through); day = day.AddDate(0, 0, 1) {
 		if _, err := s.ReconcileSleepDurationBalance(ctx, day.Format("2006-01-02"), now); err != nil {

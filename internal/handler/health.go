@@ -1081,10 +1081,15 @@ func dropImplausibleSleepCoverage(p *payload) {
 	}
 	p.Data.NightSleepCoverage = night
 	periods := p.Data.SleepPeriodCoverage[:0:0]
+	// An episode binds to a period by wake date, source epoch and sync
+	// generation (parseCompletedSleepEpisodes). The key mirrors all three.
+	bindingKey := func(wake, epoch, generation string) string {
+		return wake + "\x1f" + epoch + "\x1f" + generation
+	}
 	droppedPeriods := map[string]bool{}
 	for _, item := range p.Data.SleepPeriodCoverage {
 		if before(item.WakeDate) {
-			droppedPeriods[item.WakeDate] = true
+			droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] = true
 			log.Printf("[QUALITY] drop sleep period coverage (wake_date=%q): before %s", item.WakeDate, storage.EarliestPlausibleHealthDate)
 			continue
 		}
@@ -1093,11 +1098,12 @@ func dropImplausibleSleepCoverage(p *payload) {
 	p.Data.SleepPeriodCoverage = periods
 	episodes := p.Data.CompletedSleepEpisodes[:0:0]
 	for _, item := range p.Data.CompletedSleepEpisodes {
-		// An episode leaves only together with the epoch period it belongs to.
-		// A stray epoch episode stays so the existing "no matching coverage"
-		// validation rejects the sleep-period block; silently dropping it would
-		// turn a valid period into an empty one and erase its saved episodes.
-		if before(item.WakeDate) && droppedPeriods[item.WakeDate] {
+		// An episode leaves only together with the epoch period it provably
+		// belongs to: same wake date, source epoch and sync generation. Anything
+		// else stays so the existing validation rejects the sleep-period block;
+		// silently dropping it would turn a valid period into an empty one and
+		// erase its saved episodes.
+		if before(item.WakeDate) && droppedPeriods[bindingKey(item.WakeDate, item.SourceEpoch, item.CoverageGeneration)] {
 			continue
 		}
 		episodes = append(episodes, item)

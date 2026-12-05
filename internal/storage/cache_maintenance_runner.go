@@ -235,11 +235,20 @@ func (s *DB) narrowClampedMaintenanceRange(ctx context.Context, state CacheMaint
 	if err != nil {
 		return state, err
 	}
-	if empty || first <= state.FromDate || first > state.EndDate {
+	if !empty && first <= state.FromDate {
 		return state, nil
 	}
 	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
-		if st.TargetIdentity == "" || st.FromDate != EarliestPlausibleHealthDate || first > st.EndDate {
+		if st.TargetIdentity == "" || st.FromDate != EarliestPlausibleHealthDate {
+			return nil
+		}
+		if empty || first > st.EndDate {
+			// No plausible source date lies inside the journal's range, so there
+			// is nothing for the historical phases to walk. Complete the cursor
+			// the way an empty range does and keep every dirty obligation: the
+			// finish step still drains them before the identity is published.
+			st.Phase = CacheMaintenancePhaseComplete
+			st.NextDate = ""
 			return nil
 		}
 		st.FromDate = first
