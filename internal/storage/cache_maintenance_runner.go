@@ -124,7 +124,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			}
 			if current.Phase == CacheMaintenancePhaseAggregates && previous.Phase == CacheMaintenancePhaseAggregates && state.Phase != CacheMaintenancePhaseAggregates {
 				// Every aggregate unit is done and the gate is still held.
-				if _, err := s.absorbAppliedDirty(ctx, state.FromDate, state.EndDate); err != nil {
+				if _, err := s.absorbAppliedDirty(ctx, state.FromDate, state.EndDate, maintenanceToday(s)); err != nil {
 					return fmt.Errorf("absorb applied dirty dates: %w", err)
 				}
 			}
@@ -180,23 +180,39 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	})
 }
 
-// absorbAppliedDirty clears the durable dirty entries inside [from, to] that a
-// foreground refresh of this process already applied at exactly that generation.
-// It runs when the aggregate phase has finished, so every later phase of the
-// running recompute reads those dates' current aggregates; their baseline,
-// sustained and readiness were written by the same foreground refresh and the
-// remaining phases rewrite the rest. The caller holds cacheMu (which protects
-// cacheAppliedGenerations); the comparison is made under the journal row lock,
-// so a mutation committed after the foreground refresh carries a newer
-// generation and stays dirty. Entries with a pending HRV repair, entries
-// outside the range and entries this process never applied (an older run, a
-// restart) are kept and still reach the dependent stages.
-func (s *DB) absorbAppliedDirty(ctx context.Context, from, to string) (int, error) {
+// maintenanceRepairLeadDays is how far before a corrected date its causal
+// repair window starts (RepairHistoricalDependencies: date minus 17 days through
+// the tenant-local today).
+const maintenanceRepairLeadDays = 17
+
+// maintenanceToday is the tenant-local date the absorption rule judges the run
+// against. Tests replace it.
+var maintenanceToday = func(s *DB) string { return s.Today() }
+
+// absorbAppliedDirty clears the durable dirty entries that a foreground refresh
+// of this process already applied at exactly that generation and whose whole
+// repair window this run recomputes: date-17 >= from and to >= today. A
+// correction repairs date-17 through today, and the run stops at a fixed end
+// date, so a run that ends before today (or starts after date-17) would leave
+// the rest of the window unrepaired once the entry is gone; those entries stay
+// durable and reach the dependent stages. It runs when the aggregate phase has
+// finished, so every later phase of the running recompute reads the absorbed
+// dates' current aggregates; their baseline, sustained and readiness were
+// written by the same foreground refresh. The caller holds cacheMu (which
+// protects cacheAppliedGenerations); the comparison is made under the journal
+// row lock, so a mutation committed after the foreground refresh carries a newer
+// generation and stays dirty. Entries with a pending HRV repair and entries this
+// process never applied (an older run, a restart) are kept as well.
+func (s *DB) absorbAppliedDirty(ctx context.Context, from, to, today string) (int, error) {
+	if to < today {
+		return 0, nil // the run does not reach today: no window is fully covered
+	}
 	absorbed := 0
 	_, err := s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState) error {
 		var candidates []string
 		for date, generation := range state.Dirty {
-			if date >= from && date <= to && generation != 0 && s.cacheAppliedGenerations[date] == generation {
+			if date >= from && date <= to && subtractDays(date, maintenanceRepairLeadDays) >= from &&
+				generation != 0 && s.cacheAppliedGenerations[date] == generation {
 				candidates = append(candidates, date)
 			}
 		}
@@ -259,6 +275,27 @@ func (s *DB) undeliveredDirtyDates(dirty map[string]uint64) []string {
 	}
 	sort.Strings(dates)
 	return dates
+}
+
+// noteDirtyClaimed records generations that a coordinator pass has captured and
+// is deriving: they are handed over for the purposes of undeliveredDirtyDates,
+// so a maintenance finish does not pend them a second time. A failed pass keeps
+// its batch for retry, and a completed one clears the durable entry, which
+// prunes the ledger.
+func (s *DB) noteDirtyClaimed(captured map[string]uint64) {
+	if len(captured) == 0 {
+		return
+	}
+	s.maintenanceSubmittedMu.Lock()
+	defer s.maintenanceSubmittedMu.Unlock()
+	if s.maintenanceSubmitted == nil {
+		s.maintenanceSubmitted = make(map[string]uint64)
+	}
+	for date, generation := range captured {
+		if generation > s.maintenanceSubmitted[date] {
+			s.maintenanceSubmitted[date] = generation
+		}
+	}
 }
 
 func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string) error {
