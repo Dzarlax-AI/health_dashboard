@@ -66,7 +66,7 @@ path	method	access	kind	openapi	path_clients
 /api/sleep/comparison	GET	profile	api	yes	react,ios
 /api/sleep/goal	GET	profile	api	yes	react
 /api/sleep/goal	PUT	profile	api	yes	react
-/api/sleep/nights	GET	profile	api	yes	
+/api/sleep/nights	GET	profile	api	yes	ios
 /api/telegram/webhook/	POST	telegram-webhook	protocol	-	
 /api/today-insights	GET	profile	api	yes	react,ios
 /api/webhook-status	GET	profile	api	yes	react,go-web
