@@ -958,6 +958,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 		return nil, err
 	}
 	resp.ReadinessProvenance = briefingReadinessProvenance(projectionSource, projection, resp)
+	s.attachReadinessExplanation(ctx, resp, data, projectionSource)
 
 	return resp, nil
 }
@@ -1196,13 +1197,7 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 		allDates = allDates[len(allDates)-outputDays:]
 	}
 
-	inputs := make([]readinessScoreInput, 0, len(allDates))
-	for _, d := range allDates {
-		inputs = append(inputs, readinessScoreInput{Date: d,
-			HRV:   calendarAlignedValues(hrvMap, d, window),
-			RHR:   calendarAlignedValues(rhrMap, d, window),
-			Sleep: calendarAlignedValues(sleepMap, d, window)})
-	}
+	inputs := readinessHistoryInputs(allDates, hrvMap, rhrMap, sleepMap)
 	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
 	if err != nil {
 		return nil, "", err
@@ -1212,6 +1207,21 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore})
 	}
 	return out, source, nil
+}
+
+// readinessHistoryInputs assembles the history-reader input of every date from
+// the per-day source maps. It is the single assembly shared by the readiness
+// history chart and the readiness explanation comparisons.
+func readinessHistoryInputs(dates []string, hrvMap, rhrMap, sleepMap map[string]float64) []readinessScoreInput {
+	window := readinessHistoryWindowDays
+	inputs := make([]readinessScoreInput, 0, len(dates))
+	for _, d := range dates {
+		inputs = append(inputs, readinessScoreInput{Date: d,
+			HRV:   calendarAlignedValues(hrvMap, d, window),
+			RHR:   calendarAlignedValues(rhrMap, d, window),
+			Sleep: calendarAlignedValues(sleepMap, d, window)})
+	}
+	return inputs
 }
 
 // calendarAlignedValues never promotes an older observation into the anchor
