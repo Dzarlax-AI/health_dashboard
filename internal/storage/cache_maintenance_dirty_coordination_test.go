@@ -27,17 +27,38 @@ func runDirtyAbsorption(t *testing.T, today string, applied, remarked, pending, 
 	return runDirtyAbsorptionFailing(t, today, false, applied, remarked, pending, outside)
 }
 
+// localNoon is an instant at noon UTC of the date, which is the same calendar
+// date in Europe/Belgrade.
+func localNoon(date string) time.Time {
+	d, err := time.Parse(isoDate, date)
+	if err != nil {
+		panic(err)
+	}
+	return d.Add(12 * time.Hour)
+}
+
 // runDirtyAbsorptionFailing optionally makes the first absorption fail with a
 // transient error; the run is then repeated, as the startup requeue does.
 func runDirtyAbsorptionFailing(t *testing.T, today string, failFirstAbsorb bool, applied, remarked, pending, outside []string) map[string]int {
 	t.Helper()
-	const from, to = "2024-01-01", "2024-01-31"
+	var now time.Time
+	if today != "" {
+		now = localNoon(today)
+	}
+	return runDirtyAbsorptionAt(t, now, "2024-01-31", failFirstAbsorb, applied, remarked, pending, outside)
+}
+
+// runDirtyAbsorptionAt runs the recompute over 2024-01-01..to with the runner's
+// clock fixed at now (zero: the real clock).
+func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsorb bool, applied, remarked, pending, outside []string) map[string]int {
+	t.Helper()
+	const from = "2024-01-01"
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedPhaseChunkFixture(t, db, from, to)
-	if today != "" {
-		maintenanceToday = func(*DB) string { return today }
-		t.Cleanup(func() { maintenanceToday = func(s *DB) string { return s.Today() } })
+	if !now.IsZero() {
+		maintenanceNow = func() time.Time { return now }
+		t.Cleanup(func() { maintenanceNow = time.Now })
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -161,6 +182,27 @@ func TestAbsorptionFailureIsRetriedWithThePhaseTransition(t *testing.T) {
 	seen := runDirtyAbsorptionFailing(t, "2024-01-31", true, append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
 	if want := wantOnce(earlyWindow, remarked, pending, outside); !reflect.DeepEqual(seen, want) {
 		t.Fatalf("durable dirty dates at finish = %v, want the clean-run set %v", seen, want)
+	}
+}
+
+// The tenant-local date comes from the runner's location. At 00:30 in Belgrade
+// UTC is still the previous day: a run that ends on the UTC date does not reach
+// the local today, so nothing may be absorbed.
+func TestAbsorptionJudgesTodayInTheRunnersLocation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
+	}
+	now := time.Date(2024, 1, 30, 23, 30, 0, 0, time.UTC) // 2024-01-31 00:30 in Europe/Belgrade
+	applied := []string{"2024-01-20", "2024-01-21"}
+	pending := []string{"2024-01-22"}
+	seen := runDirtyAbsorptionAt(t, now, "2024-01-30", false, applied, nil, pending, nil)
+	if want := wantOnce(applied, pending); !reflect.DeepEqual(seen, want) {
+		t.Fatalf("durable dirty dates at finish = %v, want %v: the run ends on the UTC date, before the local today", seen, want)
+	}
+	// Control: when the run reaches the local date the same entries are absorbed.
+	seen = runDirtyAbsorptionAt(t, now, "2024-01-31", false, applied, nil, pending, nil)
+	if want := wantOnce(pending); !reflect.DeepEqual(seen, want) {
+		t.Fatalf("control run: durable dirty dates at finish = %v, want %v", seen, want)
 	}
 }
 

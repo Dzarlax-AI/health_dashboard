@@ -117,7 +117,9 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
-			today := maintenanceToday(s)
+			// The tenant-local date comes from the runner's already validated
+			// location, not from another settings read that could fall back to UTC.
+			today := maintenanceNow().In(loc).Format(isoDate)
 			state, err = s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState) error {
 				wasAggregates := st.Phase == CacheMaintenancePhaseAggregates
 				if err := advanceCacheMaintenanceState(st, next); err != nil {
@@ -189,9 +191,9 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 // the tenant-local today).
 const maintenanceRepairLeadDays = 17
 
-// maintenanceToday is the tenant-local date the absorption rule judges the run
-// against. Tests replace it.
-var maintenanceToday = func(s *DB) string { return s.Today() }
+// maintenanceNow is the clock the absorption rule judges the run against, read
+// in the runner's tenant location. Tests replace it.
+var maintenanceNow = time.Now
 
 // maintenanceAbsorbHook lets a test fail the absorption step.
 var maintenanceAbsorbHook func() error
