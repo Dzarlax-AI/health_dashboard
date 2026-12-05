@@ -263,18 +263,15 @@ func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
 	}
 	maintenance := NewFromPool(db.pool.(*pgxpool.Pool))
 	sawRestoredDate := false
-	if err = maintenance.RunCacheMaintenance(ctx, "UTC", func(dates []string) error {
-		if len(dates) == 0 {
-			return nil
-		}
-		for _, dirtyDate := range dates {
-			if dirtyDate == date {
-				sawRestoredDate = true
-			}
-		}
-		captured, err := maintenance.CaptureCacheDirty(ctx, dates)
+	if err = maintenance.RunCacheMaintenance(ctx, "UTC", func([]string) error {
+		// The finish callback only wakes the stages; like the coordinator, read the
+		// durable dirty journal itself.
+		captured, err := maintenance.CaptureCacheDirty(ctx, nil)
 		if err != nil {
 			return err
+		}
+		if _, ok := captured[date]; ok {
+			sawRestoredDate = true
 		}
 		return maintenance.CompleteCacheDirty(ctx, captured)
 	}); err != nil {

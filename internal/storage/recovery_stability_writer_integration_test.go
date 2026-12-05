@@ -289,6 +289,16 @@ func resetFullTestDB(t *testing.T, db *DB) {
 		t.Fatalf("reset full test DB: %v", err)
 	}
 	db.EnsureReadinessRedesignTables()
+	clearAppliedGenerations(db)
+}
+
+// clearAppliedGenerations drops the in-memory foreground-applied generations on
+// the shared *DB. The tables are truncated between tests but this map is not,
+// so a stale entry could make a later test skip an aggregate rebuild.
+func clearAppliedGenerations(db *DB) {
+	db.cacheMu.Lock()
+	defer db.cacheMu.Unlock()
+	db.cacheAppliedGenerations = nil
 }
 
 func resetEnergyTestDB(t *testing.T, db *DB) {
@@ -299,6 +309,7 @@ func resetEnergyTestDB(t *testing.T, db *DB) {
 	if _, err := db.pool.Exec(ctx, `TRUNCATE energy_snapshots, settings RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("reset energy test DB: %v", err)
 	}
+	clearAppliedGenerations(db)
 }
 
 func resetReadinessTestDB(t *testing.T, db *DB) {
@@ -309,6 +320,7 @@ func resetReadinessTestDB(t *testing.T, db *DB) {
 		t.Fatalf("reset readiness test DB: %v", err)
 	}
 	db.EnsureReadinessRedesignTables()
+	clearAppliedGenerations(db)
 }
 
 // seedSleepRow inserts (or upserts) a daily_scores row with the given

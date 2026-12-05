@@ -2,10 +2,13 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"health-receiver/internal/health"
 )
@@ -32,10 +35,26 @@ func (s *DB) RefreshChangedCache(ctx context.Context, dates []string) error {
 	return s.RecomputeReadinessSince(sorted[0])
 }
 
+// MaintenanceOption adjusts one RunCacheMaintenance call.
+type MaintenanceOption func(*maintenanceOptions)
+
+type maintenanceOptions struct{ noAbsorb bool }
+
+// WithoutAbsorption keeps every dirty entry durable at the phase transition.
+// Use it when the tenant timezone is unset: the runner's location is then only
+// a UTC stand-in, while the repair stages judge dates in the process location.
+func WithoutAbsorption() MaintenanceOption {
+	return func(o *maintenanceOptions) { o.noAbsorb = true }
+}
+
 // RunCacheMaintenance resumes startup recovery without holding the cache lock
 // across the historical range. The caller runs one installation-wide worker.
 // finish must synchronously refresh Today and drain durable dirty generations.
-func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error) error {
+func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error, opts ...MaintenanceOption) error {
+	var options maintenanceOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
 	if err := s.reconcileHRVRepairDirty(ctx); err != nil {
 		return fmt.Errorf("restore HRV repair obligations: %w", err)
 	}
@@ -66,6 +85,11 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
 		return err
+	}
+	// The stored zone as the run started, to notice a change before absorption.
+	startZone, err := s.GetSettingStrict("timezone")
+	if err != nil {
+		return fmt.Errorf("read timezone setting: %w", err)
 	}
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 	for state.NextDate != "" {
@@ -115,7 +139,35 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
-			state, err = s.AdvanceCacheMaintenance(ctx, next)
+			// The tenant-local date comes from the runner's already validated
+			// location, not from another settings read that could fall back to UTC.
+			today := maintenanceNow().In(loc).Format(isoDate)
+			state, err = s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState) error {
+				wasAggregates := st.Phase == CacheMaintenancePhaseAggregates
+				if err := advanceCacheMaintenanceState(st, next); err != nil {
+					return err
+				}
+				if wasAggregates && st.Phase != CacheMaintenancePhaseAggregates {
+					// Every aggregate unit is done and the gate is still held.
+					// Absorption and the phase transition commit together: a failed
+					// absorption leaves the cursor in the aggregate phase and the
+					// retry repeats both.
+					if options.noAbsorb {
+						log.Printf("cache maintenance: dirty-date absorption disabled (tenant timezone unset)")
+						return nil
+					}
+					if !s.absorptionZoneUnchanged(ctx, tx, startZone, loc) {
+						// Fail safe: every entry stays durable, the transition still
+						// commits. That only costs extra work, never a lost update.
+						log.Printf("cache maintenance: dirty-date absorption skipped (tenant timezone changed or unreadable during the run)")
+						return nil
+					}
+					if _, err := s.absorbAppliedDirtyTx(ctx, tx, st, today); err != nil {
+						return fmt.Errorf("absorb applied dirty dates: %w", err)
+					}
+				}
+				return nil
+			})
 			return err
 		}()
 		if err != nil {
@@ -130,15 +182,13 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		if finish == nil {
 			return fmt.Errorf("cache maintenance needs a dependent-stage callback")
 		}
-		dates := make([]string, 0, len(state.Dirty))
-		for date := range state.Dirty {
-			dates = append(dates, date)
-		}
-		sort.Strings(dates)
-		if err := finish(dates); err != nil {
-			return err
-		}
 	}
+	// finish only wakes the dependent stages; it is never given dates. The
+	// coordinator captures the durable journal itself (every dirty date with its
+	// generation, atomically) and completes exactly what it captured, so the
+	// journal is the single source of truth: a requeue after a wait timeout, an
+	// ingest pass already deriving a generation, or a date dirtied again can never
+	// be pended twice or lost by a stale snapshot taken here.
 	if finish != nil {
 		if err := finish(nil); err != nil {
 			return err
@@ -166,6 +216,120 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		}
 		return nil
 	})
+}
+
+// maintenanceRepairLeadDays is how far before a corrected date its causal
+// repair window starts (RepairHistoricalDependencies: date minus 17 days through
+// the tenant-local today).
+const maintenanceRepairLeadDays = 17
+
+// maintenanceNow is the clock the absorption rule judges the run against, read
+// in the runner's tenant location. Tests replace it.
+var maintenanceNow = time.Now
+
+// maintenanceZoneRead reads the stored timezone inside the transition's journal
+// transaction, behind a savepoint so a failed read cannot abort the transition.
+// Tests replace it.
+var maintenanceZoneRead = func(ctx context.Context, tx pgx.Tx) (string, error) {
+	save, err := tx.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	var value *string
+	err = save.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'timezone'`).Scan(&value)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		_ = save.Rollback(ctx)
+		return "", err
+	}
+	if cerr := save.Commit(ctx); cerr != nil {
+		return "", cerr
+	}
+	if value == nil {
+		return "", nil
+	}
+	return *value, nil
+}
+
+// absorptionZoneUnchanged reports whether absorption may use the runner's
+// location: the stored zone must be readable, unchanged since the run started,
+// and, when set, the runner's own zone. Absence is the caller's default-then-UTC
+// fallback and is only trusted if it was absent at the start as well.
+func (s *DB) absorptionZoneUnchanged(ctx context.Context, tx pgx.Tx, startZone string, loc *time.Location) bool {
+	current, err := maintenanceZoneRead(ctx, tx)
+	if err != nil {
+		return false
+	}
+	if current != startZone {
+		return false
+	}
+	return current == "" || current == loc.String()
+}
+
+// maintenanceAbsorbHook lets a test fail the absorption step.
+var maintenanceAbsorbHook func() error
+
+// absorbAppliedDirtyTx clears the durable dirty entries that a foreground refresh
+// of this process already applied at exactly that generation and whose whole
+// repair window this run recomputes: date-17 >= from and to >= today. A
+// correction repairs date-17 through today, and the run stops at a fixed end
+// date, so a run that ends before today (or starts after date-17) would leave
+// the rest of the window unrepaired once the entry is gone; those entries stay
+// durable and reach the dependent stages. It runs when the aggregate phase has
+// finished, so every later phase of the running recompute reads the absorbed
+// dates' current aggregates; their baseline, sustained and readiness were
+// written by the same foreground refresh. The caller holds cacheMu (which
+// protects cacheAppliedGenerations); the comparison is made under the journal
+// row lock, so a mutation committed after the foreground refresh carries a newer
+// generation and stays dirty. Entries with a pending HRV repair and entries this
+// process never applied (an older run, a restart) are kept as well.
+func (s *DB) absorbAppliedDirtyTx(ctx context.Context, tx pgx.Tx, state *CacheMaintenanceState, today string) (int, error) {
+	if maintenanceAbsorbHook != nil {
+		if err := maintenanceAbsorbHook(); err != nil {
+			return 0, err
+		}
+	}
+	from, to := state.FromDate, state.EndDate
+	if to < today {
+		return 0, nil // the run does not reach today: no window is fully covered
+	}
+	var candidates []string
+	for date, generation := range state.Dirty {
+		if date >= from && date <= to && subtractDays(date, maintenanceRepairLeadDays) >= from &&
+			generation != 0 && s.cacheAppliedGenerations[date] == generation {
+			candidates = append(candidates, date)
+		}
+	}
+	if len(candidates) == 0 {
+		return 0, nil
+	}
+	sort.Strings(candidates)
+	rows, err := tx.Query(ctx, `SELECT SUBSTRING(key, $2::integer) FROM settings WHERE key = ANY(SELECT $1 || day FROM unnest($3::text[]) AS dates(day))`,
+		hrvRepairKeyPrefix, len(hrvRepairKeyPrefix)+1, candidates)
+	if err != nil {
+		return 0, err
+	}
+	repairPending := map[string]bool{}
+	for rows.Next() {
+		var date string
+		if err := rows.Scan(&date); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		repairPending[date] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return 0, err
+	}
+	absorbed := 0
+	for _, date := range candidates {
+		if !repairPending[date] {
+			delete(state.Dirty, date)
+			absorbed++
+		}
+	}
+	return absorbed, nil
 }
 
 func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string) error {

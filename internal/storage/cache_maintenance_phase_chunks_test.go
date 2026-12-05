@@ -253,8 +253,20 @@ func TestMaintenancePhaseChunksMatchPerDate(t *testing.T) {
 		})
 	}
 	t.Run("production spans (32, sustained 128)", func(t *testing.T) {
+		baselineBefore, sustainedBefore, chronicBefore := baselineRangeFallbacks.Load(), sustainedRangeFallbacks.Load(), chronicRangeFallbacks.Load()
 		got := arm(phaseConfig{chunk: 32, sustained: 128, derivedRange: true, chronicBatched: true})
 		comparePhaseOutputs(t, "production spans", want, got)
+		// A silent fallback to the per-date writers would make the comparison
+		// vacuous: the range writers must have done the work themselves.
+		if n := baselineRangeFallbacks.Load() - baselineBefore; n != 0 {
+			t.Errorf("baseline range writer fell back to the per-date path %d times", n)
+		}
+		if n := sustainedRangeFallbacks.Load() - sustainedBefore; n != 0 {
+			t.Errorf("sustained range writer fell back to the per-date path %d times", n)
+		}
+		if n := chronicRangeFallbacks.Load() - chronicBefore; n != 0 {
+			t.Errorf("chronic range writer fell back to the per-date path %d times", n)
+		}
 	})
 }
 
