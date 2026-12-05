@@ -194,7 +194,7 @@ func (s *ImportSession) AddPoints(points []MetricPoint) error {
 		if len(localDate) > 10 {
 			localDate = localDate[:10]
 		}
-		if localDate == "" {
+		if localDate == "" || IsBeforeEarliestPlausibleHealthDate(p.Date) {
 			continue
 		}
 		s.hasStepPoints = s.hasStepPoints || p.MetricName == "step_count"

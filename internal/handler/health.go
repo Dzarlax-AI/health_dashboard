@@ -878,6 +878,7 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 			points = append(points, filterImplausibleDates(filterImpossible(extractPoints(m.Name, m.Units, raw)))...)
 		}
 	}
+	dropImplausibleSleepCoverage(&p)
 	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
 	validCoverage := make([]storage.NightSleepCoverageCommitment, 0, len(coverage))
 	for _, commitment := range coverage {
@@ -1062,6 +1063,40 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 		}
 	}
 	return out
+}
+
+// dropImplausibleSleepCoverage applies the same date cutoff to the sleep
+// coverage commitments and completed episodes of one upload. Coverage with a
+// wake date before storage.EarliestPlausibleHealthDate would otherwise make
+// balance reconciliation walk every day since then. Valid entries are kept.
+func dropImplausibleSleepCoverage(p *payload) {
+	before := storage.IsBeforeEarliestPlausibleHealthDate
+	night := p.Data.NightSleepCoverage[:0:0]
+	for _, item := range p.Data.NightSleepCoverage {
+		if before(item.WakeDate) || before(item.MetricDate) {
+			log.Printf("[QUALITY] drop night sleep coverage (wake_date=%q metric_date=%q): before %s", item.WakeDate, item.MetricDate, storage.EarliestPlausibleHealthDate)
+			continue
+		}
+		night = append(night, item)
+	}
+	p.Data.NightSleepCoverage = night
+	periods := p.Data.SleepPeriodCoverage[:0:0]
+	for _, item := range p.Data.SleepPeriodCoverage {
+		if before(item.WakeDate) {
+			log.Printf("[QUALITY] drop sleep period coverage (wake_date=%q): before %s", item.WakeDate, storage.EarliestPlausibleHealthDate)
+			continue
+		}
+		periods = append(periods, item)
+	}
+	p.Data.SleepPeriodCoverage = periods
+	episodes := p.Data.CompletedSleepEpisodes[:0:0]
+	for _, item := range p.Data.CompletedSleepEpisodes {
+		if before(item.WakeDate) {
+			continue
+		}
+		episodes = append(episodes, item)
+	}
+	p.Data.CompletedSleepEpisodes = episodes
 }
 
 // filterImplausibleDates drops points dated before
