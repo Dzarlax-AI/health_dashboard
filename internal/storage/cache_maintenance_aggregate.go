@@ -44,10 +44,12 @@ func (s *DB) CacheMaintenanceDateRange(ctx context.Context) (from, to string, em
 		SELECT MIN(day), MAX(day)
 		FROM (
 			SELECT SUBSTRING(date, 1, 10) AS day FROM metric_points
-			WHERE SUBSTRING(date, 1, 10) >= $1
 			UNION ALL
-			SELECT date AS day FROM daily_scores WHERE date >= $1
-		) dates`, EarliestPlausibleHealthDate).Scan(&first, &last)
+			SELECT date AS day FROM daily_scores
+		) dates
+		-- Only well-formed pre-cutoff dates are ignored; a malformed bound
+		-- still reaches BeginCacheMaintenance validation as on main.
+		WHERE NOT (day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND day < $1)`, EarliestPlausibleHealthDate).Scan(&first, &last)
 	if err != nil {
 		return "", "", false, fmt.Errorf("read cache maintenance date range: %w", err)
 	}

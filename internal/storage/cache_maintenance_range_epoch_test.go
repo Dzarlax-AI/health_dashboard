@@ -54,4 +54,15 @@ func TestCacheMaintenanceDateRangeIgnoresEpochDates(t *testing.T) {
 	if from != "2015-06-01" || to != "2026-01-15" {
 		t.Fatalf("range %s..%s, want 2015-06-01..2026-01-15", from, to)
 	}
+
+	// A malformed stored date is not judged by the cutoff: it still bounds
+	// the range, so BeginCacheMaintenance rejects it exactly as on main.
+	insert("1bad")
+	from, _, empty, err = db.CacheMaintenanceDateRange(ctx)
+	if err != nil || empty || from != "1bad" {
+		t.Fatalf("malformed row: from=%q empty=%v err=%v, want from=1bad", from, empty, err)
+	}
+	if _, err := db.BeginCacheMaintenance(ctx, from, "2026-01-15"); err == nil {
+		t.Fatal("BeginCacheMaintenance accepted a malformed range start")
+	}
 }
