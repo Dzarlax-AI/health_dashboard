@@ -32,7 +32,7 @@ path	method	access	kind	openapi	path_clients
 /api/dashboard	GET	profile	api	yes	react,ios
 /api/derived-metrics	GET	profile	api	yes	react
 /api/energy-history	GET	profile	api	yes	react,ios,go-web
-/api/explanations/{key}	GET	profile	api	yes	react
+/api/explanations/{key}	GET	profile	api	yes	react,ios
 /api/health-briefing	GET	profile	api	yes	react,ios
 /api/import/status	GET	profile	api	yes	react,go-web
 /api/import/upload	POST	profile	api	yes	react,go-web
@@ -63,7 +63,7 @@ path	method	access	kind	openapi	path_clients
 /api/settings/energy-backfill/summary	GET	profile	api	yes	react,go-web
 /api/settings/test-notify	POST	profile	api	yes	react,go-web
 /api/sleep/balance	GET	profile	api	yes	react
-/api/sleep/comparison	GET	profile	api	yes	react
+/api/sleep/comparison	GET	profile	api	yes	react,ios
 /api/sleep/goal	GET	profile	api	yes	react
 /api/sleep/goal	PUT	profile	api	yes	react
 /api/sleep/nights	GET	profile	api	yes	
