@@ -113,7 +113,7 @@ func (s *DB) evaluateReadinessMisses(ctx context.Context, reader string, inputs 
 // rollback, or a savepoint/commit marker. Other lookup errors keep the historical
 // behaviour of the live readers (evaluate locally).
 func (s *DB) publicationLookupFatal(ctx context.Context, err error) bool {
-	return ctx.Err() != nil || propagateUnitError(ctx, err, s.inCacheUnit())
+	return ctx.Err() != nil || propagateUnitError(ctx, err, s.inMaintenanceUnit())
 }
 
 // publicationDecodeError marks a row of a publication that cannot be decoded
@@ -254,7 +254,7 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 	// spent context can never be read as malformed, at the batch lookup and at
 	// each single-date lookup alike.
 	propagate := func(err error) bool {
-		return propagateUnitError(ctx, err, s.inCacheUnit()) || !publicationMalformed(err)
+		return propagateUnitError(ctx, err, s.inMaintenanceUnit()) || !publicationMalformed(err)
 	}
 	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
 	if err == nil {

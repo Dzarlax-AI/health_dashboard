@@ -198,7 +198,7 @@ func (s *DB) energyConfigStrict(ctx context.Context) (EnergyConfig, error) {
 // maintenance unit (a tx-bound handle) a read error is returned so the runner
 // classifies it; elsewhere the historical default-on-error behaviour stays.
 func (s *DB) energyConfigFor(ctx context.Context) (EnergyConfig, error) {
-	if _, inUnit := s.pool.(*cacheTransaction); inUnit {
+	if s.inMaintenanceUnit() {
 		return s.energyConfigStrict(ctx)
 	}
 	return s.GetEnergyConfig(), nil

@@ -75,7 +75,7 @@ func (s *DB) evaluateDailyDecision(ctx context.Context, b *health.BriefingRespon
 		})
 		// Any other lookup error keeps the ordinary calculation; a marker, a
 		// confirmed rollback or a spent context reaches the caller first.
-		if propagateUnitError(ctx, lookupErr, s.inCacheUnit()) {
+		if propagateUnitError(ctx, lookupErr, s.inMaintenanceUnit()) {
 			return nil, lookupErr
 		}
 		if usePublished {

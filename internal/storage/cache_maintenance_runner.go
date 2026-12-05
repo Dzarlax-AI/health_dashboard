@@ -89,6 +89,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			defer cancel()
+			unitCtx = markMaintenanceUnit(unitCtx)
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
 				if current.Phase == "aggregates" {
 					if current.ForegroundDates[date] || s.cacheAppliedGenerations[date] != 0 {
@@ -213,6 +214,7 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 				return err
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
+			unitCtx = markMaintenanceUnit(unitCtx)
 			err = func() error {
 				defer s.cacheMu.Unlock()
 				return s.runCacheTransaction(unitCtx, func(unit *DB) error {

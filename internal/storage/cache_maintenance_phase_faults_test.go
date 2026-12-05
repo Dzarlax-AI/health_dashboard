@@ -1171,7 +1171,7 @@ func TestPublicationLookupErrorClassification(t *testing.T) {
 		}
 		// Inside a unit a confirmed rollback is fatal; on a pooled connection only
 		// a marker or a spent context is.
-		unit := &DB{pool: &cacheTransaction{}}
+		unit := &DB{pool: &cacheTransaction{ctx: markMaintenanceUnit(live)}}
 		if got := unit.publicationLookupFatal(live, tc.err); got != tc.fatal {
 			t.Errorf("%s: unit fatal = %v, want %v", tc.name, got, tc.fatal)
 		}

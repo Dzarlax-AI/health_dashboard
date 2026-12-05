@@ -31,7 +31,7 @@ type sourceEpochRunCache struct {
 // transaction, so a per-date retry could only surface as a later 25P02 and hide
 // a deadlock the runner would have stepped down on.
 func (s *DB) loadSourceEpochRunCache() (*sourceEpochRunCache, error) {
-	_, inUnit := s.pool.(*cacheTransaction)
+	inUnit := s.inMaintenanceUnit()
 	fallback := func(err error) (*sourceEpochRunCache, error) {
 		if inUnit {
 			return nil, fmt.Errorf("load source epoch catalogue: %w", err)

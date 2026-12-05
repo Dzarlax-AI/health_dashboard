@@ -61,7 +61,7 @@ func scriptedUnit(t *testing.T, db *DB, x *scriptedSavepointTx) *DB {
 	}
 	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 	x.Tx = tx
-	return &DB{pool: &cacheTransaction{Tx: x, ctx: context.Background()}}
+	return &DB{pool: &cacheTransaction{Tx: x, ctx: markMaintenanceUnit(context.Background())}}
 }
 
 func TestMaintenanceMustPropagate(t *testing.T) {

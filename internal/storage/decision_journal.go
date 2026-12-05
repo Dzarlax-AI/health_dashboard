@@ -79,7 +79,7 @@ func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, rea
 				}
 				// A confirmed rollback or a marker is not "capture unavailable":
 				// it goes to the runner before any fallback.
-				if strict || maintenanceMustPropagate(ctx, err) {
+				if strict || propagateUnitError(ctx, err, s.inMaintenanceUnit()) {
 					return result, err
 				}
 				return read(s, false)
@@ -158,7 +158,7 @@ func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, rea
 	// Inside a unit a confirmed rollback (40001/40P01) of the capture attempt must
 	// not turn into an uncaptured calculation that commits without its receipt:
 	// the runner retries the unit instead.
-	if unit != nil && err != nil && maintenanceMustPropagate(ctx, err) {
+	if unit != nil && err != nil && propagateUnitError(ctx, err, s.inMaintenanceUnit()) {
 		return result, err
 	}
 	if strict && err != nil {

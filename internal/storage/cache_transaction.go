@@ -124,7 +124,7 @@ func (u *unitSwallowed) get() error {
 // must propagate; everywhere else behaviour is unchanged.
 func (s *DB) noteSwallowedUnitError(err error) {
 	ct, ok := s.pool.(*cacheTransaction)
-	if !ok || ct.ctx == nil || err == nil || !maintenanceMustPropagate(ct.ctx, err) {
+	if !ok || ct.ctx == nil || err == nil || !s.inMaintenanceUnit() || !maintenanceMustPropagate(ct.ctx, err) {
 		return
 	}
 	if u, _ := ct.ctx.Value(unitSwallowedKey{}).(*unitSwallowed); u != nil {
@@ -160,9 +160,24 @@ func (s *DB) withAggregatePublication(ctx context.Context, write func(*DB) error
 	return s.runCacheTransaction(ctx, run)
 }
 
-// inCacheUnit reports whether s reads through a maintenance unit's transaction
-// (as opposed to a pooled connection).
-func (s *DB) inCacheUnit() bool {
-	_, ok := s.pool.(*cacheTransaction)
-	return ok
+type maintenanceOwnedKey struct{}
+
+// markMaintenanceUnit tags a context as belonging to a transaction owned by the
+// maintenance runner, which retries it smaller after a confirmed rollback. Only
+// the runner sets it: a *cacheTransaction by itself is also a live read-only
+// snapshot (sleep rollout history) or an ingest-side unit, and those keep the
+// historical fallbacks.
+func markMaintenanceUnit(ctx context.Context) context.Context {
+	return context.WithValue(ctx, maintenanceOwnedKey{}, true)
+}
+
+// inMaintenanceUnit reports whether s reads through a transaction owned by the
+// maintenance runner (explicit ownership, not the wrapper type).
+func (s *DB) inMaintenanceUnit() bool {
+	ct, ok := s.pool.(*cacheTransaction)
+	if !ok || ct.ctx == nil {
+		return false
+	}
+	owned, _ := ct.ctx.Value(maintenanceOwnedKey{}).(bool)
+	return owned
 }
