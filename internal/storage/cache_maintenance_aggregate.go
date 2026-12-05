@@ -10,19 +10,37 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// EarliestPlausibleHealthDate is the first day a health data point can
+// plausibly carry. Clients occasionally send an epoch-zero timestamp
+// (1970-01-01); such rows are junk and, if stored, stretch every full-history
+// walk by decades of empty dates. Ingestion drops earlier points and range
+// readers ignore earlier rows that were stored before this guard existed.
+const EarliestPlausibleHealthDate = "2000-01-01"
+
+// IsBeforeEarliestPlausibleHealthDate reports whether a stored-format date
+// (YYYY-MM-DD prefix) is earlier than EarliestPlausibleHealthDate. Values
+// without a leading date are not judged and report false.
+func IsBeforeEarliestPlausibleHealthDate(date string) bool {
+	if len(date) < 10 || date[0] < '0' || date[0] > '9' {
+		return false
+	}
+	return date[:10] < EarliestPlausibleHealthDate
+}
+
 // CacheMaintenanceDateRange returns the inclusive lexical date range touched
 // by either source points or daily cache rows. Callers walk each date in the
-// range so gaps are repaired too. A truly empty source and cache returns
-// empty=true.
+// range so gaps are repaired too. Dates before EarliestPlausibleHealthDate
+// are ignored. A truly empty source and cache returns empty=true.
 func (s *DB) CacheMaintenanceDateRange(ctx context.Context) (from, to string, empty bool, err error) {
 	var first, last sql.NullString
 	err = s.pool.QueryRow(ctx, `
 		SELECT MIN(day), MAX(day)
 		FROM (
 			SELECT SUBSTRING(date, 1, 10) AS day FROM metric_points
+			WHERE SUBSTRING(date, 1, 10) >= $1
 			UNION ALL
-			SELECT date AS day FROM daily_scores
-		) dates`).Scan(&first, &last)
+			SELECT date AS day FROM daily_scores WHERE date >= $1
+		) dates`, EarliestPlausibleHealthDate).Scan(&first, &last)
 	if err != nil {
 		return "", "", false, fmt.Errorf("read cache maintenance date range: %w", err)
 	}

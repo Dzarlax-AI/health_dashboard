@@ -875,7 +875,7 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 	var points []storage.MetricPoint
 	for _, m := range p.Data.Metrics {
 		for _, raw := range m.Data {
-			points = append(points, filterImpossible(extractPoints(m.Name, m.Units, raw))...)
+			points = append(points, filterImplausibleDates(filterImpossible(extractPoints(m.Name, m.Units, raw)))...)
 		}
 	}
 	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
@@ -1060,6 +1060,22 @@ func filterImpossible(in []storage.MetricPoint) []storage.MetricPoint {
 				pt.MetricName, pt.Qty, pt.Source, pt.Date)
 			logged[key] = true
 		}
+	}
+	return out
+}
+
+// filterImplausibleDates drops points dated before
+// storage.EarliestPlausibleHealthDate (typically a client epoch-zero
+// timestamp) without failing the rest of the batch.
+func filterImplausibleDates(in []storage.MetricPoint) []storage.MetricPoint {
+	out := in[:0]
+	for _, pt := range in {
+		if storage.IsBeforeEarliestPlausibleHealthDate(pt.Date) {
+			log.Printf("[QUALITY] drop %s (source=%q date=%q): before %s",
+				pt.MetricName, pt.Source, pt.Date, storage.EarliestPlausibleHealthDate)
+			continue
+		}
+		out = append(out, pt)
 	}
 	return out
 }
