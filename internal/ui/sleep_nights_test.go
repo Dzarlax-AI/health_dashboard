@@ -26,15 +26,28 @@ func TestSleepNightsMatchesMetricsDataAndCanonicalEfficiency(t *testing.T) {
 		t.Fatal(err)
 	}
 	var points []storage.MetricPoint
-	add := func(date string, values map[string]float64) {
+	addFrom := func(source, date string, values map[string]float64) {
 		for metric, qty := range values {
-			points = append(points, storage.MetricPoint{MetricName: metric, Units: "hr", Date: date + " 07:00:00 +0000", Qty: qty, Source: "Watch"})
+			points = append(points, storage.MetricPoint{MetricName: metric, Units: "hr", Date: date + " 07:00:00 +0000", Qty: qty, Source: source})
 		}
 	}
+	add := func(date string, values map[string]float64) { addFrom("Watch", date, values) }
 	// Eligible staged night with awake time.
 	add("2026-10-04", map[string]float64{"sleep_total": 7.5, "sleep_deep": 1.5, "sleep_rem": 1.5, "sleep_core": 4.5, "sleep_awake": 0.5})
 	// Short night: ineligible, total out of range.
 	add("2026-10-05", map[string]float64{"sleep_total": 2, "sleep_core": 2, "sleep_awake": 0.2})
+	// Coarse-only night: one source with only unspecified asleep time.
+	addFrom("RingConn", "2026-10-06", map[string]float64{"sleep_total": 6.5, "sleep_unspecified": 6.5})
+	// Two sources, no divergence: the watch wins and its stages are served.
+	addFrom("Apple Watch Ultra", "2026-10-07", map[string]float64{"sleep_total": 7, "sleep_deep": 1.2, "sleep_rem": 1.3, "sleep_core": 4.5, "sleep_awake": 0.4})
+	addFrom("RingConn", "2026-10-07", map[string]float64{"sleep_total": 7.5, "sleep_unspecified": 7.5})
+	// Two sources that diverge (>1.4x, MIN > 1h): the canonical pick is the
+	// lower total, a coarse ring night, so the watch stages must not leak in.
+	addFrom("Apple Watch Ultra", "2026-10-08", map[string]float64{"sleep_total": 7, "sleep_deep": 1.2, "sleep_rem": 1.3, "sleep_core": 4.5})
+	addFrom("RingConn", "2026-10-08", map[string]float64{"sleep_total": 4, "sleep_unspecified": 4})
+	// Two sources with exactly equal totals: the pick does not name one device.
+	addFrom("Apple Watch X", "2026-10-09", map[string]float64{"sleep_total": 6, "sleep_core": 6})
+	addFrom("Other Band", "2026-10-09", map[string]float64{"sleep_total": 6, "sleep_unspecified": 6})
 	if err := db.InsertPoints(id, points); err != nil {
 		t.Fatal(err)
 	}
@@ -60,11 +73,48 @@ func TestSleepNightsMatchesMetricsDataAndCanonicalEfficiency(t *testing.T) {
 		}
 	}
 	var nights clientapi.SleepNightsResponse
-	get(handler.sleepNights, "/api/sleep/nights?from=2026-10-01&to=2026-10-05", &nights)
-	if len(nights.Nights) != 2 {
+	get(handler.sleepNights, "/api/sleep/nights?from=2026-10-01&to=2026-10-09", &nights)
+	if len(nights.Nights) != 6 {
 		t.Fatalf("nights: %+v", nights)
 	}
 	good, short := nights.Nights[0], nights.Nights[1]
+	byDate := map[string]clientapi.SleepNight{}
+	for _, n := range nights.Nights {
+		byDate[n.Date] = n
+	}
+	wantSource := func(n clientapi.SleepNight, source string, measured bool) {
+		t.Helper()
+		if n.Source == nil || *n.Source != source || n.StagesMeasured == nil || *n.StagesMeasured != measured {
+			t.Fatalf("%s: source/stages_measured: %+v", n.Date, n)
+		}
+	}
+	// Staged single-source night.
+	wantSource(good, "Watch", true)
+	if good.DeepHours == nil || *good.DeepHours != 1.5 {
+		t.Fatalf("staged night deep: %+v", good)
+	}
+	// Coarse-only night: no stage fields at all.
+	coarse := byDate["2026-10-06"]
+	wantSource(coarse, "RingConn", false)
+	if coarse.DeepHours != nil || coarse.REMHours != nil || coarse.CoreHours != nil || coarse.UnspecifiedHours == nil || *coarse.AsleepHours != 6.5 {
+		t.Fatalf("coarse night: %+v", coarse)
+	}
+	// Multi-source, no divergence: watch priority.
+	multi := byDate["2026-10-07"]
+	wantSource(multi, "Apple Watch Ultra", true)
+	if *multi.AsleepHours != 7 || multi.UnspecifiedHours != nil || multi.CoreHours == nil || *multi.CoreHours != 4.5 {
+		t.Fatalf("multi-source night: %+v", multi)
+	}
+	// Multi-source, divergent: the lower coarse total is the canonical pick.
+	diverge := byDate["2026-10-08"]
+	wantSource(diverge, "RingConn", false)
+	if *diverge.AsleepHours != 4 || diverge.DeepHours != nil || diverge.REMHours != nil || diverge.CoreHours != nil {
+		t.Fatalf("divergent night: %+v", diverge)
+	}
+	// Tie on the picked total: source and stages_measured are omitted.
+	if tie := byDate["2026-10-09"]; tie.Source != nil || tie.StagesMeasured != nil {
+		t.Fatalf("ambiguous night: %+v", tie)
+	}
 	if good.Date != "2026-10-04" || !good.EfficiencyValid || good.EfficiencyReason != "ok" ||
 		good.Efficiency == nil || math.Abs(*good.Efficiency-93.8) > 0.05 {
 		t.Fatalf("eligible night: %+v", good)
