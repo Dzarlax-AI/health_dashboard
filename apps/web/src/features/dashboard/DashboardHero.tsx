@@ -3,6 +3,7 @@ import { InsightPair } from "../../components/InsightPair";
 import { StatusPanel } from "../../components/StatusPanel";
 import { Surface } from "../../components/Surface";
 import { StatusBadge } from "../../components/StatusBadge";
+import { ReadinessWhy } from "./ReadinessWhy";
 import { translate, type Locale } from "../../i18n";
 import type { DashboardViewModel } from "./model";
 
@@ -68,6 +69,7 @@ export function DashboardHero({ locale, model }: DashboardHeroProps) {
             state={model.todayInsights?.generation.slots?.find((slot) => slot.key === "overall")?.state}
             reasonCode={model.todayInsights?.generation.slots?.find((slot) => slot.key === "overall")?.reason_code}
           />
+          <ReadinessWhy locale={locale} explanation={model.readinessExplanation} />
           {model.checkinAnswer ? (
             <p className="today-hero__checkin">
               {translate(locale, "checkin")}: {model.checkinAnswer}
