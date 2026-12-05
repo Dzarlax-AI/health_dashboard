@@ -32,7 +32,7 @@ path	method	access	kind	openapi	path_clients
 /api/dashboard	GET	profile	api	yes	react,ios
 /api/derived-metrics	GET	profile	api	yes	react
 /api/energy-history	GET	profile	api	yes	react,ios,go-web
-/api/explanations/{key}	GET	profile	api	yes	
+/api/explanations/{key}	GET	profile	api	yes	react
 /api/health-briefing	GET	profile	api	yes	react,ios
 /api/import/status	GET	profile	api	yes	react,go-web
 /api/import/upload	POST	profile	api	yes	react,go-web

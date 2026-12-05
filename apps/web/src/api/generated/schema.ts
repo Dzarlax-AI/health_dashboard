@@ -436,6 +436,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/explanations/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-localized explanation view-model for one value
+         * @description Returns a list of display blocks. v1 block types: equation, contributions, changes, facts, notes, text. Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions. Every number is a pre-formatted string in text; a numeric value exists only to size a bar. Clients never calculate or format numbers. tone is one of positive, negative, neutral, warning, info and carries meaning only. All wording is localized by the server.
+         */
+        get: operations["getExplanation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health-briefing": {
         parameters: {
             query?: never;
@@ -1455,6 +1475,42 @@ export interface components {
         } & {
             [key: string]: string;
         };
+        ExplanationView: {
+            blocks: {
+                items?: {
+                    detail?: string;
+                    label?: string;
+                    text: string;
+                    /** @enum {string} */
+                    tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                    value?: number;
+                }[] | null;
+                scale?: number;
+                terms?: {
+                    label: string;
+                    result?: boolean;
+                    text: string;
+                    /** @enum {string} */
+                    tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                }[] | null;
+                text?: string;
+                title?: string;
+                /** @enum {string} */
+                tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                type: string;
+            }[] | null;
+            date: string;
+            key: string;
+            /** @enum {string} */
+            lang: "en" | "ru" | "sr";
+            rule_version: string;
+            status: string;
+            title: string;
+            value: {
+                band?: string;
+                text: string;
+            };
+        };
         HealthBriefingResponse: {
             ai_insight?: string;
             alerts?: {
@@ -1728,6 +1784,7 @@ export interface components {
                     scale: number;
                 };
             };
+            readiness_explanation_key?: string;
             readiness_label: string;
             /** @enum {string} */
             readiness_provenance?: "go" | "dbt";
@@ -1796,6 +1853,7 @@ export interface components {
                 delta_minutes: number | null;
                 duration_minutes: number | null;
                 eligible_nights: number | null;
+                explanation_key?: string;
                 fact_version?: string;
                 finalization?: string;
                 /** Format: date-time */
@@ -2469,6 +2527,7 @@ export interface components {
                 delta_minutes: number | null;
                 duration_minutes: number | null;
                 eligible_nights: number | null;
+                explanation_key?: string;
                 fact_version?: string;
                 finalization?: string;
                 /** Format: date-time */
@@ -4700,6 +4759,76 @@ export interface operations {
             };
             /** @description Authentication required. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    getExplanation: {
+        parameters: {
+            query?: {
+                /** @description Tenant-local date in YYYY-MM-DD. Defaults to the date of the current value. */
+                date?: string;
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                lang?: "en" | "ru" | "sr";
+            };
+            header?: never;
+            path: {
+                /** @description Explanation key, as announced by an explanation_key field. */
+                key: "readiness" | "sleep_duration";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplanationView"];
+                };
+            };
+            /** @description Invalid date. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Unknown key, or no explanation exists for that key and date. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

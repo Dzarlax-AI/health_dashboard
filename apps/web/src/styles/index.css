@@ -2285,13 +2285,13 @@ a.today-insights__domain:hover {
   }
 }
 
-.readiness-why {
+.explanation {
   min-inline-size: 0;
   max-inline-size: 100%;
   font-size: var(--text-sm);
 }
 
-.readiness-why__toggle {
+.explanation__toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -2305,7 +2305,7 @@ a.today-insights__domain:hover {
   cursor: pointer;
 }
 
-.readiness-why__body {
+.explanation__body {
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
@@ -2316,18 +2316,18 @@ a.today-insights__domain:hover {
   overflow-wrap: anywhere;
 }
 
-.readiness-why__headline,
-.readiness-why__line,
-.readiness-why__subtitle {
+.explanation__headline,
+.explanation__line,
+.explanation__subtitle {
   margin: 0;
 }
 
-.readiness-why__subtitle {
+.explanation__subtitle {
   color: var(--text-secondary);
   font-size: var(--text-sm);
 }
 
-.readiness-why__list {
+.explanation__list {
   display: grid;
   gap: var(--space-1);
   margin: 0;
@@ -2335,34 +2335,34 @@ a.today-insights__domain:hover {
   list-style: none;
 }
 
-.readiness-why__list > li {
+.explanation__list > li {
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
 }
 
-.readiness-why__list > li.readiness-why__row {
+.explanation__list > li.explanation__row {
   display: grid;
   grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto;
   align-items: center;
 }
 
-.readiness-why__row--muted {
+.explanation__row--muted {
   grid-template-columns: minmax(0, 9em) minmax(0, 1fr) !important;
 }
 
-.readiness-why__muted {
+.explanation__muted {
   color: var(--text-tertiary);
 }
 
-.readiness-why__bar {
+.explanation__bar {
   position: relative;
   block-size: 8px;
   border-radius: 4px;
   background: var(--surface-2);
 }
 
-.readiness-why__bar::after {
+.explanation__bar::after {
   content: "";
   position: absolute;
   inset-block: -2px;
@@ -2371,13 +2371,40 @@ a.today-insights__domain:hover {
   background: var(--text-tertiary);
 }
 
-.readiness-why__fill {
+.explanation__fill {
   position: absolute;
   inset-block: 0;
   border-radius: 4px;
   background: var(--good);
 }
 
-.readiness-why__fill--neg {
+.explanation__fill--neg {
   background: var(--warn);
+}
+
+.explanation__equation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.explanation__term--result {
+  font-weight: 700;
+}
+
+.explanation__block {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.explanation__tone--positive {
+  color: var(--good);
+}
+
+.explanation__tone--negative,
+.explanation__tone--warning {
+  color: var(--warn);
 }
