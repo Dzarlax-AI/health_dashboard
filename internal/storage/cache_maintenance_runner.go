@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"health-receiver/internal/health"
 )
 
@@ -115,8 +117,18 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			if err != nil {
 				return err
 			}
+			previous := state
 			state, err = s.AdvanceCacheMaintenance(ctx, next)
-			return err
+			if err != nil {
+				return err
+			}
+			if current.Phase == CacheMaintenancePhaseAggregates && previous.Phase == CacheMaintenancePhaseAggregates && state.Phase != CacheMaintenancePhaseAggregates {
+				// Every aggregate unit is done and the gate is still held.
+				if _, err := s.absorbAppliedDirty(ctx, state.FromDate, state.EndDate); err != nil {
+					return fmt.Errorf("absorb applied dirty dates: %w", err)
+				}
+			}
+			return nil
 		}()
 		if err != nil {
 			return err
@@ -130,13 +142,13 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		if finish == nil {
 			return fmt.Errorf("cache maintenance needs a dependent-stage callback")
 		}
-		dates := make([]string, 0, len(state.Dirty))
-		for date := range state.Dirty {
-			dates = append(dates, date)
-		}
-		sort.Strings(dates)
-		if err := finish(dates); err != nil {
-			return err
+		// Dates this process already handed to the dependent stages at their
+		// current generation are in flight (or done): the coordinator owns their
+		// retries, so a requeue after a wait timeout must not pend them again.
+		if dates := s.undeliveredDirtyDates(state.Dirty); len(dates) != 0 {
+			if err := finish(dates); err != nil {
+				return err
+			}
 		}
 	}
 	if finish != nil {
@@ -166,6 +178,87 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		}
 		return nil
 	})
+}
+
+// absorbAppliedDirty clears the durable dirty entries inside [from, to] that a
+// foreground refresh of this process already applied at exactly that generation.
+// It runs when the aggregate phase has finished, so every later phase of the
+// running recompute reads those dates' current aggregates; their baseline,
+// sustained and readiness were written by the same foreground refresh and the
+// remaining phases rewrite the rest. The caller holds cacheMu (which protects
+// cacheAppliedGenerations); the comparison is made under the journal row lock,
+// so a mutation committed after the foreground refresh carries a newer
+// generation and stays dirty. Entries with a pending HRV repair, entries
+// outside the range and entries this process never applied (an older run, a
+// restart) are kept and still reach the dependent stages.
+func (s *DB) absorbAppliedDirty(ctx context.Context, from, to string) (int, error) {
+	absorbed := 0
+	_, err := s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState) error {
+		var candidates []string
+		for date, generation := range state.Dirty {
+			if date >= from && date <= to && generation != 0 && s.cacheAppliedGenerations[date] == generation {
+				candidates = append(candidates, date)
+			}
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+		sort.Strings(candidates)
+		rows, err := tx.Query(ctx, `SELECT SUBSTRING(key, $2::integer) FROM settings WHERE key = ANY(SELECT $1 || day FROM unnest($3::text[]) AS dates(day))`,
+			hrvRepairKeyPrefix, len(hrvRepairKeyPrefix)+1, candidates)
+		if err != nil {
+			return err
+		}
+		repairPending := map[string]bool{}
+		for rows.Next() {
+			var date string
+			if err := rows.Scan(&date); err != nil {
+				rows.Close()
+				return err
+			}
+			repairPending[date] = true
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, date := range candidates {
+			if !repairPending[date] {
+				delete(state.Dirty, date)
+				absorbed++
+			}
+		}
+		return nil
+	})
+	return absorbed, err
+}
+
+// undeliveredDirtyDates returns, sorted, the dirty dates whose current
+// generation has not been submitted to the dependent stages by this process, and
+// records them as submitted. A date dirtied again carries a newer generation and
+// is returned again. Ledger entries of dates that are no longer dirty are pruned.
+func (s *DB) undeliveredDirtyDates(dirty map[string]uint64) []string {
+	s.maintenanceSubmittedMu.Lock()
+	defer s.maintenanceSubmittedMu.Unlock()
+	if s.maintenanceSubmitted == nil {
+		s.maintenanceSubmitted = make(map[string]uint64)
+	}
+	for date := range s.maintenanceSubmitted {
+		if _, ok := dirty[date]; !ok {
+			delete(s.maintenanceSubmitted, date)
+		}
+	}
+	var dates []string
+	for date, generation := range dirty {
+		if s.maintenanceSubmitted[date] == generation {
+			continue
+		}
+		s.maintenanceSubmitted[date] = generation
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	return dates
 }
 
 func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string) error {

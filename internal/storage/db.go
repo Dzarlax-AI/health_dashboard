@@ -20,6 +20,12 @@ type DB struct {
 	// Protected by cacheMu; durable dirty generations remain authoritative
 	// after a restart. This map identifies successful inline work in this process.
 	cacheAppliedGenerations map[string]uint64
+	// maintenanceSubmitted records, per date, the durable dirty generation that
+	// RunCacheMaintenance already handed to the dependent-stage callback in this
+	// process (see undeliveredDirtyDates). It is in memory only: a restart loses
+	// the coordinator's pending set too, so it resubmits everything.
+	maintenanceSubmittedMu  sync.Mutex
+	maintenanceSubmitted    map[string]uint64
 	sleepRolloutTenant      bool
 	sleepReadinessHistoryMu sync.Mutex // caps concurrent active history reads per tenant pool
 	preserveNewerIngest     bool       // a mixed receipt may be processed after a newer ordinary upload
