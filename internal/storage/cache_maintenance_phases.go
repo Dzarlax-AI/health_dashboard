@@ -299,8 +299,19 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 	}
 	switch phase {
 	case "baseline":
+		if maintenancePerDateWriters {
+			return s.perDateMaintenanceWrite(from, to, func(d string) error {
+				return s.upsertBaselineHROvernightForDateContext(ctx, d, loc)
+			})
+		}
 		return s.upsertBaselineHROvernightRangeContext(ctx, from, to, loc)
 	case "sustained":
+		if maintenancePerDateWriters {
+			return s.perDateMaintenanceWrite(from, to, func(d string) error {
+				_, err := s.upsertSustainedHRLoadForDateContext(ctx, d, loc)
+				return err
+			})
+		}
 		return s.dispatchSustained(ctx, from, to, loc)
 	case "recovery":
 		epochs, err := s.loadSourceEpochRunCache()
@@ -330,6 +341,25 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 	default:
 		return fmt.Errorf("unsupported maintenance phase %q", phase)
 	}
+}
+
+// maintenancePerDateWriters makes the baseline and sustained phases call the
+// original per-date writers instead of the range writers. Only the parity tests
+// set it, so their reference arm shares no range-writer code with the chunked arm.
+var maintenancePerDateWriters = false
+
+func (s *DB) perDateMaintenanceWrite(from, to string, write func(date string) error) error {
+	for d := from; d <= to; {
+		if err := write(d); err != nil {
+			return err
+		}
+		t, err := time.Parse(isoDate, d)
+		if err != nil {
+			return err
+		}
+		d = t.AddDate(0, 0, 1).Format(isoDate)
+	}
+	return nil
 }
 
 // dispatchSustained is the single place that decides how the sustained phase

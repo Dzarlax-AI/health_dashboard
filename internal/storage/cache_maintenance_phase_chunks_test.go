@@ -177,10 +177,18 @@ type phaseConfig struct {
 	derivedRange   bool
 	chronicBatched bool
 	sustained      int // sustained unit span; 0 follows chunk
+	// perDateWriters runs baseline and sustained through their original per-date
+	// writers, one date per unit, so the reference shares no range-writer code.
+	perDateWriters bool
 }
 
 func (c phaseConfig) apply() func() {
 	oc, od, ob, os := maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites, maintenanceSustainedChunkDates
+	opd, obl := maintenancePerDateWriters, baselineMaintenanceChunkDates
+	maintenancePerDateWriters = c.perDateWriters
+	if c.perDateWriters {
+		baselineMaintenanceChunkDates = 1
+	}
 	maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites = c.chunk, c.derivedRange, c.chronicBatched
 	maintenanceSustainedChunkDates = c.chunk
 	if c.sustained > 0 {
@@ -189,12 +197,13 @@ func (c phaseConfig) apply() func() {
 	return func() {
 		maintenancePhaseChunkDates, maintenanceDerivedRange, chronicLoadBatchWrites = oc, od, ob
 		maintenanceSustainedChunkDates = os
+		maintenancePerDateWriters, baselineMaintenanceChunkDates = opd, obl
 	}
 }
 
 // legacyPhases is the pre-chunking behaviour: one date per unit, per-date
 // readiness, per-date chronic writer.
-var legacyPhases = phaseConfig{chunk: 1, derivedRange: false, chronicBatched: false}
+var legacyPhases = phaseConfig{chunk: 1, derivedRange: false, chronicBatched: false, perDateWriters: true}
 
 func runFullMaintenance(t *testing.T, db *DB) {
 	t.Helper()
