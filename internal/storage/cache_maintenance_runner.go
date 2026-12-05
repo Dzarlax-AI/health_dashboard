@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -69,6 +70,11 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return err
 	}
+	// The stored zone as the run started, to notice a change before absorption.
+	startZone, err := s.GetSettingStrict("timezone")
+	if err != nil {
+		return fmt.Errorf("read timezone setting: %w", err)
+	}
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 	for state.NextDate != "" {
 		date := state.NextDate
@@ -130,6 +136,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 					// Absorption and the phase transition commit together: a failed
 					// absorption leaves the cursor in the aggregate phase and the
 					// retry repeats both.
+					if !s.absorptionZoneUnchanged(ctx, tx, startZone, loc) {
+						// Fail safe: every entry stays durable, the transition still
+						// commits. That only costs extra work, never a lost update.
+						log.Printf("cache maintenance: dirty-date absorption skipped (tenant timezone changed or unreadable during the run)")
+						return nil
+					}
 					if _, err := s.absorbAppliedDirtyTx(ctx, tx, st, today); err != nil {
 						return fmt.Errorf("absorb applied dirty dates: %w", err)
 					}
@@ -194,6 +206,44 @@ const maintenanceRepairLeadDays = 17
 // maintenanceNow is the clock the absorption rule judges the run against, read
 // in the runner's tenant location. Tests replace it.
 var maintenanceNow = time.Now
+
+// maintenanceZoneRead reads the stored timezone inside the transition's journal
+// transaction, behind a savepoint so a failed read cannot abort the transition.
+// Tests replace it.
+var maintenanceZoneRead = func(ctx context.Context, tx pgx.Tx) (string, error) {
+	save, err := tx.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	var value *string
+	err = save.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'timezone'`).Scan(&value)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		_ = save.Rollback(ctx)
+		return "", err
+	}
+	if cerr := save.Commit(ctx); cerr != nil {
+		return "", cerr
+	}
+	if value == nil {
+		return "", nil
+	}
+	return *value, nil
+}
+
+// absorptionZoneUnchanged reports whether absorption may use the runner's
+// location: the stored zone must be readable, unchanged since the run started,
+// and, when set, the runner's own zone. Absence is the caller's default-then-UTC
+// fallback and is only trusted if it was absent at the start as well.
+func (s *DB) absorptionZoneUnchanged(ctx context.Context, tx pgx.Tx, startZone string, loc *time.Location) bool {
+	current, err := maintenanceZoneRead(ctx, tx)
+	if err != nil {
+		return false
+	}
+	if current != startZone {
+		return false
+	}
+	return current == "" || current == loc.String()
+}
 
 // maintenanceAbsorbHook lets a test fail the absorption step.
 var maintenanceAbsorbHook func() error

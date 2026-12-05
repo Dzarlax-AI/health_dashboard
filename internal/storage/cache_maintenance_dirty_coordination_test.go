@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func dirtyDates(t *testing.T, db *DB) map[string]uint64 {
@@ -203,6 +205,34 @@ func TestAbsorptionJudgesTodayInTheRunnersLocation(t *testing.T) {
 	seen = runDirtyAbsorptionAt(t, now, "2024-01-31", false, applied, nil, pending, nil)
 	if want := wantOnce(pending); !reflect.DeepEqual(seen, want) {
 		t.Fatalf("control run: durable dirty dates at finish = %v, want %v", seen, want)
+	}
+}
+
+// If the tenant timezone changes during the aggregate phase, or cannot be read at
+// the transition, absorption is skipped entirely: every applied date stays
+// durable and reaches finish, and the phase transition still commits.
+func TestAbsorptionSkippedWhenZoneChangedOrUnreadable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-week fixture")
+	}
+	applied := []string{"2024-01-20", "2024-01-21"}
+	pending := []string{"2024-01-22"}
+	for _, tc := range []struct {
+		name string
+		read func(context.Context, pgx.Tx) (string, error)
+	}{
+		{"zone changed", func(context.Context, pgx.Tx) (string, error) { return "America/New_York", nil }},
+		{"read error", func(context.Context, pgx.Tx) (string, error) { return "", errors.New("injected settings read failure") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := maintenanceZoneRead
+			t.Cleanup(func() { maintenanceZoneRead = orig })
+			maintenanceZoneRead = tc.read
+			seen := runDirtyAbsorption(t, "2024-01-31", applied, nil, pending, nil)
+			if want := wantOnce(applied, pending); !reflect.DeepEqual(seen, want) {
+				t.Fatalf("durable dirty dates at finish = %v, want %v (nothing absorbed)", seen, want)
+			}
+		})
 	}
 }
 
