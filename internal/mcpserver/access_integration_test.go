@@ -237,7 +237,11 @@ func TestAccessMCPIsolatedTenantRoutingIntegration(t *testing.T) {
 		}
 		report, _, err := db.MorningReportEvidence(ctx, storage.AIConfig{}, "en", "2026-10-26",
 			&health.BriefingResponse{Date: "2026-10-26"})
-		if err != nil || !reflect.DeepEqual(fact, report.Comparison) {
+		// explanation_key is a client affordance added by the HTTP and MCP
+		// operations, not part of the fact the report evaluates.
+		reportFact := *fact
+		reportFact.ExplanationKey = ""
+		if err != nil || report.Comparison == nil || !reflect.DeepEqual(&reportFact, report.Comparison) {
 			t.Fatalf("report facts differ from HTTP and MCP: %v", err)
 		}
 		page := httptest.NewRequest(http.MethodGet, "/sleep?date=2026-10-26", nil)
