@@ -85,7 +85,7 @@ var ru = LangStrings{
 	"sleep_deep_low":  "глубокого сна мало, а именно он восстанавливает организм",
 
 	"sleep_rem_good": "нормальная доля быстрого сна",
-	"sleep_rem_low":  "быстрого сна немного меньше, чем обычно",
+	"sleep_rem_low":  "доля быстрого сна небольшая",
 
 	// Sleep regularity detail
 	"lbl_sleep_regularity": "Постоянство режима сна",

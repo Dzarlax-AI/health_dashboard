@@ -83,7 +83,7 @@ var sr = LangStrings{
 	"sleep_deep_low":  "malo dubokog sna, a baš on obnavlja telo",
 
 	"sleep_rem_good": "uobičajen udeo REM sna",
-	"sleep_rem_low":  "malo manje REM sna nego obično",
+	"sleep_rem_low":  "mali udeo REM sna",
 
 	// Sleep regularity detail
 	"lbl_sleep_regularity": "Doslednost rasporeda sna",

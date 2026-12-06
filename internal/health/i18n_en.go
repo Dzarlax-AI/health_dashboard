@@ -95,7 +95,7 @@ var en = LangStrings{
 
 	// Sleep REM detail notes
 	"sleep_rem_good": "a normal share of REM sleep",
-	"sleep_rem_low":  "a bit less REM sleep than usual",
+	"sleep_rem_low":  "a small share of REM sleep",
 
 	// Sleep regularity detail
 	"lbl_sleep_regularity": "Bedtime consistency",
