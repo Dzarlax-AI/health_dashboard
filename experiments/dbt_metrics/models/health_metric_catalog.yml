@@ -953,7 +953,7 @@
         "structure_pct": {"field": "StructurePct", "units": ["pct"], "value_type": "integer"},
         "confidence": {"field": "Confidence", "units": ["category"], "value_type": "text"}
       },
-      "ignored_fields": []
+      "ignored_fields": ["ExplanationKey"]
     },
     "sleep_architecture": {
       "go_type": "SleepArchitectureDay",
@@ -1092,7 +1092,7 @@
         "hrv_z_raw": {"field": "HRVZRaw", "units": ["z"], "value_type": "number"},
         "flags": {"field": "Flags", "units": ["category"], "value_type": "text_list"}
       },
-      "ignored_fields": ["VerdictLabel", "VerdictSeverity", "VerdictReason", "Components", "FlagDetails"]
+      "ignored_fields": ["VerdictLabel", "VerdictSeverity", "VerdictReason", "Components", "FlagDetails", "ExplanationKey", "RestoreDelta", "SnapshotComponents"]
     },
     "energy_state": {
       "go_type": "BankResult",
