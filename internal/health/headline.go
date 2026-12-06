@@ -217,9 +217,10 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 		}
 		evaluated = true
 		if !headlineDeviationPlausible(delta, previousAlignedValue(c.vals)) {
-			if math.Abs(delta.ZScore) >= headlineMinAbsZ {
-				rejectedImplausible = true
-			}
+			// Independent of the z-score: a flat usual level has zero
+			// variance (z = 0) yet a 60 → 44 bpm fall is still a
+			// measurement the data cannot call "stable".
+			rejectedImplausible = true
 			continue
 		}
 		if !headlineDeviationMeaningful(delta) {

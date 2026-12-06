@@ -35,6 +35,28 @@ func TestHeadlineRejectsImplausibleOvernightDrop(t *testing.T) {
 	}
 }
 
+// A flat usual level has zero variance, so the z-score is 0. A fall from
+// 60 to 44 bpm is still implausible and must not read as a stable day.
+func TestHeadlineFlatBaselineImplausibleDropIsNotStable(t *testing.T) {
+	var days []alignedFixtureDay
+	for offset := 0; offset < 21; offset++ {
+		night := watchNight(offset, 7.4+float64(offset%3)*0.1, fp(0.3))
+		night.RHR = fp(60)
+		night.HRV = fp(48 + float64(offset%4))
+		night.Steps = fp(8000)
+		if offset == 0 {
+			night.RHR = fp(44)
+		}
+		days = append(days, night)
+	}
+	d := readerMetrics("2026-11-20", days)
+	for _, lang := range []string{"en", "ru", "sr"} {
+		if h := computeHeadline(d, GetStrings(lang)); h != nil && (h.Key == "stable" || h.Key == "single_deviation") {
+			t.Fatalf("%s headline = %+v, want none for an implausible flat-baseline drop", lang, h)
+		}
+	}
+}
+
 func TestHeadlineIgnoresOrdinaryNoise(t *testing.T) {
 	// One beat above usual is within the day-to-day wobble.
 	d := headlineFixture(58, 57, 49, 7.5)
