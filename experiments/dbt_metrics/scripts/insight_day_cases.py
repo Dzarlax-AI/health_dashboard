@@ -237,6 +237,12 @@ def check_sleep_debt(r):
     assert r["verdict"]["action_id"] == "earlier_bedtime"
 
 
+def check_exact_debt(r):
+    f = finding(r, "sleep_debt_3n")
+    assert f["values"] == {"total_min": -120} and f["norm"]["median_h"] == 7.6, f
+    assert f["rank"] == 1 and f["action"] == "earlier_bedtime"
+
+
 def check_none(r):
     assert r["findings"] == [] and r["lines"] == []
 
@@ -304,6 +310,14 @@ def cases():
         check_none(r), tile(r, "sleep_duration")["state"] == "below" or (_ for _ in ()).throw(AssertionError("tile"))))
     add("sleep_debt_night_not_comparable", receipt(
         over={"sleep_duration": {0: 6.0, 1: 6.0, 2: 6.3}}, sleep_nights_omit=(1,)), check_none)
+    # exactly 120 minutes (7.6 h baseline; 6.9 + 6.9 + 7.0 h): float8 sums give
+    # -119.99999999999989, the cutoff is inclusive at 0.1 minute
+    exact = receipt(series_over={"sleep_duration": series("sleep_duration", overrides={
+        **{o: 7.6 for o in range(3, 45)}, 0: 6.9, 1: 6.9, 2: 7.0})})
+    add("sleep_debt_exact_cutoff", exact, check_exact_debt)
+    shy = receipt(series_over={"sleep_duration": series("sleep_duration", overrides={
+        **{o: 7.6 for o in range(3, 45)}, 0: 6.9, 1: 6.9, 2: 7.01})})
+    add("sleep_debt_just_below_cutoff", shy, check_none)
     add("sleep_debt_below_threshold", receipt(over={"sleep_duration": {0: 7.0, 1: 7.0, 2: 6.8}}), check_none)
     # --- positive trends: a level shift 25 days ago, still holding on each of the last 7 days
     add("hrv_trend_up", receipt(series_over={"hrv": level_shift("hrv", 40.0, 48.0, 25)}), check_positive(
@@ -369,6 +383,12 @@ def cases():
     add("implausible_jump", receipt(over={"hrv": {0: 8.0}}), check_implausible)
     add("jump_confirmed_next_day_not_a_signal_yet", receipt(over={"hrv": {0: 8.0, 1: 8.0}}), check_confirmed_jump)
     add("no_night_waits_for_sleep", receipt(omit={"sleep_duration": (0,)}), check_no_night)
+    # a number-typed receipt value next to a string is read as no value
+    # instead of failing the cast of the whole batch
+    texty = receipt()
+    texty["series"]["hrv"][-1] = [day_text(0), "unknown"]
+    add("string_value_is_no_value", texty, lambda r: (
+        tile(r, "hrv")["state_reason"] == "no_value_today" or (_ for _ in ()).throw(AssertionError(tile(r, "hrv")))))
     add("night_not_comparable", receipt(sleep_nights_omit=tuple(range(0, 45))), check_night_not_comparable)
     add("no_pulse_no_hrv_stale_watch", receipt(omit={"resting_hr": (0,), "hrv": (0,)}), check_stale)
     add("energy_missing_is_not_usual", receipt(energy=False), check_no_energy)
@@ -419,10 +439,9 @@ def check_two_chronic(r):
 
 
 def check_signal_and_debt(r):
-    assert keys(r) == ["sleep_debt_3n", "resting_hr_above"] or keys(r) == ["resting_hr_above", "sleep_debt_3n"], keys(r)
-    ranks = {f["finding_key"]: f["rank"] for f in r["findings"]}
     # severity 64 (debt) against 40 + 5 * |z| (signal): the larger score ranks first
-    assert sorted(ranks.values()) == [1, 2], ranks
+    pairs = [(f["finding_key"], f["rank"]) for f in r["findings"]]
+    assert pairs == [("sleep_debt_3n", 1), ("resting_hr_above", 2)], pairs
     assert domain(r, "sleep")["state"] == "shown" and domain(r, "recovery")["state"] == "shown"
 
 
@@ -493,7 +512,8 @@ def check_no_night(r):
 def check_night_not_comparable(r):
     t = tile(r, "sleep_duration")
     assert t["state"] == "insufficient" and t["state_reason"] in ("no_value_today", "few_samples"), t
-    assert r["verdict"]["state"] == "ready"  # the night exists in the inputs
+    # the night is in the series but not comparable (not usable): same as no night
+    assert r["verdict"]["state"] == "waiting_sleep" and r["verdict"]["reason_key"] == "verdict.reason.no_night", r["verdict"]
     assert domain(r, "sleep")["state"] == "insufficient"
 
 
@@ -541,7 +561,9 @@ def integrity_sql(worker_source):
     raise AssertionError("INSIGHT_INTEGRITY not found")
 
 
-def worker_scenarios(sql, require_status, worker_source):
+def worker_scenarios(sql, require_status, worker_source, other_revision=None):
+    # other_revision is optional: (revision, run) where run(want) runs a worker
+    # whose own policy revision is `revision`.
     import copy
     import hashlib
     from datetime import timedelta
@@ -631,10 +653,13 @@ def worker_scenarios(sql, require_status, worker_source):
     assert latest in (ha, hb)  # "latest" is not the identity; only the exact hash is read
 
     # -- a receipt of another policy revision (a policy change deployed after it
-    # was queued) is never computed by this worker: the same data that gives a
-    # finding under this worker's thresholds publishes nothing under the old
-    # revision's immutable hash, and the receipt is blocked with a clear reason.
-    c = receipt(policy_rev="b" * 64, over={"resting_hr": {0: 66.0, 1: 66.0}})
+    # was queued, or a backend-first rollout) is never computed by a worker of
+    # a different revision: the same data that gives a finding under this
+    # worker's thresholds publishes nothing under the other revision's
+    # immutable hash. It is not blocked either: it stays queued, and a worker
+    # of its own revision publishes it later.
+    rev_b = other_revision[0] if other_revision else "b" * 64
+    c = receipt(policy_rev=rev_b, over={"resting_hr": {0: 66.0, 1: 66.0}})
     hc = insert(c)
     assert hc not in (ha, hb)
     assert sql(f"select count(*) from hdbt_decision_queue where input_hash='{hc}'") == "1"
@@ -642,11 +667,21 @@ def worker_scenarios(sql, require_status, worker_source):
     d = receipt(over={"resting_hr": {0: 66.0, 1: 66.0}}, today=DAY + timedelta(days=9))
     hd = insert(d)  # this worker's revision: published in the same pass
     require_status("published")
-    assert fetch(hc) is None, "a stale-revision receipt must not publish"
-    assert sql(f"select blocked_reason from hdbt_decision_queue where input_hash='{hc}'") == "policy_rev"
+    assert fetch(hc) is None, "a receipt of another revision must not publish"
+    assert sql(f"select count(*) from hdbt_decision_queue where input_hash='{hc}' and blocked_reason is null") == "1"
     assert fetch(hd)["policy_rev"] == rev and fetch(hd)["findings"], fetch(hd)
-    sql(f"delete from hdbt_decision_queue where input_hash='{hc}'")
-    require_status("idle")
+    require_status("idle")  # skipped receipts are not this worker's unfinished work
+    assert fetch(hc) is None
+    if other_revision is not None:
+        # a worker whose own revision is B publishes it from the same queue row
+        other_revision[1]("published")
+        published = fetch(hc)
+        assert published is not None and published["policy_rev"] == rev_b and published["findings"], published
+        assert sql(f"select count(*) from hdbt_decision_queue where input_hash='{hc}'") == "0"
+        require_status("idle")
+    else:
+        sql(f"delete from hdbt_decision_queue where input_hash='{hc}'")
+        require_status("idle")
 
     # -- a malformed numeric receipt neither stalls nor poisons a valid one
     bad = receipt(today=DAY + timedelta(days=10))

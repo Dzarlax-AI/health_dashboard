@@ -36,6 +36,9 @@ func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 			('respiratory_rate','2031-02-28 16:00:00 +0000','watch','br',30,'live','ok'),
 			('respiratory_rate','2031-02-28 23:00:00 +0000','watch','br',14,'live','ok'),
 			('respiratory_rate','2031-03-01 03:00:00 +0000','watch','br',16,'live','ok'),
+			('respiratory_rate','2031-03-01 04:00:00 +0100','watch','br',16,'live','ok'),
+			('respiratory_rate','2031-03-01 03:00:00 +0000','phone','br',16,'live','ok'),
+			('respiratory_rate','2031-03-01 03:30:00 +0000','watch','br',NULL,'live','ok'),
 			('respiratory_rate','2031-03-01 03:00:00 +0100','phone','br',99,'live','suspect'),
 			('respiratory_rate','2031-03-01 06:00:00 +0000','watch','br',98,'live','ok'),
 			('respiratory_rate','2031-03-01 13:10:00 +0000','watch','br',31,'live','ok'),
@@ -56,13 +59,16 @@ func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 	}
 	// Daytime readings inside the noon-to-noon coverage (16:00, the nap), the
 	// episode end (06:00), suspect points, ineligible nights and nights without
-	// an episode are excluded; the episode start is included. The +1400 and
+	// an episode are excluded, as are NULL quantities; the episode start is
+	// included. The +0000 and +0100 renderings of one watch observation count once
+	// (the 16 br/min of the phone at the same instant is a distinct source). The +1400 and
 	// -0700 points are inside the July night although their written calendar
 	// date falls outside [wake-1, wake].
 	want := []NightMetricPoint{
 		{"2031-03-01", InsightNightSpO2, 96},
 		{"2031-03-01", InsightNightSpO2, 94},
 		{"2031-03-01", InsightNightRespiratoryRate, 14},
+		{"2031-03-01", InsightNightRespiratoryRate, 16},
 		{"2031-03-01", InsightNightRespiratoryRate, 16},
 		{"2031-07-01", InsightNightRespiratoryRate, 17},
 		{"2031-07-01", InsightNightRespiratoryRate, 15},

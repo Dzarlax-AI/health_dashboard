@@ -82,7 +82,7 @@ with receipts as (
 ), verdict_inputs as (
     select r.input_hash,
            coalesce(r.inputs->>'mode', 'unknown') as mode,
-           exists (select from series s where s.input_hash = r.input_hash and s.key = 'sleep_duration' and s.day = r.d) as night,
+           exists (select from series s where s.input_hash = r.input_hash and s.key = 'sleep_duration' and s.day = r.d and s.usable) as night,
            exists (select from series s where s.input_hash = r.input_hash and s.key in ('resting_hr', 'hrv') and s.day = r.d) as pulse,
            (select c.finding_key from ranked c where c.input_hash = r.input_hash and c.status = 'card' and c.rank = 1
               and c.kind <> 'trend_positive') as reason_finding,

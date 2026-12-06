@@ -63,16 +63,18 @@ with receipts as (
            array['sleep_duration'], false,
            (r.policy->'sleep_debt'->>'severity')::float8
              + least((r.policy->'sleep_debt'->>'bonus_cap')::float8,
-                     floor((-x.total_min - (r.policy->'sleep_debt'->>'total_min')::float8)
+                     floor((-x.total_min - (r.policy->'sleep_debt'->>'total_min')::numeric)
                            / (r.policy->'sleep_debt'->>'step_min')::float8)),
            r.policy->'sleep_debt'->>'action',
-           jsonb_build_object('total_min', round(x.total_min::numeric)),
+           jsonb_build_object('total_min', round(x.total_min)),
            jsonb_build_object('median_h', round(t0.median::numeric, 1)),
            t0.explanation_key, 'sleep'::text
     from receipts r
     join tiles t0 on t0.input_hash = r.input_hash and t0.age = 0 and t0.key = 'sleep_duration'
     cross join lateral (
-        select count(*) as nights, sum(s.value - t0.median) * 60 as total_min,
+        -- numeric at 0.1-minute precision: float8 sums such as -119.99999999999989
+        -- would otherwise reject an exact 120-minute debt.
+        select count(*) as nights, round((sum(s.value::numeric - t0.median::numeric) * 60), 1) as total_min,
                count(*) filter (where s.value < t0.median) as short_nights
         from series s
         where s.input_hash = r.input_hash and s.key = 'sleep_duration' and s.usable
@@ -80,7 +82,7 @@ with receipts as (
     ) x
     where t0.sample_count >= (r.policy->>'sleep_min_nights')::int
       and x.nights = (r.policy->'sleep_debt'->>'nights')::int
-      and x.total_min <= -(r.policy->'sleep_debt'->>'total_min')::float8
+      and x.total_min <= -(r.policy->'sleep_debt'->>'total_min')::numeric
       and x.short_nights >= (r.policy->'sleep_debt'->>'min_short_nights')::int
 ), trend_days as (
     select r.input_hash, r.d, r.policy, m.cfg->>'key' as key, m.cfg, g.t

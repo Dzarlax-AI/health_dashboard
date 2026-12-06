@@ -1158,8 +1158,15 @@ def replay_decisions(conn, config, schema, batch):
         if not state:
             return
         epoch = state[0]
-        cur.execute("""select metric,decision_key,input_hash from hdbt_decision_queue
-            where blocked_reason is null order by metric,decision_key,input_hash limit %s""", (batch,))
+        # An insight_day receipt of another policy revision is neither computed
+        # nor blocked: it stays queued for a worker of its own revision (a
+        # backend-first rollout writes the new revision before the workers
+        # follow), and is not selected here, so it cannot starve the batch.
+        cur.execute("""select q.metric,q.decision_key,q.input_hash from hdbt_decision_queue q
+            where q.blocked_reason is null and not (q.metric='insight_day' and exists (
+                select from hdbt_decision_inputs j where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
+                  and j.inputs->>'policy_rev' is distinct from %s))
+            order by q.metric,q.decision_key,q.input_hash limit %s""", (insight_policy_rev(), batch))
         keys = cur.fetchall()
         if not keys:
             return
@@ -1188,8 +1195,6 @@ def replay_decisions(conn, config, schema, batch):
             ), classified as (
                 select i.metric,i.decision_key,i.input_hash,
                   case when exists(select from unexpected) then 'unexpected_stage'
-                    when bool_or(i.metric='insight_day'
-                      and j.inputs->>'policy_rev' is distinct from '{POLICY_REV}') then 'policy_rev'
                     when count(s.metric)=0 then 'missing_stage'
                     when count(s.metric)<>1 then 'duplicate_stage'
                     when bool_or(s.formula_version<>j.formula_version or
@@ -1208,7 +1213,7 @@ def replay_decisions(conn, config, schema, batch):
                 group by i.metric,i.decision_key,i.input_hash
             ) update hdbt_decision_queue q set blocked_reason=c.reason from classified c
               where (q.metric,q.decision_key,q.input_hash)=(c.metric,c.decision_key,c.input_hash)
-                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY).replace("{POLICY_REV}", insight_policy_rev()))
+                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY))
         cur.execute("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
             select s.metric,s.decision_key,s.input_hash,s.formula_version,s.result from (
               select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy
@@ -1221,7 +1226,12 @@ def replay_decisions(conn, config, schema, batch):
         cur.execute("""delete from hdbt_decision_queue q using hdbt_i_decisions i
             where (q.metric,q.decision_key,q.input_hash)=(i.metric,i.decision_key,i.input_hash)
               and q.blocked_reason is null""")
-        cur.execute("select exists(select from hdbt_decision_queue where blocked_reason is null)")
+        # Receipts of another policy revision wait for their own worker; they
+        # are not this worker's unfinished work.
+        cur.execute("""select exists(select from hdbt_decision_queue q where q.blocked_reason is null
+            and not (q.metric='insight_day' and exists (select from hdbt_decision_inputs j
+                where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
+                  and j.inputs->>'policy_rev' is distinct from %s)))""", (insight_policy_rev(),))
         return "building" if cur.fetchone()[0] else "published"
 
 

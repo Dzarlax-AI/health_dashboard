@@ -4,8 +4,11 @@
    and stall every decision of the batch, so a malformed receipt must degrade to
    "no value" instead. Nonzero magnitudes outside [1e-300, 1e15) are rejected. #}
 {% macro insight_json_float(expr) -%}
+{#- PostgreSQL does not guarantee AND operand order, so the numeric cast sits
+    in a branch that only runs for a JSON number. -#}
 case when jsonb_typeof({{ expr }}) = 'number'
-          and (({{ expr }} #>> '{}')::numeric = 0
-               or abs(({{ expr }} #>> '{}')::numeric) between 1e-300 and 1e15)
-     then ({{ expr }} #>> '{}')::float8 end
+     then case when ({{ expr }} #>> '{}')::numeric = 0
+                    or abs(({{ expr }} #>> '{}')::numeric) between 1e-300 and 1e15
+               then ({{ expr }} #>> '{}')::float8 end
+end
 {%- endmacro %}

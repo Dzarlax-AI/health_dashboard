@@ -8,10 +8,12 @@ and runs the deployable worker with --once, so the scenarios of
 insight_day_cases.worker_scenarios can be checked without Docker.
 """
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -127,10 +129,20 @@ def run(admin, created):
                    HEALTH_DBT_TENANT_SCHEMA=schema, HEALTH_DBT_BATCH_DAYS="16", HEALTH_DBT_TENANT_DSN_FILE=str(secret),
                    HEALTH_DBT_PARSE_CACHE_DIR="", HEALTH_DBT_DEBOUNCE_QUIET_SECONDS="0")
 
-        def worker():
-            cmd = [sys.executable, str(WORKER), "--once"]
+        # A worker of another policy revision: the same project with one more
+        # byte in metric_presentation.yml (policy_rev hashes the whole file).
+        other = directory / "other_revision"
+        shutil.copytree(PROJECT, other / "dbt_metrics", ignore=shutil.ignore_patterns(
+            "target", "logs", "dbt_packages", "__pycache__", "*.go", "testdata", "charts", ".venv"))
+        with (other / "dbt_metrics/models/metric_presentation.yml").open("a") as handle:
+            handle.write("\n# policy revision B\n")
+        other_worker = other / "dbt_metrics/scripts/tenant_aggregate_worker.py"
+        rev_b = hashlib.sha256(b"insight_models_v1\n" + (other / "dbt_metrics/models/metric_presentation.yml").read_bytes()).hexdigest()
+
+        def worker(script=WORKER):
+            cmd = [sys.executable, str(script), "--once"]
             if os.environ.get("INSIGHT_DEBUG"):  # print database errors the worker reduces to a category
-                cmd = [sys.executable, "-c", DEBUG_WRAPPER, str(WORKER)]
+                cmd = [sys.executable, "-c", DEBUG_WRAPPER, str(script)]
             proc = subprocess.run(cmd, env=env, text=True, capture_output=True, timeout=300)
             global last
             last = (proc.stdout, proc.stderr[-1500:])
@@ -143,6 +155,10 @@ def run(admin, created):
             got = worker()
             assert got == want, (want, got)
 
+        def require_other_status(want):
+            got = worker(other_worker)
+            assert got == want, (want, got)
+
         seen = []
         for _ in range(8):  # bootstrap to idle
             seen.append(worker())
@@ -150,7 +166,7 @@ def run(admin, created):
                 break
         else:
             raise AssertionError(f"worker never became idle: {seen} {sql('select last_status from hdbt_state')} {last}")
-        insight_day_cases.worker_scenarios(sql, require_status, worker_text)
+        insight_day_cases.worker_scenarios(sql, require_status, worker_text, (rev_b, require_other_status))
     su.close()
 
 

@@ -31,7 +31,12 @@ const (
 // instant is the indexed UTC wall time of idx_points_metric_instant, so the
 // comparison is authoritative whatever offset the date text was written with.
 // Points are not source-prioritised and not averaged: each reading inside the
-// night is returned once.
+// night is returned once. A UTC ("+0000") rendering and a local-offset
+// rendering of one observation (same metric, source, units, quantity and UTC
+// instant) are one reading, as in aggregate contract 6: the nonzero-offset
+// rendering, then the bytewise-first date, is the one counted. A distinct
+// quantity, unit or source at the same instant stays distinct. NULL quantities
+// are skipped.
 var nightWindowPointsSQL = `
 	WITH main_episode AS (
 		SELECT DISTINCT ON (n.wake_date) n.wake_date, e.start_at, e.end_at
@@ -44,14 +49,20 @@ var nightWindowPointsSQL = `
 		   AND e.end_at > e.start_at
 		 ORDER BY n.wake_date, e.end_at - e.start_at DESC, e.start_at, e.episode_id
 	)
-	SELECT m.wake_date, p.metric_name, p.qty::float8
-	  FROM main_episode m
-	  JOIN metric_points p
-	    ON p.metric_name = ANY($3::text[])
-	   AND ` + metricInstantSQL("p.date") + ` >= (m.start_at AT TIME ZONE 'UTC')
-	   AND ` + metricInstantSQL("p.date") + ` <  (m.end_at AT TIME ZONE 'UTC')
-	 WHERE p.quality = 'ok'
-	 ORDER BY m.wake_date, p.metric_name, p.date, p.qty`
+	SELECT d.wake_date, d.metric_name, d.qty
+	  FROM (
+		SELECT DISTINCT ON (m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `)
+		       m.wake_date, p.metric_name, p.date, p.qty::float8 AS qty
+		  FROM main_episode m
+		  JOIN metric_points p
+		    ON p.metric_name = ANY($3::text[])
+		   AND ` + metricInstantSQL("p.date") + ` >= (m.start_at AT TIME ZONE 'UTC')
+		   AND ` + metricInstantSQL("p.date") + ` <  (m.end_at AT TIME ZONE 'UTC')
+		 WHERE p.quality = 'ok' AND p.qty IS NOT NULL
+		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
+		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
+	  ) d
+	 ORDER BY d.wake_date, d.metric_name, d.date, d.qty`
 
 // NightWindowMetricPoints returns the raw points of the requested metrics for
 // eligible nights with wake dates in [fromWake, toWake].
