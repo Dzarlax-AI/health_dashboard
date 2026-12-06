@@ -76,6 +76,75 @@ models:
               ru: "Ничего менять не нужно."
               sr: "Ništa ne treba menjati."
 
+          # Reader texts of insight_day/1 (design section 7). The dbt result
+          # carries keys and numbers; Go picks the text and fills the
+          # placeholders {name} {state} {days} {total} {categories} {now}
+          # {before} {time} {reason} {wake} {bedtime} {low} {high}. One action
+          # per screen: only verdict.* and the actions above may advise.
+          # The doctor is named only in insight.illness_like.full.
+          insight_texts:
+            verdict.push_hard.morning: {en: "Good day for a harder effort", ru: "Сегодня можно нагрузиться", sr: "Danas možeš jače da treniraš"}
+            verdict.push_hard.day: {en: "A good day for effort", ru: "День подходит для нагрузки", sr: "Dan je dobar za napor"}
+            verdict.push_hard.evening: {en: "🌙 Let your body recover", ru: "🌙 Дай телу восстановиться", sr: "🌙 Daj telu da se oporavi"}
+            verdict.moderate.morning: {en: "A steady day today", ru: "Сегодня в обычном темпе", sr: "Danas u uobičajenom tempu"}
+            verdict.moderate.day: {en: "Keep a steady pace", ru: "Держи обычный темп", sr: "Drži uobičajeni tempo"}
+            verdict.moderate.evening: {en: "🌙 Keep the evening calm", ru: "🌙 Оставь вечер спокойным", sr: "🌙 Ostavi veče mirnim"}
+            verdict.active_recovery.morning: {en: "Better to go easy today", ru: "Сегодня лучше полегче", sr: "Danas je bolje lakše"}
+            verdict.active_recovery.day: {en: "Take the rest of the day easy", ru: "Остаток дня — полегче", sr: "Ostatak dana lakše"}
+            verdict.active_recovery.evening: {en: "🌙 Keep the evening calm", ru: "🌙 Оставь вечер спокойным", sr: "🌙 Ostavi veče mirnim"}
+            verdict.rest.morning: {en: "Today is a rest day", ru: "Сегодня день отдыха", sr: "Danas je dan za odmor"}
+            verdict.rest.day: {en: "Better to rest today", ru: "Сегодня лучше отдыхать", sr: "Danas je bolje odmarati"}
+            verdict.rest.evening: {en: "🌙 Go to bed early", ru: "🌙 Ляг пораньше", sr: "🌙 Idi ranije na spavanje"}
+            verdict.waiting_sleep: {en: "Waiting for sleep data from your watch", ru: "Жду данные сна с часов", sr: "Čekam podatke o snu sa sata"}
+            verdict.stale_watch: {en: "Your watch has not sent data for a while", ru: "Часы давно не присылали данные", sr: "Sat dugo nije slao podatke"}
+            verdict.energy_updated_at: {en: "Energy updated at {time}", ru: "Энергия обновлена в {time}", sr: "Energija je ažurirana u {time}"}
+            verdict.assessed: {en: "Morning assessment · {time}", ru: "Утренняя оценка · {time}", sr: "Jutarnja procena · {time}"}
+            verdict.updated: {en: "Updated at {time}: {reason}", ru: "Обновлено в {time}: {reason}", sr: "Ažurirano u {time}: {reason}"}
+            verdict.update_reason.sleep_corrected: {en: "your sleep was fully counted", ru: "досчитался сон", sr: "san je do kraja izračunat"}
+            verdict.update_reason.illness_signal: {en: "several measures differ from usual", ru: "несколько показателей отличаются от обычного", sr: "više pokazatelja odstupa od uobičajenog"}
+            verdict.update_reason.recovery_changed: {en: "recovery changed", ru: "изменилось восстановление", sr: "oporavak se promenio"}
+            verdict.update_reason.other: {en: "new data arrived", ru: "пришли новые данные", sr: "stigli su novi podaci"}
+            verdict.reason.all_usual: {en: "Sleep and your morning measures are as usual.", ru: "Сон и утренние показатели как обычно.", sr: "San i jutarnji pokazatelji su kao obično."}
+            verdict.reason.recovery_strain: {en: "Resting heart rate is above usual and HRV is below it.", ru: "Пульс покоя выше обычного, а ВСР ниже.", sr: "Puls u miru je viši nego obično, a HRV niži."}
+            verdict.reason.sleep_debt_3n: {en: "The last few nights were shorter than usual.", ru: "Последние ночи были короче обычного.", sr: "Poslednjih noći san je bio kraći nego obično."}
+            verdict.reason.illness_like: {en: "Several measures differ from usual at once.", ru: "Несколько показателей сразу отличаются от обычного.", sr: "Više pokazatelja istovremeno odstupa od uobičajenog."}
+            verdict.reason.signal: {en: "{name} {state} for a second day in a row.", ru: "{name} {state} второй день подряд.", sr: "{name} {state} drugi dan zaredom."}
+            verdict.reason.no_night: {en: "There is no sleep data for last night, so this is based on pulse and energy.", ru: "Данных сна за ночь нет, оценка по пульсу и энергии.", sr: "Nema podataka o snu za noć, pa se procena zasniva na pulsu i energiji."}
+            insight.illness_like.full: {en: "Several measures are off from usual at once: {categories}. This can happen at the start of a cold. If you feel worse, see a doctor.", ru: "Сразу несколько показателей не как обычно: {categories}. Так бывает в начале простуды. Если самочувствие ухудшается, обратись к врачу.", sr: "Više pokazatelja odstupa od uobičajenog: {categories}. Tako može da počne prehlada. Ako se osećaš gore, obrati se lekaru."}
+            insight.illness_like.short: {en: "Second day: {categories} off from usual.", ru: "Второй день: {categories} не как обычно.", sr: "Drugi dan: {categories} odstupa od uobičajenog."}
+            insight.recovery_strain.full: {en: "Resting heart rate is above usual and HRV is below it.", ru: "Пульс покоя выше обычного, а ВСР ниже.", sr: "Puls u miru je viši nego obično, a HRV niži."}
+            insight.recovery_strain.short: {en: "Still: pulse above usual, HRV below.", ru: "Всё ещё: пульс выше, ВСР ниже.", sr: "I dalje: puls viši, HRV niži."}
+            insight.signal.full: {en: "{name} {state} for a second day in a row.", ru: "{name} {state} второй день подряд.", sr: "{name} {state} drugi dan zaredom."}
+            insight.signal.short: {en: "{name}: {state} again.", ru: "{name}: снова {state}.", sr: "{name}: opet {state}."}
+            insight.sleep_debt_3n.full: {en: "Over 3 nights you slept {total} less than usual.", ru: "За 3 ночи на {total} меньше обычного.", sr: "Za 3 noći ukupno je {total} manje sna nego obično."}
+            insight.sleep_debt_3n.short: {en: "Sleep is still shorter than usual.", ru: "Сон всё ещё короче обычного.", sr: "San je i dalje kraći nego obično."}
+            insight.hrv_trend_up_good.full: {en: "HRV has been rising for a third week: {now}, a month ago {before}.", ru: "ВСР растёт третью неделю: {now}, месяц назад {before}.", sr: "HRV raste treću nedelju: {now}, pre mesec dana {before}."}
+            insight.resting_hr_trend_up_good.full: {en: "Resting heart rate has been falling for a third week: {now}, a month ago {before}.", ru: "Пульс покоя снижается третью неделю: {now}, месяц назад {before}.", sr: "Puls u miru pada treću nedelju: {now}, pre mesec dana {before}."}
+            insight.chronic: {en: "{name} {state} for {days} days now.", ru: "{name} {state} уже {days} дн.", sr: "{name} {state} već {days} dana."}
+            insight.chronic.recovery_strain: {en: "Resting heart rate above and HRV below usual for {days} days now.", ru: "Пульс покоя выше, а ВСР ниже обычного уже {days} дн.", sr: "Puls u miru iznad, a HRV ispod uobičajenog već {days} dana."}
+            insight.category.autonomic: {en: "pulse and HRV", ru: "пульс и ВСР", sr: "puls i HRV"}
+            insight.category.respiratory: {en: "breathing", ru: "дыхание", sr: "disanje"}
+            insight.category.temperature: {en: "wrist temperature", ru: "температура запястья", sr: "temperatura zgloba"}
+            insight.category.oxygen: {en: "blood oxygen", ru: "кислород в крови", sr: "kiseonik u krvi"}
+            monitor.title: {en: "Health monitor", ru: "Монитор здоровья", sr: "Monitor zdravlja"}
+            monitor.tile.resting_hr: {en: "Resting HR", ru: "Пульс покоя", sr: "Puls u miru"}
+            monitor.tile.hrv: {en: "HRV", ru: "ВСР", sr: "HRV"}
+            monitor.tile.respiratory_rate: {en: "Breathing", ru: "Дыхание", sr: "Disanje"}
+            monitor.tile.wrist_temp: {en: "Wrist temperature", ru: "Температура запястья", sr: "Temperatura zgloba"}
+            monitor.tile.spo2: {en: "SpO₂", ru: "SpO₂", sr: "SpO₂"}
+            monitor.tile.sleep_duration: {en: "Sleep", ru: "Сон", sr: "San"}
+            monitor.state.usual: {en: "as usual", ru: "как обычно", sr: "kao obično"}
+            monitor.state.above: {en: "above usual", ru: "выше обычного", sr: "iznad uobičajenog"}
+            monitor.state.below: {en: "below usual", ru: "ниже обычного", sr: "ispod uobičajenog"}
+            monitor.state.insufficient: {en: "not enough data", ru: "мало данных", sr: "malo podataka"}
+            monitor.range: {en: "Usually {low}–{high}", ru: "Обычно {low}–{high}", sr: "Obično {low}–{high}"}
+            monitor.usual: {en: "Usually {value}", ru: "Обычно {value}", sr: "Obično {value}"}
+            monitor.note.night: {en: "overnight", ru: "за ночь", sr: "preko noći"}
+            attention.title: {en: "Worth a look", ru: "На что обратить внимание", sr: "Na šta obratiti pažnju"}
+            domain.usual: {en: "As usual", ru: "Как обычно", sr: "Kao obično"}
+            domain.updating: {en: "Updating", ru: "Обновляется", sr: "Osvežava se"}
+            evening.bedtime: {en: "To wake up at {wake}, aim for bedtime at {bedtime}.", ru: "Если хочешь встать в {wake}, ориентир для сна — {bedtime}.", sr: "Ako želiš da ustaneš u {wake}, cilj za spavanje je {bedtime}."}
+
           # Thresholds and rules of the insight_day/1 decision (dbt models
           # insight_*; design: docs/ai-plans/2026-12-06-insights-v2-design.md
           # section 4). The dbt models read this block at compile time, and

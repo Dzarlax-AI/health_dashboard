@@ -223,7 +223,19 @@ type PresentationCatalog struct {
 	Phrases       map[string]Localized         `yaml:"phrases"`
 	Actions       map[string]Localized         `yaml:"actions"`
 	InsightPolicy *InsightPolicy               `yaml:"insight_policy"`
+	InsightTexts  map[string]Localized         `yaml:"insight_texts"`
 	Entries       map[string]PresentationEntry `yaml:"entries"`
+}
+
+// InsightText returns the reader text of an insight_day/1 key (verdict titles,
+// reasons, finding lines, monitor words) in lang, and false when the key is
+// not in the catalog.
+func (c *PresentationCatalog) InsightText(key, lang string) (string, bool) {
+	text, ok := c.InsightTexts[key]
+	if !ok {
+		return "", false
+	}
+	return text.For(lang), true
 }
 
 // Entry returns the entry for a metric or concept id.
