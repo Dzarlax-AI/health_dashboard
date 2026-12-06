@@ -33,6 +33,10 @@ func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.B
 	// historical five-minute observation from the pilot is still preserved.
 	handled, trace, err := s.readSleepRolloutSnapshotTraced(ctx, false, func(unit *DB, publication SleepRolloutPublication) error {
 		active := publication.goProjection != nil || (publication.Active && !legacyOnly)
+		if active {
+			// The explanation's comparisons read the same sleep as this answer.
+			unit.comparisonSleep = &publication
+		}
 		date, err := unit.latestSleepRolloutDate(ctx, active, publication.goProjection)
 		if err != nil {
 			return err
