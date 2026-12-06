@@ -334,3 +334,20 @@ func TestOrdinaryReadsPlanThenApply(t *testing.T) {
 		t.Fatalf("spent plan: %d %q", code, stderr)
 	}
 }
+
+func TestTraceWithoutPublicationIsOrdinary(t *testing.T) {
+	f := newCLIFixture(t)
+	code, stdout, stderr := runCLI(t, "trace", "-node", "sleep", "-schema", f.schema, "-tenant", f.tenant.String(), "-days", "3")
+	var report storage.SleepServingTraceReport
+	if code != exitOK || json.Unmarshal([]byte(stdout), &report) != nil || len(report.Reads) != 3 || report.Days != 3 {
+		t.Fatalf("%d %q %q", code, stdout, stderr)
+	}
+	for _, read := range report.Reads {
+		if read.Handled || read.Path != storage.ServingPathLegacy {
+			t.Fatalf("%+v", read)
+		}
+	}
+	if code, _, _ := runCLI(t, "trace", "-node", "sleep", "-schema", f.schema, "-tenant", f.tenant.String(), "-days", "0"); code != exitUsage {
+		t.Fatalf("days 0: %d", code)
+	}
+}

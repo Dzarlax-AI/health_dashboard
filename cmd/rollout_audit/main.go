@@ -6,6 +6,12 @@
 //	rollout_audit switch -node sleep -schema S -tenant UUID -from D -through D -evidence E|@AUDIT.json -mode serve|off
 //	rollout_audit ordinary-reads -node sleep -schema S -tenant UUID [-out FILE]
 //	rollout_audit ordinary-reads -node sleep -schema S -tenant UUID -evidence E|@PLAN.json
+//	rollout_audit trace -node sleep -schema S -tenant UUID [-days N]
+//
+// trace runs the server's sleep readers (briefing, readiness history, sleep
+// summary) read-only under this process's HEALTH_SLEEP_* flags and prints
+// which path (served, projection, legacy) answered each date, with latency.
+// Run it with the same flag values as the server.
 //
 // ordinary-reads without -evidence prints the plan of the return to ordinary
 // reads (what it clears and its evidence) and writes nothing. With the plan's
@@ -59,11 +65,12 @@ type auditOutput struct {
 type options struct {
 	node, schema, tenant, from, through string
 	out, evidence, mode                 string
+	days                                int
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, now func() time.Time) int {
-	if len(args) == 0 || (args[0] != "audit" && args[0] != "switch" && args[0] != "ordinary-reads") {
-		fmt.Fprintln(stderr, "usage: rollout_audit audit|switch|ordinary-reads -node NODE -schema S -tenant UUID [-from D -through D] ...")
+	if len(args) == 0 || (args[0] != "audit" && args[0] != "switch" && args[0] != "ordinary-reads" && args[0] != "trace") {
+		fmt.Fprintln(stderr, "usage: rollout_audit audit|switch|ordinary-reads|trace -node NODE -schema S -tenant UUID [-from D -through D] ...")
 		return exitUsage
 	}
 	command := args[0]
@@ -73,13 +80,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, now func(
 	flags.StringVar(&opt.node, "node", "", "rollout node: "+nodeList())
 	flags.StringVar(&opt.schema, "schema", "", "tenant schema")
 	flags.StringVar(&opt.tenant, "tenant", "", "tenant UUID")
-	if command != "ordinary-reads" {
+	if command != "ordinary-reads" && command != "trace" {
 		flags.StringVar(&opt.from, "from", "", "first date, YYYY-MM-DD")
 		flags.StringVar(&opt.through, "through", "", "last date, YYYY-MM-DD")
 	}
 	switch command {
 	case "audit":
 		flags.StringVar(&opt.out, "out", "", "write the report to this file instead of stdout")
+	case "trace":
+		flags.IntVar(&opt.days, "days", storage.DefaultReadinessHistoryDays, "readiness history and sleep summary days")
 	case "ordinary-reads":
 		flags.StringVar(&opt.out, "out", "", "write the plan to this file instead of stdout")
 		flags.StringVar(&opt.evidence, "evidence", "", "evidence from the reviewed plan, or @plan.json; omit to plan only")
@@ -126,6 +135,12 @@ func (o options) validate(command string, positional int) error {
 	if !known {
 		return fmt.Errorf("unknown node %q; known nodes: %s", o.node, nodeList())
 	}
+	if command == "trace" {
+		if o.schema == "" || o.tenant == "" || o.days < 1 || o.days > storage.MaxReadinessHistoryDays {
+			return errors.New("-schema and -tenant are required; -days must be 1..365")
+		}
+		return nil
+	}
 	if command == "ordinary-reads" {
 		if o.schema == "" || o.tenant == "" {
 			return errors.New("-schema and -tenant are required")
@@ -169,6 +184,14 @@ func execute(ctx context.Context, command string, opt options, stdout io.Writer,
 	}
 	defer db.Close()
 	node := storage.RolloutNode(opt.node)
+
+	if command == "trace" {
+		report, err := db.TraceSleepServing(ctx, opt.days)
+		if err != nil {
+			return exitError, err
+		}
+		return exitOK, json.NewEncoder(stdout).Encode(report)
+	}
 
 	if command == "ordinary-reads" {
 		var result storage.RolloutOrdinaryReads

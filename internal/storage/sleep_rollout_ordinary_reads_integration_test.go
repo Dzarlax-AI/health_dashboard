@@ -158,3 +158,41 @@ func TestSleepOrdinaryReadsPreparedProjectionOnly(t *testing.T) {
 		t.Fatalf("transition %+v", transition)
 	}
 }
+
+// The operator trace labels each reader's dates and turns to the ordinary path
+// after the return to ordinary reads.
+func TestSleepServingTraceReport(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.seedReadinessHistory()
+	f.readyRevisionBound()
+	db := f.projectionDB(t)
+	ctx := context.Background()
+	report, err := db.TraceSleepServing(ctx, 7)
+	if err != nil || len(report.Reads) != 3 || report.Today != f.day(0) || !report.Flags.GoProjection {
+		t.Fatalf("%+v %v", report, err)
+	}
+	for _, read := range report.Reads {
+		if !read.Handled || read.Dates[f.day(-1)] != ServingPathProjection {
+			t.Fatalf("%s: %+v", read.Reader, read)
+		}
+	}
+	if report.Reads[2].Reader != "sleep_summary" || report.Reads[2].Dates[f.day(-6)] != ServingPathLegacy {
+		t.Fatalf("summary %+v", report.Reads[2])
+	}
+	plan, err := db.PlanRolloutOrdinaryReads(ctx, RolloutNodeSleep, f.tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence); err != nil {
+		t.Fatal(err)
+	}
+	report, err = db.TraceSleepServing(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, read := range report.Reads {
+		if read.Handled || read.Path != ServingPathLegacy || len(read.Dates) != 0 {
+			t.Fatalf("%s after ordinary reads: %+v", read.Reader, read)
+		}
+	}
+}
