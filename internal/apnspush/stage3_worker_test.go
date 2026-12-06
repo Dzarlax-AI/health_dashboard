@@ -241,3 +241,56 @@ func TestWorkerRespectsCategoryPreferenceAndWakeFeedbackFreshness(t *testing.T) 
 		t.Fatalf("expected wake feedback expired/prompt_no_longer_active, got %s/%s", wfState, wfReason)
 	}
 }
+
+func TestWorkerDirectPayloadUsesCardTextOnlyWhenGateOn(t *testing.T) {
+	for _, gate := range []string{"", "true"} {
+		t.Run("gate="+gate, func(t *testing.T) {
+			t.Setenv("APNS_PUSH_TEXT_ENABLED", gate)
+			db, _ := setupStage3WorkerDB(t)
+			ctx := context.Background()
+			if err := db.SaveSettings(map[string]string{storage.SettingAPNSPushEnabled: "true"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.UpsertPushDevice(ctx, storage.UpsertPushDeviceInput{
+				DeviceID: uuid.New(), APNsToken: strings.Repeat("c", 64), APNsEnv: storage.PushEnvSandbox,
+				BundleID: "com.dzarlax.health-sync", Locale: "en", InboxContractVersion: storage.InboxContractV2,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			key := "report:evening:2026-11-26"
+			h := storage.ReportHistory{
+				DeliveryKey: &key, Kind: "evening", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en",
+				PlainBody: "Evening body", Context: json.RawMessage(`{"decision":{"label":"Easy day","reason":"Energy is low."}}`),
+			}
+			if _, _, err := db.PublishEveningReportToInbox(ctx, &h); err != nil {
+				t.Fatal(err)
+			}
+			var got []byte
+			mock := &stage3MockSender{sendFn: func(ctx context.Context, env, tok, reqID, pushType, collapse string, priority int, exp time.Time, payload []byte) (Result, error) {
+				got = payload
+				return Result{Status: 200}, nil
+			}}
+			if err := ProcessTenantDeliveries(ctx, db, mock, storage.NotifyConfig{Timezone: "UTC"}, time.Now().UTC(), 10); err != nil {
+				t.Fatal(err)
+			}
+			if got == nil {
+				t.Fatal("nothing sent")
+			}
+			var p struct {
+				APS struct {
+					Alert map[string]string `json:"alert"`
+				} `json:"aps"`
+			}
+			if err := json.Unmarshal(got, &p); err != nil {
+				t.Fatal(err)
+			}
+			wantTitle, wantBody := "Evening Report", "Your evening report is ready."
+			if gate == "true" {
+				wantTitle, wantBody = "Easy day", "Energy is low."
+			}
+			if p.APS.Alert["title"] != wantTitle || p.APS.Alert["body"] != wantBody {
+				t.Fatalf("alert = %v, want %q / %q", p.APS.Alert, wantTitle, wantBody)
+			}
+		})
+	}
+}
