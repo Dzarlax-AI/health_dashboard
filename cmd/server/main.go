@@ -1220,11 +1220,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 			return
 		}
 		cfg := db.GetNotifyConfig(defaults)
-		inboxEnabled := storage.IsInAppInboxEnabled(db)
 		telegramEnabled := cfg.Enabled()
-		if !inboxEnabled && !telegramEnabled {
-			return
-		}
 		ncfg := buildNotifyCfg(db, cfg)
 		loc := reportTimezone(ncfg)
 		now := time.Now().In(loc)
@@ -1236,7 +1232,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 		if telegramEnabled {
 			bot = notify.NewBot(cfg.Token, cfg.ChatID)
 		}
-		reportDone := morningReportDoneForLifecycle(db, today, inboxEnabled, telegramEnabled)
+		reportDone := morningReportDoneForLifecycle(db, today, telegramEnabled)
 		eligible := reportDone
 		if !reportDone {
 			wake, err := db.ComputeMorningWakeStatus(today, loc, now)
@@ -1250,108 +1246,68 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 			if morningAIShouldPrewarm(ncfg, now, eligible) {
 				db.EnsureTodayAIInsightAsyncContext(ctx, ncfg.AIConfig, cfg.Lang)
 			}
-			if inboxEnabled {
-				published, _, pubErr := db.GetPublishedMorningInboxReport(ctx, today)
-				if pubErr != nil {
-					log.Printf("morning report: read published inbox report: %v", pubErr)
-				}
-				if published != nil {
-					eligible = true
-				} else if eligible {
-					deadline := morningAIReportDeadline(db, cfg.Lang, today, now)
-					if sendMu != nil {
-						sendMu.Lock()
-					}
-					if existing, _, err := db.GetPublishedMorningInboxReport(ctx, today); err == nil && existing != nil {
-						published = existing
-					} else {
-						ready, failed := false, false
-						aiErr := error(nil)
-						if ncfg.AIConfig.Enabled() {
-							var briefing *health.BriefingResponse
-							briefing, aiErr = db.GetHealthBriefing(cfg.Lang)
-							if aiErr == nil {
-								_, blocks, generationFailed, stateErr := db.MorningReportAIState(ctx, ncfg.AIConfig, cfg.Lang, today, briefing)
-								if stateErr != nil {
-									log.Printf("morning report: AI cache evidence unavailable: %v", stateErr)
-								}
-								ready = stateErr == nil && len(blocks) != 0
-								failed = stateErr == nil && generationFailed
-							}
-						}
-						gateNow := time.Now().In(loc)
-						if ncfg.AIConfig.Enabled() {
-							log.Printf("morning report: AI gate ready=%v failed=%v wait_elapsed=%s wait_expired=%v", ready, failed, gateNow.Sub(deadline.Add(-morningAIWaitBudget)).Round(time.Millisecond), !gateNow.Before(deadline))
-						}
-						if aiErr == nil && morningAIAllowsReport(ncfg.AIConfig.Enabled(), ready, failed, gateNow, deadline) {
-							fallbackReason := ""
-							if ncfg.AIConfig.Enabled() && !ready {
-								log.Printf("morning report: AI fallback failed=%v wait_expired=%v", failed, !time.Now().Before(deadline))
-								fallbackReason = "wait_budget_exhausted"
-								if failed {
-									fallbackReason = "generation_failed"
-								}
-							}
-							var publishErr error
-							published, _, _, _, publishErr = notify.PublishMorningSmartOpts(db, ncfg, notify.MorningSendOpts{
-								Force:            action == notify.MorningActionForce,
-								RequireAI:        ready,
-								AIFallbackReason: fallbackReason,
-							})
-							if publishErr != nil {
-								log.Printf("morning report: publish inbox: %v", publishErr)
-							}
-						}
-					}
-					if sendMu != nil {
-						sendMu.Unlock()
-					}
-				}
-				if published != nil && telegramEnabled && !db.HasSettledMorningReport(today) {
-					runMorningReportAttempt(sendMu,
-						func() bool { return db.HasSettledMorningReport(today) },
-						func() (bool, string, error) {
-							attempted, err := notify.DeliverMorningReportToTelegram(bot, db, ncfg, published)
-							return attempted, "inbox_published", err
-						},
-						func() error { return db.MarkMorningReportSent(today) })
-				}
+			published, _, pubErr := db.GetPublishedMorningInboxReport(ctx, today)
+			if pubErr != nil {
+				log.Printf("morning report: read published inbox report: %v", pubErr)
+			}
+			if published != nil {
+				eligible = true
 			} else if eligible {
 				deadline := morningAIReportDeadline(db, cfg.Lang, today, now)
-				runMorningReportAttempt(sendMu,
-					func() bool { return db.HasSettledMorningReport(today) },
-					func() (bool, string, error) {
-						ready, failed := false, false
-						if ncfg.AIConfig.Enabled() {
-							briefing, err := db.GetHealthBriefing(cfg.Lang)
-							if err != nil {
-								return false, "evidence_error", err
+				if sendMu != nil {
+					sendMu.Lock()
+				}
+				if existing, _, err := db.GetPublishedMorningInboxReport(ctx, today); err == nil && existing != nil {
+					published = existing
+				} else {
+					ready, failed := false, false
+					aiErr := error(nil)
+					if ncfg.AIConfig.Enabled() {
+						var briefing *health.BriefingResponse
+						briefing, aiErr = db.GetHealthBriefing(cfg.Lang)
+						if aiErr == nil {
+							_, blocks, generationFailed, stateErr := db.MorningReportAIState(ctx, ncfg.AIConfig, cfg.Lang, today, briefing)
+							if stateErr != nil {
+								log.Printf("morning report: AI cache evidence unavailable: %v", stateErr)
 							}
-							_, blocks, generationFailed, err := db.MorningReportAIState(ctx, ncfg.AIConfig, cfg.Lang, today, briefing)
-							if err != nil {
-								log.Printf("morning report: AI cache evidence unavailable: %v", err)
-							}
-							ready = err == nil && len(blocks) != 0
-							failed = err == nil && generationFailed
+							ready = stateErr == nil && len(blocks) != 0
+							failed = stateErr == nil && generationFailed
 						}
-						gateNow := time.Now().In(loc)
-						if ncfg.AIConfig.Enabled() {
-							log.Printf("morning report: AI gate ready=%v failed=%v wait_elapsed=%s wait_expired=%v", ready, failed, gateNow.Sub(deadline.Add(-morningAIWaitBudget)).Round(time.Millisecond), !gateNow.Before(deadline))
-						}
-						if !morningAIAllowsReport(ncfg.AIConfig.Enabled(), ready, failed, gateNow, deadline) {
-							return false, "ai_pending", nil
-						}
-						if ncfg.AIConfig.Enabled() && !ready {
-							log.Printf("morning report: AI fallback failed=%v wait_expired=%v", failed, !time.Now().Before(deadline))
-						}
+					}
+					gateNow := time.Now().In(loc)
+					if ncfg.AIConfig.Enabled() {
+						log.Printf("morning report: AI gate ready=%v failed=%v wait_elapsed=%s wait_expired=%v", ready, failed, gateNow.Sub(deadline.Add(-morningAIWaitBudget)).Round(time.Millisecond), !gateNow.Before(deadline))
+					}
+					if aiErr == nil && morningAIAllowsReport(ncfg.AIConfig.Enabled(), ready, failed, gateNow, deadline) {
 						fallbackReason := ""
 						if ncfg.AIConfig.Enabled() && !ready {
+							log.Printf("morning report: AI fallback failed=%v wait_expired=%v", failed, !time.Now().Before(deadline))
 							fallbackReason = "wait_budget_exhausted"
 							if failed {
 								fallbackReason = "generation_failed"
 							}
 						}
-						return notify.SendMorningSmartOpts(bot, db, ncfg, notify.MorningSendOpts{Force: action == notify.MorningActionForce, RequireAI: ready, AIFallbackReason: fallbackReason})
+						var publishErr error
+						published, _, _, _, publishErr = notify.PublishMorningSmartOpts(db, ncfg, notify.MorningSendOpts{
+							Force:            action == notify.MorningActionForce,
+							RequireAI:        ready,
+							AIFallbackReason: fallbackReason,
+						})
+						if publishErr != nil {
+							log.Printf("morning report: publish inbox: %v", publishErr)
+						}
+					}
+				}
+				if sendMu != nil {
+					sendMu.Unlock()
+				}
+			}
+			if published != nil && telegramEnabled && !db.HasSettledMorningReport(today) {
+				runMorningReportAttempt(sendMu,
+					func() bool { return db.HasSettledMorningReport(today) },
+					func() (bool, string, error) {
+						attempted, err := notify.DeliverMorningReportToTelegram(bot, db, ncfg, published)
+						return attempted, "inbox_published", err
 					},
 					func() error { return db.MarkMorningReportSent(today) })
 			}
@@ -1400,16 +1356,6 @@ schedulerLoop:
 		lastTenantDay = currentTenantDay
 
 		cfg := db.GetNotifyConfig(defaults)
-		inboxEnabled := storage.IsInAppInboxEnabled(db)
-		if !inboxEnabled && !cfg.Enabled() {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Minute):
-			}
-			continue
-		}
-
 		ncfg := buildNotifyCfg(db, cfg)
 
 		now := time.Now()
@@ -1453,10 +1399,6 @@ schedulerLoop:
 		}
 
 		cfg = db.GetNotifyConfig(defaults)
-		inboxEnabled = storage.IsInAppInboxEnabled(db)
-		if !inboxEnabled && !cfg.Enabled() {
-			continue
-		}
 		ncfg = buildNotifyCfg(db, cfg)
 		var bot *notify.Bot
 		if cfg.Enabled() {
@@ -1464,13 +1406,10 @@ schedulerLoop:
 		}
 		if isMorning {
 			runMorningSmartRetry(ctx, bot, db, mgr, reg, schema, ncfg, baseURL, apnsSender)
-		} else if inboxEnabled || cfg.Enabled() {
+		} else {
 			log.Println("report scheduler: sending evening report…")
 			if err := retryEveningSnapshotUnavailable(ctx, next, reportTimezone(ncfg), time.Now, waitForContext, func() error {
-				if inboxEnabled {
-					return notify.PublishEveningToInboxAndTelegram(ctx, bot, db, ncfg)
-				}
-				return notify.SendEvening(bot, db, ncfg)
+				return notify.PublishEveningToInboxAndTelegram(ctx, bot, db, ncfg)
 			}); err != nil {
 				log.Printf("report scheduler: evening send error: %v", err)
 			}
@@ -1551,118 +1490,83 @@ func runMorningSmartRetry(ctx context.Context, bot *notify.Bot, db *storage.DB, 
 	// The independent minute loop owns retries and reminders even after this
 	// scheduled invocation returns or the daily report has already been sent.
 	makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, mgr.NotifyDefaultsFor(schema), apnsSender)()
-	if storage.IsInAppInboxEnabled(db) || (bot != nil && ncfg.Enabled()) {
-		notify.MaybeFireAll(bot, db, ncfg, baseURL)
-	}
+	notify.MaybeFireAll(bot, db, ncfg, baseURL)
 }
 
-func trySendWakeFeedbackAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, date string, now time.Time, inboxEnabled, telegramAvailable bool) bool {
+func trySendWakeFeedbackAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, date string, now time.Time, telegramAvailable bool) bool {
 	if db == nil {
 		return false
 	}
-	if inboxEnabled {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		fb, exists, err := db.GetCanonicalWakeFeedback(ctx, date)
-		if err != nil {
-			log.Printf("wake feedback: load existing prompt for %s: %v", date, err)
-			return false
-		}
-		if !storage.IsWakeFeedbackEnabled(db) {
-			return exists
-		}
-		proposed := fb.ProposedValue
-		confidence := ""
-		if !exists {
-			metric, err := db.GetDerivedMetric(storage.DerivedMetricWakeTime, date)
-			if err != nil || metric == nil || metric.ValueTimestamp == nil {
-				return false
-			}
-			var meta struct {
-				Confidence string `json:"confidence"`
-			}
-			_ = json.Unmarshal(metric.Metadata, &meta)
-			confidence = meta.Confidence
-			if confidence == storage.WakeConfidenceHigh {
-				recent, err := db.HasRecentDerivedMetricFeedback(storage.DerivedMetricWakeTime, "", date, 7)
-				if err != nil || recent {
-					return false
-				}
-			}
-			proposed, err = json.Marshal(metric.ValueTimestamp)
-			if err != nil {
-				return false
-			}
-		}
-		_, fb, created, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, date, proposed, confidence, now)
-		if err != nil {
-			log.Printf("wake feedback: ensure inbox prompt for %s: %v", date, err)
-			return exists
-		}
-		if created {
-			log.Printf("wake feedback: published inbox prompt for %s", date)
-		}
-		if telegramAvailable && bot != nil {
-			if err := notify.DeliverWakeFeedbackToTelegram(bot, db, cfg.Lang, fb, now.Location()); err != nil {
-				log.Printf("wake feedback: telegram delivery for %s: %v", date, err)
-			}
-		}
-		return true
-	}
-	if !telegramAvailable || bot == nil || !storage.IsWakeFeedbackEnabled(db) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	fb, exists, err := db.GetCanonicalWakeFeedback(ctx, date)
+	if err != nil {
+		log.Printf("wake feedback: load existing prompt for %s: %v", date, err)
 		return false
 	}
-	sent, err := notify.SendWakeFeedbackPrompt(bot, db, cfg.Lang, date, now)
+	if !storage.IsWakeFeedbackEnabled(db) {
+		return exists
+	}
+	proposed := fb.ProposedValue
+	confidence := ""
+	if !exists {
+		metric, err := db.GetDerivedMetric(storage.DerivedMetricWakeTime, date)
+		if err != nil || metric == nil || metric.ValueTimestamp == nil {
+			return false
+		}
+		var meta struct {
+			Confidence string `json:"confidence"`
+		}
+		_ = json.Unmarshal(metric.Metadata, &meta)
+		confidence = meta.Confidence
+		if confidence == storage.WakeConfidenceHigh {
+			recent, err := db.HasRecentDerivedMetricFeedback(storage.DerivedMetricWakeTime, "", date, 7)
+			if err != nil || recent {
+				return false
+			}
+		}
+		proposed, err = json.Marshal(metric.ValueTimestamp)
+		if err != nil {
+			return false
+		}
+	}
+	_, fb, created, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, date, proposed, confidence, now)
 	if err != nil {
-		log.Printf("wake feedback: send for %s: %v", date, err)
-		return sent
+		log.Printf("wake feedback: ensure inbox prompt for %s: %v", date, err)
+		return exists
 	}
-	if sent {
-		log.Printf("wake feedback: prompt sent for %s", date)
+	if created {
+		log.Printf("wake feedback: published inbox prompt for %s", date)
 	}
-	return sent
+	if telegramAvailable && bot != nil {
+		if err := notify.DeliverWakeFeedbackToTelegram(bot, db, cfg.Lang, fb, now.Location()); err != nil {
+			log.Printf("wake feedback: telegram delivery for %s: %v", date, err)
+		}
+	}
+	return true
 }
 
-func trySendContextPromptAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, signalDate string, now time.Time, inboxEnabled, telegramAvailable bool) {
+func trySendContextPromptAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, signalDate string, now time.Time, telegramAvailable bool) {
 	if !storage.IsContextPromptsEnabled(db) {
 		return
 	}
 	promptDate := now.Format("2006-01-02")
-	if inboxEnabled {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_, prompt, created, err := db.PublishLowSleepContextPromptToInbox(ctx, signalDate, promptDate, now, now.Add(36*time.Hour))
-		cancel()
-		if err != nil {
-			log.Printf("context prompt: publish inbox low_sleep date=%s: %v", signalDate, err)
-			return
-		}
-		if !created || prompt == nil {
-			return
-		}
-		log.Printf("context prompt: published inbox low_sleep prompt=%s date=%s", prompt.PromptID, signalDate)
-		if telegramAvailable && bot != nil {
-			if err := notify.DeliverContextPromptToTelegram(bot, db, cfg.Lang, prompt); err != nil {
-				log.Printf("context prompt: telegram delivery prompt=%s date=%s: %v", prompt.PromptID, signalDate, err)
-			}
-		}
-		return
-	}
-	if !telegramAvailable || bot == nil {
-		return
-	}
-	prompt, reserved, err := db.ReserveLowSleepContextPrompt(signalDate, promptDate, now, now.Add(36*time.Hour))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_, prompt, created, err := db.PublishLowSleepContextPromptToInbox(ctx, signalDate, promptDate, now, now.Add(36*time.Hour))
+	cancel()
 	if err != nil {
-		log.Printf("context prompt: reserve low_sleep date=%s: %v", signalDate, err)
+		log.Printf("context prompt: publish inbox low_sleep date=%s: %v", signalDate, err)
 		return
 	}
-	if !reserved || prompt == nil {
+	if !created || prompt == nil {
 		return
 	}
-	if err := notify.SendContextPrompt(bot, db, cfg.Lang, prompt, now); err != nil {
-		log.Printf("context prompt: send low_sleep prompt=%s date=%s: %v", prompt.PromptID, signalDate, err)
-		return
+	log.Printf("context prompt: published inbox low_sleep prompt=%s date=%s", prompt.PromptID, signalDate)
+	if telegramAvailable && bot != nil {
+		if err := notify.DeliverContextPromptToTelegram(bot, db, cfg.Lang, prompt); err != nil {
+			log.Printf("context prompt: telegram delivery prompt=%s date=%s: %v", prompt.PromptID, signalDate, err)
+		}
 	}
-	log.Printf("context prompt: sent low_sleep prompt=%s date=%s", prompt.PromptID, signalDate)
 }
 
 // runCompletedNightSleepCoordinator runs a bounded historical reconciliation

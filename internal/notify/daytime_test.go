@@ -99,6 +99,9 @@ func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
 	if err = db.EnsureReportHistoryTablesContext(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err = db.MigrateSchemaContractContext(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.EnsureProactiveEventsTableContext(ctx); err != nil {
 		t.Fatal(err)
 	}

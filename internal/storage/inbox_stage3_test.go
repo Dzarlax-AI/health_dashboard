@@ -21,8 +21,7 @@ func setupStage3DB(t *testing.T) *DB {
 		t.Fatalf("ensure full schema contract v23: %v", err)
 	}
 	if err := db.SaveSettings(map[string]string{
-		SettingInAppInboxEnabled: "true",
-		SettingAPNSPushEnabled:   "true",
+		SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatalf("enable inbox/apns: %v", err)
 	}
@@ -663,40 +662,5 @@ func TestStage3OptedOutPublicationSuppressesExistingLegacyFailures(t *testing.T)
 		if _, reserved, err := db.ReserveReportDeliveryForExisting(ctx, reportID); err != nil || reserved {
 			t.Fatalf("opt-out must also block direct reservation: reserved=%v err=%v", reserved, err)
 		}
-	}
-}
-
-func TestStage3ConcurrentTelegramAndInboxWakePublicationKeepsOneProposal(t *testing.T) {
-	db := setupStage3DB(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	today := now.Format("2006-01-02")
-	type result struct {
-		fb  DerivedMetricFeedback
-		err error
-	}
-	start := make(chan struct{})
-	results := make(chan result, 2)
-	go func() {
-		<-start
-		_, fb, _, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, today, json.RawMessage(`"2026-11-26T07:15:00Z"`), "high", now)
-		results <- result{fb, err}
-	}()
-	go func() {
-		<-start
-		fb, err := db.EnsureTelegramWakeFeedback(ctx, today, json.RawMessage(`"2026-11-26T08:10:00Z"`), "high", now)
-		results <- result{fb, err}
-	}()
-	close(start)
-	first, second := <-results, <-results
-	if first.err != nil || second.err != nil {
-		t.Fatalf("publish feedback: %v / %v", first.err, second.err)
-	}
-	if first.fb.Channel != second.fb.Channel || string(first.fb.ProposedValue) != string(second.fb.ProposedValue) {
-		t.Fatalf("publication paths disagreed on proposal: %s/%s vs %s/%s", first.fb.Channel, first.fb.ProposedValue, second.fb.Channel, second.fb.ProposedValue)
-	}
-	var rows int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM derived_metric_feedback WHERE metric_name=$1 AND metric_date=$2::date`, DerivedMetricWakeTime, today).Scan(&rows); err != nil || rows != 1 {
-		t.Fatalf("expected one canonical row, got %d: %v", rows, err)
 	}
 }

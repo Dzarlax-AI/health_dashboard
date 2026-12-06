@@ -54,17 +54,13 @@ func setupServerInboxTestDB(t *testing.T, prefix string) (*storage.DB, *pgxpool.
 }
 
 func TestMorningTriggerRecoversStaleZeroAttemptReservationThroughMinuteTick(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
 	t.Setenv("TELEGRAM_WEBHOOK_SECRET", "")
 	t.Setenv("TELEGRAM_WEBHOOK_TOKEN_HEADER", "")
 	db, pool, schema, cleanup := setupServerInboxTestDB(t, "srv_morning_recover")
 	defer cleanup()
 
 	ctx := context.Background()
-	// Default profile without explicit opt-in stays off.
-	if storage.IsInAppInboxEnabled(db) {
-		t.Fatal("fresh profile must have in_app_inbox_enabled=false by default")
-	}
+	// Inbox is always on: no in_app_inbox_enabled setting row is seeded below.
 
 	// Pick a timezone where current local hour is between 10 and 18 so the
 	// morning trigger is within active hours and past MorningCapHour=6.
@@ -113,13 +109,12 @@ func TestMorningTriggerRecoversStaleZeroAttemptReservationThroughMinuteTick(t *t
 	defer restoreBase()
 
 	if err := db.SaveSettings(map[string]string{
-		storage.SettingInAppInboxEnabled: "true",
-		"timezone":                       tzName,
-		"report_lang":                    "en",
-		"telegram_token":                 "test-token",
-		"telegram_chat_id":               "12345",
-		"report_morning_weekday":         "5",
-		"report_morning_weekend":         "5",
+		"timezone":               tzName,
+		"report_lang":            "en",
+		"telegram_token":         "test-token",
+		"telegram_chat_id":       "12345",
+		"report_morning_weekday": "5",
+		"report_morning_weekend": "5",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +143,7 @@ func TestMorningTriggerRecoversStaleZeroAttemptReservationThroughMinuteTick(t *t
 	}
 
 	// Before the minute tick: lifecycle must NOT consider the morning report done.
-	if morningReportDoneForLifecycle(db, today, true, true) {
+	if morningReportDoneForLifecycle(db, today, true) {
 		t.Fatal("stale >=30s zero-attempt reservation must remain unfinished in morningReportDoneForLifecycle")
 	}
 
@@ -162,7 +157,7 @@ func TestMorningTriggerRecoversStaleZeroAttemptReservationThroughMinuteTick(t *t
 	if sends.Load() != 1 {
 		t.Fatalf("expected exactly 1 Telegram send on recovery tick, got %d", sends.Load())
 	}
-	if !morningReportDoneForLifecycle(db, today, true, true) {
+	if !morningReportDoneForLifecycle(db, today, true) {
 		t.Fatal("morning report should be settled after recovery tick succeeded")
 	}
 
@@ -191,12 +186,11 @@ func (n *noopAPNsTransport) Send(_ context.Context, _, _, _, _, _ string, _ int,
 	return apnspush.Result{Status: 200}, nil
 }
 
-// Regression test: enabling in_app_inbox_enabled and apns_push_enabled later in
+// Regression test: enabling apns_push_enabled later in
 // the day after today's morning report was already settled (e.g. sent via
 // Telegram earlier) must NOT generate a late morning report revision or enqueue
 // a retroactive APNs push.
 func TestEnablingInboxAndAPNsAfterSettledMorningReportDoesNotResendOrEnqueuePush(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
 	t.Setenv("APNS_PUSH_ENABLED", "")
 	t.Setenv("TELEGRAM_WEBHOOK_SECRET", "")
 	t.Setenv("TELEGRAM_WEBHOOK_TOKEN_HEADER", "")
@@ -233,20 +227,19 @@ func TestEnablingInboxAndAPNsAfterSettledMorningReportDoesNotResendOrEnqueuePush
 		t.Fatalf("UpsertPushDevice: %v", err)
 	}
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		"report_lang":                    "en",
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
-		"report_morning_weekday":         "5",
-		"report_morning_weekend":         "5",
+		"timezone":                     "UTC",
+		"report_lang":                  "en",
+		storage.SettingAPNSPushEnabled: "true",
+		"report_morning_weekday":       "5",
+		"report_morning_weekend":       "5",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if !morningReportDoneForLifecycle(db, today, true, false) {
+	if !morningReportDoneForLifecycle(db, today, false) {
 		t.Fatal("already-settled morning report must stay done after enabling Inbox/APNs")
 	}
-	if !morningReportDoneForLifecycle(db, today, true, true) {
+	if !morningReportDoneForLifecycle(db, today, true) {
 		t.Fatal("already-settled morning report must stay done with Telegram enabled too")
 	}
 
@@ -294,7 +287,7 @@ func TestExistingInboxWakePromptKeepsSuppressingContextWithoutTelegram(t *testin
 	}
 
 	for range 2 {
-		if !trySendWakeFeedbackAfterMorning(nil, db, notify.Config{}, date, now, true, false) {
+		if !trySendWakeFeedbackAfterMorning(nil, db, notify.Config{}, date, now, false) {
 			t.Fatal("existing Inbox wake feedback must keep suppressing context prompts")
 		}
 	}

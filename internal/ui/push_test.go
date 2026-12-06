@@ -19,7 +19,6 @@ import (
 )
 
 func TestPushDeviceEndpointsGateBindingDeleteAndIOSPushChannel(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
 	t.Setenv("APNS_PUSH_ENABLED", "")
 
 	db, schema, cleanup := testTenantDB(t)
@@ -76,9 +75,8 @@ func TestPushDeviceEndpointsGateBindingDeleteAndIOSPushChannel(t *testing.T) {
 
 	// Enable Inbox + APNs
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		"timezone":                     "UTC",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatal(err)
 	}

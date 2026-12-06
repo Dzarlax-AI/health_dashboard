@@ -26,10 +26,9 @@ func setupStage3UIHandler(t *testing.T) (*storage.DB, string, *Handler) {
 		t.Fatalf("migrate v23: %v", err)
 	}
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		"report_lang":                    "en",
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		"timezone":                     "UTC",
+		"report_lang":                  "en",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatalf("seed settings: %v", err)
 	}

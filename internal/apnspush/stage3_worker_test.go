@@ -109,8 +109,7 @@ func TestWorkerRejectsV2DeliveryAfterDeviceDowngradesToContractV1(t *testing.T) 
 	db, pool := setupStage3WorkerDB(t)
 	ctx := context.Background()
 	if err := db.SaveSettings(map[string]string{
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatalf("enable flags: %v", err)
 	}
@@ -181,8 +180,7 @@ func TestWorkerRespectsCategoryPreferenceAndWakeFeedbackFreshness(t *testing.T) 
 	db, pool := setupStage3WorkerDB(t)
 	ctx := context.Background()
 	if err := db.SaveSettings(map[string]string{
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatalf("enable flags: %v", err)
 	}

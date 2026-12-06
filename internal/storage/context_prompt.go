@@ -480,29 +480,6 @@ func avgStdDev(vals []float64) (float64, float64) {
 	return avg, math.Sqrt(ss / float64(len(vals)))
 }
 
-func (s *DB) ReserveLowSleepContextPrompt(signalDate, promptLocalDate string, now, expiresAt time.Time) (*ContextPromptInteraction, bool, error) {
-	detection, err := s.DetectLowSleepContextPrompt(signalDate)
-	if err != nil || !detection.Eligible {
-		return nil, false, err
-	}
-	gate, err := s.EvaluateLowSleepPromptUsefulness(signalDate, detection)
-	if err != nil || !gate.Eligible {
-		return nil, false, err
-	}
-	metadata := map[string]any{
-		"sleep_hours":               round1(detection.SleepHours),
-		"baseline_avg":              round1(detection.BaselineAvg),
-		"z_score":                   round2(detection.ZScore),
-		"baseline_days":             detection.BaselineDays,
-		"prompt_gate_reason":        gate.Reason,
-		"sleep_structure_disrupted": gate.SleepStructureDisrupted,
-		"timing_deviation":          gate.TimingDeviation,
-		"repeated_short_nights":     gate.RepeatedShortNights,
-	}
-	return s.reserveContextPrompt(ContextPromptDetectedReasonLowSleep, ContextPromptDetectorVersionLowSleepV2,
-		signalDate, promptLocalDate, DefaultContextPromptCategories, metadata, now, expiresAt)
-}
-
 func (s *DB) EvaluateLowSleepPromptUsefulness(signalDate string, candidate LowSleepContextDetection) (LowSleepPromptGate, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()

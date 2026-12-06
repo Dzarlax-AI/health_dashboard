@@ -24,8 +24,7 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 		t.Fatalf("migrate v24: %v", err)
 	}
 	if err := db.SaveSettings(map[string]string{
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatalf("enable inbox/apns: %v", err)
 	}

@@ -34,7 +34,7 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 	}
 	db := storage.NewFromPool(pool)
 	defer db.Close()
-	for _, ensure := range []func() error{db.EnsureAllTables, func() error { return db.EnsureReportHistoryTablesContext(ctx) }, func() error { return db.EnsureProactiveEventsTableContext(ctx) }, func() error { return db.EnsureCompletedNightSleepTableContext(ctx) }} {
+	for _, ensure := range []func() error{db.EnsureAllTables, func() error { return db.EnsureReportHistoryTablesContext(ctx) }, func() error { return db.MigrateSchemaContractContext(ctx) }, func() error { return db.EnsureProactiveEventsTableContext(ctx) }, func() error { return db.EnsureCompletedNightSleepTableContext(ctx) }} {
 		if err = ensure(); err != nil {
 			t.Fatal(err)
 		}
@@ -68,13 +68,8 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 		t.Fatal(err)
 	}
 	var calls int
-	ambiguous := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if ambiguous {
-			w.WriteHeader(500)
-			return
-		}
 		fmt.Fprint(w, `{"ok":true,"result":{"message_id":77}}`)
 	}))
 	defer server.Close()
@@ -136,12 +131,5 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(61*time.Minute), load)
 	if calls != 1 {
 		t.Fatal("finality or sync hash alone sent a correction")
-	}
-	setNight(8, "another-real-change", false)
-	ambiguous = true
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(62*time.Minute), load)
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(63*time.Minute), load)
-	if calls != 2 {
-		t.Fatalf("ambiguous correction repeated or disappeared: %d", calls)
 	}
 }

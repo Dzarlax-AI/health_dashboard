@@ -40,21 +40,6 @@ func TestValidateCheckinChannels(t *testing.T) {
 	}
 }
 
-func TestIsInAppInboxEnabledDefaultsOffAndRespectsPerTenantOverride(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
-	if IsInAppInboxEnabled(nil) {
-		t.Fatal("IsInAppInboxEnabled(nil) must default to false for phased rollout")
-	}
-	t.Setenv("IN_APP_INBOX_ENABLED", "true")
-	if !IsInAppInboxEnabled(nil) {
-		t.Fatal("IN_APP_INBOX_ENABLED=true should enable default")
-	}
-	t.Setenv("IN_APP_INBOX_ENABLED", "false")
-	if IsInAppInboxEnabled(nil) {
-		t.Fatal("IN_APP_INBOX_ENABLED=false should disable default")
-	}
-}
-
 func TestResolveReportLocationMatchesTimeLocalFallback(t *testing.T) {
 	if got := ResolveReportLocation(""); got != time.Local {
 		t.Fatalf("empty tz resolved to %v, want time.Local (%v)", got, time.Local)

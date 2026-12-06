@@ -27,7 +27,7 @@ func (h *Handler) ConfigureAPNsTransport(cfg *apnspush.TransportConfig) {
 
 func (h *Handler) pushDeviceRegister(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if h.apnsTransport == nil || !storage.IsInAppInboxEnabled(db) || !storage.IsAPNSPushEnabled(db) {
+	if h.apnsTransport == nil || !storage.IsAPNSPushEnabled(db) {
 		http.NotFound(w, r)
 		return
 	}
@@ -170,7 +170,7 @@ func (h *Handler) pushDeviceRegister(w http.ResponseWriter, r *http.Request) {
 
 // pushDeviceDelete disables a specific binding or cancels a registration attempt in
 // the authenticated tenant schema. Intentionally executes even when
-// apns_push_enabled / in_app_inbox_enabled is disabled so queued offline
+// apns_push_enabled is disabled so queued offline
 // deregistrations still deactivate old bindings cleanly.
 func (h *Handler) pushDeviceDelete(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)

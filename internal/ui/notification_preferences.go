@@ -30,7 +30,7 @@ func (h *Handler) buildNotificationPreferencesResponse(r *http.Request, db *stor
 		relayURL = h.apnsTransport.RelayURL
 	}
 	return clientapi.NotificationPreferencesResponse{
-		InboxEnabled:                 storage.IsInAppInboxEnabled(db),
+		InboxEnabled:                 true,
 		APNSPushEnabled:              apnsConfigured && storage.IsAPNSPushEnabled(db),
 		APNsPushConfigured:           apnsConfigured,
 		APNsTransportMode:            transportMode,

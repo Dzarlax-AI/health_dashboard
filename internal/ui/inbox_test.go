@@ -52,18 +52,18 @@ func TestInboxEndpointsFeedPendingDetailAndAnswers(t *testing.T) {
 	if err := db.SaveSettings(map[string]string{"timezone": "UTC", "report_lang": "en"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := otherDB.SaveSettings(map[string]string{"timezone": "UTC", "report_lang": "en", storage.SettingInAppInboxEnabled: "true"}); err != nil {
+	if err := otherDB.SaveSettings(map[string]string{"timezone": "UTC", "report_lang": "en"}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Default rollout state: Inbox is disabled until explicitly opted in for a profile.
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
+	// Inbox is always on: a profile with no in_app_inbox_enabled setting row
+	// (and no env override) serves inbox endpoints and accepts prompt answers.
 	h := &Handler{}
 	wDefault := httptest.NewRecorder()
 	rDefault := httptest.NewRequest(http.MethodGet, "/api/inbox/pending", nil).WithContext(adminContext(db, schema))
 	h.inboxPending(wDefault, rDefault)
-	if wDefault.Code != http.StatusNotFound {
-		t.Fatalf("default profile without in_app_inbox_enabled status=%d, want 404", wDefault.Code)
+	if wDefault.Code != http.StatusOK {
+		t.Fatalf("profile without in_app_inbox_enabled setting status=%d, want 200", wDefault.Code)
 	}
 
 	// Verify empty/invalid timezone uses the same time.Local boundary as scheduler and Telegram.
@@ -75,8 +75,7 @@ func TestInboxEndpointsFeedPendingDetailAndAnswers(t *testing.T) {
 		t.Fatalf("inboxToday with invalid tz = %q, want time.Local date %q", got, want)
 	}
 
-	// Explicitly opt this profile into Inbox for the remainder of the test.
-	if err := db.SaveSettings(map[string]string{"timezone": "UTC", "report_lang": "en", storage.SettingInAppInboxEnabled: "true"}); err != nil {
+	if err := db.SaveSettings(map[string]string{"timezone": "UTC", "report_lang": "en"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -278,14 +277,14 @@ func TestInboxEndpointsFeedPendingDetailAndAnswers(t *testing.T) {
 		t.Fatalf("unknown prompt status=%d, want 404", w.Code)
 	}
 
-	// 9. Disabling in_app_inbox_enabled hides inbox endpoints with 404
-	if err := db.SaveSettings(map[string]string{storage.SettingInAppInboxEnabled: "false"}); err != nil {
+	// 9. A legacy in_app_inbox_enabled=false row is ignored: inbox stays on.
+	if err := db.SaveSettings(map[string]string{"in_app_inbox_enabled": "false"}); err != nil {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest(http.MethodGet, "/api/inbox/pending", nil).WithContext(adminContext(db, schema))
 	h.inboxPending(w, r)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("disabled inbox status=%d, want 404", w.Code)
+	if w.Code != http.StatusOK {
+		t.Fatalf("legacy disabled setting status=%d, want 200 (setting ignored)", w.Code)
 	}
 }
