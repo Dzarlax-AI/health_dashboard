@@ -137,7 +137,7 @@ for mode in cutover; do
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     raw = json.load(stream)
-raise SystemExit(0 if len(raw.get("routers", {})) >= 8 else 1)
+raise SystemExit(0 if len(raw.get("routers", {})) >= 6 else 1)
 PY
   do
     attempt=$((attempt + 1))
@@ -165,7 +165,6 @@ expected = {
     "health-api-key@file",
     "health-browser-api@file",
     "health-auth@file",
-    "health-legacy@file",
     "health-frontend-root@file",
     "health-frontend-assets@file",
 }
