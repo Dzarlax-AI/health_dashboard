@@ -1053,10 +1053,11 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 						}
 					}
 					gateNow := time.Now().In(loc)
+					insightOK := morningInsightAllows(ctx, db, cfg.Lang, gateNow, deadline)
 					if ncfg.AIConfig.Enabled() {
 						log.Printf("morning report: AI gate ready=%v failed=%v wait_elapsed=%s wait_expired=%v", ready, failed, gateNow.Sub(deadline.Add(-morningAIWaitBudget)).Round(time.Millisecond), !gateNow.Before(deadline))
 					}
-					if aiErr == nil && morningAIAllowsReport(ncfg.AIConfig.Enabled(), ready, failed, gateNow, deadline) {
+					if aiErr == nil && insightOK && morningAIAllowsReport(ncfg.AIConfig.Enabled(), ready, failed, gateNow, deadline) {
 						fallbackReason := ""
 						if ncfg.AIConfig.Enabled() && !ready {
 							log.Printf("morning report: AI fallback failed=%v wait_expired=%v", failed, !time.Now().Before(deadline))

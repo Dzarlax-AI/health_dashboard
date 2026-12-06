@@ -120,7 +120,16 @@ func daytimeWindow(now time.Time, loc *time.Location, start, end int) bool {
 // MaybeFireDaytime is the isolated minute lifecycle. It never calls an AI provider.
 // Unsupported source-gap and multisignal categories remain explicitly disabled.
 func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time) {
-	maybeFireDaytime(ctx, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) { return db.GetHealthBriefing(cfg.Lang) })
+	// The decision label and reason of daytime messages come from the same
+	// insight_day revision as the app and the morning report (mode and id are
+	// the briefing's own, so rule evaluation is unchanged).
+	maybeFireDaytime(ctx, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) {
+		b, err := db.GetHealthBriefing(cfg.Lang)
+		if err == nil && b != nil && b.Date == now.In(cfg.location()).Format("2006-01-02") {
+			resolveReportInsight(db, b, cfg.Lang, now)
+		}
+		return b, err
+	})
 }
 func maybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
 	maybeFireDaytimeRules(ctx, db, cfg, baseURL, now, loadBriefing, func(rule DaytimeRule) bool { return DaytimeRuleEnabled(db, rule) })

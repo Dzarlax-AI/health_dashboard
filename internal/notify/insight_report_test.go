@@ -1,0 +1,53 @@
+package notify
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
+	"health-receiver/internal/storage"
+)
+
+func TestMorningReportReadsVerdictAndNewFindings(t *testing.T) {
+	b := &health.BriefingResponse{Date: "2026-12-06", ReadinessToday: 65, ReadinessScore: 80,
+		DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate", Label: "Old label", Reason: "Old reason"},
+		Verdict: &health.InsightVerdict{State: "ready", Title: "Verdict title", Reason: "Verdict reason",
+			Action: &health.InsightAction{ID: "a", Text: "The one action"}}}
+	findings := []health.InsightFinding{{Key: "k", Text: "HRV is below usual"}}
+	out := formatMorningInsight(b, nil, "en", time.UTC, freshness{}, findings)
+	for _, want := range []string{"Verdict title", "Verdict reason", "The one action", "HRV is below usual"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("morning report misses %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Old label") {
+		t.Errorf("old label leaked:\n%s", out)
+	}
+}
+
+func TestMorningFindingsKeepNewAndSafetyOnly(t *testing.T) {
+	r := reportInsight{view: &insight.View{Findings: []health.InsightFinding{
+		{Key: "a", Novelty: "new", Kind: "signal"},
+		{Key: "b", Novelty: "repeat", Kind: "signal"},
+		{Key: "c", Novelty: "repeat", Kind: "combined", Safety: true},
+		{Key: "d", Novelty: "new", Kind: "trend_positive"},
+	}}}
+	got := r.morningFindings()
+	if len(got) != 2 || got[0].Key != "a" || got[1].Key != "c" {
+		t.Fatalf("got %+v", got)
+	}
+	if (reportInsight{}).known() || (reportInsight{}).delivery() != nil {
+		t.Fatal("empty insight must fail open")
+	}
+}
+
+func TestEveningReadinessIsTheCapturedNumber(t *testing.T) {
+	b := &health.BriefingResponse{Date: "2026-12-06", ReadinessToday: 65, ReadinessTodayLabel: "Moderate", ReadinessScore: 80, ReadinessLabel: "Good",
+		Verdict: &health.InsightVerdict{State: "ready", Reason: "Reason"}}
+	out := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{})
+	if !strings.Contains(out, "65") || strings.Contains(out, "80") {
+		t.Fatalf("evening readiness must be today's captured 65:\n%s", out)
+	}
+}
