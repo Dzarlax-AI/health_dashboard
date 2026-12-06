@@ -198,33 +198,41 @@ func (s *DB) RefreshTodayInsightSnapshot(ctx context.Context, lang string) (*hea
 // the whole Today response unavailable; it leaves the deterministic factual
 // answer ladder intact and logs the missing optional claim for operators.
 func (s *DB) BuildTodayInsightSnapshot(ctx context.Context, lang string, now time.Time) (*health.DailyInsightSnapshot, error) {
+	snapshot, _, err := s.BuildTodayInsight(ctx, lang, now)
+	return snapshot, err
+}
+
+// BuildTodayInsight is BuildTodayInsightSnapshot that also returns the final
+// briefing the snapshot was built from, so the insight_day revision of the same
+// capture can be resolved without a second briefing.
+func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) (*health.DailyInsightSnapshot, *health.BriefingResponse, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
 	briefing, err := s.GetHealthBriefing(lang)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	briefing, night, err := s.insightSleepBriefing(ctx, briefing)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	snapshot := health.BuildDailyInsightSnapshot(briefing, lang)
 	applyRecordedSleepPresentation(snapshot, night, lang)
 	if snapshot == nil {
-		return nil, errors.New("today insight snapshot unavailable")
+		return nil, nil, errors.New("today insight snapshot unavailable")
 	}
 	// Today Insights is intentionally today-only. Do not attach an action or a
 	// finalized claim to a stale dashboard frame while ingestion is catching up.
 	if snapshot.Date != s.Today() || !TodayInsightsB0Enabled(s) {
-		return snapshot, nil
+		return snapshot, briefing, nil
 	}
 	claim, claimErr := s.EvaluateRecentSleepBelowReference(ctx, snapshot.Date, now)
 	if claimErr != nil {
 		log.Printf("today insights: evaluate canonical sleep claim: %v", claimErr)
-		return snapshot, nil
+		return snapshot, briefing, nil
 	}
-	return health.ApplyRecentSleepBelowReference(snapshot, claim, lang), nil
+	return health.ApplyRecentSleepBelowReference(snapshot, claim, lang), briefing, nil
 }
 
 // DailyInsightGenerationFingerprint is a secret-free fingerprint of every
@@ -269,9 +277,15 @@ func (s *DB) RefreshTodayInsightSnapshotWithConfig(ctx context.Context, lang str
 // its own generation identity without scheduling provider work. Ingestion uses
 // the AI Insight fingerprint; the legacy narrative API keeps its old one.
 func (s *DB) RefreshTodayInsightSnapshotWithFingerprint(ctx context.Context, lang, providerFingerprint string) (*health.DailyInsightSnapshot, error) {
-	snapshot, err := s.BuildTodayInsightSnapshot(ctx, lang, time.Now())
+	snapshot, briefing, err := s.BuildTodayInsight(ctx, lang, time.Now())
 	if err != nil {
 		return nil, err
+	}
+	// The derived-state refresh also queues the insight_day receipt, so the
+	// worker computes the revision before anyone opens Today or the morning
+	// report is due.
+	if err := s.EnsureInsightReceipt(ctx, briefing); err != nil {
+		log.Printf("insight day receipt: %v", err)
 	}
 	payload, err := json.Marshal(snapshot)
 	if err != nil {

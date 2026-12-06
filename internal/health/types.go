@@ -630,6 +630,11 @@ type BriefingResponse struct {
 	// clients. It mirrors the final conservative TodayGuidance after all
 	// safety caps have settled; AI may explain it but cannot replace it.
 	DailyDecision      *DailyDecision             `json:"daily_decision,omitempty"`
+	// Verdict is the insight_day verdict of the day (title by time of day, one
+	// reason, one action) built from the same capture as ReadinessToday. The
+	// label and reason of DailyDecision carry the same text for released
+	// clients. Optional: absent on paths that do not resolve the revision.
+	Verdict *InsightVerdict `json:"verdict,omitempty"`
 	IllnessSuspicion   *IllnessSuspicion          `json:"illness_suspicion,omitempty"`
 	ContextAnnotations []ContextAnnotationSummary `json:"context_annotations,omitempty"`
 	// SubjectiveCheckin is the morning self-report (one-tap).
