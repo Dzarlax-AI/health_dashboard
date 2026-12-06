@@ -102,12 +102,13 @@ func init() {
 	// would skip them if the new dow lands within the 7d window
 	// of the last send.
 	Register(ProactiveNotification{
-		Name:      "weekly_digest",
-		Cadence:   6 * 24 * time.Hour,
-		HourOfDay: -1,
-		LegacyKey: legacyDigestSentKey,
-		Eligible:  weeklyDigestEligible,
-		Render:    weeklyDigestRender,
+		Name:         "weekly_digest",
+		Cadence:      6 * 24 * time.Hour,
+		HourOfDay:    -1,
+		LegacyKey:    legacyDigestSentKey,
+		Eligible:     weeklyDigestEligible,
+		Render:       weeklyDigestRender,
+		OperatorOnly: true,
 	})
 }
 

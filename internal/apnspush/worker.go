@@ -127,7 +127,7 @@ func BuildPayloadForKind(kind, locale string, inboxItemID, bindingID uuid.UUID) 
 		title, body := "Weekly Digest", "Your weekly data quality summary is ready."
 		switch locale {
 		case "ru":
-			title, body = "Еженедельный дайджест", "Доступна сводка качества данных."
+			title, body = "Сводка за неделю", "Готова недельная сводка по данным."
 		case "sr":
 			title, body = "Nedeljni pregled", "Dostupan je nedeljni pregled kvaliteta podataka."
 		}
@@ -136,27 +136,27 @@ func BuildPayloadForKind(kind, locale string, inboxItemID, bindingID uuid.UUID) 
 		title, body := "Health Sync", "You have a new note in Inbox."
 		switch locale {
 		case "ru":
-			title, body = "Health Sync", "Есть новая рекомендация в Inbox."
+			title, body = "Health Sync", "В приложении новая рекомендация."
 		case "sr":
-			title, body = "Health Sync", "Imate novu preporuku u Inbox-u."
+			title, body = "Health Sync", "Imaš novu preporuku u aplikaciji."
 		}
 		return buildNeutralInboxPayload(kind, title, body, "", inboxItemID, bindingID, false)
 	case storage.InboxKindPromptWakeFeedback:
 		title, body := "Wake Time", "Confirm your wake time in Inbox."
 		switch locale {
 		case "ru":
-			title, body = "Время пробуждения", "Подтвердите время пробуждения."
+			title, body = "Время пробуждения", "Подтверди время пробуждения."
 		case "sr":
-			title, body = "Vreme buđenja", "Potvrdite vreme buđenja."
+			title, body = "Vreme buđenja", "Potvrdi vreme buđenja."
 		}
 		return buildNeutralInboxPayload(kind, title, body, CategoryPromptOpen, inboxItemID, bindingID, true)
 	case storage.InboxKindPromptContext:
 		title, body := "Quick Question", "You have a short question in Inbox."
 		switch locale {
 		case "ru":
-			title, body = "Контекст дня", "Есть короткий вопрос в Inbox."
+			title, body = "Контекст дня", "В приложении короткий вопрос."
 		case "sr":
-			title, body = "Kontekst dana", "Imate kratko pitanje u Inbox-u."
+			title, body = "Kontekst dana", "Imaš kratko pitanje u aplikaciji."
 		}
 		return buildNeutralInboxPayload(kind, title, body, CategoryPromptOpen, inboxItemID, bindingID, true)
 	default:

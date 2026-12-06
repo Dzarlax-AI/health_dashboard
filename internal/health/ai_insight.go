@@ -15,7 +15,7 @@ import (
 // AIInsightVersion is deliberately separate from the retired explanatory
 // narrative contract. Old approved prose cannot be decoded as a second opinion.
 const AIInsightVersion = "today-ai-insight-v1"
-const AIInsightInputVersion = "today-ai-insight-input-v12"
+const AIInsightInputVersion = "today-ai-insight-input-v13"
 
 const partialSleepCurrentDurationMeaning = "currently recorded sleep duration; completeness of the night and sleep quality are unconfirmed by available data"
 const partialSleepCurrentDurationWindow = "current date, currently recorded duration; night completeness and quality unconfirmed"
@@ -24,7 +24,7 @@ const recordedSleepEpisodeWindow = "current recorded episode"
 
 func RecordedSleepDurationFact(locale string, hours float64) DailyInsightNarrativeFact {
 	statement := localizedNarrativePartialSleepFact(locale, hours)
-	values := append([]string{fmt.Sprintf("%.1f", hours)}, narrativeDisplayValues(statement)...)
+	values := narrativeDisplayValues(statement)
 	return DailyInsightNarrativeFact{ID: "sleep_current_recorded_duration", Domain: "sleep", Meaning: partialSleepCurrentDurationMeaning, Window: partialSleepCurrentDurationWindow, Authority: "server_derived", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_current_recorded_duration"}}
 }
 
@@ -135,7 +135,7 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 	}
 	context := BuildInsightFactContext(snapshot)
 	sleepUnconfirmed := insightSleepUnconfirmed(snapshot)
-	input := AIInsightInput{Date: snapshot.Date, Version: AIInsightInputVersion, Locale: locale, Slot: slot, Facts: []DailyInsightNarrativeFact{}, DailyGuidance: context.Guidance}
+	input := AIInsightInput{Date: snapshot.Date, Version: AIInsightInputVersion, Locale: locale, Slot: slot, Facts: []DailyInsightNarrativeFact{}, DailyGuidance: structuralInsightServerView(snapshot.Primary)}
 	var server DailyInsight
 	if slot == DailyInsightNarrativeOverallSlot {
 		server = snapshot.Primary
@@ -195,7 +195,7 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 		(slot != DailyInsightNarrativeOverallSlot && (server.State != "insight" || server.Remediation != "") && !partialSleepDataGuidance) {
 		return AIInsightInput{}, false
 	}
-	input.ServerInsight = sleepSafeInsightServerView(server, sleepUnconfirmed)
+	input.ServerInsight = structuralInsightServerView(server)
 	return input, true
 }
 
@@ -325,8 +325,10 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 	if text == "" || utf8.RuneCountInString(text) > 4000 || utf8.RuneCountInString(action) > 300 {
 		return nil, aiInsightValidationError("text_bounds", "AI insight text exceeds technical bounds or is empty")
 	}
+	// Stance is no longer requested; an empty value is the normal case and the
+	// legacy values stay accepted for cached responses.
 	switch section.Stance {
-	case "agree", "qualify", "disagree":
+	case "", "agree", "qualify", "disagree":
 	default:
 		return nil, aiInsightValidationError("invalid_stance", "unsupported AI insight stance %q", section.Stance)
 	}

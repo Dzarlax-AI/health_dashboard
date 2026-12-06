@@ -90,7 +90,7 @@ func TestEvaluateSlotAccountsForAuthorAndReviewer(t *testing.T) {
 	}
 	author := ai.GenerationResult{Text: fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"Sleep was shorter than usual, so keep the day flexible.","fact_ids":["sleep-fact"],"stance":"qualify","alternative_action":""}}`, health.AIInsightVersion),
 		InputTokens: 100, OutputTokens: 20, Attempts: 1, Latency: 10 * time.Millisecond}
-	review := ai.GenerationResult{Text: `{"version":"today-ai-second-opinion-review-v5.1","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`,
+	review := ai.GenerationResult{Text: `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`,
 		InputTokens: 60, OutputTokens: 12, Attempts: 2, Latency: 25 * time.Millisecond}
 	provider := &evaluationTestProvider{responses: []ai.GenerationResult{author, review}}
 	got := evaluateSlot(provider, ai.ProviderConfig{}, input, "overall", true)

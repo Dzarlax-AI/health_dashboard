@@ -44,12 +44,12 @@ type insightCopy struct {
 
 func dailyInsightCopy(lang string) insightCopy {
 	if lang == "ru" {
-		return insightCopy{"Главное на сегодня", "Это текущая наиболее осторожная рекомендация на день.", "Сон", "Данные сна пока недоступны.", "Контекст сна на сегодня неполный.", "Данные сна доступны для оценки восстановления.", "Прошлая ночь влияет на сегодняшнюю готовность.", "Восстановление", "Готовность и восстановление задают границы дня.", "Энергия", "Данные об энергии пока недоступны.", "Рекомендация по энергии на день пока недоступна.", "EnergyBank отражает текущий запас и расход энергии.", "ru"}
+		return insightCopy{"Главное на сегодня", "Это текущая наиболее осторожная рекомендация на день.", "Сон", "Данные сна пока недоступны.", "Контекст сна на сегодня неполный.", "Данные сна доступны для оценки восстановления.", "Прошлая ночь влияет на сегодняшнюю готовность.", "Восстановление", "Готовность и восстановление задают границы дня.", "Энергия", "Данные об энергии пока недоступны.", "Рекомендация по энергии на день пока недоступна.", "Запас энергии показывает, сколько сил осталось на сегодня и сколько уже потрачено.", "ru"}
 	}
 	if lang == "sr" {
-		return insightCopy{"Glavno za danas", "Ovo je trenutno najopreznija preporuka za dan.", "San", "Podaci o snu još nisu dostupni.", "Kontekst sna za danas je nepotpun.", "Podaci o snu su dostupni za procenu oporavka.", "Prošla noć utiče na današnju spremnost.", "Oporavak", "Spremnost i oporavak postavljaju granice dana.", "Energija", "Podaci o energiji još nisu dostupni.", "Preporuka za dnevnu energiju nije dostupna.", "EnergyBank pokazuje trenutnu rezervu i potrošnju energije.", "sr"}
+		return insightCopy{"Glavno za danas", "Ovo je trenutno najopreznija preporuka za dan.", "San", "Podaci o snu još nisu dostupni.", "Kontekst sna za danas je nepotpun.", "Podaci o snu su dostupni za procenu oporavka.", "Prošla noć utiče na današnju spremnost.", "Oporavak", "Spremnost i oporavak postavljaju granice dana.", "Energija", "Podaci o energiji još nisu dostupni.", "Preporuka za dnevnu energiju nije dostupna.", "Rezerva energije pokazuje koliko snage ti je ostalo za danas i koliko je već potrošeno.", "sr"}
 	}
-	return insightCopy{"Today’s focus", "This is the most conservative current-day guidance.", "Sleep", "Sleep data is not available yet.", "Today’s sleep context is incomplete.", "Sleep data is available for recovery context.", "Last night contributes to today’s readiness.", "Recovery", "Readiness and recovery signals set today’s guardrails.", "Energy", "Energy data is not available yet.", "A daily energy recommendation is unavailable.", "EnergyBank reflects the current reserve and drain.", "en"}
+	return insightCopy{"Today’s focus", "This is the most conservative current-day guidance.", "Sleep", "Sleep data is not available yet.", "Today’s sleep context is incomplete.", "Sleep data is available for recovery context.", "Last night contributes to today’s readiness.", "Recovery", "Readiness and recovery signals set today’s guardrails.", "Energy", "Energy data is not available yet.", "A daily energy recommendation is unavailable.", "Your energy reserve shows how much you have left today and how much you have used.", "en"}
 }
 
 type DailyInsightDestination struct {
@@ -2634,12 +2634,10 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 		add(RecordedSleepDurationFact(locale, *sleep.LatestTotal))
 	} else if sleepNarrativeFactFresh(resp) {
 		sleep := resp.Sleep
-		values := []string{fmt.Sprintf("%.1f", *sleep.LatestTotal)}
+		// Durations reach the AI only as hours and minutes, never as
+		// decimal hours.
 		statement := localizedNarrativeSleepFact(locale, *sleep.LatestTotal, sleep.TotalAvg)
-		if sleep.TotalAvg > 0 {
-			values = append(values, fmt.Sprintf("%.1f", sleep.TotalAvg))
-		}
-		values = append(values, narrativeDisplayValues(statement)...)
+		values := narrativeDisplayValues(statement)
 		add(DailyInsightNarrativeFact{ID: "sleep_canonical_comparison", Domain: "sleep", Meaning: "canonical sleep duration compared with recent average", Window: "last night and recent average", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_canonical_comparison"}})
 	}
 	if quality := resp.SleepQuality; !partialSleep && sleepNarrativeFactFresh(resp) && quality != nil && quality.ScorePct != nil && quality.Confidence == SleepQualityConfidenceFinal {
@@ -2672,11 +2670,11 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 			if !ok || metric.Value <= 0 || !headlineNarrativeFactFresh(resp, domains, domain, metric.Metric) {
 				continue
 			}
-			values := []string{fmt.Sprintf("%.1f", metric.Value)}
+			values := []string{narrativeHeadlineNumber(locale, metric.Metric, metric.Value)}
 			window := "current day"
 			if metric.Baseline > 0 {
 				window = "current day versus personal baseline"
-				values = append(values, fmt.Sprintf("%.1f", metric.Baseline), fmt.Sprintf("%.1f", metric.DeltaAbs))
+				values = append(values, narrativeHeadlineNumber(locale, metric.Metric, metric.Baseline), narrativeHeadlineNumber(locale, metric.Metric, math.Abs(metric.DeltaAbs)))
 			}
 			add(DailyInsightNarrativeFact{ID: fmt.Sprintf("headline_%s", metric.Metric), Domain: domain, Meaning: "server-derived " + domain + " headline value", Window: window, Fresh: true, Statement: localizedNarrativeHeadlineFact(locale, metric), DisplayValues: values, EvidenceIDs: []string{fmt.Sprintf("headline_%s", metric.Metric)}})
 			added++
@@ -2848,7 +2846,7 @@ func readinessComponentNarrativeFact(resp *BriefingResponse, domains []DailyInsi
 		return DailyInsightNarrativeFact{}, false
 	}
 	baseline, hasBaseline := readinessComponentNarrativeBaseline(resp, domains, component.Metric, *component.Value)
-	values := []string{fmt.Sprintf("%.1f", *component.Value)}
+	values := []string{fmt.Sprintf("%.0f", *component.Value)}
 	samples := component.SampleCount
 	if component.Metric == "resting_heart_rate" {
 		// This counts retained RHR aggregate records, not independent pulse
@@ -2861,7 +2859,7 @@ func readinessComponentNarrativeFact(resp *BriefingResponse, domains []DailyInsi
 	window := "today, confirmed same-day coverage"
 	meaning := "confirmed current recovery component without inferred deviation"
 	if hasBaseline {
-		values = append(values, fmt.Sprintf("%.1f", baseline))
+		values = append(values, fmt.Sprintf("%.0f", baseline))
 		window = "today versus confirmed personal baseline"
 		meaning = "confirmed current recovery component with personal baseline"
 	}
@@ -2904,7 +2902,7 @@ func boundedSleepPatternFact(daily []DailyHealthMetrics, lastDate, locale string
 	}
 	newest, prior = newest/2, prior/2
 	statement := localizedNarrativeSleepPatternFact(locale, newest, prior)
-	values := append([]string{fmt.Sprintf("%.1f", newest), fmt.Sprintf("%.1f", prior)}, narrativeDisplayValues(statement)...)
+	values := narrativeDisplayValues(statement)
 	return DailyInsightNarrativeFact{ID: "sleep_recent_four_day_pattern", Domain: "sleep", Meaning: "bounded recent sleep pattern without a causal claim", Window: "most recent four calendar days; newest two versus preceding two", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_recent_four_day_pattern"}}, true
 }
 
@@ -3045,6 +3043,7 @@ func localizedNarrativeReadinessFact(locale string, score int, label string, ser
 
 func localizedNarrativeRecoveryComponentFact(locale, metric, unit string, value float64, samples int, baseline float64, hasBaseline bool) string {
 	metric = localizedNarrativeRecoveryMetric(locale, metric)
+	unit = localizedNarrativeUnit(locale, unit)
 	coverage := ""
 	if samples > 0 {
 		coverage = "; " + localizedNarrativeRecoverySampleCount(locale, samples)
@@ -3058,24 +3057,33 @@ func localizedNarrativeRecoveryComponentFact(locale, metric, unit string, value 
 	if hasBaseline {
 		switch normalizeDailyInsightLocale(locale) {
 		case "ru":
-			return fmt.Sprintf("Подтверждённое текущее значение %s: %.1f %s при личной базе %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Подтверждённое текущее значение %s: %.0f %s при обычном уровне %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		case "sr":
-			return fmt.Sprintf("Potvrđena današnja vrednost %s: %.1f %s uz ličnu osnovu %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Potvrđena današnja vrednost %s: %.0f %s uz uobičajeni nivo %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		default:
-			return fmt.Sprintf("Confirmed current %s: %.1f %s against a personal baseline of %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Confirmed current %s: %.0f %s against a personal baseline of %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		}
 	}
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("Подтверждённое текущее значение %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Подтверждённое текущее значение %s: %.0f %s%s.", metric, value, unit, coverage)
 	case "sr":
-		return fmt.Sprintf("Potvrđena današnja vrednost %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Potvrđena današnja vrednost %s: %.0f %s%s.", metric, value, unit, coverage)
 	default:
-		return fmt.Sprintf("Confirmed current %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Confirmed current %s: %.0f %s%s.", metric, value, unit, coverage)
 	}
 }
 
 func localizedNarrativeRecoveryMetric(locale, metric string) string {
+	if metric == "HRV" {
+		switch normalizeDailyInsightLocale(locale) {
+		case "ru":
+			return "вариабельности пульса (ВСР)"
+		case "sr":
+			return "varijabilnosti pulsa (HRV)"
+		}
+		return metric
+	}
 	if metric != "resting heart rate" {
 		return metric
 	}
@@ -3121,24 +3129,52 @@ func localizedNarrativeRecoverySampleCount(locale string, samples int) string {
 }
 
 func localizedNarrativeHeadlineFact(locale string, metric HeadlineMetricDelta) string {
+	value := narrativeHeadlineNumber(locale, metric.Metric, metric.Value)
 	if metric.Baseline <= 0 {
 		switch normalizeDailyInsightLocale(locale) {
 		case "ru":
-			return fmt.Sprintf("Текущее серверное значение %s: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("Показатель %s сегодня: %s.", metric.Metric, value)
 		case "sr":
-			return fmt.Sprintf("Trenutna serverska vrednost %s: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("Pokazatelj %s danas: %s.", metric.Metric, value)
 		default:
-			return fmt.Sprintf("Current server-derived %s value: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("%s today: %s.", metric.Metric, value)
 		}
 	}
+	usual := narrativeHeadlineNumber(locale, metric.Metric, metric.Baseline)
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("Серверный сдвиг %s: %.1f при базе %.1f.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("Показатель %s сегодня: %s, обычно около %s.", metric.Metric, value, usual)
 	case "sr":
-		return fmt.Sprintf("Serversko odstupanje %s: %.1f uz osnovu %.1f.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("Pokazatelj %s danas: %s, obično oko %s.", metric.Metric, value, usual)
 	default:
-		return fmt.Sprintf("Server-derived %s shift: %.1f against a %.1f baseline.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("%s today: %s, usually about %s.", metric.Metric, value, usual)
 	}
+}
+
+// narrativeHeadlineNumber renders a headline metric without raw floats:
+// sleep channels as hours and minutes, everything else as a whole number.
+func narrativeHeadlineNumber(locale, metric string, value float64) string {
+	if domain, ok := narrativeHeadlineMetricDomain(metric); ok && domain == "sleep" {
+		return readableSleepDuration(value, locale)
+	}
+	return fmt.Sprintf("%.0f", value)
+}
+
+func localizedNarrativeUnit(locale, unit string) string {
+	switch normalizeDailyInsightLocale(locale) {
+	case "ru":
+		switch unit {
+		case "ms":
+			return "мс"
+		case "bpm":
+			return "уд/мин"
+		}
+	case "sr":
+		if unit == "bpm" {
+			return "otk/min"
+		}
+	}
+	return unit
 }
 
 func localizedNarrativeEnergyFact(locale string, bank *EnergyBank) string {
@@ -3516,60 +3552,65 @@ func firstInsightText(values ...string) string {
 // turning a personal health observer into a clinical warning surface. The
 // remediation is advisory and never gates the rest of the Today response.
 func localizedInsightDataGuidance(locale, domain, state string) (observation, meaning, remediation string) {
+	// Plain, brief and never the day's main line: say what is missing and
+	// what the person can do, without bookkeeping words.
 	switch locale {
 	case "ru":
+		const openApp = "Открой приложение на телефоне, чтобы обновить данные."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Карточка сна обновится после следующей синхронизации.", "Сегодня доступны восстановление и энергия.", "sync_sleep"
+				return "Сон за эту ночь ещё не пришёл с часов.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Карточка сна собирается после пробуждения.", "К ней можно вернуться позже, когда будет удобнее.", "sync_sleep"
+				return "Сон записан, но части подробностей о нём нет.", "Сегодняшняя картина сна опирается только на то, что записано.", "sync_sleep"
 			}
-			return "Карточка сна появится после следующей синхронизации.", "Сегодня доступны восстановление и энергия.", "sync_sleep"
+			return "Сна за эту ночь пока нет.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Восстановление обновляется в течение утра.", "К этой карточке можно вернуться позже.", ""
+				return "Восстановление станет точнее к середине утра.", "Ничего делать не нужно, загляни позже.", ""
 			}
-			return "Карточка восстановления обновится после следующей синхронизации.", "Сегодня доступны сон и энергия.", "sync_recovery"
+			return "Свежих данных о восстановлении пока нет.", openApp, "sync_recovery"
 		default:
-			return "Энергия обновляется по ходу дня.", "Сегодня доступны сон и восстановление.", "sync_energy"
+			return "Свежих данных об энергии пока нет.", openApp, "sync_energy"
 		}
 	case "sr":
+		const openApp = "Otvori aplikaciju na telefonu da osvežiš podatke."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Kartica sna će se osvežiti nakon sledeće sinhronizacije.", "Danas su dostupni oporavak i energija.", "sync_sleep"
+				return "San za ovu noć još nije stigao sa sata.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Kartica sna se popunjava nakon buđenja.", "Možete joj se vratiti kasnije, kada vam odgovara.", "sync_sleep"
+				return "San je zabeležen, ali deo detalja nedostaje.", "Današnja slika sna oslanja se samo na ono što je zabeleženo.", "sync_sleep"
 			}
-			return "Kartica sna će se pojaviti nakon sledeće sinhronizacije.", "Danas su dostupni oporavak i energija.", "sync_sleep"
+			return "Sna za ovu noć još nema.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Oporavak se osvežava tokom jutra.", "Možete se vratiti ovoj kartici kasnije.", ""
+				return "Oporavak će biti tačniji do sredine jutra.", "Ne moraš ništa da radiš, svrati kasnije.", ""
 			}
-			return "Kartica oporavka će se osvežiti nakon sledeće sinhronizacije.", "Danas su dostupni san i energija.", "sync_recovery"
+			return "Svežih podataka o oporavku još nema.", openApp, "sync_recovery"
 		default:
-			return "Energija se osvežava tokom dana.", "Danas su dostupni san i oporavak.", "sync_energy"
+			return "Svežih podataka o energiji još nema.", openApp, "sync_energy"
 		}
 	default:
+		const openApp = "Open the app on your phone to update your data."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Your sleep card will refresh after the next sync.", "Today’s recovery and energy are available now.", "sync_sleep"
+				return "Last night's sleep hasn't arrived from your watch yet.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Your sleep card is filling in after you wake up.", "You can come back to it later when it suits you.", "sync_sleep"
+				return "Your sleep is recorded, but some details are missing.", "Today's sleep picture uses only what was recorded.", "sync_sleep"
 			}
-			return "Your sleep card will appear after the next sync.", "Today’s recovery and energy are available now.", "sync_sleep"
+			return "No sleep recorded for last night yet.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Recovery updates through the morning.", "You can come back to this card later.", ""
+				return "Recovery gets clearer through the morning.", "Nothing to do; check back later.", ""
 			}
-			return "Your recovery card will refresh after the next sync.", "Today’s sleep and energy are available now.", "sync_recovery"
+			return "No fresh recovery data yet.", openApp, "sync_recovery"
 		default:
-			return "Energy updates through the day.", "Today’s sleep and recovery are available now.", "sync_energy"
+			return "No fresh energy data yet.", openApp, "sync_energy"
 		}
 	}
 }
@@ -3592,7 +3633,7 @@ func localizedInsightFactualContext(locale, domain string) string {
 		case "recovery":
 			return "Dostupni signali oporavka pomažu da se odredi mirniji tempo dana."
 		default:
-			return "Trenutnu rezervu možete uzeti u obzir pri izboru tempa za ostatak dana."
+			return "Trenutnu rezervu možeš da uzmeš u obzir pri izboru tempa za ostatak dana."
 		}
 	default:
 		switch domain {

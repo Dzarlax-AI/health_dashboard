@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -54,6 +55,10 @@ type Config struct {
 	TypicalWakeHour   int
 	TypicalWakeMinute int
 	TypicalWakeOK     bool
+
+	// Operator is true only for the operator (admin) profile. It gates
+	// proactive rules marked OperatorOnly. The zero value is the safe one.
+	Operator bool
 }
 
 // location returns the configured time.Location, falling back to local.
@@ -1065,6 +1070,24 @@ func firstReportText(values ...string) string {
 
 // ── evening ──────────────────────────────────────────────────────────────────
 
+// eveningCardUnit localizes a "today so far" unit only when the snapshot
+// unit is the one the label means: steps for "count", kcal for "kcal",
+// minutes for "min". Any other unit (for example kJ) is kept as stored, and
+// a blank unit stays blank: the snapshot clears it deliberately when the
+// day's sources disagree or carry no unit.
+func eveningCardUnit(metric, unit, lang string) string {
+	unit = strings.TrimSpace(unit)
+	known := map[string]struct{ stored, key string }{
+		"step_count":          {"count", "unit_steps"},
+		"active_energy":       {"kcal", "unit_kcal"},
+		"apple_exercise_time": {"min", "unit_min"},
+	}
+	if k, ok := known[metric]; ok && strings.EqualFold(unit, k.stored) {
+		return tr(lang, k.key)
+	}
+	return unit
+}
+
 func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>🌆 %s — %s</b>\n\n", tr(lang, "tg_evening_header"), b.Date)
@@ -1095,22 +1118,19 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 			"active_energy":       "🔥",
 			"apple_exercise_time": "🏃",
 		}
+		// Localized units instead of the raw storage unit ("count"). No
+		// comparison with yesterday: today is still in progress, so a
+		// percentage against a complete day always reads as a drop.
 		for _, metric := range []string{"step_count", "active_energy", "apple_exercise_time"} {
 			c, ok := dashMap[metric]
 			if !ok || c.Value <= 0 {
 				continue
 			}
-			trend := ""
-			if c.Prev > 0 {
-				pct := (c.Value - c.Prev) / c.Prev * 100
-				switch {
-				case pct > 5:
-					trend = " <i>(" + fmt.Sprintf(tr(lang, "tg_vs_yesterday_up"), pct) + ")</i>"
-				case pct < -5:
-					trend = " <i>(" + fmt.Sprintf(tr(lang, "tg_vs_yesterday_down"), pct) + ")</i>"
-				}
+			line := fmt.Sprintf("  %s %.0f", icons[metric], math.Round(c.Value))
+			if unit := eveningCardUnit(metric, c.Unit, lang); unit != "" {
+				line += " " + html.EscapeString(unit)
 			}
-			fmt.Fprintf(&sb, "  %s %.0f %s%s\n", icons[metric], c.Value, c.Unit, trend)
+			sb.WriteString(line + "\n")
 		}
 		sb.WriteByte('\n')
 	}

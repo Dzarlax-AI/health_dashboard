@@ -26,7 +26,7 @@ func TestMorningEvidenceUsesTodayRecoveryAndDatedYesterdayActivity(t *testing.T)
 	if evidence.NightSleep.YesterdayActivity == nil || evidence.NightSleep.YesterdayActivity.Date != yesterday || evidence.NightSleep.YesterdayActivity.Steps == nil || evidence.Daily[1].Steps != nil {
 		t.Fatalf("yesterday's activity not isolated from today: %+v", evidence)
 	}
-	if len(evidence.Sections) != 1 || strings.Contains(evidence.Sections[0].Summary, "Moderate") || !strings.Contains(evidence.Sections[0].Summary, "84") || len(evidence.Sections[0].Details) != 1 || !strings.Contains(evidence.Sections[0].Details[0].Note, "43.6") {
+	if len(evidence.Sections) != 1 || strings.Contains(evidence.Sections[0].Summary, "Moderate") || !strings.Contains(evidence.Sections[0].Summary, "84") || len(evidence.Sections[0].Details) != 1 || !strings.Contains(evidence.Sections[0].Details[0].Note, "44 ms") {
 		t.Fatalf("legacy weekly recovery reached morning provider: %+v", evidence.Sections)
 	}
 }

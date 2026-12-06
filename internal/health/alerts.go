@@ -1,7 +1,6 @@
 package health
 
 import (
-	"fmt"
 	"math"
 )
 
@@ -65,7 +64,7 @@ func computeAlerts(d RawMetrics, ls LangStrings) []Alert {
 			cv := recentSD / recentAvg * 100
 			if cv > 15 {
 				alerts = append(alerts, Alert{
-					Text:     fmt.Sprintf(ls["alert_hrv_cv_high"], cv),
+					Text:     ls["alert_hrv_cv_high"],
 					Severity: "warning",
 					Metric:   "hrv_cv",
 				})

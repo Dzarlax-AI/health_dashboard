@@ -275,8 +275,8 @@ func TestSleepDurationFormattingUsesLocalizedHoursAndMinutes(t *testing.T) {
 func TestCheckinAckSavedCopyIsLocalized(t *testing.T) {
 	for _, tc := range []struct{ lang, want string }{
 		{"en", "Thanks, your answer was saved."},
-		{"ru", "Спасибо, ваш ответ сохранён."},
-		{"sr", "Hvala, vaš odgovor je sačuvan."},
+		{"ru", "Спасибо, ответ сохранён."},
+		{"sr", "Hvala, odgovor je sačuvan."},
 	} {
 		if got := tr(tc.lang, "checkin_ack_saved"); got != tc.want {
 			t.Errorf("%s saved acknowledgement = %q, want %q", tc.lang, got, tc.want)

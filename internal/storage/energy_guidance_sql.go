@@ -59,7 +59,7 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	ls := health.GetStrings(lang)
 	e.VerdictReason = energyReasonText(ls, reason, e.HRVZRaw, e.Stress, e.Strain)
 	e.Components = []health.EnergyBankComponent{
-		{Name: "morning_capacity", Value: e.Capacity, Note: fmt.Sprintf(ls["energy_note_capacity"], d.Sleep[0])},
+		{Name: "morning_capacity", Value: e.Capacity, Note: fmt.Sprintf(ls["energy_note_capacity"], health.FormatHoursLS(d.Sleep[0], ls))},
 		{Name: "activity_load", Value: e.Strain, Note: fmt.Sprintf("steps %.0f vs 28d avg %.0f, kcal %.0f vs %.0f", d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d)},
 		{Name: "autonomic_stress", Value: e.Stress, Note: fmt.Sprintf("HRV %.0fms (%+.1f SD), RHR %.0fbpm (%+.1f bpm)", d.HRV[0], e.HRVZRaw, d.RHR[0], d.RHR[0]-rhrBase)},
 	}
@@ -70,8 +70,6 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 func energyReasonText(ls health.LangStrings, reason string, z float64, stress, strain int) string {
 	t := ls["energy_reason_"+reason]
 	switch reason {
-	case "high_stress":
-		return fmt.Sprintf(t, z, stress)
 	case "acwr_spike":
 		return fmt.Sprintf(t, float64(strain))
 	default:

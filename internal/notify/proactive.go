@@ -77,6 +77,12 @@ type ProactiveNotification struct {
 	// this tenant. Leave zero-value on new notifications that
 	// have no pre-framework predecessor.
 	LegacyKey string
+
+	// OperatorOnly restricts the rule to the operator (admin) profile.
+	// Data-quality digests and calibration nudges talk about the
+	// installation, not the person, so other profiles never get them.
+	// fireOne skips these rules unless cfg.Operator is true.
+	OperatorOnly bool
 }
 
 // registry holds every proactive notification known to the binary.
@@ -135,6 +141,9 @@ func MaybeFireAll(db *storage.DB, cfg Config, baseURL string) {
 }
 
 func fireOne(db *storage.DB, cfg Config, baseURL string, p ProactiveNotification) {
+	if p.OperatorOnly && !cfg.Operator {
+		return
+	}
 	loc := cfg.location()
 	now := time.Now().In(loc)
 

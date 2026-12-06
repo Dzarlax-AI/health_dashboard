@@ -34,8 +34,15 @@ func TestEnergyInsightIncludesRecoveryBasisAndFinalGuidance(t *testing.T) {
 		t.Fatal("provisional overall Recovery hid independently confirmed HRV from Energy")
 	}
 	s.Domains[1].Confidence = "final"
+	s.Primary.NextStep.ID = "daily-decision-moderate"
+	input, _ = BuildAIInsightInput(s, "en", "energy", nil)
 	before := AIInsightInputHash(input)
-	s.Primary.NextStep.Text = "A new final action"
+	s.Primary.NextStep.Text = "A new wording of the same action"
+	reworded, _ := BuildAIInsightInput(s, "en", "energy", nil)
+	if AIInsightInputHash(reworded) != before {
+		t.Fatal("server rewording changed the AI input")
+	}
+	s.Primary.NextStep.ID = "daily-decision-rest"
 	after, _ := BuildAIInsightInput(s, "en", "energy", nil)
 	if AIInsightInputHash(after) == before {
 		t.Fatal("final guidance change did not invalidate Energy context")

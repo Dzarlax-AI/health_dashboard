@@ -41,6 +41,14 @@ func sleepSafeInsightServerView(server DailyInsight, unconfirmed bool) AIInsight
 	return view
 }
 
+// structuralInsightServerView is what the AI insight slots see of the server's
+// view: its closed state and decision mode, never its sentences. The AI writes
+// its own explanation from the facts instead of agreeing or arguing with the
+// server's wording.
+func structuralInsightServerView(server DailyInsight) AIInsightServerView {
+	return sleepSafeInsightServerView(server, true)
+}
+
 func insightSleepUnconfirmed(snapshot *DailyInsightSnapshot) bool {
 	for _, domain := range snapshot.Domains {
 		if domain.Key == "sleep" {

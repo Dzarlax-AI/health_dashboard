@@ -35,35 +35,48 @@ func ResolveDashboardTodayGuidance(
 		}
 	}
 
+	// Data-completeness states (readiness still arriving, sleep not final)
+	// may cap the action, but they replace the reader-facing reason only when
+	// they actually changed it. Otherwise the substantive EnergyBank reason
+	// stays the main line: bookkeeping is never the day's headline.
 	if !readinessSupportsFullAction(readiness) {
+		capped := false
 		if action == "push_hard" {
 			action = "moderate"
+			capped = true
 		}
 		if readinessIsLowConfidence(readiness) {
 			confidence = ReadinessConfidenceLow
 		} else if confidence == ReadinessConfidenceFinal {
 			confidence = ReadinessConfidenceProvisional
 		}
-		if !reasonLocked {
+		if capped && !reasonLocked {
 			reason = ls["dashboard_guidance_reason_readiness_pending"]
+			reasonLocked = true
 		}
 	}
 
 	if sleep == nil || sleep.Confidence != SleepQualityConfidenceFinal {
+		capped := false
 		if action == "push_hard" {
 			action = "moderate"
+			capped = true
 		}
+		sleepReason := ""
 		switch {
-		case sleep == nil || sleep.Confidence == SleepQualityConfidenceMissing || sleep.Confidence == SleepQualityConfidenceLow:
+		case sleep == nil || sleep.Confidence == SleepQualityConfidenceMissing:
+			// No night recorded at all: say so plainly, with what to do.
 			confidence = ReadinessConfidenceLow
-			if !reasonLocked {
-				reason = ls["dashboard_guidance_reason_sleep_low"]
-			}
+			sleepReason = ls["dashboard_guidance_reason_sleep_missing"]
+		case sleep.Confidence == SleepQualityConfidenceLow:
+			confidence = ReadinessConfidenceLow
+			sleepReason = ls["dashboard_guidance_reason_sleep_low"]
 		case confidence == ReadinessConfidenceFinal:
 			confidence = ReadinessConfidenceProvisional
-			if !reasonLocked {
-				reason = ls["dashboard_guidance_reason_sleep_partial"]
-			}
+			sleepReason = ls["dashboard_guidance_reason_sleep_partial"]
+		}
+		if capped && !reasonLocked && sleepReason != "" {
+			reason = sleepReason
 		}
 	}
 

@@ -31,12 +31,13 @@ func init() {
 	// Rest/moderate/push_hard recommendations are biased
 	// against their actual fitness.
 	Register(ProactiveNotification{
-		Name:      "energy_backfill",
-		Cadence:   7 * 24 * time.Hour,
-		HourOfDay: -1, // any morning tick
-		LegacyKey: legacyEnergyBackfillNudgeKey,
-		Eligible:  energyBackfillNudgeEligible,
-		Render:    energyBackfillNudgeRender,
+		Name:         "energy_backfill",
+		Cadence:      7 * 24 * time.Hour,
+		HourOfDay:    -1, // any morning tick
+		LegacyKey:    legacyEnergyBackfillNudgeKey,
+		Eligible:     energyBackfillNudgeEligible,
+		Render:       energyBackfillNudgeRender,
+		OperatorOnly: true,
 	})
 }
 

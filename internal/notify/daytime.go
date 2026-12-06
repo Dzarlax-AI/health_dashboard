@@ -190,9 +190,9 @@ func formatDaytimeGuidance(c *daytimeCandidate, cfg Config, baseURL string, now 
 	title, fact, action, at, link := "Your recommendation changed", "A finalized sleep record changed the guidance.", "Review your planned activity in the app.", "Data at", "Open Health"
 	switch cfg.Lang {
 	case "ru":
-		title, fact, action, at, link = "Рекомендация изменилась", "Завершённая запись сна изменила рекомендацию.", "Проверьте запланированную нагрузку в приложении.", "Данные на", "Открыть Health"
+		title, fact, action, at, link = "Рекомендация изменилась", "Завершённая запись сна изменила рекомендацию.", "Проверь запланированную нагрузку в приложении.", "Данные на", "Открыть Health"
 	case "sr":
-		title, fact, action, at, link = "Preporuka je promenjena", "Završeni zapis spavanja promenio je preporuku.", "Proverite planiranu aktivnost u aplikaciji.", "Podaci u", "Otvori Health"
+		title, fact, action, at, link = "Preporuka je promenjena", "Završeni zapis spavanja promenio je preporuku.", "Proveri planiranu aktivnost u aplikaciji.", "Podaci u", "Otvori Health"
 	}
 	factTime := ""
 	if c.sleep.FinalizedAt != nil {

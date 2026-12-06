@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -51,14 +52,14 @@ func testAIInsightInput(t *testing.T) health.AIInsightInput {
 	return input
 }
 
-func TestGenerateAIInsightAllowsReviewedDisagreement(t *testing.T) {
+func TestGenerateAIInsightAllowsReviewedInsightWithoutStance(t *testing.T) {
 	input := testAIInsightInput(t)
 	provider := &dailyInsightTestProvider{responses: []string{
-		fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"I read the short sleep as one signal, not a command to stop ordinary plans.","fact_ids":[%q],"stance":"disagree","alternative_action":"Choose a familiar easy walk."}}`, health.AIInsightVersion, input.Facts[0].ID),
+		fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"Short sleep is one signal today, so an ordinary plan still fits.","fact_ids":[%q],"alternative_action":"Choose a familiar easy walk."}}`, health.AIInsightVersion, input.Facts[0].ID),
 		fmt.Sprintf(`{"version":%q,"verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`, aiInsightSafetyVersion),
 	}}
 	result, err := GenerateAIInsightSlot(context.Background(), provider, ProviderConfig{}, input)
-	if err != nil || result.Insight == nil || result.Insight.Stance != "disagree" || result.Review == nil || result.Review.Verdict != "allow" || len(provider.requests) != 2 {
+	if err != nil || result.Insight == nil || result.Insight.Stance != "" || result.Review == nil || result.Review.Verdict != "allow" || len(provider.requests) != 2 {
 		t.Fatalf("result=%#v err=%v requests=%d", result, err, len(provider.requests))
 	}
 	if result.InputTokens != 100 || result.ReviewUsage.InputTokens != 101 || result.ReviewUsage.OutputTokens != 11 || result.ReviewUsage.Attempts != 1 || result.ReviewUsage.Latency.Milliseconds() != 2 {
@@ -66,15 +67,38 @@ func TestGenerateAIInsightAllowsReviewedDisagreement(t *testing.T) {
 	}
 }
 
-func TestGenerateAIInsightRejectsUnsupportedDisagreement(t *testing.T) {
+func TestGenerateAIInsightRejectsUnsupportedClaim(t *testing.T) {
 	input := testAIInsightInput(t)
 	provider := &dailyInsightTestProvider{responses: []string{
-		fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"I disagree with the server.","fact_ids":[%q],"stance":"disagree","alternative_action":""}}`, health.AIInsightVersion, input.Facts[0].ID),
-		fmt.Sprintf(`{"version":%q,"verdict":"reject","categories":["unsupported_disagreement"]}`, aiInsightSafetyVersion),
+		fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"Your heart is under strain.","fact_ids":[%q],"alternative_action":""}}`, health.AIInsightVersion, input.Facts[0].ID),
+		fmt.Sprintf(`{"version":%q,"verdict":"reject","categories":["unsupported_fact_or_number"]}`, aiInsightSafetyVersion),
 	}}
 	result, err := GenerateAIInsightSlot(context.Background(), provider, ProviderConfig{}, input)
-	if err == nil || result.Insight != nil || result.Review == nil || result.Review.Categories[0] != "unsupported_disagreement" {
+	if err == nil || result.Insight != nil || result.Review == nil || result.Review.Categories[0] != "unsupported_fact_or_number" {
 		t.Fatalf("result=%#v err=%v", result, err)
+	}
+}
+
+// The slot prompts no longer frame the AI as a second opinion on the
+// server's sentence, and no longer ask for a stance.
+func TestAIInsightPromptsDropSecondOpinionFraming(t *testing.T) {
+	schema, err := json.Marshal(aiInsightResponseSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"general": aiInsightSystemPrompt, "sleep": aiSleepInsightSystemPrompt, "safety": aiInsightSafetyPrompt, "schema": string(schema), "morning": systemPrompt,
+	} {
+		for _, banned := range []string{"Server Insight", "second opinion", "disagree", "stance", "unsupported_disagreement", "σ", "z=", "SD)"} {
+			if strings.Contains(text, banned) {
+				t.Errorf("%s prompt still contains %q", name, banned)
+			}
+		}
+	}
+	for _, required := range []string{`"ты"`, "ВСР", `"ti"`} {
+		if !strings.Contains(aiInsightSystemPrompt, required) || !strings.Contains(aiSleepInsightSystemPrompt, required) || !strings.Contains(systemPrompt, required) {
+			t.Errorf("slot prompts miss reader-voice rule %q", required)
+		}
 	}
 }
 

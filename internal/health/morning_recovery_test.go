@@ -10,7 +10,7 @@ func TestMorningRecoveryContextUsesCurrentConfirmedFacts(t *testing.T) {
 	b := &BriefingResponse{Date: date, ReadinessToday: 84, ReadinessTodayBand: "optimal", ReadinessTodayLabel: "Optimal", ReadinessConfidence: ReadinessConfidenceFinal, ReadinessServing: &ReadinessServingState{Status: ReadinessServingFresh, Confidence: ReadinessConfidenceFinal}, Sections: []BriefingSection{{Key: "recovery", Summary: "Moderate weekly recovery.", Details: []BriefingDetail{{Label: "HRV", Value: "38 ms"}}}}, RawMetrics: &RawMetrics{LastDate: date, ReadinessEvidence: &ReadinessEvidenceInput{Date: date, HRV: ReadinessComponentEvidence{Metric: "heart_rate_variability", Value: &hrv, Present: true, EvaluatedDate: date, SourceDate: date, Freshness: ReadinessFreshnessOK, Confidence: ReadinessConfidenceFinal, SampleCount: MinSleepWindowHRVSamplesForFullConfidence}}}}
 	for _, lang := range []string{"en", "ru", "sr"} {
 		summary, facts, ok := MorningRecoveryContext(b, lang)
-		if !ok || !strings.Contains(summary, "84") || len(facts) != 1 || !strings.Contains(facts[0], "43.6") || strings.Contains(summary, "Moderate") || strings.Contains(strings.Join(facts, " "), "38 ms") {
+		if !ok || !strings.Contains(summary, "84") || len(facts) != 1 || !strings.Contains(facts[0], "44") || strings.Contains(summary, "Moderate") || strings.Contains(strings.Join(facts, " "), "38 ms") {
 			t.Fatalf("%s current recovery conflated with weekly section: %q %v %v", lang, summary, facts, ok)
 		}
 	}
