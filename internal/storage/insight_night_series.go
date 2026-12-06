@@ -25,7 +25,8 @@ const (
 // episode's own half-open interval [start_at, end_at) from
 // completed_sleep_episode, not the night's covered_interval, which is the
 // tenant-local noon-to-noon coverage window and would let daytime readings in.
-// The main episode is the longest complete episode of the night's source (ties
+// The main episode is the longest complete episode of the night's source and
+// source epoch (an episode left from another epoch is stale) (ties
 // to the earliest start); a night without one yields no point. The point
 // instant is the indexed UTC wall time of idx_points_metric_instant, so the
 // comparison is authoritative whatever offset the date text was written with.
@@ -36,7 +37,8 @@ var nightWindowPointsSQL = `
 		SELECT DISTINCT ON (n.wake_date) n.wake_date, e.start_at, e.end_at
 		  FROM completed_night_sleep n
 		  JOIN completed_sleep_episode e
-		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.capture_state = 'complete'
+		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.source_epoch = n.source_epoch
+		   AND e.capture_state = 'complete'
 		 WHERE n.claim_eligibility = 'eligible'
 		   AND n.wake_date BETWEEN $1 AND $2
 		   AND e.end_at > e.start_at

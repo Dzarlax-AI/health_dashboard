@@ -110,7 +110,7 @@ with receipts as (
     from receipts r join verdict_inputs v using (input_hash) join domains dm using (input_hash)
 ), evening as (
     select r.input_hash,
-           case when r.wake_n is not null and r.need_n is not null
+           case when r.wake_n >= 0 and r.wake_n < 1440 and r.need_n between 3 and 14  -- plausible inputs only
                 then jsonb_build_object(
                     'wake_min', round(r.wake_n::numeric),
                     'bedtime_min', ((floor((r.wake_n - r.need_n * 60

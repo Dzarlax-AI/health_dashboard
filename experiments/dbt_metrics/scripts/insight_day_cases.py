@@ -655,10 +655,18 @@ def worker_scenarios(sql, require_status, worker_source):
         [day_text(0, DAY + timedelta(days=10)), "__HUGE__"]]
     huge = sql_literal(bad).replace('"__HUGE__"', "1e400")
     sql(insert_receipt_sql(huge))
+    # underflowing magnitudes and an implausible wake time / sleep need
+    tiny = receipt(today=DAY + timedelta(days=12), wake=1500, need=20.0)
+    tiny["night_points"]["respiratory_rate"] = [[day_text(0, DAY + timedelta(days=12)), "__TINY__"]]
+    sql(insert_receipt_sql(sql_literal(tiny).replace('"__TINY__"', "1e-400")))
     good = receipt(today=DAY + timedelta(days=11))
     hg = insert(good)
     require_status("published")
     assert fetch(hg) is not None, "a valid receipt must publish next to a malformed one"
+    assert fetch(hg)["evening"] is not None
+    ht = sql(f"select input_hash from hdbt_decision_inputs where metric='insight_day' and decision_key='{day_text(0, DAY + timedelta(days=12))}'")
+    shown = fetch(ht)
+    assert shown is None or shown["evening"] is None, shown  # no evening hint from implausible inputs
     require_status("idle")
 
     # -- every domain state, published

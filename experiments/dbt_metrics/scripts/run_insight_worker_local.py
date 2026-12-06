@@ -52,16 +52,22 @@ runpy.run_path(path, run_name="__main__")
 """
 
 
+created_logins = []
+
+
 def main():
     admin = connect("postgres")
     admin.autocommit = True
     created = []  # objects of this run, dropped even when a scenario fails
+    created_roles = created_logins  # tenant login roles, dropped after the database
     try:
         run(admin, created)
     finally:
         with admin.cursor() as cur:
             if "database" in created:
                 cur.execute(f"drop database if exists {DB} with (force)")
+            for role in created_roles:
+                cur.execute(f'drop role if exists "{role}"')
             if "role" in created:
                 cur.execute(f"drop role if exists {PILOT}")
         admin.close()
@@ -89,6 +95,7 @@ def run(admin, created):
 
     created.append("role")  # the fixture creates PILOT; dropped after the database
     sql((PROJECT / "fixtures/schema.sql").read_text().replace("pilot_dbt", PILOT), tenant_path=False)
+    created_logins.append(role)
     sql(f"""create role {role} login password '{password}'; create schema {schema} authorization {role};""",
         tenant_path=False)
     for original, tables in (("source_data", ("metric_points", "health_records")),
