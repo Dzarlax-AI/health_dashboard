@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as ops from "../../api/operations";
@@ -68,8 +68,9 @@ describe("metric names from the API catalog", () => {
     expect(legend.textContent).toContain("REM");
     expect(legend.textContent).toContain("Core sleep");
     expect(legend.textContent).toContain("Awake");
-    expect(legend.textContent).toContain("sleep_unspecified");
-    expect(screen.queryByText("Unspecified")).not.toBeInTheDocument();
+    // Absent from the catalog (e.g. coarse sources): localized stage label, not the id
+    expect(legend.textContent).toContain("Unspecified");
+    expect(legend.textContent).not.toMatch(/sleep_/);
   });
 
   it("renders no machine ids while the catalog is still loading", () => {
@@ -79,11 +80,53 @@ describe("metric names from the API catalog", () => {
     expect(container.querySelectorAll(".sleep-phase-legend span")).toHaveLength(5);
   });
 
-  it("shows ids after a failed catalog fetch", async () => {
+  it("falls back to localized stage labels after a failed catalog fetch", async () => {
     vi.spyOn(ops, "listMetrics").mockRejectedValue(new Error("down"));
     const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
     const legend = container.querySelector(".sleep-phase-legend") as HTMLElement;
-    await waitFor(() => expect(legend.textContent).toContain("sleep_deep"));
+    await waitFor(() => expect(legend.textContent).toContain("Deep"));
+    expect(legend.textContent).not.toMatch(/sleep_/);
+  });
+
+  it("retries with backoff after a failure and picks up catalog names", async () => {
+    vi.useFakeTimers();
+    try {
+      const spy = vi
+        .spyOn(ops, "listMetrics")
+        .mockRejectedValueOnce(new Error("503"))
+        .mockResolvedValue(en);
+      const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
+      const legend = container.querySelector(".sleep-phase-legend") as HTMLElement;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(legend.textContent).toContain("Core"); // i18n fallback
+      expect(legend.textContent).not.toContain("Core sleep");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2100);
+      });
+      expect(spy).toHaveBeenCalledTimes(2);
+      expect(legend.textContent).toContain("Core sleep");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries on window focus after a failure", async () => {
+    const spy = vi
+      .spyOn(ops, "listMetrics")
+      .mockRejectedValueOnce(new Error("503"))
+      .mockResolvedValue(en);
+    const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
+    const legend = container.querySelector(".sleep-phase-legend") as HTMLElement;
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(legend.textContent).toContain("Deep"));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(legend.textContent).toContain("Core sleep"));
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it("uses Russian catalog names for the current report language", async () => {

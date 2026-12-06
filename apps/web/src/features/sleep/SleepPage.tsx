@@ -27,7 +27,7 @@ import { resolveFixture } from "../dashboard/fixtures";
 import { sleepFixtureResources } from "./fixtures";
 import { loadSleepResources, type SleepResources } from "./loader";
 import { dateLabel } from "./dateLabel";
-import { metricShortName, useMetricCatalogIndex } from "../metrics/names";
+import { sleepStageName, useMetricCatalogIndex } from "../metrics/names";
 import { SleepComparisonCard } from "./SleepComparisonCard";
 import { buildSleepDays, sleepComposition, sleepInsight, type SleepDay } from "./model";
 
@@ -131,7 +131,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   const { index: catalog, loaded: catalogLoaded } = useMetricCatalogIndex(locale);
   // Empty until the catalog fetch finishes so machine ids never flash.
   const phaseName = (key: keyof typeof PHASE_CATALOG_ID) =>
-    catalogLoaded ? metricShortName(catalog, PHASE_CATALOG_ID[key]) : "";
+    catalogLoaded ? sleepStageName(catalog, PHASE_CATALOG_ID[key], locale) : "";
   const days = useMemo(() => buildSleepDays(resources), [resources]);
   const [range, setRange] = useState<7 | 30 | 90 | "all">(30);
   const [selectedDate, setSelectedDate] = useState(resources.briefing.date || days[0]?.date || "");

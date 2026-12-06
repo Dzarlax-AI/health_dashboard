@@ -7,12 +7,10 @@ import {
   type SessionResponse,
 } from "../../api/client";
 import {
-  listMetrics,
   queryMetricData,
   queryMetricRange,
   type MetricAgg,
   type MetricBucket,
-  type MetricCatalogItem,
   type MetricPoint,
   type MetricSourceSeries,
   type UnifiedMetricRangeResponse,
@@ -42,7 +40,7 @@ import {
   type SleepPhaseRow,
 } from "./catalog";
 import { MetricChart } from "./MetricChart";
-import { indexMetricCatalog, metricShortName } from "./names";
+import { metricShortName, sleepStageName, useMetricCatalog } from "./names";
 
 type PresetId = "1" | "7" | "30" | "90" | "365" | "all" | "custom";
 
@@ -116,24 +114,31 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
   const effectiveAgg: MetricAgg = supportedAggs.includes(agg) ? agg : "";
 
   const [session, setSession] = useState<SessionResponse | undefined>();
-  const [displayName, setDisplayName] = useState(() =>
-    metricName === "readiness" ? translate(locale, "readiness") : "",
-  );
-  const [unit, setUnit] = useState("");
-  const [catalogItems, setCatalogItems] = useState<MetricCatalogItem[]>([]);
-  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [rangeBounds, setRangeBounds] = useState<UnifiedMetricRangeResponse | null>(null);
   const rangeBoundsRef = useRef<UnifiedMetricRangeResponse | null>(null);
   const [chartState, setChartState] = useState<ChartState>({ status: "loading" });
   const [loadedRequestKey, setLoadedRequestKey] = useState("");
   const requestSeq = useRef(0);
 
-  const catalogIndex = useMemo(() => indexMetricCatalog(catalogItems), [catalogItems]);
+  const {
+    index: catalogIndex,
+    items: catalogItems,
+    loaded: catalogLoaded,
+  } = useMetricCatalog(locale, !isReadiness);
+  const catalogMatch = catalogItems.find((item) => item.name === metricName);
+  // Empty until the catalog fetch finishes so machine ids never flash.
+  const displayName = isReadiness
+    ? translate(locale, "readiness")
+    : catalogLoaded
+      ? catalogMatch?.display_name || metricName
+      : "";
+  const unit = catalogMatch?.units || "";
   const plainText = catalogIndex.get(metricName)?.plain;
   const chartLabel =
     metricName === "readiness" || !catalogLoaded ? displayName : metricShortName(catalogIndex, metricName);
   const phaseNames = useMemo(() => {
-    const stageName = (id: string) => (catalogLoaded ? metricShortName(catalogIndex, id) : "");
+    const stageName = (id: SleepPhaseMetric) =>
+      catalogLoaded ? sleepStageName(catalogIndex, id, locale) : "";
     return {
       sleep_deep: stageName("sleep_deep"),
       sleep_core: stageName("sleep_core"),
@@ -141,7 +146,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
       sleep_unspecified: stageName("sleep_unspecified"),
       sleep_awake: stageName("sleep_awake"),
     };
-  }, [catalogIndex, catalogLoaded]);
+  }, [catalogIndex, catalogLoaded, locale]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -156,25 +161,6 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
       .catch(() => undefined);
 
     if (metricName !== "readiness") {
-      listMetrics(locale, controller.signal)
-        .then((catalog) => {
-          setCatalogItems(catalog);
-          setCatalogLoaded(true);
-          const match = catalog.find((item) => item.name === metricName);
-          if (match) {
-            setDisplayName(match.display_name || match.name);
-            setUnit(match.units || "");
-          } else {
-            setDisplayName(metricName);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setDisplayName(metricName);
-            setCatalogLoaded(true);
-          }
-        });
-
       queryMetricRange(metricName, controller.signal)
         .then((bounds) => {
           if (!controller.signal.aborted) {

@@ -12,9 +12,11 @@ import {
   todayIso,
 } from "./catalog";
 import { MetricDetailPage } from "./MetricDetailPage";
+import { resetMetricCatalogCache } from "./names";
 
 describe("MetricDetailPage", () => {
   afterEach(() => {
+    resetMetricCatalogCache();
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/");
   });
