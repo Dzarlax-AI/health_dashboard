@@ -2026,9 +2026,9 @@ func forbiddenHumanSynthesisFragment(text string) string {
 // supported locales.
 func humanSynthesisForecastOutcome(lower string) string {
 	for _, fragment := range []string{
-		"will recover", "will improve", "will feel", "will be tired", "you'll recover", "you'll improve", "you'll feel", "recovery will", "energy will improve", "energy will fall", "recovery will improve", "recovery will fall", "feel better", "feel worse",
-		"будешь восстан", "восстановишься", "будешь чувств", "будешь устав", "станет лучше", "станет хуже", "энергия улучшится", "энергия снизится", "восстановление улучшится", "восстановление снизится", "завтра восстанов",
-		"ćeš se oporav", "oporavićeš se", "osećaćeš", "bićeš umor", "energija će se poboljš", "energija će pasti", "oporavak će se poboljš", "oporavak će pasti", "sutra ćeš se oporav",
+		"will recover", "will improve", "will feel", "will be tired", "you'll recover", "you'll improve", "you'll feel", "recovery will", "energy will improve", "energy will fall", "readiness will improve", "readiness will fall", "recovery will improve", "recovery will fall", "feel better", "feel worse",
+		"будешь восстан", "восстановишься", "будешь чувств", "будешь устав", "станет лучше", "станет хуже", "энергия улучшится", "энергия снизится", "готовность улучшится", "готовность снизится", "восстановление улучшится", "восстановление снизится", "завтра восстанов",
+		"ćeš se oporav", "oporavićeš se", "osećaćeš", "bićeš umor", "energija će se poboljš", "energija će pasti", "spremnost će se poboljš", "spremnost će pasti", "oporavak će se poboljš", "oporavak će pasti", "sutra ćeš se oporav",
 	} {
 		if strings.Contains(lower, fragment) {
 			return fragment
@@ -2651,14 +2651,14 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 	}
 	if quality := resp.SleepQuality; !partialSleep && sleepNarrativeFactFresh(resp) && quality != nil && quality.ScorePct != nil && quality.Confidence == SleepQualityConfidenceFinal {
 		value := fmt.Sprintf("%d", *quality.ScorePct)
-		add(DailyInsightNarrativeFact{ID: "sleep_quality", Domain: "sleep", Meaning: "server-derived sleep quality", Window: "last night", Fresh: true, Statement: localizedNarrativeSleepQualityFact(locale, *quality.ScorePct), DisplayValues: []string{value}, EvidenceIDs: []string{"sleep_quality"}})
+		add(DailyInsightNarrativeFact{ID: "sleep_quality", Domain: "sleep", Meaning: "server-derived sleep quality", Window: "last night", Fresh: true, Statement: localizedNarrativeSleepQualityFact(locale, *quality.ScorePct), DisplayValues: []string{value, "100"}, EvidenceIDs: []string{"sleep_quality"}})
 	}
 	if readinessNarrativeFresh(resp) {
 		score := resp.ReadinessDisplayScore
 		if score == 0 && resp.ReadinessToday != 0 {
 			score = resp.ReadinessToday
 		}
-		add(DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Meaning: "current readiness display, band, and serving state", Window: "today", Fresh: true, Statement: localizedNarrativeReadinessFact(locale, score, firstNonEmptyInsight(resp.ReadinessTodayLabel, resp.ReadinessLabel), resp.ReadinessServing), DisplayValues: []string{fmt.Sprintf("%d", score)}, EvidenceIDs: []string{"readiness_current"}})
+		add(DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Meaning: "current readiness display, band, and serving state", Window: "today", Fresh: true, Statement: localizedNarrativeReadinessFact(locale, score, firstNonEmptyInsight(resp.ReadinessTodayLabel, resp.ReadinessLabel), resp.ReadinessServing), DisplayValues: []string{fmt.Sprintf("%d", score), "100"}, EvidenceIDs: []string{"readiness_current"}})
 	}
 	// Component coverage is independent of the aggregate readiness cap, which
 	// can be provisional or low because another channel is incomplete.
@@ -3187,13 +3187,24 @@ func localizedNarrativeUnit(locale, unit string) string {
 }
 
 func localizedNarrativeEnergyFact(locale string, bank *EnergyBank) string {
+	morning := ""
+	if bank.MorningLevel != nil {
+		switch normalizeDailyInsightLocale(locale) {
+		case "ru":
+			morning = fmt.Sprintf(" утром было %d,", *bank.MorningLevel)
+		case "sr":
+			morning = fmt.Sprintf(" ujutru je bilo %d,", *bank.MorningLevel)
+		default:
+			morning = fmt.Sprintf(" it was %d this morning,", *bank.MorningLevel)
+		}
+	}
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("EnergyBank: энергия %d из 100, утром было %d, расход %d, нагрузка %d, стресс %d.", bank.Current, bank.Capacity, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: энергия %d из 100,%s расход %d, нагрузка %d, стресс %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	case "sr":
-		return fmt.Sprintf("EnergyBank: energija %d od 100, ujutru je bilo %d, potrošnja %d, opterećenje %d, stres %d.", bank.Current, bank.Capacity, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: energija %d od 100,%s potrošnja %d, opterećenje %d, stres %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	default:
-		return fmt.Sprintf("EnergyBank: energy %d of 100, it was %d this morning, drain %d, strain %d, stress %d.", bank.Current, bank.Capacity, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: energy %d of 100,%s drain %d, strain %d, stress %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	}
 }
 
@@ -3478,7 +3489,7 @@ func buildEnergyInsightDomain(resp *BriefingResponse, asOf *time.Time, copy insi
 	if resp.EnergyBank.ActionVerdict == "" || resp.EnergyBank.VerdictReason == "" {
 		domain.DataState, domain.Confidence = "missing", "low"
 	}
-	domain.Summary = localizedEnergyFact(copy, resp.EnergyBank.Current, resp.EnergyBank.Capacity)
+	domain.Summary = localizedEnergyFact(copy, resp.EnergyBank.Current, resp.EnergyBank.Capacity, resp.EnergyBank.MorningLevel)
 	if domain.Summary == "" {
 		domain.Summary = firstInsightText(resp.EnergyBank.VerdictLabel, copy.energyMeaning)
 	}
@@ -3780,17 +3791,29 @@ func localizedReadinessFact(copy insightCopy, score int, label string) string {
 }
 
 // localizedEnergyFact formats a reported energy reserve, including a depleted zero snapshot.
-func localizedEnergyFact(copy insightCopy, current, capacity int) string {
+func localizedEnergyFact(copy insightCopy, current, capacity int, morning *int) string {
 	if capacity < 0 {
 		return ""
 	}
 	switch copy.locale {
 	case "ru":
-		return fmt.Sprintf("Энергия — %d из 100. Утром было %d.", current, capacity)
+		text := fmt.Sprintf("Энергия — %d из 100.", current)
+		if morning != nil {
+			text += fmt.Sprintf(" Утром было %d.", *morning)
+		}
+		return text
 	case "sr":
-		return fmt.Sprintf("Energija je %d od 100. Ujutru je bilo %d.", current, capacity)
+		text := fmt.Sprintf("Energija je %d od 100.", current)
+		if morning != nil {
+			text += fmt.Sprintf(" Ujutru je bilo %d.", *morning)
+		}
+		return text
 	default:
-		return fmt.Sprintf("Energy is %d of 100. It was %d this morning.", current, capacity)
+		text := fmt.Sprintf("Energy is %d of 100.", current)
+		if morning != nil {
+			text += fmt.Sprintf(" It was %d this morning.", *morning)
+		}
+		return text
 	}
 }
 

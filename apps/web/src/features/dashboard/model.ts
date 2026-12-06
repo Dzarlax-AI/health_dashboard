@@ -85,7 +85,10 @@ export function buildDashboardViewModel(
         label: briefing.energy_bank.verdict_label || "",
         value: clampPercent(briefing.energy_bank.current),
         status: briefing.energy_bank.verdict_reason,
-        capacity: Math.round(briefing.energy_bank.capacity),
+        capacity:
+          briefing.energy_bank.morning_level === undefined
+            ? undefined
+            : Math.round(briefing.energy_bank.morning_level),
         tone: "energy" as const,
         explanationKey: briefing.energy_bank.explanation_key,
       }

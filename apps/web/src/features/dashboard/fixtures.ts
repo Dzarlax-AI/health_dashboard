@@ -200,6 +200,7 @@ function briefing(locale: Locale, fixture: FixtureName): HealthBriefingResponse 
     energy_bank: {
       action_verdict: "moderate",
       capacity: 94,
+      morning_level: 94,
       current: 81,
       drain_so_far: 13,
       hrv_z_raw: 0.7,

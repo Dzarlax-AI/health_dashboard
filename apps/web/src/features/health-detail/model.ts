@@ -1,5 +1,5 @@
 import type { HealthBriefingResponse, MetricPlotSeries } from "../../api/client";
-import type { Locale } from "../../i18n";
+import { translate, type Locale } from "../../i18n";
 import type { HealthSectionConfig } from "./config";
 import type { HealthDetailResources } from "./loader";
 
@@ -114,7 +114,7 @@ export function buildHealthDetailModel(
         ? [{
             key: "readiness",
             label: chart.label,
-            unit: chart.unit || "",
+            unit: chart.unit || translate(locale, "scoreOutOf"),
             color: chart.color_dark || chart.color,
             kind: "line",
             points,

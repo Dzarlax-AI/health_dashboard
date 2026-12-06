@@ -94,7 +94,7 @@ describe("MetricDetailPage", () => {
     await waitFor(() => {
       expect(readinessSpy).toHaveBeenCalled();
     });
-    expect(await screen.findByText("80")).toBeInTheDocument();
+    expect(await screen.findByText("80 of 100")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "All" })).not.toBeInTheDocument();
     expect(
       screen.getByText(/Recovery history is available for the last 365 days/i),

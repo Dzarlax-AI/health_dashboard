@@ -159,7 +159,8 @@ export function EnergyPage() {
         </section>
         {bank ? <section className="health-detail-kpis" aria-label={translate(locale, "healthDetailMain")}>
           {([
-            ["energyCapacity", bank.capacity], ["energyDrain", bank.drain_so_far],
+            ...(bank.morning_level === undefined ? [] : [["energyCapacity", bank.morning_level] as const]),
+            ["energyDrain", bank.drain_so_far],
             ["energyStrain", bank.strain], ["energyStress", bank.stress],
           ] as const).map(([key, value]) => <article key={key}><span>{translate(locale, key)}</span><strong>{number.format(value)}</strong></article>)}
         </section> : null}

@@ -85,7 +85,7 @@ func TestAIInsightInputDeduplicatesRecoveryHeadlineWhenComponentHasSameMetric(t 
 
 func TestAIInsightEnergyFactContainsMeasurementsNotRepeatedServerVerdict(t *testing.T) {
 	snapshot := BuildDailyInsightSnapshot(&BriefingResponse{Date: "2026-09-26", EnergyBank: &EnergyBank{
-		Current: 42, Capacity: 90, DrainSoFar: 8, Strain: 3, Stress: 2,
+		Current: 42, Capacity: 90, MorningLevel: intPtr(90), DrainSoFar: 8, Strain: 3, Stress: 2,
 		ActionVerdict: "moderate", VerdictLabel: "Moderate day", VerdictReason: "Unique server conclusion.",
 	}}, "en")
 	if snapshot == nil {
@@ -470,7 +470,7 @@ func TestAIInsightEnergyAcceptsServerDisplayedZeroValues(t *testing.T) {
 func TestAIInsightEnergyScaleBoundsAreNotClaimedValues(t *testing.T) {
 	// Production 2026-12-03: no displayed value was 0, and the model described
 	// the score range ("0-100 scale"), whose leading 0 was rejected.
-	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, DrainSoFar: 22, Strain: 11, Stress: 9})
+	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, MorningLevel: intPtr(84), DrainSoFar: 22, Strain: 11, Stress: 9})
 	for _, text := range []string{
 		"Reserve is 62 of 84 on a 0-100 scale, with drain 22.",
 		"Reserve is 62 of 84 on a scale from 0 to 100.",
@@ -506,7 +506,7 @@ func TestNarrativeScaleBoundsCoverRussianAndSerbianPhrasing(t *testing.T) {
 }
 
 func TestAIInsightEnergyStillRejectsHallucinatedNumbers(t *testing.T) {
-	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, DrainSoFar: 22, Strain: 11, Stress: 9})
+	input := aiInsightEnergyTestInput(t, EnergyBank{Current: 62, Capacity: 84, MorningLevel: intPtr(84), DrainSoFar: 22, Strain: 11, Stress: 9})
 	for _, text := range []string{
 		"Reserve is 62 of 84 with 0 drain.",             // a bare zero is still a claim
 		"Reserve is 62 of 84, drain 37.",                // invented value

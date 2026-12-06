@@ -411,6 +411,10 @@ type HeadlineSignal struct {
 // you do?". Intentionally a separate field so the two signals stay legible.
 type EnergyBank struct {
 	Capacity      int    `json:"capacity"`       // 0-100, set at briefing time
+	// MorningLevel is the morning level exactly as the energy snapshot
+	// recorded it (0-100). Unlike Capacity it is never rebuilt from the
+	// clamped current value plus drain; nil when it was not recorded.
+	MorningLevel *int `json:"morning_level,omitempty"`
 	Current       int    `json:"current"`        // 0-100, capacity - drain
 	DrainSoFar    int    `json:"drain_so_far"`   // 0-100, total accumulated drain
 	Strain        int    `json:"strain"`         // 0-100, ACWR-flavoured activity load
@@ -443,9 +447,6 @@ type EnergyBank struct {
 	// reads them so it never mixes numbers of two calculations. nil when that
 	// result does not carry them.
 	RestoreDelta       *int               `json:"-"`
-	// MorningRecorded is true when Capacity is the morning level exactly as
-	// the snapshot recorded it (not rebuilt from a clamped display value).
-	MorningRecorded    bool               `json:"-"`
 	SnapshotComponents map[string]float64 `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:

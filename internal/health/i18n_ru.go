@@ -293,6 +293,7 @@ var ru = LangStrings{
 	"tg_sources":                     "Источники",
 	"tg_energy":                      "Энергия",
 	"tg_energy_morning":              "Утром было %d",
+	"tg_energy_morning_dated":        "Утром %s было %d",
 	"score_of_100":                   "%d из 100",
 	"tg_no_data":                     "Свежих данных пока нет.",
 	"tg_warn_stale":                  "<i>Последние данные — %d дн. назад. Открой приложение на телефоне, чтобы отправить новые.</i>",

@@ -545,7 +545,9 @@ func renderEnergyBank(sb *strings.Builder, eb *health.EnergyBank, lang string) {
 	}
 	fmt.Fprintf(sb, "⚡ <b>%s: %s</b> — %s\n",
 		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current), verdict)
-	fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), eb.Capacity))
+	if eb.MorningLevel != nil {
+		fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), *eb.MorningLevel))
+	}
 	if eb.VerdictReason != "" {
 		fmt.Fprintf(sb, "<i>%s</i>\n", eb.VerdictReason)
 	}
@@ -988,7 +990,14 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	}
 	energy := morningDomainView{title: title[1]}
 	if b.EnergyBank != nil && b.EnergyBank.Capacity > 0 {
-		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current), fmt.Sprintf(tr(lang, "tg_energy_morning"), b.EnergyBank.Capacity))
+		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current))
+		if morning := b.EnergyBank.MorningLevel; morning != nil {
+			if mismatch {
+				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning_dated"), evidence.Date, *morning))
+			} else {
+				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning"), *morning))
+			}
+		}
 		energy.explanation = b.EnergyBank.VerdictReason
 		if b.TodayGuidance != nil && b.TodayGuidance.Action != b.EnergyBank.ActionVerdict {
 			energy.explanation = b.TodayGuidance.Reason

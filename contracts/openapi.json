@@ -2082,6 +2082,9 @@
               "hrv_z_raw": {
                 "type": "number"
               },
+              "morning_level": {
+                "type": "integer"
+              },
               "strain": {
                 "type": "integer"
               },

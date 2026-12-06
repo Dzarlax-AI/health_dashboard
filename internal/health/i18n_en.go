@@ -312,6 +312,7 @@ var en = LangStrings{
 	"tg_sources":                     "Sources",
 	"tg_energy":                      "Energy",
 	"tg_energy_morning":              "It was %d this morning",
+	"tg_energy_morning_dated":        "On %s it was %d in the morning",
 	"score_of_100":                   "%d of 100",
 	"tg_no_data":                     "No fresh data yet.",
 	"tg_warn_stale":                  "<i>Your last data is %d day(s) old. Open the app on your phone to send new data.</i>",

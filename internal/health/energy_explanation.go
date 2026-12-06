@@ -53,7 +53,7 @@ func NewEnergyExplanation(date string, bank *EnergyBank, restore *int, component
 	}
 	cur, capacity, drain := bank.Current, bank.Capacity, bank.DrainSoFar
 	e.Bank, e.Capacity, e.DrainSoFar, e.RestoreDelta = &cur, &capacity, &drain, restore
-	e.MorningRecorded = bank.MorningRecorded
+	e.MorningRecorded = bank.MorningLevel != nil
 	e.Band = bank.Level()
 	e.ActionVerdict, e.VerdictReason = bank.ActionVerdict, bank.VerdictReason
 	e.Flags = slices.Clone(bank.Flags)

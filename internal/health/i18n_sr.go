@@ -291,6 +291,7 @@ var sr = LangStrings{
 	"tg_sources":                     "Izvori",
 	"tg_energy":                      "Energija",
 	"tg_energy_morning":              "Ujutru je bilo %d",
+	"tg_energy_morning_dated":        "Ujutru %s je bilo %d",
 	"score_of_100":                   "%d od 100",
 	"tg_no_data":                     "Još nema svežih podataka.",
 	"tg_warn_stale":                  "<i>Poslednji podaci su od pre %d dan(a). Otvori aplikaciju na telefonu da pošalješ nove.</i>",
