@@ -27,7 +27,8 @@ func TestMorningPayloadHasNoRawFloatsOrDebugNotes(t *testing.T) {
 		NightSleep: &health.MorningReportSleep{ReportDate: "2026-11-09", Date: "2026-11-09", Hours: &partial,
 			BaselineHours: &base, RecentRecordedMeanHours: &recent, Capture: health.NightCapturePartial,
 			Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional,
-			YesterdayActivity: &health.MorningYesterdayActivity{Date: "2026-11-08", Steps: &activitySteps}},
+			YesterdayActivity: &health.MorningYesterdayActivity{Date: "2026-11-08", Steps: &activitySteps},
+			Observed:          &health.MorningSleepReadiness{Hours: 2.75, Episode: &health.MorningSleepEpisode{AsleepMinutes: 165}}},
 	}
 	encoded, err := MorningProviderPayload(evidence)
 	if err != nil {
@@ -58,6 +59,27 @@ func TestMorningPayloadHasNoRawFloatsOrDebugNotes(t *testing.T) {
 	}
 	if got := night["yesterday_activity"].(map[string]any)["steps"]; got != float64(9124) {
 		t.Fatalf("yesterday steps = %v", got)
+	}
+	observed := night["observed"].(map[string]any)
+	if _, ok := observed["hours"]; ok {
+		t.Fatalf("observed decimal hours survived next to the episode minutes: %v", observed)
+	}
+	if got := observed["episode"].(map[string]any)["asleep_minutes"]; got != float64(165) {
+		t.Fatalf("observed episode minutes = %v", got)
+	}
+	// Without an observed episode the duration survives as whole minutes.
+	evidence.NightSleep.Observed = &health.MorningSleepReadiness{Hours: 2.75}
+	withoutEpisode, err := MorningProviderPayload(evidence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var second map[string]any
+	if err := json.Unmarshal(withoutEpisode, &second); err != nil {
+		t.Fatal(err)
+	}
+	observedOnly := second["night_sleep"].(map[string]any)["observed"].(map[string]any)
+	if _, ok := observedOnly["hours"]; ok || observedOnly["recorded_sleep_minutes"] != float64(165) {
+		t.Fatalf("observed without episode = %v, want 165 whole minutes", observedOnly)
 	}
 	bank := payload["energy_bank"].(map[string]any)
 	if flags := bank["flags"].([]any); len(flags) != 1 || flags[0] != "recovering" {

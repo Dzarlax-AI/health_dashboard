@@ -172,6 +172,18 @@ func normalizeNightSleepHours(night map[string]any) {
 		}
 		delete(night, hoursKey)
 	}
+	// observed.hours repeats the observed episode in decimal hours. After
+	// generic rounding it would read 2.8 next to asleep_minutes 165, so it
+	// becomes whole minutes, or is dropped when the episode already has them.
+	if observed, ok := night["observed"].(map[string]any); ok {
+		if v, ok := observed["hours"].(float64); ok {
+			episode, _ := observed["episode"].(map[string]any)
+			if _, hasMinutes := episode["asleep_minutes"]; !hasMinutes {
+				observed["recorded_sleep_minutes"] = int(math.Round(v * 60))
+			}
+		}
+		delete(observed, "hours")
+	}
 	if activity, ok := night["yesterday_activity"].(map[string]any); ok {
 		for key, value := range activity {
 			if v, ok := value.(float64); ok {
