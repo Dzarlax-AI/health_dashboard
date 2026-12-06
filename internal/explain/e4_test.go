@@ -87,6 +87,17 @@ func e4Cases() []v2Case {
 		energyCase("neutral", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
 			Capacity: 70, Current: 55, DrainSoFar: 15, ActionVerdict: "moderate", Flags: []string{"imputed_sleep", "data_accruing"},
 		}, &three, nil)),
+		energyCase("high_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
+			Capacity: 90, Current: 80, DrainSoFar: 10, ActionVerdict: "active_recovery",
+			VerdictReason: "Your body is still recovering, so keep the effort low.", HRVZRaw: -0.6,
+		}, nil, nil)),
+		energyCase("low_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
+			Capacity: 50, Current: 25, DrainSoFar: 25, ActionVerdict: "active_recovery",
+			VerdictReason: "Your body is still recovering, so keep the effort low.",
+		}, nil, nil)),
+		energyCase("high_bank_moderate", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
+			Capacity: 90, Current: 80, DrainSoFar: 10, ActionVerdict: "moderate",
+		}, nil, nil)),
 		energyCase("missing_data", health.NewEnergyExplanation("2026-12-05", nil, nil, nil)),
 		vitalCase(KeyRestingHR, "scored", withRHR),
 		vitalCase(KeyRestingHR, "neutral", func(t *testing.T) health.ReadinessExplanation { return loadReadiness(t, "g4") }),
@@ -188,5 +199,28 @@ func TestSleepScoreNamesWeakestPartOnlyWhenNotGood(t *testing.T) {
 	good := PresentSleepScore("d", &health.SleepQualityBreakdown{ScorePct: intp(85), DurationPct: 98, ContinuityPct: intp(92), StructurePct: intp(97), Confidence: "final"}, nil, "en")
 	if strings.Contains(good.Blocks[0].Text, "weakest") || strings.Contains(good.Blocks[0].Text, weak) {
 		t.Errorf("good night must not name a weak part: %q", good.Blocks[0].Text)
+	}
+}
+
+func TestEnergySummaryLevelFollowsTheBankNotTheVerdict(t *testing.T) {
+	mk := func(current int, verdict string) health.EnergyExplanation {
+		return health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{Capacity: 100, Current: current, DrainSoFar: 100 - current, ActionVerdict: verdict,
+			VerdictReason: "Your body is still recovering, so keep the effort low."}, nil, nil)
+	}
+	summary := func(e health.EnergyExplanation) ExplanationBlock { return PresentEnergy(e, nil, "en").Blocks[0] }
+	texts := NewTexts(nil, "en")
+
+	high := summary(mk(80, "active_recovery"))
+	if strings.Contains(high.Text, texts.Get("presentation.so_what.energy.lower")) || !strings.HasPrefix(high.Text, texts.Get("summary.energy_good_but_easy")) {
+		t.Errorf("high bank + recovery must not say energy is low: %q", high.Text)
+	}
+	if high.Action == "" || high.Tone != ToneWarning {
+		t.Errorf("high bank + recovery keeps the verdict action: %+v", high)
+	}
+	if low := summary(mk(25, "active_recovery")); !strings.HasPrefix(low.Text, texts.Get("presentation.so_what.energy.lower")) {
+		t.Errorf("low bank + recovery says energy is low: %q", low.Text)
+	}
+	if mod := summary(mk(80, "moderate")); strings.Contains(mod.Text, "low") || mod.Action != "" && mod.Tone == ToneWarning {
+		t.Errorf("high bank + moderate stays calm: %+v", mod)
 	}
 }

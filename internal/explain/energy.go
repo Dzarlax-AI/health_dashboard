@@ -30,13 +30,55 @@ func energyVerdictState(verdict string) (state, action, tone string) {
 	return stateUsual, "none", ToneNeutral
 }
 
-// energySummary builds the level 1 block from the stored verdict.
+// energyLevelState maps the display band of the bank to the catalog state.
+// The band is the one the dashboard already shows for the same number.
+func energyLevelState(band string) string {
+	switch band {
+	case "good":
+		return stateHigher
+	case "medium":
+		return stateUsual
+	case "low", "critical":
+		return stateLower
+	}
+	return ""
+}
+
+// energySummary builds the level 1 block. The sentence about how much energy
+// is left follows the bank itself; the advice follows the stored verdict. A
+// verdict can be more careful than the bank (a low HRV or a possible illness
+// holds the day back while the bank is high), and then the text says so
+// without claiming that energy is low. The reason is the level 2 block "Why this advice"; the summary stays within its word limit.
 func energySummary(t Texts, e health.EnergyExplanation) ExplanationBlock {
 	if e.Status == health.EnergyExplanationNoData || e.Bank == nil {
 		return summaryBlock(t.Get("presentation.phrase.no_data"), "", ToneInfo)
 	}
-	state, action, tone := energyVerdictState(e.ActionVerdict)
-	text := t.Get("presentation.so_what.energy." + state)
+	verdictState, action, tone := energyVerdictState(e.ActionVerdict)
+	level := energyLevelState(e.Band)
+	if level == "" {
+		level = verdictState
+	}
+	var text string
+	switch {
+	case verdictState == stateLower && level == stateHigher:
+		text = t.Get("summary.energy_good_but_easy")
+	case verdictState == stateLower && level == stateUsual:
+		text = t.Get("summary.energy_medium_but_easy")
+	case level == stateLower:
+		// Low energy is low whatever the verdict says.
+		text = t.Get("presentation.so_what.energy." + stateLower)
+		if verdictState != stateLower {
+			tone, action = ToneWarning, ""
+		}
+	case level == stateHigher && verdictState != stateHigher:
+		// Plenty of energy, but the verdict does not ask for a harder day.
+		text = t.Get("presentation.so_what.energy." + stateUsual)
+	case level == stateUsual && verdictState == stateHigher:
+		text = t.Get("presentation.so_what.energy." + stateUsual)
+		tone, action = ToneNeutral, "none"
+	default:
+		text = t.Get("presentation.so_what.energy." + level)
+	}
 	if e.Status == health.EnergyExplanationEstimated {
 		text += " " + t.Get("summary.energy_estimated")
 		if tone == TonePositive {

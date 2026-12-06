@@ -437,6 +437,13 @@ type EnergyBank struct {
 	// drove this verdict" auditable instead of recomputing it from raw
 	// HRV in every caller.
 	HRVZRaw float64 `json:"hrv_z_raw"`
+	// RestoreDelta and SnapshotComponents come from the same energy result
+	// that supplied Current, Capacity and DrainSoFar (the stored snapshot or
+	// the rollout bank). They are not part of the API; the "Why?" explanation
+	// reads them so it never mixes numbers of two calculations. nil when that
+	// result does not carry them.
+	RestoreDelta       *int               `json:"-"`
+	SnapshotComponents map[string]float64 `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:
 	//   - imputed_sleep        (v2.0)

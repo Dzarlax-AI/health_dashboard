@@ -42,6 +42,8 @@ var e4Texts = builtinCatalog{
 		"energy.flag_illness_signature":  "Temperature, breathing and heart signals together look like a possible illness.",
 		"energy.flag_recovery_debt":      "Your night recovery looked weaker than usual.",
 		"summary.energy_estimated":       "Part of the data is estimated.",
+		"summary.energy_good_but_easy":   "Energy is enough, but it is better to go easy today.",
+		"summary.energy_medium_but_easy": "Energy is about normal, but it is better to go easy today.",
 		"energy.status_no_data":          "No energy reading for this date yet.",
 
 		// resting heart rate and HRV
@@ -115,6 +117,8 @@ var e4Texts = builtinCatalog{
 		"energy.flag_illness_signature":  "Температура, дыхание и сердце вместе похожи на начало болезни.",
 		"energy.flag_recovery_debt":      "Ночное восстановление было слабее обычного.",
 		"summary.energy_estimated":       "Часть данных оценена приблизительно.",
+		"summary.energy_good_but_easy":   "Энергии хватает, но сегодня лучше полегче.",
+		"summary.energy_medium_but_easy": "Энергии примерно как обычно, но сегодня лучше полегче.",
 		"energy.status_no_data":          "За эту дату данных об энергии пока нет.",
 
 		"vital.title":             "{name} сегодня",
@@ -186,6 +190,8 @@ var e4Texts = builtinCatalog{
 		"energy.flag_illness_signature":  "Temperatura, disanje i srce zajedno liče na početak bolesti.",
 		"energy.flag_recovery_debt":      "Noćni oporavak je bio slabiji nego obično.",
 		"summary.energy_estimated":       "Deo podataka je procenjen približno.",
+		"summary.energy_good_but_easy":   "Energije ima dovoljno, ali danas je bolje da bude lakše.",
+		"summary.energy_medium_but_easy": "Energije je otprilike kao obično, ali danas je bolje da bude lakše.",
 		"energy.status_no_data":          "Za ovaj datum još nema podataka o energiji.",
 
 		"vital.title":             "{name} danas",

@@ -130,7 +130,7 @@ func (s *DB) latestSleepRolloutDate(ctx context.Context, active bool, projection
 
 func rolloutCurrentEnergy(date string, bank BankResult) *localShadowCurrentEnergy {
 	return &localShadowCurrentEnergy{date: date, state: bank.State, LatestEnergySnapshot: LatestEnergySnapshot{
-		Bank: bank.Bank, DrainDelta: bank.TodayDrain, RestoreDelta: bank.TodayRestore, FormulaVersion: bank.FormulaVersion, Flags: bank.Flags,
+		Bank: bank.Bank, DrainDelta: bank.TodayDrain, RestoreDelta: bank.TodayRestore, FormulaVersion: bank.FormulaVersion, Flags: bank.Flags, Components: bank.Components,
 	}}
 }
 

@@ -56,7 +56,7 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 
 // presentBriefingExplanation serves the keys whose source is the briefing the
 // dashboard shows: readiness, resting_hr, hrv, energy and sleep_score. Every
-// number comes from that briefing (and, for energy, the snapshot it reads), so
+// number comes from that briefing (for energy, restore and the formula inputs travel on the EnergyBank itself, from the same result as the bank), so
 // an explanation never disagrees with the screen it explains.
 func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Request, key, date, lang string, briefing *health.BriefingResponse) {
 	notFound := func(msg string) { jsonError(w, msg, http.StatusNotFound) }
@@ -89,19 +89,6 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			jsonResponse(w, explain.PresentSleepScore(briefing.Date, briefing.SleepQuality, explain.DefaultCatalog, lang))
 			return
 		}
-		var restore *int
-		var components map[string]float64
-		if briefing.EnergyBank != nil {
-			snap, err := h.tenantDB(r).GetLatestEnergySnapshotForDate(r.Context(), briefing.Date)
-			if err != nil {
-				jsonError(w, "failed to load energy", http.StatusInternalServerError)
-				return
-			}
-			if snap != nil {
-				rd := snap.RestoreDelta
-				restore, components = &rd, snap.Components
-			}
-		}
-		jsonResponse(w, explain.PresentEnergy(health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, restore, components), explain.DefaultCatalog, lang))
+		jsonResponse(w, explain.PresentEnergy(health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents), explain.DefaultCatalog, lang))
 	}
 }
