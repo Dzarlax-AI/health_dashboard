@@ -168,7 +168,7 @@ def domain(result, key):
     raise AssertionError(key)
 
 
-def check_usual(r):
+def check_usual(r, rev=None):
     assert [t["key"] for t in r["monitor"]] == EXPECTED_ORDER, r["monitor"]
     assert all(t["state"] == "usual" and t["state_reason"] is None for t in r["monitor"]), r["monitor"]
     assert r["findings"] == [] and r["lines"] == [] and r["omitted"] == []
@@ -180,7 +180,7 @@ def check_usual(r):
     assert v["action_id"] == "moderate_activity"
     assert v["title_keys"] == {
         "morning": "verdict.moderate.morning", "day": "verdict.moderate.day", "evening": "verdict.moderate.evening"}
-    assert r["policy_rev"] == POLICY_REV and r["schema"] == "insight_day/1"
+    assert r["policy_rev"] == (rev or POLICY_REV) and r["schema"] == "insight_day/1"
     assert r["evening"] == {"wake_min": 450, "bedtime_min": 1395, "sleep_need_h": 8.0, "basis": "goal"}, r["evening"]
     rhr = tile(r, "resting_hr")
     assert rhr["unit"] == "bpm" and rhr["as_of"] == day_text(0) and rhr["explanation_key"] == "resting_hr"
@@ -362,6 +362,9 @@ def cases():
     add("constant_series_zero_spread", receipt(series_over={"resting_hr": series("resting_hr", wobble=0.0)}), check_zero_spread)
     add("no_value_today", receipt(omit={"spo2": (0,)}), check_no_value)
     add("temperature_gaps", receipt(omit={"wrist_temp": (0, 1, 2, 3)}), check_temp_gap)
+    add("temperature_first_reading", receipt(series_over={"wrist_temp": [[day_text(0), 36.4]]}), check_temp_no_baseline("few_samples"))
+    add("temperature_last_known_without_baseline",
+        receipt(series_over={"wrist_temp": [[day_text(3), 36.4], [day_text(2), 36.5]]}), check_temp_no_baseline("no_value_today"))
     add("temperature_is_a_deviation", receipt(over={"wrist_temp": {0: 35.4}}), check_temp_deviation)
     add("implausible_jump", receipt(over={"hrv": {0: 8.0}}), check_implausible)
     add("jump_confirmed_next_day_not_a_signal_yet", receipt(over={"hrv": {0: 8.0, 1: 8.0}}), check_confirmed_jump)
@@ -449,6 +452,14 @@ def check_temp_gap(r):
     assert t["state"] == "insufficient" and t["state_reason"] == "no_value_today" and t["as_of"] == day_text(4), t
 
 
+def check_temp_no_baseline(reason):
+    def check(r):
+        t = tile(r, "wrist_temp")
+        assert t["state"] == "insufficient" and t["state_reason"] == reason, t
+        assert t["value"] is None, t  # a deviation, never an absolute reading
+    return check
+
+
 def check_temp_deviation(r):
     t = tile(r, "wrist_temp")
     assert t["state"] == "below" and -0.5 < t["value"] < -0.3, t
@@ -532,7 +543,18 @@ def integrity_sql(worker_source):
 
 def worker_scenarios(sql, require_status, worker_source):
     import copy
+    import hashlib
     from datetime import timedelta
+    from pathlib import Path
+
+    # The worker computes only receipts of its own policy revision.
+    rev = hashlib.sha256(b"insight_models_v1\n" + (
+        Path(__file__).resolve().parents[1] / "models" / "metric_presentation.yml").read_bytes()).hexdigest()
+    plain_receipt = globals()["receipt"]
+
+    def receipt(**kw):
+        kw.setdefault("policy_rev", rev)
+        return plain_receipt(**kw)
 
     def jsonq(query):
         return json.loads(sql(query))
@@ -585,7 +607,7 @@ def worker_scenarios(sql, require_status, worker_source):
     assert sql(f"select count(*) from hdbt_decision_queue where metric='insight_day' and input_hash='{ha}'") == "1"
     require_status("published")
     result_a = fetch(ha)
-    check_usual(result_a)
+    check_usual(result_a, rev)
     assert sql("select count(*) from hdbt_decision_queue where metric='insight_day'") == "0"
     require_status("idle")
 
@@ -608,14 +630,35 @@ def worker_scenarios(sql, require_status, worker_source):
                  "order by captured_at desc, input_hash limit 1")
     assert latest in (ha, hb)  # "latest" is not the identity; only the exact hash is read
 
-    # -- a policy-only change: a new identity, unread until published
-    c = receipt(policy_rev="b" * 64)
+    # -- a receipt of another policy revision (a policy change deployed after it
+    # was queued) is never computed by this worker: the same data that gives a
+    # finding under this worker's thresholds publishes nothing under the old
+    # revision's immutable hash, and the receipt is blocked with a clear reason.
+    c = receipt(policy_rev="b" * 64, over={"resting_hr": {0: 66.0, 1: 66.0}})
     hc = insert(c)
     assert hc not in (ha, hb)
-    assert fetch(hc) is None and sql(f"select count(*) from hdbt_decision_queue where input_hash='{hc}'") == "1"
-    assert fetch(ha)["policy_rev"] == POLICY_REV
+    assert sql(f"select count(*) from hdbt_decision_queue where input_hash='{hc}'") == "1"
+    assert fetch(ha)["policy_rev"] == rev
+    d = receipt(over={"resting_hr": {0: 66.0, 1: 66.0}}, today=DAY + timedelta(days=9))
+    hd = insert(d)  # this worker's revision: published in the same pass
     require_status("published")
-    assert fetch(hc)["policy_rev"] == "b" * 64 and fetch(ha)["policy_rev"] == POLICY_REV
+    assert fetch(hc) is None, "a stale-revision receipt must not publish"
+    assert sql(f"select blocked_reason from hdbt_decision_queue where input_hash='{hc}'") == "policy_rev"
+    assert fetch(hd)["policy_rev"] == rev and fetch(hd)["findings"], fetch(hd)
+    sql(f"delete from hdbt_decision_queue where input_hash='{hc}'")
+    require_status("idle")
+
+    # -- a malformed numeric receipt neither stalls nor poisons a valid one
+    bad = receipt(today=DAY + timedelta(days=10))
+    bad["night_points"]["respiratory_rate"] = [[day_text(0, DAY + timedelta(days=10)), "__HUGE__"]]
+    bad["series"]["resting_hr"] = series("resting_hr", today=DAY + timedelta(days=10))[:-1] + [
+        [day_text(0, DAY + timedelta(days=10)), "__HUGE__"]]
+    huge = sql_literal(bad).replace('"__HUGE__"', "1e400")
+    sql(insert_receipt_sql(huge))
+    good = receipt(today=DAY + timedelta(days=11))
+    hg = insert(good)
+    require_status("published")
+    assert fetch(hg) is not None, "a valid receipt must publish next to a malformed one"
     require_status("idle")
 
     # -- every domain state, published

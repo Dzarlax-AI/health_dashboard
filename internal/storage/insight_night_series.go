@@ -20,24 +20,36 @@ const (
 	InsightNightSpO2            = "blood_oxygen_saturation"
 )
 
-// nightWindowPointsSQL selects the ok-quality points inside the covered
-// interval of each eligible completed night. The interval is the same window
-// the sleep duration comes from. Points are not source-prioritised and not
-// averaged: each reading inside the night is returned once. A night without a
-// covered interval yields no point.
-const nightWindowPointsSQL = `
-	SELECT n.wake_date, p.metric_name, p.qty::float8
-	  FROM completed_night_sleep n
+// nightWindowPointsSQL selects the ok-quality points inside the main-sleep
+// episode of each eligible completed night. The window is the selected
+// episode's own half-open interval [start_at, end_at) from
+// completed_sleep_episode, not the night's covered_interval, which is the
+// tenant-local noon-to-noon coverage window and would let daytime readings in.
+// The main episode is the longest complete episode of the night's source (ties
+// to the earliest start); a night without one yields no point. The point
+// instant is the indexed UTC wall time of idx_points_metric_instant, so the
+// comparison is authoritative whatever offset the date text was written with.
+// Points are not source-prioritised and not averaged: each reading inside the
+// night is returned once.
+var nightWindowPointsSQL = `
+	WITH main_episode AS (
+		SELECT DISTINCT ON (n.wake_date) n.wake_date, e.start_at, e.end_at
+		  FROM completed_night_sleep n
+		  JOIN completed_sleep_episode e
+		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.capture_state = 'complete'
+		 WHERE n.claim_eligibility = 'eligible'
+		   AND n.wake_date BETWEEN $1 AND $2
+		   AND e.end_at > e.start_at
+		 ORDER BY n.wake_date, e.end_at - e.start_at DESC, e.start_at, e.episode_id
+	)
+	SELECT m.wake_date, p.metric_name, p.qty::float8
+	  FROM main_episode m
 	  JOIN metric_points p
 	    ON p.metric_name = ANY($3::text[])
-	   AND p.quality = 'ok'
-	   AND SUBSTRING(p.date, 1, 10) BETWEEN (n.wake_date::date - 1)::text AND n.wake_date
-	   AND CASE WHEN pg_input_is_valid(p.date, 'timestamp with time zone')
-	            THEN p.date::timestamptz END BETWEEN n.covered_interval_start AND n.covered_interval_end
-	 WHERE n.claim_eligibility = 'eligible'
-	   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end IS NOT NULL
-	   AND n.wake_date BETWEEN $1 AND $2
-	 ORDER BY n.wake_date, p.metric_name, p.date, p.qty`
+	   AND ` + metricInstantSQL("p.date") + ` >= (m.start_at AT TIME ZONE 'UTC')
+	   AND ` + metricInstantSQL("p.date") + ` <  (m.end_at AT TIME ZONE 'UTC')
+	 WHERE p.quality = 'ok'
+	 ORDER BY m.wake_date, p.metric_name, p.date, p.qty`
 
 // NightWindowMetricPoints returns the raw points of the requested metrics for
 // eligible nights with wake dates in [fromWake, toWake].

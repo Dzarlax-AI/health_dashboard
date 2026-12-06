@@ -1,6 +1,8 @@
 package dbtmetrics
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"regexp"
@@ -451,7 +453,35 @@ func TestInsightPolicyIsConsistent(t *testing.T) {
 			t.Errorf("mode action %q -> %q", mode, action)
 		}
 	}
+	// Every action the decision can emit (mode and finding actions) resolves to
+	// a text in each language.
+	emitted := map[string]bool{
+		policy.Signal.Action: true, policy.IllnessLike.Action: true,
+		policy.RecoveryStrain.Action: true, policy.SleepDebt.Action: true,
+	}
+	for _, action := range policy.ModeActions {
+		emitted[action] = true
+	}
+	for action := range emitted {
+		text, ok := Presentation().Actions[action]
+		if !ok || text.EN == "" || text.RU == "" || text.SR == "" {
+			t.Errorf("policy action %q has no complete EN/RU/SR text: %+v", action, text)
+		}
+	}
 	if policy.Z != 1.5 || policy.WindowDays != 30 || policy.MinSamples != 14 || policy.SleepMinNights != 7 {
 		t.Errorf("owner-approved thresholds changed: %+v", policy)
+	}
+}
+
+// policy_rev is the digest the tenant worker recomputes from the file in its
+// image: sha256("insight_models_v1\n" + metric_presentation.yml bytes).
+func TestInsightPolicyRevisionFormula(t *testing.T) {
+	raw, err := os.ReadFile("models/metric_presentation.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(append([]byte("insight_models_v1\n"), raw...))
+	if got, want := InsightPolicyRevision(), hex.EncodeToString(sum[:]); got != want || len(got) != 64 {
+		t.Errorf("InsightPolicyRevision() = %s, want %s", got, want)
 	}
 }

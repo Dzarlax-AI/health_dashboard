@@ -10,8 +10,8 @@ with raw as (
     select r.input_hash, t.key,
            case when jsonb_typeof(e.item) = 'array' and pg_input_is_valid(e.item->>0, 'date')
                 then (e.item->>0)::date end as day,
-           case when jsonb_typeof(e.item) = 'array' and jsonb_typeof(e.item->1) = 'number'
-                then (e.item->>1)::float8 end as value
+           case when jsonb_typeof(e.item) = 'array'
+                then {{ insight_json_float("(e.item->1)") }} end as value
     from {{ ref('insight_receipts_v1') }} r
     cross join lateral jsonb_each(case when jsonb_typeof(r.inputs->'night_points') = 'object'
                                        then r.inputs->'night_points' else '{}'::jsonb end) t(key, arr)

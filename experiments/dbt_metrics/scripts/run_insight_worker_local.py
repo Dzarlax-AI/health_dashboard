@@ -26,7 +26,11 @@ PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parents[1]
 WORKER = PROJECT / "scripts/tenant_aggregate_worker.py"
 DSN = parse_dsn(os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/postgres"))
-DB = "insight_worker_local"
+# Names are unique per run: the script drops only what it created itself, so a
+# concurrent run or another fixture on the same server is never touched.
+RUN = secrets.token_hex(4)
+DB = f"insight_worker_{RUN}"
+PILOT = f"pilot_dbt_{RUN}"  # the fixture's cluster-wide role, renamed for this run
 
 
 def connect(dbname, user=None, password=None):
@@ -51,9 +55,24 @@ runpy.run_path(path, run_name="__main__")
 def main():
     admin = connect("postgres")
     admin.autocommit = True
+    created = []  # objects of this run, dropped even when a scenario fails
+    try:
+        run(admin, created)
+    finally:
+        with admin.cursor() as cur:
+            if "database" in created:
+                cur.execute(f"drop database if exists {DB} with (force)")
+            if "role" in created:
+                cur.execute(f"drop role if exists {PILOT}")
+        admin.close()
+    print("PASS insight_day worker scenarios: publication, repeat, A-B-A, stale policy revision, malformed receipt, "
+          "domain states, existing-decision parity, integrity classifier")
+
+
+def run(admin, created):
     with admin.cursor() as cur:
-        cur.execute(f"drop database if exists {DB}")
         cur.execute(f"create database {DB}")
+    created.append("database")
     su = connect(DB)
     su.autocommit = True
     tenant = uuid.uuid4()
@@ -68,16 +87,15 @@ def main():
                 return ""
             return "\n".join("|".join("" if v is None else json.dumps(v) if isinstance(v, (dict, list)) else str(v) for v in row) for row in cur.fetchall())
 
-    with su.cursor() as cur:
-        cur.execute("drop role if exists pilot_dbt")
-    sql((PROJECT / "fixtures/schema.sql").read_text(), tenant_path=False)
+    created.append("role")  # the fixture creates PILOT; dropped after the database
+    sql((PROJECT / "fixtures/schema.sql").read_text().replace("pilot_dbt", PILOT), tenant_path=False)
     sql(f"""create role {role} login password '{password}'; create schema {schema} authorization {role};""",
         tenant_path=False)
     for original, tables in (("source_data", ("metric_points", "health_records")),
                              ("go_oracle", ("settings", "daily_scores", "hourly_metrics"))):
         for table in tables:
             sql(f"alter table {original}.{table} set schema {schema}; alter table {schema}.{table} owner to {role};"
-                f"revoke all on {schema}.{table} from pilot_dbt", tenant_path=False)
+                f"revoke all on {schema}.{table} from {PILOT}", tenant_path=False)
     worker_text = WORKER.read_text()
     import re
     digest = re.search(r'^SCHEMA_CHECKSUM = "([0-9a-f]{64})"$', worker_text, re.M).group(1)
@@ -127,10 +145,6 @@ def main():
             raise AssertionError(f"worker never became idle: {seen} {sql('select last_status from hdbt_state')} {last}")
         insight_day_cases.worker_scenarios(sql, require_status, worker_text)
     su.close()
-    with admin.cursor() as cur:
-        cur.execute(f"drop database {DB} with (force)")
-    print("PASS insight_day worker scenarios: publication, repeat, A-B-A, policy change, domain states, "
-          "existing-decision parity, integrity classifier")
 
 
 if __name__ == "__main__":

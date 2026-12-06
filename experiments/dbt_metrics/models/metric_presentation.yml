@@ -63,6 +63,14 @@ models:
               en: "Take it easy today: no hard workouts."
               ru: "Сегодня полегче: без тяжёлых тренировок."
               sr: "Danas lakše: bez teških treninga."
+            easy_day:
+              en: "Go easy today: light activity only."
+              ru: "Сегодня не напрягайся: только лёгкая активность."
+              sr: "Danas bez naprezanja: samo laka aktivnost."
+            moderate_activity:
+              en: "Moderate activity is a good choice today."
+              ru: "Сегодня подойдёт умеренная нагрузка."
+              sr: "Danas je dobar izbor umeren napor."
             none:
               en: "Nothing to change."
               ru: "Ничего менять не нужно."

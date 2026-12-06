@@ -110,10 +110,10 @@ with receipts as (
     from receipts r join verdict_inputs v using (input_hash) join domains dm using (input_hash)
 ), evening as (
     select r.input_hash,
-           case when jsonb_typeof(r.inputs->'typical_wake_min') = 'number' and jsonb_typeof(r.inputs->'sleep_need_h') = 'number'
+           case when r.wake_n is not null and r.need_n is not null
                 then jsonb_build_object(
-                    'wake_min', round((r.inputs->>'typical_wake_min')::numeric),
-                    'bedtime_min', ((floor(((r.inputs->>'typical_wake_min')::float8 - (r.inputs->>'sleep_need_h')::float8 * 60
+                    'wake_min', round(r.wake_n::numeric),
+                    'bedtime_min', ((floor((r.wake_n - r.need_n * 60
                                             - (r.policy->'evening'->>'buffer_min')::float8)
                                            / (r.policy->'evening'->>'round_min')::float8 + 0.5)
                                      * (r.policy->'evening'->>'round_min')::float8)::int % 1440 + 1440) % 1440,

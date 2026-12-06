@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import hashlib
 from datetime import date
 import json
 import os
@@ -43,6 +44,16 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # result, so the worker checks the integrity of the result against the receipt
 # inputs. Each failed check blocks the receipt with its own reason. `s` is the
 # staged result row and `j` the receipt (inputs); both are single rows here.
+def insight_policy_rev():
+    """policy_rev of the policy this image computes with: the hex sha256 of
+    "insight_models_v1", a newline and the bytes of metric_presentation.yml
+    (dbtmetrics.InsightPolicyRevision in Go). A receipt of another revision is
+    never computed here: dbt would apply this image's thresholds under the
+    other revision's immutable hash."""
+    data = (PROJECT / "models" / "metric_presentation.yml").read_bytes()
+    return hashlib.sha256(b"insight_models_v1\n" + data).hexdigest()
+
+
 INSIGHT_INTEGRITY = """case
     when s.result->>'schema' is distinct from 'insight_day/1' then 'schema'
     when jsonb_typeof(s.result->'findings') is distinct from 'array'
@@ -984,6 +995,8 @@ def build(config, schema, dates, attempt, target="aggregates"):
         semantic_source_schema=schema,
         verified_step_withdrawals=True,
     )
+    if decisions:
+        variables["insight_policy_rev"] = insight_policy_rev()
     if target == "native_catalog":
         from native_catalog_vars import native_catalog_vars
         variables = native_catalog_vars(schema)
@@ -1175,6 +1188,8 @@ def replay_decisions(conn, config, schema, batch):
             ), classified as (
                 select i.metric,i.decision_key,i.input_hash,
                   case when exists(select from unexpected) then 'unexpected_stage'
+                    when bool_or(i.metric='insight_day'
+                      and j.inputs->>'policy_rev' is distinct from '{POLICY_REV}') then 'policy_rev'
                     when count(s.metric)=0 then 'missing_stage'
                     when count(s.metric)<>1 then 'duplicate_stage'
                     when bool_or(s.formula_version<>j.formula_version or
@@ -1193,7 +1208,7 @@ def replay_decisions(conn, config, schema, batch):
                 group by i.metric,i.decision_key,i.input_hash
             ) update hdbt_decision_queue q set blocked_reason=c.reason from classified c
               where (q.metric,q.decision_key,q.input_hash)=(c.metric,c.decision_key,c.input_hash)
-                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY))
+                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY).replace("{POLICY_REV}", insight_policy_rev()))
         cur.execute("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
             select s.metric,s.decision_key,s.input_hash,s.formula_version,s.result from (
               select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy

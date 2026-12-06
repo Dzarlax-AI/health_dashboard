@@ -127,8 +127,8 @@ with receipts as (
            where k.input_hash = r.input_hash and k.key = c.key)
               = (r.policy->'trend'->>'persist_days')::int
       and coalesce(r.inputs->>'mode', '') not in (select jsonb_array_elements_text(r.policy->'trend'->'suppress_modes'))
-      and not (jsonb_typeof(r.inputs->'readiness') = 'number'
-               and (r.inputs->>'readiness')::float8 < (r.policy->'trend'->>'min_readiness')::float8)
+      and not (r.readiness_n is not null
+               and r.readiness_n < (r.policy->'trend'->>'min_readiness')::float8)
       and not exists (select from tiles t where t.input_hash = r.input_hash and t.age = 0 and t.adverse
                         and t.key in (select m->>'key' from jsonb_array_elements(r.policy->'trend'->'metrics') m))
       and not exists (select from {{ ref('insight_shown_v1') }} sh

@@ -75,10 +75,13 @@ select input_hash, age, ord, key,
        case when state in ('usual', 'above', 'below') then median + spread end as usual_high,
        -- Tile value: the day's value (a deviation from the median for
        -- temperature); the last known value when today has none; nothing for an
-       -- implausible jump.
+       -- implausible jump. A deviation has no value until a baseline exists:
+       -- an absolute reading in a "degrees from usual" field would mislead, and so
+       -- would a deviation from fewer than min_samples days.
        case when state_reason = 'implausible' then null
-            when v is not null then case when deviation and median is not null then v - median else v end
-            else case when deviation and median is not null then last_value - median else last_value end end as shown_value,
+            when deviation and (median is null or n < min_samples) then null
+            when v is not null then case when deviation then v - median else v end
+            else case when deviation then last_value - median else last_value end end as shown_value,
        case when v is not null then ref_day else last_day end as as_of,
        case when sd > 0 then abs(v - median) / sd end as z_abs
 from stated

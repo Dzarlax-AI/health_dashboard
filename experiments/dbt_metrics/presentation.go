@@ -21,6 +21,20 @@ import (
 //go:embed models/metric_presentation.yml
 var presentationCatalogYAML []byte
 
+// InsightModelsRevision names the revision of the insight_* dbt models. Bump it
+// whenever a model change alters results for unchanged inputs.
+const InsightModelsRevision = "insight_models_v1"
+
+// InsightPolicyRevision is the policy_rev of insight_day receipts: the hex
+// sha256 of InsightModelsRevision, a newline and the bytes of
+// metric_presentation.yml. The tenant worker computes the same digest from the
+// file in its image (insight_policy_rev in tenant_aggregate_worker.py) and
+// refuses receipts of any other revision.
+func InsightPolicyRevision() string {
+	sum := sha256.Sum256(append([]byte(InsightModelsRevision+"\n"), presentationCatalogYAML...))
+	return hex.EncodeToString(sum[:])
+}
+
 // PresentationLanguages are the supported reader languages. The first is the
 // fallback.
 var PresentationLanguages = []string{"en", "ru", "sr"}
