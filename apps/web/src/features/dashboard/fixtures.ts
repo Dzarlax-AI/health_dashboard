@@ -9,6 +9,7 @@ import type { DashboardResources } from "./loader";
 
 export const fixtureNames = [
   "normal",
+  "today_v2",
   "partial",
   "stale",
   "loading",
@@ -258,8 +259,8 @@ export function fixtureResources(
   fixture: FixtureName,
 ): DashboardResources {
   return {
-    briefing: briefing(locale, fixture),
-    todayInsights: todayInsights(locale, fixture),
+    briefing: briefing(locale, fixture === "today_v2" ? "normal" : fixture),
+    todayInsights: fixture === "today_v2" ? todayInsightsV2(locale) : todayInsights(locale, fixture),
     readinessHistory,
     energyHistory,
     session: { is_admin: true },
@@ -325,5 +326,86 @@ function todayInsights(locale: Locale, fixture: FixtureName): TodayInsightsRespo
     },
     ai_insight: fixture === "normal" ? { text: localized(locale, { en: "The server recommends a measured day. I see why: recovery is the main signal here. Still, that does not mean cancelling ordinary plans. If you feel steady, a familiar low-pressure activity may be more useful than treating the score as a restriction.", ru: "Сервер советует размеренный день, и я понимаю почему: сейчас главный сигнал — восстановление. Но это не значит, что привычные планы надо отменять. Если чувствуешь себя ровно, знакомая спокойная активность может быть полезнее, чем воспринимать оценку как запрет.", sr: "Server savetuje odmeren dan i razumem zašto: oporavak je glavni signal. To ipak ne znači da treba otkazati obične planove. Ako se osećaš stabilno, poznata lagana aktivnost može biti korisnija nego da ocenu shvatiš kao zabranu." }), stance: "qualify", alternative_action: localized(locale, { en: "Choose one familiar, easy activity and adjust by how it feels.", ru: "Выбери одну привычную спокойную активность и подстрой её по самочувствию.", sr: "Izaberi jednu poznatu laganu aktivnost i prilagodi je osećaju." }), fact_ids: [], evidence_ids: [] } : undefined,
     snapshot_version: "fixture-v1",
+  };
+}
+
+type MonitorTile = NonNullable<TodayInsightsResponse["monitor"]>[number];
+
+/** Insights v2 payload (verdict, monitor, findings, evening) on top of the normal snapshot. */
+export function todayInsightsV2(locale: Locale): TodayInsightsResponse | undefined {
+  const base = todayInsights(locale, "normal");
+  if (!base) return undefined;
+  const t = (en: string, ru: string, sr: string) => localized(locale, { en, ru, sr });
+  const tile = (
+    key: MonitorTile["key"],
+    label: string,
+    value: number,
+    valueText: string,
+    low: number,
+    high: number,
+    state: MonitorTile["state"],
+    stateLabel: string,
+    adverse = false,
+  ): MonitorTile => ({
+    key,
+    label,
+    value,
+    value_text: valueText,
+    usual_low: low,
+    usual_high: high,
+    range_text: t(`Usual ${low}–${high}`, `Обычно ${low}–${high}`, `Uobičajeno ${low}–${high}`),
+    state,
+    state_label: stateLabel,
+    adverse: adverse || undefined,
+    explanation_key: `fixture.${key}`,
+  });
+  const usual = t("as usual", "как обычно", "kao i obično");
+  return {
+    ...base,
+    generation: { fresh_for_snapshot: true, narrative_mode: "disabled", state: "disabled" },
+    verdict: {
+      state: "ready",
+      day_part: "morning",
+      title: t("Take it easier today", "Сегодня лучше полегче", "Danas bolje lakše"),
+      reason: t(
+        "Resting heart rate is up and the night was shorter.",
+        "Пульс покоя вырос, а ночь была короче.",
+        "Puls u mirovanju je porastao, a noć je bila kraća.",
+      ),
+      action: {
+        id: "easy_activity",
+        text: t(
+          "Choose an easy activity and go to bed half an hour earlier.",
+          "Выбери лёгкую активность и ляг на полчаса раньше.",
+          "Izaberi laganu aktivnost i lezi pola sata ranije.",
+        ),
+      },
+      assessed_at: "2026-08-02T08:10:00Z",
+      assessed_label: t("Morning assessment · 08:10", "Утренняя оценка · 08:10", "Jutarnja procena · 08:10"),
+    },
+    findings: [
+      {
+        key: "sleep_debt_3n",
+        kind: "multiday",
+        novelty: "new",
+        text: t(
+          "2 h 40 min less sleep than usual over 3 nights",
+          "За 3 ночи на 2 ч 40 мин меньше обычного",
+          "Za 3 noći 2 h 40 min manje sna nego obično",
+        ),
+        detail: t("Usual: 7 h 30 min a night", "Обычно: 7 ч 30 мин за ночь", "Obično: 7 h 30 min po noći"),
+        destination: { kind: "sleep", id: "sleep" },
+        explanation_key: "fixture.sleep_debt_3n",
+      },
+    ],
+    monitor: [
+      tile("resting_hr", t("Resting heart rate", "Пульс покоя", "Puls u mirovanju"), 64, t("64 bpm", "64 уд/мин", "64 otk/min"), 52, 60, "above", t("above usual", "выше обычного", "iznad uobičajenog"), true),
+      tile("hrv", "HRV", 31, t("31 ms", "31 мс", "31 ms"), 38, 52, "below", t("below usual", "ниже обычного", "ispod uobičajenog"), true),
+      tile("respiratory_rate", t("Breathing", "Дыхание", "Disanje"), 16.8, "16,8", 15.5, 17.5, "usual", usual),
+      tile("wrist_temp", t("Wrist temperature", "Температура запястья", "Temperatura ručnog zgloba"), 0.1, "+0,1°", -0.4, 0.4, "usual", usual),
+      tile("spo2", "SpO₂", 97, "97 %", 95, 98, "usual", usual),
+      tile("sleep_duration", t("Sleep", "Сон", "San"), 5.6, t("5 h 36 min", "5 ч 36 мин", "5 h 36 min"), 6.8, 8.2, "below", t("below usual", "ниже обычного", "ispod uobičajenog")),
+    ],
+    evening: undefined,
   };
 }
