@@ -117,10 +117,11 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
 
   const [session, setSession] = useState<SessionResponse | undefined>();
   const [displayName, setDisplayName] = useState(() =>
-    metricName === "readiness" ? translate(locale, "readiness") : metricName,
+    metricName === "readiness" ? translate(locale, "readiness") : "",
   );
   const [unit, setUnit] = useState("");
   const [catalogItems, setCatalogItems] = useState<MetricCatalogItem[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [rangeBounds, setRangeBounds] = useState<UnifiedMetricRangeResponse | null>(null);
   const rangeBoundsRef = useRef<UnifiedMetricRangeResponse | null>(null);
   const [chartState, setChartState] = useState<ChartState>({ status: "loading" });
@@ -130,17 +131,17 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
   const catalogIndex = useMemo(() => indexMetricCatalog(catalogItems), [catalogItems]);
   const plainText = catalogIndex.get(metricName)?.plain;
   const chartLabel =
-    metricName === "readiness" ? displayName : metricShortName(catalogIndex, metricName);
-  const phaseNames = useMemo(
-    () => ({
-      sleep_deep: metricShortName(catalogIndex, "sleep_deep"),
-      sleep_core: metricShortName(catalogIndex, "sleep_core"),
-      sleep_rem: metricShortName(catalogIndex, "sleep_rem"),
-      sleep_unspecified: metricShortName(catalogIndex, "sleep_unspecified"),
-      sleep_awake: metricShortName(catalogIndex, "sleep_awake"),
-    }),
-    [catalogIndex],
-  );
+    metricName === "readiness" || !catalogLoaded ? displayName : metricShortName(catalogIndex, metricName);
+  const phaseNames = useMemo(() => {
+    const stageName = (id: string) => (catalogLoaded ? metricShortName(catalogIndex, id) : "");
+    return {
+      sleep_deep: stageName("sleep_deep"),
+      sleep_core: stageName("sleep_core"),
+      sleep_rem: stageName("sleep_rem"),
+      sleep_unspecified: stageName("sleep_unspecified"),
+      sleep_awake: stageName("sleep_awake"),
+    };
+  }, [catalogIndex, catalogLoaded]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -158,6 +159,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
       listMetrics(locale, controller.signal)
         .then((catalog) => {
           setCatalogItems(catalog);
+          setCatalogLoaded(true);
           const match = catalog.find((item) => item.name === metricName);
           if (match) {
             setDisplayName(match.display_name || match.name);
@@ -166,7 +168,12 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
             setDisplayName(metricName);
           }
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setDisplayName(metricName);
+            setCatalogLoaded(true);
+          }
+        });
 
       queryMetricRange(metricName, controller.signal)
         .then((bounds) => {

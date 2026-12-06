@@ -128,8 +128,10 @@ function ScoreRing({ score, duration, locale }: { score?: number; duration?: num
 }
 
 export function SleepReady({ resources, locale }: { resources: SleepResources; locale: Locale }) {
-  const catalog = useMetricCatalogIndex(locale);
-  const phaseName = (key: keyof typeof PHASE_CATALOG_ID) => metricShortName(catalog, PHASE_CATALOG_ID[key]);
+  const { index: catalog, loaded: catalogLoaded } = useMetricCatalogIndex(locale);
+  // Empty until the catalog fetch finishes so machine ids never flash.
+  const phaseName = (key: keyof typeof PHASE_CATALOG_ID) =>
+    catalogLoaded ? metricShortName(catalog, PHASE_CATALOG_ID[key]) : "";
   const days = useMemo(() => buildSleepDays(resources), [resources]);
   const [range, setRange] = useState<7 | 30 | 90 | "all">(30);
   const [selectedDate, setSelectedDate] = useState(resources.briefing.date || days[0]?.date || "");

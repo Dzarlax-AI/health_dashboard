@@ -62,14 +62,28 @@ describe("metric names from the API catalog", () => {
     vi.spyOn(ops, "listMetrics").mockResolvedValue(en);
     const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
     const legend = container.querySelector(".sleep-phase-legend") as HTMLElement;
-    // Before the catalog resolves, ids are shown (not old local strings).
-    expect(legend.textContent).toContain("sleep_deep");
+    // While the catalog loads no machine ids (or old local strings) are shown.
+    expect(container.textContent).not.toMatch(/sleep_(deep|core|rem|unspecified|awake)/);
     await waitFor(() => expect(legend.textContent).toContain("Deep"));
     expect(legend.textContent).toContain("REM");
     expect(legend.textContent).toContain("Core sleep");
     expect(legend.textContent).toContain("Awake");
     expect(legend.textContent).toContain("sleep_unspecified");
     expect(screen.queryByText("Unspecified")).not.toBeInTheDocument();
+  });
+
+  it("renders no machine ids while the catalog is still loading", () => {
+    vi.spyOn(ops, "listMetrics").mockReturnValue(new Promise(() => undefined));
+    const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
+    expect(container.textContent).not.toMatch(/sleep_(deep|core|rem|unspecified|awake)/);
+    expect(container.querySelectorAll(".sleep-phase-legend span")).toHaveLength(5);
+  });
+
+  it("shows ids after a failed catalog fetch", async () => {
+    vi.spyOn(ops, "listMetrics").mockRejectedValue(new Error("down"));
+    const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
+    const legend = container.querySelector(".sleep-phase-legend") as HTMLElement;
+    await waitFor(() => expect(legend.textContent).toContain("sleep_deep"));
   });
 
   it("uses Russian catalog names for the current report language", async () => {

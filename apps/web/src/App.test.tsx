@@ -148,7 +148,7 @@ describe("foundation fixtures", () => {
 
   it.each([
     ["/metrics", "All metrics"],
-    ["/metrics/step_count", "step_count"],
+    ["/metrics/step_count", ""],
     ["/settings", "Settings"],
     ["/admin", "Administration"],
   ])("routes %s to its migrated React page", (path, heading) => {

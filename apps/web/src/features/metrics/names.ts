@@ -43,7 +43,13 @@ export function metricShortName(index: MetricCatalogIndex, id: string): string {
   return item?.short_name || item?.display_name || id;
 }
 
-export function useMetricCatalogIndex(locale: Locale): MetricCatalogIndex {
+export interface MetricCatalogState {
+  index: MetricCatalogIndex;
+  /** True once the fetch finished, successfully or not. Show ids only then. */
+  loaded: boolean;
+}
+
+export function useMetricCatalogIndex(locale: Locale): MetricCatalogState {
   const [loaded, setLoaded] = useState<{ locale: Locale; index: MetricCatalogIndex }>();
   useEffect(() => {
     let active = true;
@@ -51,12 +57,16 @@ export function useMetricCatalogIndex(locale: Locale): MetricCatalogIndex {
       .then((catalog) => {
         if (active) setLoaded({ locale, index: indexMetricCatalog(catalog) });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setLoaded({ locale, index: EMPTY_INDEX });
+      });
     return () => {
       active = false;
     };
   }, [locale]);
-  return loaded?.locale === locale ? loaded.index : EMPTY_INDEX;
+  return loaded?.locale === locale
+    ? { index: loaded.index, loaded: true }
+    : { index: EMPTY_INDEX, loaded: false };
 }
 
 const EMPTY_INDEX: MetricCatalogIndex = new Map();
