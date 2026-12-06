@@ -685,7 +685,7 @@ func (s *DB) ensureRuntimeSchemaContractObjectsContext(ctx context.Context) erro
 	if err := s.EnsureAuthSessionsTableContext(ctx); err != nil {
 		return err
 	}
-	return nil
+	return s.relaxRetiredColumnsContext(ctx)
 }
 
 func (s *DB) ensureFullSchemaContractObjectsContext(ctx context.Context) error {

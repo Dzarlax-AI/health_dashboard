@@ -13,18 +13,22 @@ import (
 // ReportHistory preserves the prepared bodies and the evidence identifying a send.
 // Its delivery key is nil for previews, which never occupy a scheduled send key.
 type ReportHistory struct {
-	ID             uuid.UUID       `json:"id"`
-	DeliveryKey    *string         `json:"delivery_key,omitempty"`
-	Revision       int             `json:"revision"`
-	FormatRevision string          `json:"format_revision"`
-	Kind           string          `json:"kind"`
-	LocalDate      string          `json:"local_date"`
-	Timezone       string          `json:"timezone"`
-	Language       string          `json:"language"`
-	PreparedAt     time.Time       `json:"prepared_at"`
-	ScheduledAt    *time.Time      `json:"scheduled_at,omitempty"`
-	IsPreview      bool            `json:"is_preview"`
-	PlainBody      string          `json:"plain_body"`
+	ID             uuid.UUID  `json:"id"`
+	DeliveryKey    *string    `json:"delivery_key,omitempty"`
+	Revision       int        `json:"revision"`
+	FormatRevision string     `json:"format_revision"`
+	Kind           string     `json:"kind"`
+	LocalDate      string     `json:"local_date"`
+	Timezone       string     `json:"timezone"`
+	Language       string     `json:"language"`
+	PreparedAt     time.Time  `json:"prepared_at"`
+	ScheduledAt    *time.Time `json:"scheduled_at,omitempty"`
+	IsPreview      bool       `json:"is_preview"`
+	PlainBody      string     `json:"plain_body"`
+	// RichBody is deprecated: the Telegram rich copy was removed with the
+	// column (contract v28). It is never stored and always serializes as ""
+	// so released clients that decode it as a required string keep working.
+	RichBody       string          `json:"rich_body"`
 	DecisionID     string          `json:"decision_id,omitempty"`
 	Context        json.RawMessage `json:"context"`
 	AIMetadata     json.RawMessage `json:"ai_metadata"`

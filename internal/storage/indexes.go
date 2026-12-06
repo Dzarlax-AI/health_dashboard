@@ -92,6 +92,25 @@ var retiredContractColumns = []RetiredColumn{
 	{Table: "report_history", Column: "rich_body"},
 }
 
+// relaxRetiredColumnsContext keeps a not-yet-migrated (v27) schema writable by
+// the current code: report_history.rich_body was NOT NULL without a default,
+// but inserts no longer provide it. It only relaxes, never drops (dropping is
+// offline-only), and is idempotent. The prompt_message_id columns were always
+// nullable, so they need nothing.
+func (s *DB) relaxRetiredColumnsContext(ctx context.Context) error {
+	const ddl = `DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM information_schema.columns
+	            WHERE table_schema = current_schema() AND table_name = 'report_history' AND column_name = 'rich_body') THEN
+		EXECUTE format('ALTER TABLE %I.report_history ALTER COLUMN rich_body DROP NOT NULL, ALTER COLUMN rich_body SET DEFAULT ''''', current_schema());
+	END IF;
+END $$`
+	if err := s.execStartupDDLContext(ctx, ddl, ddlIndexStatementTimeout); err != nil {
+		return fmt.Errorf("relax retired report_history.rich_body: %w", err)
+	}
+	return nil
+}
+
 // dropRetiredColumnsContext drops retired columns from the current schema.
 // The table name is schema-qualified so search_path can never resolve it
 // elsewhere; ALTER TABLE IF EXISTS ... DROP COLUMN IF EXISTS is idempotent.

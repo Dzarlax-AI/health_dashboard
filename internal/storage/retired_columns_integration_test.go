@@ -13,6 +13,7 @@ func TestMigrateSchemaContractDropsRetiredTelegramColumns(t *testing.T) {
 		ALTER TABLE derived_metric_feedback ADD COLUMN prompt_message_id BIGINT;
 		ALTER TABLE context_prompt_interactions ADD COLUMN prompt_message_id BIGINT;
 		ALTER TABLE report_history ADD COLUMN rich_body TEXT NOT NULL DEFAULT '';
+		ALTER TABLE report_history ALTER COLUMN rich_body DROP DEFAULT;
 		INSERT INTO subjective_checkins (date, source, status, answer, prompt_message_id, prompted_at, expires_at)
 			VALUES ('2026-01-02', 'telegram', 'answered', 'ok', 101, now(), now() + interval '1 hour');
 		INSERT INTO derived_metric_feedback (metric_name, metric_date, channel, proposed_value, prompt_message_id, prompted_at)
@@ -39,9 +40,20 @@ func TestMigrateSchemaContractDropsRetiredTelegramColumns(t *testing.T) {
 	if got := countColumns(); got != len(retiredContractColumns) {
 		t.Fatalf("fixture has %d retired columns, want %d", got, len(retiredContractColumns))
 	}
-	// The runtime gate must not drop anything.
+	// The runtime gate must not drop anything, but must keep v27 writable:
+	// rich_body is NOT NULL without default there and inserts no longer set it.
 	if err := db.EnsureSchemaContractContext(ctx); err != nil {
 		t.Fatalf("runtime gate on v27 schema: %v", err)
+	}
+	if err := db.EnsureSchemaContractContext(ctx); err != nil {
+		t.Fatalf("runtime gate rerun: %v", err)
+	}
+	key := "report:morning:2026-01-03"
+	report := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: "2026-01-03", Timezone: "UTC",
+		Language: "en", PlainBody: "after runtime ensure", DecisionID: "d",
+		Context: []byte(`{}`), AIMetadata: []byte(`{}`)}
+	if _, reserved, err := db.ReserveArchivedReport(ctx, report); err != nil || !reserved {
+		t.Fatalf("report insert on v27 schema after runtime ensure: reserved=%v err=%v", reserved, err)
 	}
 	if got := countColumns(); got != len(retiredContractColumns) {
 		t.Fatalf("runtime gate changed retired columns: %d remain", got)
