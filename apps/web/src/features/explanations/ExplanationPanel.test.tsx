@@ -67,6 +67,60 @@ describe("ExplanationBlocks", () => {
   });
 });
 
+describe("ExplanationBlocks layers", () => {
+  const layered = {
+    blocks: [
+      { type: "summary", level: 1, text: "Recovery is low today.", action: "Keep it easy today.", tone: "warning" },
+      { type: "contributions", level: 2, title: "Main factors", scale: 10, items: [{ label: "Sleep", text: "-4", value: -4 }] },
+      { type: "equation", level: 3, terms: [{ label: "Base", text: "70" }, { label: "Result", text: "46", result: true }] },
+      { type: "facts", level: 3, items: [{ label: "z-score", text: "-1.2" }] },
+    ],
+  } as unknown as ExplanationView;
+
+  it("renders the summary first with its action and tone", () => {
+    const { container } = render(<ExplanationBlocks view={layered} />);
+    const first = container.querySelector("[data-block-type]");
+    expect(first?.getAttribute("data-block-type")).toBe("summary");
+    expect(screen.getByText("Recovery is low today.")).toHaveClass("explanation__tone--warning");
+    expect(screen.getByText("Keep it easy today.")).toHaveClass("explanation__action", "explanation__tone--warning");
+  });
+
+  it("omits the action line when there is none", () => {
+    const { container } = render(<ExplanationBlocks view={{ blocks: [{ type: "summary", level: 1, text: "Fine." }] } as unknown as ExplanationView} />);
+    expect(container.querySelector(".explanation__action")).toBeNull();
+  });
+
+  it("keeps level 3 blocks inside a collapsed details and level 1-2 outside", () => {
+    const { container } = render(<ExplanationBlocks view={layered} />);
+    const details = container.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+    expect(details?.querySelector("summary")).toHaveTextContent("More details");
+    const inside = [...(details?.querySelectorAll("[data-block-type]") ?? [])].map((el) => el.getAttribute("data-block-type"));
+    expect(inside).toEqual(["equation", "facts"]);
+    expect(details?.contains(screen.getByText("Main factors"))).toBe(false);
+    expect(details?.contains(screen.getByText("Keep it easy today."))).toBe(false);
+  });
+
+  it("localizes the details label", () => {
+    const { container } = render(<ExplanationBlocks view={layered} locale="ru" />);
+    expect(container.querySelector("summary")).toHaveTextContent("Подробнее");
+  });
+
+  it("treats blocks without a level as visible and adds no details", () => {
+    const { container } = render(<ExplanationBlocks view={view} />);
+    expect(container.querySelector("details")).toBeNull();
+    expect(container.querySelector('[data-block-type="equation"]')).not.toBeNull();
+  });
+
+  it("still skips unknown block types in either layer", () => {
+    const mixed = { blocks: [{ type: "hologram", level: 3, text: "ghost" }, { type: "hologram", text: "ghost2" }] } as unknown as ExplanationView;
+    const { container } = render(<ExplanationBlocks view={mixed} />);
+    expect(container.querySelector("details")).toBeNull();
+    expect(screen.queryByText(/ghost/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ExplanationPanel", () => {
   it("renders nothing without an explanation key", () => {
     const { container } = render(<ExplanationPanel locale="en" />);

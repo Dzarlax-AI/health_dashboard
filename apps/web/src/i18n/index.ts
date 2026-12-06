@@ -219,6 +219,7 @@ const messages = {
     whyTitle: "Why this score",
     whyLoading: "Loading…",
     whyError: "Could not load the explanation.",
+    whyMoreDetails: "More details",
   },
   ru: {
     appTitle: "Здоровье",
@@ -436,6 +437,7 @@ const messages = {
     whyTitle: "Почему такая оценка",
     whyLoading: "Загрузка…",
     whyError: "Не удалось загрузить объяснение.",
+    whyMoreDetails: "Подробнее",
   },
   sr: {
     appTitle: "Zdravlje",
@@ -653,6 +655,7 @@ const messages = {
     whyTitle: "Zašto ovakva ocena",
     whyLoading: "Učitavanje…",
     whyError: "Objašnjenje nije moguće učitati.",
+    whyMoreDetails: "Više detalja",
   },
 } as const;
 

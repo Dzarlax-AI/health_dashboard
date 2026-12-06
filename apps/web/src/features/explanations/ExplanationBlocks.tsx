@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { ExplanationBlock, ExplanationView } from "../../api/client";
+import { translate, type Locale } from "../../i18n";
 
 type Item = NonNullable<ExplanationBlock["items"]>[number];
 
@@ -91,7 +92,18 @@ function Rows({ block, withTone }: { block: ExplanationBlock; withTone?: boolean
   );
 }
 
+function Summary({ block }: { block: ExplanationBlock }) {
+  if (!block.text) return null;
+  return (
+    <>
+      <p className={`explanation__lead${block.tone ? ` explanation__tone--${block.tone}` : ""}`}>{block.text}</p>
+      {block.action ? <p className={`explanation__action${toneClass(block.tone)}`}>{block.action}</p> : null}
+    </>
+  );
+}
+
 const RENDERERS: Record<string, (block: ExplanationBlock) => ReactNode> = {
+  summary: (block) => <Summary block={block} />,
   equation: (block) => <Equation block={block} />,
   contributions: (block) => <Bars block={block} />,
   changes: (block) => <Rows block={block} withTone />,
@@ -105,19 +117,41 @@ const RENDERERS: Record<string, (block: ExplanationBlock) => ReactNode> = {
   ),
 };
 
+function renderBlock(block: ExplanationBlock, index: number): ReactNode {
+  const render = Object.hasOwn(RENDERERS, block.type) ? RENDERERS[block.type] : undefined;
+  if (!render) return null;
+  return (
+    <div key={`${index}:${block.type}`} className="explanation__block" data-block-type={block.type}>
+      {render(block)}
+    </div>
+  );
+}
+
 /**
  * Renders the blocks of an explanation. Block types this client does not know
  * are skipped, never rendered and never an error: the server may add types in
  * later contract versions. The client shows only server-formatted text.
+ *
+ * Levels: 1 (summary) and 2 (main details) are always visible; a missing level
+ * counts as 2, so an older server renders exactly as before. Level 3
+ * (technical detail) sits inside one collapsed native <details>.
  */
-export function ExplanationBlocks({ view }: { view: Pick<ExplanationView, "blocks"> }) {
+export function ExplanationBlocks({ view, locale = "en" }: { view: Pick<ExplanationView, "blocks">; locale?: Locale }) {
+  const blocks = view.blocks ?? [];
+  const technical = blocks
+    .map((block, index) => ({ block, index }))
+    .filter(({ block }) => block.level === 3)
+    .map(({ block, index }) => renderBlock(block, index))
+    .filter((node) => node !== null);
   return (
     <>
-      {(view.blocks ?? []).map((block, index) => {
-        const render = Object.hasOwn(RENDERERS, block.type) ? RENDERERS[block.type] : undefined;
-        if (!render) return null;
-        return <div key={`${index}:${block.type}`} className="explanation__block" data-block-type={block.type}>{render(block)}</div>;
-      })}
+      {blocks.map((block, index) => (block.level === 3 ? null : renderBlock(block, index)))}
+      {technical.length ? (
+        <details className="explanation__more" data-testid="explanation-more">
+          <summary className="explanation__more-toggle">{translate(locale, "whyMoreDetails")}</summary>
+          <div className="explanation__more-body">{technical}</div>
+        </details>
+      ) : null}
     </>
   );
 }

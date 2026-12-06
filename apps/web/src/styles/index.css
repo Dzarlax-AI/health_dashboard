@@ -2400,6 +2400,45 @@ a.today-insights__domain:hover {
   gap: var(--space-1);
 }
 
+.explanation__lead {
+  margin: 0;
+  font-weight: 700;
+}
+
+.explanation__action {
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 3px solid var(--border);
+}
+
+.explanation__action.explanation__tone--positive {
+  border-inline-start-color: var(--good);
+}
+
+.explanation__action.explanation__tone--negative,
+.explanation__action.explanation__tone--warning {
+  border-inline-start-color: var(--warn);
+}
+
+.explanation__more {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.explanation__more-toggle {
+  min-block-size: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.explanation__more-body {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .explanation__tone--positive {
   color: var(--good);
 }
