@@ -2634,12 +2634,10 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 		add(RecordedSleepDurationFact(locale, *sleep.LatestTotal))
 	} else if sleepNarrativeFactFresh(resp) {
 		sleep := resp.Sleep
-		values := []string{fmt.Sprintf("%.1f", *sleep.LatestTotal)}
+		// Durations reach the AI only as hours and minutes, never as
+		// decimal hours.
 		statement := localizedNarrativeSleepFact(locale, *sleep.LatestTotal, sleep.TotalAvg)
-		if sleep.TotalAvg > 0 {
-			values = append(values, fmt.Sprintf("%.1f", sleep.TotalAvg))
-		}
-		values = append(values, narrativeDisplayValues(statement)...)
+		values := narrativeDisplayValues(statement)
 		add(DailyInsightNarrativeFact{ID: "sleep_canonical_comparison", Domain: "sleep", Meaning: "canonical sleep duration compared with recent average", Window: "last night and recent average", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_canonical_comparison"}})
 	}
 	if quality := resp.SleepQuality; !partialSleep && sleepNarrativeFactFresh(resp) && quality != nil && quality.ScorePct != nil && quality.Confidence == SleepQualityConfidenceFinal {
@@ -2672,11 +2670,11 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 			if !ok || metric.Value <= 0 || !headlineNarrativeFactFresh(resp, domains, domain, metric.Metric) {
 				continue
 			}
-			values := []string{fmt.Sprintf("%.1f", metric.Value)}
+			values := []string{narrativeHeadlineNumber(locale, metric.Metric, metric.Value)}
 			window := "current day"
 			if metric.Baseline > 0 {
 				window = "current day versus personal baseline"
-				values = append(values, fmt.Sprintf("%.1f", metric.Baseline), fmt.Sprintf("%.1f", metric.DeltaAbs))
+				values = append(values, narrativeHeadlineNumber(locale, metric.Metric, metric.Baseline), narrativeHeadlineNumber(locale, metric.Metric, math.Abs(metric.DeltaAbs)))
 			}
 			add(DailyInsightNarrativeFact{ID: fmt.Sprintf("headline_%s", metric.Metric), Domain: domain, Meaning: "server-derived " + domain + " headline value", Window: window, Fresh: true, Statement: localizedNarrativeHeadlineFact(locale, metric), DisplayValues: values, EvidenceIDs: []string{fmt.Sprintf("headline_%s", metric.Metric)}})
 			added++
@@ -2848,7 +2846,7 @@ func readinessComponentNarrativeFact(resp *BriefingResponse, domains []DailyInsi
 		return DailyInsightNarrativeFact{}, false
 	}
 	baseline, hasBaseline := readinessComponentNarrativeBaseline(resp, domains, component.Metric, *component.Value)
-	values := []string{fmt.Sprintf("%.1f", *component.Value)}
+	values := []string{fmt.Sprintf("%.0f", *component.Value)}
 	samples := component.SampleCount
 	if component.Metric == "resting_heart_rate" {
 		// This counts retained RHR aggregate records, not independent pulse
@@ -2861,7 +2859,7 @@ func readinessComponentNarrativeFact(resp *BriefingResponse, domains []DailyInsi
 	window := "today, confirmed same-day coverage"
 	meaning := "confirmed current recovery component without inferred deviation"
 	if hasBaseline {
-		values = append(values, fmt.Sprintf("%.1f", baseline))
+		values = append(values, fmt.Sprintf("%.0f", baseline))
 		window = "today versus confirmed personal baseline"
 		meaning = "confirmed current recovery component with personal baseline"
 	}
@@ -2904,7 +2902,7 @@ func boundedSleepPatternFact(daily []DailyHealthMetrics, lastDate, locale string
 	}
 	newest, prior = newest/2, prior/2
 	statement := localizedNarrativeSleepPatternFact(locale, newest, prior)
-	values := append([]string{fmt.Sprintf("%.1f", newest), fmt.Sprintf("%.1f", prior)}, narrativeDisplayValues(statement)...)
+	values := narrativeDisplayValues(statement)
 	return DailyInsightNarrativeFact{ID: "sleep_recent_four_day_pattern", Domain: "sleep", Meaning: "bounded recent sleep pattern without a causal claim", Window: "most recent four calendar days; newest two versus preceding two", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_recent_four_day_pattern"}}, true
 }
 
@@ -3045,6 +3043,7 @@ func localizedNarrativeReadinessFact(locale string, score int, label string, ser
 
 func localizedNarrativeRecoveryComponentFact(locale, metric, unit string, value float64, samples int, baseline float64, hasBaseline bool) string {
 	metric = localizedNarrativeRecoveryMetric(locale, metric)
+	unit = localizedNarrativeUnit(locale, unit)
 	coverage := ""
 	if samples > 0 {
 		coverage = "; " + localizedNarrativeRecoverySampleCount(locale, samples)
@@ -3058,24 +3057,33 @@ func localizedNarrativeRecoveryComponentFact(locale, metric, unit string, value 
 	if hasBaseline {
 		switch normalizeDailyInsightLocale(locale) {
 		case "ru":
-			return fmt.Sprintf("Подтверждённое текущее значение %s: %.1f %s при личной базе %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Подтверждённое текущее значение %s: %.0f %s при обычном уровне %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		case "sr":
-			return fmt.Sprintf("Potvrđena današnja vrednost %s: %.1f %s uz ličnu osnovu %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Potvrđena današnja vrednost %s: %.0f %s uz uobičajeni nivo %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		default:
-			return fmt.Sprintf("Confirmed current %s: %.1f %s against a personal baseline of %.1f %s%s.", metric, value, unit, baseline, unit, coverage)
+			return fmt.Sprintf("Confirmed current %s: %.0f %s against a personal baseline of %.0f %s%s.", metric, value, unit, baseline, unit, coverage)
 		}
 	}
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("Подтверждённое текущее значение %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Подтверждённое текущее значение %s: %.0f %s%s.", metric, value, unit, coverage)
 	case "sr":
-		return fmt.Sprintf("Potvrđena današnja vrednost %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Potvrđena današnja vrednost %s: %.0f %s%s.", metric, value, unit, coverage)
 	default:
-		return fmt.Sprintf("Confirmed current %s: %.1f %s%s.", metric, value, unit, coverage)
+		return fmt.Sprintf("Confirmed current %s: %.0f %s%s.", metric, value, unit, coverage)
 	}
 }
 
 func localizedNarrativeRecoveryMetric(locale, metric string) string {
+	if metric == "HRV" {
+		switch normalizeDailyInsightLocale(locale) {
+		case "ru":
+			return "вариабельности пульса (ВСР)"
+		case "sr":
+			return "varijabilnosti pulsa (HRV)"
+		}
+		return metric
+	}
 	if metric != "resting heart rate" {
 		return metric
 	}
@@ -3121,24 +3129,52 @@ func localizedNarrativeRecoverySampleCount(locale string, samples int) string {
 }
 
 func localizedNarrativeHeadlineFact(locale string, metric HeadlineMetricDelta) string {
+	value := narrativeHeadlineNumber(locale, metric.Metric, metric.Value)
 	if metric.Baseline <= 0 {
 		switch normalizeDailyInsightLocale(locale) {
 		case "ru":
-			return fmt.Sprintf("Текущее серверное значение %s: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("Показатель %s сегодня: %s.", metric.Metric, value)
 		case "sr":
-			return fmt.Sprintf("Trenutna serverska vrednost %s: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("Pokazatelj %s danas: %s.", metric.Metric, value)
 		default:
-			return fmt.Sprintf("Current server-derived %s value: %.1f.", metric.Metric, metric.Value)
+			return fmt.Sprintf("%s today: %s.", metric.Metric, value)
 		}
 	}
+	usual := narrativeHeadlineNumber(locale, metric.Metric, metric.Baseline)
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("Серверный сдвиг %s: %.1f при базе %.1f.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("Показатель %s сегодня: %s, обычно около %s.", metric.Metric, value, usual)
 	case "sr":
-		return fmt.Sprintf("Serversko odstupanje %s: %.1f uz osnovu %.1f.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("Pokazatelj %s danas: %s, obično oko %s.", metric.Metric, value, usual)
 	default:
-		return fmt.Sprintf("Server-derived %s shift: %.1f against a %.1f baseline.", metric.Metric, metric.Value, metric.Baseline)
+		return fmt.Sprintf("%s today: %s, usually about %s.", metric.Metric, value, usual)
 	}
+}
+
+// narrativeHeadlineNumber renders a headline metric without raw floats:
+// sleep channels as hours and minutes, everything else as a whole number.
+func narrativeHeadlineNumber(locale, metric string, value float64) string {
+	if domain, ok := narrativeHeadlineMetricDomain(metric); ok && domain == "sleep" {
+		return readableSleepDuration(value, locale)
+	}
+	return fmt.Sprintf("%.0f", value)
+}
+
+func localizedNarrativeUnit(locale, unit string) string {
+	switch normalizeDailyInsightLocale(locale) {
+	case "ru":
+		switch unit {
+		case "ms":
+			return "мс"
+		case "bpm":
+			return "уд/мин"
+		}
+	case "sr":
+		if unit == "bpm" {
+			return "otk/min"
+		}
+	}
+	return unit
 }
 
 func localizedNarrativeEnergyFact(locale string, bank *EnergyBank) string {

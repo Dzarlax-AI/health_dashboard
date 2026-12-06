@@ -24,7 +24,7 @@ const recordedSleepEpisodeWindow = "current recorded episode"
 
 func RecordedSleepDurationFact(locale string, hours float64) DailyInsightNarrativeFact {
 	statement := localizedNarrativePartialSleepFact(locale, hours)
-	values := append([]string{fmt.Sprintf("%.1f", hours)}, narrativeDisplayValues(statement)...)
+	values := narrativeDisplayValues(statement)
 	return DailyInsightNarrativeFact{ID: "sleep_current_recorded_duration", Domain: "sleep", Meaning: partialSleepCurrentDurationMeaning, Window: partialSleepCurrentDurationWindow, Authority: "server_derived", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_current_recorded_duration"}}
 }
 

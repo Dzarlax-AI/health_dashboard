@@ -548,7 +548,9 @@ func TestHumanSynthesisValidatorAcceptsConversationalRussianAndSerbian(t *testin
 	}
 }
 
-func TestHumanSynthesisValidatorAcceptsLocalizedDecimalSeparator(t *testing.T) {
+// Sleep durations reach the model only as hours and minutes, so decimal
+// hours are no longer a grounded number in any locale.
+func TestHumanSynthesisValidatorRejectsDecimalSleepHours(t *testing.T) {
 	snapshot := narrativeTestSnapshot(t)
 	_, err := ValidateDailyInsightNarrativeSlotResponse(snapshot, "ru", DailyInsightNarrativeOverallSlot, DailyInsightNarrativeSlot{
 		Version: DailyInsightNarrativeVersion,
@@ -558,8 +560,8 @@ func TestHumanSynthesisValidatorAcceptsLocalizedDecimalSeparator(t *testing.T) {
 			FactIDs: []string{"sleep_canonical_comparison", "readiness_current"},
 		}},
 	})
-	if err != nil {
-		t.Fatalf("localized decimal separator rejected: %v", err)
+	if err == nil {
+		t.Fatal("decimal sleep hours accepted as a grounded number")
 	}
 }
 
@@ -1403,15 +1405,15 @@ func TestLocalizedRecoveryComponentFactUsesLocalizedMetricAndSampleGrammar(t *te
 		name, locale, metric, want string
 		samples                    int
 	}{
-		{"english singular", "en", "resting heart rate", "resting heart rate: 51.0 bpm; 1 same-day sample.", 1},
-		{"english plural", "en", "resting heart rate", "resting heart rate: 51.0 bpm; 4 same-day samples.", 4},
-		{"russian singular", "ru", "resting heart rate", "пульса в покое: 51.0 bpm; 1 измерение за этот день.", 1},
-		{"russian plural", "ru", "resting heart rate", "пульса в покое: 51.0 bpm; 4 измерения за этот день.", 4},
-		{"serbian singular", "sr", "resting heart rate", "pulsa u mirovanju: 51.0 bpm; 1 merenje za taj dan.", 1},
-		{"serbian plural", "sr", "resting heart rate", "pulsa u mirovanju: 51.0 bpm; 4 merenja za taj dan.", 4},
-		{"serbian twenty-one", "sr", "resting heart rate", "pulsa u mirovanju: 51.0 bpm; 21 merenje za taj dan.", 21},
-		{"serbian twenty-two", "sr", "resting heart rate", "pulsa u mirovanju: 51.0 bpm; 22 merenja za taj dan.", 22},
-		{"serbian eleven", "sr", "resting heart rate", "pulsa u mirovanju: 51.0 bpm; 11 merenja za taj dan.", 11},
+		{"english singular", "en", "resting heart rate", "resting heart rate: 51 bpm; 1 same-day sample.", 1},
+		{"english plural", "en", "resting heart rate", "resting heart rate: 51 bpm; 4 same-day samples.", 4},
+		{"russian singular", "ru", "resting heart rate", "пульса в покое: 51 уд/мин; 1 измерение за этот день.", 1},
+		{"russian plural", "ru", "resting heart rate", "пульса в покое: 51 уд/мин; 4 измерения за этот день.", 4},
+		{"serbian singular", "sr", "resting heart rate", "pulsa u mirovanju: 51 otk/min; 1 merenje za taj dan.", 1},
+		{"serbian plural", "sr", "resting heart rate", "pulsa u mirovanju: 51 otk/min; 4 merenja za taj dan.", 4},
+		{"serbian twenty-one", "sr", "resting heart rate", "pulsa u mirovanju: 51 otk/min; 21 merenje za taj dan.", 21},
+		{"serbian twenty-two", "sr", "resting heart rate", "pulsa u mirovanju: 51 otk/min; 22 merenja za taj dan.", 22},
+		{"serbian eleven", "sr", "resting heart rate", "pulsa u mirovanju: 51 otk/min; 11 merenja za taj dan.", 11},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := localizedNarrativeRecoveryComponentFact(tc.locale, tc.metric, "bpm", 51, tc.samples, 0, false)
@@ -1421,7 +1423,7 @@ func TestLocalizedRecoveryComponentFactUsesLocalizedMetricAndSampleGrammar(t *te
 		})
 	}
 	withBaseline := localizedNarrativeRecoveryComponentFact("ru", "resting heart rate", "bpm", 51, 1, 48, true)
-	if !strings.Contains(withBaseline, "пульса в покое: 51.0 bpm") || !strings.Contains(withBaseline, "48.0 bpm") || !strings.Contains(withBaseline, "1 измерение") {
+	if !strings.Contains(withBaseline, "пульса в покое: 51 уд/мин") || !strings.Contains(withBaseline, "48 уд/мин") || !strings.Contains(withBaseline, "1 измерение") {
 		t.Fatalf("baseline fact lost exact RHR values or singular grammar: %q", withBaseline)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"log"
+	"math"
 	"strings"
 	"time"
 
@@ -1099,22 +1100,20 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 			"active_energy":       "🔥",
 			"apple_exercise_time": "🏃",
 		}
+		// Localized units instead of the raw storage unit ("count"). No
+		// comparison with yesterday: today is still in progress, so a
+		// percentage against a complete day always reads as a drop.
+		units := map[string]string{
+			"step_count":          tr(lang, "unit_steps"),
+			"active_energy":       tr(lang, "unit_kcal"),
+			"apple_exercise_time": tr(lang, "unit_min"),
+		}
 		for _, metric := range []string{"step_count", "active_energy", "apple_exercise_time"} {
 			c, ok := dashMap[metric]
 			if !ok || c.Value <= 0 {
 				continue
 			}
-			trend := ""
-			if c.Prev > 0 {
-				pct := (c.Value - c.Prev) / c.Prev * 100
-				switch {
-				case pct > 5:
-					trend = " <i>(" + fmt.Sprintf(tr(lang, "tg_vs_yesterday_up"), pct) + ")</i>"
-				case pct < -5:
-					trend = " <i>(" + fmt.Sprintf(tr(lang, "tg_vs_yesterday_down"), pct) + ")</i>"
-				}
-			}
-			fmt.Fprintf(&sb, "  %s %.0f %s%s\n", icons[metric], c.Value, c.Unit, trend)
+			fmt.Fprintf(&sb, "  %s %.0f %s\n", icons[metric], math.Round(c.Value), units[metric])
 		}
 		sb.WriteByte('\n')
 	}
