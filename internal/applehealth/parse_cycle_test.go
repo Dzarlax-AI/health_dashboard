@@ -1,6 +1,7 @@
 package applehealth
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -50,7 +51,18 @@ func TestXMLMapsCycleSymptomAndOvulationRecords(t *testing.T) {
 
 	assertPoint(t, points, "intermenstrual_bleeding", "count", "2026-02-08 07:00:00 +0100", "Cycle App", 1)
 	assertPoint(t, points, "basal_body_temperature", "degC", "2026-02-09 06:30:00 +0100", "Thermometer", 36.5)
-	assertMetricCount(t, points, "basal_body_temperature", 1) // the degF reading is outside the degC range
+	// 97.7 degF is converted before the range check: 36.5 degC.
+	assertMetricCount(t, points, "basal_body_temperature", 2)
+	for _, p := range points {
+		if p.MetricName == "basal_body_temperature" && p.Date == "2026-02-10 06:30:00 +0100" &&
+			(p.Units != "degC" || math.Abs(p.Qty-36.5) > 1e-9) {
+			t.Fatalf("degF reading = %+v", p)
+		}
+	}
+	if got := parseRecord(map[string]string{"type": "HKQuantityTypeIdentifierBasalBodyTemperature", "unit": "degF",
+		"value": "50", "startDate": "2026-02-10 06:30:00 +0100", "sourceName": "T"}); len(got) != 0 {
+		t.Fatalf("an impossible converted reading was kept: %+v", got)
+	}
 	assertPoint(t, points, "breathing_disturbances", "count/hr", "2026-02-11 06:30:00 +0100", "Watch", 2)
 	assertPoint(t, points, "workout_effort_score", "appleEffortScore", "2026-02-11 18:00:00 +0100", "Watch", 7)
 	// Appetite changes use a different enum and are not mapped as severity.

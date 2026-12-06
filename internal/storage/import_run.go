@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -513,6 +515,7 @@ func (s *ImportSession) promotePoints(ctx context.Context, tx pgx.Tx) (dailyPoin
 		return dailyPointRepairs{}, fmt.Errorf("count staged points: %w", err)
 	}
 
+	derivedBase, derivedKeys := dbtmetrics.HealthKitDerivedKeys()
 	var deletedPoints int64
 	var deletedHRVDates []string
 	var deletedStepCells, replacedStepCells, deletedWithdrawals, replacedWithdrawals []byte
@@ -527,6 +530,11 @@ func (s *ImportSession) promotePoints(ctx context.Context, tx pgx.Tx) (dailyPoin
 			UNION ALL
 			SELECT $5||metric_name,source,local_date FROM import_run_coverage
 			WHERE import_run_id=$1 AND metric_name=ANY($4::text[])
+			UNION ALL
+			-- A derived event (cycle start) is covered wherever its base metric is.
+			SELECT d.derived,c.source,c.local_date FROM import_run_coverage c
+			JOIN unnest($6::text[],$7::text[]) d(base,derived) ON d.base=c.metric_name
+			WHERE c.import_run_id=$1
 		), deleted AS (
 		DELETE FROM metric_points mp
 		USING covered c
@@ -557,7 +565,7 @@ func (s *ImportSession) promotePoints(ctx context.Context, tx pgx.Tx) (dailyPoin
 		SELECT count(*), array_agg(DISTINCT hrv_day) FILTER (WHERE hrv_day IS NOT NULL),
 			jsonb_agg(DISTINCT step_cell) FILTER (WHERE step_cell IS NOT NULL),
 			jsonb_agg(DISTINCT withdrawal) FILTER (WHERE withdrawal IS NOT NULL)
-		FROM deleted`, s.runID, s.snapshotAt, !s.unverifiedCoverage, overlapKeys, archiveSamplePrefix).
+		FROM deleted`, s.runID, s.snapshotAt, !s.unverifiedCoverage, overlapKeys, archiveSamplePrefix, derivedBase, derivedKeys).
 		Scan(&deletedPoints, &deletedHRVDates, &deletedStepCells, &deletedWithdrawals)
 	if err != nil {
 		return dailyPointRepairs{}, fmt.Errorf("delete stale covered points: %w", err)

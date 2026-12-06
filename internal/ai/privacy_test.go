@@ -101,3 +101,30 @@ func TestProvidersRefuseSensitivePayloadsBeforeSending(t *testing.T) {
 		}
 	}
 }
+
+func TestRejectSensitiveMetricsCannotBeBypassedByDuplicateNamesOrOverflow(t *testing.T) {
+	for name, payload := range map[string]string{
+		"duplicate name, sensitive first": `{"symptom_headache":1,"symptom_headache":2}`,
+		"duplicate name hides a value":    `{"id":"mood_valence","id":"resting_heart_rate"}`,
+		"duplicate parent":                `{"a":{"menstrual_flow":1},"a":{}}`,
+		"numeric overflow":                `{"value":1e999999,"id":"ovulation_test_result"}`,
+		"huge integer":                    `{"n":123456789012345678901234567890,"k":"symptom_fever"}`,
+		"truncated":                       `{"id":"mood_valence","x":`,
+		"trailing garbage":                `{"id":"resting_heart_rate"} {`,
+		"invalid after a clean prefix":    `[{"a":"b"},}`,
+		"quoted scalar":                   `"basal_body_temperature"`,
+	} {
+		if err := RejectSensitiveMetrics([]byte(payload)); !errors.Is(err, ErrSensitiveMetricInPayload) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	for name, payload := range map[string]string{
+		"large ordinary numbers": `{"value":1e300,"n":123456789012345678901234567890,"id":"resting_heart_rate"}`,
+		"duplicate ordinary":     `{"id":"a","id":"b"}`,
+		"plain text":             `heart rate summary`,
+	} {
+		if err := RejectSensitiveMetrics([]byte(payload)); err != nil {
+			t.Errorf("%s: unexpected error %v", name, err)
+		}
+	}
+}

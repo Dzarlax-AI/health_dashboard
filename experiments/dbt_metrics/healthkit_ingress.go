@@ -19,6 +19,7 @@ type HealthKitQuantity struct {
 	XMLLegacyKey                 string   `json:"xml_legacy_key"`
 	XMLRequiresUnit              bool     `json:"xml_requires_unit"`
 	XMLFraction                  bool     `json:"xml_fraction_to_percent"`
+	XMLFahrenheitToCelsius       bool     `json:"xml_fahrenheit_to_celsius"`
 	LegacyIDs                    []string `json:"legacy_identifiers"`
 	SeparateArchiveSamples       bool     `json:"separate_archive_samples"`
 	ArchiveScaleRequiresRevision bool     `json:"archive_scale_requires_revision"`
@@ -239,4 +240,32 @@ func HealthKitLiveQuantities() map[string]HealthKitQuantity {
 		result[key] = HealthKitQuantity{Key: key, Unit: row.Unit, LiveGrain: row.LiveGrain}
 	}
 	return result
+}
+
+// HealthKitZeroOrSignedKeys lists live keys whose zero or negative values are
+// real observations: ordinals (0 is "not present", "none", "negative") and
+// valences (-1..1). The hourly and daily caches keep only qty > 0, so readers
+// serve these keys straight from metric_points.
+func HealthKitZeroOrSignedKeys() []string {
+	var keys []string
+	for key, row := range HealthKitLiveQuantities() {
+		if row.Unit == "ordinal" || row.Unit == "valence" {
+			keys = append(keys, key)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// HealthKitDerivedKeys returns parallel slices: each base key and the metric an
+// importer derives from its samples (menstrual_flow -> menstrual_cycle_start).
+// A newer snapshot that covers the base key also covers its derived key, so a
+// corrected sample can remove the stale derived event.
+func HealthKitDerivedKeys() (base, derived []string) {
+	for _, id := range slices.Sorted(maps.Keys(healthKit.Categories)) {
+		if row := healthKit.Categories[id]; row.CycleStartKey != "" {
+			base, derived = append(base, row.Key), append(derived, row.CycleStartKey)
+		}
+	}
+	return base, derived
 }

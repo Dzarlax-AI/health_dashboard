@@ -241,6 +241,9 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		if err := rows.Scan(&v.Metric, &v.Unit, &v.Date, &v.Value); err != nil {
 			return nil, err
 		}
+		if usesSignedRawReads(v.Metric) {
+			continue // cached rows hold only qty > 0; served from metric_points below
+		}
 		if v.Metric == "step_count" || (!usesMetricCompatibility(v.Metric) && (legacy || !usesCurrentHourlyMetric(v.Metric))) {
 			out = append(out, v)
 		}
@@ -254,6 +257,11 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		return nil, err
 	}
 	out = append(out, compatible...)
+	signed, err := s.latestSignedMetricValues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, signed...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Metric < out[j].Metric })
 	return out, nil
 }
@@ -313,7 +321,7 @@ func (s *DB) listMetricsContext(ctx context.Context, compatibilitySQL string) ([
 		if err := rows.Scan(&m.Name, &m.Units, &m.Count, &m.Min, &m.Max); err != nil {
 			return nil, err
 		}
-		if !usesMetricCompatibility(m.Name) {
+		if !usesMetricCompatibility(m.Name) && !usesSignedRawReads(m.Name) {
 			out = append(out, m)
 		}
 	}
@@ -326,6 +334,11 @@ func (s *DB) listMetricsContext(ctx context.Context, compatibilitySQL string) ([
 		return nil, err
 	}
 	out = append(out, compatible...)
+	signed, err := s.signedMetricSummaries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, signed...)
 	if err := s.applyMetricUnitEvidence(ctx, out); err != nil {
 		return nil, err
 	}
@@ -402,6 +415,9 @@ func (s *DB) GetMetricData(metric, from, to, bucket, aggFunc string) ([]DataPoin
 
 	if metric == "step_count" && (bucket == "hour" || bucket == "day") {
 		return s.stepChart(from, to, bucket)
+	}
+	if usesSignedRawReads(metric) {
+		return s.metricDataSigned(metric, from, to, bucket, aggFunc)
 	}
 	if usesMetricCompatibility(metric) {
 		if bucket == "minute" {
@@ -654,6 +670,9 @@ func (s *DB) GetMetricDataBySource(metric, from, to, bucket, aggFunc string) ([]
 		aggFunc = "AVG"
 	}
 
+	if usesSignedRawReads(metric) {
+		return s.metricDataBySourceSigned(metric, from, to, bucket, aggFunc)
+	}
 	if usesMetricCompatibility(metric) {
 		if bucket == "minute" {
 			aggFunc = CurrentMetricAggregation(metric, aggFuncFor(metric))
@@ -1201,4 +1220,85 @@ func (s *DB) GetLatestMetricDate() (int64, error) {
 		return 0, nil
 	}
 	return *ts, nil
+}
+
+const signedMetricFilter = `metric_name = $1 AND date >= $2 AND date %s $3 AND quality = 'ok'`
+
+// metricDataSigned serves zero-or-signed keys (ordinals, valences) from
+// metric_points without the qty > 0 filter the caches apply.
+func (s *DB) metricDataSigned(metric, from, to, bucket, aggFunc string) ([]DataPoint, error) {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	upperOperator, to := chartUpperBound(to)
+	bucketExpr := bucketExpression(bucket)
+	rows, err := s.pool.Query(ctx, "SELECT "+bucketExpr+" AS bucket, "+aggFunc+"(qty), MIN(qty), MAX(qty) FROM metric_points WHERE "+
+		fmt.Sprintf(signedMetricFilter, upperOperator)+" GROUP BY "+bucketExpr+" ORDER BY "+bucketExpr, metric, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DataPoint
+	for rows.Next() {
+		var p DataPoint
+		if err := rows.Scan(&p.Date, &p.Qty, &p.Min, &p.Max); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *DB) metricDataBySourceSigned(metric, from, to, bucket, aggFunc string) ([]SourceDataPoints, error) {
+	upperOperator, to := chartUpperBound(to)
+	bucketExpr := bucketExpression(bucket)
+	normSource := `SUBSTRING(source, 1, POSITION('|' IN source || '|') - 1)`
+	query := "SELECT " + bucketExpr + " AS bucket, " + normSource + " AS src, " + aggFunc + "(qty), MIN(qty), MAX(qty) FROM metric_points WHERE " +
+		fmt.Sprintf(signedMetricFilter, upperOperator) + " GROUP BY " + bucketExpr + ", " + normSource + " ORDER BY " + bucketExpr + ", " + normSource
+	return s.scanSourcePoints(query, metric, from, to)
+}
+
+// latestSignedMetricValues returns the mean of each zero-or-signed key on its
+// latest day, read from metric_points.
+func (s *DB) latestSignedMetricValues(ctx context.Context) ([]LatestValue, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT p.metric_name, MAX(p.units), l.day, AVG(p.qty)
+		FROM metric_points p
+		JOIN (SELECT metric_name, MAX(SUBSTRING(date,1,10)) AS day FROM metric_points
+		      WHERE metric_name = ANY($1::text[]) AND quality = 'ok' GROUP BY metric_name) l
+		  ON l.metric_name = p.metric_name AND SUBSTRING(p.date,1,10) = l.day
+		WHERE p.quality = 'ok'
+		GROUP BY p.metric_name, l.day`, dbtmetrics.HealthKitZeroOrSignedKeys())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LatestValue
+	for rows.Next() {
+		var v LatestValue
+		if err := rows.Scan(&v.Metric, &v.Unit, &v.Date, &v.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *DB) signedMetricSummaries(ctx context.Context) ([]MetricSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT metric_name, MAX(units), COUNT(*), MIN(SUBSTRING(date,1,10)), MAX(SUBSTRING(date,1,10))
+		FROM metric_points WHERE metric_name = ANY($1::text[]) AND quality = 'ok' GROUP BY metric_name`,
+		dbtmetrics.HealthKitZeroOrSignedKeys())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MetricSummary
+	for rows.Next() {
+		var m MetricSummary
+		if err := rows.Scan(&m.Name, &m.Units, &m.Count, &m.Min, &m.Max); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }

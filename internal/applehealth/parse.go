@@ -678,6 +678,10 @@ func parseRecordWithMetadata(a, metadata map[string]string) []storage.MetricPoin
 		if definition.XMLFraction && value > 0 && value <= 1 {
 			value *= 100
 		}
+		if definition.XMLFahrenheitToCelsius && (unit == "degF" || unit == "°F") {
+			// Offset conversions cannot be unit rules (multiplier or divisor only).
+			value, unit = (value-32)*5/9, definition.Unit
+		}
 		point := storage.CanonicalMetricPoint(storage.MetricPoint{
 			MetricName: definition.Key, Units: unit, Date: startDate, Qty: value, Source: source,
 		})

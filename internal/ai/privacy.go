@@ -1,9 +1,11 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -47,38 +49,57 @@ func SensitiveMetricKey(key string) bool {
 
 // RejectSensitiveMetrics fails when a JSON object key or a whole string value
 // equals a sensitive metric key. Substrings and prefixes do not match.
+//
+// JSON is read token by token, so a duplicate object name (which a map decode
+// would collapse to its last value) and a number that overflows float64 cannot
+// hide a key. Bytes that look like JSON (start with { [ or ") but cannot be
+// fully tokenized are rejected. Other input is treated as plain text.
 func RejectSensitiveMetrics(payload []byte) error {
-	if len(payload) == 0 {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 {
 		return nil
 	}
-	var decoded any
-	if err := json.Unmarshal(payload, &decoded); err != nil {
+	if trimmed[0] != '{' && trimmed[0] != '[' && trimmed[0] != '"' {
 		return rejectSensitiveText(string(payload))
 	}
-	return rejectSensitiveValue(decoded)
-}
-
-func rejectSensitiveValue(value any) error {
-	switch v := value.(type) {
-	case map[string]any:
-		for key, item := range v {
-			if err := rejectSensitiveText(key); err != nil {
+	unreadable := fmt.Errorf("%w: payload is not fully readable JSON", ErrSensitiveMetricInPayload)
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.UseNumber()
+	depth, values := 0, 0
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			if depth != 0 || values != 1 {
+				return unreadable // truncated, or more than one top-level value
+			}
+			return nil
+		}
+		if err != nil {
+			return unreadable
+		}
+		switch t := token.(type) {
+		case json.Delim:
+			if t == '{' || t == '[' {
+				if depth == 0 {
+					values++
+				}
+				depth++
+			} else {
+				depth--
+			}
+		case string:
+			if depth == 0 {
+				values++
+			}
+			if err := rejectSensitiveText(t); err != nil {
 				return err
 			}
-			if err := rejectSensitiveValue(item); err != nil {
-				return err
+		default:
+			if depth == 0 {
+				values++
 			}
 		}
-	case []any:
-		for _, item := range v {
-			if err := rejectSensitiveValue(item); err != nil {
-				return err
-			}
-		}
-	case string:
-		return rejectSensitiveText(v)
 	}
-	return nil
 }
 
 func rejectSensitiveText(text string) error {

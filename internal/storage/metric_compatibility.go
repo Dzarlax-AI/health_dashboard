@@ -53,6 +53,20 @@ var currentHourlyStoredKeys = func() []string {
 	return keys
 }()
 
+// signedRawMetrics are live keys where zero or a negative value is a real
+// observation (ordinals and valences). The cache SQL keeps only qty > 0 and is
+// part of the aggregate contract, so every reader serves these keys from
+// metric_points with no positivity filter. They are low volume.
+var signedRawMetrics = func() map[string]bool {
+	keys := make(map[string]bool)
+	for _, key := range dbtmetrics.HealthKitZeroOrSignedKeys() {
+		keys[key] = true
+	}
+	return keys
+}()
+
+func usesSignedRawReads(metric string) bool { return signedRawMetrics[metric] }
+
 func usesCurrentHourlyMetric(metric string) bool {
 	return slices.Contains(currentHourlyMetrics, CanonicalMetricName(metric))
 }

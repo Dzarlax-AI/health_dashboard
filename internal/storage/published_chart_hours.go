@@ -23,7 +23,7 @@ func readChartHours[T any](ctx context.Context, s *DB, metric, from, to, bucket 
 	fallback := func() (T, error) { return read(s.chartReader(ctx)) }
 	// The wall-hour table cannot recover individual samples, aliases, physical
 	// step hours, or the division between live and archived hourly totals.
-	if (bucket != "hour" && bucket != "day") || metric == "step_count" || usesMetricCompatibility(metric) || usesCurrentHourlyMetric(metric) || s.profileGraphSchema != "" {
+	if (bucket != "hour" && bucket != "day") || metric == "step_count" || usesMetricCompatibility(metric) || usesCurrentHourlyMetric(metric) || usesSignedRawReads(metric) || s.profileGraphSchema != "" {
 		return fallback()
 	}
 	end, wholeDay := strings.CutSuffix(to, " 23:59:59")
