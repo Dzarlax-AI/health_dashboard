@@ -168,6 +168,11 @@ type ReadinessHistoryResponse struct {
 type EnergyHistoryDayResponse struct {
 	Granularity string                       `json:"granularity" jsonschema:"enum=day"`
 	Points      []storage.EnergyHistoryPoint `json:"points"`
+	// Days is the resolved row limit (default 14, at most 365). From and To are
+	// the first and last date of the returned points; omitted without points.
+	Days int    `json:"days,omitempty"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 }
 
 // EnergyHistoryHourResponse is the EnergyBank v2 intraday history shape.

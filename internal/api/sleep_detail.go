@@ -13,6 +13,11 @@ type MetricCatalogItem struct {
 	Max          string `json:"max"`
 	UnitStatus   string `json:"unit_status,omitempty" jsonschema:"enum=known,enum=unknown,enum=mixed"`
 	VariantLabel string `json:"variant_label,omitempty"`
+	// AxisMin and AxisMax are an optional fixed chart scale hint from metric
+	// metadata (storage.MetricAxisHint). Both are omitted when the metric has
+	// no sensible fixed scale; clients then auto-scale.
+	AxisMin *float64 `json:"axis_min,omitempty"`
+	AxisMax *float64 `json:"axis_max,omitempty"`
 }
 
 type SectionCatalogueEntry struct {
@@ -33,6 +38,13 @@ type MetricQuantityResponse struct {
 	Points []storage.MetricQuantityPoint `json:"points"`
 	// Provenance is "dbt" or "go" for daily step sums; omitted for other metrics.
 	Provenance string `json:"provenance,omitempty"`
+	// From and To echo the resolved inclusive date window (YYYY-MM-DD) after
+	// applying days, defaults and the account time zone. Omitted for range=all.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// AxisMin and AxisMax: see MetricCatalogItem.
+	AxisMin *float64 `json:"axis_min,omitempty"`
+	AxisMax *float64 `json:"axis_max,omitempty"`
 }
 
 type MetricDataResponse struct {
@@ -45,6 +57,13 @@ type MetricDataResponse struct {
 	// Summary is the server's last/avg/min/max over Points. Omitted for
 	// by_source responses and when there are no points.
 	Summary *MetricDataSummary `json:"summary,omitempty"`
+	// From and To echo the resolved inclusive date window (YYYY-MM-DD) after
+	// applying days, defaults and the account time zone.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// AxisMin and AxisMax: see MetricCatalogItem.
+	AxisMin *float64 `json:"axis_min,omitempty"`
+	AxisMax *float64 `json:"axis_max,omitempty"`
 }
 
 type MetricRangeResponse struct {
@@ -66,9 +85,16 @@ type SectionChart struct {
 	Unit      string `json:"unit,omitempty"`
 	Color     string `json:"color,omitempty"`
 	ColorDark string `json:"color_dark,omitempty"`
-	Type      string `json:"type,omitempty"`
-	Stacked   bool   `json:"stacked,omitempty"`
-	Virtual   bool   `json:"virtual,omitempty"`
+	// ColorToken names the design-system colour of the chart's domain so
+	// native clients can theme it themselves. color and color_dark remain
+	// the canonical hex fallbacks. Domain mapping: heart-rate metrics (HRV,
+	// resting HR) -> heart; blood oxygen, VO2 max and respiratory rate ->
+	// cardio; steps, energy and exercise -> activity; sleep stages -> sleep;
+	// the readiness series -> readiness.
+	ColorToken string `json:"color_token,omitempty" jsonschema:"enum=heart,enum=cardio,enum=activity,enum=sleep,enum=readiness,enum=warn,enum=good,enum=danger"`
+	Type       string `json:"type,omitempty"`
+	Stacked    bool   `json:"stacked,omitempty"`
+	Virtual    bool   `json:"virtual,omitempty"`
 }
 
 type SectionExplain struct {

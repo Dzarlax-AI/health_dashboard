@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,9 +26,35 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 	}
 	db := h.tenantDB(r)
 	q := r.URL.Query()
+	legacyContract := version == metriccontract.Legacy
+	latest := q.Get("latest") == "1"
+	days := 0
+	// days is ignored (not validated) when latest=1 or an explicit from wins.
+	if raw := strings.TrimSpace(q.Get("days")); raw != "" && !latest && strings.TrimSpace(q.Get("from")) == "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxSleepNightsDays {
+			jsonError(w, "days must be an integer from 1 to 366", http.StatusBadRequest)
+			return
+		}
+		days = n
+	}
 	to := strings.TrimSpace(q.Get("to"))
 	if to == "" {
 		to = tenantLocalToday(h, db, h.tenantSchema(r))
+	}
+	if latest {
+		// latest=1 returns only the newest night that has sleep data,
+		// whatever its age; from, to and days are ignored.
+		_, newest, err := db.MetricDateRangeForContract("sleep_total", legacyContract)
+		if err != nil {
+			jsonError(w, "could not read sleep metrics", http.StatusInternalServerError)
+			return
+		}
+		if newest != "" {
+			to = newest
+			q.Set("from", newest)
+			days = 0
+		}
 	}
 	toDate, err := time.Parse(time.DateOnly, to)
 	if err != nil {
@@ -35,6 +62,9 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := strings.TrimSpace(q.Get("from"))
+	if from == "" && days > 0 {
+		from = toDate.AddDate(0, 0, -(days - 1)).Format(time.DateOnly)
+	}
 	if from == "" {
 		from = toDate.AddDate(0, 0, -29).Format(time.DateOnly)
 	}
@@ -44,7 +74,7 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	legacy := version == metriccontract.Legacy
+	legacy := legacyContract
 	read := func(metric string) ([]storage.DataPoint, bool) {
 		agg := "AVG"
 		if !legacy {

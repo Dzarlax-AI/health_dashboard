@@ -256,3 +256,12 @@ this release. See [delivery contracts](INSIGHTS_AND_REPORT_HISTORY.md).
 The authenticated user's `GET /api/settings` includes `sleep_sources` (exact known source strings) and `preferred_sleep_source`. A partial POST with `{"preferred_sleep_source":""}` restores automatic selection. A nonempty selection must belong to the same tenant's available sources or be its already-saved preference. Invalid choices return HTTP 400 and all changes in that request are rejected.
 
 New sleep comparisons can carry the preferred source and selection reason recorded with the calculation. The actual source remains in `source`. Older results can omit the reason. A device label from legacy points and an opaque sync source ID are independently selectable when their identities differ.
+
+### Metric display and window follow-ups (additive)
+
+- `GET /api/section/{key}` charts carry optional `color_token` (`heart`, `cardio`, `activity`, `sleep`, `readiness`; `warn`/`good`/`danger` are reserved for status) next to the unchanged hex `color`/`color_dark`. Mapping: HRV and resting HR -> heart; SpO2, VO2 max, respiratory rate -> cardio; steps, active energy, exercise -> activity; sleep stages -> sleep; readiness -> readiness. Source: `sectionMeta` in `internal/ui/sections.go`.
+- `GET /api/metrics` items and `GET /api/metrics/data` responses carry optional `axis_min`/`axis_max` (`storage.MetricAxisHint`): SpO2 80-100, other `%` metrics 0-100, omitted otherwise (and for archive types with two historical percent scales).
+- `GET /api/metrics/data` accepts `days=N` (1-3660): N inclusive days ending at `to` (default today in the account time zone); explicit `from` wins. Responses echo the resolved `from`/`to` (not for `range=all`).
+- `GET /api/sleep/nights` accepts `days=N` (1-366, same rule) and `latest=1`, which returns only the newest night with sleep data regardless of age (`from`/`to` then equal that date; `from`, `to`, `days` are ignored). Without any of them behavior is unchanged.
+- `GET /api/energy-history?granularity=day` echoes the effective `days` row limit and `from`/`to`, the first and last date of the returned points (omitted without points). The hour mode is unchanged.
+- `GET /api/notifications/preferences` carries optional `inbox_status` (`active`) and `push_status` (`active`, `no_devices`, `disabled`, `unavailable`; omitted if the device count cannot be read). The deprecated Telegram fields are unchanged and have no status.

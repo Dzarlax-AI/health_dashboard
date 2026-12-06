@@ -45,6 +45,9 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 	if prefsNone.APNsPushConfigured || prefsNone.APNSPushEnabled || prefsNone.APNsTransportMode != apnspush.TransportModeNone || prefsNone.APNsRelayURL != "" {
 		t.Fatalf("unexpected none preferences: %+v", prefsNone)
 	}
+	if prefsNone.InboxStatus != "active" || prefsNone.PushStatus != "unavailable" {
+		t.Fatalf("none channel status: inbox=%q push=%q", prefsNone.InboxStatus, prefsNone.PushStatus)
+	}
 
 	// 2. Mode "relay": preferences report relay mode + configured URL.
 	relayClient, err := apnspush.NewRelayClient("https://push.dzarlax.dev", apnspush.DefaultTopic, false)
@@ -64,6 +67,9 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 	}
 	if !prefsRelay.APNsPushConfigured || !prefsRelay.APNSPushEnabled || prefsRelay.APNsTransportMode != apnspush.TransportModeRelay || prefsRelay.APNsRelayURL != "https://push.dzarlax.dev" {
 		t.Fatalf("unexpected relay preferences: %+v", prefsRelay)
+	}
+	if prefsRelay.InboxStatus != "active" || prefsRelay.PushStatus != "no_devices" {
+		t.Fatalf("relay channel status without devices: inbox=%q push=%q", prefsRelay.InboxStatus, prefsRelay.PushStatus)
 	}
 
 	// 3. Direct payload rejected when server is in relay mode.

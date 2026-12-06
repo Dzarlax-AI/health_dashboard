@@ -21,17 +21,33 @@ func (h *Handler) buildNotificationPreferencesResponse(r *http.Request, db *stor
 	prefs := storage.GetPushCategoryPreferences(db)
 	apnsConfigured := h.apnsTransport != nil
 	transportMode := h.apnsTransport.EffectiveMode()
-	activeDevices, err := db.CountActivePushDevices(r.Context(), transportMode)
-	if err != nil {
+	activeDevices, devicesErr := db.CountActivePushDevices(r.Context(), transportMode)
+	if devicesErr != nil {
 		activeDevices = 0
 	}
 	relayURL := ""
 	if transportMode == apnspush.TransportModeRelay && h.apnsTransport != nil {
 		relayURL = h.apnsTransport.RelayURL
 	}
+	pushEnabled := apnsConfigured && storage.IsAPNSPushEnabled(db)
+	pushStatus := ""
+	switch {
+	case !apnsConfigured:
+		pushStatus = "unavailable"
+	case !pushEnabled:
+		pushStatus = "disabled"
+	case devicesErr != nil:
+		// Device count unknown: omit rather than claim no_devices.
+	case activeDevices == 0:
+		pushStatus = "no_devices"
+	default:
+		pushStatus = "active"
+	}
 	return clientapi.NotificationPreferencesResponse{
 		InboxEnabled:                 true,
-		APNSPushEnabled:              apnsConfigured && storage.IsAPNSPushEnabled(db),
+		InboxStatus:                  "active",
+		PushStatus:                   pushStatus,
+		APNSPushEnabled:              pushEnabled,
 		APNsPushConfigured:           apnsConfigured,
 		APNsTransportMode:            transportMode,
 		APNsRelayURL:                 relayURL,
