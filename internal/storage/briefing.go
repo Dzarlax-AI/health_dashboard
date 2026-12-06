@@ -785,6 +785,8 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 			resp.EnergyBank.Capacity = capacity
 			resp.EnergyBank.DrainSoFar = drain
 			resp.EnergyBank.Components = nil
+			restore := snap.RestoreDelta
+			resp.EnergyBank.RestoreDelta, resp.EnergyBank.SnapshotComponents = &restore, snap.Components
 			// v2.2 stress flags: surface the §4.3 set (acute_stress,
 			// sustained_load, calibration_warmup, stale_stress) plus the
 			// v2.0 imputed_* set from the snapshot. computeBankFromDays

@@ -1,0 +1,89 @@
+{
+  "en": {
+    "key": "hrv",
+    "date": "2026-11-21",
+    "rule_version": "vital_explanation_v1",
+    "lang": "en",
+    "title": "Heart-rate variability (HRV) today",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Updating with the latest data."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "No reading for today yet.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "hrv",
+    "date": "2026-11-21",
+    "rule_version": "vital_explanation_v1",
+    "lang": "ru",
+    "title": "Вариабельность пульса (ВСР) сегодня",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Обновляем по свежим данным."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "За сегодня измерения пока нет.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "hrv",
+    "date": "2026-11-21",
+    "rule_version": "vital_explanation_v1",
+    "lang": "sr",
+    "title": "Varijabilnost pulsa (HRV) danas",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Osvežavamo najnovijim podacima."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Za danas još nema merenja.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  }
+}

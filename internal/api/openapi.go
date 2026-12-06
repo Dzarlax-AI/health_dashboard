@@ -373,7 +373,7 @@ func clientPaths() map[string]any {
 		"getExplanation",
 		"Server-localized explanation view-model for one value",
 		[]any{
-			requiredPathEnumParameter("key", "Explanation key, as announced by an explanation_key field.", explain.KeyReadiness, explain.KeySleepDuration),
+			requiredPathEnumParameter("key", "Explanation key, as announced by an explanation_key field.", explain.Keys...),
 			dateQueryParameter("date", "Tenant-local date in YYYY-MM-DD. Defaults to the date of the current value."),
 			langParameter(),
 		},

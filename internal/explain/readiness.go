@@ -18,6 +18,10 @@ const (
 
 var readinessComponentOrder = []string{"hrv", "rhr", "sleep"}
 
+// readinessComponentExplanation links a scored component row to the
+// explanation that details it.
+var readinessComponentExplanation = map[string]string{"hrv": KeyHRV, "rhr": KeyRestingHR}
+
 func toneOf(v float64) string {
 	switch {
 	case v > 0:
@@ -114,6 +118,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 			if c, ok := byKey[k]; ok {
 				items = append(items, ExplanationItem{
 					Label: compLabel(k), Text: pts(c.Points), Value: ptr(c.Points), Tone: toneOf(c.Points),
+					ExplanationKey: readinessComponentExplanation[k],
 				})
 			} else if reason, ok := missing[k]; ok {
 				items = append(items, ExplanationItem{

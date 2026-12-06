@@ -1,0 +1,89 @@
+{
+  "en": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "en",
+    "title": "Your sleep score",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "No data for this yet. Wear your watch and check again later."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "No sleep score for this night yet.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "ru",
+    "title": "Оценка сна",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Данных пока нет. Надень часы и загляни позже."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Оценки сна за эту ночь пока нет.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "sr",
+    "title": "Ocena sna",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Podataka još nema. Stavi sat i proveri kasnije."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Ocene sna za ovu noć još nema.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  }
+}

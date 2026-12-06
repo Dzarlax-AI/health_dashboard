@@ -1,0 +1,215 @@
+{
+  "en": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "en",
+    "title": "Why your energy is 25",
+    "value": {
+      "text": "25",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Take a 15-minute walk.",
+        "tone": "warning",
+        "text": "Energy is low. Keep the day light and go to bed early."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energy after sleep",
+            "text": "50"
+          },
+          {
+            "label": "Used so far",
+            "text": "-25",
+            "tone": "negative"
+          },
+          {
+            "label": "Energy now",
+            "text": "25",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Where your energy went",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Used up by activity and stress",
+            "text": "-25",
+            "value": -25,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Why this advice",
+        "level": 2,
+        "text": "Your body is still recovering, so keep the effort low."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "HRV distance from usual",
+            "text": "z = 0.0"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "ru",
+    "title": "Почему энергии сейчас 25",
+    "value": {
+      "text": "25",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Прогуляйся 15 минут.",
+        "tone": "warning",
+        "text": "Энергии мало. Пусть день будет лёгким, а спать ложись пораньше."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Энергия после сна",
+            "text": "50"
+          },
+          {
+            "label": "Потрачено",
+            "text": "-25",
+            "tone": "negative"
+          },
+          {
+            "label": "Энергия сейчас",
+            "text": "25",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Куда ушла энергия",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Потрачено на активность и стресс",
+            "text": "-25",
+            "value": -25,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Откуда такой совет",
+        "level": 2,
+        "text": "Организм ещё восстанавливается, поэтому нагрузку лучше снизить."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Отклонение ВСР от обычного",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je energija sada 25",
+    "value": {
+      "text": "25",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Prošetaj 15 minuta.",
+        "tone": "warning",
+        "text": "Energije je malo. Neka dan bude lagan, a spavaj ranije."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energija posle sna",
+            "text": "50"
+          },
+          {
+            "label": "Potrošeno do sada",
+            "text": "-25",
+            "tone": "negative"
+          },
+          {
+            "label": "Energija sada",
+            "text": "25",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Kuda je otišla energija",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Potrošeno na aktivnost i stres",
+            "text": "-25",
+            "value": -25,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Odakle ovaj savet",
+        "level": 2,
+        "text": "Telo se još oporavlja, pa je bolje smanjiti napor."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Odstupanje HRV od uobičajenog",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "en": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "en",
+    "title": "Why your energy is 80",
+    "value": {
+      "text": "80",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "neutral",
+        "text": "Energy is about normal. Stick to your plan."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energy after sleep",
+            "text": "90"
+          },
+          {
+            "label": "Used so far",
+            "text": "-10",
+            "tone": "negative"
+          },
+          {
+            "label": "Energy now",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Where your energy went",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Used up by activity and stress",
+            "text": "-10",
+            "value": -10,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "HRV distance from usual",
+            "text": "z = 0.0"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "ru",
+    "title": "Почему энергии сейчас 80",
+    "value": {
+      "text": "80",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "neutral",
+        "text": "Энергии примерно как обычно. Держись плана."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Энергия после сна",
+            "text": "90"
+          },
+          {
+            "label": "Потрачено",
+            "text": "-10",
+            "tone": "negative"
+          },
+          {
+            "label": "Энергия сейчас",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Куда ушла энергия",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Потрачено на активность и стресс",
+            "text": "-10",
+            "value": -10,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Отклонение ВСР от обычного",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je energija sada 80",
+    "value": {
+      "text": "80",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "neutral",
+        "text": "Energije je otprilike kao obično. Drži se plana."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energija posle sna",
+            "text": "90"
+          },
+          {
+            "label": "Potrošeno do sada",
+            "text": "-10",
+            "tone": "negative"
+          },
+          {
+            "label": "Energija sada",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Kuda je otišla energija",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Potrošeno na aktivnost i stres",
+            "text": "-10",
+            "value": -10,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Odstupanje HRV od uobičajenog",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  }
+}

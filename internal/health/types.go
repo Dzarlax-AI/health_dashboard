@@ -237,6 +237,9 @@ type SleepQualityBreakdown struct {
 	ContinuityPct *int   `json:"continuity_pct,omitempty"`
 	StructurePct  *int   `json:"structure_pct,omitempty"`
 	Confidence    string `json:"confidence"`
+	// ExplanationKey is "sleep_score" when GET /api/explanations/sleep_score
+	// can explain this score. Set by the transport handler, never stored.
+	ExplanationKey string `json:"explanation_key,omitempty"`
 }
 
 // DashboardTodayGuidance is the single prescriptive message shown in the
@@ -434,6 +437,13 @@ type EnergyBank struct {
 	// drove this verdict" auditable instead of recomputing it from raw
 	// HRV in every caller.
 	HRVZRaw float64 `json:"hrv_z_raw"`
+	// RestoreDelta and SnapshotComponents come from the same energy result
+	// that supplied Current, Capacity and DrainSoFar (the stored snapshot or
+	// the rollout bank). They are not part of the API; the "Why?" explanation
+	// reads them so it never mixes numbers of two calculations. nil when that
+	// result does not carry them.
+	RestoreDelta       *int               `json:"-"`
+	SnapshotComponents map[string]float64 `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:
 	//   - imputed_sleep        (v2.0)
@@ -458,6 +468,9 @@ type EnergyBank struct {
 	// (e.g. imputed_* or future server-only flags) so clients can
 	// detect "no localization yet" without rendering a missing tile.
 	FlagDetails []FlagDetail `json:"flag_details,omitempty"`
+	// ExplanationKey is "energy" when GET /api/explanations/energy can explain
+	// this bank. Set by the transport handler, never stored.
+	ExplanationKey string `json:"explanation_key,omitempty"`
 }
 
 // FlagDetail carries the stable key alongside its localized rendering so

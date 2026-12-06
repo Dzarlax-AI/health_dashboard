@@ -1,0 +1,140 @@
+{
+  "en": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "en",
+    "title": "Resting heart rate today",
+    "value": {
+      "text": "54 bpm"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "info",
+        "text": "Not enough data in the last few days to compare yet."
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "There is not enough history yet to know what is usual for you.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Today",
+            "text": "54 bpm"
+          },
+          {
+            "label": "Usual Resting heart rate",
+            "text": "not enough history, n = 6"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "ru",
+    "title": "Пульс покоя сегодня",
+    "value": {
+      "text": "54 уд/мин"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "info",
+        "text": "За последние дни мало данных — пока не сравниваем."
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Истории пока мало, чтобы понять, что для тебя обычно.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Сегодня",
+            "text": "54 уд/мин"
+          },
+          {
+            "label": "Обычный уровень: Пульс покоя",
+            "text": "недостаточно истории, n = 6"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "sr",
+    "title": "Puls u miru danas",
+    "value": {
+      "text": "54 ud/min"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "info",
+        "text": "Poslednjih dana ima malo podataka — još ne poredimo."
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Još nema dovoljno istorije da se zna šta je za tebe uobičajeno.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Danas",
+            "text": "54 ud/min"
+          },
+          {
+            "label": "Uobičajeni nivo: Puls u miru",
+            "text": "nedovoljno istorije, n = 6"
+          }
+        ]
+      }
+    ]
+  }
+}

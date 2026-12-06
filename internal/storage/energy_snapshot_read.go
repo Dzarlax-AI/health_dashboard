@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,9 @@ type LatestEnergySnapshot struct {
 	RestoreDelta   int
 	FormulaVersion int
 	Flags          []string
+	// Components is the stored audit trail of the formula inputs; nil when
+	// the row has none (or the snapshot came from another path).
+	Components map[string]float64
 }
 
 // GetLatestEnergySnapshotForDate returns the most recent (by
@@ -32,16 +36,17 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 	// years of newer snapshots before reaching a historical date.
 	row := s.pool.QueryRow(ctx, `
 		WITH day AS MATERIALIZED (
-			SELECT ts_bucket, bank, drain_delta, restore_delta, formula_version, flags
+			SELECT ts_bucket, bank, drain_delta, restore_delta, formula_version, flags, components
 			FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
 			WHERE date = $1
 		)
-		SELECT bank, drain_delta, restore_delta, formula_version, flags FROM day
+		SELECT bank, drain_delta, restore_delta, formula_version, flags, components FROM day
 		ORDER BY ts_bucket DESC LIMIT 1`, dateStr)
 
 	var snap LatestEnergySnapshot
+	var components []byte
 	if err := row.Scan(&snap.Bank, &snap.DrainDelta, &snap.RestoreDelta,
-		&snap.FormulaVersion, &snap.Flags); err != nil {
+		&snap.FormulaVersion, &snap.Flags, &components); err != nil {
 		// Surface "no row for that date" as nil/nil so callers handle
 		// fresh-tenant / not-yet-computed cases without distinguishing
 		// it from a real DB error.
@@ -52,6 +57,13 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 	}
 	if snap.Flags == nil {
 		snap.Flags = []string{}
+	}
+	if len(components) > 0 {
+		// A malformed audit trail only drops the optional detail.
+		var parsed map[string]float64
+		if json.Unmarshal(components, &parsed) == nil {
+			snap.Components = parsed
+		}
 	}
 	return &snap, nil
 }
