@@ -1,0 +1,176 @@
+{
+  "en": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "en",
+    "title": "Sleep duration compared with your usual",
+    "value": {
+      "text": "6 h 15 min"
+    },
+    "status": "available",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Go to bed a bit earlier tonight.",
+        "tone": "warning",
+        "text": "Time asleep was shorter than usual (6 h 15 min vs usual 7 h 00 min)."
+      },
+      {
+        "type": "changes",
+        "level": 2,
+        "items": [
+          {
+            "label": "Vs your usual",
+            "text": "-45 min",
+            "value": -45,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Recorded",
+            "text": "6 h 15 min"
+          },
+          {
+            "label": "Your usual",
+            "text": "7 h 00 min"
+          },
+          {
+            "label": "Comparable nights",
+            "text": "21"
+          },
+          {
+            "label": "Window",
+            "text": "2026-11-05 to 2026-12-05, excluding the wake date"
+          },
+          {
+            "label": "Source",
+            "text": "Apple Watch"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "ru",
+    "title": "Длительность сна в сравнении с обычной",
+    "value": {
+      "text": "6 ч 15 мин"
+    },
+    "status": "available",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Сегодня ляг спать пораньше.",
+        "tone": "warning",
+        "text": "Время сна короче обычного (6 ч 15 мин против обычных 7 ч 00 мин)."
+      },
+      {
+        "type": "changes",
+        "level": 2,
+        "items": [
+          {
+            "label": "К обычному",
+            "text": "-45 мин",
+            "value": -45,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Записано",
+            "text": "6 ч 15 мин"
+          },
+          {
+            "label": "Обычно",
+            "text": "7 ч 00 мин"
+          },
+          {
+            "label": "Сопоставимых ночей",
+            "text": "21"
+          },
+          {
+            "label": "Окно",
+            "text": "с 2026-11-05 до 2026-12-05, без даты пробуждения"
+          },
+          {
+            "label": "Источник",
+            "text": "Apple Watch"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "sr",
+    "title": "Trajanje sna u odnosu na uobičajeno",
+    "value": {
+      "text": "6 h 15 min"
+    },
+    "status": "available",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Večeras idi na spavanje malo ranije.",
+        "tone": "warning",
+        "text": "Vreme sna je kraće nego obično (6 h 15 min naspram uobičajenih 7 h 00 min)."
+      },
+      {
+        "type": "changes",
+        "level": 2,
+        "items": [
+          {
+            "label": "U odnosu na uobičajeno",
+            "text": "-45 min",
+            "value": -45,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Zabeleženo",
+            "text": "6 h 15 min"
+          },
+          {
+            "label": "Uobičajeno",
+            "text": "7 h 00 min"
+          },
+          {
+            "label": "Uporedivih noći",
+            "text": "21"
+          },
+          {
+            "label": "Period",
+            "text": "od 2026-11-05 do 2026-12-05, bez datuma buđenja"
+          },
+          {
+            "label": "Izvor",
+            "text": "Apple Watch"
+          }
+        ]
+      }
+    ]
+  }
+}

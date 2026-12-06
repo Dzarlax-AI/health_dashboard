@@ -1,0 +1,404 @@
+{
+  "en": {
+    "key": "readiness",
+    "date": "2026-11-21",
+    "rule_version": "readiness_score:3",
+    "lang": "en",
+    "title": "Why this score: 65",
+    "value": {
+      "text": "65",
+      "band": "fair"
+    },
+    "status": "neutral_no_components",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Keep your usual pace today.",
+        "tone": "info",
+        "text": "Not enough data to rate yet, so the score is a neutral 65."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Base",
+            "text": "70"
+          },
+          {
+            "label": "limit: not all of today’s data has arrived",
+            "text": "70 → 65",
+            "tone": "warning"
+          },
+          {
+            "label": "Result",
+            "text": "65",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Not enough data to calculate the components, so the score stays at the neutral 70 (reduced by the limits below)."
+      },
+      {
+        "type": "notes",
+        "title": "Limits",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "limit: not all of today’s data has arrived (70 → 65)",
+            "tone": "warning"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "Vs yesterday: 46 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "Time asleep",
+            "text": "+20.3",
+            "value": 20.3,
+            "detail": "missing today",
+            "tone": "positive"
+          },
+          {
+            "label": "low sleep quality",
+            "text": "+10.0",
+            "value": 10,
+            "tone": "positive"
+          },
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "-6.4",
+            "value": -6.4,
+            "detail": "missing today",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "Vs your usual: 69 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "not all of today’s data has arrived",
+            "text": "-5.0",
+            "value": -5,
+            "tone": "negative"
+          },
+          {
+            "label": "Time asleep",
+            "text": "+2.4",
+            "value": 2.444,
+            "detail": "missing today",
+            "tone": "positive"
+          },
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "-1.4",
+            "value": -1.408,
+            "detail": "missing today",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Usual Heart-rate variability (HRV)",
+            "text": "48.0 (±4.0), n = 23"
+          },
+          {
+            "label": "Usual Resting heart rate",
+            "text": "not enough history, n = 7"
+          },
+          {
+            "label": "Usual Time asleep",
+            "text": "7.0 (±0.5), n = 4"
+          },
+          {
+            "label": "Confidence",
+            "text": "provisional"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "readiness",
+    "date": "2026-11-21",
+    "rule_version": "readiness_score:3",
+    "lang": "ru",
+    "title": "Почему такая оценка: 65",
+    "value": {
+      "text": "65",
+      "band": "fair"
+    },
+    "status": "neutral_no_components",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Держи привычный темп.",
+        "tone": "info",
+        "text": "Пока мало данных, чтобы оценить, поэтому оценка нейтральная: 65."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Базово",
+            "text": "70"
+          },
+          {
+            "label": "ограничение: не все данные за сегодня получены",
+            "text": "70 → 65",
+            "tone": "warning"
+          },
+          {
+            "label": "Итог",
+            "text": "65",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Данных пока мало, чтобы оценить показатели, поэтому оценка остаётся на нейтральных 70 (снижена ограничениями ниже)."
+      },
+      {
+        "type": "notes",
+        "title": "Ограничения",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "ограничение: не все данные за сегодня получены (70 → 65)",
+            "tone": "warning"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "Со вчера: 46 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "Время сна",
+            "text": "+20,3",
+            "value": 20.3,
+            "detail": "нет сегодня",
+            "tone": "positive"
+          },
+          {
+            "label": "сон низкого качества",
+            "text": "+10,0",
+            "value": 10,
+            "tone": "positive"
+          },
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "-6,4",
+            "value": -6.4,
+            "detail": "нет сегодня",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "К обычному: 69 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "не все данные за сегодня получены",
+            "text": "-5,0",
+            "value": -5,
+            "tone": "negative"
+          },
+          {
+            "label": "Время сна",
+            "text": "+2,4",
+            "value": 2.444,
+            "detail": "нет сегодня",
+            "tone": "positive"
+          },
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "-1,4",
+            "value": -1.408,
+            "detail": "нет сегодня",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Обычный уровень: Вариабельность пульса (ВСР)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Обычный уровень: Пульс покоя",
+            "text": "недостаточно истории, n = 7"
+          },
+          {
+            "label": "Обычный уровень: Время сна",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Уверенность",
+            "text": "предварительная"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "readiness",
+    "date": "2026-11-21",
+    "rule_version": "readiness_score:3",
+    "lang": "sr",
+    "title": "Zašto ovakva ocena: 65",
+    "value": {
+      "text": "65",
+      "band": "fair"
+    },
+    "status": "neutral_no_components",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Drži uobičajeni tempo.",
+        "tone": "info",
+        "text": "Još nema dovoljno podataka za ocenu, pa je ocena neutralna: 65."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Osnova",
+            "text": "70"
+          },
+          {
+            "label": "ograničenje: nisu stigli svi današnji podaci",
+            "text": "70 → 65",
+            "tone": "warning"
+          },
+          {
+            "label": "Rezultat",
+            "text": "65",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Još nema dovoljno podataka za ocenu pokazatelja, pa ocena ostaje na neutralnih 70 (smanjeno ograničenjima ispod)."
+      },
+      {
+        "type": "notes",
+        "title": "Ograničenja",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "ograničenje: nisu stigli svi današnji podaci (70 → 65)",
+            "tone": "warning"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "U odnosu na juče: 46 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "Vreme sna",
+            "text": "+20,3",
+            "value": 20.3,
+            "detail": "nema danas",
+            "tone": "positive"
+          },
+          {
+            "label": "san lošeg kvaliteta",
+            "text": "+10,0",
+            "value": 10,
+            "tone": "positive"
+          },
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "-6,4",
+            "value": -6.4,
+            "detail": "nema danas",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "U odnosu na uobičajeno: 69 → 65",
+        "level": 2,
+        "items": [
+          {
+            "label": "nisu stigli svi današnji podaci",
+            "text": "-5,0",
+            "value": -5,
+            "tone": "negative"
+          },
+          {
+            "label": "Vreme sna",
+            "text": "+2,4",
+            "value": 2.444,
+            "detail": "nema danas",
+            "tone": "positive"
+          },
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "-1,4",
+            "value": -1.408,
+            "detail": "nema danas",
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Uobičajeni nivo: Varijabilnost pulsa (HRV)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Uobičajeni nivo: Puls u miru",
+            "text": "nedovoljno istorije, n = 7"
+          },
+          {
+            "label": "Uobičajeni nivo: Vreme sna",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "preliminarna"
+          }
+        ]
+      }
+    ]
+  }
+}

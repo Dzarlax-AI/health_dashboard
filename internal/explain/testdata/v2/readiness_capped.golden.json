@@ -1,0 +1,488 @@
+{
+  "en": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "en",
+    "title": "Why this score: 45",
+    "value": {
+      "text": "45",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Take it easy today: no hard workouts.",
+        "tone": "warning",
+        "text": "Your body is asking for a lighter day. Held down by: low sleep quality. Some data has not arrived yet."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Base",
+            "text": "70"
+          },
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+6.4",
+            "tone": "positive"
+          },
+          {
+            "label": "Time asleep",
+            "text": "-20.3",
+            "tone": "negative"
+          },
+          {
+            "label": "limit: low sleep quality",
+            "text": "56 → 46",
+            "tone": "warning"
+          },
+          {
+            "label": "limit: signs of possible illness",
+            "text": "46 → 45",
+            "tone": "warning"
+          },
+          {
+            "label": "Result",
+            "text": "45",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Components",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+6.4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Resting heart rate",
+            "text": "not enough history",
+            "tone": "neutral"
+          },
+          {
+            "label": "Time asleep",
+            "text": "-20.3",
+            "value": -20.3,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Limits",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "limit: low sleep quality (56 → 46)",
+            "tone": "warning"
+          },
+          {
+            "text": "limit: signs of possible illness (46 → 45)",
+            "tone": "warning"
+          },
+          {
+            "text": "Yesterday’s score is not available for comparison.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "Vs your usual: 70 → 45",
+        "level": 2,
+        "items": [
+          {
+            "label": "Time asleep",
+            "text": "-18.6",
+            "value": -18.6,
+            "tone": "negative"
+          },
+          {
+            "label": "low sleep quality",
+            "text": "-9.5",
+            "value": -9.5,
+            "tone": "negative"
+          },
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+5.2",
+            "value": 5.2,
+            "tone": "positive"
+          },
+          {
+            "label": "rounding and other",
+            "text": "-0.6",
+            "value": -0.6,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Usual Heart-rate variability (HRV)",
+            "text": "48.0 (±4.0), n = 23"
+          },
+          {
+            "label": "Usual Resting heart rate",
+            "text": "not enough history, n = 6"
+          },
+          {
+            "label": "Usual Time asleep",
+            "text": "7.0 (±0.5), n = 4"
+          },
+          {
+            "label": "Distance from usual: Heart-rate variability (HRV)",
+            "text": "z = +0.8"
+          },
+          {
+            "label": "Distance from usual: Time asleep",
+            "text": "z = -2.9"
+          },
+          {
+            "label": "Confidence",
+            "text": "low"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "ru",
+    "title": "Почему такая оценка: 45",
+    "value": {
+      "text": "45",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Сегодня полегче: без тяжёлых тренировок.",
+        "tone": "warning",
+        "text": "Организм просит более лёгкого дня. Сдерживает: сон низкого качества. Часть данных ещё не пришла."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Базово",
+            "text": "70"
+          },
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+6,4",
+            "tone": "positive"
+          },
+          {
+            "label": "Время сна",
+            "text": "-20,3",
+            "tone": "negative"
+          },
+          {
+            "label": "ограничение: сон низкого качества",
+            "text": "56 → 46",
+            "tone": "warning"
+          },
+          {
+            "label": "ограничение: признаки возможной болезни",
+            "text": "46 → 45",
+            "tone": "warning"
+          },
+          {
+            "label": "Итог",
+            "text": "45",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Компоненты",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Пульс покоя",
+            "text": "недостаточно истории",
+            "tone": "neutral"
+          },
+          {
+            "label": "Время сна",
+            "text": "-20,3",
+            "value": -20.3,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Ограничения",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "ограничение: сон низкого качества (56 → 46)",
+            "tone": "warning"
+          },
+          {
+            "text": "ограничение: признаки возможной болезни (46 → 45)",
+            "tone": "warning"
+          },
+          {
+            "text": "Оценки за вчера нет, сравнить не с чем.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "К обычному: 70 → 45",
+        "level": 2,
+        "items": [
+          {
+            "label": "Время сна",
+            "text": "-18,6",
+            "value": -18.6,
+            "tone": "negative"
+          },
+          {
+            "label": "сон низкого качества",
+            "text": "-9,5",
+            "value": -9.5,
+            "tone": "negative"
+          },
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+5,2",
+            "value": 5.2,
+            "tone": "positive"
+          },
+          {
+            "label": "округление и прочее",
+            "text": "-0,6",
+            "value": -0.6,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Обычный уровень: Вариабельность пульса (ВСР)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Обычный уровень: Пульс покоя",
+            "text": "недостаточно истории, n = 6"
+          },
+          {
+            "label": "Обычный уровень: Время сна",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Отклонение от обычного: Вариабельность пульса (ВСР)",
+            "text": "z = +0,8"
+          },
+          {
+            "label": "Отклонение от обычного: Время сна",
+            "text": "z = -2,9"
+          },
+          {
+            "label": "Уверенность",
+            "text": "низкая"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "sr",
+    "title": "Zašto ovakva ocena: 45",
+    "value": {
+      "text": "45",
+      "band": "low"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Danas lakše: bez teških treninga.",
+        "tone": "warning",
+        "text": "Telo traži lakši dan. Smanjuje: san lošeg kvaliteta. Deo podataka još nije stigao."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Osnova",
+            "text": "70"
+          },
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+6,4",
+            "tone": "positive"
+          },
+          {
+            "label": "Vreme sna",
+            "text": "-20,3",
+            "tone": "negative"
+          },
+          {
+            "label": "ograničenje: san lošeg kvaliteta",
+            "text": "56 → 46",
+            "tone": "warning"
+          },
+          {
+            "label": "ograničenje: znaci moguće bolesti",
+            "text": "46 → 45",
+            "tone": "warning"
+          },
+          {
+            "label": "Rezultat",
+            "text": "45",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Komponente",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Puls u miru",
+            "text": "nedovoljno istorije",
+            "tone": "neutral"
+          },
+          {
+            "label": "Vreme sna",
+            "text": "-20,3",
+            "value": -20.3,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Ograničenja",
+        "level": 2,
+        "tone": "warning",
+        "items": [
+          {
+            "text": "ograničenje: san lošeg kvaliteta (56 → 46)",
+            "tone": "warning"
+          },
+          {
+            "text": "ograničenje: znaci moguće bolesti (46 → 45)",
+            "tone": "warning"
+          },
+          {
+            "text": "Nema ocene za juče, nema sa čim da se poredi.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "changes",
+        "title": "U odnosu na uobičajeno: 70 → 45",
+        "level": 2,
+        "items": [
+          {
+            "label": "Vreme sna",
+            "text": "-18,6",
+            "value": -18.6,
+            "tone": "negative"
+          },
+          {
+            "label": "san lošeg kvaliteta",
+            "text": "-9,5",
+            "value": -9.5,
+            "tone": "negative"
+          },
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+5,2",
+            "value": 5.2,
+            "tone": "positive"
+          },
+          {
+            "label": "zaokruživanje i ostalo",
+            "text": "-0,6",
+            "value": -0.6,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Uobičajeni nivo: Varijabilnost pulsa (HRV)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Uobičajeni nivo: Puls u miru",
+            "text": "nedovoljno istorije, n = 6"
+          },
+          {
+            "label": "Uobičajeni nivo: Vreme sna",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Varijabilnost pulsa (HRV)",
+            "text": "z = +0,8"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Vreme sna",
+            "text": "z = -2,9"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "niska"
+          }
+        ]
+      }
+    ]
+  }
+}

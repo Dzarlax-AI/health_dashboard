@@ -36,7 +36,12 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	t := NewTexts(cat, lang)
 	whole := func(v int) string { return t.Int(v) }
 	pts := func(v float64) string { return t.Num(v, 1, true) }
-	compLabel := func(k string) string { return t.Lookup("readiness.comp", k, "readiness.comp_generic") }
+	compLabel := func(k string) string {
+		if name := t.presentationName(readinessCatalogIDs[k]); name != "" {
+			return name
+		}
+		return t.Lookup("readiness.comp", k, "readiness.comp_generic")
+	}
 	capLabel := func(r string) string { return t.Lookup("readiness.cap", r, "readiness.cap_generic") }
 
 	view := ExplanationView{
@@ -73,7 +78,11 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		}
 	}
 
-	// 1. equation: base + component points, caps, result.
+	// 0. level 1 summary, always first.
+	partial := len(missing) > 0
+	view.Blocks = append(view.Blocks, readinessSummary(t, e, lowering, partial))
+
+	// 1. equation (level 3): base + component points, caps, result.
 	terms := []ExplanationTerm{{Label: t.Get("readiness.base"), Text: t.Num(e.Steps.Intercept, 0, false)}}
 	for _, k := range keys {
 		if c, ok := byKey[k]; ok {
@@ -88,7 +97,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		})
 	}
 	terms = append(terms, ExplanationTerm{Label: t.Get("readiness.result"), Text: whole(e.Displayed), Result: true})
-	view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockEquation, Terms: terms})
+	view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockEquation, Level: LevelDetails, Terms: terms})
 
 	// 2. neutral text, or contributions.
 	if e.Status == health.ExplanationStatusNeutral {
@@ -96,7 +105,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		if len(lowering) > 0 {
 			caps = t.Get("readiness.neutral_caps")
 		}
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Text: t.Fill("readiness.neutral", map[string]string{
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Text: t.Fill("readiness.neutral", map[string]string{
 			"n": t.Num(e.Steps.Intercept, 0, false), "caps": caps,
 		})})
 	} else {
@@ -105,7 +114,6 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 			if c, ok := byKey[k]; ok {
 				items = append(items, ExplanationItem{
 					Label: compLabel(k), Text: pts(c.Points), Value: ptr(c.Points), Tone: toneOf(c.Points),
-					Detail: t.Fill("readiness.z_detail", map[string]string{"z": t.Num(c.Z, 1, true)}),
 				})
 			} else if reason, ok := missing[k]; ok {
 				items = append(items, ExplanationItem{
@@ -115,7 +123,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		}
 		if len(items) > 0 {
 			view.Blocks = append(view.Blocks, ExplanationBlock{
-				Type: BlockContributions, Title: t.Get("readiness.components"), Scale: readinessBarScale, Items: items,
+				Type: BlockContributions, Level: LevelFactors, Title: t.Get("readiness.components"), Scale: readinessBarScale, Items: items,
 			})
 		}
 	}
@@ -134,7 +142,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		}
 	}
 	if len(notes) > 0 {
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Title: t.Get("readiness.caps"), Tone: ToneWarning, Items: notes})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Title: t.Get("readiness.caps"), Tone: ToneWarning, Items: notes})
 	}
 
 	// 4. changes against yesterday and against the baseline.
@@ -145,7 +153,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		title := t.Fill(titleKey, map[string]string{"a": whole(cmp.Displayed), "b": whole(e.Displayed)})
 		rows := selectMovers(movers)
 		if len(rows) == 0 {
-			view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Title: title, Text: t.Get("readiness.no_change")})
+			view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Title: title, Text: t.Get("readiness.no_change")})
 			return
 		}
 		items := make([]ExplanationItem, 0, len(rows))
@@ -166,12 +174,12 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 			}
 			items = append(items, item)
 		}
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Title: title, Items: items})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Level: LevelFactors, Title: title, Items: items})
 	}
 	moverBlock("readiness.changes_yesterday", e.PreviousDay, e.MoversVsPreviousDay)
 	moverBlock("readiness.changes_baseline", e.Baseline, e.MoversVsBaseline)
 
-	// 5. facts: baselines and confidence.
+	// 5. facts (level 3): baselines, distance from usual and confidence.
 	var facts []ExplanationItem
 	for _, b := range e.Baselines {
 		vals := map[string]string{"n": whole(b.N)}
@@ -190,11 +198,21 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 			Label: t.Fill("readiness.baseline_label", map[string]string{"c": compLabel(b.Key)}), Text: text,
 		})
 	}
+	if e.Status != health.ExplanationStatusNeutral {
+		for _, k := range keys {
+			if c, ok := byKey[k]; ok {
+				facts = append(facts, ExplanationItem{
+					Label: t.Fill("readiness.z_label", map[string]string{"c": compLabel(k)}),
+					Text:  t.Fill("readiness.z_detail", map[string]string{"z": t.Num(c.Z, 1, true)}),
+				})
+			}
+		}
+	}
 	if e.Confidence != "" {
 		facts = append(facts, ExplanationItem{Label: t.Get("readiness.confidence"), Text: t.Lookup("readiness.confidence", e.Confidence, "readiness.confidence_low")})
 	}
 	if len(facts) > 0 {
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Items: facts})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
 	return view
 }

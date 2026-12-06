@@ -1,0 +1,122 @@
+{
+  "en": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "en",
+    "title": "Sleep duration compared with your usual",
+    "value": {
+      "text": "7 h 12 min"
+    },
+    "status": "insufficient_history",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "info",
+        "text": "You slept 7 h 12 min. There are too few nights to compare with your usual yet."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Recorded",
+            "text": "7 h 12 min"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "At least 7 comparable nights are needed.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "ru",
+    "title": "Длительность сна в сравнении с обычной",
+    "value": {
+      "text": "7 ч 12 мин"
+    },
+    "status": "insufficient_history",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "info",
+        "text": "Сон длился 7 ч 12 мин. Ночей пока мало, чтобы сравнить с обычным."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Записано",
+            "text": "7 ч 12 мин"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Нужно не менее 7 сопоставимых ночей.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "sr",
+    "title": "Trajanje sna u odnosu na uobičajeno",
+    "value": {
+      "text": "7 h 12 min"
+    },
+    "status": "insufficient_history",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "info",
+        "text": "San je trajao 7 h 12 min. Noći je još malo za poređenje sa uobičajenim."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Zabeleženo",
+            "text": "7 h 12 min"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Potrebno je najmanje 7 uporedivih noći.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  }
+}

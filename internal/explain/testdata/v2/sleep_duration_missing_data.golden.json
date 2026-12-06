@@ -1,0 +1,89 @@
+{
+  "en": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "en",
+    "title": "Sleep duration compared with your usual",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_night",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "No data for this yet. Wear your watch and check again later."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "No night is recorded for this date.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "ru",
+    "title": "Длительность сна в сравнении с обычной",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_night",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Данных пока нет. Надень часы и загляни позже."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "За эту дату нет подтверждённой записи ночи.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_duration",
+    "date": "2026-12-05",
+    "rule_version": "sleep_duration_reference_v1",
+    "lang": "sr",
+    "title": "Trajanje sna u odnosu na uobičajeno",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_night",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Podataka još nema. Stavi sat i proveri kasnije."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Nema potvrđenog zapisa za ovaj datum.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  }
+}

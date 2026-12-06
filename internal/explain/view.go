@@ -2,11 +2,12 @@
 // client-agnostic explanation view-model.
 //
 // Contract rules (also published in the OpenAPI description):
-//   - A response is a list of blocks. v1 defines exactly six block types:
-//     equation, contributions, changes, facts, notes, text.
+//   - A response is a list of blocks. v1 defines six block types: equation,
+//     contributions, changes, facts, notes, text. v2 adds "summary", which is
+//     always the first block, and the optional "level" of a block.
 //   - Clients MUST skip block types they do not know and MUST ignore unknown
 //     fields. New block types are added in later contract versions; presenters
-//     therefore put v1 blocks first.
+//     therefore keep the v1 blocks in their v1 order after the summary.
 //   - Every number a client shows arrives as a pre-formatted string in a
 //     "text" field. The numeric "value" of an item exists only to size a bar.
 //     Clients never calculate, round or localize numbers.
@@ -23,6 +24,18 @@ const (
 	BlockFacts         = "facts"
 	BlockNotes         = "notes"
 	BlockText          = "text"
+	// BlockSummary (contract v2) is one plain sentence about what the number
+	// means for the person plus an action. It always comes first.
+	BlockSummary = "summary"
+)
+
+// Disclosure levels (contract v2). Level 1 is the summary, level 2 the
+// factors with reader-facing names, level 3 the technical detail that new
+// clients keep collapsed.
+const (
+	LevelSummary = 1
+	LevelFactors = 2
+	LevelDetails = 3
 )
 
 // Tones. Meaning only; clients choose colours.
@@ -65,9 +78,14 @@ type ExplanationValue struct {
 // ExplanationBlock is one block. Only the fields of its Type are set. The
 // type is an open string on purpose: clients skip types they do not know.
 type ExplanationBlock struct {
-	// Type is one of equation, contributions, changes, facts, notes, text. Skip unknown types.
+	// Type is one of summary, equation, contributions, changes, facts, notes, text. Skip unknown types.
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
+	// Level is the disclosure level: 1 summary, 2 factors, 3 technical
+	// details. Absent on v1 responses; clients treat absent as 2.
+	Level int `json:"level,omitempty" jsonschema:"enum=1,enum=2,enum=3"`
+	// Action (summary blocks) is the short suggestion that goes with Text.
+	Action string `json:"action,omitempty"`
 	// Tone applies to a whole notes block; items may carry their own.
 	Tone string `json:"tone,omitempty" jsonschema:"enum=positive,enum=negative,enum=neutral,enum=warning,enum=info"`
 	// Scale (contributions) is the absolute item value that fills half of a
@@ -77,7 +95,7 @@ type ExplanationBlock struct {
 	Terms []ExplanationTerm `json:"terms,omitempty"`
 	// Items is used by contributions, changes, facts and notes blocks.
 	Items []ExplanationItem `json:"items,omitempty"`
-	// Text is used by text blocks.
+	// Text is used by text and summary blocks.
 	Text string `json:"text,omitempty"`
 }
 
@@ -100,7 +118,8 @@ type ExplanationItem struct {
 }
 
 // ContractNote is published as the OpenAPI description of the operation.
-const ContractNote = "Returns a list of display blocks. v1 block types: equation, contributions, changes, facts, notes, text. " +
-	"Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions. " +
+const ContractNote = "Returns a list of display blocks. Block types: summary (v2, always first: text plus an optional action and a tone), equation, contributions, changes, facts, notes, text. " +
+	"Each block may carry level 1, 2 or 3: 1 is the plain-language summary, 2 the factors with reader-facing names, 3 the technical detail that clients keep collapsed; an absent level means 2. " +
+	"Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions, and the blocks that existed before summary keep their order after it. " +
 	"Every number is a pre-formatted string in text; a numeric value exists only to size a bar. Clients never calculate or format numbers. " +
 	"tone is one of positive, negative, neutral, warning, info and carries meaning only. All wording is localized by the server."
