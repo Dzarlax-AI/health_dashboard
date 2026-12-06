@@ -61,6 +61,15 @@ export interface MetricCatalogItem {
   count: number;
   min: string;
   max: string;
+  /** Reader-facing fields from the server presentation catalog; all optional. */
+  short_name?: string;
+  plain?: string;
+  good_when?: string;
+  good_direction?: "lower_better" | "higher_better" | "target_band" | "neutral";
+  unit_label?: string;
+  axis_min?: number;
+  axis_max?: number;
+  variant_label?: string;
 }
 
 export interface LatestMetricValue {

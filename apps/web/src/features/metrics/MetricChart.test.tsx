@@ -46,6 +46,7 @@ describe("MetricChart sleep_total rendering", () => {
           { date: "2026-11-22", qty: 8.2 },
         ]}
         sleepRows={sleepRows}
+        phaseNames={{ sleep_deep: "Deep", sleep_core: "Core", sleep_rem: "REM" }}
       />,
     );
 
@@ -55,6 +56,8 @@ describe("MetricChart sleep_total rendering", () => {
     expect(screen.getByText("Deep")).toBeInTheDocument();
     expect(screen.getByText("Core")).toBeInTheDocument();
     expect(screen.getByText("REM")).toBeInTheDocument();
+    // Stages without a catalog name show the machine id, not a local string
+    expect(screen.getByText("sleep_awake")).toBeInTheDocument();
 
     // Dedicated sleep_total Line series renders dots for BOTH nights (7.4h total-only & 8.2h mismatched)
     const dots = Array.from(container.querySelectorAll(".recharts-line-dot"));

@@ -27,6 +27,7 @@ import { resolveFixture } from "../dashboard/fixtures";
 import { sleepFixtureResources } from "./fixtures";
 import { loadSleepResources, type SleepResources } from "./loader";
 import { dateLabel } from "./dateLabel";
+import { sleepStageName, useMetricCatalogIndex } from "../metrics/names";
 import { SleepComparisonCard } from "./SleepComparisonCard";
 import { buildSleepDays, sleepComposition, sleepInsight, type SleepDay } from "./model";
 
@@ -38,6 +39,14 @@ type SleepState =
 
 const asleepPhaseKeys = ["deep", "rem", "core", "unspecified"] as const;
 const phaseKeys = [...asleepPhaseKeys, "awake"] as const;
+
+const PHASE_CATALOG_ID = {
+  deep: "sleep_deep",
+  rem: "sleep_rem",
+  core: "sleep_core",
+  unspecified: "sleep_unspecified",
+  awake: "sleep_awake",
+} as const;
 
 function hours(value: number, locale: Locale): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${translate(locale, "sleepHoursShort")}`;
@@ -119,6 +128,10 @@ function ScoreRing({ score, duration, locale }: { score?: number; duration?: num
 }
 
 export function SleepReady({ resources, locale }: { resources: SleepResources; locale: Locale }) {
+  const { index: catalog, loaded: catalogLoaded } = useMetricCatalogIndex(locale);
+  // Empty until the catalog fetch finishes so machine ids never flash.
+  const phaseName = (key: keyof typeof PHASE_CATALOG_ID) =>
+    catalogLoaded ? sleepStageName(catalog, PHASE_CATALOG_ID[key], locale) : "";
   const days = useMemo(() => buildSleepDays(resources), [resources]);
   const [range, setRange] = useState<7 | 30 | 90 | "all">(30);
   const [selectedDate, setSelectedDate] = useState(resources.briefing.date || days[0]?.date || "");
@@ -386,7 +399,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
                   <div key={key}>
                     <span className="sleep-phase-breakdown__label">
                       <i className={`sleep-phase-dot sleep-phase-dot--${key}`} />
-                      {translate(locale, `sleepPhase_${key}`)}
+                      {phaseName(key)}
                     </span>
                     <span className="sleep-phase-breakdown__percentage">
                       {selectedComposition ? percentage(selectedComposition[key], selectedComposition.asleep, locale) : "0%"}
@@ -398,7 +411,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
               <div className="sleep-awake-summary">
                 <span className="sleep-phase-breakdown__label">
                   <i className="sleep-phase-dot sleep-phase-dot--awake" />
-                  {translate(locale, "sleepPhase_awake")}
+                  {phaseName("awake")}
                 </span>
                 <strong>{hours(selectedComposition?.awake ?? 0, locale)}</strong>
               </div>
@@ -434,7 +447,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
           </div>
         </div>
         <div className="sleep-phase-legend">
-          {phaseKeys.map((key) => <span key={key}><i className={`sleep-phase-dot sleep-phase-dot--${key}`} />{translate(locale, `sleepPhase_${key}`)}</span>)}
+          {phaseKeys.map((key) => <span key={key}><i className={`sleep-phase-dot sleep-phase-dot--${key}`} />{phaseName(key)}</span>)}
         </div>
         <div className="sleep-history-chart">
           <div className="sleep-history__axis" aria-hidden="true">
