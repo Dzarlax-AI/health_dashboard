@@ -135,7 +135,7 @@ describe("SettingsPage", () => {
         tz: "Europe/Belgrade",
       },
     });
-    vi.spyOn(clientApi, "getNotificationPreferences").mockResolvedValue({
+    const getPrefsSpy = vi.spyOn(clientApi, "getNotificationPreferences").mockResolvedValue({
       morning_weekday_hour: 8,
       morning_weekend_hour: 9,
       evening_weekday_hour: 20,
@@ -186,16 +186,20 @@ describe("SettingsPage", () => {
     expect(screen.queryByLabelText(/Telegram/i)).not.toBeInTheDocument();
     fireEvent.click(eveningPush);
 
+    expect(getPrefsSpy).toHaveBeenCalledWith("en", expect.anything());
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
 
     await waitFor(() => {
-      expect(putSpy).toHaveBeenCalledWith({
-        push_morning_report: true,
-        push_evening_report: false,
-        push_checkins: true,
-        push_daytime_updates: true,
-        push_digests_nudges: true,
-      });
+      expect(putSpy).toHaveBeenCalledWith(
+        {
+          push_morning_report: true,
+          push_evening_report: false,
+          push_checkins: true,
+          push_daytime_updates: true,
+          push_digests_nudges: true,
+        },
+        "en",
+      );
     });
     expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();
   });
@@ -298,7 +302,7 @@ describe("SettingsPage", () => {
       fireEvent.click(toggle);
 
       await waitFor(() => {
-        expect(putSpy).toHaveBeenCalledWith({ daytime_rules: { verdict_change: false } });
+        expect(putSpy).toHaveBeenCalledWith({ daytime_rules: { verdict_change: false } }, "en");
       });
       await waitFor(() => {
         expect(screen.getByLabelText("Change of today's advice")).not.toBeChecked();

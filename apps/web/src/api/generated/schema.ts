@@ -5485,7 +5485,10 @@ export interface operations {
     };
     getNotificationPreferences: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                lang?: "en" | "ru" | "sr";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5525,7 +5528,10 @@ export interface operations {
     };
     putNotificationPreferences: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                lang?: "en" | "ru" | "sr";
+            };
             header?: never;
             path?: never;
             cookie?: never;

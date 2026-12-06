@@ -219,7 +219,7 @@ export function SettingsPage() {
 
         // Hydrate secondary panels independently
         void refreshEnergySummary();
-        void getNotificationPreferences(controller.signal)
+        void getNotificationPreferences(locale, controller.signal)
           .then((prefs) => {
             if (controller.signal.aborted) return;
             setNotifPrefs(prefs);
@@ -354,9 +354,10 @@ export function SettingsPage() {
     setSavingRuleId(id);
     setPrefsNotice(null);
     try {
-      const updated = await putNotificationPreferences({
-        daytime_rules: { [id]: enabled },
-      });
+      const updated = await putNotificationPreferences(
+        { daytime_rules: { [id]: enabled } },
+        locale,
+      );
       setNotifPrefs(updated);
     } catch (error: unknown) {
       setPrefsNotice({
@@ -377,13 +378,16 @@ export function SettingsPage() {
     setSavingPrefs(true);
     setPrefsNotice(null);
     try {
-      const updated = await putNotificationPreferences({
-        push_morning_report: pushMorning,
-        push_evening_report: pushEvening,
-        push_checkins: pushCheckins,
-        push_daytime_updates: pushDaytime,
-        push_digests_nudges: pushDigests,
-      });
+      const updated = await putNotificationPreferences(
+        {
+          push_morning_report: pushMorning,
+          push_evening_report: pushEvening,
+          push_checkins: pushCheckins,
+          push_daytime_updates: pushDaytime,
+          push_digests_nudges: pushDigests,
+        },
+        locale,
+      );
       setNotifPrefs(updated);
       setPushMorning(updated.push_morning_report);
       setPushEvening(updated.push_evening_report);
