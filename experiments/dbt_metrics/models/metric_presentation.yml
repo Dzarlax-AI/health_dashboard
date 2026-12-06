@@ -1,0 +1,581 @@
+# Reader-facing names and plain-language explanations for metrics and derived
+# concepts. Go embeds this file directly (experiments/dbt_metrics/presentation.go)
+# and dbt reads it from model meta at compile time. Rules and lint:
+# presentation_test.go (run by `make contract-check`), copy rules in
+# internal/copylint.
+#
+# Copy rules: meaning first, number second. Informal address (ты / ti). One
+# term per concept: "вариабельность пульса (ВСР)" at first use, then "ВСР";
+# "пульс покоя"; "сон без фазы" for sleep with no phase (matches iOS
+# "Unspecified sleep"). state_words agree in grammatical gender with `name`.
+#
+# Placeholders in templates: {name} {state} {value} {usual}; the same set in
+# every language. audience `user` entries carry the full level-1 field set;
+# `details_only` entries carry names and a gloss only.
+#
+# dbt note: the model below has no SQL file yet. The consuming models arrive
+# with the insights work, which is why this entry only carries meta.
+version: 2
+models:
+  - name: semantic_metric_presentation_v1
+    description: Reader-facing metric names and explanations in en, ru and sr.
+    config:
+      meta:
+        health_presentation:
+          schema_version: 1
+
+          phrases:
+            insufficient:
+              en: "Not enough data in the last few days to compare yet."
+              ru: "За последние дни мало данных — пока не сравниваем."
+              sr: "Poslednjih dana ima malo podataka — još ne poredimo."
+            all_usual:
+              en: "Everything is about as usual."
+              ru: "Всё примерно как обычно."
+              sr: "Sve je otprilike kao obično."
+            neutral:
+              en: "Not enough data to rate yet, so the score sits at a neutral 50."
+              ru: "Пока мало данных, чтобы оценить — оценка стоит на нейтральных 50."
+              sr: "Još nema dovoljno podataka za ocenu, pa je ocena na neutralnih 50."
+            no_data:
+              en: "No data for this yet. Wear your watch and check again later."
+              ru: "Данных пока нет. Надень часы и загляни позже."
+              sr: "Podataka još nema. Stavi sat i proveri kasnije."
+            updating:
+              en: "Updating with the latest data."
+              ru: "Обновляем по свежим данным."
+              sr: "Osvežavamo najnovijim podacima."
+
+          actions:
+            keep_intensity:
+              en: "Keep your usual pace today."
+              ru: "Держи привычный темп."
+              sr: "Drži uobičajeni tempo."
+            walk_15:
+              en: "Take a 15-minute walk."
+              ru: "Прогуляйся 15 минут."
+              sr: "Prošetaj 15 minuta."
+            earlier_bedtime:
+              en: "Go to bed a bit earlier tonight."
+              ru: "Сегодня ляг спать пораньше."
+              sr: "Večeras idi na spavanje malo ranije."
+            rest_day:
+              en: "Take it easy today: no hard workouts."
+              ru: "Сегодня полегче: без тяжёлых тренировок."
+              sr: "Danas lakše: bez teških treninga."
+            none:
+              en: "Nothing to change."
+              ru: "Ничего менять не нужно."
+              sr: "Ništa ne treba menjati."
+
+          entries:
+            # ---- metrics with insight candidates (full field set) ----
+            resting_heart_rate:
+              kind: metric
+              audience: user
+              good_direction: lower_better
+              name: {en: "Resting heart rate", ru: "Пульс покоя", sr: "Puls u miru"}
+              short_name: {en: "Resting HR", ru: "Пульс покоя", sr: "Puls u miru"}
+              plain:
+                en: "How fast your heart beats when you are at rest."
+                ru: "Как часто бьётся сердце, когда ты в покое."
+                sr: "Koliko brzo ti kuca srce kada si u miru."
+              good_when:
+                en: "Lower than usual is usually a good sign."
+                ru: "Ниже обычного — обычно хороший знак."
+                sr: "Niže od uobičajenog je obično dobar znak."
+              unit_label: {en: "bpm", ru: "уд/мин", sr: "ud/min"}
+              format: {decimals: 0}
+              significance: {robust_z: 1.5, min_samples: 14, min_persist_days: 2, max_daily_jump_pct: 15}
+              state_words:
+                higher: {en: "higher than usual", ru: "выше обычного", sr: "viši nego obično"}
+                lower: {en: "lower than usual", ru: "ниже обычного", sr: "niži nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "Your body may be tired or fighting something off. Keep today light."
+                  ru: "Возможно, организм устал или начинает болеть. Сегодня лучше без перегрузок."
+                  sr: "Telo je možda umorno ili se bori protiv bolesti. Danas bolje bez preopterećenja."
+                lower:
+                  en: "Good sign: your body is recovering well."
+                  ru: "Хороший знак: организм хорошо восстанавливается."
+                  sr: "Dobar znak: telo se dobro oporavlja."
+                usual:
+                  en: "Nothing unusual here."
+                  ru: "Ничего необычного."
+                  sr: "Ništa neobično."
+              templates:
+                finding:
+                  en: "{name} is {state} ({value} vs usual {usual})."
+                  ru: "{name} {state} ({value} против обычных {usual})."
+                  sr: "{name} je {state} ({value} naspram uobičajenih {usual})."
+              actions: [rest_day, keep_intensity, none]
+              cooldown_days: 3
+              color_token: heart
+
+            heart_rate_variability:
+              kind: metric
+              audience: user
+              good_direction: higher_better
+              name: {en: "Heart-rate variability (HRV)", ru: "Вариабельность пульса (ВСР)", sr: "Varijabilnost pulsa (HRV)"}
+              short_name: {en: "HRV", ru: "ВСР", sr: "HRV"}
+              plain:
+                en: "How much the time between heartbeats varies. Higher than usual often means you have recovered well."
+                ru: "Насколько различаются промежутки между ударами сердца. Выше обычного — чаще всего организм хорошо восстановился."
+                sr: "Koliko se razlikuju razmaci između otkucaja srca. Više od uobičajenog obično znači da se telo dobro oporavilo."
+              good_when:
+                en: "Higher than usual is usually better."
+                ru: "Выше обычного — обычно лучше."
+                sr: "Više od uobičajenog je obično bolje."
+              unit_label: {en: "ms", ru: "мс", sr: "ms"}
+              format: {decimals: 0}
+              significance: {robust_z: 1.5, min_samples: 14, min_persist_days: 2, max_daily_jump_pct: 50}
+              state_words:
+                higher: {en: "higher than usual", ru: "выше обычной", sr: "viša nego obično"}
+                lower: {en: "lower than usual", ru: "ниже обычной", sr: "niža nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "Your body is recovering well. Fine to keep your plan."
+                  ru: "Организм хорошо восстанавливается. Можно держаться плана."
+                  sr: "Telo se dobro oporavlja. Slobodno se drži plana."
+                lower:
+                  en: "Your body is still recovering. Keep today light."
+                  ru: "Организм ещё восстанавливается. Сегодня лучше полегче."
+                  sr: "Telo se još oporavlja. Danas bolje lakše."
+                usual:
+                  en: "Nothing unusual here."
+                  ru: "Ничего необычного."
+                  sr: "Ništa neobično."
+              templates:
+                finding:
+                  en: "{name} is {state} ({value} vs usual {usual})."
+                  ru: "{name} {state} ({value} против обычных {usual})."
+                  sr: "{name} je {state} ({value} naspram uobičajenih {usual})."
+              actions: [rest_day, keep_intensity, none]
+              cooldown_days: 3
+              color_token: heart
+
+            step_count:
+              kind: metric
+              audience: user
+              good_direction: higher_better
+              name: {en: "Steps", ru: "Шаги", sr: "Koraci"}
+              short_name: {en: "Steps", ru: "Шаги", sr: "Koraci"}
+              plain:
+                en: "How many steps you took during the day."
+                ru: "Сколько шагов набралось за день."
+                sr: "Koliko koraka se nakupilo tokom dana."
+              good_when:
+                en: "Close to your usual or higher is fine."
+                ru: "Как обычно или больше — это хорошо."
+                sr: "Kao obično ili više je u redu."
+              unit_label: {en: "steps", ru: "шагов", sr: "koraka"}
+              format: {decimals: 0, thousands: true}
+              significance: {robust_z: 1.5, min_samples: 14, min_persist_days: 1, max_daily_jump_pct: 300}
+              state_words:
+                higher: {en: "more than usual", ru: "больше обычного", sr: "više nego obično"}
+                lower: {en: "fewer than usual", ru: "меньше обычного", sr: "manje nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "You moved more than usual. Good, just rest if you feel tired."
+                  ru: "Движения было больше обычного. Хорошо, только отдохни, если чувствуешь усталость."
+                  sr: "Kretanja je bilo više nego obično. Dobro, samo se odmori ako osećaš umor."
+                lower:
+                  en: "You moved less than usual. A short walk would help."
+                  ru: "Движения было меньше обычного. Поможет короткая прогулка."
+                  sr: "Kretanja je bilo manje nego obično. Pomoći će kratka šetnja."
+                usual:
+                  en: "Your activity is steady."
+                  ru: "Активность ровная."
+                  sr: "Aktivnost je ujednačena."
+              templates:
+                finding:
+                  en: "{name}: {state} ({value} vs usual {usual})."
+                  ru: "{name}: {state} ({value} против обычных {usual})."
+                  sr: "{name}: {state} ({value} naspram uobičajenih {usual})."
+              actions: [walk_15, keep_intensity, none]
+              cooldown_days: 3
+              color_token: activity
+
+            sleep_total:
+              kind: metric
+              audience: user
+              good_direction: target_band
+              name: {en: "Time asleep", ru: "Время сна", sr: "Vreme sna"}
+              short_name: {en: "Sleep", ru: "Сон", sr: "San"}
+              plain:
+                en: "How long you slept last night."
+                ru: "Сколько длился твой сон этой ночью."
+                sr: "Koliko je trajao tvoj san ove noći."
+              good_when:
+                en: "Close to your usual is best; much less or much more is worth a look."
+                ru: "Лучше всего близко к обычному; сильно меньше или сильно больше — повод присмотреться."
+                sr: "Najbolje blizu uobičajenog; mnogo manje ili mnogo više je razlog da obratiš pažnju."
+              unit_label: {en: "h", ru: "ч", sr: "h"}
+              format: {duration_hm: true}
+              significance: {robust_z: 1.5, min_samples: 7, min_persist_days: 1, max_daily_jump_pct: 60}
+              state_words:
+                higher: {en: "longer than usual", ru: "дольше обычного", sr: "duže nego obično"}
+                lower: {en: "shorter than usual", ru: "короче обычного", sr: "kraće nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "You slept longer than usual. If you still feel tired, take it easy."
+                  ru: "Сон был дольше обычного. Если усталость осталась, не перегружайся."
+                  sr: "San je bio duži nego obično. Ako osećaš umor, nemoj da se opterećuješ."
+                lower:
+                  en: "You slept less than usual. Go to bed earlier today."
+                  ru: "Сон был короче обычного. Сегодня ляг пораньше."
+                  sr: "San je bio kraći nego obično. Danas idi ranije na spavanje."
+                usual:
+                  en: "Your sleep was about as usual."
+                  ru: "Сон был примерно как обычно."
+                  sr: "San je bio otprilike kao obično."
+              templates:
+                finding:
+                  en: "{name} was {state} ({value} vs usual {usual})."
+                  ru: "{name} {state} ({value} против обычных {usual})."
+                  sr: "{name} je {state} ({value} naspram uobičajenih {usual})."
+              actions: [earlier_bedtime, keep_intensity, none]
+              cooldown_days: 3
+
+            # ---- other metrics (names and a gloss) ----
+            sleep_deep:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Deep sleep", ru: "Глубокий сон", sr: "Duboki san"}
+              short_name: {en: "Deep", ru: "Глубокий", sr: "Duboki"}
+              plain:
+                en: "The deepest sleep phase, when your body does most of its repair."
+                ru: "Самая глубокая фаза сна, когда организм больше всего восстанавливается."
+                sr: "Najdublja faza sna, kada se telo najviše oporavlja."
+              good_when:
+                en: "More within a normal night is usually better."
+                ru: "В рамках обычной ночи больше — обычно лучше."
+                sr: "U okviru obične noći više je obično bolje."
+              unit_label: {en: "h", ru: "ч", sr: "h"}
+              format: {duration_hm: true}
+              color_token: sleep
+
+            sleep_rem:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "REM sleep", ru: "REM-сон", sr: "REM san"}
+              short_name: {en: "REM", ru: "REM", sr: "REM"}
+              plain:
+                en: "The dreaming phase of sleep, which helps memory and mood."
+                ru: "Фаза сна со сновидениями, которая помогает памяти и настроению."
+                sr: "Faza sna sa snovima, koja pomaže pamćenju i raspoloženju."
+              good_when:
+                en: "More within a normal night is usually better."
+                ru: "В рамках обычной ночи больше — обычно лучше."
+                sr: "U okviru obične noći više je obično bolje."
+              unit_label: {en: "h", ru: "ч", sr: "h"}
+              format: {duration_hm: true}
+              color_token: sleep
+
+            sleep_core:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Core sleep", ru: "Основной сон", sr: "Osnovni san"}
+              short_name: {en: "Core", ru: "Основной", sr: "Osnovni"}
+              plain:
+                en: "Lighter, steady sleep that makes up most of the night."
+                ru: "Более лёгкий ровный сон, из которого состоит большая часть ночи."
+                sr: "Lakši ujednačen san od kog se sastoji veći deo noći."
+              good_when:
+                en: "It fills most of the night, so there is no target to hit."
+                ru: "Он занимает большую часть ночи, поэтому цели по нему нет."
+                sr: "Zauzima veći deo noći, pa nema cilja za njega."
+              unit_label: {en: "h", ru: "ч", sr: "h"}
+              format: {duration_hm: true}
+              color_token: sleep
+
+            sleep_awake:
+              kind: metric
+              audience: details_only
+              good_direction: lower_better
+              name: {en: "Awake time", ru: "Бодрствование ночью", sr: "Budnost tokom noći"}
+              short_name: {en: "Awake", ru: "Бодрствование", sr: "Budnost"}
+              plain:
+                en: "Time spent awake during the night."
+                ru: "Сколько времени ночью прошло без сна."
+                sr: "Vreme koje je tokom noći prošlo bez sna."
+              good_when:
+                en: "Less is usually better."
+                ru: "Чем меньше, тем обычно лучше."
+                sr: "Manje je obično bolje."
+              unit_label: {en: "h", ru: "ч", sr: "h"}
+              format: {duration_hm: true}
+              color_token: sleep
+
+            heart_rate:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Heart rate", ru: "Пульс", sr: "Puls"}
+              short_name: {en: "Heart rate", ru: "Пульс", sr: "Puls"}
+              plain:
+                en: "How fast your heart beats right now. It rises with activity and drops at rest."
+                ru: "Как часто бьётся сердце сейчас. Растёт при активности и падает в покое."
+                sr: "Koliko brzo ti srce kuca trenutno. Raste pri aktivnosti, a pada u miru."
+              good_when:
+                en: "It changes through the day, so compare resting heart rate instead."
+                ru: "В течение дня он меняется, поэтому лучше сравнивать пульс покоя."
+                sr: "Menja se tokom dana, pa je bolje poređenje puls u miru."
+              unit_label: {en: "bpm", ru: "уд/мин", sr: "ud/min"}
+              format: {decimals: 0}
+
+            blood_oxygen_saturation:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Blood oxygen", ru: "Кислород в крови", sr: "Kiseonik u krvi"}
+              short_name: {en: "SpO₂", ru: "SpO₂", sr: "SpO₂"}
+              plain:
+                en: "How much oxygen your blood is carrying."
+                ru: "Сколько кислорода переносит твоя кровь."
+                sr: "Koliko kiseonika nosi tvoja krv."
+              good_when:
+                en: "95% and above at rest is normal."
+                ru: "В покое 95% и выше — это нормально."
+                sr: "U miru je 95% i više normalno."
+              unit_label: {en: "%", ru: "%", sr: "%"}
+              format: {decimals: 0}
+              axis_hint: {min: 80, max: 100}
+              color_token: cardio
+
+            respiratory_rate:
+              kind: metric
+              audience: details_only
+              good_direction: target_band
+              name: {en: "Breathing rate", ru: "Частота дыхания", sr: "Učestalost disanja"}
+              short_name: {en: "Breathing", ru: "Дыхание", sr: "Disanje"}
+              plain:
+                en: "How many breaths you take per minute, measured during sleep."
+                ru: "Сколько вдохов ты делаешь в минуту, измеряется во сне."
+                sr: "Koliko udisaja praviš u minuti, meri se tokom sna."
+              good_when:
+                en: "About 12 to 20 at rest is normal; staying above that can be an early sign of illness."
+                ru: "В покое примерно 12–20 — это нормально; если долго выше, это может быть ранним признаком болезни."
+                sr: "U miru je oko 12 do 20 normalno; ako je dugo više, može biti rani znak bolesti."
+              unit_label: {en: "breaths/min", ru: "вдохов/мин", sr: "udisaja/min"}
+              format: {decimals: 1}
+              color_token: cardio
+
+            vo2_max:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Aerobic fitness (VO₂ max)", ru: "Аэробная форма (VO₂ max)", sr: "Aerobna kondicija (VO₂ max)"}
+              short_name: {en: "VO₂ max", ru: "VO₂ max", sr: "VO₂ max"}
+              plain:
+                en: "How well your heart and lungs supply your muscles during hard effort."
+                ru: "Насколько хорошо сердце и лёгкие снабжают мышцы при тяжёлой нагрузке."
+                sr: "Koliko dobro srce i pluća snabdevaju mišiće pri teškom naporu."
+              good_when:
+                en: "Higher is better; follow your own trend more than the number."
+                ru: "Выше — лучше; следи больше за своей динамикой, чем за самим числом."
+                sr: "Više je bolje; prati svoj trend više nego sam broj."
+              unit_label: {en: "mL/kg/min", ru: "мл/кг/мин", sr: "mL/kg/min"}
+              format: {decimals: 1}
+              color_token: cardio
+
+            active_energy:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Active calories", ru: "Активные калории", sr: "Aktivne kalorije"}
+              short_name: {en: "Active kcal", ru: "Акт. ккал", sr: "Akt. kcal"}
+              plain:
+                en: "Calories you burned through movement, not counting what your body burns at rest."
+                ru: "Калории, сожжённые за счёт движения, без тех, что организм тратит в покое."
+                sr: "Kalorije potrošene kretanjem, bez onih koje telo troši u miru."
+              good_when:
+                en: "Close to your usual or higher is fine."
+                ru: "Как обычно или больше — это хорошо."
+                sr: "Kao obično ili više je u redu."
+              unit_label: {en: "kcal", ru: "ккал", sr: "kcal"}
+              format: {decimals: 0, thousands: true}
+              color_token: activity
+
+            apple_exercise_time:
+              kind: metric
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Exercise minutes", ru: "Минуты упражнений", sr: "Minuti vežbanja"}
+              short_name: {en: "Exercise", ru: "Упражнения", sr: "Vežbanje"}
+              plain:
+                en: "Minutes of movement at least as hard as a brisk walk."
+                ru: "Минуты движения не слабее быстрой ходьбы."
+                sr: "Minuti kretanja bar kao pri brzom hodu."
+              good_when:
+                en: "About 30 minutes a day is a good target."
+                ru: "Хорошая цель — около 30 минут в день."
+                sr: "Dobar cilj je oko 30 minuta dnevno."
+              unit_label: {en: "min", ru: "мин", sr: "min"}
+              format: {decimals: 0}
+              color_token: activity
+
+            wrist_temperature:
+              kind: metric
+              audience: details_only
+              good_direction: target_band
+              name: {en: "Wrist temperature", ru: "Температура запястья", sr: "Temperatura zgloba"}
+              short_name: {en: "Wrist temp.", ru: "Темп. запястья", sr: "Temp. zgloba"}
+              plain:
+                en: "Your skin temperature at the wrist while you sleep."
+                ru: "Температура кожи на запястье во время сна."
+                sr: "Temperatura kože na zglobu dok spavaš."
+              good_when:
+                en: "Small changes are normal; a clear rise can be an early sign of illness."
+                ru: "Небольшие колебания — это нормально; заметный рост может быть ранним признаком болезни."
+                sr: "Male promene su normalne; jasan porast može biti rani znak bolesti."
+              unit_label: {en: "°C", ru: "градусов", sr: "°C"}
+              format: {decimals: 1}
+
+            # ---- derived concepts ----
+            readiness:
+              kind: concept
+              audience: user
+              good_direction: higher_better
+              name: {en: "Readiness", ru: "Готовность", sr: "Spremnost"}
+              short_name: {en: "Readiness", ru: "Готовность", sr: "Spremnost"}
+              plain:
+                en: "How ready your body is for effort today, from 0 to 100."
+                ru: "Насколько организм готов к нагрузке сегодня, от 0 до 100."
+                sr: "Koliko je telo spremno za napor danas, od 0 do 100."
+              good_when:
+                en: "Higher means more ready for effort."
+                ru: "Чем выше, тем лучше организм готов к нагрузке."
+                sr: "Što je veća, telo je spremnije za napor."
+              state_words:
+                higher: {en: "higher than usual", ru: "выше обычной", sr: "viša nego obično"}
+                lower: {en: "lower than usual", ru: "ниже обычной", sr: "niža nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "Your body is ready for effort today."
+                  ru: "Организм сегодня готов к нагрузке."
+                  sr: "Telo je danas spremno za napor."
+                lower:
+                  en: "Your body is asking for a lighter day."
+                  ru: "Организм просит более лёгкого дня."
+                  sr: "Telo traži lakši dan."
+                usual:
+                  en: "A normal day. Train as planned."
+                  ru: "Обычный день. Тренируйся по плану."
+                  sr: "Običan dan. Treniraj po planu."
+              templates:
+                finding:
+                  en: "{name} is {state} ({value} vs usual {usual})."
+                  ru: "{name} {state} ({value} против обычных {usual})."
+                  sr: "{name} je {state} ({value} naspram uobičajenih {usual})."
+              actions: [keep_intensity, rest_day, none]
+              cooldown_days: 2
+              color_token: readiness
+
+            energy:
+              kind: concept
+              audience: user
+              good_direction: higher_better
+              name: {en: "Energy", ru: "Энергия", sr: "Energija"}
+              short_name: {en: "Energy", ru: "Энергия", sr: "Energija"}
+              plain:
+                en: "Your energy for the day, like a battery. Activity and stress use it up; sleep and rest refill it."
+                ru: "Запас энергии на день, как заряд батареи. Активность и стресс его расходуют, сон и отдых восстанавливают."
+                sr: "Zaliha energije za dan, kao baterija. Aktivnost i stres je troše, a san i odmor je obnavljaju."
+              good_when:
+                en: "More left means more room for effort."
+                ru: "Чем больше осталось, тем больше места для нагрузки."
+                sr: "Što je više ostalo, to ima više prostora za napor."
+              state_words:
+                higher: {en: "more than usual", ru: "больше обычного", sr: "više nego obično"}
+                lower: {en: "less than usual", ru: "меньше обычного", sr: "manje nego obično"}
+                usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
+              so_what:
+                higher:
+                  en: "Plenty of energy. A good day for a harder workout."
+                  ru: "Энергии много. Хороший день для более тяжёлой тренировки."
+                  sr: "Ima dosta energije. Dobar dan za teži trening."
+                lower:
+                  en: "Energy is low. Keep the day light and go to bed early."
+                  ru: "Энергии мало. Пусть день будет лёгким, а спать ложись пораньше."
+                  sr: "Energije je malo. Neka dan bude lagan, a spavaj ranije."
+                usual:
+                  en: "Energy is about normal. Stick to your plan."
+                  ru: "Энергии примерно как обычно. Держись плана."
+                  sr: "Energije je otprilike kao obično. Drži se plana."
+              templates:
+                finding:
+                  en: "{name} is {state} ({value} vs usual {usual})."
+                  ru: "{name}: {state} ({value} против обычных {usual})."
+                  sr: "{name}: {state} ({value} naspram uobičajenih {usual})."
+              actions: [keep_intensity, rest_day, earlier_bedtime]
+              cooldown_days: 2
+
+            sleep_score:
+              kind: concept
+              audience: details_only
+              good_direction: higher_better
+              name: {en: "Sleep score", ru: "Оценка сна", sr: "Ocena sna"}
+              short_name: {en: "Sleep score", ru: "Оценка сна", sr: "Ocena sna"}
+              plain:
+                en: "How well you slept, from 0 to 100."
+                ru: "Насколько хорошим был сон, от 0 до 100."
+                sr: "Koliko je san bio dobar, od 0 do 100."
+              good_when:
+                en: "Higher is better."
+                ru: "Чем выше, тем лучше."
+                sr: "Što je veća, to je bolje."
+
+            strain:
+              kind: concept
+              audience: details_only
+              good_direction: target_band
+              name: {en: "Effort", ru: "Нагрузка", sr: "Opterećenje"}
+              short_name: {en: "Effort", ru: "Нагрузка", sr: "Opterećenje"}
+              plain:
+                en: "How much your body has done today. The more active the day, the higher it is."
+                ru: "Сколько работы выполнил организм сегодня. Чем активнее день, тем она выше."
+                sr: "Koliko je telo radilo danas. Što je dan aktivniji, to je veće."
+              good_when:
+                en: "Match it to how ready you are: more effort on high-readiness days."
+                ru: "Подбирай её под готовность: больше нагрузки в дни высокой готовности."
+                sr: "Uskladi je sa spremnošću: više napora u dane visoke spremnosti."
+
+            stress:
+              kind: concept
+              audience: details_only
+              good_direction: lower_better
+              name: {en: "Stress", ru: "Стресс", sr: "Stres"}
+              short_name: {en: "Stress", ru: "Стресс", sr: "Stres"}
+              plain:
+                en: "How tense your body is, judged from your pulse and heart-rate variability."
+                ru: "Насколько организм напряжён, по пульсу и вариабельности пульса."
+                sr: "Koliko je telo napeto, prema pulsu i varijabilnosti pulsa."
+              good_when:
+                en: "Lower is better."
+                ru: "Чем ниже, тем лучше."
+                sr: "Što je niže, to je bolje."
+
+            sleep_unspecified:
+              kind: concept
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Unspecified sleep", ru: "Сон без фазы", sr: "San bez faze"}
+              short_name: {en: "Unspecified", ru: "Без фазы", sr: "Bez faze"}
+              plain:
+                en: "Sleep your device recorded without saying which phase it was (deep, REM or core)."
+                ru: "Сон, о котором устройство не сообщило, в какой он был фазе (глубокий, REM или основной)."
+                sr: "San koji je uređaj zabeležio a da nije rekao koja je to faza (duboki, REM ili osnovni)."
+              good_when:
+                en: "It only means the device did not name the phase, so it is neither good nor bad."
+                ru: "Это лишь значит, что устройство не назвало фазу, так что ни хорошо, ни плохо."
+                sr: "Znači samo da uređaj nije imenovao fazu, pa nije ni dobro ni loše."
+              color_token: sleep

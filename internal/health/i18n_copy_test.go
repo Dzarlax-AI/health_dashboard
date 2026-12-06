@@ -5,73 +5,32 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"health-receiver/internal/copylint"
 )
 
 // Reader-facing copy is for non-technical people. These checks keep
 // statistics jargon, internal names and formal address out of the i18n
-// tables. Prompt templates are checked in internal/ai.
+// tables. Prompt templates are checked in internal/ai. The rules live in
+// internal/copylint, so the metric presentation catalog is held to exactly
+// the same lists.
 
 var (
-	copyCodeSpan    = regexp.MustCompile(`(?s)<code>.*?</code>`)
-	copyHTMLTag     = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
-	copyFormatVerb  = regexp.MustCompile(`%[-+# 0]*\d*(\.\d+)?[a-zA-Z%]`)
-	copyPlaceholder = regexp.MustCompile(`\{[a-z_]+\}`)
-	copyLatinWord   = regexp.MustCompile(`[A-Za-z][A-Za-z0-9₂]*`)
+	copyLatinWord        = copylint.LatinWord
+	copyBannedEverywhere = copylint.BannedEverywhere
+	copyBannedWords      = copylint.BannedWords
+	ruLatinAllowlist     = copylint.RuLatinAllowlist
+	ruFormalAddress      = copylint.RuFormalAddress
+	srFormalAddress      = copylint.SrFormalAddress
+	ruFormalImperative   = copylint.RuFormalImperative
+	srFormalImperative   = copylint.SrFormalImperative
 )
-
-// copyBannedEverywhere are jargon fragments no locale may show, matched
-// case-insensitively as substrings of the stripped text.
-var copyBannedEverywhere = []string{
-	"σ", "z=", "z =", "z-score", "baseline", "suspect", "canonical", "autonomic",
-	"chronic", "vagal", "rebound", "recovery debt", "warmup", "backfill",
-	"energybank", "acwr", "rmssd",
-}
-
-// copyBannedWords are banned as whole words (they are too short for a
-// substring match).
-var copyBannedWords = []string{"SD", "CV"}
-
-// Latin words allowed in Russian copy: product and device names and
-// established abbreviations without a common Russian form.
-var ruLatinAllowlist = map[string]bool{
-	"REM": true, "VO2": true, "VO₂": true, "max": true, "Max": true, "Apple": true, "Watch": true,
-	"Health": true, "Sync": true, "SpO2": true, "SpO₂": true, "Telegram": true,
-}
-
-// ruFormalAddress matches formal Russian "вы" forms as whole words.
-var ruFormalAddress = regexp.MustCompile(`(?i)(^|[^\p{L}])(вы|вас|вам|вами|ваш|ваша|ваше|ваши|вашего|вашей|вашему|вашим|ваших|вашу)([^\p{L}]|$)`)
-
-// srFormalAddress matches formal Serbian "vi" possessive/object forms.
-var srFormalAddress = regexp.MustCompile(`(?i)(^|[^\p{L}])(vaš|vaša|vaše|vaši|vašeg|vašem|vašu|vašim|vas|vam|vama)([^\p{L}]|$)`)
-
-// Formal plural imperatives without a pronoun: RU "Проверьте", "Подтвердите",
-// "Отдохните"; SR "Proverite", "Pogledajte". Informal forms end in -ь/-и/-й
-// (RU) or -i/-j (SR). Go's \b is ASCII-only, so word edges are explicit.
-var (
-	ruFormalImperative = regexp.MustCompile(`(?:^|[^\p{L}])(\p{L}+(?:ите|йте|ьте))(?:[^\p{L}]|$)`)
-	srFormalImperative = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(\p{L}+(?:ite|jte))(?:[^\p{L}]|$)`)
-)
-
-// Words that end like a formal imperative but are not one. Keep this
-// explicit; it is empty because the current tables need no exception.
-var formalImperativeAllowlist = map[string]bool{}
 
 func formalImperatives(re *regexp.Regexp, text string) []string {
-	var found []string
-	for _, m := range re.FindAllStringSubmatch(text, -1) {
-		if !formalImperativeAllowlist[strings.ToLower(m[1])] {
-			found = append(found, m[1])
-		}
-	}
-	return found
+	return copylint.FormalImperatives(re, text)
 }
 
-func stripCopyMarkup(text string) string {
-	text = copyCodeSpan.ReplaceAllString(text, " ")
-	text = copyHTMLTag.ReplaceAllString(text, " ")
-	text = copyFormatVerb.ReplaceAllString(text, " ")
-	return copyPlaceholder.ReplaceAllString(text, " ")
-}
+func stripCopyMarkup(text string) string { return copylint.StripMarkup(text) }
 
 func sortedCopyKeys(table LangStrings) []string {
 	keys := make([]string, 0, len(table))
