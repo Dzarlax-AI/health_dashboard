@@ -182,26 +182,26 @@ func scaleNote(text string) ExplanationBlock {
 }
 
 // energyScaleText states the 0-100 scale and, when the stored numbers allow,
-// how the morning level came about. Every number is a stored field of e: the
-// morning level is Capacity, what sleep added is RestoreDelta, what was left
-// from yesterday is Capacity - RestoreDelta (so the two add up to Capacity),
-// and what was used since morning is Capacity - Bank. A missing or
-// inconsistent input drops its sentence instead of being estimated.
+// how the morning level came about. The morning level and what sleep added
+// are shown only when the snapshot recorded the morning level itself
+// (MorningRecorded); what was left from yesterday is Capacity - RestoreDelta,
+// so the two add up to Capacity. What was used since morning is the stored,
+// nonnegative DrainSoFar. A missing input drops its sentence instead of being
+// estimated.
 func energyScaleText(t Texts, e health.EnergyExplanation) string {
 	text := t.Get("energy.scale")
-	if e.Capacity == nil {
-		return text
+	if e.Capacity != nil && e.MorningRecorded {
+		capacity := *e.Capacity
+		vals := map[string]string{"cap": t.Int(capacity)}
+		if e.RestoreDelta != nil && *e.RestoreDelta >= 0 && capacity-*e.RestoreDelta >= 0 {
+			vals["add"], vals["prev"] = t.Int(*e.RestoreDelta), t.Int(capacity-*e.RestoreDelta)
+			text += " " + t.Fill("energy.morning_split", vals)
+		} else {
+			text += " " + t.Fill("energy.morning_only", vals)
+		}
 	}
-	capacity := *e.Capacity
-	vals := map[string]string{"cap": t.Int(capacity)}
-	if e.RestoreDelta != nil && *e.RestoreDelta >= 0 && capacity-*e.RestoreDelta >= 0 {
-		vals["add"], vals["prev"] = t.Int(*e.RestoreDelta), t.Int(capacity-*e.RestoreDelta)
-		text += " " + t.Fill("energy.morning_split", vals)
-	} else {
-		text += " " + t.Fill("energy.morning_only", vals)
-	}
-	if e.Bank != nil && capacity-*e.Bank >= 0 {
-		text += " " + t.Fill("energy.spent", map[string]string{"spent": t.Int(capacity - *e.Bank)})
+	if e.DrainSoFar != nil && *e.DrainSoFar >= 0 {
+		text += " " + t.Fill("energy.spent", map[string]string{"spent": t.Int(*e.DrainSoFar)})
 	}
 	return text
 }

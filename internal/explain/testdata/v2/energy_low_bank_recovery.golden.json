@@ -74,7 +74,7 @@
         "tone": "info",
         "items": [
           {
-            "text": "Scale from 0 to 100. It was 50 this morning. Used since morning: 25.",
+            "text": "Scale from 0 to 100. Used since morning: 25.",
             "tone": "info"
           }
         ]
@@ -156,7 +156,7 @@
         "tone": "info",
         "items": [
           {
-            "text": "Шкала от 0 до 100. Утром было 50. С утра потрачено 25.",
+            "text": "Шкала от 0 до 100. С утра потрачено 25.",
             "tone": "info"
           }
         ]
@@ -238,7 +238,7 @@
         "tone": "info",
         "items": [
           {
-            "text": "Skala od 0 do 100. Ujutru je bilo 50. Od jutra je potrošeno 25.",
+            "text": "Skala od 0 do 100. Od jutra je potrošeno 25.",
             "tone": "info"
           }
         ]

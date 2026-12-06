@@ -180,9 +180,6 @@ func TestExplanationV2KeepsNumbersFromSource(t *testing.T) {
 				if e.RestoreDelta != nil {
 					extra = append(extra, strconv.Itoa(*e.Capacity-*e.RestoreDelta))
 				}
-				if e.Bank != nil {
-					extra = append(extra, strconv.Itoa(*e.Capacity-*e.Bank))
-				}
 			}
 			assertNoInventedNumbers(t, c.present(t, lang), allowedNumbers(t, src, extra...))
 		}

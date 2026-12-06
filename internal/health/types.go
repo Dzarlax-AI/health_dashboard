@@ -443,6 +443,9 @@ type EnergyBank struct {
 	// reads them so it never mixes numbers of two calculations. nil when that
 	// result does not carry them.
 	RestoreDelta       *int               `json:"-"`
+	// MorningRecorded is true when Capacity is the morning level exactly as
+	// the snapshot recorded it (not rebuilt from a clamped display value).
+	MorningRecorded    bool               `json:"-"`
 	SnapshotComponents map[string]float64 `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:

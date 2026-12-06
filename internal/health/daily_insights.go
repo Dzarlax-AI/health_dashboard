@@ -2582,7 +2582,7 @@ func BuildDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsigh
 				if resp.EnergyBank != nil {
 					value := float64(resp.EnergyBank.Current)
 					evidence.Value = &value
-					evidence.Unit = "percent"
+					evidence.Unit = "score"
 				}
 			}
 			snapshot.Evidence = append(snapshot.Evidence, evidence)

@@ -43,4 +43,10 @@ describe("ReadinessRing", () => {
     expect(progress).toHaveAttribute("stroke-opacity", "0");
     expect(progress).toHaveAttribute("stroke-linecap", "butt");
   });
+
+  it("shows the localised out-of label when supplied", () => {
+    const { container } = render(<ReadinessRing value={74} label="Восстановление" outOfLabel="из 100" />);
+    expect(container.querySelector(".score-gauge__value small")).toHaveTextContent("из 100");
+    expect(screen.getByLabelText("Восстановление, 74 из 100")).toBeInTheDocument();
+  });
 });

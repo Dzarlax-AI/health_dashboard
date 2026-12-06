@@ -111,7 +111,7 @@ func (t Texts) Int(v int) string { return strconv.Itoa(v) }
 var builtinTexts = builtinCatalog{
 	"en": {
 		"readiness.title":                            "Why recovery is {n} of 100",
-		"readiness.scale_note":                       "Scale from 0 to 100. 100 means HRV, resting heart rate and sleep are at your usual level or better.",
+		"readiness.scale_note":                       "Scale from 0 to 100. 70 is your usual level: HRV, resting heart rate and sleep as usual. Above 70 means you have recovered better than usual, below 70 worse. It is an overall score: a strong signal can offset a weak one.",
 		"readiness.base":                             "Base",
 		"readiness.result":                           "Result",
 		"readiness.cap_lead":                         "limit",
@@ -177,7 +177,7 @@ var builtinTexts = builtinCatalog{
 	},
 	"ru": {
 		"readiness.title":                            "Почему восстановление {n} из 100",
-		"readiness.scale_note":                       "Шкала от 0 до 100. 100 — ВСР, пульс покоя и сон на уровне твоей нормы или лучше.",
+		"readiness.scale_note":                       "Шкала от 0 до 100. 70 — твой обычный уровень: ВСР, пульс покоя и сон как обычно. Выше 70 — восстановился лучше обычного, ниже — хуже. Это общая оценка: сильный показатель может перекрыть слабый.",
 		"readiness.base":                             "Базово",
 		"readiness.result":                           "Итог",
 		"readiness.cap_lead":                         "ограничение",
@@ -243,7 +243,7 @@ var builtinTexts = builtinCatalog{
 	},
 	"sr": {
 		"readiness.title":                            "Zašto je oporavak {n} od 100",
-		"readiness.scale_note":                       "Skala od 0 do 100. 100 znači da su HRV, puls u mirovanju i san na tvom uobičajenom nivou ili bolji.",
+		"readiness.scale_note":                       "Skala od 0 do 100. 70 je tvoj uobičajeni nivo: HRV, puls u mirovanju i san kao i obično. Iznad 70 znači da si se oporavio bolje nego obično, ispod 70 lošije. To je zbirna ocena: jak pokazatelj može da nadoknadi slab.",
 		"readiness.base":                             "Osnova",
 		"readiness.result":                           "Rezultat",
 		"readiness.cap_lead":                         "ograničenje",

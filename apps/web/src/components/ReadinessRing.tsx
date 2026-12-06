@@ -64,7 +64,7 @@ export function ReadinessRing({
         <div className="score-gauge__content" data-gauge-content aria-hidden="true">
           <span className="score-gauge__value">
             {score}
-            <small>/100</small>
+            <small>{outOfLabel ?? "/100"}</small>
           </span>
         </div>
       </div>

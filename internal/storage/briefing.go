@@ -785,6 +785,9 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 			resp.EnergyBank.Capacity = capacity
 			resp.EnergyBank.DrainSoFar = drain
 			resp.EnergyBank.Components = nil
+			// Capacity is the recorded morning level only while neither the
+			// bank nor the capacity was clamped on the way to the display.
+			resp.EnergyBank.MorningRecorded = snap.Bank >= 0 && snap.DrainDelta >= 0 && snap.Bank+snap.DrainDelta <= 100
 			restore := snap.RestoreDelta
 			resp.EnergyBank.RestoreDelta, resp.EnergyBank.SnapshotComponents = &restore, snap.Components
 			// v2.2 stress flags: surface the §4.3 set (acute_stress,
