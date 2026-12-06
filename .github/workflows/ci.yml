@@ -863,7 +863,7 @@ jobs:
         run: python3 experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_cache.py
       # Runs every case, database ones included: a disposable PostgreSQL (same pinned
       # image as the other checks) on a loopback port, plus the locked dbt environment.
-      - name: Verify worker timeouts, shutdown and debounce safeguards
+      - name: Verify worker timeouts, shutdown, debounce and insight rule safeguards
         run: |
           set -euo pipefail
           pg_password="$(openssl rand -hex 16)"
@@ -882,10 +882,15 @@ jobs:
           PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
             HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
             python experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_hardening.py
+          # insight_day/1 rule golden cases (thresholds, ranking, night vitals) on the same disposable database
+          PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
+            INSIGHT_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
+            python experiments/dbt_metrics/scripts/test_insight_day.py
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .
-          python3 experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py --worker-image health-dbt-worker:ci
+          # venv from the previous step: insight_day_cases imports the worker (psycopg2, yaml)
+          "$RUNNER_TEMP/worker-venv/bin/python" experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py --worker-image health-dbt-worker:ci
       - name: Save tested main image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save health-dbt-worker:ci | gzip > "$RUNNER_TEMP/dbt-worker.tar.gz"

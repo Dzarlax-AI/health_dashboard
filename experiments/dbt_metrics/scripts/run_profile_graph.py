@@ -118,7 +118,9 @@ def check_build(lab, sql, graph, role):
     # is built from real HTTP and XML receipts in TestTypedHRVReceiptIngest.
     expected.remove("hrv_receipt_points_v1")
     # The worker smoke suite builds the tenant-specific journal adapters.
-    expected -= {"worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions"}
+    expected -= {"worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions",
+                 "worker_insight_decisions", "semantic_metric_presentation_v1"}
+    expected -= {f.stem for f in (PILOT / "models").rglob("insight_*.sql")}
     # Native source adapters are compiled by the tenant installation smoke test.
     expected -= {"recorded_feature_decision_v1", "native_feature_replay_v1", "native_night_calendar_v1", "native_sleep_interval_v1",
                  "native_sleep_stage_day_v1", "native_sleep_stage_points_v1"}

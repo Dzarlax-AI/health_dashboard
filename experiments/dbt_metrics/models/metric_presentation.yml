@@ -63,10 +63,66 @@ models:
               en: "Take it easy today: no hard workouts."
               ru: "Сегодня полегче: без тяжёлых тренировок."
               sr: "Danas lakše: bez teških treninga."
+            easy_day:
+              en: "Go easy today: light activity only."
+              ru: "Сегодня не напрягайся: только лёгкая активность."
+              sr: "Danas bez naprezanja: samo laka aktivnost."
+            moderate_activity:
+              en: "Moderate activity is a good choice today."
+              ru: "Сегодня подойдёт умеренная нагрузка."
+              sr: "Danas je dobar izbor umeren napor."
             none:
               en: "Nothing to change."
               ru: "Ничего менять не нужно."
               sr: "Ništa ne treba menjati."
+
+          # Thresholds and rules of the insight_day/1 decision (dbt models
+          # insight_*; design: docs/ai-plans/2026-12-06-insights-v2-design.md
+          # section 4). The dbt models read this block at compile time, and
+          # policy_rev hashes the canonical JSON of this block only (not the
+          # reader texts elsewhere in the file), so a change here makes every
+          # earlier insight_day result unreadable until the new one is published.
+          # Any change to the SQL of insight_* also needs a new
+          # "insight_models_v1" string in the Go policy_rev (see the design).
+          insight_policy:
+            version: 1
+            window_days: 30
+            z: 1.5
+            min_samples: 14
+            sleep_min_nights: 7
+            # Tile order is the output order. adverse: the direction that gets a
+            # colour. category: kinds of signal counted by the illness rule (none
+            # for sleep). signal: may produce a single-metric finding.
+            monitor:
+              - {key: resting_hr, domain: recovery, adverse: above, category: autonomic, signal: true, min_delta: 2, max_jump: 12, unit: bpm, decimals: 1, explanation_key: resting_hr}
+              - {key: hrv, domain: recovery, adverse: below, category: autonomic, signal: true, min_delta: 4, max_jump: 30, unit: ms, decimals: 1, explanation_key: hrv}
+              - {key: respiratory_rate, domain: recovery, adverse: above, category: respiratory, signal: true, min_delta: 0.5, max_jump: 4, unit: br/min, decimals: 1}
+              - {key: wrist_temp, domain: recovery, adverse: above, category: temperature, signal: true, min_delta: 0.2, max_jump: 1.5, unit: degC, decimals: 2, deviation: true}
+              - {key: spo2, domain: recovery, adverse: below, category: oxygen, signal: true, min_delta: 1, max_jump: 5, unit: percent, decimals: 1}
+              - {key: sleep_duration, domain: sleep, adverse: below, signal: false, min_delta: 0.5, unit: h, decimals: 2, explanation_key: sleep_duration}
+            # A single-metric finding needs the adverse state today and yesterday.
+            signal: {severity: 40, z_weight: 5, z_bonus_cap: 20, action: easy_day}
+            illness_like: {min_categories: 2, severity: 100, action: rest_day}
+            recovery_strain: {keys: [resting_hr, hrv], severity: 80, action: easy_day}
+            sleep_debt: {nights: 3, total_min: 120, min_short_nights: 2, severity: 60, step_min: 30, bonus_cap: 20, action: earlier_bedtime}
+            trend:
+              recent_days: 14
+              baseline_days: 28
+              persist_days: 7
+              min_recent: 10
+              min_baseline: 18
+              sd_factor: 0.5
+              cooldown_days: 7
+              min_readiness: 60
+              severity: 10
+              suppress_modes: [rest, active_recovery]
+              metrics:
+                - {key: hrv, good: above, min_delta: 3, finding_key: hrv_trend_up_good, explanation_key: hrv}
+                - {key: resting_hr, good: below, min_delta: 1.5, finding_key: resting_hr_trend_up_good, explanation_key: resting_hr}
+            novelty: {cooldown_days: 3, chronic_streak: 3, lookback_days: 14, weight_new: 1.0, weight_repeat: 0.6, weight_chronic: 0.2}
+            limits: {signal_cards: 2, positive_cards: 1, chronic_lines: 1}
+            evening: {buffer_min: 15, round_min: 15}
+            mode_actions: {push_hard: keep_intensity, moderate: moderate_activity, active_recovery: easy_day, rest: rest_day}
 
           entries:
             # ---- metrics with insight candidates (full field set) ----

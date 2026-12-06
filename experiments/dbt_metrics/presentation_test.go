@@ -2,6 +2,7 @@ package dbtmetrics
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -398,5 +399,114 @@ func TestMetricPresentationLintCatchesViolations(t *testing.T) {
 	}
 	if _, err := parsePresentationCatalog([]byte("version: 2\nmodels:\n  - name: semantic_metric_presentation_v1\n    config:\n      meta:\n        health_presentation:\n          surprise: 1\n")); err == nil {
 		t.Error("an unknown field must fail to parse")
+	}
+}
+
+// The insight_* dbt models read insight_policy at compile time and the tenant
+// worker checks the monitor keys of every published insight_day result.
+func TestInsightPolicyIsConsistent(t *testing.T) {
+	policy := Presentation().InsightPolicy
+	if policy == nil {
+		t.Fatal("insight_policy missing")
+	}
+	var keys []string
+	for _, tile := range policy.Monitor {
+		keys = append(keys, tile.Key)
+		if tile.Adverse != "above" && tile.Adverse != "below" {
+			t.Errorf("%s: adverse %q", tile.Key, tile.Adverse)
+		}
+		if tile.Domain != "recovery" && tile.Domain != "sleep" {
+			t.Errorf("%s: domain %q", tile.Key, tile.Domain)
+		}
+		if tile.MinDelta <= 0 || tile.Unit == "" {
+			t.Errorf("%s: min_delta/unit missing", tile.Key)
+		}
+		if tile.Signal && tile.Category == "" {
+			t.Errorf("%s: a signal tile needs an illness category", tile.Key)
+		}
+	}
+	want := []string{"resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2", "sleep_duration"}
+	if !slices.Equal(keys, want) {
+		t.Fatalf("monitor tiles %v, want %v", keys, want)
+	}
+	raw, err := os.ReadFile("scripts/tenant_aggregate_worker.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "array['resting_hr','hrv','respiratory_rate','wrist_temp','spo2','sleep_duration']") {
+		t.Error("the worker's insight integrity check lists other monitor keys than insight_policy")
+	}
+	for _, m := range policy.Trend.Metrics {
+		if !slices.Contains(keys, m.Key) || (m.Good != "above" && m.Good != "below") {
+			t.Errorf("trend metric %+v", m)
+		}
+	}
+	for _, key := range policy.RecoveryStrain.Keys {
+		if !slices.Contains(keys, key) {
+			t.Errorf("recovery_strain key %s is not a tile", key)
+		}
+	}
+	for mode, action := range policy.ModeActions {
+		if action == "" || mode == "" {
+			t.Errorf("mode action %q -> %q", mode, action)
+		}
+	}
+	// Every action the decision can emit (mode and finding actions) resolves to
+	// a text in each language.
+	emitted := map[string]bool{
+		policy.Signal.Action: true, policy.IllnessLike.Action: true,
+		policy.RecoveryStrain.Action: true, policy.SleepDebt.Action: true,
+	}
+	for _, action := range policy.ModeActions {
+		emitted[action] = true
+	}
+	for action := range emitted {
+		text, ok := Presentation().Actions[action]
+		if !ok || text.EN == "" || text.RU == "" || text.SR == "" {
+			t.Errorf("policy action %q has no complete EN/RU/SR text: %+v", action, text)
+		}
+	}
+	if policy.Z != 1.5 || policy.WindowDays != 30 || policy.MinSamples != 14 || policy.SleepMinNights != 7 {
+		t.Errorf("owner-approved thresholds changed: %+v", policy)
+	}
+}
+
+// Shared with insight_day_cases.POLICY_REV_VECTOR (Python): both languages must
+// produce this digest for the same file, whatever else the file holds.
+const policyRevVectorYAML = `models:
+  - name: semantic_metric_presentation_v1
+    config:
+      meta:
+        health_presentation:
+          phrases: {a: "text <&> é"}
+          insight_policy:
+            version: 1
+            z: 1.5
+            ratio: 2.0
+            enabled: true
+            none: null
+            name: "a<b&c"
+            list: [{key: x, n: 3}, 0.6]
+`
+
+const policyRevVectorDigest = "7d57401a14183b3d06eaa449c2e3e42d215f6eb95a1840516ec767f21770baff"
+
+func TestInsightPolicyRevisionVector(t *testing.T) {
+	got, err := insightPolicyRevision([]byte(policyRevVectorYAML))
+	if err != nil || got != policyRevVectorDigest {
+		t.Fatalf("revision = %s, %v; want %s", got, err, policyRevVectorDigest)
+	}
+	// Reader texts outside insight_policy do not change the revision; a
+	// threshold does.
+	text, _ := insightPolicyRevision([]byte(strings.Replace(policyRevVectorYAML, "text <&> é", "other text", 1)))
+	if text != policyRevVectorDigest {
+		t.Errorf("a text outside the policy changed the revision")
+	}
+	threshold, _ := insightPolicyRevision([]byte(strings.Replace(policyRevVectorYAML, "z: 1.5", "z: 1.6", 1)))
+	if threshold == policyRevVectorDigest {
+		t.Errorf("a changed threshold kept the revision")
+	}
+	if rev := InsightPolicyRevision(); len(rev) != 64 {
+		t.Errorf("InsightPolicyRevision() = %q", rev)
 	}
 }

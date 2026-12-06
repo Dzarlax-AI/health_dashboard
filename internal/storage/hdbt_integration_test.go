@@ -140,6 +140,60 @@ func TestDecisionQueueMigrationAndAtomicCapture(t *testing.T) {
 	count(1)
 }
 
+// insight_day/1 joins the queued decisions with schema contract v29. Its
+// migration backfill and trigger must leave every other pair untouched.
+func TestInsightDayDecisionIsQueuedByTriggerAndMigration(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queued := func() string {
+		t.Helper()
+		var got string
+		if err := tx.QueryRow(ctx, `select coalesce(string_agg(metric||'/'||input_hash,',' order by metric,input_hash),'')
+			from hdbt_decision_queue where decision_key like 'insight-test%'`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	// A v28 tenant: the trigger is absent and receipts exist unqueued.
+	exec("alter table hdbt_decision_inputs disable trigger hdbt_enqueue_decision")
+	exec(`insert into hdbt_decision_inputs select metric,'insight-test',h,now(),v,'{}','{"authority":"dbt"}' from (values
+		('insight_day','pending',1),('insight_day','published',1),('insight_day','future',2),
+		('energy_bank','old',3)) r(metric,h,v)`)
+	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,result
+		from hdbt_decision_inputs where input_hash='published'`)
+	if got := queued(); got != "" {
+		t.Fatalf("queued before migration: %q", got)
+	}
+	exec(decisionJournalDDL)
+	if got := queued(); got != "insight_day/pending" {
+		t.Fatalf("backfill queued %q, want only the unpublished insight_day/1 receipt", got)
+	}
+	exec(decisionJournalDDL)
+	if got := queued(); got != "insight_day/pending" {
+		t.Fatalf("second migration queued %q", got)
+	}
+	exec(`insert into hdbt_decision_inputs values
+		('insight_day','insight-test','live',now(),1,'{}','{"authority":"dbt"}'),
+		('insight_day','insight-test','live2',now(),2,'{}','{"authority":"dbt"}'),
+		('energy_bank','insight-test','live3',now(),3,'{}','{}'),
+		('today_decision','insight-test','live4',now(),1,'{}','{}')`)
+	if got := queued(); got != "insight_day/live,insight_day/pending,today_decision/live4" {
+		t.Fatalf("trigger queued %q", got)
+	}
+}
+
 func TestHDBTFlagsAreOfflineContractObjects(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
