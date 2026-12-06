@@ -29,7 +29,8 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 	legacyContract := version == metriccontract.Legacy
 	latest := q.Get("latest") == "1"
 	days := 0
-	if raw := strings.TrimSpace(q.Get("days")); raw != "" {
+	// days is ignored (not validated) when latest=1 or an explicit from wins.
+	if raw := strings.TrimSpace(q.Get("days")); raw != "" && !latest && strings.TrimSpace(q.Get("from")) == "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > maxSleepNightsDays {
 			jsonError(w, "days must be an integer from 1 to 366", http.StatusBadRequest)
