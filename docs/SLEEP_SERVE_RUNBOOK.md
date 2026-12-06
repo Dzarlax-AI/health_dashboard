@@ -81,16 +81,23 @@ the score uses served sleep. With serve off the change is a no-op.
 
 ### Operator binaries and login
 
-Build the three tools from the **deployed** SHA, each with an explicit output
-path, and copy them into the Postgres container:
+Build the three tools from the **deployed** SHA in a clean, fresh checkout and
+directory. Stop on the first error, and copy only the three named binaries,
+only after all three builds succeeded:
 
 ```bash
-git -C health_processing checkout --detach <DEPLOYED_SHA>
+set -euo pipefail
+SHA=<DEPLOYED_SHA>
+WORK=$(mktemp -d)
+git -C health_processing worktree add --detach "$WORK/src" "$SHA"
 for c in rollout_audit sleep_shadow sleep_rollout_eligibility; do
-  (cd health_processing && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/s01b-bin/$c ./cmd/$c)
+  (cd "$WORK/src" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$WORK/bin/$c" ./cmd/$c)
 done
-scp /tmp/s01b-bin/* ovh:/root/s01b-bin/      # then on the host:
-docker cp /root/s01b-bin/. infra-postgres-1:/tmp/
+ls -l "$WORK/bin/rollout_audit" "$WORK/bin/sleep_shadow" "$WORK/bin/sleep_rollout_eligibility"
+ssh ovh 'rm -rf /root/s01b-bin && mkdir /root/s01b-bin'
+scp "$WORK/bin/rollout_audit" "$WORK/bin/sleep_shadow" "$WORK/bin/sleep_rollout_eligibility" ovh:/root/s01b-bin/
+ssh ovh 'for c in rollout_audit sleep_shadow sleep_rollout_eligibility; do docker cp /root/s01b-bin/$c infra-postgres-1:/tmp/$c; done'
+git -C health_processing worktree remove --force "$WORK/src"; rm -rf "$WORK"
 ```
 
 Run them inside `infra-postgres-1` over the local Unix socket, as 0.1a did.
@@ -294,7 +301,7 @@ Read `data_readiness.path` and `switch_eligibility.status`:
    tuple included, so ingest waits for that scan. Expect seconds to tens of
    seconds on a large tenant, and run it in a quiet period.
 
-## 4. Verification (read-only)
+## 4. Verification (step 1 read-only; step 2 makes production requests)
 
 1. Trace, with the **server's** flag values in the CLI environment.
    Revision-bound: `HEALTH_SLEEP_V2_ENABLED=1` only, unless the server sets
@@ -313,7 +320,11 @@ Read `data_readiness.path` and `switch_eligibility.status`:
      the projection.
    - The trace is a superset for windowed readers: it marks every date loaded
      into the window.
-2. **Latency: use HTTP, before and after.** `elapsed_ms` of a reader with
+2. **Latency: use HTTP, before and after. Not read-only.** These are real
+   production requests with side effects: on a cold AI cache
+   `/api/health-briefing` can start provider generation and persist the result,
+   and on a stale readiness cache the ordinary history reader can save scores
+   asynchronously. Only the CLI trace in step 1 is read-only. `elapsed_ms` of a reader with
    `handled:false` times only the rollout lookup, because the trace does not
    run the ordinary reader. Time the routes as the user with
    `curl -s -o /dev/null -w '%{time_total}\n'`:
