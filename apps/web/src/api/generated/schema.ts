@@ -2353,7 +2353,6 @@ export interface components {
             /** Format: date-time */
             prepared_at: string;
             revision: number;
-            rich_body: string;
             /** Format: date-time */
             scheduled_at?: string;
             timezone: string;

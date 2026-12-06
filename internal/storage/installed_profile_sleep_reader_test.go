@@ -108,7 +108,7 @@ func TestInstalledProfileSleepReader(t *testing.T) {
 	}
 	key := "report:morning:" + day
 	report := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: day, Timezone: "UTC",
-		Language: "en", PlainBody: body, RichBody: body, Context: evidence}
+		Language: "en", PlainBody: body, Context: evidence}
 	lease, reserved, err := writer.ReserveArchivedReport(ctx, report)
 	if err != nil || !reserved {
 		t.Fatalf("reserve archived fixture: %t, %v", reserved, err)

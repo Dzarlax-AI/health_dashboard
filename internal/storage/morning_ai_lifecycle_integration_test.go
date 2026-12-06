@@ -72,7 +72,7 @@ func TestMorningAsyncProviderStallKeepsCheckinPersistenceAvailable(t *testing.T)
 	}
 	done := make(chan error, 1)
 	go func() {
-		if err := db.SaveCheckinPrompted(today, CheckinSourceTelegram, 123, now, now.Add(2*time.Hour)); err != nil {
+		if err := db.SaveCheckinPrompted(today, CheckinSourceTelegram, now, now.Add(2*time.Hour)); err != nil {
 			done <- err
 			return
 		}

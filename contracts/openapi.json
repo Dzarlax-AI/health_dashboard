@@ -5714,9 +5714,6 @@
           "revision": {
             "type": "integer"
           },
-          "rich_body": {
-            "type": "string"
-          },
           "scheduled_at": {
             "format": "date-time",
             "type": "string"
@@ -5736,7 +5733,6 @@
           "prepared_at",
           "is_preview",
           "plain_body",
-          "rich_body",
           "context",
           "ai_metadata",
           "content_available",

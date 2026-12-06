@@ -17,7 +17,6 @@ func TestSubjectiveCheckinDDL_HasRequiredColumns(t *testing.T) {
 		"source            TEXT NOT NULL",
 		"status            TEXT NOT NULL",
 		"answer            TEXT",
-		"prompt_message_id BIGINT",
 		"prompted_at       TIMESTAMPTZ NOT NULL",
 		"answered_at       TIMESTAMPTZ",
 		"expires_at        TIMESTAMPTZ NOT NULL",

@@ -247,7 +247,7 @@ func TestInboxCheckinMidDayTransitionAndLateAnswerRepeat(t *testing.T) {
 	expiresAt := promptedAt.Add(2 * time.Hour)
 
 	// Pre-existing legacy Telegram row on transition day must stay canonical.
-	if err := db.SaveCheckinPrompted(today, CheckinSourceTelegram, 777, promptedAt, expiresAt); err != nil {
+	if err := db.SaveCheckinPrompted(today, CheckinSourceTelegram, promptedAt, expiresAt); err != nil {
 		t.Fatalf("seed legacy telegram prompt: %v", err)
 	}
 	promptID, row, created, err := db.EnsureCanonicalCheckinPrompt(ctx, today, promptedAt.Add(10*time.Minute), expiresAt)

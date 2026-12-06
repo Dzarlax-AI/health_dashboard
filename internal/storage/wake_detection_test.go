@@ -632,7 +632,7 @@ func TestComputeMorningWakeStatusSerializesLateCorrectionAndRollsBack(t *testing
 		t.Fatal(err)
 	}
 	key := "wake-test:" + uuid.NewString()
-	report := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: date, Timezone: loc.String(), Language: "en", IsPreview: false, PlainBody: "sent report with original wake explanation", RichBody: "sent report with original wake explanation", DecisionID: "wake-before-correction", Context: json.RawMessage(`{"wake_reason":"still_writing"}`), AIMetadata: json.RawMessage(`{}`)}
+	report := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: date, Timezone: loc.String(), Language: "en", IsPreview: false, PlainBody: "sent report with original wake explanation", DecisionID: "wake-before-correction", Context: json.RawMessage(`{"wake_reason":"still_writing"}`), AIMetadata: json.RawMessage(`{}`)}
 	token, reserved, err := db.ReserveArchivedReport(ctx, report)
 	if err != nil || !reserved {
 		t.Fatalf("archive report reserved=%v err=%v", reserved, err)

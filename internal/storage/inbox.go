@@ -296,7 +296,7 @@ func (s *DB) PublishMorningReportToInbox(ctx context.Context, h *ReportHistory, 
 	var existingReportID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id, report_id FROM inbox_items WHERE logical_key = $1 FOR UPDATE`, logicalKey).Scan(&existingInboxID, &existingReportID)
 	if err == nil && !allowNewRevision {
-		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
+		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
 			return uuid.Nil, false, err
 		}
 		if err = tx.Commit(ctx); err != nil {
@@ -321,9 +321,9 @@ func (s *DB) PublishMorningReportToInbox(ctx context.Context, h *ReportHistory, 
 		h.AIMetadata = json.RawMessage(`{}`)
 	}
 	if _, err = tx.Exec(ctx, `
-		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-		h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.RichBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
+		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
 	); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -376,7 +376,7 @@ func (s *DB) GetPublishedMorningInboxReport(ctx context.Context, localDate strin
 		return nil, uuid.Nil, err
 	}
 	var h ReportHistory
-	if err = scanReportHistoryRow(s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, reportID), &h); err != nil {
+	if err = scanReportHistoryRow(s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, reportID), &h); err != nil {
 		return nil, uuid.Nil, err
 	}
 	return &h, inboxID, nil
@@ -657,11 +657,10 @@ func answerCanonicalCheckinTx(
 func selectCanonicalCheckinForUpdateTx(ctx context.Context, tx pgx.Tx, date string) (CheckinRow, bool, error) {
 	var row CheckinRow
 	var answer *string
-	var msgID *int64
 	var answeredAt *time.Time
 	var rawMeta []byte
 	err := tx.QueryRow(ctx, `
-		SELECT date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+		SELECT date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 		  FROM subjective_checkins
 		 WHERE date = $1 AND source IN ($2, $3)
 		 ORDER BY
@@ -669,7 +668,7 @@ func selectCanonicalCheckinForUpdateTx(ctx context.Context, tx pgx.Tx, date stri
 		   CASE WHEN source = $3 THEN 0 ELSE 1 END
 		 LIMIT 1
 		 FOR UPDATE`, date, CheckinSourceInbox, CheckinSourceTelegram).
-		Scan(&row.Date, &row.Source, &row.Status, &answer, &msgID, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
+		Scan(&row.Date, &row.Source, &row.Status, &answer, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CheckinRow{}, false, nil
 	}
@@ -678,9 +677,6 @@ func selectCanonicalCheckinForUpdateTx(ctx context.Context, tx pgx.Tx, date stri
 	}
 	if answer != nil {
 		row.Answer = *answer
-	}
-	if msgID != nil {
-		row.PromptMessageID = *msgID
 	}
 	if answeredAt != nil {
 		row.AnsweredAt = *answeredAt
@@ -708,7 +704,7 @@ func scanReportHistoryRow(row pgx.Row, h *ReportHistory) error {
 	return row.Scan(
 		&h.ID, &h.DeliveryKey, &h.Revision, &h.Kind, &h.LocalDate, &h.Timezone,
 		&h.Language, &h.PreparedAt, &h.ScheduledAt, &h.IsPreview, &h.PlainBody,
-		&h.RichBody, &h.DecisionID, &h.Context, &h.AIMetadata, &h.FallbackReason, &h.FormatRevision,
+		&h.DecisionID, &h.Context, &h.AIMetadata, &h.FallbackReason, &h.FormatRevision,
 	)
 }
 

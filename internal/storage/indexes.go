@@ -74,6 +74,42 @@ var retiredContractIndexes = []RetiredIndex{
 	{Name: "idx_mp_name_day", Table: "metric_points"},
 }
 
+// RetiredColumn is a column removed from the declared contract. It is dropped
+// only by MigrateSchemaContractContext (stopped-service gate or provisioning).
+type RetiredColumn struct {
+	Table  string
+	Column string
+}
+
+// retiredContractColumns held Telegram-only data (message IDs and the Telegram
+// rich HTML copy of reports); the Telegram integration was removed in v28.
+// Dropping a column that does not exist is a no-op, so contract-built tenant
+// schemas and re-runs are unaffected.
+var retiredContractColumns = []RetiredColumn{
+	{Table: "subjective_checkins", Column: "prompt_message_id"},
+	{Table: "derived_metric_feedback", Column: "prompt_message_id"},
+	{Table: "context_prompt_interactions", Column: "prompt_message_id"},
+	{Table: "report_history", Column: "rich_body"},
+}
+
+// dropRetiredColumnsContext drops retired columns from the current schema.
+// The table name is schema-qualified so search_path can never resolve it
+// elsewhere; ALTER TABLE IF EXISTS ... DROP COLUMN IF EXISTS is idempotent.
+func (s *DB) dropRetiredColumnsContext(ctx context.Context) error {
+	var schema string
+	if err := s.pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		return fmt.Errorf("retired column schema lookup: %w", err)
+	}
+	for _, column := range retiredContractColumns {
+		ddl := "ALTER TABLE IF EXISTS " + pgx.Identifier{schema, column.Table}.Sanitize() +
+			" DROP COLUMN IF EXISTS " + pgx.Identifier{column.Column}.Sanitize()
+		if err := s.execStartupDDLContext(ctx, ddl, ddlIndexStatementTimeout); err != nil {
+			return fmt.Errorf("drop retired column %s.%s: %w", column.Table, column.Column, err)
+		}
+	}
+	return nil
+}
+
 // contractTableStorageOptions trigger autovacuum after 2% of rows change
 // instead of the 20% default. The large append-mostly tables otherwise wait
 // for hundreds of thousands of dead tuples between vacuums.

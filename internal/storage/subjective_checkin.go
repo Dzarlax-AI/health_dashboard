@@ -61,7 +61,6 @@ func subjectiveCheckinTableDDL() string {
 		source            TEXT NOT NULL,
 		status            TEXT NOT NULL,
 		answer            TEXT,
-		prompt_message_id BIGINT,
 		prompted_at       TIMESTAMPTZ NOT NULL,
 		answered_at       TIMESTAMPTZ,
 		expires_at        TIMESTAMPTZ NOT NULL,
@@ -141,7 +140,6 @@ type CheckinRow struct {
 	Status          string
 	Answer          string // "" when NULL
 	AnsweredChannel string // metadata.answered_channel, or "telegram" fallback for legacy rows
-	PromptMessageID int64  // 0 when NULL
 	PromptedAt      time.Time
 	AnsweredAt      time.Time // zero when NULL
 	ExpiresAt       time.Time
@@ -217,21 +215,20 @@ func (s *DB) SaveCheckinEnabledSince(date string) error {
 
 // SaveCheckinPrompted upserts a `prompted` row for (date, source).
 // Idempotent on retry: a second prompt for the same date overwrites
-// prompt_message_id / prompted_at / expires_at without erasing an
+// prompted_at / expires_at without erasing an
 // existing answer (the WHERE-on-status guards that).
-func (s *DB) SaveCheckinPrompted(date, source string, msgID int64, promptedAt, expiresAt time.Time) error {
+func (s *DB) SaveCheckinPrompted(date, source string, promptedAt, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO subjective_checkins
-			(date, source, status, prompt_message_id, prompted_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+			(date, source, status, prompted_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (date, source) DO UPDATE SET
-			prompt_message_id = EXCLUDED.prompt_message_id,
 			prompted_at       = EXCLUDED.prompted_at,
 			expires_at        = EXCLUDED.expires_at
 		WHERE subjective_checkins.status = $3`,
-		date, source, CheckinStatusPrompted, msgID, promptedAt, expiresAt)
+		date, source, CheckinStatusPrompted, promptedAt, expiresAt)
 	return err
 }
 
@@ -364,14 +361,13 @@ func (s *DB) GetTodayCheckin(date, source string) (*CheckinRow, error) {
 	defer cancel()
 	row := &CheckinRow{Date: date, Source: source}
 	var answer *string
-	var msgID *int64
 	var answeredAt *time.Time
 	var rawMeta []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+		SELECT status, answer, prompted_at, answered_at, expires_at, metadata
 		  FROM subjective_checkins
 		 WHERE date = $1 AND source = $2`, date, source).
-		Scan(&row.Status, &answer, &msgID, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
+		Scan(&row.Status, &answer, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -380,9 +376,6 @@ func (s *DB) GetTodayCheckin(date, source string) (*CheckinRow, error) {
 	}
 	if answer != nil {
 		row.Answer = *answer
-	}
-	if msgID != nil {
-		row.PromptMessageID = *msgID
 	}
 	if answeredAt != nil {
 		row.AnsweredAt = *answeredAt
@@ -400,18 +393,17 @@ func (s *DB) GetCanonicalTodayCheckin(date string) (*CheckinRow, error) {
 	defer cancel()
 	row := &CheckinRow{Date: date}
 	var answer *string
-	var msgID *int64
 	var answeredAt *time.Time
 	var rawMeta []byte
 	err := s.pool.QueryRow(ctx, `
-		SELECT source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+		SELECT source, status, answer, prompted_at, answered_at, expires_at, metadata
 		  FROM subjective_checkins
 		 WHERE date = $1 AND source IN ($2, $3)
 		 ORDER BY
 		   CASE WHEN status IN ('answered','late_answered') THEN 0 ELSE 1 END,
 		   CASE WHEN source = $3 THEN 0 ELSE 1 END
 		 LIMIT 1`, date, CheckinSourceInbox, CheckinSourceTelegram).
-		Scan(&row.Source, &row.Status, &answer, &msgID, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
+		Scan(&row.Source, &row.Status, &answer, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -420,9 +412,6 @@ func (s *DB) GetCanonicalTodayCheckin(date string) (*CheckinRow, error) {
 	}
 	if answer != nil {
 		row.Answer = *answer
-	}
-	if msgID != nil {
-		row.PromptMessageID = *msgID
 	}
 	if answeredAt != nil {
 		row.AnsweredAt = *answeredAt
@@ -490,9 +479,9 @@ func (s *DB) GetCheckinCoverage(today, source string, days int) (*CheckinCoverag
 	canonical := source == "" || source == "all"
 	if canonical {
 		rows, err = s.pool.Query(ctx, `
-			SELECT date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			SELECT date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			  FROM (
-			    SELECT DISTINCT ON (date) date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			    SELECT DISTINCT ON (date) date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			      FROM subjective_checkins
 			     WHERE source IN ($1, $2)
 			       AND date <= $3
@@ -504,7 +493,7 @@ func (s *DB) GetCheckinCoverage(today, source string, days int) (*CheckinCoverag
 			 LIMIT $4`, CheckinSourceInbox, CheckinSourceTelegram, today, days)
 	} else {
 		rows, err = s.pool.Query(ctx, `
-			SELECT date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			SELECT date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			  FROM subjective_checkins
 			 WHERE source = $1
 			   AND date <= $2
@@ -546,9 +535,9 @@ func (s *DB) getCheckinRowsBetween(ctx context.Context, source, from, to string)
 	var err error
 	if source == "" || source == "all" {
 		rows, err = s.pool.Query(ctx, `
-			SELECT date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			SELECT date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			  FROM (
-			    SELECT DISTINCT ON (date) date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			    SELECT DISTINCT ON (date) date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			      FROM subjective_checkins
 			     WHERE source IN ($1, $2)
 			       AND date >= $3
@@ -560,7 +549,7 @@ func (s *DB) getCheckinRowsBetween(ctx context.Context, source, from, to string)
 			 ORDER BY date DESC`, CheckinSourceInbox, CheckinSourceTelegram, from, to)
 	} else {
 		rows, err = s.pool.Query(ctx, `
-			SELECT date, source, status, answer, prompt_message_id, prompted_at, answered_at, expires_at, metadata
+			SELECT date, source, status, answer, prompted_at, answered_at, expires_at, metadata
 			  FROM subjective_checkins
 			 WHERE source = $1
 			   AND date >= $2
@@ -579,17 +568,13 @@ func scanCheckinRows(rows pgx.Rows) ([]CheckinRow, error) {
 	for rows.Next() {
 		row := CheckinRow{}
 		var answer *string
-		var msgID *int64
 		var answeredAt *time.Time
 		var rawMeta []byte
-		if err := rows.Scan(&row.Date, &row.Source, &row.Status, &answer, &msgID, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta); err != nil {
+		if err := rows.Scan(&row.Date, &row.Source, &row.Status, &answer, &row.PromptedAt, &answeredAt, &row.ExpiresAt, &rawMeta); err != nil {
 			return nil, err
 		}
 		if answer != nil {
 			row.Answer = *answer
-		}
-		if msgID != nil {
-			row.PromptMessageID = *msgID
 		}
 		if answeredAt != nil {
 			row.AnsweredAt = *answeredAt

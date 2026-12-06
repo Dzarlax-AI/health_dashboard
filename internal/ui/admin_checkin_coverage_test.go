@@ -19,7 +19,7 @@ func TestAdminCheckinCoverage_JSONShape(t *testing.T) {
 	todayStr := today.Format("2006-01-02")
 	promptedAt := time.Date(today.Year(), today.Month(), today.Day(), 8, 0, 0, 0, time.UTC)
 	expiresAt := promptedAt.Add(time.Hour)
-	if err := db.SaveCheckinPrompted(todayStr, storage.CheckinSourceTelegram, 42, promptedAt, expiresAt); err != nil {
+	if err := db.SaveCheckinPrompted(todayStr, storage.CheckinSourceTelegram, promptedAt, expiresAt); err != nil {
 		t.Fatalf("seed prompt: %v", err)
 	}
 	if _, err := db.SaveCheckinAnswer(todayStr, storage.CheckinSourceTelegram, storage.CheckinAnswerGreat, promptedAt.Add(30*time.Second)); err != nil {
@@ -64,7 +64,7 @@ func TestAdminCheckinCoverage_CalendarSLA(t *testing.T) {
 		t.Fatalf("save enabled since: %v", err)
 	}
 	promptedAt := time.Date(today.Year(), today.Month(), today.Day(), 8, 0, 0, 0, time.UTC)
-	if err := db.SaveCheckinPrompted(todayStr, storage.CheckinSourceTelegram, 42, promptedAt, promptedAt.Add(time.Hour)); err != nil {
+	if err := db.SaveCheckinPrompted(todayStr, storage.CheckinSourceTelegram, promptedAt, promptedAt.Add(time.Hour)); err != nil {
 		t.Fatalf("seed prompt: %v", err)
 	}
 	if _, err := db.SaveCheckinAnswer(todayStr, storage.CheckinSourceTelegram, storage.CheckinAnswerOK, promptedAt.Add(time.Minute)); err != nil {

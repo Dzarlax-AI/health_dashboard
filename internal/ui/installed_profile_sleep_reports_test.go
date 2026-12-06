@@ -222,7 +222,7 @@ func TestInstalledProfileSleepReports(t *testing.T) {
 	if err := json.Unmarshal(detail.Context, &archived); err != nil || detail.ID != id || detail.LocalDate != day ||
 		archived.Comparison == nil || archived.Comparison.Source != source || archived.Comparison.DeltaMinutes == nil ||
 		*archived.Comparison.DeltaMinutes != -51 || !strings.Contains(detail.PlainBody, "-51 min") ||
-		len(detail.Attempts) != 1 || detail.Attempts[0].Status != "sent" || detail.Attempts[0].Body != detail.RichBody {
+		len(detail.Attempts) != 1 || detail.Attempts[0].Status != "sent" || detail.Attempts[0].Body != detail.PlainBody {
 		t.Fatalf("archived explanation or delivery attempt differs: %+v", detail)
 	}
 	digest := sha256.Sum256(data)

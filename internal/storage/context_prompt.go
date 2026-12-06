@@ -57,7 +57,6 @@ type ContextPromptInteraction struct {
 	Status            string
 	Category          string
 	Source            string
-	PromptMessageID   int64
 	PromptedAt        time.Time
 	ExpiresAt         time.Time
 	AnsweredAt        time.Time
@@ -123,7 +122,6 @@ func contextPromptInteractionsTableDDL() string {
 		status             TEXT NOT NULL,
 		category           TEXT,
 		source             TEXT,
-		prompt_message_id  BIGINT,
 		prompted_at        TIMESTAMPTZ,
 		expires_at         TIMESTAMPTZ NOT NULL,
 		answered_at        TIMESTAMPTZ,
@@ -670,12 +668,12 @@ func (s *DB) reserveContextPrompt(reason, detectorVersion, signalDate, promptLoc
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $10)
 		ON CONFLICT DO NOTHING
 		RETURNING prompt_id, signal_date::text, prompt_local_date::text, detected_reason, detector_version, status,
-		          COALESCE(category, ''), COALESCE(source, ''), COALESCE(prompt_message_id, 0),
+		          COALESCE(category, ''), COALESCE(source, ''),
 		          COALESCE(prompted_at, '0001-01-01'::timestamptz), expires_at,
 		          COALESCE(answered_at, '0001-01-01'::timestamptz), allowed_categories, metadata`,
 		promptID, signalDate, promptLocalDate, reason, detectorVersion, ContextPromptStatusReserved, expiresAt, json.RawMessage(allowedJSON), json.RawMessage(metadataJSON), now).
 		Scan(&row.PromptID, &row.SignalDate, &row.PromptLocalDate, &row.DetectedReason, &row.DetectorVersion, &row.Status,
-			&row.Category, &row.Source, &row.PromptMessageID, &row.PromptedAt, &row.ExpiresAt, &row.AnsweredAt, &allowedRaw, &metadataRaw)
+			&row.Category, &row.Source, &row.PromptedAt, &row.ExpiresAt, &row.AnsweredAt, &allowedRaw, &metadataRaw)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, nil

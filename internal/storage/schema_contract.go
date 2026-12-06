@@ -20,7 +20,7 @@ import (
 // SchemaContractVersion is bumped whenever the declared tenant schema
 // contract changes. Existing tenants are not current until both the permanent
 // marker and registry metadata carry this version and checksum.
-const SchemaContractVersion = 27
+const SchemaContractVersion = 28
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally
@@ -640,6 +640,9 @@ func (s *DB) MigrateSchemaContractContext(ctx context.Context) error {
 		return err
 	}
 	if err := s.dropRetiredIndexesContext(ctx); err != nil {
+		return err
+	}
+	if err := s.dropRetiredColumnsContext(ctx); err != nil {
 		return err
 	}
 	if err := s.ensureTableStorageOptionsContext(ctx); err != nil {

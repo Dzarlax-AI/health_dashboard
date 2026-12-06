@@ -927,7 +927,7 @@ func TestLateTelegramCheckinExpiresAfterCutoffAndRestart(t *testing.T) {
 		{"2026-10-01", "synthetic-other", CheckinStatusPrompted, now.Add(-4 * time.Hour)},
 	}
 	for _, c := range cases {
-		if err := db.SaveCheckinPrompted(c.date, c.source, 42, c.expiry.Add(-2*time.Hour), c.expiry); err != nil {
+		if err := db.SaveCheckinPrompted(c.date, c.source, c.expiry.Add(-2*time.Hour), c.expiry); err != nil {
 			t.Fatal(err)
 		}
 		if c.status == CheckinStatusAnswered {
