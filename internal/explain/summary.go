@@ -60,31 +60,48 @@ func (t Texts) actionText(id string) string {
 // already holds. It never changes a number: the only figure it may show is
 // the displayed score, in the neutral state.
 func readinessSummary(t Texts, e health.ReadinessExplanation, lowering []health.ExplanationCap, partial bool) ExplanationBlock {
-	var worst *health.ExplanationCap
+	// worst is the cap that lowered the score most; worstHealth the same among
+	// health caps only, so a data-only reason never stands in for a health one.
+	var worst, worstHealth *health.ExplanationCap
 	for i := range lowering {
 		c := &lowering[i]
 		if worst == nil || c.Before-c.After > worst.Before-worst.After {
 			worst = c
 		}
+		if !readinessDataCaps[c.Reason] && (worstHealth == nil || c.Before-c.After > worstHealth.Before-worstHealth.After) {
+			worstHealth = c
+		}
 	}
 	// A health ceiling counts even when the score is already below it: the
-	// body still asks for a lighter day.
-	healthCap := false
+	// body still asks for a lighter day. It is named as a signal, not as
+	// something that lowered the score.
+	var activeHealth *health.ExplanationCap
 	for i := range e.Steps.Caps {
-		c := &e.Steps.Caps[i]
-		if readinessDataCaps[c.Reason] {
-			continue
-		}
-		healthCap = true
-		if worst == nil {
-			worst = c
+		if c := &e.Steps.Caps[i]; !readinessDataCaps[c.Reason] {
+			activeHealth = c
+			break
 		}
 	}
-	capSentence := ""
+	healthCap := activeHealth != nil
+	reason := func(c *health.ExplanationCap) string {
+		return t.Lookup("readiness.cap", c.Reason, "readiness.cap_generic")
+	}
+	capped := func(c *health.ExplanationCap) string {
+		return " " + t.Fill("summary.readiness_capped", map[string]string{"reason": reason(c)})
+	}
+	flagged := func(c *health.ExplanationCap) string {
+		return " " + t.Fill("summary.readiness_health_flag", map[string]string{"reason": reason(c)})
+	}
+	healthSentence := ""
+	switch {
+	case worstHealth != nil:
+		healthSentence = capped(worstHealth)
+	case activeHealth != nil:
+		healthSentence = flagged(activeHealth)
+	}
+	capSentence := healthSentence
 	if worst != nil {
-		capSentence = " " + t.Fill("summary.readiness_capped", map[string]string{
-			"reason": t.Lookup("readiness.cap", worst.Reason, "readiness.cap_generic"),
-		})
+		capSentence = capped(worst)
 	}
 
 	if e.Status == health.ExplanationStatusNeutral {
@@ -92,7 +109,7 @@ func readinessSummary(t Texts, e health.ReadinessExplanation, lowering []health.
 		action := "keep_intensity"
 		if healthCap {
 			// A data-only limit is already the reason for the neutral score.
-			text += capSentence
+			text += healthSentence
 			action = "rest_day"
 		}
 		return summaryBlock(text, t.actionText(action), ToneInfo)

@@ -4,9 +4,9 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "en",
-    "title": "Why this score: 74",
+    "title": "Why this score: 80",
     "value": {
-      "text": "74",
+      "text": "80",
       "band": "fair"
     },
     "status": "calculated",
@@ -43,7 +43,7 @@
           },
           {
             "label": "Result",
-            "text": "74",
+            "text": "80",
             "result": true
           }
         ]
@@ -76,7 +76,7 @@
       },
       {
         "type": "text",
-        "title": "Vs your usual: 62 → 74",
+        "title": "Vs your usual: 62 → 80",
         "level": 2,
         "text": "No notable changes."
       },
@@ -121,9 +121,9 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "ru",
-    "title": "Почему такая оценка: 74",
+    "title": "Почему такая оценка: 80",
     "value": {
-      "text": "74",
+      "text": "80",
       "band": "fair"
     },
     "status": "calculated",
@@ -160,7 +160,7 @@
           },
           {
             "label": "Итог",
-            "text": "74",
+            "text": "80",
             "result": true
           }
         ]
@@ -193,7 +193,7 @@
       },
       {
         "type": "text",
-        "title": "К обычному: 62 → 74",
+        "title": "К обычному: 62 → 80",
         "level": 2,
         "text": "Заметных изменений нет."
       },
@@ -238,9 +238,9 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "sr",
-    "title": "Zašto ovakva ocena: 74",
+    "title": "Zašto ovakva ocena: 80",
     "value": {
-      "text": "74",
+      "text": "80",
       "band": "fair"
     },
     "status": "calculated",
@@ -277,7 +277,7 @@
           },
           {
             "label": "Rezultat",
-            "text": "74",
+            "text": "80",
             "result": true
           }
         ]
@@ -310,7 +310,7 @@
       },
       {
         "type": "text",
-        "title": "U odnosu na uobičajeno: 62 → 74",
+        "title": "U odnosu na uobičajeno: 62 → 80",
         "level": 2,
         "text": "Nema značajnih promena."
       },

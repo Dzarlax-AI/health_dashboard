@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"math"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,12 +66,18 @@ func v2Cases() []v2Case {
 		// Scored: all three components present, no caps, above the usual score.
 		readinessCase("scored", func(t *testing.T) health.ReadinessExplanation {
 			e := loadReadiness(t, "g1")
-			e.Displayed, e.Band, e.Status = 74, "fair", health.ExplanationStatusCalculated
+			e.Band, e.Status = "fair", health.ExplanationStatusCalculated
 			e.Steps.Caps = nil
 			e.Limitations = nil
 			e.Components = []health.ExplanationComponent{
 				{Key: "hrv", Z: 0.8, Points: 6.4}, {Key: "rhr", Z: 0.5, Points: 2.1}, {Key: "sleep", Z: 0.3, Points: 1.2},
 			}
+			// The shown score must be the sum the equation shows.
+			sum := e.Steps.Intercept
+			for _, c := range e.Components {
+				sum += c.Points
+			}
+			e.Displayed = int(math.Round(sum))
 			e.Baseline = &health.ExplanationComparison{Displayed: 62}
 			e.PreviousDay, e.MoversVsPreviousDay, e.MoversVsBaseline = nil, nil, nil
 			return e
@@ -337,12 +344,16 @@ func TestReadinessSummaryCountsActiveHealthCeilingBelowScore(t *testing.T) {
 		Baseline: &health.ExplanationComparison{Displayed: 50},
 	}
 	// The illness ceiling is active but does not lower a score already below it.
-	e.Steps.Caps = []health.ExplanationCap{{Stage: "ceiling", Reason: "illness_suspected", Limit: &limit, Before: 60, After: 60}}
+	e.Steps.Caps = []health.ExplanationCap{{Stage: "ceiling", Reason: "illness_suspicion_moderate", Limit: &limit, Before: 60, After: 60}}
 	for _, lang := range langs {
 		texts := NewTexts(nil, lang)
 		b := readinessSummary(texts, e, nil, false)
 		if b.Tone != ToneWarning || b.Action != texts.actionText("rest_day") {
 			t.Errorf("%s: active ceiling must ask for a lighter day, got tone=%q action=%q text=%q", lang, b.Tone, b.Action, b.Text)
+		}
+		held := strings.TrimSuffix(strings.Split(texts.Get("summary.readiness_capped"), "{")[0], " ")
+		if strings.Contains(b.Text, held) {
+			t.Errorf("%s: a ceiling that did not lower the score must not read as holding it down: %q", lang, b.Text)
 		}
 	}
 }
@@ -354,6 +365,28 @@ func TestSleepSummaryIneligibleNightShowsDuration(t *testing.T) {
 		b := sleepSummary(texts, s, func(m int) string { return fmt.Sprintf("%d:%02d", m/60, m%60) })
 		if !strings.Contains(b.Text, "5:12") || b.Text == texts.Get("presentation.phrase.no_data") {
 			t.Errorf("%s: ineligible night with a duration got %q", lang, b.Text)
+		}
+	}
+}
+
+func TestReadinessSummaryNeutralNamesHealthReasonWithinLimit(t *testing.T) {
+	limit := 65
+	e := health.ReadinessExplanation{Displayed: 65, Status: health.ExplanationStatusNeutral}
+	e.Steps.Caps = []health.ExplanationCap{
+		{Stage: "evidence", Reason: "missing_same_day_evidence", Before: 70, After: 65},
+		{Stage: "ceiling", Reason: "illness_suspicion_moderate", Limit: &limit, Before: 65, After: 65},
+	}
+	for _, lang := range langs {
+		texts := NewTexts(nil, lang)
+		b := readinessSummary(texts, e, e.Steps.Caps[:1], false)
+		if n := len(strings.Fields(b.Text)); n > 20 {
+			t.Errorf("%s: %d words: %q", lang, n, b.Text)
+		}
+		if !strings.Contains(b.Text, texts.Get("readiness.cap_illness_suspicion_moderate")) {
+			t.Errorf("%s: neutral summary must name the health reason, got %q", lang, b.Text)
+		}
+		if strings.Contains(b.Text, texts.Get("readiness.cap_missing_same_day_evidence")) {
+			t.Errorf("%s: a data reason must not stand in for the health one: %q", lang, b.Text)
 		}
 	}
 }
