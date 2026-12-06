@@ -574,12 +574,6 @@ func (s *DB) GetCanonicalWakeFeedback(ctx context.Context, date string) (Derived
 	return fb, found, tx.Commit(ctx)
 }
 
-// EnsureTelegramWakeFeedback reserves the proposal before a Telegram-only send.
-func (s *DB) EnsureTelegramWakeFeedback(ctx context.Context, date string, proposed json.RawMessage, confidence string, promptedAt time.Time) (DerivedMetricFeedback, error) {
-	_, fb, _, err := s.ensureCanonicalWakeFeedback(ctx, date, proposed, confidence, promptedAt, false)
-	return fb, err
-}
-
 // EnsureCanonicalWakeFeedbackPrompt atomically creates (or reuses) the single
 // canonical wake_time feedback row for date, its inbox_items card, and (on first
 // creation only) APNs push deliveries.

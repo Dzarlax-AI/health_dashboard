@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,9 +43,8 @@ func setupStage3NotifyDB(t *testing.T) *storage.DB {
 		t.Fatalf("MigrateSchemaContractContext: %v", err)
 	}
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		"report_lang":                    "en",
-		storage.SettingInAppInboxEnabled: "true",
+		"timezone":    "UTC",
+		"report_lang": "en",
 		storage.SettingTelegramNotificationsEnabled: "true",
 		storage.SettingAPNSPushEnabled:              "false",
 	}); err != nil {
@@ -463,37 +461,6 @@ func TestStage3TelegramFlagReadErrorFailsClosedAndDefersRetryably(t *testing.T) 
 	retried, err := RetryPendingInboxTelegramReports(ctx, bot, db, cfg, today, []string{storage.InboxKindEveningReport})
 	if err != nil || retried != 1 || httpCalls.Load() != 1 {
 		t.Fatalf("expected deferred report to succeed after DB recovery, retried=%d calls=%d err=%v", retried, httpCalls.Load(), err)
-	}
-}
-
-func TestStage3TelegramOnlyWakeSenderReusesStoredInboxProposal(t *testing.T) {
-	db := setupStage3NotifyDB(t)
-	ctx := context.Background()
-	now := time.Date(2026, 11, 26, 9, 0, 0, 0, time.UTC)
-	date := now.Format("2006-01-02")
-	proposed := json.RawMessage(`"2026-11-26T07:15:00Z"`)
-	if _, _, created, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, date, proposed, storage.WakeConfidenceHigh, now); err != nil || !created {
-		t.Fatalf("publish Inbox wake feedback: created=%v err=%v", created, err)
-	}
-	if err := db.SaveSettings(map[string]string{storage.SettingInAppInboxEnabled: "false"}); err != nil {
-		t.Fatal(err)
-	}
-
-	bot := &wakeFeedbackBot{}
-	sent, err := SendWakeFeedbackPrompt(bot, db, "en", date, now)
-	if err != nil || !sent {
-		t.Fatalf("Telegram-only wake feedback: sent=%v err=%v", sent, err)
-	}
-	if !strings.Contains(bot.text, "07:15") {
-		t.Fatalf("Telegram did not show the saved Inbox proposal: %q", bot.text)
-	}
-	fb, exists, err := db.GetCanonicalWakeFeedback(ctx, date)
-	if err != nil || !exists || fb.Channel != storage.DerivedMetricFeedbackInbox || fb.PromptMessageID == nil || *fb.PromptMessageID != 42 {
-		t.Fatalf("expected the original row with attached Telegram message: %+v exists=%v err=%v", fb, exists, err)
-	}
-	legacy, err := db.GetDerivedMetricFeedback(storage.DerivedMetricWakeTime, date, storage.DerivedMetricFeedbackTelegram)
-	if err != nil || legacy != nil {
-		t.Fatalf("unexpected second wake feedback row: %+v (%v)", legacy, err)
 	}
 }
 

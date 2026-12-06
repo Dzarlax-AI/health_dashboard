@@ -178,7 +178,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	case <-ctx.Done():
 		t.Fatal("provider did not enter")
 	}
-	if err := SendCheckinPrompt(bot, db, "en", today, now, CheckinPromptExpiry(now)); err != nil {
+	if _, _, _, err := db.EnsureCanonicalCheckinPrompt(ctx, today, now, CheckinPromptExpiry(now)); err != nil {
 		t.Fatal(err)
 	}
 	assertPending()
@@ -252,15 +252,15 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatalf("historical correction triggered analysis revision: %v %v", revision, err)
 	}
 
-	row, err := db.GetTodayCheckin(today, storage.CheckinSourceTelegram)
+	row, err := db.GetCanonicalTodayCheckin(today)
 	if err != nil || row == nil || row.Status != storage.CheckinStatusPrompted {
 		t.Fatalf("report depended on answering check-in: %#v %v", row, err)
 	}
 	mu.Lock()
 	count := len(messages)
-	deliveredArchivedBody := count == 2 && messages[1] == detail.RichBody
+	deliveredArchivedBody := count == 1 && messages[0] == detail.RichBody
 	mu.Unlock()
 	if !deliveredArchivedBody || provider.calls.Load() != 2 {
-		t.Fatalf("messages=%d provider_calls=%d; want one prompt, one report, two input generations", count, provider.calls.Load())
+		t.Fatalf("messages=%d provider_calls=%d; want one report, two input generations", count, provider.calls.Load())
 	}
 }

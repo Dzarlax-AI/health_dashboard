@@ -200,7 +200,7 @@ func ProcessTenantDeliveries(ctx context.Context, db *storage.DB, sender Transpo
 	if err := db.HousekeepPushDeliveries(ctx, limit); err != nil {
 		return err
 	}
-	if sender == nil || !storage.IsInAppInboxEnabled(db) || !storage.IsAPNSPushEnabled(db) {
+	if sender == nil || !storage.IsAPNSPushEnabled(db) {
 		return nil
 	}
 	today := db.TenantLocalDate(defaults, now)
@@ -209,7 +209,7 @@ func ProcessTenantDeliveries(ctx context.Context, db *storage.DB, sender Transpo
 			return ctx.Err()
 		}
 		// An opt-out may have occurred while the preceding transport call was in flight.
-		if i > 0 && (!storage.IsInAppInboxEnabled(db) || !storage.IsAPNSPushEnabled(db)) {
+		if i > 0 && !storage.IsAPNSPushEnabled(db) {
 			return nil
 		}
 		d, err := db.ClaimNextPushDelivery(ctx)

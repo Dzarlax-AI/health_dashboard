@@ -55,6 +55,12 @@ contract change. The broader wake hash restarts the quiet window once on upgrade
 
 ## Immutable delivery history
 
+The in-app inbox (and APNs push) is always on: every report, prompt and nudge is
+published to `inbox_items` first, and Telegram is only a mirror for tenants that
+still have it configured. The legacy `in_app_inbox_enabled` setting and
+`IN_APP_INBOX_ENABLED` env var are ignored; `inbox_enabled` in
+`/api/notifications/preferences` is a constant `true`.
+
 `report_history` stores each prepared morning/evening/proactive body, language,
 time zone, template revision, derived context and admitted AI metadata. Previews
 have their own IDs and never take a scheduled delivery key.

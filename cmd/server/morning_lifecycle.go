@@ -42,11 +42,7 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 			log.Printf("apns: process deliveries: %v", err)
 		}
 		cfg := db.GetNotifyConfig(defaults)
-		inboxEnabled := storage.IsInAppInboxEnabled(db)
 		telegramEnabled := cfg.Enabled()
-		if !inboxEnabled && !telegramEnabled {
-			return
-		}
 		ncfg := buildNotifyCfg(db, cfg)
 		now := time.Now().In(reportTimezone(ncfg))
 		today := now.Format("2006-01-02")
@@ -55,7 +51,7 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		if err != nil {
 			log.Printf("morning lifecycle: check-in state unavailable: %v", err)
 		}
-		reportDone := morningReportDoneForLifecycle(db, today, inboxEnabled, telegramEnabled)
+		reportDone := morningReportDoneForLifecycle(db, today, telegramEnabled)
 		if morningLifecycleDue(ncfg, now, reportDone, row != nil) || (!reportDone && morningAIShouldPrewarm(ncfg, now, false)) {
 			makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, defaults, apnsSender)()
 		}
@@ -73,15 +69,12 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 	}
 }
 
-func morningReportDoneForLifecycle(db *storage.DB, today string, inboxEnabled, telegramEnabled bool) bool {
+func morningReportDoneForLifecycle(db *storage.DB, today string, telegramEnabled bool) bool {
 	// If today's morning report is already settled (e.g., sent via Telegram
 	// before Inbox/APNs were enabled later in the day), the morning slot stays
 	// closed so enabling Inbox/APNs never triggers a retroactive evening report.
 	if db.HasSettledMorningReport(today) {
 		return true
-	}
-	if !inboxEnabled {
-		return false
 	}
 	if !db.HasPublishedMorningInboxReport(today) {
 		return false
@@ -106,74 +99,58 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 		log.Printf("check-in: read: %v", err)
 		return
 	}
-	inboxEnabled := storage.IsInAppInboxEnabled(db)
 	telegramEnabled := cfg.Enabled() && bot != nil
 	telegramWebhookReady := morningCheckinEnabled(reg)
-	checkinGateOpen := inboxEnabled || telegramWebhookReady
 
-	if checkinGateOpen {
-		if inboxEnabled {
-			if row == nil && eligible {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_, createdRow, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, now, notify.CheckinPromptExpiry(now))
-				cancel()
-				if ensureErr != nil {
-					log.Printf("check-in: ensure inbox prompt: %v", ensureErr)
-					return
-				}
-				row = &createdRow
-				if telegramEnabled && telegramWebhookReady {
-					if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
-						log.Printf("check-in: telegram prompt: %v", err)
-					}
-				}
-				return
-			}
-			// Mid-day rollout or crash between commit and Telegram send:
-			// ensure the inbox card exists for a pre-existing row and deliver to Telegram if needed.
-			if row != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				_, _, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, row.PromptedAt, row.ExpiresAt)
-				cancel()
-				if ensureErr != nil {
-					log.Printf("check-in: sync inbox card: %v", ensureErr)
-				}
-				if telegramEnabled && telegramWebhookReady && row.PromptMessageID == 0 && row.Status == storage.CheckinStatusPrompted && now.Before(row.ExpiresAt) {
-					if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
-						log.Printf("check-in: telegram prompt retry: %v", err)
-					}
-					return
-				}
-			}
-		} else if telegramEnabled && telegramWebhookReady {
-			if row == nil && eligible {
-				if err := notify.SendCheckinPrompt(bot, db, cfg.Lang, today, now, notify.CheckinPromptExpiry(now)); err != nil {
-					log.Printf("check-in: prompt: %v", err)
-				}
-				return
+	if row == nil && eligible {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, createdRow, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, now, notify.CheckinPromptExpiry(now))
+		cancel()
+		if ensureErr != nil {
+			log.Printf("check-in: ensure inbox prompt: %v", ensureErr)
+			return
+		}
+		row = &createdRow
+		if telegramEnabled && telegramWebhookReady {
+			if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
+				log.Printf("check-in: telegram prompt: %v", err)
 			}
 		}
-
-		if telegramEnabled && telegramWebhookReady && notify.CheckinReminderDue(row, now, now.Location()) {
-			attempted, err := notify.SendCheckinReminderOnce(bot, db, cfg.Lang, today, now)
-			if err != nil {
-				log.Printf("check-in: reminder: %v", err)
-			}
-			if attempted || err != nil {
-				return
-			}
+		return
+	}
+	// Mid-day rollout or crash between commit and Telegram send:
+	// ensure the inbox card exists for a pre-existing row and deliver to Telegram if needed.
+	if row != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, _, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, row.PromptedAt, row.ExpiresAt)
+		cancel()
+		if ensureErr != nil {
+			log.Printf("check-in: sync inbox card: %v", ensureErr)
 		}
-		if row != nil && row.Status == storage.CheckinStatusPrompted && !now.Before(row.ExpiresAt) {
-			if _, err := db.ExpireCanonicalCheckin(today, now); err != nil {
-				log.Printf("check-in: expire: %v", err)
-				return
+		if telegramEnabled && telegramWebhookReady && row.PromptMessageID == 0 && row.Status == storage.CheckinStatusPrompted && now.Before(row.ExpiresAt) {
+			if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
+				log.Printf("check-in: telegram prompt retry: %v", err)
 			}
-		}
-		if notify.CheckinPending(row, now) {
 			return
 		}
 	}
-	if !inboxEnabled && !telegramEnabled {
+
+	if telegramEnabled && telegramWebhookReady && notify.CheckinReminderDue(row, now, now.Location()) {
+		attempted, err := notify.SendCheckinReminderOnce(bot, db, cfg.Lang, today, now)
+		if err != nil {
+			log.Printf("check-in: reminder: %v", err)
+		}
+		if attempted || err != nil {
+			return
+		}
+	}
+	if row != nil && row.Status == storage.CheckinStatusPrompted && !now.Before(row.ExpiresAt) {
+		if _, err := db.ExpireCanonicalCheckin(today, now); err != nil {
+			log.Printf("check-in: expire: %v", err)
+			return
+		}
+	}
+	if notify.CheckinPending(row, now) {
 		return
 	}
 	// This gate proceeds when a report WAS sent, so the fail-closed boolean
@@ -186,8 +163,8 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 	if !sentMorning && !db.HasPublishedMorningInboxReport(today) {
 		return
 	}
-	if !trySendWakeFeedbackAfterMorning(bot, db, cfg, today, now, inboxEnabled, telegramEnabled && telegramWebhookReady) {
-		trySendContextPromptAfterMorning(bot, db, cfg, today, now, inboxEnabled, telegramEnabled && telegramWebhookReady)
+	if !trySendWakeFeedbackAfterMorning(bot, db, cfg, today, now, telegramEnabled && telegramWebhookReady) {
+		trySendContextPromptAfterMorning(bot, db, cfg, today, now, telegramEnabled && telegramWebhookReady)
 	}
 }
 

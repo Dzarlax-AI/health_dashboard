@@ -446,13 +446,6 @@ func resolveMorningWakeStatus(status storage.MorningWakeStatus, err error, force
 	return status, nil
 }
 
-// SendEvening sends a "today so far" snapshot. Activity bullets are intentionally
-// omitted because the briefing's activity/cardio sections describe yesterday —
-// users get the full retrospective in the morning report.
-func SendEvening(bot *Bot, db *storage.DB, cfg Config) error {
-	return sendEveningReport(bot, db, cfg, reportDeliveryDurable)
-}
-
 // SendEveningPreview renders current deterministic data and sends it without
 // reserving the production evening-report key.
 func SendEveningPreview(bot *Bot, db *storage.DB, cfg Config) error {
@@ -530,7 +523,7 @@ func RetryPendingInboxTelegramReports(ctx context.Context, bot *Bot, db *storage
 	if db == nil || bot == nil || localDate == "" {
 		return 0, nil
 	}
-	if !storage.IsInAppInboxEnabled(db) || cfg.TelegramDisabled || !cfg.HasTelegramCredentials() {
+	if cfg.TelegramDisabled || !cfg.HasTelegramCredentials() {
 		return 0, nil
 	}
 	enabled, checkErr := checkTelegramNotificationsEnabled(db)

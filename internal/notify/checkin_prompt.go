@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
@@ -119,68 +118,4 @@ type CheckinBot interface {
 // needs.
 type CheckinStore interface {
 	SaveCheckinPrompted(date, source string, msgID int64, promptedAt, expiresAt time.Time) error
-}
-
-// SendCheckinPrompt builds the 2x2 inline keyboard, POSTs it to
-// Telegram, and persists the resulting message_id in a `prompted` row.
-// expiresAt is retained for source compatibility; new rows use the
-// independent two-hour answer window.
-//
-// Store write is skipped when the Telegram send fails so we don't
-// claim "we prompted them" when no message ever arrived.
-func SendCheckinPrompt(bot CheckinBot, store CheckinStore, lang, date string, now, expiresAt time.Time) error {
-	if db, ok := store.(*storage.DB); ok {
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			return checkErr
-		} else if !enabled {
-			return nil
-		}
-	}
-	_ = expiresAt
-	expiresAt = CheckinPromptExpiry(now)
-	rows, text := buildCheckinPromptButtons(lang, date)
-	var delivery notificationDeliveryStore
-	var token uuid.UUID
-	if candidate, ok := store.(notificationDeliveryStore); ok {
-		delivery = candidate
-		var reserved bool
-		var err error
-		ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-		token, reserved, err = delivery.ReserveNotificationDelivery(ctx, "prompt:checkin:"+date)
-		cancel()
-		if err != nil || !reserved {
-			return err
-		}
-	}
-	if db, ok := store.(*storage.DB); ok {
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			if delivery != nil {
-				return errors.Join(checkErr, completeNotificationDelivery(delivery, "prompt:checkin:"+date, token, "failed", "archive_unavailable"))
-			}
-			return checkErr
-		} else if !enabled {
-			if delivery != nil {
-				_ = completeNotificationDelivery(delivery, "prompt:checkin:"+date, token, "failed", "telegram_disabled")
-			}
-			return nil
-		}
-	}
-	msgID, err := bot.SendInlineKeyboard(text, rows)
-	if err != nil {
-		if delivery != nil {
-			status, code := deliveryFailureStatus(err)
-			_ = completeNotificationDelivery(delivery, "prompt:checkin:"+date, token, status, code)
-		}
-		return err
-	}
-	if err = store.SaveCheckinPrompted(date, storage.CheckinSourceTelegram, msgID, now, expiresAt); err != nil {
-		if delivery != nil {
-			return errors.Join(err, completeNotificationDelivery(delivery, "prompt:checkin:"+date, token, "sent", ""))
-		}
-		return err
-	}
-	if delivery != nil {
-		return completeNotificationDelivery(delivery, "prompt:checkin:"+date, token, "sent", "")
-	}
-	return nil
 }

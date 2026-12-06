@@ -209,17 +209,15 @@ func setupPushWorkerTestDB(t *testing.T, prefix string) (*storage.DB, *pgxpool.P
 }
 
 func TestWorkerDeliversSkipsAnsweredAndClassifiesTransportErrors(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
 	t.Setenv("APNS_PUSH_ENABLED", "")
 	db, _, cleanup := setupPushWorkerTestDB(t, "apns_worker")
 	defer cleanup()
 	ctx := context.Background()
 
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		"report_lang":                    "en",
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		"timezone":                     "UTC",
+		"report_lang":                  "en",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -298,17 +296,15 @@ func TestWorkerDeliversSkipsAnsweredAndClassifiesTransportErrors(t *testing.T) {
 }
 
 func TestWorkerFinalizationBudgetStartsAfterSlowAPNsResponse(t *testing.T) {
-	t.Setenv("IN_APP_INBOX_ENABLED", "")
 	t.Setenv("APNS_PUSH_ENABLED", "")
 	db, pool, cleanup := setupPushWorkerTestDB(t, "apns_slow_finish")
 	defer cleanup()
 	ctx := context.Background()
 
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                       "UTC",
-		"report_lang":                    "en",
-		storage.SettingInAppInboxEnabled: "true",
-		storage.SettingAPNSPushEnabled:   "true",
+		"timezone":                     "UTC",
+		"report_lang":                  "en",
+		storage.SettingAPNSPushEnabled: "true",
 	}); err != nil {
 		t.Fatal(err)
 	}

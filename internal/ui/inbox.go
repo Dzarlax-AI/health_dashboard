@@ -269,10 +269,6 @@ func endOfLocalDay(localDate string, loc *time.Location) time.Time {
 
 func (h *Handler) inboxList(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	ver := inboxContractVersion(r)
 	qv := r.URL.Query()
 	limit := 20
@@ -402,10 +398,6 @@ func (h *Handler) inboxList(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) inboxPending(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	ver := inboxContractVersion(r)
 	schema := h.tenantSchema(r)
 	now := time.Now()
@@ -472,10 +464,6 @@ func (h *Handler) inboxPending(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) inboxDetail(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	ver := inboxContractVersion(r)
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
@@ -569,10 +557,6 @@ func (h *Handler) inboxDetail(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) inboxMarkRead(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		http.NotFound(w, r)
@@ -597,10 +581,6 @@ func (h *Handler) inboxMarkRead(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) inboxReadAll(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	var req clientapi.InboxReadAllRequest
 	if r.Body != nil {
 		const maxBodyBytes = 1024
@@ -630,10 +610,6 @@ func (h *Handler) inboxReadAll(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) promptAnswer(w http.ResponseWriter, r *http.Request) {
 	db := h.tenantDB(r)
-	if !storage.IsInAppInboxEnabled(db) {
-		http.NotFound(w, r)
-		return
-	}
 	promptID, err := uuid.Parse(r.PathValue("prompt_id"))
 	if err != nil {
 		http.NotFound(w, r)

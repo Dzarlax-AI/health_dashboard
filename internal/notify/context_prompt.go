@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
@@ -146,69 +145,4 @@ func DeliverContextPromptToTelegram(bot ContextPromptBot, db *storage.DB, lang s
 		return errors.Join(attachErr, completeNotificationDelivery(db, key, token, "sent", ""))
 	}
 	return completeNotificationDelivery(db, key, token, "sent", "")
-}
-
-func SendContextPrompt(bot ContextPromptBot, store ContextPromptStore, lang string, prompt *storage.ContextPromptInteraction, now time.Time) error {
-	if prompt == nil {
-		return nil
-	}
-	if db, ok := store.(*storage.DB); ok {
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			return checkErr
-		} else if !enabled {
-			return nil
-		}
-	}
-	rows, text := buildContextPromptButtons(lang, *prompt)
-	if len(rows) == 0 {
-		return nil
-	}
-	var delivery notificationDeliveryStore
-	var token uuid.UUID
-	key := "prompt:context:" + prompt.PromptID
-	if candidate, ok := store.(notificationDeliveryStore); ok {
-		delivery = candidate
-		var reserved bool
-		var err error
-		ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-		token, reserved, err = delivery.ReserveNotificationDelivery(ctx, key)
-		cancel()
-		if err != nil || !reserved {
-			return err
-		}
-	}
-	if db, ok := store.(*storage.DB); ok {
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			if delivery != nil {
-				return errors.Join(checkErr, completeNotificationDelivery(delivery, key, token, "failed", "archive_unavailable"))
-			}
-			return checkErr
-		} else if !enabled {
-			if delivery != nil {
-				_ = completeNotificationDelivery(delivery, key, token, "failed", "telegram_disabled")
-			}
-			return nil
-		}
-	}
-	msgID, err := bot.SendInlineKeyboard(text, rows)
-	if err != nil {
-		status, code := deliveryFailureStatus(err)
-		if delivery != nil {
-			_ = completeNotificationDelivery(delivery, key, token, status, code)
-		}
-		if status == "failed" {
-			_ = store.MarkContextPromptSendFailed(prompt.PromptID, now)
-		}
-		return err
-	}
-	if err = store.MarkContextPromptSent(prompt.PromptID, msgID, now); err != nil {
-		if delivery != nil {
-			return errors.Join(err, completeNotificationDelivery(delivery, key, token, "sent", ""))
-		}
-		return err
-	}
-	if delivery != nil {
-		return completeNotificationDelivery(delivery, key, token, "sent", "")
-	}
-	return nil
 }

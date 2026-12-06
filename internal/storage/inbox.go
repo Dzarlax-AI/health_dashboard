@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -28,8 +27,6 @@ const (
 
 	InboxContractV1 = 1
 	InboxContractV2 = 2
-
-	SettingInAppInboxEnabled = "in_app_inbox_enabled"
 
 	CheckinSourceInbox = "inbox"
 
@@ -205,22 +202,6 @@ func (s *DB) EnsureInboxItemsTableContext(ctx context.Context) error {
 	}
 	_, err := s.pool.Exec(ctx, inboxItemsTableDDL)
 	return err
-}
-
-// IsInAppInboxEnabled reports whether in-app Inbox cards and unified prompt
-// endpoints are enabled for this tenant. Defaults to false for phased
-// per-profile rollout; enabled only when explicitly opted in via the
-// per-tenant setting (`in_app_inbox_enabled`) or process env
-// (`IN_APP_INBOX_ENABLED`).
-func IsInAppInboxEnabled(s *DB) bool {
-	defaultEnabled := false
-	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("IN_APP_INBOX_ENABLED"))); raw != "" {
-		defaultEnabled = raw == "true" || raw == "1" || raw == "on" || raw == "yes"
-	}
-	if s == nil {
-		return defaultEnabled
-	}
-	return getSettingBool(s, SettingInAppInboxEnabled, defaultEnabled)
 }
 
 // ResolveReportLocation resolves an IANA timezone name using the same
@@ -881,14 +862,14 @@ type InboxRow struct {
 	FeedbackChannel       string
 
 	// Context prompt fields (populated for prompt_context).
-	ContextPromptID      string
-	ContextReason        string
-	ContextStatus        string
-	ContextCategory      string
-	ContextAnsweredAt    *time.Time
-	ContextExpiresAt     *time.Time
-	ContextAllowed       []string
-	ContextAnsweredChan  string
+	ContextPromptID     string
+	ContextReason       string
+	ContextStatus       string
+	ContextCategory     string
+	ContextAnsweredAt   *time.Time
+	ContextExpiresAt    *time.Time
+	ContextAllowed      []string
+	ContextAnsweredChan string
 }
 
 const inboxSelectSQL = `
