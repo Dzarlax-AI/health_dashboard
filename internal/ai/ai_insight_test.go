@@ -87,16 +87,16 @@ func TestAIInsightPromptsDropSecondOpinionFraming(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"general": aiInsightSystemPrompt, "sleep": aiSleepInsightSystemPrompt, "safety": aiInsightSafetyPrompt, "schema": string(schema),
+		"general": aiInsightSystemPrompt, "sleep": aiSleepInsightSystemPrompt, "safety": aiInsightSafetyPrompt, "schema": string(schema), "morning": systemPrompt,
 	} {
-		for _, banned := range []string{"Server Insight", "second opinion", "disagree", "stance", "unsupported_disagreement"} {
+		for _, banned := range []string{"Server Insight", "second opinion", "disagree", "stance", "unsupported_disagreement", "σ", "z=", "SD)"} {
 			if strings.Contains(text, banned) {
 				t.Errorf("%s prompt still contains %q", name, banned)
 			}
 		}
 	}
 	for _, required := range []string{`"ты"`, "ВСР", `"ti"`} {
-		if !strings.Contains(aiInsightSystemPrompt, required) || !strings.Contains(aiSleepInsightSystemPrompt, required) {
+		if !strings.Contains(aiInsightSystemPrompt, required) || !strings.Contains(aiSleepInsightSystemPrompt, required) || !strings.Contains(systemPrompt, required) {
 			t.Errorf("slot prompts miss reader-voice rule %q", required)
 		}
 	}
