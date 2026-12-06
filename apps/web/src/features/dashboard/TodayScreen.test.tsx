@@ -102,6 +102,10 @@ describe("TodayScreen", () => {
     expect(evening).toHaveTextContent("To wake at 7:30, aim to fall asleep by 23:15.");
     const verdict = document.querySelector(".today-verdict-wrap") as HTMLElement;
     expect(verdict.nextElementSibling).toBe(evening);
+    const rings = document.querySelector(".today-rings") as HTMLElement;
+    expect(rings.nextElementSibling).toBe(verdict);
+    const findings = screen.getByRole("heading", { name: "What to look at" }).closest("section");
+    expect(evening.nextElementSibling).toBe(findings);
   });
 
   it("uses a compact ? for explanations and keeps the sleep ring free of status and duration text", () => {

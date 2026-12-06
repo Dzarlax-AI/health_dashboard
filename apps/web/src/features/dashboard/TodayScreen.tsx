@@ -194,6 +194,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   const findings = todayInsights.findings ?? todayInsights.lines ?? [];
   return (
     <div className="today-screen">
+      <TodayRings locale={locale} model={model} />
       <TodayVerdict locale={locale} verdict={verdict} />
       {evening?.text ? (
         <div className="today-evening-wrap" data-testid="today-evening">
@@ -203,7 +204,6 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           </Surface>
         </div>
       ) : null}
-      <TodayRings locale={locale} model={model} />
       <TodayFindings locale={locale} findings={findings} />
       <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
     </div>
