@@ -108,30 +108,13 @@ func (c Config) MorningCapTime(now time.Time) time.Time {
 	return c.computeMorningCap(now, loc)
 }
 
-// computeMorningCap resolves the configured or adaptive deadline.
+// computeMorningCap resolves the configured or adaptive deadline (shared rule:
+// storage.MorningCapTime).
 func (c Config) computeMorningCap(now time.Time, loc *time.Location) time.Time {
-	if c.TypicalWakeOK {
-		t := time.Date(now.Year(), now.Month(), now.Day(),
-			c.TypicalWakeHour, c.TypicalWakeMinute, 0, 0, loc).Add(60 * time.Minute)
-		// Adding 60 min can roll the timestamp into tomorrow (e.g. typical wake
-		// 23:30 -> cap 00:30 next day, which would defer the morning report
-		// indefinitely). Detect via date components and clamp to today 23:00.
-		if t.Year() != now.Year() || t.Month() != now.Month() || t.Day() != now.Day() {
-			t = time.Date(now.Year(), now.Month(), now.Day(), 23, 0, 0, 0, loc)
-		}
-		return t
-	}
-	cap := c.MorningCapHour
-	if cap <= 0 {
-		cap = c.morningHour(now.Weekday()) + 4
-		if cap < 11 {
-			cap = 11
-		}
-	}
-	if cap > 23 {
-		cap = 23
-	}
-	return time.Date(now.Year(), now.Month(), now.Day(), cap, 0, 0, 0, loc)
+	return storage.MorningCapTime(storage.MorningCapInputs{
+		Loc: loc, WeekdayHour: c.MorningWeekdayHour, WeekendHour: c.MorningWeekendHour, CapHour: c.MorningCapHour,
+		TypicalWakeOK: c.TypicalWakeOK, TypicalHour: c.TypicalWakeHour, TypicalMinute: c.TypicalWakeMinute,
+	}, now)
 }
 
 // NextEvening returns the next time the evening report should fire (in configured tz).
@@ -189,7 +172,9 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 		return nil, nil, nil, health.MorningReportSleep{}, freshness{}, "ai_pending", false, nil
 	}
 	fresh := computeFreshness(db, time.Now())
-	ins := resolveReportInsight(db, briefing, cfg.Lang, now)
+	insCtx, insCancel := context.WithTimeout(context.Background(), insightResolveTimeout)
+	ins := resolveReportInsight(insCtx, db, cfg, briefing, now, false)
+	insCancel()
 	msg := formatMorningInsight(briefing, aiBlocks, cfg.Lang, loc, fresh, ins.morningFindings(), sleep)
 
 	decisionID := ""
@@ -280,7 +265,7 @@ func resolveMorningWakeStatus(status storage.MorningWakeStatus, err error, force
 // PublishEveningToInbox atomically archives the evening report in
 // report_history + inbox_items (+ APNs push queue on first creation).
 func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) error {
-	history, err := buildEveningReportHistory(db, cfg)
+	history, err := buildEveningReportHistory(ctx, db, cfg)
 	if err != nil {
 		return err
 	}
@@ -290,7 +275,7 @@ func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) erro
 	return err
 }
 
-func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
+func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
 	briefing, err := db.GetHealthBriefing(cfg.Lang)
 	if err != nil {
 		return nil, err
@@ -303,7 +288,9 @@ func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHisto
 		return nil, ErrDashboardSnapshotUnavailable
 	}
 	fresh := computeFreshness(db, time.Now())
-	ins := resolveReportInsight(db, briefing, cfg.Lang, time.Now())
+	insCtx, insCancel := context.WithTimeout(ctx, insightResolveTimeout)
+	ins := resolveReportInsight(insCtx, db, cfg, briefing, time.Now(), false)
+	insCancel()
 	// The evening report goes out every evening. New findings are listed when
 	// there are any; otherwise it is a short summary of the day's status.
 	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.eveningExtras())

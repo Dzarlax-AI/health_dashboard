@@ -10,6 +10,9 @@ import (
 	"health-receiver/internal/storage"
 )
 
+// insightResolveTimeout bounds the insight_day lookup of a scheduled report.
+const insightResolveTimeout = 30 * time.Second
+
 // reportInsight is the insight_day revision a report is built from.
 type reportInsight struct {
 	view *insight.View
@@ -19,15 +22,19 @@ type reportInsight struct {
 // resolveReportInsight resolves the revision of the briefing's capture and
 // gives the briefing its verdict (decision id unchanged). It never fails: with
 // no revision the report keeps the briefing's own text.
-func resolveReportInsight(db *storage.DB, b *health.BriefingResponse, lang string, now time.Time) reportInsight {
+func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *health.BriefingResponse, now time.Time, exactOnly bool) reportInsight {
 	if b == nil || b.DailyDecision == nil {
 		return reportInsight{}
 	}
-	view, rev, err := db.InsightDayView(context.Background(), b, lang, now)
+	view, rev, err := db.InsightDayView(ctx, b, cfg.Lang, now, cfg.MorningCapTime(now))
 	if err != nil {
 		log.Printf("report: insight_day: %v", err)
 	}
 	if view == nil || view.Verdict == nil {
+		return reportInsight{rev: rev}
+	}
+	if exactOnly && !rev.Fresh() {
+		// The briefing stays exactly as it was; the caller decides whether to wait.
 		return reportInsight{rev: rev}
 	}
 	b.Verdict = view.Verdict
@@ -68,13 +75,33 @@ type eveningInsight struct {
 	hint     string
 }
 
-// eveningExtras lists new findings (if any) and the bedtime hint.
+// eveningExtras lists the findings that are new and were not in today's morning
+// delivery, and the bedtime hint.
 func (r reportInsight) eveningExtras() eveningInsight {
-	e := eveningInsight{findings: r.morningFindings()}
-	if r.view != nil && r.view.Evening != nil {
-		e.hint = r.view.Evening.Text
+	e := eveningInsight{}
+	morning := map[string]bool{}
+	if r.rev != nil && r.rev.Delivered != nil {
+		for _, k := range r.rev.Delivered.FindingKeys {
+			morning[k] = true
+		}
+	}
+	if r.view != nil {
+		for _, f := range r.view.Findings {
+			if f.Kind == "trend_positive" || f.Novelty != "new" || morning[f.Key] {
+				continue
+			}
+			e.findings = append(e.findings, f)
+		}
+		if r.view.Evening != nil {
+			e.hint = r.view.Evening.Text
+		}
 	}
 	return e
+}
+
+// pending reports a revision that was queued but is not published yet.
+func (r reportInsight) pending() bool {
+	return r.rev != nil && r.rev.Writable && !r.rev.Fresh()
 }
 
 // known reports whether a real revision (exact or delivered) backs the text.

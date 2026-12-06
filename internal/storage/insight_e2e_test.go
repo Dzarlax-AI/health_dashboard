@@ -148,10 +148,5 @@ func TestInsightE2EReadPublished(t *testing.T) {
 		if view.Findings[0].Key != "hrv_below" {
 			t.Fatalf("%s: HRV well below the usual range must lead: %+v", lang, view.Findings[0])
 		}
-		snap := &health.DailyInsightSnapshot{Date: e2eDay, Domains: []health.DailyInsightDomain{{Key: "recovery"}}}
-		insight.ApplySnapshot(snap, view, false)
-		if snap.Primary.Title != view.Verdict.Title {
-			t.Fatalf("%s: API snapshot does not carry the revision", lang)
-		}
 	}
 }

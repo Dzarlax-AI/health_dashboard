@@ -6,6 +6,7 @@ package insight
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"sort"
 )
@@ -19,6 +20,21 @@ type Point struct {
 
 func (p Point) MarshalJSON() ([]byte, error) {
 	return json.Marshal([]any{p.Date, Round3(p.Value)})
+}
+
+// UnmarshalJSON reads the [date, value] pair MarshalJSON writes.
+func (p *Point) UnmarshalJSON(b []byte) error {
+	var pair []json.RawMessage
+	if err := json.Unmarshal(b, &pair); err != nil {
+		return err
+	}
+	if len(pair) != 2 {
+		return fmt.Errorf("series point must be [date, value], got %d items", len(pair))
+	}
+	if err := json.Unmarshal(pair[0], &p.Date); err != nil {
+		return err
+	}
+	return json.Unmarshal(pair[1], &p.Value)
 }
 
 // Round3 rounds to three decimals.
@@ -63,12 +79,10 @@ type Inputs struct {
 func (in *Inputs) Canonical() ([]byte, error) {
 	for _, m := range []map[string][]Point{in.Series, in.NightPoints} {
 		for _, pts := range m {
-			sort.SliceStable(pts, func(i, j int) bool {
-				if pts[i].Date != pts[j].Date {
-					return pts[i].Date < pts[j].Date
-				}
-				return pts[i].Value < pts[j].Value
-			})
+			// Stable by date only: several samples of one day keep the order the
+			// writer gave them (time order), and dbt keeps the last one. Sorting
+			// by value would make "last" the maximum.
+			sort.SliceStable(pts, func(i, j int) bool { return pts[i].Date < pts[j].Date })
 		}
 	}
 	sort.Strings(in.SleepNights)

@@ -49,9 +49,14 @@ type InsightDeliveryEntry struct {
 
 // InsightDayRevision is the revision a surface shows.
 type InsightDayRevision struct {
-	Date      string
-	InputHash string
-	PolicyRev string
+	Date string
+	// InputHash is the hash of the revision that is displayed (the exact one,
+	// or the delivered one standing in); DesiredHash is the hash of the current
+	// receipt, whose result may still be pending. Empty InputHash means nothing
+	// is displayed (fallback).
+	InputHash   string
+	DesiredHash string
+	PolicyRev   string
 	// Source is exact, delivered or fallback (insight.Source*).
 	Source string
 	Result *insight.Result
@@ -76,9 +81,6 @@ func (r *InsightDayRevision) Delivery() *InsightDelivery {
 	d := &InsightDelivery{DecisionKey: r.Date, InputHash: r.InputHash, PolicyRev: r.PolicyRev, Source: r.Source,
 		Mode: r.Result.Verdict.Mode, ReasonFindingID: r.Result.Verdict.ReasonFindingID, CapturedAt: r.CapturedAt,
 		FindingKeys: []string{}, Findings: []InsightDeliveryEntry{}}
-	if r.Source == insight.SourceDelivered && r.DeliveredRaw != nil {
-		d.InputHash = r.DeliveredRaw.InputHash
-	}
 	for _, f := range r.Result.Findings {
 		d.FindingKeys = append(d.FindingKeys, f.FindingKey)
 		d.Findings = append(d.Findings, InsightDeliveryEntry{f.FindingKey, f.Direction, f.Kind, f.Novelty})
@@ -185,7 +187,9 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		if status == "available" {
 			in.SleepNights = append(in.SleepNights, date)
 		}
-		if date >= day.AddDate(0, 0, -30).Format(time.DateOnly) {
+		// The "usual" sleep need: comparable nights of D-30..D-1 (today's night
+		// and nights without enough history do not count).
+		if status == "available" && date >= day.AddDate(0, 0, -30).Format(time.DateOnly) && date < b.Date {
 			durations = append(durations, float64(*minutes)/60)
 		}
 	}
@@ -197,7 +201,11 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	if minutes, ok, err := s.typicalDerivedWakeMinutes(b.Date, 14, loc); err == nil && ok {
 		in.TypicalWakeMin = &minutes
 	}
-	if goal, err := s.GetEffectiveSleepGoal(ctx, b.Date); err == nil && goal != nil && goal.Hours > 0 {
+	goal, goalErr := s.GetEffectiveSleepGoal(ctx, b.Date)
+	if goalErr != nil {
+		return nil, fmt.Errorf("insight sleep goal: %w", goalErr)
+	}
+	if goal != nil && goal.Hours > 0 {
 		hours := goal.Hours
 		in.SleepNeedH, in.SleepNeedBasis = &hours, "goal"
 	} else if len(durations) >= 7 {
@@ -361,7 +369,7 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 	if err != nil {
 		return rev, err
 	}
-	rev.InputHash, rev.Writable = hash, enabled
+	rev.DesiredHash, rev.Writable = hash, enabled
 	delivered, derr := s.deliveredInsight(ctx, in.Date)
 	if derr != nil {
 		log.Printf("insight day: read delivery: %v", derr)
@@ -377,14 +385,18 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 	switch {
 	case result != nil:
 		rev.Source, rev.Result, rev.CapturedAt = insight.SourceExact, result, captured
+		rev.InputHash = hash
 		if delivered != nil && delivered.InputHash != hash {
-			if prev, err := s.readInsightInputs(ctx, in.Date, delivered.InputHash); err == nil {
+			if prev, err := s.readInsightInputs(ctx, in.Date, delivered.InputHash); err != nil {
+				log.Printf("insight day: read delivered receipt %s: %v", delivered.InputHash, err)
+			} else {
 				rev.UpdateReason = deriveUpdateReason(prev, in, result, delivered)
 			}
 		}
 	case delivered != nil && delivered.PolicyRev == in.PolicyRev:
 		if old, at, err := s.readInsightResult(ctx, in.Date, delivered.InputHash); err == nil && old != nil {
 			rev.Source, rev.Result, rev.CapturedAt = insight.SourceDelivered, old, at
+			rev.InputHash = delivered.InputHash
 		} else if err != nil {
 			return rev, err
 		}
@@ -442,14 +454,10 @@ func insightContains(list []string, s string) bool {
 	return false
 }
 
-// morningCapFloorHour is the earliest hour of the morning cap (report cap
-// default is the morning hour + 4 with a floor of 11).
-const morningCapFloorHour = 11
-
 // InsightDayView resolves the revision of the briefing and renders it in lang.
 // Readiness and the decision come from the briefing capture, never from the
 // result, so the number next to "Why?" is always the explained one.
-func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time) (*insight.View, *InsightDayRevision, error) {
+func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now, morningCap time.Time) (*insight.View, *InsightDayRevision, error) {
 	rev, err := s.InsightDay(ctx, b)
 	if err != nil {
 		return nil, rev, err
@@ -458,12 +466,28 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	in := insight.RenderInput{
 		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
 		Decision: b.DailyDecision, Readiness: b.ReadinessToday,
-		PastMorningCap: rev.Delivered != nil || local.Hour() >= morningCapFloorHour,
+		PastMorningCap: rev.Delivered != nil || !now.Before(morningCap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
-		AssessedAt: rev.CapturedAt,
+		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(now),
 	}
 	if rev.Delivered != nil && rev.Delivered.CapturedAt != nil {
 		in.AssessedAt = rev.Delivered.CapturedAt
 	}
 	return insight.Render(in), rev, nil
+}
+
+// insightWatchSilence is the freshness threshold of the watch (HRV and resting
+// heart rate), the same 36 hours the reports use for the "watch is off" banner.
+const insightWatchSilence = 36 * time.Hour
+
+// watchSilent reports whether neither HRV nor resting heart rate was written
+// within the threshold (or ever).
+func (s *DB) watchSilent(now time.Time) bool {
+	seen := s.MetricsLastSeen("heart_rate_variability", "resting_heart_rate")
+	for _, t := range seen {
+		if now.Sub(t) <= insightWatchSilence {
+			return false
+		}
+	}
+	return true
 }

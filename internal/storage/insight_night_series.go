@@ -62,10 +62,11 @@ var nightWindowPointsSQL = `
 		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
 		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
 	  ) d
-	 ORDER BY d.wake_date, d.metric_name, d.date, d.qty`
+	 ORDER BY d.wake_date, d.metric_name, ` + metricInstantSQL("d.date") + `, d.qty`
 
 // NightWindowMetricPoints returns the raw points of the requested metrics for
-// eligible nights with wake dates in [fromWake, toWake].
+// eligible nights with wake dates in [fromWake, toWake], in time order within a
+// night.
 func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
 	rows, err := s.pool.Query(ctx, nightWindowPointsSQL, fromWake, toWake, metrics)
 	if err != nil {

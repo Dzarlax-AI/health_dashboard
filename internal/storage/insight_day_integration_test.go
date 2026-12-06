@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"encoding/json"
 	"testing"
 
 	"health-receiver/internal/health"
@@ -48,26 +49,26 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Source != insight.SourceFallback || !a.Writable || a.InputHash == "" || count() != 1 {
+	if a.Source != insight.SourceFallback || !a.Writable || a.DesiredHash == "" || a.InputHash != "" || count() != 1 {
 		t.Fatalf("first read: %+v receipts=%d", a, count())
 	}
 	again, _ := unit.InsightDay(ctx, briefing(65))
-	if again.InputHash != a.InputHash || count() != 1 {
+	if again.DesiredHash != a.DesiredHash || count() != 1 {
 		t.Fatalf("same inputs must not write a second receipt: %d", count())
 	}
-	publish(a.InputHash)
+	publish(a.DesiredHash)
 	exact, err := unit.InsightDay(ctx, briefing(65))
 	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {
 		t.Fatalf("published hash must read exact: %+v %v", exact, err)
 	}
 	// B has no result yet: the exact reader never returns A's result for B.
 	b, _ := unit.InsightDay(ctx, briefing(40))
-	if b.InputHash == a.InputHash || b.Source != insight.SourceFallback || count() != 2 {
+	if b.DesiredHash == a.DesiredHash || b.Source != insight.SourceFallback || count() != 2 {
 		t.Fatalf("changed inputs: %+v receipts=%d", b, count())
 	}
 	// A again: the old publication is reused, nothing is recomputed or written.
 	back, _ := unit.InsightDay(ctx, briefing(65))
-	if back.Source != insight.SourceExact || back.InputHash != a.InputHash || count() != 2 {
+	if back.Source != insight.SourceExact || back.InputHash != a.DesiredHash || count() != 2 {
 		t.Fatalf("A->B->A must read A exactly: %+v", back)
 	}
 	// A quarantined receipt reads as missing.
@@ -75,5 +76,58 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	blocked, _ := unit.InsightDay(ctx, briefing(65))
 	if blocked.Source != insight.SourceFallback {
 		t.Fatalf("blocked receipt must not be served: %+v", blocked)
+	}
+}
+
+func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := unit.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(hdbtDDL)
+	exec(decisionJournalDDL)
+	exec(`update hdbt_state set shadow_enabled=true;
+ insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	briefing := func(readiness int) *health.BriefingResponse {
+		return &health.BriefingResponse{Date: unit.Today(), ReadinessToday: readiness, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
+	}
+	a, err := unit.InsightDay(ctx, briefing(65))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := a.PolicyRev
+	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
+ jsonb_build_object('schema','insight_day/1','policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, policy)
+	// A delivered morning report that recorded revision A.
+	delivery := (&InsightDayRevision{Date: a.Date, InputHash: a.DesiredHash, PolicyRev: policy, Source: insight.SourceExact,
+		Result: &insight.Result{Verdict: insight.ResultVerdict{Mode: "moderate"}}}).Delivery()
+	ctxJSON, _ := json.Marshal(map[string]any{"insight": delivery})
+	exec(`insert into report_history (id, delivery_key, revision, kind, format_revision, local_date, timezone, language, prepared_at, is_preview, plain_body, decision_id, context, ai_metadata, fallback_reason)
+ values (gen_random_uuid(), 'report:morning:'||$1::text, 1, 'morning', 'v1', $1, 'UTC', 'en', now(), false, 'x', 'd', $2::jsonb, '{}', '')`, a.Date, string(ctxJSON))
+	exec(`insert into report_delivery_attempts(id,report_id,format,body,status,reserved_at,error_code)
+ select gen_random_uuid(), id, 'html', 'x', 'sent', now(), '' from report_history`)
+
+	// The inputs change (B): its result is pending, A stands in under its own hash.
+	b, err := unit.InsightDay(ctx, briefing(40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Source != insight.SourceDelivered || b.InputHash != a.DesiredHash || b.DesiredHash == a.DesiredHash {
+		t.Fatalf("delivered stand-in must show A's hash and track B as desired: %+v", b)
+	}
+	if d := b.Delivery(); d == nil || d.InputHash != a.DesiredHash {
+		t.Fatalf("delivery record must carry the displayed hash: %+v", d)
 	}
 }

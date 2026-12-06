@@ -64,3 +64,27 @@ func TestEveningReportIsSentWithoutNewFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestEveningListsOnlyFindingsNotInTheMorningDelivery(t *testing.T) {
+	r := reportInsight{
+		view: &insight.View{Findings: []health.InsightFinding{
+			{Key: "morning_one", Novelty: "new", Kind: "signal"},
+			{Key: "later_one", Novelty: "new", Kind: "signal"},
+			{Key: "old_safety", Novelty: "repeat", Kind: "combined", Safety: true},
+		}},
+		rev: &storage.InsightDayRevision{Delivered: &insight.Delivered{FindingKeys: []string{"morning_one"}}},
+	}
+	got := r.eveningExtras().findings
+	if len(got) != 1 || got[0].Key != "later_one" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPendingRevisionHoldsDaytime(t *testing.T) {
+	pending := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceFallback}}
+	exact := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceExact}}
+	off := reportInsight{rev: &storage.InsightDayRevision{Writable: false, Source: insight.SourceFallback}}
+	if !pending.pending() || exact.pending() || off.pending() {
+		t.Fatal("only a queued, unpublished revision holds the message")
+	}
+}

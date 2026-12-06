@@ -3659,6 +3659,7 @@
                   "ready",
                   "waiting_sleep",
                   "stale_watch",
+                  "no_measurements",
                   "updating"
                 ],
                 "type": "string"
@@ -9084,6 +9085,7 @@
                   "ready",
                   "waiting_sleep",
                   "stale_watch",
+                  "no_measurements",
                   "updating"
                 ],
                 "type": "string"

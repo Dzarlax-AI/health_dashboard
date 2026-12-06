@@ -50,6 +50,10 @@ type RenderInput struct {
 	// AssessedAt is the capture of the delivered revision, or of the current
 	// one without a delivery.
 	AssessedAt *time.Time
+	// WatchSilent is true when the watch has not written HRV or resting heart
+	// rate for longer than the freshness threshold. A recent sync without
+	// measurements is a neutral "no measurements yet", not a silent watch.
+	WatchSilent bool
 }
 
 // View is the presentation of one revision.
@@ -405,8 +409,29 @@ func Render(in RenderInput) *View {
 		decisionTitle, decisionReason = in.Decision.Label, in.Decision.Reason
 	}
 
-	if res == nil {
-		// Fallback revision: the briefing's verdict and readiness, no findings.
+	// A revision that is not the exact one never speaks for a different mode:
+	// while the current receipt is pending, a delivered result of another mode
+	// (a push_hard headline on a rest day) would contradict the briefing. The
+	// verdict then keeps the briefing's own mode, title and action.
+	staleVerdict := res == nil
+	if res != nil && in.Source != SourceExact && in.Decision != nil && res.Verdict.Mode != in.Decision.Mode {
+		staleVerdict = true
+	}
+	if res != nil {
+		echoMismatch := in.Source != SourceExact && res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness
+		view.Monitor = r.monitor(res)
+		for _, f := range res.Findings {
+			if item, ok := r.finding(f, echoMismatch); ok {
+				view.Findings = append(view.Findings, item)
+			}
+		}
+		for _, l := range res.Lines {
+			if item, ok := r.line(l); ok {
+				view.Lines = append(view.Lines, item)
+			}
+		}
+	}
+	if staleVerdict {
 		v.State = "ready"
 		if v.Mode != "" {
 			v.Title = titleFor(v.Mode)
@@ -419,19 +444,6 @@ func Render(in RenderInput) *View {
 		return view
 	}
 
-	echoMismatch := in.Source != SourceExact && res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness
-	view.Monitor = r.monitor(res)
-	for _, f := range res.Findings {
-		if item, ok := r.finding(f, echoMismatch); ok {
-			view.Findings = append(view.Findings, item)
-		}
-	}
-	for _, l := range res.Lines {
-		if item, ok := r.line(l); ok {
-			view.Lines = append(view.Lines, item)
-		}
-	}
-
 	state := res.Verdict.State
 	switch {
 	case state == "waiting_sleep" && !in.PastMorningCap:
@@ -439,8 +451,13 @@ func Render(in RenderInput) *View {
 		v.Title = r.text("verdict.waiting_sleep")
 		return view
 	case state == "stale_watch":
-		v.State = "stale_watch"
-		v.Title = r.text("verdict.stale_watch")
+		if in.WatchSilent {
+			v.State = "stale_watch"
+			v.Title = r.text("verdict.stale_watch")
+		} else {
+			v.State = "no_measurements"
+			v.Title = r.text("verdict.no_measurements")
+		}
 		return view
 	}
 	if mode := res.Verdict.Mode; mode != "" && mode != "unknown" {

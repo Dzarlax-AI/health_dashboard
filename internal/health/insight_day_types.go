@@ -12,9 +12,11 @@ import "time"
 // InsightVerdict is the verdict of the day: a title that depends on the time
 // of day, one reason, one action, and when it was assessed or updated.
 type InsightVerdict struct {
-	// State is ready, waiting_sleep, stale_watch or updating (the revision of
+	// State is ready, waiting_sleep, stale_watch (the watch has been silent),
+	// no_measurements (it synced recently but sent no resting heart rate or HRV
+	// yet) or updating (the revision of
 	// this snapshot is still being calculated).
-	State string `json:"state" jsonschema:"enum=ready,enum=waiting_sleep,enum=stale_watch,enum=updating"`
+	State string `json:"state" jsonschema:"enum=ready,enum=waiting_sleep,enum=stale_watch,enum=no_measurements,enum=updating"`
 	// Mode is the today_decision mode the verdict rests on.
 	Mode string `json:"mode,omitempty"`
 	// Title is the localized headline for the current part of the day.

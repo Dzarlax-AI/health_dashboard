@@ -1,0 +1,59 @@
+package storage
+
+import "time"
+
+// MorningCapInputs are the settings the morning cap of a profile is derived
+// from. The scheduler (notify.Config.MorningCapTime) and the insight_day
+// "waiting for sleep" cutoff share this one rule.
+type MorningCapInputs struct {
+	Loc                        *time.Location
+	WeekdayHour, WeekendHour   int
+	CapHour                    int
+	TypicalWakeOK              bool
+	TypicalHour, TypicalMinute int
+}
+
+// MorningCapTime resolves the configured or adaptive deadline of the day of now
+// (in Loc): an hour past the typical wake time when known (clamped to 23:00),
+// else the configured cap hour, else the morning hour + 4 with a floor of 11.
+func MorningCapTime(in MorningCapInputs, now time.Time) time.Time {
+	loc := in.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	now = now.In(loc)
+	if in.TypicalWakeOK {
+		t := time.Date(now.Year(), now.Month(), now.Day(), in.TypicalHour, in.TypicalMinute, 0, 0, loc).Add(60 * time.Minute)
+		if t.Year() != now.Year() || t.Month() != now.Month() || t.Day() != now.Day() {
+			t = time.Date(now.Year(), now.Month(), now.Day(), 23, 0, 0, 0, loc)
+		}
+		return t
+	}
+	cap := in.CapHour
+	if cap <= 0 {
+		cap = in.WeekdayHour
+		if now.Weekday() == time.Saturday || now.Weekday() == time.Sunday {
+			cap = in.WeekendHour
+		}
+		cap += 4
+		if cap < 11 {
+			cap = 11
+		}
+	}
+	if cap > 23 {
+		cap = 23
+	}
+	return time.Date(now.Year(), now.Month(), now.Day(), cap, 0, 0, 0, loc)
+}
+
+// MorningCapAt is the morning cap of the profile for the day of now, from its
+// stored notification settings (defaults fill what is not stored).
+func (s *DB) MorningCapAt(defaults NotifyConfig, now time.Time) time.Time {
+	cfg := s.GetNotifyConfig(defaults)
+	loc := ResolveReportLocation(cfg.Timezone)
+	in := MorningCapInputs{Loc: loc, WeekdayHour: cfg.MorningWeekdayHour, WeekendHour: cfg.MorningWeekendHour, CapHour: cfg.MorningCapHour}
+	if h, m, ok := s.GetTypicalWakeTime(14, loc); ok {
+		in.TypicalHour, in.TypicalMinute, in.TypicalWakeOK = h, m, true
+	}
+	return MorningCapTime(in, now)
+}

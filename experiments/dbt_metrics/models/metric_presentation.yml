@@ -97,6 +97,7 @@ models:
             verdict.rest.evening: {en: "🌙 Go to bed early", ru: "🌙 Ляг пораньше", sr: "🌙 Idi ranije na spavanje"}
             verdict.waiting_sleep: {en: "Waiting for sleep data from your watch", ru: "Жду данные сна с часов", sr: "Čekam podatke o snu sa sata"}
             verdict.stale_watch: {en: "Your watch has not sent data for a while", ru: "Часы давно не присылали данные", sr: "Sat dugo nije slao podatke"}
+            verdict.no_measurements: {en: "No measurements yet today", ru: "Сегодня измерений пока нет", sr: "Danas još nema merenja"}
             verdict.assessed: {en: "Morning assessment · {time}", ru: "Утренняя оценка · {time}", sr: "Jutarnja procena · {time}"}
             verdict.updated: {en: "Updated at {time}: {reason}", ru: "Обновлено в {time}: {reason}", sr: "Ažurirano u {time}: {reason}"}
             verdict.update_reason.sleep_corrected: {en: "your sleep was fully counted", ru: "досчитался сон", sr: "san je do kraja izračunat"}

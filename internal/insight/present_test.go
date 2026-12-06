@@ -90,18 +90,59 @@ func TestRenderDeliveredDropsPositiveTrendOnReadinessMismatch(t *testing.T) {
 	}
 }
 
-func TestApplySnapshotKeepsDestinationsAndDropsAI(t *testing.T) {
-	v := renderLang(t, "en", SourceExact, syntheticResult())
-	snap := &health.DailyInsightSnapshot{Date: "2026-12-06", Domains: []health.DailyInsightDomain{{Key: "recovery"}}}
-	ApplySnapshot(snap, v, false)
-	if snap.Primary.Title != v.Verdict.Title || snap.Primary.Fallback {
-		t.Fatalf("primary not overlaid: %+v", snap.Primary)
+func TestRenderDeliveredOfAnotherModeKeepsBriefingVerdict(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.Mode = "push_hard"
+	pending := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision:  &health.DailyDecision{ID: "d", Mode: "rest", Label: "Old label", Reason: "Rest reason"},
+		Readiness: 65, PastMorningCap: true})
+	hard := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "push_hard"}, Readiness: 65, PastMorningCap: true})
+	if pending.Verdict.Mode != "rest" || pending.Verdict.Title == hard.Verdict.Title {
+		t.Fatalf("a push_hard headline must not stand on a rest day: %+v vs %+v", pending.Verdict, hard.Verdict)
 	}
-	if snap.AIInsight != nil {
-		t.Fatal("AI text must be cleared")
+	if pending.Verdict.Reason != "Rest reason" {
+		t.Fatalf("reason must be the briefing's: %q", pending.Verdict.Reason)
 	}
-	b, _ := json.Marshal(snap)
-	if !strings.Contains(string(b), `"primary"`) {
-		t.Fatal("snapshot JSON lost primary")
+	if a := pending.Verdict.Action; a != nil && hard.Verdict.Action != nil && a.ID == hard.Verdict.Action.ID {
+		t.Fatalf("action of the delivered mode leaked: %+v", a)
+	}
+	// Exact revision of the same mode still speaks for itself.
+	exact := renderLang(t, "en", SourceExact, syntheticResult())
+	if exact.Verdict.Reason == "Old reason" {
+		t.Fatal("exact revision lost its own reason")
+	}
+}
+
+func TestRenderMissingPulseNeutralWhenWatchSynced(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.State = "stale_watch"
+	in := RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceExact, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true}
+	recent := Render(in)
+	in.WatchSilent = true
+	silent := Render(in)
+	if recent.Verdict.State != "no_measurements" || silent.Verdict.State != "stale_watch" || recent.Verdict.Title == silent.Verdict.Title {
+		t.Fatalf("recent=%+v silent=%+v", recent.Verdict, silent.Verdict)
+	}
+}
+
+func TestInputsPointRoundTripAndSameDaySampleOrder(t *testing.T) {
+	in := &Inputs{Date: "2026-06-15", PolicyRev: "p", IllnessConfidence: "none",
+		Series: map[string][]Point{"wrist_temp": {{"2026-06-14", 36.9}, {"2026-06-14", 36.1}, {"2026-06-13", 36.4}}},
+	}
+	raw, err := in.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Inputs
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("a stored receipt must decode: %v", err)
+	}
+	got := back.Series["wrist_temp"]
+	// Time order of the writer is kept within a day: the last sample (36.1) is the
+	// one dbt keeps, not the maximum.
+	if len(got) != 3 || got[0].Date != "2026-06-13" || got[1].Value != 36.9 || got[2].Value != 36.1 {
+		t.Fatalf("round trip / order: %+v", got)
 	}
 }

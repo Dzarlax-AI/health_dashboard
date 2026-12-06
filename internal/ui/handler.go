@@ -1515,7 +1515,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 			resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 		}
-		h.applyInsightVerdict(r.Context(), db, resp, lang)
+		h.applyInsightVerdict(r.Context(), db, schema, resp, lang)
 		resp.AIInsight = db.GetAIInsightCombined(today, lang)
 		if resp.AIInsight == "" {
 			aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
@@ -1529,11 +1529,12 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 // revision as Today: the decision label and reason carry its text for released
 // clients (the decision id stays), and the optional verdict field carries the
 // whole structure. Readiness and mode are left as captured.
-func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, b *health.BriefingResponse, lang string) {
+func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schema string, b *health.BriefingResponse, lang string) {
 	if b == nil || b.DailyDecision == nil || b.Date != db.Today() {
 		return
 	}
-	view, _, err := db.InsightDayView(ctx, b, lang, time.Now())
+	now := time.Now()
+	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningCapAt(h.mgr.NotifyDefaultsFor(schema), now))
 	if err != nil {
 		log.Printf("health briefing: insight_day: %v", err)
 	}
@@ -1578,15 +1579,16 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "today insight data unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	fresh := true
+	// fresh is true only on a confirmed exact publication; any lookup error
+	// keeps the factual response and reports it as not fresh.
+	fresh := false
 	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
-	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now)
+	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningCapAt(h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
 	if viewErr != nil {
 		log.Printf("today insights: insight_day: %v", viewErr)
 	}
 	if view != nil && view.Verdict != nil {
 		fresh = rev.Fresh()
-		insight.ApplySnapshot(snapshot, view, rev == nil || rev.Source == insight.SourceFallback)
 		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = view.Verdict, view.Monitor, view.Findings, view.Lines, view.Evening
 		if rev != nil && rev.Source == insight.SourceFallback {
 			if err := db.EnsureInsightReceipt(r.Context(), briefing); err != nil {
