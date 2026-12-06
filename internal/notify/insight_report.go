@@ -99,9 +99,17 @@ func (r reportInsight) eveningExtras() eveningInsight {
 	return e
 }
 
-// pending reports a revision that was queued but is not published yet.
-func (r reportInsight) pending() bool {
-	return r.rev != nil && r.rev.Writable && !r.rev.Fresh()
+// insightPendingWait bounds how long daytime messages wait for the exact
+// revision: past it (worker stopped or backlogged) they go out as before I2.
+const insightPendingWait = 30 * time.Minute
+
+// pending reports a revision that was queued but is not published yet, and
+// is still within the wait bound.
+func (r reportInsight) pending(now time.Time) bool {
+	if r.rev == nil || !r.rev.Writable || r.rev.Fresh() {
+		return false
+	}
+	return r.rev.QueuedAt.IsZero() || now.Sub(r.rev.QueuedAt) < insightPendingWait
 }
 
 // known reports whether a real revision (exact or delivered) backs the text.

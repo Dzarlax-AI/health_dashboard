@@ -84,7 +84,7 @@ func TestInsightE2EWriteReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hash, enabled, err := unit.recordInsightReceipt(ctx, e2eInputs())
+	hash, enabled, _, err := unit.recordInsightReceipt(ctx, e2eInputs())
 	if err != nil || !enabled {
 		t.Fatalf("receipt write: %v enabled=%v", err, enabled)
 	}
@@ -127,7 +127,7 @@ func TestInsightE2EReadPublished(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	hash, _, err := unit.recordInsightReceipt(ctx, e2eInputs())
+	hash, _, _, err := unit.recordInsightReceipt(ctx, e2eInputs())
 	if err != nil || hash != published.Hash {
 		t.Fatalf("the Go hash must equal the hash the worker published under: %q vs %q (%v)", hash, published.Hash, err)
 	}

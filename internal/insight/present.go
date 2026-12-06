@@ -45,8 +45,8 @@ type RenderInput struct {
 	Delivered  *Delivered
 	// UpdateReason is derived by the caller from the receipts; empty means
 	// "other".
-	UpdateReason    string
-	UpdatedAt       *time.Time
+	UpdateReason string
+	UpdatedAt    *time.Time
 	// AssessedAt is the capture of the delivered revision, or of the current
 	// one without a delivery.
 	AssessedAt *time.Time

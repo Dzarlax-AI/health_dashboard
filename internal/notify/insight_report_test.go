@@ -54,7 +54,7 @@ func TestEveningReadinessIsTheCapturedNumber(t *testing.T) {
 
 func TestEveningReportIsSentWithoutNewFindings(t *testing.T) {
 	b := &health.BriefingResponse{Date: "2026-12-06", ReadinessToday: 65, ReadinessTodayLabel: "Moderate",
-		Verdict: &health.InsightVerdict{State: "ready", Reason: "Reason"},
+		Verdict:    &health.InsightVerdict{State: "ready", Reason: "Reason"},
 		EnergyBank: &health.EnergyBank{Capacity: 80, Current: 40}}
 	ins := reportInsight{view: &insight.View{Evening: &health.InsightEvening{Text: "Wake 07:30, bed 23:00"}}}
 	out := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{}, ins.eveningExtras())
@@ -81,10 +81,15 @@ func TestEveningListsOnlyFindingsNotInTheMorningDelivery(t *testing.T) {
 }
 
 func TestPendingRevisionHoldsDaytime(t *testing.T) {
-	pending := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceFallback}}
-	exact := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceExact}}
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	pending := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceFallback, QueuedAt: now.Add(-5 * time.Minute)}}
+	exact := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceExact, QueuedAt: now.Add(-5 * time.Minute)}}
 	off := reportInsight{rev: &storage.InsightDayRevision{Writable: false, Source: insight.SourceFallback}}
-	if !pending.pending() || exact.pending() || off.pending() {
+	stuck := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceFallback, QueuedAt: now.Add(-insightPendingWait)}}
+	if !pending.pending(now) || exact.pending(now) || off.pending(now) {
 		t.Fatal("only a queued, unpublished revision holds the message")
+	}
+	if stuck.pending(now) {
+		t.Fatal("a receipt unpublished past the wait bound must not hold daytime messages")
 	}
 }

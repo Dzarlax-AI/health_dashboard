@@ -61,7 +61,9 @@ type InsightDayRevision struct {
 	Source string
 	Result *insight.Result
 	// Writable says a receipt was (or could be) queued, so a result is expected.
-	Writable   bool
+	Writable bool
+	// QueuedAt is the capture time of the current receipt (zero when none was written).
+	QueuedAt   time.Time
 	CapturedAt *time.Time
 	Inputs     *insight.Inputs
 	// Delivered is today's morning delivery, when there was one.
@@ -278,22 +280,26 @@ func (s *DB) insightShown(ctx context.Context, from, to string) ([]insight.Shown
 
 // recordInsightReceipt stores the receipt and returns its exact hash. enabled
 // is false when decision capture is off (nothing is written then).
-func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash string, enabled bool, err error) {
+func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash string, enabled bool, queuedAt time.Time, err error) {
 	raw, err := in.Canonical()
 	if err != nil {
-		return "", false, err
+		return "", false, queuedAt, err
 	}
 	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw)).Scan(&hash); err != nil {
-		return "", false, err
+		return "", false, queuedAt, err
 	}
 	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil || !enabled {
-		return hash, false, nil
+		return hash, false, queuedAt, nil
 	}
-	_, err = s.pool.Exec(ctx, `
+	if _, err = s.pool.Exec(ctx, `
 		INSERT INTO hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
 		VALUES ('insight_day',$1,$2,statement_timestamp(),1,$3::jsonb,'{"authority":"dbt"}'::jsonb)
-		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw))
-	return hash, err == nil, err
+		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw)); err != nil {
+		return hash, false, queuedAt, err
+	}
+	// The receipt's own capture time: how long its result has been awaited.
+	err = s.pool.QueryRow(ctx, `SELECT captured_at FROM hdbt_decision_inputs WHERE metric='insight_day' AND decision_key=$1 AND input_hash=$2`, in.Date, hash).Scan(&queuedAt)
+	return hash, err == nil, queuedAt, err
 }
 
 // readInsightResult reads the published result of one exact hash, with the
@@ -365,11 +371,11 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 		return rev, err
 	}
 	rev.Inputs, rev.PolicyRev = in, in.PolicyRev
-	hash, enabled, err := s.recordInsightReceipt(ctx, in)
+	hash, enabled, queuedAt, err := s.recordInsightReceipt(ctx, in)
 	if err != nil {
 		return rev, err
 	}
-	rev.DesiredHash, rev.Writable = hash, enabled
+	rev.DesiredHash, rev.Writable, rev.QueuedAt = hash, enabled, queuedAt
 	delivered, derr := s.deliveredInsight(ctx, in.Date)
 	if derr != nil {
 		log.Printf("insight day: read delivery: %v", derr)
@@ -414,7 +420,7 @@ func (s *DB) EnsureInsightReceipt(ctx context.Context, b *health.BriefingRespons
 	if err != nil || in == nil {
 		return err
 	}
-	_, _, err = s.recordInsightReceipt(ctx, in)
+	_, _, _, err = s.recordInsightReceipt(ctx, in)
 	return err
 }
 
