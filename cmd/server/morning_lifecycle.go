@@ -42,7 +42,6 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 			log.Printf("apns: process deliveries: %v", err)
 		}
 		cfg := db.GetNotifyConfig(defaults)
-		telegramEnabled := cfg.Enabled()
 		ncfg := buildNotifyCfg(db, cfg)
 		now := time.Now().In(reportTimezone(ncfg))
 		today := now.Format("2006-01-02")
@@ -51,7 +50,7 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		if err != nil {
 			log.Printf("morning lifecycle: check-in state unavailable: %v", err)
 		}
-		reportDone := morningReportDoneForLifecycle(db, today, telegramEnabled)
+		reportDone := morningReportDoneForLifecycle(db, today)
 		if morningLifecycleDue(ncfg, now, reportDone, row != nil) || (!reportDone && morningAIShouldPrewarm(ncfg, now, false)) {
 			makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, defaults, apnsSender)()
 		}
@@ -69,22 +68,15 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 	}
 }
 
-func morningReportDoneForLifecycle(db *storage.DB, today string, telegramEnabled bool) bool {
-	// If today's morning report is already settled (e.g., sent via Telegram
-	// before Inbox/APNs were enabled later in the day), the morning slot stays
-	// closed so enabling Inbox/APNs never triggers a retroactive evening report.
-	if db.HasSettledMorningReport(today) {
-		return true
-	}
-	if !db.HasPublishedMorningInboxReport(today) {
-		return false
-	}
-	return !telegramEnabled
+func morningReportDoneForLifecycle(db *storage.DB, today string) bool {
+	// A historical delivery that already settled today's morning report keeps
+	// the slot closed so a later publication never produces a duplicate card.
+	return db.HasSettledMorningReport(today) || db.HasPublishedMorningInboxReport(today)
 }
 
-// runTenantCheckinCycle shares only its own lock with callback persistence, so
-// a slow check-in send cannot hold the report's delivery lock.
-func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.Registry, schema string, bot *notify.Bot, cfg notify.Config, now time.Time, eligible bool) {
+// runTenantCheckinCycle shares only its own lock with answer persistence, so
+// a slow check-in publication cannot hold the report's delivery lock.
+func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, schema string, cfg notify.Config, now time.Time, eligible bool) {
 	if now.Hour() < 5 || now.Hour() >= 20 {
 		return
 	}
@@ -99,27 +91,19 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 		log.Printf("check-in: read: %v", err)
 		return
 	}
-	telegramEnabled := cfg.Enabled() && bot != nil
-	telegramWebhookReady := morningCheckinEnabled(reg)
 
 	if row == nil && eligible {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_, createdRow, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, now, notify.CheckinPromptExpiry(now))
+		_, _, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, now, notify.CheckinPromptExpiry(now))
 		cancel()
 		if ensureErr != nil {
 			log.Printf("check-in: ensure inbox prompt: %v", ensureErr)
 			return
 		}
-		row = &createdRow
-		if telegramEnabled && telegramWebhookReady {
-			if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
-				log.Printf("check-in: telegram prompt: %v", err)
-			}
-		}
 		return
 	}
-	// Mid-day rollout or crash between commit and Telegram send:
-	// ensure the inbox card exists for a pre-existing row and deliver to Telegram if needed.
+	// Crash between commit and card publication: ensure the inbox card exists
+	// for a pre-existing row.
 	if row != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_, _, _, ensureErr := db.EnsureCanonicalCheckinPrompt(ctx, today, row.PromptedAt, row.ExpiresAt)
@@ -127,23 +111,8 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 		if ensureErr != nil {
 			log.Printf("check-in: sync inbox card: %v", ensureErr)
 		}
-		if telegramEnabled && telegramWebhookReady && row.PromptMessageID == 0 && row.Status == storage.CheckinStatusPrompted && now.Before(row.ExpiresAt) {
-			if err := notify.DeliverCheckinPromptToTelegram(bot, db, cfg.Lang, today); err != nil {
-				log.Printf("check-in: telegram prompt retry: %v", err)
-			}
-			return
-		}
 	}
 
-	if telegramEnabled && telegramWebhookReady && notify.CheckinReminderDue(row, now, now.Location()) {
-		attempted, err := notify.SendCheckinReminderOnce(bot, db, cfg.Lang, today, now)
-		if err != nil {
-			log.Printf("check-in: reminder: %v", err)
-		}
-		if attempted || err != nil {
-			return
-		}
-	}
 	if row != nil && row.Status == storage.CheckinStatusPrompted && !now.Before(row.ExpiresAt) {
 		if _, err := db.ExpireCanonicalCheckin(today, now); err != nil {
 			log.Printf("check-in: expire: %v", err)
@@ -163,34 +132,9 @@ func runTenantCheckinCycle(db *storage.DB, mgr *tenants.Manager, reg *registry.R
 	if !sentMorning && !db.HasPublishedMorningInboxReport(today) {
 		return
 	}
-	if !trySendWakeFeedbackAfterMorning(bot, db, cfg, today, now, telegramEnabled && telegramWebhookReady) {
-		trySendContextPromptAfterMorning(bot, db, cfg, today, now, telegramEnabled && telegramWebhookReady)
+	if !trySendWakeFeedbackAfterMorning(db, today, now) {
+		trySendContextPromptAfterMorning(db, today, now)
 	}
-}
-
-// runMorningReportAttempt serializes the report lane and only records a
-// confirmed send. Durable delivery reservations own ambiguous outcomes.
-func runMorningReportAttempt(mu *sync.Mutex, alreadySent func() bool, send func() (bool, string, error), markSent func() error) {
-	if mu != nil {
-		mu.Lock()
-		defer mu.Unlock()
-	}
-	if alreadySent() {
-		return
-	}
-	attempted, reason, err := send()
-	if err != nil {
-		log.Printf("morning report: send: %v", err)
-		return
-	}
-	if !attempted {
-		return
-	}
-	if err := markSent(); err != nil {
-		log.Printf("morning report: mark sent: %v", err)
-		return
-	}
-	log.Printf("morning report: sent reason=%s", reason)
 }
 
 const morningAIWaitBudget = 3 * time.Minute
@@ -242,12 +186,12 @@ func morningAIShouldPrewarm(cfg notify.Config, now time.Time, eligible bool) boo
 	return !local.Before(scheduled.Add(-30 * time.Minute))
 }
 
-type overdueMorningCheckinStore interface{ ExpireOverdueTelegramCheckins(time.Time) error }
+type overdueMorningCheckinStore interface{ ExpireOverdueCheckins(time.Time) error }
 
 func expireOverdueMorningCheckins(store overdueMorningCheckinStore, mu *sync.Mutex, now time.Time) error {
 	if mu != nil {
 		mu.Lock()
 		defer mu.Unlock()
 	}
-	return store.ExpireOverdueTelegramCheckins(now)
+	return store.ExpireOverdueCheckins(now)
 }

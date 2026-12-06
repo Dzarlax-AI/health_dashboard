@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	clientapi "health-receiver/internal/api"
-	"health-receiver/internal/notify"
 	"health-receiver/internal/storage"
 )
 
@@ -49,7 +48,7 @@ func TestInboxContractV1CompatibilityAndV2Endpoints(t *testing.T) {
 	}
 	eKey := "report:evening:" + today
 	eh := storage.ReportHistory{DeliveryKey: &eKey, Kind: "evening", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Evening text"}
-	eID, _, err := db.PublishEveningReportToInbox(ctx, &eh, false)
+	eID, _, err := db.PublishEveningReportToInbox(ctx, &eh)
 	if err != nil {
 		t.Fatalf("publish evening: %v", err)
 	}
@@ -158,34 +157,42 @@ func TestInboxContractV1CompatibilityAndV2Endpoints(t *testing.T) {
 	}
 }
 
-func TestNotificationPreferencesAndTelegramOptOutBarrier(t *testing.T) {
+func TestNotificationPreferencesKeepDeprecatedTelegramFieldsInert(t *testing.T) {
 	db, schema, h := setupStage3UIHandler(t)
-	ctx := context.Background()
 
-	// Seed Telegram credentials so telegram_configured=true.
+	// Legacy stored values must not resurrect the removed integration.
 	if err := db.SaveSettings(map[string]string{
-		"telegram_token":   "123456:fake-bot-token",
-		"telegram_chat_id": "987654321",
+		"telegram_token":                 "123456:fake-bot-token",
+		"telegram_chat_id":               "987654321",
+		"telegram_notifications_enabled": "true",
 	}); err != nil {
-		t.Fatalf("seed telegram creds: %v", err)
+		t.Fatalf("seed legacy telegram settings: %v", err)
 	}
 
-	// GET preferences returns defaults (all push prefs true, telegram_notifications_enabled true).
 	recGet := httptest.NewRecorder()
 	h.notificationPreferencesGet(recGet, httptest.NewRequest(http.MethodGet, "/api/notifications/preferences", nil).WithContext(adminContext(db, schema)))
 	if recGet.Code != http.StatusOK {
 		t.Fatalf("GET /api/notifications/preferences status=%d body=%s", recGet.Code, recGet.Body.String())
 	}
+	var raw map[string]any
+	_ = json.Unmarshal(recGet.Body.Bytes(), &raw)
+	for _, key := range []string{"telegram_configured", "telegram_notifications_enabled"} {
+		if v, ok := raw[key]; !ok || v != false {
+			t.Fatalf("%s must stay present and false for released clients, got %v (present=%v)", key, v, ok)
+		}
+	}
 	var prefs clientapi.NotificationPreferencesResponse
 	_ = json.Unmarshal(recGet.Body.Bytes(), &prefs)
-	if !prefs.TelegramConfigured || !prefs.TelegramNotificationsEnabled || !prefs.PushDigestsNudges || !prefs.PushEveningReport {
+	if !prefs.InboxEnabled || !prefs.PushDigestsNudges || !prefs.PushEveningReport {
 		t.Fatalf("unexpected default preferences: %+v", prefs)
 	}
 
-	// PUT disables Telegram notifications and evening pushes.
+	// Released iOS always sends telegram_notifications_enabled; the strict
+	// decoder must accept it and the value must be ignored.
+	tr := true
 	f := false
 	putBody, _ := json.Marshal(clientapi.NotificationPreferencesRequest{
-		TelegramNotificationsEnabled: &f,
+		TelegramNotificationsEnabled: &tr,
 		PushEveningReport:            &f,
 	})
 	recPut := httptest.NewRecorder()
@@ -195,43 +202,11 @@ func TestNotificationPreferencesAndTelegramOptOutBarrier(t *testing.T) {
 	}
 	var updated clientapi.NotificationPreferencesResponse
 	_ = json.Unmarshal(recPut.Body.Bytes(), &updated)
-	if updated.TelegramNotificationsEnabled || updated.PushEveningReport || !updated.TelegramConfigured {
+	if updated.TelegramNotificationsEnabled || updated.TelegramConfigured || updated.PushEveningReport {
 		t.Fatalf("unexpected updated preferences: %+v", updated)
 	}
-
-	// Send-time barrier: DeliverArchivedReportToTelegram must NOT call Telegram HTTP when disabled!
-	tgCalls := 0
-	tgServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		tgCalls++
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true,"result":{"message_id":1}}`))
-	}))
-	defer tgServer.Close()
-	restore := notify.SetTelegramAPIBaseForTest(tgServer.URL)
-	defer restore()
-
-	key := "report:evening:2026-11-26"
-	eh := storage.ReportHistory{DeliveryKey: &key, Kind: "evening", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en", PlainBody: "Evening"}
-	if _, _, err := db.PublishEveningReportToInbox(ctx, &eh, true); err != nil {
-		t.Fatalf("publish evening: %v", err)
-	}
-	bot := notify.NewBot("123456:fake-bot-token", "987654321")
-	cfg := notify.Config{Token: "123456:fake-bot-token", ChatID: "987654321", Lang: "en", Timezone: "UTC"}
-	// Even with a stale cfg where TelegramDisabled=false, live DB barrier must block send!
-	sent, err := notify.DeliverArchivedReportToTelegram(db, bot, cfg, &eh)
-	if err != nil || sent || tgCalls != 0 {
-		t.Fatalf("expected live Telegram barrier to block send (sent=%v err=%v tgCalls=%d)", sent, err, tgCalls)
-	}
-
-	// Routine previews must return ErrTelegramNotificationsDisabled when flag is off.
-	if err := notify.SendEveningPreview(bot, db, cfg); err != notify.ErrTelegramNotificationsDisabled {
-		t.Fatalf("expected ErrTelegramNotificationsDisabled for SendEveningPreview, got %v", err)
-	}
-	if err := notify.SendWeeklyDigestForce(bot, db, cfg, 7); err != notify.ErrTelegramNotificationsDisabled {
-		t.Fatalf("expected ErrTelegramNotificationsDisabled for SendWeeklyDigestForce, got %v", err)
-	}
-	if tgCalls != 0 {
-		t.Fatalf("expected 0 Telegram HTTP calls while disabled, got %d", tgCalls)
+	if got := db.GetSetting("telegram_notifications_enabled", ""); got != "true" {
+		t.Fatalf("ignored telegram_notifications_enabled must not be written, stored=%q", got)
 	}
 
 	_ = strings.Repeat("a", 64)

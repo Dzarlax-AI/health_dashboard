@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -69,66 +68,6 @@ func TestMorningLifecycleLateConfiguredSchedule(t *testing.T) {
 	}
 }
 
-func TestMorningReportRejectedAttemptCanRetry(t *testing.T) {
-	var mu sync.Mutex
-	marked, calls := false, 0
-	send := func() (bool, string, error) {
-		calls++
-		if calls == 1 {
-			return true, "ready", errors.New("definitive rejection")
-		}
-		return true, "ready", nil
-	}
-	mark := func() error { marked = true; return nil }
-	runMorningReportAttempt(&mu, func() bool { return marked }, send, mark)
-	if marked {
-		t.Fatal("rejected send must not mark report sent")
-	}
-	runMorningReportAttempt(&mu, func() bool { return marked }, send, mark)
-	runMorningReportAttempt(&mu, func() bool { return marked }, send, mark)
-	if !marked || calls != 2 {
-		t.Fatalf("marked=%v calls=%d", marked, calls)
-	}
-}
-
-func TestMorningReportReservationSuppressesAmbiguousRetry(t *testing.T) {
-	var mu sync.Mutex
-	attempts, deliveries, marks := 0, 0, 0
-	reserved := false
-	send := func() (bool, string, error) {
-		attempts++
-		if reserved {
-			return false, "reserved", nil
-		}
-		reserved = true
-		deliveries++
-		return true, "ready", errors.New("ambiguous transport")
-	}
-	for range 2 {
-		runMorningReportAttempt(&mu, func() bool { return false }, send, func() error { marks++; return nil })
-	}
-	if attempts != 2 || deliveries != 1 || marks != 0 {
-		t.Fatalf("attempts=%d deliveries=%d marks=%d", attempts, deliveries, marks)
-	}
-}
-
-func TestMorningReportConcurrentAttemptsSendOnce(t *testing.T) {
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	marked, deliveries := false, 0
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			runMorningReportAttempt(&mu, func() bool { return marked }, func() (bool, string, error) { deliveries++; return true, "ready", nil }, func() error { marked = true; return nil })
-		}()
-	}
-	wg.Wait()
-	if deliveries != 1 || !marked {
-		t.Fatalf("deliveries=%d marked=%v", deliveries, marked)
-	}
-}
-
 func TestMorningAIWaitRequiresActualReadyCache(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	deadline := now.Add(morningAIWaitBudget)
@@ -178,30 +117,17 @@ func TestMorningAIPrewarmStartsBeforeScheduledReport(t *testing.T) {
 	}
 }
 
-func TestMorningAIReportAttemptWaitsThenSendsExactlyOnce(t *testing.T) {
+func TestMorningAIReportWaitsThenPublishesOnReadyCache(t *testing.T) {
 	now := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	deadline := now.Add(morningAIWaitBudget)
-	ready, marked := false, false
-	sends := 0
-	attempt := func(at time.Time) {
-		runMorningReportAttempt(nil, func() bool { return marked }, func() (bool, string, error) {
-			if !morningAIAllowsReport(true, ready, false, at, deadline) {
-				return false, "ai_pending", nil
-			}
-			sends++
-			return true, "ai_ready", nil
-		}, func() error { marked = true; return nil })
-	}
-	attempt(now)
-	attempt(now.Add(time.Minute))
-	if sends != 0 || marked {
-		t.Fatal("cold cache report was sent before AI completed")
+	ready := false
+	allowed := func(at time.Time) bool { return morningAIAllowsReport(true, ready, false, at, deadline) }
+	if allowed(now) || allowed(now.Add(time.Minute)) {
+		t.Fatal("cold cache report was published before AI completed")
 	}
 	ready = true
-	attempt(now.Add(2 * time.Minute))
-	attempt(now.Add(3 * time.Minute))
-	if sends != 1 || !marked {
-		t.Fatalf("sends=%d marked=%v", sends, marked)
+	if !allowed(now.Add(2 * time.Minute)) {
+		t.Fatal("ready cache must allow the report")
 	}
 }
 
@@ -219,7 +145,7 @@ func TestMorningLifecycleAndPrewarmHonorEarlierAdaptiveCap(t *testing.T) {
 
 type overdueCheckinRecorder struct{ times []time.Time }
 
-func (s *overdueCheckinRecorder) ExpireOverdueTelegramCheckins(now time.Time) error {
+func (s *overdueCheckinRecorder) ExpireOverdueCheckins(now time.Time) error {
 	s.times = append(s.times, now)
 	return nil
 }

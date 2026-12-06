@@ -2,7 +2,7 @@ package health
 
 var ru = LangStrings{
 	"admin_notify_daytime_title":   "Важные изменения в течение дня",
-	"admin_notify_daytime_enabled": "Включить дневные сообщения в Telegram",
+	"admin_notify_daytime_enabled": "Включить дневные сообщения",
 	"admin_notify_daytime_hint":    "По умолчанию выключено. До двух внеплановых сообщений в день с интервалом не менее часа. Время — в вашем часовом поясе. Обычный расход энергии не вызывает сообщение.",
 	"admin_notify_daytime_start":   "С (час)",
 	"admin_notify_daytime_end":     "До (час)",
@@ -205,7 +205,7 @@ var ru = LangStrings{
 	"stress_flag_calibration_warmup_label":      "Калибровка",
 	"stress_flag_calibration_warmup_desc":       "Персональный baseline ещё в warmup (3-6 образцов). Пороги флагов могут быть консервативными.",
 
-	// Subjective morning check-in (Telegram inline keyboard).
+	// Subjective morning check-in (inbox prompt).
 	"checkin_prompt_text":        "Как вы себя чувствуете этим утром?",
 	"checkin_btn_great":          "Отлично",
 	"checkin_btn_ok":             "Нормально",
@@ -249,7 +249,7 @@ var ru = LangStrings{
 
 	"details": "Детали",
 
-	// Telegram report sections
+	// Report sections
 	"tg_morning_header":              "Утренний отчёт",
 	"tg_evening_header":              "Что накопилось за день",
 	"tg_readiness":                   "Готовность",
@@ -299,7 +299,7 @@ var ru = LangStrings{
 
 	// Onboarding nudge
 	"tg_energy_backfill_nudge_header": "📊 Исторический EnergyBank ждёт",
-	"tg_energy_backfill_nudge_body":   "У тебя {complete} полных дней истории, но всего {backfilled} backfilled-снимков EnergyBank. Пока не запустишь backfill, пороги вердикта (rest / moderate / push hard) работают на дефолтных значениях, а не на твоей личной шкале — рекомендации смещены, отчёты в Telegram недокалиброваны под твою реальную физиологию.",
+	"tg_energy_backfill_nudge_body":   "У тебя {complete} полных дней истории, но всего {backfilled} backfilled-снимков EnergyBank. Пока не запустишь backfill, пороги вердикта (rest / moderate / push hard) работают на дефолтных значениях, а не на твоей личной шкале — рекомендации смещены, отчёты недокалиброваны под твою реальную физиологию.",
 	"tg_energy_backfill_nudge_cta":    "Открыть Настройки → Исторический EnergyBank",
 
 	// Monthly stress-validation nudge — STRESS_MEASUREMENT.md §4.5.

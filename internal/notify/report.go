@@ -8,7 +8,6 @@ import (
 	"html"
 	"log"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,93 +16,16 @@ import (
 	"health-receiver/internal/storage"
 )
 
-// beforeReportAttemptSendHook is a test-only seam invoked immediately after
-// ReserveReportAttempt commits and before the final live Telegram opt-out check
-// and HTTP request, enabling deterministic mid-flight opt-out tests.
-var beforeReportAttemptSendHook atomic.Pointer[func()]
-
-func setBeforeReportAttemptSendHook(fn func()) func() {
-	var ptr *func()
-	if fn != nil {
-		ptr = &fn
-	}
-	prev := beforeReportAttemptSendHook.Swap(ptr)
-	return func() {
-		beforeReportAttemptSendHook.Store(prev)
-	}
-}
-
-var checkTelegramEnabledHook atomic.Pointer[func(context.Context, *storage.DB) (bool, error)]
-
-func setCheckTelegramEnabledHook(fn func(context.Context, *storage.DB) (bool, error)) func() {
-	var ptr *func(context.Context, *storage.DB) (bool, error)
-	if fn != nil {
-		ptr = &fn
-	}
-	prev := checkTelegramEnabledHook.Swap(ptr)
-	return func() {
-		checkTelegramEnabledHook.Store(prev)
-	}
-}
-
-func checkTelegramNotificationsEnabled(db *storage.DB) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-	defer cancel()
-	if hookPtr := checkTelegramEnabledHook.Load(); hookPtr != nil && *hookPtr != nil {
-		return (*hookPtr)(ctx, db)
-	}
-	return storage.CheckTelegramNotificationsEnabled(ctx, db)
-}
-
-type notificationDeliveryStore interface {
-	ReserveNotificationDelivery(context.Context, string) (uuid.UUID, bool, error)
-	CompleteNotificationDelivery(context.Context, string, uuid.UUID, string, string) error
-}
-
-type reportDeliveryPolicy uint8
-
-const (
-	reportDeliveryDurable reportDeliveryPolicy = iota
-	reportDeliveryPreview
-)
-
 const notificationDeliveryTimeout = 10 * time.Second
-
-type reportArchivePreparationError struct{ cause error }
-
-func (e reportArchivePreparationError) Error() string {
-	return "report archive unavailable before transport"
-}
-func (e reportArchivePreparationError) Unwrap() error { return e.cause }
 
 // ErrDashboardSnapshotUnavailable causes the scheduler to leave the evening
 // delivery unreserved so a later tick can send the completed dashboard.
 var ErrDashboardSnapshotUnavailable = errors.New("dashboard snapshot unavailable")
 
-func completeNotificationDelivery(store notificationDeliveryStore, key string, token uuid.UUID, status, code string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-	defer cancel()
-	return store.CompleteNotificationDelivery(ctx, key, token, status, code)
-}
-
-func deliveryFailureStatus(err error) (string, string) {
-	var preparation reportArchivePreparationError
-	if errors.As(err, &preparation) {
-		return "failed", "archive_unavailable"
-	}
-	var transport telegramTransportError
-	if errors.As(err, &transport) {
-		return "ambiguous", "transport_ambiguous"
-	}
-	return "failed", "provider_rejected"
-}
-
-// Config holds Telegram credentials and per-weekday schedule.
+// Config holds the per-weekday report schedule and AI settings.
 type Config struct {
 	AIConfig storage.AIConfig
 
-	Token    string
-	ChatID   string
 	Lang     string
 	Timezone string // IANA tz name, e.g. "Europe/Belgrade"; empty = system local
 
@@ -112,13 +34,11 @@ type Config struct {
 	MorningWeekendHour int
 
 	// Hour (0–23) at which to send the evening day summary.
-	EveningWeekdayHour   int
-	EveningWeekendHour   int
-	TelegramRichMessages bool
-	TelegramDisabled     bool
-	DaytimeEnabled       bool
-	DaytimeStartHour     int
-	DaytimeEndHour       int
+	EveningWeekdayHour int
+	EveningWeekendHour int
+	DaytimeEnabled     bool
+	DaytimeStartHour   int
+	DaytimeEndHour     int
 
 	// Smart-retry deadline. The morning trigger keeps deferring until the
 	// wake detector is ready; past this hour it force-sends with the same
@@ -134,21 +54,6 @@ type Config struct {
 	TypicalWakeHour   int
 	TypicalWakeMinute int
 	TypicalWakeOK     bool
-}
-
-// ErrTelegramNotificationsDisabled is returned when a profile has opted out of
-// outbound Telegram notifications via telegram_notifications_enabled=false.
-var ErrTelegramNotificationsDisabled = errors.New("telegram notifications are disabled for this profile")
-
-// HasTelegramCredentials reports whether bot token and chat ID are configured.
-func (c Config) HasTelegramCredentials() bool {
-	return c.Token != "" && c.ChatID != ""
-}
-
-// Enabled returns true when Telegram credentials are configured and outbound
-// Telegram notifications are enabled for this profile.
-func (c Config) Enabled() bool {
-	return !c.TelegramDisabled && c.HasTelegramCredentials()
 }
 
 // location returns the configured time.Location, falling back to local.
@@ -237,32 +142,6 @@ func (c Config) NextEvening(from time.Time) time.Time {
 	return t
 }
 
-// SendMorning sends the sleep report for the most recent night.
-// If an AI insight has been saved for today it is prepended to the message.
-func SendMorning(bot *Bot, db *storage.DB, cfg Config) error {
-	_, _, err := SendMorningSmart(bot, db, cfg, true)
-	return err
-}
-
-// SendMorningPreview renders the same report as a forced scheduled send but
-// delivers it without reserving the production report key. It is intended for
-// explicit admin previews, which may be sent repeatedly. AI blocks are read
-// from the existing cache by sendMorningReport; no provider call is made.
-func SendMorningPreview(bot *Bot, db *storage.DB, cfg Config) error {
-	if cfg.TelegramDisabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	enabled, err := checkTelegramNotificationsEnabled(db)
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	_, _, err = sendMorningReport(bot, db, cfg, MorningSendOpts{Force: true}, reportDeliveryPreview)
-	return err
-}
-
 // MorningSendOpts configures the morning report send. CheckinExpired is
 // retained for compatibility and does not affect report copy.
 type MorningSendOpts struct {
@@ -273,28 +152,6 @@ type MorningSendOpts struct {
 	RequireAI bool
 	// AIFallbackReason records the scheduler's bounded wait outcome.
 	AIFallbackReason string
-}
-
-// SendMorningSmart is the smart-retry-aware morning sender. When force is
-// false, it only sends after the wake detector is ready;
-// otherwise returns sent=false with a non-"ok" reason so the caller can retry
-// later. When force is true, it sends regardless; the sleep section states
-// any data limitation.
-//
-// Thin wrapper over SendMorningSmartOpts for the morning report trigger.
-//
-// Returns (attempted, reason, error). attempted is false when the report is
-// deferred or already reserved; it is true when this call reserved a send
-// attempt. The error reports the send or delivery-completion outcome. reason
-// is the wake detector's decision (for example post_wake_activity or still_writing).
-func SendMorningSmart(bot *Bot, db *storage.DB, cfg Config, force bool) (bool, string, error) {
-	return SendMorningSmartOpts(bot, db, cfg, MorningSendOpts{Force: force})
-}
-
-// SendMorningSmartOpts is the configurable variant. Check-in lifecycle state
-// does not affect report copy.
-func SendMorningSmartOpts(bot *Bot, db *storage.DB, cfg Config, opts MorningSendOpts) (bool, string, error) {
-	return sendMorningReport(bot, db, cfg, opts, reportDeliveryDurable)
 }
 
 func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpts) (*storage.ReportHistory, *health.BriefingResponse, map[string]string, health.MorningReportSleep, freshness, string, bool, error) {
@@ -328,10 +185,6 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 	}
 	fresh := computeFreshness(db, time.Now())
 	msg := formatMorning(briefing, aiBlocks, cfg.Lang, loc, fresh, opts.CheckinExpired, sleep)
-	richMsg := ""
-	if cfg.TelegramRichMessages {
-		richMsg = formatMorningRich(briefing, aiBlocks, cfg.Lang, loc, fresh, opts.CheckinExpired, "", sleep)
-	}
 
 	decisionID := ""
 	if briefing.DailyDecision != nil {
@@ -377,12 +230,12 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 		}
 	}
 	scheduled := cfg.NextMorning(time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc).Add(-time.Nanosecond))
-	history := &storage.ReportHistory{ScheduledAt: &scheduled, Kind: "morning", LocalDate: today, Timezone: loc.String(), Language: cfg.Lang, PlainBody: msg, RichBody: richMsg, DecisionID: decisionID, Context: snapshot, AIMetadata: aiSnapshot, FallbackReason: fallbackReason}
+	history := &storage.ReportHistory{ScheduledAt: &scheduled, Kind: "morning", LocalDate: today, Timezone: loc.String(), Language: cfg.Lang, PlainBody: msg, DecisionID: decisionID, Context: snapshot, AIMetadata: aiSnapshot, FallbackReason: fallbackReason}
 	return history, briefing, aiBlocks, sleep, fresh, status.Reason, true, nil
 }
 
 // PublishMorningSmartOpts prepares and atomically commits today's morning
-// report into report_history and inbox_items without requiring Telegram.
+// report into report_history and inbox_items.
 // Returns (history, inboxID, created, reason, err). When today's morning Inbox
 // card already exists, the existing archived report is returned with created=false.
 func PublishMorningSmartOpts(db *storage.DB, cfg Config, opts MorningSendOpts) (*storage.ReportHistory, uuid.UUID, bool, string, error) {
@@ -408,34 +261,6 @@ func PublishMorningSmartOpts(db *storage.DB, cfg Config, opts MorningSendOpts) (
 	return history, inboxID, created, reason, nil
 }
 
-// DeliverMorningReportToTelegram sends an already-archived morning report to
-// Telegram using its existing report_id and durable delivery key. Retryable
-// failures (`failed`) can be retried on the next tick without regenerating the
-// report or creating a new Inbox card.
-func DeliverMorningReportToTelegram(bot *Bot, db *storage.DB, cfg Config, history *storage.ReportHistory) (bool, error) {
-	return DeliverArchivedReportToTelegram(db, bot, cfg, history)
-}
-
-func sendMorningReport(bot *Bot, db *storage.DB, cfg Config, opts MorningSendOpts, policy reportDeliveryPolicy) (bool, string, error) {
-	history, briefing, aiBlocks, sleep, fresh, reason, ready, err := prepareMorningReportHistory(db, cfg, opts)
-	if err != nil || !ready {
-		return false, reason, err
-	}
-	key := "report:morning:" + history.LocalDate
-	reserved, err := sendArchivedReport(policy, db, bot, cfg, key, history)
-	if reserved && err == nil {
-		sleepView := buildMorningSleepView(briefing, aiBlocks, &sleep, cfg.Lang)
-		evidence := morningEvidenceForReport(briefing, fresh)
-		dateMismatch := evidence.Date != "" && evidence.Date != history.LocalDate
-		sections := morningAIExplanationSections(aiBlocks, cfg.Lang, history.LocalDate, dateMismatch, fresh)
-		log.Printf("morning report: delivered ai_sleep=%v ai_sections=%d", sleepView.explanationAI, len(sections))
-	}
-	if !reserved && err == nil {
-		return false, "delivery_already_reserved", nil
-	}
-	return reserved, reason, err
-}
-
 func resolveMorningWakeStatus(status storage.MorningWakeStatus, err error, force bool) (storage.MorningWakeStatus, error) {
 	if err == nil || !force {
 		return status, err
@@ -446,120 +271,17 @@ func resolveMorningWakeStatus(status storage.MorningWakeStatus, err error, force
 	return status, nil
 }
 
-// SendEveningPreview renders current deterministic data and sends it without
-// reserving the production evening-report key.
-func SendEveningPreview(bot *Bot, db *storage.DB, cfg Config) error {
-	if cfg.TelegramDisabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	enabled, err := checkTelegramNotificationsEnabled(db)
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	return sendEveningReport(bot, db, cfg, reportDeliveryPreview)
-}
-
-// PublishEveningToInboxAndTelegram atomically archives the evening report in
-// report_history + inbox_items (+ APNs push queue on first creation) along with
-// the atomic Telegram delivery eligibility decision, then optionally delivers
-// the same archived report to Telegram if enabled.
-func PublishEveningToInboxAndTelegram(ctx context.Context, bot *Bot, db *storage.DB, cfg Config) error {
+// PublishEveningToInbox atomically archives the evening report in
+// report_history + inbox_items (+ APNs push queue on first creation).
+func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) error {
 	history, err := buildEveningReportHistory(db, cfg)
 	if err != nil {
 		return err
 	}
 	key := "report:evening:" + history.LocalDate
 	history.DeliveryKey = &key
-	telegramAllowed := bot != nil && cfg.Enabled()
-	inboxID, _, err := db.PublishEveningReportToInbox(ctx, history, telegramAllowed)
-	if err != nil {
-		return err
-	}
-	if inboxID == uuid.Nil {
-		// Already settled via Telegram earlier today (anti-retroactivity).
-		return nil
-	}
-	if !telegramAllowed {
-		return nil
-	}
-	_, err = DeliverArchivedReportToTelegram(db, bot, cfg, history)
+	_, _, err = db.PublishEveningReportToInbox(ctx, history)
 	return err
-}
-
-// DeliverArchivedReportToTelegram acquires a durable Telegram delivery lease
-// for an already-committed report_history row and sends it, enforcing the live
-// telegram_notifications_enabled barrier before acquiring a lease and before HTTP.
-func DeliverArchivedReportToTelegram(db *storage.DB, bot *Bot, cfg Config, history *storage.ReportHistory) (bool, error) {
-	if db == nil || bot == nil || history == nil || history.ID == uuid.Nil || history.DeliveryKey == nil || *history.DeliveryKey == "" {
-		return false, nil
-	}
-	if cfg.TelegramDisabled || !cfg.HasTelegramCredentials() {
-		return false, nil
-	}
-	enabled, checkErr := checkTelegramNotificationsEnabled(db)
-	if checkErr != nil {
-		return false, checkErr
-	}
-	if !enabled {
-		return false, nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-	token, reserved, err := db.ReserveReportDeliveryForExisting(ctx, history.ID)
-	cancel()
-	if err != nil || !reserved {
-		return reserved, err
-	}
-	return sendReservedArchivedReport(reportDeliveryDurable, db, bot, cfg, *history.DeliveryKey, history, token)
-}
-
-// RetryPendingInboxTelegramReports retries eligible Telegram deliveries for
-// already-published Inbox reports by their saved report_id, bypassing
-// publication cadence, snapshot, and proactive episode/budget gates while
-// strictly refusing to retry sent, ambiguous, or telegram_disabled rows.
-func RetryPendingInboxTelegramReports(ctx context.Context, bot *Bot, db *storage.DB, cfg Config, localDate string, kinds []string) (int, error) {
-	if db == nil || bot == nil || localDate == "" {
-		return 0, nil
-	}
-	if cfg.TelegramDisabled || !cfg.HasTelegramCredentials() {
-		return 0, nil
-	}
-	enabled, checkErr := checkTelegramNotificationsEnabled(db)
-	if checkErr != nil {
-		return 0, checkErr
-	}
-	if !enabled {
-		return 0, nil
-	}
-	reports, err := db.ListRetryableInboxTelegramReports(ctx, localDate, kinds, storage.MaxReportProviderRejectionCycles, 20)
-	if err != nil {
-		return 0, err
-	}
-	retried := 0
-	var errs []error
-	for i := range reports {
-		if ctx.Err() != nil {
-			break
-		}
-		enabled, checkErr := checkTelegramNotificationsEnabled(db)
-		if checkErr != nil {
-			errs = append(errs, checkErr)
-			break
-		}
-		if !enabled {
-			break
-		}
-		reserved, sendErr := DeliverArchivedReportToTelegram(db, bot, cfg, &reports[i])
-		if reserved {
-			retried++
-		}
-		if sendErr != nil {
-			errs = append(errs, sendErr)
-		}
-	}
-	return retried, errors.Join(errs...)
 }
 
 func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
@@ -576,10 +298,6 @@ func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHisto
 	}
 	fresh := computeFreshness(db, time.Now())
 	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh)
-	rich := ""
-	if cfg.TelegramRichMessages {
-		rich = formatEveningRich(briefing, dash, cfg.Lang, cfg.location(), fresh)
-	}
 	today := time.Now().In(cfg.location()).Format("2006-01-02")
 	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash})
 	decisionID := ""
@@ -595,215 +313,9 @@ func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHisto
 		Timezone:    cfg.location().String(),
 		Language:    cfg.Lang,
 		PlainBody:   fallback,
-		RichBody:    rich,
 		DecisionID:  decisionID,
 		Context:     snapshot,
 	}, nil
-}
-
-func sendEveningReport(bot *Bot, db *storage.DB, cfg Config, policy reportDeliveryPolicy) error {
-	if cfg.TelegramDisabled {
-		if policy == reportDeliveryPreview {
-			return ErrTelegramNotificationsDisabled
-		}
-		return nil
-	}
-	enabled, checkErr := checkTelegramNotificationsEnabled(db)
-	if checkErr != nil {
-		return checkErr
-	}
-	if !enabled {
-		if policy == reportDeliveryPreview {
-			return ErrTelegramNotificationsDisabled
-		}
-		return nil
-	}
-	history, err := buildEveningReportHistory(db, cfg)
-	if err != nil {
-		return err
-	}
-	_, err = sendArchivedReport(policy, db, bot, cfg, "report:evening:"+history.LocalDate, history)
-	return err
-}
-
-func deliverEveningReport(policy reportDeliveryPolicy, db notificationDeliveryStore, dash *storage.DashboardResponse, key string, send func() error) (bool, error) {
-	if dash == nil || dash.CacheState == storage.DashboardCacheStateUnavailable {
-		return false, ErrDashboardSnapshotUnavailable
-	}
-	return deliverReport(policy, db, key, send)
-}
-
-func deliverReport(policy reportDeliveryPolicy, db notificationDeliveryStore, key string, send func() error) (bool, error) {
-	switch policy {
-	case reportDeliveryPreview:
-		return true, send()
-	case reportDeliveryDurable:
-		return sendDurableReport(db, key, send)
-	default:
-		return false, fmt.Errorf("unknown report delivery policy: %d", policy)
-	}
-}
-
-func sendDurableReport(db notificationDeliveryStore, key string, send func() error) (bool, error) {
-	reserveCtx, cancelReserve := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-	token, reserved, err := db.ReserveNotificationDelivery(reserveCtx, key)
-	cancelReserve()
-	if err != nil || !reserved {
-		return reserved, err
-	}
-	if err = send(); err != nil {
-		status, code := deliveryFailureStatus(err)
-		completeErr := completeNotificationDelivery(db, key, token, status, code)
-		return true, errors.Join(err, completeErr)
-	}
-	return true, completeNotificationDelivery(db, key, token, "sent", "")
-}
-
-// sendArchivedReport uses the existing delivery gate, with archival committed
-// before any provider request. Each fallback has its own durable attempt.
-func sendArchivedReport(policy reportDeliveryPolicy, db *storage.DB, bot *Bot, cfg Config, key string, history *storage.ReportHistory) (bool, error) {
-	if policy == reportDeliveryPreview {
-		history.IsPreview = true
-	} else if policy == reportDeliveryDurable {
-		history.DeliveryKey = &key
-	} else {
-		return false, errors.New("invalid report delivery policy")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-	token, reserved, err := db.ReserveArchivedReport(ctx, history)
-	cancel()
-	if err != nil || !reserved {
-		return reserved, err
-	}
-	return sendReservedArchivedReport(policy, db, bot, cfg, key, history, token)
-}
-
-// sendReservedArchivedReport handles transport for an already committed lease.
-// It enforces the live telegram_notifications_enabled barrier right before any
-// Telegram HTTP call so mid-flight opt-outs and DB read failures never leak
-// messages; DB read failures finalize as failed/archive_unavailable so delivery
-// stays safely retryable once PostgreSQL recovers.
-func sendReservedArchivedReport(policy reportDeliveryPolicy, db *storage.DB, bot *Bot, cfg Config, key string, history *storage.ReportHistory, token uuid.UUID) (bool, error) {
-	if bot == nil || cfg.TelegramDisabled {
-		if policy == reportDeliveryDurable && db != nil && key != "" && token != uuid.Nil {
-			_ = completeNotificationDelivery(db, key, token, "failed", "telegram_disabled")
-		}
-		if policy == reportDeliveryPreview {
-			return false, ErrTelegramNotificationsDisabled
-		}
-		return false, nil
-	}
-	if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-		prepErr := reportArchivePreparationError{cause: checkErr}
-		if policy == reportDeliveryDurable && db != nil && key != "" && token != uuid.Nil {
-			_ = completeNotificationDelivery(db, key, token, "failed", "archive_unavailable")
-		}
-		return false, prepErr
-	} else if !enabled {
-		if policy == reportDeliveryDurable && db != nil && key != "" && token != uuid.Nil {
-			_ = completeNotificationDelivery(db, key, token, "failed", "telegram_disabled")
-		}
-		if policy == reportDeliveryPreview {
-			return false, ErrTelegramNotificationsDisabled
-		}
-		return false, nil
-	}
-	var err error
-	attempt := func(format, body string) (error, bool) {
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			return reportArchivePreparationError{cause: checkErr}, false
-		} else if !enabled {
-			return ErrTelegramNotificationsDisabled, false
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-		id, err := db.ReserveReportAttempt(ctx, history.ID, format, body, token)
-		cancel()
-		if err != nil {
-			return reportArchivePreparationError{cause: err}, false
-		}
-		if hookPtr := beforeReportAttemptSendHook.Load(); hookPtr != nil && *hookPtr != nil {
-			(*hookPtr)()
-		}
-		if enabled, checkErr := checkTelegramNotificationsEnabled(db); checkErr != nil {
-			ctx, cancel = context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-			persistErr := db.CompleteReportAttempt(ctx, id, "failed", "archive_unavailable", nil)
-			cancel()
-			return reportArchivePreparationError{cause: errors.Join(checkErr, persistErr)}, false
-		} else if !enabled {
-			ctx, cancel = context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-			persistErr := db.CompleteReportAttempt(ctx, id, "failed", "telegram_disabled", nil)
-			cancel()
-			if persistErr != nil {
-				return reportArchivePreparationError{cause: persistErr}, false
-			}
-			return ErrTelegramNotificationsDisabled, false
-		}
-		var messageID *int64
-		if format == "rich" {
-			messageID, err = bot.SendRichHTMLReceipt(body)
-		} else {
-			messageID, err = bot.SendReceipt(body)
-		}
-		status, code := "sent", ""
-		if err != nil {
-			status, code = deliveryFailureStatus(err)
-		}
-		ctx, cancel = context.WithTimeout(context.Background(), notificationDeliveryTimeout)
-		persistErr := db.CompleteReportAttempt(ctx, id, status, code, messageID)
-		cancel()
-		if persistErr != nil {
-			return telegramTransportError{cause: errors.Join(err, persistErr)}, false
-		}
-		return err, status == "failed"
-	}
-	if cfg.TelegramRichMessages && strings.TrimSpace(history.RichBody) != "" {
-		var rejected bool
-		err, rejected = attempt("rich", history.RichBody)
-		if err != nil && rejected {
-			err, _ = attempt("html", history.PlainBody)
-		}
-	} else {
-		err, _ = attempt("html", history.PlainBody)
-	}
-	if errors.Is(err, ErrTelegramNotificationsDisabled) {
-		if policy == reportDeliveryDurable && db != nil && key != "" && token != uuid.Nil {
-			_ = completeNotificationDelivery(db, key, token, "failed", "telegram_disabled")
-		}
-		if policy == reportDeliveryPreview {
-			return false, ErrTelegramNotificationsDisabled
-		}
-		return false, nil
-	}
-	if policy == reportDeliveryPreview {
-		return true, err
-	}
-	// Any persistence failure after a possible send is conservatively ambiguous.
-	status, code := "sent", ""
-	if err != nil {
-		status, code = deliveryFailureStatus(err)
-	}
-	completionErr := completeNotificationDelivery(db, key, token, status, code)
-	return true, errors.Join(err, completionErr)
-}
-
-type htmlReportSender interface {
-	Send(text string) error
-	SendRichHTML(html string) error
-}
-
-func sendReportHTML(bot htmlReportSender, cfg Config, label, richHTML, fallbackHTML string) error {
-	if cfg.TelegramRichMessages && strings.TrimSpace(richHTML) != "" {
-		if err := bot.SendRichHTML(richHTML); err == nil {
-			return nil
-		} else {
-			var transport telegramTransportError
-			if errors.As(err, &transport) {
-				return err
-			}
-			log.Printf("telegram %s rich send failed, falling back to sendMessage HTML: %v", label, err)
-		}
-	}
-	return bot.Send(fallbackHTML)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -1118,7 +630,15 @@ func morningFreshnessParts(f freshness, lang string) []string {
 	return parts
 }
 
-func telegramText(s string) string {
+func stripSimpleTags(s string) string {
+	replacer := strings.NewReplacer(
+		"<i>", "", "</i>", "",
+		"<b>", "", "</b>", "",
+	)
+	return replacer.Replace(s)
+}
+
+func reportText(s string) string {
 	return html.EscapeString(strings.TrimSpace(s))
 }
 
@@ -1331,15 +851,15 @@ func plausibleSleepHours(hours float64) bool {
 
 func renderMorningSleep(sb *strings.Builder, b *health.BriefingResponse, aiBlocks map[string]string, lang string, sleepContext *health.MorningReportSleep) {
 	view := buildMorningSleepView(b, aiBlocks, sleepContext, lang)
-	fmt.Fprintf(sb, "<b>😴 %s</b>\n", telegramText(morningSleepCopy(lang, "title")))
+	fmt.Fprintf(sb, "<b>😴 %s</b>\n", reportText(morningSleepCopy(lang, "title")))
 	for _, line := range view.lines {
-		fmt.Fprintf(sb, "%s\n", telegramText(line))
+		fmt.Fprintf(sb, "%s\n", reportText(line))
 	}
 	if view.explanation != "" {
 		if view.explanationAI {
-			fmt.Fprintf(sb, "🤖 <i>%s</i>\n", telegramText(view.explanation))
+			fmt.Fprintf(sb, "🤖 <i>%s</i>\n", reportText(view.explanation))
 		} else {
-			fmt.Fprintf(sb, "%s\n", telegramText(view.explanation))
+			fmt.Fprintf(sb, "%s\n", reportText(view.explanation))
 		}
 	}
 	sb.WriteByte('\n')
@@ -1494,17 +1014,17 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang string, loc *time.Location, f freshness, _ bool, sleepContext ...health.MorningReportSleep) string {
 	var sb strings.Builder
 	view := buildMorningReportView(b, aiBlocks, lang, f, firstMorningSleep(sleepContext))
-	fmt.Fprintf(&sb, "<b>🌅 %s — %s</b>\n\n", tr(lang, "tg_morning_header"), telegramText(view.date))
+	fmt.Fprintf(&sb, "<b>🌅 %s — %s</b>\n\n", tr(lang, "tg_morning_header"), reportText(view.date))
 	todayLabel := tr(lang, "tg_morning_today")
 	if view.decisionDate != "" {
 		todayLabel = fmt.Sprintf(tr(lang, "tg_morning_as_of_date"), view.decisionDate)
 	}
-	fmt.Fprintf(&sb, "⚡ <b>%s: %s</b>\n", telegramText(todayLabel), telegramText(view.label))
+	fmt.Fprintf(&sb, "⚡ <b>%s: %s</b>\n", reportText(todayLabel), reportText(view.label))
 	if view.reason != "" {
-		fmt.Fprintf(&sb, "%s\n", telegramText(view.reason))
+		fmt.Fprintf(&sb, "%s\n", reportText(view.reason))
 	}
 	if view.action != "" && normalizedReportText(view.action) != normalizedReportText(view.reason) {
-		fmt.Fprintf(&sb, "%s\n", telegramText(view.action))
+		fmt.Fprintf(&sb, "%s\n", reportText(view.action))
 	}
 	sb.WriteByte('\n')
 	renderMorningSleep(&sb, b, aiBlocks, lang, firstMorningSleep(sleepContext))
@@ -1512,15 +1032,15 @@ func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang 
 		if len(domain.facts) == 0 && domain.explanation == "" {
 			continue
 		}
-		fmt.Fprintf(&sb, "<b>%s</b>\n", telegramText(domain.title))
+		fmt.Fprintf(&sb, "<b>%s</b>\n", reportText(domain.title))
 		for _, fact := range domain.facts {
-			fmt.Fprintf(&sb, "%s\n", telegramText(fact))
+			fmt.Fprintf(&sb, "%s\n", reportText(fact))
 		}
 		if domain.explanation != "" {
 			if domain.explanationAI {
 				sb.WriteString("🤖 ")
 			}
-			fmt.Fprintf(&sb, "%s\n", telegramText(domain.explanation))
+			fmt.Fprintf(&sb, "%s\n", reportText(domain.explanation))
 		}
 		sb.WriteByte('\n')
 	}

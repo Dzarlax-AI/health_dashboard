@@ -103,16 +103,13 @@ func main() {
 
 	// Env-level defaults for the first/only tenant.
 	envNotifyDefaults := storage.NotifyConfig{
-		Token:                os.Getenv("TELEGRAM_TOKEN"),
-		ChatID:               os.Getenv("TELEGRAM_CHAT_ID"),
-		Lang:                 getEnv("REPORT_LANG", "en"),
-		Timezone:             getEnv("REPORT_TZ", ""),
-		MorningWeekdayHour:   getEnvInt("REPORT_MORNING_WEEKDAY", 8),
-		MorningWeekendHour:   getEnvInt("REPORT_MORNING_WEEKEND", 9),
-		EveningWeekdayHour:   getEnvInt("REPORT_EVENING_WEEKDAY", 20),
-		EveningWeekendHour:   getEnvInt("REPORT_EVENING_WEEKEND", 21),
-		TelegramRichMessages: getEnvBool("TELEGRAM_RICH_MESSAGES", false),
-		MorningCapHour:       getEnvInt("REPORT_MORNING_CAP", 0),
+		Lang:               getEnv("REPORT_LANG", "en"),
+		Timezone:           getEnv("REPORT_TZ", ""),
+		MorningWeekdayHour: getEnvInt("REPORT_MORNING_WEEKDAY", 8),
+		MorningWeekendHour: getEnvInt("REPORT_MORNING_WEEKEND", 9),
+		EveningWeekdayHour: getEnvInt("REPORT_EVENING_WEEKDAY", 20),
+		EveningWeekendHour: getEnvInt("REPORT_EVENING_WEEKEND", 21),
+		MorningCapHour:     getEnvInt("REPORT_MORNING_CAP", 0),
 	}
 	envAIDefaults := storage.AIConfig{
 		Provider: getEnv("AI_PROVIDER", ai.ProviderGemini),
@@ -375,7 +372,6 @@ func main() {
 	uiHandler.SetTenantSetup(tenantSetup)
 	uiHandler.SetTrustedForwardAuthNetworkList(trustedFwdAuthNets)
 	uiHandler.SetSetupToken(strings.TrimSpace(os.Getenv("SETUP_TOKEN")))
-	uiHandler.ConfigureWebhook(notify.NewTelegramWebhookRegistrar(), baseURL)
 	uiHandler.ConfigureAPNsTransport(apnsConfig)
 	uiHandler.OnTenantCreated(func(schema string) {
 		db, err := mgr.GetOrCreate(ctx, schema)
@@ -399,27 +395,7 @@ func main() {
 		log.Fatalf("register MCP: %v", err)
 	}
 
-	registerCheckinWebhook(mux, mgr, reg, envNotifyDefaults, baseURL, func(_ *storage.DB, schema string) {
-		if refresh := mgr.BackfillDatesFor(schema); refresh != nil {
-			refresh(nil)
-		}
-	})
 	registerOperationalEndpoints(mux, mgr, len(users))
-
-	// Crash-recovery: any webhook_status rows still in `pending` were
-	// left there by a previous process that died (kill -9 / OOM /
-	// container restart) before the registrar goroutine could
-	// finalise. Transition those to failed:restart_interrupted so the
-	// operator sees a clear badge + Retry button. Best-effort —
-	// malformed rows are left untouched and logged; we never crash
-	// startup on bad data.
-	if reg != nil {
-		if reset, skipped, err := reg.ResetPendingOnStartup(ctx); err != nil {
-			log.Printf("webhook recovery: %v (continuing)", err)
-		} else {
-			log.Printf("webhook recovery: reset=%d skipped=%d", reset, skipped)
-		}
-	}
 
 	logged := mcpserver.ProtectAccessPathEquivalents(logRequests(mux))
 
@@ -472,7 +448,6 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 	}
 
 	backfillFn := makeBackfillFn(db, backfillDatesFn)
-	testNotifyFn := makeTestNotifyFn(db, mgr, schema, notifyDefaults)
 
 	mgr.RegisterCallbacks(schema, tenants.TenantCallbacks{
 		Backfill:       backfillFn,
@@ -480,7 +455,6 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 		IngestRefresh:  refreshDatesFn,
 		MorningSendMu:  &morningSendMu,
 		CheckinSendMu:  &checkinSendMu,
-		TestNotify:     testNotifyFn,
 		NotifyDefaults: notifyDefaults,
 		AIDefaults:     aiDefaults,
 	})
@@ -502,28 +476,13 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 	drainIngest := registerHealthIngest(ctx, mux, mgr, ingestHandler, os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1")
 	legacyUI := ui.New(mgr, reg, trustFwdAuth)
 	legacyUI.SetTrustedForwardAuthNetworkList(trustedFwdAuthNets)
-	legacyUI.ConfigureWebhook(notify.NewTelegramWebhookRegistrar(), baseURL)
 	legacyUI.ConfigureAPNsTransport(apnsConfig)
 	legacyUI.Register(mux)
 	mcpserver.RegisterAccess(mux, mgr, accessConfig, accessVerifier)
 	if err := mcpserver.Register(mux, mgr, mcpOAuth); err != nil {
 		log.Fatalf("register MCP: %v", err)
 	}
-	registerCheckinWebhook(mux, mgr, reg, notifyDefaults, baseURL, func(_ *storage.DB, schema string) {
-		if refresh := mgr.BackfillDatesFor(schema); refresh != nil {
-			refresh(nil)
-		}
-	})
 	registerOperationalEndpoints(mux, mgr, 1)
-
-	// Crash-recovery (legacy path mirrors multi-tenant — see main()).
-	if reg != nil {
-		if reset, skipped, err := reg.ResetPendingOnStartup(ctx); err != nil {
-			log.Printf("webhook recovery: %v (continuing)", err)
-		} else {
-			log.Printf("webhook recovery: reset=%d skipped=%d", reset, skipped)
-		}
-	}
 
 	logged := mcpserver.ProtectAccessPathEquivalents(logRequests(mux))
 
@@ -626,7 +585,6 @@ func startTenant(ctx context.Context, mgr *tenants.Manager, reg *registry.Regist
 	maybeFireMorningReport := makeMorningTrigger(ctx, db, &morningSendMu, mgr, reg, schema, notifyDefaults, apnsTransport)
 
 	backfillFn := makeBackfillFn(db, backfillDatesFn)
-	testNotifyFn := makeTestNotifyFn(db, mgr, schema, notifyDefaults)
 
 	mgr.RegisterCallbacks(schema, tenants.TenantCallbacks{
 		Backfill:       backfillFn,
@@ -635,7 +593,6 @@ func startTenant(ctx context.Context, mgr *tenants.Manager, reg *registry.Regist
 		MorningTrigger: maybeFireMorningReport,
 		MorningSendMu:  &morningSendMu,
 		CheckinSendMu:  &checkinSendMu,
-		TestNotify:     testNotifyFn,
 		NotifyDefaults: notifyDefaults,
 		AIDefaults:     aiDefaults,
 	})
@@ -1005,24 +962,20 @@ func tenantLocalNow(db *storage.DB, defaults storage.NotifyConfig) time.Time {
 }
 
 // buildNotifyCfg copies storage NotifyConfig (DB-backed) into notify.Config
-// (consumed by the bot). Centralised so adding a new field doesn't require
+// (consumed by the schedulers). Centralised so adding a new field doesn't require
 // finding all three call sites.
 func buildNotifyCfg(db *storage.DB, c storage.NotifyConfig) notify.Config {
 	cfg := notify.Config{
-		Token:                c.Token,
-		ChatID:               c.ChatID,
-		Lang:                 c.Lang,
-		Timezone:             c.Timezone,
-		MorningWeekdayHour:   c.MorningWeekdayHour,
-		MorningWeekendHour:   c.MorningWeekendHour,
-		EveningWeekdayHour:   c.EveningWeekdayHour,
-		EveningWeekendHour:   c.EveningWeekendHour,
-		TelegramRichMessages: c.TelegramRichMessages,
-		TelegramDisabled:     c.TelegramDisabled,
-		DaytimeEnabled:       c.DaytimeEnabled,
-		DaytimeStartHour:     c.DaytimeStartHour,
-		DaytimeEndHour:       c.DaytimeEndHour,
-		MorningCapHour:       c.MorningCapHour,
+		Lang:               c.Lang,
+		Timezone:           c.Timezone,
+		MorningWeekdayHour: c.MorningWeekdayHour,
+		MorningWeekendHour: c.MorningWeekendHour,
+		EveningWeekdayHour: c.EveningWeekdayHour,
+		EveningWeekendHour: c.EveningWeekendHour,
+		DaytimeEnabled:     c.DaytimeEnabled,
+		DaytimeStartHour:   c.DaytimeStartHour,
+		DaytimeEndHour:     c.DaytimeEndHour,
+		MorningCapHour:     c.MorningCapHour,
 	}
 	loc := time.Local
 	if c.Timezone != "" {
@@ -1038,179 +991,6 @@ func buildNotifyCfg(db *storage.DB, c storage.NotifyConfig) notify.Config {
 	return cfg
 }
 
-func makeTestNotifyFn(db *storage.DB, mgr *tenants.Manager, schema string, notifyDefaults storage.NotifyConfig) func(string) error {
-	return func(kind string) error {
-		scfg := db.GetNotifyConfig(notifyDefaults)
-		if !scfg.HasTelegramCredentials() {
-			return fmt.Errorf("Telegram not configured: set TELEGRAM_TOKEN and TELEGRAM_CHAT_ID")
-		}
-		if kind == "connection" {
-			// Explicit "Test Telegram connection" exception: allowed even when
-			// telegram_notifications_enabled=false so operators can verify bot
-			// credentials before re-enabling Telegram notifications.
-			bot := notify.NewBot(scfg.Token, scfg.ChatID)
-			return bot.Send("Health Sync: Telegram connection test OK.")
-		}
-		if !scfg.Enabled() {
-			return notify.ErrTelegramNotificationsDisabled
-		}
-		ncfg := buildNotifyCfg(db, scfg)
-		bot := notify.NewBot(ncfg.Token, ncfg.ChatID)
-		if kind == "evening" {
-			return notify.SendEveningPreview(bot, db, ncfg)
-		}
-		// Test-notify renders current deterministic data with whatever AI
-		// blocks are already cached for today — no provider call. Preview
-		// delivery intentionally bypasses the scheduled report's durable
-		// daily key, so every explicit admin click sends a message.
-		//
-		// Before the v2 verdict cutover (PR #47) the recommendation
-		// hash was stable (action_verdict was always "rest" in v1's
-		// degenerate state), so calling ensureTodayAIInsight here
-		// was a near-free no-op. Post-cutover, action_verdict
-		// realistically rotates 1-3 times per day as bank crosses
-		// personal-band thresholds — and ensureTodayAIInsight then
-		// regenerates the recommendation block on every test click.
-		// That burned provider quota for what users reasonably expect
-		// to be a free "preview the morning report" button.
-		//
-		// The live morning scheduler still calls EnsureTodayAIInsight
-		// on its own tick (runMorningSmartRetry in this file), so the
-		// real morning report still gets the freshest AI blocks. The
-		// /api/ai-briefing endpoint also still drives async regen
-		// when the dashboard polls a cold cache. The "what's my
-		// state right now" query path (planned, not yet built) will
-		// regenerate intentionally. Only the explicit "test"
-		// admin button is now cache-only.
-		ncfg.AIConfig = db.GetAIConfig(mgr.AIDefaultsFor(context.Background(), schema))
-		return notify.SendMorningPreview(bot, db, ncfg)
-	}
-}
-
-// registerCheckinWebhook mounts the Telegram callback handler on mux.
-// Three-step secret lookup via registry.ResolveOrGenerateWebhookSecrets:
-//  1. health_registry.global_settings (persisted from previous boot)
-//  2. env (TELEGRAM_WEBHOOK_SECRET / TELEGRAM_WEBHOOK_TOKEN_HEADER)
-//  3. generate fresh pair and persist
-//
-// When reg is nil (legacy bootstrap without registry — e.g. forced
-// single-user mode), falls back to env-only: webhook stays disabled
-// if env not set, preserving the previous behaviour.
-//
-// baseURL is the publicly-reachable scheme+host the webhook URL is
-// constructed from. If it's not HTTPS we log a startup warning —
-// Telegram setWebhook will reject every Register call, and surfacing
-// this at boot beats letting the operator discover it on their first
-// failed save.
-//
-// Used from both runSingleTenant (legacy mode) and the multi-tenant
-// mux build so neither path falls through silently.
-func registerCheckinWebhook(mux *http.ServeMux, mgr *tenants.Manager, reg *registry.Registry, notifyDefaults storage.NotifyConfig, baseURL string, refreshToday func(*storage.DB, string)) {
-	envSecret := os.Getenv("TELEGRAM_WEBHOOK_SECRET")
-	envToken := os.Getenv("TELEGRAM_WEBHOOK_TOKEN_HEADER")
-
-	var secret, tokenHeader, source string
-	if reg != nil {
-		secret, tokenHeader, source = reg.ResolveOrGenerateWebhookSecrets(context.Background(), envSecret, envToken)
-	} else {
-		// Legacy bootstrap path: registry unavailable. Use env only;
-		// no auto-generation (we have nowhere to persist generated
-		// values). When env not set, webhook stays disabled.
-		secret, tokenHeader, source = envSecret, envToken, "env"
-		if secret == "" || tokenHeader == "" {
-			return
-		}
-	}
-	if secret == "" || tokenHeader == "" {
-		log.Printf("registerCheckinWebhook: secrets unavailable (source=%s); webhook disabled", source)
-		return
-	}
-
-	// Defensive: Telegram setWebhook rejects non-HTTPS URLs. If the
-	// operator's BASE_URL isn't https://, the handler still mounts
-	// (so cleanup deleteWebhook calls keep working — those don't
-	// need a URL), but the registrar will fail every Register call
-	// with reason=bad_request. Surface this at startup so the
-	// operator sees it without waiting for the first save → failed
-	// → log dig.
-	if !strings.HasPrefix(baseURL, "https://") {
-		log.Printf("WARN registerCheckinWebhook: BASE_URL=%q is not HTTPS — Telegram setWebhook will reject Register calls. Set BASE_URL=https://<your-domain> in env. (Webhook handler still mounted; existing registrations work, but rotation/new-token saves will fail until BASE_URL is fixed.)", baseURL)
-	}
-
-	mux.HandleFunc("/api/telegram/webhook/", notify.NewWebhookHandler(notify.WebhookConfig{
-		Secret:      secret,
-		TokenHeader: tokenHeader,
-		TenantFinder: func(chat string) (notify.CheckinTenant, bool) {
-			db, schema, ok := mgr.DBForTelegramChatID(context.Background(), notifyDefaults, chat)
-			if !ok {
-				return notify.CheckinTenant{}, false
-			}
-			cfg := db.GetNotifyConfig(notifyDefaults)
-			todayInTZ := time.Now().In(storage.ResolveReportLocation(cfg.Timezone)).Format("2006-01-02")
-			bot := notify.NewBot(cfg.Token, cfg.ChatID)
-			var refresh func()
-			if refreshToday != nil {
-				refresh = func() { refreshToday(db, schema) }
-			}
-			return notify.CheckinTenant{
-				Schema:    schema,
-				Lang:      cfg.Lang,
-				TodayInTZ: todayInTZ,
-				Router:    &liveCheckinRouter{db: db, bot: bot, todayInTZ: todayInTZ, checkinMu: mgr.CheckinSendMuFor(schema), refreshToday: refresh},
-			}, true
-		},
-	}))
-	log.Printf("Telegram webhook registered at /api/telegram/webhook/<secret> (source=%s)", source)
-}
-
-// liveCheckinRouter is the production notify.CheckinAnswerRouter for
-// one tenant. Created per inbound webhook update by the TenantFinder
-// closure so each instance binds the right DB, Bot, and check-in lock.
-type liveCheckinRouter struct {
-	db           *storage.DB
-	bot          *notify.Bot
-	todayInTZ    string
-	checkinMu    *sync.Mutex
-	refreshToday func()
-}
-
-func (r *liveCheckinRouter) SaveAnswer(date, source, answer string, answeredAt time.Time) (string, error) {
-	if r.checkinMu != nil {
-		r.checkinMu.Lock()
-		defer r.checkinMu.Unlock()
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	res, err := r.db.AnswerCheckinByDate(ctx, date, r.todayInTZ, storage.CheckinChannelTelegram, answer, answeredAt)
-	if err != nil {
-		return "", err
-	}
-	if res.Status == storage.CheckinAnswerStatusSaved && res.Timing == storage.CheckinTimingOnTime {
-		if evidenceErr := r.db.RecordWakeCheckinEvidence(date, answeredAt); evidenceErr != nil {
-			log.Printf("checkin: record wake evidence for %s: %v", date, evidenceErr)
-		}
-		if r.refreshToday != nil {
-			r.refreshToday()
-		}
-	}
-	return res.EffectiveStatus, nil
-}
-func (r *liveCheckinRouter) SaveContextPromptAnswer(promptID, category, source string, answeredAt time.Time) (string, error) {
-	return r.db.SaveContextPromptAnswer(promptID, category, source, answeredAt)
-}
-func (r *liveCheckinRouter) SaveWakeFeedbackAnswer(date, response string, answeredAt time.Time) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	res, err := r.db.AnswerWakeFeedbackByDate(ctx, date, r.todayInTZ, storage.CheckinChannelTelegram, response, answeredAt)
-	if err != nil {
-		return "", err
-	}
-	return res.Response, nil
-}
-func (r *liveCheckinRouter) AnswerCallbackQuery(qid, text string) error {
-	return r.bot.AnswerCallbackQuery(qid, text)
-}
-
 // makeMorningTrigger also serves the scheduled retry path. AI generation is
 // asynchronous, but report delivery waits for a matching cache on later ticks.
 // Check-ins remain independent from the report AI budget.
@@ -1220,7 +1000,6 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 			return
 		}
 		cfg := db.GetNotifyConfig(defaults)
-		telegramEnabled := cfg.Enabled()
 		ncfg := buildNotifyCfg(db, cfg)
 		loc := reportTimezone(ncfg)
 		now := time.Now().In(loc)
@@ -1228,11 +1007,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 			return
 		}
 		today := now.Format("2006-01-02")
-		var bot *notify.Bot
-		if telegramEnabled {
-			bot = notify.NewBot(cfg.Token, cfg.ChatID)
-		}
-		reportDone := morningReportDoneForLifecycle(db, today, telegramEnabled)
+		reportDone := morningReportDoneForLifecycle(db, today)
 		eligible := reportDone
 		if !reportDone {
 			wake, err := db.ComputeMorningWakeStatus(today, loc, now)
@@ -1302,41 +1077,16 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 					sendMu.Unlock()
 				}
 			}
-			if published != nil && telegramEnabled && !db.HasSettledMorningReport(today) {
-				runMorningReportAttempt(sendMu,
-					func() bool { return db.HasSettledMorningReport(today) },
-					func() (bool, string, error) {
-						attempted, err := notify.DeliverMorningReportToTelegram(bot, db, ncfg, published)
-						return attempted, "inbox_published", err
-					},
-					func() error { return db.MarkMorningReportSent(today) })
-			}
 		}
 		// A failed report must not prevent the independent question. Conversely,
 		// check-in errors cannot affect a report that has already been attempted.
-		runTenantCheckinCycle(db, mgr, reg, schema, bot, ncfg, time.Now().In(loc), eligible)
+		runTenantCheckinCycle(db, mgr, schema, ncfg, time.Now().In(loc), eligible)
 		if apnsSender != nil {
 			if err := apnspush.ProcessTenantDeliveries(ctx, db, apnsSender, defaults, time.Now(), 20); err != nil {
 				log.Printf("apns: deliver after morning trigger: %v", err)
 			}
 		}
 	}
-}
-
-// morningCheckinEnabled follows the same availability contract as the
-// webhook registrar. Source of truth depends on whether the
-// registry is initialised: when reg != nil, health_registry.global_settings
-// is authoritative (lazy-init at startup writes there); otherwise env
-// vars are the only source the webhook registrar could have used.
-// Drift between the two callers silently disables check-in, so the
-// implementation lives in one place.
-func morningCheckinEnabled(reg *registry.Registry) bool {
-	if reg != nil {
-		return reg.GetGlobalSetting(context.Background(), "webhook_secret") != "" &&
-			reg.GetGlobalSetting(context.Background(), "webhook_token_header") != ""
-	}
-	return os.Getenv("TELEGRAM_WEBHOOK_SECRET") != "" &&
-		os.Getenv("TELEGRAM_WEBHOOK_TOKEN_HEADER") != ""
 }
 
 func runReportScheduler(ctx context.Context, db *storage.DB, mgr *tenants.Manager, reg *registry.Registry, schema string, defaults storage.NotifyConfig, baseURL string, onDayRollover func(), apnsSender apnspush.TransportSender) {
@@ -1400,16 +1150,12 @@ schedulerLoop:
 
 		cfg = db.GetNotifyConfig(defaults)
 		ncfg = buildNotifyCfg(db, cfg)
-		var bot *notify.Bot
-		if cfg.Enabled() {
-			bot = notify.NewBot(cfg.Token, cfg.ChatID)
-		}
 		if isMorning {
-			runMorningSmartRetry(ctx, bot, db, mgr, reg, schema, ncfg, baseURL, apnsSender)
+			runMorningSmartRetry(ctx, db, mgr, reg, schema, ncfg, baseURL, apnsSender)
 		} else {
 			log.Println("report scheduler: sending evening report…")
 			if err := retryEveningSnapshotUnavailable(ctx, next, reportTimezone(ncfg), time.Now, waitForContext, func() error {
-				return notify.PublishEveningToInboxAndTelegram(ctx, bot, db, ncfg)
+				return notify.PublishEveningToInbox(ctx, db, ncfg)
 			}); err != nil {
 				log.Printf("report scheduler: evening send error: %v", err)
 			}
@@ -1486,14 +1232,14 @@ func reportScheduleSignature(cfg notify.Config) reportSchedule {
 
 // runMorningSmartRetry attempts the scheduled factual report once. The minute
 // lifecycle owns subsequent retries without holding up evening scheduling.
-func runMorningSmartRetry(ctx context.Context, bot *notify.Bot, db *storage.DB, mgr *tenants.Manager, reg *registry.Registry, schema string, ncfg notify.Config, baseURL string, apnsSender apnspush.TransportSender) {
+func runMorningSmartRetry(ctx context.Context, db *storage.DB, mgr *tenants.Manager, reg *registry.Registry, schema string, ncfg notify.Config, baseURL string, apnsSender apnspush.TransportSender) {
 	// The independent minute loop owns retries and reminders even after this
 	// scheduled invocation returns or the daily report has already been sent.
 	makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, mgr.NotifyDefaultsFor(schema), apnsSender)()
-	notify.MaybeFireAll(bot, db, ncfg, baseURL)
+	notify.MaybeFireAll(db, ncfg, baseURL)
 }
 
-func trySendWakeFeedbackAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, date string, now time.Time, telegramAvailable bool) bool {
+func trySendWakeFeedbackAfterMorning(db *storage.DB, date string, now time.Time) bool {
 	if db == nil {
 		return false
 	}
@@ -1530,7 +1276,7 @@ func trySendWakeFeedbackAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify
 			return false
 		}
 	}
-	_, fb, created, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, date, proposed, confidence, now)
+	_, _, created, err := db.EnsureCanonicalWakeFeedbackPrompt(ctx, date, proposed, confidence, now)
 	if err != nil {
 		log.Printf("wake feedback: ensure inbox prompt for %s: %v", date, err)
 		return exists
@@ -1538,15 +1284,10 @@ func trySendWakeFeedbackAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify
 	if created {
 		log.Printf("wake feedback: published inbox prompt for %s", date)
 	}
-	if telegramAvailable && bot != nil {
-		if err := notify.DeliverWakeFeedbackToTelegram(bot, db, cfg.Lang, fb, now.Location()); err != nil {
-			log.Printf("wake feedback: telegram delivery for %s: %v", date, err)
-		}
-	}
 	return true
 }
 
-func trySendContextPromptAfterMorning(bot *notify.Bot, db *storage.DB, cfg notify.Config, signalDate string, now time.Time, telegramAvailable bool) {
+func trySendContextPromptAfterMorning(db *storage.DB, signalDate string, now time.Time) {
 	if !storage.IsContextPromptsEnabled(db) {
 		return
 	}
@@ -1562,11 +1303,6 @@ func trySendContextPromptAfterMorning(bot *notify.Bot, db *storage.DB, cfg notif
 		return
 	}
 	log.Printf("context prompt: published inbox low_sleep prompt=%s date=%s", prompt.PromptID, signalDate)
-	if telegramAvailable && bot != nil {
-		if err := notify.DeliverContextPromptToTelegram(bot, db, cfg.Lang, prompt); err != nil {
-			log.Printf("context prompt: telegram delivery prompt=%s date=%s: %v", prompt.PromptID, signalDate, err)
-		}
-	}
 }
 
 // runCompletedNightSleepCoordinator runs a bounded historical reconciliation

@@ -176,7 +176,7 @@ func TestPushRelayRegistrationAndPreferencesModes(t *testing.T) {
 	}
 	key := "report:evening:2026-11-26"
 	rh := storage.ReportHistory{DeliveryKey: &key, Kind: "evening", LocalDate: "2026-11-26", Timezone: "UTC", Language: "ru", PlainBody: "Evening"}
-	itemID, created, err := db.PublishEveningReportToInbox(ctx, &rh, false)
+	itemID, created, err := db.PublishEveningReportToInbox(ctx, &rh)
 	if err != nil || !created || itemID == uuid.Nil {
 		t.Fatalf("PublishEveningReportToInbox: id=%s created=%v err=%v", itemID, created, err)
 	}

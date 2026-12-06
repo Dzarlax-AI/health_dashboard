@@ -76,7 +76,7 @@ func TestMaintenanceContractModelsPartialUpdatesAndMissingObservations(t *testin
 	for path, rawItem := range doc["paths"].(map[string]any) {
 		for _, rawOp := range rawItem.(map[string]any) {
 			op := rawOp.(map[string]any)
-			admin := strings.HasPrefix(path, "/api/admin/") || path == "/api/webhook-status/retry"
+			admin := strings.HasPrefix(path, "/api/admin/")
 			if (op["x-required-role"] == "admin") != admin {
 				t.Errorf("%s incorrect administrative role", path)
 			}
@@ -136,7 +136,7 @@ func TestClientContractHasExpectedPhaseOneOperationsAndNoTenantSelector(t *testi
 				switch strings.ToLower(name) {
 				case "tenant", "tenant_id", "schema", "schema_name":
 					if name == "schema" && operation["x-required-role"] == "admin" &&
-						(strings.HasPrefix(path, "/api/admin/") || path == "/api/webhook-status/retry") {
+						(strings.HasPrefix(path, "/api/admin/")) {
 						continue
 					}
 					t.Errorf("%s %s exposes untrusted tenant selector %q", strings.ToUpper(method), path, name)

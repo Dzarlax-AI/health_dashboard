@@ -108,30 +108,35 @@ type InboxReadAllResponse struct {
 
 type NotificationPreferencesResponse struct {
 	// InboxEnabled is always true; kept for released clients that decode it.
-	InboxEnabled                 bool   `json:"inbox_enabled"`
-	APNSPushEnabled              bool   `json:"apns_push_enabled"`
-	APNsPushConfigured           bool   `json:"apns_push_configured"`
-	APNsTransportMode            string `json:"apns_transport_mode" jsonschema:"enum=direct,enum=relay,enum=none"`
-	APNsRelayURL                 string `json:"apns_relay_url,omitempty"`
-	TelegramConfigured           bool   `json:"telegram_configured"`
-	TelegramNotificationsEnabled bool   `json:"telegram_notifications_enabled"`
-	ActivePushDevicesCount       int    `json:"active_push_devices_count"`
-	MorningWeekdayHour           int    `json:"morning_weekday_hour"`
-	MorningWeekendHour           int    `json:"morning_weekend_hour"`
-	EveningWeekdayHour           int    `json:"evening_weekday_hour"`
-	EveningWeekendHour           int    `json:"evening_weekend_hour"`
-	DaytimeEnabled               bool   `json:"daytime_enabled"`
-	DaytimeStartHour             int    `json:"daytime_start_hour"`
-	DaytimeEndHour               int    `json:"daytime_end_hour"`
-	PushMorningReport            bool   `json:"push_morning_report"`
-	PushEveningReport            bool   `json:"push_evening_report"`
-	PushCheckins                 bool   `json:"push_checkins"`
-	PushDaytimeUpdates           bool   `json:"push_daytime_updates"`
-	PushDigestsNudges            bool   `json:"push_digests_nudges"`
+	InboxEnabled       bool   `json:"inbox_enabled"`
+	APNSPushEnabled    bool   `json:"apns_push_enabled"`
+	APNsPushConfigured bool   `json:"apns_push_configured"`
+	APNsTransportMode  string `json:"apns_transport_mode" jsonschema:"enum=direct,enum=relay,enum=none"`
+	APNsRelayURL       string `json:"apns_relay_url,omitempty"`
+	// Deprecated: the Telegram integration was removed. Always false; kept so
+	// released clients that decode these keys strictly keep working.
+	TelegramConfigured bool `json:"telegram_configured" jsonschema:"description=Deprecated. Always false; Telegram support was removed."`
+	// Deprecated: always false (see TelegramConfigured).
+	TelegramNotificationsEnabled bool `json:"telegram_notifications_enabled" jsonschema:"description=Deprecated. Always false; Telegram support was removed."`
+	ActivePushDevicesCount       int  `json:"active_push_devices_count"`
+	MorningWeekdayHour           int  `json:"morning_weekday_hour"`
+	MorningWeekendHour           int  `json:"morning_weekend_hour"`
+	EveningWeekdayHour           int  `json:"evening_weekday_hour"`
+	EveningWeekendHour           int  `json:"evening_weekend_hour"`
+	DaytimeEnabled               bool `json:"daytime_enabled"`
+	DaytimeStartHour             int  `json:"daytime_start_hour"`
+	DaytimeEndHour               int  `json:"daytime_end_hour"`
+	PushMorningReport            bool `json:"push_morning_report"`
+	PushEveningReport            bool `json:"push_evening_report"`
+	PushCheckins                 bool `json:"push_checkins"`
+	PushDaytimeUpdates           bool `json:"push_daytime_updates"`
+	PushDigestsNudges            bool `json:"push_digests_nudges"`
 }
 
 type NotificationPreferencesRequest struct {
-	TelegramNotificationsEnabled *bool `json:"telegram_notifications_enabled,omitempty"`
+	// Deprecated: accepted and ignored so released clients that always send
+	// the key are not rejected by DisallowUnknownFields.
+	TelegramNotificationsEnabled *bool `json:"telegram_notifications_enabled,omitempty" jsonschema:"description=Deprecated. Accepted and ignored."`
 	MorningWeekdayHour           *int  `json:"morning_weekday_hour,omitempty"`
 	MorningWeekendHour           *int  `json:"morning_weekend_hour,omitempty"`
 	EveningWeekdayHour           *int  `json:"evening_weekday_hour,omitempty"`

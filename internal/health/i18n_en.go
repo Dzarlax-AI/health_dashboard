@@ -2,7 +2,7 @@ package health
 
 var en = LangStrings{
 	"admin_notify_daytime_title":   "Important daytime updates",
-	"admin_notify_daytime_enabled": "Enable daytime Telegram messages",
+	"admin_notify_daytime_enabled": "Enable daytime messages",
 	"admin_notify_daytime_hint":    "Off by default. Up to two proactive messages per day, at least one hour apart. Uses your time zone. Normal energy use does not trigger a message.",
 	"admin_notify_daytime_start":   "From (hour)",
 	"admin_notify_daytime_end":     "Until (hour)",
@@ -231,7 +231,7 @@ var en = LangStrings{
 	"stress_flag_calibration_warmup_label":      "Calibrating",
 	"stress_flag_calibration_warmup_desc":       "Personal baseline still in warmup (3-6 samples). Flag thresholds may be conservative.",
 
-	// Subjective morning check-in (Telegram inline keyboard).
+	// Subjective morning check-in (inbox prompt).
 	"checkin_prompt_text":        "How are you feeling this morning?",
 	"checkin_btn_great":          "Great",
 	"checkin_btn_ok":             "OK",
@@ -275,7 +275,7 @@ var en = LangStrings{
 
 	"details": "Details",
 
-	// Telegram report sections
+	// Report sections
 	"tg_morning_header":              "Morning report",
 	"tg_evening_header":              "Day so far",
 	"tg_readiness":                   "Readiness",
@@ -326,7 +326,7 @@ var en = LangStrings{
 	// Onboarding nudge — sent once per week while a tenant has ≥30 days
 	// of complete daily_scores but <10 backfilled energy_snapshots.
 	"tg_energy_backfill_nudge_header": "📊 Historical EnergyBank is waiting",
-	"tg_energy_backfill_nudge_body":   "You have {complete} days of complete health history but only {backfilled} EnergyBank snapshots from retrospective backfill. Until you run it, the verdict thresholds for rest / moderate / push hard use generic defaults instead of your personal distribution — meaning recommendations are biased and Telegram reports under-tune to your real fitness.",
+	"tg_energy_backfill_nudge_body":   "You have {complete} days of complete health history but only {backfilled} EnergyBank snapshots from retrospective backfill. Until you run it, the verdict thresholds for rest / moderate / push hard use generic defaults instead of your personal distribution — meaning recommendations are biased and reports under-tune to your real fitness.",
 	"tg_energy_backfill_nudge_cta":    "Open Settings → Historical EnergyBank",
 
 	// Monthly stress-validation nudge — fires once when the §4.5

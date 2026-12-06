@@ -128,7 +128,7 @@ suppression counts. It reads no raw payload and writes no tenant data.
 
 For the optional `no_checkin` scenario only, the exporter may attach
 `scenario.checkin` as `answered` or `absent`. It reads just the row status for
-the configured Telegram source: it never reads or exports the answer, message
+the historical Telegram source: it never reads or exports the answer, message
 identifier, or timestamps. Pending, expired, late, and missing rows are all
 `absent` because they are not timely labels. If that optional lookup is
 unavailable, the scenario remains unannotated rather than guessing. It is

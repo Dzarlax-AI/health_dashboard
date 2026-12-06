@@ -7,7 +7,6 @@ import {
   getMetricGaps,
   getQualityAudit,
   getTodayInsightsConfig,
-  sendQualityDigest,
   startCacheBackfill,
   updateCheckinCoverage,
   updateTodayInsightsConfig,
@@ -316,22 +315,6 @@ export function AdminDiagnosticsTab({ locale, schema }: Props) {
     }
   };
 
-  const handleQualityDigest = async () => {
-    setQualityBusy(true);
-    setQualityMsg(null);
-    try {
-      await sendQualityDigest(schema);
-      setQualityMsg({ tone: "good", text: tp(locale, "adminQualityDigestSent") });
-    } catch (error: unknown) {
-      setQualityMsg({
-        tone: "danger",
-        text: error instanceof Error ? error.message : tp(locale, "errorGeneric"),
-      });
-    } finally {
-      setQualityBusy(false);
-    }
-  };
-
   const b1StatusText = !insightsCfg
     ? tp(locale, "loading")
     : insightsCfg.b1_enabled
@@ -395,14 +378,6 @@ export function AdminDiagnosticsTab({ locale, schema }: Props) {
                 <div className="kpi-box">
                   <span>{tp(locale, "adminCacheScoreVersion")}</span>
                   <strong>v{cache.score_version}</strong>
-                </div>
-                <div className="kpi-box">
-                  <span>{tp(locale, "adminCacheTelegram")}</span>
-                  <strong>
-                    {cache.telegram_enabled
-                      ? tp(locale, "adminEnabled")
-                      : tp(locale, "adminDisabled")}
-                  </strong>
                 </div>
                 <div className="kpi-box">
                   <span>{tp(locale, "adminCacheRedesignStorage")}</span>
@@ -739,18 +714,6 @@ export function AdminDiagnosticsTab({ locale, schema }: Props) {
                 onClick={() => void handleQualityFix()}
               >
                 {tp(locale, "adminQualityFix")}
-              </button>
-            </div>
-            <div className="action-card">
-              <h3>{tp(locale, "adminQualityDigest")}</h3>
-              <p>{tp(locale, "adminQualityDigestDesc")}</p>
-              <button
-                type="button"
-                className="btn btn--small"
-                disabled={qualityBusy}
-                onClick={() => void handleQualityDigest()}
-              >
-                {tp(locale, "adminQualityDigest")}
               </button>
             </div>
           </div>

@@ -36,7 +36,7 @@ func TestStage3SchemaContractV23Verify(t *testing.T) {
 	}
 }
 
-func TestStage3EveningReportPublicationDecoupledFromTelegram(t *testing.T) {
+func TestStage3EveningReportPublicationInboxOnly(t *testing.T) {
 	db := setupStage3DB(t)
 	ctx := context.Background()
 
@@ -73,13 +73,13 @@ func TestStage3EveningReportPublicationDecoupledFromTelegram(t *testing.T) {
 		Language:    "en",
 		PlainBody:   "<b>Evening</b>\nSteps: 9200",
 	}
-	inboxID, created, err := db.PublishEveningReportToInbox(ctx, &h, true)
+	inboxID, created, err := db.PublishEveningReportToInbox(ctx, &h)
 	if err != nil || !created || inboxID == uuid.Nil {
 		t.Fatalf("PublishEveningReportToInbox: id=%s created=%v err=%v", inboxID, created, err)
 	}
 
 	// Second call is idempotent (created=false) and does not duplicate card or push.
-	inboxID2, created2, err := db.PublishEveningReportToInbox(ctx, &h, true)
+	inboxID2, created2, err := db.PublishEveningReportToInbox(ctx, &h)
 	if err != nil || created2 || inboxID2 != inboxID {
 		t.Fatalf("repeat PublishEveningReportToInbox: id=%s created=%v err=%v", inboxID2, created2, err)
 	}
@@ -109,7 +109,7 @@ func TestStage3EveningReportPublicationDecoupledFromTelegram(t *testing.T) {
 		t.Fatalf("expected push only for v2 device %s (not v1 %s), got %v", devV2.DeviceID, devV1.DeviceID, pushDeviceIDs)
 	}
 
-	// Anti-retroactivity: if Telegram already settled a date's evening report,
+	// Anti-retroactivity: if a historical delivery already settled a date's evening report,
 	// PublishEveningReportToInbox must skip without creating a duplicate card.
 	settledKey := "report:evening:2026-11-27"
 	if _, err := db.pool.Exec(ctx, `
@@ -125,7 +125,7 @@ func TestStage3EveningReportPublicationDecoupledFromTelegram(t *testing.T) {
 		Language:    "en",
 		PlainBody:   "Evening 27",
 	}
-	sid, screated, err := db.PublishEveningReportToInbox(ctx, &hSettled, true)
+	sid, screated, err := db.PublishEveningReportToInbox(ctx, &hSettled)
 	if err != nil || screated || sid != uuid.Nil {
 		t.Fatalf("expected anti-retroactivity skip for settled evening, got id=%s created=%v err=%v", sid, screated, err)
 	}
@@ -160,7 +160,7 @@ func TestStage3ProactivePublicationBudgetAndLastDeliveredGuidance(t *testing.T) 
 	// Publish 1st proactive item at 10:00.
 	t1 := time.Date(2026, 11, 26, 10, 0, 0, 0, loc)
 	h1 := ReportHistory{Kind: "proactive", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en", PlainBody: "Digest 1", FallbackReason: "weekly_digest"}
-	id1, created1, err := db.PublishProactiveToInbox(ctx, &h1, "weekly_digest:2026-11-26", "proactive:weekly_digest:2026-11-26", nil, t1, loc, InboxKindWeeklyDigest, 24*time.Hour, true)
+	id1, created1, err := db.PublishProactiveToInbox(ctx, &h1, "weekly_digest:2026-11-26", "proactive:weekly_digest:2026-11-26", nil, t1, loc, InboxKindWeeklyDigest, 24*time.Hour)
 	if err != nil || !created1 || id1 == uuid.Nil {
 		t.Fatalf("1st proactive publish failed: id=%s created=%v err=%v", id1, created1, err)
 	}
@@ -177,7 +177,7 @@ func TestStage3ProactivePublicationBudgetAndLastDeliveredGuidance(t *testing.T) 
 	// Within 1h cooldown (10:30), 2nd proactive item must be suppressed.
 	tCooldown := t1.Add(30 * time.Minute)
 	hCool := ReportHistory{Kind: "proactive", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en", PlainBody: "Nudge cool", FallbackReason: "energy_backfill"}
-	idCool, createdCool, err := db.PublishProactiveToInbox(ctx, &hCool, "nudge:energy_backfill:2026-11-26", "proactive:energy_backfill:2026-11-26", nil, tCooldown, loc, InboxKindNudge, 24*time.Hour, true)
+	idCool, createdCool, err := db.PublishProactiveToInbox(ctx, &hCool, "nudge:energy_backfill:2026-11-26", "proactive:energy_backfill:2026-11-26", nil, tCooldown, loc, InboxKindNudge, 24*time.Hour)
 	if err != nil || createdCool || idCool != uuid.Nil {
 		t.Fatalf("expected cooldown block at +30m, got id=%s created=%v err=%v", idCool, createdCool, err)
 	}
@@ -185,7 +185,7 @@ func TestStage3ProactivePublicationBudgetAndLastDeliveredGuidance(t *testing.T) 
 	// After 1h cooldown (11:15), 2nd proactive item succeeds.
 	t2 := t1.Add(75 * time.Minute)
 	h2 := ReportHistory{Kind: "proactive", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en", PlainBody: "Nudge 2", FallbackReason: "energy_backfill"}
-	id2, created2, err := db.PublishProactiveToInbox(ctx, &h2, "nudge:energy_backfill:2026-11-26", "proactive:energy_backfill:2026-11-26", nil, t2, loc, InboxKindNudge, 24*time.Hour, true)
+	id2, created2, err := db.PublishProactiveToInbox(ctx, &h2, "nudge:energy_backfill:2026-11-26", "proactive:energy_backfill:2026-11-26", nil, t2, loc, InboxKindNudge, 24*time.Hour)
 	if err != nil || !created2 || id2 == uuid.Nil {
 		t.Fatalf("2nd proactive publish failed: id=%s created=%v err=%v", id2, created2, err)
 	}
@@ -194,7 +194,7 @@ func TestStage3ProactivePublicationBudgetAndLastDeliveredGuidance(t *testing.T) 
 	// 3rd proactive item on the same day (13:00) must be blocked by daily limit <=2.
 	t3 := t2.Add(2 * time.Hour)
 	h3 := ReportHistory{Kind: "proactive", LocalDate: "2026-11-26", Timezone: "UTC", Language: "en", PlainBody: "Nudge 3", FallbackReason: "stress_validation_validated"}
-	id3, created3, err := db.PublishProactiveToInbox(ctx, &h3, "nudge:stress_validation_validated:2026-11-26", "proactive:stress_validation_validated:2026-11-26", nil, t3, loc, InboxKindNudge, 24*time.Hour, true)
+	id3, created3, err := db.PublishProactiveToInbox(ctx, &h3, "nudge:stress_validation_validated:2026-11-26", "proactive:stress_validation_validated:2026-11-26", nil, t3, loc, InboxKindNudge, 24*time.Hour)
 	if err != nil || created3 || id3 != uuid.Nil {
 		t.Fatalf("expected daily limit block for 3rd proactive item, got id=%s created=%v err=%v", id3, created3, err)
 	}
@@ -494,173 +494,5 @@ func TestStage3PushRegistrationAttemptV22ToV23ReplayCompatibility(t *testing.T) 
 	})
 	if !errors.Is(err, ErrPushRegistrationAttemptConflict) {
 		t.Fatalf("expected ErrPushRegistrationAttemptConflict for v2 payload on v1 attempt, got %v", err)
-	}
-}
-
-func TestStage3ListRetryableInboxTelegramReportsBypassesGatesAndRespectsAmbiguous(t *testing.T) {
-	db := setupStage3DB(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	today := now.Format("2006-01-02")
-
-	// 1. Evening report -> failed (provider_rejected): MUST be retryable.
-	evKey := "report:evening:" + today
-	ev := ReportHistory{DeliveryKey: &evKey, Kind: "evening", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Evening"}
-	if id, _, err := db.PublishEveningReportToInbox(ctx, &ev, true); err != nil || id == uuid.Nil {
-		t.Fatalf("publish evening: id=%s err=%v", id, err)
-	}
-	evToken, ok, err := db.ReserveReportDeliveryForExisting(ctx, ev.ID)
-	if err != nil || !ok {
-		t.Fatalf("reserve evening: ok=%v err=%v", ok, err)
-	}
-	evAtt, err := db.ReserveReportAttempt(ctx, ev.ID, "html", ev.PlainBody, evToken)
-	if err != nil {
-		t.Fatalf("reserve evening attempt: %v", err)
-	}
-	_ = db.CompleteReportAttempt(ctx, evAtt, "failed", "provider_rejected", nil)
-	_ = db.CompleteNotificationDelivery(ctx, evKey, evToken, "failed", "provider_rejected")
-
-	// 2. Sleep update -> ambiguous: MUST NEVER be listed or reserved.
-	su := ReportHistory{Kind: "proactive", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Sleep update"}
-	if id, _, err := db.PublishProactiveToInbox(ctx, &su, "sleep_update:ep1:1", "proactive:daytime:ep1:1", nil, now, time.UTC, InboxKindSleepUpdate, 8*time.Hour, true); err != nil || id == uuid.Nil {
-		t.Fatalf("publish sleep update: id=%s err=%v", id, err)
-	}
-	suToken, ok, err := db.ReserveReportDeliveryForExisting(ctx, su.ID)
-	if err != nil || !ok {
-		t.Fatalf("reserve sleep update: ok=%v err=%v", ok, err)
-	}
-	_ = db.CompleteNotificationDelivery(ctx, *su.DeliveryKey, suToken, "ambiguous", "transport_ambiguous")
-
-	// 3. Weekly digest -> failed with telegram_disabled: MUST NOT be listed or reserved.
-	wd := ReportHistory{Kind: "proactive", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Digest"}
-	if id, _, err := db.PublishProactiveToInbox(ctx, &wd, "weekly_digest:"+today, "proactive:weekly_digest:"+today, nil, now.Add(2*time.Hour), time.UTC, InboxKindWeeklyDigest, 24*time.Hour, true); err != nil || id == uuid.Nil {
-		t.Fatalf("publish digest: id=%s err=%v", id, err)
-	}
-	wdToken, ok, err := db.ReserveReportDeliveryForExisting(ctx, wd.ID)
-	if err != nil || !ok {
-		t.Fatalf("reserve digest: ok=%v err=%v", ok, err)
-	}
-	_ = db.CompleteNotificationDelivery(ctx, *wd.DeliveryKey, wdToken, "failed", "telegram_disabled")
-
-	if _, reservedDisabled, err := db.ReserveReportDeliveryForExisting(ctx, wd.ID); err != nil || reservedDisabled {
-		t.Fatalf("expected telegram_disabled delivery not to be re-reserved: reserved=%v err=%v", reservedDisabled, err)
-	}
-
-	retryable, err := db.ListRetryableInboxTelegramReports(ctx, today, nil, 3, 20)
-	if err != nil {
-		t.Fatalf("ListRetryableInboxTelegramReports: %v", err)
-	}
-	if len(retryable) != 1 || retryable[0].ID != ev.ID {
-		t.Fatalf("expected only failed evening report (%s) to be retryable, got %+v", ev.ID, retryable)
-	}
-}
-
-func TestStage3ProviderRejectedCapEnforcedUnderLockInReserveReportDeliveryForExisting(t *testing.T) {
-	db := setupStage3DB(t)
-	ctx := context.Background()
-	today := time.Now().UTC().Format("2006-01-02")
-
-	evKey := "report:evening:" + today
-	ev := ReportHistory{DeliveryKey: &evKey, Kind: "evening", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Evening"}
-	if id, _, err := db.PublishEveningReportToInbox(ctx, &ev, true); err != nil || id == uuid.Nil {
-		t.Fatalf("publish evening: id=%s err=%v", id, err)
-	}
-
-	// Cycle 1: rich + html both fail with provider_rejected under the SAME lease_token (counts as 1 cycle).
-	tok1, ok, err := db.ReserveReportDeliveryForExisting(ctx, ev.ID)
-	if err != nil || !ok {
-		t.Fatalf("cycle 1 reserve: ok=%v err=%v", ok, err)
-	}
-	a1Rich, err := db.ReserveReportAttempt(ctx, ev.ID, "rich", "<b>Evening</b>", tok1)
-	if err != nil {
-		t.Fatalf("cycle 1 rich attempt: %v", err)
-	}
-	_ = db.CompleteReportAttempt(ctx, a1Rich, "failed", "provider_rejected", nil)
-	a1HTML, err := db.ReserveReportAttempt(ctx, ev.ID, "html", "Evening", tok1)
-	if err != nil {
-		t.Fatalf("cycle 1 html attempt: %v", err)
-	}
-	_ = db.CompleteReportAttempt(ctx, a1HTML, "failed", "provider_rejected", nil)
-	_ = db.CompleteNotificationDelivery(ctx, evKey, tok1, "failed", "provider_rejected")
-
-	// Cycle 2: fails with provider_rejected.
-	tok2, ok, err := db.ReserveReportDeliveryForExisting(ctx, ev.ID)
-	if err != nil || !ok {
-		t.Fatalf("cycle 2 reserve: ok=%v err=%v", ok, err)
-	}
-	a2, err := db.ReserveReportAttempt(ctx, ev.ID, "html", "Evening", tok2)
-	if err != nil {
-		t.Fatalf("cycle 2 attempt: %v", err)
-	}
-	_ = db.CompleteReportAttempt(ctx, a2, "failed", "provider_rejected", nil)
-	_ = db.CompleteNotificationDelivery(ctx, evKey, tok2, "failed", "provider_rejected")
-
-	// Two callers both observe the report as retryable right before cycle 3.
-	batchA, err := db.ListRetryableInboxTelegramReports(ctx, today, []string{InboxKindEveningReport}, MaxReportProviderRejectionCycles, 10)
-	if err != nil || len(batchA) != 1 {
-		t.Fatalf("batchA before cycle 3: len=%d err=%v", len(batchA), err)
-	}
-	batchB, err := db.ListRetryableInboxTelegramReports(ctx, today, []string{InboxKindEveningReport}, MaxReportProviderRejectionCycles, 10)
-	if err != nil || len(batchB) != 1 {
-		t.Fatalf("batchB before cycle 3: len=%d err=%v", len(batchB), err)
-	}
-
-	// Caller A executes cycle 3 and fails with provider_rejected.
-	tok3, ok, err := db.ReserveReportDeliveryForExisting(ctx, batchA[0].ID)
-	if err != nil || !ok {
-		t.Fatalf("cycle 3 reserve: ok=%v err=%v", ok, err)
-	}
-	a3, err := db.ReserveReportAttempt(ctx, batchA[0].ID, "html", "Evening", tok3)
-	if err != nil {
-		t.Fatalf("cycle 3 attempt: %v", err)
-	}
-	_ = db.CompleteReportAttempt(ctx, a3, "failed", "provider_rejected", nil)
-	_ = db.CompleteNotificationDelivery(ctx, evKey, tok3, "failed", "provider_rejected")
-
-	// Caller B (holding the stale report_id selected before cycle 3) tries to reserve:
-	// ReserveReportDeliveryForExisting MUST enforce the cap under FOR UPDATE lock and refuse!
-	if _, ok4, err := db.ReserveReportDeliveryForExisting(ctx, batchB[0].ID); err != nil || ok4 {
-		t.Fatalf("expected 4th reservation after %d provider_rejected cycles to be denied, got ok=%v err=%v", MaxReportProviderRejectionCycles, ok4, err)
-	}
-
-	remaining, err := db.ListRetryableInboxTelegramReports(ctx, today, []string{InboxKindEveningReport}, MaxReportProviderRejectionCycles, 10)
-	if err != nil || len(remaining) != 0 {
-		t.Fatalf("expected 0 retryable reports after hitting provider_rejected cap, got len=%d err=%v", len(remaining), err)
-	}
-}
-
-func TestStage3OptedOutPublicationSuppressesExistingLegacyFailures(t *testing.T) {
-	db := setupStage3DB(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	today := now.Format("2006-01-02")
-	eveningKey := "report:evening:" + today
-	proactiveKey := "proactive:weekly_digest:" + today
-	for _, key := range []string{eveningKey, proactiveKey} {
-		lease, reserved, err := db.ReserveNotificationDelivery(ctx, key)
-		if err != nil || !reserved {
-			t.Fatalf("reserve legacy delivery: reserved=%v err=%v", reserved, err)
-		}
-		if err := db.CompleteNotificationDelivery(ctx, key, lease, "failed", "provider_rejected"); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	evening := ReportHistory{Kind: "evening", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Evening", DeliveryKey: &eveningKey}
-	if _, created, err := db.PublishEveningReportToInbox(ctx, &evening, false); err != nil || !created {
-		t.Fatalf("publish evening: created=%v err=%v", created, err)
-	}
-	proactive := ReportHistory{Kind: "proactive", LocalDate: today, Timezone: "UTC", Language: "en", PlainBody: "Digest"}
-	if _, created, err := db.PublishProactiveToInbox(ctx, &proactive, "weekly_digest:"+today, proactiveKey, nil, now, time.UTC, InboxKindWeeklyDigest, time.Hour, false); err != nil || !created {
-		t.Fatalf("publish digest: created=%v err=%v", created, err)
-	}
-	rows, err := db.ListRetryableInboxTelegramReports(ctx, today, nil, MaxReportProviderRejectionCycles, 20)
-	if err != nil || len(rows) != 0 {
-		t.Fatalf("expected neither opted-out legacy failure to be retried, got %d: %v", len(rows), err)
-	}
-	for _, reportID := range []uuid.UUID{evening.ID, proactive.ID} {
-		if _, reserved, err := db.ReserveReportDeliveryForExisting(ctx, reportID); err != nil || reserved {
-			t.Fatalf("opt-out must also block direct reservation: reserved=%v err=%v", reserved, err)
-		}
 	}
 }

@@ -19,8 +19,6 @@ type SessionResponse struct {
 type NotificationSettingsResponse struct {
 	PreferredSleepSource string   `json:"preferred_sleep_source"`
 	SleepSources         []string `json:"sleep_sources"`
-	TelegramToken        string   `json:"telegram_token"`
-	TelegramChatID       string   `json:"telegram_chat_id"`
 	ReportLang           string   `json:"report_lang"`
 	Timezone             string   `json:"timezone"`
 	MorningWeekday       int      `json:"report_morning_weekday"`
@@ -30,7 +28,6 @@ type NotificationSettingsResponse struct {
 	DaytimeEnabled       bool     `json:"report_daytime_enabled"`
 	DaytimeStartHour     int      `json:"report_daytime_start_hour"`
 	DaytimeEndHour       int      `json:"report_daytime_end_hour"`
-	Enabled              bool     `json:"enabled"`
 	Username             string   `json:"username,omitempty"`
 	Tenant               string   `json:"tenant,omitempty"`
 	IsAdmin              *bool    `json:"is_admin,omitempty"`

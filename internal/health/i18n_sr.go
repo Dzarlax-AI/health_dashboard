@@ -2,7 +2,7 @@ package health
 
 var sr = LangStrings{
 	"admin_notify_daytime_title":   "Važne promene tokom dana",
-	"admin_notify_daytime_enabled": "Uključi dnevne Telegram poruke",
+	"admin_notify_daytime_enabled": "Uključi dnevne poruke",
 	"admin_notify_daytime_hint":    "Podrazumevano isključeno. Do dve dodatne poruke dnevno, sa razmakom od najmanje sat vremena. Koristi se tvoja vremenska zona. Uobičajena potrošnja energije ne pokreće poruku.",
 	"admin_notify_daytime_start":   "Od (sat)",
 	"admin_notify_daytime_end":     "Do (sat)",
@@ -205,7 +205,7 @@ var sr = LangStrings{
 	"stress_flag_calibration_warmup_label":      "Kalibracija",
 	"stress_flag_calibration_warmup_desc":       "Lični baseline još u warmup-u (3-6 uzoraka). Pragovi oznaka mogu biti konzervativni.",
 
-	// Subjective morning check-in (Telegram inline keyboard).
+	// Subjective morning check-in (inbox prompt).
 	"checkin_prompt_text":        "Kako se osećate jutros?",
 	"checkin_btn_great":          "Odlično",
 	"checkin_btn_ok":             "Normalno",
@@ -249,7 +249,7 @@ var sr = LangStrings{
 
 	"details": "Detalji",
 
-	// Telegram report sections
+	// Report sections
 	"tg_morning_header":              "Jutarnji izveštaj",
 	"tg_evening_header":              "Dan dosad",
 	"tg_readiness":                   "Spremnost",
@@ -299,7 +299,7 @@ var sr = LangStrings{
 
 	// Onboarding nudge
 	"tg_energy_backfill_nudge_header": "📊 Istorijski EnergyBank te čeka",
-	"tg_energy_backfill_nudge_body":   "Imaš {complete} kompletnih dana istorije, ali samo {backfilled} backfilled snapshot-ova EnergyBank-a. Dok ne pokreneš backfill, pragovi verdikta (rest / moderate / push hard) koriste default vrednosti umesto tvoje lične distribucije — preporuke su pristrasne, Telegram izveštaji nedokalibrisani.",
+	"tg_energy_backfill_nudge_body":   "Imaš {complete} kompletnih dana istorije, ali samo {backfilled} backfilled snapshot-ova EnergyBank-a. Dok ne pokreneš backfill, pragovi verdikta (rest / moderate / push hard) koriste default vrednosti umesto tvoje lične distribucije — preporuke su pristrasne, izveštaji nedokalibrisani.",
 	"tg_energy_backfill_nudge_cta":    "Otvori Podešavanja → Istorijski EnergyBank",
 
 	// Monthly stress-validation nudge — STRESS_MEASUREMENT.md §4.5.

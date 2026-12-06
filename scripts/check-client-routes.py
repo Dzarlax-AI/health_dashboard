@@ -40,7 +40,6 @@ PROTOCOLS = {
     "/mcp/": ("MCP", "mcp-auth"),
     "/mcp/oauth": ("MCP", "access-jwt"),
     "/mcp/oauth/": ("DENY", "none"),
-    "/api/telegram/webhook/": ("POST", "telegram-webhook"),
 }
 
 

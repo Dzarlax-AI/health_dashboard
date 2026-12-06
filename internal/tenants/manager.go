@@ -31,12 +31,11 @@ type TenantCallbacks struct {
 	// MarkMorningReportSent" critical section across the scheduler loop
 	// and the ingest-driven trigger. Without it the two paths can each
 	// observe HasSent=false within the same narrow window and produce
-	// duplicate Telegram messages (TOCTOU). nil means single-user legacy
+	// duplicate reports (TOCTOU). nil means single-user legacy
 	// mode where only one sender path exists.
 	MorningSendMu *sync.Mutex
 	// CheckinSendMu serializes prompt/reminder sends with answers, independently of reports.
 	CheckinSendMu  *sync.Mutex
-	TestNotify     func(kind string) error
 	NotifyDefaults storage.NotifyConfig
 	AIDefaults     storage.AIConfig
 }
@@ -471,21 +470,11 @@ func (m *Manager) IngestRefreshFor(schema string) func([]string, bool) {
 	return nil
 }
 
-// TestNotifyFor returns the test-notify function for a schema, or nil.
-func (m *Manager) TestNotifyFor(schema string) func(string) error {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if cb := m.callbacksForLocked(schema); cb != nil {
-		return cb.TestNotify
-	}
-	return nil
-}
-
 // MorningTriggerFor returns the ingest-driven morning report trigger
 // for a schema, or nil when the tenant did not register one (legacy
 // single-user mode wires the call directly in its own onNewData).
-// Callers should goroutine-dispatch the result so a slow Telegram
-// send never blocks the ingest 200-response path.
+// Callers should goroutine-dispatch the result so a slow
+// publish never blocks the ingest 200-response path.
 func (m *Manager) MorningTriggerFor(schema string) func() {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -498,7 +487,7 @@ func (m *Manager) MorningTriggerFor(schema string) func() {
 // MorningSendMuFor returns the per-tenant send-dedup mutex registered
 // at startup. Both the scheduler loop and the ingest trigger must lock
 // it around their "HasSentMorningReport → send → Mark" sequence so the
-// two callers never race and produce a duplicate Telegram report.
+// two callers never race and produce a duplicate report.
 // Returns nil for tenants without a registered mutex; callers must
 // avoid overlapping send paths until startup registers the shared lock.
 func (m *Manager) MorningSendMuFor(schema string) *sync.Mutex {

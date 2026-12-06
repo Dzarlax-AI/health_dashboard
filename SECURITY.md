@@ -32,7 +32,7 @@ Examples usually out of scope:
 
 ## Data Handling
 
-Do not attach real Apple Health exports, production database dumps, screenshots with personal metrics, API keys, Telegram tokens, or session cookies. Use synthetic data or redacted snippets.
+Do not attach real Apple Health exports, production database dumps, screenshots with personal metrics, API keys, or session cookies. Use synthetic data or redacted snippets.
 
 ## Supported Versions
 

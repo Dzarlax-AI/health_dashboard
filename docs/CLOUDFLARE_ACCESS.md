@@ -88,7 +88,6 @@ out of the browser challenge with narrowly scoped, more-specific exceptions:
 
 These exceptions do not make personal data public. The backend must continue
 to authenticate each protected API/MCP/ingestion request itself. Keep the
-Telegram webhook's existing secret-path and header validation.
 
 The static frontend uses Traefik ForwardAuth against
 `http://health-receiver:8080/_internal/cloudflare-access/verify`. That endpoint

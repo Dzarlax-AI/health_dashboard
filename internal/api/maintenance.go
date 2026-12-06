@@ -22,10 +22,7 @@ func maintenanceSchemas() map[string]any {
 		"MetricGapsResponse":                MetricGapsResponse{},
 		"QualityAuditResponse":              QualityAuditResponse{},
 		"QualityFixResponse":                QualityFixResponse{},
-		"QualityDigestResponse":             QualityDigestResponse{},
 		"CoverageUpdateRequest":             CoverageUpdateRequest{},
-		"WebhookStatusResponse":             WebhookStatusResponse{},
-		"WebhookRetryResponse":              WebhookRetryResponse{},
 		"AIModelsRequest":                   AIModelsRequest{},
 		"AIModelsResponse":                  AIModelsResponse{},
 		"AdminAISettingsResponse":           AdminAISettingsResponse{},
@@ -94,10 +91,6 @@ func addMaintenanceOperations(paths map[string]any) {
 		params = append(params, selector)
 		return admin(method, path, id, summary, request, response, params...)
 	}
-	kind := enumQueryParameter("kind", "morning", "morning", "evening")
-	add("post", "/api/settings/test-notify", "sendTestNotification", "Send a test Telegram notification", "", "StatusMessage", kind)
-	add("get", "/api/webhook-status", "getWebhookStatus", "Read Telegram webhook registration status", "", "WebhookStatusResponse")
-	scopedAdmin("post", "/api/webhook-status/retry", "retryWebhookRegistration", "Schedule another webhook registration attempt", "", "WebhookRetryResponse")
 
 	upload := add("post", "/api/import/upload", "uploadHealthExport", "Start a streamed Apple Health import", "", "StatusMessage",
 		plainStringQueryParameter("filename", "File name hint for detecting XML and ZIP."),
@@ -120,9 +113,8 @@ func addMaintenanceOperations(paths map[string]any) {
 	scopedAdmin("get", "/api/admin/gaps", "getMetricGaps", "Read detected gaps in metric coverage", "", "MetricGapsResponse")
 	scopedAdmin("get", "/api/admin/quality-audit", "getQualityAudit", "Read data quality findings", "", "QualityAuditResponse")
 	scopedAdmin("post", "/api/admin/quality-fix", "applyQualityFix", "Flag impossible and suspect measurements", "", "QualityFixResponse")
-	scopedAdmin("post", "/api/admin/quality-digest", "sendQualityDigest", "Send the weekly data quality digest", "", "QualityDigestResponse")
 	days := integerQueryParameter("days", 14, 1, 90)
-	scopedAdmin("get", "/api/admin/checkin-coverage", "getCheckinCoverage", "Read Telegram check-in coverage", "", "CheckinCoverage", days)
+	scopedAdmin("get", "/api/admin/checkin-coverage", "getCheckinCoverage", "Read check-in coverage", "", "CheckinCoverage", days)
 	scopedAdmin("post", "/api/admin/checkin-coverage", "updateCheckinCoverage", "Update check-in coverage start date", "CoverageUpdateRequest", "CheckinCoverage", days)
 	admin("get", "/api/admin/settings", "getAISettings", "Read installation AI configuration", "", "AdminAISettingsResponse")
 	admin("post", "/api/admin/settings", "updateAISettings", "Update installation AI configuration", "AdminAISettingsRequest", "SettingsUpdateResponse")

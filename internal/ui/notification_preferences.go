@@ -35,8 +35,8 @@ func (h *Handler) buildNotificationPreferencesResponse(r *http.Request, db *stor
 		APNsPushConfigured:           apnsConfigured,
 		APNsTransportMode:            transportMode,
 		APNsRelayURL:                 relayURL,
-		TelegramConfigured:           cfg.HasTelegramCredentials(),
-		TelegramNotificationsEnabled: !cfg.TelegramDisabled,
+		TelegramConfigured:           false,
+		TelegramNotificationsEnabled: false,
 		ActivePushDevicesCount:       activeDevices,
 		MorningWeekdayHour:           cfg.MorningWeekdayHour,
 		MorningWeekendHour:           cfg.MorningWeekendHour,
@@ -125,9 +125,7 @@ func (h *Handler) notificationPreferencesPut(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if req.TelegramNotificationsEnabled != nil {
-		updates[storage.SettingTelegramNotificationsEnabled] = strconv.FormatBool(*req.TelegramNotificationsEnabled)
-	}
+	// req.TelegramNotificationsEnabled is accepted for released clients and ignored.
 	if req.PushMorningReport != nil {
 		updates[storage.SettingPushPrefMorningReport] = strconv.FormatBool(*req.PushMorningReport)
 	}

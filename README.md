@@ -20,7 +20,7 @@ This project keeps the raw data under your control, stores it in PostgreSQL, and
 - **EnergyBank** — a separate capacity indicator for how much load you can reasonably spend today.
 - **Sleep and recovery analysis** — staged sleep, coarse sleep sources, wake timing, and recovery stability.
 - **Stress and anomaly detection** — respiratory rate, wrist temperature, HRV variability, sustained load, and illness-style flags.
-- **Daily briefings** — Telegram morning/evening reports with rule-based metrics plus optional AI interpretation.
+- **Daily briefings** — morning/evening reports (in-app inbox and iOS push) with rule-based metrics plus optional AI interpretation.
 - **Web dashboard** — private browser UI for metrics, trends, admin tools, imports, and calibration.
 - **MCP server** — an AI-agent interface for asking questions against your own health database.
 
@@ -72,7 +72,7 @@ flowchart TD
         MCP["/mcp MCP Server"]
         BF["Backfill Scheduler (debounced 2 min)"]
         AI["AI Briefing (internal/ai)"]
-        TG["Telegram Notifier"]
+        TG["Report Publisher"]
     end
 
     subgraph PG["PostgreSQL (shared instance)"]
@@ -90,7 +90,7 @@ flowchart TD
     OpenAI["OpenAI Responses API"]
     Claude["Claude / AI"]
     Browser["Browser"]
-    Telegram["Telegram"]
+    Inbox["In-app inbox / APNs push"]
 
     App -->|"POST /health X-API-Key"| H
     H --> HR
@@ -111,7 +111,7 @@ flowchart TD
 
     AB -->|"ai insight"| UI
     AB -->|"prepend to report"| TG
-    TG -->|"morning/evening"| Telegram
+    TG -->|"morning/evening"| Inbox
 
     Browser -->|"password auth"| UI
     UI -->|"reads"| DS
@@ -269,8 +269,6 @@ All configuration is via environment variables:
 | `UI_PASSWORD` | Recommended | Password for browser sign-in at `/login` (single-user mode). |
 | `ADDR` | No | Listen address. Default: `:8080` |
 | `BASE_URL` | No | Used in logs for MCP URL. Default: `http://localhost:8080` |
-| `TELEGRAM_TOKEN` | No | Telegram bot token for daily reports. If not set -- reports disabled. |
-| `TELEGRAM_CHAT_ID` | No | Telegram chat/user ID to send reports to. |
 | `REPORT_LANG` | No | Report language: `en`, `ru`, `sr`. Default: `en`. |
 | `REPORT_MORNING_WEEKDAY` | No | Hour (0-23) for morning sleep report on weekdays. Default: `8`. |
 | `REPORT_MORNING_WEEKEND` | No | Hour (0-23) for morning sleep report on weekends. Default: `9`. |
@@ -451,7 +449,7 @@ Features:
 - **Health Briefing** -- daily summary with z-score readiness, sleep analysis, insights, and health alerts
 - **Metrics view** -- full list of available metrics with latest values; click any to open its chart
 - **Metric charts** -- time series with auto-bucketing (minute / hour / day)
-- **Settings** (`/settings`, all users) -- Telegram notification config, Apple Health import
+- **Settings** (`/settings`, all users) -- report/notification preferences, Apple Health import
 - **Admin** (`/admin`, admins only) -- cache status, backfill controls, AI provider/key/model/reasoning config, data gap detection, **data quality audit** (impossible-value scan + soft-suspect z-score sweep + manual weekly digest trigger), user management
 - URL hash state -- shareable links like `/#metric=heart_rate&from=2026-01-01&to=2026-01-31`
 
@@ -546,9 +544,9 @@ See [Remote MCP OAuth setup](docs/MCP_OAUTH.md) for the connection steps, token 
 
 The legacy top-level `readiness_confidence`, `readiness_cap_reason`, and `readiness_components` fields remain for compatibility. `readiness_serving.status` is the display-oriented summary: `missing` means a core same-day input is absent, `data_accruing` means same-day data exists but is still too sparse for final confidence, `low_coverage` means a quality/coverage gate fired, and `capped` means a safety or coherence cap changed the displayed score without implying missing data.
 
-## Telegram Reports
+## Daily Reports
 
-When `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID` are set, the server sends two daily reports:
+The server publishes two daily reports to the in-app inbox (with an iOS push when a device is registered):
 
 - **Morning** (weekday 08:00 / weekend 09:00) -- Headline (most notable cross-metric signal of the day), Energy Bank verdict ("push hard / moderate / active recovery / rest"), Readiness, Alerts, Sleep, Yesterday (full activity + cardio retrospective), Recovery, plus an AI-generated `🎯 Plan for today`
 - **Evening** (weekday 20:00 / weekend 21:00) -- "today so far" snapshot: dashboard cards (steps, calories, exercise), Energy Bank current vs morning capacity, Readiness trend, top insights
@@ -559,7 +557,7 @@ Rule-based bullets are always rendered (grounded in medical literature); when an
 
 **Per-metric freshness banners**: when sensor data is silent, sections are replaced with banners instead of showing days-old numbers — `🔕 Apple Watch off` (HRV+RHR silent ≥36h), `📵 Phone not syncing` (step_count silent ≥24h), `😴 No sleep recorded` (sleep_total silent ≥36h).
 
-Times are configurable per weekday/weekend via env vars or through the Settings panel in the web UI (DB settings take priority). To get your `TELEGRAM_CHAT_ID`, send any message to your bot and call `https://api.telegram.org/bot<TOKEN>/getUpdates`. Test reports can be sent from the Settings panel.
+Times are configurable per weekday/weekend via env vars or through the Settings panel in the web UI (DB settings take priority).
 
 ### AI Morning Briefing
 
@@ -707,7 +705,7 @@ DATABASE_URL=postgres://... go run ./cmd/seed_review_tenant --dry-run
 DATABASE_URL=postgres://... go run ./cmd/seed_review_tenant --days 120 --anchor today --reset-window
 ```
 
-The command refuses non-review usernames/schemas, does not enable Telegram or AI settings, and prints rollback SQL after a successful run.
+The command refuses non-review usernames/schemas, does not enable AI settings, and prints rollback SQL after a successful run.
 
 ### One-off: backfill historical `sleep_unspecified`
 

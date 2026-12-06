@@ -937,7 +937,7 @@ func TestLateTelegramCheckinExpiresAfterCutoffAndRestart(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := db.ExpireOverdueTelegramCheckins(now); err != nil {
+		if err := db.ExpireOverdueCheckins(now); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -13,18 +13,10 @@ import (
 func runDaytimeLifecycle(ctx context.Context, db *storage.DB, defaults storage.NotifyConfig, baseURL string) {
 	tick := func() {
 		cfg := buildNotifyCfg(db, db.GetNotifyConfig(defaults))
-		var bot *notify.Bot
-		if cfg.Enabled() {
-			bot = notify.NewBot(cfg.Token, cfg.ChatID)
-		}
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if bot != nil && cfg.Enabled() {
-			today := db.TenantLocalDate(defaults, time.Now())
-			_, _ = notify.RetryPendingInboxTelegramReports(bounded, bot, db, cfg, today, nil)
-		}
 		if cfg.DaytimeEnabled {
-			notify.MaybeFireDaytime(bounded, bot, db, cfg, baseURL, time.Now())
+			notify.MaybeFireDaytime(bounded, db, cfg, baseURL, time.Now())
 		}
 	}
 	tick()

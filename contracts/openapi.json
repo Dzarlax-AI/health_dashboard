@@ -662,9 +662,6 @@
           },
           "score_version": {
             "type": "integer"
-          },
-          "telegram_enabled": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -673,7 +670,6 @@
           "minute_cache",
           "hourly_cache",
           "daily_scores",
-          "telegram_enabled",
           "redesign_storage"
         ],
         "type": "object"
@@ -4678,6 +4674,7 @@
             "type": "boolean"
           },
           "telegram_notifications_enabled": {
+            "description": "Deprecated. Accepted and ignored.",
             "type": "boolean"
           }
         },
@@ -4746,9 +4743,11 @@
             "type": "boolean"
           },
           "telegram_configured": {
+            "description": "Deprecated. Always false; Telegram support was removed.",
             "type": "boolean"
           },
           "telegram_notifications_enabled": {
+            "description": "Deprecated. Always false; Telegram support was removed.",
             "type": "boolean"
           }
         },
@@ -4784,9 +4783,6 @@
       "NotificationSettingsResponse": {
         "additionalProperties": false,
         "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
           "is_admin": {
             "type": "boolean"
           },
@@ -4826,12 +4822,6 @@
               "null"
             ]
           },
-          "telegram_chat_id": {
-            "type": "string"
-          },
-          "telegram_token": {
-            "type": "string"
-          },
           "tenant": {
             "type": "string"
           },
@@ -4845,8 +4835,6 @@
         "required": [
           "preferred_sleep_source",
           "sleep_sources",
-          "telegram_token",
-          "telegram_chat_id",
           "report_lang",
           "timezone",
           "report_morning_weekday",
@@ -4855,8 +4843,7 @@
           "report_evening_weekend",
           "report_daytime_enabled",
           "report_daytime_start_hour",
-          "report_daytime_end_hour",
-          "enabled"
+          "report_daytime_end_hour"
         ],
         "type": "object"
       },
@@ -5267,18 +5254,6 @@
         "required": [
           "entries",
           "weekly"
-        ],
-        "type": "object"
-      },
-      "QualityDigestResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ok"
         ],
         "type": "object"
       },
@@ -8608,48 +8583,6 @@
           }
         },
         "type": "object"
-      },
-      "WebhookRetryResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "type": "object"
-      },
-      "WebhookStatusResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "state",
-          "reason",
-          "updated_at"
-        ],
-        "type": "object"
       }
     },
     "securitySchemes": {
@@ -8901,7 +8834,7 @@
             "description": "The backend could not load or encode the tenant response."
           }
         },
-        "summary": "Read Telegram check-in coverage",
+        "summary": "Read check-in coverage",
         "x-required-role": "admin"
       },
       "post": {
@@ -9274,75 +9207,6 @@
           }
         },
         "summary": "Read data quality findings",
-        "x-required-role": "admin"
-      }
-    },
-    "/api/admin/quality-digest": {
-      "post": {
-        "operationId": "sendQualityDigest",
-        "parameters": [
-          {
-            "description": "Optional administrator target, validated against the tenant registry. Defaults to the authenticated profile.",
-            "in": "query",
-            "name": "schema",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/QualityDigestResponse"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "403": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Administrator authorization is required."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Send the weekly data quality digest",
         "x-required-role": "admin"
       }
     },
@@ -12512,7 +12376,7 @@
             "description": "The backend could not load or encode the tenant response."
           }
         },
-        "summary": "Per-profile notification schedule, APNs push category preferences, and Telegram opt-out state"
+        "summary": "Per-profile notification schedule, APNs push category preferences (Telegram fields are deprecated and ignored)"
       },
       "put": {
         "operationId": "putNotificationPreferences",
@@ -12586,7 +12450,7 @@
             "description": "The backend could not update or encode the tenant response."
           }
         },
-        "summary": "Update per-profile notification schedule, APNs push category preferences, or Telegram opt-out state"
+        "summary": "Update per-profile notification schedule, APNs push category preferences (legacy Telegram opt-out is accepted and ignored)"
       }
     },
     "/api/prompts/{prompt_id}/answer": {
@@ -13637,69 +13501,6 @@
         "summary": "Read eligible dates for Energy backfill"
       }
     },
-    "/api/settings/test-notify": {
-      "post": {
-        "operationId": "sendTestNotification",
-        "parameters": [
-          {
-            "description": "Unsupported values are ignored and the server falls back to the documented default.",
-            "in": "query",
-            "name": "kind",
-            "required": false,
-            "schema": {
-              "default": "morning",
-              "enum": [
-                "morning",
-                "evening"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusMessage"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Send a test Telegram notification"
-      }
-    },
     "/api/sleep/balance": {
       "get": {
         "operationId": "getSleepDurationBalance",
@@ -14183,122 +13984,6 @@
           }
         },
         "summary": "Current-day factual insight snapshot and non-blocking narrative state"
-      }
-    },
-    "/api/webhook-status": {
-      "get": {
-        "operationId": "getWebhookStatus",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookStatusResponse"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Read Telegram webhook registration status"
-      }
-    },
-    "/api/webhook-status/retry": {
-      "post": {
-        "operationId": "retryWebhookRegistration",
-        "parameters": [
-          {
-            "description": "Optional administrator target, validated against the tenant registry. Defaults to the authenticated profile.",
-            "in": "query",
-            "name": "schema",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookRetryResponse"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "403": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Administrator authorization is required."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Schedule another webhook registration attempt",
-        "x-required-role": "admin"
       }
     }
   },

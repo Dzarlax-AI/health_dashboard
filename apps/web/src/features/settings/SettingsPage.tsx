@@ -11,16 +11,12 @@ import {
   getEnergyBackfillSummary,
   getImportStatus,
   getNotificationSettings,
-  getWebhookStatus,
-  retryWebhookRegistration,
-  sendTestNotification,
   startEnergyBackfill,
   updateNotificationSettings,
   uploadHealthExport,
   type EnergyBackfillStatus,
   type EnergyBackfillSummary,
   type ImportStatus,
-  type WebhookStatusResponse,
 } from "../../api/operations";
 import {
   clearSessionRecoveryAttempt,
@@ -28,8 +24,8 @@ import {
 } from "../../auth/sessionRecovery";
 import { AppHeader } from "../../components/AppHeader";
 import { StatusPanel } from "../../components/StatusPanel";
-import { resolveLocale, translate, type Locale } from "../../i18n";
-import { tp, type PageMessageKey } from "../../i18n/pages";
+import { resolveLocale, translate } from "../../i18n";
+import { tp } from "../../i18n/pages";
 
 type PageStatus =
   | { status: "loading" }
@@ -42,35 +38,6 @@ interface NoticeState {
   text: string;
 }
 
-function formatRelativeAge(iso: string | null): string {
-  if (!iso) return "";
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const diffMin = Math.floor(Math.max(0, Date.now() - parsed.getTime()) / 60000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffMin < 24 * 60) return `${Math.floor(diffMin / 60)}h ago`;
-  return `${Math.floor(diffMin / (24 * 60))}d ago`;
-}
-
-function webhookPillClass(state: string): string {
-  if (state === "ok") return "pill pill--good";
-  if (state === "pending") return "pill pill--warn";
-  if (state === "failed") return "pill pill--danger";
-  return "pill";
-}
-
-function webhookStateLabel(locale: Locale, state: string): string {
-  const map: Record<string, PageMessageKey> = {
-    ok: "webhook_ok",
-    pending: "webhook_pending",
-    failed: "webhook_failed",
-    deleted: "webhook_deleted",
-    unknown: "webhook_unknown",
-  };
-  return map[state] ? tp(locale, map[state]) : state || "—";
-}
-
 export function SettingsPage() {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("lang"));
@@ -78,7 +45,6 @@ export function SettingsPage() {
   const [pageStatus, setPageStatus] = useState<PageStatus>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [canRetryWebhook, setCanRetryWebhook] = useState(true);
 
   // Preferred sleep source
   const [sleepSources, setSleepSources] = useState<string[]>([]);
@@ -103,13 +69,9 @@ export function SettingsPage() {
   const [pushCheckins, setPushCheckins] = useState(true);
   const [pushDaytime, setPushDaytime] = useState(true);
   const [pushDigests, setPushDigests] = useState(true);
-  const [telegramDeliveryEnabled, setTelegramDeliveryEnabled] = useState(true);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsNotice, setPrefsNotice] = useState<NoticeState | null>(null);
 
-  // Telegram notifications
-  const [telegramToken, setTelegramToken] = useState("");
-  const [telegramChatId, setTelegramChatId] = useState("");
   const [reportLang, setReportLang] = useState("en");
   const [timezone, setTimezone] = useState("");
   const [morningWeekday, setMorningWeekday] = useState("");
@@ -122,9 +84,6 @@ export function SettingsPage() {
   const [savingNotify, setSavingNotify] = useState(false);
   const [notifyNotice, setNotifyNotice] = useState<NoticeState | null>(null);
 
-  // Webhook status
-  const [webhook, setWebhook] = useState<WebhookStatusResponse | null>(null);
-
   // EnergyBank backfill
   const [energySummary, setEnergySummary] = useState<EnergyBackfillSummary | null>(null);
   const [energySummaryError, setEnergySummaryError] = useState<string | null>(null);
@@ -134,15 +93,6 @@ export function SettingsPage() {
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
-
-  const refreshWebhook = useCallback(async () => {
-    try {
-      const next = await getWebhookStatus();
-      setWebhook(next);
-    } catch {
-      // ignore background webhook refresh errors
-    }
-  }, []);
 
   const refreshEnergySummary = useCallback(async () => {
     try {
@@ -155,15 +105,6 @@ export function SettingsPage() {
       );
     }
   }, [locale]);
-
-  // Poll webhook while pending
-  useEffect(() => {
-    if (webhook?.state !== "pending") return;
-    const id = window.setInterval(() => {
-      void refreshWebhook();
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [refreshWebhook, webhook?.state]);
 
   // Poll import progress while running
   useEffect(() => {
@@ -234,13 +175,8 @@ export function SettingsPage() {
 
         if (typeof settings.is_admin === "boolean") {
           setIsAdmin(settings.is_admin);
-          setCanRetryWebhook(settings.is_admin);
-        } else {
-          setCanRetryWebhook(true);
         }
 
-        setTelegramToken(settings.telegram_token ?? "");
-        setTelegramChatId(settings.telegram_chat_id ?? "");
         setReportLang(settings.report_lang || "en");
 
         if (settings.timezone) {
@@ -281,7 +217,6 @@ export function SettingsPage() {
         setPageStatus({ status: "ready" });
 
         // Hydrate secondary panels independently
-        void refreshWebhook();
         void refreshEnergySummary();
         void getNotificationPreferences(controller.signal)
           .then((prefs) => {
@@ -292,7 +227,6 @@ export function SettingsPage() {
             setPushCheckins(prefs.push_checkins);
             setPushDaytime(prefs.push_daytime_updates);
             setPushDigests(prefs.push_digests_nudges);
-            setTelegramDeliveryEnabled(prefs.telegram_notifications_enabled);
           })
           .catch(() => undefined);
         void getImportStatus(controller.signal)
@@ -337,7 +271,7 @@ export function SettingsPage() {
       });
 
     return () => controller.abort();
-  }, [locale, refreshEnergySummary, refreshWebhook, reloadKey]);
+  }, [locale, refreshEnergySummary, reloadKey]);
 
   const handleSaveSleepSource = async (event: FormEvent) => {
     event.preventDefault();
@@ -390,8 +324,6 @@ export function SettingsPage() {
     setNotifyNotice(null);
     try {
       await updateNotificationSettings({
-        telegram_token: telegramToken,
-        telegram_chat_id: telegramChatId,
         report_lang: reportLang,
         timezone,
         report_morning_weekday: morningWeekday,
@@ -403,7 +335,6 @@ export function SettingsPage() {
         report_daytime_end_hour: daytimeEnd,
       });
       setNotifyNotice({ tone: "good", text: tp(locale, "notifySaved") });
-      void refreshWebhook();
     } catch (error: unknown) {
       setNotifyNotice({
         tone: "danger",
@@ -429,7 +360,6 @@ export function SettingsPage() {
         push_checkins: pushCheckins,
         push_daytime_updates: pushDaytime,
         push_digests_nudges: pushDigests,
-        telegram_notifications_enabled: telegramDeliveryEnabled,
       });
       setNotifPrefs(updated);
       setPushMorning(updated.push_morning_report);
@@ -437,7 +367,6 @@ export function SettingsPage() {
       setPushCheckins(updated.push_checkins);
       setPushDaytime(updated.push_daytime_updates);
       setPushDigests(updated.push_digests_nudges);
-      setTelegramDeliveryEnabled(updated.telegram_notifications_enabled);
       setPrefsNotice({ tone: "good", text: tp(locale, "notifyPrefsSaved") });
     } catch (error: unknown) {
       setPrefsNotice({
@@ -447,31 +376,6 @@ export function SettingsPage() {
       });
     } finally {
       setSavingPrefs(false);
-    }
-  };
-
-  const handleTestNotify = async (kind: "morning" | "evening" | "connection") => {
-    setNotifyNotice(null);
-    try {
-      const result = await sendTestNotification(kind);
-      setNotifyNotice({
-        tone: result.status === "ok" ? "good" : "danger",
-        text: result.message || tp(locale, "notifyTestSent"),
-      });
-    } catch (error: unknown) {
-      setNotifyNotice({
-        tone: "danger",
-        text:
-          error instanceof Error ? error.message : tp(locale, "errorGeneric"),
-      });
-    }
-  };
-
-  const handleRetryWebhook = async () => {
-    try {
-      await retryWebhookRegistration();
-    } finally {
-      void refreshWebhook();
     }
   };
 
@@ -788,22 +692,6 @@ export function SettingsPage() {
                             })
                           : tp(locale, "notifyPushNoDevices")}
                   </span>
-                  <span
-                    className={
-                      notifPrefs.telegram_configured && telegramDeliveryEnabled
-                        ? "pill pill--good"
-                        : notifPrefs.telegram_configured
-                          ? "pill pill--warn"
-                          : "pill"
-                    }
-                  >
-                    {tp(locale, "notifyChannelTelegram")}:{" "}
-                    {!notifPrefs.telegram_configured
-                      ? tp(locale, "notifyChannelNotConfigured")
-                      : telegramDeliveryEnabled
-                        ? tp(locale, "notifyChannelActive")
-                        : tp(locale, "notifyChannelDisabled")}
-                  </span>
                 </div>
 
                 <form className="field-grid" onSubmit={handleSaveNotifPrefs}>
@@ -853,28 +741,6 @@ export function SettingsPage() {
                     </label>
                   </div>
 
-                  <div className="field">
-                    <label className="field__checkbox">
-                      <input
-                        type="checkbox"
-                        checked={telegramDeliveryEnabled}
-                        onChange={(e) =>
-                          setTelegramDeliveryEnabled(e.target.checked)
-                        }
-                      />
-                      {tp(locale, "notifyTelegramDeliveryLabel")}
-                    </label>
-                    <span className="field__hint">
-                      {tp(locale, "notifyTelegramDeliveryHint")}
-                    </span>
-                    {!telegramDeliveryEnabled &&
-                    notifPrefs.active_push_devices_count === 0 ? (
-                      <div className="notice notice--warn" role="status">
-                        {tp(locale, "notifyTelegramOffNoPushWarning")}
-                      </div>
-                    ) : null}
-                  </div>
-
                   <div className="btn-row">
                     <button
                       type="submit"
@@ -899,78 +765,12 @@ export function SettingsPage() {
               </section>
             ) : null}
 
-            {/* Telegram notifications */}
+            {/* Report preferences */}
             <section className="panel" aria-labelledby="notify-heading">
               <h2 className="panel__title" id="notify-heading">
                 {tp(locale, "notifyTitle")}
               </h2>
               <form className="field-grid" onSubmit={handleSaveNotify}>
-                <div className="field-grid field-grid--two">
-                  <div className="field">
-                    <label className="field__label" htmlFor="cfg-telegram-token">
-                      {tp(locale, "notifyToken")}
-                    </label>
-                    <input
-                      id="cfg-telegram-token"
-                      type="password"
-                      className="field__input"
-                      autoComplete="off"
-                      placeholder="123456:ABC-DEF..."
-                      value={telegramToken}
-                      onChange={(event) => setTelegramToken(event.target.value)}
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field__label" htmlFor="cfg-telegram-chat-id">
-                      {tp(locale, "notifyChatId")}
-                    </label>
-                    <input
-                      id="cfg-telegram-chat-id"
-                      type="text"
-                      className="field__input"
-                      autoComplete="off"
-                      placeholder="123456789"
-                      value={telegramChatId}
-                      onChange={(event) => setTelegramChatId(event.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {webhook ? (
-                  <div className="field">
-                    <span className="field__label">
-                      {tp(locale, "notifyWebhookLabel")}
-                    </span>
-                    <div className="btn-row">
-                      <span className={webhookPillClass(webhook.state)}>
-                        {webhookStateLabel(locale, webhook.state)}
-                        {webhook.state === "failed" && webhook.reason
-                          ? `: ${webhook.reason}`
-                          : ""}
-                      </span>
-                      {webhook.updated_at ? (
-                        <span className="field__hint">
-                          ({formatRelativeAge(webhook.updated_at)})
-                        </span>
-                      ) : null}
-                      {webhook.state === "failed" && canRetryWebhook ? (
-                        <button
-                          type="button"
-                          className="btn btn--small"
-                          onClick={handleRetryWebhook}
-                        >
-                          {tp(locale, "notifyWebhookRetry")}
-                        </button>
-                      ) : null}
-                    </div>
-                    {webhook.state === "failed" && webhook.description ? (
-                      <div className="notice notice--danger">
-                        {webhook.description}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
                 <div className="field-grid field-grid--two">
                   <div className="field">
                     <label className="field__label" htmlFor="cfg-report-lang">
@@ -1141,27 +941,6 @@ export function SettingsPage() {
                     disabled={savingNotify}
                   >
                     {savingNotify ? tp(locale, "saving") : tp(locale, "notifySave")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => handleTestNotify("morning")}
-                  >
-                    {tp(locale, "notifyTestMorning")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => handleTestNotify("evening")}
-                  >
-                    {tp(locale, "notifyTestEvening")}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => handleTestNotify("connection")}
-                  >
-                    {tp(locale, "notifyTestConnection")}
                   </button>
                 </div>
 

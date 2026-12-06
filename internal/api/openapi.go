@@ -333,13 +333,13 @@ func clientPaths() map[string]any {
 	}
 	notifPrefsGetOperation := getOperation(
 		"getNotificationPreferences",
-		"Per-profile notification schedule, APNs push category preferences, and Telegram opt-out state",
+		"Per-profile notification schedule, APNs push category preferences (Telegram fields are deprecated and ignored)",
 		nil,
 		jsonResponseRef("NotificationPreferencesResponse"),
 	)
 	notifPrefsPutOperation := putOperation(
 		"putNotificationPreferences",
-		"Update per-profile notification schedule, APNs push category preferences, or Telegram opt-out state",
+		"Update per-profile notification schedule, APNs push category preferences (legacy Telegram opt-out is accepted and ignored)",
 		"NotificationPreferencesRequest",
 		jsonResponseRef("NotificationPreferencesResponse"),
 	)

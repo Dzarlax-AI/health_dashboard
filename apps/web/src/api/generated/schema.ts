@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Telegram check-in coverage */
+        /** Read check-in coverage */
         get: operations["getCheckinCoverage"];
         put?: never;
         /** Update check-in coverage start date */
@@ -102,23 +102,6 @@ export interface paths {
         get: operations["getQualityAudit"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/quality-digest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send the weekly data quality digest */
-        post: operations["sendQualityDigest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -667,9 +650,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Per-profile notification schedule, APNs push category preferences, and Telegram opt-out state */
+        /** Per-profile notification schedule, APNs push category preferences (Telegram fields are deprecated and ignored) */
         get: operations["getNotificationPreferences"];
-        /** Update per-profile notification schedule, APNs push category preferences, or Telegram opt-out state */
+        /** Update per-profile notification schedule, APNs push category preferences (legacy Telegram opt-out is accepted and ignored) */
         put: operations["putNotificationPreferences"];
         post?: never;
         delete?: never;
@@ -906,23 +889,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/test-notify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send a test Telegram notification */
-        post: operations["sendTestNotification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/sleep/balance": {
         parameters: {
             query?: never;
@@ -1003,40 +969,6 @@ export interface paths {
         get: operations["getTodayInsights"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/webhook-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read Telegram webhook registration status */
-        get: operations["getWebhookStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/webhook-status/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Schedule another webhook registration attempt */
-        post: operations["retryWebhookRegistration"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1219,7 +1151,6 @@ export interface components {
                 healthy: boolean;
             };
             score_version: number;
-            telegram_enabled: boolean;
         };
         CatalogSeriesResponse: {
             metric: string;
@@ -2166,6 +2097,7 @@ export interface components {
             push_digests_nudges?: boolean;
             push_evening_report?: boolean;
             push_morning_report?: boolean;
+            /** @description Deprecated. Accepted and ignored. */
             telegram_notifications_enabled?: boolean;
         };
         NotificationPreferencesResponse: {
@@ -2188,14 +2120,15 @@ export interface components {
             push_digests_nudges: boolean;
             push_evening_report: boolean;
             push_morning_report: boolean;
+            /** @description Deprecated. Always false; Telegram support was removed. */
             telegram_configured: boolean;
+            /** @description Deprecated. Always false; Telegram support was removed. */
             telegram_notifications_enabled: boolean;
         };
         NotificationSettingsRequest: {
             [key: string]: string;
         };
         NotificationSettingsResponse: {
-            enabled: boolean;
             is_admin?: boolean;
             preferred_sleep_source: string;
             report_daytime_enabled: boolean;
@@ -2207,8 +2140,6 @@ export interface components {
             report_morning_weekday: number;
             report_morning_weekend: number;
             sleep_sources: string[] | null;
-            telegram_chat_id: string;
-            telegram_token: string;
             tenant?: string;
             timezone: string;
             username?: string;
@@ -2303,9 +2234,6 @@ export interface components {
                 };
                 watch_off_hours: number;
             };
-        };
-        QualityDigestResponse: {
-            ok: boolean;
         };
         QualityFixResponse: {
             impossible_flagged: number;
@@ -3073,17 +3001,6 @@ export interface components {
             today_insights_b1_enabled?: boolean;
             today_insights_b1_preview_enabled?: boolean;
         };
-        WebhookRetryResponse: {
-            reason?: string;
-            status: string;
-        };
-        WebhookStatusResponse: {
-            description?: string;
-            reason: string;
-            state: string;
-            /** Format: date-time */
-            updated_at: string | null;
-        };
     };
     responses: never;
     parameters: never;
@@ -3489,58 +3406,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QualityAuditResponse"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description Administrator authorization is required. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    sendQualityDigest: {
-        parameters: {
-            query?: {
-                /** @description Optional administrator target, validated against the tenant registry. Defaults to the authenticated profile. */
-                schema?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["QualityDigestResponse"];
                 };
             };
             /** @description Authentication required. */
@@ -6392,49 +6257,6 @@ export interface operations {
             };
         };
     };
-    sendTestNotification: {
-        parameters: {
-            query?: {
-                /** @description Unsupported values are ignored and the server falls back to the documented default. */
-                kind?: "morning" | "evening";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatusMessage"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
     getSleepDurationBalance: {
         parameters: {
             query?: {
@@ -6760,98 +6582,6 @@ export interface operations {
             };
             /** @description Current-day source data is not available yet. */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    getWebhookStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebhookStatusResponse"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    retryWebhookRegistration: {
-        parameters: {
-            query?: {
-                /** @description Optional administrator target, validated against the tenant registry. Defaults to the authenticated profile. */
-                schema?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebhookRetryResponse"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description Administrator authorization is required. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };

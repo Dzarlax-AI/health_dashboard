@@ -253,22 +253,18 @@ func TodayInsightsB1GenerationEnabled(s *DB, cfg AIConfig) bool {
 	return TodayInsightsB1NarrativeMode(s, cfg) != TodayInsightsB1NarrativeModeDisabled
 }
 
-// NotifyConfig holds Telegram credentials and per-weekday report schedule.
+// NotifyConfig holds the per-weekday report schedule.
 // It mirrors notify.Config but lives in storage to avoid import cycles.
 type NotifyConfig struct {
-	Token                string
-	ChatID               string
-	Lang                 string
-	Timezone             string
-	MorningWeekdayHour   int
-	MorningWeekendHour   int
-	EveningWeekdayHour   int
-	EveningWeekendHour   int
-	TelegramRichMessages bool
-	TelegramDisabled     bool
-	DaytimeEnabled       bool
-	DaytimeStartHour     int
-	DaytimeEndHour       int
+	Lang               string
+	Timezone           string
+	MorningWeekdayHour int
+	MorningWeekendHour int
+	EveningWeekdayHour int
+	EveningWeekendHour int
+	DaytimeEnabled     bool
+	DaytimeStartHour   int
+	DaytimeEndHour     int
 	// MorningCapHour is the deadline (24h clock, in Timezone) for the smart-retry
 	// loop. Past this hour the morning report fires regardless of whether sleep
 	// data has settled, with a stale-data banner. Defaults to MorningHour+4 with
@@ -277,73 +273,12 @@ type NotifyConfig struct {
 }
 
 const (
-	SettingTelegramNotificationsEnabled = "telegram_notifications_enabled"
-	SettingPushPrefMorningReport        = "push_pref_morning_report"
-	SettingPushPrefEveningReport        = "push_pref_evening_report"
-	SettingPushPrefCheckins             = "push_pref_checkins"
-	SettingPushPrefDaytimeUpdates       = "push_pref_daytime_updates"
-	SettingPushPrefDigestsNudges        = "push_pref_digests_nudges"
+	SettingPushPrefMorningReport  = "push_pref_morning_report"
+	SettingPushPrefEveningReport  = "push_pref_evening_report"
+	SettingPushPrefCheckins       = "push_pref_checkins"
+	SettingPushPrefDaytimeUpdates = "push_pref_daytime_updates"
+	SettingPushPrefDigestsNudges  = "push_pref_digests_nudges"
 )
-
-// HasTelegramCredentials returns true when Telegram bot credentials are configured
-// (via per-tenant settings or env defaults), regardless of the per-profile opt-out flag.
-func (c NotifyConfig) HasTelegramCredentials() bool {
-	return c.Token != "" && c.ChatID != ""
-}
-
-// Enabled returns true when Telegram credentials are present AND the per-profile
-// telegram_notifications_enabled flag has not been turned off.
-func (c NotifyConfig) Enabled() bool {
-	return !c.TelegramDisabled && c.HasTelegramCredentials()
-}
-
-// CheckTelegramNotificationsEnabled reads telegram_notifications_enabled
-// directly from PostgreSQL without swallowing database errors. Missing rows
-// default to true; any read error returns (false, err) so outbound send gates
-// fail closed and defer delivery rather than leaking messages when the DB is
-// unhealthy.
-func CheckTelegramNotificationsEnabled(ctx context.Context, s *DB) (bool, error) {
-	if s == nil {
-		return true, nil
-	}
-	var raw string
-	err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, SettingTelegramNotificationsEnabled).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return parseSettingBool(raw, true), nil
-}
-
-func telegramNotificationsEnabledTx(ctx context.Context, tx pgx.Tx) (bool, error) {
-	var raw string
-	err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, SettingTelegramNotificationsEnabled).Scan(&raw)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return true, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return parseSettingBool(raw, true), nil
-}
-
-// IsTelegramNotificationsEnabled reads the live per-profile Telegram outbound
-// barrier directly from settings (defaults to true when unset, fails closed on
-// database errors).
-func IsTelegramNotificationsEnabled(s *DB) bool {
-	if s == nil {
-		return true
-	}
-	ctx, cancel := queryCtx()
-	defer cancel()
-	enabled, err := CheckTelegramNotificationsEnabled(ctx, s)
-	if err != nil {
-		return false
-	}
-	return enabled
-}
 
 // PushCategoryPreferences holds per-category APNs push opt-in flags for a profile.
 // Disabling a category suppresses APNs push enqueueing while still publishing
@@ -429,7 +364,7 @@ func pushPrefEnabledTx(ctx context.Context, tx pgx.Tx, kind string) bool {
 // "explicitly cleared to empty". The plain GetSetting helper collapses
 // both into the fallback return, which is wrong for transitions where
 // the empty-vs-absent distinction is the operator's intent (e.g.
-// clearing a Telegram token that was sourced from env).
+// clearing a value that was sourced from env).
 func (s *DB) GetSettingExists(key string) bool {
 	var exists bool
 	ctx, cancel := queryCtx()
@@ -569,20 +504,16 @@ func (s *DB) GetAIConfig(defaults AIConfig) AIConfig {
 // falling back to the supplied env-derived defaults for any unset key.
 func (s *DB) GetNotifyConfig(defaults NotifyConfig) NotifyConfig {
 	return NotifyConfig{
-		Token:                s.GetSetting("telegram_token", defaults.Token),
-		ChatID:               s.GetSetting("telegram_chat_id", defaults.ChatID),
-		Lang:                 s.GetSetting("report_lang", defaults.Lang),
-		Timezone:             s.GetSetting("timezone", defaults.Timezone),
-		MorningWeekdayHour:   getSettingInt(s, "report_morning_weekday", defaults.MorningWeekdayHour),
-		MorningWeekendHour:   getSettingInt(s, "report_morning_weekend", defaults.MorningWeekendHour),
-		EveningWeekdayHour:   getSettingInt(s, "report_evening_weekday", defaults.EveningWeekdayHour),
-		EveningWeekendHour:   getSettingInt(s, "report_evening_weekend", defaults.EveningWeekendHour),
-		TelegramRichMessages: getSettingBool(s, "telegram_rich_messages", defaults.TelegramRichMessages),
-		TelegramDisabled:     !getSettingBool(s, SettingTelegramNotificationsEnabled, !defaults.TelegramDisabled),
-		DaytimeEnabled:       getSettingBool(s, "report_daytime_enabled", false),
-		DaytimeStartHour:     getSettingInt(s, "report_daytime_start_hour", 9),
-		DaytimeEndHour:       getSettingInt(s, "report_daytime_end_hour", 21),
-		MorningCapHour:       getSettingInt(s, "report_morning_cap", defaults.MorningCapHour),
+		Lang:               s.GetSetting("report_lang", defaults.Lang),
+		Timezone:           s.GetSetting("timezone", defaults.Timezone),
+		MorningWeekdayHour: getSettingInt(s, "report_morning_weekday", defaults.MorningWeekdayHour),
+		MorningWeekendHour: getSettingInt(s, "report_morning_weekend", defaults.MorningWeekendHour),
+		EveningWeekdayHour: getSettingInt(s, "report_evening_weekday", defaults.EveningWeekdayHour),
+		EveningWeekendHour: getSettingInt(s, "report_evening_weekend", defaults.EveningWeekendHour),
+		DaytimeEnabled:     getSettingBool(s, "report_daytime_enabled", false),
+		DaytimeStartHour:   getSettingInt(s, "report_daytime_start_hour", 9),
+		DaytimeEndHour:     getSettingInt(s, "report_daytime_end_hour", 21),
+		MorningCapHour:     getSettingInt(s, "report_morning_cap", defaults.MorningCapHour),
 	}
 }
 

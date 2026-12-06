@@ -841,7 +841,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	// becomes the EOD snapshot — once the day rolls over no further
 	// computes target this date and the row freezes. Best-effort:
 	// errors logged inside the helper.
-	// Subjective check-in (Telegram one-tap). Only populated when a
+	// Subjective check-in (one-tap). Only populated when a
 	// row exists for the briefing date — nil otherwise. GetTodayCheckin
 	// returns (nil, nil) on no-row, so the dashboard simply doesn't
 	// render the confirmation line until the user answers.

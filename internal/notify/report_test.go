@@ -1,141 +1,16 @@
 package notify
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"health-receiver/internal/ai"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
-
-type recordingDeliveryStore struct {
-	reserveCtx  context.Context
-	completeCtx context.Context
-	token       uuid.UUID
-	status      string
-}
-
-func (s *recordingDeliveryStore) ReserveNotificationDelivery(ctx context.Context, _ string) (uuid.UUID, bool, error) {
-	if s.status == "sent" || s.status == "ambiguous" {
-		return uuid.Nil, false, nil
-	}
-	s.reserveCtx = ctx
-	s.token = uuid.New()
-	return s.token, true, nil
-}
-
-func (s *recordingDeliveryStore) CompleteNotificationDelivery(ctx context.Context, _ string, token uuid.UUID, status, _ string) error {
-	if token != s.token {
-		return errors.New("unexpected delivery token")
-	}
-	s.completeCtx = ctx
-	s.status = status
-	return ctx.Err()
-}
-
-func TestSendDurableReportUsesFreshCompletionContext(t *testing.T) {
-	store := &recordingDeliveryStore{}
-	sent, err := sendDurableReport(store, "report:test", func() error {
-		select {
-		case <-store.reserveCtx.Done():
-			return nil
-		default:
-			return errors.New("reservation context remained live during external send")
-		}
-	})
-	if err != nil || !sent {
-		t.Fatalf("send = %v, %v", sent, err)
-	}
-	if store.completeCtx == nil || store.completeCtx == store.reserveCtx {
-		t.Fatal("completion reused the reservation context")
-	}
-	if _, ok := store.completeCtx.Deadline(); !ok {
-		t.Fatal("completion context must be bounded")
-	}
-	if store.status != "sent" {
-		t.Fatalf("completion status = %q, want sent", store.status)
-	}
-}
-
-func TestDeliverReportPreviewBypassesDurableReservation(t *testing.T) {
-	store := &recordingDeliveryStore{status: "sent"}
-	sendCalls := 0
-
-	for range 2 {
-		sent, err := deliverReport(reportDeliveryPreview, store, "report:morning:2026-08-05", func() error {
-			sendCalls++
-			return nil
-		})
-		if err != nil || !sent {
-			t.Fatalf("preview delivery = %v, %v", sent, err)
-		}
-	}
-
-	if sendCalls != 2 {
-		t.Fatalf("preview send calls = %d, want 2", sendCalls)
-	}
-	if store.reserveCtx != nil || store.completeCtx != nil {
-		t.Fatal("preview delivery touched the durable reservation store")
-	}
-
-	wantErr := errors.New("telegram rejected preview")
-	_, err := deliverReport(reportDeliveryPreview, store, "report:morning:2026-08-05", func() error {
-		return wantErr
-	})
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("preview delivery error = %v, want %v", err, wantErr)
-	}
-}
-
-func TestDeliverReportDurableKeepsAtMostOnceGate(t *testing.T) {
-	store := &recordingDeliveryStore{}
-	sendCalls := 0
-
-	for range 2 {
-		_, err := deliverReport(reportDeliveryDurable, store, "report:morning:2026-08-05", func() error {
-			sendCalls++
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("durable delivery: %v", err)
-		}
-	}
-
-	if sendCalls != 1 {
-		t.Fatalf("durable send calls = %d, want 1", sendCalls)
-	}
-}
-
-func TestDeliverEveningReportDefersWhenDashboardSnapshotUnavailable(t *testing.T) {
-	store := &recordingDeliveryStore{}
-	sendCalls := 0
-
-	sent, err := deliverEveningReport(
-		reportDeliveryDurable,
-		store,
-		&storage.DashboardResponse{CacheState: storage.DashboardCacheStateUnavailable},
-		"report:evening:2026-09-10",
-		func() error {
-			sendCalls++
-			return nil
-		},
-	)
-	if sent {
-		t.Fatal("unavailable dashboard must not be marked as sent")
-	}
-	if !errors.Is(err, ErrDashboardSnapshotUnavailable) {
-		t.Fatalf("error = %v, want ErrDashboardSnapshotUnavailable", err)
-	}
-	if sendCalls != 0 || store.reserveCtx != nil || store.completeCtx != nil {
-		t.Fatalf("unavailable dashboard sent or reserved a durable delivery: calls=%d reserve=%v complete=%v", sendCalls, store.reserveCtx != nil, store.completeCtx != nil)
-	}
-}
 
 func TestResolveMorningWakeStatusAllowsForcedSendAfterDetectorError(t *testing.T) {
 	wakeErr := errors.New("wake detector unavailable")
@@ -227,99 +102,6 @@ func TestFormatMorningIgnoresCheckinExpiry(t *testing.T) {
 	}
 }
 
-type fakeHTMLReportSender struct {
-	richErr      error
-	sendCalls    int
-	richCalls    int
-	lastSendText string
-	lastRichHTML string
-}
-
-func (f *fakeHTMLReportSender) Send(text string) error {
-	f.sendCalls++
-	f.lastSendText = text
-	return nil
-}
-
-func (f *fakeHTMLReportSender) SendRichHTML(html string) error {
-	f.richCalls++
-	f.lastRichHTML = html
-	return f.richErr
-}
-
-func TestSendReportHTML_FallbackBehavior(t *testing.T) {
-	t.Run("rich disabled sends fallback only", func(t *testing.T) {
-		bot := &fakeHTMLReportSender{}
-		if err := sendReportHTML(bot, Config{}, "morning", "<h2>rich</h2>", "<b>fallback</b>"); err != nil {
-			t.Fatalf("send report: %v", err)
-		}
-		if bot.richCalls != 0 || bot.sendCalls != 1 || bot.lastSendText != "<b>fallback</b>" {
-			t.Fatalf("unexpected calls: rich=%d send=%d text=%q", bot.richCalls, bot.sendCalls, bot.lastSendText)
-		}
-	})
-
-	t.Run("rich success does not also send fallback", func(t *testing.T) {
-		bot := &fakeHTMLReportSender{}
-		if err := sendReportHTML(bot, Config{TelegramRichMessages: true}, "morning", "<h2>rich</h2>", "<b>fallback</b>"); err != nil {
-			t.Fatalf("send report: %v", err)
-		}
-		if bot.richCalls != 1 || bot.sendCalls != 0 || bot.lastRichHTML != "<h2>rich</h2>" {
-			t.Fatalf("unexpected calls: rich=%d send=%d richHTML=%q", bot.richCalls, bot.sendCalls, bot.lastRichHTML)
-		}
-	})
-
-	t.Run("rich error falls back once", func(t *testing.T) {
-		bot := &fakeHTMLReportSender{richErr: errors.New("telegram rejected rich")}
-		if err := sendReportHTML(bot, Config{TelegramRichMessages: true}, "evening", "<h2>rich</h2>", "<b>fallback</b>"); err != nil {
-			t.Fatalf("send report: %v", err)
-		}
-		if bot.richCalls != 1 || bot.sendCalls != 1 || bot.lastSendText != "<b>fallback</b>" {
-			t.Fatalf("unexpected calls: rich=%d send=%d text=%q", bot.richCalls, bot.sendCalls, bot.lastSendText)
-		}
-	})
-
-	t.Run("ambiguous rich transport does not risk a duplicate fallback", func(t *testing.T) {
-		bot := &fakeHTMLReportSender{richErr: telegramTransportError{cause: errors.New("timeout after write")}}
-		if err := sendReportHTML(bot, Config{TelegramRichMessages: true}, "morning", "<h2>rich</h2>", "<b>fallback</b>"); err == nil {
-			t.Fatal("expected ambiguous transport error")
-		}
-		if bot.richCalls != 1 || bot.sendCalls != 0 {
-			t.Fatalf("unexpected calls: rich=%d send=%d", bot.richCalls, bot.sendCalls)
-		}
-	})
-}
-
-func TestFormatMorningRich_StructureAndEscaping(t *testing.T) {
-	loc, _ := time.LoadLocation("UTC")
-	briefing := sampleBriefing()
-	out := formatMorningRich(briefing, map[string]string{
-		"SLEEP":     "legacy sleep essay must stay hidden",
-		"SYNTHESIS": "AI explains <moderate & controlled>",
-	}, "en", loc, freshness{}, false, "")
-
-	for _, want := range []string{
-		"<h2>🌅 Sunday, June 14</h2>",
-		"<h3>😴 Sleep</h3>",
-		"No sleep data for last night yet.",
-		"<aside><strong>Moderate</strong>",
-		"<h3>Recovery today</h3>",
-		"<h3>Energy as of report</h3>",
-		"64/100",
-		"<h3>Activity yesterday",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("rich morning missing %q:\n%s", want, out)
-		}
-	}
-	for _, forbidden := range []string{
-		"<table", "<blockquote>", "average of up to 7 nights", "legacy sleep essay must stay hidden",
-	} {
-		if strings.Contains(out, forbidden) {
-			t.Fatalf("rich morning contains obsolete %q:\n%s", forbidden, out)
-		}
-	}
-}
-
 func TestFormatMorningLegacy_UsesSingleEscapedSynthesis(t *testing.T) {
 	loc, _ := time.LoadLocation("UTC")
 	briefing := sampleBriefing()
@@ -388,20 +170,19 @@ func TestMorningSleepContextIsCurrentDatedAndVisibleInPlainAndRich(t *testing.T)
 	}
 	blocks := map[string]string{ai.BlockSleep: "The duration is close to your usual range."}
 	plain := formatMorning(briefing, blocks, "en", loc, freshness{}, false, sleep)
-	rich := formatMorningRich(briefing, blocks, "en", loc, freshness{}, false, "", sleep)
 	for _, want := range []string{sleep.ReportDate, "7 h 24 min", "Usual level: 7 h 6 min across 8 nights", "The duration is close to your usual range."} {
-		if !strings.Contains(plain, want) || !strings.Contains(rich, want) {
-			t.Fatalf("plain/rich should both include %q\nplain:\n%s\nrich:\n%s", want, plain, rich)
+		if !strings.Contains(plain, want) {
+			t.Fatalf("plain should include %q\nplain:\n%s", want, plain)
 		}
 	}
-	if strings.Contains(plain, "preliminary") || strings.Contains(rich, "preliminary") {
-		t.Fatalf("complete final sleep should not mark estimates preliminary\nplain:\n%s\nrich:\n%s", plain, rich)
+	if strings.Contains(plain, "preliminary") {
+		t.Fatalf("complete final sleep should not mark estimates preliminary\nplain:\n%s", plain)
 	}
-	if !strings.Contains(plain, "Morning report — 2026-06-15") || !strings.Contains(rich, "Monday, June 15") {
-		t.Fatalf("explicit report date should own both headers\nplain:\n%s\nrich:\n%s", plain, rich)
+	if !strings.Contains(plain, "Morning report — 2026-06-15") {
+		t.Fatalf("explicit report date should own the header\nplain:\n%s", plain)
 	}
-	if strings.Index(plain, "⚡ <b>") > strings.Index(plain, "😴 Sleep") || strings.Index(rich, "<aside>") > strings.Index(rich, "<h3>😴 Sleep") {
-		t.Fatalf("decision must precede sleep\nplain:\n%s\nrich:\n%s", plain, rich)
+	if strings.Index(plain, "⚡ <b>") > strings.Index(plain, "😴 Sleep") {
+		t.Fatalf("decision must precede sleep\nplain:\n%s", plain)
 	}
 }
 
@@ -438,8 +219,7 @@ func TestMorningSleepIncompleteStatesHaveOneCaveatAndNoComparisonOrAIClaim(t *te
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			plain := formatMorning(briefing, map[string]string{ai.BlockSleep: "Unsupported AI sleep claim."}, "en", loc, freshness{}, true, tc.sleep)
-			rich := formatMorningRich(briefing, map[string]string{ai.BlockSleep: "Unsupported AI sleep claim."}, "en", loc, freshness{}, true, "technical banner", tc.sleep)
-			for _, output := range []string{plain, rich} {
+			for _, output := range []string{plain} {
 				if !strings.Contains(output, tc.caveat) {
 					t.Fatalf("%s output missing caveat %q:\n%s", tc.name, tc.caveat, output)
 				}
@@ -447,8 +227,8 @@ func TestMorningSleepIncompleteStatesHaveOneCaveatAndNoComparisonOrAIClaim(t *te
 					t.Fatalf("%s output includes comparison, sleep AI, or technical banner:\n%s", tc.name, output)
 				}
 			}
-			if strings.Count(plain, tc.caveat) != 1 || strings.Count(rich, tc.caveat) != 1 {
-				t.Fatalf("%s caveat should appear once\nplain:\n%s\nrich:\n%s", tc.name, plain, rich)
+			if strings.Count(plain, tc.caveat) != 1 {
+				t.Fatalf("%s caveat should appear once\nplain:\n%s", tc.name, plain)
 			}
 		})
 	}
@@ -460,7 +240,6 @@ func TestMorningWhyOmitsAlertsWithoutPerFactorDateProvenance(t *testing.T) {
 	sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Capture: health.NightCaptureUnknown}
 	for _, output := range []string{
 		formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, sleep),
-		formatMorningRich(briefing, nil, "en", time.UTC, freshness{}, false, "", sleep),
 	} {
 		if strings.Contains(output, "Wrist temperature") || strings.Contains(output, "Why") {
 			t.Fatalf("rolling-average alert without factor date/provenance must be omitted:\n%s", output)
@@ -473,8 +252,7 @@ func TestMorningDateMismatchDatesTheReadinessAndEnergyValues(t *testing.T) {
 	currentReportDate := "2026-06-15"
 	sleep := health.MorningReportSleep{ReportDate: currentReportDate, Date: currentReportDate, Capture: health.NightCaptureUnknown}
 	plain := formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, sleep)
-	rich := formatMorningRich(briefing, nil, "en", time.UTC, freshness{}, false, "", sleep)
-	for _, output := range []string{plain, rich} {
+	for _, output := range []string{plain} {
 		if !strings.Contains(output, "As of 2026-06-14") || !strings.Contains(output, "Energy as of report · 2026-06-14") {
 			t.Fatalf("older readiness/energy values need their source date:\n%s", output)
 		}
@@ -541,8 +319,7 @@ func TestMorningFormattersLocalizedSleepScenarios(t *testing.T) {
 					want = loc.unknown
 				}
 				plain := formatMorning(briefing, map[string]string{ai.BlockSleep: loc.aiSleep}, loc.code, time.UTC, freshness{}, true, sleep)
-				rich := formatMorningRich(briefing, map[string]string{ai.BlockSleep: loc.aiSleep}, loc.code, time.UTC, freshness{}, true, "deadline", sleep)
-				for _, output := range []string{plain, rich} {
+				for _, output := range []string{plain} {
 					if !strings.Contains(output, want) {
 						t.Fatalf("%s %s output missing %q:\n%s", loc.code, state, want, output)
 					}
@@ -565,8 +342,8 @@ func TestMorningFormattersLocalizedSleepScenarios(t *testing.T) {
 					}
 				}
 				if state == "complete" {
-					if !strings.Contains(plain, loc.duration) || !strings.Contains(rich, loc.duration) || !strings.Contains(plain, loc.baseline) || !strings.Contains(rich, loc.baseline) || !strings.Contains(plain, loc.aiSleep) || !strings.Contains(rich, loc.aiSleep) {
-						t.Fatalf("complete final sleep should use h/min and may use cached AI\nplain:\n%s\nrich:\n%s", plain, rich)
+					if !strings.Contains(plain, loc.duration) || !strings.Contains(plain, loc.baseline) || !strings.Contains(plain, loc.aiSleep) {
+						t.Fatalf("complete final sleep should use h/min and may use cached AI\nplain:\n%s", plain)
 					}
 				}
 			})
@@ -581,8 +358,7 @@ func TestMorningSleepContextHidesStaleAIAndLabelsOlderObservation(t *testing.T) 
 	sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: "2026-06-13", Hours: &hours, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal}
 	blocks := map[string]string{ai.BlockSleep: "stale AI sleep text"}
 	plain := formatMorning(briefing, blocks, "en", loc, freshness{}, false, sleep)
-	rich := formatMorningRich(briefing, blocks, "en", loc, freshness{}, false, "", sleep)
-	for _, out := range []string{plain, rich} {
+	for _, out := range []string{plain} {
 		if !strings.Contains(out, "No sleep data for last night yet.") || !strings.Contains(out, "2026-06-13") || !strings.Contains(out, "6 h 48 min") {
 			t.Fatalf("missing sleep should have an explicitly dated older observation: %s", out)
 		}
@@ -598,14 +374,13 @@ func TestMorningSleepPartialAndProvisionalAreMarkedAndEscaped(t *testing.T) {
 	hours := 7.2
 	sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Hours: &hours, Capture: health.NightCapturePartial, Assessment: health.NightDurationUnknown}
 	plain := formatMorning(briefing, map[string]string{ai.BlockSleep: "UNSAFE AI SLEEP CLAIM"}, "en", loc, freshness{}, false, sleep)
-	rich := formatMorningRich(briefing, map[string]string{ai.BlockSleep: "UNSAFE AI SLEEP CLAIM"}, "en", loc, freshness{}, false, "", sleep)
-	for _, out := range []string{plain, rich} {
+	for _, out := range []string{plain} {
 		if !strings.Contains(out, "incomplete") || !strings.Contains(out, "Recorded sleep for 2026-06-14") || strings.Contains(out, "Sleep for the night") || strings.Contains(out, "UNSAFE AI SLEEP CLAIM") || strings.Contains(out, "Limited <coverage") {
 			t.Fatalf("partial capture should use deterministic caveat and assessment: %s", out)
 		}
 	}
-	if strings.Contains(rich, "&lt;coverage &amp; confidence&gt;") {
-		t.Fatalf("assessment enum must not render as free text: %s", rich)
+	if strings.Contains(plain, "&lt;coverage &amp; confidence&gt;") {
+		t.Fatalf("assessment enum must not render as free text: %s", plain)
 	}
 
 	sleep.Capture = "complete"
@@ -674,8 +449,7 @@ func TestMorningSleepCaveatsRemainVisibleForOlderAndMissingDurations(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			plain := formatMorning(briefing, nil, "en", loc, freshness{}, false, tc.context)
-			rich := formatMorningRich(briefing, nil, "en", loc, freshness{}, false, "", tc.context)
-			for _, out := range []string{plain, rich} {
+			for _, out := range []string{plain} {
 				if !strings.Contains(out, tc.want) || !strings.Contains(out, "incomplete") {
 					t.Fatalf("capture caveat missing from selected night: %s", out)
 				}
@@ -694,8 +468,7 @@ func TestCanonicalSleepSectionSuppressesConflictingBriefingSleepReason(t *testin
 	hours := 7.4
 	sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Hours: &hours, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal}
 	plain := formatMorning(briefing, nil, "en", loc, freshness{}, false, sleep)
-	rich := formatMorningRich(briefing, nil, "en", loc, freshness{}, false, "", sleep)
-	for _, out := range []string{plain, rich} {
+	for _, out := range []string{plain} {
 		if !strings.Contains(out, "7 h 24 min") || strings.Contains(out, "Conflicting sleep duration") || strings.Contains(out, "3.1h") {
 			t.Fatalf("generic conflicting sleep reason leaked below canonical sleep section: %s", out)
 		}
@@ -742,56 +515,6 @@ func TestFormatMorningLegacy_FiltersStaleReasonsBeforeCapAndShowsFreshness(t *te
 
 	if !strings.Contains(out, "Mixed markers") || strings.Contains(out, "Adequate sleep") {
 		t.Fatalf("sleep freshness must not suppress independent recovery or expose generic sleep: %s", out)
-	}
-}
-
-func TestFormatMorningRich_SuppressesStaleSummaryMetrics(t *testing.T) {
-	loc, _ := time.LoadLocation("UTC")
-	briefing := sampleBriefing()
-	out := formatMorningRich(briefing, nil, "en", loc, freshness{
-		sleep:      48 * time.Hour,
-		watch:      48 * time.Hour,
-		sleepKnown: true,
-		watchKnown: true,
-	}, false, "")
-
-	for _, staleValue := range []string{"7 h 18 min", "68%"} {
-		if strings.Contains(out, staleValue) {
-			t.Fatalf("rich summary should suppress stale value %q:\n%s", staleValue, out)
-		}
-	}
-	for _, want := range []string{"No sleep data for last night yet.", "Apple Watch off"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("rich summary should include stale banner %q:\n%s", want, out)
-		}
-	}
-}
-
-func TestFormatEveningRich_TodayTable(t *testing.T) {
-	loc, _ := time.LoadLocation("UTC")
-	now := time.Now().In(loc).Format("2006-01-02")
-	briefing := sampleBriefing()
-	briefing.Date = now
-	dash := &storage.DashboardResponse{
-		Date: now,
-		Cards: []storage.CardData{
-			{Metric: "step_count", Value: 8400, Prev: 7500, Unit: "steps"},
-			{Metric: "active_energy", Value: 540, Prev: 560, Unit: "kcal"},
-			{Metric: "apple_exercise_time", Value: 35, Prev: 25, Unit: "min"},
-		},
-	}
-	out := formatEveningRich(briefing, dash, "en", loc, freshness{})
-
-	for _, want := range []string{
-		"<h2>🌆 Day so far — " + now + "</h2>",
-		"<th>Vs yesterday</th>",
-		"👟 Steps",
-		"🏃 Exercise",
-		"<h3>💡 Insights</h3>",
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("rich evening missing %q:\n%s", want, out)
-		}
 	}
 }
 
@@ -865,7 +588,7 @@ func TestCanonicalSleepSectionSuppressesSleepDerivedHeadlines(t *testing.T) {
 		briefing.Headline = &headline
 		hours := 7.4
 		sleep := health.MorningReportSleep{ReportDate: briefing.Date, Date: briefing.Date, Hours: &hours, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal}
-		for _, output := range []string{formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, sleep), formatMorningRich(briefing, nil, "en", time.UTC, freshness{}, false, "", sleep)} {
+		for _, output := range []string{formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, sleep)} {
 			if !strings.Contains(output, "7 h 24 min") || strings.Contains(output, "Conflicting headline") || strings.Contains(output, "3.1h") {
 				t.Fatalf("sleep-derived headline leaked: %s", output)
 			}
@@ -880,7 +603,7 @@ func TestMorningPartialSleepKeepsOtherValidatedAIExplanations(t *testing.T) {
 	steps := 5000.0
 	sleep.YesterdayActivity = &health.MorningYesterdayActivity{Date: "2026-06-13", Steps: &steps}
 	blocks := map[string]string{ai.BlockSleep: "unsupported sleep claim", ai.BlockRecovery: "grounded recovery explanation", ai.BlockYesterday: "grounded yesterday explanation"}
-	for _, output := range []string{formatMorning(b, blocks, "ru", time.UTC, freshness{}, false, sleep), formatMorningRich(b, blocks, "ru", time.UTC, freshness{}, false, "", sleep)} {
+	for _, output := range []string{formatMorning(b, blocks, "ru", time.UTC, freshness{}, false, sleep)} {
 		if strings.Contains(output, blocks[ai.BlockSleep]) {
 			t.Fatal("partial sleep leaked AI sleep claim")
 		}
@@ -919,8 +642,7 @@ func TestMorningPreliminarySleepExplanationIsLocalizedAndGated(t *testing.T) {
 				caveat := morningSleepCopy(lang, caveatKey)
 				blocks := map[string]string{ai.BlockSleep: localized}
 				plain := formatMorning(briefing, blocks, lang, time.UTC, freshness{}, false, tc.sleep)
-				rich := formatMorningRich(briefing, blocks, lang, time.UTC, freshness{}, false, "", tc.sleep)
-				for _, output := range []string{plain, rich} {
+				for _, output := range []string{plain} {
 					if strings.Contains(output, "Usual level") || strings.Contains(output, "Обычный уровень") || strings.Contains(output, "Uobičajen nivo") {
 						t.Fatalf("preliminary output included baseline:\n%s", output)
 					}
@@ -936,7 +658,7 @@ func TestMorningPreliminarySleepExplanationIsLocalizedAndGated(t *testing.T) {
 	}
 }
 
-func TestMorningOutlierHasDeterministicLimitationInBothFormats(t *testing.T) {
+func TestMorningOutlierHasDeterministicLimitationInPlainFormat(t *testing.T) {
 	loc, _ := time.LoadLocation("UTC")
 	briefing := sampleBriefing()
 	hours, baseline := 10.5, 7.5
@@ -945,8 +667,7 @@ func TestMorningOutlierHasDeterministicLimitationInBothFormats(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			blocks := map[string]string{ai.BlockSleep: "UNSAFE_SLEEP_PROSE"}
 			plain := formatMorning(briefing, blocks, lang, loc, freshness{}, false, sleep)
-			rich := formatMorningRich(briefing, blocks, lang, loc, freshness{}, false, "", sleep)
-			for name, text := range map[string]string{"plain": plain, "rich": rich} {
+			for name, text := range map[string]string{"plain": plain} {
 				if !strings.Contains(text, morningSleepCopy(lang, "assessment_limited")) {
 					t.Fatalf("%s missing deterministic limitation: %s", name, text)
 				}
@@ -963,7 +684,7 @@ func TestMorningReportFourDomainsUseDatedActivityAndDecisionFirst(t *testing.T) 
 	b.Date = "2026-06-14"
 	steps, cal, exercise := 4321.0, 123.0, 20.0
 	sleep := health.MorningReportSleep{ReportDate: b.Date, Date: b.Date, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional, YesterdayActivity: &health.MorningYesterdayActivity{Date: "2026-06-13", Steps: &steps, Calories: &cal, Exercise: &exercise}}
-	for _, out := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false, sleep), formatMorningRich(b, nil, "en", time.UTC, freshness{}, false, "", sleep)} {
+	for _, out := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false, sleep)} {
 		decision := strings.Index(out, "Moderate")
 		sleepPos := strings.Index(out, "😴 Sleep")
 		recovery := strings.Index(out, "Recovery today")
@@ -990,7 +711,7 @@ func TestMorningFinalCanonicalNightTakesPrecedenceOverObservedEpisode(t *testing
 	b := sampleBriefing()
 	hours, baseline := 7.5, 7.25
 	sleep := health.MorningReportSleep{ReportDate: b.Date, Date: b.Date, Hours: &hours, BaselineHours: &baseline, BaselineNights: 8, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalFinal, Observed: &health.MorningSleepReadiness{State: "observed_stable", Hours: 6, Wake: time.Date(2026, 6, 14, 7, 0, 0, 0, time.UTC)}}
-	for _, out := range []string{formatMorning(b, map[string]string{ai.BlockSleep: "Final night explanation."}, "en", time.UTC, freshness{}, false, sleep), formatMorningRich(b, map[string]string{ai.BlockSleep: "Final night explanation."}, "en", time.UTC, freshness{}, false, "", sleep)} {
+	for _, out := range []string{formatMorning(b, map[string]string{ai.BlockSleep: "Final night explanation."}, "en", time.UTC, freshness{}, false, sleep)} {
 		for _, want := range []string{"7 h 30 min", "Usual level: 7 h 15 min across 8 nights", "Final night explanation."} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("missing %q: %s", want, out)
@@ -1006,7 +727,7 @@ func TestMorningUntrackedIntervalKeepsCanonicalIncompleteCaveat(t *testing.T) {
 	b := sampleBriefing()
 	hours := 7.0
 	sleep := health.MorningReportSleep{ReportDate: b.Date, Date: b.Date, Hours: &hours, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional, Observed: &health.MorningSleepReadiness{Reason: "untracked_interval_stability"}}
-	for _, out := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false, sleep), formatMorningRich(b, nil, "en", time.UTC, freshness{}, false, "", sleep)} {
+	for _, out := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false, sleep)} {
 		if !strings.Contains(out, morningSleepCopy("en", "partial")) || !strings.Contains(out, morningSleepCopy("en", "untracked_stability")) {
 			t.Fatalf("missing capture or stability caveat: %s", out)
 		}

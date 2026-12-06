@@ -124,17 +124,6 @@ assert "middlewares" not in {
     for key, value in b.items()
     if key.startswith("traefik.http.routers.health-api-key.")
 }
-assert b["traefik.http.routers.health-telegram-webhook.rule"].endswith(
-    "PathPrefix(`/api/telegram/webhook/`)"
-)
-assert int(b["traefik.http.routers.health-telegram-webhook.priority"]) > int(
-    b["traefik.http.routers.health-api-key.priority"]
-)
-assert "middlewares" not in {
-    key.rsplit(".", 1)[-1]: value
-    for key, value in b.items()
-    if key.startswith("traefik.http.routers.health-telegram-webhook.")
-}
 middleware = "health-access-chain" if browser_auth == "cloudflare" else "authentik-auth"
 assert backend["environment"]["BROWSER_AUTH_MODE"] == browser_auth
 assert b["traefik.http.routers.health-auth.rule"] == (

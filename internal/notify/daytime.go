@@ -119,21 +119,14 @@ func daytimeWindow(now time.Time, loc *time.Location, start, end int) bool {
 
 // MaybeFireDaytime is the isolated minute lifecycle. It never calls an AI provider.
 // Unsupported source-gap and multisignal categories remain explicitly disabled.
-func MaybeFireDaytime(ctx context.Context, bot *Bot, db *storage.DB, cfg Config, baseURL string, now time.Time) {
-	maybeFireDaytime(ctx, bot, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) { return db.GetHealthBriefing(cfg.Lang) })
+func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time) {
+	maybeFireDaytime(ctx, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) { return db.GetHealthBriefing(cfg.Lang) })
 }
-func maybeFireDaytime(ctx context.Context, bot *Bot, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
+func maybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
 	if !cfg.DaytimeEnabled || !daytimeWindow(now, cfg.location(), cfg.DaytimeStartHour, cfg.DaytimeEndHour) {
 		return
 	}
-	if bot != nil && cfg.Enabled() {
-		today := now.In(cfg.location()).Format("2006-01-02")
-		_, _ = RetryPendingInboxTelegramReports(
-			ctx, bot, db, cfg, today,
-			[]string{storage.InboxKindSleepUpdate, storage.InboxKindGuidanceChange},
-		)
-	}
-	if maybeFireSleepAnalysisUpdate(ctx, bot, db, cfg, baseURL, now, loadBriefing) {
+	if maybeFireSleepAnalysisUpdate(ctx, db, cfg, baseURL, now, loadBriefing) {
 		return
 	}
 	first, err := evaluateDaytimeGuidance(ctx, db, cfg, now, loadBriefing)
@@ -182,14 +175,7 @@ func maybeFireDaytime(ctx context.Context, bot *Bot, db *storage.DB, cfg Config,
 	msg := formatDaytimeGuidance(current, cfg, baseURL, now)
 	snapshot, _ := json.Marshal(map[string]any{"date": now.In(cfg.location()).Format("2006-01-02"), "sleep_date": current.sleep.WakeDate, "sleep_finalized_at": current.sleep.FinalizedAt, "decision": current.decision})
 	h := storage.ReportHistory{Kind: "proactive", LocalDate: now.In(cfg.location()).Format("2006-01-02"), Timezone: cfg.location().String(), Language: cfg.Lang, PlainBody: msg, DecisionID: current.decision.ID, Context: snapshot, FallbackReason: "deterministic_daytime"}
-	telegramAllowed := bot != nil && cfg.Enabled()
-	inboxID, _, err := db.PublishProactiveToInbox(ctx, &h, "", "proactive:daytime:pending", &current.event, now, cfg.location(), storage.InboxKindGuidanceChange, 8*time.Hour, telegramAllowed)
-	if err != nil || inboxID == (storage.ReportHistory{}.ID) {
-		return
-	}
-	if telegramAllowed {
-		_, _ = DeliverArchivedReportToTelegram(db, bot, cfg, &h)
-	}
+	_, _, _ = db.PublishProactiveToInbox(ctx, &h, "", "proactive:daytime:pending", &current.event, now, cfg.location(), storage.InboxKindGuidanceChange, 8*time.Hour)
 }
 
 func formatDaytimeGuidance(c *daytimeCandidate, cfg Config, baseURL string, now time.Time) string {
