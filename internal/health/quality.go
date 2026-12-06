@@ -54,6 +54,57 @@ var qualityRanges = map[string]qualityRange{
 	"night_sleep_total":       {Min: 0, Max: 14},  // matches sleep_total
 	"nap_total":               {Min: 0, Max: 8},   // pathological if >8h of naps
 	"wrist_temperature":       {Min: 25, Max: 42}, // °C; pyrexia cap
+	// Rhythm and effort types added with the live HealthKit ingress expansion.
+	"breathing_disturbances":         {Min: 0, Max: 120}, // count/hr during sleep; 120 is one per 30 s
+	"workout_effort_score":           {Min: 0, Max: 10},  // Apple Effort scale
+	"estimated_workout_effort_score": {Min: 0, Max: 10},
+	"basal_body_temperature":         {Min: 34, Max: 39}, // °C; morning oral/wrist reading
+	// Sensitive categories (cycle, symptoms, mood): ordinals chosen by the
+	// HealthKit ingress catalog, never raw HealthKit enum values.
+	"menstrual_flow":                                 {Min: 0, Max: 3},
+	"menstrual_cycle_start":                          {Min: 0, Max: 1},
+	"intermenstrual_bleeding":                        {Min: 0, Max: 1},
+	"ovulation_test_result":                          {Min: 0, Max: 2},
+	"mood_valence":                                   {Min: -1, Max: 1},
+	"mood_valence_daily":                             {Min: -1, Max: 1},
+	"symptom_abdominal_cramps":                       {Min: 0, Max: 3},
+	"symptom_acne":                                   {Min: 0, Max: 3},
+	"symptom_bladder_incontinence":                   {Min: 0, Max: 3},
+	"symptom_bloating":                               {Min: 0, Max: 3},
+	"symptom_breast_pain":                            {Min: 0, Max: 3},
+	"symptom_chest_tightness_or_pain":                {Min: 0, Max: 3},
+	"symptom_chills":                                 {Min: 0, Max: 3},
+	"symptom_constipation":                           {Min: 0, Max: 3},
+	"symptom_coughing":                               {Min: 0, Max: 3},
+	"symptom_diarrhea":                               {Min: 0, Max: 3},
+	"symptom_dizziness":                              {Min: 0, Max: 3},
+	"symptom_dry_skin":                               {Min: 0, Max: 3},
+	"symptom_fainting":                               {Min: 0, Max: 3},
+	"symptom_fatigue":                                {Min: 0, Max: 3},
+	"symptom_fever":                                  {Min: 0, Max: 3},
+	"symptom_generalized_body_ache":                  {Min: 0, Max: 3},
+	"symptom_hair_loss":                              {Min: 0, Max: 3},
+	"symptom_headache":                               {Min: 0, Max: 3},
+	"symptom_heartburn":                              {Min: 0, Max: 3},
+	"symptom_hot_flashes":                            {Min: 0, Max: 3},
+	"symptom_loss_of_smell":                          {Min: 0, Max: 3},
+	"symptom_loss_of_taste":                          {Min: 0, Max: 3},
+	"symptom_lower_back_pain":                        {Min: 0, Max: 3},
+	"symptom_memory_lapse":                           {Min: 0, Max: 3},
+	"symptom_nausea":                                 {Min: 0, Max: 3},
+	"symptom_night_sweats":                           {Min: 0, Max: 3},
+	"symptom_pelvic_pain":                            {Min: 0, Max: 3},
+	"symptom_rapid_pounding_or_fluttering_heartbeat": {Min: 0, Max: 3},
+	"symptom_runny_nose":                             {Min: 0, Max: 3},
+	"symptom_shortness_of_breath":                    {Min: 0, Max: 3},
+	"symptom_sinus_congestion":                       {Min: 0, Max: 3},
+	"symptom_skipped_heartbeat":                      {Min: 0, Max: 3},
+	"symptom_sore_throat":                            {Min: 0, Max: 3},
+	"symptom_vaginal_dryness":                        {Min: 0, Max: 3},
+	"symptom_vomiting":                               {Min: 0, Max: 3},
+	"symptom_wheezing":                               {Min: 0, Max: 3},
+	"symptom_mood_changes":                           {Min: 0, Max: 3},
+	"symptom_sleep_changes":                          {Min: 0, Max: 3},
 }
 
 // IsImpossible reports whether (metric, value) is outside the physiological

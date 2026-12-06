@@ -511,6 +511,371 @@ models:
               name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
               short_name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
 
+            workout_effort_score:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Workout effort", ru: "Усилие тренировки", sr: "Napor treninga"}
+              short_name: {en: "Workout effort", ru: "Усилие тренировки", sr: "Napor treninga"}
+              plain:
+                en: "How hard a workout felt, on a scale of 1 to 10."
+                ru: "Насколько тяжёлой оказалась тренировка, по шкале от 1 до 10."
+                sr: "Koliko je trening bio težak, na skali od 1 do 10."
+
+            estimated_workout_effort_score:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Estimated workout effort", ru: "Расчётное усилие тренировки", sr: "Procenjeni napor treninga"}
+              short_name: {en: "Estimated workout effort", ru: "Расчётное усилие тренировки", sr: "Procenjeni napor treninga"}
+              plain:
+                en: "An estimate of how hard a workout was, on a scale of 1 to 10."
+                ru: "Оценка того, насколько тяжёлой была тренировка, по шкале от 1 до 10."
+                sr: "Procena koliko je trening bio težak, na skali od 1 do 10."
+
+            basal_body_temperature:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Basal body temperature", ru: "Базальная температура тела", sr: "Bazalna telesna temperatura"}
+              short_name: {en: "Basal body temperature", ru: "Базальная температура тела", sr: "Bazalna telesna temperatura"}
+              plain:
+                en: "Your body temperature at rest, usually measured in the morning."
+                ru: "Температура тела в покое, обычно утром."
+                sr: "Temperatura tela u mirovanju, obično izmerena ujutru."
+
+            menstrual_flow:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Menstrual flow", ru: "Менструальные выделения", sr: "Menstrualno krvarenje"}
+              short_name: {en: "Menstrual flow", ru: "Менструальные выделения", sr: "Menstrualno krvarenje"}
+              plain:
+                en: "How heavy the flow was, from 0 (none) to 3 (heavy)."
+                ru: "Насколько обильными были выделения: от 0 (нет) до 3 (обильные)."
+                sr: "Koliko je krvarenje bilo obilno: od 0 (nema) do 3 (obilno)."
+
+            menstrual_cycle_start:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Cycle start", ru: "Начало цикла", sr: "Početak ciklusa"}
+              short_name: {en: "Cycle start", ru: "Начало цикла", sr: "Početak ciklusa"}
+              plain:
+                en: "Days marked as the first day of a cycle."
+                ru: "Дни, отмеченные как первый день цикла."
+                sr: "Dani označeni kao prvi dan ciklusa."
+
+            intermenstrual_bleeding:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Bleeding between periods", ru: "Кровянистые выделения между менструациями", sr: "Krvarenje između menstruacija"}
+              short_name: {en: "Bleeding between periods", ru: "Кровянистые выделения между менструациями", sr: "Krvarenje između menstruacija"}
+              plain:
+                en: "Days with bleeding outside your period."
+                ru: "Дни с кровянистыми выделениями вне менструации."
+                sr: "Dani sa krvarenjem van menstruacije."
+
+            ovulation_test_result:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Ovulation test", ru: "Тест на овуляцию", sr: "Test ovulacije"}
+              short_name: {en: "Ovulation test", ru: "Тест на овуляцию", sr: "Test ovulacije"}
+              plain:
+                en: "Home test result: 0 negative, 1 rising estrogen, 2 positive."
+                ru: "Результат домашнего теста: 0 отрицательный, 1 рост эстрогена, 2 положительный."
+                sr: "Rezultat kućnog testa: 0 negativan, 1 rast estrogena, 2 pozitivan."
+
+            mood_valence:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Mood in the moment", ru: "Настроение в моменте", sr: "Raspoloženje u trenutku"}
+              short_name: {en: "Mood in the moment", ru: "Настроение в моменте", sr: "Raspoloženje u trenutku"}
+              plain:
+                en: "How pleasant the moment felt, from -1 (very unpleasant) to 1 (very pleasant)."
+                ru: "Насколько приятным было состояние: от -1 (очень неприятное) до 1 (очень приятное)."
+                sr: "Koliko je prijatno bilo stanje: od -1 (veoma neprijatno) do 1 (veoma prijatno)."
+
+            mood_valence_daily:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Mood for the day", ru: "Настроение за день", sr: "Raspoloženje tokom dana"}
+              short_name: {en: "Mood for the day", ru: "Настроение за день", sr: "Raspoloženje tokom dana"}
+              plain:
+                en: "How pleasant the day felt overall, from -1 (very unpleasant) to 1 (very pleasant)."
+                ru: "Насколько приятным был день в целом: от -1 (очень неприятный) до 1 (очень приятный)."
+                sr: "Koliko je prijatan bio dan u celini: od -1 (veoma neprijatan) do 1 (veoma prijatan)."
+
+            symptom_abdominal_cramps:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Abdominal cramps", ru: "Спазмы в животе", sr: "Grčevi u stomaku"}
+              short_name: {en: "Abdominal cramps", ru: "Спазмы в животе", sr: "Grčevi u stomaku"}
+
+            symptom_acne:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Acne", ru: "Акне", sr: "Akne"}
+              short_name: {en: "Acne", ru: "Акне", sr: "Akne"}
+
+            symptom_bladder_incontinence:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Bladder incontinence", ru: "Недержание мочи", sr: "Inkontinencija mokraće"}
+              short_name: {en: "Bladder incontinence", ru: "Недержание мочи", sr: "Inkontinencija mokraće"}
+
+            symptom_bloating:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Bloating", ru: "Вздутие живота", sr: "Nadutost"}
+              short_name: {en: "Bloating", ru: "Вздутие живота", sr: "Nadutost"}
+
+            symptom_breast_pain:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Breast pain", ru: "Боль в молочных железах", sr: "Bol u dojkama"}
+              short_name: {en: "Breast pain", ru: "Боль в молочных железах", sr: "Bol u dojkama"}
+
+            symptom_chest_tightness_or_pain:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Chest tightness or pain", ru: "Стеснение или боль в груди", sr: "Stezanje ili bol u grudima"}
+              short_name: {en: "Chest tightness", ru: "Боль в груди", sr: "Bol u grudima"}
+
+            symptom_chills:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Chills", ru: "Озноб", sr: "Jeza"}
+              short_name: {en: "Chills", ru: "Озноб", sr: "Jeza"}
+
+            symptom_constipation:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Constipation", ru: "Запор", sr: "Zatvor"}
+              short_name: {en: "Constipation", ru: "Запор", sr: "Zatvor"}
+
+            symptom_coughing:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Coughing", ru: "Кашель", sr: "Kašalj"}
+              short_name: {en: "Coughing", ru: "Кашель", sr: "Kašalj"}
+
+            symptom_diarrhea:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Diarrhea", ru: "Диарея", sr: "Dijareja"}
+              short_name: {en: "Diarrhea", ru: "Диарея", sr: "Dijareja"}
+
+            symptom_dizziness:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Dizziness", ru: "Головокружение", sr: "Vrtoglavica"}
+              short_name: {en: "Dizziness", ru: "Головокружение", sr: "Vrtoglavica"}
+
+            symptom_dry_skin:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Dry skin", ru: "Сухая кожа", sr: "Suva koža"}
+              short_name: {en: "Dry skin", ru: "Сухая кожа", sr: "Suva koža"}
+
+            symptom_fainting:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Fainting", ru: "Обморок", sr: "Nesvestica"}
+              short_name: {en: "Fainting", ru: "Обморок", sr: "Nesvestica"}
+
+            symptom_fatigue:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Fatigue", ru: "Усталость", sr: "Umor"}
+              short_name: {en: "Fatigue", ru: "Усталость", sr: "Umor"}
+
+            symptom_fever:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Fever", ru: "Повышенная температура", sr: "Povišena temperatura"}
+              short_name: {en: "Fever", ru: "Повышенная температура", sr: "Povišena temperatura"}
+
+            symptom_generalized_body_ache:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Body ache", ru: "Боль во всём теле", sr: "Bol u celom telu"}
+              short_name: {en: "Body ache", ru: "Боль во всём теле", sr: "Bol u celom telu"}
+
+            symptom_hair_loss:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Hair loss", ru: "Выпадение волос", sr: "Gubitak kose"}
+              short_name: {en: "Hair loss", ru: "Выпадение волос", sr: "Gubitak kose"}
+
+            symptom_headache:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Headache", ru: "Головная боль", sr: "Glavobolja"}
+              short_name: {en: "Headache", ru: "Головная боль", sr: "Glavobolja"}
+
+            symptom_heartburn:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Heartburn", ru: "Изжога", sr: "Gorušica"}
+              short_name: {en: "Heartburn", ru: "Изжога", sr: "Gorušica"}
+
+            symptom_hot_flashes:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Hot flashes", ru: "Приливы жара", sr: "Navale vrućine"}
+              short_name: {en: "Hot flashes", ru: "Приливы жара", sr: "Navale vrućine"}
+
+            symptom_loss_of_smell:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Loss of smell", ru: "Потеря обоняния", sr: "Gubitak mirisa"}
+              short_name: {en: "Loss of smell", ru: "Потеря обоняния", sr: "Gubitak mirisa"}
+
+            symptom_loss_of_taste:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Loss of taste", ru: "Потеря вкуса", sr: "Gubitak ukusa"}
+              short_name: {en: "Loss of taste", ru: "Потеря вкуса", sr: "Gubitak ukusa"}
+
+            symptom_lower_back_pain:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Lower back pain", ru: "Боль в пояснице", sr: "Bol u donjem delu leđa"}
+              short_name: {en: "Lower back pain", ru: "Боль в пояснице", sr: "Bol u leđima"}
+
+            symptom_memory_lapse:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Memory lapse", ru: "Провал в памяти", sr: "Zaboravnost"}
+              short_name: {en: "Memory lapse", ru: "Провал в памяти", sr: "Zaboravnost"}
+
+            symptom_mood_changes:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Mood changes", ru: "Перепады настроения", sr: "Promene raspoloženja"}
+              short_name: {en: "Mood changes", ru: "Перепады настроения", sr: "Promene raspoloženja"}
+
+            symptom_nausea:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Nausea", ru: "Тошнота", sr: "Mučnina"}
+              short_name: {en: "Nausea", ru: "Тошнота", sr: "Mučnina"}
+
+            symptom_night_sweats:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Night sweats", ru: "Ночная потливость", sr: "Noćno znojenje"}
+              short_name: {en: "Night sweats", ru: "Ночная потливость", sr: "Noćno znojenje"}
+
+            symptom_pelvic_pain:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Pelvic pain", ru: "Боль внизу живота", sr: "Bol u karlici"}
+              short_name: {en: "Pelvic pain", ru: "Боль внизу живота", sr: "Bol u karlici"}
+
+            symptom_rapid_pounding_or_fluttering_heartbeat:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Pounding or fluttering heartbeat", ru: "Сильное или трепещущее сердцебиение", sr: "Lupanje ili treperenje srca"}
+              short_name: {en: "Pounding or fluttering heartbeat", ru: "Сильное или трепещущее сердцебиение", sr: "Lupanje ili treperenje srca"}
+
+            symptom_runny_nose:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Runny nose", ru: "Насморк", sr: "Curenje iz nosa"}
+              short_name: {en: "Runny nose", ru: "Насморк", sr: "Curenje iz nosa"}
+
+            symptom_shortness_of_breath:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Shortness of breath", ru: "Одышка", sr: "Nedostatak daha"}
+              short_name: {en: "Shortness of breath", ru: "Одышка", sr: "Nedostatak daha"}
+
+            symptom_sinus_congestion:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Sinus congestion", ru: "Заложенность носа", sr: "Zapušen nos"}
+              short_name: {en: "Sinus congestion", ru: "Заложенность носа", sr: "Zapušen nos"}
+
+            symptom_skipped_heartbeat:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Skipped heartbeat", ru: "Пропуск удара сердца", sr: "Preskakanje srca"}
+              short_name: {en: "Skipped heartbeat", ru: "Пропуск удара сердца", sr: "Preskakanje srca"}
+
+            symptom_sleep_changes:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Sleep changes", ru: "Изменения сна", sr: "Promene sna"}
+              short_name: {en: "Sleep changes", ru: "Изменения сна", sr: "Promene sna"}
+
+            symptom_sore_throat:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Sore throat", ru: "Боль в горле", sr: "Grlobolja"}
+              short_name: {en: "Sore throat", ru: "Боль в горле", sr: "Grlobolja"}
+
+            symptom_vaginal_dryness:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vaginal dryness", ru: "Сухость во влагалище", sr: "Suvoća vagine"}
+              short_name: {en: "Vaginal dryness", ru: "Сухость во влагалище", sr: "Suvoća vagine"}
+
+            symptom_vomiting:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vomiting", ru: "Рвота", sr: "Povraćanje"}
+              short_name: {en: "Vomiting", ru: "Рвота", sr: "Povraćanje"}
+
+            symptom_wheezing:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Wheezing", ru: "Свистящее дыхание", sr: "Zviždanje pri disanju"}
+              short_name: {en: "Wheezing", ru: "Свистящее дыхание", sr: "Zviždanje pri disanju"}
+
             dietary_biotin:
               kind: metric
               audience: details_only

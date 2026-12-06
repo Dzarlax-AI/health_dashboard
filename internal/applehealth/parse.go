@@ -297,7 +297,19 @@ func ParseXMLWithOptions(r io.Reader, opts EmitOptions) error {
 				continue
 			}
 			attributes := attrMap(se.Attr)
-			pts := parseRecord(attributes)
+			var metadata map[string]string
+			if _, _, _, derived := dbtmetrics.HealthKitCycleStart(attributes["type"]); derived {
+				// Only types with a metadata-derived metric pay for decoding children.
+				var xr xmlRecordMetadata
+				if err := dec.DecodeElement(&xr, &se); err != nil {
+					if isHarmlessXMLErr(err) {
+						continue
+					}
+					return fmt.Errorf("record decode: %w", err)
+				}
+				metadata = workoutMetadataMap(xr.Metadata)
+			}
+			pts := parseRecordWithMetadata(attributes, metadata)
 			if opts.Records != nil {
 				start, _ := time.Parse(appleTimeLayout, attributes["startDate"])
 				end, _ := time.Parse(appleTimeLayout, attributes["endDate"])
@@ -559,8 +571,18 @@ func parseFloat(s string) (float64, bool) {
 	return v, true
 }
 
+type xmlRecordMetadata struct {
+	Metadata []xmlMetadataEntry `xml:"MetadataEntry"`
+}
+
 // parseRecord converts a single <Record> attribute map to 0–2 MetricPoints.
 func parseRecord(a map[string]string) []storage.MetricPoint {
+	return parseRecordWithMetadata(a, nil)
+}
+
+// parseRecordWithMetadata also reads the record's MetadataEntry values, which
+// mark a menstrual flow sample as the start of a cycle.
+func parseRecordWithMetadata(a, metadata map[string]string) []storage.MetricPoint {
 	hkType := a["type"]
 	if hkType == "HKQuantityTypeIdentifierSleepDurationGoal" {
 		return nil // HealthKit setting, not an observation.
@@ -622,6 +644,22 @@ func parseRecord(a map[string]string) []storage.MetricPoint {
 		return []storage.MetricPoint{
 			{MetricName: metricName, Units: categoryUnit, Date: startDate, Qty: 1, Source: source},
 		}
+	case "value":
+		if metricName == "" {
+			return nil // value the catalog does not send, such as an indeterminate test
+		}
+		ordinal, ok := dbtmetrics.ResolveHealthKitCategoryOrdinal(hkType, a["value"])
+		if !ok {
+			return nil
+		}
+		pts := []storage.MetricPoint{
+			{MetricName: metricName, Units: categoryUnit, Date: startDate, Qty: ordinal, Source: source},
+		}
+		if key, unit, metadataKey, derived := dbtmetrics.HealthKitCycleStart(hkType); derived &&
+			isTrueMetadata(metadata[metadataKey]) {
+			pts = append(pts, storage.MetricPoint{MetricName: key, Units: unit, Date: startDate, Qty: 1, Source: source})
+		}
+		return pts
 	case "skip":
 		return nil
 	}
@@ -660,6 +698,11 @@ func parseRecord(a map[string]string) []storage.MetricPoint {
 	return []storage.MetricPoint{
 		{MetricName: metricName, Units: unit, Date: startDate, Qty: value, Source: source},
 	}
+}
+
+func isTrueMetadata(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	return value == "1" || value == "true" || value == "yes"
 }
 
 // hkTypeSuffix returns the part after the last "Identifier" in a HK type string.
