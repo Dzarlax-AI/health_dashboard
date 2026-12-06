@@ -284,10 +284,6 @@ func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) erro
 	if err != nil {
 		return err
 	}
-	if history == nil {
-		// Nothing new since the morning: the evening report is not sent.
-		return nil
-	}
 	key := "report:evening:" + history.LocalDate
 	history.DeliveryKey = &key
 	_, _, err = db.PublishEveningReportToInbox(ctx, history)
@@ -308,10 +304,9 @@ func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHisto
 	}
 	fresh := computeFreshness(db, time.Now())
 	ins := resolveReportInsight(db, briefing, cfg.Lang, time.Now())
-	if ins.known() && !ins.hasNewFindings() {
-		return nil, nil
-	}
-	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.morningFindings()...)
+	// The evening report goes out every evening. New findings are listed when
+	// there are any; otherwise it is a short summary of the day's status.
+	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.eveningExtras())
 	today := time.Now().In(cfg.location()).Format("2006-01-02")
 	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash})
 	decisionID := ""
@@ -1128,7 +1123,12 @@ func eveningCardUnit(metric, unit, lang string) string {
 	return unit
 }
 
-func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness, findings ...health.InsightFinding) string {
+func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness, extra ...eveningInsight) string {
+	var findings []health.InsightFinding
+	hint := ""
+	for _, e := range extra {
+		findings, hint = append(findings, e.findings...), e.hint
+	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>🌆 %s — %s</b>\n\n", tr(lang, "tg_evening_header"), b.Date)
 
@@ -1196,6 +1196,9 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	}
 	if len(findings) > 0 {
 		sb.WriteByte('\n')
+	}
+	if hint != "" {
+		fmt.Fprintf(&sb, "🌙 %s\n\n", reportText(hint))
 	}
 
 	// Alerts that surfaced during the day still matter at evening.

@@ -47,7 +47,6 @@ type RenderInput struct {
 	// "other".
 	UpdateReason    string
 	UpdatedAt       *time.Time
-	EnergyUpdatedAt *time.Time
 	// AssessedAt is the capture of the delivered revision, or of the current
 	// one without a delivery.
 	AssessedAt *time.Time
@@ -442,9 +441,6 @@ func Render(in RenderInput) *View {
 	case state == "stale_watch":
 		v.State = "stale_watch"
 		v.Title = r.text("verdict.stale_watch")
-		if in.EnergyUpdatedAt != nil {
-			v.EnergyUpdatedLabel = r.text("verdict.energy_updated_at", "time", in.EnergyUpdatedAt.In(in.Now.Location()).Format("15:04"))
-		}
 		return view
 	}
 	if mode := res.Verdict.Mode; mode != "" && mode != "unknown" {

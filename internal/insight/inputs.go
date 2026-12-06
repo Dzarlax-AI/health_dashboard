@@ -24,12 +24,13 @@ func (p Point) MarshalJSON() ([]byte, error) {
 // Round3 rounds to three decimals.
 func Round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 
-// Energy is the part of energy_bank/4 the receipt carries. Only its presence
-// matters to the dbt domain state; the drifting current level is left out so
-// the hash does not change as the day's energy drains.
+// Energy is the part of energy_bank/4 the receipt carries, in the shape the I1
+// dbt models read: {eod, capacity}. eod is the day's recorded morning level;
+// the drifting current level is left out so the hash does not change as the
+// day's energy drains.
 type Energy struct {
+	EOD      *int `json:"eod"`
 	Capacity int  `json:"capacity"`
-	Morning  *int `json:"morning,omitempty"`
 }
 
 // Shown is a finding delivered on an earlier day.

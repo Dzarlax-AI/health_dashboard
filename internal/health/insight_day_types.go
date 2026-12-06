@@ -37,8 +37,6 @@ type InsightVerdict struct {
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 	UpdateReason string     `json:"update_reason,omitempty" jsonschema:"enum=sleep_corrected,enum=illness_signal,enum=recovery_changed,enum=other"`
 	UpdateLabel  string     `json:"update_label,omitempty"`
-	// EnergyUpdatedLabel accompanies the stale_watch state.
-	EnergyUpdatedLabel string `json:"energy_updated_label,omitempty"`
 	// ReasonFindingKey names the finding the reason comes from.
 	ReasonFindingKey string `json:"reason_finding_key,omitempty"`
 	// Revision identifies the insight_day revision the screen shows.

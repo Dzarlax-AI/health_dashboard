@@ -1842,7 +1842,6 @@ export interface components {
                 assessed_label?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
-                energy_updated_label?: string;
                 mode?: string;
                 readiness?: number;
                 reason?: string;
@@ -3124,7 +3123,6 @@ export interface components {
                 assessed_label?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
-                energy_updated_label?: string;
                 mode?: string;
                 readiness?: number;
                 reason?: string;

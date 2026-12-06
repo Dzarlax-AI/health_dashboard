@@ -114,7 +114,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	readiness := b.ReadinessToday
 	in.Readiness = &readiness
 	if b.EnergyBank != nil {
-		in.Energy = &insight.Energy{Capacity: b.EnergyBank.Capacity, Morning: b.EnergyBank.MorningLevel}
+		in.Energy = &insight.Energy{EOD: b.EnergyBank.MorningLevel, Capacity: b.EnergyBank.Capacity}
 	}
 
 	// Resting heart rate and HRV: daily means of the aggregate cache (points
@@ -143,12 +143,11 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	}
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
-	// breathing and SpO2. The wrist temperature series is the nightly mean.
+	// breathing and SpO2; the wrist temperature series carries the raw point.
 	points, err := s.NightWindowMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, "wrist_temperature")
 	if err != nil {
 		return nil, fmt.Errorf("insight night points: %w", err)
 	}
-	temps := map[string][]float64{}
 	for _, p := range points {
 		switch p.Metric {
 		case InsightNightRespiratoryRate:
@@ -156,15 +155,11 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		case InsightNightSpO2:
 			in.NightPoints["spo2"] = append(in.NightPoints["spo2"], insight.Point{Date: p.WakeDate, Value: p.Value})
 		default:
-			temps[p.WakeDate] = append(temps[p.WakeDate], p.Value)
+			// The wrist temperature is one sleeping sample per night: the raw
+			// ok-quality point goes into the series as is (dbt keeps the last
+			// item of a day). No arithmetic happens in Go.
+			in.Series["wrist_temp"] = append(in.Series["wrist_temp"], insight.Point{Date: p.WakeDate, Value: p.Value})
 		}
-	}
-	for date, values := range temps {
-		sum := 0.0
-		for _, v := range values {
-			sum += v
-		}
-		in.Series["wrist_temp"] = append(in.Series["wrist_temp"], insight.Point{Date: date, Value: sum / float64(len(values))})
 	}
 
 	// Sleep: duration of nights with a comparable status; sleep_nights lists

@@ -62,9 +62,19 @@ func (r reportInsight) delivery() *storage.InsightDelivery {
 	return r.rev.Delivery()
 }
 
-// hasNewFindings reports whether the revision has a card that was not shown.
-func (r reportInsight) hasNewFindings() bool {
-	return len(r.morningFindings()) > 0
+// eveningInsight is what the evening report takes from the revision.
+type eveningInsight struct {
+	findings []health.InsightFinding
+	hint     string
+}
+
+// eveningExtras lists new findings (if any) and the bedtime hint.
+func (r reportInsight) eveningExtras() eveningInsight {
+	e := eveningInsight{findings: r.morningFindings()}
+	if r.view != nil && r.view.Evening != nil {
+		e.hint = r.view.Evening.Text
+	}
+	return e
 }
 
 // known reports whether a real revision (exact or delivered) backs the text.

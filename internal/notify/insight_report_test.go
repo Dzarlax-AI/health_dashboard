@@ -51,3 +51,16 @@ func TestEveningReadinessIsTheCapturedNumber(t *testing.T) {
 		t.Fatalf("evening readiness must be today's captured 65:\n%s", out)
 	}
 }
+
+func TestEveningReportIsSentWithoutNewFindings(t *testing.T) {
+	b := &health.BriefingResponse{Date: "2026-12-06", ReadinessToday: 65, ReadinessTodayLabel: "Moderate",
+		Verdict: &health.InsightVerdict{State: "ready", Reason: "Reason"},
+		EnergyBank: &health.EnergyBank{Capacity: 80, Current: 40}}
+	ins := reportInsight{view: &insight.View{Evening: &health.InsightEvening{Text: "Wake 07:30, bed 23:00"}}}
+	out := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{}, ins.eveningExtras())
+	for _, want := range []string{"Reason", "Wake 07:30, bed 23:00", "65"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("evening summary misses %q:\n%s", want, out)
+		}
+	}
+}

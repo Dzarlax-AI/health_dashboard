@@ -3619,9 +3619,6 @@
                 ],
                 "type": "string"
               },
-              "energy_updated_label": {
-                "type": "string"
-              },
               "mode": {
                 "type": "string"
               },
@@ -9045,9 +9042,6 @@
                   "day",
                   "evening"
                 ],
-                "type": "string"
-              },
-              "energy_updated_label": {
                 "type": "string"
               },
               "mode": {
