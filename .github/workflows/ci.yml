@@ -46,6 +46,9 @@ jobs:
   classify-image-changes:
     name: Classify Image Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     outputs:
       backend: ${{ steps.classify.outputs.backend }}
       frontend: ${{ steps.classify.outputs.frontend }}
@@ -56,14 +59,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Main pushes diff against the released pair revision, so a cancelled or
+      # superseded earlier run cannot hide its changes. See resolve-diff-base.sh.
+      - name: Login to GitHub Container Registry
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Classify changed paths
         id: classify
         env:
-          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          HEAD_SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PAIR_IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-pair
         # bash runs with -eo pipefail, so a failing classifier cannot hide behind tee.
         shell: bash
         run: |
           set -eu
+          DIFF_BASE=$(./scripts/resolve-diff-base.sh)
+          echo "Diff base: ${DIFF_BASE:-<empty: everything changed>}"
           changed_paths="$RUNNER_TEMP/changed-paths.txt"
           ./scripts/list-changed-paths.sh "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths"
 

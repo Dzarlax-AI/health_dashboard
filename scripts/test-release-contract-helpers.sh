@@ -8,6 +8,7 @@ dbt_worker_classifier="$script_dir/classify-dbt-worker-changes.sh"
 changed_paths_lister="$script_dir/list-changed-paths.sh"
 manifest="$script_dir/create-compatibility-manifest.py"
 resolver="$script_dir/resolve-release-image.sh"
+diff_base_resolver="$script_dir/resolve-diff-base.sh"
 fake_docker="$script_dir/fixtures/fake-release-docker.sh"
 tests_run=0
 
@@ -552,5 +553,58 @@ assert_resolver_fails "mixed-case component contract sentinel" "component contra
 	FAKE_COMPONENT_REVISION="$valid_backend_revision" \
 	FAKE_COMPONENT_CONTRACT=Unknown \
 	FAKE_COMPONENT_ROLE=backend
+
+# Diff base resolution: PR base, released pair revision on main pushes, fail-safe empty.
+diff_repo=$(mktemp -d)
+(
+	cd "$diff_repo"
+	git init -q
+	git config user.email ci@example.invalid
+	git config user.name ci
+	for n in released cancelled head; do
+		printf '%s\n' "$n" > "$n.txt"
+		git add -A
+		git commit -qm "$n"
+	done
+	git checkout -q --orphan unrelated
+	git commit -q --allow-empty -m unrelated
+) || fail "could not build diff base fixture repository"
+diff_released=$(git -C "$diff_repo" log --format=%H --all --grep=released -n 1)
+diff_head=$(git -C "$diff_repo" log --format=%H --all --grep=head -n 1)
+diff_unrelated=$(git -C "$diff_repo" rev-parse unrelated)
+diff_cancelled=$(git -C "$diff_repo" log --format=%H --all --grep=cancelled -n 1)
+diff_pr_base=1111111111111111111111111111111111111111
+
+assert_diff_base() {
+	name=$1
+	expected=$2
+	shift 2
+	actual=$(cd "$diff_repo" && env DOCKER_BIN="$fake_docker" PAIR_IMAGE=ghcr.io/Example/health-dashboard-pair HEAD_SHA="$diff_head" "$@" "$diff_base_resolver")
+	[ "$actual" = "$expected" ] ||
+		fail "diff base $name: expected '$expected', got '$actual'"
+	tests_run=$((tests_run + 1))
+}
+
+assert_diff_base "pull request uses base sha" "$diff_pr_base" \
+	EVENT_NAME=pull_request GIT_REF=refs/pull/1/merge PR_BASE_SHA="$diff_pr_base" FAKE_PAIR_REVISION="$diff_released"
+assert_diff_base "main push uses released pair revision, not event.before" "$diff_released" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION="$diff_released"
+assert_diff_base "main push without pair label" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION=
+assert_diff_base "main push with invalid pair label" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION=not-a-sha
+assert_diff_base "main push with unknown pair commit" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION=2222222222222222222222222222222222222222
+assert_diff_base "main push with non-ancestor pair revision" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION="$diff_unrelated"
+assert_diff_base "workflow dispatch" "" \
+	EVENT_NAME=workflow_dispatch GIT_REF=refs/heads/main FAKE_PAIR_REVISION="$diff_released"
+assert_diff_base "push to other branch" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/other FAKE_PAIR_REVISION="$diff_released"
+assert_diff_base "missing pair image" "" \
+	EVENT_NAME=push GIT_REF=refs/heads/main PAIR_IMAGE= FAKE_PAIR_REVISION="$diff_released"
+assert_diff_base "released equals cancelled middle commit" "$diff_cancelled" \
+	EVENT_NAME=push GIT_REF=refs/heads/main FAKE_PAIR_REVISION="$diff_cancelled"
+rm -rf "$diff_repo"
 
 echo "PASS: $tests_run release contract helper tests"
