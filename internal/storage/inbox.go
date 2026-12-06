@@ -386,94 +386,6 @@ func (s *DB) GetPublishedMorningInboxReport(ctx context.Context, localDate strin
 // may fail with provider_rejected before automatic retries stop.
 const MaxReportProviderRejectionCycles = 3
 
-// ReserveReportDeliveryForExisting acquires a durable delivery lease for an
-// already-archived report_history row without creating a new revision or Inbox
-// card. Retries are allowed on `failed` deliveries (excluding telegram_disabled
-// and subject to MaxReportProviderRejectionCycles for provider_rejected) and on
-// stale zero-attempt reservations (>=30s with zero report_delivery_attempts).
-func (s *DB) ReserveReportDeliveryForExisting(ctx context.Context, reportID uuid.UUID) (uuid.UUID, bool, error) {
-	if reportID == uuid.Nil {
-		return uuid.Nil, false, errors.New("report id is required")
-	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	defer tx.Rollback(ctx)
-
-	var deliveryKey *string
-	var preview bool
-	if err = tx.QueryRow(ctx, `SELECT delivery_key, is_preview FROM report_history WHERE id = $1`, reportID).Scan(&deliveryKey, &preview); err != nil {
-		return uuid.Nil, false, err
-	}
-	if preview || deliveryKey == nil || *deliveryKey == "" {
-		return uuid.Nil, false, errors.New("report has no durable delivery key")
-	}
-
-	token := uuid.New()
-	var got uuid.UUID
-	err = tx.QueryRow(ctx, `
-		INSERT INTO notification_deliveries(delivery_key,status,lease_token,reserved_at)
-		VALUES($1,'reserved',$2,clock_timestamp())
-		ON CONFLICT DO NOTHING
-		RETURNING lease_token`, *deliveryKey, token).Scan(&got)
-	if errors.Is(err, pgx.ErrNoRows) {
-		var state string
-		var reservedAt time.Time
-		var existingLease uuid.UUID
-		var errorCode string
-		if err = tx.QueryRow(ctx, `SELECT status, reserved_at, lease_token, COALESCE(error_code, '') FROM notification_deliveries WHERE delivery_key = $1 FOR UPDATE`, *deliveryKey).Scan(&state, &reservedAt, &existingLease, &errorCode); err != nil {
-			return uuid.Nil, false, err
-		}
-		retryable := false
-		switch {
-		case state == "failed" && errorCode == "telegram_disabled":
-			retryable = false
-		case state == "failed" && errorCode == "provider_rejected":
-			var failedCycles int
-			err = tx.QueryRow(ctx, `
-				SELECT COUNT(DISTINCT COALESCE(a.lease_token, a.id))
-				  FROM report_delivery_attempts a
-				  JOIN report_history rh ON rh.id = a.report_id
-				 WHERE rh.delivery_key = $1
-				   AND a.status = 'failed'
-				   AND a.error_code = 'provider_rejected'`, *deliveryKey).Scan(&failedCycles)
-			if err != nil {
-				return uuid.Nil, false, err
-			}
-			retryable = failedCycles < MaxReportProviderRejectionCycles
-		case state == "failed":
-			retryable = true
-		case state == "reserved" && time.Since(reservedAt) >= 30*time.Second:
-			var noAttempt bool
-			err = tx.QueryRow(ctx, `
-				SELECT NOT EXISTS(
-					SELECT 1
-					  FROM report_delivery_attempts a
-					  JOIN report_history h ON h.id = a.report_id
-					 WHERE h.delivery_key = $1
-					   AND (a.lease_token = $2 OR (a.lease_token IS NULL AND a.reserved_at >= $3))
-				)`, *deliveryKey, existingLease, reservedAt).Scan(&noAttempt)
-			if err != nil {
-				return uuid.Nil, false, err
-			}
-			retryable = noAttempt
-		}
-		if !retryable {
-			return uuid.Nil, false, nil
-		}
-		if _, err = tx.Exec(ctx, `UPDATE notification_deliveries SET status='reserved', lease_token=$2, reserved_at=clock_timestamp(), completed_at=NULL, error_code=NULL WHERE delivery_key=$1`, *deliveryKey, token); err != nil {
-			return uuid.Nil, false, err
-		}
-	} else if err != nil {
-		return uuid.Nil, false, err
-	}
-	if err = tx.Commit(ctx); err != nil {
-		return uuid.Nil, false, err
-	}
-	return token, true, nil
-}
-
 // EnsureCanonicalCheckinPrompt atomically creates (or reuses) the single
 // canonical subjective_checkins row for date and its corresponding inbox_items
 // card. If a legacy/mid-day source='telegram' row already exists for date, it
@@ -540,27 +452,6 @@ func (s *DB) EnsureCanonicalCheckinPrompt(ctx context.Context, date string, prom
 		return uuid.Nil, CheckinRow{}, false, err
 	}
 	return promptID, row, created, nil
-}
-
-// AttachCheckinTelegramMessageID stores the Telegram prompt_message_id on the
-// canonical subjective_checkins row for date without altering status or answer.
-func (s *DB) AttachCheckinTelegramMessageID(ctx context.Context, date string, msgID int64) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('checkin:' || current_schema() || ':' || $1))`, date); err != nil {
-		return err
-	}
-	row, found, err := selectCanonicalCheckinForUpdateTx(ctx, tx, date)
-	if err != nil || !found {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE subjective_checkins SET prompt_message_id = $3 WHERE date = $1 AND source = $2`, row.Date, row.Source, msgID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }
 
 // CheckinAnswerResult is the outcome of a unified first-write-wins answer attempt.

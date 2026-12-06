@@ -22,7 +22,7 @@ import (
 const stressValidationLastVerdictKey = "stress_validation_last_verdict"
 
 func init() {
-	// Monthly recompute of the §4.5 rubric. Fires a Telegram nudge
+	// Monthly recompute of the §4.5 rubric. Fires an inbox nudge
 	// ONLY when the verdict newly transitions to "validated" — that's
 	// the actionable signal (operator may now flip
 	// settings.energy.stress_drain_enabled). Other verdicts (weak /

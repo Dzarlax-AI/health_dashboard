@@ -49,7 +49,6 @@ describe("AdminPage", () => {
       hourly_cache: { rows: 200, metrics: 10, oldest: "2026-01-01", newest: "2026-11-24" },
       daily_scores: { rows: 90, oldest: "2026-08-25", newest: "2026-11-24" },
       score_version: 5,
-      telegram_enabled: true,
       redesign_storage: { healthy: true },
     });
     vi.spyOn(ops, "getCheckinCoverage").mockResolvedValue({

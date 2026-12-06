@@ -615,7 +615,7 @@ type BriefingResponse struct {
 	DailyDecision      *DailyDecision             `json:"daily_decision,omitempty"`
 	IllnessSuspicion   *IllnessSuspicion          `json:"illness_suspicion,omitempty"`
 	ContextAnnotations []ContextAnnotationSummary `json:"context_annotations,omitempty"`
-	// SubjectiveCheckin is the morning self-report (Telegram one-tap).
+	// SubjectiveCheckin is the morning self-report (one-tap).
 	// Populated from subjective_checkins when a row exists for today
 	// in the tenant's REPORT_TZ. nil when no row — dashboard renders
 	// nothing in that case (silence-is-good convention matches the

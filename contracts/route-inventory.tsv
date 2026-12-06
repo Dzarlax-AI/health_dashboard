@@ -8,7 +8,6 @@ path	method	access	kind	openapi	path_clients
 /api/admin/energy-settings	POST	admin	api	yes	react
 /api/admin/gaps	GET	admin	api	yes	react
 /api/admin/quality-audit	GET	admin	api	yes	react
-/api/admin/quality-digest	POST	admin	api	yes	react
 /api/admin/quality-fix	POST	admin	api	yes	react
 /api/admin/readiness-redesign/backfill	POST	admin	api	yes	react
 /api/admin/readiness-redesign/chip-calibrations	GET	admin	api	yes	react
@@ -61,16 +60,12 @@ path	method	access	kind	openapi	path_clients
 /api/settings/energy-backfill	POST	profile	api	yes	react
 /api/settings/energy-backfill/status	GET	profile	api	yes	react
 /api/settings/energy-backfill/summary	GET	profile	api	yes	react
-/api/settings/test-notify	POST	profile	api	yes	react
 /api/sleep/balance	GET	profile	api	yes	react
 /api/sleep/comparison	GET	profile	api	yes	react,ios
 /api/sleep/goal	GET	profile	api	yes	react
 /api/sleep/goal	PUT	profile	api	yes	react
 /api/sleep/nights	GET	profile	api	yes	ios
-/api/telegram/webhook/	POST	telegram-webhook	protocol	-	
 /api/today-insights	GET	profile	api	yes	react,ios
-/api/webhook-status	GET	profile	api	yes	react
-/api/webhook-status/retry	POST	admin	api	yes	react
 /health	GET	ingest-key	protocol	-	ios
 /health	POST	ingest-key	protocol	-	ios
 /health/checkpoint	GET	profile	protocol	-	

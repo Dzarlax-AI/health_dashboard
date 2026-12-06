@@ -10,15 +10,12 @@ describe("SettingsPage", () => {
     window.history.replaceState({}, "", "/");
   });
 
-  it("loads settings, saves preferred sleep source, and gates webhook retry on admin", async () => {
+  it("loads settings and saves preferred sleep source", async () => {
     window.history.replaceState({}, "", "/settings?lang=en");
     vi.spyOn(ops, "getNotificationSettings").mockResolvedValue({
-      enabled: true,
       is_admin: true,
       preferred_sleep_source: "",
       sleep_sources: ["Apple Watch", "Oura"],
-      telegram_token: "bot:token",
-      telegram_chat_id: "12345",
       report_lang: "en",
       timezone: "Europe/Belgrade",
       report_morning_weekday: 8,
@@ -28,12 +25,6 @@ describe("SettingsPage", () => {
       report_daytime_enabled: false,
       report_daytime_start_hour: 9,
       report_daytime_end_hour: 21,
-    });
-    vi.spyOn(ops, "getWebhookStatus").mockResolvedValue({
-      state: "failed",
-      reason: "bad webhook",
-      description: "HTTPS URL required",
-      updated_at: new Date().toISOString(),
     });
     vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
       complete_daily_scores: 40,
@@ -86,10 +77,7 @@ describe("SettingsPage", () => {
       });
     });
 
-    expect(await screen.findByText(/HTTPS URL required/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Retry registration" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/webhook/i)).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Run Energy backfill" }),
     ).toBeEnabled();
@@ -98,15 +86,12 @@ describe("SettingsPage", () => {
     ).toBeEnabled();
   });
 
-  it("loads and saves notification preferences and warns when disabling Telegram with no push devices", async () => {
+  it("loads and saves notification preferences", async () => {
     window.history.replaceState({}, "", "/settings?lang=en");
     vi.spyOn(ops, "getNotificationSettings").mockResolvedValue({
-      enabled: true,
       is_admin: false,
       preferred_sleep_source: "",
       sleep_sources: [],
-      telegram_token: "bot:token",
-      telegram_chat_id: "12345",
       report_lang: "en",
       timezone: "Europe/Belgrade",
       report_morning_weekday: 8,
@@ -116,11 +101,6 @@ describe("SettingsPage", () => {
       report_daytime_enabled: true,
       report_daytime_start_hour: 9,
       report_daytime_end_hour: 21,
-    });
-    vi.spyOn(ops, "getWebhookStatus").mockResolvedValue({
-      state: "ok",
-      reason: "",
-      updated_at: new Date().toISOString(),
     });
     vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
       complete_daily_scores: 0,
@@ -168,12 +148,12 @@ describe("SettingsPage", () => {
       push_checkins: true,
       push_daytime_updates: true,
       push_digests_nudges: true,
-      telegram_notifications_enabled: true,
+      telegram_notifications_enabled: false,
       inbox_enabled: true,
       apns_push_enabled: true,
       apns_push_configured: true,
       apns_transport_mode: "direct",
-      telegram_configured: true,
+      telegram_configured: false,
       active_push_devices_count: 0,
     });
     const putSpy = vi
@@ -196,19 +176,14 @@ describe("SettingsPage", () => {
         apns_push_enabled: true,
         apns_push_configured: true,
         apns_transport_mode: "direct",
-        telegram_configured: true,
+        telegram_configured: false,
         active_push_devices_count: 0,
       });
 
     render(<SettingsPage />);
 
-    const tgToggle = await screen.findByLabelText("Send notifications to Telegram");
-    fireEvent.click(tgToggle);
-    expect(
-      screen.getByText(/No active iOS push devices are registered/),
-    ).toBeInTheDocument();
-
-    const eveningPush = screen.getByLabelText("Evening report");
+    const eveningPush = await screen.findByLabelText("Evening report");
+    expect(screen.queryByLabelText(/Telegram/i)).not.toBeInTheDocument();
     fireEvent.click(eveningPush);
 
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -220,7 +195,6 @@ describe("SettingsPage", () => {
         push_checkins: true,
         push_daytime_updates: true,
         push_digests_nudges: true,
-        telegram_notifications_enabled: false,
       });
     });
     expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();

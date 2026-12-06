@@ -10,7 +10,7 @@ bank[t] = bank[t−1] + restore(t−1 → t) − drain(t−1 → t)
 
 State machine. Each event recomputes the bank for the affected interval and writes a snapshot. No daily reset — yesterday's residual carries through sleep restoration into today's morning capacity.
 
-- **Live current** (dashboard hero, Telegram report): read from the latest same-day stored snapshot, then projected into the shared `health.EnergyBank` response shape.
+- **Live current** (dashboard hero, morning/evening report): read from the latest same-day stored snapshot, then projected into the shared `health.EnergyBank` response shape.
 - **History** (hourly graph in `<details>`): reads `energy_snapshots` directly.
 
 ## Storage

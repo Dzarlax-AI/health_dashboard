@@ -691,55 +691,6 @@ func (s *DB) reserveContextPrompt(reason, detectorVersion, signalDate, promptLoc
 	return row, true, nil
 }
 
-func (s *DB) MarkContextPromptSent(promptID string, msgID int64, promptedAt time.Time) error {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE context_prompt_interactions
-		   SET status = $2, source = $3, prompt_message_id = $4, prompted_at = $5, updated_at = $5
-		 WHERE prompt_id = $1
-		   AND status = $6`,
-		promptID, ContextPromptStatusPrompted, ContextPromptSourceTelegram, msgID, promptedAt, ContextPromptStatusReserved)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("context prompt %s was not reserved", promptID)
-	}
-	return nil
-}
-
-func (s *DB) MarkContextPromptSendFailed(promptID string, failedAt time.Time) error {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	_, err := s.pool.Exec(ctx, `
-		UPDATE context_prompt_interactions
-		   SET status = $2, updated_at = $3
-		 WHERE prompt_id = $1
-		   AND status = $4`,
-		promptID, ContextPromptStatusSendFailed, failedAt, ContextPromptStatusReserved)
-	return err
-}
-
-func (s *DB) SaveContextPromptAnswer(promptID, category, source string, answeredAt time.Time) (string, error) {
-	if err := ValidateContextPromptCategory(category); err != nil {
-		return "", err
-	}
-	ctx, cancel := queryCtx()
-	defer cancel()
-	res, err := s.AnswerContextPromptByPromptID(ctx, promptID, source, category, answeredAt)
-	if errors.Is(err, ErrContextPromptExpired) && res != nil {
-		return res.EffectiveStatus, nil
-	}
-	if errors.Is(err, ErrCheckinPromptNotFound) {
-		return "", pgx.ErrNoRows
-	}
-	if err != nil {
-		return "", err
-	}
-	return res.EffectiveStatus, nil
-}
-
 func contextPromptCanAcceptAnswer(status string) bool {
 	return status == ContextPromptStatusPrompted || status == ContextPromptStatusReserved
 }

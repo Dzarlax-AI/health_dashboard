@@ -163,7 +163,6 @@ if errors:
 expected = {
     "health-machine@file",
     "health-api-key@file",
-    "health-telegram-webhook@file",
     "health-browser-api@file",
     "health-auth@file",
     "health-legacy@file",

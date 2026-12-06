@@ -11,40 +11,6 @@ import (
 	"health-receiver/internal/storage"
 )
 
-// SendWeeklyDigestForce sends regardless of findings — used by the admin
-// "send test digest" button. When stats are empty, an "all clean" message is
-// produced so the user sees the button worked. The scheduled / cadence-aware
-// path lives in weeklyDigestRender (registered with the proactive framework
-// in init() below) — only the forced admin button calls in here directly.
-func SendWeeklyDigestForce(bot *Bot, db *storage.DB, cfg Config, days int) error {
-	if !cfg.HasTelegramCredentials() {
-		return fmt.Errorf("Telegram not configured")
-	}
-	if cfg.TelegramDisabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	enabled, checkErr := checkTelegramNotificationsEnabled(db)
-	if checkErr != nil {
-		return checkErr
-	}
-	if !enabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	stats, err := db.WeeklyQualityReport(days)
-	if err != nil {
-		return err
-	}
-	message := formatWeeklyDigest(stats, cfg.Lang)
-	enabled, checkErr = checkTelegramNotificationsEnabled(db)
-	if checkErr != nil {
-		return checkErr
-	}
-	if !enabled {
-		return ErrTelegramNotificationsDisabled
-	}
-	return bot.Send(message)
-}
-
 func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>%s</b>\n\n", tr(lang, "tg_digest_header"))

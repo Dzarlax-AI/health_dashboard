@@ -68,7 +68,7 @@ and persistence types remain in `internal/health` and `internal/storage`.
 
 ## Registered operations and clients
 
-The [route inventory](../contracts/route-inventory.tsv) records the supported methods, access boundary, OpenAPI coverage and consumers observed at each path. It includes compatibility fragments, inbound sync, probes, the Telegram webhook and MCP operations. The client column reports static references at the path level. An empty column means the scan found no literal call in those clients. Background processing runs inside the server and uses the storage operations directly.
+The [route inventory](../contracts/route-inventory.tsv) records the supported methods, access boundary, OpenAPI coverage and consumers observed at each path. It includes compatibility fragments, inbound sync, probes and MCP operations. The client column reports static references at the path level. An empty column means the scan found no literal call in those clients. Background processing runs inside the server and uses the storage operations directly.
 
 Run `make contract-check IOS_CHECKOUT=../health-sync` to compare both live client trees with the registered backend routes and the generated contract. Backend-only CI reads the reviewed iOS inventory and rescans React and Go templates. After an intentional change, run `python3 scripts/check-client-routes.py --ios ../health-sync --write` and review the diff. Client JSON belongs under `/api/`. Native ingestion uses its own delivery protocol. HTML fragments exist for the remaining Go pages.
 

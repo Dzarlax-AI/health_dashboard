@@ -28,7 +28,7 @@ func init() {
 	// haven't pressed the "Compute historical EnergyBank" button.
 	// Without backfill, their per-user verdict bands fall back to
 	// cold-start defaults (see storage.energyBandsMinPoints), so
-	// Telegram rest/moderate/push_hard recommendations are biased
+	// Rest/moderate/push_hard recommendations are biased
 	// against their actual fitness.
 	Register(ProactiveNotification{
 		Name:      "energy_backfill",

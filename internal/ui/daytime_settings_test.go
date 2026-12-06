@@ -60,7 +60,11 @@ func TestDaytimeSettingsRemainOffUntilExplicitTenantSave(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || !response.DaytimeEnabled || response.DaytimeStartHour != 10 || response.DaytimeEndHour != 20 {
 		t.Fatalf("settings were not preserved: %d %s", w.Code, w.Body.String())
 	}
-	if db.GetSettingExists("telegram_token") {
-		t.Fatal("partial settings save changed Telegram credentials")
+	// Old clients may still post the removed Telegram fields; they are ignored.
+	if w := update(`{"telegram_token":"123:legacy","telegram_chat_id":"42"}`); w.Code != http.StatusOK {
+		t.Fatalf("legacy telegram fields must be accepted and ignored, status %d: %s", w.Code, w.Body.String())
+	}
+	if db.GetSettingExists("telegram_token") || db.GetSettingExists("telegram_chat_id") {
+		t.Fatal("settings save stored removed Telegram credentials")
 	}
 }

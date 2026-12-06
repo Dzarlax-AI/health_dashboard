@@ -166,15 +166,12 @@ export async function queryMetricRange(
   return parseJsonResponse<UnifiedMetricRangeResponse>(response);
 }
 
-// ---- Settings, Import, Webhook, Energy Backfill ---------------------------
+// ---- Settings, Import, Energy Backfill ---------------------------
 
 export interface NotificationSettingsResponse {
-  enabled: boolean;
   is_admin?: boolean;
   preferred_sleep_source: string;
   sleep_sources: string[] | null;
-  telegram_token: string;
-  telegram_chat_id: string;
   report_lang: string;
   timezone: string;
   report_morning_weekday: number;
@@ -195,18 +192,6 @@ export interface SettingsUpdateResponse {
 export interface StatusMessage {
   status: string;
   message: string;
-}
-
-export interface WebhookStatusResponse {
-  state: string;
-  reason: string;
-  description?: string;
-  updated_at: string | null;
-}
-
-export interface WebhookRetryResponse {
-  status: string;
-  reason?: string;
 }
 
 export interface ImportStatus {
@@ -275,43 +260,6 @@ export async function updateNotificationSettings(
     signal,
   });
   return parseJsonResponse<SettingsUpdateResponse>(response);
-}
-
-export async function sendTestNotification(
-  kind: "morning" | "evening" | "connection",
-  signal?: AbortSignal,
-): Promise<StatusMessage> {
-  const params = new URLSearchParams({ kind });
-  const response = await fetch(withQuery("/api/settings/test-notify", params), {
-    method: "POST",
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<StatusMessage>(response);
-}
-
-export async function getWebhookStatus(
-  signal?: AbortSignal,
-): Promise<WebhookStatusResponse> {
-  const response = await fetch("/api/webhook-status", {
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<WebhookStatusResponse>(response);
-}
-
-export async function retryWebhookRegistration(
-  schema?: string,
-  signal?: AbortSignal,
-): Promise<WebhookRetryResponse> {
-  const params = new URLSearchParams();
-  appendSchema(params, schema);
-  const response = await fetch(withQuery("/api/webhook-status/retry", params), {
-    method: "POST",
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<WebhookRetryResponse>(response);
 }
 
 export async function uploadHealthExport(
@@ -396,7 +344,6 @@ export interface CacheStatus {
   daily_scores: CacheTableStatus;
   last_sync?: string;
   score_version: number;
-  telegram_enabled: boolean;
   redesign_storage: {
     healthy: boolean;
     error?: string;
@@ -447,10 +394,6 @@ export interface QualityFixResponse {
   impossible_flagged: number;
   suspect_flagged: number;
   per_metric: Record<string, number>;
-}
-
-export interface QualityDigestResponse {
-  ok: boolean;
 }
 
 export interface CheckinCoverageSummary {
@@ -850,20 +793,6 @@ export async function applyQualityFix(
     signal,
   });
   return parseJsonResponse<QualityFixResponse>(response);
-}
-
-export async function sendQualityDigest(
-  schema?: string,
-  signal?: AbortSignal,
-): Promise<QualityDigestResponse> {
-  const params = new URLSearchParams();
-  appendSchema(params, schema);
-  const response = await fetch(withQuery("/api/admin/quality-digest", params), {
-    method: "POST",
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<QualityDigestResponse>(response);
 }
 
 export async function getCheckinCoverage(

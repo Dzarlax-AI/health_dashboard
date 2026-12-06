@@ -2,11 +2,8 @@ package notify
 
 import (
 	"context"
-	"fmt"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/testdb"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,8 +36,8 @@ func TestDaytimeWindowAndDefaultOff(t *testing.T) {
 			t.Errorf("overnight hour %d got %v", tt.hour, got)
 		}
 	}
-	// A disabled tenant must return before touching a DB, bot or provider.
-	MaybeFireDaytime(context.Background(), nil, nil, Config{}, "", time.Now())
+	// A disabled tenant must return before touching a DB or provider.
+	MaybeFireDaytime(context.Background(), nil, Config{}, "", time.Now())
 }
 
 func TestDaytimeMessageUsesFinalizationTime(t *testing.T) {
@@ -135,27 +132,14 @@ func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
 	if err = db.SaveCompletedNightSleep(ctx, night, nil); err != nil {
 		t.Fatal(err)
 	}
-	var calls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		fmt.Fprint(w, `{"ok":true,"result":{"message_id":21}}`)
-	}))
-	defer srv.Close()
-	oldBase := telegramAPIBase
-	telegramAPIBase = srv.URL
-	defer func() { telegramAPIBase = oldBase }()
-	cfg := Config{Token: "fixture", ChatID: "fixture", Timezone: "UTC", Lang: "en", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
-	bot := NewBot("fixture", "fixture")
+	cfg := Config{Timezone: "UTC", Lang: "en", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
 	briefing := &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "new", Mode: "push_hard", Label: "Push hard"}, SleepQuality: &health.SleepQualityBreakdown{Confidence: health.SleepQualityConfidenceFinal}}
 	load := func() (*health.BriefingResponse, error) { return briefing, nil }
-	maybeFireDaytime(ctx, bot, db, cfg, "", now, load)
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(time.Minute), load)
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(24*time.Hour), load)
-	if calls != 1 {
-		t.Fatalf("calls=%d, expected one", calls)
-	}
-	var status string
-	if err = pool.QueryRow(ctx, `SELECT status FROM notification_deliveries WHERE delivery_key LIKE 'proactive:daytime:%'`).Scan(&status); err != nil || status != "sent" {
-		t.Fatalf("status=%s err=%v", status, err)
+	maybeFireDaytime(ctx, db, cfg, "", now, load)
+	maybeFireDaytime(ctx, db, cfg, "", now.Add(time.Minute), load)
+	maybeFireDaytime(ctx, db, cfg, "", now.Add(24*time.Hour), load)
+	var n int
+	if err = pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'guidance_change'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("guidance_change cards=%d err=%v, expected one", n, err)
 	}
 }

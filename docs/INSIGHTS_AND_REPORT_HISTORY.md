@@ -56,18 +56,16 @@ contract change. The broader wake hash restarts the quiet window once on upgrade
 ## Immutable delivery history
 
 The in-app inbox (and APNs push) is always on: every report, prompt and nudge is
-published to `inbox_items` first, and Telegram is only a mirror for tenants that
-still have it configured. The legacy `in_app_inbox_enabled` setting and
+published to `inbox_items`; Telegram delivery has been removed (historical
+`telegram` source/channel values remain readable). The legacy `in_app_inbox_enabled` setting and
 `IN_APP_INBOX_ENABLED` env var are ignored; `inbox_enabled` in
 `/api/notifications/preferences` is a constant `true`.
 
 `report_history` stores each prepared morning/evening/proactive body, language,
 time zone, template revision, derived context and admitted AI metadata. Previews
 have their own IDs and never take a scheduled delivery key.
-`report_delivery_attempts` records the exact selected body and Telegram receipt
-for each rich/plain attempt. Archive and delivery reservation commit before
-transport. A confirmed rich rejection may fall back to plain; an unreadable,
-incomplete or lost acknowledgment is ambiguous and cannot trigger another send.
+`report_delivery_attempts` holds historical delivery receipts from the former
+Telegram channel; no new attempts are written.
 Only a fenced reservation with proof of zero transport attempts can recover
 automatically after a preparation crash. Unknown legacy reservations stay closed.
 
@@ -116,7 +114,7 @@ No destructive data migration or automatic activation is included.
 
 `make test-db-insights-notifications` explicitly exercises the new DB-backed
 scenarios in CI. It supplements unit, contract, web and tenant-isolation checks.
-Local fake-provider/Telegram tests verify mechanics; they do not establish prose
+Local fake-provider tests verify mechanics; they do not establish prose
 quality on real health data. The approved frozen-corpus review and real report
 acceptance remain release gates before production activation.
 

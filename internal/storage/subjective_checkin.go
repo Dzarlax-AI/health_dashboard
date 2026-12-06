@@ -319,13 +319,6 @@ func (s *DB) ExpireCheckin(date, source string, now time.Time) (string, error) {
 	return CheckinStatusExpired, nil
 }
 
-// ExpireOverdueTelegramCheckins finalizes unanswered prompts across canonical
-// channels (inbox and telegram) even in quiet hours and after a restart on
-// another date. Answered rows are unchanged.
-func (s *DB) ExpireOverdueTelegramCheckins(now time.Time) error {
-	return s.ExpireOverdueCheckins(now)
-}
-
 // ExpireOverdueCheckins finalizes unanswered inbox and telegram check-in
 // prompts whose expires_at has passed.
 func (s *DB) ExpireOverdueCheckins(now time.Time) error {

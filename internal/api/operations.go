@@ -1,8 +1,6 @@
 package api
 
 import (
-	"time"
-
 	"health-receiver/internal/ai"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
@@ -86,24 +84,8 @@ type QualityFixResponse struct {
 	PerMetric         map[string]int `json:"per_metric"`
 }
 
-type QualityDigestResponse struct {
-	OK bool `json:"ok"`
-}
-
 type CoverageUpdateRequest struct {
 	EnabledSince string `json:"enabled_since,omitempty"`
-}
-
-type WebhookStatusResponse struct {
-	State       string     `json:"state"`
-	Reason      string     `json:"reason"`
-	Description *string    `json:"description,omitempty"`
-	UpdatedAt   *time.Time `json:"updated_at"`
-}
-
-type WebhookRetryResponse struct {
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
 }
 
 type AIModelsRequest struct {

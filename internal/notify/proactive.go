@@ -9,7 +9,7 @@ import (
 	"health-receiver/internal/storage"
 )
 
-// ProactiveNotification is one self-contained Telegram "we should tell
+// ProactiveNotification is one self-contained "we should tell
 // the user about this" rule. Two motivating instances ship today
 // (`weekly_digest`, `energy_backfill`); the framework lives apart so
 // the next half-dozen — illness flag, HRV crash early warning, sleep
@@ -27,7 +27,7 @@ import (
 //     debug level for ops, never user-visible).
 //  4. Render(): build the message. Has access to the DB pool and
 //     baseURL for clickable links.
-//  5. Bot.Send + persist the date marker.
+//  5. Publish to the inbox (+ push) and persist the date marker.
 //
 // Errors at any step log + skip, never bubble — a notification rule
 // must not break the morning report path.
@@ -59,7 +59,7 @@ type ProactiveNotification struct {
 	// reasons (no_tz, not_enough_data, already_backfilled, etc.).
 	Eligible func(ctx context.Context, db *storage.DB, cfg Config) (bool, string)
 
-	// Render produces the Telegram message body. Called only after
+	// Render produces the message body. Called only after
 	// Eligible passes. Has access to `cfg.Lang` for i18n via tr()
 	// and `baseURL` for clickable links back to the dashboard.
 	// Return an error to log + skip; an empty string is also
@@ -123,29 +123,18 @@ func Register(p ProactiveNotification) {
 // itself fires separately downstream of this call, so even a
 // catastrophic registry failure leaves the user with their normal
 // morning summary.
-func MaybeFireAll(bot *Bot, db *storage.DB, cfg Config, baseURL string) {
-	if bot != nil && cfg.Enabled() {
-		retryCtx, retryCancel := context.WithTimeout(context.Background(), 15*time.Second)
-		today := time.Now().In(cfg.location()).Format("2006-01-02")
-		if _, err := RetryPendingInboxTelegramReports(
-			retryCtx, bot, db, cfg, today,
-			[]string{storage.InboxKindWeeklyDigest, storage.InboxKindNudge},
-		); err != nil {
-			log.Printf("proactive telegram retry: %v", err)
-		}
-		retryCancel()
-	}
+func MaybeFireAll(db *storage.DB, cfg Config, baseURL string) {
 	registryMu.Lock()
 	rules := make([]ProactiveNotification, len(registry))
 	copy(rules, registry)
 	registryMu.Unlock()
 
 	for _, p := range rules {
-		fireOne(bot, db, cfg, baseURL, p)
+		fireOne(db, cfg, baseURL, p)
 	}
 }
 
-func fireOne(bot *Bot, db *storage.DB, cfg Config, baseURL string, p ProactiveNotification) {
+func fireOne(db *storage.DB, cfg Config, baseURL string, p ProactiveNotification) {
 	loc := cfg.location()
 	now := time.Now().In(loc)
 
@@ -231,8 +220,7 @@ func fireOne(bot *Bot, db *storage.DB, cfg Config, baseURL string, p ProactiveNo
 		inboxKind = storage.InboxKindWeeklyDigest
 		logicalKey = storage.InboxKindWeeklyDigest + ":" + dateStr
 	}
-	telegramAllowed := bot != nil && cfg.Enabled()
-	inboxID, created, err := db.PublishProactiveToInbox(ctx, &history, logicalKey, deliveryKey, nil, now, loc, inboxKind, 24*time.Hour, telegramAllowed)
+	inboxID, created, err := db.PublishProactiveToInbox(ctx, &history, logicalKey, deliveryKey, nil, now, loc, inboxKind, 24*time.Hour)
 	if err != nil {
 		log.Printf("proactive %s: publish inbox error: %v", p.Name, err)
 		return
@@ -241,14 +229,8 @@ func fireOne(bot *Bot, db *storage.DB, cfg Config, baseURL string, p ProactiveNo
 		return
 	}
 	if created {
-		// Persist cadence marker upon Inbox publication so a Telegram send
-		// failure never breaks cadence or causes duplicate Inbox cards.
+		// Persist cadence marker upon Inbox publication.
 		db.SaveSettings(map[string]string{key: dateStr})
-	}
-	if telegramAllowed {
-		if _, sendErr := DeliverArchivedReportToTelegram(db, bot, cfg, &history); sendErr != nil {
-			log.Printf("proactive %s: telegram delivery error (inbox card preserved): %v", p.Name, sendErr)
-		}
 	}
 }
 

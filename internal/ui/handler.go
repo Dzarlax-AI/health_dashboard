@@ -24,7 +24,6 @@ import (
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
 	"health-receiver/internal/metriccontract"
-	"health-receiver/internal/notify"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/tenants"
@@ -55,13 +54,6 @@ type Handler struct {
 	setupReconcileLast   time.Time
 	setupReconciling     bool
 
-	// Webhook integration (optional). When configured, settings POST
-	// paths that change Telegram config trigger an async registrar
-	// call to setWebhook/deleteWebhook and persist a status badge.
-	// Nil registrar disables the side effect entirely — the settings
-	// save still succeeds, just no Telegram-side update.
-	webhookRegistrar  notify.WebhookRegistrar
-	webhookBaseURL    string
 	onCheckinAnswered func(db *storage.DB, schema string)
 	apnsTransport     *apnspush.TransportConfig
 }
@@ -79,17 +71,6 @@ func (h *Handler) ConfigureCloudflareAccess(verifier interface {
 }, origin string) {
 	h.accessVerifier = verifier
 	h.accessOrigin = origin
-}
-
-// ConfigureWebhook plugs the Telegram webhook registrar into the
-// settings write path. Called once at server boot from main.go with
-// the production registrar + base URL. Idempotent — overwrites any
-// previous registration. Leaving this uncalled keeps the side effect
-// disabled (legacy behaviour: settings save without Telegram-side
-// re-registration).
-func (h *Handler) ConfigureWebhook(registrar notify.WebhookRegistrar, baseURL string) {
-	h.webhookRegistrar = registrar
-	h.webhookBaseURL = baseURL
 }
 
 // OnTenantCreated registers a callback invoked after a new user schema is provisioned.
@@ -198,15 +179,12 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/energy-history", h.guard(h.energyHistory))
 	mux.HandleFunc("GET /api/session", h.guard(h.clientSession))
 	mux.HandleFunc("/api/settings", h.guard(h.userSettings))
-	mux.HandleFunc("/api/settings/test-notify", h.guard(h.adminTestNotify))
 	mux.HandleFunc("/api/import/upload", h.guard(h.adminImportUpload))
 	mux.HandleFunc("/api/import/status", h.guard(h.adminImportStatus))
 
 	// JSON API — admin only
 	mux.HandleFunc("/api/admin/status", h.adminGuard(h.adminStatus))
 	mux.HandleFunc("/api/admin/backfill", h.adminGuard(h.adminBackfill))
-	mux.HandleFunc("/api/webhook-status", h.guard(h.webhookStatus))
-	mux.HandleFunc("/api/webhook-status/retry", h.adminGuard(h.webhookStatusRetry))
 	mux.HandleFunc("/api/admin/readiness-redesign/backfill", h.adminGuard(h.adminReadinessRedesignBackfill))
 	mux.HandleFunc("/api/admin/readiness-redesign/config", h.adminGuard(h.adminReadinessRedesignConfig))
 	mux.HandleFunc("/api/admin/readiness-redesign/operational-contract", h.adminGuard(h.adminReadinessRedesignOperationalContract))
@@ -215,7 +193,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/gaps", h.adminGuard(h.adminGaps))
 	mux.HandleFunc("/api/admin/quality-audit", h.adminGuard(h.adminQualityAudit))
 	mux.HandleFunc("/api/admin/quality-fix", h.adminGuard(h.adminQualityFix))
-	mux.HandleFunc("/api/admin/quality-digest", h.adminGuard(h.adminQualityDigest))
 	mux.HandleFunc("/api/admin/checkin-coverage", h.adminGuard(h.adminCheckinCoverage))
 	mux.HandleFunc("/api/admin/settings", h.adminGuard(h.adminAISettings))
 	mux.HandleFunc("/api/admin/today-insights/config", h.adminGuard(h.adminTodayInsightsConfig))
@@ -1797,7 +1774,6 @@ func (h *Handler) adminStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	status.TelegramEnabled = h.mgr.TestNotifyFor(scope.Schema) != nil
 	legacy, current, unversioned, unsupported := metriccontract.Counts()
 	w.Header().Set("X-Health-Metrics-Legacy-Requests", strconv.FormatUint(legacy, 10))
 	w.Header().Set("X-Health-Metrics-Current-Requests", strconv.FormatUint(current, 10))
@@ -2503,9 +2479,9 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		allowed := map[string]bool{
 			storage.PreferredSleepSourceSetting: true,
-			"telegram_token":                    true, "telegram_chat_id": true, "report_lang": true,
-			"timezone":               true,
-			"report_morning_weekday": true, "report_morning_weekend": true,
+			"report_lang":                       true,
+			"timezone":                          true,
+			"report_morning_weekday":            true, "report_morning_weekend": true,
 			"report_evening_weekday": true, "report_evening_weekend": true,
 			"report_daytime_enabled": true, "report_daytime_start_hour": true, "report_daytime_end_hour": true,
 		}
@@ -2519,40 +2495,6 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		// Distinguish "client explicitly posted telegram_token" from
-		// "client omitted the field on a partial POST". Without this
-		// signal, partial saves that touch only timezone (or any
-		// other non-token field) would trip the first-clear-delete
-		// branch on env-backed tenants and silently unregister the
-		// env bot's webhook. UI today sends every field, but the API
-		// is partial-friendly and external clients exist.
-		_, tokenPosted := clean["telegram_token"]
-
-		// Snapshot RAW + EXISTENCE of the per-tenant Telegram fields
-		// before the write. Three pieces of state matter for the
-		// webhook diff:
-		//   1. oldRawToken: stored value (or "" if absent or empty)
-		//   2. oldTokenRowExists: row present in settings table at
-		//      all — distinguishes "operator never touched" (row
-		//      absent, env fallback active) from "operator previously
-		//      cleared" (row='').
-		//   3. notifyDefaults.Token: env/default fallback that
-		//      GetNotifyConfig would have used — i.e. the bot that
-		//      the system has been effectively addressing.
-		//
-		// The first-clear transition (operator clears the field on a
-		// tenant that was env-fallback'd) collapses oldRawToken ==
-		// newRawToken == "" with GetSetting, so the plain raw diff
-		// misses it. shouldFirstClearDelete catches that — its policy
-		// is unit-tested in webhook_dispatch_test.go.
-		notifyDefaults := h.mgr.NotifyDefaultsFor(schema)
-		oldRawToken := db.GetSetting("telegram_token", "")
-		oldRawChat := db.GetSetting("telegram_chat_id", "")
-		oldTokenRowExists := db.GetSettingExists("telegram_token")
-		oldEffectiveToken := oldRawToken
-		if oldEffectiveToken == "" {
-			oldEffectiveToken = notifyDefaults.Token
-		}
 		oldToday := db.Today()
 
 		if err := db.SaveUserSettings(r.Context(), clean); err != nil {
@@ -2564,23 +2506,6 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		newRawToken := db.GetSetting("telegram_token", "")
-		newRawChat := db.GetSetting("telegram_chat_id", "")
-
-		// First-clear special case (see shouldFirstClearDelete doc).
-		// All four conditions matter — partial POST, prior row state,
-		// post-save raw, and env fallback presence.
-		oldForDiff := oldRawToken
-		if shouldFirstClearDelete(tokenPosted, oldTokenRowExists, newRawToken, oldEffectiveToken) {
-			oldForDiff = oldEffectiveToken
-		}
-
-		// Best-effort webhook re-registration. Settings save has
-		// already succeeded — Telegram-side outcome lives in a
-		// separate badge. See dispatchWebhookDiffRaw for the contract.
-		h.dispatchWebhookDiffRaw(r.Context(), schema,
-			storage.NotifyConfig{Token: oldForDiff, ChatID: oldRawChat},
-			storage.NotifyConfig{Token: newRawToken, ChatID: newRawChat})
 		if _, langChanged := clean["report_lang"]; langChanged {
 			if refresh := h.mgr.BackfillDatesFor(schema); refresh != nil {
 				refresh([]string{db.Today()})
@@ -2608,11 +2533,10 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := clientapi.NotificationSettingsResponse{
 		PreferredSleepSource: preferred, SleepSources: sources,
-		TelegramToken: cfg.Token, TelegramChatID: cfg.ChatID, ReportLang: cfg.Lang, Timezone: cfg.Timezone,
+		ReportLang: cfg.Lang, Timezone: cfg.Timezone,
 		MorningWeekday: cfg.MorningWeekdayHour, MorningWeekend: cfg.MorningWeekendHour,
 		EveningWeekday: cfg.EveningWeekdayHour, EveningWeekend: cfg.EveningWeekendHour,
 		DaytimeEnabled: cfg.DaytimeEnabled, DaytimeStartHour: cfg.DaytimeStartHour, DaytimeEndHour: cfg.DaytimeEndHour,
-		Enabled: cfg.Enabled(),
 	}
 	// Identity: who the caller is logged in as. Lets native clients show
 	// "Logged in as X · Tenant Y" without a separate /api/me round-trip,
@@ -3154,46 +3078,6 @@ func (h *Handler) adminAIModels(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, clientapi.AIModelsResponse{Models: models})
 }
 
-func (h *Handler) adminTestNotify(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	schema := h.tenantSchema(r)
-	if target := strings.TrimSpace(r.URL.Query().Get("schema")); target != "" && target != schema {
-		if !ctxdb.IsAdminFromContext(r.Context()) {
-			http.Error(w, "admin required for schema override", http.StatusForbidden)
-			return
-		}
-		scope, scopeErr := h.resolveAdminTenantScope(r)
-		if scopeErr != nil {
-			writeStatusError(w, scopeErr)
-			return
-		}
-		schema = scope.Schema
-	}
-	testNotify := h.mgr.TestNotifyFor(schema)
-	if testNotify == nil {
-		jsonResponse(w, clientapi.StatusMessage{Status: "error", Message: "Telegram not configured"})
-		return
-	}
-	kind := r.URL.Query().Get("kind")
-	if kind != "morning" && kind != "evening" && kind != "connection" {
-		kind = "morning"
-	}
-	if err := testNotify(kind); err != nil {
-		if errors.Is(err, notify.ErrTelegramNotificationsDisabled) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(clientapi.StatusMessage{Status: "error", Message: err.Error()})
-			return
-		}
-		jsonResponse(w, clientapi.StatusMessage{Status: "error", Message: err.Error()})
-		return
-	}
-	jsonResponse(w, clientapi.StatusMessage{Status: "ok", Message: "message sent"})
-}
-
 func (h *Handler) adminGaps(w http.ResponseWriter, r *http.Request) {
 	scope, scopeErr := h.resolveAdminTenantScope(r)
 	if scopeErr != nil {
@@ -3282,47 +3166,6 @@ func (h *Handler) adminQualityFix(w http.ResponseWriter, r *http.Request) {
 		SuspectFlagged:    suspectTotal,
 		PerMetric:         suspectPerMetric,
 	})
-}
-
-// adminQualityDigest sends the weekly digest immediately as a test. POST only.
-// Useful to verify Telegram formatting without waiting for Monday.
-func (h *Handler) adminQualityDigest(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "POST required", http.StatusMethodNotAllowed)
-		return
-	}
-	scope, scopeErr := h.resolveAdminTenantScope(r)
-	if scopeErr != nil {
-		writeStatusError(w, scopeErr)
-		return
-	}
-	db := scope.DB
-	cfg := db.GetNotifyConfig(storage.NotifyConfig{})
-	if !cfg.HasTelegramCredentials() {
-		http.Error(w, "Telegram not configured", http.StatusBadRequest)
-		return
-	}
-	if cfg.TelegramDisabled {
-		http.Error(w, notify.ErrTelegramNotificationsDisabled.Error(), http.StatusConflict)
-		return
-	}
-	bot := notify.NewBot(cfg.Token, cfg.ChatID)
-	ncfg := notify.Config{
-		Token:            cfg.Token,
-		ChatID:           cfg.ChatID,
-		Lang:             cfg.Lang,
-		Timezone:         cfg.Timezone,
-		TelegramDisabled: cfg.TelegramDisabled,
-	}
-	if err := notify.SendWeeklyDigestForce(bot, db, ncfg, 7); err != nil {
-		if errors.Is(err, notify.ErrTelegramNotificationsDisabled) {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	jsonResponse(w, clientapi.QualityDigestResponse{OK: true})
 }
 
 func (h *Handler) adminCheckinCoverage(w http.ResponseWriter, r *http.Request) {

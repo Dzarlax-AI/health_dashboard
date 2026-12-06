@@ -151,42 +151,6 @@ func TestManagerRestrictedPoolIdentityAndConcurrentSinglePool(t *testing.T) {
 	}
 }
 
-func TestTelegramRoutingRechecksActiveRegistryMetadata(t *testing.T) {
-	fixture := newManagerFixture(t)
-	ctx := context.Background()
-	mgr, err := NewIsolated(fixture.reg, fixture.baseDSN, fixture.deriver)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mgr.Close)
-	db, err := mgr.GetOrCreate(ctx, fixture.user.SchemaName)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const chatID = "manager-active-routing-fixture"
-	if err := db.SaveSettings(map[string]string{"telegram_chat_id": chatID}); err != nil {
-		t.Fatal(err)
-	}
-	if got, schema, ok := mgr.DBForTelegramChatID(ctx, storage.NotifyConfig{}, chatID); !ok || got != db || schema != fixture.user.SchemaName {
-		t.Fatalf("active route db=%p schema=%q ok=%v", got, schema, ok)
-	}
-	if _, err := fixture.admin.Exec(ctx, `UPDATE health_registry.users SET provisioning_state='failed' WHERE username=$1`, fixture.user.Username); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = fixture.admin.Exec(context.Background(), `UPDATE health_registry.users SET provisioning_state='active' WHERE username=$1`, fixture.user.Username)
-	})
-	if got, schema, ok := mgr.DBForTelegramChatID(ctx, storage.NotifyConfig{}, chatID); ok || got != nil || schema != "" {
-		t.Fatal("inactive registry tenant retained Telegram authorization through cache")
-	}
-	if _, err := fixture.admin.Exec(ctx, `UPDATE health_registry.users SET provisioning_state='active' WHERE username=$1`, fixture.user.Username); err != nil {
-		t.Fatal(err)
-	}
-	if got, schema, ok := mgr.DBForTelegramChatID(ctx, storage.NotifyConfig{}, chatID); !ok || got != db || schema != fixture.user.SchemaName {
-		t.Fatalf("reactivated route db=%p schema=%q ok=%v", got, schema, ok)
-	}
-}
-
 type managerFixture struct {
 	admin           *pgxpool.Pool
 	reg             *registry.Registry

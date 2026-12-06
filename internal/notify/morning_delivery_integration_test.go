@@ -4,10 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -119,56 +116,25 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		t.Fatalf("fallback comparison: %+v, blocks=%d, err=%v", fallback.Comparison, len(blocks), err)
 	}
 	plain := formatMorning(briefing, nil, "en", time.UTC, freshness{}, false, fallback)
-	rich := formatMorningRich(briefing, nil, "en", time.UTC, freshness{}, false, "", fallback)
-	for _, body := range []string{plain, rich} {
-		if !strings.Contains(body, "-42 min") || !strings.Contains(body, "Preliminary record") {
-			t.Fatal("preparing without AI did not preserve the comparison")
-		}
+	if !strings.Contains(plain, "-42 min") || !strings.Contains(plain, "Preliminary record") {
+		t.Fatal("preparing without AI did not preserve the comparison")
 	}
 	provider := &controlledMorningProvider{id: fmt.Sprintf("notify-morning-test-%d", morningDeliveryTestSequence.Add(1)), entered: make(chan struct{}), release: make(chan struct{})}
 	ai.RegisterProvider(provider)
 	aiCfg := storage.AIConfig{Provider: provider.id, Providers: map[string]storage.AIProviderSettings{provider.id: {APIKey: "synthetic-only"}}}
-	cfg := Config{Timezone: "UTC", Lang: "en", AIConfig: aiCfg, TelegramRichMessages: true}
-	var mu sync.Mutex
-	var messages []string
-	fakeTelegram := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Text string `json:"text"`
-			Rich *struct {
-				HTML string `json:"html"`
-			} `json:"rich_message"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		mu.Lock()
-		content := body.Text
-		if body.Rich != nil {
-			content = body.Rich.HTML
-		}
-		messages = append(messages, content)
-		id := len(messages)
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, id)
-	}))
-	defer fakeTelegram.Close()
-	oldBase := telegramAPIBase
-	telegramAPIBase = fakeTelegram.URL
-	defer func() { telegramAPIBase = oldBase }()
-	bot := NewBot("synthetic-token", "synthetic-chat")
+	cfg := Config{Timezone: "UTC", Lang: "en", AIConfig: aiCfg}
 	assertPending := func() {
 		t.Helper()
-		attempted, reason, err := SendMorningSmartOpts(bot, db, cfg, MorningSendOpts{Force: true, RequireAI: true})
-		if err != nil || attempted || reason != "ai_pending" {
-			t.Fatalf("cold/stale send: attempted=%v reason=%s err=%v", attempted, reason, err)
+		history, _, created, reason, err := PublishMorningSmartOpts(db, cfg, MorningSendOpts{Force: true, RequireAI: true})
+		if err != nil || history != nil || created || reason != "ai_pending" {
+			t.Fatalf("cold/stale publish: created=%v reason=%s err=%v", created, reason, err)
 		}
 		var count int
-		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM notification_deliveries WHERE delivery_key=$1`, "report:morning:"+today).Scan(&count); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM inbox_items WHERE kind='morning_report'`).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if count != 0 {
-			t.Fatal("pending AI reserved report delivery")
+			t.Fatal("pending AI published a morning card")
 		}
 	}
 	assertPending()
@@ -200,13 +166,13 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	waitDone()
 	assertPending() // The completed bundle described the previous input.
 	db.EnsureTodayAIInsightContext(ctx, aiCfg, "en")
-	attempted, _, err := SendMorningSmartOpts(bot, db, cfg, MorningSendOpts{Force: true, RequireAI: true})
-	if err != nil || !attempted {
-		t.Fatalf("current AI send: attempted=%v err=%v", attempted, err)
+	_, _, created, _, err := PublishMorningSmartOpts(db, cfg, MorningSendOpts{Force: true, RequireAI: true})
+	if err != nil || !created {
+		t.Fatalf("current AI publish: created=%v err=%v", created, err)
 	}
-	attempted, reason, err := SendMorningSmartOpts(bot, db, cfg, MorningSendOpts{Force: true, RequireAI: true})
-	if err != nil || attempted || reason != "delivery_already_reserved" {
-		t.Fatalf("duplicate send: attempted=%v reason=%s err=%v", attempted, reason, err)
+	_, _, created, _, err = PublishMorningSmartOpts(db, cfg, MorningSendOpts{Force: true, RequireAI: true})
+	if err != nil || created {
+		t.Fatalf("duplicate publish: created=%v err=%v", created, err)
 	}
 	items, err := db.ListReportHistory(ctx, storage.ReportHistoryQuery{Kind: "morning", From: today, To: today, Limit: 10})
 	if err != nil || len(items) != 1 {
@@ -226,7 +192,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	current := db.GetSleepDurationComparison(ctx, today)
 	if fact == nil || current == nil || fact.FactVersion != current.FactVersion || fact.DeltaMinutes == nil || *fact.DeltaMinutes != -51 ||
 		*fact.EligibleNights != 7 || fact.Finalization != health.NightFinalProvisional ||
-		!strings.Contains(detail.PlainBody, "-51 min") || !strings.Contains(detail.RichBody, "-51 min") {
+		!strings.Contains(detail.PlainBody, "-51 min") {
 		t.Fatalf("prepared variants disagreed with shared comparison: %+v", fact)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date=$1", priorDate); err != nil {
@@ -238,12 +204,8 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	}
 	unchanged, err := db.GetReportHistory(ctx, items[0].ID)
 	if err != nil || string(unchanged.Context) != string(detail.Context) ||
-		unchanged.PlainBody != detail.PlainBody || unchanged.RichBody != detail.RichBody {
+		unchanged.PlainBody != detail.PlainBody {
 		t.Fatalf("late correction rewrote prior archive: %v", err)
-	}
-	if len(unchanged.Attempts) != 1 || unchanged.Attempts[0].Status != "sent" ||
-		unchanged.Attempts[0].Format != "rich" || unchanged.Attempts[0].Body != detail.RichBody {
-		t.Fatal("archived delivery attempt does not match the prepared morning report")
 	}
 	revision, err := evaluateSleepAnalysisUpdate(ctx, db, cfg, now, func() (*health.BriefingResponse, error) {
 		return db.GetHealthBriefing("en")
@@ -256,11 +218,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	if err != nil || row == nil || row.Status != storage.CheckinStatusPrompted {
 		t.Fatalf("report depended on answering check-in: %#v %v", row, err)
 	}
-	mu.Lock()
-	count := len(messages)
-	deliveredArchivedBody := count == 1 && messages[0] == detail.RichBody
-	mu.Unlock()
-	if !deliveredArchivedBody || provider.calls.Load() != 2 {
-		t.Fatalf("messages=%d provider_calls=%d; want one report, two input generations", count, provider.calls.Load())
+	if provider.calls.Load() != 2 {
+		t.Fatalf("provider_calls=%d; want two input generations", provider.calls.Load())
 	}
 }

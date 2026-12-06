@@ -3,9 +3,6 @@ package notify
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -67,16 +64,15 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 	if err = db.CompleteNotificationDelivery(ctx, key, token, "sent", ""); err != nil {
 		t.Fatal(err)
 	}
-	var calls int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		fmt.Fprint(w, `{"ok":true,"result":{"message_id":77}}`)
-	}))
-	defer server.Close()
-	oldBase := telegramAPIBase
-	telegramAPIBase = server.URL
-	defer func() { telegramAPIBase = oldBase }()
-	cfg := Config{Token: "fixture", ChatID: "fixture", Lang: "en", Timezone: "UTC", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
+	inboxCount := func() int {
+		t.Helper()
+		var n int
+		if e := pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'sleep_update'`).Scan(&n); e != nil {
+			t.Fatal(e)
+		}
+		return n
+	}
+	cfg := Config{Lang: "en", Timezone: "UTC", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
 	b := &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "same", Mode: "moderate"}, Sleep: &health.SleepAnalysis{LatestDate: date, Nights: 7, TotalAvg: 7}}
 	setNight := func(h float64, hash string, final bool) {
 		t.Helper()
@@ -93,23 +89,22 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 		}
 	}
 	load := func() (*health.BriefingResponse, error) { return b, nil }
-	bot := NewBot("fixture", "fixture")
 	setNight(7.5, "late-data", false)
 	aligned := b.Sleep.LatestTotal
 	stale := 6.25
 	b.Sleep.LatestTotal = &stale
-	maybeFireDaytime(ctx, bot, db, cfg, "", now, load)
-	if calls != 0 {
+	maybeFireDaytime(ctx, db, cfg, "", now, load)
+	if inboxCount() != 0 {
 		t.Fatal("an analysis update escaped while the aggregate cache lagged the canonical night")
 	}
 	b.Sleep.LatestTotal = aligned
 	if candidate, e := evaluateSleepAnalysisUpdate(ctx, db, cfg, now, load); e != nil || candidate == nil {
 		t.Fatalf("candidate missing: %v %+v", e, candidate)
 	}
-	maybeFireDaytime(ctx, bot, db, cfg, "", now, load)
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(time.Minute), load)
-	if calls != 1 {
-		t.Fatalf("provisional analysis with unchanged day decision should send once: %d", calls)
+	maybeFireDaytime(ctx, db, cfg, "", now, load)
+	maybeFireDaytime(ctx, db, cfg, "", now.Add(time.Minute), load)
+	if n := inboxCount(); n != 1 {
+		t.Fatalf("provisional analysis with unchanged day decision should publish once: %d", n)
 	}
 	delivered, err := db.LastDeliveredProactiveAnalysis(ctx, date, daytimeSleepAnalysisRule)
 	if err != nil || delivered == nil {
@@ -128,8 +123,8 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 		t.Fatalf("revision does not link to original: %s", delivered.Context)
 	}
 	setNight(7.5, "identical-new-sync", true)
-	maybeFireDaytime(ctx, bot, db, cfg, "", now.Add(61*time.Minute), load)
-	if calls != 1 {
+	maybeFireDaytime(ctx, db, cfg, "", now.Add(61*time.Minute), load)
+	if inboxCount() != 1 {
 		t.Fatal("finality or sync hash alone sent a correction")
 	}
 }

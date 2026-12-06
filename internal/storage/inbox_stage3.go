@@ -31,7 +31,7 @@ func ContextPromptInboxLogicalKey(promptID string) string {
 }
 
 // HasSettledEveningReport reports whether today's evening report has already been
-// settled via Telegram (sent/ambiguous) or published to Inbox.
+// settled historically (sent/ambiguous delivery row) or published to Inbox.
 func (s *DB) HasSettledEveningReport(localDate string) bool {
 	ctx, cancel := queryCtx()
 	defer cancel()
@@ -74,133 +74,10 @@ func (s *DB) GetPublishedEveningInboxReport(ctx context.Context, localDate strin
 	return &h, inboxID, nil
 }
 
-// markInboxTelegramDisabledTx fences an old retryable legacy delivery when an
-// Inbox publication elects to skip Telegram. A completed or potentially sent
-// delivery keeps its original outcome.
-func markInboxTelegramDisabledTx(ctx context.Context, tx pgx.Tx, key string) error {
-	token := uuid.New()
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO notification_deliveries
-			(delivery_key, status, lease_token, reserved_at, completed_at, error_code)
-		VALUES ($1, 'failed', $2, clock_timestamp(), clock_timestamp(), 'telegram_disabled')
-		ON CONFLICT DO NOTHING`, key, token)
-	if err != nil || tag.RowsAffected() != 0 {
-		return err
-	}
-	// Acquire the delivery row before taking the snapshot used to check for
-	// attempts. ReserveReportAttempt takes the same lock before recording one.
-	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM notification_deliveries WHERE delivery_key=$1 FOR UPDATE`, key).Scan(&status); err != nil {
-		return err
-	}
-	if status != "failed" && status != "reserved" {
-		return nil
-	}
-	_, err = tx.Exec(ctx, `
-		UPDATE notification_deliveries d
-		   SET status = 'failed', lease_token = $2, completed_at = clock_timestamp(),
-		       error_code = 'telegram_disabled'
-		 WHERE d.delivery_key = $1
-		   AND (d.status = 'failed' OR NOT EXISTS (
-			SELECT 1 FROM report_delivery_attempts a
-			JOIN report_history h ON h.id = a.report_id
-			WHERE h.delivery_key = d.delivery_key
-			  AND (a.lease_token = d.lease_token OR (a.lease_token IS NULL AND a.reserved_at >= d.reserved_at))
-		   ))`, key, token)
-	return err
-}
-
-// ListRetryableInboxTelegramReports returns today's already-published Inbox
-// reports whose Telegram delivery has not yet been reserved (e.g. crash between
-// Inbox commit and first reservation), previously failed with a retryable error,
-// or stalled in `reserved` for >=30s with zero transport attempts. It bypasses
-// publication cadence, snapshot, and proactive episode/budget gates while
-// strictly excluding sent, ambiguous, and telegram_disabled deliveries.
-func (s *DB) ListRetryableInboxTelegramReports(ctx context.Context, localDate string, kinds []string, maxProviderRejections, limit int) ([]ReportHistory, error) {
-	if s == nil || localDate == "" {
-		return nil, nil
-	}
-	if len(kinds) == 0 {
-		kinds = []string{
-			InboxKindEveningReport,
-			InboxKindSleepUpdate,
-			InboxKindGuidanceChange,
-			InboxKindWeeklyDigest,
-			InboxKindNudge,
-		}
-	}
-	if maxProviderRejections <= 0 {
-		maxProviderRejections = MaxReportProviderRejectionCycles
-	}
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT h.id, h.delivery_key, h.revision, h.kind, h.local_date, h.timezone, h.language,
-		       h.prepared_at, h.scheduled_at, h.is_preview, h.plain_body, h.rich_body,
-		       h.decision_id, h.context, h.ai_metadata, h.fallback_reason, h.format_revision
-		  FROM inbox_items i
-		  JOIN report_history h ON h.id = i.report_id
-		  LEFT JOIN notification_deliveries d ON d.delivery_key = h.delivery_key
-		 WHERE i.local_date = $1
-		   AND i.kind = ANY($2)
-		   AND i.report_id IS NOT NULL
-		   AND h.is_preview = FALSE
-		   AND h.delivery_key IS NOT NULL
-		   AND (
-		       d.delivery_key IS NULL
-		       OR (
-		           d.status = 'failed'
-		           AND COALESCE(d.error_code, '') <> 'telegram_disabled'
-		           AND (
-		               COALESCE(d.error_code, '') <> 'provider_rejected'
-		               OR (
-		                   SELECT COUNT(DISTINCT COALESCE(a.lease_token, a.id))
-		                     FROM report_delivery_attempts a
-		                     JOIN report_history rh ON rh.id = a.report_id
-		                    WHERE rh.delivery_key = h.delivery_key
-		                      AND a.status = 'failed'
-		                      AND a.error_code = 'provider_rejected'
-		               ) < $3
-		           )
-		       )
-		       OR (
-		           d.status = 'reserved'
-		           AND d.reserved_at <= clock_timestamp() - INTERVAL '30 seconds'
-		           AND NOT EXISTS (
-		               SELECT 1
-		                 FROM report_delivery_attempts a
-		                 JOIN report_history rh ON rh.id = a.report_id
-		                WHERE rh.delivery_key = h.delivery_key
-		                  AND (a.lease_token = d.lease_token OR (a.lease_token IS NULL AND a.reserved_at >= d.reserved_at))
-		           )
-		       )
-		   )
-		 ORDER BY i.created_at ASC, i.id ASC
-		 LIMIT $4`, localDate, kinds, maxProviderRejections, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ReportHistory
-	for rows.Next() {
-		var h ReportHistory
-		if err := scanReportHistoryRow(rows, &h); err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
-}
-
 // PublishEveningReportToInbox atomically archives a durable evening report in
 // report_history, inserts its inbox_items card, enqueues APNs push deliveries
-// on first creation only, and atomically records whether Telegram delivery is
-// eligible for this publication. When telegramDeliveryAllowed is false (e.g.
-// Telegram bot is unconfigured) or telegram_notifications_enabled is false, a
-// terminal failed/telegram_disabled marker is committed in the same transaction
-// so later enabling/configuring Telegram cannot retroactively send old cards.
-func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory, telegramDeliveryAllowed bool) (uuid.UUID, bool, error) {
+// on first creation only.
+func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory) (uuid.UUID, bool, error) {
 	if h == nil || h.IsPreview || h.Kind != "evening" || h.LocalDate == "" || h.DeliveryKey == nil || *h.DeliveryKey == "" {
 		return uuid.Nil, false, errors.New("invalid evening inbox report")
 	}
@@ -231,8 +108,8 @@ func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory, 
 		return uuid.Nil, false, err
 	}
 
-	// Anti-retroactivity guard: if Telegram already settled today's evening
-	// report before Inbox/APNs was enabled, do not create a duplicate card or push.
+	// Anti-retroactivity guard: if a historical delivery already settled today's
+	// evening report, do not create a duplicate card or push.
 	var alreadySettled bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE delivery_key = $1 AND status IN ('sent','ambiguous'))`, *h.DeliveryKey).Scan(&alreadySettled); err != nil {
 		return uuid.Nil, false, err
@@ -274,15 +151,6 @@ func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory, 
 			return uuid.Nil, false, err
 		}
 	}
-	telegramEnabled, err := telegramNotificationsEnabledTx(ctx, tx)
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	if !telegramDeliveryAllowed || !telegramEnabled {
-		if err = markInboxTelegramDisabledTx(ctx, tx, *h.DeliveryKey); err != nil {
-			return uuid.Nil, false, err
-		}
-	}
 	if err = tx.Commit(ctx); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -291,9 +159,9 @@ func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory, 
 
 // PublishProactiveToInbox decouples proactive publication (report_history,
 // proactive_events, inbox_items, APNs push queue, and the unified daily budget /
-// 1h cooldown) from Telegram's notification_deliveries table.
+// 1h cooldown) from the legacy notification_deliveries table.
 // Each publication is counted ONCE toward the proactive daily budget (<=2/day,
-// 1h cooldown) across both Inbox publications and legacy Telegram-only deliveries.
+// 1h cooldown) across both Inbox publications and historical deliveries.
 func (s *DB) PublishProactiveToInbox(
 	ctx context.Context,
 	h *ReportHistory,
@@ -303,7 +171,6 @@ func (s *DB) PublishProactiveToInbox(
 	loc *time.Location,
 	inboxKind string,
 	pushTTL time.Duration,
-	telegramDeliveryAllowed bool,
 ) (uuid.UUID, bool, error) {
 	if h == nil || h.Kind != "proactive" || deliveryKey == "" || loc == nil || h.IsPreview || !IsReportInboxKind(inboxKind) {
 		return uuid.Nil, false, errors.New("invalid proactive inbox publication")
@@ -359,8 +226,8 @@ func (s *DB) PublishProactiveToInbox(
 	}
 
 	// Idempotent deduplication by logical_key: return existing archived report
-	// with created=false so Telegram may still retry if eligible without
-	// duplicating the Inbox card or re-enqueueing APNs.
+	// with created=false without duplicating the
+	// Inbox card or re-enqueueing APNs.
 	var existingInboxID, existingReportID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id, report_id FROM inbox_items WHERE logical_key = $1 FOR UPDATE`, logicalKey).Scan(&existingInboxID, &existingReportID)
 	if err == nil {
@@ -374,7 +241,7 @@ func (s *DB) PublishProactiveToInbox(
 	}
 
 	// Anti-retroactivity guard: if this exact proactive delivery_key was already
-	// settled in Telegram before Inbox was enabled, do not re-publish.
+	// settled historically, do not re-publish.
 	var alreadySettled bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE delivery_key = $1 AND status IN ('sent','ambiguous'))`, deliveryKey).Scan(&alreadySettled); err != nil {
 		return uuid.Nil, false, err
@@ -385,7 +252,7 @@ func (s *DB) PublishProactiveToInbox(
 
 	// Unified proactive daily budget (<=2/day) and 1h cooldown, counting each
 	// logical proactive publication ONCE across inbox_items and legacy
-	// Telegram-only notification_deliveries (deduplicated by delivery_key).
+	// historical notification_deliveries (deduplicated by delivery_key).
 	local := now.In(loc)
 	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	end := start.AddDate(0, 0, 1)
@@ -496,15 +363,6 @@ func (s *DB) PublishProactiveToInbox(
 			return uuid.Nil, false, err
 		}
 	}
-	telegramEnabled, err := telegramNotificationsEnabledTx(ctx, tx)
-	if err != nil {
-		return uuid.Nil, false, err
-	}
-	if !telegramDeliveryAllowed || !telegramEnabled {
-		if err = markInboxTelegramDisabledTx(ctx, tx, deliveryKey); err != nil {
-			return uuid.Nil, false, err
-		}
-	}
 	if err = tx.Commit(ctx); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -584,10 +442,10 @@ func (s *DB) EnsureCanonicalWakeFeedbackPrompt(
 	confidence string,
 	promptedAt time.Time,
 ) (uuid.UUID, DerivedMetricFeedback, bool, error) {
-	return s.ensureCanonicalWakeFeedback(ctx, date, proposedValue, confidence, promptedAt, true)
+	return s.ensureCanonicalWakeFeedback(ctx, date, proposedValue, confidence, promptedAt)
 }
 
-func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, proposedValue json.RawMessage, confidence string, promptedAt time.Time, publishInbox bool) (uuid.UUID, DerivedMetricFeedback, bool, error) {
+func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, proposedValue json.RawMessage, confidence string, promptedAt time.Time) (uuid.UUID, DerivedMetricFeedback, bool, error) {
 	if _, err := time.Parse("2006-01-02", date); err != nil {
 		return uuid.Nil, DerivedMetricFeedback{}, false, fmt.Errorf("date must be YYYY-MM-DD: %w", err)
 	}
@@ -597,7 +455,7 @@ func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, propo
 	if promptedAt.IsZero() {
 		promptedAt = time.Now().UTC()
 	}
-	pushEnabled := publishInbox && apnsPushEnabled(ctx, s)
+	pushEnabled := apnsPushEnabled(ctx, s)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return uuid.Nil, DerivedMetricFeedback{}, false, err
@@ -614,10 +472,7 @@ func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, propo
 	}
 	created := false
 	if !found {
-		channel := DerivedMetricFeedbackTelegram
-		if publishInbox {
-			channel = DerivedMetricFeedbackInbox
-		}
+		channel := DerivedMetricFeedbackInbox
 		meta := json.RawMessage(fmt.Sprintf(`{"confidence":%q}`, confidence))
 		if _, err = tx.Exec(ctx, `
 			INSERT INTO derived_metric_feedback (
@@ -636,10 +491,6 @@ func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, propo
 			Metadata:      meta,
 		}
 		created = true
-	}
-
-	if !publishInbox {
-		return uuid.Nil, fb, created, tx.Commit(ctx)
 	}
 
 	logicalKey := WakeFeedbackInboxLogicalKey(date)
@@ -669,32 +520,6 @@ func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, propo
 		return uuid.Nil, DerivedMetricFeedback{}, false, err
 	}
 	return inboxID, fb, created, nil
-}
-
-// AttachWakeFeedbackTelegramMessageID records the Telegram prompt_message_id on
-// the canonical wake_time feedback row without creating a duplicate row.
-func (s *DB) AttachWakeFeedbackTelegramMessageID(ctx context.Context, date string, msgID int64) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('wake_feedback:' || current_schema() || ':' || $1))`, date); err != nil {
-		return err
-	}
-	fb, found, err := selectCanonicalWakeFeedbackForUpdateTx(ctx, tx, date)
-	if err != nil || !found {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `
-		UPDATE derived_metric_feedback
-		   SET prompt_message_id = $4
-		 WHERE metric_name = $1 AND metric_date = $2::date AND channel = $3`,
-		fb.MetricName, fb.MetricDate, fb.Channel, msgID,
-	); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
 }
 
 func (s *DB) AnswerWakeFeedbackByPromptID(ctx context.Context, promptID uuid.UUID, todayInTZ, channel, response string, answeredAt time.Time) (*WakeFeedbackAnswerResult, error) {
@@ -986,16 +811,6 @@ func (s *DB) ensureContextPromptCategoriesAllowed(categories []string) error {
 		}
 	}
 	return nil
-}
-
-// AttachContextPromptTelegramMessageID attaches a Telegram prompt_message_id to
-// an already-prompted Inbox context prompt without mutating status or answer.
-func (s *DB) AttachContextPromptTelegramMessageID(ctx context.Context, promptID string, msgID int64) error {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE context_prompt_interactions
-		   SET prompt_message_id = $2, updated_at = clock_timestamp()
-		 WHERE prompt_id = $1`, promptID, msgID)
-	return err
 }
 
 func (s *DB) AnswerContextPromptByInboxID(ctx context.Context, inboxID uuid.UUID, channel, category string, answeredAt time.Time) (*ContextPromptAnswerResult, error) {

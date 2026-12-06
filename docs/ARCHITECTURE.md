@@ -1,6 +1,6 @@
 # Architecture
 
-Health Dashboard is a single Go service backed by PostgreSQL. It ingests Apple Health / HealthKit data, stores raw payloads, derives rebuildable cache layers, and serves a private dashboard, Telegram reports, and MCP tools.
+Health Dashboard is a single Go service backed by PostgreSQL. It ingests Apple Health / HealthKit data, stores raw payloads, derives rebuildable cache layers, and serves a private dashboard, inbox reports, and MCP tools.
 
 ## System Boundary
 
@@ -10,7 +10,7 @@ iOS health client
   -> raw records and metric points
   -> cache/backfill layers
   -> scoring and derived signals
-  -> dashboard, Telegram, MCP, admin APIs
+  -> dashboard, inbox/push, MCP, admin APIs
 ```
 
 The server is self-hosted. Raw health data remains in the operator's PostgreSQL database unless the operator explicitly connects external services such as Gemini for optional briefing text.
@@ -24,7 +24,7 @@ The server is self-hosted. Raw health data remains in the operator's PostgreSQL 
 | Storage | `internal/storage` | PostgreSQL access, cache tables, admin queries, derived snapshots |
 | Health logic | `internal/health` | Pure scoring, readiness, EnergyBank, alerts, and report inputs |
 | Dashboard UI | `internal/ui` | Private browser dashboard and admin pages |
-| Notifications | `internal/notify` | Telegram morning/evening reports and proactive nudges |
+| Notifications | `internal/notify` | Morning/evening reports and proactive nudges (inbox and APNs push) |
 | AI briefing | `internal/ai` | Optional Gemini-backed briefing generation |
 | MCP server | `internal/mcpserver` | Authenticated assistant-facing tools |
 | Apple Health XML import | `internal/applehealth` | Streaming parser for exported Apple Health XML |

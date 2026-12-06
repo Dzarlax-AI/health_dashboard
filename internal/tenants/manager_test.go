@@ -17,19 +17,6 @@ type fakeTenantMetadataLoader struct {
 	err  error
 }
 
-func TestTelegramRoutingRejectsInactiveCachedTenantWithoutReadingPool(t *testing.T) {
-	id := uuid.New()
-	user := &registry.User{SchemaName: "health_a", TenantID: id, DBRole: TenantRoleName(id), DBCredentialVersion: 1, ProvisioningState: registry.ProvisioningStateFailed}
-	mgr, err := NewIsolated(fakeTenantMetadataLoader{user: user}, "postgres://db.example/health", CredentialDeriver{Current: SecretVersion{Version: 1, Secret: []byte("test-master-secret-with-32-bytes-min")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mgr.tenants[user.SchemaName] = &entry{db: nil, tenantID: id, dbRole: user.DBRole, credentialVersion: 1}
-	if db, schema, ok := mgr.DBForTelegramChatID(context.Background(), storage.NotifyConfig{ChatID: "cached-chat"}, "cached-chat"); ok || db != nil || schema != "" {
-		t.Fatal("inactive cached tenant authorized Telegram routing")
-	}
-}
-
 func TestIsolatedManagerRejectsLegacyDowngradeWithoutStoringSharedState(t *testing.T) {
 	id := uuid.New()
 	user := &registry.User{SchemaName: "health_a", TenantID: id, DBRole: TenantRoleName(id), DBCredentialVersion: 1, ProvisioningState: registry.ProvisioningStateActive}
@@ -138,20 +125,20 @@ func TestLegacyCallbacksPreserveIndependentLocksAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	var reportMu, checkinMu sync.Mutex
-	defaults := storage.NotifyConfig{Token: "synthetic-token", ChatID: "synthetic-chat"}
+	defaults := storage.NotifyConfig{Lang: "en", Timezone: "Europe/Belgrade"}
 	backfillCalled := false
 	mgr.RegisterCallbacks("health", TenantCallbacks{MorningSendMu: &reportMu, CheckinSendMu: &checkinMu, NotifyDefaults: defaults, BackfillDates: func([]string) { backfillCalled = true }})
 	if mgr.MorningSendMuFor("health") != &reportMu || mgr.CheckinSendMuFor("health") != &checkinMu || mgr.MorningSendMuFor("health") == mgr.CheckinSendMuFor("health") {
 		t.Fatal("legacy send paths lost independent shared locks")
 	}
-	if got := mgr.NotifyDefaultsFor("health"); got.Token != defaults.Token || got.ChatID != defaults.ChatID {
+	if got := mgr.NotifyDefaultsFor("health"); got.Lang != defaults.Lang || got.Timezone != defaults.Timezone {
 		t.Fatal("legacy scheduler lost environment defaults")
 	}
 	mgr.BackfillDatesFor("health")(nil)
 	if !backfillCalled {
-		t.Fatal("legacy webhook cannot refresh answered check-in")
+		t.Fatal("legacy backfill callback was not preserved")
 	}
-	if mgr.MorningSendMuFor("other") != nil || mgr.CheckinSendMuFor("other") != nil || mgr.NotifyDefaultsFor("other").Token != "" {
+	if mgr.MorningSendMuFor("other") != nil || mgr.CheckinSendMuFor("other") != nil || mgr.NotifyDefaultsFor("other").Lang != "" {
 		t.Fatal("legacy callbacks leaked to an unrelated schema")
 	}
 }
