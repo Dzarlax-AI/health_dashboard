@@ -551,6 +551,12 @@ INTEGRITY_BLOCKS = [
 ]
 
 
+def insight_policy_rev_of_file(path):
+    import tenant_aggregate_worker
+
+    return tenant_aggregate_worker.insight_policy_revision(path.read_bytes())
+
+
 def integrity_sql(worker_source):
     """The worker's INSIGHT_INTEGRITY expression, read from its source."""
     import ast
@@ -570,8 +576,7 @@ def worker_scenarios(sql, require_status, worker_source, other_revision=None):
     from pathlib import Path
 
     # The worker computes only receipts of its own policy revision.
-    rev = hashlib.sha256(b"insight_models_v1\n" + (
-        Path(__file__).resolve().parents[1] / "models" / "metric_presentation.yml").read_bytes()).hexdigest()
+    rev = insight_policy_rev_of_file(Path(__file__).resolve().parents[1] / "models" / "metric_presentation.yml")
     plain_receipt = globals()["receipt"]
 
     def receipt(**kw):

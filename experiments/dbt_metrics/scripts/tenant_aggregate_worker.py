@@ -44,14 +44,26 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # result, so the worker checks the integrity of the result against the receipt
 # inputs. Each failed check blocks the receipt with its own reason. `s` is the
 # staged result row and `j` the receipt (inputs); both are single rows here.
+def insight_policy_revision(raw):
+    """hex sha256 of "insight_models_v1", a newline and the canonical JSON of the
+    insight_policy block of metric_presentation.yml: the only part the insight_*
+    dbt models read. Canonical JSON: sorted keys, no whitespace, shortest
+    round-trip numbers, ASCII escapes only for control characters. Identical to
+    dbtmetrics.InsightPolicyRevision in Go (shared test vector)."""
+    import yaml
+
+    doc = yaml.safe_load(raw)
+    policy = next(m for m in doc["models"] if m["name"] == "semantic_metric_presentation_v1"
+                  )["config"]["meta"]["health_presentation"]["insight_policy"]
+    text = json.dumps(policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(b"insight_models_v1\n" + text.encode()).hexdigest()
+
+
 def insight_policy_rev():
-    """policy_rev of the policy this image computes with: the hex sha256 of
-    "insight_models_v1", a newline and the bytes of metric_presentation.yml
-    (dbtmetrics.InsightPolicyRevision in Go). A receipt of another revision is
-    never computed here: dbt would apply this image's thresholds under the
-    other revision's immutable hash."""
-    data = (PROJECT / "models" / "metric_presentation.yml").read_bytes()
-    return hashlib.sha256(b"insight_models_v1\n" + data).hexdigest()
+    """policy_rev of the policy this image computes with. A receipt of another
+    revision is never computed here: dbt would apply this image's thresholds
+    under the other revision's immutable hash."""
+    return insight_policy_revision((PROJECT / "models" / "metric_presentation.yml").read_bytes())
 
 
 INSIGHT_INTEGRITY = """case

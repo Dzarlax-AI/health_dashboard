@@ -78,8 +78,9 @@ models:
 
           # Thresholds and rules of the insight_day/1 decision (dbt models
           # insight_*; design: docs/ai-plans/2026-12-06-insights-v2-design.md
-          # section 4). The dbt models read this block at compile time, and Go
-          # hashes the whole file into policy_rev, so a change here makes every
+          # section 4). The dbt models read this block at compile time, and
+          # policy_rev hashes the canonical JSON of this block only (not the
+          # reader texts elsewhere in the file), so a change here makes every
           # earlier insight_day result unreadable until the new one is published.
           # Any change to the SQL of insight_* also needs a new
           # "insight_models_v1" string in the Go policy_rev (see the design).

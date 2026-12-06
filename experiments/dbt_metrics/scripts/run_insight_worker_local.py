@@ -8,10 +8,10 @@ and runs the deployable worker with --once, so the scenarios of
 insight_day_cases.worker_scenarios can be checked without Docker.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
@@ -23,6 +23,7 @@ import psycopg2
 from psycopg2.extensions import parse_dsn
 
 import insight_day_cases
+from tenant_aggregate_worker import insight_policy_revision
 
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parents[1]
@@ -129,15 +130,19 @@ def run(admin, created):
                    HEALTH_DBT_TENANT_SCHEMA=schema, HEALTH_DBT_BATCH_DAYS="16", HEALTH_DBT_TENANT_DSN_FILE=str(secret),
                    HEALTH_DBT_PARSE_CACHE_DIR="", HEALTH_DBT_DEBOUNCE_QUIET_SECONDS="0")
 
-        # A worker of another policy revision: the same project with one more
-        # byte in metric_presentation.yml (policy_rev hashes the whole file).
+        # A worker of another policy revision: the same project with one
+        # threshold of insight_policy changed (policy_rev covers that block only).
         other = directory / "other_revision"
         shutil.copytree(PROJECT, other / "dbt_metrics", ignore=shutil.ignore_patterns(
             "target", "logs", "dbt_packages", "__pycache__", "*.go", "testdata", "charts", ".venv"))
-        with (other / "dbt_metrics/models/metric_presentation.yml").open("a") as handle:
-            handle.write("\n# policy revision B\n")
+        yml = other / "dbt_metrics/models/metric_presentation.yml"
+        text = yml.read_text()
+        changed = re.sub(r"(?m)^(\s+)z: 1\.5$", r"\1z: 1.6", text, count=1)
+        assert changed != text
+        yml.write_text(changed)
         other_worker = other / "dbt_metrics/scripts/tenant_aggregate_worker.py"
-        rev_b = hashlib.sha256(b"insight_models_v1\n" + (other / "dbt_metrics/models/metric_presentation.yml").read_bytes()).hexdigest()
+        rev_b = insight_policy_revision(yml.read_bytes())
+        assert rev_b != insight_policy_revision(text.encode())
 
         def worker(script=WORKER):
             cmd = [sys.executable, str(script), "--once"]

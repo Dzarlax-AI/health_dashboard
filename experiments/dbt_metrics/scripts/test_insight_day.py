@@ -51,6 +51,35 @@ def run_dbt(directory):
     assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == {"worker_insight_decisions"}, results
 
 
+# The same file and digest as policyRevVectorYAML in presentation_test.go: Go and
+# the worker must agree on policy_rev.
+POLICY_REV_VECTOR = """models:
+  - name: semantic_metric_presentation_v1
+    config:
+      meta:
+        health_presentation:
+          phrases: {a: "text <&> é"}
+          insight_policy:
+            version: 1
+            z: 1.5
+            ratio: 2.0
+            enabled: true
+            none: null
+            name: "a<b&c"
+            list: [{key: x, n: 3}, 0.6]
+"""
+POLICY_REV_DIGEST = "7d57401a14183b3d06eaa449c2e3e42d215f6eb95a1840516ec767f21770baff"
+
+
+def check_policy_rev_vector():
+    from tenant_aggregate_worker import insight_policy_revision
+
+    assert insight_policy_revision(POLICY_REV_VECTOR.encode()) == POLICY_REV_DIGEST
+    # texts outside insight_policy do not change it; a threshold does
+    assert insight_policy_revision(POLICY_REV_VECTOR.replace("text <&> é", "other").encode()) == POLICY_REV_DIGEST
+    assert insight_policy_revision(POLICY_REV_VECTOR.replace("z: 1.5", "z: 1.6").encode()) != POLICY_REV_DIGEST
+
+
 def main():
     conn = psycopg2.connect(DSN)
     conn.autocommit = True
@@ -92,6 +121,7 @@ def main():
     values = [55.0, 56.5, 54.0, 61.0, 56.0]
     assert (n, median) == (5, 56.0) and abs(sd - statistics.median(abs(v - 56.0) for v in values) * 1.4826) < 1e-9
 
+    check_policy_rev_vector()
     cur.execute(f"drop schema {SCHEMA} cascade")
     if failures:
         print("\n".join(failures))

@@ -1,8 +1,6 @@
 package dbtmetrics
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"regexp"
@@ -473,15 +471,42 @@ func TestInsightPolicyIsConsistent(t *testing.T) {
 	}
 }
 
-// policy_rev is the digest the tenant worker recomputes from the file in its
-// image: sha256("insight_models_v1\n" + metric_presentation.yml bytes).
-func TestInsightPolicyRevisionFormula(t *testing.T) {
-	raw, err := os.ReadFile("models/metric_presentation.yml")
-	if err != nil {
-		t.Fatal(err)
+// Shared with insight_day_cases.POLICY_REV_VECTOR (Python): both languages must
+// produce this digest for the same file, whatever else the file holds.
+const policyRevVectorYAML = `models:
+  - name: semantic_metric_presentation_v1
+    config:
+      meta:
+        health_presentation:
+          phrases: {a: "text <&> é"}
+          insight_policy:
+            version: 1
+            z: 1.5
+            ratio: 2.0
+            enabled: true
+            none: null
+            name: "a<b&c"
+            list: [{key: x, n: 3}, 0.6]
+`
+
+const policyRevVectorDigest = "7d57401a14183b3d06eaa449c2e3e42d215f6eb95a1840516ec767f21770baff"
+
+func TestInsightPolicyRevisionVector(t *testing.T) {
+	got, err := insightPolicyRevision([]byte(policyRevVectorYAML))
+	if err != nil || got != policyRevVectorDigest {
+		t.Fatalf("revision = %s, %v; want %s", got, err, policyRevVectorDigest)
 	}
-	sum := sha256.Sum256(append([]byte("insight_models_v1\n"), raw...))
-	if got, want := InsightPolicyRevision(), hex.EncodeToString(sum[:]); got != want || len(got) != 64 {
-		t.Errorf("InsightPolicyRevision() = %s, want %s", got, want)
+	// Reader texts outside insight_policy do not change the revision; a
+	// threshold does.
+	text, _ := insightPolicyRevision([]byte(strings.Replace(policyRevVectorYAML, "text <&> é", "other text", 1)))
+	if text != policyRevVectorDigest {
+		t.Errorf("a text outside the policy changed the revision")
+	}
+	threshold, _ := insightPolicyRevision([]byte(strings.Replace(policyRevVectorYAML, "z: 1.5", "z: 1.6", 1)))
+	if threshold == policyRevVectorDigest {
+		t.Errorf("a changed threshold kept the revision")
+	}
+	if rev := InsightPolicyRevision(); len(rev) != 64 {
+		t.Errorf("InsightPolicyRevision() = %q", rev)
 	}
 }

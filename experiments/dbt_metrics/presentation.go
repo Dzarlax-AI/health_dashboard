@@ -26,13 +26,18 @@ var presentationCatalogYAML []byte
 const InsightModelsRevision = "insight_models_v1"
 
 // InsightPolicyRevision is the policy_rev of insight_day receipts: the hex
-// sha256 of InsightModelsRevision, a newline and the bytes of
-// metric_presentation.yml. The tenant worker computes the same digest from the
-// file in its image (insight_policy_rev in tenant_aggregate_worker.py) and
-// refuses receipts of any other revision.
+// sha256 of InsightModelsRevision, a newline and the canonical JSON of the
+// insight_policy block of metric_presentation.yml (see insight_policy_rev.go).
+// The dbt models read only that block, so reader texts elsewhere in the file
+// do not change the revision. The tenant worker computes the same digest from
+// the file in its image (insight_policy_rev in tenant_aggregate_worker.py) and
+// computes only receipts of its own revision.
 func InsightPolicyRevision() string {
-	sum := sha256.Sum256(append([]byte(InsightModelsRevision+"\n"), presentationCatalogYAML...))
-	return hex.EncodeToString(sum[:])
+	rev, err := insightPolicyRevision(presentationCatalogYAML)
+	if err != nil {
+		panic("insight policy revision: " + err.Error())
+	}
+	return rev
 }
 
 // PresentationLanguages are the supported reader languages. The first is the
