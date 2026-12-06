@@ -108,7 +108,15 @@ type InboxReadAllResponse struct {
 
 type NotificationPreferencesResponse struct {
 	// InboxEnabled is always true; kept for released clients that decode it.
-	InboxEnabled       bool   `json:"inbox_enabled"`
+	InboxEnabled bool `json:"inbox_enabled"`
+	// InboxStatus and PushStatus describe each live delivery channel.
+	// inbox: always active. push: active (enabled with a registered device),
+	// no_devices (enabled, no registered device), disabled (switched off by
+	// the user), unavailable (APNs not configured on the server). PushStatus is
+	// omitted when the device count could not be read. There is no Telegram
+	// status: Telegram was removed.
+	InboxStatus        string `json:"inbox_status,omitempty" jsonschema:"enum=active"`
+	PushStatus         string `json:"push_status,omitempty" jsonschema:"enum=active,enum=no_devices,enum=disabled,enum=unavailable"`
 	APNSPushEnabled    bool   `json:"apns_push_enabled"`
 	APNsPushConfigured bool   `json:"apns_push_configured"`
 	APNsTransportMode  string `json:"apns_transport_mode" jsonschema:"enum=direct,enum=relay,enum=none"`

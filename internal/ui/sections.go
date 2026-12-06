@@ -22,9 +22,15 @@ type SectionChart struct {
 	Unit      string
 	Color     string
 	ColorDark string
-	Type      string // "line" or "bar"
-	Stacked   bool
-	Virtual   bool
+	// ColorToken is the design-system domain colour (heart, cardio, activity,
+	// sleep, readiness; warn/good/danger are reserved for status). Mapping:
+	// HRV and resting HR -> heart; SpO2, VO2 max, respiratory rate -> cardio;
+	// steps, active energy, exercise -> activity; sleep stages -> sleep;
+	// readiness -> readiness. Hex Color/ColorDark stay as fallbacks.
+	ColorToken string
+	Type       string // "line" or "bar"
+	Stacked    bool
+	Virtual    bool
 }
 
 // SectionExplain is a "How it works" card.
@@ -58,31 +64,31 @@ var sectionMeta = map[string]struct {
 }{
 	"recovery": {
 		Charts: []SectionChart{
-			{ID: "sc-hrv", Metric: "heart_rate_variability", Agg: "AVG", Label: "HRV", Unit: "ms", Color: "#e11d48", ColorDark: "#fb7185", Type: "line"},
-			{ID: "sc-rhr", Metric: "resting_heart_rate", Agg: "AVG", Label: "Resting HR", Unit: "bpm", Color: "#f97316", ColorDark: "#fb923c", Type: "line"},
-			{ID: "sc-ready", Virtual: true, Label: "Readiness", Unit: "%", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
+			{ID: "sc-hrv", ColorToken: "heart", Metric: "heart_rate_variability", Agg: "AVG", Label: "HRV", Unit: "ms", Color: "#e11d48", ColorDark: "#fb7185", Type: "line"},
+			{ID: "sc-rhr", ColorToken: "heart", Metric: "resting_heart_rate", Agg: "AVG", Label: "Resting HR", Unit: "bpm", Color: "#f97316", ColorDark: "#fb923c", Type: "line"},
+			{ID: "sc-ready", ColorToken: "readiness", Virtual: true, Label: "Readiness", Unit: "%", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
 		},
 		ExplainKeys: []string{"explain_hrv", "explain_rhr", "explain_readiness_score"},
 	},
 	"sleep": {
 		Charts: []SectionChart{
-			{ID: "sc-sleep", Stacked: true, Label: "Sleep Phases", Unit: "h"},
+			{ID: "sc-sleep", ColorToken: "sleep", Stacked: true, Label: "Sleep Phases", Unit: "h"},
 		},
 		ExplainKeys: []string{"explain_sleep_deep", "explain_sleep_rem", "explain_sleep_reg"},
 	},
 	"activity": {
 		Charts: []SectionChart{
-			{ID: "sc-steps", Metric: "step_count", Agg: "SUM", Label: "Steps", Unit: "", Color: "#059669", ColorDark: "#34d399", Type: "bar"},
-			{ID: "sc-cal", Metric: "active_energy", Agg: "SUM", Label: "Active Energy", Unit: "kcal", Color: "#d97706", ColorDark: "#fbbf24", Type: "bar"},
-			{ID: "sc-ex", Metric: "apple_exercise_time", Agg: "SUM", Label: "Exercise", Unit: "min", Color: "#2563eb", ColorDark: "#60a5fa", Type: "bar"},
+			{ID: "sc-steps", ColorToken: "activity", Metric: "step_count", Agg: "SUM", Label: "Steps", Unit: "", Color: "#059669", ColorDark: "#34d399", Type: "bar"},
+			{ID: "sc-cal", ColorToken: "activity", Metric: "active_energy", Agg: "SUM", Label: "Active Energy", Unit: "kcal", Color: "#d97706", ColorDark: "#fbbf24", Type: "bar"},
+			{ID: "sc-ex", ColorToken: "activity", Metric: "apple_exercise_time", Agg: "SUM", Label: "Exercise", Unit: "min", Color: "#2563eb", ColorDark: "#60a5fa", Type: "bar"},
 		},
 		ExplainKeys: []string{"explain_steps", "explain_exercise"},
 	},
 	"cardio": {
 		Charts: []SectionChart{
-			{ID: "sc-spo2", Metric: "blood_oxygen_saturation", Agg: "AVG", Label: "SpO₂", Unit: "%", Color: "#06b6d4", ColorDark: "#22d3ee", Type: "line"},
-			{ID: "sc-vo2", Metric: "vo2_max", Agg: "AVG", Label: "VO₂ Max", Unit: "ml/kg/min", Color: "#8b5cf6", ColorDark: "#a78bfa", Type: "line"},
-			{ID: "sc-resp", Metric: "respiratory_rate", Agg: "AVG", Label: "Respiratory Rate", Unit: "br/min", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
+			{ID: "sc-spo2", ColorToken: "cardio", Metric: "blood_oxygen_saturation", Agg: "AVG", Label: "SpO₂", Unit: "%", Color: "#06b6d4", ColorDark: "#22d3ee", Type: "line"},
+			{ID: "sc-vo2", ColorToken: "cardio", Metric: "vo2_max", Agg: "AVG", Label: "VO₂ Max", Unit: "ml/kg/min", Color: "#8b5cf6", ColorDark: "#a78bfa", Type: "line"},
+			{ID: "sc-resp", ColorToken: "cardio", Metric: "respiratory_rate", Agg: "AVG", Label: "Respiratory Rate", Unit: "br/min", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
 		},
 		ExplainKeys: []string{"explain_spo2", "explain_vo2", "explain_resp"},
 	},

@@ -887,7 +887,10 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
 		if names[strings.ToLower(strings.TrimSpace(label))] > 1 {
 			variant = fmt.Sprintf(T(lang, "metric_variant_identifier"), m.Name)
 		}
+		axisMin, axisMax := metricAxisPtrs(m.Name)
 		out = append(out, clientapi.MetricCatalogItem{
+			AxisMin:      axisMin,
+			AxisMax:      axisMax,
 			Name:         m.Name,
 			DisplayName:  label,
 			Units:        m.Units,
@@ -899,6 +902,15 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	jsonResponse(w, out)
+}
+
+// metricAxisPtrs returns optional chart scale hints for JSON omitempty fields.
+func metricAxisPtrs(metric string) (lo, hi *float64) {
+	min, max, ok := storage.MetricAxisHint(metric)
+	if !ok {
+		return nil, nil
+	}
+	return &min, &max
 }
 
 func (h *Handler) metricRange(w http.ResponseWriter, r *http.Request) {
@@ -1091,6 +1103,9 @@ func (h *Handler) clientSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxMetricDataDays bounds the optional days window of /api/metrics/data.
+const maxMetricDataDays = 3660
+
 func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 	version, ok := metriccontract.Read(w, r)
 	if !ok {
@@ -1119,10 +1134,26 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// days=N (optional) is an N-day inclusive window ending at to (default:
+	// today in the account time zone). Explicit from wins over days.
+	daysBack, daysGiven := 7, false
+	if raw := strings.TrimSpace(q.Get("days")); raw != "" && from == "" && !all {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > maxMetricDataDays {
+			jsonError(w, "days must be an integer from 1 to 3660", http.StatusBadRequest)
+			return
+		}
+		daysBack, daysGiven = n-1, true
+	}
 	if to == "" || (from == "" && !all) {
 		tenantToday, _ := time.Parse(time.DateOnly, db.Today())
+		if daysGiven && to != "" {
+			if t, err := time.Parse(time.DateOnly, to); err == nil {
+				tenantToday = t
+			}
+		}
 		if from == "" && !all {
-			from = tenantToday.AddDate(0, 0, -7).Format(time.DateOnly)
+			from = tenantToday.AddDate(0, 0, -daysBack).Format(time.DateOnly)
 		}
 		if to == "" {
 			to = tenantToday.Format(time.DateOnly)
@@ -1179,6 +1210,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	axisMin, axisMax := metricAxisPtrs(metric)
 	if quantity {
 		points, provenance, err := db.MetricQuantitiesForContractWithProvenance(r.Context(), metric, from, to, bucket, aggFunc, version == metriccontract.Legacy)
 		if err != nil {
@@ -1188,7 +1220,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		if points == nil {
 			points = []storage.MetricQuantityPoint{}
 		}
-		jsonResponse(w, clientapi.MetricQuantityResponse{Metric: metric, Bucket: bucket, Agg: aggFunc, Points: points, Provenance: provenance})
+		jsonResponse(w, clientapi.MetricQuantityResponse{Metric: metric, Bucket: bucket, Agg: aggFunc, Points: points, Provenance: provenance, From: from, To: to, AxisMin: axisMin, AxisMax: axisMax})
 		return
 	}
 	if q.Get("by_source") == "1" {
@@ -1200,6 +1232,10 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 				Agg:            aggFunc,
 				BySource:       true,
 				PointsBySource: sourcePoints,
+				From:           from,
+				To:             to,
+				AxisMin:        axisMin,
+				AxisMax:        axisMax,
 			})
 			return
 		}
@@ -1221,6 +1257,10 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		Agg:     aggFunc,
 		Points:  points,
 		Summary: clientapi.NewMetricDataSummary(points, aggFunc),
+		From:    from,
+		To:      to,
+		AxisMin: axisMin,
+		AxisMax: axisMax,
 	})
 }
 
@@ -1279,10 +1319,20 @@ func (h *Handler) energyHistory(w http.ResponseWriter, r *http.Request) {
 		if pts == nil {
 			pts = []storage.EnergyHistoryPoint{}
 		}
-		jsonResponse(w, clientapi.EnergyHistoryDayResponse{
+		resp := clientapi.EnergyHistoryDayResponse{
 			Granularity: "day",
 			Points:      pts,
-		})
+			Days:        days,
+		}
+		for _, p := range pts {
+			if resp.From == "" || p.Date < resp.From {
+				resp.From = p.Date
+			}
+			if p.Date > resp.To {
+				resp.To = p.Date
+			}
+		}
+		jsonResponse(w, resp)
 	case "hour":
 		hours := 72
 		if hq := r.URL.Query().Get("hours"); hq != "" {
@@ -1383,7 +1433,7 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 	for _, c := range data.Charts {
 		out.Charts = append(out.Charts, clientapi.SectionChart{
 			Metric: c.Metric, Agg: c.Agg, Label: c.Label, Unit: c.Unit,
-			Color: c.Color, ColorDark: c.ColorDark,
+			Color: c.Color, ColorDark: c.ColorDark, ColorToken: c.ColorToken,
 			Type: c.Type, Stacked: c.Stacked, Virtual: c.Virtual,
 		})
 	}

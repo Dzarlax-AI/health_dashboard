@@ -1368,6 +1368,8 @@ export interface components {
             yesterday_in_tz?: string;
         };
         EnergyHistoryDayResponse: {
+            days?: number;
+            from?: string;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1381,6 +1383,7 @@ export interface components {
                 /** @enum {string} */
                 verdict: "push_hard" | "moderate" | "active_recovery" | "rest";
             }[] | null;
+            to?: string;
         };
         EnergyHistoryHourResponse: {
             formula_version: number;
@@ -1948,6 +1951,8 @@ export interface components {
             value: number;
         }[];
         MetricCatalogResponse: {
+            axis_max?: number;
+            axis_min?: number;
             count: number;
             display_name: string;
             max: string;
@@ -1960,8 +1965,11 @@ export interface components {
         }[];
         MetricDataResponse: {
             agg: string;
+            axis_max?: number;
+            axis_min?: number;
             bucket: string;
             by_source?: boolean;
+            from?: string;
             metric: string;
             points?: {
                 date: string;
@@ -1988,6 +1996,7 @@ export interface components {
                 /** @enum {string} */
                 rule: "unweighted_mean_of_bucket_values";
             };
+            to?: string;
         };
         MetricGapsResponse: {
             gaps: {
@@ -2000,7 +2009,10 @@ export interface components {
         };
         MetricQuantityResponse: {
             agg: string;
+            axis_max?: number;
+            axis_min?: number;
             bucket: string;
+            from?: string;
             metric: string;
             points: {
                 date: string;
@@ -2008,6 +2020,7 @@ export interface components {
             }[];
             /** @enum {string} */
             provenance?: "go" | "dbt";
+            to?: string;
         };
         MetricRangeResponse: {
             max: string;
@@ -2113,6 +2126,8 @@ export interface components {
             evening_weekday_hour: number;
             evening_weekend_hour: number;
             inbox_enabled: boolean;
+            /** @enum {string} */
+            inbox_status?: "active";
             morning_weekday_hour: number;
             morning_weekend_hour: number;
             push_checkins: boolean;
@@ -2120,6 +2135,8 @@ export interface components {
             push_digests_nudges: boolean;
             push_evening_report: boolean;
             push_morning_report: boolean;
+            /** @enum {string} */
+            push_status?: "active" | "no_devices" | "disabled" | "unavailable";
             /** @description Deprecated. Always false; Telegram support was removed. */
             telegram_configured: boolean;
             /** @description Deprecated. Always false; Telegram support was removed. */
@@ -2388,6 +2405,8 @@ export interface components {
                 agg?: string;
                 color?: string;
                 color_dark?: string;
+                /** @enum {string} */
+                color_token?: "heart" | "cardio" | "activity" | "sleep" | "readiness" | "warn" | "good" | "danger";
                 label: string;
                 metric?: string;
                 stacked?: boolean;
@@ -5219,6 +5238,8 @@ export interface operations {
                 from?: string;
                 /** @description End date in YYYY-MM-DD. */
                 to?: string;
+                /** @description Optional window of N days (1 to 3660) ending at to (default today in the account time zone); used when from is absent. */
+                days?: string;
                 /** @description Time bucket. When omitted, the server chooses minute for one day, hour for up to 14 days, and day for longer ranges. */
                 bucket?: "minute" | "hour" | "day";
                 /** @description The quantity view uses the metric’s native SUM or AVG when omitted, and also accepts that explicit aggregation. MIN and MAX select the observed extrema. Other quantity aggregations return 400. */
@@ -6481,6 +6502,10 @@ export interface operations {
                 from?: string;
                 /** @description Last wake date in YYYY-MM-DD. Defaults to tenant-local today. */
                 to?: string;
+                /** @description Optional window of N wake dates (1 to 366) ending at to, in the account time zone; used when from is absent. */
+                days?: string;
+                /** @description Set to 1 to return only the newest night with sleep data regardless of age; from, to and days are ignored. */
+                latest?: string;
             };
             header?: never;
             path?: never;

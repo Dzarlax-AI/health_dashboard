@@ -1533,6 +1533,12 @@
       "EnergyHistoryDayResponse": {
         "additionalProperties": false,
         "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
           "granularity": {
             "enum": [
               "day"
@@ -1578,6 +1584,9 @@
               "array",
               "null"
             ]
+          },
+          "to": {
+            "type": "string"
           }
         },
         "required": [
@@ -4020,6 +4029,12 @@
         "items": {
           "additionalProperties": false,
           "properties": {
+            "axis_max": {
+              "type": "number"
+            },
+            "axis_min": {
+              "type": "number"
+            },
             "count": {
               "type": "integer"
             },
@@ -4068,11 +4083,20 @@
           "agg": {
             "type": "string"
           },
+          "axis_max": {
+            "type": "number"
+          },
+          "axis_min": {
+            "type": "number"
+          },
           "bucket": {
             "type": "string"
           },
           "by_source": {
             "type": "boolean"
+          },
+          "from": {
+            "type": "string"
           },
           "metric": {
             "type": "string"
@@ -4194,6 +4218,9 @@
               "rule"
             ],
             "type": "object"
+          },
+          "to": {
+            "type": "string"
           }
         },
         "required": [
@@ -4250,7 +4277,16 @@
           "agg": {
             "type": "string"
           },
+          "axis_max": {
+            "type": "number"
+          },
+          "axis_min": {
+            "type": "number"
+          },
           "bucket": {
+            "type": "string"
+          },
+          "from": {
             "type": "string"
           },
           "metric": {
@@ -4280,6 +4316,9 @@
               "go",
               "dbt"
             ],
+            "type": "string"
+          },
+          "to": {
             "type": "string"
           }
         },
@@ -4721,6 +4760,12 @@
           "inbox_enabled": {
             "type": "boolean"
           },
+          "inbox_status": {
+            "enum": [
+              "active"
+            ],
+            "type": "string"
+          },
           "morning_weekday_hour": {
             "type": "integer"
           },
@@ -4741,6 +4786,15 @@
           },
           "push_morning_report": {
             "type": "boolean"
+          },
+          "push_status": {
+            "enum": [
+              "active",
+              "no_devices",
+              "disabled",
+              "unavailable"
+            ],
+            "type": "string"
           },
           "telegram_configured": {
             "description": "Deprecated. Always false; Telegram support was removed.",
@@ -5852,6 +5906,19 @@
                   "type": "string"
                 },
                 "color_dark": {
+                  "type": "string"
+                },
+                "color_token": {
+                  "enum": [
+                    "heart",
+                    "cardio",
+                    "activity",
+                    "sleep",
+                    "readiness",
+                    "warn",
+                    "good",
+                    "danger"
+                  ],
                   "type": "string"
                 },
                 "label": {
@@ -11903,6 +11970,15 @@
             }
           },
           {
+            "description": "Optional window of N days (1 to 3660) ending at to (default today in the account time zone); used when from is absent.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Time bucket. When omitted, the server chooses minute for one day, hour for up to 14 days, and day for longer ranges.",
             "in": "query",
             "name": "bucket",
@@ -13835,6 +13911,24 @@
             "schema": {
               "format": "date",
               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional window of N wake dates (1 to 366) ending at to, in the account time zone; used when from is absent.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set to 1 to return only the newest night with sleep data regardless of age; from, to and days are ignored.",
+            "in": "query",
+            "name": "latest",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           }

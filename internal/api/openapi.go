@@ -357,6 +357,8 @@ func clientPaths() map[string]any {
 		[]any{
 			dateQueryParameter("from", "First wake date in YYYY-MM-DD. Defaults to 29 days before to."),
 			dateQueryParameter("to", "Last wake date in YYYY-MM-DD. Defaults to tenant-local today."),
+			plainStringQueryParameter("days", "Optional window of N wake dates (1 to 366) ending at to, in the account time zone; used when from is absent."),
+			plainStringQueryParameter("latest", "Set to 1 to return only the newest night with sleep data regardless of age; from, to and days are ignored."),
 		},
 		jsonResponseRef("SleepNightsResponse"),
 	)
@@ -514,6 +516,7 @@ func clientPaths() map[string]any {
 					requiredStringQueryParameter("metric", "Canonical metric name."),
 					dateQueryParameter("from", "Start date in YYYY-MM-DD."),
 					dateQueryParameter("to", "End date in YYYY-MM-DD."),
+					plainStringQueryParameter("days", "Optional window of N days (1 to 3660) ending at to (default today in the account time zone); used when from is absent."),
 					bucket,
 					aggregation,
 					enumQueryParameter("by_source", "0", "0", "1"),
