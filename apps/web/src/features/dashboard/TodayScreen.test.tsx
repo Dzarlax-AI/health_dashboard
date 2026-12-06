@@ -57,6 +57,15 @@ describe("TodayScreen", () => {
     expect(within(section).getByRole("link")).toHaveAttribute("href", "/sleep?lang=en");
   });
 
+  it("renders chronic lines under the finding cards, both present", () => {
+    setup((value) => {
+      value.lines = [{ ...(value.findings ?? [])[0], key: "hrv_low_chronic", kind: "multiday", text: "HRV below usual for 9 days", detail: undefined }];
+    });
+    const section = screen.getByRole("heading", { name: "What to look at" }).closest("section") as HTMLElement;
+    expect(within(section).getByText("2 h 40 min less sleep than usual over 3 nights")).toBeInTheDocument();
+    expect(within(section).getByText("HRV below usual for 9 days")).toBeInTheDocument();
+  });
+
   it("omits the findings block when the server sends none and reads lines when findings are absent", () => {
     const view = setup((value) => {
       value.findings = undefined;

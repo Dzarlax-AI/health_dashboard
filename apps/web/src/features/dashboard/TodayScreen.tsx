@@ -87,8 +87,8 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
   );
 }
 
-function TodayFindings({ locale, findings }: { locale: Locale; findings: readonly Finding[] }) {
-  if (findings.length === 0) return null;
+function TodayFindings({ locale, findings, lines }: { locale: Locale; findings: readonly Finding[]; lines: readonly Finding[] }) {
+  if (findings.length === 0 && lines.length === 0) return null;
   return (
     <section className="today-findings" aria-labelledby="today-findings-title">
       <h2 id="today-findings-title" className="today-section-title">{translate(locale, "todayAttention")}</h2>
@@ -116,6 +116,19 @@ function TodayFindings({ locale, findings }: { locale: Locale; findings: readonl
           );
         })}
       </ul>
+      {lines.length > 0 ? (
+        // Chronic lines are published outside the card limit: compact rows under the cards.
+        <ul className="today-findings__lines">
+          {lines.map((line) => {
+            const href = findingHref(line.destination, locale);
+            return (
+              <li key={line.key} data-finding-kind={line.kind} data-line="chronic">
+                {href ? <a href={href}>{line.text}</a> : <span>{line.text}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </section>
   );
 }
@@ -191,7 +204,8 @@ interface TodayScreenProps {
 export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) {
   const { verdict, evening } = todayInsights;
   if (!verdict) return null;
-  const findings = todayInsights.findings ?? todayInsights.lines ?? [];
+  const findings = todayInsights.findings ?? [];
+  const lines = todayInsights.lines ?? [];
   return (
     <div className="today-screen">
       <TodayRings locale={locale} model={model} />
@@ -204,7 +218,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           </Surface>
         </div>
       ) : null}
-      <TodayFindings locale={locale} findings={findings} />
+      <TodayFindings locale={locale} findings={findings} lines={lines} />
       <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
     </div>
   );

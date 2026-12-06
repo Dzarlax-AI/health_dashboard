@@ -2807,3 +2807,17 @@ a.today-insights__domain:hover {
   flex: 1 1 0;
   min-inline-size: 0;
 }
+
+.today-findings__lines {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.today-findings__lines a {
+  color: inherit;
+}
