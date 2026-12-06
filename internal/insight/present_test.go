@@ -2,6 +2,7 @@ package insight
 
 import (
 	"encoding/json"
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"strings"
 	"testing"
 	"time"
@@ -189,7 +190,7 @@ func TestWristTempFindingBoundsAreAbsolute(t *testing.T) {
 		Norm: map[string]any{"usual_low": 35.6, "usual_high": 36.0}}}
 	v := renderLang(t, "en", SourceExact, res)
 	d := v.Findings[0].Detail
-	if !strings.Contains(d, "35.6 °C") || !strings.Contains(d, "36.0 °C") || strings.Contains(d, "+") {
+	if !strings.Contains(d, "35.6–36.0 °C") || strings.Contains(d, "+") {
 		t.Fatalf("bounds must be absolute °C values: %q", d)
 	}
 }
@@ -202,5 +203,21 @@ func TestEveningHintSurvivesNoMeasurements(t *testing.T) {
 		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true})
 	if v.Verdict.State != "no_measurements" || v.Evening == nil || v.Evening.Bedtime != "23:00" {
 		t.Fatalf("bedtime hint must survive: %+v %+v", v.Verdict, v.Evening)
+	}
+}
+
+func TestMonitorRangeNamesTheUnitOnce(t *testing.T) {
+	r := renderer{lang: "ru", c: dbtmetrics.Presentation()}
+	cases := map[string]string{
+		r.rangeText("resting_hr", 52, 58, false):       "52–58 уд/мин",
+		r.rangeText("wrist_temp", -0.3, 0.3, false):    "−0,3–+0,3°",
+		r.rangeText("wrist_temp", 35.6, 36.2, true):    "35,6–36,2 °C",
+		r.rangeText("spo2", 95, 98, false):             "95–98 %",
+		r.rangeText("sleep_duration", 6.9, 8.2, false): "6 ч 54 мин–8 ч 12 мин",
+	}
+	for got, want := range cases {
+		if !strings.HasSuffix(got, want) {
+			t.Errorf("range %q, want suffix %q", got, want)
+		}
 	}
 }
