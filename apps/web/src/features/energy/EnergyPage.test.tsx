@@ -140,3 +140,19 @@ it("keeps Admin navigation visible and offers Retry when Today Insights fails", 
   expect(await screen.findByRole("link", { name: "Admin" })).toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
 });
+
+it("offers the Why panel only when the energy bank announces an explanation key", async () => {
+  const bank = resources.briefing.energy_bank!;
+  vi.mocked(getSession).mockResolvedValue({ is_admin: false });
+  vi.mocked(getTodayInsights).mockReturnValue(new Promise(() => {}));
+  vi.mocked(getEnergyHistory).mockReturnValue(new Promise(() => {}));
+  vi.mocked(getHealthBriefing).mockResolvedValue({ ...resources.briefing, energy_bank: { ...bank, explanation_key: "energy" } });
+  const { unmount } = render(<EnergyPage />);
+  expect(await screen.findByRole("button", { name: /Why this score/ })).toBeVisible();
+  unmount();
+
+  vi.mocked(getHealthBriefing).mockResolvedValue({ ...resources.briefing, energy_bank: { ...bank, explanation_key: undefined } });
+  render(<EnergyPage />);
+  expect(await screen.findByText("81")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Why this score/ })).not.toBeInTheDocument();
+});

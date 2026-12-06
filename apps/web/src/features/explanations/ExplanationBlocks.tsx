@@ -28,7 +28,21 @@ function Equation({ block }: { block: ExplanationBlock }) {
   );
 }
 
-function Bars({ block }: { block: ExplanationBlock }) {
+type OpenExplanation = (key: string) => void;
+
+/** The row label; a button when the item links to another explanation and the host can open it. */
+function ItemLabel({ item, onOpen }: { item: Item; onOpen?: OpenExplanation }) {
+  const link = item.explanation_key;
+  const text = item.label ?? "";
+  if (!link || !onOpen) return <>{text}</>;
+  return (
+    <button type="button" className="explanation__link" onClick={() => onOpen(link)}>
+      {text}
+    </button>
+  );
+}
+
+function Bars({ block, onOpen }: { block: ExplanationBlock; onOpen?: OpenExplanation }) {
   const items = block.items ?? [];
   const scale = block.scale && block.scale > 0 ? block.scale : 1;
   return (
@@ -39,7 +53,7 @@ function Bars({ block }: { block: ExplanationBlock }) {
           if (item.value === undefined) {
             return (
               <li key={`${index}:${item.label}`} className="explanation__row explanation__row--muted">
-                <span>{item.label}</span>
+                <span><ItemLabel item={item} onOpen={onOpen} /></span>
                 <span className="explanation__muted">{item.text}</span>
               </li>
             );
@@ -50,7 +64,7 @@ function Bars({ block }: { block: ExplanationBlock }) {
           return (
             <li key={`${index}:${item.label}`} className="explanation__row">
               <span>
-                {item.label}
+                <ItemLabel item={item} onOpen={onOpen} />
                 {item.detail ? <span className="explanation__muted"> ({item.detail})</span> : null}
               </span>
               <span className="explanation__bar" aria-hidden="true">
@@ -68,14 +82,14 @@ function Bars({ block }: { block: ExplanationBlock }) {
   );
 }
 
-function Rows({ block, withTone }: { block: ExplanationBlock; withTone?: boolean }) {
+function Rows({ block, withTone, onOpen }: { block: ExplanationBlock; withTone?: boolean; onOpen?: OpenExplanation }) {
   const items = block.items ?? [];
   if (!items.length) return null;
   const row = (item: Item, index: number): ReactNode => (
     <li key={`${index}:${item.label ?? ""}:${item.text}`} className={withTone ? `explanation__tone${toneClass(item.tone ?? block.tone)}` : undefined}>
       {item.label ? (
         <span>
-          {item.label}
+          <ItemLabel item={item} onOpen={onOpen} />
           {item.detail ? <span className="explanation__muted"> ({item.detail})</span> : null}
         </span>
       ) : null}
@@ -102,13 +116,13 @@ function Summary({ block }: { block: ExplanationBlock }) {
   );
 }
 
-const RENDERERS: Record<string, (block: ExplanationBlock) => ReactNode> = {
+const RENDERERS: Record<string, (block: ExplanationBlock, onOpen?: OpenExplanation) => ReactNode> = {
   summary: (block) => <Summary block={block} />,
   equation: (block) => <Equation block={block} />,
-  contributions: (block) => <Bars block={block} />,
-  changes: (block) => <Rows block={block} withTone />,
-  facts: (block) => <Rows block={block} />,
-  notes: (block) => <Rows block={block} withTone />,
+  contributions: (block, onOpen) => <Bars block={block} onOpen={onOpen} />,
+  changes: (block, onOpen) => <Rows block={block} withTone onOpen={onOpen} />,
+  facts: (block, onOpen) => <Rows block={block} onOpen={onOpen} />,
+  notes: (block, onOpen) => <Rows block={block} withTone onOpen={onOpen} />,
   text: (block) => (
     <>
       <Title title={block.title} />
@@ -117,12 +131,12 @@ const RENDERERS: Record<string, (block: ExplanationBlock) => ReactNode> = {
   ),
 };
 
-function renderBlock(block: ExplanationBlock, index: number): ReactNode {
+function renderBlock(block: ExplanationBlock, index: number, onOpen?: OpenExplanation): ReactNode {
   const render = Object.hasOwn(RENDERERS, block.type) ? RENDERERS[block.type] : undefined;
   if (!render) return null;
   return (
     <div key={`${index}:${block.type}`} className="explanation__block" data-block-type={block.type}>
-      {render(block)}
+      {render(block, onOpen)}
     </div>
   );
 }
@@ -136,16 +150,25 @@ function renderBlock(block: ExplanationBlock, index: number): ReactNode {
  * counts as 2, so an older server renders exactly as before. Level 3
  * (technical detail) sits inside one collapsed native <details>.
  */
-export function ExplanationBlocks({ view, locale = "en" }: { view: Pick<ExplanationView, "blocks">; locale?: Locale }) {
+export function ExplanationBlocks({
+  view,
+  locale = "en",
+  onOpenExplanation,
+}: {
+  view: Pick<ExplanationView, "blocks">;
+  locale?: Locale;
+  /** When given, rows carrying an explanation_key become buttons that call it with that key. */
+  onOpenExplanation?: (key: string) => void;
+}) {
   const blocks = view.blocks ?? [];
   const technical = blocks
     .map((block, index) => ({ block, index }))
     .filter(({ block }) => block.level === 3)
-    .map(({ block, index }) => renderBlock(block, index))
+    .map(({ block, index }) => renderBlock(block, index, onOpenExplanation))
     .filter((node) => node !== null);
   return (
     <>
-      {blocks.map((block, index) => (block.level === 3 ? null : renderBlock(block, index)))}
+      {blocks.map((block, index) => (block.level === 3 ? null : renderBlock(block, index, onOpenExplanation)))}
       {technical.length ? (
         <details className="explanation__more" data-testid="explanation-more">
           <summary className="explanation__more-toggle">{translate(locale, "whyMoreDetails")}</summary>

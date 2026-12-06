@@ -151,3 +151,55 @@ describe("ExplanationPanel", () => {
     await waitFor(() => expect(screen.getByText("Could not load the explanation.")).toBeInTheDocument());
   });
 });
+
+describe("linked explanation rows", () => {
+  const readiness = {
+    key: "readiness",
+    title: "Readiness: 46",
+    blocks: [
+      {
+        type: "contributions",
+        title: "Components",
+        scale: 25,
+        items: [
+          { label: "HRV", text: "+6.4", value: 6.4, explanation_key: "hrv" },
+          { label: "Sleep", text: "-2", value: -2 },
+          { label: "Resting heart rate", text: "no history", explanation_key: "resting_hr" },
+        ],
+      },
+    ],
+  } as unknown as ExplanationView;
+  const hrv = { key: "hrv", title: "HRV explained", blocks: [{ type: "text", text: "HRV detail." }] } as unknown as ExplanationView;
+
+  it("renders linked rows as buttons and leaves other rows as plain text", () => {
+    render(<ExplanationBlocks view={readiness} onOpenExplanation={() => undefined} />);
+    expect(screen.getByRole("button", { name: "HRV" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resting heart rate" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sleep" })).not.toBeInTheDocument();
+    expect(screen.getByText("Sleep")).toBeInTheDocument();
+  });
+
+  it("renders no buttons when the host cannot open explanations", () => {
+    render(<ExplanationBlocks view={readiness} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(screen.getByText("HRV")).toBeInTheDocument();
+  });
+
+  it("opens the linked explanation in the same panel and goes back", async () => {
+    const load = vi.fn((key: string) => Promise.resolve(key === "hrv" ? hrv : readiness));
+    render(<ExplanationPanel locale="en" explanationKey="readiness" load={load as never} />);
+    fireEvent.click(screen.getByRole("button", { name: /Why this score/ }));
+    expect(await screen.findByText("Readiness: 46")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "HRV" }));
+    const headline = await screen.findByText("HRV explained");
+    expect(load.mock.calls.map((call) => call[0])).toEqual(["readiness", "hrv"]);
+    expect(screen.getByText("HRV detail.")).toBeInTheDocument();
+    await waitFor(() => expect(headline).toHaveFocus());
+
+    fireEvent.click(screen.getByRole("button", { name: /Back/ }));
+    expect(await screen.findByText("Readiness: 46")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
+  });
+});

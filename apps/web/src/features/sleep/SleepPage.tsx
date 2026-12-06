@@ -26,6 +26,7 @@ import { resolveLocale, translate, type Locale } from "../../i18n";
 import { resolveFixture } from "../dashboard/fixtures";
 import { sleepFixtureResources } from "./fixtures";
 import { loadSleepResources, type SleepResources } from "./loader";
+import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { dateLabel } from "./dateLabel";
 import { sleepStageName, useMetricCatalogIndex } from "../metrics/names";
 import { SleepComparisonCard } from "./SleepComparisonCard";
@@ -285,10 +286,19 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
           </div>
         </div>
         <div className="sleep-hero__grid">
-          <ScoreRing
-            score={current ? score : undefined}
-            locale={locale}
-          />
+          <div className="sleep-hero__score">
+            <ScoreRing
+              score={current ? score : undefined}
+              locale={locale}
+            />
+            {current && score !== undefined ? (
+              <ExplanationPanel
+                locale={locale}
+                explanationKey={resources.briefing.sleep_quality?.explanation_key}
+                subject={translate(locale, "sleepQuality")}
+              />
+            ) : null}
+          </div>
           <div className="sleep-key-metrics">
             <article><span>{translate(locale, "sleepDuration")}</span><strong>{current ? hours(current.total, locale) : "—"}</strong></article>
             <article><span>{translate(locale, "sleepWake")}</span><strong>{time(current?.wake, locale)}</strong></article>
