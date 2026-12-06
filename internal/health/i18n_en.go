@@ -23,7 +23,7 @@ var en = LangStrings{
 	"dashboard_guidance_summary_active_recovery":  "Choose gentle movement and recovery.",
 	"dashboard_guidance_summary_rest":             "Give recovery priority today.",
 	"dashboard_guidance_reason_readiness_pending": "Your recovery data is still arriving, so keep today to a normal effort without a hard workout.",
-	"dashboard_guidance_reason_sleep_partial":     "Your sleep is recorded, but the watch is still sending details, so keep today to a normal effort without a hard workout.",
+	"dashboard_guidance_reason_sleep_partial":     "Your sleep is recorded, but some details are missing, so keep today to a normal effort without a hard workout.",
 	"dashboard_guidance_reason_sleep_missing":     "Last night's sleep hasn't arrived from your watch yet, so skip a hard workout today. Open the app on your phone to update your data.",
 	"dashboard_guidance_reason_sleep_low":         "Your sleep record is still incomplete, so keep today to a normal effort without a hard workout.",
 

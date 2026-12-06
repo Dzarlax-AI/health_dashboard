@@ -25,7 +25,7 @@ var sr = LangStrings{
 	"dashboard_guidance_summary_active_recovery":  "Danas izaberi lagano kretanje i odmor.",
 	"dashboard_guidance_summary_rest":             "Danas stavi oporavak na prvo mesto.",
 	"dashboard_guidance_reason_readiness_pending": "Podaci o oporavku još stižu, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
-	"dashboard_guidance_reason_sleep_partial":     "San je zabeležen, ali sat još šalje detalje, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
+	"dashboard_guidance_reason_sleep_partial":     "San je zabeležen, ali deo detalja nedostaje, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
 	"dashboard_guidance_reason_sleep_low":         "Zapis sna je još nepotpun, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
 	"dashboard_guidance_reason_sleep_missing":     "San od prošle noći još nije stigao sa sata, pa danas preskoči težak trening. Otvori aplikaciju na telefonu da osvežiš podatke.",
 

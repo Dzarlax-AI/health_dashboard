@@ -3563,7 +3563,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 				return "Сон за эту ночь ещё не пришёл с часов.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Сон записан, часы ещё досылают подробности.", "Загляни сюда позже, картина станет точнее.", "sync_sleep"
+				return "Сон записан, но части подробностей о нём нет.", "Сегодняшняя картина сна опирается только на то, что записано.", "sync_sleep"
 			}
 			return "Сна за эту ночь пока нет.", openApp, "sync_sleep"
 		case "recovery":
@@ -3582,7 +3582,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 				return "San za ovu noć još nije stigao sa sata.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "San je zabeležen, sat još šalje detalje.", "Svrati ovde kasnije, slika će biti tačnija.", "sync_sleep"
+				return "San je zabeležen, ali deo detalja nedostaje.", "Današnja slika sna oslanja se samo na ono što je zabeleženo.", "sync_sleep"
 			}
 			return "Sna za ovu noć još nema.", openApp, "sync_sleep"
 		case "recovery":
@@ -3601,7 +3601,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 				return "Last night's sleep hasn't arrived from your watch yet.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Your sleep is recorded; the watch is still sending details.", "Check back later for a clearer picture.", "sync_sleep"
+				return "Your sleep is recorded, but some details are missing.", "Today's sleep picture uses only what was recorded.", "sync_sleep"
 			}
 			return "No sleep recorded for last night yet.", openApp, "sync_sleep"
 		case "recovery":
