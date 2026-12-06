@@ -61,14 +61,23 @@ func (t Texts) actionText(id string) string {
 // the displayed score, in the neutral state.
 func readinessSummary(t Texts, e health.ReadinessExplanation, lowering []health.ExplanationCap, partial bool) ExplanationBlock {
 	var worst *health.ExplanationCap
-	healthCap := false
 	for i := range lowering {
 		c := &lowering[i]
 		if worst == nil || c.Before-c.After > worst.Before-worst.After {
 			worst = c
 		}
-		if !readinessDataCaps[c.Reason] {
-			healthCap = true
+	}
+	// A health ceiling counts even when the score is already below it: the
+	// body still asks for a lighter day.
+	healthCap := false
+	for i := range e.Steps.Caps {
+		c := &e.Steps.Caps[i]
+		if readinessDataCaps[c.Reason] {
+			continue
+		}
+		healthCap = true
+		if worst == nil {
+			worst = c
 		}
 	}
 	capSentence := ""
@@ -152,6 +161,12 @@ func sleepSummary(t Texts, s health.SleepDurationExplanation, dur func(int) stri
 			return noData("insufficient")
 		}
 		return summaryBlock(t.Fill("summary.sleep_insufficient", map[string]string{"value": dur(*s.DurationMinutes)}),
+			t.actionText("none"), ToneInfo)
+	case health.SleepComparisonIneligible:
+		if s.DurationMinutes == nil {
+			return noData("updating")
+		}
+		return summaryBlock(t.Fill("summary.sleep_ineligible", map[string]string{"value": dur(*s.DurationMinutes)}),
 			t.actionText("none"), ToneInfo)
 	case health.SleepComparisonUnavailable:
 		return noData("updating")

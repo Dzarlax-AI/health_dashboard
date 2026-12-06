@@ -329,3 +329,31 @@ func TestReadinessV1BlockOrderIsUnchanged(t *testing.T) {
 		t.Errorf("g2 order %s, want %s", got, want)
 	}
 }
+
+func TestReadinessSummaryCountsActiveHealthCeilingBelowScore(t *testing.T) {
+	limit := 65
+	e := health.ReadinessExplanation{
+		Displayed: 60, Band: "fair", Status: health.ExplanationStatusCalculated,
+		Baseline: &health.ExplanationComparison{Displayed: 50},
+	}
+	// The illness ceiling is active but does not lower a score already below it.
+	e.Steps.Caps = []health.ExplanationCap{{Stage: "ceiling", Reason: "illness_suspected", Limit: &limit, Before: 60, After: 60}}
+	for _, lang := range langs {
+		texts := NewTexts(nil, lang)
+		b := readinessSummary(texts, e, nil, false)
+		if b.Tone != ToneWarning || b.Action != texts.actionText("rest_day") {
+			t.Errorf("%s: active ceiling must ask for a lighter day, got tone=%q action=%q text=%q", lang, b.Tone, b.Action, b.Text)
+		}
+	}
+}
+
+func TestSleepSummaryIneligibleNightShowsDuration(t *testing.T) {
+	s := health.SleepDurationExplanation{Status: health.SleepComparisonIneligible, DurationMinutes: intp(312)}
+	for _, lang := range langs {
+		texts := NewTexts(nil, lang)
+		b := sleepSummary(texts, s, func(m int) string { return fmt.Sprintf("%d:%02d", m/60, m%60) })
+		if !strings.Contains(b.Text, "5:12") || b.Text == texts.Get("presentation.phrase.no_data") {
+			t.Errorf("%s: ineligible night with a duration got %q", lang, b.Text)
+		}
+	}
+}

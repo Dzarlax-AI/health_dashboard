@@ -170,6 +170,7 @@ var builtinTexts = builtinCatalog{
 		"summary.readiness_capped":                   "Held down by: {reason}.",
 		"summary.readiness_partial":                  "Some data has not arrived yet.",
 		"summary.sleep_insufficient":                 "You slept {value}. There are too few nights to compare with your usual yet.",
+		"summary.sleep_ineligible":                   "You slept {value}. This night can't be compared with your usual yet.",
 		"readiness.z_label":                          "Distance from usual: {c}",
 	},
 	"ru": {
@@ -233,6 +234,7 @@ var builtinTexts = builtinCatalog{
 		"summary.readiness_capped":                   "Сдерживает: {reason}.",
 		"summary.readiness_partial":                  "Часть данных ещё не пришла.",
 		"summary.sleep_insufficient":                 "Сон длился {value}. Ночей пока мало, чтобы сравнить с обычным.",
+		"summary.sleep_ineligible":                   "Сон длился {value}. Эту ночь пока нельзя сравнить с обычной.",
 		"readiness.z_label":                          "Отклонение от обычного: {c}",
 	},
 	"sr": {
@@ -296,6 +298,7 @@ var builtinTexts = builtinCatalog{
 		"summary.readiness_capped":                   "Smanjuje: {reason}.",
 		"summary.readiness_partial":                  "Deo podataka još nije stigao.",
 		"summary.sleep_insufficient":                 "San je trajao {value}. Noći je još malo za poređenje sa uobičajenim.",
+		"summary.sleep_ineligible":                   "San je trajao {value}. Ova noć se još ne može porediti sa uobičajenom.",
 		"readiness.z_label":                          "Odstupanje od uobičajenog: {c}",
 	},
 }
