@@ -107,11 +107,103 @@ type PresentationEntry struct {
 	ColorToken    string                    `yaml:"color_token"`
 }
 
+// InsightMonitorTile is the policy of one monitor tile of insight_day/1.
+type InsightMonitorTile struct {
+	Key            string  `yaml:"key"`
+	Domain         string  `yaml:"domain"`
+	Adverse        string  `yaml:"adverse"`
+	Category       string  `yaml:"category"`
+	Signal         bool    `yaml:"signal"`
+	MinDelta       float64 `yaml:"min_delta"`
+	MaxJump        float64 `yaml:"max_jump"`
+	Unit           string  `yaml:"unit"`
+	Decimals       int     `yaml:"decimals"`
+	Deviation      bool    `yaml:"deviation"`
+	ExplanationKey string  `yaml:"explanation_key"`
+}
+
+// InsightTrendMetric is one metric that can produce a positive trend finding.
+type InsightTrendMetric struct {
+	Key            string  `yaml:"key"`
+	Good           string  `yaml:"good"`
+	MinDelta       float64 `yaml:"min_delta"`
+	FindingKey     string  `yaml:"finding_key"`
+	ExplanationKey string  `yaml:"explanation_key"`
+}
+
+// InsightPolicy holds the thresholds and rules the insight_* dbt models read
+// at compile time. Its fields mirror insight_policy in the catalog file.
+type InsightPolicy struct {
+	Version        int                  `yaml:"version"`
+	WindowDays     int                  `yaml:"window_days"`
+	Z              float64              `yaml:"z"`
+	MinSamples     int                  `yaml:"min_samples"`
+	SleepMinNights int                  `yaml:"sleep_min_nights"`
+	Monitor        []InsightMonitorTile `yaml:"monitor"`
+	Signal         struct {
+		Severity  float64 `yaml:"severity"`
+		ZWeight   float64 `yaml:"z_weight"`
+		ZBonusCap float64 `yaml:"z_bonus_cap"`
+		Action    string  `yaml:"action"`
+	} `yaml:"signal"`
+	IllnessLike struct {
+		MinCategories int     `yaml:"min_categories"`
+		Severity      float64 `yaml:"severity"`
+		Action        string  `yaml:"action"`
+	} `yaml:"illness_like"`
+	RecoveryStrain struct {
+		Keys     []string `yaml:"keys"`
+		Severity float64  `yaml:"severity"`
+		Action   string   `yaml:"action"`
+	} `yaml:"recovery_strain"`
+	SleepDebt struct {
+		Nights         int     `yaml:"nights"`
+		TotalMin       float64 `yaml:"total_min"`
+		MinShortNights int     `yaml:"min_short_nights"`
+		Severity       float64 `yaml:"severity"`
+		StepMin        float64 `yaml:"step_min"`
+		BonusCap       float64 `yaml:"bonus_cap"`
+		Action         string  `yaml:"action"`
+	} `yaml:"sleep_debt"`
+	Trend struct {
+		RecentDays    int                  `yaml:"recent_days"`
+		BaselineDays  int                  `yaml:"baseline_days"`
+		PersistDays   int                  `yaml:"persist_days"`
+		MinRecent     int                  `yaml:"min_recent"`
+		MinBaseline   int                  `yaml:"min_baseline"`
+		SDFactor      float64              `yaml:"sd_factor"`
+		CooldownDays  int                  `yaml:"cooldown_days"`
+		MinReadiness  float64              `yaml:"min_readiness"`
+		Severity      float64              `yaml:"severity"`
+		SuppressModes []string             `yaml:"suppress_modes"`
+		Metrics       []InsightTrendMetric `yaml:"metrics"`
+	} `yaml:"trend"`
+	Novelty struct {
+		CooldownDays  int     `yaml:"cooldown_days"`
+		ChronicStreak int     `yaml:"chronic_streak"`
+		LookbackDays  int     `yaml:"lookback_days"`
+		WeightNew     float64 `yaml:"weight_new"`
+		WeightRepeat  float64 `yaml:"weight_repeat"`
+		WeightChronic float64 `yaml:"weight_chronic"`
+	} `yaml:"novelty"`
+	Limits struct {
+		SignalCards   int `yaml:"signal_cards"`
+		PositiveCards int `yaml:"positive_cards"`
+		ChronicLines  int `yaml:"chronic_lines"`
+	} `yaml:"limits"`
+	Evening struct {
+		BufferMin int `yaml:"buffer_min"`
+		RoundMin  int `yaml:"round_min"`
+	} `yaml:"evening"`
+	ModeActions map[string]string `yaml:"mode_actions"`
+}
+
 // PresentationCatalog is the parsed catalog.
 type PresentationCatalog struct {
 	SchemaVersion int                          `yaml:"schema_version"`
 	Phrases       map[string]Localized         `yaml:"phrases"`
 	Actions       map[string]Localized         `yaml:"actions"`
+	InsightPolicy *InsightPolicy               `yaml:"insight_policy"`
 	Entries       map[string]PresentationEntry `yaml:"entries"`
 }
 

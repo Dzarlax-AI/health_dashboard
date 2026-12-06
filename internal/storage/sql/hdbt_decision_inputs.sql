@@ -47,13 +47,17 @@ $$;
 REVOKE ALL ON FUNCTION hdbt_enqueue_decision() FROM PUBLIC;
 CREATE OR REPLACE TRIGGER hdbt_enqueue_decision
 AFTER INSERT ON hdbt_decision_inputs FOR EACH ROW
-WHEN ((NEW.metric,NEW.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1)))
+WHEN ((NEW.metric,NEW.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1)))
 EXECUTE FUNCTION hdbt_enqueue_decision();
+
+-- insight_day/1 receipts carry result '{"authority":"dbt"}': dbt is the only
+-- calculator, so the worker checks the integrity of its result instead of
+-- comparing it with a reference. Go never computes this decision.
 
 -- This migration runs during provisioning or stopped-service upgrades.
 INSERT INTO hdbt_decision_queue(metric,decision_key,input_hash)
 SELECT j.metric,j.decision_key,j.input_hash FROM hdbt_decision_inputs j
-WHERE (j.metric,j.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1))
+WHERE (j.metric,j.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1))
   AND NOT EXISTS (SELECT FROM hdbt_decision_results r
       WHERE (r.metric,r.decision_key,r.input_hash)=(j.metric,j.decision_key,j.input_hash))
 ON CONFLICT DO NOTHING;

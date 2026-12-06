@@ -14,6 +14,7 @@ import tempfile
 import time
 import uuid
 
+import insight_day_cases
 from run_pilot import IMAGE
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -413,6 +414,11 @@ else:
     require_status("published", extra={"HEALTH_DBT_BATCH_DAYS": "16"})
     assert sql("select count(*) from hdbt_decision_results") == "5"
     require_status("idle")
+    # insight_day/1: dbt is the only calculator. Publication from the receipt
+    # alone, repeat, A -> B -> A, a policy-only change, the three domain states,
+    # parity of the three existing decisions and the integrity classifier.
+    insight_day_cases.worker_scenarios(
+        sql, lambda want: require_status(want, extra={"HEALTH_DBT_BATCH_DAYS": "16"}), WORKER.read_text())
 
     sql("begin;" + mark(2) + "commit;")
     sql("alter table hdbt_w_daily add constraint fixture_refuse_20 check(steps<>20)")
@@ -637,7 +643,7 @@ else:
     print(
         "PASS bootstrap/re-enrollment, tenant ACL/checksum, scoped sync, stale/failed/crashed builds, "
         "withdrawal proof, retained reader, expired lease, SQL cancellation, scoped ACK, chart parity, boundary dates, TLS, "
-        "Readiness/Energy/Today decision replay, atomic failure/retry, concurrent receipts and unsupported versions"
+        "Readiness/Energy/Today/insight_day decision replay, atomic failure/retry, concurrent receipts and unsupported versions"
     )
 
 

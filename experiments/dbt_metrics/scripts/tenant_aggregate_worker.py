@@ -23,8 +23,8 @@ from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v3"
-SCHEMA_VERSION = 28
-SCHEMA_CHECKSUM = "9010696fb421c000ebb601061264f96b9deba62051da0f486bd1baa00d8bc1ee"
+SCHEMA_VERSION = 29
+SCHEMA_CHECKSUM = "41e4103e5eb3ebcf01b49c6ba423f19e3fc247220f2a19e1b61a7bb58b41c9db"
 RUN_APPLICATION = "hdbt-run-"
 SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
@@ -38,6 +38,27 @@ WORK = (
     "hdbt_i_publish,hdbt_i_calendar,hdbt_i_points,hdbt_i_records,hdbt_i_repairs,hdbt_i_daily_withdrawals,"
     "hdbt_w_points,hdbt_w_step,hdbt_w_hourly,hdbt_w_daily"
 )
+DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions"]
+# insight_day/1 is calculated by dbt alone: its receipt carries no reference
+# result, so the worker checks the integrity of the result against the receipt
+# inputs. Each failed check blocks the receipt with its own reason. `s` is the
+# staged result row and `j` the receipt (inputs); both are single rows here.
+INSIGHT_INTEGRITY = """case
+    when s.result->>'schema' is distinct from 'insight_day/1' then 'schema'
+    when jsonb_typeof(s.result->'findings') is distinct from 'array'
+      or jsonb_array_length(s.result->'findings')>3 then 'too_many_findings'
+    when s.result#>>'{verdict,mode}' is distinct from coalesce(j.inputs->>'mode','unknown') then 'mode_mismatch'
+    when coalesce(s.result#>'{verdict,readiness_echo}','null'::jsonb) is distinct from
+         (case when jsonb_typeof(j.inputs->'readiness')='number' then j.inputs->'readiness' else 'null'::jsonb end)
+      then 'readiness_echo'
+    when s.result->>'policy_rev' is distinct from j.inputs->>'policy_rev' then 'policy_rev'
+    when s.result#>>'{verdict,reason_finding_id}' is not null and not exists (
+        select from jsonb_array_elements(s.result->'findings') f
+        where f->>'finding_key'=s.result#>>'{verdict,reason_finding_id}') then 'reason_not_in_findings'
+    when jsonb_typeof(s.result->'monitor') is distinct from 'array'
+      or (select array_agg(m->>'key' order by o) from jsonb_array_elements(s.result->'monitor') with ordinality t(m,o))
+         is distinct from array['resting_hr','hrv','respiratory_rate','wrist_temp','spo2','sleep_duration'] then 'monitor_keys'
+    end"""
 STOP = threading.Event()
 active_connection = None
 
@@ -968,7 +989,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
         variables = native_catalog_vars(schema)
         selectors = ["metric_read_v1"]
     elif decisions:
-        selectors = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions"]
+        selectors = DECISION_MODELS
     else:
         selectors = ["+daily_metrics"]
     profile = dbt_profile(config, schema)
@@ -1059,7 +1080,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
         if target == "native_catalog":
             valid = models == {"metric_read_v1"}
         elif decisions:
-            valid = models == {"worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions"}
+            valid = models == set(DECISION_MODELS)
         else:
             valid = models == {"hourly_metrics", "daily_metrics", "step_hour_state", "retained_metric_points"}
             valid = valid and any(r["status"] == "pass" for r in results)
@@ -1147,6 +1168,7 @@ def replay_decisions(conn, config, schema, batch):
                 select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy
                 union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_readiness
                 union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_today
+                union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_insight
             ), unexpected as (
                 select 1 from staged s where not exists (select from hdbt_i_decisions i
                   where (i.metric,i.decision_key,i.input_hash)=(s.metric,s.decision_key,s.input_hash))
@@ -1156,8 +1178,11 @@ def replay_decisions(conn, config, schema, batch):
                     when count(s.metric)=0 then 'missing_stage'
                     when count(s.metric)<>1 then 'duplicate_stage'
                     when bool_or(s.formula_version<>j.formula_version or
-                      (case when i.metric='energy_bank' then s.result - 'Trace' else s.result end)
-                        is distinct from j.result) then 'decision_parity'
+                      (i.metric<>'insight_day' and
+                       (case when i.metric='energy_bank' then s.result - 'Trace' else s.result end)
+                         is distinct from j.result)) then 'decision_parity'
+                    when bool_or(i.metric='insight_day' and ({INTEGRITY}) is not null)
+                      then min(case when i.metric='insight_day' then ({INTEGRITY}) end)
                     when bool_or(r.metric is not null and
                       (r.formula_version<>s.formula_version or r.result is distinct from s.result))
                       then 'result_conflict'
@@ -1168,12 +1193,13 @@ def replay_decisions(conn, config, schema, batch):
                 group by i.metric,i.decision_key,i.input_hash
             ) update hdbt_decision_queue q set blocked_reason=c.reason from classified c
               where (q.metric,q.decision_key,q.input_hash)=(c.metric,c.decision_key,c.input_hash)
-                and c.reason is not null""")
+                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY))
         cur.execute("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
             select s.metric,s.decision_key,s.input_hash,s.formula_version,s.result from (
               select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy
               union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_readiness
               union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_today
+              union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_insight
             ) s join hdbt_decision_queue q using(metric,decision_key,input_hash)
               join hdbt_i_decisions i using(metric,decision_key,input_hash)
             where q.blocked_reason is null on conflict do nothing""")

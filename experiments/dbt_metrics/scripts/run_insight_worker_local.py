@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Run the insight_day worker scenarios against a local disposable PostgreSQL.
+
+The CI harness (check_tenant_aggregate_worker.py) needs Docker. This script
+builds the same isolated tenant fixture on a local server (INSIGHT_TEST_DSN,
+default 127.0.0.1:55434 as postgres, which creates and drops its own database)
+and runs the deployable worker with --once, so the scenarios of
+insight_day_cases.worker_scenarios can be checked without Docker.
+"""
+
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import uuid
+
+import psycopg2
+from psycopg2.extensions import parse_dsn
+
+import insight_day_cases
+
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT.parents[1]
+WORKER = PROJECT / "scripts/tenant_aggregate_worker.py"
+DSN = parse_dsn(os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/postgres"))
+DB = "insight_worker_local"
+
+
+def connect(dbname, user=None, password=None):
+    return psycopg2.connect(host=DSN.get("host", "127.0.0.1"), port=DSN.get("port", 5432), dbname=dbname,
+                            user=user or DSN.get("user", "postgres"), password=password or DSN.get("password"))
+
+
+last = None
+DEBUG_WRAPPER = """
+import runpy, sys
+def tracer(frame, event, arg):
+    if event == "exception" and "tenant_aggregate_worker" in frame.f_code.co_filename and arg[0].__name__ not in ("StopIteration",):
+        print("EXC", arg[0].__name__, str(arg[1])[:300], frame.f_lineno, file=sys.stderr)
+    return tracer
+sys.settrace(tracer)
+path = sys.argv[1]
+sys.argv = [path, "--once"]
+runpy.run_path(path, run_name="__main__")
+"""
+
+
+def main():
+    admin = connect("postgres")
+    admin.autocommit = True
+    with admin.cursor() as cur:
+        cur.execute(f"drop database if exists {DB}")
+        cur.execute(f"create database {DB}")
+    su = connect(DB)
+    su.autocommit = True
+    tenant = uuid.uuid4()
+    role = "health_t_" + tenant.hex
+    password = secrets.token_hex(20)
+    schema = "test_tenant"
+
+    def sql(stmt, *, tenant_path=True):
+        with su.cursor() as cur:
+            cur.execute((f"set search_path={schema},pg_catalog;" if tenant_path else "") + stmt)
+            if cur.description is None:
+                return ""
+            return "\n".join("|".join("" if v is None else json.dumps(v) if isinstance(v, (dict, list)) else str(v) for v in row) for row in cur.fetchall())
+
+    with su.cursor() as cur:
+        cur.execute("drop role if exists pilot_dbt")
+    sql((PROJECT / "fixtures/schema.sql").read_text(), tenant_path=False)
+    sql(f"""create role {role} login password '{password}'; create schema {schema} authorization {role};""",
+        tenant_path=False)
+    for original, tables in (("source_data", ("metric_points", "health_records")),
+                             ("go_oracle", ("settings", "daily_scores", "hourly_metrics"))):
+        for table in tables:
+            sql(f"alter table {original}.{table} set schema {schema}; alter table {schema}.{table} owner to {role};"
+                f"revoke all on {schema}.{table} from pilot_dbt", tenant_path=False)
+    worker_text = WORKER.read_text()
+    import re
+    digest = re.search(r'^SCHEMA_CHECKSUM = "([0-9a-f]{64})"$', worker_text, re.M).group(1)
+    version = re.search(r"^SCHEMA_VERSION = (\d+)$", worker_text, re.M).group(1)
+    sql(f"""set role {role};
+        create table __tenant_identity(singleton boolean primary key,tenant_id uuid,schema_contract_version integer,schema_contract_checksum text);
+        insert into __tenant_identity values(true,'{tenant}',{version},'{digest}');
+        """ + (ROOT / "internal/storage/sql/hdbt_v17.sql").read_text()
+        + (ROOT / "internal/storage/sql/hdbt_decision_inputs.sql").read_text())
+    sql("""insert into metric_points(metric_name,date,source,qty) values
+        ('step_count','2026-01-01 10:00:00 +0000','Apple Watch',10);
+        insert into settings(key,value) values('_cache_maintenance_v1','{"version":1,"generation":1,"dirty":{}}');""")
+    sql((PROJECT / "fixtures/tenant_step_accumulation.sql").read_text())
+    sql("update hdbt_state set shadow_enabled=true")
+
+    with tempfile.TemporaryDirectory(prefix="insight-worker-") as tmp:
+        directory = Path(tmp)
+        secret = directory / "dsn"
+        secret.write_text(f"postgresql://{role}:{password}@{DSN.get('host', '127.0.0.1')}:{DSN.get('port', 5432)}/{DB}?sslmode=disable")
+        secret.chmod(0o444)
+        env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"], TMPDIR=str(directory), HEALTH_DBT_WORKER_ENABLED="true", HEALTH_DBT_TENANT_ID=str(tenant),
+                   HEALTH_DBT_TENANT_SCHEMA=schema, HEALTH_DBT_BATCH_DAYS="16", HEALTH_DBT_TENANT_DSN_FILE=str(secret),
+                   HEALTH_DBT_PARSE_CACHE_DIR="", HEALTH_DBT_DEBOUNCE_QUIET_SECONDS="0")
+
+        def worker():
+            cmd = [sys.executable, str(WORKER), "--once"]
+            if os.environ.get("INSIGHT_DEBUG"):  # print database errors the worker reduces to a category
+                cmd = [sys.executable, "-c", DEBUG_WRAPPER, str(WORKER)]
+            proc = subprocess.run(cmd, env=env, text=True, capture_output=True, timeout=300)
+            global last
+            last = (proc.stdout, proc.stderr[-1500:])
+            try:
+                return json.loads(proc.stdout.strip().splitlines()[-1])["status"]
+            except Exception:
+                raise AssertionError(f"worker output: {proc.stdout!r} {proc.stderr[-500:]!r}")
+
+        def require_status(want):
+            got = worker()
+            assert got == want, (want, got)
+
+        seen = []
+        for _ in range(8):  # bootstrap to idle
+            seen.append(worker())
+            if seen[-1] == "idle":
+                break
+        else:
+            raise AssertionError(f"worker never became idle: {seen} {sql('select last_status from hdbt_state')} {last}")
+        insight_day_cases.worker_scenarios(sql, require_status, worker_text)
+    su.close()
+    with admin.cursor() as cur:
+        cur.execute(f"drop database {DB} with (force)")
+    print("PASS insight_day worker scenarios: publication, repeat, A-B-A, policy change, domain states, "
+          "existing-decision parity, integrity classifier")
+
+
+if __name__ == "__main__":
+    main()
