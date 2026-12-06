@@ -53,7 +53,8 @@
             "label": "Heart-rate variability (HRV)",
             "text": "+12.0",
             "value": 12,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Resting heart rate",
@@ -197,7 +198,8 @@
             "label": "Вариабельность пульса (ВСР)",
             "text": "+12,0",
             "value": 12,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Пульс покоя",
@@ -341,7 +343,8 @@
             "label": "Varijabilnost pulsa (HRV)",
             "text": "+12,0",
             "value": 12,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Puls u miru",

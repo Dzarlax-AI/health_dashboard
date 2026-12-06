@@ -130,6 +130,9 @@ type ExplanationItem struct {
 	Value  *float64 `json:"value,omitempty"`
 	Detail string   `json:"detail,omitempty"`
 	Tone   string   `json:"tone,omitempty" jsonschema:"enum=positive,enum=negative,enum=neutral,enum=warning,enum=info"`
+	// ExplanationKey, when set, names another explanation that details this
+	// row (GET /api/explanations/{key}). Clients may make the row open it.
+	ExplanationKey string `json:"explanation_key,omitempty"`
 }
 
 // ContractNote is published as the OpenAPI description of the operation.

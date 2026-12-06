@@ -58,13 +58,15 @@
             "label": "Heart-rate variability (HRV)",
             "text": "+6.4",
             "value": 6.4,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Resting heart rate",
             "text": "+2.1",
             "value": 2.1,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "resting_hr"
           },
           {
             "label": "Time asleep",
@@ -175,13 +177,15 @@
             "label": "Вариабельность пульса (ВСР)",
             "text": "+6,4",
             "value": 6.4,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Пульс покоя",
             "text": "+2,1",
             "value": 2.1,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "resting_hr"
           },
           {
             "label": "Время сна",
@@ -292,13 +296,15 @@
             "label": "Varijabilnost pulsa (HRV)",
             "text": "+6,4",
             "value": 6.4,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "hrv"
           },
           {
             "label": "Puls u miru",
             "text": "+2,1",
             "value": 2.1,
-            "tone": "positive"
+            "tone": "positive",
+            "explanation_key": "resting_hr"
           },
           {
             "label": "Vreme sna",

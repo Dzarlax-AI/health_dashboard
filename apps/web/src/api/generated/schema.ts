@@ -1414,6 +1414,7 @@ export interface components {
                 action?: string;
                 items?: {
                     detail?: string;
+                    explanation_key?: string;
                     label?: string;
                     text: string;
                     /** @enum {string} */
