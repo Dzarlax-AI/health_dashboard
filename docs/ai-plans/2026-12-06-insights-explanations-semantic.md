@@ -1,10 +1,13 @@
 # План: понятные инсайты и объяснения на семантическом слое
 
-**Статус:** Draft · **Revision 1** · одобрение владельца: **ожидается**
-**База кода:** `health_processing` `origin/main` @ `5bfa4b0` (2026-12-06), `health-sync` `origin/main` @ `999c1b3`.
-**Входы:** аудит инсайтов и аудит терминологии (2026-12-06, scratchpad сессии), iOS-ревью 2026-11-09 (`health-sync/docs/reviews/2026-11-09-*`), программа [`2026-12-04-fast-full-recompute-implementation.md`](2026-12-04-fast-full-recompute-implementation.md).
+**Статус:** Draft · **Revision 2** · одобрение владельца: **ожидается**
+**База кода:** `health_processing` `origin/main` @ `6f18ce0` (2026-12-06, включает #350), `health-sync` `origin/main` @ `999c1b3`.
+**Входы:** аудит инсайтов и аудит терминологии (2026-12-06, scratchpad сессии), iOS-ревью 2026-11-09 (`health-sync/docs/reviews/2026-11-09-*`), программа [`2026-12-04-fast-full-recompute-implementation.md`](2026-12-04-fast-full-recompute-implementation.md), ревью Codex на r1 (VERDICT: REVISE, §10).
 
-Пометки: **[есть]** — проверено в коде `origin/main`; **[новое]** — предложение этого плана; **[проверить]** — решение, которое закрывает проектный гейт I0.
+Пометки:
+- **[есть]** — проверено в коде `origin/main`;
+- **[новое]** — предложение этого плана;
+- **[I0]** — решение, которое закрывает и доказывает проектный гейт I0.
 
 ---
 
@@ -12,30 +15,38 @@
 
 ### 1.1 Зачем
 
-Сейчас человек получает за день больше 25 утверждений из пяти независимых генераторов. В них до трёх разных вердиктов и до трёх разных значений «готовности». Тексты полны жаргона, технических состояний и повторов. Одна и та же метрика называется по-разному на каждой поверхности: у сна без фаз четыре названия, у пульса покоя три. Семантический слой dbt знает о метриках всё, кроме того, как о них говорить с человеком.
+Сейчас человек получает за день больше 25 утверждений из пяти независимых генераторов. В них до трёх разных вердиктов и до трёх разных значений «готовности». Тексты полны жаргона, технических состояний и повторов. Одна и та же метрика называется по-разному на разных поверхностях: у сна без фаз четыре названия, у пульса покоя три. Семантический слой dbt знает о метриках всё, кроме того, как о них говорить с человеком.
 
 Цель этапа:
 1. **Одна метрика — одно имя и одно объяснение на всех поверхностях.** Их источник — семантический каталог.
-2. **Объяснение по слоям.** Сначала одна фраза простым языком и действие, потом вклад факторов, а формулы и сырые факты свёрнуты.
-3. **Один голос инсайтов.** Один вердикт дня и одна готовность везде. До трёх находок в день, отобранных по значимости и новизне в dbt. Go только отдаёт. LLM только формулирует выбранное, а при сбое работает детерминированный текст.
+2. **Объяснение по слоям.** Сначала одна фраза простым языком и действие. Потом вклад факторов. Формулы и сырые факты свёрнуты.
+3. **Один голос инсайтов.** Один вердикт дня и одна готовность везде. До трёх находок в день, которые отбирает dbt по значимости и новизне. Go только отдаёт. LLM только формулирует выбранное, а при сбое показывается детерминированный текст.
 
 ### 1.2 Рамки
 
-- Шаг 1 (быстрые текстовые правки) идёт отдельно и здесь **не планируется**. Он входит как зависимость: фраза про резерв энергии, отказ от «второго мнения» AI, технические состояния не в заголовке, округление, AI раз в утро, защита от неправдоподобных изменений, дайджест качества данных только админу, чистка жаргона, «ты», тест запрещённых слов.
-- Масштаб: около 5 профилей семьи и друзей. Переключение одним флагом, без поэтапной раскатки по тенантам. Старые пути удаляются после переключения.
-- Telegram удалён (#346, #348). Поверхности: Today (web, iOS), Inbox (утренний и вечерний отчёты, sleep_update, guidance_change), push, explanations.
-- Push остаётся нейтральным: только вид и ID, текст собирает relay (`internal/apnspush/worker.go:90-116`). Push не несёт вердикт. «Один голос» для push значит одно: карточка Inbox, которую он открывает, говорит то же, что Today.
+- **Шаг 1** (быстрые текстовые правки) идёт отдельно и здесь не планируется. Он входит как зависимость. В него входят:
+  - фраза про резерв энергии;
+  - AI без «второго мнения»;
+  - технические состояния не в заголовке;
+  - округление;
+  - AI раз в утро;
+  - защита от неправдоподобных изменений;
+  - дайджест качества данных только админу;
+  - чистка жаргона, обращение на «ты»;
+  - тест запрещённых слов.
+- **Масштаб:** около 5 профилей. Поэтому берём простое: один встроенный каталог, одна dbt-публикация на профиль, дату и ревизию, один глобальный переключатель, маленький замороженный корпус, который оцениваем вручную. Старые пути удаляем после переключения.
+- **Поверхности.** Telegram удалён (#346, #348). Остаются Today (web, iOS), Inbox (утренний и вечерний отчёты, `sleep_update`, `guidance_change`), push и explanations. Push нейтральный: в нём только вид и ID (`internal/apnspush/worker.go:90-116`). «Один голос» для push означает, что карточка Inbox, которую он открывает, совпадает с Today.
 
-### 1.3 Приёмка (наблюдаемая)
+### 1.3 Приёмка (наблюдаемая, абсолютные цели)
 
 | # | Критерий | Как проверяем |
 |---|---|---|
-| A1 | **Рубрика полезности** (6 пунктов по 0–2: понятно без терминов; ясно «что это значит для меня»; есть действие или явное «ничего не менять»; новое относительно 3 прошлых дней; верно и согласовано с другими поверхностями; короче 40 слов). Оцениваем 14 дней «до» (текущий прод) и 14 дней «после» переключения по admin и одному-двум согласным профилям. | `cmd/insight_rubric` (юнит Q1) + ручная калибровка 30 пунктов. **Цель:** среднее ≥ 1,5 по каждому пункту, ни одного 0 в пункте «верно и согласовано», общий балл «после» ≥ 1,5× «до». |
-| A2 | Не больше 1 главной и 2 дополнительных находок в день. Ровно 1 вердикт и 1 значение готовности на всех поверхностях за день. | Метрики той же команды: число пунктов, число разных вердиктов, число разных значений готовности в день. |
-| A3 | 0 пунктов с запрещёнными словами или техническими состояниями (σ, SD, z, baseline, capture, «предварительн…», латиница в RU). Повторы за 7 дней < 10 %. | Тот же прогон + тест запрещённых слов из шага 1, расширенный на каталог (C1). |
-| A4 | **Одна метрика — одно имя.** Для каждой метрики каталога с `ui_group` и каждого производного понятия (готовность, энергия, оценка сна, нагрузка, стресс, сон без фаз) все серверные поверхности дают одно и то же `name` на языке пользователя: `/api/metrics`, `/api/sections`, explanations, today-insights, тексты Inbox. | Go-тест: сбор всех имён по поверхностям из фикстур и сравнение с каталогом. После релиза iOS — grep, что в `Localizable.xcstrings` и `apps/web/src/i18n` не осталось собственных имён метрик каталога (кроме офлайн-фолбэка). |
-| A5 | Каждое объяснение начинается с блока уровня 1: одна фраза и действие. Уровень 3 свёрнут по умолчанию в web и (после релиза) в iOS. | Тесты presenter'ов, тесты web, ручная проверка на iPhone. |
-| A6 | Удалено: B1 (около 6 тыс. строк), вечерний `computeInsights`, дублирующие вердикты, доменные AI-слоты. | `git grep` пустой; CI зелёный. |
+| A1 | **Рубрика полезности.** 6 пунктов по 0–2: понятно без терминов; ясно, что это значит для меня; есть действие или явное «ничего не менять»; новое относительно 3 прошлых дней; верно и согласовано с другими поверхностями; не длиннее 40 слов. **Цели:** среднее ≥ 1,5 по каждому пункту; ни одного 0 в пункте «верно и согласовано»; средний итог ≥ 9/12 на пункт. | **Корпус «до»** замораживается в Q1 до деплоя шага 1. Это точные тела утренних и вечерних отчётов из `report_history` за 14 дней (тела архивируются неизменными) плюс 5 дат AI-слотов и bundle из аудита. Берём только admin и профили, которые дали согласие. **Корпус «после»** — те же даты, прогнанные через фикстуры v2 (matched fixtures), и 14 живых дней после CUT. Оцениваем вручную по одной рубрике (ведущий и владелец, около 60 пунктов). LLM-судьи нет. |
+| A2 | Не больше 1 главной и 2 дополнительных находок в день. Ровно 1 вердикт и 1 значение готовности **на одной ревизии публикации**: Today, briefing, Inbox утро и вечер. Повторная доставка той же находки считается один раз. Законные внутридневные ревизии проверяются отдельным тестом: смена ревизии меняет все поверхности вместе. | Go-тест на фикстуре ревизии + выборка CUT. |
+| A3 | Нет запрещённых слов и технических состояний. Повторы за 7 дней < 10 %. **Знаменатель:** находки, доставленные в утренних отчётах за 7 дней. **Повтор:** тот же `finding_key` с тем же направлением в пределах `cooldown_days`. Не считаются: safety-находки (болезнь, сильный недосып) и «всё как обычно». | Линт каталога + детерминированный прогон Q1. Запрет латиницы действует **только для RU**. Для SR запрещён только список английского жаргона, потому что сербский интерфейс пишется латиницей (`internal/ui/i18n_sr.go`). |
+| A4 | **Одна метрика — одно имя.** `display_name` каталога совпадает по всем серверным поверхностям: `/api/metrics`, `/api/sections`, explanations, today-insights, Inbox. `/api/metrics.name` остаётся машинным id. Метрики вне каталога и дубли подписей обрабатываются как сейчас: `variant_label`. | Go-тест по фикстурам всех поверхностей на трёх языках. После релиза iOS — grep по бандл-строкам. |
+| A5 | Каждое объяснение начинается с блока уровня 1. Это проверяется в трёх состояниях: оценка посчитана; нейтральная (`readiness.neutral`); данных нет (`component_unavailable`, `sleep.status_no_night`). Уровень 3 свёрнут в web, а после релиза и в iOS. | Golden-тесты presenter'ов на всех трёх состояниях + web-тесты. |
+| A6 | Выведены и удалены: `EnsureDailyInsightNarrativeSlotsAsync` и код B1, `POST /api/admin/today-insights/b1-quality-gate`, `cmd/daily_insight_eval`, `computeInsights`, отбор изменений `detectMaxDeviation`, доменные AI-слоты (`storage/ai_insight_refresh.go` и триггеры). **Остаются и проверяются тестами** выжившие вызывающие: B0-конфиг `/api/admin/today-insights/config` и живой сборщик снимка `daily_insight_bundles.go`. | `git grep` по именам выше пустой; тесты выживших путей зелёные. |
 
 ---
 
@@ -43,83 +54,106 @@
 
 ### 2.1 Что есть [есть]
 
-- **Объяснения.** `internal/explain/view.go`: конверт `ExplanationView`, шесть типов блоков (equation, contributions, changes, facts, notes, text), правило «клиент пропускает неизвестные типы и поля», числа приходят готовыми строками, `tone` выражает смысл, а не цвет. Тексты лежат во встроенном каталоге `texts.go`, за интерфейсом `Catalog` («позже можно подменить реализацию без смены контракта»). Ключей два: `readiness`, `sleep_duration` (`internal/ui/explanation.go:16`). Порядок блоков readiness: equation → contributions → notes → changes (`readiness.go`). Метки компонентов («HRV») и деталь `z = {z}` берутся из `texts.go:127,145`, то есть z уже на втором уровне. Клиенты: web `apps/web/src/features/explanations/ExplanationBlocks.tsx`; iOS `ExplanationModels.swift:107-118`, где неизвестный тип декодируется в `.unknown` и рисуется как `EmptyView()` (`ExplanationView.swift:79`).
-- **Семантический каталог.** `experiments/dbt_metrics/models/health_metric_catalog.yml` (около 2,2 тыс. строк): id, единицы, `inclusive_range`, `ui_group`, `daily_column`. Пользовательских имён нет. `semantic_metric_catalog_v1.sql` собирает JSON из `meta.health_catalog` на этапе компиляции. Go каталог не читает.
-- **Снимок каталога метрик** `internal/storage/metric_catalog.go` — это инвентарь наблюдённых метрик тенанта (`MetricSummary{Name, Units, Count, Min, Max}`, `queries.go:18`), он хранится в `settings`. Имя для `/api/metrics` подставляется на лету: `MetricName(lang, key)` из `internal/ui/i18n_*.go` (`handler.go:865-900`, `i18n.go:42`). Например, EN «Resting HR», «HRV»; RU «Пульс покоя», «ВСР».
-- **PR #350** (смёржен и выкачен 2026-12-06, `6f18ce0`) добавляет `color_token` (`internal/ui/sections.go`, захардкожено на каждый график) и `axis_min/axis_max` (`storage.MetricAxisHint`) в Go.
-- **Инсайты.** `/api/today-insights` → `TodayInsightsResponse{DailyInsightSnapshot, Generation}` (`internal/api/types.go:116`). Снимок содержит `primary{title, observation, meaning, next_step}`, `domains[]` (с доменным `ai_insight`), `changes[]`, `evidence[]` (`internal/health/daily_insights.go:150-260`). Отбор идёт в Go: `choosePrimaryInsight`, `detectMaxDeviation` (`headline.go`). Вечерний `computeInsights` (`insights.go:32`, вызов в `scoring.go:64`, вывод в `notify/report.go:1130`). Вердикт склеивается из трёх источников в `daily_decision.go:40-55`. Готовность лежит в трёх полях (`types.go`: `readiness_score`, `readiness_today`, `readiness_display_score`).
-- **Мёртвый B1.** `EnsureDailyInsightNarrativeSlotsAsync` (`storage/daily_insight_orchestrator.go:127`) не вызывается из продового кода. Вместе с ним мертвы `internal/ai/narrative_corpus.go` (1987 строк), `internal/ai/daily_insights.go` (502), большая часть `health/daily_insights.go` (3777), `cmd/daily_insight_eval` (807), админ-эндпоинты `/api/admin/today-insights/b1-quality-gate` (`handler.go:199`) и таблица `daily_insight_narrative_slots` в контракте схемы (`schema_contract.go:114,213`).
-- **dbt-решения.** Механизм журнала уже работает на проде: Go пишет входы в `hdbt_decision_inputs(metric, decision_key, input_hash, formula_version, inputs jsonb)`, воркер собирает `hdbt_w_*` и публикует в `hdbt_decision_results` (`internal/storage/sql/hdbt_decision_inputs.sql`, `tenant_aggregate_worker.py:1120-1180`). Так уже считаются `today_decision` (`worker_today_decisions.sql` + `daily_decision_boundary`), readiness и energy. Таблицы `hdbt_w_*` в манифест контракта схемы не входят.
-- **Оценка.** `cmd/ai_insight_eval` — офлайн-оценка AI-слотов A2 на замороженном корпусе (grounding, безопасность, род). `cmd/daily_insight_eval` оценивает только B1. Рубрики полезности нет нигде.
+- **Объяснения.**
+  - Контракт в `internal/explain/view.go`: шесть типов блоков; клиент пропускает неизвестные типы и поля; числа приходят готовыми строками; `tone` передаёт смысл.
+  - Тексты лежат в `texts.go` за интерфейсом `Catalog`.
+  - Ключи: `readiness`, `sleep_duration` (`internal/ui/explanation.go:16`, `openapi.go:374`).
+  - Деталь `z = {z}` стоит на втором уровне (`texts.go:145`).
+  - iOS декодирует неизвестный тип в `.unknown` и рисует `EmptyView()` (`ExplanationModels.swift:107-118`, `ExplanationView.swift:79`).
+- **Каталоги.**
+  - `experiments/dbt_metrics/models/health_metric_catalog.yml` уже встраивается в Go через `go:embed` (`experiments/dbt_metrics/healthkit_ingress.go:9-12`) и читается для HealthKit ingress. Пользовательских имён в нём нет.
+  - Имена для `/api/metrics` берутся из `internal/ui/i18n_*.go` (`MetricName`, `i18n.go:42`; `handler.go:865-900`). Дубли подписей получают `variant_label`.
+  - После #350 (`6f18ce0`) у графиков есть `ColorToken` рядом с legacy-полями `Color`/`ColorDark` (`internal/ui/sections.go:25-30,67`), а у метрик — `storage.MetricAxisHint` (`internal/storage/metric_compatibility.go:112-118`).
+- **Инсайты.**
+  - `/api/today-insights` возвращает `TodayInsightsResponse{DailyInsightSnapshot, Generation}` (`internal/api/types.go:116`).
+  - Снимок перезаписывается по `(date, lang)` (`daily_insight_bundles.go:116-145`).
+  - Отбор в Go: `choosePrimaryInsight`, `detectMaxDeviation`. Вечерний `computeInsights` (`insights.go:32`; вывод в `report.go:1124-1132` через `b.ReadinessScore`).
+  - Вердикт склеивается в `daily_decision.go:40-55`.
+  - iOS показывает `briefing.readinessToday` рядом с кнопкой «Почему?» (`TodaySections.swift:103-121`). У него обязательны `domain.insight` и `destination`, и при отсутствии доменного AI рисуется `domain.insight` (`DashboardModels.swift:412-464`, `InsightPairView.swift:5-24`).
+- **`sleep_update`** приходит, когда изменились факты сна (длительность или стадии), даже если вердикт тот же. Строка вердикта добавляется, только если сменился режим (`notify/sleep_analysis_update.go:149-184`).
+- **Мёртвый B1.**
+  - `EnsureDailyInsightNarrativeSlotsAsync` (`storage/daily_insight_orchestrator.go:127`) вызывается только из `cmd/daily_insight_eval`.
+  - Мертвы также `internal/ai/narrative_corpus.go` и `internal/ai/daily_insights.go`, большая narrative-часть `health/daily_insights.go` и админ-эндпоинт `b1-quality-gate`.
+  - Живы B0-конфиг (`handler.go:2814-2835`) и сборщик снимка (`daily_insight_bundles.go:191-227`).
+- **Журнал решений dbt.**
+  - Go пишет квитанцию в `hdbt_decision_inputs` с колонками `metric, decision_key, input_hash, formula_version, inputs, result NOT NULL`.
+  - Триггер ставит в очередь **только** `energy_bank/4`, `readiness/3`, `today_decision/1`. Миграционный backfill повторяет тот же список (`sql/hdbt_decision_inputs.sql:47-60`). DDL журнала входит в checksum контракта, а воркер пинит версию и checksum (`tenant_aggregate_worker.py:26-27`).
+  - Воркер сверяет свой результат с `result` квитанции и при расхождении блокирует публикацию (`decision_parity`, `tenant_aggregate_worker.py:1144-1184`). Селекторы моделей и два `union` публикации захардкожены (`:966-974`).
+  - Чтение опубликованного включается настройками `dbt_decision_capture_v1` и `dbt_decision_result_reads_v1` плюс `hdbt_state.shadow_enabled` (`decision_journal.go:16-39`).
+- **Архив доставки.** У `report_history` есть `context jsonb` и `decision_id` (`schema_contract_columns.go`). В `context` можно писать без DDL.
+- **Оценка.** `cmd/ai_insight_eval` — офлайн-гейт безопасности AI-слотов A2. `cmd/daily_insight_eval` — только для B1. Рубрики полезности нет.
 
 ### 2.2 Целевая картина [новое]
 
 ```mermaid
 flowchart LR
   subgraph dbt["dbt (семантический слой)"]
-    CAT["metric_presentation<br/>(yml: имя, смысл, направление,<br/>шаблоны состояний, действия, cooldown)"]
-    SEM["semantic_* + personal_baseline<br/>readiness · energy · sleep"]
-    CAND["insight_candidates_v1"] --> NOV["insight_novelty_v1"] --> RANK["insight_ranked_v1<br/>+ daily_verdict"]
+    CAT["metric_presentation.yml<br/>имя · смысл · направление · шаблоны · действия · cooldown"]
+    UP["опубликованные решения<br/>today_decision/1 · readiness/3 · energy_bank/4"]
+    CAND["insight_candidates_v1"] --> NOV["insight_novelty_v1"] --> RANK["insight_ranked_v1<br/>→ insight_day/1: mode, reason_finding_id,<br/>readiness, findings[≤3]"]
     CAT --> CAND
-    SEM --> CAND
+    UP --> CAND
   end
-  CAT -- "go:embed (сгенерированный JSON)" --> GO
-  RANK -- "hdbt_decision_results<br/>metric = insight_day" --> GO["Go: только отдаёт<br/>/api/today-insights · /api/explanations · /api/metrics · Inbox"]
-  GO --> WEB["web"]
-  GO --> IOS["iOS"]
-  GO --> INBOX["Inbox → push (нейтральный)"]
-  GO -- "выбранные находки + тексты каталога" --> LLM["LLM: формулирует 1 раз в утро<br/>(фолбэк — детерминированный текст)"]
-  LLM --> GO
+  CAT -- "go:embed (как health_metric_catalog.yml)" --> GO
+  GO -- "квитанция insight_day:<br/>собранные входы + показанное ранее" --> CAND
+  RANK -- "hdbt_decision_results" --> GO["Go: только отдаёт одну ревизию<br/>today-insights · briefing · Inbox · explanations · /api/metrics"]
+  GO --> WEB["web"] & IOS["iOS (released и новый)"] & INBOX["Inbox → push (нейтральный)"]
+  GO -- "находки текущей ревизии + тексты каталога" --> LLM["LLM: 1 вызов в утро<br/>фолбэк — детерминированный текст"]
 ```
 
 ---
 
 ## 3. Расширение семантического каталога
 
-### 3.1 Где живёт [новое]
+### 3.1 Где живёт и как читается [новое]
 
-- **Отдельный файл** `experiments/dbt_metrics/models/metric_presentation.yml`: модель `metric_presentation_v1`, данные в `config.meta.health_presentation`. Устроено так же, как `semantic_metric_catalog_v1`. Инженерный инвентарь `health_metric_catalog.yml` не трогаем: он про lineage и не должен разрастаться текстами.
-- Ключ записи — `metric_id` каталога (`resting_heart_rate`) или id производного понятия (`readiness`, `energy`, `sleep_score`, `strain`, `stress`, `sleep_unspecified`). Проверка в C1: каждый id существует в `semantic_metric_catalog_v1` или в списке производных понятий.
-- **Как его читает dbt:** на этапе компиляции из `meta`, как сейчас. Модели инсайтов берут оттуда направление, пороги, cooldown и шаблоны.
-- **Как его читает Go:** скрипт генерирует `experiments/dbt_metrics/presentation/metric_presentation.json`, а Go встраивает его через `go:embed`, по образцу `experiments/dbt_metrics/*.go`. `make contract-check` падает, если JSON устарел относительно yml.
-- **В снимок каталога метрик (`metric_catalog.go`) не кладём.** Снимок — это наблюдённые данные тенанта, а тексты одинаковы для всех и меняются с релизом. Если хранить их в снимке, пришлось бы менять формат снимка и пересобирать его при каждой правке текста. Тексты присоединяются при ответе.
-- **Бамп контракта схемы не нужен:** нет DDL. Воркеры передеплоятся только вместе с юнитами I1/X1.
+- **Отдельный файл** `experiments/dbt_metrics/models/metric_presentation.yml`, данные в `config.meta.health_presentation`. Инженерный `health_metric_catalog.yml` не трогаем.
+- **dbt** читает файл из `meta` на этапе компиляции, как `semantic_metric_catalog_v1`.
+- **Go** встраивает yml напрямую через `go:embed`, по образцу `healthkit_ingress.go`. Сгенерированного JSON и проверки его актуальности нет.
+- Ключ записи — `metric_id` каталога или id производного понятия: `readiness`, `energy`, `sleep_score`, `strain`, `stress`, `sleep_unspecified`.
+- В снимок каталога метрик (`metric_catalog.go`) тексты не кладём: снимок — это наблюдённые данные тенанта.
+- Каталогу DDL не нужен, бампа нет.
 
-### 3.2 Поля (все локализуемые — `{en, ru, sr}`) [новое]
+### 3.2 Поля (локализуемые — `{en, ru, sr}`)
 
 | Поле | Пример (RU) | Кто использует |
 |---|---|---|
-| `name` | «Пульс покоя» | все поверхности |
-| `short_name` | «Пульс покоя» / «ВСР» | чипы, оси, узкие места |
-| `plain` | «Как часто бьётся сердце, когда ты спокоен» | уровень 1, «Что это?», вход LLM |
-| `good_direction` | `lower_better` / `higher_better` / `target_band` / `neutral` (не локализуется) | dbt-кандидаты, `tone` |
+| `name`, `short_name` | «Пульс покоя» / «ВСР» | все поверхности |
+| `plain` | «Как часто бьётся сердце, когда ты спокоен» | уровень 1, вход LLM |
+| `good_direction` (не локализуется) | `lower_better` / `higher_better` / `target_band` / `neutral` | кандидаты, `tone` |
 | `good_when` | «Ниже обычного — обычно хорошо» | «Что это?» |
-| `unit_label` + `format` | «уд/мин»; `format: {decimals: 0, thousands: true}` или `duration_hm` | Go-форматирование, оси |
-| `plausibility` | `max_daily_jump_pct: 15`, `min_persist_days: 2`, `robust_z: 1.5` (не локализуется) | dbt-кандидаты; вместе с `inclusive_range` |
-| `state_words` | `usual`: «как обычно», `above`: «выше обычного», `below`: «ниже обычного» | шаблоны уровня 1 и находок |
-| `templates` | `above`: «{name} {state} ({value} против обычных {usual}) — {so_what}» | детерминированный текст |
-| `so_what` | по направлению: `above`, `below` | уровень 1, находки |
-| `actions` | id из общего словаря `actions:` (`keep_intensity`, `walk_15`, `earlier_bedtime`, `rest_day`, `none`) с текстами | находки, уровень 1 |
-| `cooldown_days` | 3 (не локализуется) | новизна |
-| `axis_hint` | `{min: 40, max: 100}` или отсутствует | графики; заменяет `MetricAxisHint` из #350 |
-| `color_token` | `heart` (enum, как в #350) | графики; заменяет хардкод в `sections.go` из #350 |
+| `unit_label`, `format` | «уд/мин»; `{decimals: 0, thousands: true}` / `duration_hm` | форматирование |
+| `significance` (не локализуется) | `robust_z: 1.5`, `min_samples: 14`, `min_persist_days: 2`, `max_daily_jump_pct: 15` | кандидаты |
+| `state_words`, `so_what`, `templates` | «выше обычного»; «{name} {state} ({value} против обычных {usual})» | уровень 1, детерминированный текст |
+| `actions` | id из общего словаря (`keep_intensity`, `walk_15`, `earlier_bedtime`, `rest_day`, `none`) | находки |
+| `cooldown_days` | 3 | новизна |
+| `axis_hint`, `color_token` | `{min: 40, max: 100}`; `heart` | заменяют **источник** `MetricAxisHint` и `ColorToken` из #350; поля API и legacy `Color`/`ColorDark` сохраняются |
 | `audience` | `user` / `details_only` | можно ли выносить на уровень 1 |
 
-**Объём текстов на старте:** около 15 метрик с `daily_column` и типичными графиками (`heart_rate_variability`, `resting_heart_rate`, `respiratory_rate`, `step_count`, `active_energy`, `apple_exercise_time`, `vo2_max`, `blood_oxygen_saturation`, `body_mass`, стадии сна и `sleep_unspecified`), плюс 6 производных понятий. Для остальных `ui_group`-метрик сначала обязательны только `name` и `short_name`. Сейчас они берутся из `internal/ui/i18n_*.go` (`metric_*`), туда же их и переносим.
+**Объём на старте:**
+- полный набор полей — около 15 метрик и 6 производных понятий;
+- для остальных метрик с `ui_group` — только `name` и `short_name`, их переносим из `internal/ui/i18n_*.go`.
 
-### 3.3 Линт [новое]
+### 3.3 Линт и проверка полноты [новое]
 
-- Расширить `experiments/dbt_metrics/scripts/check_semantic_catalog.py`, или сделать новый `check_metric_presentation.py`, и вызывать его из `make contract-check`:
-  - полнота: `name` и `short_name` во всех трёх языках для каждой метрики с `ui_group`; поля `plain`, `good_direction` и `state_words` — для стартового списка;
-  - запрещённые слова: список из шага 1 плюс σ, SD, z, baseline, deviation, canonical, provisional, suspect, threshold; латиница в RU и SR, кроме белого списка (`REM`, `Apple Watch`);
-  - плейсхолдеры шаблонов совпадают во всех языках.
+Линт работает в `make contract-check` и в dbt-тестах:
+- **полнота** — правила выше;
+- **запрещённые слова** — список из шага 1 плюс σ, SD, z, baseline, deviation, canonical, provisional, suspect, threshold;
+- **латиница** — запрещена только в RU, кроме белого списка (`REM`, `Apple Watch`);
+- **плейсхолдеры** — одинаковые во всех языках.
+
+Линт и тексты мёржатся одним PR (юнит C1, §6), чтобы проверка полноты ни разу не была красной на main.
 
 ### 3.4 Как отдаём [новое]
 
-- `/api/metrics`: опциональные поля `short_name`, `plain`, `good_when`, `unit_label`, `color_token`, `axis_min/axis_max`. `display_name` начинает браться из каталога, `MetricName()` удаляется. Released iOS уже декодирует `display_name`, поэтому новые имена заработают у него без релиза.
-- `/api/sections`: подписи графиков и `color_token` — из каталога.
-- Серверные тексты (explanations, Inbox, дайджест `prettyMetric` в `notify/digest.go`) берут имена из каталога через тот же Go-пакет.
-- Отдельный эндпоинт глоссария **не делаем**. «Что это?» для производных понятий — это уровень 1 их объяснения (§4), а для обычных метрик — поля `/api/metrics`.
+- `/api/metrics`:
+  - `name` остаётся машинным id;
+  - `display_name` берётся из каталога, а для метрик вне каталога — как сейчас;
+  - `variant_label` для дублей сохраняется;
+  - новые опциональные поля: `short_name`, `plain`, `good_when`, `unit_label`.
+- `/api/sections`: подписи и `color_token` берутся из каталога; `Color` и `ColorDark` остаются.
+- Серверные тексты (explanations, Inbox, `prettyMetric` в `notify/digest.go`) берут имена из каталога.
+- Эндпоинта глоссария нет.
 
 ---
 
@@ -127,156 +161,263 @@ flowchart LR
 
 ### 4.1 Контракт [новое]
 
-- Новый тип блока **`summary`** всегда идёт первым. Поля: `text` (одна фраза, до 20 слов), `action` (новое опциональное поле блока, до 15 слов, или явное «ничего менять не нужно»), `tone`.
-- Новое опциональное поле блока **`level`**: 1, 2 или 3. Уровень 1 — `summary`. Уровень 2 — contributions и changes с человеческими метками. Уровень 3 — equation, facts и notes с техническими деталями; новые клиенты сворачивают его по умолчанию.
-- **Совместимость.** Released iOS пропускает неизвестный тип (`ExplanationModels.swift:118` → `EmptyView`) и игнорирует новые поля, поэтому видит ровно то же, что сейчас. Web обновляется вместе с сервером. Порядок v1-блоков после `summary` не меняется, чтобы старые клиенты не получили другой вид. Обновляем `ContractNote` и OpenAPI, затем `make contract-generate`, `npm --prefix apps/web run contract:generate`.
-- Метки уровня 2 берутся из каталога (`short_name`): «Пульс покоя», «ВСР» вместо «HRV». Деталь `z = …` уходит из contributions в уровень 3 (facts) (`texts.go:145`).
-- Текст уровня 1 собирается из полей каталога `state_words`, `so_what` и `actions` по уже посчитанным значениям. Presenter ничего не считает, правило пакета сохраняется. Для readiness направление берётся по знаку крупнейшего вклада и по сработавшему ограничению.
-- `Catalog` в `texts.go` дополняется вторым источником — встроенным JSON каталога. Интерфейс не меняется.
+- **Новый блок `summary`** всегда идёт первым. Поля:
+  - `text` — до 20 слов;
+  - `action` — новое опциональное поле блока, до 15 слов, или «ничего менять не нужно»;
+  - `tone`.
+- **Новое опциональное поле `level`** (1, 2 или 3):
+  - 1 — `summary`;
+  - 2 — contributions и changes с метками из каталога;
+  - 3 — equation, facts и notes, свёрнуты в новых клиентах.
+- `z = …` переезжает на уровень 3.
+- **Совместимость.** Порядок v1-блоков после `summary` не меняется. Released iOS пропускает `summary` и видит ровно то же, что сейчас. После изменения: `ContractNote`, OpenAPI, `make contract-generate`, `npm --prefix apps/web run contract:generate`.
+- **Уровень 1** собирается из `state_words`, `so_what` и `actions` по уже посчитанным значениям. Presenter ничего не считает. Отдельные шаблоны нужны для **нейтрального** состояния и для состояния **без данных**: «Пока мало данных, чтобы оценить — оценка стоит на нейтральных 50». Технических слов нет.
+- `Catalog` в `texts.go` получает второй источник — встроенный yml. Интерфейс не меняется.
 
-### 4.2 Какие ключи и в каком порядке [новое]
+### 4.2 Ключи и порядок
 
-1. **`readiness`, `sleep_duration`** — добавить `summary` и `level` (юнит E1).
-2. **`energy`** — источник главной путаницы («резерв полный» при 51/91). Входы уже посчитаны: `semantic_energy_guidance_v1` и энергия в брифинге. Блоки: summary («Запас на сегодня 51 из 91 — обычная нагрузка ок, тяжёлую лучше утром»), changes (расход за день), notes (ограничения стресса и болезни) (юнит E4a).
-3. **`resting_hr` и `hrv`** — одно объяснение на метрику: значение против обычного по `personal_baseline`, правдоподобие, тренд за 7 дней. Сюда ведут строки `changes` из инсайтов (юнит E4b).
-4. **`sleep_score`** — последним: сначала нужен паритет `semantic_sleep_quality_v1` с Go (юнит E4c, может переехать в следующий этап).
+1. `readiness` и `sleep_duration` получают `summary` и `level` (E1).
+2. `energy` (E4a) — главный источник путаницы. Входы уже посчитаны: guidance энергии в брифинге.
+3. **Отложено** до того, как первый релиз пройдёт проверки: `resting_hr`/`hrv` (E4b) и `sleep_score` (E4c).
 
-Каждый новый ключ — это значение в `requiredPathEnumParameter` (`openapi.go:374`) и в поле `explanation_key` своей поверхности. Клиенты рисуют ключи общим кодом, поэтому новый ключ не требует релиза iOS: у released iOS кнопка «Почему?» появится там, где он уже читает `explanation_key`. Новые места кнопок — уже релиз.
+**Правило:** `explanation_key` появляется в ответе только в том же PR, где появляются presenter ключа и значение enum в OpenAPI. Строки `changes` в инсайтах получают `explanation_key`, только если для этой метрики presenter уже есть.
 
-### 4.3 Клиенты [новое]
+### 4.3 Клиенты
 
-- **Web (E2):** компонент `Summary` первым в `ExplanationBlocks.tsx`; блоки уровня 3 под `<details>` «Как считается»; тесты в `ExplanationPanel.test.tsx`.
-- **iOS (E3, релиз):** `.summary` в `ExplanationBlockKind`; `DisclosureGroup` для уровня 3 в `ExplanationView.swift`; плюс перевод захардкоженных строк `InsightPairView.swift:51-91` (из аудита).
+- **Web (E2):** `Summary` первым в `ExplanationBlocks.tsx`, уровень 3 под `<details>`.
+- **iOS (R1, релиз):** `.summary`, `DisclosureGroup` для уровня 3, локализация `InsightPairView.swift:51-91`.
 
 ---
 
 ## 5. Insights v2 в dbt
 
-### 5.1 Модели [новое; детали — гейт I0]
+### 5.1 Путь публикации — решение [новое]
 
-Используем механизм журнала решений, который уже работает на проде, с новой метрикой `insight_day`:
-- `decision_key` = дата профиля;
-- `inputs` = значения и базы метрик дня, уже опубликованные результаты readiness, energy, `today_decision` и сравнение сна, а также ключи находок за прошлые 14 дней. Ключи Go читает из `hdbt_decision_results` той же метрики. Go только **собирает** опубликованное и ничего не считает, как сейчас для `today_decision`.
+**Решение: журнал решений с новой метрикой `insight_day/1` и бамп контракта в I1.**
 
-| Модель | Что делает |
-|---|---|
-| `insight_candidates_v1` | Одна строка на (дата, `finding_type`, метрика): value, usual (median/MAD из `personal_baseline`), robust z, направление по `good_direction`, `persist_days`, `plausible` (скачок ≤ `max_daily_jump_pct`, `inclusive_range`), `confidence`. Технические состояния (не финализировано, мало часов пульса) **не становятся кандидатами**. Типы на старте: отклонение метрики (RHR, ВСР, дыхание, шаги), сон против обычного, недосып за 3 ночи, запас энергии против нагрузки, признаки болезни (safety), «всё как обычно». |
-| `insight_novelty_v1` | Сравнение с ключами прошлых 14 дней: `is_new`, `days_since_same`, `magnitude_changed`. Повтор допускается после `cooldown_days` или при смене направления или величины. |
-| `insight_ranked_v1` | `score = severity × confidence × actionability × novelty`. Safety (болезнь, сильный недосып) идёт вне очереди. Top-3, rank 1 — главная. `action_id` из каталога, детерминированный текст из шаблонов каталога на трёх языках, округлённые числа как строки. |
-| `daily_verdict` | **Не новая модель**, а расширение `today_decision` (`daily_decision_boundary`): тот же `mode` плюс `reason_finding_id` = rank 1. Одно значение готовности — `readiness_display_score`, ровно то, что воспроизводит объяснение. |
+Альтернатива — отдельная публикация, которой владеет dbt, без квитанций. Почему не она:
+- ей нужна своя опубликованная таблица, видимая Go;
+- ей нужны своя очередь, подтверждение, поведение при отставании воркера и гейты чтения;
+- это тоже DDL в контракте, то есть тоже бамп, но с бо́льшим объёмом нового кода.
 
-- Новая таблица воркера `hdbt_w_insight` попадает в `union` публикации (`tenant_aggregate_worker.py:1147-1176`). `hdbt_w_*` в манифест контракта не входят, поэтому бамп контракта **не ожидается** [проверить в I0]. Нужен только передеплой пяти воркеров с новым образом.
-- Новизна обходится без новой таблицы истории: «показанное» = опубликованный результат прошлого дня, потому что после переключения все поверхности показывают ровно его.
+Журнал уже даёт идемпотентность по `input_hash`, очередь, аренду, блокировку и гейты чтения, проверенные на проде. При 5 профилях выигрывает меньший объём нового кода.
 
-### 5.2 Что отдаёт Go [новое]
+**Что меняется в I1** (один бамп, 28 → 29, номер сверяется с программой fast-recompute на старте I1):
+1. Триггер `hdbt_enqueue_decision` и миграционный backfill разрешают пару `('insight_day', 1)`.
+2. Для `insight_day` dbt — источник правды, Go результат не считает. Квитанция несёт `result = '{"authority":"dbt"}'` (`NOT NULL` соблюдено). Классификатор воркера для `insight_day` проверяет не `decision_parity`, а целостность: схему результата, `finding_id` ⊆ кандидатов, ≤ 3 находок, `mode` совпадает с входным `today_decision`. Остальные правила (`missing`, `duplicate`, `unexpected`, `result_conflict`) работают как сейчас.
+3. В селекторы воркера и в **оба** `union` публикации добавляется `hdbt_w_insight` (модель `worker_insight_decisions.sql`).
+4. Передеплой 5 воркеров сразу после backend, по шагу 6 раннбука.
 
-- **`/api/today-insights` — единственный источник** для Today (web, iOS), утреннего и вечернего Inbox и входа LLM. Форма ответа прежняя, поэтому released iOS работает без релиза:
-  - `primary` = находка rank 1 (`title` → headline, `observation` → evidence, `meaning` → so_what, `next_step` → действие);
-  - `changes` = находки rank 2–3, каждая с `explanation_key` [новое опциональное поле];
-  - `domains[].summary` — одна фраза из каталога; доменные `ai_insight` больше не заполняются. Released iOS тогда раскрывает серверный вывод: это сделано в пакете 2 ревью 2026-11-09;
-  - `ai_insight` (верхний уровень) — одна AI-формулировка дня;
-  - новое опциональное поле `verdict {mode, label, readiness}` для героя Today.
-- **Inbox:** утренний отчёт = вердикт + те же находки + AI-текст. Вечерний отчёт = итог дня + находка, только если она новая (`report.go:1130` больше не читает `Insights`). `sleep_update` и `guidance_change` создаются, только когда меняется `daily_verdict.mode` или rank 1, и текст у них тот же.
-- **Флаг:** глобальный `HEALTH_INSIGHTS_V2=1` в runtime env. Воркеры считают `insight_day` сразу после деплоя, а Go читает результат только при включённом флаге. Откат — выключить флаг и перезапустить backend. Поэтапной раскатки по тенантам нет.
+Другие изменения контракта, если они понадобятся этапу, собираются в этот же бамп. В X1 бампа больше нет: удаление таблицы `daily_insight_narrative_slots` откладывается до следующей необходимой миграции.
 
-### 5.3 Контракт AI-формулировки [новое]
+### 5.2 Модели и данные [новое; I0 доказывает]
 
-- **Один вызов в день** — утром, после того как пришёл сон и опубликован `insight_day`. Повтор только при смене rank 1 до 14:00. Это опирается на «AI раз в утро» из шага 1.
-- **Вход:** до 3 выбранных находок: `id`, `name`, `plain`, `so_what`, текст действия, числа строками, детерминированный текст. Плюс язык и обращение на «ты». Ни сырых float'ов, ни `server_insight`, ни состояний данных.
-- **Выход (JSON-схема):** `{main: {finding_id, text ≤ 40 слов}, findings: [{finding_id, text ≤ 25 слов}] ≤ 2}`.
-- **Валидатор (детерминированный, без второго LLM):** `finding_id` ⊆ входа; каждое число в тексте есть во входе; запрещённые слова; длина; действие не противоречит `mode`. При провале — детерминированный текст из `insight_ranked_v1`.
-- Заменяет промпты A1 (`internal/ai/prompt.txt`) и A2 (`internal/ai/ai_insight.go`), второй LLM-ревьюер и гендерное ревью полей.
+**Входы квитанции** (`decision_key` = дата профиля). Go только **собирает**:
+- уже опубликованные результаты `today_decision/1`, `readiness/3`, `energy_bank/4` для этой даты;
+- ряды значений на кандидата (таблица ниже);
+- показанное ранее — §5.3.
 
-### 5.4 Что удаляем после переключения [новое]
+`today_decision/1` **не расширяется**. Его режим остаётся вверху цепочки. Поля `mode` и `reason_finding_id` живут в выходе `insight_day`, поэтому круговой зависимости нет.
 
-- B1: `daily_insight_orchestrator.go`, `ai/narrative_corpus*.go`, `ai/daily_insights.go`, narrative-часть `health/daily_insights.go`, `cmd/daily_insight_eval`, админ-эндпоинты `b1-quality-gate` и `today-insights/config` вместе с web-админкой, таблица `daily_insight_narrative_slots`.
-- `computeInsights` (`insights.go`), `detectMaxDeviation` и headline (`headline.go`), `choosePrimaryInsight` и fallback-пары, `buildDailyInsightNarrativeFacts`.
-- Доменные AI-слоты A2: `storage/ai_insight_refresh.go`, `health/ai_insight.go`, триггеры регенерации.
-- Склейка вердикта из трёх мест (`daily_decision.go:40-55` упрощается до чтения `daily_verdict`). Поля `readiness_score` и `readiness_today` остаются в API, потому что их декодирует released iOS, но ни одна поверхность больше не называет их «Готовностью».
-- **Единственный бамп контракта схемы этапа** — `DROP` таблицы `daily_insight_narrative_slots`. Его делаем в юните X1 одним пакетом, вместе с другими удалениями, если они появятся. Номер — следующий свободный (сейчас 28 → 29); сверить с программой fast-recompute, где T1 отложен. После бампа — передеплой пяти воркеров по шагу 6 раннбука.
+| Кандидат на старте | Входы в квитанции | Нет данных или нулевой разброс |
+|---|---|---|
+| Пульс покоя, ВСР (отклонение) | `daily_scores.rhr_avg` / `hrv_avg` за дату и 30 прошлых дней (только `quality='ok'`) | `n < min_samples` или `mad_sd = 0` → кандидата нет (`insufficient`); скачок > `max_daily_jump_pct` без подтверждения на следующий день → `implausible`, не показывается |
+| Шаги | `daily_scores.steps` за **вчера** (завершённый день) и 30 предыдущих завершённых дней. Сегодняшний неполный день не сравнивается | то же; `mad_sd = 0` при одинаковых значениях → нет кандидата |
+| Сон против обычного | опубликованное сравнение длительности сна (`sleep_duration_comparison`) за ночь | статус не `calculated` → кандидата нет; техническое состояние в текст не попадает |
+| Недосып за 3 ночи | длительности 3 последних ночей из того же источника | меньше 3 ночей → нет |
+| Запас энергии и нагрузка | результат `energy_bank/4` | нет результата → нет |
+| Признаки болезни (safety) | флаг и уровень illness из брифинга | — |
+| «Всё как обычно» | выводится, если нет ни одного кандидата выше порога | — |
+
+**Модели:**
+- `insight_candidates_v1` — медиана и MAD по макросу `personal_baseline_stats()` прямо по рядам из входов. Модель `personal_baseline_v1` не используется, потому что её native-ветка читает другие квитанции.
+- `insight_novelty_v1` — новизна по §5.3.
+- `insight_ranked_v1` — `severity × confidence × actionability × novelty`, safety вне очереди, top-3, `action_id`, детерминированный текст на трёх языках, числа строками.
+- Выход `insight_day/1`: `{mode, reason_finding_id, readiness, findings[{finding_key, direction, rank, text{en,ru,sr}, action, evidence}]}`. Здесь `readiness` — это `readiness_display_score` из `readiness/3`, то же число, которое воспроизводит объяснение.
+
+**Что I0 сдаёт одной end-to-end фикстурой** (локальный PG17 и воркер):
+1. Публикация `insight_day` из одних входов квитанции.
+2. Идемпотентный повтор: та же квитанция → тот же результат, без `result_conflict`.
+3. Паритет `energy_bank/4`, `readiness/3`, `today_decision/1` не меняется.
+4. Ответ сервера при отставании воркера (§5.4).
+5. Фактические входы по каждому кандидату из таблицы и случаи нулевого разброса и нехватки данных.
+
+### 5.3 Что считается «показанным» и ревизии [новое]
+
+- **Показанное = архивная доставка.** Когда утренний отчёт (не preview) архивируется, в `report_history.context` пишется `insight: {decision_key, input_hash, finding_keys}`. Колонка `context` уже есть, DDL не нужен. Cooldown и новизна читают только эти записи за 14 дней. Если в какой-то день отчёт не доставлен, этот день ничего не «потратил».
+- **Ревизия на чтение:** последняя опубликованная квитанция `insight_day` для даты по `captured_at`. Квитанции, у которых `captured_at` раньше уже показанной, не вытесняют её. Так решается завершение вне порядка.
+- **Коррекция дня D** (пришли поздние данные): появляется новая ревизия D. Уже архивированная доставка D не переписывается. Новизна дней D+1… берёт доставленное, а не исправленное, поэтому ранги следующих дней не пересчитываются задним числом.
+- **Рестарт без публикации:** см. §5.4. Входы детерминированы, поэтому квитанция после рестарта даёт тот же `input_hash` и не дублируется.
+- **Устаревший AI-текст:** AI-текст привязан к `input_hash`. Если `finding_id` ревизии, которую сейчас читаем, не совпадают с привязанными, AI-текст не показывается, вместо него идёт детерминированный.
+
+### 5.4 Что отдаёт Go [новое]
+
+**Одна ревизия на все поверхности (I2).** Released iOS сопоставляется с ней через существующие поля:
+
+| Поверхность | Поле | Значение из ревизии `insight_day` |
+|---|---|---|
+| `/api/health-briefing` | `readiness_today` (iOS печатает его рядом с «Почему?»), `daily_decision.label/reason` | `readiness`; `mode` → label из каталога, reason = текст находки rank 1 |
+| `/api/today-insights` | `primary` (`title`, `observation`, `meaning`, `next_step`) | rank 1 |
+| | `changes[]` | rank 2–3 (`destination` сохраняется) |
+| | `domains[]` | обязательные `insight` и `destination` заполняются **всегда**: находка этого домена, если она есть, иначе детерминированное «как обычно» из каталога. `summary` берётся из каталога. Доменный `ai_insight` не заполняется |
+| | `ai_insight`, новое опциональное `verdict{mode, label, readiness}` | одна AI-формулировка; вердикт |
+| Inbox утро | тело | вердикт + находки + AI-текст; в `context` пишется доставленная ревизия |
+| Inbox вечер | строка готовности (`report.go:1124-1132`, сейчас `b.ReadinessScore`) и блок инсайтов | `readiness` той же ревизии; находка, только если она новая. Если нового нет — по рекомендации ведущего (§9) вечерний отчёт не отправляется |
+| `sleep_update` | **условия события прежние**: изменились факты сна | формулировка из находок о сне той же ревизии; строка вердикта — если `mode` сменился относительно архива |
+| `guidance_change` | условие: `mode` ревизии сменился относительно доставленного | тот же label и reason |
+
+- Поля `readiness_score` и `readiness_display_score` в API остаются, но ни одна поверхность больше не подписывает `readiness_score` как «Готовность».
+- **Отставание воркера.** Под флагом, если для даты нет опубликованной ревизии `insight_day`:
+  1. есть ревизия этой даты (более ранняя) → отдаём её;
+  2. ревизий этой даты нет → вердикт из опубликованного `today_decision/1`, готовность из `readiness/3`, находок нет, домены «данные обновляются», утренний отчёт ждёт в пределах текущего морнинг-бюджета, потом уходит с вердиктом без находок.
+
+  До X1 вместо п. 2 можно выключить флаг. После X1 п. 2 остаётся единственным фолбэком.
+- **Флаг:** глобальный `HEALTH_INSIGHTS_V2=1` в runtime env (решение ведущего). Предусловие CUT: у всех 5 профилей включены `dbt_decision_capture_v1`, `dbt_decision_result_reads_v1` и `shadow_enabled`, и для каждого есть точный читаемый результат `insight_day` на сегодня. Проверяется read-only с разрешения владельца.
+- **Web (W1)** читает `verdict` для героя Today до CUT.
+
+### 5.5 Контракт AI-формулировки (I3)
+
+- **Ровно один вызов на профиль и язык в день.** Утром, после публикации ревизии с данными сна. Второй генерации нет. Если rank 1 сменился, работает правило устаревшего текста (§5.3), и показывается детерминированный текст. Ключ однократности — `(дата, язык)` в существующем хранилище AI-блоков с hash-привязкой к `input_hash`.
+- **Вход:** до 3 находок (`finding_id`, `name`, `plain`, `so_what`, действие, числа строками, детерминированный текст), язык, обращение на «ты». Нет float'ов, `server_insight` и состояний данных.
+- **Выход:** `{main:{finding_id, text ≤ 40 слов}, findings:[{finding_id, text ≤ 25 слов}] ≤ 2}`.
+- **Детерминированный валидатор:**
+  - `finding_id` входят в набор входа;
+  - числа есть во входе;
+  - нет запрещённых слов;
+  - длина в пределах;
+  - нет противоречия `mode`.
+
+  При провале показывается детерминированный текст.
+- **Тест:** рестарт посреди генерации + параллельные чтения Today и Inbox → ровно 1 вызов провайдера.
+- Заменяет промпты A1 и A2, второй LLM-ревьюер и гендерное ревью полей.
+
+### 5.6 Что удаляем после CUT (X1, без бампа)
+
+- **B1:** `daily_insight_orchestrator.go` (narrative-часть), `ai/narrative_corpus*.go`, `ai/daily_insights.go`, narrative-часть `health/daily_insights.go`, `cmd/daily_insight_eval`, `POST /api/admin/today-insights/b1-quality-gate` и его web-админка.
+- **Остаются:** B0-конфиг `/api/admin/today-insights/config` и сборщик снимка. Оба проверяются тестами выживших вызывающих.
+- `computeInsights`, `detectMaxDeviation` и fallback-пары `choosePrimaryInsight`, доменные AI-слоты (`ai_insight_refresh.go`, `health/ai_insight.go`, триггеры), склейка вердикта в `daily_decision.go`.
+- Таблица `daily_insight_narrative_slots` **остаётся** до следующей необходимой миграции.
 
 ---
 
 ## 6. Юниты работ
 
-Роли — как в программе fast-recompute. Ведущий (Opus) пишет брифы, проводит гейт I0 и принимает реальный diff. Исполнители по умолчанию Sonnet, Haiku — для механики. Codex (локальный CLI, read-only) подключается только на рискованных юнитах, не больше 2 раундов, дальше решает ведущий. Каждый юнит — отдельный worktree от свежего `origin/main` и отдельный PR. Одновременно работают не больше 4 агентов.
+**Роли.**
+- Ведущий (Opus) пишет брифы, проводит I0 и принимает diff.
+- Исполнители: Sonnet по умолчанию, Haiku для механики.
+- Codex (локальный, read-only) — только на I0, I1, I2 и X1, не больше 2 раундов, дальше решает ведущий.
+
+Один юнит = один worktree от свежего `origin/main` = один PR. Одновременно не больше 4 агентов.
 
 | Юнит | Что | Владеет файлами | Зависит от | Исполнитель | Ревью | iOS-релиз |
 |---|---|---|---|---|---|---|
-| **C1** | Схема `metric_presentation.yml`, генератор JSON, `go:embed`, линт, проверка в `make contract-check` | `experiments/dbt_metrics/models/metric_presentation.yml`, `presentation/*`, `scripts/check_metric_presentation.py`, `experiments/dbt_metrics/presentation.go`, `Makefile` | шаг 1 (список запрещённых слов) | Sonnet | ведущий + CI | нет |
-| **C2** | Тексты: около 15 метрик и 6 понятий, EN/RU/SR; перенос `metric_*` из `ui/i18n_*.go` | `metric_presentation.yml` (после C1) | C1 | Sonnet (черновик) → владелец смотрит RU-выборку | ведущий | нет |
-| **C3** | Серверная раздача: `/api/metrics` (новые поля, `display_name` из каталога), `/api/sections`, `prettyMetric` дайджеста, метки explain. Перенос `color_token` и `axis_*` из Go в каталог. Удаление `MetricName` и `metric_*` | `internal/ui/handler.go` (listMetrics), `internal/ui/sections.go`, `internal/api/sleep_detail.go`, `internal/notify/digest.go`, `internal/ui/i18n_*.go`, OpenAPI и сгенерированные типы | C2 | Sonnet | ведущий + CI | нет |
-| **C4** | Web: имена метрик, легенда сна, подписи графиков — из API; бандл-строки остаются только как офлайн-фолбэк | `apps/web/src/features/metrics/catalog.ts`, `features/sleep/*`, `i18n/index.ts` | C3 | Haiku | ведущий | нет |
-| **E1** | Explain v2 на сервере: блок `summary`, поле `level`, метки из каталога, z на уровень 3; readiness и sleep_duration | `internal/explain/*`, `internal/api/openapi.go`, сгенерированные контракты | C2 | Sonnet | ведущий + CI | нет |
-| **E2** | Web: рендер `summary`, сворачивание уровня 3 | `apps/web/src/features/explanations/*`, `styles/index.css` | E1 | Haiku | ведущий | нет |
-| **E4a/b/c** | Ключи `energy` → `resting_hr`/`hrv` → `sleep_score` | `internal/explain/<key>.go`, `internal/ui/explanation.go`, OpenAPI | E1; E4b после I2 (ссылки из `changes`) | Sonnet | ведущий; E4c — Codex (паритет сна) | нет |
-| **Q1** | `cmd/insight_rubric`: детерминированные пункты (длина, запрещённые слова, число вердиктов и пунктов, повторы) плюс LLM-судья для пунктов 1–3; ручная калибровка 30 пунктов; замер **«до»** | `cmd/insight_rubric/*`, `docs/ai-insight-corpus/RUBRIC.md` | — (запускать рано) | Sonnet | ведущий | нет |
-| **I0** | Гейт проектирования: схема находки, правила кандидатов по типам, пороги, формула ранга, состав `inputs`, golden-фикстуры (14 дней admin, обезличенные), подтверждение «без бампа». Дельта к этому плану | `docs/ai-plans/…-insights-v2-design.md` | C1 | **Opus** | **Codex** (≤ 2 раунда) | нет |
-| **I1** | dbt: `insight_candidates_v1`, `insight_novelty_v1`, `insight_ranked_v1`, расширение `today_decision`; модель воркера `hdbt_w_insight`, union публикации; тесты на golden | `experiments/dbt_metrics/models/insight_*`, `worker_insight_decisions.sql`, `macros/daily_decision_boundary.sql`, `scripts/tenant_aggregate_worker.py` | I0 | Sonnet | **Codex** (≤ 2) | нет |
-| **I2** | Go: сбор `inputs` для `insight_day`; раздача `/api/today-insights`, Inbox (утро, вечер, sleep_update, guidance_change) из результата под `HEALTH_INSIGHTS_V2`; одно значение готовности; `explanation_key` и `verdict` в ответе | `internal/storage/decision_journal.go` и соседние, `internal/ui/handler.go` (todayInsights), `internal/notify/report.go`, `internal/notify/sleep_analysis_update.go`, `internal/api/types.go` | I1, шаг 1 | Sonnet | **Codex** (≤ 2: контракт API и Inbox) | нет |
-| **I3** | AI-формулировка: один вызов, новая схема входа и выхода, детерминированный валидатор, фолбэк; утренний Inbox и Today используют её | `internal/ai/*` (новый `phrasing.go`), `internal/storage/ai_briefing.go`, `cmd/server/ai_insight_lifecycle.go` | I2 | Sonnet | ведущий | нет |
-| **CUT** | Переключение: деплой, 2 дня сверки v2 и v1 в логах, включение флага, 14 дней наблюдения, замер **«после»** (Q1) | прод (только с разрешения) | I1–I3, Q1 «до» | ведущий | — | нет |
-| **X1** | Удаления по §5.4 + бамп контракта (DROP `daily_insight_narrative_slots`) + передеплой воркеров | файлы из §5.4, `schema_contract*.go`, `SCHEMA_VERSION` | CUT + 7 дней без отката | Sonnet | **Codex** (≤ 2: бамп) | нет |
-| **R1** | Релиз iOS: рендер `summary` и сворачивание (E3), имена из API вместо `Localizable.xcstrings` (C5), локализация `InsightPairView`, удаление сиротского ключа «Asleep» | `health-sync/health-sync/Explanation*.swift`, `MetricsView.swift`, `SleepStageLegend.swift`, `DashboardChartSupport.swift`, `InsightPairView.swift`, `Localizable.xcstrings` | E1, C3 | Sonnet | ведущий + xcodebuild-тесты | **да (отдельное «да» владельца)** |
+| **Q1** | Заморозить корпус «до» (согласие, admin + согласные профили), детерминированные проверки, шаблон ручной рубрики | `cmd/insight_rubric/*`, `docs/ai-insight-corpus/RUBRIC.md` | — (**до деплоя шага 1**) | Sonnet | ведущий | нет |
+| **C1** | `metric_presentation.yml` + тексты (около 15 метрик и 6 понятий EN/RU/SR, перенос `metric_*`) + прямой `go:embed` + линт и полнота — **одним PR** | `experiments/dbt_metrics/models/metric_presentation.yml`, `experiments/dbt_metrics/presentation.go`, `scripts/check_metric_presentation.py`, `Makefile` | шаг 1 (список слов) | Sonnet; владелец смотрит 10 строк RU/SR | ведущий + CI | нет |
+| **C3** | Раздача: `/api/metrics` (`display_name` из каталога, новые поля, `name` как id, `variant_label`), `/api/sections` (источник `color_token` и `axis`), `prettyMetric`, удаление `MetricName` и `metric_*` | `internal/ui/handler.go` (listMetrics), `internal/ui/sections.go`, `internal/storage/metric_compatibility.go`, `internal/notify/digest.go`, `internal/ui/i18n_*.go`, OpenAPI | C1 | Sonnet | ведущий + CI | нет |
+| **C4** | Web: имена, легенда сна, подписи — из API | `apps/web/src/features/metrics/catalog.ts`, `features/sleep/*`, `i18n/index.ts` | C3 | Haiku | ведущий | нет |
+| **E1** | Explain v2: `summary`, `level`, метки из каталога, z на уровень 3; readiness и sleep_duration во всех трёх состояниях | `internal/explain/*`, `internal/api/openapi.go` | C1 | Sonnet | ведущий + CI | нет |
+| **E2** | Web: `summary` и сворачивание уровня 3 | `apps/web/src/features/explanations/*` | E1 | Haiku | ведущий | нет |
+| **E4a** | Ключ `energy`: presenter, enum и `explanation_key` одним PR | `internal/explain/energy.go`, `internal/ui/explanation.go`, OpenAPI | E1 | Sonnet | ведущий | нет |
+| **I0** | Гейт: схема находки и выхода `insight_day`, входы по кандидатам, пороги, ранг, правила ревизий; **end-to-end фикстура** (§5.2, п. 1–5) | `docs/ai-plans/…-insights-v2-design.md`, фикстура в `experiments/dbt_metrics/tests/` | C1 | **Opus** | **Codex** ≤ 2 | нет |
+| **I1** | **Бамп контракта 29:** триггер и backfill с `insight_day/1`, классификатор целостности; модели `insight_*` и `worker_insight_decisions.sql`, селекторы и оба `union`; тесты паритета трёх существующих метрик | `internal/storage/sql/hdbt_decision_inputs.sql`, `schema_contract*.go`, `experiments/dbt_metrics/models/insight_*`, `scripts/tenant_aggregate_worker.py` (`SCHEMA_VERSION`, checksum) | I0, C1 | Sonnet | **Codex** ≤ 2 | нет |
+| **I2** | Go: квитанция `insight_day`, запись доставленной ревизии в `report_history.context`, отдача одной ревизии по таблице §5.4 под флагом, фолбэк при отставании, `verdict` | `internal/storage/decision_journal.go` и соседние, `internal/ui/handler.go` (todayInsights, healthBriefing), `internal/notify/report.go`, `internal/notify/sleep_analysis_update.go`, `internal/api/types.go` | I1, шаг 1 | Sonnet | **Codex** ≤ 2 | нет |
+| **W1** | Web: герой Today читает `verdict`; доменные карточки без AI | `apps/web/src/features/dashboard/*` | I2 | Haiku | ведущий | нет |
+| **I3** | AI: один вызов, схема, валидатор, правило устаревшего текста, тест количества вызовов | `internal/ai/phrasing.go`, `internal/storage/ai_briefing*.go`, `cmd/server/ai_insight_lifecycle.go` | I2 | Sonnet | ведущий | нет |
+| **CUT** | Деплой (backend через гейт с бампом 29 → передеплой 5 воркеров → frontend), проверка предусловий, 2 дня сверки, флаг, 14 дней, оценка «после» | прод (каждый шаг с разрешения) | C3, E1, E2, E4a, I1–I3, W1, Q1 | ведущий | — | нет |
+| **X1** | Удаления §5.6 (без бампа, таблица слотов остаётся) | файлы из §5.6 | CUT + 7 дней без отката | Sonnet | **Codex** ≤ 2 | нет |
+| **R1** | Релиз iOS: `summary` и сворачивание, имена из API, локализация `InsightPairView`, удаление ключа «Asleep» | `health-sync/health-sync/Explanation*.swift`, `MetricsView.swift`, `SleepStageLegend.swift`, `DashboardChartSupport.swift`, `InsightPairView.swift`, `Localizable.xcstrings` | E1, C3 | Sonnet | ведущий + xcodebuild | **да (отдельное «да»)** |
+| *отложено* | E4b (`resting_hr`/`hrv`), E4c (`sleep_score`), DROP таблицы слотов, LLM-судья рубрики | — | первый релиз прошёл проверки | — | — | — |
 
-**Параллельность.** Сразу стартуют Q1 и C1. Затем C2 и I0. Потом две ветки: C3, E1 и далее C4, E2, E4a; и I1 → I2 → I3. R1 собирается, когда E1 и C3 в main. Общие файлы закреплены за одним владельцем по очереди: `internal/ui/handler.go` (C3 → I2), `internal/api/openapi.go` (C3 → E1 → E4*), `tenant_aggregate_worker.py` (I1, потом X1).
+**Порядок по данным:**
+- сначала Q1 ∥ C1;
+- затем I0 ∥ C3 ∥ E1;
+- потом I1 → I2 → (W1 ∥ I3), а параллельно C4, E2, E4a;
+- затем CUT, потом X1;
+- R1 собирается, когда E1 и C3 в main.
+
+**Общие файлы — по очереди:**
+- `internal/ui/handler.go`: C3 → I2;
+- `openapi.go`: C3 → E1 → E4a → I2;
+- `tenant_aggregate_worker.py` и `schema_contract*.go`: только I1, с проверкой на конфликт с программой fast-recompute.
 
 ---
 
 ## 7. Проверки
 
 - **Unit и golden.**
-  - C1: тесты генератора и линта, включая падение на запрещённом слове и на неполном языке.
-  - E1/E4: golden-JSON каждого presenter'а на трёх языках. Тест «`summary` первый, порядок v1-блоков не изменился». Тест «released-декодер iOS (фикстура из `ExplanationModels.swift`) видит те же блоки, что раньше».
-  - I1: dbt-тесты на golden-днях из I0: рост, падение, неправдоподобный скачок RHR −22 %, повтор находки в пределах cooldown, safety-override, день «всё как обычно», ночь без данных (кандидата нет).
-  - I3: валидатор — лишнее число, чужой `finding_id`, запрещённое слово, превышение длины → фолбэк.
-- **Контракты.** `make contract-generate && make contract-check`, `npm --prefix apps/web run contract:generate`, `scripts/check-client-routes.py --ios ../health-sync` (сначала подтянуть health-sync до `origin/main`). Все новые поля опциональны.
-- **БД-интеграция.** Локальный Homebrew PG17 по рецепту из workspace `CLAUDE.md`: `HEALTH_DB_TESTS=1 … go test ./internal/storage/ ./internal/ui/ ./internal/api/`. Воркер: `scripts/check_tenant_aggregate_worker.py` с метрикой `insight_day`.
-- **Тест «одно имя» (A4).** Go-тест обходит фикстуры `/api/metrics`, `/api/sections`, explanations, today-insights и тексты Inbox на трёх языках и сравнивает имена с каталогом.
-- **Рубрика (A1–A3).** `go run ./cmd/insight_rubric --from <дата> --days 14 --profile admin --out <scratch>/rubric-before.json`. Источник — `report_history`, `inbox_items` и снимки `daily_insight_bundles`. Чтение прода — только read-only и только с разрешения владельца, либо по локальной копии. `cmd/ai_insight_eval` остаётся гейтом безопасности до X1, потом переводится на новую схему I3 или удаляется вместе с A2.
+  - C1: линт падает на запрещённом слове, на латинице в RU и на неполном языке; на сербской латинице не падает.
+  - E1/E4a: golden-JSON на трёх языках и в трёх состояниях; `summary` идёт первым, порядок v1 не изменился; фикстура released-декодера iOS видит прежние блоки.
+  - I1: dbt-тесты на golden-днях (рост, падение, неправдоподобный скачок RHR −22 %, cooldown, safety, «всё как обычно», ночь без данных, `mad_sd = 0`, мало дней); паритет `energy_bank/4`, `readiness/3`, `today_decision/1` до и после.
+  - I3: валидатор, правило устаревшего текста, число вызовов провайдера.
+- **Совместимость released iOS (I2).** Фикстура, в которой три legacy-значения готовности **различаются** (`readiness_score`, `readiness_today`, `readiness_display_score`), а доменного AI нет. Ответы `/api/health-briefing` и `/api/today-insights` декодируются исходными Swift-моделями (`DashboardModels.swift`, `InsightPairView`). Проверяем: `readinessToday` = готовность ревизии, у доменов есть `insight` и `destination`, Inbox утро и вечер печатают ту же готовность.
+- **Ревизии (I2).** Завершение вне порядка, коррекция дня D, рестарт без публикации, отставание воркера (оба уровня фолбэка), устаревший AI-текст.
+- **Контракты.** `make contract-generate && make contract-check`, `npm --prefix apps/web run contract:generate`, `scripts/check-client-routes.py --ios ../health-sync` (сначала подтянуть health-sync).
+- **БД.** Локальный Homebrew PG17 по рецепту workspace `CLAUDE.md`; `scripts/check_tenant_aggregate_worker.py` с `insight_day`; миграция 28 → 29 на копии схемы.
+- **Рубрика.** Ручная оценка по `RUBRIC.md`; детерминированная часть — `go run ./cmd/insight_rubric --corpus <frozen> --out <scratch>/…`. `cmd/ai_insight_eval` остаётся гейтом безопасности до X1.
 - **Ручная QA.**
-  - Web: Today, «Почему?» для readiness, energy и RHR, Inbox утро и вечер; RU и SR.
-  - iPhone 17 Pro (симулятор, затем свой телефон после релиза R1): released-сборка против нового сервера — ничего не сломано, доменные карточки раскрыты. Новая сборка — `summary` и свёрнутый уровень 3.
-- **Сверка перед флагом (CUT).** 2 дня v2 считается рядом с v1. Сравниваем вердикты v2 и `today_decision`: `mode` обязан совпадать, потому что v2 его не меняет, а только выбирает причину.
+  - Web: Today, «Почему?» для readiness и energy, Inbox, RU и SR.
+  - iPhone 17 Pro, симулятор: released-сборка против нового сервера (домены раскрыты, готовность одна); новая сборка R1 (`summary`, уровень 3 свёрнут).
 
 ---
 
 ## 8. Риски, откат, вне объёма
 
 **Риски.**
-- *Пороги отбора дают тишину или шум.* Защита: golden-дни в I0, 2 дня сверки, явная находка «всё как обычно». Пороги лежат в каталоге и правятся без кода Go.
-- *Новизна прячет важное.* Safety-находки игнорируют cooldown; смена направления или величины снимает cooldown.
-- *Тексты каталога на RU звучат как перевод.* Владелец смотрит выборку в C2; линт ловит латиницу и жаргон.
-- *Released iOS ведёт себя иначе на новой форме.* Форма `/api/today-insights` не меняется; доменные `ai_insight` пропадают — ровно тот сценарий, который пакет 2 ревью 2026-11-09 уже сделал корректным. Это проверяется вручную released-сборкой до CUT.
-- *Бамп контракта задевает воркеры.* Он один, в X1, по раннбуку; откат — `release.env.before-<sha>` и `worker.env.before-<sha>`.
-- *Конфликт с программой fast-recompute* по `tenant_aggregate_worker.py` и номеру контракта. Один владелец файла по очереди; номер согласуется при старте X1.
+- *Бамп в I1 задевает воркеры.* Деплой строго по раннбуку: backend через гейт, затем 5 воркеров. Откат — `release.env.before-<sha>` и `worker.env.before-<sha>`. Аддитивные изменения триггера не мешают старым метрикам: это доказывает тест паритета в I1.
+- *Пороги дают тишину или шум.* Golden-дни, 2 дня сверки, явное «всё как обычно». Пороги правятся в каталоге.
+- *Новизна прячет важное.* Safety не подчиняется cooldown. Смена направления снимает cooldown.
+- *Released iOS показывает другую цифру.* Таблица §5.4 и фикстура совместимости. Ручная проверка released-сборкой до CUT.
+- *Отставание воркера утром.* Двухуровневый фолбэк §5.4. Предусловие CUT — результат для каждого профиля.
+- *RU-тексты звучат как перевод.* Выборка владельца + линт.
 
 **Откат.**
-- До X1: выключить `HEALTH_INSIGHTS_V2` и перезапустить backend. Старые пути живы, воркер просто продолжает считать `insight_day` впустую.
-- После X1: откат только roll-forward (revert PR удалений плюс обратный бамп не планируется). Поэтому X1 стартует не раньше, чем через 7 дней без отката.
-- Explain v2 и каталог аддитивны: revert PR без последствий для released-клиентов.
+- До X1: выключить `HEALTH_INSIGHTS_V2` и перезапустить backend. Воркер продолжает считать `insight_day` впустую. Бамп 29 аддитивный, его не откатываем.
+- После X1: только revert PR удалений.
+- Каталог и explain v2 аддитивны.
 
 **Вне объёма.**
-- Шаг 1 (быстрые правки текста).
-- Кнопка «полезно / непонятно» и таблица обратной связи (следующий этап; потребует DDL).
-- Перевод readiness, energy и сна в dbt как источник правды: это программа fast-recompute. Здесь используется то, что уже опубликовано.
-- Тексты синхронизации iOS (`SyncStatusView`), настройки уведомлений, недельный дайджест кроме имён метрик.
-- Методология метрик и новые метрики; цели и контекст пользователя во входе LLM.
+- Шаг 1.
+- Кнопка «полезно / непонятно».
+- Перевод readiness, energy и сна в dbt (программа fast-recompute).
+- Тексты синхронизации iOS и настроек.
+- Методология метрик.
+- Отложенное: E4b, E4c, DROP таблицы слотов, LLM-судья.
 
 ---
 
 ## 9. Запись об одобрении
 
-- **Статус:** Draft, Revision 1. **Одобрение владельца: ожидается.**
-- **Что прошу одобрить:** юниты Q1, C1–C4, E1, E2, E4a, I0–I3 как локальную работу в worktree с PR до squash-merge по правилам программы (Codex — только на I0, I1, I2, X1 и E4c, не больше 2 раундов).
+- **Статус:** Draft, Revision 2. **Одобрение владельца: ожидается.**
+- **Прошу одобрить:** Q1, C1, C3, C4, E1, E2, E4a, I0, I1, I2, W1, I3 как локальную работу с PR до squash-merge по правилам программы.
 - **Всегда отдельным «да»:**
-  - чтение прода для замера рубрики «до» и «после»;
-  - каждый деплой (backend, frontend, передеплой 5 воркеров);
+  - чтение прода (корпус «до», предусловия CUT, оценка «после»);
+  - каждый деплой, включая бамп 29 и передеплой 5 воркеров;
   - включение `HEALTH_INSIGHTS_V2`;
-  - X1 с бампом контракта;
+  - X1;
   - релиз iOS R1.
-- **Решения владельца, уже принятые и не переоткрываемые:** слоистое раскрытие объяснений с уровнем 1 из семантического слоя; один голос и один AI-вызов в день; инсайты как dbt-модели, Go только отдаёт, LLM только формулирует, при сбое — детерминированный фолбэк; удаление B1 и `computeInsights`; без поэтапной раскатки по тенантам; совместимость с released iOS.
-- **Открытые вопросы владельцу:**
-  1. Флаг глобальный (env) — подтвердить. Альтернатива — настройка тенанта, как у `readiness_explanation_enabled`.
-  2. Вечерний отчёт: оставить «итог дня + новая находка» или убрать вечерний отчёт совсем, если нового нет?
-  3. Кто вычитывает RU и SR тексты каталога в C2: владелец сам или достаточно выборки из 10 строк?
+- **Решения, уже принятые:**
+  - слоистые объяснения с уровнем 1 из семантического слоя;
+  - один голос и один AI-вызов в день;
+  - инсайты считает dbt, Go отдаёт, LLM формулирует, при сбое детерминированный фолбэк;
+  - удаление B1 и `computeInsights`;
+  - совместимость с released iOS;
+  - **флаг глобальный (env)** — решение ведущего, зафиксировано 2026-12-06.
+- **Открытые вопросы владельцу** (с рекомендацией ведущего):
+  1. Вечерний отчёт, когда нового нет. *Рекомендация:* не отправлять.
+  2. Кто вычитывает RU/SR тексты каталога. *Рекомендация:* владелец смотрит выборку из 10 строк, остальное ловит автоматический линт.
+
+---
+
+## 10. Изменения в r2 (ответ на ревью Codex, VERDICT: REVISE)
+
+| # | Замечание | Что сделано |
+|---|---|---|
+| C1 | `insight_day` на журнале требует правки триггера и backfill → это бамп в I1 | Выбран журнал, бамп 29 перенесён в I1 вместе с передеплоем воркеров; в X1 бампа нет; обоснование и альтернатива — §5.1 |
+| C2 | Квитанция требует `result`, есть паритет; круговая зависимость | `today_decision/1` не расширяется; `mode` и `reason_finding_id` — в выходе `insight_day`; для `insight_day` — `result` с пометкой `authority: dbt` и проверка целостности вместо паритета; I0 сдаёт end-to-end фикстуру (§5.2) |
+| C3 | Released iOS: `readinessToday`, `b.ReadinessScore`, обязательные `domain.insight`/`destination` | Таблица сопоставления одной ревизии со всеми полями (§5.4); фикстура с тремя разными значениями готовности, без доменного AI, с исходным Swift-декодером (§7) |
+| W4 | «Опубликовано = показано» неверно | Показанное = архивная доставка в `report_history.context`; правила ревизий, коррекций, рестарта, устаревшего AI (§5.3); фолбэк при отставании и предусловия CUT (§5.4) |
+| W5 | Неверные утверждения о коде | Прямой `go:embed` по образцу `healthkit_ingress.go`, без сгенерированного JSON; `name` остаётся id, сохраняются `variant_label`, `Color`/`ColorDark`; ссылки на #350 обновлены на `6f18ce0` |
+| W6 | Зависимости | Линт и тексты — один PR (C1); I1 зависит от C1; добавлен W1; `explanation_key` только вместе с presenter; таблица входов по кандидатам, нулевой разброс и нехватка данных (§5.2) |
+| W7 | Скрытые изменения в cleanup | `sleep_update` сохраняет свои условия; B1 удаляется по вызывающим, B0 и сборщик снимка остаются; DROP таблицы слотов отложен |
+| W8 | Приёмка | Абсолютные цели вместо 1,5×; замороженный корпус «до» с согласием и matched fixtures; A2 на одной ревизии; знаменатель A3 и исключения safety; латиница запрещена только в RU; A5 — три состояния; A6 называет точки входа; I3 — без второй генерации, тест числа вызовов |
+| S | Упрощение | Один встроенный каталог, одна публикация на профиль, дату и ревизию, один глобальный флаг, ручная рубрика без LLM-судьи; E4b, E4c, DROP и судья отложены |
