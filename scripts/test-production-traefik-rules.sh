@@ -28,17 +28,10 @@ trap cleanup EXIT HUP INT TERM
 
 write_release() {
   mode=$1
-  case "$mode" in
-    canary)
-      root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`)) && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)'
-      assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`) && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)'
-      ;;
-    cutover)
-      root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
-      assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`)'
-      ;;
-    *) exit 2 ;;
-  esac
+  [ "$mode" = cutover ] || exit 2
+  root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
+  assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`)'
+
   {
     echo "HEALTH_BACKEND_IMAGE=example.invalid/backend@sha256:$(printf 'b%.0s' $(seq 1 64))"
     echo "HEALTH_FRONTEND_IMAGE=example.invalid/frontend@sha256:$(printf 'f%.0s' $(seq 1 64))"
@@ -95,7 +88,6 @@ dynamic = {
                     "trustForwardHeader": True,
                 }
             },
-            "health-legacy-root": {"replacePath": {"path": "/"}},
             "health-access-clear": {"headers": {"customRequestHeaders": {
                 "X-authentik-username": "", "X-authentik-email": ""
             }}},
@@ -120,7 +112,7 @@ PY
 docker pull "$traefik_image" >/dev/null
 for browser_auth in existing cloudflare; do
   if [ "$browser_auth" = cloudflare ]; then browser_middleware=health-access-chain; else browser_middleware=authentik-auth; fi
-for mode in canary cutover; do
+for mode in cutover; do
   render_dynamic_config "$mode"
   if docker container inspect "$name" >/dev/null 2>&1; then
     owned_container || {
@@ -145,7 +137,7 @@ for mode in canary cutover; do
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     raw = json.load(stream)
-raise SystemExit(0 if len(raw.get("routers", {})) >= 9 else 1)
+raise SystemExit(0 if len(raw.get("routers", {})) >= 8 else 1)
 PY
   do
     attempt=$((attempt + 1))
@@ -175,7 +167,6 @@ expected = {
     "health-browser-api@file",
     "health-auth@file",
     "health-legacy@file",
-    "health-legacy-root@file",
     "health-frontend-root@file",
     "health-frontend-assets@file",
 }

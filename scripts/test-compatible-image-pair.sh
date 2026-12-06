@@ -394,11 +394,11 @@ python3 -c 'import json,sys; value=json.load(open(sys.argv[1])); assert isinstan
 
 metrics_status="$(
   curl --silent --show-error --output "$tmp_dir/metrics.html" --write-out '%{http_code}' \
-    --cookie "$cookie_jar" "$proxy_url/metrics"
+    "$proxy_url/metrics"
 )"
-[ "$metrics_status" = "200" ] || fail "authenticated routed /metrics expected HTTP 200, got $metrics_status"
-grep -Eiq '<!doctype html|<html' "$tmp_dir/metrics.html" ||
-  fail "authenticated routed /metrics did not return legacy HTML"
+[ "$metrics_status" = "200" ] || fail "routed /metrics expected HTTP 200 from the frontend, got $metrics_status"
+grep -q 'id="root"' "$tmp_dir/metrics.html" ||
+  fail "routed /metrics did not return the frontend SPA shell"
 
 unauth_health_status="$(
   curl --silent --show-error --output /dev/null --write-out '%{http_code}' \

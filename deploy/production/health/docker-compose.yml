@@ -72,8 +72,8 @@ services:
       traefik.http.routers.health-auth.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth}
       traefik.http.routers.health-auth.service: health-backend
 
-      # Transitional broad fallback to the backend. It is removed together with
-      # health-legacy-root once health-auth is live in production (see C1 PR3).
+      # Transitional broad fallback to the backend. It is removed with
+      # the rest of the legacy routing once health-auth is live in production.
       # The frontend routers win only for their exact root/assets rules.
       traefik.http.routers.health-legacy.entrypoints: https
       traefik.http.routers.health-legacy.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`)
@@ -82,16 +82,6 @@ services:
       traefik.http.routers.health-legacy.tls.certresolver: letsEncrypt
       traefik.http.routers.health-legacy.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth}
       traefik.http.routers.health-legacy.service: health-backend
-
-      # Stable explicit rollback/manual-QA URL for the Go dashboard.
-      traefik.http.routers.health-legacy-root.entrypoints: https
-      traefik.http.routers.health-legacy-root.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`) && Path(`/legacy`)
-      traefik.http.routers.health-legacy-root.priority: "310"
-      traefik.http.routers.health-legacy-root.tls: "true"
-      traefik.http.routers.health-legacy-root.tls.certresolver: letsEncrypt
-      traefik.http.routers.health-legacy-root.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth},health-legacy-root
-      traefik.http.routers.health-legacy-root.service: health-backend
-      traefik.http.middlewares.health-legacy-root.replacepath.path: /
 
       # The optional Access gate uses the same backend verifier as browser API
       # authentication. These labels survive independently of a temporary carrier.

@@ -1,4 +1,4 @@
-# Production frontend canary
+# Production frontend
 
 This directory is the reviewed source for the Health Dashboard production
 Compose definition. At deployment time it is mirrored to
@@ -13,7 +13,7 @@ Traefik ownership into four boundaries:
 - `/api/*` stays on the backend without a browser ForwardAuth redirect. The
   backend validates native `X-API-Key` credentials or the selected browser
   mode's credential (local session in existing mode, Access JWT in Cloudflare mode).
-- `/login`, `/setup`, `/auth/session` and `/logout` are backend-owned and reach the backend through the narrow `health-auth` router (browser middleware, priority above the frontend routers). The Go server-rendered pages are removed. The broad `health-legacy` and `health-legacy-root` routers are transitional and are deleted in a follow-up once `health-auth` is live.
+- `/login`, `/setup`, `/auth/session` and `/logout` are backend-owned and reach the backend through the narrow `health-auth` router (browser middleware, priority above the frontend routers). The Go server-rendered pages are removed. The broad low-priority `health-legacy` router is transitional and is deleted in a follow-up once `health-auth` is live. The `/legacy` router is already gone.
 - only GET/HEAD requests for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` may move to the
   frontend. Other methods on those paths stay on the backend.
 
@@ -23,7 +23,7 @@ Authenticate Docker to GHCR, then resolve the authoritative pair pointer:
 
 ```bash
 ./scripts/resolve-production-pair.sh \
-  --mode canary \
+  --mode cutover \
   --browser-auth existing \
   --host health.example.com \
   --output deploy/production/health/release.env
@@ -91,20 +91,14 @@ an IdP. See [the authentication migration guide](../../../docs/CLOUDFLARE_ACCESS
 
 ## Route modes
 
-- `canary`: frontend routes require the host-only cookie
-  `health_frontend_canary=1`. Set it manually for the configured `HEALTH_HOST`;
-  it is
-  not an authentication credential.
-- `cutover`: GET/HEAD for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` default to the frontend.
-- `rollback`: Traefik discovery is disabled for the frontend, so the already
-  running Go fallback owns `/` again. No database change is involved.
+- `cutover` (the only supported mode): GET/HEAD for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` go to the frontend.
+- `canary` and `rollback` were removed: the backend no longer serves any browser UI, so a route-level fallback to "the Go root" does not exist. The resolver rejects them. To roll back, restore the previous `release.env` (and compose file, plus `worker.env.before-<sha>` for dbt workers) and rerun the deploy gate. No database change is involved.
 
-Generate a new `release.env` for every transition. Do not hand-edit router
+Generate a new `release.env` for every release. Do not hand-edit router
 rules:
 
 ```bash
 ./scripts/resolve-production-pair.sh --mode cutover --host health.example.com --output /secure/release.env
-./scripts/resolve-production-pair.sh --mode rollback --host health.example.com --output /secure/release.env
 ```
 
 ## Required evidence before cutover
@@ -112,11 +106,11 @@ rules:
 1. `make test-production-routing-config`,
    `make test-production-traefik-rules`, and the compatibility-pair harness pass.
 2. Both containers report healthy and only one `health-receiver` exists.
-3. Canary QA succeeds for RU, EN, and SR.
+3. QA succeeds for RU, EN, and SR.
 4. Both active users receive their own data/roles. `/api/session` reports capabilities only; it does not expose a tenant ID. Verify request-to-tenant isolation separately, without logging medical records.
 5. `/health*` and `/mcp*` retain API-key/bearer behavior.
 6. `/login`, `/setup`, `/auth/session`, and `/logout` reach Go through `health-auth`; `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/metrics`, `/settings`, and `/admin` reach React.
-7. A frontend rollback-mode rehearsal restores the Go root without a DB change. This route rollback retains the selected browser auth profile; auth rollback is separate.
+7. Restoring the previous `release.env` rehearses a rollback without a DB change. It retains the selected browser auth profile; auth rollback is separate.
 8. For Cloudflare mode, real edge/browser cookie delivery, expiry/recovery, account switching and CSRF denial pass. Keep native keys usable with IdP unavailable. Local tests alone cannot prove edge transport.
 
 Production restart or route changes require a separate explicit approval.
