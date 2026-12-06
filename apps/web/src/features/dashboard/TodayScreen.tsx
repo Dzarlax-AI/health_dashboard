@@ -60,6 +60,7 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
           locale={locale}
           fallbackLabel={translate(locale, "todayRingEnergy")}
           href={`/energy?lang=${locale}`}
+          compactExplanation
         />
       ) : null}
       {model.readiness ? (
@@ -69,19 +70,17 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
           fallbackLabel={translate(locale, "todayRingRecovery")}
           href={`/recovery?lang=${locale}`}
           displayStatus={model.readiness.label}
+          compactExplanation
         />
       ) : null}
       {model.sleep ? (
         <ScoreSummaryCard
-          score={model.sleep}
+          // The night's duration lives in the monitor tile and the status word is not the ring's own label.
+          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : model.sleep}
           locale={locale}
           fallbackLabel={translate(locale, "todayRingSleep")}
           href={`/sleep?lang=${locale}`}
-          displayStatus={
-            model.sleep.status === "final"
-              ? translate(locale, "statusFinal")
-              : translate(locale, "statusPartial")
-          }
+          compactExplanation
         />
       ) : null}
     </section>
@@ -111,7 +110,7 @@ function TodayFindings({ locale, findings }: { locale: Locale; findings: readonl
                 ) : (
                   <div className="today-finding__body">{body}</div>
                 )}
-                <ExplanationPanel locale={locale} explanationKey={finding.explanation_key} subject={finding.text} />
+                <ExplanationPanel locale={locale} explanationKey={finding.explanation_key} subject={finding.text} compact />
               </Surface>
             </li>
           );
@@ -144,6 +143,7 @@ function MonitorTileView({ locale, tile }: { locale: Locale; tile: MonitorTile }
     >
       <div className="monitor-tile__head">
         <span className="monitor-tile__label">{tile.label}</span>
+        <ExplanationPanel locale={locale} explanationKey={tile.explanation_key} subject={tile.label} compact />
       </div>
       <strong className="monitor-tile__value">{tile.value_text || "—"}</strong>
       {geometry ? (
@@ -163,7 +163,6 @@ function MonitorTileView({ locale, tile }: { locale: Locale; tile: MonitorTile }
       )}
       <span className="monitor-tile__state">{tile.state_label}</span>
       <span className="monitor-tile__range">{tile.range_text || tile.note || ""}</span>
-      <ExplanationPanel locale={locale} explanationKey={tile.explanation_key} subject={tile.label} />
     </li>
   );
 }
@@ -196,9 +195,6 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   return (
     <div className="today-screen">
       <TodayVerdict locale={locale} verdict={verdict} />
-      <TodayRings locale={locale} model={model} />
-      <TodayFindings locale={locale} findings={findings} />
-      <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
       {evening?.text ? (
         <div className="today-evening-wrap" data-testid="today-evening">
           <Surface className="today-evening">
@@ -207,6 +203,9 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           </Surface>
         </div>
       ) : null}
+      <TodayRings locale={locale} model={model} />
+      <TodayFindings locale={locale} findings={findings} />
+      <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
     </div>
   );
 }

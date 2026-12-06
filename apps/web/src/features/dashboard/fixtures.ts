@@ -259,7 +259,7 @@ export function fixtureResources(
   fixture: FixtureName,
 ): DashboardResources {
   return {
-    briefing: briefing(locale, fixture === "today_v2" ? "normal" : fixture),
+    briefing: fixture === "today_v2" ? briefingV2(locale) : briefing(locale, fixture),
     todayInsights: fixture === "today_v2" ? todayInsightsV2(locale) : todayInsights(locale, fixture),
     readinessHistory,
     energyHistory,
@@ -406,6 +406,41 @@ export function todayInsightsV2(locale: Locale): TodayInsightsResponse | undefin
       tile("spo2", "SpO₂", 97, "97 %", 95, 98, "usual", usual),
       tile("sleep_duration", t("Sleep", "Сон", "San"), 5.6, t("5 h 36 min", "5 ч 36 мин", "5 h 36 min"), 6.8, 8.2, "below", t("below usual", "ниже обычного", "ispod uobičajenog")),
     ],
-    evening: undefined,
+    evening: {
+      wake: "07:30",
+      bedtime: "23:15",
+      text: t(
+        "To wake at 7:30, aim to fall asleep by 23:15.",
+        "Если хочешь встать в 7:30, ориентир для сна — 23:15.",
+        "Ako želiš da ustaneš u 7:30, cilj za spavanje je 23:15.",
+      ),
+    },
+  };
+}
+
+/** The normal briefing with a short night, so the rings, the sleep tile and the findings agree. */
+function briefingV2(locale: Locale): HealthBriefingResponse {
+  const base = briefing(locale, "normal");
+  return {
+    ...base,
+    sleep: base.sleep ? { ...base.sleep, total_avg: 5.6, efficiency: 88 } : base.sleep,
+    sleep_quality: base.sleep_quality
+      ? { ...base.sleep_quality, duration_pct: 62, score_pct: 58, structure_pct: 71 }
+      : base.sleep_quality,
+    energy_bank: base.energy_bank
+      ? {
+          ...base.energy_bank,
+          morning_level: 60,
+          capacity: 60,
+          current: 48,
+          verdict_label: localized(locale, { en: "Moderate", ru: "Умеренный", sr: "Umeren" }),
+          verdict_reason: localized(locale, { en: "Keep the effort easy.", ru: "Держи нагрузку лёгкой.", sr: "Drži opterećenje lakim." }),
+        }
+      : base.energy_bank,
+    sections: base.sections?.map((section) =>
+      section.key === "sleep"
+        ? { ...section, summary: localized(locale, { en: "5 h 36 min of sleep, below usual.", ru: "5 ч 36 мин сна, ниже обычного.", sr: "5 h 36 min sna, ispod uobičajenog." }) }
+        : section,
+    ) ?? null,
   };
 }

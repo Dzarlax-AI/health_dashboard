@@ -782,7 +782,7 @@ a.today-insights__domain:hover {
 
 .monitor-tile {
   display: grid;
-  grid-template-rows: auto auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto auto 1fr;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-4);
@@ -793,7 +793,8 @@ a.today-insights__domain:hover {
 
 .monitor-tile__head {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   color: var(--text-secondary);
@@ -2757,4 +2758,52 @@ a.today-insights__domain:hover {
 .explanation__tone--negative,
 .explanation__tone--warning {
   color: var(--warn);
+}
+
+/* Compact "?" explanation toggle: the body opens on its own row below the caption. */
+.explanation--compact {
+  display: contents;
+}
+
+.explanation__toggle--compact {
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+.explanation--compact .explanation__body {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+}
+
+.today-finding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.today-finding .today-finding__body {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.today-rings .summary-card-wrap {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: center;
+}
+
+.today-rings .summary-card-wrap > .summary-card-link {
+  inline-size: 100%;
+}
+
+.monitor-tile__label {
+  flex: 1 1 0;
+  min-inline-size: 0;
 }

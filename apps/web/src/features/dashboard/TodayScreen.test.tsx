@@ -92,13 +92,25 @@ describe("TodayScreen", () => {
   });
 
   it("shows the evening line only when present", () => {
-    const view = setup();
+    const view = setup((value) => {
+      value.evening = undefined;
+    });
     expect(screen.queryByTestId("today-evening")).not.toBeInTheDocument();
     view.unmount();
-    setup((value) => {
-      value.evening = { wake: "07:30", bedtime: "23:15", text: "To wake at 7:30, aim to sleep at 23:15." };
-    });
-    expect(screen.getByTestId("today-evening")).toHaveTextContent("To wake at 7:30, aim to sleep at 23:15.");
+    setup();
+    const evening = screen.getByTestId("today-evening");
+    expect(evening).toHaveTextContent("To wake at 7:30, aim to fall asleep by 23:15.");
+    const verdict = document.querySelector(".today-verdict-wrap") as HTMLElement;
+    expect(verdict.nextElementSibling).toBe(evening);
+  });
+
+  it("uses a compact ? for explanations and keeps the sleep ring free of status and duration text", () => {
+    setup();
+    expect(screen.queryByText("Why this score")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Why this score" }).length).toBeGreaterThanOrEqual(7);
+    const sleepRing = screen.getByText("Sleep last night").closest("figure") as HTMLElement;
+    expect(within(sleepRing).queryByText(/\bh\b/)).not.toBeInTheDocument();
+    expect(within(sleepRing).queryByText("Updated")).not.toBeInTheDocument();
   });
 
   it("does not show the removed legacy blocks", () => {

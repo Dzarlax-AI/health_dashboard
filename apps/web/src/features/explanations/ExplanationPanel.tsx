@@ -12,6 +12,8 @@ interface ExplanationPanelProps {
   subject?: string;
   date?: string;
   load?: typeof getExplanation;
+  /** Renders only a small "?" toggle (the panel opens below it) instead of the text link. */
+  compact?: boolean;
 }
 
 type LoadState =
@@ -25,7 +27,7 @@ type LoadState =
  * /api/explanations/{key} operation on first expand and drawn by the generic
  * block renderer; this component knows nothing about any particular metric.
  */
-export function ExplanationPanel({ locale, explanationKey, subject, date, load = getExplanation }: ExplanationPanelProps) {
+export function ExplanationPanel({ locale, explanationKey, subject, date, load = getExplanation, compact = false }: ExplanationPanelProps) {
   const [open, setOpen] = useState(false);
   // Linked rows replace the shown explanation; `trail` holds the ones to go back to.
   // Navigation made for another root key is stale and ignored.
@@ -87,20 +89,27 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
 
   return (
     <section
-      className="explanation"
+      className={compact ? "explanation explanation--compact" : "explanation"}
       aria-label={subject ? `${translate(locale, "whyTitle")}: ${subject}` : translate(locale, "whyTitle")}
     >
       <button
         type="button"
-        className="explanation__toggle"
+        className={compact ? "explanation__toggle explanation__toggle--compact" : "explanation__toggle"}
+        aria-label={compact ? translate(locale, "whyTitle") : undefined}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
-        <span>{translate(locale, "whyTitle")}</span>
-        <span aria-hidden="true" className="explanation__chevron">
-          {open ? "▴" : "▾"}
-        </span>
+        {compact ? (
+          <span aria-hidden="true">?</span>
+        ) : (
+          <>
+            <span>{translate(locale, "whyTitle")}</span>
+            <span aria-hidden="true" className="explanation__chevron">
+              {open ? "▴" : "▾"}
+            </span>
+          </>
+        )}
       </button>
       {open ? (
         <div id={panelId} className="explanation__body">

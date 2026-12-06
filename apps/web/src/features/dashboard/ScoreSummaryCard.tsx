@@ -10,6 +10,7 @@ interface ScoreSummaryCardProps {
   displayStatus?: string;
   href?: string;
   locale?: Locale;
+  compactExplanation?: boolean;
 }
 
 export function ScoreSummaryCard({
@@ -18,6 +19,7 @@ export function ScoreSummaryCard({
   displayStatus,
   href,
   locale,
+  compactExplanation = false,
 }: ScoreSummaryCardProps) {
   const subline =
     score.capacity !== undefined && locale
@@ -50,7 +52,7 @@ export function ScoreSummaryCard({
   return (
     <div className="summary-card-wrap">
       {linked}
-      <ExplanationPanel locale={locale} explanationKey={score.explanationKey} subject={fallbackLabel} />
+      <ExplanationPanel locale={locale} explanationKey={score.explanationKey} subject={fallbackLabel} compact={compactExplanation} />
     </div>
   );
 }
