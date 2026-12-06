@@ -36,11 +36,12 @@ func init() {
 	// notify, the next earliest re-fire is 30 days later, by which
 	// point the rolling 30-day Pearson windows have fully refreshed.
 	Register(ProactiveNotification{
-		Name:      "stress_validation_validated",
-		Cadence:   30 * 24 * time.Hour,
-		HourOfDay: -1,
-		Eligible:  stressValidationNudgeEligible,
-		Render:    stressValidationNudgeRender,
+		Name:         "stress_validation_validated",
+		Cadence:      30 * 24 * time.Hour,
+		HourOfDay:    -1,
+		Eligible:     stressValidationNudgeEligible,
+		Render:       stressValidationNudgeRender,
+		OperatorOnly: true,
 	})
 }
 

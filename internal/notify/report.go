@@ -54,6 +54,10 @@ type Config struct {
 	TypicalWakeHour   int
 	TypicalWakeMinute int
 	TypicalWakeOK     bool
+
+	// Operator is true only for the operator (admin) profile. It gates
+	// proactive rules marked OperatorOnly. The zero value is the safe one.
+	Operator bool
 }
 
 // location returns the configured time.Location, falling back to local.

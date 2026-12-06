@@ -1239,7 +1239,41 @@ func runMorningSmartRetry(ctx context.Context, db *storage.DB, mgr *tenants.Mana
 	// The independent minute loop owns retries and reminders even after this
 	// scheduled invocation returns or the daily report has already been sent.
 	makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, mgr.NotifyDefaultsFor(schema), apnsSender)()
+	ncfg.Operator = isOperatorProfile(ctx, mgr != nil && mgr.LegacyMode(), reg, schema)
 	notify.MaybeFireAll(db, ncfg, baseURL)
+}
+
+// operatorLookup is the registry read isOperatorProfile needs; *registry.Registry
+// satisfies it.
+type operatorLookup interface {
+	GetBySchema(ctx context.Context, schema string) (*registry.User, error)
+}
+
+// isOperatorProfile reports whether schema belongs to the operator (admin)
+// profile. Legacy single-user mode has only the operator. A registry error
+// fails closed so operator-only messages never reach another profile.
+func isOperatorProfile(ctx context.Context, legacy bool, reg operatorLookup, schema string) bool {
+	if legacy {
+		return true
+	}
+	if reg == nil || isNilRegistry(reg) {
+		return false
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	u, err := reg.GetBySchema(lookupCtx, schema)
+	if err != nil || u == nil {
+		if err != nil {
+			log.Printf("proactive: operator lookup for %s failed, treating as non-operator: %v", schema, err)
+		}
+		return false
+	}
+	return u.IsAdmin
+}
+
+func isNilRegistry(reg operatorLookup) bool {
+	r, ok := reg.(*registry.Registry)
+	return ok && r == nil
 }
 
 func trySendWakeFeedbackAfterMorning(db *storage.DB, date string, now time.Time) bool {
