@@ -134,13 +134,7 @@ func resolveOneTodayAIInsight(ctx context.Context, db *storage.DB, rendered, gen
 		state.RetryAfterSeconds = int(time.Until(*entry.RetryAfter).Seconds())
 	}
 	if state.State != storage.DailyInsightStateReady && state.State != storage.DailyInsightStateDisabled {
-		if db.AIInsightSlotFrozenForDay(generationSnapshot.Date, input.Locale, input.Slot) {
-			// The morning's accepted insight is served from the last-good
-			// store; nothing is generating, so clients stop polling.
-			state.State, state.FreshForSnapshot, state.RetryAfterSeconds = storage.DailyInsightStateDisabled, true, 0
-		} else {
-			db.ScheduleAIInsightSlotAsync(generationSnapshot, cfg, input)
-		}
+		db.ScheduleAIInsightSlotAsync(generationSnapshot, cfg, input)
 	}
 	return rendered, insight, state, nil
 }

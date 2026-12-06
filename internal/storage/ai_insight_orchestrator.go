@@ -41,9 +41,6 @@ func (s *DB) ScheduleAIInsightSlotAsync(snapshot *health.DailyInsightSnapshot, c
 		snapshot.Date != s.dailyInsightNow().In(s.reportTZLocation()).Format("2006-01-02") {
 		return false
 	}
-	if s.AIInsightSlotFrozenForDay(snapshot.Date, input.Locale, input.Slot) {
-		return false
-	}
 	materialHash := health.AIInsightInputHash(input)
 	providerFingerprint := AIInsightGenerationFingerprint(cfg, input.Locale)
 	if materialHash == "" || providerFingerprint == "" {
