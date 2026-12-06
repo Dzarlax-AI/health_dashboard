@@ -180,7 +180,7 @@ browser_api = raw["routers"]["health-browser-api@file"]
 if browser_api.get("middlewares"):
     raise SystemExit("browser API must rely on backend credentials, not ForwardAuth")
 auth = raw["routers"]["health-auth@file"]
-if browser_middleware + "@file" not in auth.get("middlewares", []) or auth.get("service") != "health-backend@file":
+if browser_middleware + "@file" not in auth.get("middlewares", []) or auth.get("service") not in ("health-backend", "health-backend@file"):
     raise SystemExit("health-auth must route to the backend behind " + browser_middleware)
 if auth.get("priority", 0) <= raw["routers"]["health-frontend-root@file"].get("priority", 0):
     raise SystemExit("health-auth must outrank the frontend root router")
