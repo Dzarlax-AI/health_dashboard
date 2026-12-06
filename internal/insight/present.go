@@ -1,0 +1,552 @@
+package insight
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
+)
+
+// Revision sources.
+const (
+	SourceExact     = "exact"
+	SourceDelivered = "delivered"
+	SourceFallback  = "fallback"
+)
+
+// Delivered describes the revision delivered in today's morning report.
+type Delivered struct {
+	Mode            string
+	ReasonFindingID string
+	CapturedAt      *time.Time
+	FindingKeys     []string
+}
+
+// RenderInput is everything the presentation needs besides the catalog.
+type RenderInput struct {
+	Lang      string
+	Now       time.Time // in the profile time zone
+	Source    string
+	InputHash string
+	// Result is nil for the fallback revision (verdict and readiness of the
+	// briefing only, no findings).
+	Result *Result
+	// Decision and Readiness come from the briefing capture.
+	Decision  *health.DailyDecision
+	Readiness int
+	// PastMorningCap is true once the morning budget of the profile has passed:
+	// a missing night then yields a verdict from the decision, not a wait.
+	PastMorningCap bool
+	// CapturedAt is when the revision shown was captured.
+	CapturedAt *time.Time
+	Delivered  *Delivered
+	// UpdateReason is derived by the caller from the receipts; empty means
+	// "other".
+	UpdateReason string
+	UpdatedAt    *time.Time
+	// AssessedAt is the capture of the delivered revision, or of the current
+	// one without a delivery.
+	AssessedAt *time.Time
+	// WatchSilent is true when the watch has not written HRV or resting heart
+	// rate for longer than the freshness threshold. A recent sync without
+	// measurements is a neutral "no measurements yet", not a silent watch.
+	WatchSilent bool
+}
+
+// View is the presentation of one revision.
+type View struct {
+	Verdict  *health.InsightVerdict
+	Monitor  []health.InsightMonitorTile
+	Findings []health.InsightFinding
+	Lines    []health.InsightFinding
+	Evening  *health.InsightEvening
+	// DomainTexts maps recovery, sleep and energy to the one line the released
+	// clients show in the domain card.
+	DomainTexts map[string]string
+}
+
+var tileEntry = map[string]string{
+	"resting_hr": "resting_heart_rate", "hrv": "heart_rate_variability", "respiratory_rate": "respiratory_rate",
+	"wrist_temp": "wrist_temperature", "spo2": "blood_oxygen_saturation", "sleep_duration": "sleep_total",
+}
+
+// DayPart is morning before 12:00, day until 19:00 and evening after.
+func DayPart(t time.Time) string {
+	switch h := t.Hour(); {
+	case h < 12:
+		return "morning"
+	case h < 19:
+		return "day"
+	default:
+		return "evening"
+	}
+}
+
+type renderer struct {
+	c    *dbtmetrics.PresentationCatalog
+	lang string
+}
+
+func (r renderer) text(key string, vars ...string) string {
+	t, ok := r.c.InsightText(key, r.lang)
+	if !ok {
+		return ""
+	}
+	for i := 0; i+1 < len(vars); i += 2 {
+		t = strings.ReplaceAll(t, "{"+vars[i]+"}", vars[i+1])
+	}
+	return t
+}
+
+func (r renderer) tileLabel(key string) string { return r.text("monitor.tile." + key) }
+
+func (r renderer) action(id string) string {
+	if a, ok := r.c.Actions[id]; ok {
+		return a.For(r.lang)
+	}
+	return ""
+}
+
+// Number formats like the reader's language: a decimal comma in ru and sr.
+func Number(lang string, v float64, decimals int) string {
+	s := fmt.Sprintf("%.*f", decimals, v)
+	if lang == "ru" || lang == "sr" {
+		s = strings.Replace(s, ".", ",", 1)
+	}
+	return s
+}
+
+func signed(lang string, v float64, decimals int) string {
+	s := Number(lang, v, decimals)
+	if v > 0 && !strings.HasPrefix(s, "+") {
+		s = "+" + s
+	}
+	return strings.Replace(s, "-", "−", 1)
+}
+
+// Duration formats hours as "7 h 30 min" in the reader's language.
+func Duration(lang string, hours float64) string {
+	minutes := int(math.Round(math.Abs(hours) * 60))
+	h, m := minutes/60, minutes%60
+	hu, mu := "h", "min"
+	if lang == "ru" {
+		hu, mu = "ч", "мин"
+	}
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%d %s", m, mu)
+	case m == 0:
+		return fmt.Sprintf("%d %s", h, hu)
+	}
+	return fmt.Sprintf("%d %s %d %s", h, hu, m, mu)
+}
+
+// ClockMinutes formats minutes after midnight as HH:MM.
+func ClockMinutes(min int) string {
+	return fmt.Sprintf("%02d:%02d", ((min%1440)+1440)%1440/60, ((min%1440)+1440)%1440%60)
+}
+
+func (r renderer) unit(key string) string {
+	switch key {
+	case "wrist_temp":
+		return "°"
+	case "spo2":
+		return "%"
+	case "sleep_duration":
+		return ""
+	}
+	if e, ok := r.c.Entries[tileEntry[key]]; ok {
+		return e.UnitLabel.For(r.lang)
+	}
+	return ""
+}
+
+func displayDecimals(key string) int {
+	switch key {
+	case "respiratory_rate", "wrist_temp":
+		return 1
+	}
+	return 0
+}
+
+// valueText formats a tile or finding value with its unit.
+func (r renderer) valueText(key string, v float64) string {
+	switch key {
+	case "sleep_duration":
+		return Duration(r.lang, v)
+	case "wrist_temp":
+		return signed(r.lang, v, 1) + r.unit(key)
+	case "spo2":
+		return Number(r.lang, v, 0) + " %"
+	}
+	return strings.TrimSpace(Number(r.lang, v, displayDecimals(key)) + " " + r.unit(key))
+}
+
+// boundText formats a bound of a personal range. The bounds of the wrist
+// temperature are absolute values, not deviations, so they carry no sign.
+func (r renderer) boundText(key string, v float64) string {
+	if key == "wrist_temp" {
+		return Number(r.lang, v, 1) + " °C"
+	}
+	return r.valueText(key, v)
+}
+
+func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
+	policy := r.c.InsightPolicy
+	adverse := map[string]string{}
+	if policy != nil {
+		for _, t := range policy.Monitor {
+			adverse[t.Key] = t.Adverse
+		}
+	}
+	tiles := make([]health.InsightMonitorTile, 0, len(res.Monitor))
+	for _, t := range res.Monitor {
+		tile := health.InsightMonitorTile{
+			Key: t.Key, Label: r.tileLabel(t.Key), Value: t.Value, Unit: r.unit(t.Key),
+			UsualLow: t.UsualLow, UsualHigh: t.UsualHigh, State: t.State,
+			StateLabel: r.text("monitor.state." + t.State), AsOf: t.AsOf, ExplanationKey: t.ExplanationKey,
+			Adverse: t.State != "usual" && t.State != "insufficient" && t.State == adverse[t.Key],
+		}
+		if t.Value != nil {
+			tile.ValueText = r.valueText(t.Key, *t.Value)
+		}
+		if t.UsualLow != nil && t.UsualHigh != nil {
+			tile.RangeText = r.text("monitor.range", "low", r.valueText(t.Key, *t.UsualLow), "high", r.valueText(t.Key, *t.UsualHigh))
+		}
+		if t.Key == "respiratory_rate" || t.Key == "spo2" {
+			tile.Note = r.text("monitor.note.night")
+		}
+		tiles = append(tiles, tile)
+	}
+	return tiles
+}
+
+func (r renderer) findingName(f ResultFinding) string {
+	if len(f.Metrics) > 0 {
+		return r.tileLabel(f.Metrics[0])
+	}
+	return ""
+}
+
+func (r renderer) stateWord(direction string) string { return r.text("monitor.state." + direction) }
+
+// findingText renders the fact line and the personal norm of one finding.
+func (r renderer) findingText(f ResultFinding) (string, string) {
+	short := strings.HasSuffix(f.TextKey, ".short")
+	form := "full"
+	if short {
+		form = "short"
+	}
+	switch {
+	case f.FindingKey == "illness_like":
+		var cats []string
+		if raw, ok := f.Values["categories"].([]any); ok {
+			for _, c := range raw {
+				if s, ok := c.(string); ok {
+					cats = append(cats, r.text("insight.category."+s))
+				}
+			}
+		}
+		return r.text("insight.illness_like."+form, "categories", strings.Join(cats, ", ")), ""
+	case f.FindingKey == "recovery_strain":
+		return r.text("insight.recovery_strain." + form), ""
+	case f.FindingKey == "sleep_debt_3n":
+		total, _ := Float(f.Values, "total_min")
+		detail := ""
+		if med, ok := Float(f.Norm, "median_h"); ok {
+			detail = r.text("monitor.usual", "value", Duration(r.lang, med))
+		}
+		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
+	case f.Kind == "trend_positive":
+		now, _ := Float(f.Values, "now")
+		before, _ := Float(f.Values, "before")
+		key := "hrv"
+		if len(f.Metrics) > 0 {
+			key = f.Metrics[0]
+		}
+		return r.text("insight."+f.FindingKey+".full", "now", r.valueText(key, now), "before", r.valueText(key, before)), ""
+	case f.Kind == "signal":
+		detail := ""
+		if lo, ok := Float(f.Norm, "usual_low"); ok {
+			if hi, ok := Float(f.Norm, "usual_high"); ok && len(f.Metrics) > 0 {
+				detail = r.text("monitor.range", "low", r.boundText(f.Metrics[0], lo), "high", r.boundText(f.Metrics[0], hi))
+			}
+		}
+		return r.text("insight.signal."+form, "name", r.findingName(f), "state", r.stateWord(f.Direction)), detail
+	}
+	return "", ""
+}
+
+func destination(f ResultFinding) health.DailyInsightDestination {
+	for _, m := range f.Metrics {
+		if m == "sleep_duration" {
+			return health.DailyInsightDestination{Kind: "sleep", ID: "sleep"}
+		}
+	}
+	return health.DailyInsightDestination{Kind: "section", ID: "recovery"}
+}
+
+func (r renderer) finding(f ResultFinding, echoMismatch bool) (health.InsightFinding, bool) {
+	if echoMismatch && f.Kind == "trend_positive" {
+		return health.InsightFinding{}, false
+	}
+	text, detail := r.findingText(f)
+	if text == "" {
+		return health.InsightFinding{}, false
+	}
+	return health.InsightFinding{
+		Key: f.FindingKey, Kind: f.Kind, Direction: f.Direction, Novelty: f.Novelty, Rank: f.Rank, Safety: f.Safety,
+		Text: text, Detail: detail, ExplanationKey: f.ExplanationKey, Destination: destination(f),
+	}, true
+}
+
+func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
+	var text string
+	switch {
+	case l.FindingKey == "recovery_strain":
+		text = r.text("insight.chronic.recovery_strain", "days", fmt.Sprint(l.Streak))
+	default:
+		name := ""
+		if len(l.Metrics) > 0 {
+			name = r.tileLabel(l.Metrics[0])
+		}
+		text = r.text("insight.chronic", "name", name, "state", r.stateWord(l.Direction), "days", fmt.Sprint(l.Streak))
+	}
+	if text == "" {
+		return health.InsightFinding{}, false
+	}
+	return health.InsightFinding{
+		Key: l.FindingKey, Kind: l.Kind, Direction: l.Direction, Novelty: "chronic", Text: text,
+		Destination: destination(ResultFinding{Metrics: l.Metrics}),
+	}, true
+}
+
+// dropTrend says whether positive-trend findings must not be shown: a stand-in
+// (not the exact revision) whose readiness echo differs from the briefing's, or
+// whose current briefing mode suppresses trends (trend.suppress_modes, e.g. a
+// rest day), is judged by the current briefing, not by the older result.
+func dropTrend(in RenderInput) bool {
+	res := in.Result
+	if res == nil || in.Source == SourceExact {
+		return false
+	}
+	if res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness {
+		return true
+	}
+	if in.Decision != nil {
+		if p := dbtmetrics.Presentation().InsightPolicy; p != nil {
+			for _, m := range p.Trend.SuppressModes {
+				if m == in.Decision.Mode {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// domainTexts gives the line every released-client domain card shows. A domain
+// is "as usual" only in the usual state (design section 4.8).
+func (r renderer) domainTexts(in RenderInput) map[string]string {
+	out := map[string]string{}
+	res := in.Result
+	if res == nil {
+		for _, k := range []string{"recovery", "sleep", "energy"} {
+			out[k] = r.text("domain.updating")
+		}
+		return out
+	}
+	findings := map[string]string{}
+	for _, f := range res.Findings {
+		if v, ok := r.finding(f, dropTrend(in)); ok {
+			findings[f.FindingKey] = v.Text
+		}
+	}
+	tileLine := func(domain string) string {
+		var parts []string
+		for _, t := range res.Monitor {
+			if (t.State == "above" || t.State == "below") && tileDomain(t.Key) == domain {
+				parts = append(parts, r.tileLabel(t.Key)+" "+r.stateWord(t.State))
+			}
+		}
+		return strings.Join(parts, ", ")
+	}
+	for _, d := range res.Domains {
+		switch d.State {
+		case "usual":
+			out[d.Key] = r.text("domain.usual")
+		case "insufficient":
+			if p, ok := r.c.Phrases["insufficient"]; ok {
+				out[d.Key] = p.For(r.lang)
+			}
+		default: // shown, omitted
+			line := findings[d.FindingKey]
+			if line == "" || d.State == "omitted" {
+				if tl := tileLine(d.Key); tl != "" {
+					line = tl
+				}
+			}
+			if line == "" {
+				line = findings[d.FindingKey]
+			}
+			out[d.Key] = line
+		}
+	}
+	return out
+}
+
+func tileDomain(key string) string {
+	if key == "sleep_duration" {
+		return "sleep"
+	}
+	return "recovery"
+}
+
+// Render builds the presentation of one revision.
+func Render(in RenderInput) *View {
+	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang}
+	part := DayPart(in.Now)
+	v := &health.InsightVerdict{DayPart: part, State: "ready"}
+	if in.Decision != nil {
+		v.Mode = in.Decision.Mode
+	}
+	readiness := in.Readiness
+	v.Readiness = &readiness
+	res := in.Result
+	view := &View{Verdict: v, DomainTexts: r.domainTexts(in)}
+	v.Revision = &health.InsightRevisionInfo{Source: in.Source, InputHash: in.InputHash}
+	if res != nil {
+		v.Revision.PolicyRev = res.PolicyRev
+	}
+
+	titleFor := func(mode string) string { return r.text("verdict." + mode + "." + part) }
+	modeAction := func(mode string) string {
+		if p := r.c.InsightPolicy; p != nil {
+			return p.ModeActions[mode]
+		}
+		return ""
+	}
+	setAction := func(id string) {
+		if id == "" {
+			return
+		}
+		if t := r.action(id); t != "" {
+			v.Action = &health.InsightAction{ID: id, Text: t}
+		}
+	}
+	decisionTitle, decisionReason := "", ""
+	if in.Decision != nil {
+		decisionTitle, decisionReason = in.Decision.Label, in.Decision.Reason
+	}
+
+	// A revision that is not the exact one never speaks for a different mode:
+	// while the current receipt is pending, a delivered result of another mode
+	// (a push_hard headline on a rest day) would contradict the briefing. The
+	// verdict then keeps the briefing's own mode, title and action.
+	staleVerdict := res == nil
+	if res != nil && in.Source != SourceExact && in.Decision != nil && res.Verdict.Mode != in.Decision.Mode {
+		staleVerdict = true
+	}
+	if res != nil {
+		echoMismatch := dropTrend(in)
+		view.Monitor = r.monitor(res)
+		for _, f := range res.Findings {
+			if item, ok := r.finding(f, echoMismatch); ok {
+				view.Findings = append(view.Findings, item)
+			}
+		}
+		for _, l := range res.Lines {
+			if item, ok := r.line(l); ok {
+				view.Lines = append(view.Lines, item)
+			}
+		}
+	}
+	// The bedtime hint does not depend on the verdict state: it survives the
+	// waiting, stale-watch and no-measurements returns below.
+	if res != nil && res.Evening != nil && part == "evening" {
+		wake, bed := ClockMinutes(res.Evening.WakeMin), ClockMinutes(res.Evening.BedtimeMin)
+		view.Evening = &health.InsightEvening{Wake: wake, Bedtime: bed, Text: r.text("evening.bedtime", "wake", wake, "bedtime", bed)}
+	}
+	if staleVerdict {
+		v.State = "ready"
+		if v.Mode != "" {
+			v.Title = titleFor(v.Mode)
+			setAction(modeAction(v.Mode))
+		}
+		if v.Title == "" {
+			v.Title = decisionTitle
+		}
+		v.Reason = decisionReason
+		return view
+	}
+
+	state := res.Verdict.State
+	switch {
+	case state == "waiting_sleep" && !in.PastMorningCap:
+		v.State = "waiting_sleep"
+		v.Title = r.text("verdict.waiting_sleep")
+		return view
+	case state == "stale_watch":
+		if in.WatchSilent {
+			v.State = "stale_watch"
+			v.Title = r.text("verdict.stale_watch")
+		} else {
+			v.State = "no_measurements"
+			v.Title = r.text("verdict.no_measurements")
+		}
+		return view
+	}
+	if mode := res.Verdict.Mode; mode != "" && mode != "unknown" {
+		v.Title = titleFor(mode)
+	}
+	if v.Title == "" {
+		v.Title = decisionTitle
+	}
+	// Reason: the rank 1 finding, else all-usual, else the decision's own text.
+	switch key := res.Verdict.ReasonKey; {
+	case res.Verdict.ReasonFindingID != "":
+		v.ReasonFindingKey = res.Verdict.ReasonFindingID
+		for _, f := range res.Findings {
+			if f.FindingKey != res.Verdict.ReasonFindingID {
+				continue
+			}
+			switch {
+			case f.Kind == "signal":
+				v.Reason = r.text("verdict.reason.signal", "name", r.findingName(f), "state", r.stateWord(f.Direction))
+			default:
+				v.Reason = r.text(key)
+			}
+		}
+	case key == "verdict.reason.mode_only":
+		v.Reason = decisionReason
+	default:
+		v.Reason = r.text(key)
+	}
+	if v.Reason == "" {
+		v.Reason = decisionReason
+	}
+	setAction(res.Verdict.ActionID)
+
+	// Assessed and updated captions.
+	if in.AssessedAt != nil {
+		t := in.AssessedAt.In(in.Now.Location())
+		v.AssessedAt = in.AssessedAt
+		v.AssessedLabel = r.text("verdict.assessed", "time", t.Format("15:04"))
+	}
+	if in.Delivered != nil && in.UpdatedAt != nil &&
+		(in.Delivered.Mode != res.Verdict.Mode || in.Delivered.ReasonFindingID != res.Verdict.ReasonFindingID) {
+		reason := in.UpdateReason
+		if reason == "" {
+			reason = "other"
+		}
+		v.UpdatedAt = in.UpdatedAt
+		v.UpdateReason = reason
+		v.UpdateLabel = r.text("verdict.updated", "time", in.UpdatedAt.In(in.Now.Location()).Format("15:04"),
+			"reason", r.text("verdict.update_reason."+reason))
+	}
+
+	return view
+}

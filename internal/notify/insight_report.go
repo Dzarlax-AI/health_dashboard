@@ -1,0 +1,150 @@
+package notify
+
+import (
+	"context"
+	"log"
+	"sync"
+	"time"
+
+	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
+	"health-receiver/internal/storage"
+)
+
+// insightResolveTimeout bounds the insight_day lookup of a scheduled report.
+const insightResolveTimeout = 30 * time.Second
+
+// reportInsight is the insight_day revision a report is built from.
+type reportInsight struct {
+	view *insight.View
+	rev  *storage.InsightDayRevision
+}
+
+// resolveReportInsight resolves the revision of the briefing's capture and
+// gives the briefing its verdict (decision id unchanged). It never fails: with
+// no revision the report keeps the briefing's own text.
+func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *health.BriefingResponse, now time.Time, exactOnly bool) reportInsight {
+	if b == nil || b.DailyDecision == nil {
+		return reportInsight{}
+	}
+	view, rev, err := db.InsightDayView(ctx, b, cfg.Lang, now, cfg.MorningCapTime(now))
+	if err != nil {
+		log.Printf("report: insight_day: %v", err)
+	}
+	if view == nil || view.Verdict == nil {
+		return reportInsight{rev: rev}
+	}
+	if exactOnly && !rev.Fresh() {
+		// The briefing stays exactly as it was; the caller decides whether to wait.
+		return reportInsight{rev: rev}
+	}
+	b.Verdict = view.Verdict
+	if view.Verdict.State == "ready" {
+		d := *b.DailyDecision
+		d.Label, d.Reason = view.Verdict.Title, view.Verdict.Reason
+		b.DailyDecision = &d
+	}
+	return reportInsight{view: view, rev: rev}
+}
+
+// morningFindings are the cards a morning report names: new ones and safety
+// ones. Repeats and chronic lines stay in the app.
+func (r reportInsight) morningFindings() []health.InsightFinding {
+	if r.view == nil {
+		return nil
+	}
+	var out []health.InsightFinding
+	for _, f := range r.view.Findings {
+		if f.Kind == "trend_positive" || (f.Novelty != "new" && !f.Safety) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// delivery is the record written to report_history.context.insight, the only
+// source of "shown". Nil without a revision.
+func (r reportInsight) delivery() *storage.InsightDelivery {
+	if r.rev == nil {
+		return nil
+	}
+	return r.rev.Delivery()
+}
+
+// eveningInsight is what the evening report takes from the revision.
+type eveningInsight struct {
+	findings []health.InsightFinding
+	hint     string
+}
+
+// eveningExtras lists the findings that are new and were not in today's morning
+// delivery, and the bedtime hint.
+func (r reportInsight) eveningExtras() eveningInsight {
+	e := eveningInsight{}
+	morning := map[string]bool{}
+	if r.rev != nil && r.rev.Delivered != nil {
+		for _, k := range r.rev.Delivered.FindingKeys {
+			morning[k] = true
+		}
+	}
+	if r.view != nil {
+		for _, f := range r.view.Findings {
+			if f.Kind == "trend_positive" || f.Novelty != "new" || morning[f.Key] {
+				continue
+			}
+			e.findings = append(e.findings, f)
+		}
+		if r.view.Evening != nil {
+			e.hint = r.view.Evening.Text
+		}
+	}
+	return e
+}
+
+// insightPendingWait bounds how long daytime messages wait for the exact
+// revision: past it (worker stopped or backlogged) they go out as before I2.
+const insightPendingWait = 30 * time.Minute
+
+// pending reports a revision that was queued but is not published yet, and
+// is still within the wait bound.
+func (r reportInsight) pending(now time.Time) bool {
+	if r.rev == nil || !r.rev.Writable || r.rev.Fresh() {
+		return false
+	}
+	return r.rev.QueuedAt.IsZero() || now.Sub(r.rev.QueuedAt) < insightPendingWait
+}
+
+// daytimeWaits remembers, per profile and day, when daytime messages started
+// waiting for an exact revision. Successive receipts (new syncs while the
+// worker is down) and an exact revision in between do not restart the wait.
+var daytimeWaits sync.Map // key: *storage.DB + date -> time.Time
+
+type daytimeWaitKey struct {
+	db   *storage.DB
+	date string
+}
+
+// holdDaytime reports whether daytime messages should still wait, with the
+// bound anchored at the first pending tick of the day (kept for the whole date).
+func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bool {
+	key := daytimeWaitKey{db, date}
+	// The anchor lives for the whole date: an exact revision between two pending
+	// ones does not restart the wait. Anchors of earlier dates are dropped.
+	daytimeWaits.Range(func(k, _ any) bool {
+		if wk := k.(daytimeWaitKey); wk.db == db && wk.date != date {
+			daytimeWaits.Delete(k)
+		}
+		return true
+	})
+	if !r.pending(now) {
+		return false
+	}
+	first, _ := daytimeWaits.LoadOrStore(key, now)
+	return now.Sub(first.(time.Time)) < insightPendingWait
+}
+
+// known reports whether a real revision (exact or delivered) backs the text.
+func (r reportInsight) known() bool {
+	return r.rev != nil && r.rev.Source != insight.SourceFallback && r.view != nil
+}

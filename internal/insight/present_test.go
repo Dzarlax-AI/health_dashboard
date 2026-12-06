@@ -1,0 +1,206 @@
+package insight
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"health-receiver/internal/health"
+)
+
+func f64(v float64) *float64 { return &v }
+
+func syntheticResult() *Result {
+	echo := 65.0
+	return &Result{
+		Schema: "insight_day/1", PolicyRev: "rev",
+		Verdict: ResultVerdict{State: "ready", Mode: "moderate", ReasonFindingID: "hrv:down", ReasonKey: "verdict.reason.signal", ActionID: "", ReadinessEcho: &echo},
+		Monitor: []ResultTile{
+			{Key: "hrv", Value: f64(38), Unit: "ms", UsualLow: f64(45), UsualHigh: f64(60), State: "below"},
+			{Key: "resting_hr", Value: f64(55), Unit: "bpm", UsualLow: f64(52), UsualHigh: f64(58), State: "usual"},
+		},
+		Findings: []ResultFinding{{FindingKey: "hrv:down", Kind: "signal", Direction: "down", Metrics: []string{"hrv"}, Novelty: "new", Rank: 1,
+			TextKey: "insight.signal", Values: map[string]any{"value": 38.0}, Norm: map[string]any{"low": 45.0, "high": 60.0}}},
+		Domains: []ResultDomain{{Key: "recovery", State: "attention", FindingKey: "hrv:down"}},
+	}
+}
+
+func renderLang(t *testing.T, lang string, src string, res *Result) *View {
+	t.Helper()
+	loc := time.UTC
+	return Render(RenderInput{
+		Lang: lang, Now: time.Date(2026, 12, 6, 8, 0, 0, 0, loc), Source: src, InputHash: "h", Result: res,
+		Decision:  &health.DailyDecision{ID: "d", Mode: "moderate", Label: "Old label", Reason: "Old reason"},
+		Readiness: 65, PastMorningCap: true,
+	})
+}
+
+func TestRenderExactCarriesReadinessAndRankedFinding(t *testing.T) {
+	for _, lang := range []string{"en", "ru", "sr"} {
+		v := renderLang(t, lang, SourceExact, syntheticResult())
+		if v.Verdict == nil || v.Verdict.Title == "" || v.Verdict.Title == "Old label" {
+			t.Fatalf("%s: verdict title from catalog expected, got %+v", lang, v.Verdict)
+		}
+		if v.Verdict.Readiness == nil || *v.Verdict.Readiness != 65 {
+			t.Fatalf("%s: readiness must be the briefing's 65", lang)
+		}
+		if len(v.Findings) != 1 || v.Findings[0].Text == "" {
+			t.Fatalf("%s: one finding expected, got %+v", lang, v.Findings)
+		}
+		if len(v.Monitor) != 2 {
+			t.Fatalf("%s: monitor tiles = %d", lang, len(v.Monitor))
+		}
+		// The reason never carries the number of the rings, whatever the finding says.
+		if strings.Contains(v.Verdict.Reason, "65") || strings.Contains(v.Verdict.Reason, "40") {
+			t.Fatalf("%s: reason must not carry ring numbers: %q", lang, v.Verdict.Reason)
+		}
+	}
+}
+
+func TestRenderFallbackHasNoFindingsAndKeepsDecision(t *testing.T) {
+	v := renderLang(t, "en", SourceFallback, nil)
+	if len(v.Findings) != 0 || len(v.Monitor) != 0 {
+		t.Fatalf("fallback must have no findings or tiles: %+v", v)
+	}
+	if v.Verdict.Reason != "Old reason" || v.Verdict.Revision.Source != SourceFallback {
+		t.Fatalf("fallback keeps the decision reason: %+v", v.Verdict)
+	}
+}
+
+func TestRenderDeliveredDropsPositiveTrendOnReadinessMismatch(t *testing.T) {
+	res := syntheticResult()
+	res.Findings = append(res.Findings, ResultFinding{FindingKey: "hrv_trend_up_good", Kind: "trend_positive", Direction: "up", Metrics: []string{"hrv"}, Novelty: "new", Rank: 2, Values: map[string]any{"now": 52.0, "before": 44.0}})
+	exact := renderLang(t, "en", SourceExact, res)
+	stale := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 40, PastMorningCap: true})
+	count := func(v *View) int {
+		n := 0
+		for _, f := range v.Findings {
+			if f.Kind == "trend_positive" {
+				n++
+			}
+		}
+		return n
+	}
+	if count(exact) != 1 || count(stale) != 0 {
+		t.Fatalf("positive trend exact=%d stale=%d, want 1 and 0", count(exact), count(stale))
+	}
+}
+
+func TestRenderDeliveredOfAnotherModeKeepsBriefingVerdict(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.Mode = "push_hard"
+	pending := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision:  &health.DailyDecision{ID: "d", Mode: "rest", Label: "Old label", Reason: "Rest reason"},
+		Readiness: 65, PastMorningCap: true})
+	hard := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "push_hard"}, Readiness: 65, PastMorningCap: true})
+	if pending.Verdict.Mode != "rest" || pending.Verdict.Title == hard.Verdict.Title {
+		t.Fatalf("a push_hard headline must not stand on a rest day: %+v vs %+v", pending.Verdict, hard.Verdict)
+	}
+	if pending.Verdict.Reason != "Rest reason" {
+		t.Fatalf("reason must be the briefing's: %q", pending.Verdict.Reason)
+	}
+	if a := pending.Verdict.Action; a != nil && hard.Verdict.Action != nil && a.ID == hard.Verdict.Action.ID {
+		t.Fatalf("action of the delivered mode leaked: %+v", a)
+	}
+	// Exact revision of the same mode still speaks for itself.
+	exact := renderLang(t, "en", SourceExact, syntheticResult())
+	if exact.Verdict.Reason == "Old reason" {
+		t.Fatal("exact revision lost its own reason")
+	}
+}
+
+func TestRenderMissingPulseNeutralWhenWatchSynced(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.State = "stale_watch"
+	in := RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceExact, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true}
+	recent := Render(in)
+	in.WatchSilent = true
+	silent := Render(in)
+	if recent.Verdict.State != "no_measurements" || silent.Verdict.State != "stale_watch" || recent.Verdict.Title == silent.Verdict.Title {
+		t.Fatalf("recent=%+v silent=%+v", recent.Verdict, silent.Verdict)
+	}
+}
+
+func TestInputsPointRoundTripAndSameDaySampleOrder(t *testing.T) {
+	in := &Inputs{Date: "2026-06-15", PolicyRev: "p", IllnessConfidence: "none",
+		Series: map[string][]Point{"wrist_temp": {{"2026-06-14", 36.9}, {"2026-06-14", 36.1}, {"2026-06-13", 36.4}}},
+	}
+	raw, err := in.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Inputs
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("a stored receipt must decode: %v", err)
+	}
+	got := back.Series["wrist_temp"]
+	// Time order of the writer is kept within a day: the last sample (36.1) is the
+	// one dbt keeps, not the maximum.
+	if len(got) != 3 || got[0].Date != "2026-06-13" || got[1].Value != 36.9 || got[2].Value != 36.1 {
+		t.Fatalf("round trip / order: %+v", got)
+	}
+}
+
+func trendResult() *Result {
+	res := syntheticResult()
+	res.Findings = append(res.Findings, ResultFinding{FindingKey: "hrv_trend_up_good", Kind: "trend_positive", Direction: "up", Metrics: []string{"hrv"},
+		Novelty: "new", Rank: 2, Values: map[string]any{"now": 52.0, "before": 44.0}})
+	res.Domains = []ResultDomain{{Key: "recovery", State: "shown", FindingKey: "hrv_trend_up_good"}}
+	return res
+}
+
+func TestStandInDropsTrendOnSuppressedMode(t *testing.T) {
+	res := trendResult()
+	in := RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "rest"}, Readiness: 65, PastMorningCap: true}
+	v := Render(in)
+	for _, f := range v.Findings {
+		if f.Kind == "trend_positive" {
+			t.Fatalf("a rest-day stand-in must not carry the positive trend: %+v", f)
+		}
+	}
+	if strings.Contains(v.DomainTexts["recovery"], "52") {
+		t.Fatalf("domain text must apply the same filter: %q", v.DomainTexts["recovery"])
+	}
+	in.Source, in.Decision = SourceExact, &health.DailyDecision{Mode: "moderate"}
+	if exact := Render(in); len(exact.Findings) != 2 {
+		t.Fatalf("an exact revision keeps its findings: %+v", exact.Findings)
+	}
+}
+
+func TestDomainTextAppliesReadinessEchoFilter(t *testing.T) {
+	res := trendResult()
+	echo := 80.0
+	res.Verdict.ReadinessEcho = &echo
+	v := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true})
+	if strings.Contains(v.DomainTexts["recovery"], "52") {
+		t.Fatalf("echo mismatch must hide the trend in the domain text: %q", v.DomainTexts["recovery"])
+	}
+}
+
+func TestWristTempFindingBoundsAreAbsolute(t *testing.T) {
+	res := syntheticResult()
+	res.Findings = []ResultFinding{{FindingKey: "wrist_temp_above", Kind: "signal", Direction: "above", Metrics: []string{"wrist_temp"}, Novelty: "new", Rank: 1,
+		Norm: map[string]any{"usual_low": 35.6, "usual_high": 36.0}}}
+	v := renderLang(t, "en", SourceExact, res)
+	d := v.Findings[0].Detail
+	if !strings.Contains(d, "35.6 °C") || !strings.Contains(d, "36.0 °C") || strings.Contains(d, "+") {
+		t.Fatalf("bounds must be absolute °C values: %q", d)
+	}
+}
+
+func TestEveningHintSurvivesNoMeasurements(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.State = "stale_watch"
+	res.Evening = &ResultEvening{WakeMin: 450, BedtimeMin: 1380}
+	v := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC), Source: SourceExact, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true})
+	if v.Verdict.State != "no_measurements" || v.Evening == nil || v.Evening.Bedtime != "23:00" {
+		t.Fatalf("bedtime hint must survive: %+v %+v", v.Verdict, v.Evening)
+	}
+}

@@ -82,3 +82,44 @@ func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 		}
 	}
 }
+
+func TestNightWindowObservedAcceptsProvisionalCompletePlausibleNights(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := tx.Exec(ctx, `
+		delete from completed_sleep_episode where wake_date in ('2032-03-01','2032-03-02','2032-03-03');
+		delete from completed_night_sleep where wake_date in ('2032-03-01','2032-03-02','2032-03-03');
+		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
+			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
+		values ('2032-03-01',7,'watch','e','h1','complete','plausible','provisional','ineligible',now(),'v1','2032-02-29 12:00:00+00','2032-03-01 12:00:00+00'),
+		       ('2032-03-02',7,'watch','e','h2','partial','plausible','provisional','ineligible',now(),'v1','2032-03-01 12:00:00+00','2032-03-02 12:00:00+00'),
+		       ('2032-03-03',3,'watch','e','h3','complete','implausible','provisional','ineligible',now(),'v1','2032-03-02 12:00:00+00','2032-03-03 12:00:00+00');
+		insert into completed_sleep_episode(episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+		values ('p1','2032-03-01','2032-02-29 23:00:00+00','2032-03-01 06:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('p2','2032-03-02','2032-03-01 23:00:00+00','2032-03-02 06:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('p3','2032-03-03','2032-03-02 23:00:00+00','2032-03-03 06:00:00+00','watch','e','h','g','complete','plausible',now());
+		with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select p.*, r.id from receipt r cross join (values
+			('respiratory_rate','2032-03-01 02:00:00 +0000','watch','br',15,'live','ok'),
+			('respiratory_rate','2032-03-02 02:00:00 +0000','watch','br',16,'live','ok'),
+			('respiratory_rate','2032-03-03 02:00:00 +0000','watch','br',17,'live','ok')
+		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
+		t.Fatal(err)
+	}
+	strict, err := unit.NightWindowMetricPoints(ctx, "2032-03-01", "2032-03-03", InsightNightRespiratoryRate)
+	if err != nil || len(strict) != 0 {
+		t.Fatalf("strict (claim-eligible) reader must not see provisional nights: %+v %v", strict, err)
+	}
+	observed, err := unit.NightWindowObservedMetricPoints(ctx, "2032-03-01", "2032-03-03", InsightNightRespiratoryRate)
+	if err != nil || len(observed) != 1 || observed[0].WakeDate != "2032-03-01" || observed[0].Value != 15 {
+		t.Fatalf("only the complete plausible provisional night is observed: %+v %v", observed, err)
+	}
+}

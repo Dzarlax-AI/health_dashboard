@@ -37,14 +37,23 @@ const (
 // rendering, then the bytewise-first date, is the one counted. A distinct
 // quantity, unit or source at the same instant stays distinct. NULL quantities
 // are skipped.
-var nightWindowPointsSQL = `
+var nightWindowPointsSQL = nightWindowPointsSQLWith(`n.claim_eligibility = 'eligible'`)
+
+// nightWindowObservedPointsSQL is the same window for a morning snapshot taken
+// before the night is finalized (claim eligibility stays 'ineligible' until
+// 18:00): complete, plausible nights are accepted whatever their finalization
+// state; partial and implausible nights stay out.
+var nightWindowObservedPointsSQL = nightWindowPointsSQLWith(`n.capture_completeness = 'complete' AND n.duration_assessment = 'plausible'`)
+
+func nightWindowPointsSQLWith(nightPredicate string) string {
+	return `
 	WITH main_episode AS (
 		SELECT DISTINCT ON (n.wake_date) n.wake_date, e.start_at, e.end_at
 		  FROM completed_night_sleep n
 		  JOIN completed_sleep_episode e
 		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.source_epoch = n.source_epoch
 		   AND e.capture_state = 'complete'
-		 WHERE n.claim_eligibility = 'eligible'
+		 WHERE ` + nightPredicate + `
 		   AND n.wake_date BETWEEN $1 AND $2
 		   AND e.end_at > e.start_at
 		 ORDER BY n.wake_date, e.end_at - e.start_at DESC, e.start_at, e.episode_id
@@ -62,12 +71,24 @@ var nightWindowPointsSQL = `
 		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
 		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
 	  ) d
-	 ORDER BY d.wake_date, d.metric_name, d.date, d.qty`
+	 ORDER BY d.wake_date, d.metric_name, ` + metricInstantSQL("d.date") + `, d.qty`
+}
 
 // NightWindowMetricPoints returns the raw points of the requested metrics for
-// eligible nights with wake dates in [fromWake, toWake].
+// eligible nights with wake dates in [fromWake, toWake], in time order within a
+// night.
 func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
-	rows, err := s.pool.Query(ctx, nightWindowPointsSQL, fromWake, toWake, metrics)
+	return s.nightWindowMetricPoints(ctx, nightWindowPointsSQL, fromWake, toWake, metrics)
+}
+
+// NightWindowObservedMetricPoints is NightWindowMetricPoints for a snapshot of
+// a night that may not be finalized yet (see nightWindowObservedPointsSQL).
+func (s *DB) NightWindowObservedMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
+	return s.nightWindowMetricPoints(ctx, nightWindowObservedPointsSQL, fromWake, toWake, metrics)
+}
+
+func (s *DB) nightWindowMetricPoints(ctx context.Context, query, fromWake, toWake string, metrics []string) ([]NightMetricPoint, error) {
+	rows, err := s.pool.Query(ctx, query, fromWake, toWake, metrics)
 	if err != nil {
 		return nil, err
 	}

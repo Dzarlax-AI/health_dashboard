@@ -195,3 +195,27 @@ func expireOverdueMorningCheckins(store overdueMorningCheckinStore, mu *sync.Mut
 	}
 	return store.ExpireOverdueCheckins(now)
 }
+
+// morningInsightAllows holds the morning report until the insight_day revision
+// of today's capture is published, so the report and the Today screen show the
+// same text. It fails open: no capture, a revision that cannot be written, an
+// error, or the shared wait deadline all let the report go (the report then
+// uses the delivered or fallback revision).
+func morningInsightAllows(ctx context.Context, db *storage.DB, lang string, now, deadline time.Time) bool {
+	if !now.Before(deadline) {
+		return true
+	}
+	briefing, err := db.GetHealthBriefing(lang)
+	if err != nil || briefing == nil {
+		return true
+	}
+	if err := db.EnsureInsightReceipt(ctx, briefing); err != nil {
+		log.Printf("morning report: queue insight_day receipt: %v", err)
+		return true
+	}
+	rev, err := db.InsightDay(ctx, briefing)
+	if err != nil || rev == nil {
+		return true
+	}
+	return rev.Fresh() || !rev.Writable
+}

@@ -34,6 +34,13 @@ var (
 	presentationDirections  = []string{"lower_better", "higher_better", "target_band", "neutral"}
 	presentationAudiences   = []string{"user", "details_only"}
 	templatePlaceholders    = []string{"{name}", "{state}", "{usual}", "{value}"}
+	// Placeholders of the insight_texts block.
+	insightPlaceholders = []string{"{name}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
+		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
+	// Verbs of advice are allowed only in the verdict and the action texts (one
+	// action per screen); doctor words only in the illness card (design 7).
+	adviceWords = []string{"ляг", "выбери", "сделай", "отдохни", "go to bed", "choose", "take it easy", "idi ranije", "izaberi"}
+	doctorWords = []string{"врач", "doctor", "lekar"}
 
 	placeholderPattern = regexp.MustCompile(`\{[a-z_]+\}`)
 )
@@ -83,6 +90,10 @@ func allPresentationTexts(c *PresentationCatalog) []presentationText {
 	for _, id := range slices.Sorted(mapKeys(c.Actions)) {
 		out = append(out, localizedTexts("actions."+id, c.Actions[id], maxActionWords, false)...)
 	}
+	for _, key := range slices.Sorted(mapKeys(c.InsightTexts)) {
+		// Insight texts are templates with their own placeholder set.
+		out = append(out, localizedTexts("insight_texts."+key, c.InsightTexts[key], insightTextWords(key), true)...)
+	}
 	for _, id := range c.IDs() {
 		e := c.Entries[id]
 		p := "entries." + id + "."
@@ -98,6 +109,15 @@ func allPresentationTexts(c *PresentationCatalog) []presentationText {
 		}
 	}
 	return out
+}
+
+// insightTextWords is the word limit of an insight text: titles are short,
+// sentences are at most one short paragraph.
+func insightTextWords(key string) int {
+	if strings.HasPrefix(key, "verdict.") && strings.Count(key, ".") == 2 && !strings.HasPrefix(key, "verdict.reason.") && !strings.HasPrefix(key, "verdict.update_reason.") {
+		return 8
+	}
+	return 30
 }
 
 func mapKeys[V any](m map[string]V) func(yield func(string) bool) {
@@ -288,12 +308,43 @@ func lintPresentation(c *PresentationCatalog) []string {
 			if !t.template && set != "" {
 				add("%s (%s) has placeholders but is not a template", path, t.lang)
 			}
-			if t.template {
+			if t.template && strings.HasPrefix(path, "insight_texts.") {
+				for _, found := range placeholderPattern.FindAllString(t.text, -1) {
+					if !slices.Contains(insightPlaceholders, found) {
+						add("%s (%s) uses unknown placeholder %s", path, t.lang, found)
+					}
+				}
+			} else if t.template {
 				for _, found := range placeholderPattern.FindAllString(t.text, -1) {
 					if !slices.Contains(templatePlaceholders, found) {
 						add("%s (%s) uses unknown placeholder %s", path, t.lang, found)
 					}
 				}
+			}
+		}
+	}
+	for _, key := range slices.Sorted(mapKeys(c.InsightTexts)) {
+		for _, t := range localizedTexts("insight_texts."+key, c.InsightTexts[key], 0, true) {
+			lower := strings.ToLower(t.text)
+			if strings.TrimSpace(t.text) == "" {
+				add("insight_texts.%s is empty in %s", key, t.lang)
+			}
+			if (strings.HasPrefix(key, "insight.") || strings.HasPrefix(key, "monitor.") || strings.HasPrefix(key, "verdict.reason.")) &&
+				slices.ContainsFunc(adviceWords, func(w string) bool { return strings.Contains(lower, w) }) {
+				add("insight_texts.%s (%s) gives advice: %q", key, t.lang, t.text)
+			}
+			if !strings.HasPrefix(key, "insight.illness_like.") &&
+				slices.ContainsFunc(doctorWords, func(w string) bool { return strings.Contains(lower, w) }) {
+				add("insight_texts.%s (%s) mentions a doctor outside the illness card: %q", key, t.lang, t.text)
+			}
+			for _, alarm := range []string{"тревог", "риск", "alarm", "risk", "alarm", "rizik"} {
+				if strings.Contains(lower, alarm) {
+					add("insight_texts.%s (%s) uses an alarm word: %q", key, t.lang, t.text)
+				}
+			}
+			if strings.HasPrefix(key, "verdict.reason.") && !slices.Contains([]string{"verdict.reason.signal"}, key) &&
+				placeholderPattern.MatchString(t.text) {
+				add("insight_texts.%s (%s) repeats a number or placeholder in the reason: %q", key, t.lang, t.text)
 			}
 		}
 	}

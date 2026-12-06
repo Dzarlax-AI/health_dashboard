@@ -1,0 +1,111 @@
+package health
+
+import "time"
+
+// Client-facing shapes of the insight_day/1 revision (insights v2, design
+// docs/ai-plans/2026-12-06-insights-v2-design.md section 6). Every field is
+// optional for released clients: the iOS app decodes unknown or missing fields
+// leniently and keeps reading primary, changes[] and domains[]. Texts are
+// resolved by internal/insight from the presentation catalog; this package
+// only carries the data.
+
+// InsightVerdict is the verdict of the day: a title that depends on the time
+// of day, one reason, one action, and when it was assessed or updated.
+type InsightVerdict struct {
+	// State is ready, waiting_sleep, stale_watch (the watch has been silent),
+	// no_measurements (it synced recently but sent no resting heart rate or HRV
+	// yet) or updating (the revision of
+	// this snapshot is still being calculated).
+	State string `json:"state" jsonschema:"enum=ready,enum=waiting_sleep,enum=stale_watch,enum=no_measurements,enum=updating"`
+	// Mode is the today_decision mode the verdict rests on.
+	Mode string `json:"mode,omitempty"`
+	// Title is the localized headline for the current part of the day.
+	Title string `json:"title"`
+	// DayPart is morning, day or evening (profile time).
+	DayPart string `json:"day_part" jsonschema:"enum=morning,enum=day,enum=evening"`
+	// Reason is one short sentence without the numbers of the rings.
+	Reason string `json:"reason,omitempty"`
+	// Action is the single action of the whole screen.
+	Action *InsightAction `json:"action,omitempty"`
+	// Readiness is the final readiness of the same briefing capture the
+	// verdict was built from, equal to readiness_today.
+	Readiness *int `json:"readiness,omitempty"`
+	// AssessedAt is when the delivered morning revision was captured (the
+	// current revision without a delivery); AssessedLabel is its caption.
+	AssessedAt    *time.Time `json:"assessed_at,omitempty"`
+	AssessedLabel string     `json:"assessed_label,omitempty"`
+	// UpdatedAt, UpdateReason and UpdateLabel are present only when the mode
+	// or the reason of the current revision differ from the delivered one.
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	UpdateReason string     `json:"update_reason,omitempty" jsonschema:"enum=sleep_corrected,enum=illness_signal,enum=recovery_changed,enum=other"`
+	UpdateLabel  string     `json:"update_label,omitempty"`
+	// ReasonFindingKey names the finding the reason comes from.
+	ReasonFindingKey string `json:"reason_finding_key,omitempty"`
+	// Revision identifies the insight_day revision the screen shows.
+	Revision *InsightRevisionInfo `json:"revision,omitempty"`
+}
+
+// InsightAction is an action id from the shared vocabulary with its text.
+type InsightAction struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// InsightRevisionInfo says which revision a response is built from. Source is
+// exact (the desired input hash is published), delivered (the revision of the
+// morning delivery stands in while the desired one is calculated) or fallback
+// (verdict and readiness of the briefing only, no findings).
+type InsightRevisionInfo struct {
+	Source    string `json:"source" jsonschema:"enum=exact,enum=delivered,enum=fallback"`
+	InputHash string `json:"input_hash,omitempty"`
+	PolicyRev string `json:"policy_rev,omitempty"`
+}
+
+// InsightMonitorTile is one tile of the health monitor.
+type InsightMonitorTile struct {
+	Key   string `json:"key" jsonschema:"enum=resting_hr,enum=hrv,enum=respiratory_rate,enum=wrist_temp,enum=spo2,enum=sleep_duration"`
+	Label string `json:"label"`
+	// Value is the number the tile shows; for the wrist temperature it is the
+	// deviation from the personal norm. ValueText is the formatted value with
+	// its unit.
+	Value     *float64 `json:"value,omitempty"`
+	ValueText string   `json:"value_text,omitempty"`
+	Unit      string   `json:"unit,omitempty"`
+	// UsualLow and UsualHigh bound the personal range of the last 30 days.
+	UsualLow  *float64 `json:"usual_low,omitempty"`
+	UsualHigh *float64 `json:"usual_high,omitempty"`
+	RangeText string   `json:"range_text,omitempty"`
+	State     string   `json:"state" jsonschema:"enum=usual,enum=above,enum=below,enum=insufficient"`
+	// StateLabel is the localized status word ("as usual", "above usual").
+	StateLabel string `json:"state_label"`
+	// Adverse marks the direction that gets the accent colour. Only an adverse
+	// deviation is coloured.
+	Adverse bool   `json:"adverse,omitempty"`
+	AsOf    string `json:"as_of,omitempty"`
+	// Note says how the value was taken ("overnight" for breathing and SpO2).
+	Note           string `json:"note,omitempty"`
+	ExplanationKey string `json:"explanation_key,omitempty"`
+}
+
+// InsightFinding is one card of "what to look at": a fact and the personal norm.
+// It never carries advice: the only action is the verdict's.
+type InsightFinding struct {
+	Key       string `json:"key"`
+	Kind      string `json:"kind" jsonschema:"enum=signal,enum=combined,enum=multiday,enum=trend_positive"`
+	Direction string `json:"direction,omitempty"`
+	Novelty   string `json:"novelty" jsonschema:"enum=new,enum=repeat,enum=chronic"`
+	Rank      int    `json:"rank,omitempty"`
+	Safety    bool   `json:"safety,omitempty"`
+	// Text is the fact line; Detail is the personal norm line shown on tap.
+	Text           string                  `json:"text"`
+	Detail         string                  `json:"detail,omitempty"`
+	ExplanationKey string                  `json:"explanation_key,omitempty"`
+	Destination    DailyInsightDestination `json:"destination"`
+}
+
+// InsightEvening is the sleep landmark shown from 19:00 profile time.
+type InsightEvening struct {
+	Wake    string `json:"wake"`
+	Bedtime string `json:"bedtime"`
+	Text    string `json:"text"`
+}

@@ -108,30 +108,13 @@ func (c Config) MorningCapTime(now time.Time) time.Time {
 	return c.computeMorningCap(now, loc)
 }
 
-// computeMorningCap resolves the configured or adaptive deadline.
+// computeMorningCap resolves the configured or adaptive deadline (shared rule:
+// storage.MorningCapTime).
 func (c Config) computeMorningCap(now time.Time, loc *time.Location) time.Time {
-	if c.TypicalWakeOK {
-		t := time.Date(now.Year(), now.Month(), now.Day(),
-			c.TypicalWakeHour, c.TypicalWakeMinute, 0, 0, loc).Add(60 * time.Minute)
-		// Adding 60 min can roll the timestamp into tomorrow (e.g. typical wake
-		// 23:30 -> cap 00:30 next day, which would defer the morning report
-		// indefinitely). Detect via date components and clamp to today 23:00.
-		if t.Year() != now.Year() || t.Month() != now.Month() || t.Day() != now.Day() {
-			t = time.Date(now.Year(), now.Month(), now.Day(), 23, 0, 0, 0, loc)
-		}
-		return t
-	}
-	cap := c.MorningCapHour
-	if cap <= 0 {
-		cap = c.morningHour(now.Weekday()) + 4
-		if cap < 11 {
-			cap = 11
-		}
-	}
-	if cap > 23 {
-		cap = 23
-	}
-	return time.Date(now.Year(), now.Month(), now.Day(), cap, 0, 0, 0, loc)
+	return storage.MorningCapTime(storage.MorningCapInputs{
+		Loc: loc, WeekdayHour: c.MorningWeekdayHour, WeekendHour: c.MorningWeekendHour, CapHour: c.MorningCapHour,
+		TypicalWakeOK: c.TypicalWakeOK, TypicalHour: c.TypicalWakeHour, TypicalMinute: c.TypicalWakeMinute,
+	}, now)
 }
 
 // NextEvening returns the next time the evening report should fire (in configured tz).
@@ -189,7 +172,10 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 		return nil, nil, nil, health.MorningReportSleep{}, freshness{}, "ai_pending", false, nil
 	}
 	fresh := computeFreshness(db, time.Now())
-	msg := formatMorning(briefing, aiBlocks, cfg.Lang, loc, fresh, opts.CheckinExpired, sleep)
+	insCtx, insCancel := context.WithTimeout(context.Background(), insightResolveTimeout)
+	ins := resolveReportInsight(insCtx, db, cfg, briefing, now, false)
+	insCancel()
+	msg := formatMorningInsight(briefing, aiBlocks, cfg.Lang, loc, fresh, ins.morningFindings(), sleep)
 
 	decisionID := ""
 	if briefing.DailyDecision != nil {
@@ -213,7 +199,7 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 	if sleepView.explanationAI {
 		analysis.Source = "model"
 	}
-	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "sleep": sleep, "sleep_analysis": analysis, "readiness_serving": briefing.ReadinessServing, "wake_reason": status.Reason, "guidance_basis": basis, "format_revision": "morning-domains-v2"})
+	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "sleep": sleep, "sleep_analysis": analysis, "readiness_serving": briefing.ReadinessServing, "wake_reason": status.Reason, "guidance_basis": basis, "format_revision": "morning-domains-v2", "insight": ins.delivery()})
 	acceptedHashes := map[string]string{}
 	if len(aiBlocks) > 0 {
 		for name, block := range db.GetAIBlocksFull(today, cfg.Lang) {
@@ -279,7 +265,7 @@ func resolveMorningWakeStatus(status storage.MorningWakeStatus, err error, force
 // PublishEveningToInbox atomically archives the evening report in
 // report_history + inbox_items (+ APNs push queue on first creation).
 func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) error {
-	history, err := buildEveningReportHistory(db, cfg)
+	history, err := buildEveningReportHistory(ctx, db, cfg)
 	if err != nil {
 		return err
 	}
@@ -289,7 +275,7 @@ func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) erro
 	return err
 }
 
-func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
+func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
 	briefing, err := db.GetHealthBriefing(cfg.Lang)
 	if err != nil {
 		return nil, err
@@ -302,14 +288,21 @@ func buildEveningReportHistory(db *storage.DB, cfg Config) (*storage.ReportHisto
 		return nil, ErrDashboardSnapshotUnavailable
 	}
 	fresh := computeFreshness(db, time.Now())
-	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh)
-	today := time.Now().In(cfg.location()).Format("2006-01-02")
+	// The local date and schedule are fixed before the insight lookup, so a
+	// slow lookup near midnight cannot move the report to the next day's key.
+	localNow := time.Now().In(cfg.location())
+	today := localNow.Format("2006-01-02")
+	insCtx, insCancel := context.WithTimeout(ctx, insightResolveTimeout)
+	ins := resolveReportInsight(insCtx, db, cfg, briefing, localNow, false)
+	insCancel()
+	// The evening report goes out every evening. New findings are listed when
+	// there are any; otherwise it is a short summary of the day's status.
+	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.eveningExtras())
 	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash})
 	decisionID := ""
 	if briefing.DailyDecision != nil {
 		decisionID = briefing.DailyDecision.ID
 	}
-	localNow := time.Now().In(cfg.location())
 	scheduled := cfg.NextEvening(time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, cfg.location()).Add(-time.Nanosecond))
 	return &storage.ReportHistory{
 		ScheduledAt: &scheduled,
@@ -904,6 +897,12 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		activity.title += " · " + day.AddDate(0, 0, -1).Format("2006-01-02")
 	}
 	mismatch := evidence.Date != "" && evidence.Date != date
+	if v := b.Verdict; v != nil && !mismatch {
+		view.label, view.reason, view.action = v.Title, v.Reason, ""
+		if v.Action != nil {
+			view.action = v.Action.Text
+		}
+	}
 	if mismatch {
 		view.decisionDate = evidence.Date
 		title[1] += " · " + evidence.Date
@@ -1002,7 +1001,9 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		if b.TodayGuidance != nil && b.TodayGuidance.Action != b.EnergyBank.ActionVerdict {
 			energy.explanation = b.TodayGuidance.Reason
 		}
-		if normalizedReportText(energy.explanation) == normalizedReportText(view.reason) {
+		if normalizedReportText(energy.explanation) == normalizedReportText(view.reason) || b.Verdict != nil {
+			// With the insight verdict the report carries one action: the
+			// energy guidance is not repeated as a second one.
 			energy.explanation = ""
 		}
 		if !mismatch {
@@ -1027,6 +1028,13 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 }
 
 func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang string, loc *time.Location, f freshness, _ bool, sleepContext ...health.MorningReportSleep) string {
+	return formatMorningInsight(b, aiBlocks, lang, loc, f, nil, sleepContext...)
+}
+
+// formatMorningInsight renders the morning report. When the briefing carries
+// the insight_day verdict it supplies the headline, reason and the single
+// action; findings lists the cards worth a line (new and safety ones).
+func formatMorningInsight(b *health.BriefingResponse, aiBlocks map[string]string, lang string, loc *time.Location, f freshness, findings []health.InsightFinding, sleepContext ...health.MorningReportSleep) string {
 	var sb strings.Builder
 	view := buildMorningReportView(b, aiBlocks, lang, f, firstMorningSleep(sleepContext))
 	fmt.Fprintf(&sb, "<b>🌅 %s — %s</b>\n\n", tr(lang, "tg_morning_header"), reportText(view.date))
@@ -1042,6 +1050,12 @@ func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang 
 		fmt.Fprintf(&sb, "%s\n", reportText(view.action))
 	}
 	sb.WriteByte('\n')
+	for _, f := range findings {
+		fmt.Fprintf(&sb, "• %s\n", reportText(f.Text))
+	}
+	if len(findings) > 0 {
+		sb.WriteByte('\n')
+	}
 	renderMorningSleep(&sb, b, aiBlocks, lang, firstMorningSleep(sleepContext))
 	for _, domain := range view.domains {
 		if len(domain.facts) == 0 && domain.explanation == "" {
@@ -1098,7 +1112,12 @@ func eveningCardUnit(metric, unit, lang string) string {
 	return unit
 }
 
-func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness) string {
+func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness, extra ...eveningInsight) string {
+	var findings []health.InsightFinding
+	hint := ""
+	for _, e := range extra {
+		findings, hint = append(findings, e.findings...), e.hint
+	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>🌆 %s — %s</b>\n\n", tr(lang, "tg_evening_header"), b.Date)
 
@@ -1150,14 +1169,31 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	renderEnergyBank(&sb, b.EnergyBank, lang)
 
 	// Readiness — current 7-day trend (today's score is morning-based and stale by evening).
-	emoji := readinessEmoji(b.ReadinessScore)
+	score, label := b.ReadinessScore, b.ReadinessLabel
+	if b.Verdict != nil && b.ReadinessToday > 0 {
+		// Same capture as the verdict: the number the morning report named.
+		score, label = b.ReadinessToday, b.ReadinessTodayLabel
+	}
+	emoji := readinessEmoji(score)
 	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
-		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), b.ReadinessScore), b.ReadinessLabel)
+		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score), label)
+	if b.Verdict != nil && b.Verdict.Reason != "" {
+		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
+	}
+	for _, f := range findings {
+		fmt.Fprintf(&sb, "• %s\n", reportText(f.Text))
+	}
+	if len(findings) > 0 {
+		sb.WriteByte('\n')
+	}
+	if hint != "" {
+		fmt.Fprintf(&sb, "🌙 %s\n\n", reportText(hint))
+	}
 
 	// Alerts that surfaced during the day still matter at evening.
 	renderAlerts(&sb, b.Alerts, lang)
 
-	if len(b.Insights) > 0 {
+	if len(b.Insights) > 0 && b.Verdict == nil {
 		fmt.Fprintf(&sb, "💡 <b>%s</b>\n", tr(lang, "tg_insights"))
 		for i, ins := range b.Insights {
 			if i >= 3 {

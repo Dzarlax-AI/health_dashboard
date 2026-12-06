@@ -1832,6 +1832,35 @@ export interface components {
                 /** Format: date-time */
                 updated_at?: string;
             };
+            verdict?: {
+                action?: {
+                    id: string;
+                    text: string;
+                };
+                /** Format: date-time */
+                assessed_at?: string;
+                assessed_label?: string;
+                /** @enum {string} */
+                day_part: "morning" | "day" | "evening";
+                mode?: string;
+                readiness?: number;
+                reason?: string;
+                reason_finding_key?: string;
+                revision?: {
+                    input_hash?: string;
+                    policy_rev?: string;
+                    /** @enum {string} */
+                    source: "exact" | "delivered" | "fallback";
+                };
+                /** @enum {string} */
+                state: "ready" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
+                title: string;
+                update_label?: string;
+                /** @enum {string} */
+                update_reason?: "sleep_corrected" | "illness_signal" | "recovery_changed" | "other";
+                /** Format: date-time */
+                updated_at?: string;
+            };
         };
         ImportStatus: {
             bytes_read: number;
@@ -2963,6 +2992,11 @@ export interface components {
                 key: string;
                 summary: string;
             }[] | null;
+            evening?: {
+                bedtime: string;
+                text: string;
+                wake: string;
+            };
             evidence: {
                 baseline?: number;
                 comparison?: string;
@@ -2980,6 +3014,23 @@ export interface components {
                 observed_at?: string;
                 unit?: string;
                 value?: number;
+            }[] | null;
+            findings?: {
+                destination: {
+                    id: string;
+                    kind: string;
+                };
+                detail?: string;
+                direction?: string;
+                explanation_key?: string;
+                key: string;
+                /** @enum {string} */
+                kind: "signal" | "combined" | "multiday" | "trend_positive";
+                /** @enum {string} */
+                novelty: "new" | "repeat" | "chronic";
+                rank?: number;
+                safety?: boolean;
+                text: string;
             }[] | null;
             generation: {
                 fresh_for_snapshot: boolean;
@@ -3003,6 +3054,41 @@ export interface components {
                 state: "cold" | "generating" | "ready" | "failed" | "disabled";
             };
             has_more: boolean;
+            lines?: {
+                destination: {
+                    id: string;
+                    kind: string;
+                };
+                detail?: string;
+                direction?: string;
+                explanation_key?: string;
+                key: string;
+                /** @enum {string} */
+                kind: "signal" | "combined" | "multiday" | "trend_positive";
+                /** @enum {string} */
+                novelty: "new" | "repeat" | "chronic";
+                rank?: number;
+                safety?: boolean;
+                text: string;
+            }[] | null;
+            monitor?: {
+                adverse?: boolean;
+                as_of?: string;
+                explanation_key?: string;
+                /** @enum {string} */
+                key: "resting_hr" | "hrv" | "respiratory_rate" | "wrist_temp" | "spo2" | "sleep_duration";
+                label: string;
+                note?: string;
+                range_text?: string;
+                /** @enum {string} */
+                state: "usual" | "above" | "below" | "insufficient";
+                state_label: string;
+                unit?: string;
+                usual_high?: number;
+                usual_low?: number;
+                value?: number;
+                value_text?: string;
+            }[] | null;
             primary: {
                 answer_kind: string;
                 claim_id?: string;
@@ -3027,6 +3113,35 @@ export interface components {
             snapshot_version: string;
             /** Format: date-time */
             updated_at?: string;
+            verdict?: {
+                action?: {
+                    id: string;
+                    text: string;
+                };
+                /** Format: date-time */
+                assessed_at?: string;
+                assessed_label?: string;
+                /** @enum {string} */
+                day_part: "morning" | "day" | "evening";
+                mode?: string;
+                readiness?: number;
+                reason?: string;
+                reason_finding_key?: string;
+                revision?: {
+                    input_hash?: string;
+                    policy_rev?: string;
+                    /** @enum {string} */
+                    source: "exact" | "delivered" | "fallback";
+                };
+                /** @enum {string} */
+                state: "ready" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
+                title: string;
+                update_label?: string;
+                /** @enum {string} */
+                update_reason?: "sleep_corrected" | "illness_signal" | "recovery_changed" | "other";
+                /** Format: date-time */
+                updated_at?: string;
+            };
         };
         TodayInsightsSettings: {
             b0_enabled: boolean;
