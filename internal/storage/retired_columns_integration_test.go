@@ -89,3 +89,37 @@ func TestMigrateSchemaContractDropsRetiredTelegramColumns(t *testing.T) {
 		t.Fatalf("runtime gate after migration: %v", err)
 	}
 }
+
+func TestLegacyRelaxRetiredColumnsKeepsV27Writable(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+
+	if _, err := db.pool.Exec(ctx, `
+		ALTER TABLE report_history ADD COLUMN rich_body TEXT NOT NULL DEFAULT '';
+		ALTER TABLE report_history ALTER COLUMN rich_body DROP DEFAULT`); err != nil {
+		t.Fatalf("create v27 rich_body: %v", err)
+	}
+	// The legacy single-user startup path runs only individual Ensure methods
+	// plus this hook; it must be enough for report inserts to succeed.
+	for run := 1; run <= 2; run++ {
+		if err := db.RelaxRetiredColumns(); err != nil {
+			t.Fatalf("relax run %d: %v", run, err)
+		}
+	}
+	key := "report:morning:2026-01-04"
+	report := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: "2026-01-04", Timezone: "UTC",
+		Language: "en", PlainBody: "legacy path", DecisionID: "d",
+		Context: []byte(`{}`), AIMetadata: []byte(`{}`)}
+	if _, reserved, err := db.ReserveArchivedReport(ctx, report); err != nil || !reserved {
+		t.Fatalf("report insert after legacy relax: reserved=%v err=%v", reserved, err)
+	}
+	var n int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'report_history' AND column_name = 'rich_body'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("legacy relax must not drop rich_body; columns=%d", n)
+	}
+}

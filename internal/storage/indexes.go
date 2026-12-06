@@ -111,6 +111,16 @@ END $$`
 	return nil
 }
 
+// RelaxRetiredColumns is the legacy single-user startup hook for
+// relaxRetiredColumnsContext. That path calls individual Ensure methods instead
+// of the shared runtime schema-contract Ensure, so it must relax v27 columns
+// explicitly before serving.
+func (s *DB) RelaxRetiredColumns() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.relaxRetiredColumnsContext(ctx)
+}
+
 // dropRetiredColumnsContext drops retired columns from the current schema.
 // The table name is schema-qualified so search_path can never resolve it
 // elsewhere; ALTER TABLE IF EXISTS ... DROP COLUMN IF EXISTS is idempotent.
