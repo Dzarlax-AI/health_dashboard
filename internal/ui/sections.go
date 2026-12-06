@@ -1,8 +1,24 @@
 package ui
 
 import (
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/storage"
 )
+
+// chartPresentationID names the catalog entry that styles a chart: the metric
+// itself, readiness for the virtual readiness series and the sleep stages
+// entry for the stacked sleep chart (all stages share the sleep token).
+func chartPresentationID(c SectionChart) string {
+	switch {
+	case c.Metric != "":
+		return c.Metric
+	case c.Virtual:
+		return "readiness"
+	case c.Stacked:
+		return "sleep_deep"
+	}
+	return ""
+}
 
 // SectionChart describes a chart to render on a section page.
 //
@@ -23,10 +39,9 @@ type SectionChart struct {
 	Color     string
 	ColorDark string
 	// ColorToken is the design-system domain colour (heart, cardio, activity,
-	// sleep, readiness; warn/good/danger are reserved for status). Mapping:
-	// HRV and resting HR -> heart; SpO2, VO2 max, respiratory rate -> cardio;
-	// steps, active energy, exercise -> activity; sleep stages -> sleep;
-	// readiness -> readiness. Hex Color/ColorDark stay as fallbacks.
+	// sleep, readiness; warn/good/danger are reserved for status). It is filled
+	// from the metric presentation catalog when the page is built, so sectionMeta
+	// carries no colour tokens. Hex Color/ColorDark stay as fallbacks.
 	ColorToken string
 	Type       string // "line" or "bar"
 	Stacked    bool
@@ -64,31 +79,31 @@ var sectionMeta = map[string]struct {
 }{
 	"recovery": {
 		Charts: []SectionChart{
-			{ID: "sc-hrv", ColorToken: "heart", Metric: "heart_rate_variability", Agg: "AVG", Label: "HRV", Unit: "ms", Color: "#e11d48", ColorDark: "#fb7185", Type: "line"},
-			{ID: "sc-rhr", ColorToken: "heart", Metric: "resting_heart_rate", Agg: "AVG", Label: "Resting HR", Unit: "bpm", Color: "#f97316", ColorDark: "#fb923c", Type: "line"},
-			{ID: "sc-ready", ColorToken: "readiness", Virtual: true, Label: "Readiness", Unit: "%", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
+			{ID: "sc-hrv", Metric: "heart_rate_variability", Agg: "AVG", Label: "HRV", Unit: "ms", Color: "#e11d48", ColorDark: "#fb7185", Type: "line"},
+			{ID: "sc-rhr", Metric: "resting_heart_rate", Agg: "AVG", Label: "Resting HR", Unit: "bpm", Color: "#f97316", ColorDark: "#fb923c", Type: "line"},
+			{ID: "sc-ready", Virtual: true, Label: "Readiness", Unit: "%", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
 		},
 		ExplainKeys: []string{"explain_hrv", "explain_rhr", "explain_readiness_score"},
 	},
 	"sleep": {
 		Charts: []SectionChart{
-			{ID: "sc-sleep", ColorToken: "sleep", Stacked: true, Label: "Sleep Phases", Unit: "h"},
+			{ID: "sc-sleep", Stacked: true, Label: "Sleep Phases", Unit: "h"},
 		},
 		ExplainKeys: []string{"explain_sleep_deep", "explain_sleep_rem", "explain_sleep_reg"},
 	},
 	"activity": {
 		Charts: []SectionChart{
-			{ID: "sc-steps", ColorToken: "activity", Metric: "step_count", Agg: "SUM", Label: "Steps", Unit: "", Color: "#059669", ColorDark: "#34d399", Type: "bar"},
-			{ID: "sc-cal", ColorToken: "activity", Metric: "active_energy", Agg: "SUM", Label: "Active Energy", Unit: "kcal", Color: "#d97706", ColorDark: "#fbbf24", Type: "bar"},
-			{ID: "sc-ex", ColorToken: "activity", Metric: "apple_exercise_time", Agg: "SUM", Label: "Exercise", Unit: "min", Color: "#2563eb", ColorDark: "#60a5fa", Type: "bar"},
+			{ID: "sc-steps", Metric: "step_count", Agg: "SUM", Label: "Steps", Unit: "", Color: "#059669", ColorDark: "#34d399", Type: "bar"},
+			{ID: "sc-cal", Metric: "active_energy", Agg: "SUM", Label: "Active Energy", Unit: "kcal", Color: "#d97706", ColorDark: "#fbbf24", Type: "bar"},
+			{ID: "sc-ex", Metric: "apple_exercise_time", Agg: "SUM", Label: "Exercise", Unit: "min", Color: "#2563eb", ColorDark: "#60a5fa", Type: "bar"},
 		},
 		ExplainKeys: []string{"explain_steps", "explain_exercise"},
 	},
 	"cardio": {
 		Charts: []SectionChart{
-			{ID: "sc-spo2", ColorToken: "cardio", Metric: "blood_oxygen_saturation", Agg: "AVG", Label: "SpO₂", Unit: "%", Color: "#06b6d4", ColorDark: "#22d3ee", Type: "line"},
-			{ID: "sc-vo2", ColorToken: "cardio", Metric: "vo2_max", Agg: "AVG", Label: "VO₂ Max", Unit: "ml/kg/min", Color: "#8b5cf6", ColorDark: "#a78bfa", Type: "line"},
-			{ID: "sc-resp", ColorToken: "cardio", Metric: "respiratory_rate", Agg: "AVG", Label: "Respiratory Rate", Unit: "br/min", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
+			{ID: "sc-spo2", Metric: "blood_oxygen_saturation", Agg: "AVG", Label: "SpO₂", Unit: "%", Color: "#06b6d4", ColorDark: "#22d3ee", Type: "line"},
+			{ID: "sc-vo2", Metric: "vo2_max", Agg: "AVG", Label: "VO₂ Max", Unit: "ml/kg/min", Color: "#8b5cf6", ColorDark: "#a78bfa", Type: "line"},
+			{ID: "sc-resp", Metric: "respiratory_rate", Agg: "AVG", Label: "Respiratory Rate", Unit: "br/min", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
 		},
 		ExplainKeys: []string{"explain_spo2", "explain_vo2", "explain_resp"},
 	},
@@ -137,16 +152,21 @@ var sectionExplains = map[string]map[string]SectionExplain{
 	},
 }
 
-// buildSectionPage creates a SectionPageData for the given section key.
-func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPageData {
+// sectionCharts returns a section's charts with labels and colour tokens from
+// the presentation catalog.
+func sectionCharts(key, lang string) []SectionChart {
 	meta := sectionMeta[key]
-
-	// i18n chart labels
 	charts := make([]SectionChart, len(meta.Charts))
 	copy(charts, meta.Charts)
+	catalog := dbtmetrics.Presentation()
 	for i := range charts {
-		if lk := "metric_" + charts[i].Metric; charts[i].Metric != "" {
-			if v := T(lang, lk); v != lk {
+		if id := chartPresentationID(charts[i]); id != "" {
+			if entry, ok := catalog.Resolve(id); ok {
+				charts[i].ColorToken = entry.ColorToken
+			}
+		}
+		if charts[i].Metric != "" {
+			if v, ok := catalog.ShortName(charts[i].Metric, lang); ok {
 				charts[i].Label = v
 			}
 		}
@@ -157,6 +177,13 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 			charts[i].Label = T(lang, "sleep_section")
 		}
 	}
+	return charts
+}
+
+// buildSectionPage creates a SectionPageData for the given section key.
+func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPageData {
+	meta := sectionMeta[key]
+	charts := sectionCharts(key, lang)
 
 	// i18n section title
 	titleKeys := map[string]string{

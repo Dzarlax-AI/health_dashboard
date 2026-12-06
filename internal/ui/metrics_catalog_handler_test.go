@@ -67,7 +67,7 @@ func TestMetricCatalogPreservesVariantsAndLocalizesIdentifiers(t *testing.T) {
 					if item.VariantLabel != "" {
 						t.Error("unique metric must not show a technical identifier")
 					}
-				} else if item.VariantLabel != fmt.Sprintf(T(lang, "metric_variant_identifier"), item.Name) {
+				} else if item.VariantLabel != fmt.Sprintf(T(lang, "catalog_variant_identifier"), item.Name) {
 					t.Errorf("variant %s lacks truthful localized identifier", item.Name)
 				}
 			}

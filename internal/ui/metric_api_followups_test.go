@@ -22,8 +22,8 @@ func TestSectionChartsCarryDomainColorToken(t *testing.T) {
 		"sc-spo2": "cardio", "sc-vo2": "cardio", "sc-resp": "cardio",
 	}
 	seen := 0
-	for key, meta := range sectionMeta {
-		for _, c := range meta.Charts {
+	for key := range sectionMeta {
+		for _, c := range sectionCharts(key, "en") {
 			seen++
 			if !slices.Contains(colorTokens, c.ColorToken) || want[c.ID] != c.ColorToken {
 				t.Fatalf("%s/%s token=%q want %q", key, c.ID, c.ColorToken, want[c.ID])
@@ -65,7 +65,12 @@ func TestMetricAxisHint(t *testing.T) {
 		{"blood_alcohol_content", 0, 0, false},
 		{"not_a_metric", 0, 0, false},
 	} {
-		lo, hi, ok := storage.MetricAxisHint(tc.metric)
+		var lo, hi float64
+		pl, ph := metricAxisPtrs(tc.metric)
+		ok := pl != nil && ph != nil
+		if ok {
+			lo, hi = *pl, *ph
+		}
 		if lo != tc.lo || hi != tc.hi || ok != tc.ok {
 			t.Errorf("%s: got %v %v %v", tc.metric, lo, hi, ok)
 		}

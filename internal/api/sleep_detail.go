@@ -14,10 +14,21 @@ type MetricCatalogItem struct {
 	UnitStatus   string `json:"unit_status,omitempty" jsonschema:"enum=known,enum=unknown,enum=mixed"`
 	VariantLabel string `json:"variant_label,omitempty"`
 	// AxisMin and AxisMax are an optional fixed chart scale hint from metric
-	// metadata (storage.MetricAxisHint). Both are omitted when the metric has
+	// metadata (the presentation catalog axis_hint). Both are omitted when the metric has
 	// no sensible fixed scale; clients then auto-scale.
 	AxisMin *float64 `json:"axis_min,omitempty"`
 	AxisMax *float64 `json:"axis_max,omitempty"`
+	// The fields below come from the metric presentation catalog and are
+	// omitted for metrics it does not describe in depth. name stays the
+	// machine id; display_name is the reader-facing name.
+	ShortName string `json:"short_name,omitempty"`
+	// Plain says in one sentence what the metric is.
+	Plain string `json:"plain,omitempty"`
+	// GoodWhen says which direction is good, in plain words.
+	GoodWhen string `json:"good_when,omitempty"`
+	// GoodDirection is the machine form of GoodWhen.
+	GoodDirection string `json:"good_direction,omitempty" jsonschema:"enum=lower_better,enum=higher_better,enum=target_band,enum=neutral"`
+	UnitLabel     string `json:"unit_label,omitempty"`
 }
 
 type SectionCatalogueEntry struct {

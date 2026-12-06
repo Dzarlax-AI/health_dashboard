@@ -4052,6 +4052,18 @@
             "display_name": {
               "type": "string"
             },
+            "good_direction": {
+              "enum": [
+                "lower_better",
+                "higher_better",
+                "target_band",
+                "neutral"
+              ],
+              "type": "string"
+            },
+            "good_when": {
+              "type": "string"
+            },
             "max": {
               "type": "string"
             },
@@ -4059,6 +4071,15 @@
               "type": "string"
             },
             "name": {
+              "type": "string"
+            },
+            "plain": {
+              "type": "string"
+            },
+            "short_name": {
+              "type": "string"
+            },
+            "unit_label": {
               "type": "string"
             },
             "unit_status": {

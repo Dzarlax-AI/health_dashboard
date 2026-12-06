@@ -102,30 +102,6 @@ func catalogSQLList(keys []string) string {
 	return strings.Join(quoted, ",")
 }
 
-// metricAxisOverrides are fixed chart scales narrower than the generic percent
-// range. Keys are canonical metric names.
-var metricAxisOverrides = map[string][2]float64{
-	// The accepted SpO2 range is 70-100, and the useful band is 80-100.
-	"blood_oxygen_saturation": {80, 100},
-}
-
-// MetricAxisHint returns an optional fixed chart scale from metric metadata,
-// and false when the metric has no sensible fixed scale (clients auto-scale).
-// Rules: explicit overrides in metricAxisOverrides (SpO2 80-100); any other
-// metric whose canonical unit is "%" gets 0-100, except archive types that once
-// stored two numeric scales under "%". Hints depend only on the metric, not on
-// the metrics contract version, so unversioned clients get them too.
-func MetricAxisHint(metric string) (lo, hi float64, ok bool) {
-	key := CanonicalMetricName(metric)
-	if axis, found := metricAxisOverrides[key]; found {
-		return axis[0], axis[1], true
-	}
-	if CanonicalMetricUnit(key) != "%" || slices.Contains(revisionSensitivePercent, key) {
-		return 0, 0, false
-	}
-	return 0, 100, true
-}
-
 func CanonicalMetricUnit(metric string) string {
 	return liveMetricDefinitions[CanonicalMetricName(metric)].Unit
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"io"
 	"log"
 	"net"
@@ -876,19 +877,28 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
 	if lang != "ru" && lang != "sr" {
 		lang = "en"
 	}
+	jsonResponse(w, buildMetricCatalogItems(metrics, lang))
+}
+
+// buildMetricCatalogItems turns catalog summaries into the /api/metrics
+// payload. name stays the machine id; display_name and the optional
+// explanation fields come from the presentation catalog; metrics it does not
+// know keep their id as display name. Colliding display names get a
+// variant_label so clients can tell the series apart.
+func buildMetricCatalogItems(metrics []storage.MetricSummary, lang string) []clientapi.MetricCatalogItem {
 	names := make(map[string]int, len(metrics))
 	for _, m := range metrics {
-		names[strings.ToLower(strings.TrimSpace(MetricName(lang, m.Name)))]++
+		names[strings.ToLower(strings.TrimSpace(metricDisplayName(lang, m.Name)))]++
 	}
 	out := make([]clientapi.MetricCatalogItem, 0, len(metrics))
 	for _, m := range metrics {
-		label := MetricName(lang, m.Name)
+		label := metricDisplayName(lang, m.Name)
 		variant := ""
 		if names[strings.ToLower(strings.TrimSpace(label))] > 1 {
-			variant = fmt.Sprintf(T(lang, "metric_variant_identifier"), m.Name)
+			variant = fmt.Sprintf(T(lang, "catalog_variant_identifier"), m.Name)
 		}
 		axisMin, axisMax := metricAxisPtrs(m.Name)
-		out = append(out, clientapi.MetricCatalogItem{
+		item := clientapi.MetricCatalogItem{
 			AxisMin:      axisMin,
 			AxisMax:      axisMax,
 			Name:         m.Name,
@@ -899,17 +909,38 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
 			Count:        m.Count,
 			Min:          m.Min,
 			Max:          m.Max,
-		})
+		}
+		if entry, ok := dbtmetrics.Presentation().Resolve(m.Name); ok {
+			item.ShortName = entry.ShortName.For(lang)
+			item.Plain = entry.Plain.For(lang)
+			item.GoodWhen = entry.GoodWhen.For(lang)
+			item.UnitLabel = entry.UnitLabel.For(lang)
+			if !entry.Plain.IsZero() {
+				item.GoodDirection = entry.GoodDirection
+			}
+		}
+		out = append(out, item)
 	}
-	jsonResponse(w, out)
+	return out
+}
+
+// metricDisplayName is the reader-facing name from the presentation catalog.
+// Metrics the catalog does not know keep their machine id, as before.
+func metricDisplayName(lang, metric string) string {
+	if name, ok := dbtmetrics.Presentation().Name(metric, lang); ok {
+		return name
+	}
+	return metric
 }
 
 // metricAxisPtrs returns optional chart scale hints for JSON omitempty fields.
+// The scale comes from the catalog's axis_hint; metrics without one auto-scale.
 func metricAxisPtrs(metric string) (lo, hi *float64) {
-	min, max, ok := storage.MetricAxisHint(metric)
-	if !ok {
+	entry, ok := dbtmetrics.Presentation().Resolve(metric)
+	if !ok || entry.AxisHint == nil {
 		return nil, nil
 	}
+	min, max := entry.AxisHint.Min, entry.AxisHint.Max
 	return &min, &max
 }
 

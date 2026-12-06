@@ -439,6 +439,522 @@ models:
               unit_label: {en: "°C", ru: "градусов", sr: "°C"}
               format: {decimals: 1}
 
+            # ---- other metrics: names only (moved from internal/ui/i18n_*.go) ----
+            alcoholic_beverages:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Alcoholic Beverages", ru: "Алкоголь", sr: "Alkohol"}
+              short_name: {en: "Alcoholic Beverages", ru: "Алкоголь", sr: "Alkohol"}
+
+            apple_stand_hour:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Stand Hours", ru: "Часы стоя", sr: "Sati stajanja"}
+              short_name: {en: "Stand Hours", ru: "Часы стоя", sr: "Sati stajanja"}
+
+            apple_stand_time:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Stand Time", ru: "Время стоя", sr: "Vreme stajanja"}
+              short_name: {en: "Stand Time", ru: "Время стоя", sr: "Vreme stajanja"}
+
+            basal_energy_burned:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Resting Calories", ru: "Калории покоя", sr: "Kalorije u miru"}
+              short_name: {en: "Resting Calories", ru: "Калории покоя", sr: "Kalorije u miru"}
+
+            blood_pressure_diastolic:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Diastolic BP", ru: "АД диастолическое", sr: "Dijastolni pritisak"}
+              short_name: {en: "Diastolic BP", ru: "АД диастолическое", sr: "Dijastolni pritisak"}
+
+            blood_pressure_systolic:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Systolic BP", ru: "АД систолическое", sr: "Sistolni pritisak"}
+              short_name: {en: "Systolic BP", ru: "АД систолическое", sr: "Sistolni pritisak"}
+
+            body_fat_percentage:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Body Fat", ru: "Жировая масса", sr: "Procenat masti"}
+              short_name: {en: "Body Fat", ru: "Жировая масса", sr: "Procenat masti"}
+              axis_hint: {min: 0, max: 100}
+
+            body_mass:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Body Weight", ru: "Масса тела", sr: "Telesna masa"}
+              short_name: {en: "Body Weight", ru: "Масса тела", sr: "Telesna masa"}
+
+            body_mass_index:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "BMI", ru: "ИМТ", sr: "BMI"}
+              short_name: {en: "BMI", ru: "ИМТ", sr: "BMI"}
+
+            breathing_disturbances:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
+              short_name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
+
+            dietary_biotin:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Biotin (B7)", ru: "Биотин (B7)", sr: "Biotin (B7)"}
+              short_name: {en: "Biotin (B7)", ru: "Биотин (B7)", sr: "Biotin (B7)"}
+
+            dietary_caffeine:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Caffeine", ru: "Кофеин", sr: "Kofein"}
+              short_name: {en: "Caffeine", ru: "Кофеин", sr: "Kofein"}
+
+            dietary_calcium:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Calcium", ru: "Кальций", sr: "Kalcijum"}
+              short_name: {en: "Calcium", ru: "Кальций", sr: "Kalcijum"}
+
+            dietary_carbs:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Carbohydrates", ru: "Углеводы", sr: "Ugljeni hidrati"}
+              short_name: {en: "Carbohydrates", ru: "Углеводы", sr: "Ugljeni hidrati"}
+
+            dietary_cholesterol:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Cholesterol", ru: "Холестерин", sr: "Holesterol"}
+              short_name: {en: "Cholesterol", ru: "Холестерин", sr: "Holesterol"}
+
+            dietary_copper:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Copper", ru: "Медь", sr: "Bakar"}
+              short_name: {en: "Copper", ru: "Медь", sr: "Bakar"}
+
+            dietary_energy:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Dietary Calories", ru: "Калории (питание)", sr: "Kalorije (ishrana)"}
+              short_name: {en: "Dietary Calories", ru: "Калории (питание)", sr: "Kalorije (ishrana)"}
+
+            dietary_fat:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Total Fat", ru: "Жиры", sr: "Ukupne masti"}
+              short_name: {en: "Total Fat", ru: "Жиры", sr: "Ukupne masti"}
+
+            dietary_fat_monounsaturated:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Mono Fat", ru: "Мононенасыщ. жиры", sr: "Mononezasićene masti"}
+              short_name: {en: "Mono Fat", ru: "Мононенасыщ. жиры", sr: "Mononezasićene masti"}
+
+            dietary_fat_polyunsaturated:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Poly Fat", ru: "Полиненасыщ. жиры", sr: "Polinezasićene masti"}
+              short_name: {en: "Poly Fat", ru: "Полиненасыщ. жиры", sr: "Polinezasićene masti"}
+
+            dietary_fat_saturated:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Saturated Fat", ru: "Насыщ. жиры", sr: "Zasićene masti"}
+              short_name: {en: "Saturated Fat", ru: "Насыщ. жиры", sr: "Zasićene masti"}
+
+            dietary_fiber:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Fiber", ru: "Клетчатка", sr: "Vlakna"}
+              short_name: {en: "Fiber", ru: "Клетчатка", sr: "Vlakna"}
+
+            dietary_folate:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Folate", ru: "Фолат", sr: "Folat"}
+              short_name: {en: "Folate", ru: "Фолат", sr: "Folat"}
+
+            dietary_iodine:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Iodine", ru: "Йод", sr: "Jod"}
+              short_name: {en: "Iodine", ru: "Йод", sr: "Jod"}
+
+            dietary_iron:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Iron", ru: "Железо", sr: "Gvožđe"}
+              short_name: {en: "Iron", ru: "Железо", sr: "Gvožđe"}
+
+            dietary_magnesium:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Magnesium", ru: "Магний", sr: "Magnezijum"}
+              short_name: {en: "Magnesium", ru: "Магний", sr: "Magnezijum"}
+
+            dietary_manganese:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Manganese", ru: "Марганец", sr: "Mangan"}
+              short_name: {en: "Manganese", ru: "Марганец", sr: "Mangan"}
+
+            dietary_molybdenum:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Molybdenum", ru: "Молибден", sr: "Molibden"}
+              short_name: {en: "Molybdenum", ru: "Молибден", sr: "Molibden"}
+
+            dietary_niacin:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Niacin (B3)", ru: "Ниацин (B3)", sr: "Niacin (B3)"}
+              short_name: {en: "Niacin (B3)", ru: "Ниацин (B3)", sr: "Niacin (B3)"}
+
+            dietary_pantothenic_acid:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Pantothenic Acid (B5)", ru: "Пантотен. к-та (B5)", sr: "Pantotenska kis. (B5)"}
+              short_name: {en: "Pantothenic Acid (B5)", ru: "Пантотен. к-та (B5)", sr: "Pantotenska kis. (B5)"}
+
+            dietary_phosphorus:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Phosphorus", ru: "Фосфор", sr: "Fosfor"}
+              short_name: {en: "Phosphorus", ru: "Фосфор", sr: "Fosfor"}
+
+            dietary_potassium:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Potassium", ru: "Калий", sr: "Kalijum"}
+              short_name: {en: "Potassium", ru: "Калий", sr: "Kalijum"}
+
+            dietary_protein:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Protein", ru: "Белки", sr: "Proteini"}
+              short_name: {en: "Protein", ru: "Белки", sr: "Proteini"}
+
+            dietary_riboflavin:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Riboflavin (B2)", ru: "Рибофлавин (B2)", sr: "Riboflavin (B2)"}
+              short_name: {en: "Riboflavin (B2)", ru: "Рибофлавин (B2)", sr: "Riboflavin (B2)"}
+
+            dietary_selenium:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Selenium", ru: "Селен", sr: "Selen"}
+              short_name: {en: "Selenium", ru: "Селен", sr: "Selen"}
+
+            dietary_sodium:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Sodium", ru: "Натрий", sr: "Natrijum"}
+              short_name: {en: "Sodium", ru: "Натрий", sr: "Natrijum"}
+
+            dietary_sugar:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Sugar", ru: "Сахар", sr: "Šećer"}
+              short_name: {en: "Sugar", ru: "Сахар", sr: "Šećer"}
+
+            dietary_thiamin:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Thiamin (B1)", ru: "Тиамин (B1)", sr: "Tijamin (B1)"}
+              short_name: {en: "Thiamin (B1)", ru: "Тиамин (B1)", sr: "Tijamin (B1)"}
+
+            dietary_vitamin_a:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin A", ru: "Витамин A", sr: "Vitamin A"}
+              short_name: {en: "Vitamin A", ru: "Витамин A", sr: "Vitamin A"}
+
+            dietary_vitamin_b12:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin B12", ru: "Витамин B12", sr: "Vitamin B12"}
+              short_name: {en: "Vitamin B12", ru: "Витамин B12", sr: "Vitamin B12"}
+
+            dietary_vitamin_b6:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin B6", ru: "Витамин B6", sr: "Vitamin B6"}
+              short_name: {en: "Vitamin B6", ru: "Витамин B6", sr: "Vitamin B6"}
+
+            dietary_vitamin_c:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin C", ru: "Витамин C", sr: "Vitamin C"}
+              short_name: {en: "Vitamin C", ru: "Витамин C", sr: "Vitamin C"}
+
+            dietary_vitamin_d:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin D", ru: "Витамин D", sr: "Vitamin D"}
+              short_name: {en: "Vitamin D", ru: "Витамин D", sr: "Vitamin D"}
+
+            dietary_vitamin_e:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin E", ru: "Витамин E", sr: "Vitamin E"}
+              short_name: {en: "Vitamin E", ru: "Витамин E", sr: "Vitamin E"}
+
+            dietary_vitamin_k:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Vitamin K", ru: "Витамин K", sr: "Vitamin K"}
+              short_name: {en: "Vitamin K", ru: "Витамин K", sr: "Vitamin K"}
+
+            dietary_water:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Water", ru: "Вода", sr: "Voda"}
+              short_name: {en: "Water", ru: "Вода", sr: "Voda"}
+
+            dietary_zinc:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Zinc", ru: "Цинк", sr: "Cink"}
+              short_name: {en: "Zinc", ru: "Цинк", sr: "Cink"}
+
+            distance_cycling:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Cycling Distance", ru: "Велодистанция", sr: "Distanca kolesarenja"}
+              short_name: {en: "Cycling Distance", ru: "Велодистанция", sr: "Distanca kolesarenja"}
+
+            distance_swimming:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Swimming Distance", ru: "Дистанция плавания", sr: "Distanca plivanja"}
+              short_name: {en: "Swimming Distance", ru: "Дистанция плавания", sr: "Distanca plivanja"}
+
+            environmental_audio_exposure:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Noise Exposure", ru: "Шумовая нагрузка", sr: "Izloženost buci"}
+              short_name: {en: "Noise Exposure", ru: "Шумовая нагрузка", sr: "Izloženost buci"}
+
+            environmental_sound_reduction:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Noise Reduction", ru: "Шумоподавление", sr: "Redukcija buke"}
+              short_name: {en: "Noise Reduction", ru: "Шумоподавление", sr: "Redukcija buke"}
+
+            flights_climbed:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Flights Climbed", ru: "Пролёты лестниц", sr: "Penjanje uz stepenice"}
+              short_name: {en: "Flights Climbed", ru: "Пролёты лестниц", sr: "Penjanje uz stepenice"}
+
+            headphone_audio_exposure:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Headphone Volume", ru: "Громкость наушников", sr: "Glasnoća slušalica"}
+              short_name: {en: "Headphone Volume", ru: "Громкость наушников", sr: "Glasnoća slušalica"}
+
+            heart_rate_recovery:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "HR Recovery", ru: "Восст. ЧСС", sr: "Oporavak pulsa"}
+              short_name: {en: "HR Recovery", ru: "Восст. ЧСС", sr: "Oporavak pulsa"}
+
+            height:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Height", ru: "Рост", sr: "Visina"}
+              short_name: {en: "Height", ru: "Рост", sr: "Visina"}
+
+            lean_body_mass:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Lean Mass", ru: "Сухая масса", sr: "Mišićna masa"}
+              short_name: {en: "Lean Mass", ru: "Сухая масса", sr: "Mišićna masa"}
+
+            mindful_minutes:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Mindful Minutes", ru: "Медитация", sr: "Meditacija"}
+              short_name: {en: "Mindful Minutes", ru: "Медитация", sr: "Meditacija"}
+
+            nap_total:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Naps", ru: "Дневной сон", sr: "Dremke"}
+              short_name: {en: "Naps", ru: "Дневной сон", sr: "Dremke"}
+
+            night_sleep_total:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Night Sleep", ru: "Ночной сон", sr: "Noćni san"}
+              short_name: {en: "Night Sleep", ru: "Ночной сон", sr: "Noćni san"}
+
+            physical_effort:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Physical Effort", ru: "Физ. нагрузка", sr: "Fizički napor"}
+              short_name: {en: "Physical Effort", ru: "Физ. нагрузка", sr: "Fizički napor"}
+
+            six_minute_walking_test_distance:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "6-min Walk", ru: "6-мин ходьба", sr: "6-min hod"}
+              short_name: {en: "6-min Walk", ru: "6-мин ходьба", sr: "6-min hod"}
+
+            stair_ascent_speed:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Stair Ascent", ru: "Скорость подъёма", sr: "Brzina penjanja"}
+              short_name: {en: "Stair Ascent", ru: "Скорость подъёма", sr: "Brzina penjanja"}
+
+            stair_descent_speed:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Stair Descent", ru: "Скорость спуска", sr: "Brzina silaska"}
+              short_name: {en: "Stair Descent", ru: "Скорость спуска", sr: "Brzina silaska"}
+
+            stair_speed_up:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Stair Speed", ru: "Скорость по лестнице", sr: "Brzina na stepenicama"}
+              short_name: {en: "Stair Speed", ru: "Скорость по лестнице", sr: "Brzina na stepenicama"}
+
+            swimming_stroke_count:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Swim Strokes", ru: "Гребки", sr: "Zaveslaji"}
+              short_name: {en: "Swim Strokes", ru: "Гребки", sr: "Zaveslaji"}
+
+            time_in_daylight:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Daylight", ru: "Дневной свет", sr: "Dnevna svetlost"}
+              short_name: {en: "Daylight", ru: "Дневной свет", sr: "Dnevna svetlost"}
+
+            walking_asymmetry_percentage:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Walking Asymmetry", ru: "Асимметрия ходьбы", sr: "Asimetrija hoda"}
+              short_name: {en: "Walking Asymmetry", ru: "Асимметрия ходьбы", sr: "Asimetrija hoda"}
+              axis_hint: {min: 0, max: 100}
+
+            walking_double_support_percentage:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Double Support", ru: "Двойная опора", sr: "Dvostrana podrška"}
+              short_name: {en: "Double Support", ru: "Двойная опора", sr: "Dvostrana podrška"}
+              axis_hint: {min: 0, max: 100}
+
+            walking_heart_rate_average:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Walking HR", ru: "Пульс при ходьбе", sr: "Puls pri hodu"}
+              short_name: {en: "Walking HR", ru: "Пульс при ходьбе", sr: "Puls pri hodu"}
+
+            walking_running_distance:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Distance", ru: "Дистанция", sr: "Distanca"}
+              short_name: {en: "Distance", ru: "Дистанция", sr: "Distanca"}
+
+            walking_speed:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Walking Speed", ru: "Скорость ходьбы", sr: "Brzina hoda"}
+              short_name: {en: "Walking Speed", ru: "Скорость ходьбы", sr: "Brzina hoda"}
+
+            walking_steadiness:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Walking Steadiness", ru: "Устойчивость ходьбы", sr: "Stabilnost hoda"}
+              short_name: {en: "Walking Steadiness", ru: "Устойчивость ходьбы", sr: "Stabilnost hoda"}
+              axis_hint: {min: 0, max: 100}
+
+            walking_step_length:
+              kind: metric
+              audience: details_only
+              good_direction: neutral
+              name: {en: "Step Length", ru: "Длина шага", sr: "Dužina koraka"}
+              short_name: {en: "Step Length", ru: "Длина шага", sr: "Dužina koraka"}
+
             # ---- derived concepts ----
             readiness:
               kind: concept

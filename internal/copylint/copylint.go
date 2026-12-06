@@ -46,6 +46,9 @@ var (
 var RuLatinAllowlist = map[string]bool{
 	"REM": true, "VO2": true, "VO₂": true, "max": true, "Max": true, "Apple": true, "Watch": true,
 	"Health": true, "Sync": true, "SpO2": true, "SpO₂": true, "Telegram": true,
+	// Vitamin letters are standard notation, e.g. "Витамин B12".
+	"A": true, "C": true, "D": true, "E": true, "K": true,
+	"B1": true, "B2": true, "B3": true, "B5": true, "B6": true, "B7": true, "B12": true,
 }
 
 // RuFormalAddress matches formal Russian "вы" forms as whole words.
