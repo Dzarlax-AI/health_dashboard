@@ -149,4 +149,12 @@ describe("hasTodayVerdict and fallback", () => {
     render(<TodayInsights locale="en" todayInsights={legacy} />);
     expect(screen.getByRole("link", { name: /Sleep/ })).toHaveAttribute("href", "/sleep?lang=en");
   });
+
+  it("keeps the briefing freshness badge next to the rings", () => {
+    const insights = todayInsightsV2("en")!;
+    const resources = fixtureResources("en", "normal");
+    const model = { ...buildDashboardViewModel(resources.briefing, [], insights), state: "stale" as const };
+    render(<TodayScreen locale="en" model={model} todayInsights={insights} />);
+    expect(screen.getByText("Last known data")).toBeInTheDocument();
+  });
 });

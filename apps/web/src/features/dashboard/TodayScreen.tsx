@@ -208,6 +208,12 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   const lines = todayInsights.lines ?? [];
   return (
     <div className="today-screen">
+      {model.state !== "ready" && model.state !== "unavailable" ? (
+        // The verdict being ready says nothing about the briefing behind the rings.
+        <div className="today-freshness" data-resource-state={model.state}>
+          <StatusBadge tone="warn">{translate(locale, model.state === "partial" ? "state_partial" : "state_stale")}</StatusBadge>
+        </div>
+      ) : null}
       <TodayRings locale={locale} model={model} />
       <TodayVerdict locale={locale} verdict={verdict} />
       {evening?.text ? (
