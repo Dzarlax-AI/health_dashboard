@@ -1070,6 +1070,24 @@ func firstReportText(values ...string) string {
 
 // ── evening ──────────────────────────────────────────────────────────────────
 
+// eveningCardUnit localizes a "today so far" unit only when the snapshot
+// unit is the one the label means: steps for "count", kcal for "kcal",
+// minutes for "min". Any other unit (for example kJ) is kept as stored, and
+// a blank unit stays blank: the snapshot clears it deliberately when the
+// day's sources disagree or carry no unit.
+func eveningCardUnit(metric, unit, lang string) string {
+	unit = strings.TrimSpace(unit)
+	known := map[string]struct{ stored, key string }{
+		"step_count":          {"count", "unit_steps"},
+		"active_energy":       {"kcal", "unit_kcal"},
+		"apple_exercise_time": {"min", "unit_min"},
+	}
+	if k, ok := known[metric]; ok && strings.EqualFold(unit, k.stored) {
+		return tr(lang, k.key)
+	}
+	return unit
+}
+
 func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "<b>🌆 %s — %s</b>\n\n", tr(lang, "tg_evening_header"), b.Date)
@@ -1103,17 +1121,16 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		// Localized units instead of the raw storage unit ("count"). No
 		// comparison with yesterday: today is still in progress, so a
 		// percentage against a complete day always reads as a drop.
-		units := map[string]string{
-			"step_count":          tr(lang, "unit_steps"),
-			"active_energy":       tr(lang, "unit_kcal"),
-			"apple_exercise_time": tr(lang, "unit_min"),
-		}
 		for _, metric := range []string{"step_count", "active_energy", "apple_exercise_time"} {
 			c, ok := dashMap[metric]
 			if !ok || c.Value <= 0 {
 				continue
 			}
-			fmt.Fprintf(&sb, "  %s %.0f %s\n", icons[metric], math.Round(c.Value), units[metric])
+			line := fmt.Sprintf("  %s %.0f", icons[metric], math.Round(c.Value))
+			if unit := eveningCardUnit(metric, c.Unit, lang); unit != "" {
+				line += " " + html.EscapeString(unit)
+			}
+			sb.WriteString(line + "\n")
 		}
 		sb.WriteByte('\n')
 	}

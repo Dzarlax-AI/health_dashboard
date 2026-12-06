@@ -36,3 +36,43 @@ func TestEveningTodayCardsUseLocalizedUnitsWithoutYesterdayTrend(t *testing.T) {
 		}
 	}
 }
+
+// Only a recognized matching unit is localized. kJ must never be relabelled
+// as kcal, and a deliberately blank unit (mixed or unknown sources) stays
+// blank instead of gaining a guessed label.
+func TestEveningTodayCardsKeepUnrecognizedAndBlankUnits(t *testing.T) {
+	loc := time.UTC
+	today := time.Now().In(loc).Format("2006-01-02")
+	dash := &storage.DashboardResponse{Date: today, Cards: []storage.CardData{
+		{Metric: "step_count", Value: 4321, Unit: ""},
+		{Metric: "active_energy", Value: 1046, Unit: "kJ"},
+		{Metric: "apple_exercise_time", Value: 12, Unit: ""},
+	}}
+	for _, lang := range []string{"en", "ru", "sr"} {
+		got := formatEvening(&health.BriefingResponse{Date: today}, dash, lang, loc, freshness{})
+		if !strings.Contains(got, "1046 kJ") {
+			t.Errorf("%s evening lost the kJ unit:\n%s", lang, got)
+		}
+		for _, guessed := range []string{"kcal", "ккал", "steps", "шаг", "koraka", "4321 ", "12 "} {
+			if strings.Contains(got, guessed) {
+				t.Errorf("%s evening guessed a unit %q:\n%s", lang, guessed, got)
+			}
+		}
+		if !strings.Contains(got, "4321\n") || !strings.Contains(got, "12\n") {
+			t.Errorf("%s evening should show blank-unit values without a label:\n%s", lang, got)
+		}
+	}
+	for _, tc := range []struct{ metric, unit, want string }{
+		{"active_energy", "kcal", "kcal"},
+		{"active_energy", " KCAL ", "kcal"},
+		{"active_energy", "kJ", "kJ"},
+		{"active_energy", "", ""},
+		{"step_count", "count", "steps"},
+		{"apple_exercise_time", "min", "min"},
+		{"apple_exercise_time", "h", "h"},
+	} {
+		if got := eveningCardUnit(tc.metric, tc.unit, "en"); got != tc.want {
+			t.Errorf("eveningCardUnit(%q, %q) = %q, want %q", tc.metric, tc.unit, got, tc.want)
+		}
+	}
+}
