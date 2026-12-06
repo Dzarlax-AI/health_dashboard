@@ -26,6 +26,17 @@ type SleepNight struct {
 	REMHours         *float64 `json:"rem_hours,omitempty"`
 	CoreHours        *float64 `json:"core_hours,omitempty"`
 	UnspecifiedHours *float64 `json:"unspecified_hours,omitempty"`
+	// Source is the stored name of the one device/source the server selected
+	// for this night (the one asleep_hours comes from), using the canonical
+	// sleep cross-validation pick. Omitted when the night's source cannot be
+	// named (no hourly data, or several sources tie on the picked total).
+	Source *string `json:"source,omitempty"`
+	// StagesMeasured is true when the selected source reported at least one of
+	// deep, rem or core for the night, and false when it reported only
+	// unspecified or total sleep. Omitted when Source is omitted. When false,
+	// deep_hours, rem_hours and core_hours are omitted; a stage value of 0 is
+	// only returned when the source actually reported it.
+	StagesMeasured   *bool    `json:"stages_measured,omitempty"`
 	Efficiency       *float64 `json:"efficiency,omitempty"`
 	EfficiencyValid  bool     `json:"efficiency_eligible"`
 	EfficiencyReason string   `json:"efficiency_reason"`
@@ -43,6 +54,10 @@ type SleepNightsResponse struct {
 // exactly as /api/metrics/data serves them.
 type SleepNightMetricSeries struct {
 	Total, Deep, REM, Core, Unspecified, Awake []storage.DataPoint
+	// Sources is the canonical per-wake-date source pick with that source's own
+	// stage sums (storage.DB.SleepNightSources). Optional: without it the
+	// source and stages_measured fields are omitted.
+	Sources map[string]storage.SleepNightSource
 }
 
 // NewSleepNightsResponse joins the metric series by wake date and applies the
@@ -73,6 +88,25 @@ func NewSleepNightsResponse(from, to string, s SleepNightMetricSeries) SleepNigh
 	assign(s.Unspecified, func(r *health.SleepRow, v *float64) { r.Unspecified = v })
 	assign(s.Awake, func(r *health.SleepRow, v *float64) { r.Awake = v })
 
+	// A night with a named source takes its stage values from that source
+	// alone, so the source, stages_measured and the stage fields agree.
+	sources := map[string]storage.SleepNightSource{}
+	for date, src := range s.Sources {
+		r, ok := rows[date]
+		if !ok || src.Source == "" {
+			continue
+		}
+		sources[date] = src
+		finite := func(v *float64) *float64 {
+			if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+				return nil
+			}
+			return v
+		}
+		r.Deep, r.REM, r.Core = finite(src.Deep), finite(src.REM), finite(src.Core)
+		r.Unspecified, r.Awake = finite(src.Unspecified), finite(src.Awake)
+	}
+
 	dates := make([]string, 0, len(rows))
 	for date := range rows {
 		dates = append(dates, date)
@@ -92,6 +126,11 @@ func NewSleepNightsResponse(from, to string, s SleepNightMetricSeries) SleepNigh
 			UnspecifiedHours: r.Unspecified,
 			EfficiencyValid:  verdict.Eligible,
 			EfficiencyReason: verdict.EligibilityReason,
+		}
+		if src, ok := sources[date]; ok {
+			name := src.Source
+			measured := r.Deep != nil || r.REM != nil || r.Core != nil
+			night.Source, night.StagesMeasured = &name, &measured
 		}
 		if verdict.Efficiency != nil {
 			pct := math.Round(*verdict.Efficiency*100*10) / 10

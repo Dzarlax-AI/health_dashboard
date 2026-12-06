@@ -75,5 +75,11 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 		}
 		*target.dst = points
 	}
+	sources, err := db.SleepNightSources(r.Context(), from, to+" 23:59:59")
+	if err != nil {
+		jsonError(w, "could not read sleep sources", http.StatusInternalServerError)
+		return
+	}
+	series.Sources = sources
 	jsonResponse(w, clientapi.NewSleepNightsResponse(from, to, series))
 }

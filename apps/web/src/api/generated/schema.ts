@@ -2567,6 +2567,8 @@ export interface components {
                 efficiency_eligible: boolean;
                 efficiency_reason: string;
                 rem_hours?: number;
+                source?: string;
+                stages_measured?: boolean;
                 unspecified_hours?: number;
             }[] | null;
             to: string;
