@@ -16,6 +16,8 @@ Named observation keys and derived values have different identities. In particul
 
 The Go server embeds `healthkit_ingress` from this catalog. The Apple Health XML parser resolves the exact HealthKit type identifier before staging. The live storage adapter uses the same compatibility aliases and conversions, including for existing wire clients. Original source labels and the distinction between archived samples and client-generated hourly aggregates remain intact. The other inventory-only, analysis-only and dormant definitions document existing producers or their declared target shapes.
 
+`healthkit_ingress.categories` modes: `count` (qty 1 per listed value), `duration_minutes`, and `value`. A `value` category sends qty as the ordinal that its `values` map assigns to the sample value (HealthKit enum names for the XML importer, raw integers for the iOS app); a value absent from the map is skipped, never sent as a default. `cycle_start_key` with `cycle_start_metadata_key` adds a count event for samples whose metadata entry is true. A category with `live_grain: event_start` is validated by the v2 payload contract like a quantity; established count categories without `live_grain` keep sending no grain. `healthkit_ingress.state_of_mind` lists keys derived from HKStateOfMind valence. The hourly and daily AVG caches keep only `qty > 0`, so ordinal 0 and negative valence stay in `metric_points` only.
+
 Health Sync uses the Swift projection of the catalog for live quantities and events. The app owns its SDK query options, including the concrete `HKUnit` used for each identifier. After editing the shared catalog, regenerate the iOS source and check both checkouts together:
 
 ```bash

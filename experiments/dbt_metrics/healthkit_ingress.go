@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strconv"
 )
 
 //go:embed models/health_metric_catalog.yml
@@ -23,11 +24,30 @@ type HealthKitQuantity struct {
 	ArchiveScaleRequiresRevision bool     `json:"archive_scale_requires_revision"`
 }
 
+// healthKitCategory describes one HealthKit category type. Modes:
+//   - sleep_stages, stand_hour, duration_minutes: special handling by the importers.
+//   - count: every sample whose value is listed in Values is one event (qty 1).
+//   - value: qty is the ordinal that Values assigns to the sample value. A value
+//     absent from Values is skipped, never sent as a default. CycleStartKey adds a
+//     second event metric (qty 1) for samples whose CycleStartMetadataKey metadata
+//     entry is true.
+//
+// LiveGrain is set only for keys the v2 payload contract validates.
 type healthKitCategory struct {
-	Key    string            `json:"key"`
-	Unit   string            `json:"unit"`
-	Mode   string            `json:"mode"`
-	Values map[string]string `json:"values"`
+	Key                   string            `json:"key"`
+	Unit                  string            `json:"unit"`
+	Mode                  string            `json:"mode"`
+	LiveGrain             string            `json:"live_grain"`
+	Values                map[string]string `json:"values"`
+	CycleStartKey         string            `json:"cycle_start_key"`
+	CycleStartMetadataKey string            `json:"cycle_start_metadata_key"`
+}
+
+// healthKitStateOfMind describes a metric derived from HKStateOfMind valence.
+type healthKitStateOfMind struct {
+	Unit      string `json:"unit"`
+	Kind      string `json:"kind"`
+	LiveGrain string `json:"live_grain"`
 }
 
 type HealthKitUnitRule struct {
@@ -41,6 +61,7 @@ type healthKitSpec struct {
 	Version         int                                     `json:"version"`
 	Quantities      map[string]HealthKitQuantity            `json:"quantities"`
 	Categories      map[string]healthKitCategory            `json:"categories"`
+	StateOfMind     map[string]healthKitStateOfMind         `json:"state_of_mind"`
 	Aliases         map[string]string                       `json:"aliases"`
 	UnitRules       map[string]map[string]HealthKitUnitRule `json:"unit_rules"`
 }
@@ -59,8 +80,14 @@ func reservedHealthKitKeys() map[string]bool {
 	for _, row := range healthKit.Quantities {
 		result[row.Key] = true
 	}
+	for key := range healthKit.StateOfMind {
+		result[key] = true
+	}
 	for _, row := range healthKit.Categories {
 		result[row.Key] = true
+		if row.CycleStartKey != "" {
+			result[row.CycleStartKey] = true
+		}
 		if row.Mode == "sleep_stages" {
 			for _, key := range row.Values {
 				result[key] = true
@@ -122,12 +149,39 @@ func ResolveHealthKitCategory(identifier, value string) (key, unit, mode string)
 	if row.Mode == "sleep_stages" {
 		return row.Values[value], row.Unit, row.Mode
 	}
-	if row.Mode == "count" {
+	if row.Mode == "count" || row.Mode == "value" {
 		if _, allowed := row.Values[value]; !allowed {
 			return "", row.Unit, row.Mode
 		}
 	}
 	return row.Key, row.Unit, row.Mode
+}
+
+// ResolveHealthKitCategoryOrdinal returns the ordinal a value-mode category
+// assigns to a sample value (an enum name from XML or its raw integer). Values
+// the catalog does not list, such as an indeterminate ovulation test, are
+// skipped.
+func ResolveHealthKitCategoryOrdinal(identifier, value string) (float64, bool) {
+	row := healthKit.Categories[identifier]
+	if row.Mode != "value" {
+		return 0, false
+	}
+	text, ok := row.Values[value]
+	if !ok {
+		return 0, false
+	}
+	ordinal, err := strconv.ParseFloat(text, 64)
+	return ordinal, err == nil
+}
+
+// HealthKitCycleStart reports the derived cycle-start event of a category: its
+// metric key, unit and the metadata entry whose true value marks a sample.
+func HealthKitCycleStart(identifier string) (key, unit, metadataKey string, ok bool) {
+	row := healthKit.Categories[identifier]
+	if row.CycleStartKey == "" {
+		return "", "", "", false
+	}
+	return row.CycleStartKey, "count", row.CycleStartMetadataKey, true
 }
 
 func HealthKitFallbackKeyAllowed(key string) bool {
@@ -159,12 +213,30 @@ func HealthKitUnitRules() map[string]map[string]HealthKitUnitRule {
 }
 
 // HealthKitLiveQuantities returns definitions indexed by the canonical wire key.
+//
+// Quantities are the HealthKit quantity types. Value and count categories with
+// a declared live grain, their derived cycle-start event, and State of Mind
+// valences are included under the same definition type so the v2 contract
+// validates their unit and grain like any other live key. Categories without
+// live_grain (the established event counters) stay unknown keys.
 func HealthKitLiveQuantities() map[string]HealthKitQuantity {
 	result := make(map[string]HealthKitQuantity)
 	for _, row := range healthKit.Quantities {
 		if row.LiveGrain != "" {
 			result[row.Key] = row
 		}
+	}
+	for _, row := range healthKit.Categories {
+		if row.LiveGrain == "" {
+			continue
+		}
+		result[row.Key] = HealthKitQuantity{Key: row.Key, Unit: row.Unit, LiveGrain: row.LiveGrain}
+		if row.CycleStartKey != "" {
+			result[row.CycleStartKey] = HealthKitQuantity{Key: row.CycleStartKey, Unit: "count", LiveGrain: row.LiveGrain}
+		}
+	}
+	for key, row := range healthKit.StateOfMind {
+		result[key] = HealthKitQuantity{Key: key, Unit: row.Unit, LiveGrain: row.LiveGrain}
 	}
 	return result
 }

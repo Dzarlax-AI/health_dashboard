@@ -93,6 +93,9 @@ func (p *OpenAIProvider) ListModels(ctx context.Context, apiKey string) ([]Model
 }
 
 func (p *OpenAIProvider) Generate(ctx context.Context, cfg ProviderConfig, generation GenerationRequest) (GenerationResult, error) {
+	if err := RejectSensitiveMetrics(generation.UserPayload); err != nil {
+		return GenerationResult{}, err
+	}
 	if cfg.APIKey == "" {
 		return GenerationResult{}, fmt.Errorf("openai API key is not configured")
 	}

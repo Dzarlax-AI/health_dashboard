@@ -14,6 +14,31 @@ def named_block(source, header):
     return source.split(header, 1)[1].split("\n}", 1)[0]
 
 
+SWIFT_STATE_OF_MIND_KINDS = {"momentary_emotion": "momentaryEmotion", "daily_mood": "dailyMood"}
+
+
+def category_event_grains(ingress):
+    """Wire grain of each category-derived live key (new keys only; established events send none)."""
+    grains = {}
+    for row in ingress["categories"].values():
+        if row.get("live_grain"):
+            grains[row["key"]] = row["live_grain"]
+            if row.get("cycle_start_key"):
+                grains[row["cycle_start_key"]] = row["live_grain"]
+    for key, row in ingress.get("state_of_mind", {}).items():
+        grains[key] = row["live_grain"]
+    return grains
+
+
+def swift_ordinals(values):
+    """Raw HealthKit integer -> ordinal. Enum-name keys are for the XML importer only.
+
+    A raw value absent here is skipped on device, never sent.
+    """
+    pairs = sorted((int(raw), float(ordinal)) for raw, ordinal in values.items() if raw.isdigit())
+    return ", ".join(f"{raw}: {ordinal:g}" for raw, ordinal in pairs)
+
+
 def swift_ingress_source(ingress):
     def swift_string(value):
         return json.dumps(value, ensure_ascii=False)
@@ -35,9 +60,13 @@ def swift_ingress_source(ingress):
             name, unit = swift_string(row["key"]), swift_string(row["unit"])
             hourly = str(grain == "hour_sum").lower()
             result.append(f"        {swift_string(identifier)}: .init(name: {name}, unit: {unit}, hourlySum: {hourly}),")
+    result += ["    ]", "", "    // Grain sent for category and State of Mind keys that the v2 contract validates.",
+               "    static let eventGrains: [String: String] = ["]
+    for key, grain in sorted(category_event_grains(ingress).items()):
+        result.append(f"        {swift_string(key)}: {swift_string(grain)},")
     result += [
         "    ]", "",
-        "    static let liveGrains: [String: String] = quantities.values.reduce(into: [:]) { result, quantity in",
+        "    static let liveGrains: [String: String] = quantities.values.reduce(into: eventGrains) { result, quantity in",
         '        result[quantity.name] = quantity.hourlySum ? "hour_sum" : "sample_start"',
         "    }", "",
         "    static let categoryEvents: [CategoryEventDef] = [",
@@ -46,6 +75,17 @@ def swift_ingress_source(ingress):
         if row["mode"] in {"count", "duration_minutes"}:
             kind = "count" if row["mode"] == "count" else "durationMinutes"
             result.append(f"        .init(identifierRaw: {swift_string(identifier)}, name: {swift_string(row['key'])}, kind: .{kind}),")
+        elif row["mode"] == "value":
+            line = (f"        .init(identifierRaw: {swift_string(identifier)}, name: {swift_string(row['key'])}, kind: .value, "
+                    f"unit: {swift_string(row['unit'])}, values: [{swift_ordinals(row['values'])}]")
+            if row.get("cycle_start_key"):
+                line += (f", cycleStart: .init(name: {swift_string(row['cycle_start_key'])}, "
+                         f"metadataKey: {swift_string(row['cycle_start_metadata_key'])})")
+            result.append(line + "),")
+    result += ["    ]", "", "    static let stateOfMind: [StateOfMindDef] = ["]
+    for key, row in sorted(ingress.get("state_of_mind", {}).items()):
+        kind = SWIFT_STATE_OF_MIND_KINDS[row["kind"]]
+        result.append(f"        .init(name: {swift_string(key)}, unit: {swift_string(row['unit'])}, kind: .{kind}),")
     return "\n".join(result + ["    ]", "}", ""])
 
 
@@ -59,7 +99,7 @@ def hourly_sum_metrics():
 
 def observation_evidence(swift_path, ingress):
     swift = swift_path.read_text()
-    ui = (ROOT / "internal/ui/metrics_page.go").read_text()
+    ui = (ROOT / "apps/web/src/features/metrics/catalog.ts").read_text()
     policy = (ROOT / "internal/storage/aggregation_policy.go").read_text()
     quality = (ROOT / "internal/health/quality.go").read_text()
     result = {}
@@ -102,14 +142,15 @@ def observation_evidence(swift_path, ingress):
     declared_ios = set(re.findall(r'\bname: "([a-z0-9_]+)"', swift)) - {"sleep_analysis"}
     if not generated.is_file() and declared_ios != {k for k, v in result.items() if "ios" in v}:
         raise ValueError("unparsed iOS definition: " + str(declared_ios - {k for k,v in result.items() if "ios" in v}))
-    for group, keys in re.findall(r'"(\w+)", \[\]string\{([^}]+)\}', ui.split("var categories =", 1)[1].split("\n}\n", 1)[0]):
+    categories = ui.split("export const METRIC_CATEGORIES", 1)[1].split("\n];", 1)[0]
+    for group, keys in re.findall(r'key: "(\w+)",\s*labelKey: [^\n]+\s*color: [^\n]+\s*metrics: \[([^\]]+)\]', categories):
         for key in re.findall(r'"(\w+)"', keys):
             record(key, "ui_group", group)
     for key in hourly_sum_metrics():
         record(key, "bucket_sum", True)
     for column, key in re.findall(r'column: "(\w+)", metric: "(\w+)"', policy):
         record(key, "daily_column", column)
-    for key, low, high in re.findall(r'"(\w+)":\s*\{Min: ([\d.]+), Max: ([\d.]+)\}', quality):
+    for key, low, high in re.findall(r'"(\w+)":\s*\{Min: (-?[\d.]+), Max: (-?[\d.]+)\}', quality):
         record(key, "inclusive_range", [float(low), float(high)])
     if not all(any(field in row for row in result.values()) for field in ("xml","ios","bucket_sum","ui_group","daily_column","inclusive_range")):
         raise ValueError("one or more source registries could not be parsed")
@@ -170,11 +211,41 @@ def live_ingress_evidence(ingress):
     live = {}
     for group in ("quantities", "categories"):
         for identifier, row in ingress[group].items():
-            if row.get("live_grain") or row.get("mode") in {"count", "duration_minutes"}:
+            if row.get("live_grain") or row.get("mode") in {"count", "duration_minutes", "value"}:
                 suffix = identifier.split("Identifier", 1)[1]
                 swift_identifier = {"VO2Max": "vo2Max", "UVExposure": "uvExposure"}.get(suffix, suffix[:1].lower() + suffix[1:])
                 live[row["key"]] = [swift_identifier, row["unit"], row.get("live_grain", "event_start")]
+                if row.get("cycle_start_key"):
+                    live[row["cycle_start_key"]] = [swift_identifier, "count", row["live_grain"]]
+    for key, row in ingress.get("state_of_mind", {}).items():
+        live[key] = [SWIFT_STATE_OF_MIND_KINDS[row["kind"]], row["unit"], row["live_grain"]]
     return live
+
+
+def validate_category(key, row, units):
+    mode = row["mode"]
+    if row.get("live_grain", "event_start") != "event_start":
+        raise ValueError(f"unsupported category grain: {key}")
+    if mode == "value":
+        values = row.get("values") or {}
+        ordinals = set()
+        for raw, ordinal in values.items():
+            try:
+                ordinals.add(float(ordinal))
+            except ValueError:
+                raise ValueError(f"non-numeric ordinal for {key}: {raw}")
+        if not values or not row.get("live_grain"):
+            raise ValueError(f"value categories require values and a live grain: {key}")
+        raw_values = [raw for raw in values if raw.isdigit()]
+        if not raw_values or len(raw_values) != len(set(raw_values)):
+            raise ValueError(f"value categories require raw integer values for Swift: {key}")
+    elif "cycle_start_key" in row or "cycle_start_metadata_key" in row:
+        raise ValueError(f"only value categories may derive a cycle start: {key}")
+    if row.get("cycle_start_key"):
+        start = row["cycle_start_key"]
+        if start in units or not row.get("cycle_start_metadata_key"):
+            raise ValueError(f"invalid cycle-start definition: {key}")
+        units[start] = "count"
 
 
 def validate_ingress(ingress, observations):
@@ -196,6 +267,8 @@ def validate_ingress(ingress, observations):
             if key in units:
                 raise ValueError(f"duplicate ingress key: {key}")
             units[key] = row["unit"]
+            if field == "categories":
+                validate_category(key, row, units)
             if row.get("xml_requires_unit") and "xml_default_unit" in row:
                 raise ValueError(f"conflicting missing-unit policy: {key}")
             if field == "quantities" and "live_grain" in row and row["live_grain"] not in {"hour_sum", "sample_start"}:
@@ -204,6 +277,10 @@ def validate_ingress(ingress, observations):
                 raise ValueError(f"archive grain separation requires an hourly live total: {key}")
             if row.get("archive_scale_requires_revision") and (row["unit"] != "%" or not row.get("xml_fraction_to_percent")):
                 raise ValueError(f"revision-sensitive percentages must declare the XML scale: {key}")
+    for key, row in ingress.get("state_of_mind", {}).items():
+        if key in units or row.get("kind") not in SWIFT_STATE_OF_MIND_KINDS or row.get("live_grain") != "sample_start" or not row.get("unit"):
+            raise ValueError(f"invalid State of Mind definition: {key}")
+        units[key] = row["unit"]
     expected = {key: row["ios"] for key, row in observations.items() if "ios" in row and row["ios"][0] != "sleepAnalysis"}
     live = live_ingress_evidence(ingress)
     if live != expected:
