@@ -149,7 +149,7 @@ test-db-ui:
 	HEALTH_DB_TESTS=1 go test ./internal/ui -count=1 -timeout=120s
 
 test-db-ui-fast:
-	HEALTH_DB_TESTS=1 go test ./internal/ui -run "^(TestAdminCheckinCoverage_JSONShape|TestOnboardingWizard_RejectsSchemaAll|TestFragmentAdminReadinessMonitoring_Renders)$$" -count=1 -timeout=60s
+	HEALTH_DB_TESTS=1 go test ./internal/ui -run "^TestAdminCheckinCoverage_JSONShape$$" -count=1 -timeout=60s
 
 test-db-energy:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run "TestComputeUserVerdictBands" -count=1 -timeout=90s

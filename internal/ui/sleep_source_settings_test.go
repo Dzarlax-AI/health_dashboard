@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"encoding/json"
-	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,30 +16,6 @@ import (
 	"health-receiver/internal/tenants"
 	"health-receiver/internal/testdb"
 )
-
-func TestSleepSourceSettingsPage(t *testing.T) {
-	for _, lang := range []string{"en", "ru", "sr"} {
-		t.Run(lang, func(t *testing.T) {
-			for _, key := range []string{"title", "label", "automatic", "hint", "unavailable", "empty", "saved", "save_error", "load_error"} {
-				if translations[lang]["sleep_source_"+key] == "" {
-					t.Fatalf("missing %q translation", key)
-				}
-			}
-			h := &Handler{mgr: &tenants.Manager{}}
-			w := httptest.NewRecorder()
-			h.pageSettings(w, httptest.NewRequest("GET", "/settings?lang="+lang, nil))
-			if w.Code != http.StatusOK {
-				t.Fatalf("settings render returned %d", w.Code)
-			}
-			body := html.UnescapeString(w.Body.String())
-			for _, text := range []string{T(lang, "sleep_source_title"), T(lang, "sleep_source_label"), T(lang, "sleep_source_automatic"), T(lang, "sleep_source_hint"), `for="cfg-sleep-source"`} {
-				if !strings.Contains(body, text) {
-					t.Errorf("missing %q on settings page", text)
-				}
-			}
-		})
-	}
-}
 
 func TestSleepSourceSettingsTenantSelection(t *testing.T) {
 	first, firstSchema, cleanup := testTenantDB(t)

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -156,17 +155,6 @@ func (h *Handler) authCookieSecure(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// basePage builds a BasePage populated with lang, title, nav and isAdmin.
-func (h *Handler) basePage(r *http.Request, title, activeNav string) BasePage {
-	return BasePage{
-		Lang:      langFromRequest(r),
-		Title:     title,
-		ActiveNav: activeNav,
-		IsAdmin:   h.isAdmin(r),
-		StaticVer: StaticVer(),
-	}
-}
-
 func (h *Handler) Register(mux *http.ServeMux) {
 	// Auth
 	mux.HandleFunc("/login", h.login)
@@ -174,35 +162,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /logout", h.logout)
 	mux.HandleFunc("/setup", h.setup)
 	mux.HandleFunc("/_internal/cloudflare-access/verify", h.cloudflareAccessVerify)
-
-	// Page routes
-	mux.HandleFunc("GET /{$}", h.guard(h.pageDashboard))
-	mux.HandleFunc("GET /sleep", h.guard(h.pageSleep))
-	mux.HandleFunc("GET /cardio", h.guard(h.pageCardio))
-	mux.HandleFunc("GET /activity", h.guard(h.pageActivity))
-	mux.HandleFunc("GET /recovery", h.guard(h.pageRecovery))
-	mux.HandleFunc("GET /metrics", h.guard(h.pageMetrics))
-	mux.HandleFunc("GET /metrics/{name}", h.guard(h.pageMetricDetail))
-	mux.HandleFunc("GET /settings", h.guard(h.pageSettings))
-	mux.HandleFunc("GET /admin", h.adminGuard(h.pageAdmin))
-
-	// htmx fragments
-	mux.HandleFunc("GET /fragments/metrics-list", h.guard(h.fragmentMetricsList))
-	mux.HandleFunc("GET /fragments/step-daily-series", h.guard(h.stepDailySeries))
-	mux.HandleFunc("GET /fragments/admin-status", h.adminGuard(h.fragmentAdminStatus))
-	mux.HandleFunc("GET /fragments/admin-readiness-contract", h.adminGuard(h.fragmentAdminReadinessContract))
-	mux.HandleFunc("GET /fragments/admin-readiness-monitoring", h.adminGuard(h.fragmentAdminReadinessMonitoring))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-1", h.adminGuard(h.fragmentOnboardingStep1))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-2", h.adminGuard(h.fragmentOnboardingStep2))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-3", h.adminGuard(h.fragmentOnboardingStep3))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-4-plan", h.adminGuard(h.fragmentOnboardingStep4Plan))
-	mux.HandleFunc("POST /fragments/admin-readiness-onboarding/step-4-run", h.adminGuard(h.fragmentOnboardingStep4Run))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-5", h.adminGuard(h.fragmentOnboardingStep5))
-	mux.HandleFunc("POST /fragments/admin-readiness-onboarding/step-6-run", h.adminGuard(h.fragmentOnboardingStep6Run))
-	mux.HandleFunc("GET /fragments/admin-readiness-onboarding/step-7", h.adminGuard(h.fragmentOnboardingStep7))
-
-	// Static assets
-	mux.HandleFunc("GET /static/", serveStatic)
 
 	// JSON API — available to all authenticated users
 	mux.HandleFunc("/health/checkpoint", h.guard(h.syncCheckpoint))
@@ -721,7 +680,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.WriteHeader(http.StatusUnauthorized)
-			renderPage(w, "login", loginPageData{Error: "Invalid password.", MultiUser: false})
+			writeLoginPage(w, "Invalid password.", false)
 			return
 		}
 
@@ -733,7 +692,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.WriteHeader(http.StatusUnauthorized)
-			renderPage(w, "login", loginPageData{Error: "Invalid username or password.", MultiUser: true})
+			writeLoginPage(w, "Invalid username or password.", true)
 			return
 		}
 		if !h.allowLoginAccount(w, user.Username) {
@@ -742,7 +701,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		ok, needsRehash := registry.VerifyPassword(user.PasswordHash, password)
 		if !ok {
 			w.WriteHeader(http.StatusUnauthorized)
-			renderPage(w, "login", loginPageData{Error: "Invalid username or password.", MultiUser: true})
+			writeLoginPage(w, "Invalid username or password.", true)
 			return
 		}
 		if needsRehash {
@@ -761,7 +720,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	renderPage(w, "login", loginPageData{MultiUser: !h.mgr.LegacyMode()})
+	writeLoginPage(w, "", !h.mgr.LegacyMode())
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -805,11 +764,6 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusFound)
 }
 
-type loginPageData struct {
-	Error     string
-	MultiUser bool
-}
-
 func setupAvailable(legacyMode, registryPresent, registryEmpty bool) bool {
 	return !legacyMode && registryPresent && registryEmpty
 }
@@ -840,23 +794,23 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		}
 		if !h.validSetupToken(r.FormValue("setup_token")) {
 			w.WriteHeader(http.StatusForbidden)
-			renderPage(w, "setup", struct{ Error string }{"Invalid setup token."})
+			writeSetupPage(w, "Invalid setup token.")
 			return
 		}
 		password := r.FormValue("password")
 		confirm := r.FormValue("confirm")
 
 		if username == "" || password == "" {
-			renderPage(w, "setup", struct{ Error string }{"Username and password are required."})
+			writeSetupPage(w, "Username and password are required.")
 			return
 		}
 		if password != confirm {
-			renderPage(w, "setup", struct{ Error string }{"Passwords do not match."})
+			writeSetupPage(w, "Passwords do not match.")
 			return
 		}
 
 		if h.tenantSetup == nil {
-			renderPage(w, "setup", struct{ Error string }{"Tenant setup is unavailable."})
+			writeSetupPage(w, "Tenant setup is unavailable.")
 			return
 		}
 		user, err := h.tenantSetup.CreateFirstTenant(r.Context(), registry.CreateUserReq{
@@ -868,11 +822,11 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if registry.IsPasswordTooLong(err) {
 				w.WriteHeader(http.StatusBadRequest)
-				renderPage(w, "setup", struct{ Error string }{"Password is too long; bcrypt accepts at most 72 bytes."})
+				writeSetupPage(w, "Password is too long; bcrypt accepts at most 72 bytes.")
 				return
 			}
 			log.Printf("tenant setup failed: %v", err)
-			renderPage(w, "setup", struct{ Error string }{"Failed to create user. Please try again or contact the administrator."})
+			writeSetupPage(w, "Failed to create user. Please try again or contact the administrator.")
 			return
 		}
 
@@ -888,7 +842,7 @@ func (h *Handler) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	renderPage(w, "setup", struct{ Error string }{""})
+	writeSetupPage(w, "")
 }
 
 const setupReconcileCooldown = 30 * time.Second
@@ -918,550 +872,12 @@ func (h *Handler) reconcileSetupIfDue(ctx context.Context, now time.Time) {
 
 // ---- Page handlers ----
 
-func (h *Handler) pageDashboard(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-
-	br, err := db.GetHealthBriefing(lang)
-	if err != nil {
-		log.Printf("[DASHBOARD] GetHealthBriefing: %v", err)
-	}
-	// The legacy dashboard renders the same server-owned factual Today model as
-	// the API. It deliberately does not pre-render legacy AI blocks beside the
-	// new focal card, which would duplicate or contradict the daily decision.
-	data := buildDashboardPageData(h.basePage(r, T(lang, "app_title"), "dashboard"), br, "")
-
-	renderPage(w, "dashboard", data)
-}
-
-type readinessServingView struct {
-	Has           bool
-	Label         string
-	Note          string
-	Tooltip       string
-	Class         string
-	LowConfidence bool
-}
-
-func buildReadinessServingView(lang string, serving *health.ReadinessServingState) readinessServingView {
-	if serving == nil || serving.Status == "" {
-		return readinessServingView{}
-	}
-
-	status := serving.Status
-	class := "neutral"
-	switch status {
-	case health.ReadinessServingFresh:
-		class = "fresh"
-	case health.ReadinessServingDataAccruing:
-		class = "pending"
-	case health.ReadinessServingMissing, health.ReadinessServingStale:
-		class = "warning"
-	case health.ReadinessServingLowCoverage:
-		class = "low"
-	case health.ReadinessServingCapped:
-		class = "neutral"
-	}
-
-	label := T(lang, "readiness_serving_status_"+status)
-	if label == "readiness_serving_status_"+status {
-		label = T(lang, "readiness_serving_status_capped")
-	}
-
-	note := ""
-	if status != health.ReadinessServingFresh {
-		note = T(lang, "readiness_serving_note_"+status)
-		if note == "readiness_serving_note_"+status {
-			note = T(lang, "readiness_provisional")
-		}
-	}
-
-	tooltipParts := []string{T(lang, "readiness_serving_desc_"+status)}
-	if tooltipParts[0] == "readiness_serving_desc_"+status {
-		tooltipParts[0] = T(lang, "readiness_serving_desc_capped")
-	}
-	if reason := readinessServingReasonText(lang, serving.Reason); reason != "" {
-		tooltipParts = append(tooltipParts, reason)
-	}
-	if coverage := readinessServingCoverageText(lang, serving.Components); coverage != "" {
-		tooltipParts = append(tooltipParts, coverage)
-	}
-
-	return readinessServingView{
-		Has:           true,
-		Label:         label,
-		Note:          note,
-		Tooltip:       strings.Join(tooltipParts, " "),
-		Class:         class,
-		LowConfidence: serving.Confidence == health.ReadinessConfidenceLow || status == health.ReadinessServingMissing || status == health.ReadinessServingStale || status == health.ReadinessServingLowCoverage,
-	}
-}
-
-func readinessServingReasonText(lang, reason string) string {
-	if reason == "" {
-		return ""
-	}
-	key := "readiness_serving_reason_" + reason
-	text := T(lang, key)
-	if text == key {
-		return ""
-	}
-	return text
-}
-
-func readinessServingCoverageText(lang string, components []health.ReadinessComponentSummary) string {
-	if len(components) == 0 {
-		return ""
-	}
-	total := 0
-	ok := 0
-	for _, c := range components {
-		if !isCoreReadinessComponent(c.Metric) {
-			continue
-		}
-		total++
-		if c.Present && c.Freshness == health.ReadinessFreshnessOK {
-			ok++
-		}
-	}
-	if total == 0 {
-		return ""
-	}
-	return fmt.Sprintf(T(lang, "readiness_serving_core_coverage"), ok, total)
-}
-
-func isCoreReadinessComponent(metric string) bool {
-	switch metric {
-	case "heart_rate_variability", "resting_heart_rate", "sleep_total":
-		return true
-	default:
-		return false
-	}
-}
-
-func fmtMinutes(m float64) string {
-	h := int(math.Floor(m / 60))
-	min := int(math.Round(m)) % 60
-	if h > 0 {
-		return fmt.Sprintf("%dh %dm", h, min)
-	}
-	return fmt.Sprintf("%dm", min)
-}
-
-func (h *Handler) pageSleep(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	data := h.buildSectionPage("sleep", lang, db)
-	date := r.URL.Query().Get("date")
-	if _, err := health.ParseSleepComparisonDate(date); err != nil {
-		date = db.Today()
-	}
-	if comparison := db.GetSleepDurationComparison(r.Context(), date); comparison != nil {
-		data.SleepComparisonTitle, data.SleepComparisonText = health.SleepComparisonText(*comparison, lang)
-		data.SleepComparisonDate = comparison.WakeDate
-	}
-	data.IsAdmin = h.isAdmin(r)
-	renderPage(w, "section", data)
-}
-
-func (h *Handler) pageCardio(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	data := h.buildSectionPage("cardio", lang, db)
-	data.IsAdmin = h.isAdmin(r)
-	renderPage(w, "section", data)
-}
-
-func (h *Handler) pageActivity(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	data := h.buildSectionPage("activity", lang, db)
-	data.IsAdmin = h.isAdmin(r)
-	renderPage(w, "section", data)
-}
-
-func (h *Handler) pageRecovery(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	data := h.buildSectionPage("recovery", lang, db)
-	data.IsAdmin = h.isAdmin(r)
-	renderPage(w, "section", data)
-}
-
-func (h *Handler) pageMetrics(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	query := r.URL.Query().Get("q")
-	data := h.buildMetricsPageData(r.Context(), lang, query, db)
-	data.IsAdmin = h.isAdmin(r)
-	renderPage(w, "metrics", data)
-}
-
-func (h *Handler) fragmentMetricsList(w http.ResponseWriter, r *http.Request) {
-	db := h.tenantDB(r)
-	lang := langFromRequest(r)
-	query := r.URL.Query().Get("q")
-	data := h.buildMetricsPageData(r.Context(), lang, query, db)
-	renderFragment(w, "metrics-list", data)
-}
-
-// stepDailySeries preserves the original chart envelope for legacy pages.
-func (h *Handler) stepDailySeries(w http.ResponseWriter, r *http.Request) {
-	if _, ok := metriccontract.Read(w, r); !ok {
-		return
-	}
-	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
-	if _, err := time.Parse(time.DateOnly, to); err != nil || !validMetricStart(from, to, from == "") {
-		jsonError(w, "expected an inclusive date range in YYYY-MM-DD format", http.StatusBadRequest)
-		return
-	}
-	points, provenance, err := h.tenantDB(r).MetricQuantitiesForContractWithProvenance(r.Context(), "step_count", from, to, "day", "SUM", false)
-	if err != nil {
-		jsonError(w, "could not read the daily step series", http.StatusInternalServerError)
-		return
-	}
-	jsonResponse(w, struct {
-		Bucket     string                   `json:"bucket"`
-		Points     []storage.DailyStepPoint `json:"points"`
-		Provenance string                   `json:"provenance,omitempty"`
-	}{Bucket: "day", Points: points, Provenance: provenance})
-}
-
 func validMetricStart(from, to string, all bool) bool {
 	if all {
 		return from == ""
 	}
 	_, err := time.Parse(time.DateOnly, from)
 	return err == nil && from <= to
-}
-
-func (h *Handler) pageMetricDetail(w http.ResponseWriter, r *http.Request) {
-	lang := langFromRequest(r)
-	setLangCookie(w, r)
-	metricName := r.PathValue("name")
-	data := struct {
-		BasePage
-		MetricName  string
-		MetricLabel string
-	}{
-		BasePage:    h.basePage(r, MetricName(lang, metricName), "metrics"),
-		MetricName:  metricName,
-		MetricLabel: MetricName(lang, metricName),
-	}
-	renderPage(w, "metric_detail", data)
-}
-
-func (h *Handler) pageSettings(w http.ResponseWriter, r *http.Request) {
-	setLangCookie(w, r)
-	renderPage(w, "settings", h.basePage(r, T(langFromRequest(r), "nav_settings"), "settings"))
-}
-
-func (h *Handler) pageAdmin(w http.ResponseWriter, r *http.Request) {
-	setLangCookie(w, r)
-	data := adminPageData{
-		BasePage:      h.basePage(r, T(langFromRequest(r), "admin_title"), "admin"),
-		MultiUser:     !h.mgr.LegacyMode(),
-		CurrentSchema: h.tenantSchema(r),
-	}
-	if h.reg != nil && !h.mgr.LegacyMode() {
-		users, err := h.reg.ListActiveUsers(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		sortUsersForAdminTabs(users, data.CurrentSchema)
-		data.UserTabs = make([]adminUserTab, 0, len(users))
-		for _, u := range users {
-			data.UserTabs = append(data.UserTabs, adminUserTab{
-				Username:   u.Username,
-				SchemaName: u.SchemaName,
-				Email:      u.Email,
-				IsAdmin:    u.IsAdmin,
-				Current:    u.SchemaName == data.CurrentSchema,
-			})
-		}
-	}
-	renderPage(w, "admin", data)
-}
-
-func sortUsersForAdminTabs(users []registry.User, currentSchema string) {
-	sort.SliceStable(users, func(i, j int) bool {
-		iCurrent := users[i].SchemaName == currentSchema
-		jCurrent := users[j].SchemaName == currentSchema
-		if iCurrent != jCurrent {
-			return iCurrent
-		}
-		return false
-	})
-}
-
-type adminUserTab struct {
-	Username   string
-	SchemaName string
-	Email      string
-	IsAdmin    bool
-	Current    bool
-}
-
-type adminPageData struct {
-	BasePage
-	MultiUser     bool
-	CurrentSchema string
-	UserTabs      []adminUserTab
-}
-
-func (h *Handler) fragmentAdminStatus(w http.ResponseWriter, r *http.Request) {
-	scope, scopeErr := h.resolveAdminTenantScope(r)
-	if scopeErr != nil {
-		writeStatusError(w, scopeErr)
-		return
-	}
-	lang := langFromRequest(r)
-	status, err := scope.DB.GetCacheStatus()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	data := struct {
-		Lang        string
-		RawCount    int
-		MinuteCount int
-		HourlyCount int
-		DailyCount  int
-		LastSync    string
-	}{
-		Lang:        lang,
-		RawCount:    status.RawPoints.Rows,
-		MinuteCount: status.MinuteCache.Rows,
-		HourlyCount: status.HourlyCache.Rows,
-		DailyCount:  status.DailyScores.Rows,
-		LastSync:    status.LastSync,
-	}
-	renderFragment(w, "admin-status", data)
-}
-
-// fragmentAdminReadinessContract renders the operational-contract
-// preview table (§6.1) as an HTML fragment. Reads from the same
-// `LoadOperationalContractRows` storage method as the JSON API
-// counterpart so the two views can never drift.
-//
-// Each row is mapped to display strings here rather than in the
-// template so the conditional rendering (pending / unknown / value /
-// reason fallbacks) lives in one Go-testable place, with the
-// template purely structural.
-func (h *Handler) fragmentAdminReadinessContract(w http.ResponseWriter, r *http.Request) {
-	days, err := parseOperationalContractDays(r.URL.Query().Get("days"))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	scoped := strings.TrimSpace(r.URL.Query().Get("schema"))
-	scopes, scopeErr := h.resolveOperationalContractTenants(r, scoped)
-	if scopeErr != nil {
-		http.Error(w, scopeErr.Error(), scopeErr.code)
-		return
-	}
-
-	// Pivot the result: rows = (tenant, date), columns = the four
-	// chip kinds (recovery, passive, chronic, acute). One cell per
-	// chip per row, rendered as the chip value with the
-	// baseline/target reason in a hover title — same data the chip
-	// would expose in a tooltip on the user-facing dashboard.
-	type pivotRow struct {
-		Tenant   string
-		Date     string
-		Recovery chipCell
-		Passive  chipCell
-		Chronic  chipCell
-		Acute    chipCell
-	}
-	chipSlot := map[string]func(*pivotRow, chipCell){
-		storage.SubScoreRecoveryStability: func(p *pivotRow, c chipCell) { p.Recovery = c },
-		storage.SubScorePassiveEfficiency: func(p *pivotRow, c chipCell) { p.Passive = c },
-		storage.SubScoreChronicLoad:       func(p *pivotRow, c chipCell) { p.Chronic = c },
-		storage.SubScoreAcuteRisk:         func(p *pivotRow, c chipCell) { p.Acute = c },
-	}
-
-	// Tenant/date → pivot row. Map keyed on `tenant\x00date` so iteration
-	// order can come from a sorted slice afterwards.
-	byKey := map[string]*pivotRow{}
-	order := make([]string, 0, len(scopes)*days)
-
-	from, to := "", ""
-	for _, scope := range scopes {
-		tf, tt := operationalContractWindow(h, scope.db, scope.schema, days)
-		if from == "" {
-			from, to = tf, tt
-		}
-		rows, err := scope.db.LoadOperationalContractRows(tf, tt)
-		if err != nil {
-			http.Error(w, "load rows for "+scope.schema+": "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		for _, row := range rows {
-			key := scope.schema + "\x00" + row.Date
-			pr, ok := byKey[key]
-			if !ok {
-				pr = &pivotRow{Tenant: scope.schema, Date: row.Date}
-				byKey[key] = pr
-				order = append(order, key)
-			}
-			cell := buildChipCell(row)
-			if set := chipSlot[row.SubScore]; set != nil {
-				set(pr, cell)
-			}
-		}
-	}
-
-	// Sort: tenant ASC, then date DESC (within tenant, most recent first).
-	sort.SliceStable(order, func(i, j int) bool {
-		a, b := byKey[order[i]], byKey[order[j]]
-		if a.Tenant != b.Tenant {
-			return a.Tenant < b.Tenant
-		}
-		return a.Date > b.Date
-	})
-	view := make([]pivotRow, 0, len(order))
-	for _, k := range order {
-		view = append(view, *byKey[k])
-	}
-
-	data := struct {
-		Lang     string
-		Rows     []pivotRow
-		EmptyMsg string
-		From     string
-		To       string
-	}{
-		Lang:     langFromRequest(r),
-		Rows:     view,
-		From:     from,
-		To:       to,
-		EmptyMsg: T(langFromRequest(r), "admin_contract_empty"),
-	}
-	renderFragment(w, "admin-readiness-contract", data)
-}
-
-func (h *Handler) fragmentAdminReadinessMonitoring(w http.ResponseWriter, r *http.Request) {
-	scoped := strings.TrimSpace(r.URL.Query().Get("schema"))
-	scopes, scopeErr := h.resolveOperationalContractTenants(r, scoped)
-	if scopeErr != nil {
-		http.Error(w, scopeErr.Error(), scopeErr.code)
-		return
-	}
-
-	type coverageView struct {
-		SubScore    string
-		TargetKind  string
-		Status      string
-		Coverage    string
-		Window      string
-		Floor       string
-		Freshness   string
-		TopReason   string
-		ReasonTitle string
-		Issues      string
-	}
-	type driftView struct {
-		SubScore   string
-		TargetKind string
-		Status     string
-		Recent     string
-		Baseline   string
-		Delta      string
-	}
-	type unknownView struct {
-		SubScore string
-		Status   string
-		Recent   string
-		Baseline string
-	}
-	type tenantView struct {
-		Tenant            string
-		AsOf              string
-		Status            string
-		Coverage          []coverageView
-		Drift             []driftView
-		Unknown           []unknownView
-		SourceEpochAlerts []storage.ReadinessSourceEpochAlert
-	}
-
-	lang := langFromRequest(r)
-	view := make([]tenantView, 0, len(scopes))
-	for _, scope := range scopes {
-		asOf := tenantLocalToday(h, scope.db, scope.schema)
-		summary, err := scope.db.LoadReadinessMonitoringSummary(asOf)
-		if err != nil {
-			http.Error(w, "load monitoring for "+scope.schema+": "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		tv := tenantView{
-			Tenant:            scope.schema,
-			AsOf:              summary.AsOfDate,
-			Status:            summary.OverallStatus,
-			SourceEpochAlerts: summary.SourceEpochAlerts,
-		}
-		for _, row := range summary.CoverageRows {
-			tv.Coverage = append(tv.Coverage, coverageView{
-				SubScore:    row.SubScore,
-				TargetKind:  row.TargetKind,
-				Status:      row.Status,
-				Coverage:    fmt.Sprintf("%d/%d eligible, %d/%d rows (%s)", row.Eligible, row.Rows, row.Rows, row.ExpectedRows, formatMonitoringPct(row.EligiblePct)),
-				Window:      row.WindowFrom + ".." + row.WindowTo,
-				Floor:       formatMonitoringPct(row.FloorPct),
-				Freshness:   monitoringFreshnessNote(lang, row),
-				TopReason:   row.TopReason,
-				ReasonTitle: monitoringReasonTitle(row.ReasonCounts),
-				Issues:      monitoringIssueSamples(row.IssueSamples),
-			})
-		}
-		for _, row := range summary.DriftRows {
-			tv.Drift = append(tv.Drift, driftView{
-				SubScore:   row.SubScore,
-				TargetKind: row.TargetKind,
-				Status:     row.Status,
-				Recent:     fmt.Sprintf("%d/%d (%s)", row.RecentPositives, row.RecentEligible, formatMonitoringPct(row.RecentRate)),
-				Baseline:   fmt.Sprintf("%d/%d (%s)", row.BaselinePositives, row.BaselineEligible, formatMonitoringPct(row.BaselineRate)),
-				Delta:      formatSignedMonitoringPct(row.Delta),
-			})
-		}
-		for _, row := range summary.UnknownRateRows {
-			tv.Unknown = append(tv.Unknown, unknownView{
-				SubScore: row.SubScore,
-				Status:   row.Status,
-				Recent:   fmt.Sprintf("%d/%d (%s)", row.RecentUnknown, row.RecentRows, formatMonitoringPct(row.RecentRate)),
-				Baseline: fmt.Sprintf("%d/%d (%s)", row.BaselineUnknown, row.BaselineRows, formatMonitoringPct(row.BaselineRate)),
-			})
-		}
-		view = append(view, tv)
-	}
-
-	data := struct {
-		Lang string
-		Rows []tenantView
-	}{
-		Lang: lang,
-		Rows: view,
-	}
-	renderFragment(w, "admin-readiness-monitoring", data)
-}
-
-func setLangCookie(w http.ResponseWriter, r *http.Request) {
-	if q := r.URL.Query().Get("lang"); q == "en" || q == "ru" || q == "sr" {
-		http.SetCookie(w, &http.Cookie{
-			Name:     "lang",
-			Value:    q,
-			Path:     "/",
-			MaxAge:   60 * 60 * 24 * 365,
-			SameSite: http.SameSiteLaxMode,
-		})
-	}
 }
 
 func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
@@ -2991,145 +2407,6 @@ func (h *Handler) resolveOperationalContractTenants(r *http.Request, scoped stri
 		return nil, &operationalContractHTTPError{code: http.StatusServiceUnavailable, msg: "no tenant DB available"}
 	}
 	return []operationalContractScope{{schema: h.tenantSchema(r), db: db}}, nil
-}
-
-// chipCell is one rendered cell in the operational-contract pivot
-// table: short text plus a hover title.
-type chipCell struct {
-	Text  string
-	Title string
-}
-
-// isBinaryChip reports whether the sub-score uses the chip-
-// calibration threshold rule (acute_risk + chronic_load). Continuous
-// chips (recovery_stability, passive_efficiency) render their value
-// directly without an elevated/ok decision.
-func isBinaryChip(subScore string) bool {
-	return subScore == storage.SubScoreAcuteRisk ||
-		subScore == storage.SubScoreChronicLoad
-}
-
-// buildChipCell turns one storage row into the cell shown in the
-// pivot table. The text follows a four-step decision tree:
-//
-//  1. PredictedValue nil → "unknown" (baseline reason set) or
-//     "pending" (no naive_baselines row).
-//  2. Binary chip, no calibration row → "calibrating" — the writer
-//     hasn't built up enough history yet (see chip_calibrations
-//     status enum).
-//  3. Binary chip, calibration active → "elevated" when value >=
-//     cutoff, "ok" otherwise.
-//  4. Continuous chip (Recovery / Passive) → render the raw value.
-//
-// Title always carries baseline=… · target=… · epoch=… so an
-// operator can read the supporting reasons on hover, plus the
-// `cutoff=…` audit field on binary chips so the threshold the
-// system actually used is one mouseover away.
-func buildChipCell(row storage.OperationalContractRow) chipCell {
-	cell := chipCell{}
-	switch {
-	case row.SourceEpochChanged:
-		cell.Text = "unknown"
-	case row.PredictedValue == nil && row.BaselineReason != nil:
-		cell.Text = "unknown"
-	case row.PredictedValue == nil:
-		cell.Text = "pending"
-	case isBinaryChip(row.SubScore):
-		if row.Cutoff == nil ||
-			(row.CalibrationStatus != nil && *row.CalibrationStatus != storage.ChipCalibrationStatusActive) {
-			cell.Text = "calibrating"
-		} else if *row.PredictedValue >= *row.Cutoff {
-			cell.Text = "elevated"
-		} else {
-			cell.Text = "ok"
-		}
-	default:
-		cell.Text = fmt.Sprintf("%.3f", *row.PredictedValue)
-	}
-
-	var parts []string
-	if row.PredictedValue != nil {
-		parts = append(parts, fmt.Sprintf("value=%.3f", *row.PredictedValue))
-	}
-	if row.Cutoff != nil {
-		parts = append(parts, fmt.Sprintf("cutoff=%.3f", *row.Cutoff))
-	}
-	if row.CalibrationStatus != nil {
-		parts = append(parts, "calibration="+*row.CalibrationStatus)
-	}
-	if row.BaselineReason != nil {
-		parts = append(parts, "baseline="+*row.BaselineReason)
-	}
-	if row.SourceEpochChanged {
-		parts = append(parts, "baseline="+storage.ChipReasonSourceEpochChange)
-	}
-	if row.TargetEligibilityReason != nil {
-		parts = append(parts, "target="+*row.TargetEligibilityReason)
-	}
-	if row.SourceEpoch != nil && *row.SourceEpoch != "" {
-		parts = append(parts, "epoch="+*row.SourceEpoch)
-	}
-	if row.CurrentSourceEpoch != nil && *row.CurrentSourceEpoch != "" && row.SourceEpochChanged {
-		parts = append(parts, "current_epoch="+*row.CurrentSourceEpoch)
-	}
-	cell.Title = strings.Join(parts, " · ")
-	return cell
-}
-
-func formatMonitoringPct(v float64) string {
-	return fmt.Sprintf("%.0f%%", v*100)
-}
-
-func formatSignedMonitoringPct(v float64) string {
-	return fmt.Sprintf("%+.0f%%", v*100)
-}
-
-func monitoringReasonTitle(reasons map[string]int) string {
-	if len(reasons) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(reasons))
-	for k := range reasons {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%d", k, reasons[k]))
-	}
-	return strings.Join(parts, " · ")
-}
-
-func monitoringIssueSamples(samples []storage.ReadinessCoverageIssue) string {
-	if len(samples) == 0 {
-		return ""
-	}
-	parts := make([]string, 0, len(samples))
-	for _, sample := range samples {
-		if sample.Reason == "" {
-			sample.Reason = "unknown"
-		}
-		detail := sample.Date + " " + sample.Reason
-		if sample.CaptureClass != "" {
-			detail += " (" + sample.CaptureClass + ")"
-		}
-		parts = append(parts, detail)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func monitoringFreshnessNote(lang string, row storage.ReadinessCoverageRow) string {
-	if row.InputStalenessStatus == "" || row.InputStalenessStatus == storage.MonitoringStatusOK {
-		if row.InputStableTo == "" {
-			return ""
-		}
-		return fmt.Sprintf(T(lang, "admin_monitoring_inputs_stable_through"), row.InputStableTo)
-	}
-	if row.InputStableTo == "" {
-		return fmt.Sprintf(T(lang, "admin_monitoring_inputs_stale_reason"), row.InputStalenessStatus, row.InputStalenessReason)
-	}
-	return fmt.Sprintf(T(lang, "admin_monitoring_inputs_stale_by"),
-		row.InputStalenessStatus, row.InputStalenessDays, row.InputStableTo)
 }
 
 func tenantSchemas(scopes []operationalContractScope) []string {

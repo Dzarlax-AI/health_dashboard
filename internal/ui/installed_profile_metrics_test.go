@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -126,13 +124,6 @@ func TestInstalledProfileMetrics(t *testing.T) {
 			if err := json.Unmarshal(body, &detailPoints); err != nil || len(detailPoints.Points) != 1 || detailPoints.Points[0].Qty != float64(wantSteps) {
 				t.Fatalf("browser detail, legacy enabled=%s: %s", mode, body)
 			}
-			list := string(get("/metrics?q=step_count", h.pageMetrics, false))
-			if !strings.Contains(list, `href="/metrics/step_count"`) || !strings.Contains(list, `class="metrics-card-value">`+strconv.Itoa(wantSteps)+"</span>") {
-				t.Fatalf("Metrics list and detail disagree with legacy enabled=%s, want %d", mode, wantSteps)
-			}
-		}
-		if detail := string(get("/metrics/step_count", h.pageMetricDetail, false)); !strings.Contains(detail, `id="chart-view"`) || !strings.Contains(detail, "step_count") {
-			t.Fatal("metric detail missing chart or metric key")
 		}
 	}
 }

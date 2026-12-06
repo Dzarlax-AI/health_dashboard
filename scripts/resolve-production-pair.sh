@@ -19,7 +19,7 @@ fail() {
 }
 
 usage() {
-  echo "usage: $0 --mode canary|cutover|rollback --host HOST --output FILE [--pair IMAGE:TAG] [--browser-auth existing|cloudflare] [--runtime-env FILE]" >&2
+  echo "usage: $0 --mode cutover --host HOST --output FILE [--pair IMAGE:TAG] [--browser-auth existing|cloudflare] [--runtime-env FILE]" >&2
   exit 2
 }
 
@@ -35,7 +35,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-case "$mode" in canary|cutover|rollback) ;; *) usage ;; esac
+case "$mode" in
+  cutover) ;;
+  canary|rollback) fail "--mode $mode is no longer supported: this backend serves no browser UI, so only the React frontend can answer page routes. Roll back by restoring the previous release.env (and compose), rerunning the deploy gate with its backend image and recreating health-frontend from the same files" ;;
+  *) usage ;;
+esac
 [ -n "$output" ] || usage
 [ -n "$host" ] || usage
 
@@ -180,27 +184,13 @@ verify_component "$frontend_ref" frontend "$frontend_revision"
 
 # Keep in sync with the SPA routes in apps/web/src/App.tsx and the Nginx
 # locations in apps/web/container/nginx.conf. Only GET/HEAD reach the frontend;
-# other methods on these paths (legacy UI form posts) stay on the backend.
+# other methods on these paths stay on the backend.
 spa_paths="(Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`) || Path(\`/inbox\`) || PathPrefix(\`/inbox/\`) || Path(\`/settings\`) || Path(\`/admin\`) || Path(\`/metrics\`) || PathRegexp(\`^/metrics/[^/]+\\z\`))"
 spa_methods="(Method(\`GET\`) || Method(\`HEAD\`))"
 
-case "$mode" in
-  canary)
-    enabled=true
-    root_rule="Host(\`$host\`) && $spa_paths && $spa_methods && HeaderRegexp(\`Cookie\`, \`(^|;[ ]*)health_frontend_canary=1(;|[ ]*\$)\`)"
-    assets_rule="Host(\`$host\`) && PathPrefix(\`/assets/\`) && HeaderRegexp(\`Cookie\`, \`(^|;[ ]*)health_frontend_canary=1(;|[ ]*\$)\`)"
-    ;;
-  cutover)
-    enabled=true
-    root_rule="Host(\`$host\`) && $spa_paths && $spa_methods"
-    assets_rule="Host(\`$host\`) && PathPrefix(\`/assets/\`)"
-    ;;
-  rollback)
-    enabled=false
-    root_rule="Host(\`$host\`) && Path(\`/__frontend_disabled__\`)"
-    assets_rule="Host(\`$host\`) && PathPrefix(\`/__frontend_disabled__/assets/\`)"
-    ;;
-esac
+enabled=true
+root_rule="Host(\`$host\`) && $spa_paths && $spa_methods"
+assets_rule="Host(\`$host\`) && PathPrefix(\`/assets/\`)"
 
 output_dir=$(dirname "$output")
 [ -d "$output_dir" ] || fail "output directory does not exist: $output_dir"

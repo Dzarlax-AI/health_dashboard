@@ -244,14 +244,6 @@ func TestAccessMCPIsolatedTenantRoutingIntegration(t *testing.T) {
 		if err != nil || report.Comparison == nil || !reflect.DeepEqual(&reportFact, report.Comparison) {
 			t.Fatalf("report facts differ from HTTP and MCP: %v", err)
 		}
-		page := httptest.NewRequest(http.MethodGet, "/sleep?date=2026-10-26", nil)
-		page.Header.Set("X-API-Key", users[index].APIKey)
-		rendered := httptest.NewRecorder()
-		httpRoutes.ServeHTTP(rendered, page)
-		if rendered.Code != http.StatusOK || !strings.Contains(rendered.Body.String(), fmt.Sprintf("%d min", -42-60*index)) {
-			t.Fatalf("Go Sleep route missed comparison for tenant %d, status=%d", index, rendered.Code)
-		}
-
 		user := users[index]
 		password, err := deriver.Derive(user.TenantID, user.DBRole, deriver.Current.Version)
 		if err != nil {

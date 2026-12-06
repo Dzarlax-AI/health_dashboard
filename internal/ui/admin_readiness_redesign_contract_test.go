@@ -1,5 +1,5 @@
 // Handler-level tests for /api/admin/readiness-redesign/operational-contract
-// and the matching /fragments/admin-readiness-contract HTML view.
+// JSON endpoint.
 //
 // Storage-side tests in internal/storage prove the join semantics on a
 // real schema across all three chip states (value / unknown / pending).
@@ -203,95 +203,6 @@ func TestParseOperationalContractDays(t *testing.T) {
 				t.Errorf("n = %d, want %d", n, tc.wantN)
 			}
 		})
-	}
-}
-
-func TestFragmentAdminReadinessContract_RejectsBadDays(t *testing.T) {
-	db, schema, cleanup := testTenantDB(t)
-	defer cleanup()
-
-	h := &Handler{}
-	cases := []string{"abc", "0", "-5"}
-	for _, days := range cases {
-		t.Run("days="+days, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodGet,
-				"/fragments/admin-readiness-contract?days="+days, nil).
-				WithContext(adminContext(db, schema))
-			h.fragmentAdminReadinessContract(w, r)
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("days=%q: status = %d, want 400; body=%s", days, w.Code, w.Body.String())
-			}
-		})
-	}
-}
-
-func TestFragmentAdminReadinessContract_RendersValueAndUnknown(t *testing.T) {
-	db, schema, cleanup := testTenantDB(t)
-	defer cleanup()
-
-	// Same relative-to-`now` shape as the JSON test — the previous
-	// 2026-05-10 / 11 literals went stale once enough wall-clock
-	// passed for them to fall outside the default 14-day window.
-	v := 0.91
-	seedRecoveryBaseline(t, db, daysAgoUTC(3), &v, "")
-	seedRecoveryBaseline(t, db, daysAgoUTC(2), nil, storage.BaselineReasonWarmup)
-
-	h := &Handler{}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet,
-		"/fragments/admin-readiness-contract?days=14", nil).
-		WithContext(adminContext(db, schema))
-	h.fragmentAdminReadinessContract(w, r)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
-	}
-	body := w.Body.String()
-	// Pivot table: value rendered as text in a chip cell.
-	if !strings.Contains(body, "0.910") {
-		t.Errorf("fragment missing value cell '0.910': %s", body)
-	}
-	// nil-value, reason-set chip renders the word "unknown" in its
-	// cell text.
-	if !strings.Contains(body, "unknown") {
-		t.Errorf("fragment missing 'unknown' marker: %s", body)
-	}
-	// Baseline reason now lives in the shared data-tooltip attribute as
-	// part of "baseline=… · target=… · epoch=…" tooltip — confirm
-	// it's the value-side label, not just the cell text.
-	if !strings.Contains(body, `data-tooltip="baseline=`+storage.BaselineReasonWarmup) {
-		t.Errorf("fragment missing baseline_warmup tooltip attribute: %s", body)
-	}
-	// Pivot includes tenant column with the schema name.
-	if !strings.Contains(body, schema) {
-		t.Errorf("fragment missing tenant column with schema %q: %s", schema, body)
-	}
-}
-
-func TestBuildChipCell_SourceEpochChangeRendersUnknown(t *testing.T) {
-	stored := storage.InitialSourceEpoch
-	current := "source_epoch_change_test"
-	v := 0.91
-
-	cell := buildChipCell(storage.OperationalContractRow{
-		Date:               daysAgoUTC(1),
-		SubScore:           storage.SubScoreRecoveryStability,
-		TargetKind:         storage.TargetKindRolling3d,
-		BaselineKind:       storage.BaselineKindEWMA45d,
-		PredictedValue:     &v,
-		SourceEpoch:        &stored,
-		CurrentSourceEpoch: &current,
-		SourceEpochChanged: true,
-	})
-
-	if cell.Text != "unknown" {
-		t.Fatalf("Text = %q, want unknown", cell.Text)
-	}
-	if !strings.Contains(cell.Title, "baseline="+storage.ChipReasonSourceEpochChange) {
-		t.Fatalf("Title = %q, want source_epoch_change reason", cell.Title)
-	}
-	if !strings.Contains(cell.Title, "epoch="+stored) || !strings.Contains(cell.Title, "current_epoch="+current) {
-		t.Fatalf("Title = %q, want stored/current epoch audit fields", cell.Title)
 	}
 }
 

@@ -44,9 +44,9 @@ func TestMetricQuantityChartHTTP(t *testing.T) {
 	var partial struct {
 		Points []storage.MetricQuantityPoint `json:"points"`
 	}
-	adapter := request("/fragments/step-daily-series?to=" + day)
+	adapter := request(base + "&view=quantity&from=" + day)
 	if adapter.Code != 200 || json.Unmarshal(adapter.Body.Bytes(), &partial) != nil || len(partial.Points) != 1 || partial.Points[0].Qty != 45 {
-		t.Fatal("compatibility route lost its physical hours")
+		t.Fatal("daily quantity view lost its physical hours")
 	}
 	for _, extra := range []string{"&range=all", "&from=" + day} {
 		r := request(base + "&view=quantity" + extra)

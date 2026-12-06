@@ -18,7 +18,9 @@ frontend_revision=$(printf '3%.0s' $(seq 1 40))
 # Sample paths for the React routes in apps/web/src/App.tsx. Traefik must send
 # each to the frontend and Nginx must answer each with the SPA shell.
 spa_paths="/ /sleep /activity /cardio /recovery /energy /inbox /inbox/item-1 /settings /admin /metrics /metrics/heart_rate"
-backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x"
+backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x /login /setup /auth/session /logout"
+# /login /setup /auth/session /logout are backend-owned (health-auth router);
+# the frontend root rule must never claim them.
 
 python3 - "$frontend_nginx" "$spa_paths" <<'PY'
 import pathlib
@@ -135,30 +137,30 @@ assert "middlewares" not in {
 }
 middleware = "health-access-chain" if browser_auth == "cloudflare" else "authentik-auth"
 assert backend["environment"]["BROWSER_AUTH_MODE"] == browser_auth
+assert b["traefik.http.routers.health-auth.rule"] == (
+    "Host(`health.example.com`) && (Path(`/login`) || Path(`/setup`) || Path(`/auth/session`) || Path(`/logout`))"
+), "health-auth must match exactly the four auth endpoints"
+assert b["traefik.http.routers.health-auth.service"] == "health-backend"
+assert b["traefik.http.routers.health-auth.middlewares"] == middleware
+assert b["traefik.http.routers.health-auth.tls"] == "true"
+assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-root.priority"])
+assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-assets.priority"])
+assert b["traefik.http.routers.health-auth.priority"] != b["traefik.http.routers.health-legacy.priority"]
 assert b["traefik.http.routers.health-legacy.middlewares"] == middleware
-assert b["traefik.http.routers.health-legacy-root.middlewares"] == middleware + ",health-legacy-root"
+assert not any(k.startswith("traefik.http.routers.health-legacy-root.") or "health-legacy-root" in k for k in b), "the /legacy router must be gone"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.address"] == "http://health-receiver:8080/_internal/cloudflare-access/verify"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.authrequestheaders"] == "Cf-Access-Jwt-Assertion,Cookie"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.trustforwardheader"] == "false"
 assert b["traefik.http.middlewares.health-access-chain.chain.middlewares"] == "health-access-clear,health-access-auth"
-assert b["traefik.http.middlewares.health-legacy-root.replacepath.path"] == "/"
 # docker compose config escapes a literal "$" as "$$".
 root = f["traefik.http.routers.health-frontend-root.rule"].replace("$$", "$")
 assets = f["traefik.http.routers.health-frontend-assets.rule"]
 assert f["traefik.http.routers.health-frontend-root.middlewares"] == middleware
 assert f["traefik.http.routers.health-frontend-assets.middlewares"] == middleware
-if mode == "canary":
-    assert f["traefik.enable"] == "true"
-    assert root == "Host(`health.example.com`) && " + SPA_PATHS + " && " + SPA_METHODS + " && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)"
-    assert "HeaderRegexp(`Cookie`" in root and "health_frontend_canary=1" in root
-    assert "HeaderRegexp(`Cookie`" in assets and "health_frontend_canary=1" in assets
-elif mode == "cutover":
-    assert f["traefik.enable"] == "true"
-    assert root == "Host(`health.example.com`) && " + SPA_PATHS + " && " + SPA_METHODS
-    assert assets == "Host(`health.example.com`) && PathPrefix(`/assets/`)"
-else:
-    assert f["traefik.enable"] == "false"
-    assert "__frontend_disabled__" in root
+assert mode == "cutover"
+assert f["traefik.enable"] == "true"
+assert root == "Host(`health.example.com`) && " + SPA_PATHS + " && " + SPA_METHODS
+assert assets == "Host(`health.example.com`) && PathPrefix(`/assets/`)"
 PY
   HEALTH_IMAGE="$gate_image" HEALTH_RUNTIME_ENV_FILE="$tmp/runtime.env" \
     docker compose --env-file "$release" -f "$compose" config --format json > "$gate_rendered"
@@ -174,23 +176,21 @@ PY
 }
 
 for auth in existing cloudflare; do
-  assert_config canary "$auth"
   assert_config cutover "$auth"
-  assert_config rollback "$auth"
 done
 
 # An ordinary pair update must preserve the deployment's chosen auth mode.
 "$resolver" --mode cutover --host health.example.com --output "$tmp/saved.env" --browser-auth cloudflare
-"$resolver" --mode canary --host health.example.com --output "$tmp/saved.env"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/saved.env"
 grep -qx "HEALTH_BROWSER_AUTH_MODE=cloudflare" "$tmp/saved.env"
 grep -qx "HEALTH_BROWSER_MIDDLEWARE=health-access-chain" "$tmp/saved.env"
-"$resolver" --mode rollback --host health.example.com --output "$tmp/saved.env" --browser-auth existing
+"$resolver" --mode cutover --host health.example.com --output "$tmp/saved.env" --browser-auth existing
 grep -qx "HEALTH_BROWSER_AUTH_MODE=existing" "$tmp/saved.env"
-if "$resolver" --mode canary --host health.example.com --output "$tmp/invalid-auth.env" --browser-auth invalid >/dev/null 2>&1; then
+if "$resolver" --mode cutover --host health.example.com --output "$tmp/invalid-auth.env" --browser-auth invalid >/dev/null 2>&1; then
   echo "invalid browser auth mode unexpectedly succeeded" >&2; exit 1
 fi
 printf "HEALTH_BROWSER_AUTH_MODE=invalid\n" > "$tmp/invalid-saved.env"
-if "$resolver" --mode canary --host health.example.com --output "$tmp/invalid-saved.env" >/dev/null 2>&1; then
+if "$resolver" --mode cutover --host health.example.com --output "$tmp/invalid-saved.env" >/dev/null 2>&1; then
   echo "invalid saved auth mode unexpectedly succeeded" >&2; exit 1
 fi
 
@@ -219,7 +219,7 @@ runtime_saved=$tmp/runtime-marker.env
 echo "HEALTH_TEST_RUNTIME_MARKER=from-release-env" > "$runtime_saved"
 "$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env" --runtime-env "$runtime_saved"
 grep -qx "HEALTH_RUNTIME_ENV_FILE=$runtime_saved" "$tmp/runtime-saved.env"
-"$resolver" --mode canary --host health.example.com --output "$tmp/runtime-saved.env"
+"$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env"
 grep -qx "HEALTH_RUNTIME_ENV_FILE=$runtime_saved" "$tmp/runtime-saved.env"
 [ "$(grep -c '^HEALTH_RUNTIME_ENV_FILE=' "$tmp/runtime-saved.env")" = 1 ]
 "$resolver" --mode cutover --host health.example.com --output "$tmp/runtime-saved.env" --runtime-env /srv/health/other.env
@@ -254,23 +254,31 @@ for bad in '' 'with space.env' '/srv/${HOME}.env'; do
   fi
 done
 
+# canary and rollback are no longer supported: fail closed with a clear message.
+for removed in canary rollback; do
+  if "$resolver" --mode "$removed" --host health.example.com --output "$tmp/removed-$removed.env" 2>"$tmp/removed-$removed.err"; then
+    echo "removed mode $removed unexpectedly succeeded" >&2; exit 1
+  fi
+  grep -q "no longer supported" "$tmp/removed-$removed.err"
+  [ ! -e "$tmp/removed-$removed.env" ]
+done
 if "$resolver" --mode invalid --host health.example.com --output "$tmp/invalid.env" >/dev/null 2>&1; then
   echo "invalid mode unexpectedly succeeded" >&2
   exit 1
 fi
-if FAKE_FRONTEND_DIGEST=mutable "$resolver" --mode canary --host health.example.com --output "$tmp/bad.env" >/dev/null 2>&1; then
+if FAKE_FRONTEND_DIGEST=mutable "$resolver" --mode cutover --host health.example.com --output "$tmp/bad.env" >/dev/null 2>&1; then
   echo "invalid digest unexpectedly succeeded" >&2
   exit 1
 fi
-if FAKE_BACKEND_IMAGE=ghcr.io/example/other "$resolver" --mode canary --host health.example.com --output "$tmp/wrong-image.env" >/dev/null 2>&1; then
+if FAKE_BACKEND_IMAGE=ghcr.io/example/other "$resolver" --mode cutover --host health.example.com --output "$tmp/wrong-image.env" >/dev/null 2>&1; then
   echo "unexpected backend repository unexpectedly succeeded" >&2
   exit 1
 fi
-if FAKE_ACTUAL_FRONTEND_REVISION=$backend_revision "$resolver" --mode canary --host health.example.com --output "$tmp/mismatch.env" >/dev/null 2>&1; then
+if FAKE_ACTUAL_FRONTEND_REVISION=$backend_revision "$resolver" --mode cutover --host health.example.com --output "$tmp/mismatch.env" >/dev/null 2>&1; then
   echo "mismatched frontend revision unexpectedly succeeded" >&2
   exit 1
 fi
-if "$resolver" --mode canary --host 'bad host' --output "$tmp/bad-host.env" >/dev/null 2>&1; then
+if "$resolver" --mode cutover --host 'bad host' --output "$tmp/bad-host.env" >/dev/null 2>&1; then
   echo "invalid host unexpectedly succeeded" >&2
   exit 1
 fi

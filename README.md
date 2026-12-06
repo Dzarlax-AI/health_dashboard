@@ -188,8 +188,8 @@ revision, digest, role, and contract validation cannot drift between them.
 
 The manual backend arm64 build uses the architecture-qualified
 `${sha}-arm64` tag and is not part of the verified linux/amd64 pair. Building or
-publishing these images does not switch the React UI: production routing remains
-unchanged until the canary and rollback work in issue #217.
+publishing these images does not switch the React UI: production routing is
+changed only by a reviewed `release.env` and compose update.
 
 ## Quick Start
 
@@ -238,7 +238,17 @@ docker run -d \
   dzarlax/health_dashboard:latest
 ```
 
-Web UI will be available at `http://your-server:8080/`.
+The backend image (port 8080) serves the JSON/MCP APIs, `/health*` ingest and
+the sign-in documents (`/login`, `/setup`, `/auth/session`, `/logout`); it no
+longer serves any dashboard pages, so `GET /` returns 404. The browser UI is the
+separate `health_dashboard-frontend` image (static Nginx on its own port). It
+does not proxy `/api/*`, so a working browser setup needs a reverse proxy that
+sends `/api/*`, `/health*`, `/mcp*`, `/.well-known/oauth-protected-resource/mcp`,
+`/login`, `/setup`, `/auth/session` and `/logout` to the backend and everything else to the frontend. The standalone
+Compose stack above is API-only (enough for the iOS app, MCP and ingest); for the
+full browser UI follow the Traefik pattern in `deploy/production/health/`. For
+frontend development run `npm run dev` in `apps/web`: the Vite dev server proxies
+those backend paths to `http://127.0.0.1:8080`.
 
 The image is published on Docker Hub: [`dzarlax/health_dashboard`](https://hub.docker.com/r/dzarlax/health_dashboard).
 
@@ -256,7 +266,7 @@ All configuration is via environment variables:
 | `TENANT_DB_MASTER_SECRET` | Isolation mode | Base64/base64url secret that decodes to at least 32 bytes, used to derive tenant credentials. Store outside source control. |
 | `TENANT_DB_MASTER_SECRET_VERSION` | Isolation mode | Positive version for the current tenant credential derivation secret. |
 | `API_KEY` | Recommended | Protects `/health` (data upload) and `/mcp`. If not set -- endpoints are open. |
-| `UI_PASSWORD` | Recommended | Password for the web dashboard at `/`. If not set -- UI is open. |
+| `UI_PASSWORD` | Recommended | Password for browser sign-in at `/login` (single-user mode). |
 | `ADDR` | No | Listen address. Default: `:8080` |
 | `BASE_URL` | No | Used in logs for MCP URL. Default: `http://localhost:8080` |
 | `TELEGRAM_TOKEN` | No | Telegram bot token for daily reports. If not set -- reports disabled. |

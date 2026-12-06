@@ -11,7 +11,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": backend,
-      "/fragments/step-daily-series": backend,
+      "/login": backend,
+      "/setup": backend,
+      "/auth/session": backend,
+      "/logout": backend,
     },
   },
   preview: {

@@ -28,17 +28,10 @@ trap cleanup EXIT HUP INT TERM
 
 write_release() {
   mode=$1
-  case "$mode" in
-    canary)
-      root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`)) && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)'
-      assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`) && HeaderRegexp(`Cookie`, `(^|;[ ]*)health_frontend_canary=1(;|[ ]*$)`)'
-      ;;
-    cutover)
-      root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
-      assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`)'
-      ;;
-    *) exit 2 ;;
-  esac
+  [ "$mode" = cutover ] || exit 2
+  root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
+  assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`)'
+
   {
     echo "HEALTH_BACKEND_IMAGE=example.invalid/backend@sha256:$(printf 'b%.0s' $(seq 1 64))"
     echo "HEALTH_FRONTEND_IMAGE=example.invalid/frontend@sha256:$(printf 'f%.0s' $(seq 1 64))"
@@ -78,6 +71,8 @@ for service in compose["services"].values():
             "entryPoints": ["https"],
             "tls": {},
         }
+        if base + "priority" in labels:
+            router["priority"] = int(labels[base + "priority"])
         middleware = labels.get(base + "middlewares")
         if middleware:
             router["middlewares"] = middleware.split(",")
@@ -93,7 +88,6 @@ dynamic = {
                     "trustForwardHeader": True,
                 }
             },
-            "health-legacy-root": {"replacePath": {"path": "/"}},
             "health-access-clear": {"headers": {"customRequestHeaders": {
                 "X-authentik-username": "", "X-authentik-email": ""
             }}},
@@ -118,7 +112,7 @@ PY
 docker pull "$traefik_image" >/dev/null
 for browser_auth in existing cloudflare; do
   if [ "$browser_auth" = cloudflare ]; then browser_middleware=health-access-chain; else browser_middleware=authentik-auth; fi
-for mode in canary cutover; do
+for mode in cutover; do
   render_dynamic_config "$mode"
   if docker container inspect "$name" >/dev/null 2>&1; then
     owned_container || {
@@ -143,7 +137,7 @@ for mode in canary cutover; do
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     raw = json.load(stream)
-raise SystemExit(0 if len(raw.get("routers", {})) >= 7 else 1)
+raise SystemExit(0 if len(raw.get("routers", {})) >= 8 else 1)
 PY
   do
     attempt=$((attempt + 1))
@@ -171,8 +165,8 @@ expected = {
     "health-api-key@file",
     "health-telegram-webhook@file",
     "health-browser-api@file",
+    "health-auth@file",
     "health-legacy@file",
-    "health-legacy-root@file",
     "health-frontend-root@file",
     "health-frontend-assets@file",
 }
@@ -185,6 +179,11 @@ if missing:
 browser_api = raw["routers"]["health-browser-api@file"]
 if browser_api.get("middlewares"):
     raise SystemExit("browser API must rely on backend credentials, not ForwardAuth")
+auth = raw["routers"]["health-auth@file"]
+if browser_middleware + "@file" not in auth.get("middlewares", []) or auth.get("service") not in ("health-backend", "health-backend@file"):
+    raise SystemExit("health-auth must route to the backend behind " + browser_middleware)
+if auth.get("priority", 0) <= raw["routers"]["health-frontend-root@file"].get("priority", 0):
+    raise SystemExit("health-auth must outrank the frontend root router")
 for name in ("health-frontend-root@file", "health-frontend-assets@file"):
     if browser_middleware + "@file" not in raw["routers"][name].get("middlewares", []):
         raise SystemExit(f"{name} must remain protected by {browser_middleware}")

@@ -80,7 +80,7 @@ func TestInstalledProfileCatalogStepsChart(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	New(mgr, nil, false).Register(mux)
-	req := httptest.NewRequest(http.MethodGet, "/fragments/step-daily-series?to=2026-01-01", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/metrics/data?metric=step_count&bucket=day&view=quantity&range=all&to=2026-01-01", nil)
 	req.Header.Set("X-API-Key", key)
 	req.Header.Set(metriccontract.Header, "2")
 	rec := httptest.NewRecorder()

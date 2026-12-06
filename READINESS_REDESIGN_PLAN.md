@@ -749,8 +749,8 @@ forward predictive value the chips don't.
      `schema=all` opts into aggregation across every registered
      tenant in sorted schema order; the response carries a `tenants`
      list plus per-row `tenant` field.
-   - HTML fragment: `GET /fragments/admin-readiness-contract?days=N`
-   - Both endpoints read through the same
+   - (The former HTML fragment `GET /fragments/admin-readiness-contract` was removed with the Go UI; the React `/admin` reads the JSON endpoint.)
+   - The JSON endpoints read through the same
      `(*DB).LoadOperationalContractRows(from, to)` per tenant so they
      cannot drift in shape or filtering. Only the four deployable chip
      configurations from the §6.1 table are surfaced; other
@@ -820,7 +820,7 @@ it routes to the global registry and only accepts the gemini_* keys.
 Anything else is silently dropped from the request — exactly the
 silent failure mode this track removes.
 
-**Onboarding wizard (`/admin` UI).** The runbook below is the
+**Onboarding wizard (`/admin` UI).** *(The server-rendered wizard views for tenant status, coverage preview and threshold echo, steps 1, 3 and 5, were removed with the Go UI; the React wizard covers the remaining steps through JSON endpoints.)* The runbook below is the
 operational spec for what each step must check; the
 **Operations → Readiness redesign tenant onboarding wizard**
 section on `/admin` walks an operator through it without curl. Each

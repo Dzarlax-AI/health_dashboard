@@ -26,7 +26,7 @@ def implicit_methods(body):
     return ",".join(sorted(methods))
 
 
-API_LITERAL = re.compile(r'''["'`](/(?:api/|fragments/|health(?=["'`/]))[a-zA-Z0-9_{}/-]*)''')
+API_LITERAL = re.compile(r'''["'`](/(?:api/|health(?=["'`/]))[a-zA-Z0-9_{}/-]*)''')
 PROTOCOLS = {
     "/health": ("GET,POST", "ingest-key"),
     "/health/hourly": ("GET,POST", "ingest-key"),
@@ -63,13 +63,13 @@ def registered():
                 if path in PROTOCOLS:
                     methods, access = PROTOCOLS[path]
                     kind = "protocol"
-                elif path.startswith(("/api/", "/fragments/")):
+                elif path.startswith("/api/"):
                     match = re.match(r"h\.(adminGuard|guard)\(h\.(\w+)\)", target)
                     if not match:
                         raise ValueError(f"Classify {path} in {file.name}")
                     guard, handler = match.groups()
                     access = "admin" if guard == "adminGuard" else "profile"
-                    kind = "compat" if path.startswith("/fragments/") else "api"
+                    kind = "api"
                     methods = pattern.partition(" ")[0] if " " in pattern else implicit_methods(handlers[handler])
                 else:
                     if path.startswith(("/health/", "/mcp/")):
@@ -110,9 +110,6 @@ def consumer_paths(sources):
                         path += "{device_id}"
                     elif path == "/api/explanations/" and ('\\(' in line or '${' in line):
                         path += "{key}"
-                if path.endswith("/admin-readiness-onboarding/") and "+ step" in line:
-                    found.update(path + step for step in re.findall(r"onboardingRefreshStep\('(step-[0-9-]+(?:plan)?)'\)", source))
-                    continue
                 found.add(path)
     return found
 
@@ -127,8 +124,6 @@ def main():
     web = ROOT / "apps/web/src"
     react_files = files(web, {".tsx", ".ts"})
     react = consumer_paths(react_files)
-    legacy = consumer_paths(files(ROOT / "internal/ui/templates", {".html"}) +
-                            files(ROOT / "internal/ui/static", {".js"}))
     native = set()
     if args.ios:
         directory = args.ios / "health-sync"
@@ -145,7 +140,7 @@ def main():
     for file in react_files:
         if not file.is_relative_to(web / "api") and consumer_paths([file]):
             errors.append(f"Call the shared API client from {file.relative_to(ROOT)}")
-    for client, used in (("React", react), ("iOS", native), ("Go templates", legacy)):
+    for client, used in (("React", react), ("iOS", native)):
         for path in sorted(used - paths):
             errors.append(f"{client}: missing registration for {path}")
     for path in sorted(react | native):
@@ -165,7 +160,7 @@ def main():
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
     writer.writerow(("path", "method", "access", "kind", "openapi", "path_clients"))
     for path, method, access, kind in sorted(rows):
-        callers = [name for name, used in (("react", react), ("ios", native), ("go-web", legacy)) if path in used]
+        callers = [name for name, used in (("react", react), ("ios", native)) if path in used]
         covered = method.lower() in contract.get(path, {})
         if covered:
             role = contract[path][method.lower()].get("x-required-role", "profile")

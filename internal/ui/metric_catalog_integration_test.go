@@ -60,21 +60,6 @@ func TestMetricCatalogHTTPStatuses(t *testing.T) {
 		mux.ServeHTTP(w, r)
 		return w
 	}
-	checkHTML := func(translationKey, unwantedKey string) {
-		t.Helper()
-		for _, path := range []string{"/metrics", "/fragments/metrics-list"} {
-			html := request(path+"?lang=ru&q=Walk", "")
-			body := html.Body.String()
-			if html.Code != http.StatusOK || !strings.Contains(body, T("ru", translationKey)) ||
-				strings.Contains(body, T("ru", unwantedKey)) {
-				t.Errorf("%s: status=%d, expected state %s and no %s", path, html.Code, translationKey, unwantedKey)
-			}
-			if translationKey != "no_metrics_found" && !strings.Contains(body, "/metrics?lang=ru&amp;q=Walk") {
-				t.Errorf("%s: retry URL should retain the query and language", path)
-			}
-		}
-	}
-
 	for _, version := range []string{"1", "2"} {
 		emptyLatest := request("/api/metrics/latest", version)
 		if emptyLatest.Code != http.StatusOK || strings.TrimSpace(emptyLatest.Body.String()) != "[]" {
@@ -86,7 +71,6 @@ func TestMetricCatalogHTTPStatuses(t *testing.T) {
 		pending.Header().Get(metriccontract.Header) != "1" {
 		t.Fatalf("pending catalog status=%d", pending.Code)
 	}
-	checkHTML("metrics_catalog_preparing", "no_metrics_found")
 	if err := db.SeedEmptyMetricCatalog(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +79,6 @@ func TestMetricCatalogHTTPStatuses(t *testing.T) {
 		ready.Header().Get("Retry-After") != "" || strings.TrimSpace(ready.Body.String()) != "[]" {
 		t.Fatalf("empty catalog status=%d", ready.Code)
 	}
-	checkHTML("no_metrics_found", "metrics_catalog_preparing")
 
 	id, err := db.InsertRaw(storage.Record{ContentType: "application/json; metrics-contract=2", Payload: "{}"})
 	if err != nil {
@@ -109,18 +92,10 @@ func TestMetricCatalogHTTPStatuses(t *testing.T) {
 	if err := db.PrepareMetricCatalog(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/metrics", "/fragments/metrics-list"} {
-		html := request(path+"?lang=ru&q=Walk", "")
-		if html.Code != http.StatusOK || !strings.Contains(html.Body.String(), `href="/metrics/six_minute_walking_test_distance"`) ||
-			strings.Contains(html.Body.String(), T("ru", "metrics_catalog_preparing")) {
-			t.Errorf("%s: expected the published metric after retry, status=%d", path, html.Code)
-		}
-	}
 	db.Close()
 	outage := request("/api/metrics?lang=ru", "2")
 	if outage.Code != http.StatusInternalServerError || outage.Header().Get("Retry-After") != "" ||
 		strings.TrimSpace(outage.Body.String()) != "metric catalog unavailable" {
 		t.Fatalf("database outage status=%d", outage.Code)
 	}
-	checkHTML("metrics_catalog_unavailable", "no_metrics_found")
 }
