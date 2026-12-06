@@ -44,12 +44,12 @@ type insightCopy struct {
 
 func dailyInsightCopy(lang string) insightCopy {
 	if lang == "ru" {
-		return insightCopy{"Главное на сегодня", "Это текущая наиболее осторожная рекомендация на день.", "Сон", "Данные сна пока недоступны.", "Контекст сна на сегодня неполный.", "Данные сна доступны для оценки восстановления.", "Прошлая ночь влияет на сегодняшнюю готовность.", "Восстановление", "Готовность и восстановление задают границы дня.", "Энергия", "Данные об энергии пока недоступны.", "Рекомендация по энергии на день пока недоступна.", "EnergyBank отражает текущий запас и расход энергии.", "ru"}
+		return insightCopy{"Главное на сегодня", "Это текущая наиболее осторожная рекомендация на день.", "Сон", "Данные сна пока недоступны.", "Контекст сна на сегодня неполный.", "Данные сна доступны для оценки восстановления.", "Прошлая ночь влияет на сегодняшнюю готовность.", "Восстановление", "Готовность и восстановление задают границы дня.", "Энергия", "Данные об энергии пока недоступны.", "Рекомендация по энергии на день пока недоступна.", "Запас энергии показывает, сколько сил осталось на сегодня и сколько уже потрачено.", "ru"}
 	}
 	if lang == "sr" {
-		return insightCopy{"Glavno za danas", "Ovo je trenutno najopreznija preporuka za dan.", "San", "Podaci o snu još nisu dostupni.", "Kontekst sna za danas je nepotpun.", "Podaci o snu su dostupni za procenu oporavka.", "Prošla noć utiče na današnju spremnost.", "Oporavak", "Spremnost i oporavak postavljaju granice dana.", "Energija", "Podaci o energiji još nisu dostupni.", "Preporuka za dnevnu energiju nije dostupna.", "EnergyBank pokazuje trenutnu rezervu i potrošnju energije.", "sr"}
+		return insightCopy{"Glavno za danas", "Ovo je trenutno najopreznija preporuka za dan.", "San", "Podaci o snu još nisu dostupni.", "Kontekst sna za danas je nepotpun.", "Podaci o snu su dostupni za procenu oporavka.", "Prošla noć utiče na današnju spremnost.", "Oporavak", "Spremnost i oporavak postavljaju granice dana.", "Energija", "Podaci o energiji još nisu dostupni.", "Preporuka za dnevnu energiju nije dostupna.", "Rezerva energije pokazuje koliko snage ti je ostalo za danas i koliko je već potrošeno.", "sr"}
 	}
-	return insightCopy{"Today’s focus", "This is the most conservative current-day guidance.", "Sleep", "Sleep data is not available yet.", "Today’s sleep context is incomplete.", "Sleep data is available for recovery context.", "Last night contributes to today’s readiness.", "Recovery", "Readiness and recovery signals set today’s guardrails.", "Energy", "Energy data is not available yet.", "A daily energy recommendation is unavailable.", "EnergyBank reflects the current reserve and drain.", "en"}
+	return insightCopy{"Today’s focus", "This is the most conservative current-day guidance.", "Sleep", "Sleep data is not available yet.", "Today’s sleep context is incomplete.", "Sleep data is available for recovery context.", "Last night contributes to today’s readiness.", "Recovery", "Readiness and recovery signals set today’s guardrails.", "Energy", "Energy data is not available yet.", "A daily energy recommendation is unavailable.", "Your energy reserve shows how much you have left today and how much you have used.", "en"}
 }
 
 type DailyInsightDestination struct {
@@ -3516,60 +3516,65 @@ func firstInsightText(values ...string) string {
 // turning a personal health observer into a clinical warning surface. The
 // remediation is advisory and never gates the rest of the Today response.
 func localizedInsightDataGuidance(locale, domain, state string) (observation, meaning, remediation string) {
+	// Plain, brief and never the day's main line: say what is missing and
+	// what the person can do, without bookkeeping words.
 	switch locale {
 	case "ru":
+		const openApp = "Открой приложение на телефоне, чтобы обновить данные."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Карточка сна обновится после следующей синхронизации.", "Сегодня доступны восстановление и энергия.", "sync_sleep"
+				return "Сон за эту ночь ещё не пришёл с часов.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Карточка сна собирается после пробуждения.", "К ней можно вернуться позже, когда будет удобнее.", "sync_sleep"
+				return "Сон записан, часы ещё досылают подробности.", "Загляни сюда позже, картина станет точнее.", "sync_sleep"
 			}
-			return "Карточка сна появится после следующей синхронизации.", "Сегодня доступны восстановление и энергия.", "sync_sleep"
+			return "Сна за эту ночь пока нет.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Восстановление обновляется в течение утра.", "К этой карточке можно вернуться позже.", ""
+				return "Восстановление станет точнее к середине утра.", "Ничего делать не нужно, загляни позже.", ""
 			}
-			return "Карточка восстановления обновится после следующей синхронизации.", "Сегодня доступны сон и энергия.", "sync_recovery"
+			return "Свежих данных о восстановлении пока нет.", openApp, "sync_recovery"
 		default:
-			return "Энергия обновляется по ходу дня.", "Сегодня доступны сон и восстановление.", "sync_energy"
+			return "Свежих данных об энергии пока нет.", openApp, "sync_energy"
 		}
 	case "sr":
+		const openApp = "Otvori aplikaciju na telefonu da osvežiš podatke."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Kartica sna će se osvežiti nakon sledeće sinhronizacije.", "Danas su dostupni oporavak i energija.", "sync_sleep"
+				return "San za ovu noć još nije stigao sa sata.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Kartica sna se popunjava nakon buđenja.", "Možete joj se vratiti kasnije, kada vam odgovara.", "sync_sleep"
+				return "San je zabeležen, sat još šalje detalje.", "Svrati ovde kasnije, slika će biti tačnija.", "sync_sleep"
 			}
-			return "Kartica sna će se pojaviti nakon sledeće sinhronizacije.", "Danas su dostupni oporavak i energija.", "sync_sleep"
+			return "Sna za ovu noć još nema.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Oporavak se osvežava tokom jutra.", "Možete se vratiti ovoj kartici kasnije.", ""
+				return "Oporavak će biti tačniji do sredine jutra.", "Ne moraš ništa da radiš, svrati kasnije.", ""
 			}
-			return "Kartica oporavka će se osvežiti nakon sledeće sinhronizacije.", "Danas su dostupni san i energija.", "sync_recovery"
+			return "Svežih podataka o oporavku još nema.", openApp, "sync_recovery"
 		default:
-			return "Energija se osvežava tokom dana.", "Danas su dostupni san i oporavak.", "sync_energy"
+			return "Svežih podataka o energiji još nema.", openApp, "sync_energy"
 		}
 	default:
+		const openApp = "Open the app on your phone to update your data."
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Your sleep card will refresh after the next sync.", "Today’s recovery and energy are available now.", "sync_sleep"
+				return "Last night's sleep hasn't arrived from your watch yet.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
-				return "Your sleep card is filling in after you wake up.", "You can come back to it later when it suits you.", "sync_sleep"
+				return "Your sleep is recorded; the watch is still sending details.", "Check back later for a clearer picture.", "sync_sleep"
 			}
-			return "Your sleep card will appear after the next sync.", "Today’s recovery and energy are available now.", "sync_sleep"
+			return "No sleep recorded for last night yet.", openApp, "sync_sleep"
 		case "recovery":
 			if state == ReadinessServingDataAccruing {
-				return "Recovery updates through the morning.", "You can come back to this card later.", ""
+				return "Recovery gets clearer through the morning.", "Nothing to do; check back later.", ""
 			}
-			return "Your recovery card will refresh after the next sync.", "Today’s sleep and energy are available now.", "sync_recovery"
+			return "No fresh recovery data yet.", openApp, "sync_recovery"
 		default:
-			return "Energy updates through the day.", "Today’s sleep and recovery are available now.", "sync_energy"
+			return "No fresh energy data yet.", openApp, "sync_energy"
 		}
 	}
 }
@@ -3592,7 +3597,7 @@ func localizedInsightFactualContext(locale, domain string) string {
 		case "recovery":
 			return "Dostupni signali oporavka pomažu da se odredi mirniji tempo dana."
 		default:
-			return "Trenutnu rezervu možete uzeti u obzir pri izboru tempa za ostatak dana."
+			return "Trenutnu rezervu možeš da uzmeš u obzir pri izboru tempa za ostatak dana."
 		}
 	default:
 		switch domain {
