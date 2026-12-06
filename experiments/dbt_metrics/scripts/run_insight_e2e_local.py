@@ -17,7 +17,7 @@ import run_insight_worker_local as local
 DIR = Path(os.environ["INSIGHT_E2E_DIR"])
 
 
-def scenario(sql, require_status, worker_source):
+def scenario(sql, require_status, worker_source, *_):
     receipt = json.loads((DIR / "receipt.json").read_text())
     inputs = receipt["inputs"]
     sql(insight_day_cases.insert_receipt_sql(insight_day_cases.sql_literal(inputs)))
