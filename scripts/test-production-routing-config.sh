@@ -134,9 +134,7 @@ assert b["traefik.http.routers.health-auth.middlewares"] == middleware
 assert b["traefik.http.routers.health-auth.tls"] == "true"
 assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-root.priority"])
 assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-assets.priority"])
-assert b["traefik.http.routers.health-auth.priority"] != b["traefik.http.routers.health-legacy.priority"]
-assert b["traefik.http.routers.health-legacy.middlewares"] == middleware
-assert not any(k.startswith("traefik.http.routers.health-legacy-root.") or "health-legacy-root" in k for k in b), "the /legacy router must be gone"
+assert not any("health-legacy" in k for k in b), "the legacy Go UI routers must be gone"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.address"] == "http://health-receiver:8080/_internal/cloudflare-access/verify"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.authrequestheaders"] == "Cf-Access-Jwt-Assertion,Cookie"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.trustforwardheader"] == "false"

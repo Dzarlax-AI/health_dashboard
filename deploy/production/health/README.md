@@ -13,9 +13,9 @@ Traefik ownership into four boundaries:
 - `/api/*` stays on the backend without a browser ForwardAuth redirect. The
   backend validates native `X-API-Key` credentials or the selected browser
   mode's credential (local session in existing mode, Access JWT in Cloudflare mode).
-- `/login`, `/setup`, `/auth/session` and `/logout` are backend-owned and reach the backend through the narrow `health-auth` router (browser middleware, priority above the frontend routers). The Go server-rendered pages are removed. The broad low-priority `health-legacy` router is transitional and is deleted in a follow-up once `health-auth` is live. The `/legacy` router is already gone.
+- `/login`, `/setup`, `/auth/session` and `/logout` are backend-owned and reach the backend through the narrow `health-auth` router (browser middleware, priority above the frontend routers). The Go server-rendered pages are removed. There is no catch-all backend router: a path that no router claims gets Traefik's 404.
 - only GET/HEAD requests for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` may move to the
-  frontend. Other methods on those paths stay on the backend.
+  frontend. The backend has no handlers for those page paths.
 
 ## Prepare a release
 

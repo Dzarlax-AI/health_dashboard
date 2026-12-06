@@ -62,17 +62,6 @@ services:
       traefik.http.routers.health-auth.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth}
       traefik.http.routers.health-auth.service: health-backend
 
-      # Transitional broad fallback to the backend. It is removed with
-      # the rest of the legacy routing once health-auth is live in production.
-      # The frontend routers win only for their exact root/assets rules.
-      traefik.http.routers.health-legacy.entrypoints: https
-      traefik.http.routers.health-legacy.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`)
-      traefik.http.routers.health-legacy.priority: "10"
-      traefik.http.routers.health-legacy.tls: "true"
-      traefik.http.routers.health-legacy.tls.certresolver: letsEncrypt
-      traefik.http.routers.health-legacy.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth}
-      traefik.http.routers.health-legacy.service: health-backend
-
       # The optional Access gate uses the same backend verifier as browser API
       # authentication. These labels survive independently of a temporary carrier.
       traefik.http.middlewares.health-access-auth.forwardauth.address: http://health-receiver:8080/_internal/cloudflare-access/verify
