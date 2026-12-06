@@ -38,3 +38,26 @@ describe("SleepPage history periods", () => {
     expect(screen.queryByText(translate(locale, "aiInsight"))).not.toBeInTheDocument();
   });
 });
+
+describe("SleepPage explanation entry point", () => {
+  const withKey = (explanationKey?: string) => {
+    const resources = sleepFixtureResources("en");
+    return {
+      ...resources,
+      briefing: {
+        ...resources.briefing,
+        sleep_quality: { ...(resources.briefing.sleep_quality ?? { confidence: "final", duration_pct: 80, score_pct: 80 }), score_pct: 80, explanation_key: explanationKey },
+      },
+    };
+  };
+
+  it("shows the Why panel when sleep_quality announces a key", () => {
+    render(<SleepReady resources={withKey("sleep_score")} locale="en" />);
+    expect(screen.getByRole("button", { name: /Why this score/ })).toBeInTheDocument();
+  });
+
+  it("hides the Why panel without a key", () => {
+    render(<SleepReady resources={withKey(undefined)} locale="en" />);
+    expect(screen.queryByRole("button", { name: /Why this score/ })).not.toBeInTheDocument();
+  });
+});

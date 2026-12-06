@@ -9,6 +9,7 @@ export interface DashboardScore {
   status: string;
   detail?: string;
   tone: ScoreTone;
+  explanationKey?: string;
 }
 
 export interface DashboardViewModel {
@@ -84,6 +85,7 @@ export function buildDashboardViewModel(
         status: briefing.energy_bank.verdict_reason,
         detail: `${Math.round(briefing.energy_bank.current)} / ${Math.round(briefing.energy_bank.capacity)}`,
         tone: "energy" as const,
+        explanationKey: briefing.energy_bank.explanation_key,
       }
     : undefined;
 
@@ -98,6 +100,7 @@ export function buildDashboardViewModel(
             ? `${briefing.sleep.total_avg.toFixed(1)} h`
             : undefined,
           tone: "sleep" as const,
+          explanationKey: quality.explanation_key,
         }
       : briefing.sleep
         ? {
@@ -105,6 +108,7 @@ export function buildDashboardViewModel(
             status: quality?.confidence || "duration",
             detail: `${briefing.sleep.total_avg.toFixed(1)} h`,
             tone: "sleep" as const,
+            explanationKey: quality?.explanation_key,
           }
         : undefined;
 
