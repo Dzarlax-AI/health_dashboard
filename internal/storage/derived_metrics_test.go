@@ -176,14 +176,12 @@ func TestDerivedMetricFeedbackPreservesFirstAnswer(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
-	messageID := int64(42)
 	inserted, err := db.SaveDerivedMetricFeedbackPrompted(DerivedMetricFeedback{
-		MetricName:      DerivedMetricWakeTime,
-		MetricDate:      "2026-08-05",
-		Channel:         DerivedMetricFeedbackTelegram,
-		ProposedValue:   json.RawMessage(`"2026-08-05T08:03:00+02:00"`),
-		PromptMessageID: &messageID,
-		PromptedAt:      time.Date(2026, 8, 5, 8, 30, 0, 0, time.UTC),
+		MetricName:    DerivedMetricWakeTime,
+		MetricDate:    "2026-08-05",
+		Channel:       DerivedMetricFeedbackTelegram,
+		ProposedValue: json.RawMessage(`"2026-08-05T08:03:00+02:00"`),
+		PromptedAt:    time.Date(2026, 8, 5, 8, 30, 0, 0, time.UTC),
 	})
 	if err != nil || !inserted {
 		t.Fatalf("save prompt inserted=%v err=%v", inserted, err)

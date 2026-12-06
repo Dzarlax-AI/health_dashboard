@@ -13,18 +13,21 @@ import (
 // ReportHistory preserves the prepared bodies and the evidence identifying a send.
 // Its delivery key is nil for previews, which never occupy a scheduled send key.
 type ReportHistory struct {
-	ID             uuid.UUID       `json:"id"`
-	DeliveryKey    *string         `json:"delivery_key,omitempty"`
-	Revision       int             `json:"revision"`
-	FormatRevision string          `json:"format_revision"`
-	Kind           string          `json:"kind"`
-	LocalDate      string          `json:"local_date"`
-	Timezone       string          `json:"timezone"`
-	Language       string          `json:"language"`
-	PreparedAt     time.Time       `json:"prepared_at"`
-	ScheduledAt    *time.Time      `json:"scheduled_at,omitempty"`
-	IsPreview      bool            `json:"is_preview"`
-	PlainBody      string          `json:"plain_body"`
+	ID             uuid.UUID  `json:"id"`
+	DeliveryKey    *string    `json:"delivery_key,omitempty"`
+	Revision       int        `json:"revision"`
+	FormatRevision string     `json:"format_revision"`
+	Kind           string     `json:"kind"`
+	LocalDate      string     `json:"local_date"`
+	Timezone       string     `json:"timezone"`
+	Language       string     `json:"language"`
+	PreparedAt     time.Time  `json:"prepared_at"`
+	ScheduledAt    *time.Time `json:"scheduled_at,omitempty"`
+	IsPreview      bool       `json:"is_preview"`
+	PlainBody      string     `json:"plain_body"`
+	// RichBody is deprecated: the Telegram rich copy was removed with the
+	// column (contract v28). It is never stored and always serializes as ""
+	// so released clients that decode it as a required string keep working.
 	RichBody       string          `json:"rich_body"`
 	DecisionID     string          `json:"decision_id,omitempty"`
 	Context        json.RawMessage `json:"context"`
@@ -50,7 +53,7 @@ CREATE TABLE IF NOT EXISTS report_history (
  kind TEXT NOT NULL CHECK (kind IN ('morning','evening','proactive')), format_revision TEXT NOT NULL,
  local_date TEXT NOT NULL, timezone TEXT NOT NULL, language TEXT NOT NULL,
  prepared_at TIMESTAMPTZ NOT NULL, scheduled_at TIMESTAMPTZ, is_preview BOOLEAN NOT NULL,
- plain_body TEXT NOT NULL, rich_body TEXT NOT NULL, decision_id TEXT NOT NULL,
+ plain_body TEXT NOT NULL, decision_id TEXT NOT NULL,
  context JSONB NOT NULL, ai_metadata JSONB NOT NULL, fallback_reason TEXT NOT NULL,
  UNIQUE (delivery_key, revision), CHECK ((is_preview AND delivery_key IS NULL) OR (NOT is_preview AND delivery_key IS NOT NULL))
 );
@@ -150,7 +153,7 @@ func (s *DB) ReserveArchivedReport(ctx context.Context, h *ReportHistory) (uuid.
 	if len(h.AIMetadata) == 0 {
 		h.AIMetadata = json.RawMessage(`{}`)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.RichBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision)
+	_, err = tx.Exec(ctx, `INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision)
 	if err != nil {
 		return uuid.Nil, false, err
 	}
@@ -266,7 +269,7 @@ type ReportHistoryDetail struct {
 
 func (s *DB) GetReportHistory(ctx context.Context, id uuid.UUID) (*ReportHistoryDetail, error) {
 	var d ReportHistoryDetail
-	err := s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, id).Scan(&d.ID, &d.DeliveryKey, &d.Revision, &d.Kind, &d.LocalDate, &d.Timezone, &d.Language, &d.PreparedAt, &d.ScheduledAt, &d.IsPreview, &d.PlainBody, &d.RichBody, &d.DecisionID, &d.Context, &d.AIMetadata, &d.FallbackReason, &d.FormatRevision)
+	err := s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, id).Scan(&d.ID, &d.DeliveryKey, &d.Revision, &d.Kind, &d.LocalDate, &d.Timezone, &d.Language, &d.PreparedAt, &d.ScheduledAt, &d.IsPreview, &d.PlainBody, &d.DecisionID, &d.Context, &d.AIMetadata, &d.FallbackReason, &d.FormatRevision)
 	if err != nil {
 		return nil, err
 	}

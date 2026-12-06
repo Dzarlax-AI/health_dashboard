@@ -228,6 +228,9 @@ func main() {
 		legacyDB.EnsureContextPromptInteractionsTable()
 		legacyDB.EnsureDerivedMetricsTables()
 		legacyDB.EnsureAuthSessionsTable()
+		if err := legacyDB.RelaxRetiredColumns(); err != nil {
+			log.Fatalf("legacy startup relax retired columns: %v", err)
+		}
 		if err := legacyDB.VerifyProvisionedSchema(); err != nil {
 			log.Fatalf("legacy startup schema gate: %v", err)
 		}

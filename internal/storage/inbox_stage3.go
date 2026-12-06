@@ -68,7 +68,7 @@ func (s *DB) GetPublishedEveningInboxReport(ctx context.Context, localDate strin
 		return nil, uuid.Nil, err
 	}
 	var h ReportHistory
-	if err = scanReportHistoryRow(s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, reportID), &h); err != nil {
+	if err = scanReportHistoryRow(s.pool.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, reportID), &h); err != nil {
 		return nil, uuid.Nil, err
 	}
 	return &h, inboxID, nil
@@ -96,7 +96,7 @@ func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory) 
 	var existingInboxID, existingReportID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id, report_id FROM inbox_items WHERE logical_key = $1 FOR UPDATE`, logicalKey).Scan(&existingInboxID, &existingReportID)
 	if err == nil {
-		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
+		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
 			return uuid.Nil, false, err
 		}
 		if err = tx.Commit(ctx); err != nil {
@@ -131,9 +131,9 @@ func (s *DB) PublishEveningReportToInbox(ctx context.Context, h *ReportHistory) 
 		h.AIMetadata = json.RawMessage(`{}`)
 	}
 	if _, err = tx.Exec(ctx, `
-		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-		h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.RichBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
+		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+		h.ID, h.DeliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.IsPreview, h.PlainBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
 	); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -231,7 +231,7 @@ func (s *DB) PublishProactiveToInbox(
 	var existingInboxID, existingReportID uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT id, report_id FROM inbox_items WHERE logical_key = $1 FOR UPDATE`, logicalKey).Scan(&existingInboxID, &existingReportID)
 	if err == nil {
-		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
+		if err = scanReportHistoryRow(tx.QueryRow(ctx, `SELECT id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision FROM report_history WHERE id=$1`, existingReportID), h); err != nil {
 			return uuid.Nil, false, err
 		}
 		return existingInboxID, false, tx.Commit(ctx)
@@ -325,10 +325,10 @@ func (s *DB) PublishProactiveToInbox(
 	}
 
 	if _, err = tx.Exec(ctx, `
-		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11,$12,$13,$14,$15,$16)`,
+		INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11,$12,$13,$14,$15)`,
 		h.ID, deliveryKey, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt,
-		h.PlainBody, h.RichBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
+		h.PlainBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision,
 	); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -386,7 +386,7 @@ func selectCanonicalWakeFeedbackForUpdateTx(ctx context.Context, tx pgx.Tx, date
 	var response *string
 	err := tx.QueryRow(ctx, `
 		SELECT metric_name, TO_CHAR(metric_date, 'YYYY-MM-DD'), channel,
-		       proposed_value, response, corrected_value, prompt_message_id,
+		       proposed_value, response, corrected_value,
 		       prompted_at, answered_at, metadata
 		  FROM derived_metric_feedback
 		 WHERE metric_name = $1
@@ -400,7 +400,7 @@ func selectCanonicalWakeFeedbackForUpdateTx(ctx context.Context, tx pgx.Tx, date
 		DerivedMetricWakeTime, date, DerivedMetricFeedbackInbox, DerivedMetricFeedbackTelegram,
 	).Scan(
 		&fb.MetricName, &fb.MetricDate, &fb.Channel,
-		&proposed, &response, &corrected, &fb.PromptMessageID,
+		&proposed, &response, &corrected,
 		&fb.PromptedAt, &fb.AnsweredAt, &metadata,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -763,7 +763,7 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $8, $8)
 		ON CONFLICT DO NOTHING
 		RETURNING prompt_id, signal_date::text, prompt_local_date::text, detected_reason, detector_version, status,
-		          COALESCE(category, ''), COALESCE(source, ''), COALESCE(prompt_message_id, 0),
+		          COALESCE(category, ''), COALESCE(source, ''),
 		          COALESCE(prompted_at, '0001-01-01'::timestamptz), expires_at,
 		          COALESCE(answered_at, '0001-01-01'::timestamptz), allowed_categories, metadata`,
 		promptID, signalDate, promptLocalDate,
@@ -772,7 +772,7 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 		json.RawMessage(allowedJSON), json.RawMessage(metadataJSON),
 	).Scan(
 		&row.PromptID, &row.SignalDate, &row.PromptLocalDate, &row.DetectedReason, &row.DetectorVersion, &row.Status,
-		&row.Category, &row.Source, &row.PromptMessageID, &row.PromptedAt, &row.ExpiresAt, &row.AnsweredAt,
+		&row.Category, &row.Source, &row.PromptedAt, &row.ExpiresAt, &row.AnsweredAt,
 		&allowedRaw, &metadataRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

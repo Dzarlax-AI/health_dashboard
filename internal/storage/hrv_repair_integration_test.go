@@ -442,13 +442,13 @@ func TestHRVWithdrawalIsProfileIsolatedAndKeepsArchivedReport(t *testing.T) {
 	}
 	key := "report:morning:" + date
 	archived := &ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: date, Timezone: "UTC", Language: "en",
-		PlainBody: "archived sent report", RichBody: "<b>archived sent report</b>", DecisionID: "synthetic",
+		PlainBody: "archived sent report", DecisionID: "synthetic",
 		Context: []byte(`{"source":"synthetic"}`), AIMetadata: []byte(`{"provider":"synthetic"}`)}
 	token, reserved, err := db.ReserveArchivedReport(ctx, archived)
 	if err != nil || !reserved {
 		t.Fatalf("archive synthetic sent report: reserved=%v err=%v", reserved, err)
 	}
-	attempt, err := db.ReserveReportAttempt(ctx, archived.ID, "rich", archived.RichBody, token)
+	attempt, err := db.ReserveReportAttempt(ctx, archived.ID, "rich", archived.PlainBody, token)
 	if err != nil {
 		t.Fatal(err)
 	}

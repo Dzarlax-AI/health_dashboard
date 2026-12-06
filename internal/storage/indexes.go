@@ -74,6 +74,71 @@ var retiredContractIndexes = []RetiredIndex{
 	{Name: "idx_mp_name_day", Table: "metric_points"},
 }
 
+// RetiredColumn is a column removed from the declared contract. It is dropped
+// only by MigrateSchemaContractContext (stopped-service gate or provisioning).
+type RetiredColumn struct {
+	Table  string
+	Column string
+}
+
+// retiredContractColumns held Telegram-only data (message IDs and the Telegram
+// rich HTML copy of reports); the Telegram integration was removed in v28.
+// Dropping a column that does not exist is a no-op, so contract-built tenant
+// schemas and re-runs are unaffected.
+var retiredContractColumns = []RetiredColumn{
+	{Table: "subjective_checkins", Column: "prompt_message_id"},
+	{Table: "derived_metric_feedback", Column: "prompt_message_id"},
+	{Table: "context_prompt_interactions", Column: "prompt_message_id"},
+	{Table: "report_history", Column: "rich_body"},
+}
+
+// relaxRetiredColumnsContext keeps a not-yet-migrated (v27) schema writable by
+// the current code: report_history.rich_body was NOT NULL without a default,
+// but inserts no longer provide it. It only relaxes, never drops (dropping is
+// offline-only), and is idempotent. The prompt_message_id columns were always
+// nullable, so they need nothing.
+func (s *DB) relaxRetiredColumnsContext(ctx context.Context) error {
+	const ddl = `DO $$
+BEGIN
+	IF EXISTS (SELECT 1 FROM information_schema.columns
+	            WHERE table_schema = current_schema() AND table_name = 'report_history' AND column_name = 'rich_body') THEN
+		EXECUTE format('ALTER TABLE %I.report_history ALTER COLUMN rich_body DROP NOT NULL, ALTER COLUMN rich_body SET DEFAULT ''''', current_schema());
+	END IF;
+END $$`
+	if err := s.execStartupDDLContext(ctx, ddl, ddlIndexStatementTimeout); err != nil {
+		return fmt.Errorf("relax retired report_history.rich_body: %w", err)
+	}
+	return nil
+}
+
+// RelaxRetiredColumns is the legacy single-user startup hook for
+// relaxRetiredColumnsContext. That path calls individual Ensure methods instead
+// of the shared runtime schema-contract Ensure, so it must relax v27 columns
+// explicitly before serving.
+func (s *DB) RelaxRetiredColumns() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return s.relaxRetiredColumnsContext(ctx)
+}
+
+// dropRetiredColumnsContext drops retired columns from the current schema.
+// The table name is schema-qualified so search_path can never resolve it
+// elsewhere; ALTER TABLE IF EXISTS ... DROP COLUMN IF EXISTS is idempotent.
+func (s *DB) dropRetiredColumnsContext(ctx context.Context) error {
+	var schema string
+	if err := s.pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
+		return fmt.Errorf("retired column schema lookup: %w", err)
+	}
+	for _, column := range retiredContractColumns {
+		ddl := "ALTER TABLE IF EXISTS " + pgx.Identifier{schema, column.Table}.Sanitize() +
+			" DROP COLUMN IF EXISTS " + pgx.Identifier{column.Column}.Sanitize()
+		if err := s.execStartupDDLContext(ctx, ddl, ddlIndexStatementTimeout); err != nil {
+			return fmt.Errorf("drop retired column %s.%s: %w", column.Table, column.Column, err)
+		}
+	}
+	return nil
+}
+
 // contractTableStorageOptions trigger autovacuum after 2% of rows change
 // instead of the 20% default. The large append-mostly tables otherwise wait
 // for hundreds of thousands of dead tuples between vacuums.

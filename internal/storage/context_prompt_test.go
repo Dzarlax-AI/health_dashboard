@@ -16,7 +16,6 @@ func TestContextPromptInteractionsDDL_HasPrivacyAndLifecycleColumns(t *testing.T
 		"status             TEXT NOT NULL",
 		"category           TEXT",
 		"source             TEXT",
-		"prompt_message_id  BIGINT",
 		"prompted_at        TIMESTAMPTZ",
 		"expires_at         TIMESTAMPTZ NOT NULL",
 		"answered_at        TIMESTAMPTZ",

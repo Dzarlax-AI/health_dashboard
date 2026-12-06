@@ -184,7 +184,7 @@ func (s *DB) ReserveProactive(ctx context.Context, h *ReportHistory, key string,
 	if len(h.AIMetadata) == 0 {
 		h.AIMetadata = json.RawMessage(`{}`)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,rich_body,decision_id,context,ai_metadata,fallback_reason,format_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11,$12,$13,$14,$15,$16)`, h.ID, key, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.PlainBody, h.RichBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision)
+	_, err = tx.Exec(ctx, `INSERT INTO report_history(id,delivery_key,revision,kind,local_date,timezone,language,prepared_at,scheduled_at,is_preview,plain_body,decision_id,context,ai_metadata,fallback_reason,format_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11,$12,$13,$14,$15)`, h.ID, key, h.Revision, h.Kind, h.LocalDate, h.Timezone, h.Language, h.PreparedAt, h.ScheduledAt, h.PlainBody, h.DecisionID, h.Context, h.AIMetadata, h.FallbackReason, h.FormatRevision)
 	if err != nil {
 		return uuid.Nil, false, err
 	}

@@ -63,16 +63,15 @@ type DerivedMetric struct {
 }
 
 type DerivedMetricFeedback struct {
-	MetricName      string
-	MetricDate      string
-	Channel         string
-	ProposedValue   json.RawMessage
-	Response        string
-	CorrectedValue  json.RawMessage
-	PromptMessageID *int64
-	PromptedAt      time.Time
-	AnsweredAt      *time.Time
-	Metadata        json.RawMessage
+	MetricName     string
+	MetricDate     string
+	Channel        string
+	ProposedValue  json.RawMessage
+	Response       string
+	CorrectedValue json.RawMessage
+	PromptedAt     time.Time
+	AnsweredAt     *time.Time
+	Metadata       json.RawMessage
 }
 
 func derivedMetricsTableDDL() string {
@@ -115,7 +114,6 @@ func derivedMetricFeedbackTableDDL() string {
 		proposed_value    JSONB NOT NULL,
 		response          TEXT,
 		corrected_value   JSONB,
-		prompt_message_id BIGINT,
 		prompted_at       TIMESTAMPTZ NOT NULL,
 		answered_at       TIMESTAMPTZ,
 		metadata          JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -381,11 +379,11 @@ func (s *DB) SaveDerivedMetricFeedbackPrompted(feedback DerivedMetricFeedback) (
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO derived_metric_feedback (
 			metric_name, metric_date, channel, proposed_value,
-			prompt_message_id, prompted_at, metadata
-		) VALUES ($1,$2,$3,$4,$5,$6,$7)
+			prompted_at, metadata
+		) VALUES ($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (metric_name, metric_date, channel) DO NOTHING
 	`, feedback.MetricName, feedback.MetricDate, feedback.Channel,
-		json.RawMessage(feedback.ProposedValue), feedback.PromptMessageID,
+		json.RawMessage(feedback.ProposedValue),
 		feedback.PromptedAt, json.RawMessage(metadata))
 	if err != nil {
 		return false, err
@@ -444,13 +442,13 @@ func (s *DB) GetDerivedMetricFeedback(metricName, metricDate, channel string) (*
 	var response *string
 	err := s.pool.QueryRow(ctx, `
 		SELECT metric_name, TO_CHAR(metric_date, 'YYYY-MM-DD'), channel,
-		       proposed_value, response, corrected_value, prompt_message_id,
+		       proposed_value, response, corrected_value,
 		       prompted_at, answered_at, metadata
 		  FROM derived_metric_feedback
 		 WHERE metric_name=$1 AND metric_date=$2 AND channel=$3
 	`, metricName, metricDate, channel).Scan(
 		&feedback.MetricName, &feedback.MetricDate, &feedback.Channel,
-		&proposed, &response, &corrected, &feedback.PromptMessageID,
+		&proposed, &response, &corrected,
 		&feedback.PromptedAt, &feedback.AnsweredAt, &metadata,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

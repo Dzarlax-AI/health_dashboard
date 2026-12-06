@@ -176,7 +176,7 @@ func TestPushDeliveryAtomicEnqueueLeaseExpiryAndApple410Timestamp(t *testing.T) 
 	// Pre-existing legacy Telegram check-in on dayOff: EnsureCanonicalCheckinPrompt
 	// reuses it (created=false) and must NOT retroactively enqueue a push.
 	now := time.Now().UTC()
-	if err := db.SaveCheckinPrompted(dayOff, CheckinSourceTelegram, 101, now.Add(-10*time.Minute), now.Add(time.Hour)); err != nil {
+	if err := db.SaveCheckinPrompted(dayOff, CheckinSourceTelegram, now.Add(-10*time.Minute), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, created, err := db.EnsureCanonicalCheckinPrompt(ctx, dayOff, now, now.Add(time.Hour)); err != nil || created {
