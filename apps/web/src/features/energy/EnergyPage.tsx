@@ -18,6 +18,7 @@ import { InsightPair } from "../../components/InsightPair";
 import { StatusPanel } from "../../components/StatusPanel";
 import { fixtureResources } from "../dashboard/fixtures";
 import { isTodayInsightsGenerationPending, todayInsightsPollDelayMs } from "../dashboard/aiPolling";
+import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { resolveLocale, translate } from "../../i18n";
 
 type EnergyState =
@@ -152,6 +153,7 @@ export function EnergyPage() {
               {briefing?.readiness_serving?.status === "stale" ? <p>{translate(locale, "state_stale")}</p> : null}
               {briefing?.readiness_serving && briefing.readiness_serving.status !== "stale" && briefing.readiness_serving.confidence !== "final" ? <p>{translate(locale, "state_partial")}</p> : null}
               {reserveMessage ? <p>{reserveMessage}</p> : null}
+              <ExplanationPanel locale={locale} explanationKey={bank?.explanation_key} subject={translate(locale, "energy")} />
             </div>
           </div>
         </section>

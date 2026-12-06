@@ -332,6 +332,7 @@ function DashboardApp() {
                 {model.energy ? (
                   <ScoreSummaryCard
                     score={model.energy}
+                    locale={locale}
                     fallbackLabel={translate(locale, "energy")}
                     href={`/energy?lang=${locale}`}
                   />
@@ -339,6 +340,7 @@ function DashboardApp() {
                 {model.sleep ? (
                   <ScoreSummaryCard
                     score={model.sleep}
+                    locale={locale}
                     fallbackLabel={translate(locale, "sleep")}
                     href={`/sleep?lang=${locale}`}
                     displayStatus={

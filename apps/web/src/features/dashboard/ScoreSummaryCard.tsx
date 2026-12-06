@@ -1,5 +1,7 @@
 import { ReadinessRing } from "../../components/ReadinessRing";
 import { Surface } from "../../components/Surface";
+import type { Locale } from "../../i18n";
+import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import type { DashboardScore } from "./model";
 
 interface ScoreSummaryCardProps {
@@ -7,6 +9,7 @@ interface ScoreSummaryCardProps {
   fallbackLabel: string;
   displayStatus?: string;
   href?: string;
+  locale?: Locale;
 }
 
 export function ScoreSummaryCard({
@@ -14,6 +17,7 @@ export function ScoreSummaryCard({
   fallbackLabel,
   displayStatus,
   href,
+  locale,
 }: ScoreSummaryCardProps) {
   const card = (
     <Surface as="article" className="summary-card">
@@ -35,5 +39,13 @@ export function ScoreSummaryCard({
       )}
     </Surface>
   );
-  return href ? <a className="summary-card-link" href={href}>{card}</a> : card;
+  const linked = href ? <a className="summary-card-link" href={href}>{card}</a> : card;
+  // The panel stays outside the link: a button inside an anchor is invalid and unreachable.
+  if (!locale || !score.explanationKey) return linked;
+  return (
+    <div className="summary-card-wrap">
+      {linked}
+      <ExplanationPanel locale={locale} explanationKey={score.explanationKey} subject={fallbackLabel} />
+    </div>
+  );
 }
