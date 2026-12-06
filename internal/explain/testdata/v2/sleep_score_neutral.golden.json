@@ -1,0 +1,176 @@
+{
+  "en": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "en",
+    "title": "Your sleep score",
+    "value": {
+      "text": "—"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "info",
+        "text": "There is not enough detail on sleep stages to score this night yet."
+      },
+      {
+        "type": "contributions",
+        "title": "What the score is made of",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Enough sleep",
+            "text": "94%"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Only the length of sleep is known so far: 94% of a full night.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Length against a full night",
+            "text": "94%"
+          },
+          {
+            "label": "Confidence",
+            "text": "partial"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "ru",
+    "title": "Оценка сна",
+    "value": {
+      "text": "—"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "info",
+        "text": "Пока мало данных о фазах сна, чтобы оценить эту ночь."
+      },
+      {
+        "type": "contributions",
+        "title": "Из чего складывается оценка",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Достаточно сна",
+            "text": "94%"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Пока известна только длительность сна: 94% от полной ночи.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Длительность к полной ночи",
+            "text": "94%"
+          },
+          {
+            "label": "Уверенность",
+            "text": "частичная"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "sr",
+    "title": "Ocena sna",
+    "value": {
+      "text": "—"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "info",
+        "text": "Još nema dovoljno podataka o fazama sna da se oceni ova noć."
+      },
+      {
+        "type": "contributions",
+        "title": "Od čega se ocena sastoji",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Dovoljno sna",
+            "text": "94%"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Za sada je poznato samo trajanje sna: 94% pune noći.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Trajanje u odnosu na punu noć",
+            "text": "94%"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "delimična"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "en": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "en",
+    "title": "Why your energy is 55",
+    "value": {
+      "text": "55",
+      "band": "medium"
+    },
+    "status": "estimated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "neutral",
+        "text": "Energy is about normal. Stick to your plan. Part of the data is estimated."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energy after sleep",
+            "text": "70"
+          },
+          {
+            "label": "Used so far",
+            "text": "-15",
+            "tone": "negative"
+          },
+          {
+            "label": "Energy now",
+            "text": "55",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Where your energy went",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Restored overnight by sleep",
+            "text": "+3",
+            "value": 3,
+            "tone": "positive"
+          },
+          {
+            "label": "Used up by activity and stress",
+            "text": "-15",
+            "value": -15,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Last night’s sleep was not fully recorded, so it is estimated.",
+            "tone": "info"
+          },
+          {
+            "text": "The day is still in progress. Stress is rated once the watch has about 8 hours of pulse.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "HRV distance from usual",
+            "text": "z = 0.0"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "ru",
+    "title": "Почему энергии сейчас 55",
+    "value": {
+      "text": "55",
+      "band": "medium"
+    },
+    "status": "estimated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "neutral",
+        "text": "Энергии примерно как обычно. Держись плана. Часть данных оценена приблизительно."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Энергия после сна",
+            "text": "70"
+          },
+          {
+            "label": "Потрачено",
+            "text": "-15",
+            "tone": "negative"
+          },
+          {
+            "label": "Энергия сейчас",
+            "text": "55",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Куда ушла энергия",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Восстановлено за ночь сном",
+            "text": "+3",
+            "value": 3,
+            "tone": "positive"
+          },
+          {
+            "label": "Потрачено на активность и стресс",
+            "text": "-15",
+            "value": -15,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Сон прошлой ночи записан не полностью, поэтому он оценён приблизительно.",
+            "tone": "info"
+          },
+          {
+            "text": "День ещё идёт. Стресс оценим, когда часы запишут около 8 часов пульса.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Отклонение ВСР от обычного",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je energija sada 55",
+    "value": {
+      "text": "55",
+      "band": "medium"
+    },
+    "status": "estimated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "neutral",
+        "text": "Energije je otprilike kao obično. Drži se plana. Deo podataka je procenjen približno."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energija posle sna",
+            "text": "70"
+          },
+          {
+            "label": "Potrošeno do sada",
+            "text": "-15",
+            "tone": "negative"
+          },
+          {
+            "label": "Energija sada",
+            "text": "55",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Kuda je otišla energija",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Obnovljeno tokom noći snom",
+            "text": "+3",
+            "value": 3,
+            "tone": "positive"
+          },
+          {
+            "label": "Potrošeno na aktivnost i stres",
+            "text": "-15",
+            "value": -15,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "San prošle noći nije u potpunosti zabeležen, pa je procenjen približno.",
+            "tone": "info"
+          },
+          {
+            "text": "Dan je još u toku. Stres ocenjujemo kad sat zabeleži oko 8 sati pulsa.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Odstupanje HRV od uobičajenog",
+            "text": "z = 0,0"
+          }
+        ]
+      }
+    ]
+  }
+}

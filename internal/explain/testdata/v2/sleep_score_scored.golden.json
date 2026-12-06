@@ -1,0 +1,263 @@
+{
+  "en": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "en",
+    "title": "Why your sleep score is 66",
+    "value": {
+      "text": "66",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "positive",
+        "text": "Your sleep was good."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Enough sleep",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "Unbroken sleep",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Deep and REM sleep",
+            "text": "93%",
+            "tone": "positive"
+          },
+          {
+            "label": "Sleep score",
+            "text": "66%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "What the score is made of",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Enough sleep",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "Unbroken sleep",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Deep and REM sleep",
+            "text": "93%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Length against a full night",
+            "text": "88%"
+          },
+          {
+            "label": "Confidence",
+            "text": "final"
+          },
+          {
+            "text": "Each part is rounded, so they can differ from the score by a point."
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "ru",
+    "title": "Почему оценка сна 66",
+    "value": {
+      "text": "66",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "positive",
+        "text": "Сон был хорошим."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Достаточно сна",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "Сон без пробуждений",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Глубокий и REM-сон",
+            "text": "93%",
+            "tone": "positive"
+          },
+          {
+            "label": "Оценка сна",
+            "text": "66%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Из чего складывается оценка",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Достаточно сна",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "Сон без пробуждений",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Глубокий и REM-сон",
+            "text": "93%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Длительность к полной ночи",
+            "text": "88%"
+          },
+          {
+            "label": "Уверенность",
+            "text": "окончательная"
+          },
+          {
+            "text": "Каждая часть округлена, поэтому вместе они могут отличаться от оценки на единицу."
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je ocena sna 66",
+    "value": {
+      "text": "66",
+      "band": "good"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "positive",
+        "text": "San je bio dobar."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Dovoljno sna",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "San bez buđenja",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Duboki i REM san",
+            "text": "93%",
+            "tone": "positive"
+          },
+          {
+            "label": "Ocena sna",
+            "text": "66%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Od čega se ocena sastoji",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Dovoljno sna",
+            "text": "88%",
+            "tone": "positive"
+          },
+          {
+            "label": "San bez buđenja",
+            "text": "81%",
+            "tone": "positive"
+          },
+          {
+            "label": "Duboki i REM san",
+            "text": "93%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Trajanje u odnosu na punu noć",
+            "text": "88%"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "konačna"
+          },
+          {
+            "text": "Svaki deo je zaokružen, pa se zbir može razlikovati od ocene za jedan poen."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "en": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "en",
+    "title": "Resting heart rate today",
+    "value": {
+      "text": "61 bpm",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Take it easy today: no hard workouts.",
+        "tone": "warning",
+        "text": "Your body may be tired or fighting something off. Keep today light."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Resting heart rate is higher than usual (61 bpm vs usual 56 bpm)."
+      },
+      {
+        "type": "contributions",
+        "title": "Effect on your readiness score",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Resting heart rate",
+            "text": "-4.2",
+            "value": -4.2,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Today",
+            "text": "61 bpm"
+          },
+          {
+            "label": "Average of the last 7 days",
+            "text": "58 bpm"
+          },
+          {
+            "label": "Usual Resting heart rate",
+            "text": "56.0 (±3.0), n = 23"
+          },
+          {
+            "label": "Days used for your usual",
+            "text": "23"
+          },
+          {
+            "label": "Distance from usual: Resting heart rate",
+            "text": "z = +1.7"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "ru",
+    "title": "Пульс покоя сегодня",
+    "value": {
+      "text": "61 уд/мин",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Сегодня полегче: без тяжёлых тренировок.",
+        "tone": "warning",
+        "text": "Возможно, организм устал или начинает болеть. Сегодня лучше без перегрузок."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Пульс покоя выше обычного (61 уд/мин против обычных 56 уд/мин)."
+      },
+      {
+        "type": "contributions",
+        "title": "Влияние на оценку готовности",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Пульс покоя",
+            "text": "-4,2",
+            "value": -4.2,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Сегодня",
+            "text": "61 уд/мин"
+          },
+          {
+            "label": "В среднем за последние 7 дней",
+            "text": "58 уд/мин"
+          },
+          {
+            "label": "Обычный уровень: Пульс покоя",
+            "text": "56,0 (±3,0), n = 23"
+          },
+          {
+            "label": "Дней для обычного уровня",
+            "text": "23"
+          },
+          {
+            "label": "Отклонение от обычного: Пульс покоя",
+            "text": "z = +1,7"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "resting_hr",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "sr",
+    "title": "Puls u miru danas",
+    "value": {
+      "text": "61 ud/min",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Danas lakše: bez teških treninga.",
+        "tone": "warning",
+        "text": "Telo je možda umorno ili se bori protiv bolesti. Danas bolje bez preopterećenja."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Puls u miru je viši nego obično (61 ud/min naspram uobičajenih 56 ud/min)."
+      },
+      {
+        "type": "contributions",
+        "title": "Uticaj na ocenu spremnosti",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Puls u miru",
+            "text": "-4,2",
+            "value": -4.2,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Danas",
+            "text": "61 ud/min"
+          },
+          {
+            "label": "Prosek poslednjih 7 dana",
+            "text": "58 ud/min"
+          },
+          {
+            "label": "Uobičajeni nivo: Puls u miru",
+            "text": "56,0 (±3,0), n = 23"
+          },
+          {
+            "label": "Dana za uobičajeni nivo",
+            "text": "23"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Puls u miru",
+            "text": "z = +1,7"
+          }
+        ]
+      }
+    ]
+  }
+}

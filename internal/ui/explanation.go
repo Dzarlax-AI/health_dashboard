@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"slices"
 
 	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
@@ -13,7 +14,7 @@ import (
 // only fetches the already-computed value and picks the language.
 func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
-	if key != explain.KeyReadiness && key != explain.KeySleepDuration {
+	if !slices.Contains(explain.Keys, key) {
 		jsonError(w, "unknown explanation key", http.StatusNotFound)
 		return
 	}
@@ -32,22 +33,13 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 
 	switch key {
-	case explain.KeyReadiness:
+	case explain.KeyReadiness, explain.KeyRestingHR, explain.KeyHRV, explain.KeyEnergy, explain.KeySleepScore:
 		briefing, err := db.GetHealthBriefing(lang)
 		if err != nil {
-			jsonError(w, "failed to load readiness", http.StatusInternalServerError)
+			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
 			return
 		}
-		if briefing == nil || briefing.ReadinessExplanation == nil {
-			jsonError(w, "no explanation available", http.StatusNotFound)
-			return
-		}
-		e := *briefing.ReadinessExplanation
-		if date != "" && date != e.Date {
-			jsonError(w, "no explanation available for this date", http.StatusNotFound)
-			return
-		}
-		jsonResponse(w, explain.PresentReadiness(e, explain.DefaultCatalog, lang))
+		h.presentBriefingExplanation(w, r, key, date, lang, briefing)
 	case explain.KeySleepDuration:
 		if date == "" {
 			date = db.Today()
@@ -59,5 +51,57 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 		}
 		env := comparison.Envelope()
 		jsonResponse(w, explain.PresentSleepDuration(env.Date, env.RuleVersion, *env.SleepDuration, explain.DefaultCatalog, lang))
+	}
+}
+
+// presentBriefingExplanation serves the keys whose source is the briefing the
+// dashboard shows: readiness, resting_hr, hrv, energy and sleep_score. Every
+// number comes from that briefing (and, for energy, the snapshot it reads), so
+// an explanation never disagrees with the screen it explains.
+func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Request, key, date, lang string, briefing *health.BriefingResponse) {
+	notFound := func(msg string) { jsonError(w, msg, http.StatusNotFound) }
+	if briefing == nil {
+		notFound("no explanation available")
+		return
+	}
+	switch key {
+	case explain.KeyReadiness, explain.KeyRestingHR, explain.KeyHRV:
+		if briefing.ReadinessExplanation == nil {
+			notFound("no explanation available")
+			return
+		}
+		e := *briefing.ReadinessExplanation
+		if date != "" && date != e.Date {
+			notFound("no explanation available for this date")
+			return
+		}
+		if key == explain.KeyReadiness {
+			jsonResponse(w, explain.PresentReadiness(e, explain.DefaultCatalog, lang))
+			return
+		}
+		jsonResponse(w, explain.PresentVital(key, e, explain.DefaultCatalog, lang))
+	case explain.KeyEnergy, explain.KeySleepScore:
+		if briefing.Date == "" || (date != "" && date != briefing.Date) {
+			notFound("no explanation available for this date")
+			return
+		}
+		if key == explain.KeySleepScore {
+			jsonResponse(w, explain.PresentSleepScore(briefing.Date, briefing.SleepQuality, explain.DefaultCatalog, lang))
+			return
+		}
+		var restore *int
+		var components map[string]float64
+		if briefing.EnergyBank != nil {
+			snap, err := h.tenantDB(r).GetLatestEnergySnapshotForDate(r.Context(), briefing.Date)
+			if err != nil {
+				jsonError(w, "failed to load energy", http.StatusInternalServerError)
+				return
+			}
+			if snap != nil {
+				rd := snap.RestoreDelta
+				restore, components = &rd, snap.Components
+			}
+		}
+		jsonResponse(w, explain.PresentEnergy(health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, restore, components), explain.DefaultCatalog, lang))
 	}
 }

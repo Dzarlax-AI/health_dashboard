@@ -62,7 +62,7 @@ func hoursAndMinutes(minutes ...*int) []string {
 func intp(v int) *int { return &v }
 
 func v2Cases() []v2Case {
-	return []v2Case{
+	return append([]v2Case{
 		// Scored: all three components present, no caps, above the usual score.
 		readinessCase("scored", func(t *testing.T) health.ReadinessExplanation {
 			e := loadReadiness(t, "g1")
@@ -97,7 +97,7 @@ func v2Cases() []v2Case {
 			Status: health.SleepComparisonInsufficient, DurationMinutes: intp(432),
 		}),
 		sleepCase("missing_data", health.SleepDurationExplanation{Status: health.SleepComparisonNoNight}),
-	}
+	}, e4Cases()...)
 }
 
 func TestExplanationV2Golden(t *testing.T) {

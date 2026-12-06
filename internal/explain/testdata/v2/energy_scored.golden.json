@@ -1,0 +1,329 @@
+{
+  "en": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "en",
+    "title": "Why your energy is 41",
+    "value": {
+      "text": "41",
+      "band": "medium"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Take a 15-minute walk.",
+        "tone": "warning",
+        "text": "Energy is low. Keep the day light and go to bed early."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energy after sleep",
+            "text": "61"
+          },
+          {
+            "label": "Used so far",
+            "text": "-20",
+            "tone": "negative"
+          },
+          {
+            "label": "Energy now",
+            "text": "41",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Where your energy went",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Restored overnight by sleep",
+            "text": "+20",
+            "value": 20,
+            "tone": "positive"
+          },
+          {
+            "label": "Used up by activity and stress",
+            "text": "-20",
+            "value": -20,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Why this advice",
+        "level": 2,
+        "text": "Your body is still recovering, so keep the effort low."
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "The app is still learning what is normal for you, so advice may be cautious.",
+            "tone": "info"
+          },
+          {
+            "text": "Your heart worked harder than usual for several hours in a row.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Sleep counted",
+            "text": "6.4 h"
+          },
+          {
+            "label": "Sleep quality used",
+            "text": "0.72"
+          },
+          {
+            "label": "Active energy today",
+            "text": "540 kcal"
+          },
+          {
+            "label": "Heart load today",
+            "text": "3.5"
+          },
+          {
+            "label": "HRV distance from usual",
+            "text": "z = -0.8"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "ru",
+    "title": "Почему энергии сейчас 41",
+    "value": {
+      "text": "41",
+      "band": "medium"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Прогуляйся 15 минут.",
+        "tone": "warning",
+        "text": "Энергии мало. Пусть день будет лёгким, а спать ложись пораньше."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Энергия после сна",
+            "text": "61"
+          },
+          {
+            "label": "Потрачено",
+            "text": "-20",
+            "tone": "negative"
+          },
+          {
+            "label": "Энергия сейчас",
+            "text": "41",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Куда ушла энергия",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Восстановлено за ночь сном",
+            "text": "+20",
+            "value": 20,
+            "tone": "positive"
+          },
+          {
+            "label": "Потрачено на активность и стресс",
+            "text": "-20",
+            "value": -20,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Откуда такой совет",
+        "level": 2,
+        "text": "Организм ещё восстанавливается, поэтому нагрузку лучше снизить."
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Приложение ещё узнаёт, что для тебя норма, поэтому советы могут быть осторожными.",
+            "tone": "info"
+          },
+          {
+            "text": "Сердце несколько часов подряд работало сильнее обычного.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Учтённый сон",
+            "text": "6,4 ч"
+          },
+          {
+            "label": "Качество сна в расчёте",
+            "text": "0,72"
+          },
+          {
+            "label": "Активная энергия сегодня",
+            "text": "540 ккал"
+          },
+          {
+            "label": "Нагрузка на сердце сегодня",
+            "text": "3,5"
+          },
+          {
+            "label": "Отклонение ВСР от обычного",
+            "text": "z = -0,8"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je energija sada 41",
+    "value": {
+      "text": "41",
+      "band": "medium"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Prošetaj 15 minuta.",
+        "tone": "warning",
+        "text": "Energije je malo. Neka dan bude lagan, a spavaj ranije."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Energija posle sna",
+            "text": "61"
+          },
+          {
+            "label": "Potrošeno do sada",
+            "text": "-20",
+            "tone": "negative"
+          },
+          {
+            "label": "Energija sada",
+            "text": "41",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Kuda je otišla energija",
+        "level": 2,
+        "scale": 50,
+        "items": [
+          {
+            "label": "Obnovljeno tokom noći snom",
+            "text": "+20",
+            "value": 20,
+            "tone": "positive"
+          },
+          {
+            "label": "Potrošeno na aktivnost i stres",
+            "text": "-20",
+            "value": -20,
+            "tone": "negative"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Odakle ovaj savet",
+        "level": 2,
+        "text": "Telo se još oporavlja, pa je bolje smanjiti napor."
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Aplikacija još uči šta je za tebe normalno, pa saveti mogu biti oprezni.",
+            "tone": "info"
+          },
+          {
+            "text": "Srce je nekoliko sati zaredom radilo jače nego obično.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Uračunat san",
+            "text": "6,4 h"
+          },
+          {
+            "label": "Kvalitet sna u proračunu",
+            "text": "0,72"
+          },
+          {
+            "label": "Aktivna energija danas",
+            "text": "540 kcal"
+          },
+          {
+            "label": "Opterećenje srca danas",
+            "text": "3,5"
+          },
+          {
+            "label": "Odstupanje HRV od uobičajenog",
+            "text": "z = -0,8"
+          }
+        ]
+      }
+    ]
+  }
+}

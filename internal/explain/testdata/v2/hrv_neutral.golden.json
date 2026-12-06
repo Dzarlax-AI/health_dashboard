@@ -1,0 +1,176 @@
+{
+  "en": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "en",
+    "title": "Heart-rate variability (HRV) today",
+    "value": {
+      "text": "52 ms"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Nothing to change.",
+        "tone": "info",
+        "text": "Not enough data in the last few days to compare yet."
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Today’s HRV is still being confirmed and may change.",
+            "tone": "info"
+          },
+          {
+            "text": "There is not enough history yet to know what is usual for you.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Today",
+            "text": "52 ms"
+          },
+          {
+            "label": "Readings today",
+            "text": "5"
+          },
+          {
+            "label": "Average of the last 7 days",
+            "text": "50 ms"
+          },
+          {
+            "label": "Usual Heart-rate variability (HRV)",
+            "text": "not enough history, n = 6"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "ru",
+    "title": "Вариабельность пульса (ВСР) сегодня",
+    "value": {
+      "text": "52 мс"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ничего менять не нужно.",
+        "tone": "info",
+        "text": "За последние дни мало данных — пока не сравниваем."
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "ВСР за сегодня ещё уточняется и может измениться.",
+            "tone": "info"
+          },
+          {
+            "text": "Истории пока мало, чтобы понять, что для тебя обычно.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Сегодня",
+            "text": "52 мс"
+          },
+          {
+            "label": "Измерений сегодня",
+            "text": "5"
+          },
+          {
+            "label": "В среднем за последние 7 дней",
+            "text": "50 мс"
+          },
+          {
+            "label": "Обычный уровень: Вариабельность пульса (ВСР)",
+            "text": "недостаточно истории, n = 6"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "sr",
+    "title": "Varijabilnost pulsa (HRV) danas",
+    "value": {
+      "text": "52 ms"
+    },
+    "status": "insufficient",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Ništa ne treba menjati.",
+        "tone": "info",
+        "text": "Poslednjih dana ima malo podataka — još ne poredimo."
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "HRV za danas se još potvrđuje i može se promeniti.",
+            "tone": "info"
+          },
+          {
+            "text": "Još nema dovoljno istorije da se zna šta je za tebe uobičajeno.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Danas",
+            "text": "52 ms"
+          },
+          {
+            "label": "Merenja danas",
+            "text": "5"
+          },
+          {
+            "label": "Prosek poslednjih 7 dana",
+            "text": "50 ms"
+          },
+          {
+            "label": "Uobičajeni nivo: Varijabilnost pulsa (HRV)",
+            "text": "nedovoljno istorije, n = 6"
+          }
+        ]
+      }
+    ]
+  }
+}

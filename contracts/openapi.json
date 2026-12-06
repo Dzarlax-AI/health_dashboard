@@ -2035,6 +2035,9 @@
               "drain_so_far": {
                 "type": "integer"
               },
+              "explanation_key": {
+                "type": "string"
+              },
               "flag_details": {
                 "items": {
                   "additionalProperties": false,
@@ -3506,6 +3509,9 @@
               },
               "duration_pct": {
                 "type": "integer"
+              },
+              "explanation_key": {
+                "type": "string"
               },
               "score_pct": {
                 "type": "integer"
@@ -11061,7 +11067,11 @@
             "schema": {
               "enum": [
                 "readiness",
-                "sleep_duration"
+                "sleep_duration",
+                "energy",
+                "resting_hr",
+                "hrv",
+                "sleep_score"
               ],
               "type": "string"
             }

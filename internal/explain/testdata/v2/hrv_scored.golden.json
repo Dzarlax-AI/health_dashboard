@@ -1,0 +1,212 @@
+{
+  "en": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "en",
+    "title": "Heart-rate variability (HRV) today",
+    "value": {
+      "text": "52 ms",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Keep your usual pace today.",
+        "tone": "positive",
+        "text": "Your body is recovering well. Fine to keep your plan."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Heart-rate variability (HRV) is higher than usual (52 ms vs usual 48 ms)."
+      },
+      {
+        "type": "contributions",
+        "title": "Effect on your readiness score",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+6.4",
+            "value": 6.4,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Today",
+            "text": "52 ms"
+          },
+          {
+            "label": "Readings today",
+            "text": "5"
+          },
+          {
+            "label": "Average of the last 7 days",
+            "text": "50 ms"
+          },
+          {
+            "label": "Usual Heart-rate variability (HRV)",
+            "text": "48.0 (±4.0), n = 23"
+          },
+          {
+            "label": "Days used for your usual",
+            "text": "23"
+          },
+          {
+            "label": "Distance from usual: Heart-rate variability (HRV)",
+            "text": "z = +1.0"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "ru",
+    "title": "Вариабельность пульса (ВСР) сегодня",
+    "value": {
+      "text": "52 мс",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Держи привычный темп.",
+        "tone": "positive",
+        "text": "Организм хорошо восстанавливается. Можно держаться плана."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Вариабельность пульса (ВСР) выше обычной (52 мс против обычных 48 мс)."
+      },
+      {
+        "type": "contributions",
+        "title": "Влияние на оценку готовности",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Сегодня",
+            "text": "52 мс"
+          },
+          {
+            "label": "Измерений сегодня",
+            "text": "5"
+          },
+          {
+            "label": "В среднем за последние 7 дней",
+            "text": "50 мс"
+          },
+          {
+            "label": "Обычный уровень: Вариабельность пульса (ВСР)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Дней для обычного уровня",
+            "text": "23"
+          },
+          {
+            "label": "Отклонение от обычного: Вариабельность пульса (ВСР)",
+            "text": "z = +1,0"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "hrv",
+    "date": "2026-11-20",
+    "rule_version": "vital_explanation_v1",
+    "lang": "sr",
+    "title": "Varijabilnost pulsa (HRV) danas",
+    "value": {
+      "text": "52 ms",
+      "band": "higher"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Drži uobičajeni tempo.",
+        "tone": "positive",
+        "text": "Telo se dobro oporavlja. Slobodno se drži plana."
+      },
+      {
+        "type": "text",
+        "level": 2,
+        "text": "Varijabilnost pulsa (HRV) je viša nego obično (52 ms naspram uobičajenih 48 ms)."
+      },
+      {
+        "type": "contributions",
+        "title": "Uticaj na ocenu spremnosti",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Danas",
+            "text": "52 ms"
+          },
+          {
+            "label": "Merenja danas",
+            "text": "5"
+          },
+          {
+            "label": "Prosek poslednjih 7 dana",
+            "text": "50 ms"
+          },
+          {
+            "label": "Uobičajeni nivo: Varijabilnost pulsa (HRV)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Dana za uobičajeni nivo",
+            "text": "23"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Varijabilnost pulsa (HRV)",
+            "text": "z = +1,0"
+          }
+        ]
+      }
+    ]
+  }
+}

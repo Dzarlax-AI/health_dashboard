@@ -23,6 +23,7 @@ import (
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/apnspush"
 	"health-receiver/internal/ctxdb"
+	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/registry"
@@ -1506,6 +1507,12 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		resp.SleepDurationComparison = db.GetSleepDurationComparison(r.Context(), today)
 		if resp.SleepDurationComparison != nil {
 			resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey
+		}
+		if resp.EnergyBank != nil {
+			resp.EnergyBank.ExplanationKey = explain.KeyEnergy
+		}
+		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
+			resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 		}
 		resp.AIInsight = db.GetAIInsightCombined(today, lang)
 		if resp.AIInsight == "" {

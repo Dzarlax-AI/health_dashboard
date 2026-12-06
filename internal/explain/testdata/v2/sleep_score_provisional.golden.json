@@ -1,0 +1,299 @@
+{
+  "en": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "en",
+    "title": "Why your sleep score is 48",
+    "value": {
+      "text": "48",
+      "band": "mixed"
+    },
+    "status": "provisional",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Go to bed a bit earlier tonight.",
+        "tone": "neutral",
+        "text": "Your sleep was so-so. It did not fully restore you. The weakest part: waking up at night."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Enough sleep",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "Unbroken sleep",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Deep and REM sleep",
+            "text": "76%",
+            "tone": "positive"
+          },
+          {
+            "label": "Sleep score",
+            "text": "48%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "What the score is made of",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Enough sleep",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "Unbroken sleep",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Deep and REM sleep",
+            "text": "76%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Good to know",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "The data for this night is still coming in, so the score may change.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Length against a full night",
+            "text": "90%"
+          },
+          {
+            "label": "Confidence",
+            "text": "low"
+          },
+          {
+            "text": "Each part is rounded, so they can differ from the score by a point."
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "ru",
+    "title": "Почему оценка сна 48",
+    "value": {
+      "text": "48",
+      "band": "mixed"
+    },
+    "status": "provisional",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Сегодня ляг спать пораньше.",
+        "tone": "neutral",
+        "text": "Сон был так себе: полностью силы он не восстановил. Слабее всего: пробуждения ночью."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Достаточно сна",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "Сон без пробуждений",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Глубокий и REM-сон",
+            "text": "76%",
+            "tone": "positive"
+          },
+          {
+            "label": "Оценка сна",
+            "text": "48%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Из чего складывается оценка",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Достаточно сна",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "Сон без пробуждений",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Глубокий и REM-сон",
+            "text": "76%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Что учесть",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Данные за эту ночь ещё поступают, поэтому оценка может измениться.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Длительность к полной ночи",
+            "text": "90%"
+          },
+          {
+            "label": "Уверенность",
+            "text": "низкая"
+          },
+          {
+            "text": "Каждая часть округлена, поэтому вместе они могут отличаться от оценки на единицу."
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_score",
+    "date": "2026-12-05",
+    "rule_version": "sleep_score_explanation_v1",
+    "lang": "sr",
+    "title": "Zašto je ocena sna 48",
+    "value": {
+      "text": "48",
+      "band": "mixed"
+    },
+    "status": "provisional",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Večeras idi na spavanje malo ranije.",
+        "tone": "neutral",
+        "text": "San je bio onako: nije te potpuno oporavio. Najslabije: buđenje tokom noći."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Dovoljno sna",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "San bez buđenja",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Duboki i REM san",
+            "text": "76%",
+            "tone": "positive"
+          },
+          {
+            "label": "Ocena sna",
+            "text": "48%",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Od čega se ocena sastoji",
+        "level": 2,
+        "scale": 100,
+        "items": [
+          {
+            "label": "Dovoljno sna",
+            "text": "90%",
+            "tone": "positive"
+          },
+          {
+            "label": "San bez buđenja",
+            "text": "70%",
+            "tone": "positive"
+          },
+          {
+            "label": "Duboki i REM san",
+            "text": "76%",
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "title": "Dobro je znati",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Podaci za ovu noć još stižu, pa se ocena može promeniti.",
+            "tone": "info"
+          }
+        ]
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Trajanje u odnosu na punu noć",
+            "text": "90%"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "niska"
+          },
+          {
+            "text": "Svaki deo je zaokružen, pa se zbir može razlikovati od ocene za jedan poen."
+          }
+        ]
+      }
+    ]
+  }
+}

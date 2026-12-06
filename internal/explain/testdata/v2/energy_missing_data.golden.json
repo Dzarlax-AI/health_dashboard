@@ -1,0 +1,89 @@
+{
+  "en": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "en",
+    "title": "Energy",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "No data for this yet. Wear your watch and check again later."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "No energy reading for this date yet.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "ru",
+    "title": "Энергия",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Данных пока нет. Надень часы и загляни позже."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "За эту дату данных об энергии пока нет.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "energy",
+    "date": "2026-12-05",
+    "rule_version": "energy_explanation_v1",
+    "lang": "sr",
+    "title": "Energija",
+    "value": {
+      "text": "—"
+    },
+    "status": "no_data",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Podataka još nema. Stavi sat i proveri kasnije."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Za ovaj datum još nema podataka o energiji.",
+            "tone": "warning"
+          }
+        ]
+      }
+    ]
+  }
+}

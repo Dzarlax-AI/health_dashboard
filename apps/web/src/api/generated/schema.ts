@@ -1488,6 +1488,7 @@ export interface components {
                 }[] | null;
                 current: number;
                 drain_so_far: number;
+                explanation_key?: string;
                 flag_details?: {
                     description: string;
                     key: string;
@@ -1810,6 +1811,7 @@ export interface components {
                 confidence: string;
                 continuity_pct?: number;
                 duration_pct: number;
+                explanation_key?: string;
                 score_pct?: number;
                 structure_pct?: number;
             };
@@ -4685,7 +4687,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Explanation key, as announced by an explanation_key field. */
-                key: "readiness" | "sleep_duration";
+                key: "readiness" | "sleep_duration" | "energy" | "resting_hr" | "hrv" | "sleep_score";
             };
             cookie?: never;
         };
