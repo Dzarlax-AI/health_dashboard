@@ -42,7 +42,10 @@ func TestAIInsightSlotFrozenForDayReadsTodaysAcceptedInsight(t *testing.T) {
 	morning := time.Date(2026, 12, 6, 9, 0, 0, 0, loc)
 	afternoon := time.Date(2026, 12, 6, 14, 0, 0, 0, loc)
 	now := morning
+	previousNow := db.dailyInsightNowFn
 	db.dailyInsightNowFn = func() time.Time { return now }
+	// The DB instance is shared across integration tests.
+	defer func() { db.dailyInsightNowFn = previousNow }()
 	const date = "2026-12-06"
 
 	if db.AIInsightSlotFrozenForDay(date, "en", "sleep") {
