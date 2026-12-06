@@ -24,7 +24,7 @@ func aiInsightTestSnapshot() *DailyInsightSnapshot {
 func TestAIInsightInputSeparatesDomainsAndBindsOverallSiblings(t *testing.T) {
 	snapshot := aiInsightTestSnapshot()
 	sleep, ok := BuildAIInsightInput(snapshot, "en", "sleep", nil)
-	if !ok || len(sleep.Facts) != 1 || sleep.Facts[0].ID != "sleep-short" || sleep.ServerInsight.Observation != "Sleep was short." {
+	if !ok || len(sleep.Facts) != 1 || sleep.Facts[0].ID != "sleep-short" || sleep.ServerInsight.State != "insight" || sleep.ServerInsight.Observation != "" {
 		t.Fatalf("sleep input = %#v eligible=%v", sleep, ok)
 	}
 	if _, ok := BuildAIInsightInput(snapshot, "en", "recovery", nil); ok {
@@ -41,17 +41,31 @@ func TestAIInsightInputSeparatesDomainsAndBindsOverallSiblings(t *testing.T) {
 	}
 }
 
-func TestAIInsightInputKeepsServerOpinionWithoutDuplicateVisibleCopy(t *testing.T) {
-	input, eligible := BuildAIInsightInput(aiInsightTestSnapshot(), "en", "sleep", nil)
-	if !eligible || input.ServerInsight.Observation == "" {
-		t.Fatalf("missing separate Server Insight: %#v", input)
+// The AI writes its own explanation from the facts. It must not see the
+// server's sentences, so it cannot echo or argue with them.
+func TestAIInsightInputOmitsServerProse(t *testing.T) {
+	snapshot := aiInsightTestSnapshot()
+	snapshot.Primary.NextStep.ID = "daily-decision-moderate"
+	input, eligible := BuildAIInsightInput(snapshot, "en", "sleep", nil)
+	if !eligible || input.ServerInsight.State != "insight" {
+		t.Fatalf("missing structural server state: %#v", input)
+	}
+	for _, view := range []AIInsightServerView{input.ServerInsight, input.DailyGuidance} {
+		if view.Observation != "" || view.Meaning != "" || view.Action != "" {
+			t.Fatalf("server prose reached the AI input: %#v", view)
+		}
+	}
+	if input.DailyGuidance.ActionMode != "moderate" {
+		t.Fatalf("daily guidance action mode = %q, want moderate", input.DailyGuidance.ActionMode)
 	}
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encoded), `"visible_copy"`) {
-		t.Fatalf("duplicate server prose remains in packet: %s", encoded)
+	for _, prose := range []string{"Sleep was short.", "This is one signal.", "A measured day is reasonable.", "Recovery is mixed.", "Keep activity light.", `"visible_copy"`} {
+		if strings.Contains(string(encoded), prose) {
+			t.Fatalf("server prose %q remains in packet: %s", prose, encoded)
+		}
 	}
 }
 

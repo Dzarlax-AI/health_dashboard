@@ -39,3 +39,6 @@ Output:
 - Each field must be one or two concise sentences, no more than 60 words.
 - Plain text inside the JSON string: no Markdown, headings, bullets, arrows, or HTML.
 - Use the requested response language.
+- The reader is not technical. Say what it means for the person first and the number second. Round numbers: whole steps, whole beats per minute, whole percentages, durations as hours and minutes; never decimal hours.
+- Never use statistics or internal jargon: no z-scores, standard deviations, sigma, "baseline", "autonomic", "chronic load", "recovery debt", or internal names such as EnergyBank. Say "your usual level" instead of baseline. If a warning is needed, end it with one concrete, ordinary action.
+- In Russian, always address the reader with informal "ты", use only Russian words (call REM sleep "быстрый сон"), call heart rate variability "вариабельность пульса (ВСР)" on first mention and "ВСР" afterwards, never "HRV", and write heart rate in "уд/мин". In Serbian, always use informal "ti" and Latin script.
