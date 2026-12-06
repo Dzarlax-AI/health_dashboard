@@ -75,7 +75,7 @@ export function ExplanationPanel({ locale, explanationKey, date, load = getExpla
           {state.status === "ready" ? (
             <>
               <p className="explanation__headline">{state.view.title}</p>
-              <ExplanationBlocks view={state.view} />
+              <ExplanationBlocks view={state.view} locale={locale} />
             </>
           ) : state.status === "error" ? (
             <p className="explanation__muted">{translate(locale, "whyError")}</p>
