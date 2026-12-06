@@ -14,7 +14,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Take it easy today: no hard workouts.",
+        "action": "A light day today: no hard workouts.",
         "tone": "warning",
         "text": "Your body is asking for a lighter day. Held down by: low sleep quality. Some data has not arrived yet."
       },
@@ -170,7 +170,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Сегодня полегче: без тяжёлых тренировок.",
+        "action": "Сегодня — лёгкий день, без тяжёлых тренировок.",
         "tone": "warning",
         "text": "Организм просит более лёгкого дня. Сдерживает: сон низкого качества. Часть данных ещё не пришла."
       },
@@ -326,7 +326,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Danas lakše: bez teških treninga.",
+        "action": "Danas je lak dan, bez teških treninga.",
         "tone": "warning",
         "text": "Telo traži lakši dan. Smanjuje: san lošeg kvaliteta. Deo podataka još nije stigao."
       },

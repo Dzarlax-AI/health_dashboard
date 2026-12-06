@@ -14,7 +14,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Take it easy today: no hard workouts.",
+        "action": "A light day today: no hard workouts.",
         "tone": "warning",
         "text": "Your body may be tired or fighting something off. Keep today light."
       },
@@ -80,7 +80,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Сегодня полегче: без тяжёлых тренировок.",
+        "action": "Сегодня — лёгкий день, без тяжёлых тренировок.",
         "tone": "warning",
         "text": "Возможно, организм устал или начинает болеть. Сегодня лучше без перегрузок."
       },
@@ -146,7 +146,7 @@
       {
         "type": "summary",
         "level": 1,
-        "action": "Danas lakše: bez teških treninga.",
+        "action": "Danas je lak dan, bez teških treninga.",
         "tone": "warning",
         "text": "Telo je možda umorno ili se bori protiv bolesti. Danas bolje bez preopterećenja."
       },

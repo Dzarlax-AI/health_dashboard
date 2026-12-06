@@ -194,6 +194,34 @@ func (r renderer) boundText(key string, v float64) string {
 	return r.valueText(key, v)
 }
 
+// rangeText formats a personal range with the unit once, after the upper
+// bound: "52–58 bpm", "−0.3–+0.3°", "35.6–36.2 °C". Durations keep their
+// own units on both sides. absolute selects boundText (finding bounds).
+func (r renderer) rangeText(key string, lo, hi float64, absolute bool) string {
+	low, high := r.valueText(key, lo), r.valueText(key, hi)
+	if absolute {
+		low, high = r.boundText(key, lo), r.boundText(key, hi)
+	}
+	if key != "sleep_duration" {
+		// The unit is the common suffix after the number; keep it on the upper bound only.
+		var lowNum string
+		switch {
+		case key == "wrist_temp" && absolute:
+			lowNum = Number(r.lang, lo, 1)
+		case key == "wrist_temp":
+			lowNum = signed(r.lang, lo, 1)
+		case key == "spo2":
+			lowNum = Number(r.lang, lo, 0)
+		default:
+			lowNum = Number(r.lang, lo, displayDecimals(key))
+		}
+		if strings.HasPrefix(low, lowNum) {
+			low = lowNum
+		}
+	}
+	return r.text("monitor.range", "low", low, "high", high)
+}
+
 func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 	policy := r.c.InsightPolicy
 	adverse := map[string]string{}
@@ -214,7 +242,7 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			tile.ValueText = r.valueText(t.Key, *t.Value)
 		}
 		if t.UsualLow != nil && t.UsualHigh != nil {
-			tile.RangeText = r.text("monitor.range", "low", r.valueText(t.Key, *t.UsualLow), "high", r.valueText(t.Key, *t.UsualHigh))
+			tile.RangeText = r.rangeText(t.Key, *t.UsualLow, *t.UsualHigh, false)
 		}
 		if t.Key == "respiratory_rate" || t.Key == "spo2" {
 			tile.Note = r.text("monitor.note.night")
@@ -257,7 +285,7 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 		total, _ := Float(f.Values, "total_min")
 		detail := ""
 		if med, ok := Float(f.Norm, "median_h"); ok {
-			detail = r.text("monitor.usual", "value", Duration(r.lang, med))
+			detail = r.text("insight.sleep_debt_3n.usual", "value", Duration(r.lang, med))
 		}
 		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
 	case f.Kind == "trend_positive":
@@ -272,7 +300,7 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 		detail := ""
 		if lo, ok := Float(f.Norm, "usual_low"); ok {
 			if hi, ok := Float(f.Norm, "usual_high"); ok && len(f.Metrics) > 0 {
-				detail = r.text("monitor.range", "low", r.boundText(f.Metrics[0], lo), "high", r.boundText(f.Metrics[0], hi))
+				detail = r.rangeText(f.Metrics[0], lo, hi, true)
 			}
 		}
 		return r.text("insight.signal."+form, "name", r.findingName(f), "state", r.stateWord(f.Direction)), detail

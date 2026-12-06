@@ -60,9 +60,9 @@ models:
               ru: "Сегодня ляг спать пораньше."
               sr: "Večeras idi na spavanje malo ranije."
             rest_day:
-              en: "Take it easy today: no hard workouts."
-              ru: "Сегодня полегче: без тяжёлых тренировок."
-              sr: "Danas lakše: bez teških treninga."
+              en: "A light day today: no hard workouts."
+              ru: "Сегодня — лёгкий день, без тяжёлых тренировок."
+              sr: "Danas je lak dan, bez teških treninga."
             easy_day:
               en: "Go easy today: light activity only."
               ru: "Сегодня не напрягайся: только лёгкая активность."
@@ -89,8 +89,8 @@ models:
             verdict.moderate.morning: {en: "A steady day today", ru: "Сегодня в обычном темпе", sr: "Danas u uobičajenom tempu"}
             verdict.moderate.day: {en: "Keep a steady pace", ru: "Держи обычный темп", sr: "Drži uobičajeni tempo"}
             verdict.moderate.evening: {en: "🌙 Keep the evening calm", ru: "🌙 Оставь вечер спокойным", sr: "🌙 Ostavi veče mirnim"}
-            verdict.active_recovery.morning: {en: "Better to go easy today", ru: "Сегодня лучше полегче", sr: "Danas je bolje lakše"}
-            verdict.active_recovery.day: {en: "Take the rest of the day easy", ru: "Остаток дня — полегче", sr: "Ostatak dana lakše"}
+            verdict.active_recovery.morning: {en: "A light day today", ru: "Сегодня — лёгкий день", sr: "Danas je lak dan"}
+            verdict.active_recovery.day: {en: "Keep the rest of the day light", ru: "Остаток дня — в лёгком режиме", sr: "Ostatak dana u laganom režimu"}
             verdict.active_recovery.evening: {en: "🌙 Keep the evening calm", ru: "🌙 Оставь вечер спокойным", sr: "🌙 Ostavi veče mirnim"}
             verdict.rest.morning: {en: "Today is a rest day", ru: "Сегодня день отдыха", sr: "Danas je dan za odmor"}
             verdict.rest.day: {en: "Better to rest today", ru: "Сегодня лучше отдыхать", sr: "Danas je bolje odmarati"}
@@ -116,7 +116,8 @@ models:
             insight.recovery_strain.short: {en: "Still: pulse above usual, HRV below.", ru: "Всё ещё: пульс выше, ВСР ниже.", sr: "I dalje: puls viši, HRV niži."}
             insight.signal.full: {en: "{name} {state} for a second day in a row.", ru: "{name} {state} второй день подряд.", sr: "{name} {state} drugi dan zaredom."}
             insight.signal.short: {en: "{name}: {state} again.", ru: "{name}: снова {state}.", sr: "{name}: opet {state}."}
-            insight.sleep_debt_3n.full: {en: "Over 3 nights you slept {total} less than usual.", ru: "За 3 ночи на {total} меньше обычного.", sr: "Za 3 noći ukupno je {total} manje sna nego obično."}
+            insight.sleep_debt_3n.full: {en: "Sleep debt over 3 nights: {total}", ru: "Недосып за 3 ночи — {total}", sr: "Manjak sna za 3 noći — {total}"}
+            insight.sleep_debt_3n.usual: {en: "You usually sleep {value}", ru: "Обычно спишь {value}", sr: "Obično spavaš {value}"}
             insight.sleep_debt_3n.short: {en: "Sleep is still shorter than usual.", ru: "Сон всё ещё короче обычного.", sr: "San je i dalje kraći nego obično."}
             insight.hrv_trend_up_good.full: {en: "Your HRV is higher than your earlier usual level: {now} recently, {before} before.", ru: "ВСР выше прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "HRV je viši od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
             insight.resting_hr_trend_up_good.full: {en: "Your resting heart rate is lower than your earlier usual level: {now} recently, {before} before.", ru: "Пульс покоя ниже прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "Puls u miru je niži od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
@@ -266,8 +267,8 @@ models:
                   sr: "Telo se dobro oporavlja. Slobodno se drži plana."
                 lower:
                   en: "Your body is still recovering. Keep today light."
-                  ru: "Организм ещё восстанавливается. Сегодня лучше полегче."
-                  sr: "Telo se još oporavlja. Danas bolje lakše."
+                  ru: "Организм ещё восстанавливается. Сегодня — лёгкий день."
+                  sr: "Telo se još oporavlja. Danas je lak dan."
                 usual:
                   en: "Nothing unusual here."
                   ru: "Ничего необычного."

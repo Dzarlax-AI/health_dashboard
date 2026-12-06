@@ -173,7 +173,7 @@ var sr = LangStrings{
 	"headline_dev_detail":                                "Danas %s, obično oko %s.",
 	"headline_dev_action_positive":                       "Ništa ne treba menjati.",
 	"headline_dev_action_info":                           "Ako si umoran ili umorna, uspori.",
-	"headline_dev_action_warning":                        "Danas uzmi lakše.",
+	"headline_dev_action_warning":                        "Danas je lak dan.",
 
 	// Energy Bank (action prescription)
 	"energy_label":          "Energija",
@@ -208,7 +208,7 @@ var sr = LangStrings{
 	"stress_flag_illness_signature_label":       "Znaci bolesti",
 	"stress_flag_illness_signature_desc":        "Temperatura, disanje i HRV su se promenili kao kad se razboliš. Odmori se i prati kako se osećaš.",
 	"stress_flag_recovery_debt_label":           "Umor od juče",
-	"stress_flag_recovery_debt_desc":            "Telo se tokom noći nije potpuno oporavilo: HRV je niži, a puls u mirovanju viši nego obično. Danas uzmi lakše.",
+	"stress_flag_recovery_debt_desc":            "Telo se tokom noći nije potpuno oporavilo: HRV je niži, a puls u mirovanju viši nego obično. Danas je lak dan.",
 	"stress_flag_parasympathetic_rebound_label": "Oporavak u toku",
 	"stress_flag_parasympathetic_rebound_desc":  "Puls je povišen, ali je HRV iznad uobičajenog — telo se oporavlja, to nije stres. Ništa ne treba da radiš.",
 	"stress_flag_acute_stress_label":            "Kratak skok pulsa",
