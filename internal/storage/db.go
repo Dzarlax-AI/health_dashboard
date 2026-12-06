@@ -22,6 +22,10 @@ type DB struct {
 	cacheAppliedGenerations map[string]uint64
 	sleepRolloutTenant      bool
 	servingTrace            *ServingTrace
+	// comparisonSleep is set on a rollout briefing unit whose readers own sleep
+	// dates. Comparisons that read sleep history (the readiness explanation)
+	// then read it through the same reader. Nil means ordinary Go inputs.
+	comparisonSleep         *SleepRolloutPublication
 	sleepReadinessHistoryMu sync.Mutex // caps concurrent active history reads per tenant pool
 	preserveNewerIngest     bool       // a mixed receipt may be processed after a newer ordinary upload
 	pool                    storagePool

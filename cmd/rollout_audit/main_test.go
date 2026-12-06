@@ -278,3 +278,76 @@ func TestWrongTenantLoginIsRefused(t *testing.T) {
 		t.Fatalf("%d %q", code, stderr)
 	}
 }
+
+func TestOrdinaryReadsUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"ordinary-reads", "-node", "sleep", "-schema", "s"},
+		{"ordinary-reads", "-node", "sleep", "-schema", "s", "-tenant", "t", "-from", "2026-01-01"},
+		{"ordinary-reads", "-node", "sleep", "-schema", "s", "-tenant", "t", "-evidence", "e", "-out", "x"},
+	} {
+		if code, _, stderr := runCLI(t, args...); code != exitUsage || stderr == "" {
+			t.Fatalf("%v: %d %q", args, code, stderr)
+		}
+	}
+}
+
+func TestOrdinaryReadsPlanThenApply(t *testing.T) {
+	ctx := context.Background()
+	f := newCLIFixture(t)
+	projection := fmt.Sprintf(`{"from":%q,"through":%q,"sources":["watch"]}`, f.from, f.through)
+	if _, err := f.root.Exec(ctx, `INSERT INTO `+f.schema+`.settings(key,value) VALUES ($1,$2)`, storage.SleepGoProjectionSetting, projection); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"ordinary-reads", "-node", "sleep", "-schema", f.schema, "-tenant", f.tenant.String()}
+
+	plan := filepath.Join(t.TempDir(), "plan.json")
+	if code, stdout, stderr := runCLI(t, append(common, "-out", plan)...); code != exitOK || stdout != "" {
+		t.Fatalf("plan: %d %q %q", code, stdout, stderr)
+	}
+	var planned storage.RolloutOrdinaryReads
+	raw, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &planned); err != nil || planned.Applied || planned.Evidence == "" ||
+		len(planned.Changes) != 1 || planned.Changes[0] != storage.OrdinaryReadsDeletePreparedProjection {
+		t.Fatalf("plan %s %v", raw, err)
+	}
+	if got := f.setting(t, storage.SleepGoProjectionSetting); got != projection {
+		t.Fatalf("planning wrote settings: %q", got)
+	}
+
+	code, stdout, stderr := runCLI(t, append(common, "-evidence", "@"+plan)...)
+	var applied storage.RolloutOrdinaryReads
+	if code != exitOK || json.Unmarshal([]byte(stdout), &applied) != nil || !applied.Applied {
+		t.Fatalf("apply: %d %q %q", code, stdout, stderr)
+	}
+	if got := f.setting(t, storage.SleepGoProjectionSetting); got != "<absent>" {
+		t.Fatalf("prepared projection kept: %q", got)
+	}
+	if got := f.setting(t, "rollout_transition_v1:sleep"); !strings.Contains(got, `"kind":"ordinary_reads"`) {
+		t.Fatalf("transition %q", got)
+	}
+	// The applied plan is spent: its evidence no longer matches.
+	if code, _, stderr := runCLI(t, append(common, "-evidence", "@"+plan)...); code != exitError ||
+		!strings.Contains(stderr, storage.ErrSleepRolloutEvidenceChanged.Error()) {
+		t.Fatalf("spent plan: %d %q", code, stderr)
+	}
+}
+
+func TestTraceWithoutPublicationIsOrdinary(t *testing.T) {
+	f := newCLIFixture(t)
+	code, stdout, stderr := runCLI(t, "trace", "-node", "sleep", "-schema", f.schema, "-tenant", f.tenant.String(), "-days", "3")
+	var report storage.SleepServingTraceReport
+	if code != exitOK || json.Unmarshal([]byte(stdout), &report) != nil || len(report.Reads) != 3 || report.Days != 3 {
+		t.Fatalf("%d %q %q", code, stdout, stderr)
+	}
+	for _, read := range report.Reads {
+		if read.Handled || read.Path != storage.ServingPathLegacy {
+			t.Fatalf("%+v", read)
+		}
+	}
+	if code, _, _ := runCLI(t, "trace", "-node", "sleep", "-schema", f.schema, "-tenant", f.tenant.String(), "-days", "0"); code != exitUsage {
+		t.Fatalf("days 0: %d", code)
+	}
+}

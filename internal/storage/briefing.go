@@ -978,6 +978,10 @@ func briefingReadinessProvenance(source string, projection health.ReadinessProje
 	return ProvenanceDBT
 }
 
+// servedSleepHistoryTimeout bounds one served readiness history snapshot; the
+// served history computes the live formula for every date.
+const servedSleepHistoryTimeout = 5 * time.Second
+
 const (
 	DefaultReadinessHistoryDays = 30
 	MaxReadinessHistoryDays     = 365
@@ -1009,7 +1013,7 @@ func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays i
 	outputDays = ReadinessHistoryDays(outputDays)
 	// Active histories use the live formula for each date. Bound the time
 	// spent on that snapshot and reserve the tenant pool for sync and reads.
-	activeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	activeCtx, cancel := context.WithTimeout(ctx, servedSleepHistoryTimeout)
 	defer cancel()
 	var out []health.ReadinessPoint
 	held := false

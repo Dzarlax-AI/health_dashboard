@@ -26,10 +26,52 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 			WakeDate: wakeDate, Status: health.SleepComparisonUnavailable, RuleVersion: health.SleepComparisonRuleVersion,
 		}
 	}
-	fact := health.NewSleepDurationComparison(date)
-
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
+	// The disabled pilot answers before any rollout state is decoded.
+	var enabled bool
+	if err := s.pool.QueryRow(readCtx, `select exists (
+		select 1 from settings where key=$1 and value='true'
+	)`, sleepComparisonSetting).Scan(&enabled); err != nil {
+		fact := health.NewSleepDurationComparison(date)
+		return &fact
+	}
+	if !enabled {
+		return nil
+	}
+	// Under an active sleep rollout the fact and the served nights are read in
+	// one snapshot. A comparison whose nights disagree with the served reader
+	// is unavailable rather than contradicting the sleep chart.
+	var served *health.SleepDurationComparison
+	handled, err := s.withActiveSleepRollout(readCtx, func(unit *DB, publication SleepRolloutPublication) error {
+		unit.profileGraphSchema = s.profileGraphSchema
+		served = unit.sleepDurationComparison(readCtx, date, wakeDate)
+		if served == nil || served.Status == health.SleepComparisonUnavailable {
+			return nil
+		}
+		agrees, err := unit.servedSleepComparisonAgrees(readCtx, publication, served)
+		if err != nil {
+			return err
+		}
+		if !agrees {
+			unavailable := health.NewSleepDurationComparison(date)
+			served = &unavailable
+		}
+		return nil
+	})
+	if err != nil {
+		unavailable := health.NewSleepDurationComparison(date)
+		return &unavailable
+	}
+	if handled {
+		return served
+	}
+	return s.sleepDurationComparison(readCtx, date, wakeDate)
+}
+
+// sleepDurationComparison reads the comparison fact on the caller's handle.
+func (s *DB) sleepDurationComparison(readCtx context.Context, date time.Time, wakeDate string) *health.SleepDurationComparison {
+	fact := health.NewSleepDurationComparison(date)
 	var enabled bool
 	if err := s.pool.QueryRow(readCtx, `select exists (
 		select 1 from settings where key=$1 and value='true'
@@ -53,7 +95,7 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 			join completed_night_sleep n using (wake_date,source,source_epoch,algorithm_version,input_hash)
 			where c.wake_date=$1`
 	}
-	err = s.pool.QueryRow(readCtx, query, wakeDate).Scan(
+	err := s.pool.QueryRow(readCtx, query, wakeDate).Scan(
 		&fact.Status, &fact.DurationMinutes, &fact.ReferenceMinutes, &fact.DeltaMinutes,
 		&fact.Source, &n.SourceEpoch, &n.AlgorithmVersion, &n.InputHash,
 		&fact.PreferredSleepSource, &fact.SourceSelectionReason,
