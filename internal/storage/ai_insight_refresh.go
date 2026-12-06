@@ -113,6 +113,13 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 			return sibling, nil
 		}
 	}
+	if s.AIInsightSlotFrozenForDay(snapshot.Date, lang, slot) {
+		// Today's accepted insight stays for the rest of the day; the
+		// display path serves it from the last-good store.
+		status.ReasonCode = "frozen_for_day"
+		s.observeAIGenerationStatus(ctx, status)
+		return sibling, nil
+	}
 	sibling.State = DailyInsightStateCold
 	status.State = DailyInsightStateCold
 	status.ReasonCode = "debounce"
