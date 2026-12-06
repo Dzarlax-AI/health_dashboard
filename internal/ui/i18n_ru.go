@@ -13,6 +13,6 @@ var translationsRu = map[string]string{
 	"sleep_section":              "Сон",
 	"cat_heart":                  "Сердце и показатели",
 	"cat_activity":               "Активность",
-	"trend_readiness":            "Готовность",
+	"trend_readiness":            "Восстановление",
 	"catalog_variant_identifier": "Идентификатор: %s",
 }

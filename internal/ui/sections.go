@@ -81,7 +81,7 @@ var sectionMeta = map[string]struct {
 		Charts: []SectionChart{
 			{ID: "sc-hrv", Metric: "heart_rate_variability", Agg: "AVG", Label: "HRV", Unit: "ms", Color: "#e11d48", ColorDark: "#fb7185", Type: "line"},
 			{ID: "sc-rhr", Metric: "resting_heart_rate", Agg: "AVG", Label: "Resting HR", Unit: "bpm", Color: "#f97316", ColorDark: "#fb923c", Type: "line"},
-			{ID: "sc-ready", Virtual: true, Label: "Readiness", Unit: "%", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
+			{ID: "sc-ready", Virtual: true, Label: "Recovery", Unit: "", Color: "#0ea5e9", ColorDark: "#38bdf8", Type: "line"},
 		},
 		ExplainKeys: []string{"explain_hrv", "explain_rhr", "explain_readiness_score"},
 	},
@@ -114,7 +114,7 @@ var sectionExplains = map[string]map[string]SectionExplain{
 	"en": {
 		"explain_hrv":             {Title: "Heart Rate Variability (HRV)", Body: "RMSSD — the variation between heartbeats — is the primary recovery biomarker. Higher HRV signals a well-recovered nervous system. Your score uses a dynamic ±1 SD threshold relative to your personal 30-day baseline."},
 		"explain_rhr":             {Title: "Resting Heart Rate", Body: "RHR reflects cardiovascular efficiency. A lower-than-usual RHR suggests solid recovery; an elevated RHR often signals stress, illness, or incomplete recovery. Five-day trends are more meaningful than a single reading."},
-		"explain_readiness_score": {Title: "Readiness Score", Body: "Computed as HRV × 40% + Resting HR × 30% + Sleep × 30%. Each component compares your 5-day recent average to your personal 30-day baseline. Score 70 = a normal day. Above 80 is genuinely good."},
+		"explain_readiness_score": {Title: "Recovery Score", Body: "Computed as HRV × 40% + Resting HR × 30% + Sleep × 30%. Each component compares your 5-day recent average to your personal 30-day baseline. Score 70 = a normal day. Above 80 is genuinely good."},
 		"explain_sleep_deep":      {Title: "Deep (Slow-Wave) Sleep", Body: "The most physically restorative phase — growth hormone is released, muscles repair, and immune function strengthens. Aim for ≥15% of total sleep. Deep sleep occurs mainly in the first half of the night."},
 		"explain_sleep_rem":       {Title: "REM Sleep", Body: "REM supports memory consolidation and emotional regulation. Healthy adults spend ~20–25% of sleep in REM. Alcohol and sleep deprivation suppress REM disproportionately."},
 		"explain_sleep_reg":       {Title: "Sleep Regularity", Body: "Consistent sleep and wake times predict health outcomes independently of duration. The ±Xh value shows your standard deviation in nightly sleep length."},
@@ -127,7 +127,7 @@ var sectionExplains = map[string]map[string]SectionExplain{
 	"ru": {
 		"explain_hrv":             {Title: "Вариабельность пульса (ВСР)", Body: "Вариабельность пульса (ВСР) показывает, насколько по-разному идут промежутки между ударами сердца. Обычно чем она выше твоего привычного уровня, тем лучше ты восстановился. Сравниваем с твоими значениями за последние 30 дней."},
 		"explain_rhr":             {Title: "Пульс в покое", Body: "Пульс в покое показывает, как легко работает сердце. Пульс ниже обычного говорит о хорошем восстановлении, а повышенный часто бывает при стрессе или начале болезни."},
-		"explain_readiness_score": {Title: "Оценка готовности", Body: "Складывается из ВСР (40%), пульса в покое (30%) и сна (30%). Каждая часть сравнивает последние 5 дней с твоим обычным уровнем за 30 дней. 70 — обычный день, выше 80 — действительно хорошо."},
+		"explain_readiness_score": {Title: "Оценка восстановления", Body: "Складывается из ВСР (40%), пульса в покое (30%) и сна (30%). Каждая часть сравнивает последние 5 дней с твоим обычным уровнем за 30 дней. 70 — обычный день, выше 80 — действительно хорошо."},
 		"explain_sleep_deep":      {Title: "Глубокий сон", Body: "Самая восстановительная фаза — выделяется гормон роста, мышцы восстанавливаются, укрепляется иммунитет. Цель: ≥15% общего сна. Глубокий сон преобладает в первой половине ночи."},
 		"explain_sleep_rem":       {Title: "Быстрый сон (REM)", Body: "Быстрый сон помогает закреплять память и справляться с эмоциями. Обычно это около 20–25% сна. Алкоголь и недосып сильно его сокращают."},
 		"explain_sleep_reg":       {Title: "Регулярность сна", Body: "Постоянное время отхода ко сну и пробуждения важно для здоровья не меньше, чем длительность сна. Значение ±X ч показывает, насколько сильно обычно меняется длина твоего сна."},
@@ -140,7 +140,7 @@ var sectionExplains = map[string]map[string]SectionExplain{
 	"sr": {
 		"explain_hrv":             {Title: "Varijabilnost pulsa (HRV)", Body: "Varijabilnost pulsa (HRV) pokazuje koliko se razlikuju razmaci između otkucaja srca. Kada je viša od tvog uobičajenog nivoa, obično si se dobro oporavio."},
 		"explain_rhr":             {Title: "Puls u miru", Body: "Puls u miru odražava efikasnost kardiovaskularnog sistema. Niži puls ukazuje na dobar oporavak; povišeni puls često signalizira stres ili bolest."},
-		"explain_readiness_score": {Title: "Ocena spremnosti", Body: "Sastoji se od HRV (40%), pulsa u miru (30%) i sna (30%). Svaki deo poredi poslednjih 5 dana sa tvojim uobičajenim nivoom za 30 dana."},
+		"explain_readiness_score": {Title: "Ocena oporavka", Body: "Sastoji se od HRV (40%), pulsa u miru (30%) i sna (30%). Svaki deo poredi poslednjih 5 dana sa tvojim uobičajenim nivoom za 30 dana."},
 		"explain_sleep_deep":      {Title: "Duboki san", Body: "Najrestorativnija faza — oslobađa se hormon rasta, mišići se oporavljaju. Cilj: ≥15% ukupnog sna."},
 		"explain_sleep_rem":       {Title: "REM san", Body: "REM podržava konsolidaciju memorije i emocionalnu regulaciju. Zdravi odrasli provode ~20–25% sna u REM fazi."},
 		"explain_sleep_reg":       {Title: "Regularnost sna", Body: "Konzistentno vreme spavanja i buđenja predviđa zdravstvene ishode nezavisno od trajanja."},

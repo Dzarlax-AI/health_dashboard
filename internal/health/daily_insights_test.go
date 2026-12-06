@@ -19,7 +19,7 @@ func TestBuildDailyInsightSnapshotSeparatesFactsFromInterpretations(t *testing.T
 		ReadinessTip:        "Небольшое отклонение от нормы. Умеренная активность — хороший выбор.",
 		Sleep:               &SleepAnalysis{LatestDate: "2026-09-10", LatestTotal: &latestSleep, TotalAvg: 6.7},
 		SleepQuality:        &SleepQualityBreakdown{ScorePct: &sleepScore, Confidence: SleepQualityConfidenceFinal},
-		EnergyBank:          &EnergyBank{Current: 51, Capacity: 84, ActionVerdict: "moderate", VerdictReason: "Резерв приличный, маркеры стресса чистые — нормальный тренировочный день ок."},
+		EnergyBank:          &EnergyBank{Current: 51, Capacity: 84, MorningLevel: intPtr(84), ActionVerdict: "moderate", VerdictReason: "Резерв приличный, маркеры стресса чистые — нормальный тренировочный день ок."},
 	}, "ru")
 	if got == nil || len(got.Domains) != 3 {
 		t.Fatalf("snapshot = %#v, want three domains", got)
@@ -29,8 +29,8 @@ func TestBuildDailyInsightSnapshotSeparatesFactsFromInterpretations(t *testing.T
 		key, wantFact, wantMeaning string
 	}{
 		{"sleep", "Сон за ночь — 7 ч 6 мин.", "На 24 мин дольше среднего."},
-		{"recovery", "Готовность — 75%: Умеренно.", "Небольшое отклонение от нормы."},
-		{"energy", "Запас энергии — 51 из 84.", "Резерв приличный, маркеры стресса чистые"},
+		{"recovery", "Восстановление — 75 из 100: Умеренно.", "Небольшое отклонение от нормы."},
+		{"energy", "Энергия — 51 из 100. Утром было 84.", "Резерв приличный, маркеры стресса чистые"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.key, func(t *testing.T) {
@@ -113,10 +113,10 @@ func TestBuildDailyInsightSnapshotPreservesZeroValuedFacts(t *testing.T) {
 		EnergyBank:          &EnergyBank{Current: 0, Capacity: 0, ActionVerdict: "rest", VerdictReason: "The reserve is depleted."},
 	}, "en")
 
-	if summary := dailyInsightDomain(t, got, "recovery").Summary; summary != "Readiness is 0%: Low." {
+	if summary := dailyInsightDomain(t, got, "recovery").Summary; summary != "Recovery is 0 of 100: Low." {
 		t.Fatalf("recovery summary = %q", summary)
 	}
-	if summary := dailyInsightDomain(t, got, "energy").Summary; summary != "Energy reserve is 0 of 0." {
+	if summary := dailyInsightDomain(t, got, "energy").Summary; summary != "Energy is 0 of 100." {
 		t.Fatalf("energy summary = %q", summary)
 	}
 }
@@ -951,14 +951,14 @@ func TestNarrativeFactsMakePartialSleepSemanticsExplicit(t *testing.T) {
 
 func TestNarrativeEnergyFactDisplayValuesExcludeServerVerdictNumbers(t *testing.T) {
 	facts := buildDailyInsightNarrativeFacts(&BriefingResponse{EnergyBank: &EnergyBank{
-		Current: 51, Capacity: 84, DrainSoFar: 16, Strain: 11, Stress: 9,
+		Current: 51, Capacity: 84, MorningLevel: intPtr(84), DrainSoFar: 16, Strain: 11, Stress: 9,
 		ActionVerdict: "moderate", VerdictReason: "HRV is 28 today.",
 	}}, nil, "en")
 	for _, fact := range facts {
 		if fact.ID != "energy_authoritative_state" {
 			continue
 		}
-		if got, want := strings.Join(fact.DisplayValues, ","), "51,84,16,11,9"; got != want || strings.Contains(fact.Statement, "28") {
+		if got, want := strings.Join(fact.DisplayValues, ","), "51,100,84,16,11,9"; got != want || strings.Contains(fact.Statement, "28") {
 			t.Fatalf("energy display values = %q, want %q for statement %q", got, want, fact.Statement)
 		}
 		return

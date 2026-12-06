@@ -4,7 +4,7 @@
     "date": "2026-12-05",
     "rule_version": "sleep_score_explanation_v1",
     "lang": "en",
-    "title": "Why your sleep score is 66",
+    "title": "Why your sleep score is 66 of 100",
     "value": {
       "text": "66",
       "band": "good"
@@ -24,22 +24,22 @@
         "terms": [
           {
             "label": "Enough sleep",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "Unbroken sleep",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Deep and REM sleep",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           },
           {
             "label": "Sleep score",
-            "text": "66%",
+            "text": "66",
             "result": true
           }
         ]
@@ -52,17 +52,17 @@
         "items": [
           {
             "label": "Enough sleep",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "Unbroken sleep",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Deep and REM sleep",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           }
         ]
@@ -83,6 +83,17 @@
             "text": "Each part is rounded, so they can differ from the score by a point."
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Scale from 0 to 100: length, continuity and structure of sleep together.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -91,7 +102,7 @@
     "date": "2026-12-05",
     "rule_version": "sleep_score_explanation_v1",
     "lang": "ru",
-    "title": "Почему оценка сна 66",
+    "title": "Почему оценка сна 66 из 100",
     "value": {
       "text": "66",
       "band": "good"
@@ -111,22 +122,22 @@
         "terms": [
           {
             "label": "Достаточно сна",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "Сон без пробуждений",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Глубокий и REM-сон",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           },
           {
             "label": "Оценка сна",
-            "text": "66%",
+            "text": "66",
             "result": true
           }
         ]
@@ -139,17 +150,17 @@
         "items": [
           {
             "label": "Достаточно сна",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "Сон без пробуждений",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Глубокий и REM-сон",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           }
         ]
@@ -170,6 +181,17 @@
             "text": "Каждая часть округлена, поэтому вместе они могут отличаться от оценки на единицу."
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Шкала от 0 до 100: длительность, непрерывность и структура сна вместе.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -178,7 +200,7 @@
     "date": "2026-12-05",
     "rule_version": "sleep_score_explanation_v1",
     "lang": "sr",
-    "title": "Zašto je ocena sna 66",
+    "title": "Zašto je ocena sna 66 od 100",
     "value": {
       "text": "66",
       "band": "good"
@@ -198,22 +220,22 @@
         "terms": [
           {
             "label": "Dovoljno sna",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "San bez buđenja",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Duboki i REM san",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           },
           {
             "label": "Ocena sna",
-            "text": "66%",
+            "text": "66",
             "result": true
           }
         ]
@@ -226,17 +248,17 @@
         "items": [
           {
             "label": "Dovoljno sna",
-            "text": "88%",
+            "text": "88",
             "tone": "positive"
           },
           {
             "label": "San bez buđenja",
-            "text": "81%",
+            "text": "81",
             "tone": "positive"
           },
           {
             "label": "Duboki i REM san",
-            "text": "93%",
+            "text": "93",
             "tone": "positive"
           }
         ]
@@ -255,6 +277,17 @@
           },
           {
             "text": "Svaki deo je zaokružen, pa se zbir može razlikovati od ocene za jedan poen."
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Skala od 0 do 100: trajanje, neprekidnost i struktura sna zajedno.",
+            "tone": "info"
           }
         ]
       }

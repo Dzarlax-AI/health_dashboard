@@ -172,7 +172,16 @@ func TestExplanationV2Structure(t *testing.T) {
 func TestExplanationV2KeepsNumbersFromSource(t *testing.T) {
 	for _, c := range v2Cases() {
 		for _, lang := range langs {
-			assertNoInventedNumbers(t, c.present(t, lang), allowedNumbers(t, c.source(t), append(c.extra, "7", "0", "00", "60")...))
+			src := c.source(t)
+			// "100" is the fixed scale of every score; the energy note also
+			// derives what was left from yesterday and what was used since morning.
+			extra := append(append([]string{}, c.extra...), "7", "0", "00", "60", "100")
+			if e, ok := src.(health.EnergyExplanation); ok && e.Capacity != nil {
+				if e.RestoreDelta != nil {
+					extra = append(extra, strconv.Itoa(*e.Capacity-*e.RestoreDelta))
+				}
+			}
+			assertNoInventedNumbers(t, c.present(t, lang), allowedNumbers(t, src, extra...))
 		}
 	}
 	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
@@ -324,7 +333,12 @@ func TestExplanationV2StillShowsContentToV1Clients(t *testing.T) {
 func TestReadinessV1BlockOrderIsUnchanged(t *testing.T) {
 	order := func(e health.ReadinessExplanation) string {
 		var types []string
-		for _, b := range PresentReadiness(e, nil, "en").Blocks[1:] {
+		blocks := PresentReadiness(e, nil, "en").Blocks
+		// The last block is the scale note appended after the v1 blocks.
+		if last := blocks[len(blocks)-1]; last.Type != BlockNotes || len(last.Items) != 1 {
+			t.Fatalf("last block %+v is not the scale note", last)
+		}
+		for _, b := range blocks[1 : len(blocks)-1] {
 			types = append(types, b.Type)
 		}
 		return strings.Join(types, ",")

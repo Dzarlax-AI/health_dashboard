@@ -132,7 +132,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
     : catalogLoaded
       ? catalogMatch?.display_name || metricName
       : "";
-  const unit = catalogMatch?.units || "";
+  const unit = isReadiness ? translate(locale, "scoreOutOf") : catalogMatch?.units || "";
   const plainText = catalogIndex.get(metricName)?.plain;
   const chartLabel =
     metricName === "readiness" || !catalogLoaded ? displayName : metricShortName(catalogIndex, metricName);

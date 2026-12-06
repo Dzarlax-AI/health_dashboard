@@ -43,7 +43,7 @@ it("shows reserve while history and insights are still loading", async () => {
   vi.mocked(getEnergyHistory).mockReturnValue(new Promise(() => {}));
   render(<EnergyPage />);
   expect(await screen.findByText("81")).toBeVisible();
-  expect(screen.getByText("Capacity")).toBeVisible();
+  expect(screen.getByText("Morning level")).toBeVisible();
 });
 
 it("keeps history and server insight when current reserve fails", async () => {

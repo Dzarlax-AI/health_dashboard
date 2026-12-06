@@ -102,16 +102,16 @@ function section(config: HealthSectionConfig, locale: Locale): SectionResponse {
     details: [
       { label: "HRV", value: "62,9 ms", trend: "positive", note: "" },
       { label: localized(locale, { en: "Resting heart rate", ru: "Пульс в покое", sr: "Puls u miru" }), value: "58 bpm", trend: "stable", note: "" },
-      { label: localized(locale, { en: "Readiness", ru: "Готовность", sr: "Spremnost" }), value: "74/100", trend: "positive", note: "" },
+      { label: localized(locale, { en: "Recovery", ru: "Восстановление", sr: "Oporavak" }), value: localized(locale, { en: "74 of 100", ru: "74 из 100", sr: "74 od 100" }), trend: "positive", note: "" },
     ],
     charts: [
       { metric: "heart_rate_variability", agg: "AVG", label: "HRV", unit: "ms", type: "line", color: "#e11d48", color_dark: "#fb7185" },
       { metric: "resting_heart_rate", agg: "AVG", label: localized(locale, { en: "Resting heart rate", ru: "Пульс в покое", sr: "Puls u miru" }), unit: "bpm", type: "line", color: "#f97316", color_dark: "#fb923c" },
-      { virtual: true, label: localized(locale, { en: "Readiness", ru: "Готовность", sr: "Spremnost" }), unit: "%", type: "line", color: "#0ea5e9", color_dark: "#38bdf8" },
+      { virtual: true, label: localized(locale, { en: "Recovery", ru: "Восстановление", sr: "Oporavak" }), unit: "", type: "line", color: "#0ea5e9", color_dark: "#38bdf8" },
     ],
     explains: [
       { title: "HRV", body: localized(locale, { en: "Compare HRV to your own baseline and multi-day direction.", ru: "Сравнивай ВСР со своей базой и направлением за несколько дней.", sr: "Poredi HRV sa sopstvenom osnovom i višednevnim smerom." }) },
-      { title: localized(locale, { en: "Readiness", ru: "Готовность", sr: "Spremnost" }), body: localized(locale, { en: "Readiness combines recovery signals and sleep; it is context, not a command.", ru: "Готовность объединяет восстановление и сон; это контекст, а не команда.", sr: "Spremnost spaja oporavak i san; ona je kontekst, ne naredba." }) },
+      { title: localized(locale, { en: "Recovery", ru: "Восстановление", sr: "Oporavak" }), body: localized(locale, { en: "Recovery combines HRV, resting heart rate and sleep; it is context, not a command.", ru: "Восстановление объединяет ВСР, пульс покоя и сон; это контекст, а не команда.", sr: "Oporavak spaja HRV, puls u miru i san; on je kontekst, a ne naredba." }) },
     ],
   };
 }

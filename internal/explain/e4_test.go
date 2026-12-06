@@ -80,15 +80,15 @@ func e4Cases() []v2Case {
 	three, twenty := 3, 20
 	return []v2Case{
 		energyCase("scored", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 61, Current: 41, DrainSoFar: 20, ActionVerdict: "active_recovery",
+			Capacity: 61, Current: 41, DrainSoFar: 20, MorningLevel: intp(0), ActionVerdict: "active_recovery",
 			VerdictReason: "Your body is still recovering, so keep the effort low.",
 			Flags:         []string{"calibration_warmup", "sustained_load", "backfilled"}, HRVZRaw: -0.8,
 		}, &twenty, map[string]float64{"sleep_total_h": 6.4, "sleep_quality": 0.72, "active_kcal": 540, "sustained_hr_load_z": 3.5})),
 		energyCase("neutral", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 70, Current: 55, DrainSoFar: 15, ActionVerdict: "moderate", Flags: []string{"imputed_sleep", "data_accruing"},
+			Capacity: 70, Current: 55, DrainSoFar: 15, MorningLevel: intp(0), ActionVerdict: "moderate", Flags: []string{"imputed_sleep", "data_accruing"},
 		}, &three, nil)),
 		energyCase("high_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 90, Current: 80, DrainSoFar: 10, ActionVerdict: "active_recovery",
+			Capacity: 90, Current: 80, DrainSoFar: 10, MorningLevel: intp(0), ActionVerdict: "active_recovery",
 			VerdictReason: "Your body is still recovering, so keep the effort low.", HRVZRaw: -0.6,
 		}, nil, nil)),
 		energyCase("low_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{

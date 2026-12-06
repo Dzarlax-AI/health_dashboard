@@ -75,7 +75,7 @@ describe("foundation fixtures", () => {
   it("applies Serbian content and document language", () => {
     renderFixture("normal", "sr");
 
-    expect(screen.getByText("Spremnost")).toBeInTheDocument();
+    expect(screen.getByText("Oporavak", { selector: ".score-gauge__label" })).toBeInTheDocument();
     expect(document.querySelector("[data-locale]")).toHaveAttribute("data-locale", "sr");
     expect(document.documentElement).toHaveAttribute("lang", "sr");
     expect(screen.getByRole("navigation", { name: "Jezik" })).toBeInTheDocument();
@@ -129,7 +129,7 @@ describe("foundation fixtures", () => {
 
   it("falls back to the English locale for unsupported input", () => {
     renderFixture("normal", "schema=tenant_b");
-    expect(screen.getByText("Readiness")).toBeInTheDocument();
+    expect(screen.getByText("Recovery", { selector: ".score-gauge__label" })).toBeInTheDocument();
     expect(document.querySelector("[data-locale]")).toHaveAttribute("data-locale", "en");
     expect(document.documentElement).toHaveAttribute("lang", "en");
   });

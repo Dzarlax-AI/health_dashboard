@@ -1325,19 +1325,19 @@ models:
               kind: concept
               audience: user
               good_direction: higher_better
-              name: {en: "Readiness", ru: "Готовность", sr: "Spremnost"}
-              short_name: {en: "Readiness", ru: "Готовность", sr: "Spremnost"}
+              name: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
+              short_name: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
               plain:
-                en: "How ready your body is for effort today, from 0 to 100."
-                ru: "Насколько организм готов к нагрузке сегодня, от 0 до 100."
-                sr: "Koliko je telo spremno za napor danas, od 0 do 100."
+                en: "How well your body has recovered and is ready for effort today, from 0 to 100."
+                ru: "Насколько организм восстановился и готов к нагрузке сегодня, от 0 до 100."
+                sr: "Koliko se telo oporavilo i spremno je za napor danas, od 0 do 100."
               good_when:
-                en: "Higher means more ready for effort."
-                ru: "Чем выше, тем лучше организм готов к нагрузке."
-                sr: "Što je veća, telo je spremnije za napor."
+                en: "Higher means you have recovered better and can take more effort."
+                ru: "Чем выше, тем лучше организм восстановился и готов к нагрузке."
+                sr: "Što je veći, telo se bolje oporavilo i spremnije je za napor."
               state_words:
-                higher: {en: "higher than usual", ru: "выше обычной", sr: "viša nego obično"}
-                lower: {en: "lower than usual", ru: "ниже обычной", sr: "niža nego obično"}
+                higher: {en: "higher than usual", ru: "выше обычного", sr: "viši nego obično"}
+                lower: {en: "lower than usual", ru: "ниже обычного", sr: "niži nego obično"}
                 usual: {en: "about the same as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
               so_what:
                 higher:
@@ -1369,7 +1369,7 @@ models:
               short_name: {en: "Energy", ru: "Энергия", sr: "Energija"}
               plain:
                 en: "Your energy for the day, like a battery. Activity and stress use it up; sleep and rest refill it."
-                ru: "Запас энергии на день, как заряд батареи. Активность и стресс его расходуют, сон и отдых восстанавливают."
+                ru: "Запас энергии на день, как заряд батареи. Активность и стресс его расходуют, сон и отдых пополняют."
                 sr: "Zaliha energije za dan, kao baterija. Aktivnost i stres je troše, a san i odmor je obnavljaju."
               good_when:
                 en: "More left means more room for effort."
@@ -1426,9 +1426,9 @@ models:
                 ru: "Сколько работы выполнил организм сегодня. Чем активнее день, тем она выше."
                 sr: "Koliko je telo radilo danas. Što je dan aktivniji, to je veće."
               good_when:
-                en: "Match it to how ready you are: more effort on high-readiness days."
-                ru: "Подбирай её под готовность: больше нагрузки в дни высокой готовности."
-                sr: "Uskladi je sa spremnošću: više napora u dane visoke spremnosti."
+                en: "Match it to your recovery: more effort on high-recovery days."
+                ru: "Подбирай её под восстановление: больше нагрузки в дни высокого восстановления."
+                sr: "Uskladi je sa oporavkom: više napora u dane visokog oporavka."
 
             stress:
               kind: concept

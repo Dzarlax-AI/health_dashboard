@@ -49,6 +49,8 @@ func PresentSleepScore(date string, q *health.SleepQualityBreakdown, cat Catalog
 		Title: t.Get("sleepscore.title_none"), Value: ExplanationValue{Text: "—"}, Status: status, Blocks: []ExplanationBlock{},
 	}
 	pct := func(v int) string { return t.Int(v) + "%" }
+	// Scores and their parts are points on a 0-100 scale, never percent.
+	pts := func(v int) string { return t.Int(v) }
 
 	if status == SleepScoreNoData {
 		view.Blocks = append(view.Blocks, summaryBlock(t.Get("presentation.phrase.no_data"), "", ToneInfo))
@@ -105,15 +107,15 @@ func PresentSleepScore(date string, q *health.SleepQualityBreakdown, cat Catalog
 	// level 3: the parts multiply into the score.
 	var terms []ExplanationTerm
 	for _, p := range parts {
-		terms = append(terms, ExplanationTerm{Label: t.Get("sleepscore.part_" + p.key), Text: pct(p.pct), Tone: sleepPartTone(p.pct)})
+		terms = append(terms, ExplanationTerm{Label: t.Get("sleepscore.part_" + p.key), Text: pts(p.pct), Tone: sleepPartTone(p.pct)})
 	}
-	terms = append(terms, ExplanationTerm{Label: t.Get("sleepscore.result"), Text: pct(score), Result: true})
+	terms = append(terms, ExplanationTerm{Label: t.Get("sleepscore.result"), Text: pts(score), Result: true})
 	view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockEquation, Level: LevelDetails, Terms: terms})
 
 	// level 2: each part on its own.
 	items := make([]ExplanationItem, 0, len(parts))
 	for _, p := range parts {
-		items = append(items, ExplanationItem{Label: t.Get("sleepscore.part_" + p.key), Text: pct(p.pct), Tone: sleepPartTone(p.pct)})
+		items = append(items, ExplanationItem{Label: t.Get("sleepscore.part_" + p.key), Text: pts(p.pct), Tone: sleepPartTone(p.pct)})
 	}
 	view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockContributions, Level: LevelFactors, Title: t.Get("sleepscore.parts"), Scale: 100, Items: items})
 
@@ -124,6 +126,7 @@ func PresentSleepScore(date string, q *health.SleepQualityBreakdown, cat Catalog
 	}
 	view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: append(sleepScoreFacts(t, q, pct),
 		ExplanationItem{Text: t.Get("sleepscore.note_rounding")})})
+	view.Blocks = append(view.Blocks, scaleNote(t.Get("sleepscore.scale_note")))
 	return view
 }
 

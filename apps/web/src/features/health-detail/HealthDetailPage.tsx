@@ -82,6 +82,7 @@ function HeroGauge({
     >
       <div className="health-detail-gauge__inner">
         <strong>{model.heroValue}</strong>
+        {config.key === "recovery" && model.heroProgress !== undefined ? <small>{translate(locale, "scoreOutOf")}</small> : null}
         <span>{heroLabel(config, locale)}</span>
       </div>
     </div>

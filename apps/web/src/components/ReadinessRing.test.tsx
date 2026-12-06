@@ -8,7 +8,7 @@ describe("ReadinessRing", () => {
       <ReadinessRing value={65} label="Readiness" status="Fair" />,
     );
 
-    const figure = screen.getByLabelText("Readiness, 65%, Fair");
+    const figure = screen.getByLabelText("Readiness, 65/100, Fair");
     const svg = container.querySelector("[data-gauge-svg]");
     const progress = container.querySelector(".score-gauge__progress");
 
@@ -30,7 +30,7 @@ describe("ReadinessRing", () => {
     [Number.NEGATIVE_INFINITY, "0"],
   ])("clamps score %s to %s", (value, expected) => {
     render(<ReadinessRing value={value} label="Readiness" />);
-    expect(screen.getByLabelText(new RegExp(`Readiness, ${expected}%`))).toHaveAttribute(
+    expect(screen.getByLabelText(new RegExp(`Readiness, ${expected}/100`))).toHaveAttribute(
       "data-score",
       expected,
     );
@@ -42,5 +42,11 @@ describe("ReadinessRing", () => {
     expect(progress).toHaveAttribute("stroke-dasharray", "0 100");
     expect(progress).toHaveAttribute("stroke-opacity", "0");
     expect(progress).toHaveAttribute("stroke-linecap", "butt");
+  });
+
+  it("shows the localised out-of label when supplied", () => {
+    const { container } = render(<ReadinessRing value={74} label="Восстановление" outOfLabel="из 100" />);
+    expect(container.querySelector(".score-gauge__value small")).toHaveTextContent("из 100");
+    expect(screen.getByLabelText("Восстановление, 74 из 100")).toBeInTheDocument();
   });
 });

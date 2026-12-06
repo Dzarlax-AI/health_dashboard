@@ -60,6 +60,7 @@ describe("dashboard model", () => {
         energy_bank: {
           action_verdict: "moderate",
           capacity: 96,
+          morning_level: 96,
           current: -18,
           drain_so_far: 49,
           hrv_z_raw: -0.4,
@@ -74,7 +75,7 @@ describe("dashboard model", () => {
     expect(model.readiness?.value).toBe(65);
     expect(model.energy).toMatchObject({
       value: 0,
-      detail: "-18 / 96",
+      capacity: 96,
       status: "The bank is below reserve.",
     });
   });

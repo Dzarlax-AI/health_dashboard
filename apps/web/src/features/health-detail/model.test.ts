@@ -98,7 +98,7 @@ describe("health detail model", () => {
       "en",
     );
 
-    expect(model.heroValue).toBe("0%");
+    expect(model.heroValue).toBe("0");
     expect(model.heroProgress).toBe(0);
   });
 

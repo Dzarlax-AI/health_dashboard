@@ -4,7 +4,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "en",
-    "title": "Why this score: 80",
+    "title": "Why recovery is 80 of 100",
     "value": {
       "text": "80",
       "band": "fair"
@@ -115,6 +115,17 @@
             "text": "provisional"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Scale from 0 to 100. 70 is your usual level: HRV, resting heart rate and sleep as usual. Above 70 means you have recovered better than usual, below 70 worse. It is an overall score: a strong signal can offset a weak one.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -123,7 +134,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "ru",
-    "title": "Почему такая оценка: 80",
+    "title": "Почему восстановление 80 из 100",
     "value": {
       "text": "80",
       "band": "fair"
@@ -234,6 +245,17 @@
             "text": "предварительная"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Шкала от 0 до 100. 70 — твой обычный уровень: ВСР, пульс покоя и сон как обычно. Выше 70 — восстановился лучше обычного, ниже — хуже. Это общая оценка: сильный показатель может перекрыть слабый.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -242,7 +264,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "sr",
-    "title": "Zašto ovakva ocena: 80",
+    "title": "Zašto je oporavak 80 od 100",
     "value": {
       "text": "80",
       "band": "fair"
@@ -351,6 +373,17 @@
           {
             "label": "Pouzdanost",
             "text": "preliminarna"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Skala od 0 do 100. 70 je tvoj uobičajeni nivo: HRV, puls u mirovanju i san kao i obično. Iznad 70 znači da si se oporavio bolje nego obično, ispod 70 lošije. To je zbirna ocena: jak pokazatelj može da nadoknadi slab.",
+            "tone": "info"
           }
         ]
       }

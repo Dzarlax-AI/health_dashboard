@@ -543,8 +543,11 @@ func renderEnergyBank(sb *strings.Builder, eb *health.EnergyBank, lang string) {
 	if verdict == "energy_verdict_"+eb.ActionVerdict {
 		verdict = eb.ActionVerdict // fallback to enum if key missing
 	}
-	fmt.Fprintf(sb, "⚡ <b>%s: %d/%d</b> — %s\n",
-		tr(lang, "tg_energy"), eb.Current, eb.Capacity, verdict)
+	fmt.Fprintf(sb, "⚡ <b>%s: %s</b> — %s\n",
+		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current), verdict)
+	if eb.MorningLevel != nil {
+		fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), *eb.MorningLevel))
+	}
 	if eb.VerdictReason != "" {
 		fmt.Fprintf(sb, "<i>%s</i>\n", eb.VerdictReason)
 	}
@@ -557,14 +560,14 @@ func renderReadiness(sb *strings.Builder, b *health.BriefingResponse, lang strin
 	collapsed := abs(today-trend) <= 2
 
 	if collapsed {
-		fmt.Fprintf(sb, "%s <b>%s: %d/100</b> — %s\n",
-			readinessEmoji(today), tr(lang, "tg_readiness"), today, b.ReadinessTodayLabel)
+		fmt.Fprintf(sb, "%s <b>%s: %s</b> — %s\n",
+			readinessEmoji(today), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), today), b.ReadinessTodayLabel)
 	} else {
-		fmt.Fprintf(sb, "%s <b>%s %s: %d/100</b> — %s\n",
+		fmt.Fprintf(sb, "%s <b>%s %s: %s</b> — %s\n",
 			readinessEmoji(today), tr(lang, "tg_readiness"), tr(lang, "tg_readiness_today"),
-			today, b.ReadinessTodayLabel)
-		fmt.Fprintf(sb, "📈 %s: %d/100 — %s\n",
-			tr(lang, "tg_readiness_trend"), trend, b.ReadinessLabel)
+			fmt.Sprintf(tr(lang, "score_of_100"), today), b.ReadinessTodayLabel)
+		fmt.Fprintf(sb, "📈 %s: %s — %s\n",
+			tr(lang, "tg_readiness_trend"), fmt.Sprintf(tr(lang, "score_of_100"), trend), b.ReadinessLabel)
 	}
 	if b.ReadinessTip != "" {
 		fmt.Fprintf(sb, "<i>%s</i>\n", b.ReadinessTip)
@@ -987,7 +990,14 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	}
 	energy := morningDomainView{title: title[1]}
 	if b.EnergyBank != nil && b.EnergyBank.Capacity > 0 {
-		energy.facts = append(energy.facts, fmt.Sprintf("%d/%d", b.EnergyBank.Current, b.EnergyBank.Capacity))
+		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current))
+		if morning := b.EnergyBank.MorningLevel; morning != nil {
+			if mismatch {
+				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning_dated"), evidence.Date, *morning))
+			} else {
+				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning"), *morning))
+			}
+		}
 		energy.explanation = b.EnergyBank.VerdictReason
 		if b.TodayGuidance != nil && b.TodayGuidance.Action != b.EnergyBank.ActionVerdict {
 			energy.explanation = b.TodayGuidance.Reason
@@ -1141,8 +1151,8 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 
 	// Readiness — current 7-day trend (today's score is morning-based and stale by evening).
 	emoji := readinessEmoji(b.ReadinessScore)
-	fmt.Fprintf(&sb, "%s <b>%s: %d/100</b> — %s\n\n",
-		emoji, tr(lang, "tg_readiness"), b.ReadinessScore, b.ReadinessLabel)
+	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
+		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), b.ReadinessScore), b.ReadinessLabel)
 
 	// Alerts that surfaced during the day still matter at evening.
 	renderAlerts(&sb, b.Alerts, lang)

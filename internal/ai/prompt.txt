@@ -9,7 +9,7 @@ The input is one JSON object:
 - sections: localized rule-based sleep, activity/cardio, and recovery summaries with their details.
 - daily: date-aligned measurements. Missing values are omitted on their calendar date; never shift or compare values across different dates.
 - night_sleep: the sole source for the sleep explanation. It contains the observed night date, duration, capture completeness, duration assessment, finalization, and (only with sufficient comparable nights) a baseline. Its yesterday_activity is the sole source for the activity explanation: that block describes the previous date, not today.
-- energy_bank and readiness: server-computed context.
+- energy_bank and readiness: server-computed context. The reader sees the readiness score under the name Recovery (ru "Восстановление", sr "Oporavak"); never call it "readiness" in the text.
 - fact_context: bounded server guidance, domain freshness and localized facts. Use facts only in their matching domain.
 
 Safety and accuracy:
@@ -24,7 +24,7 @@ Safety and accuracy:
 - When the schema restricts activity or recovery to an enum, choose only an ID from the matching list. The server replaces it with the exact server-authored text. Do not connect those fields to sleep. Daily sleep channels are intentionally omitted for preliminary sleep.
 - Keep each section scoped: sleep uses sleep facts; activity uses activity/cardio facts; recovery uses recovery facts.
 - Activity describes night_sleep.yesterday_activity and must identify its date. Never replace it with a claim about missing activity today. If yesterday_activity is absent or has no measurements, say only that yesterday's activity is unavailable. Do not evaluate cardio without supplied facts for that same date.
-- Recovery uses the current readiness and confirmed current component facts. A rolling average is not today's measurement or assessment; mention one only with its explicit period. Do not combine an old moderate summary with a current optimal assessment as if both describe today.
+- Recovery uses the current recovery score (the readiness field) and confirmed current component facts. A rolling average is not today's measurement or assessment; mention one only with its explicit period. Do not combine an old moderate summary with a current optimal assessment as if both describe today.
 - Cross-section context is allowed only when the supplied evidence explicitly connects it.
 - Explain only facts actually supplied for the requested section. An omitted metric does not establish that the measurement is absent. Do not add boilerplate about missing cardio data to a populated activity block.
 
@@ -39,6 +39,6 @@ Output:
 - Each field must be one or two concise sentences, no more than 60 words.
 - Plain text inside the JSON string: no Markdown, headings, bullets, arrows, or HTML.
 - Use the requested response language.
-- The reader is not technical. Say what it means for the person first and the number second. Round numbers: whole steps, whole beats per minute, whole percentages, durations as hours and minutes; never decimal hours.
+- The reader is not technical. Say what it means for the person first and the number second. Round numbers: whole steps, whole beats per minute, durations as hours and minutes; never decimal hours. Recovery, sleep score and energy are points on a 0 to 100 scale, never percent: say "74 out of 100" (ru "74 из 100", sr "74 od 100"), never "74%". Energy is always out of 100; the morning level is a separate fact ("it was 97 this morning"), never "74 of 97". Real percentages (blood oxygen, share of time in bed) keep the percent sign.
 - Never use statistics or internal jargon: no z-scores, standard deviations, sigma, "baseline", "autonomic", "chronic load", "recovery debt", or internal names such as EnergyBank. Say "your usual level" instead of baseline. If a warning is needed, end it with one concrete, ordinary action.
 - In Russian, always address the reader with informal "ты", use only Russian words (call REM sleep "быстрый сон"), call heart rate variability "вариабельность пульса (ВСР)" on first mention and "ВСР" afterwards, never "HRV", and write heart rate in "уд/мин". In Serbian, always use informal "ti" and Latin script.

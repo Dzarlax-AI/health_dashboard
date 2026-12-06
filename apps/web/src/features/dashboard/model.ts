@@ -8,6 +8,8 @@ export interface DashboardScore {
   value?: number;
   status: string;
   detail?: string;
+  /** Morning energy level, shown on its own line; the score itself is always out of 100. */
+  capacity?: number;
   tone: ScoreTone;
   explanationKey?: string;
 }
@@ -83,7 +85,10 @@ export function buildDashboardViewModel(
         label: briefing.energy_bank.verdict_label || "",
         value: clampPercent(briefing.energy_bank.current),
         status: briefing.energy_bank.verdict_reason,
-        detail: `${Math.round(briefing.energy_bank.current)} / ${Math.round(briefing.energy_bank.capacity)}`,
+        capacity:
+          briefing.energy_bank.morning_level === undefined
+            ? undefined
+            : Math.round(briefing.energy_bank.morning_level),
         tone: "energy" as const,
         explanationKey: briefing.energy_bank.explanation_key,
       }

@@ -219,6 +219,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	if len(facts) > 0 {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
+	view.Blocks = append(view.Blocks, scaleNote(t.Get("readiness.scale_note")))
 	return view
 }
 

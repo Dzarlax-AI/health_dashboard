@@ -1498,6 +1498,7 @@ export interface components {
                 }[] | null;
                 flags?: string[] | null;
                 hrv_z_raw: number;
+                morning_level?: number;
                 strain: number;
                 stress: number;
                 verdict_label?: string;

@@ -172,5 +172,36 @@ func PresentEnergy(e health.EnergyExplanation, cat Catalog, lang string) Explana
 	if len(facts) > 0 {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
+	view.Blocks = append(view.Blocks, scaleNote(energyScaleText(t, e)))
 	return view
+}
+
+// scaleNote is the short "what the scale means" line shown after the summary.
+func scaleNote(text string) ExplanationBlock {
+	return ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Tone: ToneInfo, Items: []ExplanationItem{{Text: text, Tone: ToneInfo}}}
+}
+
+// energyScaleText states the 0-100 scale and, when the stored numbers allow,
+// how the morning level came about. The morning level and what sleep added
+// are shown only when the snapshot recorded the morning level itself
+// (MorningRecorded); what was left from yesterday is Capacity - RestoreDelta,
+// so the two add up to Capacity. What was used since morning is the stored,
+// nonnegative DrainSoFar. A missing input drops its sentence instead of being
+// estimated.
+func energyScaleText(t Texts, e health.EnergyExplanation) string {
+	text := t.Get("energy.scale")
+	if e.Capacity != nil && e.MorningRecorded {
+		capacity := *e.Capacity
+		vals := map[string]string{"cap": t.Int(capacity)}
+		if e.RestoreDelta != nil && *e.RestoreDelta >= 0 && capacity-*e.RestoreDelta >= 0 {
+			vals["add"], vals["prev"] = t.Int(*e.RestoreDelta), t.Int(capacity-*e.RestoreDelta)
+			text += " " + t.Fill("energy.morning_split", vals)
+		} else {
+			text += " " + t.Fill("energy.morning_only", vals)
+		}
+	}
+	if e.DrainSoFar != nil && *e.DrainSoFar >= 0 {
+		text += " " + t.Fill("energy.spent", map[string]string{"spent": t.Int(*e.DrainSoFar)})
+	}
+	return text
 }

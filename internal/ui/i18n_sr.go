@@ -13,6 +13,6 @@ var translationsSr = map[string]string{
 	"sleep_section":              "San",
 	"cat_heart":                  "Srce i vitalni znaci",
 	"cat_activity":               "Aktivnost",
-	"trend_readiness":            "Spremnost",
+	"trend_readiness":            "Oporavak",
 	"catalog_variant_identifier": "Identifikator: %s",
 }

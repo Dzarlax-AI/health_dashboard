@@ -121,7 +121,8 @@ function ScoreRing({ score, duration, locale }: { score?: number; duration?: num
   return (
     <div className="sleep-score" style={{ "--sleep-score": value } as React.CSSProperties}>
       <div className="sleep-score__inner">
-        <strong>{score !== undefined ? `${score}%` : duration !== undefined ? hours(duration, locale) : "—"}</strong>
+        <strong>{score !== undefined ? `${score}` : duration !== undefined ? hours(duration, locale) : "—"}</strong>
+        {score !== undefined ? <small>{translate(locale, "scoreOutOf")}</small> : null}
         <span>{score !== undefined ? translate(locale, "sleepQuality") : duration !== undefined ? translate(locale, "sleepDuration") : ""}</span>
       </div>
     </div>
