@@ -889,7 +889,8 @@ jobs:
       - name: Build and test the worker with an isolated tenant
         run: |
           docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .
-          python3 experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py --worker-image health-dbt-worker:ci
+          # venv from the previous step: insight_day_cases imports the worker (psycopg2, yaml)
+          "$RUNNER_TEMP/worker-venv/bin/python" experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py --worker-image health-dbt-worker:ci
       - name: Save tested main image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save health-dbt-worker:ci | gzip > "$RUNNER_TEMP/dbt-worker.tar.gz"
