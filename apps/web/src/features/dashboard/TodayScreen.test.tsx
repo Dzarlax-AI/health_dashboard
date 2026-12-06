@@ -1,0 +1,127 @@
+import { render, screen, within } from "@testing-library/react";
+
+import type { TodayInsightsResponse } from "../../api/client";
+import { TodayInsights } from "./TodayInsights";
+import { TodayScreen } from "./TodayScreen";
+import { todayInsightsV2 } from "./fixtures";
+import { buildDashboardViewModel, hasTodayVerdict } from "./model";
+import { fixtureResources } from "./fixtures";
+
+function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "ru" | "sr" = "en") {
+  const insights = todayInsightsV2(locale)!;
+  mutate?.(insights);
+  const resources = fixtureResources(locale, "normal");
+  const model = buildDashboardViewModel(resources.briefing, [], insights);
+  return render(<TodayScreen locale={locale} model={model} todayInsights={insights} />);
+}
+
+describe("TodayScreen", () => {
+  it("renders the verdict with title, reason, one action and the assessed caption", () => {
+    setup();
+    expect(screen.getByRole("heading", { level: 1, name: "Take it easier today" })).toBeInTheDocument();
+    expect(screen.getByText("Resting heart rate is up and the night was shorter.")).toBeInTheDocument();
+    expect(screen.getByText("Choose an easy activity and go to bed half an hour earlier.")).toBeInTheDocument();
+    expect(screen.getByText("Morning assessment · 08:10")).toBeInTheDocument();
+    expect(document.querySelector('[data-verdict-state="ready"]')).toBeInTheDocument();
+  });
+
+  it.each([
+    ["waiting_sleep", "Waiting for sleep data"],
+    ["stale_watch", "The watch has been silent"],
+    ["no_measurements", "No measurements yet"],
+    ["updating", "Updating"],
+  ] as const)("shows %s as a calm status, not an error", (state, label) => {
+    setup((value) => {
+      value.verdict = { state, day_part: "morning", title: "Waiting for the watch", reason: "No fresh data yet." };
+    });
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Waiting for the watch" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelector(".status-badge--danger, .status-badge--warn")).not.toBeInTheDocument();
+  });
+
+  it("renders the three rings with the new captions and the morning energy level", () => {
+    setup();
+    expect(screen.getByText("Energy now")).toBeInTheDocument();
+    expect(screen.getByText("Recovery this morning")).toBeInTheDocument();
+    expect(screen.getByText("Sleep last night")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-score-gauge]")).toHaveLength(3);
+  });
+
+  it("renders findings as a fact and the personal norm and links to the destination", () => {
+    setup();
+    const heading = screen.getByRole("heading", { name: "What to look at" });
+    const section = heading.closest("section") as HTMLElement;
+    expect(within(section).getByText("2 h 40 min less sleep than usual over 3 nights")).toBeInTheDocument();
+    expect(within(section).getByText("Usual: 7 h 30 min a night")).toBeInTheDocument();
+    expect(within(section).getByRole("link")).toHaveAttribute("href", "/sleep?lang=en");
+  });
+
+  it("omits the findings block when the server sends none and reads lines when findings are absent", () => {
+    const view = setup((value) => {
+      value.findings = undefined;
+      value.lines = undefined;
+    });
+    expect(screen.queryByRole("heading", { name: "What to look at" })).not.toBeInTheDocument();
+    view.unmount();
+    setup((value) => {
+      value.lines = value.findings;
+      value.findings = undefined;
+    });
+    expect(screen.getByRole("heading", { name: "What to look at" })).toBeInTheDocument();
+  });
+
+  it("renders six monitor tiles with value, range bar and status; only adverse ones are marked", () => {
+    setup();
+    const tiles = document.querySelectorAll("[data-monitor-key]");
+    expect(tiles).toHaveLength(6);
+    expect(document.querySelectorAll(".monitor-tile__bar[role='img']")).toHaveLength(6);
+    const rhr = document.querySelector('[data-monitor-key="resting_hr"]') as HTMLElement;
+    expect(within(rhr).getByText("64 bpm")).toBeInTheDocument();
+    expect(within(rhr).getByText("above usual")).toBeInTheDocument();
+    expect(rhr).toHaveAttribute("data-adverse", "true");
+    expect(document.querySelector('[data-monitor-key="spo2"]')).not.toHaveAttribute("data-adverse");
+  });
+
+  it("keeps the monitor visible with no tiles", () => {
+    setup((value) => {
+      value.monitor = undefined;
+    });
+    expect(screen.getByRole("heading", { name: "Health monitor" })).toBeInTheDocument();
+    expect(screen.getByText(/Measurements will appear here/)).toBeInTheDocument();
+  });
+
+  it("shows the evening line only when present", () => {
+    const view = setup();
+    expect(screen.queryByTestId("today-evening")).not.toBeInTheDocument();
+    view.unmount();
+    setup((value) => {
+      value.evening = { wake: "07:30", bedtime: "23:15", text: "To wake at 7:30, aim to sleep at 23:15." };
+    });
+    expect(screen.getByTestId("today-evening")).toHaveTextContent("To wake at 7:30, aim to sleep at 23:15.");
+  });
+
+  it("does not show the removed legacy blocks", () => {
+    setup();
+    expect(screen.queryByText("Server insight")).not.toBeInTheDocument();
+    expect(screen.queryByText("AI insight")).not.toBeInTheDocument();
+  });
+
+  it("localises the new captions in Russian", () => {
+    setup(undefined, "ru");
+    expect(screen.getByText("Энергия сейчас")).toBeInTheDocument();
+    expect(screen.getByText("Монитор здоровья")).toBeInTheDocument();
+    expect(screen.getByText("На что обратить внимание")).toBeInTheDocument();
+  });
+});
+
+describe("hasTodayVerdict and fallback", () => {
+  it("is false without a verdict, so the current Today view stays", () => {
+    const legacy = fixtureResources("en", "normal").todayInsights;
+    expect(hasTodayVerdict(legacy)).toBe(false);
+    expect(hasTodayVerdict(undefined)).toBe(false);
+    expect(hasTodayVerdict(todayInsightsV2("en"))).toBe(true);
+    render(<TodayInsights locale="en" todayInsights={legacy} />);
+    expect(screen.getByRole("link", { name: /Sleep/ })).toHaveAttribute("href", "/sleep?lang=en");
+  });
+});
