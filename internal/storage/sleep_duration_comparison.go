@@ -28,6 +28,17 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 	}
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
+	// The disabled pilot answers before any rollout state is decoded.
+	var enabled bool
+	if err := s.pool.QueryRow(readCtx, `select exists (
+		select 1 from settings where key=$1 and value='true'
+	)`, sleepComparisonSetting).Scan(&enabled); err != nil {
+		fact := health.NewSleepDurationComparison(date)
+		return &fact
+	}
+	if !enabled {
+		return nil
+	}
 	// Under an active sleep rollout the fact and the served nights are read in
 	// one snapshot. A comparison whose nights disagree with the served reader
 	// is unavailable rather than contradicting the sleep chart.

@@ -163,10 +163,18 @@ func TestReadinessExplanationComparisonsUnchangedWithServeOff(t *testing.T) {
 
 func (f *eligibilityFixture) completedNight(day int, hours float64) {
 	f.t.Helper()
+	f.completedNightFrom(day, hours, "watch")
+}
+
+// completedNightFrom records a final, eligible night of source; the reference
+// averages only nights of the compared night's source.
+func (f *eligibilityFixture) completedNightFrom(day int, hours float64, source string) {
+	f.t.Helper()
 	f.exec(`INSERT INTO completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
 		duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version)
-		VALUES ($1,$2,'watch','initial','h'||$1,'complete','plausible','final','eligible',now(),$3)
-		ON CONFLICT (wake_date) DO UPDATE SET duration_hours=excluded.duration_hours`, f.day(day), hours, CompletedNightSleepAlgorithmVersion)
+		VALUES ($1,$2,$4,'initial','h'||$1,'complete','plausible','final','eligible',now(),$3)
+		ON CONFLICT (wake_date) DO UPDATE SET duration_hours=excluded.duration_hours,source=excluded.source`,
+		f.day(day), hours, CompletedNightSleepAlgorithmVersion, source)
 }
 
 func TestSleepDurationComparisonAgreesWithServedNights(t *testing.T) {
@@ -212,8 +220,19 @@ func TestSleepDurationComparisonAgreesWithServedNights(t *testing.T) {
 		t.Fatalf("disagreeing night must be unavailable: %+v", got)
 	}
 
-	// A reference night disagrees with the projected night.
+	// A disagreeing night the reference excludes (another source) does not
+	// make the comparison unavailable.
 	f.completedNight(0, 2)
+	f.completedNightFrom(-1, 7, "old ring")
+	want = plain.GetSleepDurationComparison(ctx, f.day(0))
+	if want.Status != health.SleepComparisonAvailable {
+		t.Fatalf("legacy comparison with an excluded night %+v", want)
+	}
+	if got := rollout.GetSleepDurationComparison(ctx, f.day(0)); !reflect.DeepEqual(strip(want), strip(got)) {
+		t.Fatalf("an excluded night must not block the comparison: %+v", got)
+	}
+
+	// A reference night disagrees with the projected night.
 	f.completedNight(-1, 7)
 	if got := rollout.GetSleepDurationComparison(ctx, f.day(0)); got.Status != health.SleepComparisonUnavailable {
 		t.Fatalf("disagreeing reference night must be unavailable: %+v", got)
@@ -221,5 +240,21 @@ func TestSleepDurationComparisonAgreesWithServedNights(t *testing.T) {
 	// A date outside the owned window keeps its legacy comparison.
 	if got, want := rollout.GetSleepDurationComparison(ctx, f.day(-40)), plain.GetSleepDurationComparison(ctx, f.day(-40)); !reflect.DeepEqual(strip(want), strip(got)) {
 		t.Fatalf("unowned date changed: %+v", got)
+	}
+}
+
+// A disabled pilot answers nil before any rollout state is read, even when
+// that state cannot be decoded.
+func TestSleepDurationComparisonDisabledIgnoresRolloutState(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.setting(SleepRolloutModeSetting, "prepare")
+	f.setting(sleepRolloutPublicationSetting, "{malformed")
+	rollout := f.projectionDB(t)
+	if got := rollout.GetSleepDurationComparison(context.Background(), f.day(0)); got != nil {
+		t.Fatalf("disabled pilot must stay nil: %+v", got)
+	}
+	f.setting(sleepComparisonSetting, "true")
+	if got := rollout.GetSleepDurationComparison(context.Background(), f.day(0)); got == nil || got.Status != health.SleepComparisonUnavailable {
+		t.Fatalf("enabled pilot with unreadable rollout state must be unavailable: %+v", got)
 	}
 }

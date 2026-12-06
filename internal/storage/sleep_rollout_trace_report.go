@@ -18,9 +18,11 @@ type SleepServingTraceRead struct {
 
 // SleepServingTraceReport labels which path (served, projection or legacy)
 // answers each sleep date of the rollout readers. It runs the same reader
-// code as the server, each in its read-only rollout snapshot, under the
-// process flags of the calling process; it writes nothing. A reader that the
-// rollout does not handle is answered by the ordinary path and is not run.
+// code as the server, each in its read-only rollout snapshot with the public
+// reader's deadline, under the process flags of the calling process; it
+// writes nothing. A reader that the rollout does not handle is answered by the
+// ordinary path and is not run, so its elapsed_ms times only the rollout
+// lookup; compare latency over HTTP.
 type SleepServingTraceReport struct {
 	Today string                  `json:"today"`
 	Days  int                     `json:"days"`
@@ -58,8 +60,11 @@ func (s *DB) TraceSleepServing(ctx context.Context, days int) (SleepServingTrace
 		return report, err
 	}
 	if err := add("readiness_history", func() (bool, *ServingTrace, error) {
-		return s.readSleepRolloutSnapshotTraced(ctx, true, func(unit *DB, publication SleepRolloutPublication) error {
-			_, err := unit.servedSleepReadinessHistory(ctx, publication, days)
+		// The public reader's bound: a long history must not hold the snapshot.
+		historyCtx, cancel := context.WithTimeout(ctx, servedSleepHistoryTimeout)
+		defer cancel()
+		return s.readSleepRolloutSnapshotTraced(historyCtx, true, func(unit *DB, publication SleepRolloutPublication) error {
+			_, err := unit.servedSleepReadinessHistory(historyCtx, publication, days)
 			return err
 		})
 	}); err != nil {
@@ -67,8 +72,10 @@ func (s *DB) TraceSleepServing(ctx context.Context, days int) (SleepServingTrace
 	}
 	from := subtractDays(report.Today, days-1)
 	err := add("sleep_summary", func() (bool, *ServingTrace, error) {
-		return s.readSleepRolloutSnapshotTraced(ctx, true, func(unit *DB, publication SleepRolloutPublication) error {
-			_, err := unit.servedSleepSummary(ctx, publication, from, report.Today)
+		summaryCtx, cancel := queryCtx() // the public summary's bound
+		defer cancel()
+		return s.readSleepRolloutSnapshotTraced(summaryCtx, true, func(unit *DB, publication SleepRolloutPublication) error {
+			_, err := unit.servedSleepSummary(summaryCtx, publication, from, report.Today)
 			return err
 		})
 	})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -79,8 +80,9 @@ func sameMinutes(a, b *int) bool {
 // tells the same nights as the served reader. The comparison is a fact of
 // completed_night_sleep and its dbt reference; it cannot be rebuilt from served
 // nights without a new fact model. Instead, every owned date it uses must carry
-// the same night: the compared wake date (night or no night) and each recorded
-// night of the 30-day reference window. Unowned dates are legacy on both sides.
+// the same night: the compared wake date (night or no night) and each night
+// the reference actually averaged (its eligible_dates: final, eligible, same
+// source, epoch and algorithm). Unowned dates are legacy on both sides.
 func (s *DB) servedSleepComparisonAgrees(ctx context.Context, publication SleepRolloutPublication, c *health.SleepDurationComparison) (bool, error) {
 	from := subtractDays(c.WakeDate, 30)
 	owned, err := s.servedSleepOwnedTotals(ctx, publication, from, c.WakeDate)
@@ -90,8 +92,9 @@ func (s *DB) servedSleepComparisonAgrees(ctx context.Context, publication SleepR
 	if total, ok := owned[c.WakeDate]; ok && !sameMinutes(comparisonMinutes(total), c.DurationMinutes) {
 		return false, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT wake_date,duration_hours FROM completed_night_sleep
-		WHERE wake_date >= $1 AND wake_date < $2`, from, c.WakeDate)
+	rows, err := s.pool.Query(ctx, `SELECT n.wake_date,n.duration_hours FROM completed_night_sleep n
+		WHERE n.wake_date = ANY(COALESCE((SELECT r.eligible_dates FROM (`+
+		dbtmetrics.SleepDurationReferenceSQL("completed_night_sleep")+`) r WHERE r.wake_date=$1), ARRAY[]::text[]))`, c.WakeDate)
 	if err != nil {
 		return false, err
 	}

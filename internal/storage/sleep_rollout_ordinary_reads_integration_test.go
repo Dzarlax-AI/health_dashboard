@@ -62,6 +62,23 @@ func TestSleepOrdinaryReadsAfterRevisionBoundRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An upload accepted after the plan, still pending, and a dirty cache date
+	// each hold the cutover until the ordinary inputs catch up; the plan's
+	// evidence stays valid.
+	f.exec(`INSERT INTO health_records(content_type,payload,processing_status) VALUES ('application/json','{}','pending')`)
+	snapshot = f.rolloutSettingsSnapshot()
+	if _, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence); !errors.Is(err, ErrSleepOrdinaryReadsNotCaughtUp) {
+		t.Fatalf("pending upload must hold the cutover, got %v", err)
+	}
+	f.exec(`UPDATE health_records SET processing_status='complete' WHERE processing_status='pending'`)
+	f.setting(cacheMaintenanceSettingKey, `{"version":1,"generation":1,"dirty":{"`+f.day(-1)+`":1}}`)
+	if _, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence); !errors.Is(err, ErrSleepOrdinaryReadsNotCaughtUp) {
+		t.Fatalf("dirty date must hold the cutover, got %v", err)
+	}
+	if after := f.rolloutSettingsSnapshot(); !reflect.DeepEqual(snapshot, after) {
+		t.Fatalf("held transition wrote settings: %v -> %v", snapshot, after)
+	}
+	f.exec(`DELETE FROM settings WHERE key=$1`, cacheMaintenanceSettingKey)
 	result, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence)
 	if err != nil || !result.Applied {
 		t.Fatalf("%+v %v", result, err)
@@ -82,6 +99,11 @@ func TestSleepOrdinaryReadsAfterRevisionBoundRollback(t *testing.T) {
 		transition.Evidence != plan.Evidence || transition.Publication.Detail != nil || transition.WindowFrom != from {
 		t.Fatalf("transition %+v", transition)
 	}
+
+	// The operator trace after the rollback: the stored inactive publication
+	// still opens the briefing snapshot (it keeps historical Energy
+	// observations) but answers from legacy; history and summary are unhandled.
+	f.expectRolledBackTrace(db)
 
 	// The running process and a restarted one (a new pool) read ordinary inputs.
 	restartedPool, err := testdb.NewPool(ctx, f.dsn, f.schema)
@@ -195,4 +217,49 @@ func TestSleepServingTraceReport(t *testing.T) {
 			t.Fatalf("%s after ordinary reads: %+v", read.Reader, read)
 		}
 	}
+}
+
+func (f *eligibilityFixture) expectRolledBackTrace(db *DB) {
+	f.t.Helper()
+	report, err := db.TraceSleepServing(context.Background(), 7)
+	if err != nil || len(report.Reads) != 3 {
+		f.t.Fatalf("%+v %v", report, err)
+	}
+	for _, read := range report.Reads {
+		wantHandled := read.Reader == "briefing"
+		if read.Handled != wantHandled || read.Path != ServingPathLegacy {
+			f.t.Fatalf("%s after rollback: %+v", read.Reader, read)
+		}
+		for date, path := range read.Dates {
+			if path != ServingPathLegacy {
+				f.t.Fatalf("%s: %s answered from %s after rollback", read.Reader, date, path)
+			}
+		}
+		if wantHandled && (read.Publication == nil || read.Publication.Active || read.Publication.Detail != nil) {
+			f.t.Fatalf("briefing publication after rollback: %+v", read.Publication)
+		}
+	}
+}
+
+// The legacy-switch rollback leaves the same operator-visible state.
+func TestSleepServingTraceAfterLegacyRollback(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.seedReadinessHistory()
+	f.legacy(-2, -2)
+	t.Setenv("HEALTH_SLEEP_V2_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_SERVE_ENABLED", "1")
+	t.Setenv("HEALTH_SLEEP_GO_PROJECTION_ENABLED", "")
+	db := &DB{pool: f.admin, sleepRolloutTenant: true}
+	f.switchAndExpect(db, true, f.day(-2), f.day(0), RolloutModePrepare, RolloutModeServe)
+	served, err := db.TraceSleepServing(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, read := range served.Reads {
+		if !read.Handled || read.Dates[f.day(-1)] != ServingPathServed {
+			t.Fatalf("%s while serving: %+v", read.Reader, read)
+		}
+	}
+	f.switchAndExpect(db, false, f.day(-2), f.day(0), RolloutModeServe, RolloutModeOff)
+	f.expectRolledBackTrace(db)
 }

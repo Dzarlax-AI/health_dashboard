@@ -22,6 +22,10 @@ import (
 // transition removes both in one transaction under the rollout lock. Afterwards
 // every reader answers from the ordinary Go inputs, as after a legacy rollback.
 
+// ErrSleepOrdinaryReadsNotCaughtUp refuses the cutover while accepted uploads
+// are still pending or cached dates are dirty. Retry once ingest settles.
+var ErrSleepOrdinaryReadsNotCaughtUp = errors.New("ordinary sleep inputs have not caught up to the transition boundary")
+
 // RolloutOrdinaryReadsKind is the RolloutTransition.Kind of this transition.
 const RolloutOrdinaryReadsKind = "ordinary_reads"
 
@@ -120,7 +124,9 @@ func (sleepRolloutProducer) returnToOrdinaryReads(ctx context.Context, db *DB, t
 	if err := lockSleepRollout(ctx, tx); err != nil {
 		return RolloutOrdinaryReads{}, err
 	}
-	if _, err := tx.Exec(ctx, `LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+	// settings carries the dirty-date journal; health_records the accepted
+	// uploads. Same order as the legacy switch's input-table fence.
+	if _, err := tx.Exec(ctx, `LOCK TABLE settings, health_records IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return RolloutOrdinaryReads{}, err
 	}
 	plan, publication, err := sleepOrdinaryReadsState(ctx, tx, tenant)
@@ -132,6 +138,23 @@ func (sleepRolloutProducer) returnToOrdinaryReads(ctx context.Context, db *DB, t
 	}
 	if len(plan.Changes) == 0 {
 		return plan, nil
+	}
+	// The ordinary readers take over at this boundary, so their inputs must
+	// have caught up with every upload accepted before it, as the legacy
+	// switch requires in both directions.
+	var pending int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM health_records WHERE processing_status='pending'`).Scan(&pending); err != nil {
+		return plan, err
+	}
+	if pending != 0 {
+		return plan, ErrSleepOrdinaryReadsNotCaughtUp
+	}
+	dirty, err := pendingSleepRolloutLegacyDates(ctx, tx)
+	if err != nil {
+		return plan, err
+	}
+	if dirty != 0 {
+		return plan, ErrSleepOrdinaryReadsNotCaughtUp
 	}
 	if publication != nil && publication.Projection != nil {
 		cleared := *publication
