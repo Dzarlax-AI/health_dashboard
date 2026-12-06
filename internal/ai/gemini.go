@@ -91,6 +91,9 @@ func (GeminiProvider) ListModels(ctx context.Context, apiKey string) ([]Model, e
 }
 
 func (GeminiProvider) Generate(ctx context.Context, cfg ProviderConfig, req GenerationRequest) (GenerationResult, error) {
+	if err := RejectSensitiveMetrics(req.UserPayload); err != nil {
+		return GenerationResult{}, err
+	}
 	return generateWithPrompt(
 		ctx,
 		cfg.APIKey,
