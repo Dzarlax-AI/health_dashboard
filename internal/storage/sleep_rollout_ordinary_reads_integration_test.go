@@ -1,0 +1,160 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	"health-receiver/internal/testdb"
+)
+
+// The revision-bound rollback keeps the projection on the inactive
+// publication, so a previously projected date still answers from it. The
+// fenced return to ordinary reads removes it; a new process (new pool) and the
+// running one then answer exactly as a tenant outside the rollout.
+func TestSleepOrdinaryReadsAfterRevisionBoundRollback(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.seedReadinessHistory()
+	f.readyRevisionBound()
+	db := f.projectionDB(t)
+	ctx := context.Background()
+	from, through := f.day(-2), f.day(0)
+	f.switchAndExpect(db, true, from, through, RolloutModePrepare, RolloutModeServe)
+	f.switchAndExpect(db, false, from, through, RolloutModeServe, RolloutModePrepare)
+	plain := &DB{pool: f.admin}
+	legacy, err := plain.GetSleepSummary(f.day(-6), f.day(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nightOf := func(nights []SleepNight, date string) float64 {
+		for _, n := range nights {
+			if n.Date == date {
+				return n.Total
+			}
+		}
+		return -1
+	}
+
+	// Before: the rolled-back publication still projects day -1.
+	before, err := db.GetSleepSummary(f.day(-6), f.day(0))
+	if err != nil || nightOf(before, f.day(-1)) != 2 || nightOf(legacy, f.day(-1)) == 2 {
+		t.Fatalf("before: projected %v legacy %v err %v", nightOf(before, f.day(-1)), nightOf(legacy, f.day(-1)), err)
+	}
+
+	plan, err := db.PlanRolloutOrdinaryReads(ctx, RolloutNodeSleep, f.tenant)
+	if err != nil || plan.Mode != RolloutModePrepare || len(plan.Changes) != 2 || plan.Evidence == "" ||
+		plan.Publication == nil || plan.Publication.Active || len(plan.Publication.Detail) == 0 || plan.PreparedProjection == nil {
+		t.Fatalf("plan %+v %v", plan, err)
+	}
+
+	// A settings change after the plan blocks the transition and writes nothing.
+	f.exec(`UPDATE settings SET value=jsonb_set(value::jsonb,'{sources}','["watch","ring"]')::text WHERE key=$1`, SleepGoProjectionSetting)
+	snapshot := f.rolloutSettingsSnapshot()
+	if _, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence); !errors.Is(err, ErrSleepRolloutEvidenceChanged) {
+		t.Fatalf("stale plan must be refused, got %v", err)
+	}
+	if after := f.rolloutSettingsSnapshot(); !reflect.DeepEqual(snapshot, after) {
+		t.Fatalf("refused transition wrote settings: %v -> %v", snapshot, after)
+	}
+
+	plan, err = db.PlanRolloutOrdinaryReads(ctx, RolloutNodeSleep, f.tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence)
+	if err != nil || !result.Applied {
+		t.Fatalf("%+v %v", result, err)
+	}
+	var stillPrepared int
+	if err := f.admin.QueryRow(ctx, `SELECT COUNT(*) FROM settings WHERE key=$1`, SleepGoProjectionSetting).Scan(&stillPrepared); err != nil || stillPrepared != 0 {
+		t.Fatalf("prepared projection kept: %d %v", stillPrepared, err)
+	}
+	publication, err := (sleepRolloutProducer{}).Publication(ctx, f.admin)
+	if err != nil || publication == nil || publication.Active || publication.Detail != nil {
+		t.Fatalf("publication after %+v %v", publication, err)
+	}
+	if mode, err := (sleepRolloutProducer{}).Mode(ctx, f.admin); err != nil || mode != RolloutModePrepare {
+		t.Fatalf("mode %q %v", mode, err)
+	}
+	transition := f.lastTransition()
+	if transition.Kind != RolloutOrdinaryReadsKind || transition.From != RolloutModePrepare || transition.To != RolloutModePrepare ||
+		transition.Evidence != plan.Evidence || transition.Publication.Detail != nil || transition.WindowFrom != from {
+		t.Fatalf("transition %+v", transition)
+	}
+
+	// The running process and a restarted one (a new pool) read ordinary inputs.
+	restartedPool, err := testdb.NewPool(ctx, f.dsn, f.schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restartedPool.Close()
+	restarted := &DB{pool: restartedPool, sleepRolloutTenant: true}
+	for name, reader := range map[string]*DB{"running": db, "restarted": restarted} {
+		got, err := reader.GetSleepSummary(f.day(-6), f.day(0))
+		if err != nil || !reflect.DeepEqual(got, legacy) {
+			t.Fatalf("%s: summary %v, want %v (%v)", name, got, legacy, err)
+		}
+		handled, trace, err := reader.readSleepRolloutSnapshotTraced(ctx, true, func(*DB, SleepRolloutPublication) error { return nil })
+		if err != nil || handled || trace.Path != ServingPathLegacy {
+			t.Fatalf("%s: active reader handled=%v trace=%+v err=%v", name, handled, trace, err)
+		}
+		gotHistory, _, err := reader.GetReadinessHistoryWithProvenance(ctx, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantHistory, _, err := plain.GetReadinessHistoryWithProvenance(ctx, 7)
+		if err != nil || !reflect.DeepEqual(gotHistory, wantHistory) {
+			t.Fatalf("%s: history %v, want %v (%v)", name, gotHistory, wantHistory, err)
+		}
+	}
+
+	// Nothing left to change: the transition is a recorded no-op.
+	again, err := db.PlanRolloutOrdinaryReads(ctx, RolloutNodeSleep, f.tenant)
+	if err != nil || len(again.Changes) != 0 {
+		t.Fatalf("second plan %+v %v", again, err)
+	}
+	if result, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, again.Evidence); err != nil || result.Applied {
+		t.Fatalf("no-op %+v %v", result, err)
+	}
+	if f.lastTransition().Evidence != plan.Evidence {
+		t.Fatal("a no-op must not record a transition")
+	}
+}
+
+func TestSleepOrdinaryReadsRefusesServe(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	db := f.projectionDB(t)
+	f.switchAndExpect(db, true, f.day(-2), f.day(0), RolloutModePrepare, RolloutModeServe)
+	if _, err := db.PlanRolloutOrdinaryReads(context.Background(), RolloutNodeSleep, f.tenant); err == nil {
+		t.Fatal("serve must be rolled back first")
+	}
+	if _, err := db.ReturnRolloutToOrdinaryReads(context.Background(), RolloutNodeSleep, f.tenant, "x"); err == nil {
+		t.Fatal("serve must be rolled back first")
+	}
+}
+
+// Without a publication, a prepared projection alone is removed too.
+func TestSleepOrdinaryReadsPreparedProjectionOnly(t *testing.T) {
+	f := newEligibilityFixture(t)
+	f.readyRevisionBound()
+	db := f.projectionDB(t)
+	ctx := context.Background()
+	if handled, err := db.withActiveSleepRollout(ctx, func(*DB, SleepRolloutPublication) error { return nil }); err != nil || !handled {
+		t.Fatalf("prepared projection must answer before: %v %v", handled, err)
+	}
+	plan, err := db.PlanRolloutOrdinaryReads(ctx, RolloutNodeSleep, f.tenant)
+	if err != nil || plan.Publication != nil || len(plan.Changes) != 1 || plan.Changes[0] != OrdinaryReadsDeletePreparedProjection {
+		t.Fatalf("%+v %v", plan, err)
+	}
+	if _, err := db.ReturnRolloutToOrdinaryReads(ctx, RolloutNodeSleep, f.tenant, plan.Evidence); err != nil {
+		t.Fatal(err)
+	}
+	if handled, err := db.withActiveSleepRollout(ctx, func(*DB, SleepRolloutPublication) error { return nil }); err != nil || handled {
+		t.Fatalf("ordinary reads after: %v %v", handled, err)
+	}
+	if transition := f.lastTransition(); transition.Kind != RolloutOrdinaryReadsKind || transition.Publication.Node != "" {
+		t.Fatalf("transition %+v", transition)
+	}
+}
