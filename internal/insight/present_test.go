@@ -51,11 +51,9 @@ func TestRenderExactCarriesReadinessAndRankedFinding(t *testing.T) {
 		if len(v.Monitor) != 2 {
 			t.Fatalf("%s: monitor tiles = %d", lang, len(v.Monitor))
 		}
-		if strings.ContainsAny(v.Verdict.Reason, "0123456789") && !strings.Contains(v.Verdict.Reason, v.Findings[0].Text) {
-			// the signal reason may name the metric but never the ring number
-			if strings.Contains(v.Verdict.Reason, "65") {
-				t.Fatalf("%s: reason must not carry ring numbers: %q", lang, v.Verdict.Reason)
-			}
+		// The reason never carries the number of the rings, whatever the finding says.
+		if strings.Contains(v.Verdict.Reason, "65") || strings.Contains(v.Verdict.Reason, "40") {
+			t.Fatalf("%s: reason must not carry ring numbers: %q", lang, v.Verdict.Reason)
 		}
 	}
 }
@@ -144,5 +142,65 @@ func TestInputsPointRoundTripAndSameDaySampleOrder(t *testing.T) {
 	// one dbt keeps, not the maximum.
 	if len(got) != 3 || got[0].Date != "2026-06-13" || got[1].Value != 36.9 || got[2].Value != 36.1 {
 		t.Fatalf("round trip / order: %+v", got)
+	}
+}
+
+func trendResult() *Result {
+	res := syntheticResult()
+	res.Findings = append(res.Findings, ResultFinding{FindingKey: "hrv_trend_up_good", Kind: "trend_positive", Direction: "up", Metrics: []string{"hrv"},
+		Novelty: "new", Rank: 2, Values: map[string]any{"now": 52.0, "before": 44.0}})
+	res.Domains = []ResultDomain{{Key: "recovery", State: "shown", FindingKey: "hrv_trend_up_good"}}
+	return res
+}
+
+func TestStandInDropsTrendOnSuppressedMode(t *testing.T) {
+	res := trendResult()
+	in := RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "rest"}, Readiness: 65, PastMorningCap: true}
+	v := Render(in)
+	for _, f := range v.Findings {
+		if f.Kind == "trend_positive" {
+			t.Fatalf("a rest-day stand-in must not carry the positive trend: %+v", f)
+		}
+	}
+	if strings.Contains(v.DomainTexts["recovery"], "52") {
+		t.Fatalf("domain text must apply the same filter: %q", v.DomainTexts["recovery"])
+	}
+	in.Source, in.Decision = SourceExact, &health.DailyDecision{Mode: "moderate"}
+	if exact := Render(in); len(exact.Findings) != 2 {
+		t.Fatalf("an exact revision keeps its findings: %+v", exact.Findings)
+	}
+}
+
+func TestDomainTextAppliesReadinessEchoFilter(t *testing.T) {
+	res := trendResult()
+	echo := 80.0
+	res.Verdict.ReadinessEcho = &echo
+	v := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC), Source: SourceDelivered, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true})
+	if strings.Contains(v.DomainTexts["recovery"], "52") {
+		t.Fatalf("echo mismatch must hide the trend in the domain text: %q", v.DomainTexts["recovery"])
+	}
+}
+
+func TestWristTempFindingBoundsAreAbsolute(t *testing.T) {
+	res := syntheticResult()
+	res.Findings = []ResultFinding{{FindingKey: "wrist_temp_above", Kind: "signal", Direction: "above", Metrics: []string{"wrist_temp"}, Novelty: "new", Rank: 1,
+		Norm: map[string]any{"usual_low": 35.6, "usual_high": 36.0}}}
+	v := renderLang(t, "en", SourceExact, res)
+	d := v.Findings[0].Detail
+	if !strings.Contains(d, "35.6 °C") || !strings.Contains(d, "36.0 °C") || strings.Contains(d, "+") {
+		t.Fatalf("bounds must be absolute °C values: %q", d)
+	}
+}
+
+func TestEveningHintSurvivesNoMeasurements(t *testing.T) {
+	res := syntheticResult()
+	res.Verdict.State = "stale_watch"
+	res.Evening = &ResultEvening{WakeMin: 450, BedtimeMin: 1380}
+	v := Render(RenderInput{Lang: "en", Now: time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC), Source: SourceExact, Result: res,
+		Decision: &health.DailyDecision{Mode: "moderate"}, Readiness: 65, PastMorningCap: true})
+	if v.Verdict.State != "no_measurements" || v.Evening == nil || v.Evening.Bedtime != "23:00" {
+		t.Fatalf("bedtime hint must survive: %+v %+v", v.Verdict, v.Evening)
 	}
 }

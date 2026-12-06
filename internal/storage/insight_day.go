@@ -148,7 +148,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
 	// breathing and SpO2; the wrist temperature series carries the raw point.
-	points, err := s.NightWindowMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, "wrist_temperature")
+	points, err := s.NightWindowObservedMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, "wrist_temperature")
 	if err != nil {
 		return nil, fmt.Errorf("insight night points: %w", err)
 	}
@@ -173,11 +173,16 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		return nil, fmt.Errorf("insight sleep nights: %w", err)
 	}
 	seen := map[string]bool{}
-	var durations []float64
+	type baselineNight struct {
+		date, source, epoch, algorithm, finalization string
+		hours                                        float64
+	}
+	var baseline []baselineNight
+	var cohort *baselineNight // the night of the day (else the latest night) fixes the cohort
 	for nightRows.Next() {
-		var date, status string
+		var date, status, source, epoch, algorithm, finalization string
 		var minutes *int
-		if err := nightRows.Scan(&date, &status, &minutes); err != nil {
+		if err := nightRows.Scan(&date, &status, &minutes, &source, &epoch, &algorithm, &finalization); err != nil {
 			nightRows.Close()
 			return nil, err
 		}
@@ -189,15 +194,26 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		if status == "available" {
 			in.SleepNights = append(in.SleepNights, date)
 		}
-		// The "usual" sleep need: comparable nights of D-30..D-1 (today's night
-		// and nights without enough history do not count).
-		if status == "available" && date >= day.AddDate(0, 0, -30).Format(time.DateOnly) && date < b.Date {
-			durations = append(durations, float64(*minutes)/60)
+		night := baselineNight{date, source, epoch, algorithm, finalization, float64(*minutes) / 60}
+		if cohort == nil || date >= cohort.date {
+			cohort = &night
+		}
+		// The "usual" sleep need: comparable, finalized nights of D-30..D-1
+		// (today's night and nights without enough history do not count). The
+		// cohort filter below keeps one source, epoch and algorithm.
+		if status == "available" && finalization == "final" && date >= day.AddDate(0, 0, -30).Format(time.DateOnly) && date < b.Date {
+			baseline = append(baseline, night)
 		}
 	}
 	nightRows.Close()
 	if err := nightRows.Err(); err != nil {
 		return nil, err
+	}
+	var durations []float64
+	for _, n := range baseline {
+		if cohort != nil && n.source == cohort.source && n.epoch == cohort.epoch && n.algorithm == cohort.algorithm {
+			durations = append(durations, n.hours)
+		}
 	}
 
 	if minutes, ok, err := s.typicalDerivedWakeMinutes(b.Date, 14, loc); err == nil && ok {
@@ -232,7 +248,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 // status of the main-night duration pilot, preferring a comparable night when a
 // wake date has several sources.
 var insightSleepNightsSQL = `
-	select n.wake_date, status, duration_minutes
+	select n.wake_date, status, duration_minutes, n.source, n.source_epoch, n.algorithm_version, n.finalization_state
 	  from completed_night_sleep n
 	  join sleep_duration_reference_v1 r using (wake_date,source,source_epoch,algorithm_version)
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `
@@ -288,7 +304,11 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw)).Scan(&hash); err != nil {
 		return "", false, queuedAt, err
 	}
-	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil || !enabled {
+	// A failed probe is an error; "disabled" is only a confirmed false.
+	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+		return hash, false, queuedAt, fmt.Errorf("insight capture probe: %w", err)
+	}
+	if !enabled {
 		return hash, false, queuedAt, nil
 	}
 	if _, err = s.pool.Exec(ctx, `
@@ -442,7 +462,7 @@ func deriveUpdateReason(prev, cur *insight.Inputs, res *insight.Result, delivere
 	}
 	a, aok := last(prev)
 	b, bok := last(cur)
-	if aok != bok || (aok && a.Value != b.Value) {
+	if aok != bok || (aok && insight.Round3(a.Value) != insight.Round3(b.Value)) {
 		return "sleep_corrected"
 	}
 	if prev.Readiness != nil && cur.Readiness != nil && *prev.Readiness != *cur.Readiness {

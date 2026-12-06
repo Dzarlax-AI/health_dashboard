@@ -118,8 +118,8 @@ models:
             insight.signal.short: {en: "{name}: {state} again.", ru: "{name}: снова {state}.", sr: "{name}: opet {state}."}
             insight.sleep_debt_3n.full: {en: "Over 3 nights you slept {total} less than usual.", ru: "За 3 ночи на {total} меньше обычного.", sr: "Za 3 noći ukupno je {total} manje sna nego obično."}
             insight.sleep_debt_3n.short: {en: "Sleep is still shorter than usual.", ru: "Сон всё ещё короче обычного.", sr: "San je i dalje kraći nego obično."}
-            insight.hrv_trend_up_good.full: {en: "HRV has been rising for a third week: {now}, a month ago {before}.", ru: "ВСР растёт третью неделю: {now}, месяц назад {before}.", sr: "HRV raste treću nedelju: {now}, pre mesec dana {before}."}
-            insight.resting_hr_trend_up_good.full: {en: "Resting heart rate has been falling for a third week: {now}, a month ago {before}.", ru: "Пульс покоя снижается третью неделю: {now}, месяц назад {before}.", sr: "Puls u miru pada treću nedelju: {now}, pre mesec dana {before}."}
+            insight.hrv_trend_up_good.full: {en: "Your HRV is higher than your earlier usual level: {now} recently, {before} before.", ru: "ВСР выше прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "HRV je viši od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
+            insight.resting_hr_trend_up_good.full: {en: "Your resting heart rate is lower than your earlier usual level: {now} recently, {before} before.", ru: "Пульс покоя ниже прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "Puls u miru je niži od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
             insight.chronic: {en: "{name} {state} for {days} days now.", ru: "{name} {state} уже {days} дн.", sr: "{name} {state} već {days} dana."}
             insight.chronic.recovery_strain: {en: "Resting heart rate above and HRV below usual for {days} days now.", ru: "Пульс покоя выше, а ВСР ниже обычного уже {days} дн.", sr: "Puls u miru iznad, a HRV ispod uobičajenog već {days} dana."}
             insight.category.autonomic: {en: "pulse and HRV", ru: "пульс и ВСР", sr: "puls i HRV"}

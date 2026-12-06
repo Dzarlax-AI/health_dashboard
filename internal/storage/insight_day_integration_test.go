@@ -131,3 +131,35 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 		t.Fatalf("delivery record must carry the displayed hash: %+v", d)
 	}
 }
+
+func TestInsightCaptureProbeErrorIsAnError(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := unit.pool.Exec(ctx, `drop table settings cascade`); err != nil {
+		t.Fatal(err)
+	}
+	in := &insight.Inputs{Date: "2026-06-15", PolicyRev: "p", IllnessConfidence: "none"}
+	if _, enabled, _, err := unit.recordInsightReceipt(ctx, in); err == nil || enabled {
+		t.Fatalf("a failed capture probe must be returned, got enabled=%v err=%v", enabled, err)
+	}
+}
+
+func TestDeriveUpdateReasonComparesSleepAtReceiptPrecision(t *testing.T) {
+	mk := func(v float64) *insight.Inputs {
+		return &insight.Inputs{Date: "2026-06-15", Series: map[string][]insight.Point{"sleep_duration": {{Date: "2026-06-15", Value: v}}}}
+	}
+	res := &insight.Result{}
+	if got := deriveUpdateReason(mk(7.5), mk(7.5000004), res, &InsightDelivery{}); got == "sleep_corrected" {
+		t.Fatalf("a difference below receipt precision is not a correction: %s", got)
+	}
+	if got := deriveUpdateReason(mk(7.5), mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
+		t.Fatalf("a real correction is reported: %s", got)
+	}
+}

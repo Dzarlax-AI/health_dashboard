@@ -113,12 +113,18 @@ func TestDaytimeWaitIsAnchoredAcrossReceipts(t *testing.T) {
 	if holdDaytime(db, date, pendingAt(end.Add(-time.Minute)), end) {
 		t.Fatal("successive receipts must not restart the wait")
 	}
-	// An exact revision ends the wait; the next pending one starts anew.
+	// An exact revision does not hold, and does not reset the day's anchor either:
+	// a later pending revision is already past the bound.
 	exact := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceExact}}
 	if holdDaytime(db, date, exact, end) {
 		t.Fatal("an exact revision does not hold")
 	}
-	if !holdDaytime(db, date, pendingAt(end), end) {
-		t.Fatal("a new wait after an exact revision")
+	if holdDaytime(db, date, pendingAt(end), end) {
+		t.Fatal("the anchor of the day survives an exact revision")
+	}
+	// A new date starts its own wait.
+	next := end.AddDate(0, 0, 1)
+	if !holdDaytime(db, "2026-06-16", pendingAt(next), next) {
+		t.Fatal("a new date starts a new wait")
 	}
 }

@@ -185,6 +185,15 @@ func (r renderer) valueText(key string, v float64) string {
 	return strings.TrimSpace(Number(r.lang, v, displayDecimals(key)) + " " + r.unit(key))
 }
 
+// boundText formats a bound of a personal range. The bounds of the wrist
+// temperature are absolute values, not deviations, so they carry no sign.
+func (r renderer) boundText(key string, v float64) string {
+	if key == "wrist_temp" {
+		return Number(r.lang, v, 1) + " °C"
+	}
+	return r.valueText(key, v)
+}
+
 func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 	policy := r.c.InsightPolicy
 	adverse := map[string]string{}
@@ -263,7 +272,7 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 		detail := ""
 		if lo, ok := Float(f.Norm, "usual_low"); ok {
 			if hi, ok := Float(f.Norm, "usual_high"); ok && len(f.Metrics) > 0 {
-				detail = r.text("monitor.range", "low", r.valueText(f.Metrics[0], lo), "high", r.valueText(f.Metrics[0], hi))
+				detail = r.text("monitor.range", "low", r.boundText(f.Metrics[0], lo), "high", r.boundText(f.Metrics[0], hi))
 			}
 		}
 		return r.text("insight.signal."+form, "name", r.findingName(f), "state", r.stateWord(f.Direction)), detail
@@ -315,6 +324,30 @@ func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
 	}, true
 }
 
+// dropTrend says whether positive-trend findings must not be shown: a stand-in
+// (not the exact revision) whose readiness echo differs from the briefing's, or
+// whose current briefing mode suppresses trends (trend.suppress_modes, e.g. a
+// rest day), is judged by the current briefing, not by the older result.
+func dropTrend(in RenderInput) bool {
+	res := in.Result
+	if res == nil || in.Source == SourceExact {
+		return false
+	}
+	if res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness {
+		return true
+	}
+	if in.Decision != nil {
+		if p := dbtmetrics.Presentation().InsightPolicy; p != nil {
+			for _, m := range p.Trend.SuppressModes {
+				if m == in.Decision.Mode {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // domainTexts gives the line every released-client domain card shows. A domain
 // is "as usual" only in the usual state (design section 4.8).
 func (r renderer) domainTexts(in RenderInput) map[string]string {
@@ -328,7 +361,7 @@ func (r renderer) domainTexts(in RenderInput) map[string]string {
 	}
 	findings := map[string]string{}
 	for _, f := range res.Findings {
-		if v, ok := r.finding(f, false); ok {
+		if v, ok := r.finding(f, dropTrend(in)); ok {
 			findings[f.FindingKey] = v.Text
 		}
 	}
@@ -418,7 +451,7 @@ func Render(in RenderInput) *View {
 		staleVerdict = true
 	}
 	if res != nil {
-		echoMismatch := in.Source != SourceExact && res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness
+		echoMismatch := dropTrend(in)
 		view.Monitor = r.monitor(res)
 		for _, f := range res.Findings {
 			if item, ok := r.finding(f, echoMismatch); ok {
@@ -430,6 +463,12 @@ func Render(in RenderInput) *View {
 				view.Lines = append(view.Lines, item)
 			}
 		}
+	}
+	// The bedtime hint does not depend on the verdict state: it survives the
+	// waiting, stale-watch and no-measurements returns below.
+	if res != nil && res.Evening != nil && part == "evening" {
+		wake, bed := ClockMinutes(res.Evening.WakeMin), ClockMinutes(res.Evening.BedtimeMin)
+		view.Evening = &health.InsightEvening{Wake: wake, Bedtime: bed, Text: r.text("evening.bedtime", "wake", wake, "bedtime", bed)}
 	}
 	if staleVerdict {
 		v.State = "ready"
@@ -509,9 +548,5 @@ func Render(in RenderInput) *View {
 			"reason", r.text("verdict.update_reason."+reason))
 	}
 
-	if res.Evening != nil && part == "evening" {
-		wake, bed := ClockMinutes(res.Evening.WakeMin), ClockMinutes(res.Evening.BedtimeMin)
-		view.Evening = &health.InsightEvening{Wake: wake, Bedtime: bed, Text: r.text("evening.bedtime", "wake", wake, "bedtime", bed)}
-	}
 	return view
 }

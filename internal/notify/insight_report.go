@@ -117,7 +117,7 @@ func (r reportInsight) pending(now time.Time) bool {
 
 // daytimeWaits remembers, per profile and day, when daytime messages started
 // waiting for an exact revision. Successive receipts (new syncs while the
-// worker is down) do not restart the wait; an exact revision ends it.
+// worker is down) and an exact revision in between do not restart the wait.
 var daytimeWaits sync.Map // key: *storage.DB + date -> time.Time
 
 type daytimeWaitKey struct {
@@ -126,13 +126,18 @@ type daytimeWaitKey struct {
 }
 
 // holdDaytime reports whether daytime messages should still wait, with the
-// bound anchored at the first pending tick of the day.
+// bound anchored at the first pending tick of the day (kept for the whole date).
 func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bool {
 	key := daytimeWaitKey{db, date}
-	if !r.pending(now) {
-		if r.rev == nil || r.rev.Fresh() || !r.rev.Writable {
-			daytimeWaits.Delete(key)
+	// The anchor lives for the whole date: an exact revision between two pending
+	// ones does not restart the wait. Anchors of earlier dates are dropped.
+	daytimeWaits.Range(func(k, _ any) bool {
+		if wk := k.(daytimeWaitKey); wk.db == db && wk.date != date {
+			daytimeWaits.Delete(k)
 		}
+		return true
+	})
+	if !r.pending(now) {
 		return false
 	}
 	first, _ := daytimeWaits.LoadOrStore(key, now)
