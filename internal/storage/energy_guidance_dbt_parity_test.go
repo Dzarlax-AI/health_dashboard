@@ -114,8 +114,6 @@ func TestEnergyGuidanceDBTParity(t *testing.T) {
 func energyParityReason(key string, z float64, stress, strain int) string {
 	template := health.GetStrings("en")["energy_reason_"+key]
 	switch key {
-	case "high_stress":
-		return fmt.Sprintf(template, z, stress)
 	case "acwr_spike":
 		return fmt.Sprintf(template, float64(strain))
 	}

@@ -28,3 +28,26 @@ func readableSleepMinutes(minutes int, locale string) string {
 	}
 	return fmt.Sprintf("%d %s %d %s", hours, hourUnit, rest, minuteUnit)
 }
+
+// FormatHoursLS renders a duration in hours as "8 h 10 min" using the
+// localized fmt_duration_* templates of ls. User-facing text never shows
+// decimal hours.
+func FormatHoursLS(hours float64, ls LangStrings) string {
+	if math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 {
+		return "—"
+	}
+	minutes := int(math.Round(hours * 60))
+	h, m := minutes/60, minutes%60
+	hm, onlyH, onlyM := ls["fmt_duration_hm"], ls["fmt_duration_h"], ls["fmt_duration_m"]
+	if hm == "" || onlyH == "" || onlyM == "" {
+		return readableSleepMinutes(minutes, "en")
+	}
+	switch {
+	case h == 0:
+		return fmt.Sprintf(onlyM, m)
+	case m == 0:
+		return fmt.Sprintf(onlyH, h)
+	default:
+		return fmt.Sprintf(hm, h, m)
+	}
+}

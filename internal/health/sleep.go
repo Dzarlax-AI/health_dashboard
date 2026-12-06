@@ -101,13 +101,13 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	switch {
 	case score >= 5 && recent >= 6.0:
 		sec.Status = "good"
-		sec.Summary = fmt.Sprintf(ls["sleep_summary_good"], recent)
+		sec.Summary = fmt.Sprintf(ls["sleep_summary_good"], FormatHoursLS(recent, ls))
 	case score >= 3 || recent >= 5.0:
 		sec.Status = "fair"
-		sec.Summary = fmt.Sprintf(ls["sleep_summary_fair"], recent)
+		sec.Summary = fmt.Sprintf(ls["sleep_summary_fair"], FormatHoursLS(recent, ls))
 	default:
 		sec.Status = "low"
-		sec.Summary = fmt.Sprintf(ls["sleep_summary_low"], recent)
+		sec.Summary = fmt.Sprintf(ls["sleep_summary_low"], FormatHoursLS(recent, ls))
 	}
 
 	// Note describes today's value vs baseline — same horizon as the displayed
@@ -121,7 +121,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		durationNote = ls["sleep_dur_less"]
 	}
 	sec.Details = append(sec.Details, BriefingDetail{
-		Label: ls["lbl_duration"], Value: fmt.Sprintf(ls["unit_hrs_night"], todaySleep),
+		Label: ls["lbl_duration"], Value: fmt.Sprintf(ls["unit_hrs_night"], FormatHoursLS(todaySleep, ls)),
 		Note: durationNote, Trend: trend(todayPct, false),
 	})
 

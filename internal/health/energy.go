@@ -101,7 +101,7 @@ func computeLegacyEnergyBank(d RawMetrics, readinessScore int, headline *Headlin
 		HRVZRaw:       hrvZRaw,
 		Components: []EnergyBankComponent{
 			{Name: "morning_capacity", Value: capacity,
-				Note: fmt.Sprintf(ls["energy_note_capacity"], d.Sleep[0])},
+				Note: fmt.Sprintf(ls["energy_note_capacity"], FormatHoursLS(d.Sleep[0], ls))},
 			{Name: "activity_load", Value: strain, Note: strainNote},
 			{Name: "autonomic_stress", Value: stress, Note: stressNote},
 		},
@@ -240,18 +240,19 @@ func BuildVerdictReasonV2(verdict string, bank int, hrvZRaw float64, ls LangStri
 	// hero bar's layout is reworked, and removing the parameter now
 	// would force a downstream churn revert. The current templates
 	// are qualitative; the bar carries the number.
+	//
+	// push_hard copy must never claim a "full" reserve: per-tenant bands can
+	// put the push threshold near the middle of the bar (e.g. 51/91), so the
+	// text only says there is enough energy for a harder session.
 	_ = bank
 	switch verdict {
 	case "push_hard":
 		return ls["energy_reason_full_capacity"]
 	case "rest":
 		if hrvZRaw <= hrvZRestBand {
-			// high_stress template still takes (HRV SD, stress score).
-			// v2 doesn't compute stress as a separate percentile yet
-			// (see STRESS_MEASUREMENT.md §4.3 for the planned shape);
-			// pass 0 until v2.2 fills it in. Templates render
-			// acceptably with stress=0 (audited en/ru/sr).
-			return fmt.Sprintf(ls["energy_reason_high_stress"], hrvZRaw, 0)
+			// high_stress is qualitative: z-scores and stress indices are
+			// statistics, not reader copy.
+			return ls["energy_reason_high_stress"]
 		}
 		return ls["energy_reason_low_capacity"]
 	case "active_recovery":
@@ -283,12 +284,12 @@ func buildVerdictReason(
 		return ls["energy_reason_full_capacity"]
 	case "rest":
 		if hrvZRaw <= hrvZRestBand {
-			return fmt.Sprintf(ls["energy_reason_high_stress"], hrvZRaw, stress)
+			return ls["energy_reason_high_stress"]
 		}
 		return ls["energy_reason_low_capacity"]
 	case "active_recovery":
 		if stress >= 50 {
-			return fmt.Sprintf(ls["energy_reason_high_stress"], hrvZRaw, stress)
+			return ls["energy_reason_high_stress"]
 		}
 		if strain >= 80 {
 			return fmt.Sprintf(ls["energy_reason_acwr_spike"], float64(strain))

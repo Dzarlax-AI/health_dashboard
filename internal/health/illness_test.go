@@ -282,7 +282,7 @@ func TestApplyIllnessSafetyCap_CapsPushHardForModerateIllness(t *testing.T) {
 	if resp.EnergyBank.ActionVerdict != "active_recovery" {
 		t.Fatalf("verdict = %q, want active_recovery", resp.EnergyBank.ActionVerdict)
 	}
-	if !strings.Contains(resp.EnergyBank.VerdictReason, "Illness-like") {
+	if !strings.Contains(resp.EnergyBank.VerdictReason, "getting sick") {
 		t.Fatalf("reason = %q, want illness cap reason", resp.EnergyBank.VerdictReason)
 	}
 }
@@ -299,7 +299,7 @@ func TestApplyIllnessSafetyCap_AutonomicProdromeUsesAutonomicReason(t *testing.T
 	if resp.EnergyBank.ActionVerdict != "active_recovery" {
 		t.Fatalf("verdict = %q, want active_recovery", resp.EnergyBank.ActionVerdict)
 	}
-	if !strings.Contains(resp.EnergyBank.VerdictReason, "autonomic strain") {
+	if !strings.Contains(resp.EnergyBank.VerdictReason, "extra strain for several days") {
 		t.Fatalf("reason = %q, want autonomic prodrome reason", resp.EnergyBank.VerdictReason)
 	}
 }

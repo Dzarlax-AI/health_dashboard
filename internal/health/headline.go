@@ -173,7 +173,7 @@ func detectSleepDebt(d RawMetrics, ls LangStrings) *HeadlineSignal {
 		Key:      "sleep_debt",
 		Severity: "warning",
 		Title:    ls["headline_sleep_debt_title"],
-		Detail:   fmt.Sprintf(ls["headline_sleep_debt_detail"], today),
+		Detail:   fmt.Sprintf(ls["headline_sleep_debt_detail"], FormatHoursLS(today, ls)),
 		Metrics:  []HeadlineMetricDelta{delta},
 	}
 }
@@ -181,6 +181,18 @@ func detectSleepDebt(d RawMetrics, ls LangStrings) *HeadlineSignal {
 // detectMaxDeviation surfaces the single metric with the largest |z-score|.
 // Used when nothing rises to "stress"/"sleep_debt" — keeps the briefing
 // focused on the one number that deviates most from the user's normal.
+//
+// A candidate must be both meaningful and plausible before it can become the
+// day's headline:
+//   - |z| ≥ headlineMinAbsZ and the absolute change clears a per-metric
+//     floor (device noise and ordinary day-to-day wobble are not news);
+//   - the change versus the usual level and versus the previous day stays
+//     inside a per-metric physiological bound. A −22% resting-heart-rate
+//     drop overnight is far more likely a source or window artifact than a
+//     real change, so it never becomes the change of the day.
+//
+// When an implausible candidate was the only notable one, no headline is
+// returned rather than a "stable" claim the data cannot support.
 func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 	h := newHeadlineSeries(d)
 	candidates := []struct {
@@ -197,12 +209,22 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 	bestKey := ""
 	bestAbsZ := 0.0
 	evaluated := false // becomes true the moment any candidate produces a valid delta
+	rejectedImplausible := false
 	for _, c := range candidates {
 		delta, ok := alignedDelta(c.vals, c.name, c.unit)
 		if !ok {
 			continue
 		}
 		evaluated = true
+		if !headlineDeviationPlausible(delta, previousAlignedValue(c.vals)) {
+			if math.Abs(delta.ZScore) >= headlineMinAbsZ {
+				rejectedImplausible = true
+			}
+			continue
+		}
+		if !headlineDeviationMeaningful(delta) {
+			continue
+		}
 		// Pick the metric with the largest deviation from baseline regardless
 		// of direction. The "good vs bad" classification (severity = positive
 		// vs warning) happens below using per-metric semantics — here we just
@@ -224,7 +246,12 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 		// don't fabricate a "stable" verdict from the absence of evidence.
 		return nil
 	}
-	if bestAbsZ < 0.5 {
+	if bestKey == "" {
+		if rejectedImplausible {
+			// The only notable change is not believable; say nothing rather
+			// than claim either a change or a stable day.
+			return nil
+		}
 		// Nothing meaningfully deviates → "stable" headline (positive framing).
 		return &HeadlineSignal{
 			Key:      "stable",
@@ -252,9 +279,65 @@ func detectMaxDeviation(d RawMetrics, ls LangStrings) *HeadlineSignal {
 		Key:      "single_deviation",
 		Severity: severity,
 		Title:    ls[titleKey],
-		Detail:   formatDeviationDetail(best, ls),
+		Detail:   formatDeviationDetail(best, severity, ls),
 		Metrics:  []HeadlineMetricDelta{best},
 	}
+}
+
+// headlineMinAbsZ is the smallest standardized change worth a headline.
+// The previous 0.5 SD threshold surfaced ordinary day-to-day noise.
+const headlineMinAbsZ = 1.0
+
+// headlineMetricBounds holds per-metric significance floors and
+// physiological plausibility bounds for the single-deviation headline.
+//   - minAbs: smallest absolute change worth telling a person about.
+//   - maxPctVsUsual / maxPctDayOverDay: largest believable relative change
+//     against the usual level and against the previous day. Larger jumps
+//     are treated as measurement artifacts (source switch, partial window).
+var headlineMetricBounds = map[string]struct {
+	minAbs, maxPctVsUsual, maxPctDayOverDay float64
+}{
+	// Resting heart rate is stable night to night; a ±15% swing (about
+	// 10 bpm) without other markers is almost always an artifact.
+	"resting_heart_rate": {minAbs: 3, maxPctVsUsual: 15, maxPctDayOverDay: 15},
+	// HRV is noisy: allow larger swings, but not a near-doubling or halving.
+	"heart_rate_variability": {minAbs: 5, maxPctVsUsual: 60, maxPctDayOverDay: 70},
+	// Sleep legitimately varies a lot; require at least 30 minutes and
+	// reject records under a third or over double the usual night.
+	"sleep_total": {minAbs: 0.5, maxPctVsUsual: 100, maxPctDayOverDay: 150},
+}
+
+func headlineDeviationMeaningful(delta HeadlineMetricDelta) bool {
+	if math.Abs(delta.ZScore) < headlineMinAbsZ {
+		return false
+	}
+	bounds, ok := headlineMetricBounds[delta.Metric]
+	return !ok || math.Abs(delta.DeltaAbs) >= bounds.minAbs
+}
+
+func headlineDeviationPlausible(delta HeadlineMetricDelta, previous float64) bool {
+	bounds, ok := headlineMetricBounds[delta.Metric]
+	if !ok {
+		return true
+	}
+	if delta.Metric == "sleep_total" && delta.Baseline > 0 && delta.Value < delta.Baseline/3 {
+		return false
+	}
+	if math.IsNaN(delta.DeltaPct) || math.IsInf(delta.DeltaPct, 0) || math.Abs(delta.DeltaPct) > bounds.maxPctVsUsual {
+		return false
+	}
+	if previous > 0 && math.Abs(pctChange(delta.Value, previous)) > bounds.maxPctDayOverDay {
+		return false
+	}
+	return true
+}
+
+// previousAlignedValue is the value of the calendar day before LastDate, or 0.
+func previousAlignedValue(vals []*float64) float64 {
+	if len(vals) < 2 || vals[1] == nil || *vals[1] <= 0 {
+		return 0
+	}
+	return *vals[1]
 }
 
 func formatStressDetail(signals []HeadlineMetricDelta, ls LangStrings) string {
@@ -263,22 +346,42 @@ func formatStressDetail(signals []HeadlineMetricDelta, ls LangStrings) string {
 		switch s.Metric {
 		case "resting_heart_rate":
 			parts = append(parts, fmt.Sprintf(ls["headline_part_rhr"],
-				s.Value, s.DeltaAbs))
+				math.Round(s.Value), math.Round(s.DeltaAbs)))
 		case "heart_rate_variability":
-			parts = append(parts, fmt.Sprintf(ls["headline_part_hrv"],
-				s.Value, s.ZScore))
+			parts = append(parts, fmt.Sprintf(ls["headline_part_hrv"], math.Round(s.Value)))
 		case "sleep_total":
-			parts = append(parts, fmt.Sprintf(ls["headline_part_sleep"], s.Value))
+			parts = append(parts, fmt.Sprintf(ls["headline_part_sleep"], FormatHoursLS(s.Value, ls)))
 		case "sleep_awake":
-			parts = append(parts, fmt.Sprintf(ls["headline_part_awake"], s.Value))
+			parts = append(parts, fmt.Sprintf(ls["headline_part_awake"], FormatHoursLS(s.Value, ls)))
 		}
 	}
 	return fmt.Sprintf(ls["headline_stress_detail"], joinComma(parts))
 }
 
-func formatDeviationDetail(d HeadlineMetricDelta, ls LangStrings) string {
-	return fmt.Sprintf(ls["headline_dev_detail"],
-		d.Value, d.Unit, d.DeltaPct, d.Baseline, d.Unit)
+// formatHeadlineValue renders a headline metric for people: whole bpm and
+// ms, sleep as hours and minutes.
+func formatHeadlineValue(value float64, unit string, ls LangStrings) string {
+	switch unit {
+	case "h":
+		return FormatHoursLS(value, ls)
+	case "ms":
+		return fmt.Sprintf("%.0f %s", math.Round(value), ls["unit_ms"])
+	case "bpm":
+		return fmt.Sprintf("%.0f %s", math.Round(value), ls["unit_bpm"])
+	default:
+		return fmt.Sprintf("%.0f", math.Round(value))
+	}
+}
+
+// formatDeviationDetail says what changed against the usual level and ends
+// with what to do about it.
+func formatDeviationDetail(d HeadlineMetricDelta, severity string, ls LangStrings) string {
+	detail := fmt.Sprintf(ls["headline_dev_detail"],
+		formatHeadlineValue(d.Value, d.Unit, ls), formatHeadlineValue(d.Baseline, d.Unit, ls))
+	if action := ls["headline_dev_action_"+severity]; action != "" {
+		detail += " " + action
+	}
+	return detail
 }
 
 func joinComma(parts []string) string {

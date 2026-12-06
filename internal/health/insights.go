@@ -88,11 +88,11 @@ func computeInsights(d RawMetrics, activitySec *BriefingSection, readinessScore 
 			restSleepAvg := avg(sleepOnRest)
 			if activeSleepAvg > restSleepAvg+0.5 {
 				insights = append(insights, Insight{
-					Text: fmt.Sprintf(ls["insight_sleep_active"], activeSleepAvg, restSleepAvg), Type: "positive",
+					Text: fmt.Sprintf(ls["insight_sleep_active"], FormatHoursLS(activeSleepAvg, ls), FormatHoursLS(restSleepAvg, ls)), Type: "positive",
 				})
 			} else if restSleepAvg > activeSleepAvg+0.5 {
 				insights = append(insights, Insight{
-					Text: fmt.Sprintf(ls["insight_sleep_rest"], restSleepAvg, activeSleepAvg), Type: "warning",
+					Text: fmt.Sprintf(ls["insight_sleep_rest"], FormatHoursLS(restSleepAvg, ls), FormatHoursLS(activeSleepAvg, ls)), Type: "warning",
 				})
 			}
 		}

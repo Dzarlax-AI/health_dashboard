@@ -1446,7 +1446,7 @@ func TestSerbianServerInsightCopyAvoidsFormalAddressOnPacketPaths(t *testing.T) 
 
 func TestSerbianFairReadinessTipReachesRecoveryServerInsightWithoutFormalOrMixedCopy(t *testing.T) {
 	label, tip := readinessLabelTip(65, GetStrings("sr"))
-	if tip != "Malo odstupanje od lične norme. Umerena aktivnost je dobar izbor." {
+	if tip != "Neki pokazatelji su malo drugačiji nego obično. Umerena aktivnost je dobar izbor." {
 		t.Fatalf("fair Serbian readiness tip = %q", tip)
 	}
 	snapshot := BuildDailyInsightSnapshot(&BriefingResponse{Date: "2026-09-20", ReadinessToday: 65, ReadinessTodayLabel: label, ReadinessTip: tip,
