@@ -191,8 +191,8 @@ var sr = LangStrings{
 
 	"energy_reason_full_capacity": "Oporavak je dobar i ima dovoljno energije za jači trening. Ako si umoran ili umorna, i uobičajen tempo je u redu.",
 	"energy_reason_optimal":       "Energije ima dovoljno i nema znakova stresa — običan trening je u redu.",
-	"energy_reason_low_capacity":  "Posle današnje aktivnosti energije je malo — drži opterećenje laganim.",
-	"energy_reason_high_stress":   "Telo je danas pod opterećenjem: varijabilnost pulsa (HRV) je primetno niža nego obično. Preskoči teške treninge.",
+	"energy_reason_low_capacity":  "Telu je danas potreban lakši dan. Drži opterećenje laganim.",
+	"energy_reason_high_stress":   "Telo je danas pod opterećenjem: pokazatelji srca se razlikuju od uobičajenih. Preskoči teške treninge.",
 	"energy_reason_acwr_spike":    "Danas je već bilo mnogo aktivnosti: %.0f%% uobičajenog dana ovog meseca. Težak trening bi bio previše.",
 
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.

@@ -212,8 +212,8 @@ var en = LangStrings{
 
 	"energy_reason_full_capacity": "Recovery looks good and you have enough energy for a harder session. If you feel tired, a normal pace is fine too.",
 	"energy_reason_optimal":       "Your energy is solid and there are no signs of stress — a normal workout is fine.",
-	"energy_reason_low_capacity":  "Your energy is low after today's activity — keep it light.",
-	"energy_reason_high_stress":   "Your body is under strain today: heart rate variability (HRV) is well below your usual. Skip hard workouts.",
+	"energy_reason_low_capacity":  "Your body needs an easier day today. Keep it light.",
+	"energy_reason_high_stress":   "Your body is under strain today: your heart readings differ from your usual. Skip hard workouts.",
 	"energy_reason_acwr_spike":    "You've already done a lot today: %.0f%% of a typical day this month. A hard workout would be too much.",
 
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
