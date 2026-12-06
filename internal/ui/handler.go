@@ -1542,6 +1542,11 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		return
 	}
 	b.Verdict = view.Verdict
+	if view.Verdict.State != "ready" {
+		// A status (waiting for sleep, no measurements, watch silent, updating)
+		// never replaces the released clients' recommendation.
+		return
+	}
 	d := *b.DailyDecision
 	d.Label = view.Verdict.Title
 	d.Reason = view.Verdict.Reason

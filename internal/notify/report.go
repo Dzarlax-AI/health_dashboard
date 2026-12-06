@@ -288,19 +288,21 @@ func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) 
 		return nil, ErrDashboardSnapshotUnavailable
 	}
 	fresh := computeFreshness(db, time.Now())
+	// The local date and schedule are fixed before the insight lookup, so a
+	// slow lookup near midnight cannot move the report to the next day's key.
+	localNow := time.Now().In(cfg.location())
+	today := localNow.Format("2006-01-02")
 	insCtx, insCancel := context.WithTimeout(ctx, insightResolveTimeout)
-	ins := resolveReportInsight(insCtx, db, cfg, briefing, time.Now(), false)
+	ins := resolveReportInsight(insCtx, db, cfg, briefing, localNow, false)
 	insCancel()
 	// The evening report goes out every evening. New findings are listed when
 	// there are any; otherwise it is a short summary of the day's status.
 	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.eveningExtras())
-	today := time.Now().In(cfg.location()).Format("2006-01-02")
 	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash})
 	decisionID := ""
 	if briefing.DailyDecision != nil {
 		decisionID = briefing.DailyDecision.ID
 	}
-	localNow := time.Now().In(cfg.location())
 	scheduled := cfg.NextEvening(time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, cfg.location()).Add(-time.Nanosecond))
 	return &storage.ReportHistory{
 		ScheduledAt: &scheduled,

@@ -93,3 +93,32 @@ func TestPendingRevisionHoldsDaytime(t *testing.T) {
 		t.Fatal("a receipt unpublished past the wait bound must not hold daytime messages")
 	}
 }
+
+func TestDaytimeWaitIsAnchoredAcrossReceipts(t *testing.T) {
+	db := &storage.DB{}
+	date := "2026-06-15"
+	start := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	pendingAt := func(queued time.Time) reportInsight {
+		return reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceFallback, QueuedAt: queued}}
+	}
+	if !holdDaytime(db, date, pendingAt(start), start) {
+		t.Fatal("a fresh pending receipt holds daytime messages")
+	}
+	// A new sync 20 minutes later writes a new receipt; the wait keeps its start.
+	later := start.Add(20 * time.Minute)
+	if !holdDaytime(db, date, pendingAt(later), later) {
+		t.Fatal("still within the bound")
+	}
+	end := start.Add(insightPendingWait)
+	if holdDaytime(db, date, pendingAt(end.Add(-time.Minute)), end) {
+		t.Fatal("successive receipts must not restart the wait")
+	}
+	// An exact revision ends the wait; the next pending one starts anew.
+	exact := reportInsight{rev: &storage.InsightDayRevision{Writable: true, Source: insight.SourceExact}}
+	if holdDaytime(db, date, exact, end) {
+		t.Fatal("an exact revision does not hold")
+	}
+	if !holdDaytime(db, date, pendingAt(end), end) {
+		t.Fatal("a new wait after an exact revision")
+	}
+}

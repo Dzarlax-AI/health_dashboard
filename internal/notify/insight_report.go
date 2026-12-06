@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"log"
+	"sync"
 	"time"
 
 	"health-receiver/internal/health"
@@ -38,9 +39,11 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 		return reportInsight{rev: rev}
 	}
 	b.Verdict = view.Verdict
-	d := *b.DailyDecision
-	d.Label, d.Reason = view.Verdict.Title, view.Verdict.Reason
-	b.DailyDecision = &d
+	if view.Verdict.State == "ready" {
+		d := *b.DailyDecision
+		d.Label, d.Reason = view.Verdict.Title, view.Verdict.Reason
+		b.DailyDecision = &d
+	}
 	return reportInsight{view: view, rev: rev}
 }
 
@@ -110,6 +113,30 @@ func (r reportInsight) pending(now time.Time) bool {
 		return false
 	}
 	return r.rev.QueuedAt.IsZero() || now.Sub(r.rev.QueuedAt) < insightPendingWait
+}
+
+// daytimeWaits remembers, per profile and day, when daytime messages started
+// waiting for an exact revision. Successive receipts (new syncs while the
+// worker is down) do not restart the wait; an exact revision ends it.
+var daytimeWaits sync.Map // key: *storage.DB + date -> time.Time
+
+type daytimeWaitKey struct {
+	db   *storage.DB
+	date string
+}
+
+// holdDaytime reports whether daytime messages should still wait, with the
+// bound anchored at the first pending tick of the day.
+func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bool {
+	key := daytimeWaitKey{db, date}
+	if !r.pending(now) {
+		if r.rev == nil || r.rev.Fresh() || !r.rev.Writable {
+			daytimeWaits.Delete(key)
+		}
+		return false
+	}
+	first, _ := daytimeWaits.LoadOrStore(key, now)
+	return now.Sub(first.(time.Time)) < insightPendingWait
 }
 
 // known reports whether a real revision (exact or delivered) backs the text.

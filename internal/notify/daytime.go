@@ -127,7 +127,7 @@ func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL s
 		b, err := db.GetHealthBriefing(cfg.Lang)
 		if err == nil && b != nil && b.Date == now.In(cfg.location()).Format("2006-01-02") {
 			ins := resolveReportInsight(ctx, db, cfg, b, now, true)
-			if ins.pending(now) {
+			if holdDaytime(db, b.Date, ins, now) {
 				// The exact revision is still being calculated: the message waits
 				// instead of reserving an episode with text of another revision.
 				return nil, nil
