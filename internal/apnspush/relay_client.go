@@ -34,8 +34,10 @@ const (
 )
 
 // RelayDeliveryRequest is the strict structured payload sent from a self-hosted
-// server to the trusted APNs Relay. No arbitrary text, local dates, or
-// collapse_id are ever sent by the server; Relay builds the neutral payload.
+// server to the trusted APNs Relay. No local dates or collapse_id are ever sent
+// by the server. Title and Body are optional inbox-card text for non-question
+// kinds (see PushText); when empty they are omitted and Relay builds the
+// neutral payload. They are only populated when APNS_PUSH_TEXT_ENABLED is on.
 type RelayDeliveryRequest struct {
 	GrantSecret string `json:"-"`
 	Kind        string `json:"kind"`
@@ -44,6 +46,8 @@ type RelayDeliveryRequest struct {
 	RegID       string `json:"reg_id"`
 	APNsID      string `json:"apns_id"`
 	ExpiresAt   int64  `json:"expires_at"`
+	Title       string `json:"title,omitempty"`
+	Body        string `json:"body,omitempty"`
 }
 
 type RelayDeliveryResult struct {

@@ -91,6 +91,17 @@ func BuildCheckinPayload(locale string, promptID, bindingID uuid.UUID) ([]byte, 
 // no health metrics, no scores, no local dates, and no static aps.badge so
 // delayed deliveries never revert the client's live unread badge count).
 func BuildPayloadForKind(kind, locale string, inboxItemID, bindingID uuid.UUID) ([]byte, error) {
+	return BuildPayloadForKindWithText(kind, locale, inboxItemID, bindingID, "", "")
+}
+
+// BuildPayloadForKindWithText is BuildPayloadForKind with optional inbox-card
+// text. A non-empty title and body (from PushText) replace the neutral strings
+// of non-prompt kinds; prompt kinds and empty text keep the neutral payload
+// byte-for-byte.
+func BuildPayloadForKindWithText(kind, locale string, inboxItemID, bindingID uuid.UUID, title, body string) ([]byte, error) {
+	if title != "" && body != "" && storage.IsReportInboxKind(kind) {
+		return buildNeutralInboxPayload(kind, title, body, "", inboxItemID, bindingID, false)
+	}
 	switch kind {
 	case storage.InboxKindMorningReport:
 		return BuildMorningReportPayload(locale, inboxItemID, bindingID)
@@ -323,6 +334,18 @@ func deliverClaimed(ctx context.Context, db *storage.DB, sender TransportSender,
 		transportMode = storage.PushTransportDirect
 	}
 
+	// Optional card text (APNS_PUSH_TEXT_ENABLED). Read from the stored inbox
+	// item so the push and the Inbox card never disagree; any failure or empty
+	// text keeps the neutral payload.
+	var pushTitle, pushBody string
+	if PushTextEnabled() && storage.IsReportInboxKind(d.Kind) {
+		if row, err := db.GetInboxItem(ctx, d.InboxItemID); err != nil {
+			log.Printf("apns: push text delivery=%s: %v", d.ID, err)
+		} else {
+			pushTitle, pushBody = PushText(row, d.Locale)
+		}
+	}
+
 	var relaySender RelayTransportSender
 	var directPayload []byte
 	if transportMode == storage.PushTransportRelay {
@@ -352,7 +375,7 @@ func deliverClaimed(ctx context.Context, db *storage.DB, sender TransportSender,
 			return
 		}
 		var err error
-		directPayload, err = BuildPayloadForKind(d.Kind, d.Locale, d.InboxItemID, d.BindingID)
+		directPayload, err = BuildPayloadForKindWithText(d.Kind, d.Locale, d.InboxItemID, d.BindingID, pushTitle, pushBody)
 		if err != nil {
 			_, _ = completeWithBudget(ctx, db, storage.CompletePushDeliveryInput{
 				DeliveryID:    d.ID,
@@ -390,6 +413,8 @@ func deliverClaimed(ctx context.Context, db *storage.DB, sender TransportSender,
 			RegID:       d.BindingID.String(),
 			APNsID:      d.APNsID.String(),
 			ExpiresAt:   d.ExpiresAt.UTC().Unix(),
+			Title:       pushTitle,
+			Body:        pushBody,
 		})
 		outcome = classifyRelayOutcome(d, attemptID, relayRes, sendErr, time.Now().UTC())
 	} else {
