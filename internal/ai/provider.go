@@ -13,7 +13,7 @@ const (
 	ProviderOpenAI = "openai"
 
 	DefaultMaxOutputTokens = 5000
-	PromptRevision         = "health-briefing-v11-plain-reader-voice"
+	PromptRevision         = "health-briefing-v12-recovery-points"
 	SynthesisMaxTokens     = 1400
 )
 

@@ -4,7 +4,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "en",
-    "title": "Why this score: 65",
+    "title": "Why recovery is 65 of 100",
     "value": {
       "text": "65",
       "band": "fair"
@@ -141,6 +141,17 @@
             "text": "provisional"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Scale from 0 to 100. 100 means HRV, resting heart rate and sleep are at your usual level or better.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -149,7 +160,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "ru",
-    "title": "Почему такая оценка: 65",
+    "title": "Почему восстановление 65 из 100",
     "value": {
       "text": "65",
       "band": "fair"
@@ -286,6 +297,17 @@
             "text": "предварительная"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Шкала от 0 до 100. 100 — ВСР, пульс покоя и сон на уровне твоей нормы или лучше.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -294,7 +316,7 @@
     "date": "2026-11-20",
     "rule_version": "readiness_score:3",
     "lang": "sr",
-    "title": "Zašto ovakva ocena: 65",
+    "title": "Zašto je oporavak 65 od 100",
     "value": {
       "text": "65",
       "band": "fair"
@@ -429,6 +451,17 @@
           {
             "label": "Pouzdanost",
             "text": "preliminarna"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Skala od 0 do 100. 100 znači da su HRV, puls u mirovanju i san na tvom uobičajenom nivou ili bolji.",
+            "tone": "info"
           }
         ]
       }

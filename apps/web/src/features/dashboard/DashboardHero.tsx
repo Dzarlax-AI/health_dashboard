@@ -55,6 +55,7 @@ export function DashboardHero({ locale, model }: DashboardHeroProps) {
           value={model.readiness.value ?? 0}
           label={translate(locale, "readiness")}
           status={model.readiness.label}
+          outOfLabel={translate(locale, "scoreOutOf")}
         />
         <div className="today-hero__recommendation" data-resource-state={model.state}>
           <StatusBadge tone={badgeTone}>

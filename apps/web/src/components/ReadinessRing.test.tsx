@@ -8,7 +8,7 @@ describe("ReadinessRing", () => {
       <ReadinessRing value={65} label="Readiness" status="Fair" />,
     );
 
-    const figure = screen.getByLabelText("Readiness, 65%, Fair");
+    const figure = screen.getByLabelText("Readiness, 65/100, Fair");
     const svg = container.querySelector("[data-gauge-svg]");
     const progress = container.querySelector(".score-gauge__progress");
 
@@ -30,7 +30,7 @@ describe("ReadinessRing", () => {
     [Number.NEGATIVE_INFINITY, "0"],
   ])("clamps score %s to %s", (value, expected) => {
     render(<ReadinessRing value={value} label="Readiness" />);
-    expect(screen.getByLabelText(new RegExp(`Readiness, ${expected}%`))).toHaveAttribute(
+    expect(screen.getByLabelText(new RegExp(`Readiness, ${expected}/100`))).toHaveAttribute(
       "data-score",
       expected,
     );

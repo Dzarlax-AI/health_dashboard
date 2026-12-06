@@ -90,14 +90,14 @@ describe("MetricDetailPage", () => {
 
     render(<MetricDetailPage metricName="readiness" />);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Readiness" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Recovery" })).toBeInTheDocument();
     await waitFor(() => {
       expect(readinessSpy).toHaveBeenCalled();
     });
     expect(await screen.findByText("80")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "All" })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Readiness history is available for the last 365 days/i),
+      screen.getByText(/Recovery history is available for the last 365 days/i),
     ).toBeInTheDocument();
 
     const today = todayIso();

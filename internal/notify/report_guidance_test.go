@@ -14,7 +14,7 @@ func TestMorningEnergyFallbackHonorsFinalGuidance(t *testing.T) {
 		if strings.Contains(msg, "Green light") || strings.Contains(msg, "hard training") {
 			t.Fatalf("uncapped Energy action escaped into report: %s", msg)
 		}
-		if !strings.Contains(msg, "80/100") || !strings.Contains(msg, "Choose moderate activity") {
+		if !strings.Contains(msg, "80 of 100") || !strings.Contains(msg, "Choose moderate activity") {
 			t.Fatalf("report lost reserve or final action: %s", msg)
 		}
 	}

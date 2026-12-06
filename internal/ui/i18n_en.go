@@ -14,6 +14,6 @@ var translationsEn = map[string]string{
 	"sleep_section":              "Sleep",
 	"cat_heart":                  "Heart & Vitals",
 	"cat_activity":               "Activity",
-	"trend_readiness":            "Readiness",
+	"trend_readiness":            "Recovery",
 	"catalog_variant_identifier": "Identifier: %s",
 }

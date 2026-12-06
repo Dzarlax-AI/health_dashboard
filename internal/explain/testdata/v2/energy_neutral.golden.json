@@ -4,7 +4,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "en",
-    "title": "Why your energy is 55",
+    "title": "Why your energy is 55 of 100",
     "value": {
       "text": "55",
       "band": "medium"
@@ -45,7 +45,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Restored overnight by sleep",
+            "label": "Added overnight by sleep",
             "text": "+3",
             "value": 3,
             "tone": "positive"
@@ -83,6 +83,17 @@
             "text": "z = 0.0"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Scale from 0 to 100. It was 70 this morning: 67 was left from yesterday, sleep added 3. Used since morning: 15.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -91,7 +102,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "ru",
-    "title": "Почему энергии сейчас 55",
+    "title": "Почему энергия сейчас 55 из 100",
     "value": {
       "text": "55",
       "band": "medium"
@@ -132,7 +143,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Восстановлено за ночь сном",
+            "label": "Добавил сон за ночь",
             "text": "+3",
             "value": 3,
             "tone": "positive"
@@ -170,6 +181,17 @@
             "text": "z = 0,0"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Шкала от 0 до 100. Утром было 70: вчера осталось 67, сон добавил 3. С утра потрачено 15.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -178,7 +200,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "sr",
-    "title": "Zašto je energija sada 55",
+    "title": "Zašto je energija sada 55 od 100",
     "value": {
       "text": "55",
       "band": "medium"
@@ -219,7 +241,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Obnovljeno tokom noći snom",
+            "label": "San je dodao tokom noći",
             "text": "+3",
             "value": 3,
             "tone": "positive"
@@ -255,6 +277,17 @@
           {
             "label": "Odstupanje HRV od uobičajenog",
             "text": "z = 0,0"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Skala od 0 do 100. Ujutru je bilo 70: od juče je ostalo 67, san je dodao 3. Od jutra je potrošeno 15.",
+            "tone": "info"
           }
         ]
       }

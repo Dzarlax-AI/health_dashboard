@@ -110,7 +110,8 @@ func (t Texts) Int(v int) string { return strconv.Itoa(v) }
 
 var builtinTexts = builtinCatalog{
 	"en": {
-		"readiness.title":                            "Why this score: {n}",
+		"readiness.title":                            "Why recovery is {n} of 100",
+		"readiness.scale_note":                       "Scale from 0 to 100. 100 means HRV, resting heart rate and sleep are at your usual level or better.",
 		"readiness.base":                             "Base",
 		"readiness.result":                           "Result",
 		"readiness.cap_lead":                         "limit",
@@ -122,7 +123,7 @@ var builtinTexts = builtinCatalog{
 		"readiness.mover_absent_today":               "missing today",
 		"readiness.mover_absent_before":              "was missing before",
 		"readiness.rounding":                         "rounding and other",
-		"readiness.neutral":                          "Not enough data to calculate the components, so the score stays at the neutral {n}{caps}.",
+		"readiness.neutral":                          "Not enough data to calculate the components, so the score stays at the neutral {n} of 100{caps}.",
 		"readiness.neutral_caps":                     " (reduced by the limits below)",
 		"readiness.comp_hrv":                         "HRV",
 		"readiness.comp_rhr":                         "Resting heart rate",
@@ -175,7 +176,8 @@ var builtinTexts = builtinCatalog{
 		"readiness.z_label":                          "Distance from usual: {c}",
 	},
 	"ru": {
-		"readiness.title":                            "Почему такая оценка: {n}",
+		"readiness.title":                            "Почему восстановление {n} из 100",
+		"readiness.scale_note":                       "Шкала от 0 до 100. 100 — ВСР, пульс покоя и сон на уровне твоей нормы или лучше.",
 		"readiness.base":                             "Базово",
 		"readiness.result":                           "Итог",
 		"readiness.cap_lead":                         "ограничение",
@@ -187,7 +189,7 @@ var builtinTexts = builtinCatalog{
 		"readiness.mover_absent_today":               "нет сегодня",
 		"readiness.mover_absent_before":              "раньше не было",
 		"readiness.rounding":                         "округление и прочее",
-		"readiness.neutral":                          "Данных пока мало, чтобы оценить показатели, поэтому оценка остаётся на нейтральных {n}{caps}.",
+		"readiness.neutral":                          "Данных пока мало, чтобы оценить показатели, поэтому оценка остаётся нейтральной: {n} из 100{caps}.",
 		"readiness.neutral_caps":                     " (снижена ограничениями ниже)",
 		"readiness.comp_hrv":                         "ВСР",
 		"readiness.comp_rhr":                         "Пульс покоя",
@@ -240,7 +242,8 @@ var builtinTexts = builtinCatalog{
 		"readiness.z_label":                          "Отклонение от обычного: {c}",
 	},
 	"sr": {
-		"readiness.title":                            "Zašto ovakva ocena: {n}",
+		"readiness.title":                            "Zašto je oporavak {n} od 100",
+		"readiness.scale_note":                       "Skala od 0 do 100. 100 znači da su HRV, puls u mirovanju i san na tvom uobičajenom nivou ili bolji.",
 		"readiness.base":                             "Osnova",
 		"readiness.result":                           "Rezultat",
 		"readiness.cap_lead":                         "ograničenje",
@@ -252,7 +255,7 @@ var builtinTexts = builtinCatalog{
 		"readiness.mover_absent_today":               "nema danas",
 		"readiness.mover_absent_before":              "ranije nije bilo",
 		"readiness.rounding":                         "zaokruživanje i ostalo",
-		"readiness.neutral":                          "Još nema dovoljno podataka za ocenu pokazatelja, pa ocena ostaje na neutralnih {n}{caps}.",
+		"readiness.neutral":                          "Još nema dovoljno podataka za ocenu pokazatelja, pa ocena ostaje neutralna: {n} od 100{caps}.",
 		"readiness.neutral_caps":                     " (smanjeno ograničenjima ispod)",
 		"readiness.comp_hrv":                         "HRV",
 		"readiness.comp_rhr":                         "Puls u mirovanju",

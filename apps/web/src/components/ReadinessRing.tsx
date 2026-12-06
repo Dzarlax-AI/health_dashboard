@@ -8,6 +8,8 @@ interface ReadinessRingProps {
   subline?: string;
   tone?: ScoreTone;
   size?: ScoreSize;
+  /** Localised "of 100" suffix, e.g. "из 100". Scores are points, never percent. */
+  outOfLabel?: string;
 }
 
 function clampScore(value: number): number {
@@ -24,9 +26,10 @@ export function ReadinessRing({
   subline,
   tone = "readiness",
   size = "hero",
+  outOfLabel,
 }: ReadinessRingProps) {
   const score = clampScore(value);
-  const accessibleLabel = [label, `${score}%`, status, subline].filter(Boolean).join(", ");
+  const accessibleLabel = [label, outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`, status, subline].filter(Boolean).join(", ");
 
   return (
     <figure
@@ -61,7 +64,7 @@ export function ReadinessRing({
         <div className="score-gauge__content" data-gauge-content aria-hidden="true">
           <span className="score-gauge__value">
             {score}
-            <small>%</small>
+            <small>/100</small>
           </span>
         </div>
       </div>

@@ -48,7 +48,7 @@ func TestEnergyExplanationUsesRestoreAndInputsOfTheSelectedBank(t *testing.T) {
 		Capacity: 61, Current: 41, DrainSoFar: 20, ActionVerdict: "moderate",
 		RestoreDelta: &restore, SnapshotComponents: map[string]float64{"sleep_total_h": 6.4},
 	})
-	for _, want := range []string{"Restored overnight by sleep", "Sleep counted"} {
+	for _, want := range []string{"Added overnight by sleep", "Sleep counted"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
@@ -59,7 +59,7 @@ func TestEnergyExplanationUsesRestoreAndInputsOfTheSelectedBank(t *testing.T) {
 // rollout bank without components), no number of another calculation fills in.
 func TestEnergyExplanationOmitsRestoreAndInputsTheBankDoesNotCarry(t *testing.T) {
 	body := energyExplanationBody(t, &health.EnergyBank{Capacity: 61, Current: 41, DrainSoFar: 20, ActionVerdict: "moderate"})
-	for _, absent := range []string{"Restored overnight by sleep", "Sleep counted", "Active energy today"} {
+	for _, absent := range []string{"Added overnight by sleep", "Sleep counted", "Active energy today"} {
 		if strings.Contains(body, absent) {
 			t.Errorf("unexpected %q in %s", absent, body)
 		}

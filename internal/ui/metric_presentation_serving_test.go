@@ -22,7 +22,7 @@ var presentationLangs = []string{"en", "ru", "sr"}
 // moved from the i18n tables into the catalog (owner-approved, plan section 3).
 var intentionalNameChanges = []string{
 	"active_energy", "apple_exercise_time", "blood_oxygen_saturation", "environmental_audio",
-	"heart_rate", "heart_rate_variability", "respiratory_rate", "resting_heart_rate",
+	"heart_rate", "heart_rate_variability", "readiness", "respiratory_rate", "resting_heart_rate",
 	"sleep_awake", "sleep_core", "sleep_deep", "sleep_rem", "sleep_total", "sleep_unspecified",
 	"vo2_max", "wrist_temperature",
 }
@@ -191,6 +191,8 @@ var intentionalChartLabelChanges = map[string]bool{
 	"en/sc-spo2": true, "ru/sc-spo2": true, "sr/sc-spo2": true,
 	"en/sc-vo2": true, "ru/sc-vo2": true, "sr/sc-vo2": true,
 	"en/sc-cal": true, "ru/sc-cal": true, "sr/sc-cal": true,
+	// Readiness is shown to readers as Recovery.
+	"en/sc-ready": true, "ru/sc-ready": true, "sr/sc-ready": true,
 }
 
 func TestMetricPresentationSectionChartsKeepLegacyFields(t *testing.T) {

@@ -1,6 +1,6 @@
 import { ReadinessRing } from "../../components/ReadinessRing";
 import { Surface } from "../../components/Surface";
-import type { Locale } from "../../i18n";
+import { translate, type Locale } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import type { DashboardScore } from "./model";
 
@@ -19,6 +19,10 @@ export function ScoreSummaryCard({
   href,
   locale,
 }: ScoreSummaryCardProps) {
+  const subline =
+    score.capacity !== undefined && locale
+      ? translate(locale, "energyMorning").replace("{n}", String(Math.round(score.capacity)))
+      : score.detail;
   const card = (
     <Surface as="article" className="summary-card">
       {score.value !== undefined ? (
@@ -26,7 +30,8 @@ export function ScoreSummaryCard({
           value={score.value}
           label={fallbackLabel}
           status={displayStatus || score.label || score.status}
-          subline={score.detail}
+          subline={subline}
+          outOfLabel={locale ? translate(locale, "scoreOutOf") : undefined}
           tone={score.tone}
           size="card"
         />

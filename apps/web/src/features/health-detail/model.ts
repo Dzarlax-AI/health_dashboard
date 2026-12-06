@@ -98,7 +98,7 @@ export function buildHealthDetailModel(
   } else if (config.key === "cardio" && primary) {
     heroValue = localeNumber(locale, primary.qty, 1);
   } else if (config.key === "recovery" && Number.isFinite(recoveryScore)) {
-    heroValue = `${localeNumber(locale, recoveryScore)}%`;
+    heroValue = localeNumber(locale, recoveryScore);
   }
 
   const ai = config.context === "recovery-ai" ? recoveryInsight(resources) : "";
@@ -114,7 +114,7 @@ export function buildHealthDetailModel(
         ? [{
             key: "readiness",
             label: chart.label,
-            unit: chart.unit || "%",
+            unit: chart.unit || "",
             color: chart.color_dark || chart.color,
             kind: "line",
             points,

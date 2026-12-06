@@ -74,7 +74,7 @@ describe("dashboard model", () => {
     expect(model.readiness?.value).toBe(65);
     expect(model.energy).toMatchObject({
       value: 0,
-      detail: "-18 / 96",
+      capacity: 96,
       status: "The bank is below reserve.",
     });
   });

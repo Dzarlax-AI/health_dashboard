@@ -25,7 +25,7 @@
       },
       {
         "type": "contributions",
-        "title": "Effect on your readiness score",
+        "title": "Effect on your recovery score",
         "level": 2,
         "scale": 25,
         "items": [
@@ -95,7 +95,7 @@
       },
       {
         "type": "contributions",
-        "title": "Влияние на оценку готовности",
+        "title": "Влияние на оценку восстановления",
         "level": 2,
         "scale": 25,
         "items": [
@@ -165,7 +165,7 @@
       },
       {
         "type": "contributions",
-        "title": "Uticaj na ocenu spremnosti",
+        "title": "Uticaj na ocenu oporavka",
         "level": 2,
         "scale": 25,
         "items": [

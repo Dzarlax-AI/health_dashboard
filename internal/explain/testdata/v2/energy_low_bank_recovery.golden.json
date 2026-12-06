@@ -4,7 +4,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "en",
-    "title": "Why your energy is 25",
+    "title": "Why your energy is 25 of 100",
     "value": {
       "text": "25",
       "band": "low"
@@ -67,6 +67,17 @@
             "text": "z = 0.0"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Scale from 0 to 100. It was 50 this morning. Used since morning: 25.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -75,7 +86,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "ru",
-    "title": "Почему энергии сейчас 25",
+    "title": "Почему энергия сейчас 25 из 100",
     "value": {
       "text": "25",
       "band": "low"
@@ -138,6 +149,17 @@
             "text": "z = 0,0"
           }
         ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Шкала от 0 до 100. Утром было 50. С утра потрачено 25.",
+            "tone": "info"
+          }
+        ]
       }
     ]
   },
@@ -146,7 +168,7 @@
     "date": "2026-12-05",
     "rule_version": "energy_explanation_v1",
     "lang": "sr",
-    "title": "Zašto je energija sada 25",
+    "title": "Zašto je energija sada 25 od 100",
     "value": {
       "text": "25",
       "band": "low"
@@ -207,6 +229,17 @@
           {
             "label": "Odstupanje HRV od uobičajenog",
             "text": "z = 0,0"
+          }
+        ]
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "tone": "info",
+        "items": [
+          {
+            "text": "Skala od 0 do 100. Ujutru je bilo 50. Od jutra je potrošeno 25.",
+            "tone": "info"
           }
         ]
       }
