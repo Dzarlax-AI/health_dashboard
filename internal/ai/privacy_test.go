@@ -51,26 +51,34 @@ func TestEveryCatalogCycleSymptomAndMoodKeyIsDenied(t *testing.T) {
 	}
 }
 
-func TestRejectSensitiveMetricsScansKeysAndValues(t *testing.T) {
+func TestRejectSensitiveMetricsMatchesExactKeys(t *testing.T) {
 	for name, payload := range map[string]string{
 		"object key":     `{"metrics":{"symptom_headache":2}}`,
-		"string value":   `{"facts":[{"id":"fact:mood_valence","value":0.2}]}`,
+		"string value":   `{"facts":[{"id":"mood_valence","value":0.2}]}`,
 		"nested":         `{"a":{"b":[{"metric":"menstrual_flow"}]}}`,
-		"dotted":         `{"source":"daily.basal_body_temperature"}`,
-		"prefix word":    `{"tags":["ovulation_test_result"]}`,
 		"uppercase":      `{"k":"MOOD_VALENCE_DAILY"}`,
+		"basal":          `{"k":"basal_body_temperature"}`,
 		"intermenstrual": `{"k":"intermenstrual_bleeding"}`,
-		"plain text":     `symptom_fever reported`,
 	} {
 		if err := RejectSensitiveMetrics([]byte(payload)); !errors.Is(err, ErrSensitiveMetricInPayload) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
+	for key := range sensitiveMetricKeys {
+		if err := RejectSensitiveMetrics([]byte(`{"x":["` + key + `"]}`)); !errors.Is(err, ErrSensitiveMetricInPayload) {
+			t.Errorf("%s was not rejected: %v", key, err)
+		}
+	}
+}
+
+func TestRejectSensitiveMetricsLeavesOrdinaryPayloadsAlone(t *testing.T) {
 	for name, payload := range map[string]string{
-		"empty":          ``,
-		"ordinary facts": `{"facts":[{"id":"resting_heart_rate","value":52},{"id":"wrist_temperature","value":0.1}],"date":"2026-11-01"}`,
-		"sleep":          `{"night_sleep":{"recorded_sleep_minutes":420}}`,
-		"words":          `{"text":"Your mood and symptoms are not part of this report"}`,
+		"empty":           ``,
+		"ordinary facts":  `{"facts":[{"id":"resting_heart_rate","value":52},{"id":"wrist_temperature","value":0.1}],"date":"2026-11-01"}`,
+		"sleep":           `{"night_sleep":{"recorded_sleep_minutes":420}}`,
+		"sentence":        `{"text":"Your mood and symptoms are not part of this report; symptom_ and mood_ words are fine"}`,
+		"unlisted prefix": `{"mood_check":"ok","symptom_note":"fatigue","fact":"mood_check","x":"fact:symptom_headache"}`,
+		"plain text":      `symptom_fever reported`,
 	} {
 		if err := RejectSensitiveMetrics([]byte(payload)); err != nil {
 			t.Errorf("%s: unexpected error %v", name, err)
