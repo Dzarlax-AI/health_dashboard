@@ -285,7 +285,7 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 		total, _ := Float(f.Values, "total_min")
 		detail := ""
 		if med, ok := Float(f.Norm, "median_h"); ok {
-			detail = r.text("monitor.usual", "value", Duration(r.lang, med))
+			detail = r.text("insight.sleep_debt_3n.usual", "value", Duration(r.lang, med))
 		}
 		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
 	case f.Kind == "trend_positive":
