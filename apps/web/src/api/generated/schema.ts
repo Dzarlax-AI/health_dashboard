@@ -1958,9 +1958,15 @@ export interface components {
             axis_min?: number;
             count: number;
             display_name: string;
+            /** @enum {string} */
+            good_direction?: "lower_better" | "higher_better" | "target_band" | "neutral";
+            good_when?: string;
             max: string;
             min: string;
             name: string;
+            plain?: string;
+            short_name?: string;
+            unit_label?: string;
             /** @enum {string} */
             unit_status?: "known" | "unknown" | "mixed";
             units: string;

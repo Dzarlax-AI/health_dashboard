@@ -121,13 +121,36 @@ func (c *PresentationCatalog) Entry(id string) (PresentationEntry, bool) {
 	return entry, ok
 }
 
+// Resolve returns the entry for a metric id, following a historical alias to
+// its canonical key when the id itself has no entry.
+func (c *PresentationCatalog) Resolve(id string) (PresentationEntry, bool) {
+	if entry, ok := c.Entries[id]; ok {
+		return entry, true
+	}
+	entry, ok := c.Entries[CanonicalHealthKitKey(id)]
+	return entry, ok
+}
+
+// ShortName returns the compact name of an entry (chart legends, digests),
+// falling back to the full name, and false when the id is not catalogued.
+func (c *PresentationCatalog) ShortName(id, lang string) (string, bool) {
+	entry, ok := c.Resolve(id)
+	if !ok {
+		return "", false
+	}
+	if short := entry.ShortName.For(lang); short != "" {
+		return short, true
+	}
+	return entry.Name.For(lang), true
+}
+
 // IDs returns every entry id in sorted order.
 func (c *PresentationCatalog) IDs() []string { return slices.Sorted(maps.Keys(c.Entries)) }
 
 // Name returns the reader-facing name of an entry, and false when the id is
 // not in the catalog (callers keep their own fallback).
 func (c *PresentationCatalog) Name(id, lang string) (string, bool) {
-	entry, ok := c.Entries[id]
+	entry, ok := c.Resolve(id)
 	if !ok {
 		return "", false
 	}

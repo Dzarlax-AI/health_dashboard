@@ -1,0 +1,38 @@
+{
+ "en": {
+  "sc-cal": "Active Calories",
+  "sc-ex": "Exercise",
+  "sc-hrv": "HRV",
+  "sc-ready": "Readiness",
+  "sc-resp": "Respiratory Rate",
+  "sc-rhr": "Resting HR",
+  "sc-sleep": "Sleep",
+  "sc-spo2": "Blood Oxygen",
+  "sc-steps": "Steps",
+  "sc-vo2": "VO2 Max"
+ },
+ "ru": {
+  "sc-cal": "Акт. калории",
+  "sc-ex": "Упражнения",
+  "sc-hrv": "ВСР",
+  "sc-ready": "Готовность",
+  "sc-resp": "ЧДД",
+  "sc-rhr": "Пульс покоя",
+  "sc-sleep": "Сон",
+  "sc-spo2": "Кислород крови",
+  "sc-steps": "Шаги",
+  "sc-vo2": "МПК (VO2 Max)"
+ },
+ "sr": {
+  "sc-cal": "Akt. kalorije",
+  "sc-ex": "Vežbanje",
+  "sc-hrv": "HRV",
+  "sc-ready": "Spremnost",
+  "sc-resp": "Respiratorni ritam",
+  "sc-rhr": "Puls u miru",
+  "sc-sleep": "San",
+  "sc-spo2": "Kiseonik u krvi",
+  "sc-steps": "Koraci",
+  "sc-vo2": "VO2 Maks"
+ }
+}

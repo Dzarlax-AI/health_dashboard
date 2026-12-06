@@ -178,8 +178,29 @@ func lintPresentation(c *PresentationCatalog) []string {
 		}
 		require("name", e.Name)
 		require("short_name", e.ShortName)
-		require("plain", e.Plain)
-		if e.Kind == "metric" {
+		// Entries outside the planned set are name-only: they carry a name and
+		// a short name (moved from the old i18n tables) and may add more. The
+		// planned set carries the full field set.
+		planned := slices.Contains(presentationMetrics, id) || slices.Contains(presentationConcepts, id)
+		if !planned && e.Audience != "user" {
+			if !e.Plain.IsZero() {
+				require("plain", e.Plain)
+			}
+			if !e.GoodWhen.IsZero() {
+				require("good_when", e.GoodWhen)
+			}
+			if !e.UnitLabel.IsZero() {
+				require("unit_label", e.UnitLabel)
+			}
+			if e.Format != nil && e.Format.Decimals < 0 {
+				add("%s.format.decimals < 0", p)
+			}
+		} else {
+			require("plain", e.Plain)
+		}
+		if !planned && e.Audience != "user" {
+			// name-only entry: nothing further is required
+		} else if e.Kind == "metric" {
 			require("good_when", e.GoodWhen)
 			require("unit_label", e.UnitLabel)
 			if e.Format == nil {

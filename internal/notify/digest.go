@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/storage"
 )
 
@@ -23,7 +24,7 @@ func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 	if len(s.Impossible) > 0 {
 		fmt.Fprintf(&sb, "%s\n", tr(lang, "tg_digest_impossible"))
 		for metric, n := range s.Impossible {
-			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric), n)
+			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), n)
 		}
 		sb.WriteByte('\n')
 	}
@@ -31,7 +32,7 @@ func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 	if len(s.Suspect) > 0 {
 		fmt.Fprintf(&sb, "%s\n", tr(lang, "tg_digest_suspect"))
 		for metric, n := range s.Suspect {
-			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric), n)
+			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), n)
 		}
 		sb.WriteByte('\n')
 	}
@@ -52,32 +53,12 @@ func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
-// prettyMetric is a tiny renamer so the digest reads better than raw column
-// names. Falls back to the original if no mapping exists.
-func prettyMetric(m string) string {
-	switch m {
-	case "heart_rate_variability":
-		return "HRV"
-	case "resting_heart_rate":
-		return "RHR"
-	case "oxygen_saturation", "blood_oxygen_saturation":
-		return "SpO₂"
-	case "respiratory_rate":
-		return "Resp"
-	case "wrist_temperature":
-		return "Wrist temp"
-	case "vo2_max":
-		return "VO₂ max"
-	case "body_mass":
-		return "Weight"
-	case "step_count":
-		return "Steps"
-	case "active_energy":
-		return "Active kcal"
-	case "apple_exercise_time":
-		return "Exercise"
-	case "sleep_total":
-		return "Sleep"
+// prettyMetric is the reader-facing short name of a metric from the metric
+// presentation catalog, so the digest names a metric like every other surface.
+// Metrics the catalog does not know keep their raw key.
+func prettyMetric(m, lang string) string {
+	if name, ok := dbtmetrics.Presentation().ShortName(m, lang); ok {
+		return name
 	}
 	return m
 }

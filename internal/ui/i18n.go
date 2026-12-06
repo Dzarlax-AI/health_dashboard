@@ -36,17 +36,6 @@ func T(lang, key string) string {
 	return key
 }
 
-// MetricName returns a human-friendly metric name in the given
-// language. Looks up "metric_<key>"; falls back to the raw key when
-// neither the requested language nor English has it.
-func MetricName(lang, key string) string {
-	v := T(lang, "metric_"+key)
-	if v != "metric_"+key {
-		return v
-	}
-	return key
-}
-
 // langFromRequest determines the UI language from the request:
 // `?lang=` query param wins, then the `lang` cookie, then default
 // "en". Values outside the en/ru/sr whitelist are ignored so junk
