@@ -366,9 +366,11 @@ export async function markAllInboxRead(
 }
 
 export async function getNotificationPreferences(
+  locale: Locale,
   signal?: AbortSignal,
 ): Promise<NotificationPreferencesResponse> {
   const { data, error, response } = await client.GET("/api/notifications/preferences", {
+    params: { query: { lang: locale } },
     signal,
   });
   return requireData(data, error, response);
@@ -376,9 +378,11 @@ export async function getNotificationPreferences(
 
 export async function putNotificationPreferences(
   body: NotificationPreferencesRequest,
+  locale: Locale,
   signal?: AbortSignal,
 ): Promise<NotificationPreferencesResponse> {
   const { data, error, response } = await client.PUT("/api/notifications/preferences", {
+    params: { query: { lang: locale } },
     body,
     signal,
   });

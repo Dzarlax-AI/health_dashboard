@@ -4723,6 +4723,12 @@
           "daytime_end_hour": {
             "type": "integer"
           },
+          "daytime_rules": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
           "daytime_start_hour": {
             "type": "integer"
           },
@@ -4788,6 +4794,36 @@
           },
           "daytime_end_hour": {
             "type": "integer"
+          },
+          "daytime_rules": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "description",
+                "enabled"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "daytime_start_hour": {
             "type": "integer"
@@ -12456,6 +12492,23 @@
     "/api/notifications/preferences": {
       "get": {
         "operationId": "getNotificationPreferences",
+        "parameters": [
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "ru",
+                "sr"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -12501,6 +12554,23 @@
       },
       "put": {
         "operationId": "putNotificationPreferences",
+        "parameters": [
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "ru",
+                "sr"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

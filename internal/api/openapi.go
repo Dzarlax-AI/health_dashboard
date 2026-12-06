@@ -334,7 +334,7 @@ func clientPaths() map[string]any {
 	notifPrefsGetOperation := getOperation(
 		"getNotificationPreferences",
 		"Per-profile notification schedule, APNs push category preferences (Telegram fields are deprecated and ignored)",
-		nil,
+		[]any{langParameter()},
 		jsonResponseRef("NotificationPreferencesResponse"),
 	)
 	notifPrefsPutOperation := putOperation(
@@ -343,6 +343,7 @@ func clientPaths() map[string]any {
 		"NotificationPreferencesRequest",
 		jsonResponseRef("NotificationPreferencesResponse"),
 	)
+	notifPrefsPutOperation["parameters"] = []any{langParameter()}
 	notifPrefsPutOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid notification preference values.")
 	sleepBalanceOperation := getOperation(
 		"getSleepDurationBalance",

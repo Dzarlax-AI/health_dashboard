@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/testdb"
 	"strings"
@@ -70,26 +71,38 @@ func TestDaytimeGuidanceRequiresSleepCause(t *testing.T) {
 	}
 }
 
-func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
+type daytimeScenario struct {
+	ctx  context.Context
+	pool *pgxpool.Pool
+	db   *storage.DB
+	now  time.Time
+	cfg  Config
+	load func() (*health.BriefingResponse, error)
+}
+
+// newDaytimeScenario seeds a delivered morning report and a newer final night
+// whose guidance mode differs, so the guidance-change rule is due.
+func newDaytimeScenario(t *testing.T) daytimeScenario {
+	t.Helper()
 	dsn := testdb.DSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	schema := testdb.SchemaName("daytime_eval")
 	bootstrap, err := testdb.NewPool(ctx, dsn, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bootstrap.Close()
+	t.Cleanup(bootstrap.Close)
 	if err = testdb.CreateSchema(ctx, bootstrap, schema); err != nil {
 		t.Fatal(err)
 	}
-	defer testdb.DropSchema(context.Background(), bootstrap, schema)
+	t.Cleanup(func() { testdb.DropSchema(context.Background(), bootstrap, schema) })
 	pool, err := testdb.NewPool(ctx, dsn, schema)
 	if err != nil {
 		t.Fatal(err)
 	}
 	db := storage.NewFromPool(pool)
-	defer db.Close()
+	t.Cleanup(db.Close)
 	if err = db.EnsureAllTables(); err != nil {
 		t.Fatal(err)
 	}
@@ -135,11 +148,17 @@ func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
 	cfg := Config{Timezone: "UTC", Lang: "en", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
 	briefing := &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "new", Mode: "push_hard", Label: "Push hard"}, SleepQuality: &health.SleepQualityBreakdown{Confidence: health.SleepQualityConfidenceFinal}}
 	load := func() (*health.BriefingResponse, error) { return briefing, nil }
+	return daytimeScenario{ctx: ctx, pool: pool, db: db, now: now, cfg: cfg, load: load}
+}
+
+func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
+	sc := newDaytimeScenario(t)
+	ctx, db, pool, cfg, now, load := sc.ctx, sc.db, sc.pool, sc.cfg, sc.now, sc.load
 	maybeFireDaytime(ctx, db, cfg, "", now, load)
 	maybeFireDaytime(ctx, db, cfg, "", now.Add(time.Minute), load)
 	maybeFireDaytime(ctx, db, cfg, "", now.Add(24*time.Hour), load)
 	var n int
-	if err = pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'guidance_change'`).Scan(&n); err != nil || n != 1 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'guidance_change'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("guidance_change cards=%d err=%v, expected one", n, err)
 	}
 }

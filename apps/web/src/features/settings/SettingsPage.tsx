@@ -63,6 +63,7 @@ export function SettingsPage() {
   const [importError, setImportError] = useState<string | null>(null);
 
   // In-app & push notification preferences
+  const [savingRuleId, setSavingRuleId] = useState<string | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferencesResponse | null>(null);
   const [pushMorning, setPushMorning] = useState(true);
   const [pushEvening, setPushEvening] = useState(true);
@@ -218,7 +219,7 @@ export function SettingsPage() {
 
         // Hydrate secondary panels independently
         void refreshEnergySummary();
-        void getNotificationPreferences(controller.signal)
+        void getNotificationPreferences(locale, controller.signal)
           .then((prefs) => {
             if (controller.signal.aborted) return;
             setNotifPrefs(prefs);
@@ -348,19 +349,45 @@ export function SettingsPage() {
     }
   };
 
+  const handleToggleDaytimeRule = async (id: string, enabled: boolean) => {
+    if (savingRuleId) return;
+    setSavingRuleId(id);
+    setPrefsNotice(null);
+    try {
+      const updated = await putNotificationPreferences(
+        { daytime_rules: { [id]: enabled } },
+        locale,
+      );
+      setNotifPrefs(updated);
+    } catch (error: unknown) {
+      setPrefsNotice({
+        tone: "danger",
+        text:
+          error instanceof Error
+            ? error.message
+            : tp(locale, "notifyDaytimeRuleSaveError"),
+      });
+    } finally {
+      setSavingRuleId(null);
+    }
+  };
+
   const handleSaveNotifPrefs = async (event: FormEvent) => {
     event.preventDefault();
     if (savingPrefs) return;
     setSavingPrefs(true);
     setPrefsNotice(null);
     try {
-      const updated = await putNotificationPreferences({
-        push_morning_report: pushMorning,
-        push_evening_report: pushEvening,
-        push_checkins: pushCheckins,
-        push_daytime_updates: pushDaytime,
-        push_digests_nudges: pushDigests,
-      });
+      const updated = await putNotificationPreferences(
+        {
+          push_morning_report: pushMorning,
+          push_evening_report: pushEvening,
+          push_checkins: pushCheckins,
+          push_daytime_updates: pushDaytime,
+          push_digests_nudges: pushDigests,
+        },
+        locale,
+      );
       setNotifPrefs(updated);
       setPushMorning(updated.push_morning_report);
       setPushEvening(updated.push_evening_report);
@@ -933,6 +960,35 @@ export function SettingsPage() {
                     </div>
                   </div>
                 </div>
+
+                {notifPrefs?.daytime_rules && notifPrefs.daytime_rules.length > 0 ? (
+                  <div className="field" role="group" aria-labelledby="cfg-daytime-rules">
+                    <span className="field__label" id="cfg-daytime-rules">
+                      {tp(locale, "notifyDaytimeRulesTitle")}
+                    </span>
+                    {notifPrefs.daytime_rules.map((rule) => (
+                      <div key={rule.id}>
+                        <label className="field__checkbox">
+                          <input
+                            type="checkbox"
+                            checked={rule.enabled}
+                            disabled={!daytimeEnabled || savingRuleId !== null}
+                            onChange={(event) =>
+                              void handleToggleDaytimeRule(rule.id, event.target.checked)
+                            }
+                          />
+                          {rule.title}
+                        </label>
+                        <span className="field__hint">{rule.description}</span>
+                      </div>
+                    ))}
+                    {!daytimeEnabled ? (
+                      <span className="field__hint">
+                        {tp(locale, "notifyDaytimeRulesOffHint")}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="btn-row">
                   <button

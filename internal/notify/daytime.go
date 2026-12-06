@@ -123,10 +123,20 @@ func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL s
 	maybeFireDaytime(ctx, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) { return db.GetHealthBriefing(cfg.Lang) })
 }
 func maybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
+	maybeFireDaytimeRules(ctx, db, cfg, baseURL, now, loadBriefing, func(rule DaytimeRule) bool { return DaytimeRuleEnabled(db, rule) })
+}
+
+func maybeFireDaytimeRules(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error), enabled func(DaytimeRule) bool) {
 	if !cfg.DaytimeEnabled || !daytimeWindow(now, cfg.location(), cfg.DaytimeStartHour, cfg.DaytimeEndHour) {
 		return
 	}
-	if maybeFireSleepAnalysisUpdate(ctx, db, cfg, baseURL, now, loadBriefing) {
+	sleepRule, guidanceRule := daytimeRuleByInternal(daytimeSleepAnalysisRule), daytimeRuleByInternal(daytimeGuidanceRule)
+	// A switched-off rule is skipped before any evaluation: no inbox item,
+	// no push, no budget use.
+	if enabled(sleepRule) && maybeFireSleepAnalysisUpdate(ctx, db, cfg, baseURL, now, loadBriefing) {
+		return
+	}
+	if !enabled(guidanceRule) {
 		return
 	}
 	first, err := evaluateDaytimeGuidance(ctx, db, cfg, now, loadBriefing)

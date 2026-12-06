@@ -139,6 +139,18 @@ type NotificationPreferencesResponse struct {
 	PushCheckins                 bool `json:"push_checkins"`
 	PushDaytimeUpdates           bool `json:"push_daytime_updates"`
 	PushDigestsNudges            bool `json:"push_digests_nudges"`
+	// DaytimeRules lists every daytime rule that has its own switch, in
+	// display order. Clients render whatever the server lists. Copy is
+	// localized by the lang query parameter (en/ru/sr, else the report language).
+	DaytimeRules []DaytimeRulePreference `json:"daytime_rules,omitempty"`
+}
+
+// DaytimeRulePreference is one per-rule daytime notification switch.
+type DaytimeRulePreference struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
 }
 
 type NotificationPreferencesRequest struct {
@@ -157,4 +169,6 @@ type NotificationPreferencesRequest struct {
 	PushCheckins                 *bool `json:"push_checkins,omitempty"`
 	PushDaytimeUpdates           *bool `json:"push_daytime_updates,omitempty"`
 	PushDigestsNudges            *bool `json:"push_digests_nudges,omitempty"`
+	// DaytimeRules switches rules by id. Unknown ids are rejected with 400.
+	DaytimeRules map[string]bool `json:"daytime_rules,omitempty"`
 }
