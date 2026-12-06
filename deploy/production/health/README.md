@@ -92,7 +92,7 @@ an IdP. See [the authentication migration guide](../../../docs/CLOUDFLARE_ACCESS
 ## Route modes
 
 - `cutover` (the only supported mode): GET/HEAD for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` go to the frontend.
-- `canary` and `rollback` were removed: the backend no longer serves any browser UI, so a route-level fallback to "the Go root" does not exist. The resolver rejects them. To roll back, restore the previous `release.env` (and compose file, plus `worker.env.before-<sha>` for dbt workers) and rerun the deploy gate. No database change is involved.
+- `canary` and `rollback` were removed: the backend no longer serves any browser UI, so a route-level fallback to "the Go root" does not exist. The resolver rejects them. To roll back, restore the previous `release.env` (and compose file, plus `worker.env.before-<sha>` for dbt workers), rerun the deploy gate with the restored `HEALTH_BACKEND_IMAGE`, then recreate the frontend from the same files (`docker compose --env-file release.env -p health -f docker-compose.yml up -d --no-deps --wait health-frontend`) so the backend and frontend digests stay a verified pair. Verify both running image digests against `release.env` and load one browser page. No database change is involved.
 
 Generate a new `release.env` for every release. Do not hand-edit router
 rules:

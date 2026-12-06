@@ -37,7 +37,7 @@ done
 
 case "$mode" in
   cutover) ;;
-  canary|rollback) fail "--mode $mode is no longer supported: this backend serves no browser UI, so only the React frontend can answer page routes. Roll back by restoring the previous release.env (and compose), then rerun the deploy gate" ;;
+  canary|rollback) fail "--mode $mode is no longer supported: this backend serves no browser UI, so only the React frontend can answer page routes. Roll back by restoring the previous release.env (and compose), rerunning the deploy gate with its backend image and recreating health-frontend from the same files" ;;
   *) usage ;;
 esac
 [ -n "$output" ] || usage

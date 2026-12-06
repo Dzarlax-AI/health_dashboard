@@ -243,8 +243,8 @@ the sign-in documents (`/login`, `/setup`, `/auth/session`, `/logout`); it no
 longer serves any dashboard pages, so `GET /` returns 404. The browser UI is the
 separate `health_dashboard-frontend` image (static Nginx on its own port). It
 does not proxy `/api/*`, so a working browser setup needs a reverse proxy that
-sends `/api/*`, `/health*`, `/mcp*`, `/login`, `/setup`, `/auth/session` and
-`/logout` to the backend and everything else to the frontend. The standalone
+sends `/api/*`, `/health*`, `/mcp*`, `/.well-known/oauth-protected-resource/mcp`,
+`/login`, `/setup`, `/auth/session` and `/logout` to the backend and everything else to the frontend. The standalone
 Compose stack above is API-only (enough for the iOS app, MCP and ingest); for the
 full browser UI follow the Traefik pattern in `deploy/production/health/`. For
 frontend development run `npm run dev` in `apps/web`: the Vite dev server proxies
