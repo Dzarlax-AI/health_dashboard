@@ -3584,6 +3584,114 @@
               "confidence"
             ],
             "type": "object"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "assessed_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "assessed_label": {
+                "type": "string"
+              },
+              "day_part": {
+                "enum": [
+                  "morning",
+                  "day",
+                  "evening"
+                ],
+                "type": "string"
+              },
+              "energy_updated_label": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "readiness": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "reason_finding_key": {
+                "type": "string"
+              },
+              "revision": {
+                "additionalProperties": false,
+                "properties": {
+                  "input_hash": {
+                    "type": "string"
+                  },
+                  "policy_rev": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "exact",
+                      "delivered",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              },
+              "state": {
+                "enum": [
+                  "ready",
+                  "waiting_sleep",
+                  "stale_watch",
+                  "updating"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "update_label": {
+                "type": "string"
+              },
+              "update_reason": {
+                "enum": [
+                  "sleep_corrected",
+                  "illness_signal",
+                  "recovery_changed",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "title",
+              "day_part"
+            ],
+            "type": "object"
           }
         },
         "required": [
@@ -8400,6 +8508,26 @@
               "null"
             ]
           },
+          "evening": {
+            "additionalProperties": false,
+            "properties": {
+              "bedtime": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "wake": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "wake",
+              "bedtime",
+              "text"
+            ],
+            "type": "object"
+          },
           "evidence": {
             "items": {
               "additionalProperties": false,
@@ -8459,6 +8587,79 @@
                 "id",
                 "domain",
                 "data_state",
+                "destination"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "destination": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "explanation_key": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "signal",
+                    "combined",
+                    "multiday",
+                    "trend_positive"
+                  ],
+                  "type": "string"
+                },
+                "novelty": {
+                  "enum": [
+                    "new",
+                    "repeat",
+                    "chronic"
+                  ],
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "safety": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "kind",
+                "novelty",
+                "text",
                 "destination"
               ],
               "type": "object"
@@ -8558,6 +8759,153 @@
           },
           "has_more": {
             "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "destination": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "explanation_key": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "signal",
+                    "combined",
+                    "multiday",
+                    "trend_positive"
+                  ],
+                  "type": "string"
+                },
+                "novelty": {
+                  "enum": [
+                    "new",
+                    "repeat",
+                    "chronic"
+                  ],
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "safety": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "kind",
+                "novelty",
+                "text",
+                "destination"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "monitor": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "adverse": {
+                  "type": "boolean"
+                },
+                "as_of": {
+                  "type": "string"
+                },
+                "explanation_key": {
+                  "type": "string"
+                },
+                "key": {
+                  "enum": [
+                    "resting_hr",
+                    "hrv",
+                    "respiratory_rate",
+                    "wrist_temp",
+                    "spo2",
+                    "sleep_duration"
+                  ],
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "range_text": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "usual",
+                    "above",
+                    "below",
+                    "insufficient"
+                  ],
+                  "type": "string"
+                },
+                "state_label": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "usual_high": {
+                  "type": "number"
+                },
+                "usual_low": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "value_text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "state",
+                "state_label"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "primary": {
             "additionalProperties": false,
@@ -8664,6 +9012,114 @@
           "updated_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "verdict": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ],
+                "type": "object"
+              },
+              "assessed_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "assessed_label": {
+                "type": "string"
+              },
+              "day_part": {
+                "enum": [
+                  "morning",
+                  "day",
+                  "evening"
+                ],
+                "type": "string"
+              },
+              "energy_updated_label": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "readiness": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "reason_finding_key": {
+                "type": "string"
+              },
+              "revision": {
+                "additionalProperties": false,
+                "properties": {
+                  "input_hash": {
+                    "type": "string"
+                  },
+                  "policy_rev": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "enum": [
+                      "exact",
+                      "delivered",
+                      "fallback"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              },
+              "state": {
+                "enum": [
+                  "ready",
+                  "waiting_sleep",
+                  "stale_watch",
+                  "updating"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "update_label": {
+                "type": "string"
+              },
+              "update_reason": {
+                "enum": [
+                  "sleep_corrected",
+                  "illness_signal",
+                  "recovery_changed",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "title",
+              "day_part"
+            ],
+            "type": "object"
           }
         },
         "required": [

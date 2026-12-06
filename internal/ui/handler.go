@@ -25,6 +25,7 @@ import (
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
@@ -1514,6 +1515,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 			resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 		}
+		h.applyInsightVerdict(r.Context(), db, resp, lang)
 		resp.AIInsight = db.GetAIInsightCombined(today, lang)
 		if resp.AIInsight == "" {
 			aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
@@ -1523,9 +1525,35 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, resp)
 }
 
-// todayInsights exposes a cache-safe factual Today snapshot. It is deliberately
-// today-only: historical detail continues to use the established section and
-// metric endpoints and can never cause provider work.
+// applyInsightVerdict gives the briefing the verdict of the same insight_day
+// revision as Today: the decision label and reason carry its text for released
+// clients (the decision id stays), and the optional verdict field carries the
+// whole structure. Readiness and mode are left as captured.
+func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, b *health.BriefingResponse, lang string) {
+	if b == nil || b.DailyDecision == nil || b.Date != db.Today() {
+		return
+	}
+	view, _, err := db.InsightDayView(ctx, b, lang, time.Now())
+	if err != nil {
+		log.Printf("health briefing: insight_day: %v", err)
+	}
+	if view == nil || view.Verdict == nil {
+		return
+	}
+	b.Verdict = view.Verdict
+	d := *b.DailyDecision
+	d.Label = view.Verdict.Title
+	d.Reason = view.Verdict.Reason
+	b.DailyDecision = &d
+}
+
+// todayInsights serves the Today screen from one insight_day revision. The
+// factual snapshot keeps its evidence and destinations; verdict, monitor,
+// findings and the texts of primary, changes[] and domains[] come from the
+// revision whose input hash matches the capture. While that revision is being
+// calculated the delivered revision of the morning report (or a level-2
+// fallback without findings) stands in and fresh_for_snapshot is false. No
+// provider is called: the explanatory narrative is retired.
 func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	lang := supportedLang(r.URL.Query().Get("lang"))
 	if _, present := r.URL.Query()["date"]; present {
@@ -1533,10 +1561,10 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	db := h.tenantDB(r)
-	schema := h.tenantSchema(r)
 	w.Header().Set("Cache-Control", "private, no-store")
-	snapshot, err := db.BuildTodayInsightSnapshot(r.Context(), lang, time.Now())
-	if snapshot == nil {
+	now := time.Now()
+	snapshot, briefing, err := db.BuildTodayInsight(r.Context(), lang, now)
+	if snapshot == nil || briefing == nil {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		} else {
@@ -1550,109 +1578,27 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "today insight data unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	aiCfg := db.GetAIConfig(h.mgr.AIDefaultsFor(r.Context(), schema))
-	narrativeMode := storage.TodayInsightsB1NarrativeMode(db, aiCfg)
-	// An approval for the retired explanatory narrative is not an approval for
-	// independent AI opinions. This contract is preview-only until its own
-	// frozen-corpus gate and rollout receive separate authorization.
-	if narrativeMode == storage.TodayInsightsB1NarrativeModeApproved {
-		narrativeMode = storage.TodayInsightsB1NarrativeModeDisabled
-		if storage.TodayInsightsB1PreviewEnabled(db) {
-			narrativeMode = storage.TodayInsightsB1NarrativeModePreview
+	fresh := true
+	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
+	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now)
+	if viewErr != nil {
+		log.Printf("today insights: insight_day: %v", viewErr)
+	}
+	if view != nil && view.Verdict != nil {
+		fresh = rev.Fresh()
+		insight.ApplySnapshot(snapshot, view, rev == nil || rev.Source == insight.SourceFallback)
+		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = view.Verdict, view.Monitor, view.Findings, view.Lines, view.Evening
+		if rev != nil && rev.Source == insight.SourceFallback {
+			if err := db.EnsureInsightReceipt(r.Context(), briefing); err != nil {
+				log.Printf("today insights: queue insight_day receipt: %v", err)
+			}
 		}
 	}
-	retainAI := narrativeMode != storage.TodayInsightsB1NarrativeModeDisabled && aiCfg.Enabled()
-	// Retain pre-release accepted prose before a fast replacement can save null
-	// or invalidate the old cache. Keep it separate from generation evidence.
-	var lastGoodAI map[string]storage.LastGoodAIInsight
-	if retainAI {
-		lastGoodAI, err = db.GetLastGoodAIInsights(r.Context(), lang, snapshot.Date)
-		if err != nil {
-			log.Printf("today AI insight: read display history: %v", err)
-		}
+	resp.Generation = clientapi.TodayInsightsGeneration{
+		State: storage.DailyInsightStateDisabled, NarrativeMode: storage.TodayInsightsB1NarrativeModeDisabled,
+		FreshForSnapshot: fresh, Slots: disabledTodayInsightNarrativeSlots(fresh),
 	}
-	anyAIInsightEligible := false
-	for _, slot := range todayInsightNarrativeSlots {
-		if _, eligible := health.BuildAIInsightInput(snapshot, lang, slot, nil); eligible {
-			anyAIInsightEligible = true
-			break
-		}
-	}
-	if narrativeMode == storage.TodayInsightsB1NarrativeModeDisabled {
-		// The deterministic snapshot is the product baseline. Do not spend a
-		// provider call merely because an installation has general AI settings.
-		// A tenant-only preview is separately visible in the response mode.
-		aiCfg = storage.AIConfig{}
-	}
-	if aiCfg.Enabled() && !anyAIInsightEligible {
-		// B1 does not paraphrase ordinary current-context cards. Present their
-		// server text as factual instead of showing an artificial "updating"
-		// state or spending a provider request that cannot add a permitted claim.
-		aiCfg = storage.AIConfig{}
-	}
-	materialHash := health.DailyInsightMaterialHash(snapshot)
-	providerFingerprint := storage.AIInsightGenerationFingerprint(aiCfg, lang)
-	snapshotPayload, err := json.Marshal(snapshot)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	bundle, err := db.GetDailyInsightBundle(snapshot.Date, lang)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if bundle == nil || bundle.MaterialInputHash != materialHash || bundle.ProviderFingerprint != providerFingerprint {
-		if err := db.UpsertDailyInsightSnapshot(r.Context(), storage.DailyInsightBundle{
-			Date: snapshot.Date, Lang: lang, MaterialInputHash: materialHash,
-			DecisionID: snapshot.DecisionID, SchemaVersion: health.DailyInsightSnapshotVersion,
-			PolicyVersion: health.DailyInsightPolicyVersion, PromptRevision: storage.DailyInsightNarrativeStaticRevision(),
-			ProviderFingerprint: providerFingerprint, Snapshot: snapshotPayload,
-		}); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		bundle, err = db.GetDailyInsightBundle(snapshot.Date, lang)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
-	if bundle == nil {
-		http.Error(w, "today insight bundle unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	// The factual bundle remains one atomic snapshot. AI opinions are additive
-	// and never overwrite its server-owned primary or domain insights.
-	fresh := bundle.MaterialInputHash == materialHash && bundle.ProviderFingerprint == providerFingerprint
-	slotStates := make([]clientapi.TodayInsightSlotGeneration, 0, 4)
-	if !anyAIInsightEligible {
-		slotStates = disabledTodayInsightNarrativeSlots(true)
-	} else if !aiCfg.Enabled() || !fresh {
-		state := storage.DailyInsightStateDisabled
-		if aiCfg.Enabled() && !fresh {
-			state = storage.DailyInsightStateCold
-		}
-		for _, slot := range todayInsightNarrativeSlots {
-			slotStates = append(slotStates, clientapi.TodayInsightSlotGeneration{Key: slot, State: state, FreshForSnapshot: fresh})
-		}
-	} else {
-		snapshot, slotStates, err = resolveTodayAIInsights(r.Context(), db, snapshot, aiCfg, lang, providerFingerprint)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
-	if retainAI {
-		snapshot = applyLastGoodAIInsights(snapshot, lastGoodAI)
-	}
-	state, retryAfter := aggregateTodayInsightGeneration(slotStates)
-	jsonResponse(w, clientapi.TodayInsightsResponse{
-		DailyInsightSnapshot: snapshot,
-		Generation: clientapi.TodayInsightsGeneration{
-			State: state, NarrativeMode: narrativeMode, FreshForSnapshot: fresh || !anyAIInsightEligible, RetryAfterSeconds: retryAfter, Slots: slotStates,
-		},
-	})
+	jsonResponse(w, resp)
 }
 
 var todayInsightNarrativeSlots = []string{health.DailyInsightNarrativeOverallSlot, "sleep", "recovery", "energy"}
