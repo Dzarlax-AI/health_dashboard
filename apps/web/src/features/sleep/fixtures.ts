@@ -71,7 +71,7 @@ export function sleepFixtureResources(locale: Locale, fixture: FixtureName = "no
       details: [],
       charts: [],
       explains: [
-        { title: translate(locale, "sleepPhase_deep"), body: locale === "ru" ? "Глубокий сон поддерживает физическое восстановление и чаще встречается в первой половине ночи." : "Deep sleep supports physical recovery and is concentrated in the first half of the night." },
+        { title: locale === "ru" ? "Глубокий сон" : "Deep sleep", body: locale === "ru" ? "Глубокий сон поддерживает физическое восстановление и чаще встречается в первой половине ночи." : "Deep sleep supports physical recovery and is concentrated in the first half of the night." },
         { title: "REM", body: locale === "ru" ? "REM связан с памятью, обучением и эмоциональной регуляцией." : "REM supports memory, learning, and emotional regulation." },
         { title: translate(locale, "sleepRegularity"), body: locale === "ru" ? "Стабильное время сна и пробуждения важно независимо от общей продолжительности." : "Consistent sleep and wake times matter independently of duration." },
       ],

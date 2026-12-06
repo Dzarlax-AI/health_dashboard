@@ -26,6 +26,7 @@ describe("MetricDetailPage", () => {
       {
         name: "step_count",
         display_name: "Steps",
+        plain: "How many steps you took.",
         units: "count",
         count: 100,
         min: "2024-01-01",
@@ -49,6 +50,7 @@ describe("MetricDetailPage", () => {
     render(<MetricDetailPage metricName="step_count" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Steps" })).toBeInTheDocument();
+    expect(await screen.findByText("How many steps you took.")).toBeInTheDocument();
     expect(querySpy).toHaveBeenCalledWith(
       "step_count",
       expect.objectContaining({ view: "quantity", bySource: false }),

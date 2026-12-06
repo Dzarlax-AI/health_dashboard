@@ -12,6 +12,7 @@ import {
   queryMetricRange,
   type MetricAgg,
   type MetricBucket,
+  type MetricCatalogItem,
   type MetricPoint,
   type MetricSourceSeries,
   type UnifiedMetricRangeResponse,
@@ -41,6 +42,7 @@ import {
   type SleepPhaseRow,
 } from "./catalog";
 import { MetricChart } from "./MetricChart";
+import { indexMetricCatalog, metricShortName } from "./names";
 
 type PresetId = "1" | "7" | "30" | "90" | "365" | "all" | "custom";
 
@@ -118,11 +120,27 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
     metricName === "readiness" ? translate(locale, "readiness") : metricName,
   );
   const [unit, setUnit] = useState("");
+  const [catalogItems, setCatalogItems] = useState<MetricCatalogItem[]>([]);
   const [rangeBounds, setRangeBounds] = useState<UnifiedMetricRangeResponse | null>(null);
   const rangeBoundsRef = useRef<UnifiedMetricRangeResponse | null>(null);
   const [chartState, setChartState] = useState<ChartState>({ status: "loading" });
   const [loadedRequestKey, setLoadedRequestKey] = useState("");
   const requestSeq = useRef(0);
+
+  const catalogIndex = useMemo(() => indexMetricCatalog(catalogItems), [catalogItems]);
+  const plainText = catalogIndex.get(metricName)?.plain;
+  const chartLabel =
+    metricName === "readiness" ? displayName : metricShortName(catalogIndex, metricName);
+  const phaseNames = useMemo(
+    () => ({
+      sleep_deep: metricShortName(catalogIndex, "sleep_deep"),
+      sleep_core: metricShortName(catalogIndex, "sleep_core"),
+      sleep_rem: metricShortName(catalogIndex, "sleep_rem"),
+      sleep_unspecified: metricShortName(catalogIndex, "sleep_unspecified"),
+      sleep_awake: metricShortName(catalogIndex, "sleep_awake"),
+    }),
+    [catalogIndex],
+  );
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -139,6 +157,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
     if (metricName !== "readiness") {
       listMetrics(locale, controller.signal)
         .then((catalog) => {
+          setCatalogItems(catalog);
           const match = catalog.find((item) => item.name === metricName);
           if (match) {
             setDisplayName(match.display_name || match.name);
@@ -523,6 +542,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
               ← {tp(locale, "backToMetrics")}
             </a>
             <h1>{displayName}</h1>
+            {plainText ? <p className="subpage__muted">{plainText}</p> : null}
             {unit ? <span className="pill">{unit}</span> : null}
           </div>
           <span className="subpage__muted">
@@ -784,7 +804,8 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
               ) : null}
               <MetricChart
                 locale={locale}
-                label={displayName}
+                label={chartLabel}
+                phaseNames={phaseNames}
                 unit={unit}
                 bucket={effectiveChartState.bucket}
                 mode={effectiveChartState.mode}

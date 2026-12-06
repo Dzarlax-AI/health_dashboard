@@ -14,7 +14,7 @@ import {
 
 import type { MetricPoint, MetricSourceSeries } from "../../api/operations";
 import { chartTheme } from "../../components/charts/chartTheme";
-import { translate, type Locale } from "../../i18n";
+import type { Locale } from "../../i18n";
 import { tp } from "../../i18n/pages";
 import {
   alignComparisonSeries,
@@ -41,14 +41,6 @@ const SLEEP_PHASE_COLORS: Record<(typeof SLEEP_PHASE_METRICS)[number], string> =
   sleep_unspecified: "#94a3b8",
   sleep_awake: "#f97316",
 };
-
-const SLEEP_PHASE_LABEL_KEYS = {
-  sleep_deep: "sleepPhase_deep",
-  sleep_core: "sleepPhase_core",
-  sleep_rem: "sleepPhase_rem",
-  sleep_unspecified: "sleepPhase_unspecified",
-  sleep_awake: "sleepPhase_awake",
-} as const;
 
 function formatTick(dateStr: string, locale: Locale, bucket: string): string {
   if (bucket === "hour" || bucket === "minute") {
@@ -84,6 +76,8 @@ export interface MetricChartProps {
   compareShiftDays?: number;
   sources?: MetricSourceSeries[];
   sleepRows?: SleepPhaseRow[];
+  /** Catalog names per sleep stage id; the id is shown when absent. */
+  phaseNames?: Partial<Record<(typeof SLEEP_PHASE_METRICS)[number], string>>;
 }
 
 export function MetricChart({
@@ -97,6 +91,7 @@ export function MetricChart({
   compareShiftDays = 0,
   sources = [],
   sleepRows = [],
+  phaseNames,
 }: MetricChartProps) {
   const tooltipStyle = {
     background: chartTheme.tooltipBackground,
@@ -146,7 +141,7 @@ export function MetricChart({
               <Bar
                 key={phase}
                 dataKey={phase}
-                name={translate(locale, SLEEP_PHASE_LABEL_KEYS[phase])}
+                name={phaseNames?.[phase] ?? phase}
                 stackId="sleep"
                 fill={SLEEP_PHASE_COLORS[phase]}
                 isAnimationActive={false}
