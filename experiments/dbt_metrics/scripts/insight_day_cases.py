@@ -31,6 +31,15 @@ EXPECTED_ORDER = ["resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2",
 POLICY_REV = "a" * 64
 
 
+NIGHT_KEYS = ("respiratory_rate", "spo2")
+
+
+def night_points(items):
+    """Raw points of the main-sleep night window; the mean per night is dbt's job.
+    Each night gets three points around its value (mean preserved)."""
+    return [[d, v + delta] for d, v in items for delta in (-0.2, 0.0, 0.2)]
+
+
 def day_text(offset, today=DAY):
     return (today - timedelta(days=offset)).isoformat()
 
@@ -100,7 +109,8 @@ def receipt(
         "readiness": readiness,
         "illness_confidence": "none",
         "energy": {"eod": 61.0, "capacity": 100.0} if energy else None,
-        "series": built,
+        "series": {k: v for k, v in built.items() if k not in NIGHT_KEYS},
+        "night_points": {k: night_points(v) for k, v in built.items() if k in NIGHT_KEYS},
         "sleep_nights": nights,
         "typical_wake_min": wake,
         "sleep_need_h": need,
@@ -252,6 +262,21 @@ def cases():
         out.append((name, inputs, check))
 
     add("usual_day", receipt(), check_usual)
+    # --- night-window vitals: dbt averages the raw points of each night
+    uneven = receipt()
+    days = {day_text(0), day_text(1)}
+    points = [p for p in uneven["night_points"]["respiratory_rate"] if p[0] not in days]
+    for day in days:
+        points += [[day, 16.0], [day, 17.2], [day, 17.4]]
+    points += [["not-a-date", 99], [day_text(0), "x"], "junk"]
+    uneven["night_points"]["respiratory_rate"] = points
+
+    def check_night_mean(r):
+        t = tile(r, "respiratory_rate")
+        assert t["value"] == 16.9, t
+        assert keys(r) == ["respiratory_rate_above"], keys(r)
+
+    add("night_points_are_averaged_in_dbt", uneven, check_night_mean)
     # --- signals
     add("rhr_two_days_above", receipt(over={"resting_hr": {0: 66.0, 1: 66.0}}), check_signal("resting_hr", "above"))
     add("rhr_one_day_above", receipt(over={"resting_hr": {0: 66.0}}), check_one_day_above)

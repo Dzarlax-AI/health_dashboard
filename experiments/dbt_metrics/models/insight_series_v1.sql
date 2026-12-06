@@ -18,6 +18,11 @@ with raw as (
                                                  then t.arr else '[]'::jsonb end)
         with ordinality e(item, ord)
     where exists (select from jsonb_array_elements(r.policy->'monitor') m where m->>'key' = t.key)
+      and t.key not in ('respiratory_rate', 'spo2')   -- night-window vitals come from night_points
+    union all
+    select r.input_hash, r.d, r.inputs, v.key, 0, v.day, v.value
+    from {{ ref('insight_receipts_v1') }} r
+    join {{ ref('insight_night_vitals_v1') }} v using (input_hash)
 )
 select distinct on (input_hash, key, day)
        input_hash, key, day, value,

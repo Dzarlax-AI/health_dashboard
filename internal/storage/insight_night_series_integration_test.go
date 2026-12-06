@@ -2,7 +2,7 @@ package storage
 
 import "testing"
 
-func TestNightWindowMetricMeansUsesTheMainSleepWindow(t *testing.T) {
+func TestNightWindowMetricPointsUsesTheMainSleepWindow(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
@@ -33,16 +33,18 @@ func TestNightWindowMetricMeansUsesTheMainSleepWindow(t *testing.T) {
 		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
 		t.Fatal(err)
 	}
-	got, err := unit.NightWindowMetricMeans(ctx, "2031-03-01", "2031-03-03", InsightNightRespiratoryRate, InsightNightSpO2)
+	got, err := unit.NightWindowMetricPoints(ctx, "2031-03-01", "2031-03-03", InsightNightRespiratoryRate, InsightNightSpO2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Rows sort by metric: SpO2 first. 96 and 94 are both inside the window
-	// (05:30 +0200 is 03:30 UTC); the suspect, out-of-window, ineligible and
+	// Raw points, not means. Both SpO2 readings are inside the window (05:30
+	// +0200 is 03:30 UTC); the suspect, out-of-window, ineligible and
 	// interval-less readings are all excluded.
-	want := []NightMetricMean{
-		{"2031-03-01", InsightNightSpO2, 95, 2},
-		{"2031-03-01", InsightNightRespiratoryRate, 15, 2},
+	want := []NightMetricPoint{
+		{"2031-03-01", InsightNightSpO2, 96},
+		{"2031-03-01", InsightNightSpO2, 94},
+		{"2031-03-01", InsightNightRespiratoryRate, 14},
+		{"2031-03-01", InsightNightRespiratoryRate, 16},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v, want %+v", got, want)

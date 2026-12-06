@@ -2,13 +2,14 @@ package storage
 
 import "context"
 
-// NightMetricMean is the mean of one metric over the main-sleep window of one
-// night, keyed by the wake date.
-type NightMetricMean struct {
+// NightMetricPoint is one raw ok-quality reading inside the main-sleep window
+// of one night, keyed by the wake date. Go only snapshots the points into the
+// insight_day receipt (night_points); the overnight mean is calculated by dbt
+// (insight_night_vitals_v1).
+type NightMetricPoint struct {
 	WakeDate string
 	Metric   string
-	Mean     float64
-	Samples  int
+	Value    float64
 }
 
 // Metrics that insight_day/1 reads over the main-sleep night window rather than
@@ -19,13 +20,13 @@ const (
 	InsightNightSpO2            = "blood_oxygen_saturation"
 )
 
-// nightWindowMetricMeansSQL averages ok-quality points inside the covered
+// nightWindowPointsSQL selects the ok-quality points inside the covered
 // interval of each eligible completed night. The interval is the same window
-// the sleep duration comes from. Points are not source-prioritised: each
-// reading inside the night counts once. A night without a covered interval
-// yields no row, so the receipt series simply has no item for that day.
-const nightWindowMetricMeansSQL = `
-	SELECT n.wake_date, p.metric_name, AVG(p.qty)::float8, COUNT(*)::int
+// the sleep duration comes from. Points are not source-prioritised and not
+// averaged: each reading inside the night is returned once. A night without a
+// covered interval yields no point.
+const nightWindowPointsSQL = `
+	SELECT n.wake_date, p.metric_name, p.qty::float8
 	  FROM completed_night_sleep n
 	  JOIN metric_points p
 	    ON p.metric_name = ANY($3::text[])
@@ -36,21 +37,20 @@ const nightWindowMetricMeansSQL = `
 	 WHERE n.claim_eligibility = 'eligible'
 	   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end IS NOT NULL
 	   AND n.wake_date BETWEEN $1 AND $2
-	 GROUP BY n.wake_date, p.metric_name
-	 ORDER BY n.wake_date, p.metric_name`
+	 ORDER BY n.wake_date, p.metric_name, p.date, p.qty`
 
-// NightWindowMetricMeans returns the overnight means of the requested metrics
-// for eligible nights with wake dates in [fromWake, toWake].
-func (s *DB) NightWindowMetricMeans(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricMean, error) {
-	rows, err := s.pool.Query(ctx, nightWindowMetricMeansSQL, fromWake, toWake, metrics)
+// NightWindowMetricPoints returns the raw points of the requested metrics for
+// eligible nights with wake dates in [fromWake, toWake].
+func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
+	rows, err := s.pool.Query(ctx, nightWindowPointsSQL, fromWake, toWake, metrics)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []NightMetricMean
+	var out []NightMetricPoint
 	for rows.Next() {
-		var m NightMetricMean
-		if err := rows.Scan(&m.WakeDate, &m.Metric, &m.Mean, &m.Samples); err != nil {
+		var m NightMetricPoint
+		if err := rows.Scan(&m.WakeDate, &m.Metric, &m.Value); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
