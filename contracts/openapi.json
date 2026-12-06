@@ -4723,6 +4723,12 @@
           "daytime_end_hour": {
             "type": "integer"
           },
+          "daytime_rules": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
           "daytime_start_hour": {
             "type": "integer"
           },
@@ -4788,6 +4794,36 @@
           },
           "daytime_end_hour": {
             "type": "integer"
+          },
+          "daytime_rules": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "description",
+                "enabled"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "daytime_start_hour": {
             "type": "integer"

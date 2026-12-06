@@ -199,4 +199,128 @@ describe("SettingsPage", () => {
     });
     expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();
   });
+
+  describe("daytime rule switches", () => {
+    const rules = [
+      {
+        id: "sleep_analysis_update",
+        title: "Sleep analysis update",
+        description: "When the night's data is fully counted.",
+        enabled: true,
+      },
+      {
+        id: "verdict_change",
+        title: "Change of today's advice",
+        description: "When new sleep data changes the advice.",
+        enabled: true,
+      },
+    ];
+    const prefs = (daytimeRules?: typeof rules) => ({
+      morning_weekday_hour: 8,
+      morning_weekend_hour: 9,
+      evening_weekday_hour: 20,
+      evening_weekend_hour: 21,
+      daytime_enabled: true,
+      daytime_start_hour: 9,
+      daytime_end_hour: 21,
+      push_morning_report: true,
+      push_evening_report: true,
+      push_checkins: true,
+      push_daytime_updates: true,
+      push_digests_nudges: true,
+      telegram_notifications_enabled: false,
+      inbox_enabled: true,
+      apns_push_enabled: true,
+      apns_push_configured: true,
+      apns_transport_mode: "direct" as const,
+      telegram_configured: false,
+      active_push_devices_count: 0,
+      ...(daytimeRules ? { daytime_rules: daytimeRules } : {}),
+    });
+    const setup = (daytimeEnabled: boolean, daytimeRules?: typeof rules) => {
+      window.history.replaceState({}, "", "/settings?lang=en");
+      vi.spyOn(ops, "getNotificationSettings").mockResolvedValue({
+        is_admin: false,
+        preferred_sleep_source: "",
+        sleep_sources: [],
+        report_lang: "en",
+        timezone: "Europe/Belgrade",
+        report_morning_weekday: 8,
+        report_morning_weekend: 9,
+        report_evening_weekday: 20,
+        report_evening_weekend: 21,
+        report_daytime_enabled: daytimeEnabled,
+        report_daytime_start_hour: 9,
+        report_daytime_end_hour: 21,
+      });
+      vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
+        complete_daily_scores: 0,
+        backfilled_snapshots: 0,
+        tz: "Europe/Belgrade",
+      });
+      vi.spyOn(ops, "getImportStatus").mockResolvedValue({
+        running: false,
+        done: false,
+        parsed: 0,
+        inserted: 0,
+        skipped: 0,
+        workouts_parsed: 0,
+        workouts_upserted: 0,
+        workouts_failed: 0,
+        bytes_read: 0,
+        total_bytes: 0,
+        elapsed_sec: 0,
+      });
+      vi.spyOn(ops, "getEnergyBackfillStatus").mockResolvedValue({
+        running: false,
+        done: false,
+        elapsed_sec: 0,
+        progress: { done: 0, errors: 0, from: "", ok: 0, skipped: 0, to: "", total: 0, tz: "Europe/Belgrade" },
+      });
+      vi.spyOn(clientApi, "getNotificationPreferences").mockResolvedValue(
+        prefs(daytimeRules),
+      );
+    };
+
+    it("renders the server list and sends one rule per toggle", async () => {
+      setup(true, rules);
+      const putSpy = vi
+        .spyOn(clientApi, "putNotificationPreferences")
+        .mockResolvedValue(
+          prefs([rules[0]!, { ...rules[1]!, enabled: false }]),
+        );
+      render(<SettingsPage />);
+
+      const toggle = await screen.findByLabelText("Change of today's advice");
+      expect(toggle).toBeChecked();
+      expect(toggle).toBeEnabled();
+      expect(screen.getByText("When new sleep data changes the advice.")).toBeInTheDocument();
+      fireEvent.click(toggle);
+
+      await waitFor(() => {
+        expect(putSpy).toHaveBeenCalledWith({ daytime_rules: { verdict_change: false } });
+      });
+      await waitFor(() => {
+        expect(screen.getByLabelText("Change of today's advice")).not.toBeChecked();
+      });
+      expect(screen.getByLabelText("Sleep analysis update")).toBeChecked();
+    });
+
+    it("greys the switches out while daytime updates are off", async () => {
+      setup(false, rules);
+      render(<SettingsPage />);
+
+      const toggle = await screen.findByLabelText("Sleep analysis update");
+      expect(toggle).toBeDisabled();
+      expect(screen.getByLabelText("Change of today's advice")).toBeDisabled();
+    });
+
+    it("renders nothing when the server lists no rules", async () => {
+      setup(true);
+      render(<SettingsPage />);
+
+      await screen.findByLabelText("Evening report");
+      expect(screen.queryByText("Which daytime updates to send")).not.toBeInTheDocument();
+    });
+  });
 });

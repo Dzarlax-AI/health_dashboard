@@ -9,6 +9,8 @@ import (
 
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/apnspush"
+	"health-receiver/internal/explain"
+	"health-receiver/internal/notify"
 	"health-receiver/internal/storage"
 )
 
@@ -66,7 +68,26 @@ func (h *Handler) buildNotificationPreferencesResponse(r *http.Request, db *stor
 		PushCheckins:                 prefs.Checkins,
 		PushDaytimeUpdates:           prefs.DaytimeUpdates,
 		PushDigestsNudges:            prefs.DigestsNudges,
+		DaytimeRules:                 daytimeRulePreferences(db, notificationLang(r, db)),
 	}, nil
+}
+
+// notificationLang resolves ?lang= (en/ru/sr) and falls back to report_lang.
+func notificationLang(r *http.Request, db *storage.DB) string {
+	lang := r.URL.Query().Get("lang")
+	if lang != "en" && lang != "ru" && lang != "sr" {
+		lang = explain.ClampLang(db.GetSetting("report_lang", explain.DefaultLang))
+	}
+	return lang
+}
+
+func daytimeRulePreferences(db *storage.DB, lang string) []clientapi.DaytimeRulePreference {
+	out := make([]clientapi.DaytimeRulePreference, 0, len(notify.DaytimeRules))
+	for _, rule := range notify.DaytimeRules {
+		text := rule.DaytimeRuleText(lang)
+		out = append(out, clientapi.DaytimeRulePreference{ID: rule.ID, Title: text.Title, Description: text.Description, Enabled: notify.DaytimeRuleEnabled(db, rule)})
+	}
+	return out
 }
 
 func (h *Handler) notificationPreferencesGet(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +160,14 @@ func (h *Handler) notificationPreferencesPut(w http.ResponseWriter, r *http.Requ
 	if err := validateDaytimeSettings(updates, current); err != nil {
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+
+	for id, enabled := range req.DaytimeRules {
+		if _, ok := notify.LookupDaytimeRule(id); !ok {
+			jsonError(w, fmt.Sprintf("unknown daytime rule %q", id), http.StatusBadRequest)
+			return
+		}
+		updates[notify.DaytimeRuleSettingKey(id)] = strconv.FormatBool(enabled)
 	}
 
 	// req.TelegramNotificationsEnabled is accepted for released clients and ignored.

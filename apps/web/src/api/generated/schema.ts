@@ -2112,6 +2112,9 @@ export interface components {
         NotificationPreferencesRequest: {
             daytime_enabled?: boolean;
             daytime_end_hour?: number;
+            daytime_rules?: {
+                [key: string]: boolean;
+            };
             daytime_start_hour?: number;
             evening_weekday_hour?: number;
             evening_weekend_hour?: number;
@@ -2134,6 +2137,12 @@ export interface components {
             apns_transport_mode: "direct" | "relay" | "none";
             daytime_enabled: boolean;
             daytime_end_hour: number;
+            daytime_rules?: {
+                description: string;
+                enabled: boolean;
+                id: string;
+                title: string;
+            }[] | null;
             daytime_start_hour: number;
             evening_weekday_hour: number;
             evening_weekend_hour: number;

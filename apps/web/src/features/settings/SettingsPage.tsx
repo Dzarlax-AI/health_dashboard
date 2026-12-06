@@ -63,6 +63,7 @@ export function SettingsPage() {
   const [importError, setImportError] = useState<string | null>(null);
 
   // In-app & push notification preferences
+  const [savingRuleId, setSavingRuleId] = useState<string | null>(null);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferencesResponse | null>(null);
   const [pushMorning, setPushMorning] = useState(true);
   const [pushEvening, setPushEvening] = useState(true);
@@ -345,6 +346,28 @@ export function SettingsPage() {
       });
     } finally {
       setSavingNotify(false);
+    }
+  };
+
+  const handleToggleDaytimeRule = async (id: string, enabled: boolean) => {
+    if (savingRuleId) return;
+    setSavingRuleId(id);
+    setPrefsNotice(null);
+    try {
+      const updated = await putNotificationPreferences({
+        daytime_rules: { [id]: enabled },
+      });
+      setNotifPrefs(updated);
+    } catch (error: unknown) {
+      setPrefsNotice({
+        tone: "danger",
+        text:
+          error instanceof Error
+            ? error.message
+            : tp(locale, "notifyDaytimeRuleSaveError"),
+      });
+    } finally {
+      setSavingRuleId(null);
     }
   };
 
@@ -933,6 +956,35 @@ export function SettingsPage() {
                     </div>
                   </div>
                 </div>
+
+                {notifPrefs?.daytime_rules && notifPrefs.daytime_rules.length > 0 ? (
+                  <div className="field" role="group" aria-labelledby="cfg-daytime-rules">
+                    <span className="field__label" id="cfg-daytime-rules">
+                      {tp(locale, "notifyDaytimeRulesTitle")}
+                    </span>
+                    {notifPrefs.daytime_rules.map((rule) => (
+                      <div key={rule.id}>
+                        <label className="field__checkbox">
+                          <input
+                            type="checkbox"
+                            checked={rule.enabled}
+                            disabled={!daytimeEnabled || savingRuleId !== null}
+                            onChange={(event) =>
+                              void handleToggleDaytimeRule(rule.id, event.target.checked)
+                            }
+                          />
+                          {rule.title}
+                        </label>
+                        <span className="field__hint">{rule.description}</span>
+                      </div>
+                    ))}
+                    {!daytimeEnabled ? (
+                      <span className="field__hint">
+                        {tp(locale, "notifyDaytimeRulesOffHint")}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="btn-row">
                   <button

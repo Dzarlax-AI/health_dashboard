@@ -1,0 +1,93 @@
+package notify
+
+import "health-receiver/internal/storage"
+
+// DaytimeRuleSettingPrefix prefixes the per-rule toggle key in settings.
+const DaytimeRuleSettingPrefix = "daytime_rule_"
+
+// DaytimeRuleLangText is the reader-facing copy of one rule in one language.
+type DaytimeRuleLangText struct {
+	Title       string
+	Description string
+}
+
+// DaytimeRule describes one daytime notification rule that has its own
+// switch. ID is the public toggle id served to clients; InternalRule is the
+// name stored in proactive_events and must never change. Adding a rule to
+// DaytimeRules is the only step needed for clients to show its switch.
+type DaytimeRule struct {
+	ID           string
+	InternalRule string
+	Default      bool
+	Text         map[string]DaytimeRuleLangText // keys: en, ru, sr
+}
+
+// DaytimeRules is the ordered catalog of daytime rules with a switch.
+var DaytimeRules = []DaytimeRule{
+	{
+		ID:           "sleep_analysis_update",
+		InternalRule: daytimeSleepAnalysisRule,
+		Default:      true,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Sleep analysis update", "When the night's data is fully counted and what we say about your sleep changes."},
+			"ru": {"Обновление анализа сна", "Когда ночь досчиталась и вывод о сне изменился."},
+			"sr": {"Ažuriranje analize sna", "Kada se noć do kraja izračuna i zaključak o snu promeni."},
+		},
+	},
+	{
+		ID:           "verdict_change",
+		InternalRule: daytimeGuidanceRule,
+		Default:      true,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Change of today's advice", "When new sleep data changes what we advise for today."},
+			"ru": {"Смена рекомендации на день", "Когда новые данные о сне меняют рекомендацию на сегодня."},
+			"sr": {"Promena preporuke za dan", "Kada novi podaci o snu promene preporuku za danas."},
+		},
+	},
+}
+
+// LookupDaytimeRule returns the catalog entry for a public toggle id.
+func LookupDaytimeRule(id string) (DaytimeRule, bool) {
+	for _, rule := range DaytimeRules {
+		if rule.ID == id {
+			return rule, true
+		}
+	}
+	return DaytimeRule{}, false
+}
+
+// DaytimeRuleSettingKey is the settings key that stores the toggle for id.
+func DaytimeRuleSettingKey(id string) string { return DaytimeRuleSettingPrefix + id }
+
+// DaytimeRuleEnabled reports a rule's own switch. A missing or unreadable
+// value yields the rule default. The global daytime switch is checked
+// separately by the caller.
+func DaytimeRuleEnabled(db *storage.DB, rule DaytimeRule) bool {
+	if db == nil {
+		return rule.Default
+	}
+	switch db.GetSetting(DaytimeRuleSettingKey(rule.ID), "") {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	return rule.Default
+}
+
+func daytimeRuleByInternal(internal string) DaytimeRule {
+	for _, rule := range DaytimeRules {
+		if rule.InternalRule == internal {
+			return rule
+		}
+	}
+	return DaytimeRule{Default: true}
+}
+
+// DaytimeRuleText returns the copy for lang, falling back to English.
+func (r DaytimeRule) DaytimeRuleText(lang string) DaytimeRuleLangText {
+	if t, ok := r.Text[lang]; ok {
+		return t
+	}
+	return r.Text["en"]
+}

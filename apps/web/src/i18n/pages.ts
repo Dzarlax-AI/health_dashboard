@@ -118,6 +118,9 @@ const pageMessages = {
     notifyPrefsSave: "Save preferences",
     notifyPrefsSaved: "Notification preferences saved.",
     notifyPrefsSaveError: "Could not save notification preferences.",
+    notifyDaytimeRulesTitle: "Which daytime updates to send",
+    notifyDaytimeRulesOffHint: "Turn on daytime updates to change these.",
+    notifyDaytimeRuleSaveError: "Could not save this switch. Please try again.",
 
     energyBackfillTitle: "Historical EnergyBank backfill",
     energyBackfillDesc: "Compute retrospective end-of-day EnergyBank snapshots from existing daily scores.",
@@ -389,6 +392,9 @@ const pageMessages = {
     notifyPrefsSave: "Сохранить предпочтения",
     notifyPrefsSaved: "Предпочтения уведомлений сохранены.",
     notifyPrefsSaveError: "Не удалось сохранить предпочтения уведомлений.",
+    notifyDaytimeRulesTitle: "Какие дневные обновления присылать",
+    notifyDaytimeRulesOffHint: "Включи дневные обновления, чтобы менять эти настройки.",
+    notifyDaytimeRuleSaveError: "Не удалось сохранить переключатель. Попробуй ещё раз.",
 
     energyBackfillTitle: "Исторический пересчёт EnergyBank",
     energyBackfillDesc: "Посчитать ретроспективные снимки EnergyBank на конец дня по уже сохранённым дневным баллам.",
@@ -659,6 +665,9 @@ const pageMessages = {
     notifyPrefsSave: "Sačuvaj podešavanja",
     notifyPrefsSaved: "Podešavanja obaveštenja su sačuvana.",
     notifyPrefsSaveError: "Nije moguće sačuvati podešavanja obaveštenja.",
+    notifyDaytimeRulesTitle: "Koja dnevna obaveštenja da šaljemo",
+    notifyDaytimeRulesOffHint: "Uključi dnevna obaveštenja da bi menjao ova podešavanja.",
+    notifyDaytimeRuleSaveError: "Nije moguće sačuvati prekidač. Pokušaj ponovo.",
 
     energyBackfillTitle: "Istorijski EnergyBank preračun",
     energyBackfillDesc: "Izračunaj retrospektivne EnergyBank snimke na kraju dana iz postojećih dnevnih rezultata.",
