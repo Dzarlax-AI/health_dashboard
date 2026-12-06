@@ -103,7 +103,10 @@ func TestReadinessPresenterDoesNotCompute(t *testing.T) {
 			if v.Value.Text != strconv.Itoa(e.Displayed) || v.Value.Band != e.Band {
 				t.Fatalf("%s/%s value %+v != displayed %d %s", name, lang, v.Value, e.Displayed, e.Band)
 			}
-			eq := v.Blocks[0]
+			if v.Blocks[0].Type != BlockSummary {
+				t.Fatalf("first block %q, want summary", v.Blocks[0].Type)
+			}
+			eq := v.Blocks[1]
 			if eq.Type != BlockEquation {
 				t.Fatalf("first block %q", eq.Type)
 			}
@@ -254,8 +257,8 @@ func TestEveryCatalogLanguageDefinesTheSameKeys(t *testing.T) {
 	}
 }
 
-func TestBlockTypesAreExactlyV1(t *testing.T) {
-	allowed := map[string]bool{BlockEquation: true, BlockContributions: true, BlockChanges: true, BlockFacts: true, BlockNotes: true, BlockText: true}
+func TestBlockTypesAreV1PlusSummary(t *testing.T) {
+	allowed := map[string]bool{BlockEquation: true, BlockContributions: true, BlockChanges: true, BlockFacts: true, BlockNotes: true, BlockText: true, BlockSummary: true}
 	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
 		for _, b := range PresentReadiness(loadReadiness(t, name), nil, "en").Blocks {
 			if !allowed[b.Type] {

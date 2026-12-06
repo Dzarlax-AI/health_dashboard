@@ -34,9 +34,9 @@ models:
               ru: "Всё примерно как обычно."
               sr: "Sve je otprilike kao obično."
             neutral:
-              en: "Not enough data to rate yet, so the score sits at a neutral 50."
-              ru: "Пока мало данных, чтобы оценить — оценка стоит на нейтральных 50."
-              sr: "Još nema dovoljno podataka za ocenu, pa je ocena na neutralnih 50."
+              en: "Not enough data to rate yet, so the score stays neutral."
+              ru: "Пока мало данных, чтобы оценить, поэтому оценка нейтральная."
+              sr: "Još nema dovoljno podataka za ocenu, pa je ocena neutralna."
             no_data:
               en: "No data for this yet. Wear your watch and check again later."
               ru: "Данных пока нет. Надень часы и загляни позже."

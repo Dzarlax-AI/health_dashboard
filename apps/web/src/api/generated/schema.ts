@@ -428,7 +428,7 @@ export interface paths {
         };
         /**
          * Server-localized explanation view-model for one value
-         * @description Returns a list of display blocks. v1 block types: equation, contributions, changes, facts, notes, text. Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions. Every number is a pre-formatted string in text; a numeric value exists only to size a bar. Clients never calculate or format numbers. tone is one of positive, negative, neutral, warning, info and carries meaning only. All wording is localized by the server.
+         * @description Returns a list of display blocks. Block types: summary (v2, always first: text plus an optional action and a tone), equation, contributions, changes, facts, notes, text. Each block may carry level 1, 2 or 3: 1 is the plain-language summary, 2 the factors with reader-facing names, 3 the technical detail that clients keep collapsed; an absent level means 2. Clients MUST skip block types they do not know and MUST ignore unknown fields; new block types arrive in later versions, and the blocks that existed before summary keep their order after it. Every number is a pre-formatted string in text; a numeric value exists only to size a bar. Clients never calculate or format numbers. tone is one of positive, negative, neutral, warning, info and carries meaning only. All wording is localized by the server.
          */
         get: operations["getExplanation"];
         put?: never;
@@ -1411,6 +1411,7 @@ export interface components {
         };
         ExplanationView: {
             blocks: {
+                action?: string;
                 items?: {
                     detail?: string;
                     label?: string;
@@ -1419,6 +1420,8 @@ export interface components {
                     tone?: "positive" | "negative" | "neutral" | "warning" | "info";
                     value?: number;
                 }[] | null;
+                /** @enum {integer} */
+                level?: 1 | 2 | 3;
                 scale?: number;
                 terms?: {
                     label: string;

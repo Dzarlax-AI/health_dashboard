@@ -17,13 +17,14 @@ func PresentSleepDuration(date, ruleVersion string, s health.SleepDurationExplan
 		Key: KeySleepDuration, Date: date, RuleVersion: ruleVersion, Lang: t.Lang(),
 		Title: t.Get("sleep.title"), Value: ExplanationValue{Text: "—"}, Status: s.Status, Blocks: []ExplanationBlock{},
 	}
+	view.Blocks = append(view.Blocks, sleepSummary(t, s, dur))
 	if s.DurationMinutes != nil {
 		view.Value.Text = dur(*s.DurationMinutes)
 	}
 
 	if s.Status == health.SleepComparisonAvailable && s.DeltaMinutes != nil {
 		d := float64(*s.DeltaMinutes)
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Items: []ExplanationItem{{
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Level: LevelFactors, Items: []ExplanationItem{{
 			Label: t.Get("sleep.vs_usual"),
 			Text:  fmt.Sprintf("%+d %s", *s.DeltaMinutes, t.Get("sleep.unit_min")),
 			Value: &d, Tone: toneOf(d),
@@ -49,7 +50,7 @@ func PresentSleepDuration(date, ruleVersion string, s health.SleepDurationExplan
 		facts = append(facts, ExplanationItem{Label: t.Get("sleep.source"), Text: s.Source})
 	}
 	if len(facts) > 0 {
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Items: facts})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
 
 	var notes []ExplanationItem
@@ -60,7 +61,7 @@ func PresentSleepDuration(date, ruleVersion string, s health.SleepDurationExplan
 		notes = append(notes, ExplanationItem{Text: t.Get("sleep.preliminary"), Tone: ToneInfo})
 	}
 	if len(notes) > 0 {
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Items: notes})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Items: notes})
 	}
 	return view
 }

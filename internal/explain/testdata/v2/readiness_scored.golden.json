@@ -1,0 +1,353 @@
+{
+  "en": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "en",
+    "title": "Why this score: 80",
+    "value": {
+      "text": "80",
+      "band": "fair"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Keep your usual pace today.",
+        "tone": "positive",
+        "text": "Your body is ready for effort today."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Base",
+            "text": "70"
+          },
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+6.4",
+            "tone": "positive"
+          },
+          {
+            "label": "Resting heart rate",
+            "text": "+2.1",
+            "tone": "positive"
+          },
+          {
+            "label": "Time asleep",
+            "text": "+1.2",
+            "tone": "positive"
+          },
+          {
+            "label": "Result",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Components",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Heart-rate variability (HRV)",
+            "text": "+6.4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Resting heart rate",
+            "text": "+2.1",
+            "value": 2.1,
+            "tone": "positive"
+          },
+          {
+            "label": "Time asleep",
+            "text": "+1.2",
+            "value": 1.2,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "Vs your usual: 62 → 80",
+        "level": 2,
+        "text": "No notable changes."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Usual Heart-rate variability (HRV)",
+            "text": "48.0 (±4.0), n = 23"
+          },
+          {
+            "label": "Usual Resting heart rate",
+            "text": "not enough history, n = 6"
+          },
+          {
+            "label": "Usual Time asleep",
+            "text": "7.0 (±0.5), n = 4"
+          },
+          {
+            "label": "Distance from usual: Heart-rate variability (HRV)",
+            "text": "z = +0.8"
+          },
+          {
+            "label": "Distance from usual: Resting heart rate",
+            "text": "z = +0.5"
+          },
+          {
+            "label": "Distance from usual: Time asleep",
+            "text": "z = +0.3"
+          },
+          {
+            "label": "Confidence",
+            "text": "provisional"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "ru",
+    "title": "Почему такая оценка: 80",
+    "value": {
+      "text": "80",
+      "band": "fair"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Держи привычный темп.",
+        "tone": "positive",
+        "text": "Организм сегодня готов к нагрузке."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Базово",
+            "text": "70"
+          },
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+6,4",
+            "tone": "positive"
+          },
+          {
+            "label": "Пульс покоя",
+            "text": "+2,1",
+            "tone": "positive"
+          },
+          {
+            "label": "Время сна",
+            "text": "+1,2",
+            "tone": "positive"
+          },
+          {
+            "label": "Итог",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Компоненты",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Вариабельность пульса (ВСР)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Пульс покоя",
+            "text": "+2,1",
+            "value": 2.1,
+            "tone": "positive"
+          },
+          {
+            "label": "Время сна",
+            "text": "+1,2",
+            "value": 1.2,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "К обычному: 62 → 80",
+        "level": 2,
+        "text": "Заметных изменений нет."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Обычный уровень: Вариабельность пульса (ВСР)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Обычный уровень: Пульс покоя",
+            "text": "недостаточно истории, n = 6"
+          },
+          {
+            "label": "Обычный уровень: Время сна",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Отклонение от обычного: Вариабельность пульса (ВСР)",
+            "text": "z = +0,8"
+          },
+          {
+            "label": "Отклонение от обычного: Пульс покоя",
+            "text": "z = +0,5"
+          },
+          {
+            "label": "Отклонение от обычного: Время сна",
+            "text": "z = +0,3"
+          },
+          {
+            "label": "Уверенность",
+            "text": "предварительная"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "readiness",
+    "date": "2026-11-20",
+    "rule_version": "readiness_score:3",
+    "lang": "sr",
+    "title": "Zašto ovakva ocena: 80",
+    "value": {
+      "text": "80",
+      "band": "fair"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "action": "Drži uobičajeni tempo.",
+        "tone": "positive",
+        "text": "Telo je danas spremno za napor."
+      },
+      {
+        "type": "equation",
+        "level": 3,
+        "terms": [
+          {
+            "label": "Osnova",
+            "text": "70"
+          },
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+6,4",
+            "tone": "positive"
+          },
+          {
+            "label": "Puls u miru",
+            "text": "+2,1",
+            "tone": "positive"
+          },
+          {
+            "label": "Vreme sna",
+            "text": "+1,2",
+            "tone": "positive"
+          },
+          {
+            "label": "Rezultat",
+            "text": "80",
+            "result": true
+          }
+        ]
+      },
+      {
+        "type": "contributions",
+        "title": "Komponente",
+        "level": 2,
+        "scale": 25,
+        "items": [
+          {
+            "label": "Varijabilnost pulsa (HRV)",
+            "text": "+6,4",
+            "value": 6.4,
+            "tone": "positive"
+          },
+          {
+            "label": "Puls u miru",
+            "text": "+2,1",
+            "value": 2.1,
+            "tone": "positive"
+          },
+          {
+            "label": "Vreme sna",
+            "text": "+1,2",
+            "value": 1.2,
+            "tone": "positive"
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "title": "U odnosu na uobičajeno: 62 → 80",
+        "level": 2,
+        "text": "Nema značajnih promena."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Uobičajeni nivo: Varijabilnost pulsa (HRV)",
+            "text": "48,0 (±4,0), n = 23"
+          },
+          {
+            "label": "Uobičajeni nivo: Puls u miru",
+            "text": "nedovoljno istorije, n = 6"
+          },
+          {
+            "label": "Uobičajeni nivo: Vreme sna",
+            "text": "7,0 (±0,5), n = 4"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Varijabilnost pulsa (HRV)",
+            "text": "z = +0,8"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Puls u miru",
+            "text": "z = +0,5"
+          },
+          {
+            "label": "Odstupanje od uobičajenog: Vreme sna",
+            "text": "z = +0,3"
+          },
+          {
+            "label": "Pouzdanost",
+            "text": "preliminarna"
+          }
+        ]
+      }
+    ]
+  }
+}
