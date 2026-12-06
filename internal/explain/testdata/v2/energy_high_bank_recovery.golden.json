@@ -16,7 +16,7 @@
         "level": 1,
         "action": "Take a 15-minute walk.",
         "tone": "warning",
-        "text": "Energy is enough, but it is better to go easy today."
+        "text": "Energy is enough, but today is a light day."
       },
       {
         "type": "equation",
@@ -98,7 +98,7 @@
         "level": 1,
         "action": "Прогуляйся 15 минут.",
         "tone": "warning",
-        "text": "Энергии хватает, но сегодня лучше полегче."
+        "text": "Энергии хватает, но сегодня — лёгкий день."
       },
       {
         "type": "equation",
@@ -180,7 +180,7 @@
         "level": 1,
         "action": "Prošetaj 15 minuta.",
         "tone": "warning",
-        "text": "Energije ima dovoljno, ali danas je bolje da bude lakše."
+        "text": "Energije ima dovoljno, ali danas je lak dan."
       },
       {
         "type": "equation",
