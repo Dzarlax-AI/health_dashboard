@@ -18,7 +18,9 @@ frontend_revision=$(printf '3%.0s' $(seq 1 40))
 # Sample paths for the React routes in apps/web/src/App.tsx. Traefik must send
 # each to the frontend and Nginx must answer each with the SPA shell.
 spa_paths="/ /sleep /activity /cardio /recovery /energy /inbox /inbox/item-1 /settings /admin /metrics /metrics/heart_rate"
-backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x"
+backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x /login /setup /auth/session /logout"
+# /login /setup /auth/session /logout are backend-owned (health-auth router);
+# the frontend root rule must never claim them.
 
 python3 - "$frontend_nginx" "$spa_paths" <<'PY'
 import pathlib
@@ -135,6 +137,15 @@ assert "middlewares" not in {
 }
 middleware = "health-access-chain" if browser_auth == "cloudflare" else "authentik-auth"
 assert backend["environment"]["BROWSER_AUTH_MODE"] == browser_auth
+assert b["traefik.http.routers.health-auth.rule"] == (
+    "Host(`health.example.com`) && (Path(`/login`) || Path(`/setup`) || Path(`/auth/session`) || Path(`/logout`))"
+), "health-auth must match exactly the four auth endpoints"
+assert b["traefik.http.routers.health-auth.service"] == "health-backend"
+assert b["traefik.http.routers.health-auth.middlewares"] == middleware
+assert b["traefik.http.routers.health-auth.tls"] == "true"
+assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-root.priority"])
+assert int(b["traefik.http.routers.health-auth.priority"]) > int(f["traefik.http.routers.health-frontend-assets.priority"])
+assert b["traefik.http.routers.health-auth.priority"] != b["traefik.http.routers.health-legacy.priority"]
 assert b["traefik.http.routers.health-legacy.middlewares"] == middleware
 assert b["traefik.http.routers.health-legacy-root.middlewares"] == middleware + ",health-legacy-root"
 assert b["traefik.http.middlewares.health-access-auth.forwardauth.address"] == "http://health-receiver:8080/_internal/cloudflare-access/verify"

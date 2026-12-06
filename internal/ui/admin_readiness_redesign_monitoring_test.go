@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"health-receiver/internal/storage"
@@ -91,42 +90,4 @@ func TestAdminReadinessRedesignMonitoring_JSONShape(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing recovery rolling_3d coverage row")
-}
-
-func TestFragmentAdminReadinessMonitoring_Renders(t *testing.T) {
-	db, schema, cleanup := testTenantDB(t)
-	defer cleanup()
-
-	date := daysAgoUTC(0)
-	v := 0.5
-	if err := db.SaveTargetSnapshot(storage.TargetSnapshot{
-		Date:              date,
-		SubScore:          storage.SubScoreRecoveryStability,
-		TargetKind:        storage.TargetKindDailyPoint,
-		TargetValue:       &v,
-		Eligible:          false,
-		EligibilityReason: storage.EligibilitySleepDataMissing,
-		DataCoverage:      []byte(`{"sleep_capture_class":"partial_capture_short"}`),
-		SourceEpoch:       storage.InitialSourceEpoch,
-		FormulaVersion:    1,
-	}); err != nil {
-		t.Fatalf("seed target: %v", err)
-	}
-
-	h := &Handler{}
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet,
-		"/fragments/admin-readiness-monitoring", nil).
-		WithContext(adminContext(db, schema))
-	h.fragmentAdminReadinessMonitoring(w, r)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
-	}
-	body := w.Body.String()
-	for _, want := range []string{schema, "coverage", storage.SubScoreRecoveryStability, "window", "critical: no stable input in monitoring lookback", date + " " + storage.EligibilitySleepDataMissing + " (partial_capture_short)"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("fragment missing %q; body=%s", want, body)
-		}
-	}
 }

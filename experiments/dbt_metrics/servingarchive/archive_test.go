@@ -202,9 +202,11 @@ func TestServingArchive(t *testing.T) {
 		if err = pool.QueryRow(ctx, "select max(date) from daily_scores").Scan(&end); err != nil {
 			t.Fatal(err)
 		}
-		path := "/fragments/step-daily-series?to=" + end
+		path := "/api/metrics/data?metric=step_count&bucket=day&view=quantity&to=" + end
 		if phase == "range" {
 			path += "&from=" + end
+		} else {
+			path += "&range=all"
 		}
 		req := httptest.NewRequest("GET", path, nil)
 		req.Header.Set("X-API-Key", key)

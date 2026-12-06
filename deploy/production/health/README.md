@@ -13,7 +13,7 @@ Traefik ownership into four boundaries:
 - `/api/*` stays on the backend without a browser ForwardAuth redirect. The
   backend validates native `X-API-Key` credentials or the selected browser
   mode's credential (local session in existing mode, Access JWT in Cloudflare mode).
-- all legacy pages remain on the backend, with `/legacy` rewritten to `/`.
+- `/login`, `/setup`, `/auth/session` and `/logout` are backend-owned and reach the backend through the narrow `health-auth` router (browser middleware, priority above the frontend routers). The Go server-rendered pages are removed. The broad `health-legacy` and `health-legacy-root` routers are transitional and are deleted in a follow-up once `health-auth` is live.
 - only GET/HEAD requests for `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/inbox`, `/inbox/*`, `/settings`, `/admin`, `/metrics`, `/metrics/{name}`, and `/assets/*` may move to the
   frontend. Other methods on those paths stay on the backend.
 
@@ -115,7 +115,7 @@ rules:
 3. Canary QA succeeds for RU, EN, and SR.
 4. Both active users receive their own data/roles. `/api/session` reports capabilities only; it does not expose a tenant ID. Verify request-to-tenant isolation separately, without logging medical records.
 5. `/health*` and `/mcp*` retain API-key/bearer behavior.
-6. `/metrics`, `/settings`, `/admin`, `/static/*`, and `/legacy` reach Go; `/sleep`, `/activity`, `/cardio`, `/recovery`, and `/energy` reach React.
+6. `/login`, `/setup`, `/auth/session`, and `/logout` reach Go through `health-auth`; `/`, `/sleep`, `/activity`, `/cardio`, `/recovery`, `/energy`, `/metrics`, `/settings`, and `/admin` reach React.
 7. A frontend rollback-mode rehearsal restores the Go root without a DB change. This route rollback retains the selected browser auth profile; auth rollback is separate.
 8. For Cloudflare mode, real edge/browser cookie delivery, expiry/recovery, account switching and CSRF denial pass. Keep native keys usable with IdP unavailable. Local tests alone cannot prove edge transport.
 

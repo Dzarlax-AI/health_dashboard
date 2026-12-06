@@ -45,7 +45,7 @@ Issue #149 starts with a small Apple Health import safety batch:
 
 ## Candidate Follow-Ups
 
-- Dashboard API response stability tests for fields consumed by `static/app.js` and `static/charts.js`.
+- Dashboard API response stability tests for fields consumed by the React app (`apps/web`) and the iOS client.
 - Import ZIP wrapper tests around missing `export.xml`, progress status, and parse error propagation.
 - Storage contract tests for freshness/readiness behavior when a bug or product change proves the need.
 - One informational `go test -cover` baseline after the focused lanes are less sparse, without enforcing a threshold.

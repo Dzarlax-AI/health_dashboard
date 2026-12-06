@@ -78,6 +78,8 @@ for service in compose["services"].values():
             "entryPoints": ["https"],
             "tls": {},
         }
+        if base + "priority" in labels:
+            router["priority"] = int(labels[base + "priority"])
         middleware = labels.get(base + "middlewares")
         if middleware:
             router["middlewares"] = middleware.split(",")
@@ -143,7 +145,7 @@ for mode in canary cutover; do
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     raw = json.load(stream)
-raise SystemExit(0 if len(raw.get("routers", {})) >= 7 else 1)
+raise SystemExit(0 if len(raw.get("routers", {})) >= 9 else 1)
 PY
   do
     attempt=$((attempt + 1))
@@ -171,6 +173,7 @@ expected = {
     "health-api-key@file",
     "health-telegram-webhook@file",
     "health-browser-api@file",
+    "health-auth@file",
     "health-legacy@file",
     "health-legacy-root@file",
     "health-frontend-root@file",
@@ -185,6 +188,11 @@ if missing:
 browser_api = raw["routers"]["health-browser-api@file"]
 if browser_api.get("middlewares"):
     raise SystemExit("browser API must rely on backend credentials, not ForwardAuth")
+auth = raw["routers"]["health-auth@file"]
+if browser_middleware + "@file" not in auth.get("middlewares", []) or auth.get("service") != "health-backend@file":
+    raise SystemExit("health-auth must route to the backend behind " + browser_middleware)
+if auth.get("priority", 0) <= raw["routers"]["health-frontend-root@file"].get("priority", 0):
+    raise SystemExit("health-auth must outrank the frontend root router")
 for name in ("health-frontend-root@file", "health-frontend-assets@file"):
     if browser_middleware + "@file" not in raw["routers"][name].get("middlewares", []):
         raise SystemExit(f"{name} must remain protected by {browser_middleware}")

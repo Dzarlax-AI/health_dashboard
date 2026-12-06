@@ -276,7 +276,7 @@ def main() -> int:
             require_owned(container, token, marker=True)
             if args.with_chips:
                 reader_env["READINESS_CHIP_SHADOW_COMPARE"] = "1"
-                run(["go", "test", "./internal/storage", "./internal/ui", "-run", "^TestChipDBT", "-count=1", "-timeout=3m", "-v"], env=reader_env)
+                run(["go", "test", "./internal/storage", "-run", "^TestChipDBT", "-count=1", "-timeout=3m", "-v"], env=reader_env)
             raw = psql(container, "SELECT COALESCE(json_agg(t ORDER BY snapshot_id), '[]'::json) "
                                   "FROM (SELECT * FROM dbt_output.semantic_readiness_hrv_component_v1) t;",
                        capture=True)

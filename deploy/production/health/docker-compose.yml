@@ -60,8 +60,21 @@ services:
       traefik.http.routers.health-browser-api.tls.certresolver: letsEncrypt
       traefik.http.routers.health-browser-api.service: health-backend
 
-      # The Go UI remains the broad, low-priority fallback. The frontend
-      # routers win only for their exact root/assets rules.
+      # Backend-owned browser auth endpoints: the sign-in and first-run setup
+      # documents, ForwardAuth session recovery and the logout form post. The
+      # React container serves none of them. This router is deliberately narrow
+      # and outranks the frontend routers so it can never be shadowed.
+      traefik.http.routers.health-auth.entrypoints: https
+      traefik.http.routers.health-auth.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`) && (Path(`/login`) || Path(`/setup`) || Path(`/auth/session`) || Path(`/logout`))
+      traefik.http.routers.health-auth.priority: "410"
+      traefik.http.routers.health-auth.tls: "true"
+      traefik.http.routers.health-auth.tls.certresolver: letsEncrypt
+      traefik.http.routers.health-auth.middlewares: ${HEALTH_BROWSER_MIDDLEWARE:-authentik-auth}
+      traefik.http.routers.health-auth.service: health-backend
+
+      # Transitional broad fallback to the backend. It is removed together with
+      # health-legacy-root once health-auth is live in production (see C1 PR3).
+      # The frontend routers win only for their exact root/assets rules.
       traefik.http.routers.health-legacy.entrypoints: https
       traefik.http.routers.health-legacy.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`)
       traefik.http.routers.health-legacy.priority: "10"

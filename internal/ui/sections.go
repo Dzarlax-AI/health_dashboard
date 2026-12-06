@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"html/template"
-
 	"health-receiver/internal/storage"
 )
 
@@ -43,28 +41,14 @@ type SectionDetail struct {
 	Note  string
 }
 
-// SleepStat is a sleep stats grid item.
-type SleepStat struct {
-	Label  string
-	Value  string
-	Accent bool
-}
-
-// SectionPageData is the template data for section pages.
+// SectionPageData is the payload behind /api/section/{key}.
 type SectionPageData struct {
-	BasePage
-	SectionKey           string
-	SectionTitle         string
-	IconColor            string
-	IconSVG              template.HTML
-	Summary              string
-	Details              []SectionDetail
-	SleepStats           []SleepStat
-	SleepComparisonTitle string
-	SleepComparisonText  string
-	SleepComparisonDate  string
-	Charts               []SectionChart
-	Explains             []SectionExplain
+	SectionKey   string
+	SectionTitle string
+	Summary      string
+	Details      []SectionDetail
+	Charts       []SectionChart
+	Explains     []SectionExplain
 }
 
 // sectionMeta defines the charts and explainer keys for each section.
@@ -102,17 +86,6 @@ var sectionMeta = map[string]struct {
 		},
 		ExplainKeys: []string{"explain_spo2", "explain_vo2", "explain_resp"},
 	},
-}
-
-// sectionIcons maps section keys to SVG icons and colors.
-var sectionIcons = map[string]struct {
-	Color string
-	SVG   template.HTML
-}{
-	"recovery": {Color: "var(--heart)", SVG: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>`},
-	"sleep":    {Color: "var(--sleep)", SVG: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`},
-	"activity": {Color: "var(--activity)", SVG: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`},
-	"cardio":   {Color: "var(--heart)", SVG: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`},
 }
 
 // sectionExplains holds all "How it works" texts keyed by language and explain key.
@@ -161,7 +134,6 @@ var sectionExplains = map[string]map[string]SectionExplain{
 // buildSectionPage creates a SectionPageData for the given section key.
 func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPageData {
 	meta := sectionMeta[key]
-	icon := sectionIcons[key]
 
 	// i18n chart labels
 	charts := make([]SectionChart, len(meta.Charts))
@@ -222,11 +194,8 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 	}
 
 	return SectionPageData{
-		BasePage:     BasePage{Lang: lang, Title: title, ActiveNav: ""},
 		SectionKey:   key,
 		SectionTitle: title,
-		IconColor:    icon.Color,
-		IconSVG:      icon.SVG,
 		Summary:      summary,
 		Details:      details,
 		Charts:       charts,
