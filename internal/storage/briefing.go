@@ -766,41 +766,30 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 			// Observed reserves stand alone when the legacy verdict lacks inputs.
 			// Retrospective estimates retain the existing projection and missing-RHR rules.
 			if !slices.Contains(snap.Flags, "backfilled") || currentEnergy != nil || len(data.RHR) == 0 {
-				display := max(0, min(100, snap.Bank))
+				d, derr := s.energySnapshotDisplay(snap)
+				if derr != nil {
+					return nil, derr
+				}
+				display := *d.Display
 				resp.EnergyBankCurrent = &display
 			}
 		} else if err == nil && snap != nil && resp.EnergyBank != nil {
-			display := snap.Bank
-			if display < 0 {
-				display = 0
+			// Clamp, drain floor, capacity, morning level, band and fill come
+			// from the energy_display_v1 macro (no Go arithmetic here).
+			d, derr := s.energySnapshotDisplay(snap)
+			if derr != nil {
+				return nil, derr
 			}
-			if display > 100 {
-				display = 100
-			}
-			// Defensive drain floor: PR3 floors α and kcal so
-			// DrainDelta is non-negative by construction, but a
-			// future formula tweak or a manual settings override
-			// could break that. Floor here so the drain badge can't
-			// surface a nonsense "-5" and so capacity stays ≥ current
-			// (bar-fill invariant).
-			drain := snap.DrainDelta
-			if drain < 0 {
-				drain = 0
-			}
-			capacity := display + drain
-			if capacity > 100 {
-				capacity = 100
-			}
-			resp.EnergyBank.Current = display
-			resp.EnergyBank.Capacity = capacity
-			resp.EnergyBank.DrainSoFar = drain
+			resp.EnergyBank.Current = *d.Display
+			resp.EnergyBank.Capacity = *d.Capacity
+			resp.EnergyBank.DrainSoFar = *d.Drain
 			resp.EnergyBank.Components = nil
 			// Capacity is the recorded morning level only while neither the
-			// bank nor the capacity was clamped on the way to the display.
-			resp.EnergyBank.MorningLevel = nil
-			if snap.Bank >= 0 && snap.DrainDelta >= 0 && snap.Bank+snap.DrainDelta <= 100 {
-				morning := capacity
-				resp.EnergyBank.MorningLevel = &morning
+			// bank nor the capacity was clamped; the macro returns nil otherwise.
+			resp.EnergyBank.MorningLevel = d.MorningLevel
+			resp.EnergyBank.FillPct = d.FillPct
+			if d.Band != nil {
+				resp.EnergyBank.DisplayBand = *d.Band
 			}
 			restore := snap.RestoreDelta
 			resp.EnergyBank.RestoreDelta, resp.EnergyBank.SnapshotComponents = &restore, snap.Components

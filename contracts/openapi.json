@@ -2041,6 +2041,9 @@
               "explanation_key": {
                 "type": "string"
               },
+              "fill_pct": {
+                "type": "integer"
+              },
               "flag_details": {
                 "items": {
                   "additionalProperties": false,
