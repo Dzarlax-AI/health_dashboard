@@ -26,6 +26,15 @@ except ImportError:
 
 DSN = os.getenv("HEALTH_WORKER_TEST_DSN")
 SQL_FILE = Path(__file__).resolve().parents[3] / "internal/storage/sql/hdbt_decision_inputs.sql"
+# A complete insight_day/3 presentation block (the shape of the macro's output).
+PRESENTATION = json.dumps({
+    "day_parts": {"morning_until_hour": 12, "day_until_hour": 19},
+    "stand_in": {"same_mode_only": True, "drop_kinds": ["trend_positive"], "drop_on_readiness_mismatch": True,
+                 "drop_modes": ["rest"]},
+    "preliminary": {"cap_modes": {"push_hard": "moderate"}, "mode": None, "action_id": None},
+    "night": {"default_wake_min": 420, "bedtime_min": None, "past_from_min": None},
+    "update": {"rules": [], "fallback": "other", "facts": {"sleep_today_milli": None, "readiness": None}},
+})
 MONITOR_KEYS = ["resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2", "sleep_duration"]
 # The v29 trigger condition: fixed (metric, formula_version) pairs.
 V29_TRIGGER = """create or replace trigger hdbt_enqueue_decision after insert on hdbt_decision_inputs
@@ -114,11 +123,10 @@ class QueueTest(unittest.TestCase):
                         jsonb_build_object('schema','insight_day/'||j.formula_version,'findings','[]'::jsonb,
                           'verdict',jsonb_build_object('mode',coalesce(j.inputs->>'mode','unknown'),'readiness_echo','null'::jsonb),
                           'policy_rev',j.inputs->>'policy_rev','monitor',%s::jsonb)
-                          || case when j.formula_version=3 then jsonb_build_object('presentation', jsonb_build_object(
-                               'day_parts','{{}}'::jsonb,'stand_in','{{}}'::jsonb,'preliminary','{{}}'::jsonb,
-                               'update',jsonb_build_object('rules','[]'::jsonb))) else '{{}}'::jsonb end
+                          || case when j.formula_version=3 then jsonb_build_object('presentation', %s::jsonb)
+                               else '{{}}'::jsonb end
                     from hdbt_i_decisions i join hdbt_decision_inputs j using(metric,decision_key,input_hash)
-                    where j.metric='insight_day' and j.formula_version=%s""", (monitor, version))
+                    where j.metric='insight_day' and j.formula_version=%s""", (monitor, PRESENTATION, version))
             conn.commit()
 
         return build
@@ -283,8 +291,18 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.results(), {"c0", "c1"})
         schemas = {h: s for h, s in self.sql("select input_hash, result->>'schema' from hdbt_decision_results")}
         self.assertEqual(schemas, {"c0": "insight_day/3", "c1": "insight_day/3"})
-        # a /3 result without its presentation block is blocked
-        self.receipt("insight_day", 3, "2026-01-05", "c5")
+        # a /3 result whose presentation block is missing or incomplete is blocked: empty
+        # day_parts / stand_in would decode to zero hours and a rule that never applies
+        broken = {
+            "c5": "result - 'presentation'",
+            "c6": "jsonb_set(result, '{presentation,day_parts}', '{}')",
+            "c7": "jsonb_set(result, '{presentation,stand_in}', '{}')",
+            "c8": "result #- '{presentation,night,default_wake_min}'",
+            "c9": "result #- '{presentation,update,facts,readiness}'",
+            "ca": "jsonb_set(result, '{presentation,stand_in,same_mode_only}', '\"yes\"')",
+        }
+        for n, hash_ in enumerate(broken):
+            self.receipt("insight_day", 3, f"2026-02-0{n + 1}", hash_)
         self.sql("truncate hdbt_w_insight_v3")
         worker = self.worker
         real = self.fake_build()
@@ -292,13 +310,14 @@ class QueueTest(unittest.TestCase):
         def build(config, schema, dates, attempt, target="aggregates"):
             real(config, schema, dates, attempt, target)
             conn = self.connect()
-            conn.cursor().execute("update hdbt_w_insight_v3 set result=result-'presentation'")
+            for hash_, edit in broken.items():
+                conn.cursor().execute(f"update hdbt_w_insight_v3 set result={edit} where input_hash=%s", (hash_,))
             conn.commit()
 
         with mock.patch.object(worker, "build", build), \
                 mock.patch.object(worker, "insight_policy_rev", return_value=self.rev):
             worker.replay_decisions(self.conn, {}, self.schema, 10)
-        self.assertEqual(self.queue(), {("insight_day", "2026-01-05", "c5"): "presentation"})
+        self.assertEqual({h: reason for (_, _, h), reason in self.queue().items()}, {h: "presentation" for h in broken})
 
     def test_mixed_insight_day_1_and_2_batch_publishes_both_with_their_own_schema(self):
         for n in range(3):

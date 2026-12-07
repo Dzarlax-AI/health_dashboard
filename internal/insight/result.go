@@ -141,6 +141,11 @@ func ParseResult(raw []byte) (*Result, error) {
 		return nil, errors.New("not a readable insight_day result")
 	}
 	r.Version = version
+	if version >= 3 {
+		if err := validatePresentation(raw); err != nil {
+			return nil, err
+		}
+	}
 	return &r, nil
 }
 

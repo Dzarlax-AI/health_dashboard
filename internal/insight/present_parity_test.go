@@ -411,8 +411,8 @@ func TestInsightPresentationBlockNamesTheOwnersBoundaries(t *testing.T) {
 		!slices.Equal(p.StandIn.DropModes, []string{"rest", "active_recovery"}) {
 		t.Errorf("stand-in rules %+v", p.StandIn)
 	}
-	if p.Night != nil {
-		t.Errorf("no wake time and no need, no bedtime: %+v", p.Night)
+	if p.Night.BedtimeMin != nil || p.Night.PastFromMin != nil || p.Night.DefaultWakeMin != 420 {
+		t.Errorf("no wake time and no need, no bedtime, the published default wake: %+v", p.Night)
 	}
 }
 
@@ -527,5 +527,59 @@ func TestDayPartBoundariesFollowThePolicy(t *testing.T) {
 		if got := oracleDayPart(clock(tc.h, tc.m)); got != tc.want {
 			t.Errorf("oracle %02d:%02d = %s, want %s", tc.h, tc.m, got, tc.want)
 		}
+	}
+}
+
+// A receipt whose numbers cannot be represented must not abort the batch: the
+// readiness and the sleep value that underflow float8 read as unknown, a sleep
+// need or wake time too large for an integer minute gives no bedtime, and the
+// receipts next to it still get their block.
+func TestInsightPresentationMacroSurvivesUnrepresentableNumbers(t *testing.T) {
+	conn, ctx := parityConn(t)
+	policy, err := dbtmetrics.InsightPolicyJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mode, action := "moderate", "moderate_activity"
+	f := func(v float64) *float64 { return &v }
+	row := func(hash, inputs string, wake, need *float64, evening *int) macroRow {
+		return macroRow{InputHash: hash, Inputs: json.RawMessage(inputs), D: "2026-12-07", Policy: policy, Mode: &mode, ActionID: &action,
+			WakeN: wake, NeedN: need, Evening: evening}
+	}
+	const normal = `{"date":"2026-12-07","readiness":65,"series":{"sleep_duration":[["2026-12-07",7.5]]}}`
+	evening := 1365
+	blocks := runMacro(t, conn, ctx, []macroRow{
+		row("ok", normal, f(420), f(8), nil),
+		row("tiny-readiness", `{"date":"2026-12-07","readiness":1e-400,"series":{"sleep_duration":[]}}`, nil, nil, nil),
+		row("tiny-sleep", `{"date":"2026-12-07","readiness":65,"series":{"sleep_duration":[["2026-12-07",1e-400]]}}`, nil, nil, nil),
+		row("huge-need", normal, f(420), f(40000000), nil),
+		row("need-beyond-range", normal, f(420), f(1e300), nil),
+		row("huge-wake-with-evening", normal, f(1e14), f(8), &evening),
+	})
+	if len(blocks) != 6 {
+		t.Fatalf("every receipt must get a block, got %d", len(blocks))
+	}
+	facts := func(h string) map[string]*float64 { return blocks[h].Update.Facts }
+	if got := facts("ok"); got[FactReadiness] == nil || *got[FactReadiness] != 65 || got[FactSleepToday] == nil || *got[FactSleepToday] != 7500 {
+		t.Errorf("normal facts %+v", got)
+	}
+	if got := facts("tiny-readiness"); got[FactReadiness] != nil {
+		t.Errorf("an underflowing readiness reads as unknown: %v", *got[FactReadiness])
+	}
+	if got := facts("tiny-sleep"); got[FactSleepToday] != nil || got[FactReadiness] == nil {
+		t.Errorf("an underflowing sleep value reads as unknown, readiness stays: %+v", got)
+	}
+	if n := blocks["ok"].Night; n.BedtimeMin == nil || *n.BedtimeMin != 420-480+1440 {
+		t.Errorf("bedtime of 07:00 minus 8 h: %+v", n)
+	}
+	// 40 million hours of need is a bedtime like any other: 420 - 40e6*60 minutes, wrapped
+	if n := blocks["huge-need"].Night; n.BedtimeMin == nil || *n.BedtimeMin != ((420-2400000000)%1440+1440)%1440 {
+		t.Errorf("huge need keeps exact arithmetic: %+v", n)
+	}
+	if n := blocks["need-beyond-range"].Night; n.BedtimeMin != nil || n.PastFromMin != nil {
+		t.Errorf("a need beyond the numeric range gives no bedtime: %+v", n)
+	}
+	if n := blocks["huge-wake-with-evening"].Night; n.BedtimeMin == nil || n.PastFromMin == nil || n.DefaultWakeMin != 420 {
+		t.Errorf("an unusable wake time falls back to the default wake: %+v", n)
 	}
 }

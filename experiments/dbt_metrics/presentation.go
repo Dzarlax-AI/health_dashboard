@@ -249,6 +249,9 @@ type InsightPresentationRules struct {
 		DropKinds               []string `yaml:"drop_kinds"`
 		DropOnReadinessMismatch bool     `yaml:"drop_on_readiness_mismatch"`
 	} `yaml:"stand_in"`
+	Night struct {
+		DefaultWakeMin int `yaml:"default_wake_min"`
+	} `yaml:"night"`
 	Preliminary struct {
 		CapModes map[string]string `yaml:"cap_modes"`
 		Modes    []string          `yaml:"modes"`

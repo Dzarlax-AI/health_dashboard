@@ -110,13 +110,25 @@ INSIGHT_INTEGRITY_TEMPLATE = """case
 # string names the version, so a /1 result never passes as /2 and back).
 # insight_day/3 results also carry the presentation block (the verdict rules
 # and the values dbt derives from them): a result without it is blocked.
-INSIGHT_INTEGRITY_V3_EXTRA = """
-    when jsonb_typeof(s.result->'presentation') is distinct from 'object'
-      or jsonb_typeof(s.result#>'{presentation,day_parts}') is distinct from 'object'
-      or jsonb_typeof(s.result#>'{presentation,stand_in}') is distinct from 'object'
-      or jsonb_typeof(s.result#>'{presentation,preliminary}') is distinct from 'object'
-      or jsonb_typeof(s.result#>'{presentation,update,rules}') is distinct from 'array' then 'presentation'
-    end"""
+# The fields every presentation block must carry, with the JSON kinds each may
+# have; the same list as presentationFields in internal/insight/presentation.go
+# (the Go decoder rejects a block that misses any of them).
+PRESENTATION_FIELDS = [
+    ("day_parts,morning_until_hour", "number"), ("day_parts,day_until_hour", "number"),
+    ("stand_in,same_mode_only", "boolean"), ("stand_in,drop_kinds", "array"),
+    ("stand_in,drop_on_readiness_mismatch", "boolean"), ("stand_in,drop_modes", "array"),
+    ("preliminary,cap_modes", "object"), ("preliminary,mode", "string null"), ("preliminary,action_id", "string null"),
+    ("night,default_wake_min", "number"), ("night,bedtime_min", "number null"), ("night,past_from_min", "number null"),
+    ("update,rules", "array"), ("update,fallback", "string"),
+    ("update,facts,sleep_today_milli", "number null"), ("update,facts,readiness", "number null"),
+]
+INSIGHT_INTEGRITY_V3_EXTRA = (
+    "\n    when jsonb_typeof(s.result->'presentation') is distinct from 'object'\n      or "
+    + "\n      or ".join(
+        "coalesce(jsonb_typeof(s.result#>'{presentation,%s}'), 'missing') not in (%s)"
+        % (path, ", ".join("'%s'" % kind for kind in kinds.split()))
+        for path, kinds in PRESENTATION_FIELDS)
+    + " then 'presentation'\n    end")
 INSIGHT_INTEGRITY = {
     version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
     for metric, version in SUPPORTED_FORMULAS if metric == "insight_day"

@@ -214,7 +214,7 @@ func oracleRender(in RenderInput) *View {
 		// provisional mode dbt computed from pulse, HRV and energy is shown as a
 		// preliminary verdict that the night will update.
 		nowMin := in.Now.Hour()*60 + in.Now.Minute()
-		if wake := in.wakeMin(); nowMin < wake {
+		if wake := in.wakeMin(7 * 60); nowMin < wake {
 			r.oracleNight(in, view, nowMin, wake)
 		} else {
 			r.oraclePreliminary(in, view)

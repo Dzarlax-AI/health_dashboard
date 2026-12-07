@@ -64,20 +64,17 @@ type RenderInput struct {
 	MorningReportMin *int
 }
 
-// defaultWakeMin is the wake time used without a typical wake time and a
-// morning report hour: 07:00.
-const defaultWakeMin = 7 * 60
-
 // wakeMin is the usual wake time of the profile: the typical wake time of the
-// receipt, else the morning report hour, else 07:00.
-func (in RenderInput) wakeMin() int {
+// receipt, else the morning report hour, else the default dbt publishes
+// (Presentation.Night.DefaultWakeMin).
+func (in RenderInput) wakeMin(defaultMin int) int {
 	switch {
 	case in.TypicalWakeMin != nil && *in.TypicalWakeMin >= 0 && *in.TypicalWakeMin < 1440:
 		return *in.TypicalWakeMin
 	case in.MorningReportMin != nil && *in.MorningReportMin >= 0 && *in.MorningReportMin < 1440:
 		return *in.MorningReportMin
 	}
-	return defaultWakeMin
+	return defaultMin
 }
 
 // bedtimeMin is the usual bedtime: the evening block of the result, else the
@@ -616,7 +613,7 @@ func Render(in RenderInput) *View {
 		// provisional mode dbt computed from pulse, HRV and energy is shown as a
 		// preliminary verdict that the night will update.
 		nowMin := in.Now.Hour()*60 + in.Now.Minute()
-		if wake := in.wakeMin(); nowMin < wake {
+		if wake := in.wakeMin(rules.Night.DefaultWakeMin); nowMin < wake {
 			r.night(rules, view, nowMin)
 		} else {
 			r.preliminary(in, view, rules.Preliminary)
@@ -692,7 +689,7 @@ func (r renderer) night(rules Presentation, view *View, nowMin int) {
 	v.State, v.DayPart, v.Mode = "night", "evening", ""
 	v.Title = r.text("verdict.night")
 	v.Reason = r.text("verdict.night.calm")
-	if rules.Night != nil && nowMin >= rules.Night.PastFromMin {
+	if rules.Night.PastFromMin != nil && nowMin >= *rules.Night.PastFromMin {
 		v.Reason = r.text("verdict.night.late")
 	}
 	view.Findings, view.Lines, view.Evening = nil, nil, nil

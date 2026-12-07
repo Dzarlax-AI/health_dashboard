@@ -1,8 +1,12 @@
 package insight
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -19,9 +23,8 @@ type Presentation struct {
 	DayParts    DayParts         `json:"day_parts"`
 	StandIn     StandInRules     `json:"stand_in"`
 	Preliminary PreliminaryRules `json:"preliminary"`
-	// Night is null while the usual bedtime is unknown.
-	Night  *NightRule  `json:"night"`
-	Update UpdateRules `json:"update"`
+	Night       NightRule        `json:"night"`
+	Update      UpdateRules      `json:"update"`
 }
 
 // DayParts are the hour boundaries of the verdict title: morning before
@@ -68,10 +71,14 @@ type PreliminaryRules struct {
 }
 
 // NightRule is the usual bedtime in minutes after midnight and the minute of
-// the night from which it is past (0 for a bedtime before midnight).
+// the night from which it is past (0 for a bedtime before midnight); both are
+// null while the usual bedtime is unknown. DefaultWakeMin is the usual wake
+// time assumed when the receipt has no valid typical wake time and the profile
+// no morning report hour.
 type NightRule struct {
-	BedtimeMin  int `json:"bedtime_min"`
-	PastFromMin int `json:"past_from_min"`
+	DefaultWakeMin int  `json:"default_wake_min"`
+	BedtimeMin     *int `json:"bedtime_min"`
+	PastFromMin    *int `json:"past_from_min"`
 }
 
 // UpdateRules name what changed between the delivered and the current
@@ -126,6 +133,7 @@ func LegacyPresentation(in RenderInput) Presentation {
 		StandIn: StandInRules{SameModeOnly: rules.StandIn.SameModeOnly, DropKinds: rules.StandIn.DropKinds,
 			DropOnReadinessMismatch: rules.StandIn.DropOnReadinessMismatch, DropModes: suppress},
 		Preliminary: PreliminaryRules{CapModes: rules.Preliminary.CapModes},
+		Night:       NightRule{DefaultWakeMin: rules.Night.DefaultWakeMin},
 		Update:      UpdateRules{Rules: updateRules(rules.UpdateReasons), Fallback: rules.UpdateFallback},
 	}
 	if res := in.Result; res != nil {
@@ -144,11 +152,11 @@ func LegacyPresentation(in RenderInput) Presentation {
 		}
 	}
 	if bed, ok := in.bedtimeMin(); ok {
-		night := NightRule{BedtimeMin: bed, PastFromMin: bed}
-		if bed > in.wakeMin() {
-			night.PastFromMin = 0
+		past := bed
+		if bed > in.wakeMin(rules.Night.DefaultWakeMin) {
+			past = 0
 		}
-		p.Night = &night
+		p.Night.BedtimeMin, p.Night.PastFromMin = &bed, &past
 	}
 	return p
 }
@@ -242,4 +250,94 @@ func (in RenderInput) rules() Presentation {
 		return *r.Presentation
 	}
 	return LegacyPresentation(in)
+}
+
+// presentationFields are the fields every /3 presentation block must carry,
+// with the JSON kinds each may have ("null" allowed where a value can be
+// unknown). A missing field decodes to a zero value (zero hours, a rule that
+// never applies), so the decoder rejects the whole result instead of reading
+// a partial block as a valid rule set; the worker's integrity check applies the
+// same list before publishing.
+var presentationFields = []struct {
+	path  []string
+	kinds string
+}{
+	{[]string{"day_parts", "morning_until_hour"}, "number"},
+	{[]string{"day_parts", "day_until_hour"}, "number"},
+	{[]string{"stand_in", "same_mode_only"}, "boolean"},
+	{[]string{"stand_in", "drop_kinds"}, "array"},
+	{[]string{"stand_in", "drop_on_readiness_mismatch"}, "boolean"},
+	{[]string{"stand_in", "drop_modes"}, "array"},
+	{[]string{"preliminary", "cap_modes"}, "object"},
+	{[]string{"preliminary", "mode"}, "string null"},
+	{[]string{"preliminary", "action_id"}, "string null"},
+	{[]string{"night", "default_wake_min"}, "number"},
+	{[]string{"night", "bedtime_min"}, "number null"},
+	{[]string{"night", "past_from_min"}, "number null"},
+	{[]string{"update", "rules"}, "array"},
+	{[]string{"update", "fallback"}, "string"},
+	{[]string{"update", "facts", FactSleepToday}, "number null"},
+	{[]string{"update", "facts", FactReadiness}, "number null"},
+}
+
+// ErrIncompletePresentation marks a /3 result whose presentation block is
+// missing or incomplete; readers treat such a result as unpublished.
+var ErrIncompletePresentation = errors.New("incomplete insight_day/3 presentation block")
+
+// validatePresentation checks that the result's presentation block is present
+// and complete (see presentationFields).
+func validatePresentation(raw []byte) error {
+	var doc struct {
+		Presentation json.RawMessage `json:"presentation"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	if len(doc.Presentation) == 0 {
+		return fmt.Errorf("%w: no presentation block", ErrIncompletePresentation)
+	}
+	for _, f := range presentationFields {
+		node := doc.Presentation
+		for _, key := range f.path {
+			var obj map[string]json.RawMessage
+			if err := json.Unmarshal(node, &obj); err != nil {
+				return fmt.Errorf("%w: %v: %q is not in an object", ErrIncompletePresentation, f.path, key)
+			}
+			child, ok := obj[key]
+			if !ok {
+				return fmt.Errorf("%w: %v is missing", ErrIncompletePresentation, f.path)
+			}
+			node = child
+		}
+		if !jsonKindIn(node, f.kinds) {
+			return fmt.Errorf("%w: %v must be %s", ErrIncompletePresentation, f.path, f.kinds)
+		}
+	}
+	return nil
+}
+
+func jsonKindIn(raw json.RawMessage, kinds string) bool {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	kind := "null"
+	switch v.(type) {
+	case float64:
+		kind = "number"
+	case string:
+		kind = "string"
+	case bool:
+		kind = "boolean"
+	case []any:
+		kind = "array"
+	case map[string]any:
+		kind = "object"
+	}
+	for _, k := range strings.Fields(kinds) {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }

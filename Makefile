@@ -189,6 +189,7 @@ MACRO_PARITY_TESTS := \
 	TestInsightPresentationBlockNamesTheOwnersBoundaries \
 	TestInsightPresentationMacroMatchesLegacyDerivation \
 	TestInsightPresentationMacroMatchesRenderOracle \
+	TestInsightPresentationMacroSurvivesUnrepresentableNumbers \
 	TestInsightUpdateFactsMacroMatchesUpdateReasonOracle \
 	TestInsightWatchSilentMatchesPreB6Oracle \
 	TestInsightSleepNeedParityWithGoOracle \

@@ -1,10 +1,23 @@
 package insight
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+const completePresentation = `{"day_parts":{"morning_until_hour":12,"day_until_hour":19},
+ "stand_in":{"same_mode_only":true,"drop_kinds":["trend_positive"],"drop_on_readiness_mismatch":true,"drop_modes":["rest"]},
+ "preliminary":{"cap_modes":{"push_hard":"moderate"},"mode":null,"action_id":null},
+ "night":{"default_wake_min":420,"bedtime_min":null,"past_from_min":null},
+ "update":{"rules":[],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":65}}}`
 
 func TestParseResultAcceptsReadableFormulaVersions(t *testing.T) {
 	for _, v := range []int{1, 2, 3} {
-		r, err := ParseResult([]byte(`{"schema":"` + SchemaFor(v) + `","policy_rev":"p"}`))
+		body := `{"schema":"` + SchemaFor(v) + `","policy_rev":"p"`
+		if v >= 3 {
+			body += `,"presentation":` + completePresentation
+		}
+		r, err := ParseResult([]byte(body + `}`))
 		if err != nil || r.Version != v {
 			t.Fatalf("version %d: %+v %v", v, r, err)
 		}
@@ -16,5 +29,36 @@ func TestParseResultAcceptsReadableFormulaVersions(t *testing.T) {
 	}
 	if WriteFormulaVersion != 3 {
 		t.Fatalf("V30b writes insight_day/3, got %d", WriteFormulaVersion)
+	}
+}
+
+// A /3 result whose presentation block is missing or incomplete is not read:
+// zero hours or a stand-in rule that never applies would pass for a valid rule set.
+func TestParseResultRejectsAnIncompletePresentation(t *testing.T) {
+	parse := func(presentation string) error {
+		body := `{"schema":"insight_day/3","policy_rev":"p"`
+		if presentation != "" {
+			body += `,"presentation":` + presentation
+		}
+		_, err := ParseResult([]byte(body + `}`))
+		return err
+	}
+	if err := parse(completePresentation); err != nil {
+		t.Fatalf("a complete block must read: %v", err)
+	}
+	for name, block := range map[string]string{
+		"missing":          "",
+		"empty":            `{}`,
+		"empty day parts":  strings.Replace(completePresentation, `"day_parts":{"morning_until_hour":12,"day_until_hour":19}`, `"day_parts":{}`, 1),
+		"empty stand-in":   strings.Replace(completePresentation, `"same_mode_only":true,"drop_kinds":["trend_positive"],"drop_on_readiness_mismatch":true,"drop_modes":["rest"]`, ``, 1),
+		"no default wake":  strings.Replace(completePresentation, `"default_wake_min":420,`, ``, 1),
+		"wake as text":     strings.Replace(completePresentation, `"default_wake_min":420`, `"default_wake_min":"420"`, 1),
+		"no readiness":     strings.Replace(completePresentation, `,"readiness":65`, ``, 1),
+		"flag as number":   strings.Replace(completePresentation, `"same_mode_only":true`, `"same_mode_only":1`, 1),
+		"rules not a list": strings.Replace(completePresentation, `"rules":[]`, `"rules":{}`, 1),
+	} {
+		if err := parse(block); err == nil {
+			t.Errorf("%s: must be rejected", name)
+		}
 	}
 }

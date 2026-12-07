@@ -389,6 +389,10 @@ func (s *DB) readInsightResult(ctx context.Context, date, hash string) (*insight
 			return nil, false, err
 		}
 		parsed, err := insight.ParseResult(raw)
+		if errors.Is(err, insight.ErrIncompletePresentation) {
+			// fail closed: a block that misses a rule reads as unpublished (the fallback verdict)
+			return nil, false, nil
+		}
 		if err == nil && parsed.Version != formulaVersion {
 			return nil, false, nil
 		}

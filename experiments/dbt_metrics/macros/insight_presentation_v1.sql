@@ -21,9 +21,16 @@ select r.input_hash,
                'cap_modes', coalesce(r.policy#>'{presentation,preliminary,cap_modes}', '{}'::jsonb),
                'mode', case when pm.allowed then to_jsonb(pm.capped) end,
                'action_id', case when pm.allowed then to_jsonb(pm.action) end),
-           'night', case when b.bed is not null then jsonb_build_object(
+           -- default_wake_min: the usual wake time the presenter assumes when the
+           -- receipt has no valid typical wake time (and no morning report hour)
+           'night', jsonb_build_object(
+               'default_wake_min', r.policy#>'{presentation,night,default_wake_min}',
                'bedtime_min', b.bed,
-               'past_from_min', case when r.wake_n is not null and b.bed > round(r.wake_n::numeric)::int then 0 else b.bed end) end,
+               'past_from_min', case when b.bed is null then null
+                   when r.wake_n is not null
+                        and b.bed > case when r.wake_n >= 0 and r.wake_n < 1440 then round(r.wake_n::numeric)::int
+                                         else (r.policy#>>'{presentation,night,default_wake_min}')::int end
+                   then 0 else b.bed end),
            'update', jsonb_build_object(
                'rules', coalesce(r.policy#>'{presentation,update_reasons}', '[]'::jsonb),
                'fallback', r.policy#>'{presentation,update_fallback}',
@@ -35,8 +42,8 @@ from {{ receipts }} r
 cross join lateral (
     select case
         when r.evening_bedtime is not null then r.evening_bedtime
-        when r.wake_n is not null and r.wake_n >= 0 and r.wake_n < 1440 and r.need_n > 0
-            then ((round(r.wake_n::numeric)::int - floor(r.need_n * 60 + 0.5)::int) % 1440 + 1440) % 1440
+        when r.wake_n is not null and r.wake_n >= 0 and r.wake_n < 1440 and r.need_n > 0 and r.need_n < 1e15
+            then (((round(r.wake_n::numeric)::bigint - floor(r.need_n * 60 + 0.5)::bigint) % 1440 + 1440) % 1440)::int
         end as bed
 ) b
 cross join lateral (
@@ -49,15 +56,13 @@ cross join lateral (
                       else r.action_id end as candidate) m
 ) pm
 cross join lateral (
-    select case when jsonb_typeof(r.inputs->'readiness') = 'number'
-                then case when abs((r.inputs->>'readiness')::numeric) < 1e15 then (r.inputs->>'readiness')::float8 end end as readiness
+    select {{ insight_json_float("r.inputs->'readiness'") }} as readiness
 ) rd
 cross join lateral (
     select case when v.value is null then null
                 when v.value >= 0 then floor(v.value * 1000 + 0.5)::bigint
                 else -floor(-v.value * 1000 + 0.5)::bigint end as sleep_milli
-    from (select case when jsonb_typeof(first_point.p->1) = 'number'
-                      then case when abs((first_point.p->>1)::numeric) < 1e15 then (first_point.p->>1)::float8 end end as value
+    from (select {{ insight_json_float("first_point.p->1") }} as value
           from (select 1) one
           left join lateral (
               select t.p from jsonb_array_elements(case when jsonb_typeof(r.inputs#>'{series,sleep_duration}') = 'array'

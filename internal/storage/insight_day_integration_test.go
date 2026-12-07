@@ -42,6 +42,7 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	publish := func(hash string) {
 		exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
  jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev','p','verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ || case when formula_version>=3 then jsonb_build_object('presentation','`+completePresentationJSON+`'::jsonb) else '{}'::jsonb end
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, hash)
 	}
 
@@ -109,6 +110,7 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 	policy := a.PolicyRev
 	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
  jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ || case when formula_version>=3 then jsonb_build_object('presentation','`+completePresentationJSON+`'::jsonb) else '{}'::jsonb end
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, policy)
 	// A delivered morning report that recorded revision A.
 	delivery := (&InsightDayRevision{Date: a.Date, InputHash: a.DesiredHash, PolicyRev: policy, Source: insight.SourceExact,
@@ -177,6 +179,18 @@ func TestDeriveUpdateReasonComparesSleepAtReceiptPrecision(t *testing.T) {
 	}
 }
 
+// completePresentationJSON is a complete insight_day/3 presentation block.
+const completePresentationJSON = `{"day_parts":{"morning_until_hour":12,"day_until_hour":19},"stand_in":{"same_mode_only":true,"drop_kinds":[],"drop_on_readiness_mismatch":true,"drop_modes":[]},
+ "preliminary":{"cap_modes":{},"mode":null,"action_id":null},"night":{"default_wake_min":420,"bedtime_min":null,"past_from_min":null},
+ "update":{"rules":[],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":null}}}`
+
+func withPresentation(version int) string {
+	if version >= 3 {
+		return `,"presentation":` + completePresentationJSON
+	}
+	return ""
+}
+
 func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -217,13 +231,18 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 		exec(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
  values ('insight_day','2026-01-01',$1,now(),$2,'{}','{"authority":"dbt"}')`, h, v)
 		exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
- values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"}`)
+ values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"`+withPresentation(v)+`}`)
 	}
 	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: false} {
 		res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(v))
 		if err != nil || (res != nil) != want || (want && res.Version != v) {
 			t.Fatalf("version %d: result %+v err %v, want found=%v", v, res, err, want)
 		}
+	}
+	// a /3 row whose presentation block is incomplete reads as missing (the fallback verdict), not as an error
+	exec(`update hdbt_decision_results set result='{"schema":"insight_day/3","policy_rev":"p","presentation":{"day_parts":{},"stand_in":{}}}' where input_hash=$1`, hash(3))
+	if res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(3)); err != nil || res != nil {
+		t.Fatalf("an incomplete presentation block must read as missing: %+v %v", res, err)
 	}
 	// a /2 row whose result names /1 reads as missing
 	exec(`update hdbt_decision_results set result='{"schema":"insight_day/1","policy_rev":"p"}' where input_hash=$1`, hash(2))
@@ -266,7 +285,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
  "sleep_need":{"hours":7.5,"basis":"usual","n":14,"window":{"from":"2026-11-20","to":"2026-12-04"}},
  "typical_wake_min":420,
  "presentation":{"day_parts":{"morning_until_hour":12,"day_until_hour":19},"stand_in":{"same_mode_only":true,"drop_kinds":["trend_positive"],"drop_on_readiness_mismatch":true,"drop_modes":["rest"]},
-  "preliminary":{"cap_modes":{"push_hard":"moderate"},"mode":"moderate","action_id":"moderate_activity"},"night":{"bedtime_min":1365,"past_from_min":0},
+  "preliminary":{"cap_modes":{"push_hard":"moderate"},"mode":"moderate","action_id":"moderate_activity"},"night":{"default_wake_min":420,"bedtime_min":1365,"past_from_min":0},
   "update":{"rules":[{"reason":"recovery_changed","test":"fact_changed","key":"readiness","null_changes":false}],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":65}}}}`
 	exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
  select metric,decision_key,input_hash,formula_version,$2::jsonb from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, fixture)
@@ -284,7 +303,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 		t.Fatalf("evening fields must follow the published result: %+v", exact.Inputs)
 	}
 	p := exact.Result.Presentation
-	if p == nil || exact.Result.Version != 3 || p.Night == nil || p.Night.BedtimeMin != 1365 || p.Preliminary.Mode == nil || *p.Preliminary.Mode != "moderate" ||
+	if p == nil || exact.Result.Version != 3 || p.Night.BedtimeMin == nil || *p.Night.BedtimeMin != 1365 || p.Night.DefaultWakeMin != 420 || p.Preliminary.Mode == nil || *p.Preliminary.Mode != "moderate" ||
 		p.Update.Facts[insight.FactReadiness] == nil || *p.Update.Facts[insight.FactReadiness] != 65 || p.DayParts.DayUntilHour != 19 {
 		t.Fatalf("presentation block must read as published: %+v", p)
 	}
@@ -327,8 +346,7 @@ func TestInsightDayUpdateReasonFromPublishedFacts(t *testing.T) {
 		exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
  jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),
   'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb,
-  'presentation',jsonb_build_object('update',jsonb_build_object('rules',$3::jsonb,'fallback','other',
-     'facts',jsonb_build_object('sleep_today_milli',null,'readiness',$4::int))))
+  'presentation',jsonb_set(jsonb_set('`+completePresentationJSON+`'::jsonb,'{update,rules}',$3::jsonb),'{update,facts,readiness}',to_jsonb($4::int)))
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, hash, a.PolicyRev, rules, readiness)
 	}
 	publish(a.DesiredHash, 65)

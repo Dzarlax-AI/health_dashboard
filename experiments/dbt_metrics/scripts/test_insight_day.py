@@ -205,15 +205,34 @@ def v3_rule_cases():
         # sleep today at receipt precision, 3 decimals, half up
         "sleep_today": (base("i", sleep_today=7.4236, readiness=63), None, None, (7424, 63)),
         "no_sleep_today": (base("j", readiness=0), None, None, (None, 0)),
+        # a number that underflows float8 (see V3_RAW) or overflows an int must not abort the build:
+        # the value reads as unknown and the other receipts of the batch still publish
+        "tiny_readiness": (base("k", readiness=424242.0), None, None, (None, None)),
+        "tiny_sleep_today": (base("l", sleep_today=424243.0, readiness=50), None, None, (None, 50)),
+        "huge_sleep_goal": (base("m", need=40000000.0), None, "published", None),
     }
+
+
+# Numbers a JSON encoder cannot write: the placeholder in the receipt text is replaced
+# before the receipt is stored (float8 underflows at 1e-400, numeric keeps it).
+V3_RAW = {"tiny_readiness": ("424242.0", "1e-400"), "tiny_sleep_today": ("424243.0", "1e-400")}
+
+
+def v3_literal(name, inputs):
+    text = cases.sql_literal(inputs)
+    if name in V3_RAW:
+        old, new = V3_RAW[name]
+        assert old in text, (name, old)
+        text = text.replace(old, new)
+    return text
 
 
 def insert_v3_rule_cases(cur):
     hashes = {}
     for name, (inputs, *_rest) in v3_rule_cases().items():
-        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 3))
-        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=3 and inputs=%s::jsonb",
-                    (json.dumps(inputs),))
+        cur.execute(cases.insert_receipt_sql(v3_literal(name, inputs), 3))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=3 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
         hashes[name] = cur.fetchone()[0]
     return hashes
 
@@ -225,14 +244,15 @@ def check_v3_rules(hashes, published3):
             p = published3[hashes[name]]["presentation"]
             if pre is not None:
                 assert (p["preliminary"]["mode"], p["preliminary"]["action_id"]) == pre, p["preliminary"]
+            assert p["night"]["default_wake_min"] == 420, p["night"]
             if night_kind == "none":
-                assert p["night"] is None, p["night"]
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": None, "past_from_min": None}, p["night"]
             elif night_kind == "bed_before_midnight":
                 # wake 360, need 8 h, buffer 15, rounded to 15: 360 - 480 - 15 = -135 -> 21:45 = 1305, past from 0
-                assert p["night"] == {"bedtime_min": 1305, "past_from_min": 0}, p["night"]
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": 1305, "past_from_min": 0}, p["night"]
             elif night_kind == "bed_after_midnight":
                 # wake 480, need 5 h: 480 - 300 - 15 = 165 (02:45), past from 165
-                assert p["night"] == {"bedtime_min": 165, "past_from_min": 165}, p["night"]
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": 165, "past_from_min": 165}, p["night"]
             if facts is not None:
                 assert (p["update"]["facts"]["sleep_today_milli"], p["update"]["facts"]["readiness"]) == facts, p["update"]["facts"]
         except Exception as error:

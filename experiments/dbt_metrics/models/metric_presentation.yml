@@ -238,6 +238,10 @@ models:
               # the readiness it echoed differs from the briefing's or the live
               # briefing mode is in trend.suppress_modes.
               stand_in: {same_mode_only: true, drop_kinds: [trend_positive], drop_on_readiness_mismatch: true}
+              # The usual wake time (minutes after midnight) the presenter assumes when
+              # the receipt has no valid typical wake time and the profile has no
+              # morning report hour: before it the night verdict is shown.
+              night: {default_wake_min: 420}
               # Before the night arrives a mode is shown as preliminary; cap_modes
               # lowers it (a hard day is never advised on pulse and HRV alone),
               # modes are the ones it may speak for.
