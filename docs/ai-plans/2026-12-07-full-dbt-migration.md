@@ -1,8 +1,8 @@
 # План: полный перенос расчётов в dbt
 
-**Revision 2 · Draft · Требует одобрения владельца**
+**Revision 3 · Draft · Требует одобрения владельца**
 
-R1 — первая версия. R2 — ответ на ревью Codex (раунд 1, REVISE): §4.2 переписан (без реестра в БД, версии формул — в коде релиза, честный откат v30, версионированные хэши и декодеры), якорь когорты сна, владельцы интеграционных правок, пропуски инвентаря. Ответы — §10.
+R1 — первая версия. R2–R3 — ответы на ревью Codex (раунды 1–2, REVISE): §4.2 переписан (без реестра в БД, версии формул — в коде релиза, честный откат v30, версионированные хэши и декодеры), якорь когорты сна, владельцы интеграционных правок, пропуски инвентаря. Ответы — §10.
 
 База: `origin/main` @ `dfb2fcb1` (2026-12-07). Ветка плана `docs/full-dbt-migration`.
 
@@ -63,7 +63,130 @@ R1 — первая версия. R2 — ответ на ревью Codex (ра�
 
 | # | Что | Где | Сейчас | dbt есть? | Объяснение | Риск | Юнит |
 |---|---|---|---|---|---|---|---|
-| S1 | **Потребность во сне**: цель, иначе медиана ≥7 `available`+`final` ночей D−30..D−1 той же когорты (источник, эпоха, алгоритм) | `storage/insight_day.go:200-236` | G; dbt повторяет из квитанции (`worker_insight_decisions.sql:120`), Go-fallback bedtime в `insight/present.go:85` | нет (`sleep_duration_reference_v1` — **среднее**, другая величина) | нет | **В**: время отбоя | **V30-1** | §4.2 релиз 1: триггер без белого списка (бамп 30), обе версии `insight_day` в воркере и Go, backend пишет `/1` | `internal/storage/sql/hdbt_decision_inputs.sql`, `schema_contract*.go`, `experiments/dbt_metrics/scripts/tenant_aggregate_worker.py` + тесты воркера, `models/insight_*`, `worker_insight_decisions.sql`, `internal/storage/insight_day.go`, `internal/insight/{inputs,result}.go` | Sonnet | **Codex ≤ 2** + ведущий | поведение не меняется; смешанная очередь и A→B→A (§4.2 п. 3); `unsupported_formula` виден; реальные бинари v30 на тенанте v30; CI `dbt-worker` зелёный |
+| S1 | **Потребность во сне**: цель, иначе медиана ≥7 `available`+`final` ночей D−30..D−1 той же когорты (источник, эпоха, алгоритм) | `storage/insight_day.go:200-236` | G; dbt повторяет из квитанции (`worker_insight_decisions.sql:120`), Go-fallback bedtime в `insight/present.go:85` | нет (`sleep_duration_reference_v1` — **среднее**, другая величина) | нет | **В**: время отбоя | **V30** |
+| S2 | Типичное пробуждение: медиана ≥7 `wake_time` за 14 дней | `storage/wake_detection.go:556`, legacy `typical_wake.go:24` | G; вход квитанции, кап утреннего отчёта | нет | нет | С | **V30** (квитанция), B6 (утренний кап) |
+| S3 | Секция сна: средняя 3 ночей, баллы 7/6/5 ч, deep 15/10 %, awake <0,5 ч, SRI ≥75 или SD ≤0,5 ч, статус good/fair/low, заметки ±5 %, deep/REM % | `health/sleep.go:8-220` | G | статус есть в `briefing_sections`, но без входов сна | нет | С | B1 |
+| S4 | Полоса качества сна 80/60/40 | `health/daily_insights.go:3830`, `explain/sleepscore.go:75,135` | G | нет | sleep_score — да, полоса — Go | Н | B1 |
+| S5 | «3 из 4 последних ночей короче обычного» (B0) | `health/completed_night_sleep.go:180` | G | нет | нет | С | X1 insights-плана (удаляется вместе с `daily_insights`); проверить в B5 |
+| S6 | Эффективность сна по ночи | `health/recovery_stability.go:136` для `/api/sleep/nights` | **D** (`recovery_sleep_assessment_v1.sql`) | да | нет | С (две формулы) | A6 |
+| S7 | Z сна для illness (≥7 ночей) | `storage/local_shadow_readiness.go:265` | G | нет | нет | С | A5 |
+| S8 | Слияние served/legacy сна, выбор источника | `sleep_rollout_serving.go:163`, `sleep_go_projection.go:125` | выбор, не формула | — | — | — | вне (Phase 2 / M-S2) |
+
+### 3.3 Секции, карточки, alerts
+
+| # | Что | Где | Сейчас | dbt есть? | Объяснение | Риск | Юнит |
+|---|---|---|---|---|---|---|---|
+| C1 | Recovery-секция: 7 дней против 8+, порог HRV SD/base 3–15 %, RHR −2/+3 %, 0,75/0,4 | `health/readiness.go:5` | G (макрос `briefing_sections` считает recovery, но Go не передаёт входы и игнорирует) | частично | нет | С | B1 |
+| C2 | Activity/cardio: заметки и тренды (3 дня против окна, SpO₂ 95/92, дыхание 12–20); `overallStatus` | `activity.go:5`, `cardio.go:3`, `scoring.go:187` | статусы — dbt inline, тексты/тренды — G | статусы да | нет | Н | B1 |
+| C3 | Alerts: дыхание и температура |среднее 7 − база 8–30| > 2 SD, CV HRV >15 % | `health/alerts.go:16` | G, пересекается с illness и находками `insight_day` | нет | нет | С (противоречия) | D2 → B5 |
+| C4 | Legacy insights (шаги 5 из 7, ×1,2/×0,95, сон в активные дни, overtraining) | `health/insights.go:32` | G; вечер при `Verdict == nil`, MCP | `briefing_signals_v1` (shadow) — только корреляция | нет | С | D2 → B5 |
+| C5 | Тренды карточек, недельный сон, качество сна дашборда | `storage/briefing_metric_trends.go` | L1 (макросы inline); Go `formatTrend` — fallback | да | — | Н | удалить fallback в B7 |
+| C6 | Снимок карточек: carry-forward RHR/температуры | `storage/queries.go writeDashboardSnapshot` | G | нет | — | Н | B2 (после #371, `latest_values.go`) |
+
+### 3.4 Illness
+
+| # | Что | Где | Сейчас | Риск | Юнит |
+|---|---|---|---|---|---|
+| I1 | Стадия сигналов: z по метрикам (1,0/1,5/2,0), кластер SpO₂, устойчивый HR, autonomic prodrome, persistence; 30-дневные mean/SD, median/MAD каналов, objective-pattern дни | `health/illness.go:56,316-560`, `storage/illness_evidence.go` (~1 100 строк) | G; только итоговая классификация — dbt inline | **В** по объёму | A5 (L1); L2 — Phase 2.8 |
+
+### 3.5 Insight, отчёты, уведомления, MCP
+
+| # | Что | Где | Сейчас | Юнит |
+|---|---|---|---|---|
+| N1 | Предварительный кап push_hard → moderate, `staleVerdict`, `dropTrend`, `DayPart` 12/19, `pastBedtime` | `insight/present.go:403,519,663,121,99` | G — **решение вердикта в коде презентации** | V30b (после #371) |
+| N2 | `deriveUpdateReason`, `watchSilent` 36 ч | `storage/insight_day.go:449,519` | G | V30b |
+| N3 | Баннеры свежести 36/36/24 ч, `staleDays`, кап утреннего отчёта | `notify/report.go:326-451` | G | B6 |
+| N4 | Дневные уведомления: смена режима только через сон; допуск 1 мин в `sleep_update` | `notify/daytime.go:36`, `sleep_analysis_update.go:35` | G (пересчитывает guidance в Go) | A3 (daytime читает guidance из dbt) |
+| N5 | Недельный дайджест: счётчики качества, пропущенные ночи, часы без часов | `notify/digest.go`, `storage/weekly_quality.go:27` | G (SQL-счётчики) | B6 |
+| N6 | MCP: `compare_periods` change_pct, `find_anomalies` (z ≥ σ, без защиты SD = 0), недельные суммы, рекорды, `summarize_metric`, `workout_stats` | `mcpserver/tools.go:117,211,273,347`, `storage/queries.go` | G | A7 |
+| N7 | `NewMetricDataSummary` (avg/min/max), `NewReadinessChange` | `api/sleep_nights.go` и соседние | G (простые агрегаты для API) | A6 (summary в макрос) |
+
+### 3.6 Клиенты
+
+iOS почти полностью отображает серверное (HealthKit-агрегация только для отправки). **Релиз iOS не нужен**: все новые поля аддитивные, iOS их не обязан читать.
+
+| # | Клиент | Что считает | Где | Серверное поле (новое, опциональное) | Юнит |
+|---|---|---|---|---|---|
+| W1 | web | «% от обычного» для шагов: сегодня ÷ среднее до 30 дней, ≥8 точек, гейдж min(100, %) | `features/health-detail/model.ts:53-63` | `activity_vs_usual {value, baseline_avg, baseline_days, pct_of_usual, progress_pct, date}` в секции activity | B2 + W-b |
+| W2 | web | кольцо сна при отсутствии оценки = длительность / 9 ч (выдуманная цель) | `features/sleep/SleepPage.tsx:119-120` | `sleep_quality.progress_pct` по цели или нет кольца | W-b |
+| W3 | web | покрытие фаз ночи (coarse/partial/complete, допуск 0,08 ч), «unspecified», in-bed | `features/sleep/model.ts:28-121` | перейти на `/api/sleep/nights` + `coverage`, `in_bed_hours`, `stage_pct` | A6 + W-b |
+| W4 | web ↔ iOS | заполнение кольца Energy: web = `current`, iOS = `current/capacity` (**расходятся**) | `dashboard/model.ts:91`, `EnergyPage.tsx:144`; iOS `TodaySections.swift:90` | `energy_bank.fill_pct` | B3 + W-b (D5) |
+| W5 | web | плитка сна: оценка или длительность; показывает среднее `total_avg` вместо последней ночи | `dashboard/model.ts:102-123` | `sleep_tile {mode, value, date}` | B2 + W-b |
+| W6 | web | статистика графика метрики (avg/min/max/sum), в режиме по источникам — среднее по всем источникам | `features/metrics/catalog.ts:466-492` | рисовать `summary`; добавить `summary.sum` и сводки по источникам | A6 + W-b |
+| W7 | web | сравнение с прошлым периодом (оверлей) | `MetricDetailPage.tsx:399-422` | опционально `compare=previous_period` | отложено |
+| W8 | web | список SUM/AVG-метрик захардкожен | `catalog.ts:187-226` | `native_agg` в каталоге метрик | W-b |
+| W9 | web | график сна в деталях метрики заполняет отсутствующие фазы нулём | `catalog.ts:229-265`, `MetricDetailPage.tsx:370` | ночи и покрытие из `/api/sleep/nights` | W-b |
+
+Мелочь (оси, масштаб графиков, clamp 0..100 для отрисовки) остаётся на клиентах: это не расчёт смысла.
+
+### 3.7 Мёртвые Go-двойники (только пробы и тесты)
+
+`ComputeReadinessScore`, `computeReadiness*`, `ComputeSleepQualityBreakdown`, `computeSleepAnalysis`, `computeLegacyEnergyBank`, `DrainV2`, `AsymptoticCapacity`, `ChooseVerdictV2`, `ApplyStressFlagVerdictOverride`, `ComputeIllnessSuspicion`, `CalculateSleepDurationBalance`, `CanonicalizeCompletedNight`. Используются `cmd/readiness_probe`, `cmd/illness_probe`, тестами паритета. Удаляются в B7, оракулы заменяются golden-фикстурами (`fixtures/expected.json`).
+
+## 4. Архитектура переноса
+
+### 4.1 Протокол одного L1-переноса (шаблон для исполнителя)
+
+1. **Макрос** `experiments/dbt_metrics/macros/<name>_v1.sql` + Go-обёртка с `go:embed` в **своём** файле `experiments/dbt_metrics/<name>.go` (без правки общих файлов). Колонки и NULL против 0 описаны в `.yml`. Макрос возвращает и значение, и шаги для объяснения (как `readiness_score_v1`).
+2. **Паритет до переключения:** табличный тест «Go-функция (оракул) == макрос на PostgreSQL» на фикстурах: пустая история, граница порога, DST, пропуск сегодняшнего дня (правило «последнее значение и дата»), поздняя правка. Целые и enum — точно, float — допуск `1e-9`, явный в тесте.
+3. **Переключение вызова** на макрос в том же PR; Go-функция остаётся **только** в `_test.go` как оракул (переносится в тестовый файл).
+4. **Объяснение:** если результат — оценка или полоса, презентер в `internal/explain` читает шаги макроса; ключ добавляется в `explanation_key` enum (OpenAPI, аддитивно).
+5. **Проверки:** `go test ./...` по затронутым пакетам, DB-тесты на локальном PG17 (рецепт workspace `CLAUDE.md`), `make contract-check`, `make web-check` при изменении API.
+6. **Прод-паритет** (после деплоя, read-only, с разрешения владельца, D6): сравнение старой и новой формулы за всю историю каждого тенанта на копии — как в `2026-11-24-full-dbt-publication`. Расхождение без объяснения блокирует удаление оракула (B7).
+
+### 4.2 Бамп v30 — единственный в плане
+
+v30 выкатывается **двумя релизами**; бамп контракта — только в первом.
+
+**Релиз V30-1 (бамп 29 → 30, поведение не меняется).**
+1. **Триггер очереди без белого списка версий.** Сейчас `hdbt_decision_inputs.sql:48-63` ставит в очередь только пары `(energy_bank,4)`, `(readiness,3)`, `(today_decision,1)`, `(insight_day,1)`, миграционный backfill повторяет тот же список. В том же журнале лежат и архивные квитанции других метрик (`wake_segments/2`, `wake_confirmation/2`, `personal_baseline/1` — `wake_detection.go:774`, `sustained_hr_load_range_writer.go:588`), их в очередь ставить нельзя. Поэтому в v30 триггер фильтрует по **имени** метрики решения (`energy_bank`, `readiness`, `today_decision`, `insight_day`) и пропускает **любую версию**. Какие версии поддерживаются, решает **код релиза** (константа в воркере и в Go), а не строки в БД: реестра нет, tenant-роль не может «разрешить» формулу, аудит контракта не ослабляется. Квитанция неподдерживаемой версии получает `blocked_reason = 'unsupported_formula'` — видно в очереди, поддерживаемые не блокируются. **Миграционный backfill не меняется:** ставит в очередь только прежние четыре пары, архив не трогается. **Эффект:** следующие версии формул (`insight_day/3`, `readiness/4`, `today_decision/2`) требуют только релиза воркера и backend; бамп нужен только для новой метрики решения.
+   - Приёмка: миграция непустого v29-тенанта (с архивными `wake_*`/`personal_baseline` квитанциями) — состав очереди до и после совпадает, поддерживаемое решение публикуется, архив не попадает в очередь.
+2. **Воркер и backend понимают `insight_day/1` и `/2`:** выбор из очереди группами по `(metric, formula_version)` **до** `LIMIT` (селекторы — `tenant_aggregate_worker.py:42,1017`, оба `union` — `:1200-1203,1230-1234`); отдельные модели и проверки целостности для `/1` и `/2` (сейчас проверка прибита к `/1`, `:70,1212-1219`); Go-хэш включает версию, читатель и декодер принимают обе (`insight_day.go:97,315-317,335,422-425`, `insight/result.go:94`). Backend **продолжает писать `/1`**.
+3. **Отложенные квитанции не теряются:** тест «A→B→A» с одинаковой и разной `policy_rev`, смешанной пачкой `/1`+`/2`, точным чтением и чтением доставленного, возобновлением отложенных.
+
+**Релиз V30-2 (без бампа).** Backend пишет `insight_day/2`: потребность во сне (S1) и типичное пробуждение (S2) считает dbt из сырья квитанции.
+- Квитанция несёт: **якорную ночь** дня D (или последнюю), даже со статусом `insufficient_history`, — она задаёт когорту (источник, эпоха, алгоритм), как сейчас (`insight_day.go:189-205`); ночи D−30..D−1 с полями `{date, hours, status, finalization, source, epoch, algorithm}`; локальные минуты `wake_time` за 14 дней; `sleep_goal_h` (настройка — вход, не расчёт).
+- `insight_sleep_need_v1.sql`: цель, иначе медиана ≥ 7 ночей `available` + `final` той же когорты в D−30..D−1; при чётном числе — среднее двух средних, округление до 3 знаков (как `insight.Round3`); `basis goal|usual|none`, `n`. `insight_typical_wake_v1.sql`: ≥ 7 значений за 14 дней, при чётном числе — **верхняя** средняя (как `wake_detection.go:579-589`).
+- `worker_insight_decisions.sql` берёт их вместо полей квитанции; результат `/2` публикует `sleep_need {hours, basis, n, window}` и `typical_wake_min`.
+- Определение остаётся **медианой** (D4), не средним `sleep_duration_reference_v1`.
+- **Время отбоя до публикации.** Сейчас `present.go:85-94` считает отбой из полей квитанции, если результата ещё нет. После V30-2 отбой берётся только из опубликованного результата; пока его нет (секунды–минуты после захвата или при выключенном захвате), строки отбоя нет (D8). Записывается в `docs/CALCULATION_UPDATES.md`. `present.go` не меняется: `insight_day.go` заполняет прежние поля `SleepNeedH`/`TypicalWakeMin` из результата.
+- **Паритет `/2` не следует из зелёной очереди** (для `insight_day` воркер проверяет целостность, а не сравнивает с Go). Отдельный тест: типизированный вывод `/2` и отрисованный текст отбоя == прежняя Go-реализация на фикстурах (смена источника в день D, 6 и 7 пригодных ночей, приоритет цели, чётное число ночей, верхняя средняя пробуждения, отбой до публикации) и на копии admin за всю историю.
+
+**Откат.** Образы v29 **не** откатывают тенант v30: воркер и backend требуют точного совпадения маркера (`tenant_aggregate_worker.py:27-28,712-717`, `tenants/manager.go:349,377`), понижение контракта запрещено (`schema_contract.go:547-551`). Поэтому:
+- откат V30-2 — релиз V30-1 (пишет `/1`, читает обе версии);
+- откат V30-1 — только roll-forward исправлением на v30; восстановление БД из бэкапа 03:00 теряет записи после миграции, не планируется и требует отдельного «да»;
+- V30-1 не меняет поведения и до деплоя прогоняется реальными бинарями: v30-backend + v30-воркер на тенанте v30 со смешанной очередью.
+
+### 4.3 Где L1 упирается в L2
+
+`today_decision` и `readiness` сверяют результат воркера с Go-квитанцией (`decision_parity`). Когда headline (A2) и guidance (A3) переходят в макросы, квитанция по-прежнему несёт их как входы, а воркер пересчитывает режим. Перенос самих headline/guidance в воркер (чтобы квитанция несла сырьё, а не готовый ключ) — это `readiness/4` и `today_decision/2` в Phase 1/2.9 fast-recompute; с генерическим триггером v30 они не потребуют бампа.
+
+## 5. Решения владельца (нужны до старта соответствующих юнитов)
+
+| # | Вопрос | Рекомендация | Блокирует |
+|---|---|---|---|
+| D1 | Триггер без белого списка версий в v30 (фильтр по имени метрики), поддерживаемые версии — в коде релиза (§4.2) | Да: один бамп сейчас вместо бампа на каждую новую формулу | V30-1 |
+| D2 | Alerts (C3) и legacy insights (C4) | insights.go — удалить (вечер уже читает `insight_day`, MCP получает находки `insight_day`); alerts: дыхание и температуру перенести в находки `insight_day` (там уже есть ночные дыхание и SpO₂), CV HRV — удалить | B5 |
+| D3 | `sleepQualityEvidence` кладёт deep % в «качество», из-за чего кап «низкое качество сна» фактически не срабатывает (R5) | Перенести как есть (паритет), исправление — отдельной сменой формулы `readiness/4` с записью в CALCULATION_UPDATES | A2 |
+| D4 | Потребность во сне — медиана (сейчас) или среднее (как эталон сравнения) | Медиана, без изменения поведения | V30-2 |
+| D8 | Строка «время отбоя» до публикации результата (§4.2): пропадает на секунды–минуты | Принять | V30-2 |
+| D5 | Заполнение кольца Energy: `current/100` (web) или `current/capacity` (iOS) | `current/capacity`, как в выпущенном iOS: iOS не меняется | B3 |
+| D6 | Read-only запросы в прод-БД для прод-паритета и проверки флагов чтения опубликованного у тенантов | Разрешить read-only (`default_transaction_read_only=on`) на время плана | шаг 6 §4.1, B7 |
+| D7 | Параллельность | До 7 исполнителей одновременно (по слову владельца «в параллель везде, где можешь») | все волны |
+
+## 6. Юниты и распределение моделей
+
+**Роли.** Ведущий (Opus) — брифы, контракты, приёмка diff, разрешение конфликтов, деплой. Исполнители — Sonnet по умолчанию, Haiku для механики. Codex (локальный, read-only) — только V30-1/V30-2 и A5, ≤ 2 раунда, дальше решает ведущий. Один юнит = свой worktree от свежего `origin/main` = один PR; перед PR — rebase на main.
+
+**Занятые файлы.** Пока открыт #371 (latest value with date) и #369, их файлы не трогаем: `internal/health/{scoring,sleep,activity,cardio,readiness,types,aligned_daily,i18n_*}.go`, `internal/storage/{briefing,latest_values,queries,local_shadow_readiness}.go`, `internal/insight/present.go`, `internal/notify/report.go`, `internal/ui/{handler,sections}.go`, `internal/api/sleep_detail.go`, весь `apps/web/src/features/{dashboard,sleep,metrics,energy,health-detail}`, `metric_presentation.yml`. Юниты волны A сделаны так, чтобы их не касаться; где точка вызова лежит в таком файле, переключение вызова переносится в волну B.
+
+**Общие файлы — один владелец за раз:** `contracts/openapi.json` и `apps/web/src/api/generated/schema.ts` — регенерируются после rebase каждым PR, мёрж строго по очереди; `schema_contract*.go`, `tenant_aggregate_worker.py`, `hdbt_decision_inputs.sql` — только V30-1 → V30-2; ключи объяснений (`internal/explain/view.go:61`, `internal/ui/explanation.go`, `internal/api/openapi.go:377`) — по очереди A4 → E-need → B1 → B3.
+
+### Волна A — сразу после одобрения, все параллельно (7 исполнителей)
+
+| Юнит | Что | Владеет файлами | Исполнитель | Ревью | Приёмка |
+|---|---|---|---|---|---|
+| **V30-1** | §4.2 релиз 1: триггер без белого списка (бамп 30), обе версии `insight_day` в воркере и Go, backend пишет `/1` | `internal/storage/sql/hdbt_decision_inputs.sql`, `schema_contract*.go`, `experiments/dbt_metrics/scripts/tenant_aggregate_worker.py` + тесты воркера, `models/insight_*`, `worker_insight_decisions.sql`, `internal/storage/insight_day.go`, `internal/insight/{inputs,result}.go` | Sonnet | **Codex ≤ 2** + ведущий | поведение не меняется; смешанная очередь и A→B→A (§4.2 п. 3); `unsupported_formula` виден; реальные бинари v30 на тенанте v30; CI `dbt-worker` зелёный |
 | **V30-2** | §4.2 релиз 2: `insight_day/2` (S1, S2), сразу после V30-1 | те же файлы, что V30-1 (тот же исполнитель, отдельный PR) | Sonnet | **Codex** (общий лимит 2 раунда на V30) + ведущий | паритет `/2` по §4.2; отбой до публикации — по D8 |
 | **E-need** | Объяснение `sleep_need` (facts: основа, n ночей, окно, медиана; читает результат `/2`) | `internal/explain/sleepneed.go` (новый), `internal/explain/view.go`, `internal/ui/explanation.go`, `internal/api/openapi.go` | Haiku | ведущий | после A4 и V30-2; ключ в OpenAPI аддитивный |
 | **A2** | Headline (R1), капы (R2), классификация evidence (R5) — макросы `headline_v1`, `readiness_evidence_v1`; readiness-макрос получает реальный headline; Go-капы удаляются в B1 | новые `macros/headline_v1.sql`, `macros/readiness_evidence_v1.sql`, `experiments/dbt_metrics/headline.go`, `…/readiness_evidence.go`, тесты паритета в `internal/storage/headline_sql_test.go`; `internal/health/headline.go` (кап illness остаётся в `illness.go` у A5 и переносится в макрос в B1) | Sonnet | ведущий | паритет на фикстурах (каждая ветка stress/sleep_debt/deviation, границы порогов, пустой день); **переключение вызова** — в B1 после #371 |
@@ -133,14 +256,14 @@ flowchart LR
 
 - **Скрытая семантика в Go** (R5, headline, guidance): паритет на фикстурах и на всей истории; без него оракул не удаляется.
 - **v30 и смешанная очередь:** откат по §4.2 — V30-2 откатывается на V30-1; V30-1 образами v29 не откатывается (маркер), только roll-forward. Поэтому V30-1 не меняет поведения и проверяется реальными бинарями до деплоя.
-- **Триггер без белого списка:** очередь получает и неподдерживаемые квитанции; они видимы как `unsupported_formula` и не блокируют поддерживаемые. Авторитет формулы — только код релиза.
+- **Триггер без белого списка версий:** очередь получает квитанции неподдерживаемых версий метрик решений (архив других метрик — нет); они видимы как `unsupported_formula` и не блокируют поддерживаемые. Авторитет формулы — только код релиза.
 - **Конфликты с параллельными сессиями** (#371, #369, insights X1): rebase перед каждым PR; занятые файлы не трогаются в волне A.
 - **Производительность inline-макросов** в брифинге: замер p50/p95 `/api/health-briefing` до и после B1 на копии admin; рост > 20 % — стоп и оптимизация до мёржа.
 - **Откат L1-юнита** — revert PR: Go-оракул ещё в тестах, вернуть его в живой путь тривиально до B7.
 
 ## 9. Одобрение и журнал
 
-- **Требует одобрения:** Revision 2 целиком; решения D1–D8.
+- **Требует одобрения:** Revision 3 целиком; решения D1–D8.
 - **Уже разрешено владельцем:** деплой смёрженной зелёной работы по `CLAUDE.md`.
 - **Отдельное «да»:** прод-запросы (D6), любые записи в прод-данные, флаги и режимы, релиз iOS/TestFlight.
 
@@ -154,5 +277,11 @@ flowchart LR
 - WARNING: интеграционные правки без владельца — принято. E-need — отдельный юнит после A4; переключение `summary`/`readiness change` в `handler.go` — в B2.
 - WARNING: пропуски инвентаря — принято. R6 расширен, W9 добавлен, A7 владеет `workouts_tools.go` и `storage/workouts.go`.
 - NOTE: ссылки на воркер и оракул паритета — исправлены; паритет `/2` — отдельный тест против Go.
+
+**Раунд 2 (REVISE: 2 CRITICAL):**
+- CRITICAL: в R2 при правке выпал кусок плана (склейка строк) — исправлено: R2 пересобран от R1.
+- CRITICAL: триггер без фильтра поставил бы в очередь архивные квитанции `wake_*`/`personal_baseline` — принято: фильтр по имени метрики решения, любая версия; backfill миграции без изменений; приёмка на непустом v29-тенанте.
+- По `decision_parity` блокеров нет; отдельный тест `/2` против Go подтверждён как нужный.
+- Лимит в 2 раунда исчерпан; дальше решает ведущий.
 
 _Журнал выполнения — заполняется по ходу работ._
