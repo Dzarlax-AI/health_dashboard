@@ -1,0 +1,770 @@
+{
+  "movers": [
+    {
+      "name": "empty lists",
+      "previous": null,
+      "baseline": null,
+      "expected_previous": [],
+      "expected_baseline": []
+    },
+    {
+      "name": "residual only below the threshold",
+      "previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.3
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.3
+        }
+      ],
+      "expected_previous": [],
+      "expected_baseline": []
+    },
+    {
+      "name": "residual at the threshold",
+      "previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.5
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.5
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.5
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.5
+        }
+      ]
+    },
+    {
+      "name": "residual just below the threshold",
+      "previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.499999999999
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.499999999999
+        }
+      ],
+      "expected_previous": [],
+      "expected_baseline": []
+    },
+    {
+      "name": "residual just above the threshold",
+      "previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.500000000001
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.500000000001
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.500000000001
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.500000000001
+        }
+      ]
+    },
+    {
+      "name": "residual of zero",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 2
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 2
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "fewer than three candidates",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -4
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1.5
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.2
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 0.1,
+          "note": "absent_today"
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 1.1
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -4
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1.5
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 0.1,
+          "note": "absent_today"
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 1.1
+        }
+      ]
+    },
+    {
+      "name": "exactly three candidates",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -4
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -3
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1.5
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.7
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -4
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -3
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1.5
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.7
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "more than three candidates",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -18.6
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -9.5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 5.2
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": -0.5,
+          "note": "absent_today"
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.6
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 6
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": -5,
+          "note": "absent_before"
+        },
+        {
+          "kind": "cap",
+          "key": "illness_suspicion_high",
+          "delta_points": -4
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 3
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0.4
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": -18.6
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -9.5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 5.2
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -0.6
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 6
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": -5,
+          "note": "absent_before"
+        },
+        {
+          "kind": "cap",
+          "key": "illness_suspicion_high",
+          "delta_points": -4
+        }
+      ]
+    },
+    {
+      "name": "tie at rank three keeps list order",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": -4
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 2
+        },
+        {
+          "kind": "cap",
+          "key": "evidence",
+          "delta_points": -2
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 1
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 2
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": -2
+        },
+        {
+          "kind": "cap",
+          "key": "evidence",
+          "delta_points": 2
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": -4
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 2
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 1
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 5
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 2
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": -2
+        }
+      ]
+    },
+    {
+      "name": "tie of equal magnitude and opposite sign at rank three",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 3
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -1.5
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 1.5
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 3
+        },
+        {
+          "kind": "cap",
+          "key": "sleep_quality_low",
+          "delta_points": -1.5
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 1.5
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "tie of all candidates",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 1
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 1
+        },
+        {
+          "kind": "cap",
+          "key": "a",
+          "delta_points": 1
+        },
+        {
+          "kind": "cap",
+          "key": "b",
+          "delta_points": 1
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 1
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 1
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "unordered input is ordered by magnitude",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0.5
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": -7
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 2
+        },
+        {
+          "kind": "cap",
+          "key": "evidence",
+          "delta_points": -3
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": -7
+        },
+        {
+          "kind": "cap",
+          "key": "evidence",
+          "delta_points": -3
+        },
+        {
+          "kind": "component",
+          "key": "sleep",
+          "delta_points": 2
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "residual not last in the list",
+      "previous": [
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 2
+        },
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 1
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 2
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "zero deltas",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 0
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": 0
+        }
+      ],
+      "baseline": null,
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0
+        },
+        {
+          "kind": "component",
+          "key": "rhr",
+          "delta_points": 0
+        }
+      ],
+      "expected_baseline": []
+    },
+    {
+      "name": "residual larger than every component",
+      "previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0.1
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -9
+        }
+      ],
+      "baseline": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0.1,
+          "note": "absent_before"
+        }
+      ],
+      "expected_previous": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0.1
+        },
+        {
+          "kind": "residual",
+          "key": "rounding_and_nonlinearity",
+          "delta_points": -9
+        }
+      ],
+      "expected_baseline": [
+        {
+          "kind": "component",
+          "key": "hrv",
+          "delta_points": 0.1,
+          "note": "absent_before"
+        }
+      ]
+    }
+  ],
+  "baselines": [
+    {
+      "name": "no observations",
+      "total": 0,
+      "spread": null,
+      "expected_state": "insufficient_observations",
+      "expected_n": 0
+    },
+    {
+      "name": "eight observations with a spread",
+      "total": 8,
+      "spread": 2,
+      "expected_state": "insufficient_observations",
+      "expected_n": 8
+    },
+    {
+      "name": "eight observations with a zero spread",
+      "total": 8,
+      "spread": 0,
+      "expected_state": "insufficient_observations",
+      "expected_n": 8
+    },
+    {
+      "name": "nine observations",
+      "total": 9,
+      "spread": 2,
+      "expected_state": "valid",
+      "expected_n": 2
+    },
+    {
+      "name": "nine observations without a spread",
+      "total": 9,
+      "spread": null,
+      "expected_state": "valid",
+      "expected_n": 2
+    },
+    {
+      "name": "ten observations",
+      "total": 10,
+      "spread": 0.5,
+      "expected_state": "valid",
+      "expected_n": 3
+    },
+    {
+      "name": "thirty observations",
+      "total": 30,
+      "spread": 4,
+      "expected_state": "valid",
+      "expected_n": 23
+    },
+    {
+      "name": "spread of zero",
+      "total": 20,
+      "spread": 0,
+      "expected_state": "zero_spread",
+      "expected_n": 13
+    },
+    {
+      "name": "spread just below 1e-9",
+      "total": 20,
+      "spread": 9.99999e-10,
+      "expected_state": "zero_spread",
+      "expected_n": 13
+    },
+    {
+      "name": "spread exactly 1e-9",
+      "total": 20,
+      "spread": 1e-9,
+      "expected_state": "valid",
+      "expected_n": 13
+    },
+    {
+      "name": "spread just above 1e-9",
+      "total": 20,
+      "spread": 1.000001e-9,
+      "expected_state": "valid",
+      "expected_n": 13
+    },
+    {
+      "name": "tiny spread",
+      "total": 20,
+      "spread": 1e-10,
+      "expected_state": "zero_spread",
+      "expected_n": 13
+    },
+    {
+      "name": "negative spread",
+      "total": 20,
+      "spread": -1,
+      "expected_state": "zero_spread",
+      "expected_n": 13
+    },
+    {
+      "name": "zero spread without enough observations",
+      "total": 5,
+      "spread": 0,
+      "expected_state": "insufficient_observations",
+      "expected_n": 5
+    }
+  ]
+}

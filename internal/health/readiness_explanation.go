@@ -30,22 +30,27 @@ type ReadinessExplanation struct {
 	// SourceGeneration is the journal generation captured together with THIS
 	// decision by its producer, as a decimal uint64 string. Absent until the
 	// producer records it. Never derived from hdbt_state.
-	SourceGeneration    *string                 `json:"source_generation,omitempty"`
-	InputHash           string                  `json:"input_hash"`
-	Inputs              []ExplanationInput      `json:"inputs"`
-	Baselines           []ExplanationBaseline   `json:"baselines"`
-	Components          []ExplanationComponent  `json:"components"`
-	Steps               ExplanationSteps        `json:"steps"`
-	RawScore            int                     `json:"raw_score"`
-	Displayed           int                     `json:"displayed"`
-	Band                string                  `json:"band" jsonschema:"enum=optimal,enum=fair,enum=low"`
-	Confidence          string                  `json:"confidence,omitempty" jsonschema:"enum=final,enum=provisional,enum=low"`
-	CapReason           string                  `json:"cap_reason,omitempty"`
-	PreviousDay         *ExplanationComparison  `json:"previous_day" jsonschema:"nullable"`
-	Baseline            *ExplanationComparison  `json:"baseline" jsonschema:"nullable"`
-	MoversVsPreviousDay []ExplanationMover      `json:"movers_vs_previous_day"`
-	MoversVsBaseline    []ExplanationMover      `json:"movers_vs_baseline"`
-	Limitations         []ExplanationLimitation `json:"limitations"`
+	SourceGeneration    *string                `json:"source_generation,omitempty"`
+	InputHash           string                 `json:"input_hash"`
+	Inputs              []ExplanationInput     `json:"inputs"`
+	Baselines           []ExplanationBaseline  `json:"baselines"`
+	Components          []ExplanationComponent `json:"components"`
+	Steps               ExplanationSteps       `json:"steps"`
+	RawScore            int                    `json:"raw_score"`
+	Displayed           int                    `json:"displayed"`
+	Band                string                 `json:"band" jsonschema:"enum=optimal,enum=fair,enum=low"`
+	Confidence          string                 `json:"confidence,omitempty" jsonschema:"enum=final,enum=provisional,enum=low"`
+	CapReason           string                 `json:"cap_reason,omitempty"`
+	PreviousDay         *ExplanationComparison `json:"previous_day" jsonschema:"nullable"`
+	Baseline            *ExplanationComparison `json:"baseline" jsonschema:"nullable"`
+	MoversVsPreviousDay []ExplanationMover     `json:"movers_vs_previous_day"`
+	MoversVsBaseline    []ExplanationMover     `json:"movers_vs_baseline"`
+	// TopMoversVs* are the movers to show, chosen by the server (readiness_top_movers_v1):
+	// the three largest by |delta| and a residual of at least 0.5 points. Optional;
+	// they are a subset of MoversVs* and are not part of the reconstruction.
+	TopMoversVsPreviousDay []ExplanationMover      `json:"top_movers_vs_previous_day,omitempty"`
+	TopMoversVsBaseline    []ExplanationMover      `json:"top_movers_vs_baseline,omitempty"`
+	Limitations            []ExplanationLimitation `json:"limitations"`
 }
 
 type ExplanationInput struct {

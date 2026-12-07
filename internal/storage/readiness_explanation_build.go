@@ -111,6 +111,12 @@ type readinessExplanationCalc struct {
 	Baseline            *health.ExplanationComparison `json:"baseline"`
 	MoversVsPreviousDay []health.ExplanationMover     `json:"movers_vs_previous_day"`
 	MoversVsBaseline    []health.ExplanationMover     `json:"movers_vs_baseline"`
+
+	// Decisions of the sibling macros (readiness_top_movers_v1,
+	// readiness_baseline_state_v1), filled by readReadinessExplanationDecisions.
+	TopMoversVsPreviousDay []health.ExplanationMover `json:"-"`
+	TopMoversVsBaseline    []health.ExplanationMover `json:"-"`
+	BaselineStates         []readinessBaselineState  `json:"-"`
 }
 
 // readReadinessExplanationCalc evaluates readiness_explanation_v1 on the
@@ -192,27 +198,19 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 	return out, nil
 }
 
-func explanationBaselines(in readinessScoreInput, r readinessMacroRow) []health.ExplanationBaseline {
-	one := func(key string, total int, center, spread *float64) health.ExplanationBaseline {
-		b := health.ExplanationBaseline{Key: key, Window: "days_8_30"}
-		switch {
-		case total < 9:
-			b.State, b.N = "insufficient_observations", total
-		default:
-			b.N = total - 7
-			b.Center, b.Spread = center, spread
-			b.State = "valid"
-			if spread != nil && *spread < 1e-9 {
-				b.State = "zero_spread"
-			}
+// explanationBaselines copies the baseline center and spread; the state and
+// the observation count come from readiness_baseline_state_v1 (calc).
+func explanationBaselines(r readinessMacroRow, states []readinessBaselineState) []health.ExplanationBaseline {
+	centers := map[string][2]*float64{"hrv": {r.HRVBaseMean, r.HRVBaseSD}, "rhr": {r.RHRBase, r.RHRSD}, "sleep": {r.SleepBase, r.SleepSD}}
+	out := make([]health.ExplanationBaseline, 0, len(states))
+	for _, st := range states {
+		b := health.ExplanationBaseline{Key: st.Key, Window: "days_8_30", State: st.State, N: st.N}
+		if st.State != "insufficient_observations" {
+			b.Center, b.Spread = centers[st.Key][0], centers[st.Key][1]
 		}
-		return b
+		out = append(out, b)
 	}
-	return []health.ExplanationBaseline{
-		one("hrv", len(in.HRV), r.HRVBaseMean, r.HRVBaseSD),
-		one("rhr", int(r.RHRN), r.RHRBase, r.RHRSD),
-		one("sleep", int(r.SleepN), r.SleepBase, r.SleepSD),
-	}
+	return out
 }
 
 func explanationInputs(in readinessScoreInput, r readinessMacroRow) []health.ExplanationInput {
@@ -292,7 +290,7 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 		Status: r.Status, Date: r.Date, Reader: "morning", AsOf: asOf, FormulaVersion: ScoreVersion,
 		InputHash:  *r.InputHash,
 		Inputs:     explanationInputs(in, r),
-		Baselines:  explanationBaselines(in, r),
+		Baselines:  explanationBaselines(r, calc.BaselineStates),
 		Components: calc.Components,
 		RawScore:   r.Raw, Displayed: r.Display, Band: r.Band, Confidence: r.Confidence, CapReason: r.CapReason,
 		Limitations: []health.ExplanationLimitation{},
@@ -308,6 +306,7 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 	}
 	e.Limitations = append(e.Limitations, explanationLimitations(r)...)
 	e.MoversVsPreviousDay, e.MoversVsBaseline = calc.MoversVsPreviousDay, calc.MoversVsBaseline
+	e.TopMoversVsPreviousDay, e.TopMoversVsBaseline = calc.TopMoversVsPreviousDay, calc.TopMoversVsBaseline
 	if e.MoversVsPreviousDay == nil {
 		e.MoversVsPreviousDay = []health.ExplanationMover{}
 	}
@@ -370,6 +369,9 @@ func (s *DB) buildMorningReadinessExplanation(ctx context.Context, in readinessS
 	}
 	calc, err := s.readReadinessExplanationCalc(ctx, rows[0], history)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.readReadinessExplanationDecisions(ctx, in, rows[0], calc); err != nil {
 		return nil, err
 	}
 	return buildReadinessExplanation(in, rows[0], time.Now().In(loc).Format(time.RFC3339), calc)
