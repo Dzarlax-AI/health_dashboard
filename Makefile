@@ -212,6 +212,7 @@ MACRO_PARITY_TESTS := \
 	TestSleepOracleDiffNamesFirstDivergingField \
 	TestTodayGuidanceMacroExplainsCaps \
 	TestTodayGuidanceMacroMatchesGoResolver \
+	TestTodayGuidanceMacroNamesReadinessCaps \
 	TestWakeCandidateDBTParity \
 	TestWakeConfirmationDBTParity \
 	TestWakeWriterUsesSharedSQLCandidateAndConfirmation \

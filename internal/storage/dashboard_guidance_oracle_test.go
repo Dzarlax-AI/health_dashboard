@@ -1,6 +1,25 @@
 package storage
 
-import "health-receiver/internal/health"
+import (
+	"strings"
+
+	"health-receiver/internal/health"
+)
+
+// oracleReadinessRuleCap reports a readiness state held back by a rule (headline or
+// illness cap) rather than by data still arriving, and the cap key naming the rule.
+func oracleReadinessRuleCap(readiness *health.ReadinessServingState) (string, bool) {
+	if readiness == nil || readiness.Status != health.ReadinessServingCapped {
+		return "", false
+	}
+	switch readiness.Reason {
+	case "missing_same_day_evidence", "hrv_provisional", "hrv_sparse", "rhr_missing_overnight_hr_available", "sleep_quality_low":
+		return "", false
+	case "stress_headline", "sleep_debt_headline", "illness_suspicion_high", "illness_suspicion_moderate":
+		return readiness.Reason, true
+	}
+	return "generic", true
+}
 
 // The Go dashboard guidance resolver, kept as the oracle of the today_guidance_v1
 // macro (today_guidance_sql_test.go). Serving evaluates the macro through
@@ -58,6 +77,9 @@ func oracleResolveDashboardTodayGuidance(
 		}
 		if capped && !reasonLocked {
 			reason = ls["dashboard_guidance_reason_readiness_pending"]
+			if key, ok := oracleReadinessRuleCap(readiness); ok {
+				reason = strings.ReplaceAll(ls["dashboard_guidance_reason_readiness_capped"], "{cap}", ls["dashboard_guidance_cap_"+key])
+			}
 			reasonLocked = true
 		}
 	}

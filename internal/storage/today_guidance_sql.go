@@ -27,15 +27,16 @@ type TodayGuidanceDecision struct {
 	SleepCapped     bool
 	ReasonLocked    bool
 	ReasonCode      string
+	CapKey          string // readiness cap rule named by ReasonCode readiness_capped
 }
 
 var todayGuidanceSQL = `with inputs as (
 	select i.ord::text as case_id, nullif(i.energy_action,'') as energy_action,
-	       i.readiness_status, i.readiness_confidence, i.illness_confidence, i.sleep_confidence
+	       i.readiness_status, i.readiness_confidence, i.readiness_reason, i.illness_confidence, i.sleep_confidence
 	from jsonb_to_recordset($1::jsonb) as i(ord int, energy_action text, readiness_status text,
-		readiness_confidence text, illness_confidence text, sleep_confidence text)
+		readiness_confidence text, readiness_reason text, illness_confidence text, sleep_confidence text)
 ), decision as (` + dbtmetrics.TodayGuidanceSQL("inputs") + `)
-select case_id::int, action, confidence, reason_code, base_action, coalesce(illness_cap,''),
+select case_id::int, action, confidence, reason_code, base_action, coalesce(illness_cap,''), coalesce(cap_key,''),
        readiness_capped, sleep_capped, reason_locked
 from decision order by case_id::int`
 
@@ -49,6 +50,7 @@ func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, in
 		EnergyAction        string  `json:"energy_action"`
 		ReadinessStatus     *string `json:"readiness_status"`
 		ReadinessConfidence *string `json:"readiness_confidence"`
+		ReadinessReason     *string `json:"readiness_reason"`
 		IllnessConfidence   *string `json:"illness_confidence"`
 		SleepConfidence     *string `json:"sleep_confidence"`
 	}
@@ -60,6 +62,7 @@ func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, in
 		}
 		if in.Readiness != nil {
 			r.ReadinessStatus, r.ReadinessConfidence = &in.Readiness.Status, &in.Readiness.Confidence
+			r.ReadinessReason = &in.Readiness.Reason
 		}
 		if in.Illness != nil {
 			r.IllnessConfidence = &in.Illness.Confidence
@@ -83,7 +86,7 @@ func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, in
 		var ord int
 		var action, confidence, code string
 		d := &TodayGuidanceDecision{}
-		if err := res.Scan(&ord, &action, &confidence, &code, &d.BaseAction, &d.IllnessCap, &d.ReadinessCapped, &d.SleepCapped, &d.ReasonLocked); err != nil {
+		if err := res.Scan(&ord, &action, &confidence, &code, &d.BaseAction, &d.IllnessCap, &d.CapKey, &d.ReadinessCapped, &d.SleepCapped, &d.ReasonLocked); err != nil {
 			return nil, err
 		}
 		d.ReasonCode = code
@@ -91,7 +94,7 @@ func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, in
 		if inputs[ord].Energy != nil {
 			energyReason = inputs[ord].Energy.VerdictReason
 		}
-		d.Guidance = health.PresentDashboardTodayGuidance(action, confidence, code, energyReason, ls)
+		d.Guidance = health.PresentDashboardTodayGuidance(action, confidence, code, d.CapKey, energyReason, ls)
 		out[ord] = d
 	}
 	return out, res.Err()

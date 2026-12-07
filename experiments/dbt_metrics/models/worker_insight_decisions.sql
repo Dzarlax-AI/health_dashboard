@@ -65,7 +65,8 @@ with receipts as (
     select r.input_hash, d.key,
            case when d.key = 'energy' then case when jsonb_typeof(r.inputs->'energy') = 'object' then 'usual' else 'insufficient' end
                 when fd.card_key is not null then 'shown'
-                when fd.other_key is not null or coalesce(td.deviates, false) then 'omitted'
+                when fd.other_key is not null then 'omitted'
+                when coalesce(td.deviates, false) then 'deviation'
                 when coalesce(td.insufficient, false) then 'insufficient'
                 else 'usual' end as state,
            case when d.key = 'energy' then null else coalesce(fd.card_key, fd.other_key) end as finding_key

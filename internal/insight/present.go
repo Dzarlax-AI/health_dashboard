@@ -496,9 +496,9 @@ func (r renderer) domainTexts(in RenderInput, dropKinds map[string]bool) map[str
 			if p, ok := r.c.Phrases["insufficient"]; ok {
 				out[d.Key] = p.For(r.lang)
 			}
-		default: // shown, omitted
+		default: // shown, omitted, deviation (a tile outside the usual range with no finding)
 			line := findings[d.FindingKey]
-			if line == "" || d.State == "omitted" {
+			if line == "" || d.State == "omitted" || d.State == "deviation" {
 				if tl := tileLine(d.Key); tl != "" {
 					line = tl
 				}

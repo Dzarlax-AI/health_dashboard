@@ -20,14 +20,20 @@ var sr = LangStrings{
 	"tip_low":           "Danas je oporavak na prvom mestu: pij vodu, odmaraj i preskoči intenzivne treninge.",
 
 	// Jedna preporuka na glavnom ekranu.
-	"dashboard_guidance_summary_push_hard":        "Danas imaš snage za ozbiljniji napor.",
-	"dashboard_guidance_summary_moderate":         "Danas zadrži udoban tempo.",
-	"dashboard_guidance_summary_active_recovery":  "Danas izaberi lagano kretanje i odmor.",
-	"dashboard_guidance_summary_rest":             "Danas stavi oporavak na prvo mesto.",
-	"dashboard_guidance_reason_readiness_pending": "Podaci o oporavku još stižu, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
-	"dashboard_guidance_reason_sleep_partial":     "San je zabeležen, ali deo detalja nedostaje, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
-	"dashboard_guidance_reason_sleep_low":         "Zapis sna je još nepotpun, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
-	"dashboard_guidance_reason_sleep_missing":     "San od prošle noći još nije stigao sa sata, pa danas preskoči težak trening. Otvori aplikaciju na telefonu da osvežiš podatke.",
+	"dashboard_guidance_summary_push_hard":              "Danas imaš snage za ozbiljniji napor.",
+	"dashboard_guidance_summary_moderate":               "Danas zadrži udoban tempo.",
+	"dashboard_guidance_summary_active_recovery":        "Danas izaberi lagano kretanje i odmor.",
+	"dashboard_guidance_summary_rest":                   "Danas stavi oporavak na prvo mesto.",
+	"dashboard_guidance_reason_readiness_pending":       "Podaci o oporavku još stižu, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
+	"dashboard_guidance_reason_readiness_capped":        "Oporavak je ograničen: {cap}. Zato je danas bolje uobičajeno opterećenje bez teškog treninga.",
+	"dashboard_guidance_cap_stress_headline":            "visok stres",
+	"dashboard_guidance_cap_sleep_debt_headline":        "nakupljen nedostatak sna",
+	"dashboard_guidance_cap_illness_suspicion_high":     "znaci moguće bolesti",
+	"dashboard_guidance_cap_illness_suspicion_moderate": "nagoveštaj moguće bolesti",
+	"dashboard_guidance_cap_generic":                    "drugo ograničenje",
+	"dashboard_guidance_reason_sleep_partial":           "San je zabeležen, ali deo detalja nedostaje, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
+	"dashboard_guidance_reason_sleep_low":               "Zapis sna je još nepotpun, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
+	"dashboard_guidance_reason_sleep_missing":           "San od prošle noći još nije stigao sa sata, pa danas preskoči težak trening. Otvori aplikaciju na telefonu da osvežiš podatke.",
 
 	// Per-section status labels (BriefingSection.Status) — surfaced via
 	// EnrichLabels so iOS / web consumers don't maintain a parallel i18n

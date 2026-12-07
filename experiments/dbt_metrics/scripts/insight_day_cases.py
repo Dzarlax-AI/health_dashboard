@@ -230,7 +230,7 @@ def check_one_day_above(r):
     assert r["findings"] == [], r["findings"]
     assert tile(r, "resting_hr")["state"] == "above"
     # A deviation without a card is never "as usual".
-    assert domain(r, "recovery")["state"] == "omitted" and r["all_usual"] is False
+    assert domain(r, "recovery") == {"key": "recovery", "state": "deviation"} and r["all_usual"] is False
     assert r["verdict"]["reason_key"] == "verdict.reason.mode_only"
     assert r["verdict"]["action_id"] == "moderate_activity"
 
@@ -339,7 +339,10 @@ def cases():
     # --- signals
     add("rhr_two_days_above", receipt(over={"resting_hr": {0: 66.0, 1: 66.0}}), check_signal("resting_hr", "above"))
     add("rhr_one_day_above", receipt(over={"resting_hr": {0: 66.0}}), check_one_day_above)
-    add("hrv_two_days_below", receipt(over={"hrv": {0: 36.0, 1: 36.0}}), check_signal("hrv", "below"))
+    # HRV above the usual range for one day: no rule produces a card, so the domain is a
+    # "deviation" (told by its tile), never an "omitted" domain with nothing in it.
+    add("hrv_one_day_above", receipt(over={"hrv": {0: 56.0}}), check_one_day_hrv_above)
+    add("hrv_two_days_below",receipt(over={"hrv": {0: 36.0, 1: 36.0}}), check_signal("hrv", "below"))
     add("resp_two_days_above", receipt(over={"respiratory_rate": {0: 16.6, 1: 16.6}}), check_signal("respiratory_rate", "above"))
     add("spo2_two_days_below", receipt(over={"spo2": {0: 94.0, 1: 94.0}}), check_signal("spo2", "below"))
     # the two hot days also move the week far outside the tight wrist baseline: the week shift
@@ -356,7 +359,7 @@ def cases():
         over={"resting_hr": {0: 66.0, 1: 66.0}, "respiratory_rate": {0: 16.6, 1: 16.6}}), check_illness)
     add("illness_needs_yesterday", receipt(
         over={"resting_hr": {0: 66.0}, "respiratory_rate": {0: 16.6}}), lambda r: (
-        check_none(r), domain(r, "recovery")["state"] == "omitted" or (_ for _ in ()).throw(AssertionError("domain"))))
+        check_none(r), domain(r, "recovery")["state"] == "deviation" or (_ for _ in ()).throw(AssertionError("domain"))))
     # Today's two categories and yesterday's two other ones still count.
     add("illness_categories_may_differ_by_day", receipt(
         over={"resting_hr": {0: 66.0}, "respiratory_rate": {0: 16.6}, "spo2": {1: 94.0}, "wrist_temp": {1: 36.6}}), check_illness_other)
@@ -536,12 +539,20 @@ def check_temp_no_baseline(reason):
     return check
 
 
+def check_one_day_hrv_above(r):
+    assert tile(r, "hrv")["state"] == "above"
+    assert r["findings"] == [] and r["lines"] == [] and r["omitted"] == []
+    assert domain(r, "recovery") == {"key": "recovery", "state": "deviation"} and r["all_usual"] is False
+    for d in r["domains"]:  # a domain is never "omitted" without a finding behind it
+        assert d["state"] != "omitted" or d.get("finding_key"), d
+
+
 def check_temp_deviation(r):
     t = tile(r, "wrist_temp")
     assert t["state"] == "below" and -0.5 < t["value"] < -0.3, t
     assert t["usual_low"] == -0.2 and t["usual_high"] == 0.2, t
     assert t["unit"] == "degC"
-    assert r["findings"] == [] and domain(r, "recovery")["state"] == "omitted"
+    assert r["findings"] == [] and domain(r, "recovery")["state"] == "deviation"
 
 
 def check_implausible(r):
