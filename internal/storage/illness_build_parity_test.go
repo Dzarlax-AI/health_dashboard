@@ -89,18 +89,24 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 	ctx := context.Background()
 	statuses := map[string]bool{}
 	var objective, autonomic, signature int
-	sleep := &health.MetricEvidenceInput{Metric: "sleep_total", Unit: "hr", Method: "local_shadow_sleep", Status: "ok", Value: 5, Baseline: 7, ZScore: -2}
 	for i := 0; i < days; i++ {
 		date := subtractDays(first, -i)
-		for _, injected := range []*health.MetricEvidenceInput{nil, sleep} {
+		for variant, night := range illnessSleepNights(date) {
+			var injected *health.MetricEvidenceInput
+			if night != nil {
+				injected = localShadowSleepDisruption(date, night.Total, night.Baseline)
+			}
 			want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, injected)
-			got := db.buildIllnessEvidenceInput(ctx, date, nil, injected)
+			got, err := db.buildIllnessEvidenceInput(ctx, date, nil, night)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !metricNear(got.RespiratoryRate, want.RespiratoryRate) || !metricNear(got.SpO2Average, want.SpO2Average) ||
 				!metricNear(got.RHR, want.RHR) || !metricNear(got.HRV, want.HRV) || !metricNear(got.WristTempDeviation, want.WristTempDeviation) ||
 				!metricNear(got.SleepDisruption, want.SleepDisruption) || !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) ||
 				!reflect.DeepEqual(got.SpO2LowCluster, want.SpO2LowCluster) || got.ObjectivePatternDays != want.ObjectivePatternDays ||
 				got.AutonomicPatternDays != want.AutonomicPatternDays || len(got.StressFlags) != len(want.StressFlags) || got.Date != want.Date {
-				t.Fatalf("%s injected=%v\nmacro     %s\nreference %s", date, injected != nil, dumpIllness(got), dumpIllness(want))
+				t.Fatalf("%s variant=%d\nmacro     %s\nreference %s", date, variant, dumpIllness(got), dumpIllness(want))
 			}
 			for k := range got.StressFlags {
 				if got.StressFlags[k] != want.StressFlags[k] {
@@ -154,7 +160,10 @@ func TestIllnessSignatureSurvivesNonFiniteHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedSignatureChannels(t, db, date, false)
-	in := db.BuildIllnessEvidenceInput(date, nil)
+	in, err := db.BuildIllnessEvidenceInput(date, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got, err := db.classifyIllness(ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -181,12 +190,45 @@ func TestIllnessEvidenceSurvivesNonFiniteActivity(t *testing.T) {
 	}
 	const date = "2026-02-05"
 	want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, nil)
-	got := db.buildIllnessEvidenceInput(ctx, date, nil, nil)
+	got, err := db.buildIllnessEvidenceInput(ctx, date, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) || got.SustainedHRLoad.Status != "ok" ||
 		got.AutonomicPatternDays != want.AutonomicPatternDays || got.AutonomicPatternDays == 0 {
 		t.Fatalf("macro %s\nreference %s", dumpIllness(got), dumpIllness(want))
 	}
 	if _, err := db.classifyIllness(ctx, got); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// illnessSleepNights returns the published-night variants checked against the
+// Go sleep-disruption oracle on every date: no published night, every baseline
+// state (ok, constant history, warm-up, stale, empty) and a night without a total.
+func illnessSleepNights(date string) []*illnessSleepNight {
+	dated := func(newestAge int, values ...float64) sleepBaseline {
+		var b sleepBaseline
+		for i, v := range values {
+			day := subtractDays(date, newestAge+i)
+			b.Values, b.Dates = append(b.Values, v), append(b.Dates, day)
+			if b.Newest == "" {
+				b.Newest = day
+			}
+		}
+		return b
+	}
+	total, zero := 5.0, 0.0
+	history := []float64{7, 7.5, 6.5, 8, 7, 6, 7.2, 6.8, 7.4}
+	return []*illnessSleepNight{
+		nil,
+		{Total: &total, Baseline: dated(1, history...)},
+		{Total: &total, Baseline: dated(1, 7, 7, 7, 7, 7, 7, 7)},
+		{Total: &total, Baseline: dated(1, 7, 6.5, 7.5)},
+		{Total: &total, Baseline: dated(14, history...)},
+		{Total: &total, Baseline: dated(15, history...)},
+		{Total: &total},
+		{Baseline: dated(1, history...)},
+		{Total: &zero, Baseline: dated(1, history...)},
 	}
 }

@@ -5,7 +5,9 @@ import (
 )
 
 // ComputeBriefing calculates all health scores and insights from pre-fetched raw metrics.
-// It is a pure function — no I/O, all inputs come from RawMetrics.
+// It is a pure function — no I/O, all inputs come from RawMetrics. It is the
+// in-memory evaluator of tests and probes and derives the headline in Go;
+// serving renders through RenderBriefing with the headline_v1 verdict.
 // lang selects the output language ("en", "ru", "sr"); defaults to "en".
 func ComputeBriefing(d RawMetrics, lang string) *BriefingResponse {
 	resp := ComputeBriefingWithProjection(d, lang, nil)
@@ -32,11 +34,13 @@ func ComputeBriefingWithTrends(d RawMetrics, lang string, projection *ReadinessP
 
 // ComputeBriefingWithMetrics renders dated card trends and the weekly sleep summary.
 func ComputeBriefingWithMetrics(d RawMetrics, lang string, projection *ReadinessProjection, trends map[string]MetricTrend, weeklySleep *SleepAnalysis) *BriefingResponse {
-	return RenderBriefing(d, lang, projection, trends, weeklySleep, computeDashboardSleepQuality(d), nil)
+	return RenderBriefing(d, lang, projection, trends, weeklySleep, computeDashboardSleepQuality(d), nil, computeHeadline(d, GetStrings(lang)))
 }
 
-// RenderBriefing composes the dashboard from the dated metric results.
-func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, trends map[string]MetricTrend, weeklySleep *SleepAnalysis, quality *SleepQualityBreakdown, sectionsByName map[string]string) *BriefingResponse {
+// RenderBriefing composes the dashboard from the dated metric results. headline
+// is the verdict of the headline_v1 dbt macro (nil: no headline); serving never
+// derives it here.
+func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, trends map[string]MetricTrend, weeklySleep *SleepAnalysis, quality *SleepQualityBreakdown, sectionsByName map[string]string, headline *HeadlineSignal) *BriefingResponse {
 	ls := GetStrings(lang)
 
 	recoverySec := scoreRecovery(d, ls)
@@ -44,7 +48,7 @@ func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, 
 	activitySec := scoreActivity(d, ls, sectionsByName)
 	cardioSec := scoreCardio(d, ls, sectionsByName)
 
-	resp := readinessBriefingWithQuality(d, ls, projection, quality)
+	resp := readinessBriefingWithQuality(d, ls, projection, quality, headline)
 	readinessScore := resp.ReadinessScore
 
 	var sections []BriefingSection
@@ -85,13 +89,14 @@ func ComputeReadinessBriefing(d RawMetrics, lang string) *BriefingResponse {
 
 // ComputeReadinessBriefingWithProjection composes the briefing around the reader's dated score.
 func ComputeReadinessBriefingWithProjection(d RawMetrics, lang string, projection *ReadinessProjection) *BriefingResponse {
-	return RenderReadinessBriefing(d, lang, projection, computeDashboardSleepQuality(d))
+	return RenderReadinessBriefing(d, lang, projection, computeDashboardSleepQuality(d), computeHeadline(d, GetStrings(lang)))
 }
 
-// RenderReadinessBriefing composes a dated score and sleep quality for the readiness reader.
-func RenderReadinessBriefing(d RawMetrics, lang string, projection *ReadinessProjection, quality *SleepQualityBreakdown) *BriefingResponse {
+// RenderReadinessBriefing composes a dated score and sleep quality for the
+// readiness reader. headline is the headline_v1 verdict (nil: no headline).
+func RenderReadinessBriefing(d RawMetrics, lang string, projection *ReadinessProjection, quality *SleepQualityBreakdown, headline *HeadlineSignal) *BriefingResponse {
 	ls := GetStrings(lang)
-	resp := readinessBriefingWithQuality(d, ls, projection, quality)
+	resp := readinessBriefingWithQuality(d, ls, projection, quality, headline)
 	applyCoherencePass(resp, ls)
 	updateReadinessServing(resp)
 	return resp
@@ -104,10 +109,10 @@ type ReadinessProjection struct {
 }
 
 func newReadinessBriefing(d RawMetrics, ls LangStrings, projection *ReadinessProjection) *BriefingResponse {
-	return readinessBriefingWithQuality(d, ls, projection, computeDashboardSleepQuality(d))
+	return readinessBriefingWithQuality(d, ls, projection, computeDashboardSleepQuality(d), computeHeadline(d, ls))
 }
 
-func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *ReadinessProjection, quality *SleepQualityBreakdown) *BriefingResponse {
+func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *ReadinessProjection, quality *SleepQualityBreakdown, headline *HeadlineSignal) *BriefingResponse {
 	var readiness readinessComputation
 	if projection == nil {
 		readiness = computeReadinessWithEvidence(d)
@@ -124,7 +129,7 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 	label, tip := readinessLabelTip(score, ls)
 	return &BriefingResponse{
 		Date:                  d.LastDate,
-		Headline:              computeHeadline(d, ls),
+		Headline:              headline,
 		ReadinessScore:        score,
 		ReadinessBand:         band,
 		ReadinessLabel:        label,

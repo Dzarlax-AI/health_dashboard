@@ -53,7 +53,7 @@ func TestTodayGuidanceMacroMatchesGoResolver(t *testing.T) {
 		}
 		actions := map[string]bool{}
 		for n, in := range inputs {
-			want := health.ResolveDashboardTodayGuidance(in.Energy, in.Readiness, in.Illness, in.Sleep, ls)
+			want := oracleResolveDashboardTodayGuidance(in.Energy, in.Readiness, in.Illness, in.Sleep, ls)
 			if want == nil {
 				if got[n] != nil {
 					t.Fatalf("%s case %d: macro returned guidance, Go nil", lang, n)
@@ -194,7 +194,7 @@ func TestDailyDecisionIDUnchangedByMacroGuidance(t *testing.T) {
 				EnergyBank: in.Energy, IllnessSuspicion: in.Illness, SleepQuality: in.Sleep, TodayGuidance: g,
 				Headline: &health.HeadlineSignal{Key: "k", Severity: "info"}})
 		}
-		want := build(health.ResolveDashboardTodayGuidance(in.Energy, in.Readiness, in.Illness, in.Sleep, ls))
+		want := build(oracleResolveDashboardTodayGuidance(in.Energy, in.Readiness, in.Illness, in.Sleep, ls))
 		if have := build(got[n].Guidance); have.ID != want.ID || !reflect.DeepEqual(have, want) {
 			t.Fatalf("case %d: decision differs: %+v vs %+v", n, have, want)
 		}

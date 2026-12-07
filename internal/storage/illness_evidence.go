@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"time"
 
@@ -15,75 +16,94 @@ import (
 // BuildIllnessEvidenceInput constructs the date-aligned evidence object for
 // the evaluated local date. Storage reads the raw facts (baselines, daily
 // values, loads, flags); every threshold, z-score, estimator choice and
-// day count is computed by the dbt macros illness_*_v1.
-func (s *DB) BuildIllnessEvidenceInput(date string, checkin *health.SubjectiveCheckinSummary) health.IllnessEvidenceInput {
+// day count is computed by the dbt macros illness_*_v1. A failed evaluation
+// is an error, never a partial input.
+func (s *DB) BuildIllnessEvidenceInput(date string, checkin *health.SubjectiveCheckinSummary) (health.IllnessEvidenceInput, error) {
 	ctx, cancel := longCtx()
 	defer cancel()
 	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
 }
 
 // BuildIllnessEvidenceInputContext is the caller-bounded form: the load
-// recomputation honours ctx cancellation.
-func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary) health.IllnessEvidenceInput {
+// recomputation honours ctx cancellation, which is then the returned error.
+func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary) (health.IllnessEvidenceInput, error) {
 	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
 }
-
-// illnessEvidenceUnavailableFlag marks an input whose evaluation failed; classifyIllness turns it into an error.
-const illnessEvidenceUnavailableFlag = "evidence_unavailable"
 
 // illnessObjectiveLookbackDays is the evaluated day plus the days before it
 // that feed the objective persistence pattern.
 const illnessObjectiveLookbackDays = 3
 
-func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *health.MetricEvidenceInput) health.IllnessEvidenceInput {
+// illnessSleepNight is a published sleep night that owns the evaluated day's
+// sleep channel: its total (nil: the night has no total) and the dated prior
+// nights the sleep z-score is measured against.
+type illnessSleepNight struct {
+	Total    *float64
+	Baseline sleepBaseline
+}
+
+// illnessSleepMethodSuffix marks the published-night estimator in the signal method.
+const illnessSleepMethodSuffix = "local_shadow_sleep"
+
+// row is the sleep input row of illness_channels_v1 for date: the daily
+// mean/SD estimator over the supplied nights, dated so freshness is enforced.
+func (n *illnessSleepNight) row(date string) illnessChannelRow {
+	suffix := illnessSleepMethodSuffix
+	return illnessChannelRow{
+		Day: date, Key: "sleep", Metric: "sleep_total", Unit: "hr",
+		DailyPresent: true, DailyValue: n.Total, DailySource: "daily_scores",
+		DailyVals: n.Baseline.Values, DailyDates: n.Baseline.Dates, DailySuffix: &suffix,
+	}
+}
+
+func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *illnessSleepNight) (health.IllnessEvidenceInput, error) {
 	// Every step below reads through ctx and is skipped once ctx is done, so a
 	// cancelled or expired caller is not held by locks or slow reads.
 	loc := s.reportTZLocationContext(ctx)
 	in := health.IllnessEvidenceInput{Date: date, SubjectiveCheckin: checkin}
-	if ctx.Err() != nil {
-		return in
+	if err := ctx.Err(); err != nil {
+		return in, err
 	}
 	rows := s.illnessChannelRows(ctx, date, true, sleep == nil, loc)
-	if ctx.Err() != nil {
-		return in
+	if sleep != nil {
+		rows = append(rows, sleep.row(date))
+	}
+	if err := ctx.Err(); err != nil {
+		return in, err
 	}
 	// One load recomputation per date for the whole build: today's value
 	// feeds both the evidence signal and the 4-day pattern.
 	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays, loc)
 	loadRows := s.illnessLoadRows(ctx, date, loads, autonomicPatternWindowDays)
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
-	if ctx.Err() != nil {
-		return in
+	if err := ctx.Err(); err != nil {
+		return in, err
 	}
 	flags := s.stressFlagsForDate(ctx, date)
-	if ctx.Err() != nil {
-		return in
+	if err := ctx.Err(); err != nil {
+		return in, err
 	}
 	for i := 1; i < illnessObjectiveLookbackDays; i++ {
 		rows = append(rows, s.illnessChannelRows(ctx, subtractDays(date, i), false, false, loc)...)
-		if ctx.Err() != nil {
-			return in
+		if err := ctx.Err(); err != nil {
+			return in, err
 		}
 	}
 	out, err := s.evaluateIllnessEvidence(ctx, date, rows, loadRows, flags)
 	if err != nil {
-		if ctx.Err() == nil {
-			// The callers cannot receive an error here; classifyIllness reports it.
-			in.StressFlags = []string{illnessEvidenceUnavailableFlag}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return in, ctxErr
 		}
-		return in
+		return in, fmt.Errorf("illness evidence evaluation: %w", err)
 	}
 	in.RespiratoryRate, in.RHR, in.HRV = out.picked["resp"], out.picked["rhr"], out.picked["hrv"]
 	in.WristTempDeviation, in.SpO2Average = out.picked["temp"], out.picked["spo2"]
 	in.SleepDisruption = out.picked["sleep"]
-	if sleep != nil {
-		in.SleepDisruption = sleep
-	}
 	in.SustainedHRLoad = out.load
 	in.StressFlags = out.flags
 	in.ObjectivePatternDays = out.objectiveDays
 	in.AutonomicPatternDays = out.autonomicDays
-	return in
+	return in, nil
 }
 
 // illnessChannelRow is one metric's raw estimator facts for one local day, the
@@ -342,17 +362,6 @@ const (
 	// personal-baseline state machine. The macros hold their own copy.
 	baselineStaleAge = 14 * 24 * time.Hour
 )
-
-// dailyBaselineFresh and avgFloat/stddevFloat stay for localShadowSleepDisruption
-// (sleep z, plan S7), which switches to illness_channels_v1 in wave B.
-func dailyBaselineFresh(date, newest string) bool {
-	d, err1 := time.Parse(isoDate, date)
-	nw, err2 := time.Parse(isoDate, newest)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return d.Sub(nw) <= baselineStaleAge
-}
 
 // dailyScoreMetricEvidenceDetached evaluates one daily_scores estimator through
 // the macro; it is the read used by the sleep-disruption provenance test.

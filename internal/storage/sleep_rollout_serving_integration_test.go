@@ -183,6 +183,8 @@ func testSleepRolloutEnergyRefreshFence(t *testing.T, withdrawal bool) {
 }
 
 func TestSleepRolloutCardPreservesLegacyNightOnlyDates(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
 	total := 6.0
 	data := &health.RawMetrics{
 		LastDate: "2026-01-30", ReadinessEvidence: &health.ReadinessEvidenceInput{},
@@ -196,12 +198,16 @@ func TestSleepRolloutCardPreservesLegacyNightOnlyDates(t *testing.T) {
 		"2026-01-30": {Total: &total},
 		"2026-01-29": {},
 	}
-	applyLocalShadowSleep(data, blocks)
+	if err := db.applyLocalShadowSleep(context.Background(), data, blocks); err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Equal(data.NightSleep, []float64{6, 8}) {
 		t.Fatalf("unexpected preferred series: %v", data.NightSleep)
 	}
 	blocks["2026-01-30"] = &LocalShadowSleep{}
-	applyLocalShadowSleep(data, blocks)
+	if err := db.applyLocalShadowSleep(context.Background(), data, blocks); err != nil {
+		t.Fatal(err)
+	}
 	if len(data.NightSleep) != 0 || len(data.Sleep) != 0 {
 		t.Fatal("cleared current date reused a legacy sleep card")
 	}
@@ -217,6 +223,8 @@ func TestSleepRolloutReplacementPreservesValidOrdinaryMetrics(t *testing.T) {
 }
 
 func TestSleepRolloutBriefingOmitsUnmeasuredStages(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
 	total, oldStage, zero, rem := 8.0, 1.5, 0.0, 2.0
 	const date = "2026-01-30"
 	ls := health.GetStrings("en")
@@ -237,7 +245,9 @@ func TestSleepRolloutBriefingOmitsUnmeasuredStages(t *testing.T) {
 					{Date: "2026-01-27", Sleep: &total, Deep: &oldStage, REM: &oldStage},
 				},
 			}
-			applyLocalShadowSleep(&data, map[string]*LocalShadowSleep{date: {Total: &total, Deep: tc.deep, REM: tc.rem}})
+			if err := db.applyLocalShadowSleep(context.Background(), &data, map[string]*LocalShadowSleep{date: {Total: &total, Deep: tc.deep, REM: tc.rem}}); err != nil {
+				t.Fatal(err)
+			}
 			briefing := health.ComputeBriefing(data, "en")
 			sleep := slices.IndexFunc(briefing.Sections, func(section health.BriefingSection) bool {
 				return section.Key == "sleep"

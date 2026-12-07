@@ -2,6 +2,15 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Briefing callers read the dbt macros (no formula change)
+
+The dashboard briefing and the local sleep-shadow readiness now take four results from dbt macros instead of Go functions: the readiness evidence classification (`readiness_evidence_v1`), the headline (`headline_v1`), the day's action with its caps (`today_guidance_v1`) and the sleep-disruption evidence of a published sleep night (the `sleep` key of `illness_channels_v1`). Each macro was compared with the Go function it replaces on PostgreSQL before the switch (`readiness_evidence_sql_test.go`, `headline_sql_test.go`, `today_guidance_sql_test.go`, `TestIllnessEvidenceBuildMatchesReference`, `TestShadowSleepEvidenceMatchesGoComponents`, `TestLiveBriefingServesMacroHeadlineAndGuidance`); the Go functions remain only as test oracles.
+
+Two label-level differences, no number changes:
+
+- The `method` of the sleep-disruption signal of a published night is `daily_scores_mean_std:local_shadow_sleep` (it was `local_shadow_sleep`).
+- A failed illness evidence evaluation is now an error returned through the briefing and the shadow readiness. Before, an internal `evidence_unavailable` stress flag carried the failure to the classifier.
+
 ## MCP analytics computed in dbt (one intentional change: find_anomalies with SD = 0)
 
 The MCP tools `compare_periods`, `find_anomalies`, `get_weekly_summary` and `get_personal_records` now take their arithmetic from dbt macros (`mcp_period_compare_v1`, `mcp_metric_anomalies_v1`, `mcp_weekly_summary_v1`, `mcp_personal_records_v1`). The daily points, the SUM or AVG choice per metric, the ISO-week grouping, the rounding to two places and the tie rules are the same as before, and the responses are byte-identical in the parity fixtures. `TestMCPPeriodCompareMatchesGoOracle`, `TestMCPMetricAnomaliesMatchesGoOracle`, `TestMCPWeeklySummaryMatchesGoOracle` and `TestMCPPersonalRecordMatchesGoOracle` compare them with the former Go arithmetic.

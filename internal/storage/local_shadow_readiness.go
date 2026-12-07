@@ -87,7 +87,9 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	if data == nil {
 		data = s.rawMetricsFromPoints(date)
 	}
-	applyLocalShadowSleep(data, blocks)
+	if err := s.applyLocalShadowSleep(ctx, data, blocks); err != nil {
+		return nil, err
+	}
 	projection, err := s.morningReadinessProjection(ctx, data)
 	if err != nil {
 		return nil, err
@@ -96,16 +98,23 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	if err != nil {
 		return nil, err
 	}
-	resp := health.RenderReadinessBriefing(*data, "en", &projection, quality)
+	headline, err := s.headlineSQL(ctx, *data, health.GetStrings("en"))
+	if err != nil {
+		return nil, err
+	}
+	resp := health.RenderReadinessBriefing(*data, "en", &projection, quality, headline)
 	var checkin *health.SubjectiveCheckinSummary
 	if row, err := s.GetCanonicalTodayCheckin(date); err == nil && row != nil {
 		checkin = &health.SubjectiveCheckinSummary{Status: row.Status, Answer: row.Answer}
 	}
-	var sleepDisruption *health.MetricEvidenceInput
+	var night *illnessSleepNight
 	if block := blocks[date]; block != nil {
-		sleepDisruption = localShadowSleepDisruption(date, block.Total, baseline)
+		night = &illnessSleepNight{Total: block.Total, Baseline: baseline}
 	}
-	input := s.buildIllnessEvidenceInput(ctx, date, checkin, sleepDisruption)
+	input, err := s.buildIllnessEvidenceInput(ctx, date, checkin, night)
+	if err != nil {
+		return nil, err
+	}
 	resp.IllnessSuspicion, err = s.classifyIllness(ctx, input)
 	if err != nil {
 		return nil, err
@@ -157,6 +166,7 @@ func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalSh
 		}
 		if day != date && value != nil && *value > 0 && isFiniteFloat(*value) {
 			baseline.Values = append(baseline.Values, *value)
+			baseline.Dates = append(baseline.Dates, day)
 			if day > baseline.Newest {
 				baseline.Newest = day
 			}
@@ -165,7 +175,10 @@ func readSleepBlocks(rows pgx.Rows, err error, date string) (map[string]*LocalSh
 	return blocks, baseline, rows.Err()
 }
 
-func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShadowSleep) {
+// applyLocalShadowSleep lets the published sleep blocks own their dates in the
+// legacy series and in the readiness evidence. The sleep components of the
+// evidence come from readiness_evidence_v1.
+func (s *DB) applyLocalShadowSleep(ctx context.Context, data *health.RawMetrics, blocks map[string]*LocalShadowSleep) error {
 	firstDate := subtractDays(data.LastDate, 29)
 	byDate := make(map[string]health.DailyHealthMetrics, len(data.Daily))
 	for _, day := range data.Daily {
@@ -184,7 +197,7 @@ func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShad
 		changed = true
 	}
 	if !changed {
-		return
+		return nil
 	}
 	data.Daily = data.Daily[:0]
 	for _, day := range byDate {
@@ -228,7 +241,7 @@ func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShad
 	data.NightSleep = datedValues(nights)
 	block := blocks[data.LastDate]
 	if block == nil {
-		return
+		return nil
 	}
 	// Today's missing values cannot promote yesterday into the acute slot.
 	if block.Total == nil {
@@ -238,50 +251,20 @@ func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShad
 		data.Awake = nil
 	}
 	data.SleepStagesDateAligned = true
-	e := data.ReadinessEvidence
-	component := func(metric string, value *float64) health.ReadinessComponentEvidence {
-		sourceDate := ""
-		if value != nil {
-			sourceDate = data.LastDate
-		}
-		return readinessComponent(metric, data.LastDate, sourceDate, value, 0, "")
+	sleepEvidence, err := s.shadowSleepEvidence(ctx, data.LastDate, block)
+	if err != nil {
+		return err
 	}
-	e.SleepDuration = component("sleep_total", block.Total)
-	e.SleepDeep = component("sleep_deep", block.Deep)
-	e.SleepREM = component("sleep_rem", block.REM)
-	e.SleepCore = component("sleep_core", block.Core)
-	e.SleepAwake = component("sleep_awake", block.Awake)
-	e.SleepQuality = sleepQualityEvidence(data.LastDate, e.SleepDuration.SourceDate, block.Total, block.Deep, block.Awake)
+	e := data.ReadinessEvidence
+	e.SleepDuration, e.SleepDeep, e.SleepREM = sleepEvidence.SleepDuration, sleepEvidence.SleepDeep, sleepEvidence.SleepREM
+	e.SleepCore, e.SleepAwake, e.SleepQuality = sleepEvidence.SleepCore, sleepEvidence.SleepAwake, sleepEvidence.SleepQuality
+	return nil
 }
 
-// sleepBaseline is the prior-night sleep-total history plus the date of its
-// newest contributing night. Newest is empty only when the caller could not
-// date its values; freshness is then not enforced.
+// sleepBaseline is the prior-night sleep-total history, the day of each
+// value and the date of its newest contributing night.
 type sleepBaseline struct {
 	Values []float64
+	Dates  []string // the day of each value; illness_channels_v1 enforces freshness from them
 	Newest string
-}
-
-func localShadowSleepDisruption(date string, current *float64, baseline sleepBaseline) *health.MetricEvidenceInput {
-	e := &health.MetricEvidenceInput{Metric: "sleep_total", Unit: "hr", Method: "local_shadow_sleep", Status: "missing"}
-	if current == nil {
-		return e
-	}
-	e.Value = *current
-	if len(baseline.Values) >= 7 {
-		if sd := stddevFloat(baseline.Values); sd > 0 {
-			e.Status = "ok"
-			// Same §4.1 freshness bound as every other illness estimator.
-			if baseline.Newest != "" && !dailyBaselineFresh(date, baseline.Newest) {
-				e.Status = "stale"
-			}
-			e.Baseline = avgFloat(baseline.Values)
-			e.ZScore = (e.Value - e.Baseline) / sd
-			return e
-		}
-	}
-	if len(baseline.Values) > 0 {
-		e.Status = "warmup"
-	}
-	return e
 }

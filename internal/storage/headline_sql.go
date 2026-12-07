@@ -42,8 +42,8 @@ func headlineVerdictSQL(ctx context.Context, q interface {
 	return v, nil
 }
 
-// headlineSQL is headline_v1 for the same RawMetrics input the Go
-// computeHeadline takes. It is not wired into a live call site yet.
+// headlineSQL is the live headline: headline_v1 on the calendar-aligned series
+// of d, localised from ls. A nil result means no headline.
 func (s *DB) headlineSQL(ctx context.Context, d health.RawMetrics, ls health.LangStrings) (*health.HeadlineSignal, error) {
 	v, err := headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(d))
 	if err != nil || v.Key == "" {

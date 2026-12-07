@@ -9,7 +9,7 @@ import (
 	"health-receiver/internal/health"
 )
 
-// TodayGuidanceInput mirrors the arguments of health.ResolveDashboardTodayGuidance.
+// TodayGuidanceInput mirrors the arguments of the Go resolver it replaced (kept as a test oracle).
 // A nil pointer is the same "absent" state as in Go.
 type TodayGuidanceInput struct {
 	Energy    *health.EnergyBank
@@ -41,7 +41,7 @@ from decision order by case_id::int`
 
 // ResolveTodayGuidance evaluates the dbt today_guidance_v1 macro for each input
 // and localises the result. Only the decision logic runs in SQL; labels and
-// reasons come from ls exactly as in health.ResolveDashboardTodayGuidance.
+// reasons come from ls exactly as in the Go resolver it replaced (kept as a test oracle).
 // Entries without an Energy verdict are nil, like the Go resolver.
 func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, inputs ...TodayGuidanceInput) ([]*TodayGuidanceDecision, error) {
 	type row struct {

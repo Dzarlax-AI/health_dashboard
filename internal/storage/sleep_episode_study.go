@@ -516,6 +516,7 @@ func (s *DB) studySleepBaseline(ctx context.Context, date string, blocks map[str
 		}
 		if value != nil && *value > 0 && isFiniteFloat(*value) {
 			result.Values = append(result.Values, *value)
+			result.Dates = append(result.Dates, day)
 			if result.Newest == "" {
 				result.Newest = day
 			}
