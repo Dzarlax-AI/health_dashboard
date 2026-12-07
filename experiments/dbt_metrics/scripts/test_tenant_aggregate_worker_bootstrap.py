@@ -64,6 +64,30 @@ class LimitsTest(hard.TestCase):
     def test_the_floor_follows_a_small_bootstrap_size(self):
         with mock.patch.dict(os.environ, {"HEALTH_DBT_BOOTSTRAP_BATCH_DAYS": "2"}, clear=True):
             self.assertEqual(worker.limits_from_environment().floor, 2)
+        # Compose passes an unset floor as an empty value: the default still applies.
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_BOOTSTRAP_BATCH_DAYS": "2",
+                                          "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS": ""}, clear=True):
+            self.assertEqual(worker.limits_from_environment().floor, 2)
+
+    def test_empty_values_mean_unset(self):
+        names = ("HEALTH_DBT_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS",
+                 "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", "HEALTH_DBT_REPLAY_BATCH", "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH",
+                 "HEALTH_DBT_THREADS")
+        with mock.patch.dict(os.environ, dict.fromkeys(names, ""), clear=True):
+            current = worker.limits_from_environment()
+        self.assertEqual((current.steady, current.replay, current.bootstrap, current.bootstrap_replay),
+                         (16, 16, 64, 128))
+        self.assertEqual((current.floor, current.stale_shrink, current.threads), (4, 2, 1))
+
+    def test_compose_leaves_the_new_limits_to_the_worker(self):
+        # An explicit Compose default would override the worker's own (the floor follows
+        # the bootstrap size), so an unset variable must reach the worker empty.
+        compose = (Path(__file__).resolve().parents[3] / "compose.dbt-worker.yml").read_text()
+        for name in ("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS",
+                     "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", "HEALTH_DBT_REPLAY_BATCH",
+                     "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", "HEALTH_DBT_THREADS"):
+            with self.subTest(name=name):
+                self.assertIn(f"{name}: ${{{name}:-}}\n", compose)
 
     def test_dbt_profile_uses_the_configured_threads(self):
         with mock.patch.dict(os.environ, {"HEALTH_DBT_THREADS": "3"}):
@@ -110,6 +134,42 @@ class PlannerTest(hard.TestCase):
         self.assertEqual((planner.size, events[0]["reason"]), (8, "statement_timeout"))
         planner.reset()
         self.assertEqual(planner.size, 16)
+
+
+def pg_error(base, code, message):
+    """A psycopg2 error as the server reports it (pgcode and pgerror are read-only on real ones)."""
+    cls = type("Fake" + base.__name__, (base,), {"pgcode": code, "pgerror": f"ERROR:  {message}\n"})
+    return cls(message)
+
+
+class DatabaseSizeFailureTest(hard.TestCase):
+    def test_only_confirmed_resource_errors_count(self):
+        errors = psycopg2.errors
+        cases = (
+            (pg_error(errors.QueryCanceled, "57014", "canceling statement due to statement timeout"),
+             "statement_timeout"),
+            (pg_error(errors.OutOfMemory, "53200", "out of memory"), "resources"),
+            (pg_error(errors.DiskFull, "53100", "could not resize shared memory segment: No space left on device"),
+             "resources"),
+            (pg_error(errors.InsufficientResources, "53000", "insufficient resources"), "resources"),
+            (pg_error(errors.ConfigurationLimitExceeded, "53400", "temporary file size exceeds temp_file_limit (1kB)"),
+             "resources"),
+            (pg_error(errors.ConfigurationLimitExceeded, "53400", "too many range table entries"), None),
+            (pg_error(errors.QueryCanceled, "57014", "canceling statement due to user request"), None),
+            (pg_error(errors.LockNotAvailable, "55P03", "canceling statement due to lock timeout"), None),
+            (pg_error(errors.UndefinedTable, "42P01", 'relation "x" does not exist'), None),
+            (psycopg2.OperationalError("server closed the connection unexpectedly"), None),
+            (worker.WorkerError("canceling statement due to statement timeout"), None),
+        )
+        for error, expected in cases:
+            with self.subTest(error=str(error)):
+                self.assertEqual(worker.database_size_failure(error), expected)
+
+    def test_a_stop_is_never_a_size_failure(self):
+        self.addCleanup(worker.STOP.clear)
+        worker.STOP.set()
+        error = pg_error(psycopg2.errors.QueryCanceled, "57014", "canceling statement due to statement timeout")
+        self.assertIsNone(worker.database_size_failure(error))
 
 
 class SizeFailureReasonTest(hard.TestCase):
@@ -237,9 +297,12 @@ class ReplayCapTest(hard.TestCase):
             self.assertIsNone(worker.catch_up_replay_cap(conn, 4, worker.BootstrapPlanner(limits(bootstrap_replay=4))))
 
 
-def run_once(planner, publish, build, bootstrap_flag=True, config=None, decisions=None, catch_up=None):
-    """once() with the database steps replaced; returns (status or error category, capture sizes)."""
-    conn = mock.MagicMock()
+def run_once(planner, publish, build, bootstrap_flag=True, config=None, decisions=None, catch_up=None,
+             control=None, staging=None):
+    """once() with the database steps replaced; returns (status or error category, capture sizes).
+
+    `control` makes the control connection (default: a mock). `staging(cur, limit)` runs
+    after the fake capture has chosen its limit, where the real one stages the batch."""
     sizes = []
 
     def capture(cur, batch, attempt, bootstrap_batch=None):
@@ -248,6 +311,8 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None, decision
         worker.CYCLE.update(batch_limit=limit, backfill_pending=True)
         if bootstrap_flag and bootstrap_batch:
             worker.CYCLE["bootstrap_limit"] = True
+        if staging is not None:
+            staging(cur, limit)
         return 1, "epoch", [f"2026-01-{n % 28 + 1:02d}" for n in range(limit)]
 
     if decisions is None:
@@ -258,7 +323,7 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None, decision
     def connect(*args, **kwargs):
         # Only the control connection is replaced; cleanup (reaper, status) keeps real ones.
         if kwargs.get("application_name") == "health-dbt-worker":
-            return conn
+            return control() if control else mock.MagicMock()
         return real_connect(*args, **kwargs)
 
     patches = (
@@ -277,6 +342,8 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None, decision
             return worker.once("s", "t", config or {}, 4, decisions, planner=planner), sizes
         except worker.WorkerError as error:
             return str(error), sizes
+        except psycopg2.Error:
+            return "database_error", sizes
 
 
 class OncePlannerTest(hard.TestCase):
@@ -286,6 +353,14 @@ class OncePlannerTest(hard.TestCase):
         results = [run_once(planner, lambda *a: next(outcomes), mock.Mock())[0] for _ in range(5)]
         self.assertEqual(results, ["stale", "stale", "building", "stale", "building"])
         self.assertEqual(planner.size, 8)  # two stale in a row halve it once; the later lone stale does not
+
+    def test_a_published_dirty_batch_ends_the_stale_streak(self):
+        planner = worker.BootstrapPlanner(limits())
+        for flag, outcome in ((True, "stale"), (False, "building"), (True, "stale")):
+            self.assertEqual(run_once(planner, lambda *a, o=outcome: o, mock.Mock(), bootstrap_flag=flag)[0], outcome)
+        self.assertEqual(planner.size, 16)  # bootstrap stale, dirty published, bootstrap stale: no streak
+        run_once(planner, lambda *a: "stale", mock.Mock())
+        self.assertEqual(planner.size, 8)  # the second bootstrap stale in a row shrinks
 
     def test_steady_batches_never_feed_the_planner(self):
         planner = worker.BootstrapPlanner(limits())
@@ -338,6 +413,147 @@ class OncePlannerTest(hard.TestCase):
                                                                                  return_value=None):
             self.assertEqual(worker.once("s", "t", {}, 4, decisions, planner=planner), "idle")
         self.assertEqual(planner.size, 16)
+
+
+class ShutdownDuringReplayProbeTest(hard.TestCase):
+    """A stop that lands while the catch-up probe runs starts no replay transaction."""
+
+    def once_idle(self, conn, probe=None):
+        calls = []
+        decisions = worker.DecisionReplay()
+
+        def capture(cur, batch, attempt, bootstrap_batch=None):
+            worker.CYCLE["backfill_pending"] = True
+            return "idle"
+
+        patches = [mock.patch.object(worker.psycopg2, "connect", create=True, return_value=conn),
+                   mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", capture),
+                   mock.patch.object(worker, "replay_decisions", lambda *a: calls.append(a))]
+        if probe is not None:
+            patches.append(mock.patch.object(worker, "catch_up_replay_cap", probe))
+        self.addCleanup(worker.STOP.clear)
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            try:
+                result = worker.once("s", "t", {}, 4, decisions, planner=worker.BootstrapPlanner(
+                    limits(bootstrap_replay=64)))
+            except psycopg2.Error as error:
+                result = error
+        return result, calls
+
+    def test_cancelled_probe_propagates_and_replays_nothing(self):
+        conn = mock.MagicMock()
+        cursor = conn.cursor.return_value.__enter__.return_value
+
+        def execute(sql, params=None):
+            if "hdbt_dirty" in sql:  # the probe's first query: the shutdown cancel lands here
+                worker.STOP.set()
+                raise pg_error(psycopg2.errors.QueryCanceled, "57014", "canceling statement due to user request")
+            cursor.fetchone.return_value = (True,)
+
+        cursor.execute.side_effect = execute
+        result, calls = self.once_idle(conn)
+        self.assertIsInstance(result, psycopg2.errors.QueryCanceled)
+        self.assertEqual(calls, [])
+
+    def test_a_probe_error_without_a_stop_still_uses_the_steady_cap(self):
+        conn = mock.MagicMock()
+        cursor = conn.cursor.return_value.__enter__.return_value
+        cursor.execute.side_effect = pg_error(psycopg2.errors.UndefinedTable, "42P01", "missing")
+        self.assertIsNone(worker.catch_up_replay_cap(conn, 4, worker.BootstrapPlanner(limits(bootstrap_replay=64))))
+
+    def test_stop_between_probe_and_replay(self):
+        def probe(conn, cap, planner):
+            worker.STOP.set()
+            return 64
+
+        result, calls = self.once_idle(mock.MagicMock(), probe)
+        self.assertEqual((result, calls), ("stopped", []))
+
+    @needs_pg
+    def test_real_cancel_during_the_probe(self):
+        conn = psycopg2.connect(**hard.admin_config())
+        self.addCleanup(conn.close)
+        with conn, conn.cursor() as cur:
+            # The probe's first query sleeps until the cancel arrives.
+            cur.execute("create temp table hdbt_backfill(date text); create temp table hdbt_decision_queue"
+                        "(blocked_reason text); create temp view hdbt_dirty as select 'x'::text as date"
+                        " where pg_sleep(30)::text is not null")
+            pid = conn.get_backend_pid()
+        admin = psycopg2.connect(**hard.admin_config())
+        self.addCleanup(admin.close)
+        admin.autocommit = True
+
+        def cancel_when_sleeping():
+            with admin.cursor() as cur:
+                hard.wait_until(lambda: cur.execute("select coalesce(max(query),'') from pg_stat_activity"
+                                                        " where pid=%s and state='active'", (pid,))
+                                or "hdbt_dirty" in cur.fetchone()[0])
+            worker.STOP.set()  # what cancel_on_shutdown does on a signal
+            conn.cancel()
+
+        thread = threading.Thread(target=cancel_when_sleeping, daemon=True)
+        thread.start()
+        result, calls = self.once_idle(conn)
+        thread.join(10)
+        self.assertIsInstance(result, psycopg2.errors.QueryCanceled)
+        self.assertEqual(calls, [])
+
+
+@needs_pg
+class ControlConnectionSizeFailureTest(hard.TestCase):
+    """A bootstrap batch whose capture or publication SQL is too large shrinks like a dbt failure."""
+
+    def control(self):
+        return psycopg2.connect(**hard.admin_config())
+
+    @staticmethod
+    def too_big(cur, size):
+        if size > 32:
+            cur.execute("set local statement_timeout='100ms'; select pg_sleep(5)")
+
+    def test_capture_statement_timeout_at_64_succeeds_at_32(self):
+        planner = worker.BootstrapPlanner(limits(bootstrap=64, floor=4))
+        outcomes = [run_once(planner, lambda *a: "building", mock.Mock(), control=self.control,
+                             staging=self.too_big) for _ in range(3)]
+        self.assertEqual(outcomes, [("database_error", [64]), ("building", [32]), ("building", [32])])
+        self.assertEqual(planner.size, 32)
+
+    def test_publish_statement_timeout_at_64_succeeds_at_32(self):
+        planner = worker.BootstrapPlanner(limits(bootstrap=64, floor=4))
+
+        def publish(cur, generation, epoch, dates):
+            self.too_big(cur, len(dates))
+            return "building"
+
+        outcomes = [run_once(planner, publish, mock.Mock(), control=self.control) for _ in range(3)]
+        self.assertEqual(outcomes, [("database_error", [64]), ("building", [32]), ("building", [32])])
+        self.assertEqual(planner.size, 32)
+
+    def test_lock_timeout_and_steady_batches_do_not_shrink(self):
+        holder = psycopg2.connect(**hard.admin_config())
+        self.addCleanup(holder.close)
+        table = f"size_lock_{uuid.uuid4().hex[:8]}"
+        with holder.cursor() as cur:
+            cur.execute(f"create table public.{table}(x int)")
+            holder.commit()
+            cur.execute(f"lock table public.{table}")  # held until the end of the test
+        self.addCleanup(lambda: (holder.rollback(), holder.cursor().execute(f"drop table public.{table}"),
+                                 holder.commit()))
+
+        def locked(cur, size):
+            cur.execute(f"set local lock_timeout='100ms'; lock table public.{table}")
+
+        planner = worker.BootstrapPlanner(limits(bootstrap=64, floor=4))
+        self.assertEqual(run_once(planner, lambda *a: "building", mock.Mock(), control=self.control,
+                                  staging=locked), ("database_error", [64]))
+        self.assertEqual(planner.size, 64)
+        # A statement timeout of a steady (dirty) batch is not a bootstrap size failure.
+        self.assertEqual(run_once(planner, lambda *a: "building", mock.Mock(), control=self.control,
+                                  staging=lambda cur, size: self.too_big(cur, 64), bootstrap_flag=False)[0],
+                         "database_error")
+        self.assertEqual(planner.size, 64)
 
 
 @needs_pg

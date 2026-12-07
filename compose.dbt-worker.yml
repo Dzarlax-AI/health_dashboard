@@ -15,13 +15,17 @@ services:
       HEALTH_DBT_TENANT_SCHEMA: ${HEALTH_DBT_TENANT_SCHEMA:?set tenant schema}
       HEALTH_DBT_BATCH_DAYS: ${HEALTH_DBT_BATCH_DAYS:-16}
       # Bootstrap (first enrollment, FORMULA change) and replay limits, dbt threads
-      # (docs/DBT_WORKER.md, "Bootstrap batches and dbt threads").
-      HEALTH_DBT_BOOTSTRAP_BATCH_DAYS: ${HEALTH_DBT_BOOTSTRAP_BATCH_DAYS:-64}
-      HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS: ${HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS:-4}
-      HEALTH_DBT_BOOTSTRAP_STALE_SHRINK: ${HEALTH_DBT_BOOTSTRAP_STALE_SHRINK:-2}
-      HEALTH_DBT_REPLAY_BATCH: ${HEALTH_DBT_REPLAY_BATCH:-16}
-      HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH: ${HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH:-128}
-      HEALTH_DBT_THREADS: ${HEALTH_DBT_THREADS:-1}
+      # (docs/DBT_WORKER.md, "Bootstrap batches, replay caps and dbt threads").
+      # Unset reaches the worker empty and the worker applies its own default
+      # (bootstrap 64, floor min(4, bootstrap), stale shrink 2, replay 16,
+      # catch-up replay 128, threads 1): a fixed default here could contradict
+      # an operator's other value (a floor of 4 above a bootstrap of 2).
+      HEALTH_DBT_BOOTSTRAP_BATCH_DAYS: ${HEALTH_DBT_BOOTSTRAP_BATCH_DAYS:-}
+      HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS: ${HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS:-}
+      HEALTH_DBT_BOOTSTRAP_STALE_SHRINK: ${HEALTH_DBT_BOOTSTRAP_STALE_SHRINK:-}
+      HEALTH_DBT_REPLAY_BATCH: ${HEALTH_DBT_REPLAY_BATCH:-}
+      HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH: ${HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH:-}
+      HEALTH_DBT_THREADS: ${HEALTH_DBT_THREADS:-}
       HEALTH_DBT_TENANT_DSN_FILE: /run/secrets/dbt_tenant_dsn
       # Private per-container tmpfs owned by the worker user: dbt partial-parse state
       # lives only as long as this tenant's container. Never share it between

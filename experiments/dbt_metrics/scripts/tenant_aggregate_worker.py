@@ -180,7 +180,8 @@ def cancel_on_shutdown(read_fd):
 
 
 # Per-cycle timing, reported as one extra JSON line ("event": "cycle") before the
-# status line. It only observes: nothing here changes what a cycle does.
+# status line. It only observes, except two keys capture() leaves for once():
+# `backfill_pending` and `bootstrap_limit` (the batch was sized by the planner).
 CYCLE = {}
 
 
@@ -826,7 +827,9 @@ class BootstrapPlanner:
     after `stale_shrink` consecutive stale publications (the source moved under a
     build, and a stale attempt discards the whole batch), and after one confirmed
     size failure (a dbt statement timeout, out of memory or a build deadline whose
-    cleanup was verified). A published batch ends the stale streak. It resets when
+    cleanup was verified, or a statement timeout or resource error of the batch-sized
+    capture or publication SQL on the control connection). Any published batch,
+    bootstrap or dirty, ends the stale streak. It resets when
     the inventory queue is empty. Configuration, authorization, integrity and
     unverified-cleanup failures never reach it.
     """
@@ -872,6 +875,29 @@ def size_failure_reason(results_path):
             match = SIZE_FAILURE.search(str(result.get("message") or ""))
             if match:
                 return "statement_timeout" if "timeout" in match.group(0).lower() else "resources"
+    return None
+
+
+# SQLSTATEs of a statement that ran out of a resource: insufficient_resources,
+# disk_full (also a shared-memory segment that cannot grow) and out_of_memory.
+# configuration_limit_exceeded (53400) counts only for temp_file_limit. Lock
+# timeouts (55P03), a cancel on shutdown (57014 "user request"), connection loss
+# and every other error are not a sign that the batch is too large.
+RESOURCE_SQLSTATES = frozenset({"53000", "53100", "53200"})
+
+
+def database_size_failure(error):
+    """The size category of a failed batch-sized statement on the control
+    connection, or None. Only confirmed resource errors count, never while
+    the worker is stopping (its own cancel looks like a timeout)."""
+    if STOP.is_set() or not isinstance(error, psycopg2.Error):
+        return None
+    code = getattr(error, "pgcode", None) or ""
+    message = str(getattr(error, "pgerror", None) or error)
+    if code == "57014":
+        return "statement_timeout" if "statement timeout" in message.lower() else None
+    if code in RESOURCE_SQLSTATES or (code == "53400" and SIZE_FAILURE.search(message)):
+        return "resources"
     return None
 
 
@@ -1563,7 +1589,8 @@ class DecisionReplay:
 def catch_up_replay_cap(conn, steady, planner):
     """The larger replay cap while the worker is catching up (an inventory bootstrap or
     a receipt backlog deeper than the steady replay cap) and no dirty date waits, else None.
-    A database error here only means "use the steady cap": replay reports its own."""
+    A database error here only means "use the steady cap": replay reports its own.
+    A cancel on shutdown propagates."""
     if planner is None or planner.limits.bootstrap_replay <= steady:
         return None
     try:
@@ -1578,6 +1605,8 @@ def catch_up_replay_cap(conn, steady, planner):
                         " limit %s) q", (steady + 1,))
             return planner.limits.bootstrap_replay if cur.fetchone()[0] > steady else None
     except psycopg2.Error:
+        if STOP.is_set():
+            raise  # the shutdown cancel, not a probe failure: start no replay
         return None
 
 
@@ -1585,14 +1614,23 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
     global active_connection
     authorized = False
     cycle_reset()
-    # True once this poll runs a batch sized by the bootstrap limit; only such a batch
-    # can shrink the planner.
-    sized_by_planner = False
+    # A confirmed resource failure of a batch-sized statement on the control connection
+    # (capture staging or publication), classified after its transaction rolled back.
+    size_reason = None
+
+    def sized_by_planner():
+        # capture() records the bootstrap limit before it runs any batch-sized statement,
+        # so a capture that fails afterwards still counts as a bootstrap-sized attempt.
+        # Only such an attempt can shrink the planner.
+        return planner is not None and bool(CYCLE.get("bootstrap_limit"))
 
     def replay():
         # Replay has its own steady cap (the aggregate batch only applies without limits).
         cap = planner.limits.replay if planner is not None else batch
-        return decisions.run(conn, config, schema, cap, catch_up_replay_cap(conn, cap, planner))
+        catch_up = catch_up_replay_cap(conn, cap, planner)
+        if STOP.is_set():
+            return "stopped"  # the stop arrived during the probe: start no replay transaction
+        return decisions.run(conn, config, schema, cap, catch_up)
 
     conn = psycopg2.connect(
         **config,
@@ -1627,12 +1665,15 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 mark = steady_dirty_mark(cur)
             if not debounce.ready(mark, time.monotonic()):
                 return "debouncing"
-        with conn, conn.cursor() as cur:
-            attempt = str(uuid.uuid4())
-            candidate = capture(cur, batch, attempt, planner.size if planner else None)
+        try:
+            with conn, conn.cursor() as cur:
+                attempt = str(uuid.uuid4())
+                candidate = capture(cur, batch, attempt, planner.size if planner else None)
+        except psycopg2.Error as error:
+            size_reason = database_size_failure(error)  # `with conn` has rolled back
+            raise
         if planner is not None and CYCLE.get("backfill_pending") is False:
             planner.reset()  # the inventory is drained: the next bootstrap starts from the configured size
-        sized_by_planner = bool(CYCLE.get("bootstrap_limit"))
         if isinstance(candidate, str):
             if candidate in ("idle", "waiting_journal"):
                 decision_status = replay()
@@ -1644,20 +1685,24 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             build(config, schema, dates, attempt)
         if STOP.is_set():
             return "stopped"
-        with conn, conn.cursor() as cur:
-            result = publish(cur, generation, epoch, dates)
-            if result == "stale":
-                CYCLE["stale"] = CYCLE.get("stale", 0) + 1
-                cur.execute(
-                    "update hdbt_state set heartbeat_at=now(),last_status='stale' where singleton and shadow_enabled"
-                )
+        try:
+            with conn, conn.cursor() as cur:
+                result = publish(cur, generation, epoch, dates)
+                if result == "stale":
+                    CYCLE["stale"] = CYCLE.get("stale", 0) + 1
+                    cur.execute(
+                        "update hdbt_state set heartbeat_at=now(),last_status='stale' where singleton and shadow_enabled"
+                    )
+        except psycopg2.Error as error:
+            size_reason = database_size_failure(error)  # `with conn` has rolled back
+            raise
         if result != "stale" and debounce is not None:
             debounce.published()
-        if planner is not None and sized_by_planner:
-            if result == "stale":
-                planner.stale_attempt()
-            else:
-                planner.published()
+        if planner is not None:
+            if result != "stale":
+                planner.published()  # any published batch, bootstrap or dirty, ends the stale streak
+            elif sized_by_planner():
+                planner.stale_attempt()  # only a bootstrap-sized attempt counts towards a shrink
         if result == "stale":
             # Receipts are independent of the aggregate watermark; a stale attempt
             # must not starve them. Their status never replaces "stale".
@@ -1669,10 +1714,11 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         return result
     except Exception as error:
         category = str(error) if isinstance(error, WorkerError) else "database_error"
-        # A confirmed size failure of a bootstrap-sized batch (the error is only tagged when
-        # dbt's own results name it, and an unverified cleanup raises SURVIVED instead).
-        reason = getattr(error, "size_failure", None)
-        if planner is not None and sized_by_planner and reason and category != SURVIVED:
+        # A confirmed size failure of a bootstrap-sized batch: dbt's own results name it
+        # (an unverified cleanup raises SURVIVED instead), or a batch-sized capture or
+        # publication statement on the control connection ran out of a resource.
+        reason = getattr(error, "size_failure", None) or size_reason
+        if sized_by_planner() and reason and category != SURVIVED:
             planner.size_failure(reason)
         if category == SURVIVED:
             # The diagnostic goes out first: the status write is best effort. It uses its
