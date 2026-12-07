@@ -149,7 +149,8 @@ load_corpus() {
   if [ -n "$DUMP" ]; then
     log "restoring $DUMP data (metric_points, health_records, workouts) into $SCHEMA"
     "$PG_BIN/pg_restore" -h 127.0.0.1 -p "$PORT" -U postgres -d "$DB" --data-only --no-owner --disable-triggers \
-      -t metric_points -t health_records -t workouts -n "$DUMP_SCHEMA" "$DUMP" || true
+      -t metric_points -t health_records -t workouts -n "$DUMP_SCHEMA" "$DUMP" \
+      || { echo "pg_restore failed; refusing to bench a partial corpus" >&2; exit 1; }
     return
   fi
   if [ -z "$XML" ]; then
@@ -235,7 +236,7 @@ run_once() {
   [ "$worker_leg" = 1 ] && start_worker "$project" "$dir/worker.log"
   local go_pid=""
   if [ "$go_leg" = 1 ]; then
-    ( "$SCRATCH/bin/driver" maintain --dsn-file "$DSN_FILE" --schema "$SCHEMA" > "$dir/go.json" 2> "$dir/go.log" ; echo $? > "$dir/go.rc" ) &
+    ( "$SCRATCH/bin/driver" maintain --dsn-file "$DSN_FILE" --schema "$SCHEMA" > "$dir/go.json" 2> "$dir/go.log" && rc=0 || rc=$?; echo "$rc" > "$dir/go.rc" ) &
     go_pid=$!
   fi
   local done_all=0 line gok wok dok
@@ -256,7 +257,11 @@ run_once() {
   done
   local t_end; t_end="$(now)"
   stop_worker
-  [ -n "$go_pid" ] && wait "$go_pid" 2>/dev/null || true
+  if [ -n "$go_pid" ]; then
+    # After a timeout the driver may still be running: stop it before waiting.
+    [ -f "$dir/go.rc" ] || pkill -TERM -P "$go_pid" 2>/dev/null || true
+    wait "$go_pid" 2>/dev/null || true
+  fi
   probe "$identity" "$worker_leg" > "$dir/probe-after.txt"
   python3 - "$dir" "$workload" "$t0" "$t_end" "${go_end:-0}" "${worker_end:-0}" "${dec_end:-0}" "$done_all" "$BATCH_DAYS" <<'PY'
 import json, re, sys
