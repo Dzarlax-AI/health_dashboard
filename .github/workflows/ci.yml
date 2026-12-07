@@ -943,6 +943,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: actions/setup-python@v5
+        if: ${{ github.event_name != 'push' }}
         with:
           python-version: "3.12"
           cache: pip
@@ -961,7 +962,23 @@ jobs:
           tags: health-dbt-worker:ci
           cache-from: type=gha,scope=dbt-worker
           cache-to: type=gha,mode=max,scope=dbt-worker
+      # The full rehearsal (about five minutes) runs on pull requests and manual
+      # runs. A push to main lands a pull request that already passed it, so the
+      # image built here only gets a smoke test before it is published.
+      - name: Smoke-test the worker image
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          docker run --rm --entrypoint /opt/dbt/bin/dbt health-dbt-worker:ci --version
+          docker run --rm --entrypoint /opt/dbt/bin/python health-dbt-worker:ci -c '
+          import importlib.util
+          path = "/app/experiments/dbt_metrics/scripts/tenant_aggregate_worker.py"
+          spec = importlib.util.spec_from_file_location("worker", path)
+          worker = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(worker)
+          print("insight policy_rev", worker.insight_policy_rev())
+          '
       - name: Test the worker with an isolated tenant
+        if: ${{ github.event_name != 'push' }}
         run: |
           # insight_day_cases imports the worker (psycopg2, yaml)
           python -m venv "$RUNNER_TEMP/worker-venv"
