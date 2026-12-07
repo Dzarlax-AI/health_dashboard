@@ -191,3 +191,25 @@ func TestRegularNightRecorderRule(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentSegmentNightKeepsWaitingUntilLateCap(t *testing.T) {
+	loc := time.UTC
+	cap := time.Date(2026, 12, 7, 10, 30, 0, 0, loc)
+	late := time.Date(2026, 12, 7, 14, 0, 0, 0, loc)
+	// A partial night landed just after the adaptive cap: the newest segment
+	// ended 5 minutes ago, so the detector says recent_segment (it checks the
+	// age before the input-change quiet window).
+	status := storage.MorningWakeStatus{Reason: "recent_segment"}
+	decide := func(now time.Time) MorningAction {
+		return DecideMorningAction(MorningGateInputs{Now: now, Cap: cap, NightWaitCap: late, AwaitingNight: NightAwaited(true, status)})
+	}
+	if got := decide(cap.Add(5 * time.Minute)); got != MorningActionWait {
+		t.Fatalf("after the adaptive cap: got %s", got)
+	}
+	if got := decide(late); got != MorningActionForce {
+		t.Fatalf("at the late cap: got %s", got)
+	}
+	if got := decide(late.Add(time.Minute)); got != MorningActionForce {
+		t.Fatalf("after the late cap: got %s", got)
+	}
+}

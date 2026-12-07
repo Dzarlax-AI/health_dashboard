@@ -91,12 +91,12 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 	return MorningActionSendReport
 }
 
-// NightStillSettling reports a night whose inputs were observed to change
-// within the detector's own quiet window. It honours the detector's durable
-// input-change clock (reason still_writing) instead of receipt times, which
-// are old after a restart or delayed processing.
+// NightStillSettling reports a night that is still arriving: the detector's
+// durable input-change clock says still_writing (receipt times are old after
+// a restart or delayed processing), or its newest segment is under 30 minutes
+// old (recent_segment, which the detector checks before the quiet window).
 func NightStillSettling(status storage.MorningWakeStatus) bool {
-	return !status.Ready && status.Reason == "still_writing"
+	return !status.Ready && (status.Reason == "still_writing" || status.Reason == "recent_segment")
 }
 
 // NightAwaited decides whether a regular night recorder's report should keep

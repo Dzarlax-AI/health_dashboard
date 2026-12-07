@@ -300,3 +300,120 @@ func TestPreliminarySleepUpdateIsNotRepeatedAtCompletion(t *testing.T) {
 		t.Fatalf("completion with unchanged observations must not send a second update: %d", n)
 	}
 }
+
+func TestSleepAnalysisUpdateFormatFirstNightWithoutPreviousDuration(t *testing.T) {
+	cur := 5.61
+	zero := 0.0
+	for name, prev := range map[string]health.MorningReportSleep{
+		"nil hours":  {Date: "2026-12-07"},
+		"zero hours": {Date: "2026-12-07", Hours: &zero},
+	} {
+		c := &sleepAnalysisUpdate{
+			previous: sleepAnalysisSnapshot{Sleep: prev},
+			current:  sleepAnalysisSnapshot{Text: "text", Sleep: health.MorningReportSleep{Date: "2026-12-07", Hours: &cur}},
+		}
+		msg := formatSleepAnalysisUpdate(c, "en")
+		if strings.Contains(msg, "→") || !strings.Contains(msg, formatSleepDuration(cur, "en")) {
+			t.Errorf("%s: want the new total and no before value: %q", name, msg)
+		}
+	}
+}
+
+func TestMaterialSleepCorrectionIsDeliveredOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	admin, err := testdb.NewPool(ctx, testdb.DSN(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	schema := testdb.SchemaName("sleep_analysis_once")
+	if err = testdb.CreateSchema(ctx, admin, schema); err != nil {
+		t.Fatal(err)
+	}
+	defer testdb.DropSchema(context.Background(), admin, schema)
+	pool, err := testdb.NewPool(ctx, testdb.DSN(t), schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := storage.NewFromPool(pool)
+	defer db.Close()
+	for _, ensure := range []func() error{db.EnsureAllTables, func() error { return db.EnsureReportHistoryTablesContext(ctx) }, func() error { return db.MigrateSchemaContractContext(ctx) }, func() error { return db.EnsureProactiveEventsTableContext(ctx) }, func() error { return db.EnsureCompletedNightSleepTableContext(ctx) }} {
+		if err = ensure(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = pool.Exec(ctx, `ALTER TABLE metric_points ADD COLUMN IF NOT EXISTS quality TEXT NOT NULL DEFAULT 'ok', ADD COLUMN IF NOT EXISTS received_at TIMESTAMPTZ NOT NULL DEFAULT now()`); err != nil {
+		t.Fatal(err)
+	}
+	morningAt := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	date := morningAt.Format("2006-01-02")
+	save := func(wake string, h float64, capture string, hash string) {
+		t.Helper()
+		n := health.CompletedNightSleep{WakeDate: wake, DurationHours: h, Source: "fixture", SourceEpoch: "fixture", InputHash: hash, AlgorithmVersion: "v1", CaptureCompleteness: capture, DurationAssessment: health.NightDurationPlausible, FinalizationState: health.NightFinalProvisional, ClaimEligibility: health.NightClaimIneligible, ObservedAt: morningAt}
+		if capture == health.NightCaptureComplete && wake != date {
+			n.FinalizationState, n.ClaimEligibility, n.FinalizedAt = health.NightFinalFinal, health.NightClaimEligible, &morningAt
+		}
+		if e := db.SaveCompletedNightSleep(ctx, n, nil); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for i, wake := range []string{"2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"} {
+		save(wake, 7+float64(i)*0.25, health.NightCaptureComplete, "old-"+wake)
+	}
+	// The morning report carried a partial duration of today's night.
+	partial := 5.0
+	oldSleep := health.MorningReportSleep{ReportDate: date, Date: date, Hours: &partial, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional}
+	snapshot := newSleepAnalysisSnapshot(oldSleep, "")
+	data, _ := json.Marshal(map[string]any{"sleep": oldSleep, "sleep_analysis": snapshot, "decision": &health.DailyDecision{ID: "same", Mode: "moderate"}})
+	key := "report:morning:" + date
+	morning := &storage.ReportHistory{DeliveryKey: &key, Kind: "morning", LocalDate: date, Timezone: "UTC", Language: "en", PlainBody: "partial night", Context: data, DecisionID: "same"}
+	token, reserved, err := db.ReserveArchivedReport(ctx, morning)
+	if err != nil || !reserved {
+		t.Fatalf("morning reservation: %v %v", reserved, err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE report_history SET prepared_at=$2 WHERE id=$1`, morning.ID, morningAt); err != nil {
+		t.Fatal(err)
+	}
+	attempt, err := db.ReserveReportAttempt(ctx, morning.ID, "html", morning.PlainBody, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.CompleteReportAttempt(ctx, attempt, "sent", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.CompleteNotificationDelivery(ctx, key, token, "sent", ""); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		t.Helper()
+		var n int
+		if e := pool.QueryRow(ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'sleep_update'`).Scan(&n); e != nil {
+			t.Fatal(e)
+		}
+		return n
+	}
+	cfg := Config{Lang: "en", Timezone: "UTC", DaytimeEnabled: true, DaytimeStartHour: 9, DaytimeEndHour: 21}
+	b := &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "same", Mode: "moderate"}, Sleep: &health.SleepAnalysis{LatestDate: date, Nights: 7, TotalAvg: 7}}
+	h := 6.5
+	b.Sleep.LatestTotal = &h
+	b.Sleep.Sources = []health.SleepSourceSummary{{Source: "fixture", Total: h, Core: h - 2, Deep: 1, REM: 1, Awake: 0.1}}
+	load := func() (*health.BriefingResponse, error) { return b, nil }
+	// Completion changes the duration materially (5.0 -> 6.5 h).
+	save(date, h, health.NightCaptureComplete, "complete")
+	sleep, _, err := db.MorningReportEvidence(ctx, storage.AIConfig{}, "en", date, b)
+	if err != nil || sleep.RecentRecordedMeanHours == nil {
+		t.Fatalf("fixture must carry a recent comparison: %+v %v", sleep, err)
+	}
+	noon := time.Date(2026, 12, 7, 12, 30, 0, 0, time.UTC)
+	maybeFireDaytime(ctx, db, cfg, "", noon, load)
+	if n := count(); n != 1 {
+		t.Fatalf("material correction should publish once: %d", n)
+	}
+	for _, later := range []time.Duration{time.Hour, 2 * time.Hour, 3 * time.Hour} {
+		maybeFireDaytime(ctx, db, cfg, "", noon.Add(later), load)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("unchanged ticks after the cooldown repeated the correction: %d", n)
+	}
+}

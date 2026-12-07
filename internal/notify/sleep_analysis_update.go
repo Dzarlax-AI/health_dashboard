@@ -80,15 +80,19 @@ func evaluateSleepAnalysisUpdate(ctx context.Context, db *storage.DB, cfg Config
 	// The same holds when the previous analysis was preliminary (partial night):
 	// the recent-mean comparison only exists once capture is complete, so both
 	// sides are compared on the night's own observations.
+	// The normalized identities are used for this comparison only: the
+	// snapshot that is delivered (and archived as the next "previous") keeps
+	// its canonical identity, so the next unchanged tick compares like with like.
 	previousPreliminary := previous.Analysis.Sleep.Date == date && !health.MorningSleepAnalysisEligible(&previous.Analysis.Sleep, previous.Analysis.Sleep.ReportDate)
+	comparePrevious, compareCurrent := previous.Analysis.Identity, current.Identity
 	if sleep.Comparison != nil || previous.Analysis.Sleep.Comparison != nil || previousPreliminary {
-		for _, snapshot := range []*sleepAnalysisSnapshot{&previous.Analysis, &current} {
-			observed := snapshot.Sleep
-			observed.RecentRecordedMeanHours = nil
-			snapshot.Identity = health.PreliminarySleepAnalysisIdentity(observed)
+		comparable := func(sleep health.MorningReportSleep) string {
+			sleep.RecentRecordedMeanHours = nil
+			return health.PreliminarySleepAnalysisIdentity(sleep)
 		}
+		comparePrevious, compareCurrent = comparable(previous.Analysis.Sleep), comparable(current.Sleep)
 	}
-	if current.Identity == "" || current.Identity == previous.Analysis.Identity {
+	if current.Identity == "" || compareCurrent == "" || compareCurrent == comparePrevious {
 		return nil, nil
 	}
 	// A matching current Sleep opinion may improve the explanation. Waiting
@@ -105,12 +109,18 @@ func evaluateSleepAnalysisUpdate(ctx context.Context, db *storage.DB, cfg Config
 	return &sleepAnalysisUpdate{event: storage.ProactiveEventCandidate{Rule: daytimeSleepAnalysisRule, FactualIdentity: current.Identity, PreviousConclusion: previous.Analysis.Identity, CurrentConclusion: current.Identity, SourceReportID: morning.ReportID}, previous: previous.Analysis, current: current, source: morning, supersedes: previousReport, briefing: b}, nil
 }
 
+// previousHadNight reports whether the previous report carried a positive
+// duration for the night of date. Only that counts as "the report had the
+// night"; a same-day row without a duration does not.
+func previousHadNight(previous health.MorningReportSleep, date string) bool {
+	return previous.Date == date && previous.Hours != nil && *previous.Hours > 0
+}
+
 // preliminaryFirstNight returns the snapshot of a plausible same-day night
 // that is not complete or confirmed yet, when the previous report carried no
 // night of that date. It is nil otherwise.
 func preliminaryFirstNight(previous, current health.MorningReportSleep, date, lang string) *sleepAnalysisSnapshot {
-	// Only a positive same-day duration counts as "the report had the night".
-	if (previous.Date == date && previous.Hours != nil && *previous.Hours > 0) || !health.PreliminaryMorningSleepExplanationEligible(&current, date) {
+	if previousHadNight(previous, date) || !health.PreliminaryMorningSleepExplanationEligible(&current, date) {
 		return nil
 	}
 	choice := health.MorningSleepChoiceAwaitingFinalization
@@ -181,7 +191,7 @@ func formatSleepAnalysisUpdate(c *sleepAnalysisUpdate, lang string) string {
 		words = copy["en"]
 	}
 	change := ""
-	if c.previous.Sleep.Date != c.current.Sleep.Date && c.current.Sleep.Hours != nil {
+	if !previousHadNight(c.previous.Sleep, c.current.Sleep.Date) && c.current.Sleep.Hours != nil {
 		// The previous report described another night (or none): no "before".
 		change = "\n" + formatSleepDuration(*c.current.Sleep.Hours, lang)
 	} else if c.previous.Sleep.Hours != nil && c.current.Sleep.Hours != nil && *c.previous.Sleep.Hours != *c.current.Sleep.Hours {
