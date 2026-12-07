@@ -1,7 +1,7 @@
 import type { Locale } from "../../i18n";
 import { translate } from "../../i18n";
 import { fixtureResources, type FixtureName } from "../dashboard/fixtures";
-import { sleepMetrics, type SleepResources } from "./loader";
+import type { SleepResources } from "./loader";
 
 function dateOffset(days: number): string {
   const date = new Date("2026-08-05T12:00:00");
@@ -19,15 +19,6 @@ export function sleepFixtureResources(locale: Locale, fixture: FixtureName = "no
     unspecified: index % 6 === 0 ? 0.45 : 0,
     awake: 0.25 + ((index * 2) % 5) / 10,
   }));
-  const fields = {
-    sleep_total: "total",
-    sleep_deep: "deep",
-    sleep_rem: "rem",
-    sleep_core: "core",
-    sleep_unspecified: "unspecified",
-    sleep_awake: "awake",
-  } as const;
-
   const todayInsights = fixtureResources(locale, fixture).todayInsights;
   const partialTodayInsights = fixture === "partial" && todayInsights
     ? {
@@ -127,22 +118,26 @@ export function sleepFixtureResources(locale: Locale, fixture: FixtureName = "no
         version: "manual-goal-v1",
       },
     },
-    metrics: Object.fromEntries(
-      sleepMetrics.map((metric) => [
-        metric,
-        {
-          metric,
-          bucket: "day",
-          agg: "AVG",
-          points: values.map((value) => ({
-            date: value.date,
-            qty: value[fields[metric]],
-            min: value[fields[metric]],
-            max: value[fields[metric]],
-          })),
-        },
-      ]),
-    ),
+    nights: values.map((value) => ({
+      date: value.date,
+      efficiency_eligible: false,
+      efficiency_reason: "",
+      source: "Synthetic Watch",
+      asleep_hours: value.total,
+      deep_hours: value.deep,
+      rem_hours: value.rem,
+      core_hours: value.core,
+      unspecified_hours: value.unspecified,
+      awake_hours: value.awake,
+      in_bed_hours: value.total + value.awake,
+      coverage: value.unspecified > 0 ? "partial" as const : "complete" as const,
+      stage_pct: {
+        deep: Math.round((value.deep / value.total) * 100),
+        rem: Math.round((value.rem / value.total) * 100),
+        core: Math.round((value.core / value.total) * 100),
+        unspecified: Math.round((value.unspecified / value.total) * 100),
+      },
+    })),
     missing: [],
   };
 }

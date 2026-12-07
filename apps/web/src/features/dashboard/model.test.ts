@@ -80,40 +80,59 @@ describe("dashboard model", () => {
     });
   });
 
-  it("does not invent sleep quality while the score is provisional", () => {
+  it("shows the server's sleep score tile with its day", () => {
     const model = buildDashboardViewModel(
       briefing({
-        sleep: {
-          awake_avg: 0.4,
-          deep_avg: 1.1,
-          efficiency: 92,
-          nights: 1,
-          rem_avg: 1.8,
-          total_avg: 7.6,
-        },
-        sleep_quality: {
-          confidence: "provisional",
-          duration_pct: 91,
-          score_pct: 84,
-        },
+        date: "2026-12-07",
+        today: "2026-12-07",
+        sleep_quality: { confidence: "final", duration_pct: 91, score_pct: 84 },
+        sleep_tile: { mode: "score", value: 84, date: "2026-12-06" },
+      }),
+    );
+
+    expect(model.sleep).toMatchObject({ value: 84, asOf: "2026-12-06" });
+    expect(model.sleep?.night).toBeUndefined();
+  });
+
+  it("shows the latest night's duration with its date when no score exists", () => {
+    const model = buildDashboardViewModel(
+      briefing({
+        sleep_quality: { confidence: "provisional", duration_pct: 91, score_pct: 84 },
+        sleep_tile: { mode: "duration", value: 8.07, date: "2026-12-06" },
       }),
     );
 
     expect(model.sleep?.value).toBeUndefined();
-    // Never the 30-day average in place of a night.
-    expect(model.sleep?.detail).toBe("—");
+    expect(model.sleep?.night).toEqual({ date: "2026-12-06", hours: 8.07 });
   });
 
-  it("shows the latest night with its date until today's night is scored", () => {
+  it("shows a dash when the server sends no sleep value", () => {
     const model = buildDashboardViewModel(
-      briefing({ sleep_quality: { confidence: "missing", duration_pct: 0 } }),
-      [],
-      undefined,
-      { date: "2026-12-06", asleep_hours: 8.07, efficiency_eligible: true, efficiency_reason: "" } as never,
+      briefing({ sleep_tile: { mode: "none" } }),
     );
 
     expect(model.sleep?.value).toBeUndefined();
-    expect(model.sleep?.night).toEqual({ date: "2026-12-06", hours: 8.07 });
+    expect(model.sleep?.detail).toBe("—");
+  });
+
+  it("passes the server energy fill through and keeps the reserve as the value", () => {
+    const model = buildDashboardViewModel(
+      briefing({
+        energy_bank: {
+          action_verdict: "moderate",
+          capacity: 80,
+          current: 40,
+          fill_pct: 50,
+          drain_so_far: 10,
+          hrv_z_raw: 0,
+          strain: 5,
+          stress: 3,
+          verdict_reason: "",
+        },
+      }),
+    );
+
+    expect(model.energy).toMatchObject({ value: 40, fillPct: 50 });
   });
 
   it("shows only substantive illness suspicion and preserves optional failures", () => {

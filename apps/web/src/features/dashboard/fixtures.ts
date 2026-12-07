@@ -198,11 +198,15 @@ function briefing(locale: Locale, fixture: FixtureName): HealthBriefingResponse 
       score_pct: 94,
       structure_pct: 92,
     },
+    sleep_tile: partial
+      ? { mode: "duration", value: 9.67, date: "2026-08-02" }
+      : { mode: "score", value: 94, date: "2026-08-02" },
     energy_bank: {
       action_verdict: "moderate",
       capacity: 94,
       morning_level: 94,
       current: 81,
+      fill_pct: 86,
       drain_so_far: 13,
       hrv_z_raw: 0.7,
       strain: 12,
@@ -427,12 +431,14 @@ function briefingV2(locale: Locale): HealthBriefingResponse {
     sleep_quality: base.sleep_quality
       ? { ...base.sleep_quality, duration_pct: 62, score_pct: 58, structure_pct: 71 }
       : base.sleep_quality,
+    sleep_tile: { mode: "score", value: 58, date: "2026-08-02" },
     energy_bank: base.energy_bank
       ? {
           ...base.energy_bank,
           morning_level: 60,
           capacity: 60,
           current: 48,
+          fill_pct: 80,
           verdict_label: localized(locale, { en: "Moderate", ru: "Умеренный", sr: "Umeren" }),
           verdict_reason: localized(locale, { en: "Keep the effort easy.", ru: "Держи нагрузку лёгкой.", sr: "Drži opterećenje lakim." }),
         }

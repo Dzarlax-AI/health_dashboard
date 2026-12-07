@@ -252,13 +252,16 @@ export async function getSession(signal?: AbortSignal): Promise<SessionResponse>
 }
 
 /** The newest night with sleep data, however old: the row the sleep screen shows. */
-export async function getLatestSleepNight(signal?: AbortSignal): Promise<SleepNight | undefined> {
+export async function getSleepNights(
+  signal?: AbortSignal,
+  from?: string,
+  to?: string,
+): Promise<SleepNight[]> {
   const { data, error, response } = await client.GET("/api/sleep/nights", {
-    params: { query: { latest: "1" } },
+    params: { query: { from, to } },
     signal,
   });
-  const nights = requireData(data, error, response).nights ?? [];
-  return nights.reduce<SleepNight | undefined>((newest, night) => (!newest || night.date > newest.date ? night : newest), undefined);
+  return requireData(data, error, response).nights ?? [];
 }
 
 export async function getSleepDurationComparison(

@@ -55,18 +55,6 @@ function latestPoint(response?: MetricPlotSeries) {
   );
 }
 
-function activityComparison(response?: MetricPlotSeries): number | undefined {
-  const points = (response?.points ?? [])
-    .filter((point) => Number.isFinite(point.qty))
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (points.length < 8) return undefined;
-  const current = points[0].qty;
-  const baseline = points.slice(1, 31).reduce((sum, point) => sum + point.qty, 0) /
-    Math.min(points.length - 1, 30);
-  if (!Number.isFinite(baseline) || baseline <= 0) return undefined;
-  return Math.max(0, Math.round((current / baseline) * 100));
-}
-
 function recoveryInsight(resources: HealthDetailResources): string {
   return resources.ai?.blocks?.RECOVERY || resources.ai?.recovery || "";
 }
@@ -107,7 +95,8 @@ export function buildHealthDetailModel(
     config.key === "recovery"
       ? useLatestReadiness ? latestReadiness.date : undefined
       : primary?.date?.slice(0, 10);
-  const activityRatio = activityComparison(resources.metrics.step_count);
+  // "% of usual" is computed on the server (activity_vs_usual); the client only shows it.
+  const activityUsual = config.key === "activity" ? resources.section?.activity_vs_usual : undefined;
   let heroValue = "—";
   if (config.key === "activity" && primary) {
     heroValue = localeNumber(locale, primary.qty);
@@ -161,11 +150,11 @@ export function buildHealthDetailModel(
     heroValue,
     heroProgress:
       config.key === "activity"
-        ? activityRatio === undefined ? undefined : Math.min(100, activityRatio)
+        ? activityUsual?.progress_pct
         : config.key === "recovery" && Number.isFinite(recoveryScore)
           ? Math.max(0, Math.min(100, recoveryScore))
           : undefined,
-    heroComparison: config.key === "activity" ? activityRatio : undefined,
+    heroComparison: activityUsual?.pct_of_usual,
     context: ai || section?.summary || resources.section?.summary || "",
     contextIsAI: Boolean(ai),
     details: resources.section?.details ?? section?.details ?? [],

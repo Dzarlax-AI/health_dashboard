@@ -11,7 +11,7 @@ export function sleepNightScore(score: DashboardScore, locale: Locale): Dashboar
 
 /** The card label, dated when the night shown is not today's. */
 export function sleepNightLabel(label: string, model: DashboardViewModel, locale: Locale): string {
-  return withDay(label, model.sleep?.night?.date, model.today, locale);
+  return withDay(label, model.sleep?.night?.date ?? model.sleep?.asOf, model.today, locale);
 }
 
 /** A ring label dated when the score shown is an earlier day's. */

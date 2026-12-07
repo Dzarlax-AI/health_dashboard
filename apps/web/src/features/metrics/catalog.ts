@@ -1,3 +1,4 @@
+import type { SleepNight } from "../../api/client";
 import type {
   LatestMetricValue,
   MetricAgg,
@@ -169,11 +170,11 @@ export type SleepPhaseMetric = (typeof SLEEP_PHASE_METRICS)[number];
 
 export interface SleepPhaseRow {
   date: string;
-  sleep_deep: number;
-  sleep_core: number;
-  sleep_rem: number;
-  sleep_unspecified: number;
-  sleep_awake: number;
+  sleep_deep?: number;
+  sleep_core?: number;
+  sleep_rem?: number;
+  sleep_unspecified?: number;
+  sleep_awake?: number;
   sleep_total?: number;
 }
 
@@ -226,51 +227,45 @@ export function isBarChartMetric(metric: string, agg: string): boolean {
   return QUANTITY_SUM_METRIC_SET.has(metric);
 }
 
+/** One row per server night; a stage the server did not measure stays absent, never 0. */
 export function buildSleepPhaseRows(
-  phasePoints: Partial<Record<SleepPhaseMetric, readonly MetricPoint[] | null | undefined>>,
-  totalPoints?: readonly MetricPoint[] | null,
+  nights: readonly SleepNight[],
+  includeTotal: boolean,
 ): SleepPhaseRow[] {
-  const rowMap = new Map<string, SleepPhaseRow>();
-  for (const phase of SLEEP_PHASE_METRICS) {
-    for (const p of phasePoints[phase] ?? []) {
-      const key = p.date.slice(0, 10);
-      let row = rowMap.get(key);
-      if (!row) {
-        row = {
-          date: key,
-          sleep_deep: 0,
-          sleep_core: 0,
-          sleep_rem: 0,
-          sleep_unspecified: 0,
-          sleep_awake: 0,
-        };
-        rowMap.set(key, row);
-      }
-      row[phase] = Number(p.qty.toFixed(2));
+  return nights
+    .map((night) => ({
+      date: night.date.slice(0, 10),
+      sleep_deep: night.deep_hours,
+      sleep_core: night.core_hours,
+      sleep_rem: night.rem_hours,
+      sleep_unspecified: night.unspecified_hours,
+      sleep_awake: night.awake_hours,
+      ...(includeTotal ? { sleep_total: night.asleep_hours } : {}),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** The points of one sleep series from the same nights; unmeasured nights are left out. */
+export function sleepNightPoints(
+  nights: readonly SleepNight[],
+  metric: SleepPhaseMetric | "sleep_total",
+): MetricPoint[] {
+  const valueOf = (night: SleepNight): number | undefined => {
+    switch (metric) {
+      case "sleep_total": return night.asleep_hours;
+      case "sleep_deep": return night.deep_hours;
+      case "sleep_core": return night.core_hours;
+      case "sleep_rem": return night.rem_hours;
+      case "sleep_unspecified": return night.unspecified_hours;
+      case "sleep_awake": return night.awake_hours;
     }
-  }
-  for (const p of totalPoints ?? []) {
-    const key = p.date.slice(0, 10);
-    const totalQty = Number(p.qty.toFixed(2));
-    let row = rowMap.get(key);
-    if (!row) {
-      row = {
-        date: key,
-        sleep_deep: 0,
-        sleep_core: 0,
-        sleep_rem: 0,
-        sleep_unspecified: 0,
-        sleep_awake: 0,
-        sleep_total: totalQty,
-      };
-      rowMap.set(key, row);
-    } else {
-      row.sleep_total = totalQty;
-    }
-  }
-  return Array.from(rowMap.values()).sort((a, b) =>
-    a.date.localeCompare(b.date),
-  );
+  };
+  return nights.flatMap((night) => {
+    const qty = valueOf(night);
+    return qty !== undefined && Number.isFinite(qty)
+      ? [{ date: night.date.slice(0, 10), qty, min: qty, max: qty }]
+      : [];
+  });
 }
 
 export function formatCompactValue(value: number): string {

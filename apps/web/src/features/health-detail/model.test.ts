@@ -54,33 +54,43 @@ describe("health detail model", () => {
     expect(model.heroProgress).toBeUndefined();
   });
 
-  it("ignores malformed activity values when building the baseline", () => {
-    const points = Array.from({ length: 9 }, (_, index) => ({
-      date: `2026-08-${String(index + 1).padStart(2, "0")}`,
-      qty: index === 4 ? Number.NaN : 1000 + index * 10,
-      min: 0,
-      max: 0,
-    }));
+  it("shows the server's activity-vs-usual ratio and gauge progress", () => {
     const model = buildHealthDetailModel(
       resources({
         briefing: {
           date: "2026-08-09",
           sections: [],
         } as unknown as HealthDetailResources["briefing"],
+        section: {
+          key: "activity",
+          title: "Activity",
+          summary: "",
+          details: [],
+          explains: [],
+          charts: [],
+          activity_vs_usual: {
+            value: 1080,
+            baseline_avg: 1000,
+            baseline_days: 8,
+            date: "2026-08-09",
+            pct_of_usual: 108,
+            progress_pct: 100,
+          },
+        } as unknown as HealthDetailResources["section"],
         metrics: {
           step_count: {
             bucket: "day",
-            points,
+            points: [{ date: "2026-08-09", qty: 1080 }],
           },
-        },
+        } as unknown as HealthDetailResources["metrics"],
       }),
       healthSectionConfigs.activity,
       "en",
     );
 
     expect(model.heroValue).toBe("1,080");
-    expect(model.heroComparison).toBeTypeOf("number");
-    expect(Number.isFinite(model.heroComparison)).toBe(true);
+    expect(model.heroComparison).toBe(108);
+    expect(model.heroProgress).toBe(100);
   });
 
   it("preserves a valid zero readiness score", () => {

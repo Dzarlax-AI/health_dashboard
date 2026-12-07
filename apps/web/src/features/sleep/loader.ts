@@ -2,38 +2,27 @@ import {
   getAIBriefing,
   getDerivedMetrics,
   getHealthBriefing,
-  getMetricData,
   getMetricRange,
   getSleepDurationBalance,
   getSleepDurationComparison,
   getSleepGoal,
+  getSleepNights,
   getSection,
   getSession,
   getTodayInsights,
   type AIBriefingResponse,
   type DerivedMetricsResponse,
   type HealthBriefingResponse,
-  type MetricDataResponse,
   type MetricRangeResponse,
   type SectionResponse,
   type SessionResponse,
   type SleepDurationBalanceResponse,
   type SleepDurationComparison,
   type SleepGoalResponse,
+  type SleepNight,
   type TodayInsightsResponse,
 } from "../../api/client";
 import type { Locale } from "../../i18n";
-
-export const sleepMetrics = [
-  "sleep_total",
-  "sleep_deep",
-  "sleep_rem",
-  "sleep_core",
-  "sleep_unspecified",
-  "sleep_awake",
-] as const;
-
-export type SleepMetric = (typeof sleepMetrics)[number];
 
 export interface SleepResources {
   briefing: HealthBriefingResponse;
@@ -46,7 +35,8 @@ export interface SleepResources {
   comparison?: SleepDurationComparison | null;
   goal?: SleepGoalResponse;
   todayInsights?: TodayInsightsResponse;
-  metrics: Partial<Record<SleepMetric, MetricDataResponse>>;
+  /** Per-night stages and efficiency from /api/sleep/nights, newest last. */
+  nights?: SleepNight[];
   missing: string[];
 }
 
@@ -61,7 +51,7 @@ export interface SleepLoaders {
   comparison?: typeof getSleepDurationComparison;
   goal: typeof getSleepGoal;
   todayInsights?: typeof getTodayInsights;
-  metric: typeof getMetricData;
+  nights: typeof getSleepNights;
 }
 
 const defaultLoaders: SleepLoaders = {
@@ -75,7 +65,7 @@ const defaultLoaders: SleepLoaders = {
   comparison: getSleepDurationComparison,
   goal: getSleepGoal,
   todayInsights: getTodayInsights,
-  metric: getMetricData,
+  nights: getSleepNights,
 };
 
 function normalizedDate(value: string): string | undefined {
@@ -125,42 +115,27 @@ export async function loadSleepResources(
       : loaders.comparison?.(signal, briefingDate),
   ] as const);
   const rangeAndWake = Promise.allSettled([loaders.range("sleep_total", signal)]).then(async ([range]) => {
-    if (!briefingDate || signal?.aborted) return { range, wake: undefined };
+    if (!briefingDate || signal?.aborted) return { range, wake: undefined, nights: undefined };
     const earliest = normalizedDate(fulfilled(range)?.min ?? "");
     const from = earliest && earliest <= briefingDate ? earliest : dateOffset(briefingDate, -89);
-    const [wake] = await Promise.allSettled([loaders.wake("wake_time", from, briefingDate, signal)]);
-    return { range, wake };
-  });
-  const metricResults = briefingDate
-    ? await Promise.allSettled(sleepMetrics.map((metric) => loaders.metric(metric, undefined, briefingDate, signal)))
-    : [];
-  throwIfAborted(signal);
-  const metrics: SleepResources["metrics"] = {};
-  metricResults.forEach((result, i) => {
-    if (result.status === "fulfilled") metrics[sleepMetrics[i]] = result.value;
-  });
-  if (briefingDate && !metrics.sleep_total) {
-    try {
-      metrics.sleep_total = await loaders.metric("sleep_total", undefined, briefingDate, signal);
-    } catch {
-      throwIfAborted(signal);
-    }
+    const [wake, nights] = await Promise.allSettled([
+      loaders.wake("wake_time", from, briefingDate, signal),
+      loaders.nights(signal, from, briefingDate),
+    ]);
     throwIfAborted(signal);
-  }
-  const chartResources: SleepResources = {
-    briefing, metrics,
-    missing: metricResults.flatMap((result, i) =>
-      result.status === "rejected" && !metrics[sleepMetrics[i]] ? [sleepMetrics[i]] : []),
-  };
-  if (briefingDate) onCharts?.(chartResources);
-
-  const [[section, ai, session, balance, goal, insights, comparison], { range, wake }] = await Promise.all([supporting, rangeAndWake]);
+    if (nights.status === "fulfilled") {
+      onCharts?.({ briefing, nights: nights.value, missing: [] });
+    }
+    return { range, wake, nights };
+  });
+  const [[section, ai, session, balance, goal, insights, comparison], { range, wake, nights }] = await Promise.all([supporting, rangeAndWake]);
   throwIfAborted(signal);
+  const sleepNights = nights?.status === "fulfilled" ? nights.value : undefined;
   return {
-    ...chartResources, section: fulfilled(section), ai: fulfilled(ai), session: fulfilled(session),
+    briefing, nights: sleepNights, section: fulfilled(section), ai: fulfilled(ai), session: fulfilled(session),
     range: fulfilled(range), wake: wake && fulfilled(wake), balance: fulfilled(balance),
     goal: fulfilled(goal), comparison: fulfilled(comparison), todayInsights: fulfilled(insights),
-    missing: [...chartResources.missing, ...[
+    missing: [...(nights?.status === "rejected" ? ["nights"] : []), ...[
       section.status === "rejected" ? "section" : undefined,
       ai.status === "rejected" ? "ai" : undefined,
       session.status === "rejected" ? "session" : undefined,

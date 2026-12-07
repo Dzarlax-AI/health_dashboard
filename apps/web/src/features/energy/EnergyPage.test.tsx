@@ -86,7 +86,7 @@ it.each([
 
 it("keeps a negative reserve and a zero capacity without fabricating a positive score", async () => {
   vi.mocked(getHealthBriefing).mockResolvedValue({ ...resources.briefing,
-    energy_bank: { ...resources.briefing.energy_bank!, current: -12, capacity: 0 } });
+    energy_bank: { ...resources.briefing.energy_bank!, current: -12, capacity: 0, fill_pct: undefined } });
   vi.mocked(getSession).mockResolvedValue({ is_admin: false });
   vi.mocked(getTodayInsights).mockRejectedValue(new Error("unavailable"));
   vi.mocked(getEnergyHistory).mockResolvedValue(resources.energyHistory!);
@@ -95,9 +95,20 @@ it("keeps a negative reserve and a zero capacity without fabricating a positive 
   expect(container.querySelector(".health-detail-gauge")).toHaveStyle("--detail-progress: 0");
 });
 
+it("fills the ring with the server's fill_pct instead of the reserve", async () => {
+  vi.mocked(getHealthBriefing).mockResolvedValue({ ...resources.briefing,
+    energy_bank: { ...resources.briefing.energy_bank!, current: 10, capacity: 20, fill_pct: 50 } });
+  vi.mocked(getTodayInsights).mockResolvedValue(resources.todayInsights!);
+  vi.mocked(getSession).mockResolvedValue({ is_admin: false });
+  vi.mocked(getEnergyHistory).mockResolvedValue(resources.energyHistory!);
+  const { container } = render(<EnergyPage />);
+  expect(await screen.findByTestId("energy-reserve")).toHaveTextContent("10");
+  expect(container.querySelector(".health-detail-gauge")).toHaveStyle("--detail-progress: 50");
+});
+
 it("uses the absolute bank scale when the daily capacity is low", async () => {
   vi.mocked(getHealthBriefing).mockResolvedValue({ ...resources.briefing,
-    energy_bank: { ...resources.briefing.energy_bank!, current: 10, capacity: 20 } });
+    energy_bank: { ...resources.briefing.energy_bank!, current: 10, capacity: 20, fill_pct: undefined } });
   vi.mocked(getTodayInsights).mockResolvedValue(resources.todayInsights!);
   vi.mocked(getSession).mockResolvedValue({ is_admin: false });
   vi.mocked(getEnergyHistory).mockResolvedValue(resources.energyHistory!);
