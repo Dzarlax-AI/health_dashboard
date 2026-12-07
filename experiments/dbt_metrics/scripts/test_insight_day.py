@@ -137,7 +137,12 @@ def check_v3(all_cases, v2_hashes, v3_hashes, published2, published3):
             capped = "moderate" if mode == "push_hard" else mode
             if capped in ("moderate", "active_recovery", "rest"):
                 assert pre["mode"] == capped, (mode, pre)
-                assert pre["action_id"] in ("moderate_activity", "easy_day", "rest_day"), pre
+                # a capped mode takes the mode action of the lower mode; any other keeps the
+                # verdict action (a finding's), else the mode action
+                mode_actions = {"moderate": "moderate_activity", "active_recovery": "easy_day", "rest": "rest_day"}
+                verdict_action = r2["verdict"].get("action_id")
+                want = mode_actions[capped] if mode == "push_hard" or verdict_action in (None, "", "none") else verdict_action
+                assert pre["action_id"] == want, (mode, verdict_action, pre)
             else:
                 assert pre["mode"] is None and pre["action_id"] is None, (mode, pre)
             rules = presentation["update"]["rules"]
