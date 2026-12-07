@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -22,6 +23,13 @@ import (
 // Returns (hour, minute, ok=true) when either source has at least 7 valid
 // days; otherwise (0, 0, false) so callers can fall back to a static cap.
 func (s *DB) GetTypicalWakeTime(days int, locations ...*time.Location) (int, int, bool) {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.GetTypicalWakeTimeContext(ctx, days, locations...)
+}
+
+// GetTypicalWakeTimeContext is GetTypicalWakeTime bounded by the caller's ctx.
+func (s *DB) GetTypicalWakeTimeContext(ctx context.Context, days int, locations ...*time.Location) (int, int, bool) {
 	if days <= 0 {
 		days = 14
 	}
@@ -30,16 +38,13 @@ func (s *DB) GetTypicalWakeTime(days int, locations ...*time.Location) (int, int
 		loc = locations[0]
 	}
 	beforeDate := time.Now().In(loc).Format("2006-01-02")
-	if minutes, ok, err := s.typicalDerivedWakeMinutes(beforeDate, days, loc); err == nil && ok {
+	if minutes, ok, err := typicalDerivedWakeMinutes(ctx, s.pool, beforeDate, days, loc); err == nil && ok {
 		return minutes / 60, minutes % 60, true
 	}
 
 	// Compatibility fallback for installs that have not accumulated seven
 	// canonical wake_time rows yet. This path is intentionally temporary and
 	// keeps the previous stage-start heuristic until backfill completes.
-	ctx, cancel := queryCtx()
-	defer cancel()
-
 	rows, err := s.pool.Query(ctx, `
 		SELECT MAX(SUBSTRING(date, 12, 5)) AS wake_hhmm
 		  FROM metric_points
