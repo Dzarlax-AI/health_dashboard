@@ -1,13 +1,17 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, Moon } from "lucide-react";
 
 import type { TodayInsightsResponse } from "../../api/client";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Surface } from "../../components/Surface";
 import { translate, type Locale, type MessageKey } from "../../i18n";
+import { MonitorDetail } from "./MonitorDetail";
+import { monitorTarget } from "./monitorMetrics";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
 import { scoreLabel, sleepNightLabel, sleepNightScore } from "./sleepNight";
+import { todayIso } from "../metrics/catalog";
+import { datedDay } from "./dated";
 import type { DashboardViewModel } from "./model";
 
 type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
@@ -151,20 +155,28 @@ function rangeGeometry(tile: MonitorTile): { band: [number, number]; marker: num
   return { band: [share(low), share(high)], marker: share(value) };
 }
 
-function MonitorTileView({ locale, tile }: { locale: Locale; tile: MonitorTile }) {
+function MonitorTileView({
+  locale,
+  tile,
+  today,
+  open,
+  detailId,
+  onToggle,
+}: {
+  locale: Locale;
+  tile: MonitorTile;
+  today?: string;
+  open: boolean;
+  detailId: string;
+  onToggle: () => void;
+}) {
   const geometry = rangeGeometry(tile);
-  return (
-    <li
-      className="monitor-tile"
-      data-monitor-key={tile.key}
-      data-state={tile.state}
-      data-adverse={tile.adverse ? "true" : undefined}
-    >
-      <div className="monitor-tile__head">
-        <span className="monitor-tile__label">{tile.label}</span>
-        <ExplanationPanel locale={locale} explanationKey={tile.explanation_key} subject={tile.label} compact />
-      </div>
-      <strong className="monitor-tile__value">{tile.value_text || "—"}</strong>
+  const target = monitorTarget(tile.key);
+  const day = datedDay(tile.as_of, today, locale);
+  const valueText = tile.value_text || "—";
+  const body = (
+    <>
+      <strong className="monitor-tile__value">{day ? `${valueText} · ${day}` : valueText}</strong>
       {geometry ? (
         <div
           className="monitor-tile__bar"
@@ -182,21 +194,76 @@ function MonitorTileView({ locale, tile }: { locale: Locale; tile: MonitorTile }
       )}
       <span className="monitor-tile__state">{tile.state_label}</span>
       <span className="monitor-tile__range">{tile.range_text || tile.note || ""}</span>
+    </>
+  );
+  const accessibleName = `${tile.label}: ${[valueText, tile.state_label].filter(Boolean).join(", ")}. ${translate(locale, "todayMonitorOpen")}`;
+  return (
+    <li
+      className="monitor-tile"
+      data-monitor-key={tile.key}
+      data-state={tile.state}
+      data-adverse={tile.adverse ? "true" : undefined}
+      data-open={open ? "true" : undefined}
+    >
+      <div className="monitor-tile__head">
+        <span className="monitor-tile__label">{tile.label}</span>
+        <ExplanationPanel locale={locale} explanationKey={tile.explanation_key} subject={tile.label} compact />
+      </div>
+      {target.kind === "sleep" ? (
+        <a className="monitor-tile__open" href={target.href(locale)} aria-label={accessibleName}>
+          {body}
+        </a>
+      ) : (
+        <button
+          type="button"
+          className="monitor-tile__open"
+          aria-expanded={open}
+          aria-controls={open ? detailId : undefined}
+          aria-label={accessibleName}
+          onClick={onToggle}
+        >
+          {body}
+        </button>
+      )}
     </li>
   );
 }
 
-function TodayMonitor({ locale, tiles }: { locale: Locale; tiles: readonly MonitorTile[] }) {
+function TodayMonitor({ locale, tiles, today }: { locale: Locale; tiles: readonly MonitorTile[]; today?: string }) {
+  const [openKey, setOpenKey] = useState<string>();
+  const detailId = useId();
+  const opened = tiles.find((tile) => tile.key === openKey);
+  const target = opened ? monitorTarget(opened.key) : undefined;
   return (
     <section className="today-monitor" aria-labelledby="today-monitor-title">
       <h2 id="today-monitor-title" className="today-section-title">{translate(locale, "todayMonitor")}</h2>
       {tiles.length > 0 ? (
         <ul className="today-monitor__grid">
-          {tiles.map((tile) => <MonitorTileView key={tile.key} locale={locale} tile={tile} />)}
+          {tiles.map((tile) => (
+            <MonitorTileView
+              key={tile.key}
+              locale={locale}
+              tile={tile}
+              today={today}
+              open={tile.key === openKey}
+              detailId={detailId}
+              onToggle={() => setOpenKey((current) => (current === tile.key ? undefined : tile.key))}
+            />
+          ))}
         </ul>
       ) : (
         <p className="empty-note">{translate(locale, "todayMonitorEmpty")}</p>
       )}
+      {opened && target?.kind === "metric" ? (
+        <MonitorDetail
+          key={opened.key}
+          id={detailId}
+          locale={locale}
+          tile={opened}
+          metric={target.metric}
+          today={today || todayIso()}
+        />
+      ) : null}
     </section>
   );
 }
@@ -231,7 +298,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
         </div>
       ) : null}
       <TodayFindings locale={locale} findings={findings} lines={lines} />
-      <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
+      <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} today={model.today} />
     </div>
   );
 }
