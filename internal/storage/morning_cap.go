@@ -79,6 +79,16 @@ func (s *DB) RecordsNightsRegularly(ctx context.Context, today string) bool {
 	return err == nil && RegularNightRecorder(n)
 }
 
+// HasNightForWakeDate reports whether the report's own dated sleep evidence
+// (completed_night_sleep, the table MorningReportEvidence reads) has a night
+// with a positive duration for the wake date, whatever its capture state.
+// Errors report true so a failing read never extends a wait.
+func (s *DB) HasNightForWakeDate(ctx context.Context, wakeDate string) bool {
+	var n int
+	err := s.pool.QueryRow(ctx, `select count(*) from completed_night_sleep where wake_date::text = $1::text and duration_hours > 0`, wakeDate).Scan(&n)
+	return err != nil || n > 0
+}
+
 // MorningCapAt is the morning cap of the profile for the day of now, from its
 // stored notification settings (defaults fill what is not stored).
 func (s *DB) MorningCapAt(defaults NotifyConfig, now time.Time) time.Time {

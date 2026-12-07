@@ -110,6 +110,7 @@ func TestMorningGateWaitsForMissingNightPastAdaptiveCap(t *testing.T) {
 		{"rare recorder keeps old force at cap", at(10, 31), false, false, MorningActionForce},
 		{"night arrived and wake ready past adaptive cap", at(11, 5), true, false, MorningActionForce},
 		{"before cap, no night still waits", at(10, 0), false, true, MorningActionWait},
+		{"ready wake but no dated night waits", at(10, 0), true, true, MorningActionWait},
 		{"before cap, ready sends", at(10, 0), true, false, MorningActionSendReport},
 	}
 	for _, tc := range cases {
@@ -125,22 +126,44 @@ func TestMorningGateWaitsForMissingNightPastAdaptiveCap(t *testing.T) {
 	}
 }
 
-func TestNightStillPending(t *testing.T) {
-	now := time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)
+func TestNightAwaited(t *testing.T) {
+	old := time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC)
 	cases := []struct {
-		name   string
-		status storage.MorningWakeStatus
-		want   bool
+		name     string
+		recorded bool
+		status   storage.MorningWakeStatus
+		want     bool
 	}{
-		{"no candidate", storage.MorningWakeStatus{Reason: "no_data"}, true},
-		{"ready", storage.MorningWakeStatus{Ready: true, Reason: "confirmed"}, false},
-		{"still arriving", storage.MorningWakeStatus{Reason: "ingest_quiet", LatestIngest: now.Add(-5 * time.Minute)}, true},
-		{"settled but unconfirmed", storage.MorningWakeStatus{Reason: "awaiting_activity", LatestIngest: now.Add(-2 * time.Hour)}, false},
+		{"no dated night, no wake candidate", false, storage.MorningWakeStatus{Reason: "no_data"}, true},
+		{"no dated night although wake is ready", false, storage.MorningWakeStatus{Ready: true, Reason: "confirmed"}, true},
+		{"night recorded, wake detector found no candidate", true, storage.MorningWakeStatus{Reason: "no_data"}, false},
+		{"night recorded and ready", true, storage.MorningWakeStatus{Ready: true}, false},
+		{"new input hash with an old receipt is still writing", true, storage.MorningWakeStatus{Reason: "still_writing", LatestIngest: old}, true},
+		{"settled but awaiting activity", true, storage.MorningWakeStatus{Reason: "awaiting_activity", LatestIngest: old}, false},
 	}
 	for _, tc := range cases {
-		if got := NightStillPending(tc.status, now); got != tc.want {
+		if got := NightAwaited(tc.recorded, tc.status); got != tc.want {
 			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestMorningWaitDoesNotDelayCheckin(t *testing.T) {
+	cap := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
+	in := MorningGateInputs{Now: cap.Add(time.Minute), Cap: cap, AwaitingNight: true, NightWaitCap: cap.Add(3*time.Hour + 30*time.Minute)}
+	if DecideMorningAction(in) != MorningActionWait {
+		t.Fatal("report must wait")
+	}
+	if !MorningCheckinEligible(in) {
+		t.Fatal("check-in keeps the adaptive-cap eligibility")
+	}
+	in.Now = cap.Add(-time.Hour)
+	if MorningCheckinEligible(in) {
+		t.Fatal("check-in must still wait for wake or the cap")
+	}
+	in.Now, in.WakeReady = cap.Add(-time.Hour), true
+	if !MorningCheckinEligible(in) || DecideMorningAction(in) != MorningActionWait {
+		t.Fatal("ready wake without a night: check-in eligible, report waits")
 	}
 }
 

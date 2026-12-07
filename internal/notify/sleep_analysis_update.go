@@ -77,11 +77,15 @@ func evaluateSleepAnalysisUpdate(ctx context.Context, db *storage.DB, cfg Config
 	}
 	// Compare both observations under the same rule when the pilot state
 	// differs between reports. A switch must not look like a changed night.
-	if sleep.Comparison != nil || previous.Analysis.Sleep.Comparison != nil {
+	// The same holds when the previous analysis was preliminary (partial night):
+	// the recent-mean comparison only exists once capture is complete, so both
+	// sides are compared on the night's own observations.
+	previousPreliminary := previous.Analysis.Sleep.Date == date && !health.MorningSleepAnalysisEligible(&previous.Analysis.Sleep, previous.Analysis.Sleep.ReportDate)
+	if sleep.Comparison != nil || previous.Analysis.Sleep.Comparison != nil || previousPreliminary {
 		for _, snapshot := range []*sleepAnalysisSnapshot{&previous.Analysis, &current} {
 			observed := snapshot.Sleep
 			observed.RecentRecordedMeanHours = nil
-			snapshot.Identity = health.SleepAnalysisIdentity(observed)
+			snapshot.Identity = health.PreliminarySleepAnalysisIdentity(observed)
 		}
 	}
 	if current.Identity == "" || current.Identity == previous.Analysis.Identity {
@@ -105,7 +109,8 @@ func evaluateSleepAnalysisUpdate(ctx context.Context, db *storage.DB, cfg Config
 // that is not complete or confirmed yet, when the previous report carried no
 // night of that date. It is nil otherwise.
 func preliminaryFirstNight(previous, current health.MorningReportSleep, date, lang string) *sleepAnalysisSnapshot {
-	if previous.Date == date || !health.PreliminaryMorningSleepExplanationEligible(&current, date) {
+	// Only a positive same-day duration counts as "the report had the night".
+	if (previous.Date == date && previous.Hours != nil && *previous.Hours > 0) || !health.PreliminaryMorningSleepExplanationEligible(&current, date) {
 		return nil
 	}
 	choice := health.MorningSleepChoiceAwaitingFinalization

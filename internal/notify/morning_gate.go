@@ -63,7 +63,8 @@ type MorningGateInputs struct {
 
 	// AwaitingNight means the profile records nights regularly and last
 	// night is not (fully) in yet. Until NightWaitCap the report keeps
-	// waiting past Cap instead of being force-sent without the night.
+	// waiting (even for a ready wake or past Cap) instead of publishing
+	// without the night. Report publication only: see MorningCheckinEligible.
 	AwaitingNight bool
 	NightWaitCap  time.Time
 
@@ -78,10 +79,10 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 	if in.ReportAlreadySent {
 		return MorningActionNoop
 	}
+	if in.AwaitingNight && in.Now.Before(in.NightWaitCap) {
+		return MorningActionWait
+	}
 	if !in.Cap.IsZero() && !in.Now.Before(in.Cap) {
-		if in.AwaitingNight && in.Now.Before(in.NightWaitCap) {
-			return MorningActionWait
-		}
 		return MorningActionForce
 	}
 	if !in.WakeReady {
@@ -90,18 +91,25 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 	return MorningActionSendReport
 }
 
-// nightArrivingWindow: a night whose segments were received this recently is
-// still being handed over by the watch, so the report keeps waiting for it.
-const nightArrivingWindow = 30 * time.Minute
+// NightStillSettling reports a night whose inputs were observed to change
+// within the detector's own quiet window. It honours the detector's durable
+// input-change clock (reason still_writing) instead of receipt times, which
+// are old after a restart or delayed processing.
+func NightStillSettling(status storage.MorningWakeStatus) bool {
+	return !status.Ready && status.Reason == "still_writing"
+}
 
-// NightStillPending reports a wake status without a night for today (no
-// candidate at all) or with one that is still arriving and not yet ready.
-func NightStillPending(status storage.MorningWakeStatus, now time.Time) bool {
-	if status.Ready {
-		return false
-	}
-	if status.Reason == "no_data" {
-		return true
-	}
-	return !status.LatestIngest.IsZero() && now.Sub(status.LatestIngest) < nightArrivingWindow
+// NightAwaited decides whether a regular night recorder's report should keep
+// waiting: the report's dated sleep evidence has no night for today, or the
+// night is there but its inputs are still changing.
+func NightAwaited(nightRecorded bool, status storage.MorningWakeStatus) bool {
+	return !nightRecorded || NightStillSettling(status)
+}
+
+// MorningCheckinEligible is the report-wait-free eligibility the independent
+// check-in uses: waiting for a night never delays or closes the check-in.
+func MorningCheckinEligible(in MorningGateInputs) bool {
+	in.AwaitingNight = false
+	action := DecideMorningAction(in)
+	return action == MorningActionForce || action == MorningActionSendReport
 }
