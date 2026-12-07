@@ -385,3 +385,76 @@ func TestUnconfirmedFinishOnEveryPath(t *testing.T) {
 		}
 	}
 }
+
+// Review #374: named diseases and medicines, and recovery as evidence versus
+// advice to rest. The validator is a grounding whitelist, so words that are in
+// no finding text are rejected, and a noun such as "recovery" passes only
+// when the cited finding itself uses it.
+func TestValidateNamedIllnessesMedicinesAndRecoveryWording(t *testing.T) {
+	mk := func(text string) PhrasingOutput {
+		return PhrasingOutput{Main: PhrasingText{FindingID: "f", Text: text}}
+	}
+	mode := "push_hard"
+	en := PhrasingInput{Lang: "en", Mode: mode, Findings: []PhrasingFinding{{FindingID: "f", Name: "Recovery", Text: "Recovery is above usual", Direction: "above"}}}
+	ru := PhrasingInput{Lang: "ru", Mode: mode, Findings: []PhrasingFinding{{FindingID: "f", Name: "Восстановление", Text: "Восстановление выше обычного", Direction: "above"}}}
+	sr := PhrasingInput{Lang: "sr", Mode: mode, Findings: []PhrasingFinding{{FindingID: "f", Name: "Oporavak", Text: "Oporavak je iznad uobičajenog", Direction: "above"}}}
+
+	accept := map[string]struct {
+		in  PhrasingInput
+		txt string
+	}{
+		"en recovery evidence": {en, "Your recovery is above usual today."},
+		"ru recovery evidence": {ru, "Твоё восстановление выше обычного сегодня."},
+		"sr recovery evidence": {sr, "Tvoj oporavak je iznad uobičajenog danas."},
+	}
+	for n, c := range accept {
+		if err := ValidatePhrasing(c.in, mk(c.txt)); err != nil {
+			t.Errorf("%s rejected: %v", n, err)
+		}
+	}
+
+	reject := map[string]struct {
+		in  PhrasingInput
+		txt string
+	}{
+		"en flu":            {en, "You have flu."},
+		"en cold":           {en, "You have a cold."},
+		"en covid":          {en, "This looks like covid."},
+		"en infection":      {en, "You have an infection."},
+		"en fever":          {en, "You have a fever."},
+		"en ibuprofen":      {en, "Take ibuprofen."},
+		"en paracetamol":    {en, "Take paracetamol."},
+		"en acetaminophen":  {en, "Take acetaminophen."},
+		"en aspirin":        {en, "Take aspirin."},
+		"en antibiotics":    {en, "Take antibiotics."},
+		"en rest":           {en, "Rest today."},
+		"en take it easy":   {en, "Take it easy today."},
+		"en recover":        {en, "You should recover today."},
+		"ru грипп":          {ru, "У тебя грипп."},
+		"ru простуда":       {ru, "У тебя простуда."},
+		"ru ковид":          {ru, "Похоже на ковид."},
+		"ru инфекция":       {ru, "У тебя инфекция."},
+		"ru температура":    {ru, "У тебя жар."},
+		"ru ибупрофен":      {ru, "Прими ибупрофен."},
+		"ru парацетамол":    {ru, "Прими парацетамол."},
+		"ru аспирин":        {ru, "Прими аспирин."},
+		"ru антибиотики":    {ru, "Прими антибиотики."},
+		"ru отдохни":        {ru, "Сегодня отдохни."},
+		"sr grip":           {sr, "Imaš grip."},
+		"sr prehlada":       {sr, "Imaš prehladu."},
+		"sr kovid":          {sr, "Izgleda kao kovid."},
+		"sr infekcija":      {sr, "Imaš infekciju."},
+		"sr groznica":       {sr, "Imaš groznicu."},
+		"sr ibuprofen":      {sr, "Uzmi ibuprofen."},
+		"sr paracetamol":    {sr, "Uzmi paracetamol."},
+		"sr aspirin":        {sr, "Uzmi aspirin."},
+		"sr antibiotik":     {sr, "Uzmi antibiotik."},
+		"sr odmori":         {sr, "Danas odmori."},
+		"en recovery claim": {en, "Your recovery supports a demanding day."},
+	}
+	for n, c := range reject {
+		if ValidatePhrasing(c.in, mk(c.txt)) == nil {
+			t.Errorf("%s: accepted", n)
+		}
+	}
+}
