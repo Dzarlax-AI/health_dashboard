@@ -384,7 +384,9 @@ func readinessServingState(confidence, reason string, components []ReadinessComp
 		status = ReadinessServingMissing
 	} else if hasComponentFreshness(components, ReadinessFreshnessStale) {
 		status = ReadinessServingStale
-	} else if reason == "hrv_provisional" || reason == "hrv_sparse" {
+	} else if reason == "hrv_provisional" || reason == "hrv_sparse" || reason == "rhr_missing_overnight_hr_available" || readinessComponentsAccruing(components) {
+		// Data still arriving outranks a rule cap: an illness or sleep-debt cap
+		// replaces the cap reason but must not hide accruing HRV or a missing RHR.
 		status = ReadinessServingDataAccruing
 	} else if reason == "sleep_quality_low" {
 		status = ReadinessServingLowCoverage
@@ -398,6 +400,24 @@ func readinessServingState(confidence, reason string, components []ReadinessComp
 		Reason:     reason,
 		Components: copied,
 	}
+}
+
+// readinessComponentsAccruing reports a component whose evidence is still
+// arriving: provisional confidence, or sleep-window HRV with too few samples
+// for full confidence.
+func readinessComponentsAccruing(components []ReadinessComponentSummary) bool {
+	for _, c := range components {
+		if !c.Present {
+			continue
+		}
+		if c.Confidence == ReadinessConfidenceProvisional {
+			return true
+		}
+		if c.Metric == "heart_rate_variability" && c.SampleCount > 0 && c.SampleCount < MinSleepWindowHRVSamplesForFullConfidence {
+			return true
+		}
+	}
+	return false
 }
 
 func hasComponentFreshness(components []ReadinessComponentSummary, freshness string) bool {
