@@ -145,6 +145,10 @@ func maybeFireDaytimeRules(ctx context.Context, db *storage.DB, cfg Config, base
 		return
 	}
 	sleepRule, guidanceRule := daytimeRuleByInternal(daytimeSleepAnalysisRule), daytimeRuleByInternal(daytimeGuidanceRule)
+	// Illness has the highest priority; a published card takes this tick's budget.
+	if illnessRule := daytimeRuleByInternal(daytimeIllnessRule); enabled(illnessRule) && maybeFireIllnessSignal(ctx, db, cfg, baseURL, now, loadBriefing, illnessSignalFromDB(db)) {
+		return
+	}
 	// A switched-off rule is skipped before any evaluation: no inbox item,
 	// no push, no budget use.
 	if enabled(sleepRule) && maybeFireSleepAnalysisUpdate(ctx, db, cfg, baseURL, now, loadBriefing) {

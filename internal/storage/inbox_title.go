@@ -51,6 +51,15 @@ func ReportInboxTitle(kind, fallbackReason, lang string) string {
 		}
 	case InboxKindNudge:
 		switch fallbackReason {
+		case "illness_signal":
+			switch lang {
+			case "ru":
+				return "Похоже, организму нужен отдых"
+			case "sr":
+				return "Izgleda da telu treba odmor"
+			default:
+				return "Your body may need rest"
+			}
 		case "energy_backfill":
 			switch lang {
 			case "ru":
