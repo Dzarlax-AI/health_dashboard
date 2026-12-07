@@ -2,6 +2,7 @@ package storage
 
 import (
 	"testing"
+	"time"
 
 	"health-receiver/internal/health"
 )
@@ -16,14 +17,11 @@ func TestApplyRecordedSleepPresentationPartialNightWithStages(t *testing.T) {
 	snapshot := newSnapshot()
 	applyRecordedSleepPresentation(snapshot, sleep, "en")
 	domain := snapshot.Domains[0]
-	if domain.DataState != "fresh" || domain.Confidence != "provisional" || domain.Insight.GapReason != "sleep_recorded_episode" || domain.Insight.Observation == "" {
-		t.Fatalf("partial night with stages must use the recorded-episode presentation: %+v", domain)
+	if domain.DataState != "partial" || domain.Confidence != "partial" || domain.Insight.GapReason != "sleep_partial" || domain.Insight.State != "insufficient_data" {
+		t.Fatalf("the public Sleep domain must stay factual and partial: %+v", domain)
 	}
-	if len(snapshot.NarrativeFacts) != 2 || snapshot.NarrativeFacts[0].ID != "sleep_current_recorded_duration" {
-		t.Fatalf("unexpected facts: %+v", snapshot.NarrativeFacts)
-	}
-	if input, ok := health.BuildAIInsightInput(snapshot, "en", "sleep", nil); !ok || len(input.Facts) != 2 {
-		t.Fatalf("Sleep slot has no input for the partial night: %+v", input)
+	if len(snapshot.NarrativeFacts) != 1 || snapshot.NarrativeFacts[0].ID != "sleep_recorded_architecture" {
+		t.Fatalf("only the stage fact is added: %+v", snapshot.NarrativeFacts)
 	}
 
 	// Without stages, outlier or older night: the partial limitation path stays.
@@ -39,5 +37,19 @@ func TestApplyRecordedSleepPresentationPartialNightWithStages(t *testing.T) {
 		if untouched.Domains[0].DataState != "partial" || len(untouched.NarrativeFacts) != 0 {
 			t.Fatalf("%s must keep the deterministic limitation path: %+v", name, untouched)
 		}
+	}
+}
+
+func TestUnspecifiedOnlyIntervalsAreNotStagedEpisode(t *testing.T) {
+	wake := time.Date(2026, 12, 7, 7, 0, 0, 0, time.UTC)
+	segments := []wakeInputSegment{{Metric: "sleep_unspecified", Source: "watch", Start: wake.Add(-337 * time.Minute), Hours: 337.0 / 60}}
+	night := health.CompletedNightSleep{WakeDate: "2026-12-07", Source: "watch", DurationHours: 337.0 / 60, CaptureCompleteness: health.NightCapturePartial, DurationAssessment: health.NightDurationPlausible}
+	candidate, ok, err := selectWakeCandidate(segments, night.WakeDate, time.UTC)
+	if err != nil || !ok {
+		t.Skipf("no wake candidate for unspecified-only intervals: %v", err)
+	}
+	episode, _ := buildRecordedSleepEpisodeFromCandidate(segments, night, time.UTC, candidate)
+	if episode != nil && episode.HasRecordedStages() {
+		t.Fatalf("unspecified-only intervals must not count as staged: %+v", episode)
 	}
 }

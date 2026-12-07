@@ -70,27 +70,59 @@ func TestPartialAndCompleteNightShareAnalysisIdentity(t *testing.T) {
 func TestTodaySleepSlotUsesPartialNightButOverallDoesNot(t *testing.T) {
 	partial := partialNightFixture(NightCapturePartial, NightDurationPlausible, NightFinalProvisional, "recorded", true)
 	snapshot := func(sleep MorningReportSleep) *DailyInsightSnapshot {
-		return &DailyInsightSnapshot{Date: sleep.Date,
-			Domains: []DailyInsightDomain{
-				{Key: "sleep", DataState: "fresh", Confidence: "provisional", Insight: DailyInsight{State: "insight", GapReason: "sleep_recorded_episode"}},
-				{Key: "recovery", DataState: "fresh", Confidence: "final", Insight: DailyInsight{State: "insight"}},
-			},
-			NarrativeFacts: append(RecordedSleepNarrativeFacts(sleep, "en"), DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Fresh: true, Statement: "Readiness 70 of 100.", Authority: "server_derived"})}
-	}
-	partialInput, ok := BuildAIInsightInput(snapshot(partial), "en", "sleep", nil)
-	if !ok || len(partialInput.Facts) != 2 {
-		t.Fatalf("partial night with stages must feed the Sleep slot: %+v", partialInput)
-	}
-	if overall, ok := BuildAIInsightInput(snapshot(partial), "en", "overall", nil); ok {
-		for _, fact := range overall.Facts {
-			if fact.Domain == "sleep" {
-				t.Fatalf("overall must not use the partial night: %+v", fact)
+		facts := []DailyInsightNarrativeFact{RecordedSleepDurationFact("en", *sleep.Hours)}
+		for _, fact := range RecordedSleepNarrativeFacts(sleep, "en") {
+			if fact.ID == "sleep_recorded_architecture" {
+				facts = append(facts, fact)
 			}
 		}
+		facts = append(facts, DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Fresh: true, Statement: "Readiness 70 of 100.", Authority: "server_derived", EvidenceIDs: []string{"readiness_current"}})
+		return &DailyInsightSnapshot{Date: sleep.Date,
+			Primary: DailyInsight{State: "insight", AnswerKind: DailyInsightAnswerFactual},
+			Domains: []DailyInsightDomain{
+				{Key: "sleep", DataState: "partial", Confidence: "partial", Insight: DailyInsight{State: "insufficient_data", GapReason: "sleep_partial"}},
+				{Key: "recovery", DataState: "fresh", Confidence: "final", Insight: DailyInsight{State: "insight"}},
+			},
+			NarrativeFacts: facts}
 	}
-	complete := partialNightFixture(NightCaptureComplete, NightDurationPlausible, NightFinalProvisional, "recorded", true)
-	completeInput, ok := BuildAIInsightInput(snapshot(complete), "en", "sleep", nil)
-	if !ok || AIInsightInputHash(completeInput) == AIInsightInputHash(partialInput) {
-		t.Fatal("completing the night must change the Today slot input hash")
+	partialInput, ok := BuildAIInsightInput(snapshot(partial), "en", "sleep", nil)
+	if !ok || len(partialInput.Facts) != 2 || partialInput.Facts[1].ID != "sleep_recorded_architecture" {
+		t.Fatalf("partial night with stages must feed the Sleep slot: %+v", partialInput)
+	}
+	overall, ok := BuildAIInsightInput(snapshot(partial), "en", "overall", nil)
+	if !ok {
+		t.Fatal("overall input must exist for the isolation check")
+	}
+	recovery := false
+	for _, fact := range overall.Facts {
+		if fact.Domain == "sleep" {
+			t.Fatalf("overall must not use the partial night: %+v", fact)
+		}
+		recovery = recovery || fact.ID == "readiness_current"
+	}
+	if !recovery {
+		t.Fatalf("overall lost its recovery fact: %+v", overall.Facts)
+	}
+	// Without the stage fact the slot keeps only the duration.
+	bare := snapshot(partial)
+	bare.NarrativeFacts = append(bare.NarrativeFacts[:1], bare.NarrativeFacts[2:]...)
+	if input, ok := BuildAIInsightInput(bare, "en", "sleep", nil); !ok || len(input.Facts) != 1 {
+		t.Fatalf("duration only expected: %+v", input)
+	}
+}
+
+func TestUnspecifiedOnlyEpisodeIsNotStaged(t *testing.T) {
+	unspecified := 337
+	if (&MorningSleepEpisode{StageStatus: "recorded", UnspecifiedMinutes: &unspecified}).HasRecordedStages() {
+		t.Fatal("unspecified-only intervals are not stages")
+	}
+	// The aggregate fallback with only unspecified minutes yields the same.
+	b := &BriefingResponse{Date: "2026-12-07", Sleep: &SleepAnalysis{LatestDate: "2026-12-07", LatestTotal: floatPtr(5.61), Sources: []SleepSourceSummary{{Source: "watch", Total: 5.61, Unspecified: 5.61}}}}
+	if e := RecordedSleepAggregate(b, "2026-12-07", "watch", 5.61); e == nil || e.HasRecordedStages() {
+		t.Fatalf("aggregate unspecified-only must not count as staged: %+v", e)
+	}
+	core := 100
+	if !(&MorningSleepEpisode{StageStatus: "recorded", CoreMinutes: &core}).HasRecordedStages() {
+		t.Fatal("core minutes are a stage")
 	}
 }

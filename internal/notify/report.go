@@ -806,7 +806,7 @@ func buildMorningSleepView(b *health.BriefingResponse, aiBlocks map[string]strin
 			finalizedExplanation := sleepContext.Capture == health.NightCaptureComplete && sleepContext.Assessment == health.NightDurationPlausible && final
 			preliminaryExplanation := health.PreliminaryMorningSleepExplanationEligible(sleepContext, reportDate)
 			view.explanation = health.RecordedSleepAnalysisText(*sleepContext, lang)
-			if aiSleep != "" && (finalizedExplanation || health.PartialNightProseEligible(sleepContext, reportDate)) && !isGenericMorningSleepExplanation(aiSleep, lang) {
+			if aiSleep != "" && (finalizedExplanation || (!observedUsed && health.PartialNightProseEligible(sleepContext, reportDate))) && !isGenericMorningSleepExplanation(aiSleep, lang) {
 				view.explanation = aiSleep
 				view.explanationAI = !preliminaryExplanation || health.MorningSleepProseEligible(sleepContext, reportDate)
 			}

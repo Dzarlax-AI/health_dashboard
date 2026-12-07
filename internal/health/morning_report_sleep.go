@@ -109,13 +109,13 @@ func PreliminaryMorningSleepExplanationEligible(sleep *MorningReportSleep, repor
 		(sleep.Capture == NightCaptureComplete && sleep.Finalization == NightFinalProvisional)
 }
 
-// HasRecordedStages reports whether the episode carries at least one recorded
-// stage duration for the night (not just a total).
+// HasRecordedStages reports whether the episode carries a recorded deep, REM
+// or core duration. Unspecified-only sleep is not a staged night.
 func (e *MorningSleepEpisode) HasRecordedStages() bool {
 	if e == nil || (e.StageStatus != "recorded" && e.StageStatus != "recorded_aggregate") {
 		return false
 	}
-	return e.DeepMinutes != nil || e.REMMinutes != nil || e.CoreMinutes != nil || e.UnspecifiedMinutes != nil
+	return e.DeepMinutes != nil || e.REMMinutes != nil || e.CoreMinutes != nil
 }
 
 // PartialNightProseEligible permits free-text sleep prose for a plausible,

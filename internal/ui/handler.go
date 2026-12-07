@@ -1752,11 +1752,13 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	combined := db.GetAIInsightCombined(date, lang)
 	var decision *health.DailyDecision
 	var recommendation *storage.AIBlock
+	var todayBriefing *health.BriefingResponse
 	if date == today {
 		if briefing, err := db.GetHealthBriefing(lang); err != nil {
 			log.Printf("ai briefing decision: %v", err)
 		} else if briefing != nil {
 			decision = briefing.DailyDecision
+			todayBriefing = briefing
 		}
 		recommendation = db.GetAIBlock(today, lang, "RECOMMENDATION")
 	}
@@ -1774,7 +1776,10 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	// The bundle cache verifier is cheap on matching input. Calling it for a
 	// stale decision ensures a late health update replaces a morning plan;
 	// historical reads remain cache-only.
-	if date == today && aiCfg.Enabled() && (combined == "" || !freshForDecision) {
+	// A populated cache can also be outdated without a decision change: the
+	// night completing changes the evidence hash. Re-verify then; the ensure
+	// call keeps its single-flight, backoff and lease gates.
+	if date == today && aiCfg.Enabled() && (combined == "" || !freshForDecision || db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)) {
 		db.EnsureTodayAIInsightAsync(aiCfg, lang)
 	}
 

@@ -54,14 +54,11 @@ func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep
 	if snapshot == nil || sleep.Date != snapshot.Date || sleep.Assessment != health.NightDurationPlausible || sleep.Hours == nil {
 		return
 	}
-	// A partial night with recorded stages gets the same recorded-episode
-	// presentation, described as the night recorded so far. It becomes a
-	// different fact set when capture completes, so the slot regenerates.
-	partialNight := health.PartialNightProseEligible(&sleep, snapshot.Date)
-	if sleep.Capture != health.NightCaptureComplete && !partialNight {
-		return
-	}
-	if !partialNight && sleep.Finalization == health.NightFinalFinal {
+	// A partial night with recorded stages keeps its public, factual Sleep
+	// domain (partial, with its gap reason and remediation). Only the Sleep AI
+	// slot input receives the recorded stage fact, through an explicit path in
+	// health.aiInsightPartialSleepSafeFacts; Overall never sees it.
+	if health.PartialNightProseEligible(&sleep, snapshot.Date) {
 		sleep.ReportDate = snapshot.Date
 		for _, fact := range health.RecordedSleepNarrativeFacts(sleep, lang) {
 			if fact.ID == "sleep_recorded_architecture" {
@@ -70,7 +67,19 @@ func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep
 		}
 		return
 	}
-	if !partialNight && sleep.Finalization != health.NightFinalProvisional {
+	if sleep.Capture != health.NightCaptureComplete {
+		return
+	}
+	if sleep.Finalization == health.NightFinalFinal {
+		sleep.ReportDate = snapshot.Date
+		for _, fact := range health.RecordedSleepNarrativeFacts(sleep, lang) {
+			if fact.ID == "sleep_recorded_architecture" {
+				snapshot.NarrativeFacts = append(snapshot.NarrativeFacts, fact)
+			}
+		}
+		return
+	}
+	if sleep.Finalization != health.NightFinalProvisional {
 		return
 	}
 	facts := make([]health.DailyInsightNarrativeFact, 0, len(snapshot.NarrativeFacts)+1)
@@ -92,9 +101,7 @@ func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep
 		d.Insight.GapReason, d.Insight.Remediation = "sleep_recorded_episode", ""
 		d.Insight.Meaning = ""
 		d.Insight.Observation = health.RecordedSleepAnalysisText(sleep, lang)
-		if d.Insight.Observation == "" && partialNight {
-			d.Insight.Observation = health.RecordedSleepDurationFact(lang, *sleep.Hours).Statement
-		} else if d.Insight.Observation == "" {
+		if d.Insight.Observation == "" {
 			d.Insight.Observation = health.RecordedSleepEpisodeFact(lang, *sleep.Hours).Statement
 		}
 		d.Insight.ClaimID = ""

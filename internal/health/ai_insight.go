@@ -206,10 +206,9 @@ func aiInsightUsableFacts(snapshot *DailyInsightSnapshot) []DailyInsightNarrativ
 	sleepUnconfirmed := insightSleepUnconfirmed(snapshot)
 	fresh := dailyInsightFreshNarrativeFacts(snapshot)
 	facts := make([]DailyInsightNarrativeFact, 0, len(fresh))
-	partialNight := hasPartialNightProse(snapshot)
 	for _, original := range fresh {
 		if sleepUnconfirmed && (original.Domain == "sleep" || factMentionsSleep(original)) {
-			if partialNight || !hasRecordedSleepEpisode(snapshot) || original.Domain != "sleep" || !aiInsightPartialSleepFactIsSafe(original) {
+			if !hasRecordedSleepEpisode(snapshot) || original.Domain != "sleep" || !aiInsightPartialSleepFactIsSafe(original) {
 				continue
 			}
 		}
@@ -236,7 +235,7 @@ func aiInsightPartialSleepSafeFacts(snapshot *DailyInsightSnapshot) []DailyInsig
 	facts := make([]DailyInsightNarrativeFact, 0, 1)
 	for _, fact := range dailyInsightFreshNarrativeFacts(snapshot) {
 		if fact.Domain == "sleep" && aiInsightPartialSleepFactIsSafe(fact) {
-			if fact.ID != "sleep_current_recorded_duration" && !hasRecordedSleepEpisode(snapshot) {
+			if fact.ID != "sleep_current_recorded_duration" && !hasRecordedSleepEpisode(snapshot) && !(fact.ID == "sleep_recorded_architecture" && hasPartialSleepDomain(snapshot)) {
 				continue
 			}
 			facts = append(facts, fact)
@@ -245,15 +244,12 @@ func aiInsightPartialSleepSafeFacts(snapshot *DailyInsightSnapshot) []DailyInsig
 	return facts
 }
 
-// hasPartialNightProse reports a recorded-so-far night (partial capture with
-// stages). Only the Sleep slot may talk about it; Overall and cross-domain
-// context keep treating the night as unconfirmed.
-func hasPartialNightProse(snapshot *DailyInsightSnapshot) bool {
-	if !hasRecordedSleepEpisode(snapshot) {
-		return false
-	}
-	for _, fact := range snapshot.NarrativeFacts {
-		if fact.ID == "sleep_current_recorded_duration" && strings.ToLower(fact.Meaning) == partialSleepCurrentDurationMeaning {
+// hasPartialSleepDomain reports the public partial Sleep domain. A recorded
+// stage fact may reach the Sleep slot only in that state; it is never part of
+// Overall or cross-domain context.
+func hasPartialSleepDomain(snapshot *DailyInsightSnapshot) bool {
+	for _, d := range snapshot.Domains {
+		if d.Key == "sleep" && d.DataState == "partial" && d.Insight.State == "insufficient_data" && d.Insight.GapReason == "sleep_partial" {
 			return true
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"health-receiver/internal/ai"
+	"health-receiver/internal/health"
 )
 
 // aiRegenFailBackoff is how long we wait after a failed regen before
@@ -146,6 +147,35 @@ func aiBundleCacheComplete(full map[string]*AIBlock, expectedHash string) bool {
 		}
 	}
 	return true
+}
+
+// TodayAIBundleStale reports a populated cache whose stored inputs_hash no
+// longer matches the current evidence (for example the night completed after a
+// partial-night bundle was written). It only reads; regeneration goes through
+// EnsureTodayAIInsightAsync, which keeps the single-flight, backoff and lease
+// gates. An empty cache is not "stale": the caller already handles that case.
+func (s *DB) TodayAIBundleStale(ctx context.Context, aiCfg AIConfig, lang string, briefing *health.BriefingResponse) bool {
+	if !aiCfg.Enabled() || briefing == nil {
+		return false
+	}
+	today := time.Now().In(s.reportTZLocation()).Format("2006-01-02")
+	raw := s.GetRawMetrics()
+	if raw == nil {
+		return false
+	}
+	_, _, fingerprint, err := morningGenerationConfig(aiCfg)
+	if err != nil {
+		return false
+	}
+	full, err := s.GetAIBlocksFullStrict(today, lang)
+	if err != nil || len(full) == 0 {
+		return false
+	}
+	evidence, err := s.morningInsightEvidence(ctx, briefing, raw, today, lang)
+	if err != nil {
+		return false
+	}
+	return !aiBundleCacheComplete(full, morningBundleHash(evidence, briefing, fingerprint))
 }
 
 // EnsureTodayAIInsightAsync fires EnsureTodayAIInsight in a goroutine.
