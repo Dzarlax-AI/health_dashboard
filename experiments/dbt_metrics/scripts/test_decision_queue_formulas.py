@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Decision queue under schema contract v30: formula versions and the trigger.
+
+Needs a disposable PostgreSQL named by HEALTH_WORKER_TEST_DSN (skips without
+it) and psycopg2 + pyyaml. dbt is replaced by a fake build that stages a result
+for every receipt of hdbt_i_decisions, so the cases test the worker's queue
+logic (selection per (metric, formula_version) group before LIMIT,
+unsupported_formula, deferral by policy_rev, integrity) and the enqueue trigger
+and migration backfill of hdbt_decision_inputs.sql.
+"""
+
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    import psycopg2
+    from psycopg2.extensions import parse_dsn
+except ImportError:
+    psycopg2 = None
+
+DSN = os.getenv("HEALTH_WORKER_TEST_DSN")
+SQL_FILE = Path(__file__).resolve().parents[3] / "internal/storage/sql/hdbt_decision_inputs.sql"
+MONITOR_KEYS = ["resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2", "sleep_duration"]
+# The v29 trigger condition: fixed (metric, formula_version) pairs.
+V29_TRIGGER = """create or replace trigger hdbt_enqueue_decision after insert on hdbt_decision_inputs
+    for each row when ((new.metric,new.formula_version) in
+      (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1)))
+    execute function hdbt_enqueue_decision()"""
+ARCHIVE = [("wake_segments", 2), ("wake_confirmation", 2), ("personal_baseline", 1)]
+
+
+@unittest.skipUnless(DSN and psycopg2, "HEALTH_WORKER_TEST_DSN and psycopg2 required")
+class QueueTest(unittest.TestCase):
+    def setUp(self):
+        import tenant_aggregate_worker as worker
+
+        self.worker = worker
+        self.schema = "queue_" + uuid.uuid4().hex[:12]
+        self.conn = self.connect()
+        self.cur = self.conn.cursor()
+        self.addCleanup(self.drop)
+        with psycopg2.connect(DSN) as admin:
+            admin.autocommit = True
+            admin.cursor().execute(f"create schema {self.schema}")
+        self.cur.execute(SQL_FILE.read_text())
+        self.cur.execute("""create table hdbt_state(singleton boolean primary key default true, shadow_enabled boolean,
+                enrollment_epoch bigint);
+            insert into hdbt_state values (true, true, 1);
+            create table hdbt_work_lease(singleton boolean primary key, attempt uuid)""")
+        for table in ("energy", "readiness", "today", "insight"):
+            self.cur.execute(f"""create table hdbt_w_{table}(metric text, decision_key text, input_hash text,
+                formula_version integer, result jsonb)""")
+        self.conn.commit()
+        self.rev = worker.insight_policy_rev()
+        self.builds = []
+
+    def connect(self):
+        conn = psycopg2.connect(DSN, options=f"-c search_path={self.schema},pg_catalog")
+        self.addCleanup(conn.close)
+        return conn
+
+    def drop(self):
+        self.conn.rollback()
+        with psycopg2.connect(DSN) as admin:
+            admin.autocommit = True
+            admin.cursor().execute(f"drop schema {self.schema} cascade")
+
+    def sql(self, text, params=None):
+        self.cur.execute(text, params)
+        self.conn.commit()
+        return self.cur.fetchall() if self.cur.description else None
+
+    def receipt(self, metric, version, key, name, policy_rev=None, mode="moderate"):
+        inputs = {"mode": mode, "name": name}
+        if metric == "insight_day":
+            inputs["policy_rev"] = policy_rev or self.rev
+        self.sql("""insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
+            values (%s,%s,%s,now(),%s,%s::jsonb,%s::jsonb)""",
+                 (metric, key, name, version, json.dumps(inputs),
+                  json.dumps({"authority": "dbt"} if metric == "insight_day" else {"echo": name})))
+        return name
+
+    def queue(self):
+        return {(m, k, h): b for m, k, h, b in self.sql(
+            "select metric,decision_key,input_hash,blocked_reason from hdbt_decision_queue")}
+
+    def results(self):
+        return {h for (h,) in self.sql("select input_hash from hdbt_decision_results")}
+
+    def fake_build(self, policy_rev=None):
+        """Stages a valid result for each receipt of hdbt_i_decisions, as dbt would."""
+        outer = self
+
+        def build(config, schema, dates, attempt, target="aggregates"):
+            assert target == "decisions"
+            conn = outer.connect()
+            cur = conn.cursor()
+            cur.execute("select metric,decision_key,input_hash from hdbt_i_decisions order by 1,2,3")
+            selected = cur.fetchall()
+            outer.builds.append([h for _, _, h in selected])
+            for table, metric in (("energy", "energy_bank"), ("readiness", "readiness"), ("today", "today_decision")):
+                cur.execute(f"""insert into hdbt_w_{table} select j.metric,j.decision_key,j.input_hash,j.formula_version,j.result
+                    from hdbt_i_decisions i join hdbt_decision_inputs j using(metric,decision_key,input_hash)
+                    where j.metric=%s""", (metric,))
+            monitor = json.dumps([{"key": k} for k in MONITOR_KEYS])
+            cur.execute("""insert into hdbt_w_insight select j.metric,j.decision_key,j.input_hash,j.formula_version,
+                    jsonb_build_object('schema','insight_day/'||j.formula_version,'findings','[]'::jsonb,
+                      'verdict',jsonb_build_object('mode',coalesce(j.inputs->>'mode','unknown'),'readiness_echo','null'::jsonb),
+                      'policy_rev',j.inputs->>'policy_rev','monitor',%s::jsonb)
+                from hdbt_i_decisions i join hdbt_decision_inputs j using(metric,decision_key,input_hash)
+                where j.metric='insight_day'""", (monitor,))
+            conn.commit()
+
+        return build
+
+    def replay(self, batch=50, policy_rev=None):
+        worker = self.worker
+        with mock.patch.object(worker, "build", self.fake_build()), \
+                mock.patch.object(worker, "insight_policy_rev", return_value=policy_rev or self.rev):
+            self.cur.execute("truncate hdbt_w_energy, hdbt_w_readiness, hdbt_w_today, hdbt_w_insight")
+            self.conn.commit()
+            return worker.replay_decisions(self.conn, {}, self.schema, batch)
+
+    # -- queue composition and unsupported versions -----------------------
+
+    def test_trigger_enqueues_decision_metrics_of_any_version_and_nothing_else(self):
+        for metric, version in ARCHIVE:
+            self.receipt(metric, version, "2026-01-01", f"{metric}-{version}")
+        for metric, version in (("energy_bank", 4), ("energy_bank", 5), ("readiness", 3), ("readiness", 4),
+                                ("today_decision", 1), ("today_decision", 2), ("insight_day", 1), ("insight_day", 2)):
+            self.receipt(metric, version, "2026-01-01", f"{metric}-{version}")
+        self.assertEqual(sorted(h for _, _, h in self.queue()),
+                         sorted(f"{m}-{v}" for m, v in (("energy_bank", 4), ("energy_bank", 5), ("readiness", 3),
+                                                        ("readiness", 4), ("today_decision", 1), ("today_decision", 2),
+                                                        ("insight_day", 1), ("insight_day", 2))))
+
+    def test_mixed_queue_publishes_supported_and_blocks_unsupported(self):
+        self.receipt("insight_day", 1, "2026-01-01", "i1")
+        self.receipt("insight_day", 2, "2026-01-01", "i2")
+        self.receipt("insight_day", 3, "2026-01-01", "i3")
+        self.receipt("readiness", 3, "2026-01-01", "r3")
+        self.receipt("readiness", 9, "2026-01-01", "r9")
+        self.receipt("energy_bank", 4, "2026-01-01", "e4")
+        self.receipt("today_decision", 1, "2026-01-01", "t1")
+        self.assertEqual(self.replay(), "published")
+        self.assertEqual(self.results(), {"i1", "r3", "e4", "t1"})
+        queue = self.queue()
+        self.assertEqual({h: b for (_, _, h), b in queue.items()},
+                         {"i2": "unsupported_formula", "i3": "unsupported_formula", "r9": "unsupported_formula"})
+        self.assertEqual(self.builds, [["e4", "i1", "r3", "t1"]])  # unsupported receipts never reach dbt
+        self.assertEqual(self.replay(), None)  # nothing left to compute
+
+    def test_unsupported_backlog_does_not_take_batch_slots(self):
+        for n in range(5):
+            self.receipt("insight_day", 2, f"2026-01-0{n + 1}", f"u{n}")
+        self.receipt("readiness", 3, "2026-02-01", "r3")
+        self.assertEqual(self.replay(batch=1), "published")
+        self.assertEqual(self.results(), {"r3"})
+        self.assertEqual(set(self.queue().values()), {"unsupported_formula"})
+
+    def test_batch_is_taken_per_group_before_limit(self):
+        for n in range(3):
+            self.receipt("energy_bank", 4, f"2026-01-0{n + 1}", f"e{n}")
+        for n in range(3):
+            self.receipt("readiness", 3, f"2026-01-0{n + 1}", f"r{n}")
+        self.receipt("insight_day", 1, "2026-01-01", "i0")
+        self.assertEqual(self.replay(batch=3), "building")
+        # one receipt of each group, not the three alphabetically first (energy)
+        self.assertEqual(sorted(self.builds[0]), ["e0", "i0", "r0"])
+        self.assertEqual(self.replay(batch=3), "building")
+        self.assertEqual(sorted(self.builds[1]), ["e1", "e2", "r1"])  # rn 1 of each group, then rn 2
+
+    def test_busy_group_cannot_starve_another_with_fewer_slots_than_groups(self):
+        # batch 1, energy_bank keeps receiving receipts: the older readiness
+        # head wins once the energy heads ahead of it are done.
+        self.receipt("energy_bank", 4, "2026-01-01", "e0")
+        self.receipt("energy_bank", 4, "2026-01-02", "e1")
+        self.receipt("readiness", 3, "2026-01-01", "r0")
+        for n in range(3):
+            self.replay(batch=1)
+            self.receipt("energy_bank", 4, f"2026-02-0{n + 1}", f"new{n}")
+        self.assertEqual([b[0] for b in self.builds], ["e0", "e1", "r0"])
+
+    def test_supported_pair_blocked_as_unsupported_by_an_older_release_is_queued_again(self):
+        self.receipt("insight_day", 1, "2026-01-01", "i1")
+        self.sql("update hdbt_decision_queue set blocked_reason='unsupported_formula'")
+        self.assertEqual(self.replay(), "published")
+        self.assertEqual(self.results(), {"i1"})
+        # another reason is never cleared
+        self.receipt("readiness", 3, "2026-01-01", "r3")
+        self.sql("update hdbt_decision_queue set blocked_reason='decision_parity' where input_hash='r3'")
+        self.assertIsNone(self.replay())
+        self.assertEqual(self.queue(), {("readiness", "2026-01-01", "r3"): "decision_parity"})
+
+    def test_integrity_check_is_per_version(self):
+        self.receipt("insight_day", 1, "2026-01-01", "i1")
+        # a /1 result that names another schema is blocked with its own reason
+        worker = self.worker
+        real = self.fake_build()
+
+        def build(config, schema, dates, attempt, target="aggregates"):
+            real(config, schema, dates, attempt, target)
+            conn = self.connect()
+            conn.cursor().execute("update hdbt_w_insight set result=jsonb_set(result,'{schema}','\"insight_day/2\"')")
+            conn.commit()
+
+        with mock.patch.object(worker, "build", build), \
+                mock.patch.object(worker, "insight_policy_rev", return_value=self.rev):
+            worker.replay_decisions(self.conn, {}, self.schema, 10)
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-01", "i1"): "schema"})
+        self.assertEqual(self.results(), set())
+
+    # -- policy_rev deferral ----------------------------------------------
+
+    def test_other_policy_rev_is_deferred_not_blocked_and_resumes(self):
+        a, b = self.rev, "b" * 64
+        self.receipt("insight_day", 1, "2026-01-01", "a1", a)
+        self.receipt("insight_day", 1, "2026-01-02", "b1", b)
+        self.receipt("insight_day", 1, "2026-01-03", "a2", a)
+        # worker of revision A computes A only; B stays queued, unblocked
+        self.assertEqual(self.replay(policy_rev=a), "published")
+        self.assertEqual(self.results(), {"a1", "a2"})
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-02", "b1"): None})
+        # B -> A -> B: each worker takes only its own, and a later A receipt resumes
+        self.receipt("insight_day", 1, "2026-01-04", "a3", a)
+        self.assertEqual(self.replay(policy_rev=b), "published")
+        self.assertEqual(self.results(), {"a1", "a2", "b1"})
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-04", "a3"): None})
+        self.assertEqual(self.replay(policy_rev=a), "published")
+        self.assertEqual(self.results(), {"a1", "a2", "a3", "b1"})
+        self.assertEqual(self.queue(), {})
+
+    def test_deferred_receipts_do_not_starve_the_batch(self):
+        other = "c" * 64
+        for n in range(4):  # sort before the receipt of the running revision
+            self.receipt("insight_day", 1, f"2026-01-0{n + 1}", f"o{n}", other)
+        self.receipt("insight_day", 1, "2026-01-09", "mine")
+        self.assertEqual(self.replay(batch=1), "published")
+        self.assertEqual(self.results(), {"mine"})
+        self.assertEqual(len(self.queue()), 4)
+
+    def test_same_revision_mixed_versions_with_deferral(self):
+        other = "d" * 64
+        self.receipt("insight_day", 1, "2026-01-01", "v1", self.rev)
+        self.receipt("insight_day", 2, "2026-01-01", "v2", self.rev)
+        self.receipt("insight_day", 1, "2026-01-02", "v1b", other)
+        self.receipt("insight_day", 2, "2026-01-02", "v2b", other)
+        self.assertEqual(self.replay(), "published")
+        self.assertEqual(self.results(), {"v1"})
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-01", "v2"): "unsupported_formula",
+                                        ("insight_day", "2026-01-02", "v1b"): None,
+                                        ("insight_day", "2026-01-02", "v2b"): "unsupported_formula"})
+
+    # -- migration of a non-empty v29 tenant ------------------------------
+
+    def test_v29_tenant_migration_keeps_queue_and_ignores_archive(self):
+        self.sql(V29_TRIGGER)  # the state before the migration
+        for metric, version in ARCHIVE:
+            self.receipt(metric, version, "2026-01-01", f"{metric}-archive")
+            self.receipt(metric, version, "2026-01-02", f"{metric}-archive-b")
+        self.receipt("insight_day", 1, "2026-01-01", "i1")
+        self.receipt("insight_day", 2, "2026-01-01", "i2-archive")
+        self.receipt("readiness", 3, "2026-01-01", "r3")
+        self.receipt("readiness", 4, "2026-01-01", "r4-archive")
+        self.receipt("energy_bank", 4, "2026-01-01", "e4")
+        self.receipt("energy_bank", 4, "2026-01-02", "e4-done")
+        self.sql("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
+            values ('energy_bank','2026-01-02','e4-done',4,'{"echo":"e4-done"}')""")
+        self.sql("delete from hdbt_decision_queue where input_hash='e4-done'")
+        before = self.queue()
+        self.assertEqual({h for _, _, h in before}, {"i1", "r3", "e4"})
+        self.sql(SQL_FILE.read_text())  # the v30 migration, backfill included
+        self.assertEqual(self.queue(), before)
+        # the new trigger takes the next versions but still no archive receipts
+        self.receipt("wake_segments", 2, "2026-01-03", "wake-new")
+        self.receipt("personal_baseline", 1, "2026-01-03", "baseline-new")
+        self.receipt("insight_day", 2, "2026-01-03", "i2-new")
+        self.assertEqual({h for _, _, h in self.queue()}, {"i1", "r3", "e4", "i2-new"})
+        self.assertEqual(self.replay(), "published")
+        self.assertEqual(self.results() - {"e4-done"}, {"i1", "r3", "e4"})
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-03", "i2-new"): "unsupported_formula"})
+
+    def test_backfill_queues_only_the_previous_pairs(self):
+        self.sql("alter table hdbt_decision_inputs disable trigger hdbt_enqueue_decision")
+        for metric, version in ARCHIVE + [("insight_day", 2), ("readiness", 4), ("readiness", 3), ("insight_day", 1)]:
+            self.receipt(metric, version, "2026-01-01", f"{metric}-{version}")
+        self.sql(SQL_FILE.read_text())
+        self.assertEqual({h for _, _, h in self.queue()}, {"readiness-3", "insight_day-1"})
+
+
+if __name__ == "__main__":
+    unittest.main()

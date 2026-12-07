@@ -3,8 +3,14 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
+
+// hdbtDecisionMetrics are the decision metrics the enqueue trigger accepts
+// (any formula version). Keep in sync with hdbt_decision_inputs.sql; the
+// checksum covers the list and the trigger verification reads it back.
+var hdbtDecisionMetrics = []string{"energy_bank", "readiness", "today_decision", "insight_day"}
 
 func addHDBTContract(m *ContractManifest) {
 	const daily = "date hrv_avg rhr_avg sleep_total sleep_deep sleep_rem sleep_core sleep_awake sleep_unspecified steps calories exercise_min spo2_avg vo2_avg resp_avg"
@@ -96,5 +102,46 @@ func (s *DB) verifyHDBTEnrollmentTrigger(ctx context.Context) error {
 	if !valid {
 		return errors.New("missing decision queue trigger")
 	}
+	// The v30 trigger filters by metric name alone. A v29 trigger (fixed
+	// metric and formula_version pairs) must not pass under the v30 marker.
+	var definition string
+	err = s.pool.QueryRow(ctx, `select pg_get_triggerdef(t.oid) from pg_trigger t join pg_class c on c.oid=t.tgrelid
+		join pg_namespace n on n.oid=c.relnamespace
+		where n.nspname=current_schema() and c.relname='hdbt_decision_inputs' and t.tgname='hdbt_enqueue_decision'`).Scan(&definition)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(definition, "formula_version") {
+		return errors.New("decision queue trigger still filters by formula version")
+	}
+	// The whole predicate must be exactly the decision metric list: an extra
+	// member (an archive metric such as personal_baseline) would queue
+	// receipts no worker computes, and the marker checksum cannot see it.
+	if got, want := hdbtTriggerPredicate(definition), expectedHDBTTriggerPredicate(); got != want {
+		return fmt.Errorf("decision queue trigger predicate %q, want %q", got, want)
+	}
 	return nil
+}
+
+// hdbtTriggerPredicate returns the WHEN clause of a pg_get_triggerdef text.
+func hdbtTriggerPredicate(definition string) string {
+	_, after, ok := strings.Cut(definition, " WHEN ")
+	if !ok {
+		return ""
+	}
+	predicate, _, ok := strings.Cut(after, " EXECUTE FUNCTION ")
+	if !ok {
+		return ""
+	}
+	return predicate
+}
+
+// expectedHDBTTriggerPredicate is how PostgreSQL renders the v30 trigger's
+// WHEN (NEW.metric IN (...)) clause.
+func expectedHDBTTriggerPredicate() string {
+	quoted := make([]string, len(hdbtDecisionMetrics))
+	for i, metric := range hdbtDecisionMetrics {
+		quoted[i] = "'" + metric + "'::text"
+	}
+	return "((new.metric = ANY (ARRAY[" + strings.Join(quoted, ", ") + "])))"
 }

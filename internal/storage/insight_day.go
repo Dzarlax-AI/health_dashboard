@@ -14,8 +14,8 @@ import (
 	"health-receiver/internal/insight"
 )
 
-// insight_day/1 on the Go side (design docs/ai-plans/2026-12-06-insights-v2-design.md,
-// plan section 5.3 and 5.4). Go only collects the receipt inputs and reads the
+// insight_day on the Go side (design docs/ai-plans/2026-12-06-insights-v2-design.md,
+// plan section 5.3 and 5.4). It writes /1 and reads /1 and /2. Go only collects the receipt inputs and reads the
 // published result by the exact input hash; dbt is the only calculator.
 
 const (
@@ -94,7 +94,9 @@ func (r *InsightDayRevision) Delivery() *InsightDelivery {
 	return d
 }
 
-const insightHashSQL = `select encode(sha256(convert_to(jsonb_build_array(1,$1::jsonb)::text,'UTF8')),'hex')`
+// The hash covers the formula version, so receipts of different versions never
+// share an identity. For version 1 it equals the pre-v30 hash.
+const insightHashSQL = `select encode(sha256(convert_to(jsonb_build_array($2::int,$1::jsonb)::text,'UTF8')),'hex')`
 
 // CollectInsightDayInputs gathers the receipt of the briefing's day. It
 // returns nil when the briefing does not describe the profile's today.
@@ -301,7 +303,7 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 	if err != nil {
 		return "", false, queuedAt, err
 	}
-	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw)).Scan(&hash); err != nil {
+	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), insight.WriteFormulaVersion).Scan(&hash); err != nil {
 		return "", false, queuedAt, err
 	}
 	// A failed probe is an error; "disabled" is only a confirmed false.
@@ -313,8 +315,8 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 	}
 	if _, err = s.pool.Exec(ctx, `
 		INSERT INTO hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
-		VALUES ('insight_day',$1,$2,statement_timestamp(),1,$3::jsonb,'{"authority":"dbt"}'::jsonb)
-		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw)); err != nil {
+		VALUES ('insight_day',$1,$2,statement_timestamp(),$4,$3::jsonb,'{"authority":"dbt"}'::jsonb)
+		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw), insight.WriteFormulaVersion); err != nil {
 		return hash, false, queuedAt, err
 	}
 	// The receipt's own capture time: how long its result has been awaited.
@@ -323,21 +325,28 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 }
 
 // readInsightResult reads the published result of one exact hash, with the
-// capture time of its receipt. A blocked receipt reads as missing.
+// capture time of its receipt. A blocked receipt reads as missing. The hash
+// identifies the formula version, so a result of any readable version is
+// accepted (a delivered revision may predate a writer switch); its schema must
+// name the version of its own row, else it reads as missing.
 func (s *DB) readInsightResult(ctx context.Context, date, hash string) (*insight.Result, *time.Time, error) {
 	var raw json.RawMessage
 	var captured time.Time
+	var formulaVersion int
 	res, found, err := withPublishedDecision(ctx, s, func(db *DB) (*insight.Result, bool, error) {
 		err := db.pool.QueryRow(ctx, `
-			SELECT r.result, i.captured_at
+			SELECT r.result, i.captured_at, r.formula_version
 			  FROM hdbt_decision_results r
 			  JOIN hdbt_decision_inputs i USING (metric,decision_key,input_hash)
-			 WHERE r.metric='insight_day' AND r.decision_key=$1 AND r.formula_version=1 AND r.input_hash=$2
-			   AND `+decisionPublishedReadPredicate, date, hash).Scan(&raw, &captured)
+			 WHERE r.metric='insight_day' AND r.decision_key=$1 AND r.formula_version = ANY($3) AND r.input_hash=$2
+			   AND `+decisionPublishedReadPredicate, date, hash, insight.ReadableFormulaVersions).Scan(&raw, &captured, &formulaVersion)
 		if err != nil {
 			return nil, false, err
 		}
 		parsed, err := insight.ParseResult(raw)
+		if err == nil && parsed.Version != formulaVersion {
+			return nil, false, nil
+		}
 		return parsed, err == nil, err
 	})
 	if err != nil || !found {

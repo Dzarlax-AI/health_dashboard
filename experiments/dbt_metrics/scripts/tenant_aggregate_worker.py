@@ -24,8 +24,8 @@ from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v3"
-SCHEMA_VERSION = 29
-SCHEMA_CHECKSUM = "41e4103e5eb3ebcf01b49c6ba423f19e3fc247220f2a19e1b61a7bb58b41c9db"
+SCHEMA_VERSION = 30
+SCHEMA_CHECKSUM = "60812cd3954e0e9f6b002f35d9d98dfdd0567a1ce1f0cd46e64d0f8cb6d1bc9f"
 RUN_APPLICATION = "hdbt-run-"
 SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
@@ -40,7 +40,28 @@ WORK = (
     "hdbt_w_points,hdbt_w_step,hdbt_w_hourly,hdbt_w_daily"
 )
 DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions"]
-# insight_day/1 is calculated by dbt alone: its receipt carries no reference
+# The (metric, formula_version) pairs this release computes, each with the
+# relation its dbt model stages results in. This constant, not any row in the
+# database, decides which formula versions run: the queue trigger accepts every
+# version of a decision metric (contract v30), and a queued receipt of a pair
+# missing here is blocked as 'unsupported_formula' without delaying supported
+# receipts. A new version of a formula is one entry here, its own dbt model
+# (listed in DECISION_MODELS, filtering `formula_version = N`) and, for
+# insight_day, its own entry in INSIGHT_INTEGRITY. insight_day/2 is added by
+# the release that ships its model.
+SUPPORTED_FORMULAS = {
+    ("energy_bank", 4): "hdbt_w_energy",
+    ("readiness", 3): "hdbt_w_readiness",
+    ("today_decision", 1): "hdbt_w_today",
+    ("insight_day", 1): "hdbt_w_insight",
+}
+UNSUPPORTED_FORMULA = "unsupported_formula"
+SUPPORTED_PAIRS_SQL = ",".join(f"('{metric}',{version})" for metric, version in SUPPORTED_FORMULAS)
+STAGED_SQL = " union all ".join(
+    f"select metric,decision_key,input_hash,formula_version,result from {table}"
+    for table in dict.fromkeys(SUPPORTED_FORMULAS.values())
+)
+# insight_day is calculated by dbt alone: its receipt carries no reference
 # result, so the worker checks the integrity of the result against the receipt
 # inputs. Each failed check blocks the receipt with its own reason. `s` is the
 # staged result row and `j` the receipt (inputs); both are single rows here.
@@ -66,8 +87,8 @@ def insight_policy_rev():
     return insight_policy_revision((PROJECT / "models" / "metric_presentation.yml").read_bytes())
 
 
-INSIGHT_INTEGRITY = """case
-    when s.result->>'schema' is distinct from 'insight_day/1' then 'schema'
+INSIGHT_INTEGRITY_TEMPLATE = """case
+    when s.result->>'schema' is distinct from 'insight_day/{version}' then 'schema'
     when jsonb_typeof(s.result->'findings') is distinct from 'array'
       or jsonb_array_length(s.result->'findings')>3 then 'too_many_findings'
     when s.result#>>'{verdict,mode}' is distinct from coalesce(j.inputs->>'mode','unknown') then 'mode_mismatch'
@@ -82,6 +103,14 @@ INSIGHT_INTEGRITY = """case
       or (select array_agg(m->>'key' order by o) from jsonb_array_elements(s.result->'monitor') with ordinality t(m,o))
          is distinct from array['resting_hr','hrv','respiratory_rate','wrist_temp','spo2','sleep_duration'] then 'monitor_keys'
     end"""
+# One integrity check per supported insight_day formula version (the schema
+# string names the version, so a /1 result never passes as /2 and back).
+INSIGHT_INTEGRITY = {
+    version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
+    for metric, version in SUPPORTED_FORMULAS if metric == "insight_day"
+}
+INSIGHT_INTEGRITY_ALL = "case j.formula_version " + " ".join(
+    f"when {version} then ({sql})" for version, sql in INSIGHT_INTEGRITY.items()) + " end"
 STOP = threading.Event()
 active_connection = None
 
@@ -1170,15 +1199,38 @@ def replay_decisions(conn, config, schema, batch):
         if not state:
             return
         epoch = state[0]
+        # A queued receipt of a formula version this release does not compute
+        # is blocked at once (it must not occupy the batch), and one blocked
+        # earlier whose pair is supported now is queued again.
+        cur.execute(f"""update hdbt_decision_queue q set blocked_reason='{UNSUPPORTED_FORMULA}'
+            from hdbt_decision_inputs j
+            where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
+              and q.blocked_reason is null and (j.metric,j.formula_version) not in ({SUPPORTED_PAIRS_SQL})""")
+        cur.execute(f"""update hdbt_decision_queue q set blocked_reason=null
+            from hdbt_decision_inputs j
+            where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
+              and q.blocked_reason='{UNSUPPORTED_FORMULA}' and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})""")
         # An insight_day receipt of another policy revision is neither computed
         # nor blocked: it stays queued for a worker of its own revision (a
         # backend-first rollout writes the new revision before the workers
         # follow), and is not selected here, so it cannot starve the batch.
-        cur.execute("""select q.metric,q.decision_key,q.input_hash from hdbt_decision_queue q
-            where q.blocked_reason is null and not (q.metric='insight_day' and exists (
-                select from hdbt_decision_inputs j where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
-                  and j.inputs->>'policy_rev' is distinct from %s))
-            order by q.metric,q.decision_key,q.input_hash limit %s""", (insight_policy_rev(), batch))
+        # The batch is taken per (metric, formula_version) group before the
+        # LIMIT, round-robin over the groups, oldest receipt first within a
+        # group and between group heads: one deep group cannot starve another,
+        # even with fewer slots than groups (a group that keeps receiving new
+        # receipts loses to an older head of another group on the next pass),
+        # and a deferred receipt never occupies a slot.
+        cur.execute(f"""select k.metric,k.decision_key,k.input_hash
+            from (values {SUPPORTED_PAIRS_SQL}) g(metric,version)
+            cross join lateral (
+                select q.metric,q.decision_key,q.input_hash,j.captured_at,
+                       row_number() over (order by j.captured_at,q.decision_key,q.input_hash) rn
+                from hdbt_decision_queue q join hdbt_decision_inputs j using(metric,decision_key,input_hash)
+                where q.metric=g.metric and j.formula_version=g.version and q.blocked_reason is null
+                  and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s)
+                order by j.captured_at,q.decision_key,q.input_hash limit %s) k
+            order by k.rn,k.captured_at,g.metric,g.version,k.decision_key,k.input_hash limit %s""",
+            (insight_policy_rev(), batch, batch))
         keys = cur.fetchall()
         if not keys:
             return
@@ -1197,10 +1249,7 @@ def replay_decisions(conn, config, schema, batch):
         # Each receipt is classified separately. Unknown staged identities make
         # the entire selected batch suspect; never publish an unexplained row.
         cur.execute("""with staged as (
-                select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy
-                union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_readiness
-                union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_today
-                union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_insight
+                {STAGED}
             ), unexpected as (
                 select 1 from staged s where not exists (select from hdbt_i_decisions i
                   where (i.metric,i.decision_key,i.input_hash)=(s.metric,s.decision_key,s.input_hash))
@@ -1225,25 +1274,22 @@ def replay_decisions(conn, config, schema, batch):
                 group by i.metric,i.decision_key,i.input_hash
             ) update hdbt_decision_queue q set blocked_reason=c.reason from classified c
               where (q.metric,q.decision_key,q.input_hash)=(c.metric,c.decision_key,c.input_hash)
-                and c.reason is not null""".replace("{INTEGRITY}", INSIGHT_INTEGRITY))
+                and c.reason is not null""".replace("{STAGED}", STAGED_SQL).replace("{INTEGRITY}", INSIGHT_INTEGRITY_ALL))
         cur.execute("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
             select s.metric,s.decision_key,s.input_hash,s.formula_version,s.result from (
-              select metric,decision_key,input_hash,formula_version,result from hdbt_w_energy
-              union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_readiness
-              union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_today
-              union all select metric,decision_key,input_hash,formula_version,result from hdbt_w_insight
+              {STAGED}
             ) s join hdbt_decision_queue q using(metric,decision_key,input_hash)
               join hdbt_i_decisions i using(metric,decision_key,input_hash)
-            where q.blocked_reason is null on conflict do nothing""")
+            where q.blocked_reason is null on conflict do nothing""".replace("{STAGED}", STAGED_SQL))
         cur.execute("""delete from hdbt_decision_queue q using hdbt_i_decisions i
             where (q.metric,q.decision_key,q.input_hash)=(i.metric,i.decision_key,i.input_hash)
               and q.blocked_reason is null""")
         # Receipts of another policy revision wait for their own worker; they
         # are not this worker's unfinished work.
-        cur.execute("""select exists(select from hdbt_decision_queue q where q.blocked_reason is null
-            and not (q.metric='insight_day' and exists (select from hdbt_decision_inputs j
-                where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
-                  and j.inputs->>'policy_rev' is distinct from %s)))""", (insight_policy_rev(),))
+        cur.execute(f"""select exists(select from hdbt_decision_queue q
+            join hdbt_decision_inputs j using(metric,decision_key,input_hash)
+            where q.blocked_reason is null and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})
+            and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s))""", (insight_policy_rev(),))
         return "building" if cur.fetchone()[0] else "published"
 
 

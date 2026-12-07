@@ -3,12 +3,14 @@ package insight
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
-// Result is the published insight_day/1 result (design section 5). Numbers are
+// Result is the published insight_day result (versions 1 and 2 decode alike) (design section 5). Numbers are
 // numbers; texts are chosen from keys at presentation time.
 type Result struct {
 	Schema    string          `json:"schema"`
+	Version   int             `json:"-"` // formula version named by Schema, set by ParseResult
 	PolicyRev string          `json:"policy_rev"`
 	Verdict   ResultVerdict   `json:"verdict"`
 	Monitor   []ResultTile    `json:"monitor"`
@@ -85,15 +87,40 @@ type ResultEvening struct {
 	Basis      string  `json:"basis"`
 }
 
-// ParseResult decodes a published result and rejects another schema.
+// WriteFormulaVersion is the insight_day formula version the backend writes.
+const WriteFormulaVersion = 1
+
+// ReadableFormulaVersions are the insight_day formula versions the readers and
+// the decoder accept side by side (v30: the backend still writes only
+// WriteFormulaVersion; the next release switches the writer without a bump).
+var ReadableFormulaVersions = []int{1, 2}
+
+// SchemaFor is the result schema string of a formula version.
+func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }
+
+// FormulaVersionOfSchema returns the formula version named by a result schema
+// string, or false when it is not a readable insight_day schema.
+func FormulaVersionOfSchema(schema string) (int, bool) {
+	for _, v := range ReadableFormulaVersions {
+		if schema == SchemaFor(v) {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+// ParseResult decodes a published result of any readable formula version and
+// rejects another schema. Version tells which one it was.
 func ParseResult(raw []byte) (*Result, error) {
 	var r Result
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return nil, err
 	}
-	if r.Schema != "insight_day/1" {
-		return nil, errors.New("not an insight_day/1 result")
+	version, ok := FormulaVersionOfSchema(r.Schema)
+	if !ok {
+		return nil, errors.New("not a readable insight_day result")
 	}
+	r.Version = version
 	return &r, nil
 }
 

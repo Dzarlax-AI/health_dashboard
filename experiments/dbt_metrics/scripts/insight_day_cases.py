@@ -557,14 +557,25 @@ def insight_policy_rev_of_file(path):
     return tenant_aggregate_worker.insight_policy_revision(path.read_bytes())
 
 
-def integrity_sql(worker_source):
-    """The worker's INSIGHT_INTEGRITY expression, read from its source."""
+def integrity_sql(worker_source, version=1):
+    """The worker's integrity expression for insight_day/<version>, read from
+    its source: a plain INSIGHT_INTEGRITY string (contract v29 workers) or the
+    per-version INSIGHT_INTEGRITY_TEMPLATE (contract v30 and later)."""
     import ast
 
+    found = {}
     for node in ast.parse(worker_source).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "INSIGHT_INTEGRITY":
-            return ast.literal_eval(node.value)
-    raise AssertionError("INSIGHT_INTEGRITY not found")
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in (
+                "INSIGHT_INTEGRITY", "INSIGHT_INTEGRITY_TEMPLATE"):
+            try:
+                found[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    if "INSIGHT_INTEGRITY_TEMPLATE" in found:
+        return found["INSIGHT_INTEGRITY_TEMPLATE"].replace("{version}", str(version))
+    if isinstance(found.get("INSIGHT_INTEGRITY"), str):
+        return found["INSIGHT_INTEGRITY"]
+    raise AssertionError("insight_day integrity expression not found")
 
 
 def worker_scenarios(sql, require_status, worker_source, other_revision=None):
@@ -622,10 +633,17 @@ def worker_scenarios(sql, require_status, worker_source, other_revision=None):
     before = fingerprint()
     assert sql("select count(*) from hdbt_decision_results where metric in ('energy_bank','readiness','today_decision') "
                "and decision_key like '%2026-03-01'") == "3"
-    # Unsupported pairs are never queued; insight_day/1 is.
+    # Contract v30: the trigger queues every formula version of a decision
+    # metric; the worker blocks versions it does not compute as
+    # unsupported_formula without publishing them. Archive metrics stay out.
     sql("""insert into hdbt_decision_inputs values
-        ('energy_bank','2026-03-02','v3',now(),3,'{}','{}'),('insight_day','2026-03-02','v2',now(),2,'{}','{}')""")
-    assert sql("select count(*) from hdbt_decision_queue where decision_key='2026-03-02'") == "0"
+        ('energy_bank','2026-03-02','v3',now(),3,'{}','{}'),('insight_day','2026-03-02','v2',now(),2,'{}','{}'),
+        ('personal_baseline','2026-03-02','pb',now(),1,'{}','{}')""")
+    assert sql("select count(*) from hdbt_decision_queue where decision_key='2026-03-02'") == "2"
+    require_status("idle")
+    assert sql("select string_agg(coalesce(blocked_reason,'-'),',' order by metric) from hdbt_decision_queue "
+               "where decision_key='2026-03-02'") == "unsupported_formula,unsupported_formula"
+    assert sql("select count(*) from hdbt_decision_results where decision_key='2026-03-02'") == "0"
     sql("delete from hdbt_decision_inputs where decision_key='2026-03-02'")
 
     # -- publication from the receipt alone

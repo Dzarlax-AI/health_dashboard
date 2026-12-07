@@ -47,14 +47,25 @@ $$;
 REVOKE ALL ON FUNCTION hdbt_enqueue_decision() FROM PUBLIC;
 CREATE OR REPLACE TRIGGER hdbt_enqueue_decision
 AFTER INSERT ON hdbt_decision_inputs FOR EACH ROW
-WHEN ((NEW.metric,NEW.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1)))
+WHEN (NEW.metric IN ('energy_bank','readiness','today_decision','insight_day'))
 EXECUTE FUNCTION hdbt_enqueue_decision();
+
+-- Contract v30: the trigger filters by decision metric NAME and accepts any
+-- formula version. The same journal also holds archive receipts of other
+-- metrics (wake_segments, wake_confirmation, personal_baseline, ...) that must
+-- never be queued. Which versions are computed is decided by the release code
+-- (SUPPORTED_FORMULAS in tenant_aggregate_worker.py), not by rows in the
+-- database: the worker marks a queued receipt of an unsupported version
+-- blocked_reason='unsupported_formula'. Keep the metric list in sync with
+-- hdbtDecisionMetrics in hdbt_contract.go.
 
 -- insight_day/1 receipts carry result '{"authority":"dbt"}': dbt is the only
 -- calculator, so the worker checks the integrity of its result instead of
 -- comparing it with a reference. Go never computes this decision.
 
--- This migration runs during provisioning or stopped-service upgrades.
+-- This migration runs during provisioning or stopped-service upgrades. The
+-- backfill intentionally keeps the exact pairs queued before v30: it never
+-- queues archive receipts of later formula versions.
 INSERT INTO hdbt_decision_queue(metric,decision_key,input_hash)
 SELECT j.metric,j.decision_key,j.input_hash FROM hdbt_decision_inputs j
 WHERE (j.metric,j.formula_version) IN (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1))
