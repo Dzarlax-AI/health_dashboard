@@ -478,6 +478,8 @@ textarea {
 }
 
 .score-gauge__value {
+  display: grid;
+  justify-items: center;
   color: var(--gauge-color);
   font-size: clamp(2rem, 26cqi, 4.75rem);
   font-variant-numeric: tabular-nums;
@@ -490,10 +492,13 @@ textarea {
   font-size: clamp(1.75rem, 26cqi, 3.2rem);
 }
 
+/* "из 100" sits under the number: inline it overflows the arc on card rings. */
 .score-gauge__value small {
-  margin-left: 0.05em;
-  font-size: 0.44em;
-  letter-spacing: -0.03em;
+  margin-top: 0.12em;
+  font-size: 0.32em;
+  font-weight: 700;
+  letter-spacing: 0;
+  opacity: 0.8;
 }
 
 .score-gauge__caption {
@@ -2798,13 +2803,16 @@ a.today-insights__domain:hover {
   min-inline-size: 0;
 }
 
+/* Equal card heights across the row; the explanation button sits on one line under all three. */
 .today-rings .summary-card-wrap {
   display: grid;
+  grid-template-rows: 1fr auto;
   gap: var(--space-2);
   justify-items: center;
 }
 
-.today-rings .summary-card-wrap > .summary-card-link {
+.today-rings .summary-card-wrap > .summary-card-link,
+.today-rings .summary-card-wrap > .summary-card {
   inline-size: 100%;
 }
 
