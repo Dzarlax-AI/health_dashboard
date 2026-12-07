@@ -9,6 +9,9 @@ bin/
 /migrate
 /downsample
 /server
+# `go build` inside a cmd directory names the binary after it
+cmd/*/server
+cmd/*/*.test
 /backfill
 /import
 *.exe
