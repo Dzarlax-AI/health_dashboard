@@ -297,6 +297,7 @@ var sr = LangStrings{
 	"tg_warn_stale":                  "<i>Poslednji podaci su od pre %d dan(a). Otvori aplikaciju na telefonu da pošalješ nove.</i>",
 	"tg_warn_no_sleep":               "<i>Još nema sna za prošlu noć. Otvori aplikaciju na telefonu da osvežiš podatke.</i>",
 	"tg_warn_no_activity":            "<i>Još nema podataka o aktivnosti za danas.</i>",
+	"tg_latest_activity":             "Poslednja aktivnost · %s",
 	"tg_vs_yesterday_up":             "+%.0f%% u odnosu na juče",
 	"tg_vs_yesterday_down":           "%.0f%% u odnosu na juče",
 

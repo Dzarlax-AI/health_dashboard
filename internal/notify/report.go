@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"health-receiver/internal/ai"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 	"health-receiver/internal/storage"
 )
 
@@ -402,6 +403,18 @@ func fmtSilence(d time.Duration, lang string) string {
 	return fmt.Sprintf(tr(lang, "tg_dur_hours"), h)
 }
 
+// datedSuffix is " · 6 дек" for a value measured on a day other than today, and
+// "" when the value is today's or the day is unknown.
+func datedSuffix(lang, day, today string) string {
+	if day == "" || day == today {
+		return ""
+	}
+	if short := insight.ShortDate(lang, day); short != "" {
+		return " · " + short
+	}
+	return ""
+}
+
 func tr(lang, key string) string {
 	if v, ok := health.GetStrings(lang)[key]; ok {
 		return v
@@ -528,16 +541,26 @@ func renderHeadline(sb *strings.Builder, h *health.HeadlineSignal) {
 	sb.WriteByte('\n')
 }
 
-func renderEnergyBank(sb *strings.Builder, eb *health.EnergyBank, lang string) {
+func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, today string) {
+	eb := b.EnergyBank
 	if eb == nil || eb.Capacity == 0 {
+		// No current bank: the newest known value with its day, never silence.
+		if l := b.EnergyLatest; l != nil {
+			fmt.Fprintf(sb, "⚡ <b>%s: %s%s</b>\n\n", tr(lang, "tg_energy"),
+				fmt.Sprintf(tr(lang, "score_of_100"), int(l.Value)), datedSuffix(lang, l.Date, today))
+		}
 		return
+	}
+	dated := ""
+	if l := b.EnergyLatest; l != nil {
+		dated = datedSuffix(lang, l.Date, today)
 	}
 	verdict := tr(lang, "energy_verdict_"+eb.ActionVerdict)
 	if verdict == "energy_verdict_"+eb.ActionVerdict {
 		verdict = eb.ActionVerdict // fallback to enum if key missing
 	}
 	fmt.Fprintf(sb, "⚡ <b>%s: %s</b> — %s\n",
-		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current), verdict)
+		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current)+dated, verdict)
 	if eb.MorningLevel != nil {
 		fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), *eb.MorningLevel))
 	}
@@ -927,20 +950,22 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 			continue
 		}
 		if !currentRecovery {
-			for _, d := range sec.Details {
-				if len(pair.target.facts) >= 3 {
-					break
-				}
-				if d.Label != "" && d.Value != "" {
-					period := map[string]string{"en": "7-day average", "ru": "Среднее за 7 дней", "sr": "Prosek za 7 dana"}[lang]
-					if period == "" {
-						period = "7-day average"
-					}
-					pair.target.facts = append(pair.target.facts, period+" · "+strings.TrimSpace(d.Label)+": "+strings.TrimSpace(d.Value))
-				}
+			// Latest known values with their day, never a period average.
+			if l := b.ReadinessLatest; l != nil {
+				pair.target.facts = append(pair.target.facts, readinessLatestFact(lang, l, date))
 			}
-			if pair.target.explanation == "" {
-				pair.target.explanation = strings.TrimSpace(sec.Summary)
+			if sec != nil {
+				for _, d := range sec.Details {
+					if len(pair.target.facts) >= 3 {
+						break
+					}
+					if d.Label != "" && d.Value != "" {
+						pair.target.facts = append(pair.target.facts, strings.TrimSpace(d.Label)+": "+strings.TrimSpace(d.Value)+datedSuffix(lang, d.AsOf, date))
+					}
+				}
+				if pair.target.explanation == "" {
+					pair.target.explanation = strings.TrimSpace(sec.Summary)
+				}
 			}
 		}
 		if text := strings.TrimSpace(blocks[pair.block]); text != "" {
@@ -989,7 +1014,11 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	}
 	energy := morningDomainView{title: title[1]}
 	if b.EnergyBank != nil && b.EnergyBank.Capacity > 0 {
-		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current))
+		energyDated := ""
+		if l := b.EnergyLatest; l != nil && !mismatch {
+			energyDated = datedSuffix(lang, l.Date, date)
+		}
+		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current)+energyDated)
 		if morning := b.EnergyBank.MorningLevel; morning != nil {
 			if mismatch {
 				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning_dated"), evidence.Date, *morning))
@@ -1011,6 +1040,14 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 			energy.explanationAI = strings.TrimSpace(blocks[ai.BlockEnergy]) != ""
 		}
 	}
+	if len(energy.facts) == 0 && b.EnergyLatest != nil && !mismatch {
+		// No current bank: the newest known value with its day.
+		l := b.EnergyLatest
+		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), int(l.Value))+datedSuffix(lang, l.Date, date))
+	}
+	if len(recovery.facts) == 0 && recovery.explanation == "" && b.ReadinessLatest != nil && !mismatch {
+		recovery.facts = append(recovery.facts, readinessLatestFact(lang, b.ReadinessLatest, date))
+	}
 	if len(recovery.facts) == 0 && recovery.explanation == "" {
 		recovery.explanation = map[string]string{"en": "Current recovery data is unavailable.", "ru": "Актуальных данных о восстановлении пока нет.", "sr": "Trenutni podaci o oporavku nisu dostupni."}[lang]
 		if recovery.explanation == "" {
@@ -1025,6 +1062,12 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	}
 	view.domains = []morningDomainView{recovery, energy, activity}
 	return view
+}
+
+// readinessLatestFact is the newest readiness score with its day when that is
+// not the report day: "Готовность: 72 из 100 · 6 дек".
+func readinessLatestFact(lang string, l *health.DatedValue, today string) string {
+	return tr(lang, "tg_readiness") + ": " + fmt.Sprintf(tr(lang, "score_of_100"), int(l.Value)) + datedSuffix(lang, l.Date, today)
 }
 
 func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang string, loc *time.Location, f freshness, _ bool, sleepContext ...health.MorningReportSleep) string {
@@ -1112,6 +1155,33 @@ func eveningCardUnit(metric, unit, lang string) string {
 	return unit
 }
 
+// latestActivityLines renders steps, active energy and exercise from the
+// newest dashboard day and returns that day. It returns nothing when the
+// snapshot has no usable value or no valid day.
+func latestActivityLines(dash *storage.DashboardResponse, lang string) ([]string, string) {
+	if dash == nil || insight.ShortDate(lang, dash.Date) == "" {
+		return nil, ""
+	}
+	byMetric := make(map[string]storage.CardData, len(dash.Cards))
+	for _, c := range dash.Cards {
+		byMetric[c.Metric] = c
+	}
+	icons := map[string]string{"step_count": "👟", "active_energy": "🔥", "apple_exercise_time": "🏃"}
+	var lines []string
+	for _, metric := range []string{"step_count", "active_energy", "apple_exercise_time"} {
+		c, ok := byMetric[metric]
+		if !ok || c.Value <= 0 {
+			continue
+		}
+		line := fmt.Sprintf("  %s %.0f", icons[metric], math.Round(c.Value))
+		if unit := eveningCardUnit(metric, c.Unit, lang); unit != "" {
+			line += " " + html.EscapeString(unit)
+		}
+		lines = append(lines, line)
+	}
+	return lines, dash.Date
+}
+
 func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness, extra ...eveningInsight) string {
 	var findings []health.InsightFinding
 	hint := ""
@@ -1135,7 +1205,16 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		// "today" cards would all be 0/missing, so collapse to a banner.
 		fmt.Fprintf(&sb, tr(lang, "tg_phone_off")+"\n\n", fmtSilence(f.phone, lang))
 	case !hasDash:
-		sb.WriteString(tr(lang, "tg_warn_no_activity") + "\n\n")
+		if lines, day := latestActivityLines(dash, lang); len(lines) > 0 {
+			// Today has nothing yet: show the newest day that does.
+			fmt.Fprintf(&sb, "📊 <b>%s</b>\n", fmt.Sprintf(tr(lang, "tg_latest_activity"), insight.ShortDate(lang, day)))
+			for _, line := range lines {
+				sb.WriteString(line + "\n")
+			}
+			sb.WriteByte('\n')
+		} else {
+			sb.WriteString(tr(lang, "tg_warn_no_activity") + "\n\n")
+		}
 	default:
 		fmt.Fprintf(&sb, "📊 <b>%s</b>\n", tr(lang, "tg_today"))
 		dashMap := make(map[string]storage.CardData, len(dash.Cards))
@@ -1166,7 +1245,7 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 
 	// Energy Bank — most useful evening signal: shows how much capacity drained
 	// since morning, which directly answers "should I still train tonight?".
-	renderEnergyBank(&sb, b.EnergyBank, lang)
+	renderEnergyBank(&sb, b, lang, today)
 
 	// Readiness — current 7-day trend (today's score is morning-based and stale by evening).
 	score, label := b.ReadinessScore, b.ReadinessLabel
@@ -1175,8 +1254,12 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		score, label = b.ReadinessToday, b.ReadinessTodayLabel
 	}
 	emoji := readinessEmoji(score)
+	readinessDated := ""
+	if l := b.ReadinessLatest; l != nil {
+		readinessDated = datedSuffix(lang, l.Date, today)
+	}
 	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
-		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score), label)
+		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
 	if b.Verdict != nil && b.Verdict.Reason != "" {
 		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
 	}

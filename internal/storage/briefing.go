@@ -641,6 +641,16 @@ func (s *DB) chronicAvgContext(ctx context.Context, lastDate, col string) float6
 // all scoring and insight computation to the health package.
 // lang selects the output language ("en", "ru", "sr").
 func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
+	briefing, err := s.healthBriefingWithoutLatest(lang)
+	if err == nil && briefing != nil {
+		ctx, cancel := queryCtx()
+		defer cancel()
+		s.AttachLatestValues(ctx, briefing)
+	}
+	return briefing, err
+}
+
+func (s *DB) healthBriefingWithoutLatest(lang string) (*health.BriefingResponse, error) {
 	if briefing, handled, err := s.sleepRolloutBriefing(lang, false); handled || err != nil {
 		return briefing, err
 	}
