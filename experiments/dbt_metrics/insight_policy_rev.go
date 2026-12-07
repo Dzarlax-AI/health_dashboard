@@ -38,6 +38,21 @@ func insightPolicyRevision(raw []byte) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// InsightPolicyJSON is the insight_policy block of the embedded catalog as JSON:
+// the value semantic_metric_presentation_v1 hands to the insight_* dbt models.
+// DB tests build the "policy" column of a receipt relation from it.
+func InsightPolicyJSON() ([]byte, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal(presentationCatalogYAML, &doc); err != nil {
+		return nil, err
+	}
+	policy, err := insightPolicyBlock(doc)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(policy)
+}
+
 func insightPolicyBlock(doc map[string]any) (any, error) {
 	models, _ := doc["models"].([]any)
 	for _, m := range models {

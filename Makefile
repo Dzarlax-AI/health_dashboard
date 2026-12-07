@@ -186,6 +186,11 @@ MACRO_PARITY_TESTS := \
 	TestIllnessSignatureSurvivesNonFiniteHistory \
 	TestIllnessStressFlagsMacroMatchesReference \
 	TestInsightDayV2PublishedFieldsAndBedtimeText \
+	TestInsightPresentationBlockNamesTheOwnersBoundaries \
+	TestInsightPresentationMacroMatchesLegacyDerivation \
+	TestInsightPresentationMacroMatchesRenderOracle \
+	TestInsightUpdateFactsMacroMatchesUpdateReasonOracle \
+	TestInsightWatchSilentMatchesPreB6Oracle \
 	TestInsightSleepNeedParityWithGoOracle \
 	TestInsightTypicalWakeParityWithGoOracle \
 	TestLiveBriefingServesMacroHeadlineAndGuidance \
@@ -216,7 +221,7 @@ empty :=
 space := $(empty) $(empty)
 
 test-db-macro-parity:
-	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^($(subst $(space),|,$(strip $(MACRO_PARITY_TESTS))))$$' -count=1 -timeout=600s
+	HEALTH_DB_TESTS=1 go test ./internal/storage ./internal/insight -run '^($(subst $(space),|,$(strip $(MACRO_PARITY_TESTS))))$$' -count=1 -timeout=600s
 
 test-db-illness:
 	HEALTH_DB_TESTS=1 go test ./internal/health -run '^TestIllnessSignalMacros' -count=1 -timeout=120s

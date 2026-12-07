@@ -1,0 +1,245 @@
+package insight
+
+import (
+	"math"
+	"slices"
+	"time"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+)
+
+// Presentation is the verdict-rules block of an insight_day/3 result. dbt
+// decides what can be decided without the clock and the live briefing
+// (Preliminary, Night, Update.Facts) and declares the rules for what cannot
+// (DayParts, StandIn, Update.Rules); the presenter only applies the declared
+// comparisons to its request-time facts. Results of earlier versions carry no
+// block: LegacyPresentation builds the same shape from the catalog policy and
+// the old receipt fields, so the presenter has one path.
+type Presentation struct {
+	DayParts    DayParts         `json:"day_parts"`
+	StandIn     StandInRules     `json:"stand_in"`
+	Preliminary PreliminaryRules `json:"preliminary"`
+	// Night is null while the usual bedtime is unknown.
+	Night  *NightRule  `json:"night"`
+	Update UpdateRules `json:"update"`
+}
+
+// DayParts are the hour boundaries of the verdict title: morning before
+// MorningUntilHour, day before DayUntilHour, evening after.
+type DayParts struct {
+	MorningUntilHour int `json:"morning_until_hour"`
+	DayUntilHour     int `json:"day_until_hour"`
+}
+
+// At returns the day part of t.
+func (d DayParts) At(t time.Time) string {
+	switch h := t.Hour(); {
+	case h < d.MorningUntilHour:
+		return "morning"
+	case h < d.DayUntilHour:
+		return "day"
+	default:
+		return "evening"
+	}
+}
+
+// StandInRules say when a revision that is not the exact one stops speaking
+// for the current briefing.
+type StandInRules struct {
+	// SameModeOnly: a stand-in whose mode differs from the live briefing's keeps
+	// the briefing's own verdict.
+	SameModeOnly bool `json:"same_mode_only"`
+	// DropKinds are the finding kinds dropped from a stand-in when
+	// DropOnReadinessMismatch holds and the readiness the result echoed differs
+	// from the briefing's, or the live briefing mode is one of DropModes.
+	DropKinds               []string `json:"drop_kinds"`
+	DropOnReadinessMismatch bool     `json:"drop_on_readiness_mismatch"`
+	DropModes               []string `json:"drop_modes"`
+}
+
+// PreliminaryRules are the mode and action of the verdict shown before the
+// night arrives. Mode is null for a mode the preliminary verdict does not
+// speak for. CapModes lists the modes that are lowered (and so never shown as
+// the briefing's own either).
+type PreliminaryRules struct {
+	CapModes map[string]string `json:"cap_modes"`
+	Mode     *string           `json:"mode"`
+	ActionID *string           `json:"action_id"`
+}
+
+// NightRule is the usual bedtime in minutes after midnight and the minute of
+// the night from which it is past (0 for a bedtime before midnight).
+type NightRule struct {
+	BedtimeMin  int `json:"bedtime_min"`
+	PastFromMin int `json:"past_from_min"`
+}
+
+// UpdateRules name what changed between the delivered and the current
+// revision: the first matching rule wins, else Fallback.
+type UpdateRules struct {
+	Rules    []UpdateRule        `json:"rules"`
+	Fallback string              `json:"fallback"`
+	Facts    map[string]*float64 `json:"facts"`
+}
+
+// UpdateRule is finding_appeared (Key is a finding key) or fact_changed (Key is
+// a fact; NullChanges: a missing value on one side counts as a change).
+type UpdateRule struct {
+	Reason      string `json:"reason"`
+	Test        string `json:"test"`
+	Key         string `json:"key"`
+	NullChanges bool   `json:"null_changes"`
+}
+
+// Fact keys of UpdateRules.Facts.
+const (
+	FactSleepToday = "sleep_today_milli"
+	FactReadiness  = "readiness"
+)
+
+// DayPart is the day part of t by the catalog policy (the rule dbt publishes
+// with every /3 result).
+func DayPart(t time.Time) string {
+	rules, _, _ := catalogRules()
+	return DayParts{MorningUntilHour: rules.DayParts.MorningUntilHour, DayUntilHour: rules.DayParts.DayUntilHour}.At(t)
+}
+
+// catalogRules is the insight_policy.presentation block of the catalog.
+func catalogRules() (dbtmetrics.InsightPresentationRules, map[string]string, []string) {
+	p := dbtmetrics.Presentation().InsightPolicy
+	if p == nil {
+		return dbtmetrics.InsightPresentationRules{}, nil, nil
+	}
+	return p.Presentation, p.ModeActions, p.Trend.SuppressModes
+}
+
+// LegacyPresentation is the presentation of a revision whose result carries no
+// presentation block (insight_day/1 and /2 results, or the fallback revision
+// without a result): the catalog rules, plus the preliminary and night values
+// Go derives from the result and the receipt fields exactly as the presenter
+// did before /3. It exists only for revisions published before /3 and goes away
+// with the last readable /2 result.
+func LegacyPresentation(in RenderInput) Presentation {
+	rules, modeActions, suppress := catalogRules()
+	p := Presentation{
+		DayParts: DayParts{MorningUntilHour: rules.DayParts.MorningUntilHour, DayUntilHour: rules.DayParts.DayUntilHour},
+		StandIn: StandInRules{SameModeOnly: rules.StandIn.SameModeOnly, DropKinds: rules.StandIn.DropKinds,
+			DropOnReadinessMismatch: rules.StandIn.DropOnReadinessMismatch, DropModes: suppress},
+		Preliminary: PreliminaryRules{CapModes: rules.Preliminary.CapModes},
+		Update:      UpdateRules{Rules: updateRules(rules.UpdateReasons), Fallback: rules.UpdateFallback},
+	}
+	if res := in.Result; res != nil {
+		mode, actionID := res.Verdict.Mode, res.Verdict.ActionID
+		if to, capped := rules.Preliminary.CapModes[mode]; capped {
+			mode, actionID = to, modeActions[to]
+		}
+		if slices.Contains(rules.Preliminary.Modes, mode) {
+			if actionID == "" || actionID == "none" {
+				actionID = modeActions[mode]
+			}
+			p.Preliminary.Mode = &mode
+			if actionID != "" && actionID != "none" {
+				p.Preliminary.ActionID = &actionID
+			}
+		}
+	}
+	if bed, ok := in.bedtimeMin(); ok {
+		night := NightRule{BedtimeMin: bed, PastFromMin: bed}
+		if bed > in.wakeMin() {
+			night.PastFromMin = 0
+		}
+		p.Night = &night
+	}
+	return p
+}
+
+func updateRules(in []dbtmetrics.InsightUpdateRule) []UpdateRule {
+	out := make([]UpdateRule, 0, len(in))
+	for _, r := range in {
+		out = append(out, UpdateRule{Reason: r.Reason, Test: r.Test, Key: r.Key, NullChanges: r.NullChanges})
+	}
+	return out
+}
+
+// UpdateFactsFromInputs derives the update facts of a revision whose result has
+// none (a pre-/3 result) from its receipt. /3 results publish them.
+func UpdateFactsFromInputs(in *Inputs) map[string]*float64 {
+	facts := map[string]*float64{FactSleepToday: nil, FactReadiness: nil}
+	if in == nil {
+		return facts
+	}
+	for _, p := range in.Series["sleep_duration"] {
+		if p.Date == in.Date {
+			milli := math.Round(p.Value * 1000)
+			facts[FactSleepToday] = &milli
+			break
+		}
+	}
+	if in.Readiness != nil {
+		readiness := float64(*in.Readiness)
+		facts[FactReadiness] = &readiness
+	}
+	return facts
+}
+
+// UpdateReason says what changed between the delivered revision and the
+// current one by the declared rules, in order. cur is the current result with
+// its receipt (the facts of a pre-/3 result come from the receipt), prevFacts
+// the facts of the delivered revision and deliveredKeys the finding keys it
+// delivered. An empty rule list gives the fallback.
+func UpdateReason(res *Result, cur *Inputs, prevFacts map[string]*float64, deliveredKeys []string) string {
+	rules, fallback, curFacts := updateSpec(res, cur)
+	for _, rule := range rules {
+		switch rule.Test {
+		case "finding_appeared":
+			if resultHasFinding(res, rule.Key) && !slices.Contains(deliveredKeys, rule.Key) {
+				return rule.Reason
+			}
+		case "fact_changed":
+			if factChanged(prevFacts[rule.Key], curFacts[rule.Key], rule.NullChanges) {
+				return rule.Reason
+			}
+		}
+	}
+	return fallback
+}
+
+func updateSpec(res *Result, cur *Inputs) ([]UpdateRule, string, map[string]*float64) {
+	if res != nil && res.Version >= 3 && res.Presentation != nil {
+		u := res.Presentation.Update
+		return u.Rules, u.Fallback, u.Facts
+	}
+	rules, _, _ := catalogRules()
+	return updateRules(rules.UpdateReasons), rules.UpdateFallback, UpdateFactsFromInputs(cur)
+}
+
+func resultHasFinding(res *Result, key string) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		if f.FindingKey == key {
+			return true
+		}
+	}
+	return false
+}
+
+func factChanged(prev, cur *float64, nullChanges bool) bool {
+	switch {
+	case prev == nil && cur == nil:
+		return false
+	case prev == nil || cur == nil:
+		return nullChanges
+	}
+	return *prev != *cur
+}
+
+// rules is the presentation block of the revision: published by dbt (/3) or,
+// for an earlier result or the fallback, derived (LegacyPresentation).
+func (in RenderInput) rules() Presentation {
+	if r := in.Result; r != nil && r.Version >= 3 && r.Presentation != nil {
+		return *r.Presentation
+	}
+	return LegacyPresentation(in)
+}

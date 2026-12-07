@@ -226,6 +226,33 @@ models:
             limits: {signal_cards: 2, positive_cards: 1, chronic_lines: 1}
             evening: {buffer_min: 15, round_min: 15}
             mode_actions: {push_hard: keep_intensity, moderate: moderate_activity, active_recovery: easy_day, rest: rest_day}
+            # Verdict rules of the presentation (insight_day/3 publishes them in
+            # the result under "presentation", with the values dbt derives from
+            # them). Clients only apply the comparisons declared here to the
+            # request-time facts (clock, live briefing mode, revision source).
+            presentation:
+              # Morning before morning_until_hour, day until day_until_hour, else evening.
+              day_parts: {morning_until_hour: 12, day_until_hour: 19}
+              # A revision that is not the exact one (a delivered stand-in) never
+              # speaks for another mode, and drops findings of these kinds when
+              # the readiness it echoed differs from the briefing's or the live
+              # briefing mode is in trend.suppress_modes.
+              stand_in: {same_mode_only: true, drop_kinds: [trend_positive], drop_on_readiness_mismatch: true}
+              # Before the night arrives a mode is shown as preliminary; cap_modes
+              # lowers it (a hard day is never advised on pulse and HRV alone),
+              # modes are the ones it may speak for.
+              preliminary:
+                cap_modes: {push_hard: moderate}
+                modes: [push_hard, moderate, active_recovery, rest]
+              # What changed since the delivered revision, first match wins.
+              # finding_appeared: the finding is in the current result but not in the
+              # delivery. fact_changed: a fact of dbt (update.facts) differs from the
+              # delivered revision's; null_changes says a missing value on one side counts.
+              update_reasons:
+                - {reason: illness_signal, test: finding_appeared, key: illness_like}
+                - {reason: sleep_corrected, test: fact_changed, key: sleep_today_milli, null_changes: true}
+                - {reason: recovery_changed, test: fact_changed, key: readiness, null_changes: false}
+              update_fallback: other
 
           entries:
             # ---- metrics with insight candidates (full field set) ----

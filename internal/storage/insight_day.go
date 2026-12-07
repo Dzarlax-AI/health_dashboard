@@ -467,10 +467,10 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 		rev.Source, rev.Result, rev.CapturedAt = insight.SourceExact, result, captured
 		rev.InputHash = hash
 		if delivered != nil && delivered.InputHash != hash {
-			if prev, err := s.readInsightInputs(ctx, in.Date, delivered.InputHash); err != nil {
-				log.Printf("insight day: read delivered receipt %s: %v", delivered.InputHash, err)
+			if facts, err := s.deliveredUpdateFacts(ctx, in.Date, delivered.InputHash); err != nil {
+				log.Printf("insight day: read delivered revision %s: %v", delivered.InputHash, err)
 			} else {
-				rev.UpdateReason = deriveUpdateReason(prev, in, result, delivered)
+				rev.UpdateReason = insight.UpdateReason(result, in, facts, delivered.FindingKeys)
 			}
 		}
 	case delivered != nil && delivered.PolicyRev == in.PolicyRev:
@@ -524,40 +524,24 @@ func (s *DB) EnsureInsightReceipt(ctx context.Context, b *health.BriefingRespons
 	return err
 }
 
-// deriveUpdateReason says what changed between the delivered inputs and the
-// current ones, in the order the owner cares about.
-func deriveUpdateReason(prev, cur *insight.Inputs, res *insight.Result, delivered *InsightDelivery) string {
-	for _, f := range res.Findings {
-		if f.FindingKey == "illness_like" && !insightContains(delivered.FindingKeys, "illness_like") {
-			return "illness_signal"
-		}
+// deliveredUpdateFacts are the facts the "what changed" rules compare for the
+// delivered revision: the ones its /3 result published, else (an earlier
+// formula version) the ones derived from its receipt. dbt declares the rules
+// and decides the facts of a /3 result; the receipt fallback exists only for
+// revisions delivered before /3.
+func (s *DB) deliveredUpdateFacts(ctx context.Context, date, hash string) (map[string]*float64, error) {
+	old, _, err := s.readInsightResult(ctx, date, hash)
+	if err != nil {
+		return nil, err
 	}
-	last := func(in *insight.Inputs) (insight.Point, bool) {
-		for _, p := range in.Series["sleep_duration"] {
-			if p.Date == in.Date {
-				return p, true
-			}
-		}
-		return insight.Point{}, false
+	if old != nil && old.Version >= 3 && old.Presentation != nil {
+		return old.Presentation.Update.Facts, nil
 	}
-	a, aok := last(prev)
-	b, bok := last(cur)
-	if aok != bok || (aok && insight.Round3(a.Value) != insight.Round3(b.Value)) {
-		return "sleep_corrected"
+	prev, err := s.readInsightInputs(ctx, date, hash)
+	if err != nil {
+		return nil, err
 	}
-	if prev.Readiness != nil && cur.Readiness != nil && *prev.Readiness != *cur.Readiness {
-		return "recovery_changed"
-	}
-	return "other"
-}
-
-func insightContains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return insight.UpdateFactsFromInputs(prev), nil
 }
 
 // InsightDayView resolves the revision of the briefing and renders it in lang.

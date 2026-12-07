@@ -11,6 +11,17 @@ var insightSleepNeedMacro string
 //go:embed macros/insight_typical_wake_v1.sql
 var insightTypicalWakeMacro string
 
+//go:embed macros/insight_presentation_v1.sql
+var insightPresentationMacro string
+
+// InsightPresentationSQL is the verdict presentation block of insight_day/3
+// results on a relation of receipts with input_hash, inputs, d, policy (the
+// insight_policy block), mode, action_id, wake_n, need_n and evening_bedtime.
+// One row per receipt: presentation (jsonb).
+func InsightPresentationSQL(receipts string) string {
+	return strings.ReplaceAll(macroBody(insightPresentationMacro), "{{ receipts }}", receipts)
+}
+
 // InsightSleepNeedSQL is the sleep need of insight_day/2 receipts. receipts is
 // a relation with input_hash, inputs (jsonb) and d (date). One row per receipt:
 // need_h, basis (goal|usual|none), n, window_from, window_to.

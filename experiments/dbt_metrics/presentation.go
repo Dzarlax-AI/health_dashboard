@@ -232,6 +232,38 @@ type InsightPolicy struct {
 		RoundMin  int `yaml:"round_min"`
 	} `yaml:"evening"`
 	ModeActions map[string]string `yaml:"mode_actions"`
+	// Presentation holds the verdict rules insight_day/3 publishes with its
+	// result (and the values dbt derives from them). Clients apply them to the
+	// request-time facts; they hold no thresholds of their own.
+	Presentation InsightPresentationRules `yaml:"presentation"`
+}
+
+// InsightPresentationRules mirrors insight_policy.presentation.
+type InsightPresentationRules struct {
+	DayParts struct {
+		MorningUntilHour int `yaml:"morning_until_hour"`
+		DayUntilHour     int `yaml:"day_until_hour"`
+	} `yaml:"day_parts"`
+	StandIn struct {
+		SameModeOnly            bool     `yaml:"same_mode_only"`
+		DropKinds               []string `yaml:"drop_kinds"`
+		DropOnReadinessMismatch bool     `yaml:"drop_on_readiness_mismatch"`
+	} `yaml:"stand_in"`
+	Preliminary struct {
+		CapModes map[string]string `yaml:"cap_modes"`
+		Modes    []string          `yaml:"modes"`
+	} `yaml:"preliminary"`
+	UpdateReasons  []InsightUpdateRule `yaml:"update_reasons"`
+	UpdateFallback string              `yaml:"update_fallback"`
+}
+
+// InsightUpdateRule is one "what changed" rule: Test is finding_appeared (Key
+// is a finding key) or fact_changed (Key is a published fact).
+type InsightUpdateRule struct {
+	Reason      string `yaml:"reason"`
+	Test        string `yaml:"test"`
+	Key         string `yaml:"key"`
+	NullChanges bool   `yaml:"null_changes"`
 }
 
 // PresentationCatalog is the parsed catalog.

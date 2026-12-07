@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// Result is the published insight_day result (versions 1 and 2 decode alike) (design section 5). Numbers are
+// Result is the published insight_day result (versions 1, 2 and 3 decode alike) (design section 5). Numbers are
 // numbers; texts are chosen from keys at presentation time.
 type Result struct {
 	Schema    string          `json:"schema"`
@@ -24,6 +24,9 @@ type Result struct {
 	// results lack them.
 	SleepNeed      *ResultSleepNeed `json:"sleep_need"`
 	TypicalWakeMin *int             `json:"typical_wake_min"`
+	// Presentation is the verdict rules block of /3 results; earlier results
+	// lack it.
+	Presentation *Presentation `json:"presentation"`
 }
 
 // ResultSleepNeed is the sleep need of a /2 result. Hours is null with basis
@@ -104,13 +107,13 @@ type ResultEvening struct {
 }
 
 // WriteFormulaVersion is the insight_day formula version the backend writes
-// (V30-2: /2, dbt calculates the sleep need and the typical wake time).
-const WriteFormulaVersion = 2
+// (V30b: /3, dbt also decides the verdict presentation rules).
+const WriteFormulaVersion = 3
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
 // the decoder accept side by side (the backend writes only WriteFormulaVersion;
-// /1 stays readable for delivered revisions and for a rollback to V30-1).
-var ReadableFormulaVersions = []int{1, 2}
+// /1 and /2 stay readable for delivered revisions and for a rollback).
+var ReadableFormulaVersions = []int{1, 2, 3}
 
 // SchemaFor is the result schema string of a formula version.
 func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }
