@@ -16,21 +16,44 @@ const (
 
 type requestBuilder func() (*http.Request, error)
 
+type singleAttemptKey struct{}
+
+// WithSingleAttempt makes the adapters send at most one HTTP request for the
+// call: a retry after a request that may have reached the provider would be a
+// second generation.
+func WithSingleAttempt(ctx context.Context) context.Context {
+	return context.WithValue(ctx, singleAttemptKey{}, true)
+}
+
+func httpAttempts(ctx context.Context) int {
+	if single, _ := ctx.Value(singleAttemptKey{}).(bool); single {
+		return 1
+	}
+	return maxHTTPAttempts
+}
+
 func doRequestWithRetry(ctx context.Context, client *http.Client, build requestBuilder) (*http.Response, int, time.Duration, error) {
 	started := time.Now()
-	for attempt := 1; attempt <= maxHTTPAttempts; attempt++ {
+	maxAttempts := httpAttempts(ctx)
+	if maxAttempts == 1 {
+		// A followed 307/308 would resend the POST: a second send.
+		c := *client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &c
+	}
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		req, err := build()
 		if err != nil {
 			return nil, attempt, time.Since(started), err
 		}
 		resp, err := client.Do(req)
-		if err == nil && (!retryableHTTPStatus(resp.StatusCode) || attempt == maxHTTPAttempts) {
+		if err == nil && (!retryableHTTPStatus(resp.StatusCode) || attempt == maxAttempts) {
 			return resp, attempt, time.Since(started), nil
 		}
 		if err != nil && ctx.Err() != nil {
 			return nil, attempt, time.Since(started), ctx.Err()
 		}
-		if err != nil && attempt == maxHTTPAttempts {
+		if err != nil && attempt == maxAttempts {
 			return nil, attempt, time.Since(started), err
 		}
 		var retryAfter time.Duration
