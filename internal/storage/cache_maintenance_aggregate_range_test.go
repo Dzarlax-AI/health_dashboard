@@ -126,6 +126,11 @@ func seedAggregateParityCorpus(t *testing.T, db *DB) (hrvMarked []string) {
 				aggFixtureRow{metric: "step_count", unit: "count", date: aggDay(d, 23, 58, 0, off), source: "iPhone", quality: "ok", origin: "live", qty: 77, receipt: rec(i)},
 				aggFixtureRow{metric: "step_count", unit: "count", date: aggDay(d.AddDate(0, 0, 1), 0, 2, 0, off), source: "iPhone", quality: "ok", origin: "live", qty: 41, receipt: rec(i)})
 		}
+		if i%13 == 5 { // no ordinary steps: some of these dates carry only archive samples
+			for _, h := range []int{9, 14} {
+				rows = append(rows, aggFixtureRow{metric: archiveSamplePrefix + "step_count", unit: "count", date: aggDay(d, h, 5, 0, off), source: "Apple Watch", quality: "ok", origin: "apple_health_xml", qty: 200 + rnd()*400, receipt: int(recXML)})
+			}
+		}
 		if i%17 == 0 { // suspect step points whose cached hour should be withdrawn
 			add("step_count", "count", 10, 31, 250, "Apple Watch", "suspect")
 		}
@@ -698,4 +703,166 @@ func TestAggregateRangeLadderRetriesSmallerUnits(t *testing.T) {
 func addDays(date string, n int) string {
 	d, _ := time.Parse(isoDate, date)
 	return d.AddDate(0, 0, n).Format(isoDate)
+}
+
+func insertAggregateFixtureRows(t *testing.T, db *DB, rows []aggFixtureRow) {
+	t.Helper()
+	for _, r := range rows {
+		if _, err := db.pool.Exec(context.Background(), `
+			INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source, quality, origin)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, r.receipt, r.metric, r.unit, r.date, r.qty, r.source, r.quality, r.origin); err != nil {
+			t.Fatalf("seed point %+v: %v", r, err)
+		}
+	}
+}
+
+// seedMetricSubsetFixture puts metrics on only some dates of one batch:
+// ordinary steps on Jan 1 and only archive step samples on Jan 2 (the per-date
+// lookup selects step_count for Jan 1 but not for Jan 2), heart rate on Jan 1
+// and 3, and a sleep metric that lives only in the cache on Jan 3.
+func seedMetricSubsetFixture(t *testing.T, db *DB) {
+	t.Helper()
+	live := int(insertTestRawRecord(t, db, "subset-live"))
+	xml, err := db.InsertRaw(Record{AutomationName: "subset-xml", ContentType: "apple-health-import", Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := func(metric, unit, date string, qty float64, origin string, receipt int) aggFixtureRow {
+		return aggFixtureRow{metric: metric, unit: unit, date: date, source: "Apple Watch", quality: "ok", origin: origin, qty: qty, receipt: receipt}
+	}
+	archive := archiveSamplePrefix + "step_count"
+	insertAggregateFixtureRows(t, db, []aggFixtureRow{
+		row("step_count", "count", "2024-01-01 09:05:00 +0100", 300, "live", live),
+		row("step_count", "count", "2024-01-01 15:05:00 +0100", 200, "live", live),
+		row(archive, "count", "2024-01-02 09:05:00 +0100", 400, "apple_health_xml", int(xml)),
+		row(archive, "count", "2024-01-02 14:05:00 +0100", 250, "apple_health_xml", int(xml)),
+		row(archive, "count", "2024-01-03 10:05:00 +0100", 150, "apple_health_xml", int(xml)),
+		row("heart_rate", "bpm", "2024-01-01 10:10:00 +0100", 61, "live", live),
+		row("heart_rate", "bpm", "2024-01-03 10:10:00 +0100", 64, "live", live),
+	})
+	if _, err := db.pool.Exec(context.Background(), `
+		INSERT INTO hourly_metrics (metric_name, hour, source, avg_val, min_val, max_val, sample_count)
+		VALUES ('sleep_total', '2024-01-03 04:00', 'Old', 1, 1, 1, 1),
+		       ('heart_rate', '2024-01-02 04:00', 'Old', 1, 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestAggregateRangeScopesEachMetricToItsDates: a metric present on only some
+// dates of a batch is rebuilt on exactly those dates, as the per-date lookup
+// would select it. In particular step_count, whose writer also reads archive
+// samples, must not write a Jan 2 hour because Jan 1 has ordinary steps.
+func TestAggregateRangeScopesEachMetricToItsDates(t *testing.T) {
+	const from, to = "2024-01-01", "2024-01-03"
+	run := func(driver aggregateUnitDriver) aggregateSnapshot {
+		db, cleanup := testDB(t)
+		defer cleanup()
+		seedMetricSubsetFixture(t, db)
+		driver(t, db, from, to, nil)
+		return snapshotAggregates(t, db)
+	}
+	want := run(perDateDriver)
+	jan1, jan2 := 0, 0
+	for k := range want.hourly {
+		if strings.HasPrefix(k, "step_count|2024-01-01") {
+			jan1++
+		}
+		if strings.HasPrefix(k, "step_count|2024-01-02") {
+			jan2++
+		}
+	}
+	if jan1 == 0 || jan2 != 0 {
+		t.Fatalf("fixture no longer exercises the subset: per-date wrote %d Jan 1 and %d Jan 2 step_count hours, want >0 and 0", jan1, jan2)
+	}
+	for _, c := range []struct {
+		name string
+		span int
+	}{{"span3", 3}, {"span2", 2}, {"span1", 1}} {
+		t.Run(c.name, func(t *testing.T) {
+			got := run(rangeDriver(c.span, false))
+			compareAggregateSnapshots(t, c.name, want, got)
+		})
+	}
+}
+
+// TestAggregateUnitRechecksForegroundFlagUnderLock commits a durable foreground
+// flag from another connection after the runner read the journal under the gate
+// and before the unit locks the journal row. Both runner paths must then leave
+// the flagged date's cache rows and its HRV repair marker untouched.
+func TestAggregateUnitRechecksForegroundFlagUnderLock(t *testing.T) {
+	const flagged = "2024-01-03"
+	for _, ranged := range []bool{true, false} {
+		t.Run(fmt.Sprintf("range=%v", ranged), func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			ctx := context.Background()
+			seedMetricSubsetFixture(t, db)
+			live := int(insertTestRawRecord(t, db, "flag-live"))
+			var rows []aggFixtureRow
+			for _, d := range []string{"2024-01-01", "2024-01-02", flagged, "2024-01-04", "2024-01-05"} {
+				rows = append(rows,
+					aggFixtureRow{metric: "heart_rate_variability", unit: "ms", date: d + " 06:40:00 +0100", source: "Apple Watch", quality: "ok", origin: "live", qty: 50, receipt: live},
+					aggFixtureRow{metric: "resting_heart_rate", unit: "bpm", date: d + " 07:05:00 +0100", source: "Apple Watch", quality: "ok", origin: "live", qty: 55, receipt: live})
+			}
+			insertAggregateFixtureRows(t, db, rows)
+			for _, q := range []string{
+				`INSERT INTO hourly_metrics (metric_name, hour, source, avg_val, min_val, max_val, sample_count) VALUES
+					('heart_rate_variability', '` + flagged + ` 05:00', 'Stale', 9, 9, 9, 1),
+					('resting_heart_rate', '` + flagged + ` 05:00', 'Stale', 9, 9, 9, 1)`,
+				`INSERT INTO daily_scores (date, hrv_avg, rhr_avg, steps, computed_at) VALUES ('` + flagged + `', 99, 99, 1, 'old'), ('2024-01-02', 99, 99, 1, 'old')`,
+			} {
+				if _, err := db.pool.Exec(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			pre := snapshotAggregates(t, db)
+
+			defer func(r bool, hook func(first, last string)) {
+				maintenanceAggregatesRange, maintenanceAggregateBeforeLock = r, hook
+			}(maintenanceAggregatesRange, maintenanceAggregateBeforeLock)
+			maintenanceAggregatesRange = ranged
+			fired := false
+			maintenanceAggregateBeforeLock = func(first, last string) {
+				if fired || flagged < first || flagged > last {
+					return
+				}
+				fired = true
+				// Another connection: a foreground HRV withdrawal commits its
+				// repair marker and flag while the unit has not yet locked the
+				// journal row. (A marker present at run start would already make
+				// the date foreground at the gate read.)
+				if _, err := db.pool.Exec(context.Background(), `INSERT INTO settings(key,value,updated_at) VALUES ($1,'1',NOW()::text)`, hrvRepairKeyPrefix+flagged); err != nil {
+					t.Errorf("foreground marker: %v", err)
+				}
+				if err := db.MarkCacheDirty(context.Background(), []string{flagged}); err != nil {
+					t.Errorf("foreground flag: %v", err)
+				}
+			}
+			runAggregatePhaseThroughRunner(t, db, nil, nil)
+			if !fired {
+				t.Fatal("the hook never saw the flagged date")
+			}
+			post := snapshotAggregates(t, db)
+			if !reflectEqualRow(pre.daily[flagged], post.daily[flagged]) {
+				t.Errorf("flagged daily row changed: %v -> %v", pre.daily[flagged], post.daily[flagged])
+			}
+			for k, w := range pre.hourly {
+				if strings.Contains(k, "|"+flagged) && !reflectEqualRow(w, post.hourly[k]) {
+					t.Errorf("flagged hourly row %s changed or removed", k)
+				}
+			}
+			for k := range post.hourly {
+				if _, existed := pre.hourly[k]; !existed && strings.Contains(k, "|"+flagged) {
+					t.Errorf("hourly row %s appeared on the flagged date", k)
+				}
+			}
+			if strings.Join(post.markers, ",") != hrvRepairKeyPrefix+flagged {
+				t.Errorf("HRV markers after the run = %v, want the flagged date's marker kept", post.markers)
+			}
+			// The unit itself ran: an unflagged date was rebuilt.
+			if post.daily["2024-01-02"]["computed_at"] == "old" {
+				t.Errorf("unflagged 2024-01-02 was not rebuilt: %v", post.daily["2024-01-02"])
+			}
+		})
+	}
 }

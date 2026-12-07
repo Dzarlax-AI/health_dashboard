@@ -20,6 +20,10 @@ var maintenanceAggregateChunkDates = 32
 // the unit before any write.
 var maintenanceAggregateObserver func(first, last string, eligible []string) error
 
+// maintenanceAggregateBeforeLock, when set by a test, runs inside an aggregate
+// unit's transaction after the gate read and before the journal row lock.
+var maintenanceAggregateBeforeLock func(first, last string)
+
 const (
 	aggPointScope = "AND SUBSTRING(date,1,10) = ANY($2::text[])"
 	aggHourScope  = "SUBSTRING(hour,1,10) = ANY($2::text[])"
@@ -85,12 +89,16 @@ func (s *DB) rebuildHistoricalAggregateRange(ctx context.Context, first, last st
 	if err := s.clearWithdrawnStepHours(ctx, "AND substring(date,1,10)=ANY($1::text[])", eligible); err != nil {
 		return err
 	}
-	metrics, err := s.listMetricNamesRange(ctx, eligible)
+	metrics, metricDates, err := s.listMetricDatesRange(ctx, eligible)
 	if err != nil {
 		return fmt.Errorf("list metrics for %s..%s: %w", first, last, err)
 	}
 	for _, metric := range metrics {
-		if err := s.rebuildHistoricalHourlyMetricScoped(ctx, metric, aggPointScope, aggHourScope, eligible); err != nil {
+		// Only the dates on which the per-date lookup selects the metric: a
+		// metric writer can read inputs stored under another name (step_count
+		// reads its archive samples), so a wider scope would write rows the
+		// per-date path never writes.
+		if err := s.rebuildHistoricalHourlyMetricScoped(ctx, metric, aggPointScope, aggHourScope, metricDates[metric]); err != nil {
 			return fmt.Errorf("hourly %s for %s..%s: %w", metric, first, last, err)
 		}
 	}
@@ -111,25 +119,35 @@ func (s *DB) rebuildHistoricalAggregateRange(ctx context.Context, first, last st
 	return s.acknowledgeHRVRepairRange(ctx, repair)
 }
 
-func (s *DB) listMetricNamesRange(ctx context.Context, dates []string) ([]string, error) {
+// listMetricDatesRange is listMetricNamesContext for a date set: the metrics in
+// the same order, each with the dates (ascending) on which the per-date lookup
+// selects it. It reads the state after the withdrawal cleanup, as the per-date
+// path does; a unit's writes for one date never touch another date's rows.
+func (s *DB) listMetricDatesRange(ctx context.Context, dates []string) ([]string, map[string][]string, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT metric_name FROM metric_points WHERE SUBSTRING(date, 1, 10) = ANY($1::text[])
-		UNION
-		SELECT metric_name FROM hourly_metrics WHERE SUBSTRING(hour, 1, 10) = ANY($1::text[])
-		ORDER BY metric_name`, dates)
+		SELECT metric_name, day FROM (
+			SELECT metric_name, SUBSTRING(date, 1, 10) AS day FROM metric_points WHERE SUBSTRING(date, 1, 10) = ANY($1::text[])
+			UNION
+			SELECT metric_name, SUBSTRING(hour, 1, 10) FROM hourly_metrics WHERE SUBSTRING(hour, 1, 10) = ANY($1::text[])
+		) m
+		ORDER BY metric_name, day`, dates)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var out []string
+	var metrics []string
+	byMetric := map[string][]string{}
 	for rows.Next() {
-		var metric string
-		if err := rows.Scan(&metric); err != nil {
-			return nil, err
+		var metric, day string
+		if err := rows.Scan(&metric, &day); err != nil {
+			return nil, nil, err
 		}
-		out = append(out, metric)
+		if _, seen := byMetric[metric]; !seen {
+			metrics = append(metrics, metric)
+		}
+		byMetric[metric] = append(byMetric[metric], day)
 	}
-	return out, rows.Err()
+	return metrics, byMetric, rows.Err()
 }
 
 // prepareHRVRepairRange locks the pending repair markers of the dates (in key

@@ -163,11 +163,24 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			defer cancel()
 			unitCtx = markMaintenanceUnit(unitCtx)
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
+				if current.Phase == "aggregates" && maintenanceAggregateBeforeLock != nil {
+					maintenanceAggregateBeforeLock(date, last)
+				}
 				if current.Phase == "aggregates" && maintenanceAggregatesRange {
 					return unit.rebuildHistoricalAggregateRange(unitCtx, date, last, protected)
 				}
 				if current.Phase == "aggregates" {
 					if current.ForegroundDates[date] || s.cacheAppliedGenerations[date] != 0 {
+						return nil
+					}
+					// A foreground writer may have flagged the date after the gate
+					// read: decide eligibility again under the journal row lock,
+					// which the rebuild then keeps until the unit commits.
+					locked, err := lockCacheMaintenanceRow(unitCtx, unit.pool.(*cacheTransaction))
+					if err != nil {
+						return err
+					}
+					if locked.ForegroundDates[date] {
 						return nil
 					}
 					return unit.rebuildHistoricalAggregateDate(unitCtx, date)
