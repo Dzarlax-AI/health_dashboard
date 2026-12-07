@@ -1,4 +1,5 @@
 {% macro insight_sleep_need_v1(receipts) %}
+-- A goal or night hours that cannot be represented as float8 (1e-400, 1e400) read as unknown: the receipt falls back to the usual need or none, the batch is not aborted.
 select r.input_hash,
        case when g.goal > 0 then g.goal
             when c.n >= 7 then floor(c.median * 1000 + 0.5) / 1000 end as need_h,
@@ -7,16 +8,14 @@ select r.input_hash,
        r.d - 30 as window_from,
        r.d - 1 as window_to
 from {{ receipts }} r
-cross join lateral (select case when jsonb_typeof(r.inputs->'sleep_goal_h') = 'number'
-                                then (r.inputs->>'sleep_goal_h')::float8 end as goal) g
+cross join lateral (select {{ insight_json_float("r.inputs->'sleep_goal_h'") }} as goal) g
 cross join lateral (
     select count(*)::int as n,
            avg(s.hours) filter (where s.rn in (floor((s.cnt + 1) / 2.0), floor(s.cnt / 2.0) + 1)) as median
     from (
         select h.hours, row_number() over (order by h.hours) as rn, count(*) over () as cnt
         from (
-            select case when jsonb_typeof(n->'hours') = 'number' and abs((n->>'hours')::numeric) < 1e15
-                        then (n->>'hours')::float8 end as hours,
+            select {{ insight_json_float("n->'hours'") }} as hours,
                    n->>'date' as night_date, n->>'status' as status, n->>'finalization' as finalization,
                    n->>'source' as source, n->>'epoch' as epoch, n->>'algorithm' as algorithm
             from jsonb_array_elements(case when jsonb_typeof(r.inputs->'sleep_history') = 'array'

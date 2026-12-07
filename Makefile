@@ -192,6 +192,7 @@ MACRO_PARITY_TESTS := \
 	TestInsightPresentationMacroSurvivesUnrepresentableNumbers \
 	TestInsightUpdateFactsMacroMatchesUpdateReasonOracle \
 	TestInsightWatchSilentMatchesPreB6Oracle \
+	TestInsightSleepNeedAndWakeMacrosSurviveUnrepresentableNumbers \
 	TestInsightSleepNeedParityWithGoOracle \
 	TestInsightTypicalWakeParityWithGoOracle \
 	TestLiveBriefingServesMacroHeadlineAndGuidance \
