@@ -224,3 +224,52 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 		t.Fatalf("schema/version mismatch must read as missing: %+v %v", res, err)
 	}
 }
+
+// A published insight_day/2 result carries the sleep need dbt computed; the
+// reader hands it over unchanged and the evening fields follow from it.
+func TestInsightDayReadsPublishedSleepNeedV2(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := unit.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(hdbtDDL)
+	exec(decisionJournalDDL)
+	exec(`update hdbt_state set shadow_enabled=true;
+ insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+
+	b := &health.BriefingResponse{Date: unit.Today(), ReadinessToday: 65, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
+	a, err := unit.InsightDay(ctx, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := `{"schema":"insight_day/2","policy_rev":"p","verdict":{"state":"ready","mode":"moderate"},
+ "findings":[],"lines":[],"monitor":[],"domains":[],"omitted":[],"all_usual":true,"evening":null,
+ "sleep_need":{"hours":7.5,"basis":"usual","n":14,"window":{"from":"2026-11-20","to":"2026-12-04"}},
+ "typical_wake_min":420}`
+	exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
+ select metric,decision_key,input_hash,formula_version,$2::jsonb from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, fixture)
+
+	exact, err := unit.InsightDay(ctx, b)
+	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {
+		t.Fatalf("published /2 result must read exact: %+v %v", exact, err)
+	}
+	need := exact.Result.SleepNeed
+	if need == nil || need.Hours == nil || *need.Hours != 7.5 || need.Basis != "usual" || need.N != 14 ||
+		need.Window.From != "2026-11-20" || need.Window.To != "2026-12-04" {
+		t.Fatalf("sleep need %+v", need)
+	}
+	if exact.Inputs.SleepNeedH == nil || *exact.Inputs.SleepNeedH != 7.5 || exact.Inputs.TypicalWakeMin == nil || *exact.Inputs.TypicalWakeMin != 420 {
+		t.Fatalf("evening fields must follow the published result: %+v", exact.Inputs)
+	}
+}

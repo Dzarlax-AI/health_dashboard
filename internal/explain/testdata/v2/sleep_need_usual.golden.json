@@ -1,0 +1,125 @@
+{
+  "en": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "en",
+    "title": "How much sleep you need",
+    "value": {
+      "text": "7.5 h"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "7.5 h a night is usual for you, the median of 14 comparable nights."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Basis",
+            "text": "Your usual sleep, from recent nights"
+          },
+          {
+            "label": "Median of nights",
+            "text": "7.5 h"
+          },
+          {
+            "label": "Comparable nights",
+            "text": "14"
+          },
+          {
+            "label": "Window",
+            "text": "2026-11-20 to 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "ru",
+    "title": "Сколько сна нужно",
+    "value": {
+      "text": "7,5 ч"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Обычная потребность в сне: 7,5 ч в ночь, медиана 14 сопоставимых ночей."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Основа",
+            "text": "Обычный сон за последние ночи"
+          },
+          {
+            "label": "Медиана ночей",
+            "text": "7,5 ч"
+          },
+          {
+            "label": "Сопоставимых ночей",
+            "text": "14"
+          },
+          {
+            "label": "Окно",
+            "text": "с 2026-11-20 по 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "sr",
+    "title": "Koliko sna je potrebno",
+    "value": {
+      "text": "7,5 h"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Uobičajena potreba za snom: 7,5 h po noći, medijana 14 uporedivih noći."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Osnova",
+            "text": "Uobičajen san, prema nedavnim noćima"
+          },
+          {
+            "label": "Medijana noći",
+            "text": "7,5 h"
+          },
+          {
+            "label": "Uporedivih noći",
+            "text": "14"
+          },
+          {
+            "label": "Period",
+            "text": "od 2026-11-20 do 2026-12-04"
+          }
+        ]
+      }
+    ]
+  }
+}

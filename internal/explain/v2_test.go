@@ -14,6 +14,7 @@ import (
 
 	"health-receiver/internal/copylint"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite the explanation golden files")
@@ -47,6 +48,26 @@ func sleepCase(name string, s health.SleepDurationExplanation) v2Case {
 		source: func(t *testing.T) any { return s },
 		extra:  hoursAndMinutes(s.DurationMinutes, s.ReferenceMinutes),
 	}
+}
+
+func sleepNeedCase(name string, n *insight.ResultSleepNeed) v2Case {
+	return v2Case{
+		name:    "sleep_need_" + name,
+		present: func(t *testing.T, lang string) ExplanationView { return PresentSleepNeed("2026-12-04", n, nil, lang) },
+		source:  func(t *testing.T) any { return n },
+		// The hours are shown with one decimal, in the language's decimal sign.
+		extra: []string{"7.5", "7,5", "8", "8.0", "8,0", "1"},
+	}
+}
+
+func floatp(v float64) *float64 { return &v }
+
+func window(from, to string) (w struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}) {
+	w.From, w.To = from, to
+	return w
 }
 
 func hoursAndMinutes(minutes ...*int) []string {
@@ -97,6 +118,10 @@ func v2Cases() []v2Case {
 			Status: health.SleepComparisonInsufficient, DurationMinutes: intp(432),
 		}),
 		sleepCase("missing_data", health.SleepDurationExplanation{Status: health.SleepComparisonNoNight}),
+		sleepNeedCase("usual", &insight.ResultSleepNeed{Hours: floatp(7.5), Basis: "usual", N: 14, Window: window("2026-11-20", "2026-12-04")}),
+		sleepNeedCase("goal", &insight.ResultSleepNeed{Hours: floatp(8), Basis: "goal", N: 3, Window: window("2026-12-01", "2026-12-04")}),
+		sleepNeedCase("none", &insight.ResultSleepNeed{Basis: "none", Window: window("2026-12-01", "2026-12-04")}),
+		sleepNeedCase("not_published", nil),
 	}, e4Cases()...)
 }
 

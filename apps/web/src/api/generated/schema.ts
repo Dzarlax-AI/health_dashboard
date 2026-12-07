@@ -4878,7 +4878,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Explanation key, as announced by an explanation_key field. */
-                key: "readiness" | "sleep_duration" | "energy" | "resting_hr" | "hrv" | "sleep_score";
+                key: "readiness" | "sleep_duration" | "energy" | "resting_hr" | "hrv" | "sleep_score" | "sleep_need";
             };
             cookie?: never;
         };

@@ -1,0 +1,89 @@
+{
+  "en": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "en",
+    "title": "How much sleep you need",
+    "value": {
+      "text": "—"
+    },
+    "status": "not_published",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Sleep need is not available yet: no published result for this date."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Sleep need is not available yet: no published result for this date.",
+            "tone": "info"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "ru",
+    "title": "Сколько сна нужно",
+    "value": {
+      "text": "—"
+    },
+    "status": "not_published",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Потребность во сне пока недоступна: опубликованного результата за эту дату нет."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Потребность во сне пока недоступна: опубликованного результата за эту дату нет.",
+            "tone": "info"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "sr",
+    "title": "Koliko sna je potrebno",
+    "value": {
+      "text": "—"
+    },
+    "status": "not_published",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "info",
+        "text": "Potreba za snom još nije dostupna: nema objavljenog rezultata za ovaj datum."
+      },
+      {
+        "type": "notes",
+        "level": 2,
+        "items": [
+          {
+            "text": "Potreba za snom još nije dostupna: nema objavljenog rezultata za ovaj datum.",
+            "tone": "info"
+          }
+        ]
+      }
+    ]
+  }
+}

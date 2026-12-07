@@ -1,0 +1,113 @@
+{
+  "en": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "en",
+    "title": "How much sleep you need",
+    "value": {
+      "text": "—"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Not enough data yet to work out how much sleep you need."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Basis",
+            "text": "Not enough data yet"
+          },
+          {
+            "label": "Comparable nights",
+            "text": "0"
+          },
+          {
+            "label": "Window",
+            "text": "2026-12-01 to 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "ru",
+    "title": "Сколько сна нужно",
+    "value": {
+      "text": "—"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Пока недостаточно данных, чтобы определить, сколько сна нужно."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Основа",
+            "text": "Пока недостаточно данных"
+          },
+          {
+            "label": "Сопоставимых ночей",
+            "text": "0"
+          },
+          {
+            "label": "Окно",
+            "text": "с 2026-12-01 по 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "sr",
+    "title": "Koliko sna je potrebno",
+    "value": {
+      "text": "—"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Još nema dovoljno podataka da se utvrdi koliko sna je potrebno."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Osnova",
+            "text": "Još nema dovoljno podataka"
+          },
+          {
+            "label": "Uporedivih noći",
+            "text": "0"
+          },
+          {
+            "label": "Period",
+            "text": "od 2026-12-01 do 2026-12-04"
+          }
+        ]
+      }
+    ]
+  }
+}
