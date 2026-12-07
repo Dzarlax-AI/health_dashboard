@@ -81,7 +81,7 @@ select case_id,profile,target_date,reader,
        case when captured then denominator end as available_weight,
        case when captured then raw_score end as raw_score,
        case when captured then display_score end as display_score,
-       case when captured then case when display_score>=80 then 'optimal' when display_score>=50 then 'fair' else 'low' end end as band,
+       case when captured then {{ readiness_band_v1('display_score') }} end as band,
        case when captured and reader='morning' then case when illness='high' then 'low'
            when cap_reason is not null then 'provisional' else 'final' end end as confidence,
        case when captured then cap_reason end as cap_reason,
