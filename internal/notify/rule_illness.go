@@ -157,12 +157,12 @@ func illnessCalmFullDays(lastSeen, today string, loc *time.Location) int {
 
 // formatDaytimeIllness is neutral: no diagnosis, no metric values.
 func formatDaytimeIllness(cfg Config, baseURL string) string {
-	title, fact, action, link := "Your body may need rest", "For the second day in a row, several measures differ from your usual.", "Take it easier today and sleep more.", "Open Health"
+	title, fact, action, link := "Your body may need rest", "For the second day in a row, several measures differ from your usual.", "A light day today, and get some sleep.", "Open Health"
 	switch cfg.Lang {
 	case "ru":
-		title, fact, action, link = "Похоже, организму нужен отдых", "Второй день подряд несколько показателей отличаются от обычного.", "Сегодня полегче и больше сна.", "Открыть Health"
+		title, fact, action, link = "Похоже, организму нужен отдых", "Второй день подряд несколько показателей отличаются от обычного.", "Сегодня — лёгкий день, постарайся выспаться.", "Открыть Health"
 	case "sr":
-		title, fact, action, link = "Izgleda da telu treba odmor", "Drugi dan zaredom nekoliko pokazatelja odstupa od uobičajenog.", "Danas lakše i više sna.", "Otvori Health"
+		title, fact, action, link = "Izgleda da telu treba odmor", "Drugi dan zaredom nekoliko pokazatelja odstupa od uobičajenog.", "Danas je lak dan, pokušaj da se naspavaš.", "Otvori Health"
 	}
 	msg := fmt.Sprintf("<b>%s</b>\n%s\n%s", title, fact, action)
 	if baseURL != "" {
