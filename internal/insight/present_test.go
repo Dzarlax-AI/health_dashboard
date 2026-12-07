@@ -221,3 +221,32 @@ func TestMonitorRangeNamesTheUnitOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorTileWithoutTodayValueShowsNoOldNumber(t *testing.T) {
+	res := syntheticResult()
+	res.Monitor = append(res.Monitor, ResultTile{Key: "sleep_duration", Unit: "h", State: "usual"})
+	seen := 0
+	for i := range res.Monitor {
+		if res.Monitor[i].Key == "sleep_duration" || res.Monitor[i].Key == "resting_hr" {
+			seen++
+			v := 8.07
+			res.Monitor[i].Value, res.Monitor[i].State, res.Monitor[i].StateReason = &v, "insufficient", "no_value_today"
+		}
+	}
+	if seen != 2 {
+		t.Fatal("fixture must carry both tiles")
+	}
+	v := renderLang(t, "ru", SourceExact, res)
+	for _, tile := range v.Monitor {
+		switch tile.Key {
+		case "sleep_duration":
+			if tile.Value != nil || tile.ValueText != "" || tile.StateLabel != "ждём данные за ночь" {
+				t.Fatalf("sleep tile must wait for the night: %+v", tile)
+			}
+		case "resting_hr":
+			if tile.Value != nil || tile.StateLabel != "сегодня ещё не измерено" {
+				t.Fatalf("pulse tile must not show yesterday: %+v", tile)
+			}
+		}
+	}
+}

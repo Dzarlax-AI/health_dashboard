@@ -247,9 +247,29 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 		if t.Key == "respiratory_rate" || t.Key == "spo2" {
 			tile.Note = r.text("monitor.note.night")
 		}
+		if t.StateReason == "no_value_today" {
+			// The worker carries the last earlier value; a tile never shows
+			// another day's number as today's. Night measures wait for the night.
+			tile.Value, tile.ValueText, tile.RangeText = nil, "", ""
+			tile.UsualLow, tile.UsualHigh = nil, nil
+			if nightTile(t.Key) {
+				tile.StateLabel = r.text("monitor.state.waiting_night")
+			} else {
+				tile.StateLabel = r.text("monitor.state.not_yet_today")
+			}
+		}
 		tiles = append(tiles, tile)
 	}
 	return tiles
+}
+
+// nightTile reports the monitor measures that come from the night's sleep.
+func nightTile(key string) bool {
+	switch key {
+	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp":
+		return true
+	}
+	return false
 }
 
 func (r renderer) findingName(f ResultFinding) string {
