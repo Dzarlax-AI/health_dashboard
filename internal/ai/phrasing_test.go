@@ -3,6 +3,8 @@ package ai
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,26 +38,27 @@ func (m *memPhrasingStore) Load(_ context.Context, k string) (string, bool, erro
 	v, ok := m.rows[k]
 	return v, ok, nil
 }
-func (m *memPhrasingStore) Finish(_ context.Context, k, v string) error {
+func (m *memPhrasingStore) Finish(_ context.Context, k, from, to string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failFinish {
-		return errors.New("db down")
+		return false, errors.New("db down")
 	}
-	if strings.Contains(m.rows[k], `"state":"reserved"`) {
-		m.rows[k] = v
+	if m.rows[k] != from {
+		return false, nil
 	}
-	return nil
+	m.rows[k] = to
+	return true, nil
 }
 
 func testInput() PhrasingInput {
 	return PhrasingInput{Lang: "ru", Mode: "rest", PolicyRev: "p1", Findings: []PhrasingFinding{
-		{FindingID: "hrv_low", Name: "ВСР", Text: "ВСР ниже обычного: 38 мс", Numbers: []string{"38"}},
-		{FindingID: "sleep_debt_3n", Name: "Сон", Text: "Недосып за 3 ночи: 2 ч"},
+		{FindingID: "hrv_low", Name: "ВСР", Text: "ВСР ниже обычного: 38 мс", Detail: "обычно 45–60 мс", Direction: "below"},
+		{FindingID: "sleep_debt_3n", Name: "Сон", Text: "Недосып за 3 ночи: 2 ч", Direction: "below"},
 	}}
 }
 
-const goodJSON = `{"main":{"finding_id":"hrv_low","text":"ВСР ниже обычного, поэтому сегодня лучше спокойный день."},"findings":[]}`
+const goodJSON = `{"main":{"finding_id":"hrv_low","text":"ВСР сейчас ниже обычного: 38 мс."},"findings":[]}`
 
 func gen(calls *int32, text string, err error) PhrasingGenerator {
 	return func(context.Context, GenerationRequest) (GenerationResult, error) {
@@ -105,7 +108,13 @@ func TestPhraseFailureAfterSendNoRetry(t *testing.T) {
 			if name == "provider error" {
 				text, err = "", errors.New("timeout")
 			}
-			Phrase(context.Background(), st, gen(&calls, text, err), "d", in)
+			first := Phrase(context.Background(), st, gen(&calls, text, err), "d", in)
+			if first.Status == PhrasingReady || first.Output != nil {
+				t.Fatalf("first result must not carry text: %s", first.Status)
+			}
+			if name == "crash before finish" && first.Status != PhrasingAmbiguous {
+				t.Fatalf("unconfirmed finish = %s, want ambiguous", first.Status)
+			}
 			// Every later read and tick: no second generation.
 			for i := 0; i < 3; i++ {
 				res := Phrase(context.Background(), st, gen(&calls, goodJSON, nil), "d", in)
@@ -145,7 +154,6 @@ func TestPhrasingHashChangeHidesText(t *testing.T) {
 		t.Fatal("same input must read")
 	}
 	changed := testInput()
-	changed.Findings[0].Numbers = []string{"37"}
 	changed.Findings[0].Text = "ВСР ниже обычного: 37 мс"
 	if res := ReadPhrasing(context.Background(), st, "d", changed); res.Status != PhrasingOtherHash {
 		t.Fatalf("number change: %s", res.Status)
@@ -170,7 +178,7 @@ func TestPhrasingHashChangeHidesText(t *testing.T) {
 func TestPhraseInvalidAnswerRejectedNoRetry(t *testing.T) {
 	st, in := newMemStore(), testInput()
 	var calls int32
-	bad := `{"main":{"finding_id":"hrv_low","text":"ВСР упала на 99 мс."},"findings":[]}`
+	bad := `{"main":{"finding_id":"hrv_low","text":"У тебя аритмия."},"findings":[]}`
 	if res := Phrase(context.Background(), st, gen(&calls, bad, nil), "d", in); res.Status != PhrasingRejected {
 		t.Fatalf("%s", res.Status)
 	}
@@ -185,36 +193,105 @@ func TestValidatePhrasing(t *testing.T) {
 	mk := func(id, text string) PhrasingOutput {
 		return PhrasingOutput{Main: PhrasingText{FindingID: id, Text: text}}
 	}
-	ok := mk("hrv_low", "ВСР ниже обычного: 38 мс, день лучше спокойный.")
-	if err := ValidatePhrasing(in, ok); err != nil {
+	if err := ValidatePhrasing(in, mk("hrv_low", "ВСР сейчас ниже обычного: 38 мс.")); err != nil {
 		t.Fatalf("valid rejected: %v", err)
 	}
 	cases := map[string]PhrasingOutput{
-		"unknown id":       mk("other", "Спокойный день."),
-		"foreign number":   mk("hrv_low", "ВСР ниже на 12 мс."),
-		"long":             mk("hrv_low", strings.Repeat("слово ", 30)),
-		"two sentences":    mk("hrv_low", "ВСР ниже обычного. Побереги себя."),
-		"forbidden":        mk("hrv_low", "Это похоже на болезнь."),
-		"latin in ru":      mk("hrv_low", "HRV ниже обычного."),
-		"formal":           mk("hrv_low", "Вам лучше отдохнуть."),
-		"mode contradicts": mk("hrv_low", "Сегодня подходит тяжёлая тренировка."),
-		"markup":           mk("hrv_low", "**ВСР** ниже обычного"),
-		"empty":            mk("hrv_low", ""),
+		"unknown id":     mk("other", "ВСР ниже обычного."),
+		"long":           mk("hrv_low", strings.Repeat("ВСР ниже ", 20)),
+		"two sentences":  mk("hrv_low", "ВСР ниже обычного. ВСР ниже обычного."),
+		"markup":         mk("hrv_low", "**ВСР** ниже обычного"),
+		"empty":          mk("hrv_low", ""),
+		"diagnosis ru":   mk("hrv_low", "У тебя аритмия."),
+		"medication ru":  mk("hrv_low", "Прими аспирин."),
+		"instruction ru": mk("hrv_low", "Сегодня отдохни."),
+		"sign change":    mk("hrv_low", "ВСР ниже обычного: −38 мс."),
+		"unit change":    mk("hrv_low", "ВСР ниже обычного: 38 уд/мин."),
+		"cross finding":  mk("hrv_low", "ВСР ниже обычного: 2 ч."),
+		"unicode digits": mk("hrv_low", "ВСР ниже обычного: ３８ мс."),
+		"spelled number": mk("hrv_low", "ВСР ниже обычного на два пункта."),
+		"latin in ru":    mk("hrv_low", "ВСР ниже обычного, č."),
+		"latin e acute":  mk("hrv_low", "ВСР ниже обычного é."),
 	}
 	for name, out := range cases {
 		if ValidatePhrasing(in, out) == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	tooMany := ok
-	tooMany.Findings = []PhrasingText{{"hrv_low", "а"}, {"sleep_debt_3n", "б"}, {"hrv_low", "в"}}
+	// Other languages: diagnosis, medication and mixed scripts.
+	en := PhrasingInput{Lang: "en", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "hrv_low", Name: "HRV", Text: "HRV is below usual: 38 ms"}}}
+	sr := PhrasingInput{Lang: "sr", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "hrv_low", Name: "HRV", Text: "HRV je ispod uobičajenog: 38 ms"}}}
+	if err := ValidatePhrasing(en, mk("hrv_low", "HRV is below usual: 38 ms.")); err != nil {
+		t.Fatalf("en valid rejected: %v", err)
+	}
+	if err := ValidatePhrasing(sr, mk("hrv_low", "HRV je ispod uobičajenog: 38 ms.")); err != nil {
+		t.Fatalf("sr valid rejected: %v", err)
+	}
+	for name, c := range map[string]struct {
+		in  PhrasingInput
+		out PhrasingOutput
+	}{
+		"diagnosis en":   {en, mk("hrv_low", "You have arrhythmia.")},
+		"medication en":  {en, mk("hrv_low", "Take aspirin.")},
+		"run en":         {en, mk("hrv_low", "Run a marathon today.")},
+		"cyrillic en":    {en, mk("hrv_low", "HRV is below usual љ.")},
+		"diagnosis sr":   {sr, mk("hrv_low", "Imaš aritmiju.")},
+		"medication sr":  {sr, mk("hrv_low", "Uzmi aspirin.")},
+		"cyrillic sr":    {sr, mk("hrv_low", "HRV je ispod uobičajenog ћ.")},
+		"sr cyrillic ru": {sr, mk("hrv_low", "HRV је ispod uobičajenog.")},
+	} {
+		if ValidatePhrasing(c.in, c.out) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	tooMany := mk("hrv_low", "ВСР ниже обычного.")
+	tooMany.Findings = []PhrasingText{{"hrv_low", "ВСР ниже"}, {"sleep_debt_3n", "Сон"}, {"hrv_low", "ВСР"}}
 	if ValidatePhrasing(in, tooMany) == nil {
 		t.Error("3 finding lines accepted")
 	}
-	push := in
-	push.Mode = "push_hard"
-	if ValidatePhrasing(push, mk("hrv_low", "Сегодня нужен отдых.")) == nil {
-		t.Error("rest wording on a push day accepted")
+}
+
+func TestValidatorErrorsCarryNoModelText(t *testing.T) {
+	in := testInput()
+	err := ValidatePhrasing(in, PhrasingOutput{Main: PhrasingText{FindingID: "SECRET_ID_99", Text: "Прими аспирин"}})
+	if err == nil || strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "аспирин") {
+		t.Fatalf("error leaks model text: %v", err)
+	}
+	err = ValidatePhrasing(in, PhrasingOutput{Main: PhrasingText{FindingID: "hrv_low", Text: "Прими аспирин 99 мс"}})
+	if err == nil || strings.Contains(err.Error(), "аспирин") || strings.Contains(err.Error(), "99") {
+		t.Fatalf("error leaks model text: %v", err)
+	}
+}
+
+func TestReadReturnsStoredTimestamp(t *testing.T) {
+	st, in := newMemStore(), testInput()
+	var calls int32
+	Phrase(context.Background(), st, gen(&calls, goodJSON, nil), "d", in)
+	a := ReadPhrasing(context.Background(), st, "d", in)
+	b := ReadPhrasing(context.Background(), st, "d", in)
+	if a.Status != PhrasingReady || a.At.IsZero() || !a.At.Equal(b.At) {
+		t.Fatalf("At not stable: %v %v", a.At, b.At)
+	}
+}
+
+func TestSingleAttemptDoesNotFollowRedirect(t *testing.T) {
+	var dest int32
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { atomic.AddInt32(&dest, 1) }))
+	defer target.Close()
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	defer redir.Close()
+	build := func() (*http.Request, error) {
+		return http.NewRequest(http.MethodPost, redir.URL, strings.NewReader("{}"))
+	}
+	resp, attempts, _, err := doRequestWithRetry(WithSingleAttempt(context.Background()), http.DefaultClient, build)
+	if err != nil || attempts != 1 || resp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("resp %v attempts %d err %v", resp, attempts, err)
+	}
+	resp.Body.Close()
+	if dest != 0 {
+		t.Fatalf("redirect destination got %d requests", dest)
 	}
 }
 

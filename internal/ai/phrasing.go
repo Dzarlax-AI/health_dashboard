@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -53,8 +54,10 @@ type PhrasingFinding struct {
 	Plain     string   `json:"plain,omitempty"`
 	SoWhat    string   `json:"so_what,omitempty"`
 	Action    string   `json:"action,omitempty"`
+	Direction string   `json:"direction,omitempty"`
 	Numbers   []string `json:"numbers,omitempty"`
 	Text      string   `json:"text"`
+	Detail    string   `json:"detail,omitempty"`
 }
 
 // PhrasingInput is the exact input of one phrasing. The model sees nothing
@@ -112,7 +115,7 @@ Return JSON only: main {finding_id, text} and findings [{finding_id, text}].
 - main: ONE sentence, at most 120 characters and 40 words, that says why today's mode is what it is, based on one of the supplied findings. finding_id is that finding's id.
 - findings: at most two more lines, each at most 25 words, one per supplied finding, finding_id from the input. Return an empty array when main is enough.
 - Use only numbers that appear in the input, exactly as written. Do not add, convert or calculate numbers.
-- Do not contradict the mode. Do not give advice beyond the supplied action. Do not diagnose, name diseases, medicines or supplements, promise outcomes, or use statistics jargon (z-score, sigma, baseline, standard deviation).
+- Only restate the basis in the words of the supplied finding texts. No advice and no instructions at all: the action is shown by the server separately. Do not diagnose, name diseases, medicines or supplements, promise outcomes, or use statistics jargon.
 - Plain language, no lists, no markdown, no emoji. Address the reader informally in the second person without assuming gender: Russian "ты", Serbian "ti" in Latin script; Russian text has no Latin letters.`
 
 // PhrasingGenerator is the single provider call.
@@ -120,11 +123,13 @@ type PhrasingGenerator func(ctx context.Context, req GenerationRequest) (Generat
 
 // PhrasingStore is the settings-backed reservation store. Reserve is an
 // INSERT ... ON CONFLICT DO NOTHING that reports whether this caller created
-// the row; Finish updates the row only while its state is still "reserved".
+// the row; Finish updates the row only while it still holds the reserved value.
 type PhrasingStore interface {
 	Reserve(ctx context.Context, key, value string) (bool, error)
 	Load(ctx context.Context, key string) (string, bool, error)
-	Finish(ctx context.Context, key, value string) error
+	// Finish replaces the exact reserved value and reports whether one row was
+	// updated.
+	Finish(ctx context.Context, key, from, to string) (bool, error)
 }
 
 // PhrasingRecord is the stored value of a reservation.
@@ -156,7 +161,9 @@ const (
 type PhrasingResult struct {
 	Status string
 	Output *PhrasingOutput
-	Err    error
+	// At is when the stored text was generated (PhrasingReady only).
+	At  time.Time
+	Err error
 }
 
 func parsePhrasingRecord(raw string) (PhrasingRecord, bool) {
@@ -172,7 +179,7 @@ func classifyRecord(rec PhrasingRecord, ok bool, hash string) PhrasingResult {
 	case !ok:
 		return PhrasingResult{Status: PhrasingAmbiguous}
 	case rec.State == PhrasingStateDone && rec.PhrasingHash == hash && rec.Output != nil:
-		return PhrasingResult{Status: PhrasingReady, Output: rec.Output}
+		return PhrasingResult{Status: PhrasingReady, Output: rec.Output, At: rec.At}
 	case rec.State == PhrasingStateDone:
 		return PhrasingResult{Status: PhrasingOtherHash}
 	case rec.State == PhrasingStateFailed:
@@ -245,16 +252,17 @@ func Phrase(ctx context.Context, store PhrasingStore, gen PhrasingGenerator, dat
 
 	// From here the request may reach the provider. Whatever happens, there is
 	// no second attempt.
-	finish := func(rec PhrasingRecord) {
+	finish := func(rec PhrasingRecord) bool {
 		rec.PhrasingHash, rec.At = hash, time.Now().UTC()
 		value, encErr := encodeRecord(rec)
 		if encErr != nil {
-			return
+			return false
 		}
 		// The caller's context may be the reason the call failed.
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = store.Finish(fctx, key, value)
+		ok, ferr := store.Finish(fctx, key, reserved, value)
+		return ferr == nil && ok
 	}
 	result, err := gen(WithSingleAttempt(ctx), GenerationRequest{
 		Prompt: phrasingSystemPrompt, UserPayload: payload, Language: in.Lang, ResponseSchema: phrasingResponseSchema,
@@ -271,8 +279,12 @@ func Phrase(ctx context.Context, store PhrasingStore, gen PhrasingGenerator, dat
 		finish(PhrasingRecord{State: PhrasingStateFailed})
 		return PhrasingResult{Status: PhrasingRejected, Err: err}
 	}
-	finish(PhrasingRecord{State: PhrasingStateDone, Output: out})
-	return PhrasingResult{Status: PhrasingReady, Output: out}
+	if !finish(PhrasingRecord{State: PhrasingStateDone, Output: out}) {
+		// The text was not stored: the row stays reserved, so nothing is shown
+		// and nothing is retried.
+		return PhrasingResult{Status: PhrasingAmbiguous}
+	}
+	return PhrasingResult{Status: PhrasingReady, Output: out, At: time.Now().UTC()}
 }
 
 func encodeRecord(rec PhrasingRecord) (string, error) {
@@ -311,163 +323,165 @@ func validatePhrasingInput(in PhrasingInput) error {
 }
 
 var (
-	numberPattern = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
-
-	phrasingForbidden = regexp.MustCompile(`(?i)z-?score|sigma|baseline|σ|standard deviation|ewma|сигм|базлайн|стандартн\w* отклонен|базов\w* уровн|` +
-		`диагноз|диагностир|болезн|заболева|лечени|лекарств|таблетк|добавк[аиу]? |medicat|diagnos|disease|supplement|treatment|dijagnoz|bolest|lekov|terapij`)
-	phrasingRuFormal = regexp.MustCompile(`(?i)(^|[^а-яё])(вы|вас|вам|вами|ваш[а-яё]*)($|[^а-яё])`)
-	phrasingSrFormal = regexp.MustCompile(`(?i)(^|[^a-zčćžšđ])(vi|vas|vam|vama|vaš[a-zčćžšđ]*|vaše)($|[^a-zčćžšđ])`)
-	phrasingMarkup   = regexp.MustCompile("[\n\r\t*#`{}<>\\[\\]|]|https?:|www\\.")
-	sentenceEnd      = regexp.MustCompile(`[.!?…]+(\s|$)`)
-
-	// Words that push against the mode. Hard-effort words contradict rest and
-	// active recovery; rest words contradict a hard day; extremes contradict
-	// anything but a hard day.
-	hardWords = map[string]*regexp.Regexp{
-		"ru": regexp.MustCompile(`(?i)интенсив|тяжёл|тяжел|рекорд|выложись|на пределе|на максимум`),
-		"en": regexp.MustCompile(`(?i)intense|intensity|hard |personal best|record|all[- ]out|max effort|to the limit`),
-		"sr": regexp.MustCompile(`(?i)intenzivn|naporn|rekord|do granice|maksimum`),
-	}
-	trainingWords = map[string]*regexp.Regexp{
-		"ru": regexp.MustCompile(`(?i)тренировк|нагрузк|занят`),
-		"en": regexp.MustCompile(`(?i)workout|training|exercise|load`),
-		"sr": regexp.MustCompile(`(?i)trening|vežb|optereć`),
-	}
-	restWords = map[string]*regexp.Regexp{
-		"ru": regexp.MustCompile(`(?i)отдых|отдохн|постельн|ничего не делай|не тренируй|восстановлен`),
-		"en": regexp.MustCompile(`(?i)rest day|take it easy|skip (the )?(workout|training)|recover`),
-		"sr": regexp.MustCompile(`(?i)odmor|ne treniraj|oporavak|oporavi`),
-	}
+	// A display value: optional sign, digits, optional unit word, % or degree.
+	valuePattern   = regexp.MustCompile(`([+\-−–]?)(\d+(?:[.,]\d+)?)(?:\s*(%|°[CFcf]?|\p{L}+))?`)
+	wordPattern    = regexp.MustCompile(`[\p{L}]+(?:-[\p{L}]+)?`)
+	phrasingMarkup = regexp.MustCompile("[\n\r\t*#`{}<>\\[\\]|@/]|https?:|www\\.")
+	sentenceEnd    = regexp.MustCompile(`[.!?…]+(\s|$)`)
 )
 
-func numbersIn(s string) []string {
+// Reasons are bounded codes: validator errors never carry model text.
+var (
+	errPhrasingScript   = errors.New("script")
+	errPhrasingNumber   = errors.New("number")
+	errPhrasingWording  = errors.New("wording")
+	errPhrasingMarkup   = errors.New("markup")
+	errPhrasingShape    = errors.New("shape")
+	errPhrasingFinding  = errors.New("finding")
+	errPhrasingTooLong  = errors.New("length")
+	errPhrasingInputBad = errors.New("input")
+)
+
+// functionWords are the only words allowed beyond the cited findings' own
+// language: connectives and address. No verbs of instruction.
+var functionWords = map[string]string{
+	"ru": "и а но поэтому потому что как это эта этот эти у тебя тебе твой твоя твоё твои сегодня сейчас на в во с со по за от из для чем при же ещё уже не более менее был была было были есть сейчас очень немного заметно чуть пока тоже или то так всё ночь ночи ночью дня дни день утром",
+	"en": "the a an and but so because that this these is are was were your you today now of in on at for by with than to it as be been also still currently slightly clearly more less not or has have had",
+	"sr": "i a ali pa zato što jer je su bio bila bilo tvoj tvoja tvoje tvoji ti ti danas sada od na u za po sa nego više manje nije ne još već vrlo malo jasno ili to tako sve",
+}
+
+var spelledNumbers = map[string]string{
+	"ru": "один одна одно два две три четыре пять шесть семь восемь девять десять двадцать тридцать сорок пятьдесят сто тысяча полтора пол",
+	"en": "one two three four five six seven eight nine ten eleven twelve twenty thirty forty fifty hundred thousand half couple dozen",
+	"sr": "jedan jedna jedno dva dve tri četiri pet šest sedam osam devet deset dvadeset trideset četrdeset pedeset sto hiljada pola",
+}
+
+func wordSet(list string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(list) {
+		m[w] = true
+	}
+	return m
+}
+
+// normalizeValue gives one comparable form of a display value.
+func normalizeValue(sign, num, unit string) string {
+	if sign == "-" || sign == "–" {
+		sign = "−"
+	}
+	return sign + strings.Replace(num, ",", ".", 1) + " " + strings.ToLower(unit)
+}
+
+func valuesIn(s string) []string {
 	var out []string
-	for _, m := range numberPattern.FindAllString(s, -1) {
-		out = append(out, strings.Replace(m, ",", ".", 1))
+	for _, m := range valuePattern.FindAllStringSubmatch(s, -1) {
+		out = append(out, normalizeValue(m[1], m[2], m[3]))
 	}
 	return out
 }
 
-func allowedNumbers(in PhrasingInput) map[string]bool {
-	allowed := map[string]bool{}
-	add := func(s string) {
-		for _, n := range numbersIn(s) {
-			allowed[n] = true
+// findingVocabulary is the language of one finding: its name, catalog plain
+// text, rendered fact line and norm detail. The action and the so-what are
+// excluded: they carry instructions, which only the server shows.
+func findingVocabulary(f PhrasingFinding, lang string) (map[string]bool, map[string]bool) {
+	words, values := wordSet(functionWords[lang]), map[string]bool{}
+	for _, text := range []string{f.Name, f.Plain, f.Text, f.Detail} {
+		for _, w := range wordPattern.FindAllString(strings.ToLower(text), -1) {
+			words[w] = true
+		}
+		for _, v := range valuesIn(text) {
+			values[v] = true
 		}
 	}
-	add(in.Mode)
-	for _, f := range in.Findings {
-		for _, s := range []string{f.Name, f.Plain, f.SoWhat, f.Action, f.Text} {
-			add(s)
-		}
-		for _, n := range f.Numbers {
-			add(n)
-		}
-	}
-	return allowed
+	return words, values
 }
 
-// checkPhrasedText is the text-level part of the validator, shared by main and
-// finding lines.
-func checkPhrasedText(in PhrasingInput, allowed map[string]bool, text string) error {
+func scriptOK(lang, text string) bool {
+	for _, r := range text {
+		switch {
+		case unicode.IsNumber(r) && !(r >= '0' && r <= '9'):
+			return false
+		case lang == "ru" && unicode.Is(unicode.Latin, r):
+			return false
+		case lang != "ru" && unicode.Is(unicode.Cyrillic, r):
+			return false
+		}
+	}
+	return true
+}
+
+// checkPhrasedText grounds a text in the cited finding: every word comes from
+// the finding's language, every display value (sign and unit included) is one
+// of its values, and nothing reads like an instruction or a clinical claim,
+// because such words are in no finding text.
+func checkPhrasedText(in PhrasingInput, cited PhrasingFinding, text string) error {
 	if strings.TrimSpace(text) == "" || text != strings.TrimSpace(text) {
-		return errors.New("empty or untrimmed text")
+		return errPhrasingShape
 	}
 	if phrasingMarkup.MatchString(text) {
-		return errors.New("markup in text")
+		return errPhrasingMarkup
 	}
-	if phrasingForbidden.MatchString(text) {
-		return errors.New("forbidden wording")
+	if !scriptOK(in.Lang, text) {
+		return errPhrasingScript
 	}
-	for _, n := range numbersIn(text) {
-		if !allowed[n] {
-			return fmt.Errorf("number %s is not in the input", n)
-		}
-	}
-	switch in.Lang {
-	case "ru":
-		if regexp.MustCompile(`[A-Za-z]`).MatchString(text) {
-			return errors.New("latin letters in Russian text")
-		}
-		if phrasingRuFormal.MatchString(text) {
-			return errors.New("formal address")
-		}
-	case "sr":
-		if regexp.MustCompile(`[а-яёА-ЯЁ]`).MatchString(text) {
-			return errors.New("cyrillic in Serbian text")
-		}
-		if phrasingSrFormal.MatchString(text) {
-			return errors.New("formal address")
-		}
-	case "en":
-		if regexp.MustCompile(`[а-яёА-ЯЁ]`).MatchString(text) {
-			return errors.New("cyrillic in English text")
+	words, values := findingVocabulary(cited, in.Lang)
+	for _, v := range valuesIn(text) {
+		if !values[v] {
+			return errPhrasingNumber
 		}
 	}
-	lang := in.Lang
-	switch in.Mode {
-	case "rest":
-		if hardWords[lang].MatchString(text) || trainingWords[lang].MatchString(text) {
-			return errors.New("text contradicts the rest mode")
+	spelled := wordSet(spelledNumbers[in.Lang])
+	for _, w := range wordPattern.FindAllString(strings.ToLower(text), -1) {
+		if spelled[w] && !words[w] {
+			return errPhrasingNumber
 		}
-	case "active_recovery":
-		if hardWords[lang].MatchString(text) {
-			return errors.New("text contradicts the active recovery mode")
-		}
-	case "moderate":
-		if hardWords[lang].MatchString(text) {
-			return errors.New("text contradicts the moderate mode")
-		}
-	case "push_hard":
-		if restWords[lang].MatchString(text) {
-			return errors.New("text contradicts the push mode")
+		if !words[w] {
+			return errPhrasingWording
 		}
 	}
 	return nil
 }
 
 // ValidatePhrasing is the deterministic validator. A failure means the
-// deterministic catalog text stays on screen.
+// deterministic catalog text stays on screen. Errors are bounded codes.
 func ValidatePhrasing(in PhrasingInput, out PhrasingOutput) error {
 	if err := validatePhrasingInput(in); err != nil {
-		return err
+		return errPhrasingInputBad
 	}
-	ids := map[string]bool{}
+	byID := map[string]PhrasingFinding{}
 	for _, f := range in.Findings {
-		ids[f.FindingID] = true
+		byID[f.FindingID] = f
 	}
-	allowed := allowedNumbers(in)
-	if !ids[out.Main.FindingID] {
-		return fmt.Errorf("phrasing: main finding_id %q is not in the input", out.Main.FindingID)
+	cited, ok := byID[out.Main.FindingID]
+	if !ok {
+		return errPhrasingFinding
 	}
-	if err := checkPhrasedText(in, allowed, out.Main.Text); err != nil {
-		return fmt.Errorf("phrasing: main: %w", err)
+	if err := checkPhrasedText(in, cited, out.Main.Text); err != nil {
+		return fmt.Errorf("phrasing main: %w", err)
 	}
-	if utf8.RuneCountInString(out.Main.Text) > PhrasingMainMaxRunes {
-		return errors.New("phrasing: main is longer than 120 characters")
-	}
-	if len(strings.Fields(out.Main.Text)) > PhrasingMainMaxWords {
-		return errors.New("phrasing: main is longer than 40 words")
+	if utf8.RuneCountInString(out.Main.Text) > PhrasingMainMaxRunes || len(strings.Fields(out.Main.Text)) > PhrasingMainMaxWords {
+		return errPhrasingTooLong
 	}
 	// One sentence: a terminator may only close the text.
 	trimmed := strings.TrimRight(out.Main.Text, ".!?… ")
 	if sentenceEnd.MatchString(trimmed + " ") {
-		return errors.New("phrasing: main is more than one sentence")
+		return errPhrasingShape
 	}
 	if len(out.Findings) > PhrasingMaxExtra {
-		return errors.New("phrasing: too many finding lines")
+		return errPhrasingShape
 	}
 	seen := map[string]bool{}
 	for _, f := range out.Findings {
-		if !ids[f.FindingID] || seen[f.FindingID] {
-			return fmt.Errorf("phrasing: finding_id %q is unknown or repeated", f.FindingID)
+		c, ok := byID[f.FindingID]
+		if !ok || seen[f.FindingID] {
+			return errPhrasingFinding
 		}
 		seen[f.FindingID] = true
-		if err := checkPhrasedText(in, allowed, f.Text); err != nil {
-			return fmt.Errorf("phrasing: finding %s: %w", f.FindingID, err)
+		if err := checkPhrasedText(in, c, f.Text); err != nil {
+			return fmt.Errorf("phrasing line: %w", err)
 		}
 		if len(strings.Fields(f.Text)) > PhrasingExtraMaxWords {
-			return errors.New("phrasing: finding line is longer than 25 words")
+			return errPhrasingTooLong
 		}
 	}
 	return nil

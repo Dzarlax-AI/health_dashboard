@@ -1607,8 +1607,8 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	}
 	// A valid AI phrasing of this exact revision (flag off by default). No
 	// text, for any reason, leaves ai_insight out and the state disabled.
-	if out := db.ReadInsightPhrasing(r.Context(), view, rev, lang); out != nil && resp.DailyInsightSnapshot != nil {
-		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(out, snapshot.Date)
+	if phrased := db.ReadInsightPhrasing(r.Context(), view, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
+		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
 		resp.Generation.State = storage.DailyInsightStateReady
 	}
 	jsonResponse(w, resp)

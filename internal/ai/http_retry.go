@@ -35,6 +35,12 @@ func httpAttempts(ctx context.Context) int {
 func doRequestWithRetry(ctx context.Context, client *http.Client, build requestBuilder) (*http.Response, int, time.Duration, error) {
 	started := time.Now()
 	maxAttempts := httpAttempts(ctx)
+	if maxAttempts == 1 {
+		// A followed 307/308 would resend the POST: a second send.
+		c := *client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &c
+	}
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		req, err := build()
 		if err != nil {

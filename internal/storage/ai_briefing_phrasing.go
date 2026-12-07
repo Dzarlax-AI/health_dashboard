@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -48,18 +47,18 @@ func (p phrasingSettingsStore) Load(ctx context.Context, key string) (string, bo
 	return val, true, nil
 }
 
-// Finish only moves a row that is still reserved; a row already settled is
-// left alone.
-func (p phrasingSettingsStore) Finish(ctx context.Context, key, value string) error {
-	_, err := p.s.pool.Exec(ctx, `UPDATE settings SET value=$2, updated_at=NOW()::text
-		WHERE key=$1 AND value LIKE '%"state":"reserved"%'`, key, value)
-	return err
+// Finish replaces the exact reserved value; one updated row confirms it.
+func (p phrasingSettingsStore) Finish(ctx context.Context, key, from, to string) (bool, error) {
+	tag, err := p.s.pool.Exec(ctx, `UPDATE settings SET value=$3, updated_at=NOW()::text
+		WHERE key=$1 AND value=$2`, key, from, to)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // PhrasingStore exposes the settings-backed reservation store.
 func (s *DB) PhrasingStore() ai.PhrasingStore { return phrasingSettingsStore{s} }
-
-var numberToken = regexp.MustCompile(`\d+(?:[.,]\d+)?`)
 
 // BuildPhrasingInput turns the rendered revision into the exact phrasing
 // input: up to three ranked findings with catalog texts. ok is false when the
@@ -82,14 +81,23 @@ func BuildPhrasingInput(view *insight.View, rev *InsightDayRevision, lang string
 		if len(in.Findings) == ai.PhrasingMaxFindings {
 			break
 		}
-		pf := ai.PhrasingFinding{FindingID: f.Key, Name: f.Key, Text: f.Text, Action: action}
+		pf := ai.PhrasingFinding{FindingID: f.Key, Name: f.Key, Text: f.Text, Detail: f.Detail, Action: action, Direction: f.Direction}
 		if rf, ok := byKey[f.Key]; ok && len(rf.Metrics) > 0 {
 			if entry, ok := cat.Entries[insight.MetricEntryID(rf.Metrics[0])]; ok {
 				pf.Name = entry.Name.For(lang)
 				pf.Plain = entry.Plain.For(lang)
+				if entry.SoWhat != nil {
+					switch f.Direction {
+					case "above":
+						pf.SoWhat = entry.SoWhat.Higher.For(lang)
+					case "below":
+						pf.SoWhat = entry.SoWhat.Lower.For(lang)
+					default:
+						pf.SoWhat = entry.SoWhat.Usual.For(lang)
+					}
+				}
 			}
 		}
-		pf.Numbers = numberToken.FindAllString(f.Text+" "+f.Detail, -1)
 		in.Findings = append(in.Findings, pf)
 	}
 	return in, true
@@ -98,7 +106,7 @@ func BuildPhrasingInput(view *insight.View, rev *InsightDayRevision, lang string
 // ReadInsightPhrasing returns the phrased text for the revision, or nil. It
 // never calls a provider: a stored text is shown only when its phrasing_hash
 // equals the hash of this revision's input.
-func (s *DB) ReadInsightPhrasing(ctx context.Context, view *insight.View, rev *InsightDayRevision, lang string) *ai.PhrasingOutput {
+func (s *DB) ReadInsightPhrasing(ctx context.Context, view *insight.View, rev *InsightDayRevision, lang string) *ai.PhrasingResult {
 	if !InsightPhrasingEnabled() || rev == nil || !rev.Fresh() {
 		return nil
 	}
@@ -107,16 +115,15 @@ func (s *DB) ReadInsightPhrasing(ctx context.Context, view *insight.View, rev *I
 		return nil
 	}
 	if res := ai.ReadPhrasing(ctx, s.PhrasingStore(), rev.Date, in); res.Status == ai.PhrasingReady {
-		return res.Output
+		return &res
 	}
 	return nil
 }
 
 // PhrasingAIInsight shapes the phrased basis as the ai_insight of Today.
-func PhrasingAIInsight(out *ai.PhrasingOutput, date string) *health.DailyInsightAIInsight {
-	now := time.Now().UTC()
+func PhrasingAIInsight(out *ai.PhrasingOutput, date string, at time.Time) *health.DailyInsightAIInsight {
 	return &health.DailyInsightAIInsight{
-		SourceDate: date, GeneratedAt: &now, Text: out.Main.Text,
+		SourceDate: date, GeneratedAt: &at, Text: out.Main.Text,
 		FactIDs: []string{out.Main.FindingID}, EvidenceIDs: []string{},
 	}
 }
@@ -128,6 +135,11 @@ func (s *DB) RefreshInsightPhrasing(ctx context.Context, cfg AIConfig, lang stri
 	_ = defaults
 	if !InsightPhrasingEnabled() || !cfg.Enabled() {
 		return nil
+	}
+	// The day's attempt is a single row: once it exists nothing below can
+	// produce a call, so skip building the view on every tick.
+	if _, found, err := s.PhrasingStore().Load(ctx, ai.PhrasingKey(s.Today(), lang)); err != nil || found {
+		return err
 	}
 	briefing, err := s.GetHealthBriefing(lang)
 	if err != nil || briefing == nil || briefing.Date != s.Today() {
@@ -150,9 +162,8 @@ func (s *DB) RefreshInsightPhrasing(ctx context.Context, cfg AIConfig, lang stri
 	res := ai.Phrase(ctx, s.PhrasingStore(), gen, rev.Date, in)
 	switch res.Status {
 	case ai.PhrasingCallFailed, ai.PhrasingRejected, ai.PhrasingNotStarted, ai.PhrasingBadInput:
-		if res.Err != nil {
-			return fmt.Errorf("insight phrasing %s: %w", res.Status, res.Err)
-		}
+		// Only the bounded status: the error may carry provider text.
+		return fmt.Errorf("insight phrasing: %s", res.Status)
 	}
 	return nil
 }
