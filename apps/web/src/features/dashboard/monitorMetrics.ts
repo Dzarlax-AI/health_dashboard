@@ -26,13 +26,8 @@ export function monitorTarget(key: MonitorKey): MonitorTarget {
   return { kind: "metric", metric: METRIC_BY_TILE[key] };
 }
 
-/**
- * The usual band is drawn only where it is in the series' own units. The wrist
- * temperature tile reports a deviation from the baseline while the series holds
- * absolute temperatures, so the two cannot share an axis.
- */
+/** The usual band, in the series' own units (the wrist temperature included: its tile is absolute). */
 export function monitorBand(tile: MonitorTile): { low: number; high: number } | undefined {
-  if (tile.key === "wrist_temp") return undefined;
   const { usual_low: low, usual_high: high } = tile;
   if (low === undefined || high === undefined || high < low) return undefined;
   return { low, high };

@@ -210,7 +210,7 @@ func TestMonitorRangeNamesTheUnitOnce(t *testing.T) {
 	r := renderer{lang: "ru", c: dbtmetrics.Presentation()}
 	cases := map[string]string{
 		r.rangeText("resting_hr", 52, 58, false):       "52–58 уд/мин",
-		r.rangeText("wrist_temp", -0.3, 0.3, false):    "−0,3–+0,3°",
+		r.rangeText("wrist_temp", 35.6, 36.2, false):   "35,6–36,2 °C",
 		r.rangeText("wrist_temp", 35.6, 36.2, true):    "35,6–36,2 °C",
 		r.rangeText("spo2", 95, 98, false):             "95–98 %",
 		r.rangeText("sleep_duration", 6.9, 8.2, false): "6 ч 54 мин–8 ч 12 мин",

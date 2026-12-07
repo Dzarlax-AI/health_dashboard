@@ -406,7 +406,7 @@ export function todayInsightsV2(locale: Locale): TodayInsightsResponse | undefin
       tile("resting_hr", t("Resting heart rate", "Пульс покоя", "Puls u mirovanju"), 64, t("64 bpm", "64 уд/мин", "64 otk/min"), 52, 60, "above", t("above usual", "выше обычного", "iznad uobičajenog"), true),
       tile("hrv", "HRV", 31, t("31 ms", "31 мс", "31 ms"), 38, 52, "below", t("below usual", "ниже обычного", "ispod uobičajenog"), true),
       tile("respiratory_rate", t("Breathing", "Дыхание", "Disanje"), 16.8, "16,8", 15.5, 17.5, "usual", usual),
-      tile("wrist_temp", t("Wrist temperature", "Температура запястья", "Temperatura ručnog zgloba"), 0.1, "+0,1°", -0.4, 0.4, "usual", usual),
+      tile("wrist_temp", t("Wrist temperature", "Температура запястья", "Temperatura ručnog zgloba"), 35.8, "35,8 °C", 35.4, 36.2, "usual", usual),
       tile("spo2", "SpO₂", 97, "97 %", 95, 98, "usual", usual),
       tile("sleep_duration", t("Sleep", "Сон", "San"), 5.6, t("5 h 36 min", "5 ч 36 мин", "5 h 36 min"), 6.8, 8.2, "below", t("below usual", "ниже обычного", "ispod uobičajenog")),
     ],
