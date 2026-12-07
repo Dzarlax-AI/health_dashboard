@@ -23,7 +23,7 @@ var presentationCatalogYAML []byte
 
 // InsightModelsRevision names the revision of the insight_* dbt models. Bump it
 // whenever a model change alters results for unchanged inputs.
-const InsightModelsRevision = "insight_models_v1"
+const InsightModelsRevision = "insight_models_v2"
 
 // InsightPolicyRevision is the policy_rev of insight_day receipts: the hex
 // sha256 of InsightModelsRevision, a newline and the canonical JSON of the

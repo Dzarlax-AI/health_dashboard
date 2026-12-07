@@ -168,7 +168,7 @@ models:
           # reader texts elsewhere in the file), so a change here makes every
           # earlier insight_day result unreadable until the new one is published.
           # Any change to the SQL of insight_* also needs a new
-          # "insight_models_v1" string in the Go policy_rev (see the design).
+          # "insight_models_v2" string in the Go policy_rev (see the design).
           insight_policy:
             version: 1
             window_days: 30

@@ -18,14 +18,20 @@ var en = LangStrings{
 	"tip_low":           "Focus on recovery: hydrate, rest, and avoid intense exercise.",
 
 	// Dashboard single-guidance contract.
-	"dashboard_guidance_summary_push_hard":        "You have room for a challenging day.",
-	"dashboard_guidance_summary_moderate":         "Keep today comfortably active.",
-	"dashboard_guidance_summary_active_recovery":  "Choose gentle movement and recovery.",
-	"dashboard_guidance_summary_rest":             "Give recovery priority today.",
-	"dashboard_guidance_reason_readiness_pending": "Your recovery data is still arriving, so keep today to a normal effort without a hard workout.",
-	"dashboard_guidance_reason_sleep_partial":     "Your sleep is recorded, but some details are missing, so keep today to a normal effort without a hard workout.",
-	"dashboard_guidance_reason_sleep_missing":     "Last night's sleep hasn't arrived from your watch yet, so skip a hard workout today. Open the app on your phone to update your data.",
-	"dashboard_guidance_reason_sleep_low":         "Your sleep record is still incomplete, so keep today to a normal effort without a hard workout.",
+	"dashboard_guidance_summary_push_hard":              "You have room for a challenging day.",
+	"dashboard_guidance_summary_moderate":               "Keep today comfortably active.",
+	"dashboard_guidance_summary_active_recovery":        "Choose gentle movement and recovery.",
+	"dashboard_guidance_summary_rest":                   "Give recovery priority today.",
+	"dashboard_guidance_reason_readiness_pending":       "Your recovery data is still arriving, so keep today to a normal effort without a hard workout.",
+	"dashboard_guidance_reason_readiness_capped":        "Your recovery is held back by a limit: {cap}. Keep today to a normal effort without a hard workout.",
+	"dashboard_guidance_cap_stress_headline":            "high stress",
+	"dashboard_guidance_cap_sleep_debt_headline":        "accumulated sleep debt",
+	"dashboard_guidance_cap_illness_suspicion_high":     "signs of possible illness",
+	"dashboard_guidance_cap_illness_suspicion_moderate": "a hint of possible illness",
+	"dashboard_guidance_cap_generic":                    "another limit",
+	"dashboard_guidance_reason_sleep_partial":           "Your sleep is recorded, but some details are missing, so keep today to a normal effort without a hard workout.",
+	"dashboard_guidance_reason_sleep_missing":           "Last night's sleep hasn't arrived from your watch yet, so skip a hard workout today. Open the app on your phone to update your data.",
+	"dashboard_guidance_reason_sleep_low":               "Your sleep record is still incomplete, so keep today to a normal effort without a hard workout.",
 
 	// Per-section status labels (BriefingSection.Status) — surfaced via
 	// EnrichLabels (internal/health/labels.go) so iOS / other consumers

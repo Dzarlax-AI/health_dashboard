@@ -69,7 +69,7 @@ STAGED_SQL = " union all ".join(
 # inputs. Each failed check blocks the receipt with its own reason. `s` is the
 # staged result row and `j` the receipt (inputs); both are single rows here.
 def insight_policy_revision(raw):
-    """hex sha256 of "insight_models_v1", a newline and the canonical JSON of the
+    """hex sha256 of "insight_models_v2", a newline and the canonical JSON of the
     insight_policy block of metric_presentation.yml: the only part the insight_*
     dbt models read. Canonical JSON: sorted keys, no whitespace, shortest
     round-trip numbers, ASCII escapes only for control characters. Identical to
@@ -80,7 +80,7 @@ def insight_policy_revision(raw):
     policy = next(m for m in doc["models"] if m["name"] == "semantic_metric_presentation_v1"
                   )["config"]["meta"]["health_presentation"]["insight_policy"]
     text = json.dumps(policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(b"insight_models_v1\n" + text.encode()).hexdigest()
+    return hashlib.sha256(b"insight_models_v2\n" + text.encode()).hexdigest()
 
 
 def insight_policy_rev():

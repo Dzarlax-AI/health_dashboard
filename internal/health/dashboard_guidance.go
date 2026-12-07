@@ -1,24 +1,37 @@
 package health
 
+import "strings"
+
 // Reason codes returned by the today_guidance_v1 dbt macro.
 const (
 	GuidanceReasonEnergy           = "energy"
 	GuidanceReasonReadinessPending = "readiness_pending"
-	GuidanceReasonSleepMissing     = "sleep_missing"
-	GuidanceReasonSleepLow         = "sleep_low"
-	GuidanceReasonSleepPartial     = "sleep_partial"
+	// GuidanceReasonReadinessCapped means a rule (not missing data) holds the
+	// readiness score back; the macro's cap_key names the rule.
+	GuidanceReasonReadinessCapped = "readiness_capped"
+	GuidanceReasonSleepMissing    = "sleep_missing"
+	GuidanceReasonSleepLow        = "sleep_low"
+	GuidanceReasonSleepPartial    = "sleep_partial"
 )
 
 // PresentDashboardTodayGuidance localises the decision computed by the
 // today_guidance_v1 macro. energyReason is EnergyBank's own reason, used when
-// no data-completeness state replaced it.
-func PresentDashboardTodayGuidance(action, confidence, reasonCode, energyReason string, ls LangStrings) *DashboardTodayGuidance {
+// no data-completeness state replaced it. capKey names the readiness cap rule
+// for GuidanceReasonReadinessCapped and is ignored for other reason codes.
+func PresentDashboardTodayGuidance(action, confidence, reasonCode, capKey, energyReason string, ls LangStrings) *DashboardTodayGuidance {
 	if ls == nil {
 		ls = GetStrings("en")
 	}
 	reason := energyReason
 	if reasonCode != GuidanceReasonEnergy {
 		reason = ls["dashboard_guidance_reason_"+reasonCode]
+		if reasonCode == GuidanceReasonReadinessCapped {
+			label := ls["dashboard_guidance_cap_"+capKey]
+			if label == "" {
+				label = ls["dashboard_guidance_cap_generic"]
+			}
+			reason = strings.ReplaceAll(reason, "{cap}", label)
+		}
 	}
 	return presentDashboardTodayGuidance(action, confidence, reason, ls)
 }

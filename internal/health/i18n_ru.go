@@ -22,14 +22,20 @@ var ru = LangStrings{
 	"tip_low":           "Сегодня главное — восстановление: пей воду, отдыхай, обойдись без интенсивных нагрузок.",
 
 	// Единая рекомендация на главном экране.
-	"dashboard_guidance_summary_push_hard":        "Сегодня есть силы на серьёзную нагрузку.",
-	"dashboard_guidance_summary_moderate":         "Сегодня лучше держать комфортный темп.",
-	"dashboard_guidance_summary_active_recovery":  "Сегодня выбери лёгкое движение и отдых.",
-	"dashboard_guidance_summary_rest":             "Сегодня поставь восстановление на первое место.",
-	"dashboard_guidance_reason_readiness_pending": "Данные о восстановлении ещё приходят, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
-	"dashboard_guidance_reason_sleep_partial":     "Сон записан, но части подробностей нет, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
-	"dashboard_guidance_reason_sleep_low":         "Запись сна пока неполная, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
-	"dashboard_guidance_reason_sleep_missing":     "Сон за эту ночь ещё не пришёл с часов, поэтому сегодня лучше без тяжёлой тренировки. Открой приложение на телефоне, чтобы обновить данные.",
+	"dashboard_guidance_summary_push_hard":              "Сегодня есть силы на серьёзную нагрузку.",
+	"dashboard_guidance_summary_moderate":               "Сегодня лучше держать комфортный темп.",
+	"dashboard_guidance_summary_active_recovery":        "Сегодня выбери лёгкое движение и отдых.",
+	"dashboard_guidance_summary_rest":                   "Сегодня поставь восстановление на первое место.",
+	"dashboard_guidance_reason_readiness_pending":       "Данные о восстановлении ещё приходят, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
+	"dashboard_guidance_reason_readiness_capped":        "Восстановление ограничено: {cap}. Поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
+	"dashboard_guidance_cap_stress_headline":            "высокий стресс",
+	"dashboard_guidance_cap_sleep_debt_headline":        "накопленный недосып",
+	"dashboard_guidance_cap_illness_suspicion_high":     "признаки возможной болезни",
+	"dashboard_guidance_cap_illness_suspicion_moderate": "намёк на возможную болезнь",
+	"dashboard_guidance_cap_generic":                    "другое ограничение",
+	"dashboard_guidance_reason_sleep_partial":           "Сон записан, но части подробностей нет, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
+	"dashboard_guidance_reason_sleep_low":               "Запись сна пока неполная, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
+	"dashboard_guidance_reason_sleep_missing":           "Сон за эту ночь ещё не пришёл с часов, поэтому сегодня лучше без тяжёлой тренировки. Открой приложение на телефоне, чтобы обновить данные.",
 
 	// Per-section status labels (BriefingSection.Status) — surfaced via
 	// EnrichLabels so iOS / web consumers don't maintain a parallel i18n

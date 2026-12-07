@@ -9,6 +9,10 @@ import (
 	"health-receiver/internal/health"
 )
 
+// Every readiness cap reason the engine can produce, plus none and an unknown one.
+var guidanceCapReasons = []string{"", "stress_headline", "sleep_debt_headline", "illness_suspicion_high", "illness_suspicion_moderate",
+	"missing_same_day_evidence", "hrv_provisional", "hrv_sparse", "rhr_missing_overnight_hr_available", "sleep_quality_low", "future_unknown_reason"}
+
 // The Go resolver is the oracle: the dbt macro must agree on the whole cross
 // product of illness, energy verdict, readiness state and sleep confidence,
 // including absent inputs, in every language.
@@ -25,7 +29,9 @@ func TestTodayGuidanceMacroMatchesGoResolver(t *testing.T) {
 	for _, st := range []string{health.ReadinessServingFresh, health.ReadinessServingMissing, health.ReadinessServingStale,
 		health.ReadinessServingDataAccruing, health.ReadinessServingLowCoverage, health.ReadinessServingCapped, ""} {
 		for _, c := range []string{health.ReadinessConfidenceFinal, health.ReadinessConfidenceProvisional, health.ReadinessConfidenceLow, ""} {
-			readinesses = append(readinesses, &health.ReadinessServingState{Status: st, Confidence: c})
+			for _, reason := range guidanceCapReasons {
+				readinesses = append(readinesses, &health.ReadinessServingState{Status: st, Confidence: c, Reason: reason})
+			}
 		}
 	}
 	illnesses := []*health.IllnessSuspicion{nil, {Confidence: ""}, {Confidence: "low"}, {Confidence: health.IllnessConfidenceModerate}, {Confidence: health.IllnessConfidenceHigh}}
