@@ -394,3 +394,42 @@ func TestNightAndPreliminaryTextsInEveryLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestWeekShiftFindingsRenderAsAlertsInEveryLanguage(t *testing.T) {
+	want := map[string][2]string{
+		"en": {"Your breathing rate is well outside your usual.", "Your wrist temperature is well outside your usual."},
+		"ru": {"Частота дыхания заметно отличается от обычной.", "Температура запястья заметно отличается от обычной."},
+		"sr": {"Frekvencija disanja je primetno drugačija nego obično.", "Temperatura zgloba je primetno drugačija nego obično."},
+	}
+	for lang, texts := range want {
+		res := syntheticResult()
+		res.Verdict.ReasonFindingID, res.Verdict.ReasonKey = "respiratory_rate_week_shift", "verdict.reason.respiratory_rate_week_shift"
+		res.Findings = []ResultFinding{
+			{FindingKey: "respiratory_rate_week_shift", Kind: "multiday", Direction: "above", Metrics: []string{"respiratory_rate"}, Novelty: "repeat", Rank: 1,
+				TextKey: "insight.respiratory_rate_week_shift.short", Action: "easy_day"},
+		}
+		res.Lines = []ResultLine{{FindingKey: "wrist_temp_week_shift", Kind: "multiday", Direction: "below", Metrics: []string{"wrist_temp"}, Novelty: "chronic", Streak: 5}}
+		v := renderLang(t, lang, SourceExact, res)
+		alerts := v.Alerts()
+		if len(alerts) != 2 {
+			t.Fatalf("%s: alerts = %+v", lang, alerts)
+		}
+		// The text is the full alert text on every day, even for a repeat and a chronic line.
+		if alerts[0].Metric != "respiratory_rate" || !strings.HasPrefix(alerts[0].Text, texts[0]) || alerts[0].Severity != "warning" {
+			t.Fatalf("%s: first alert = %+v", lang, alerts[0])
+		}
+		if alerts[1].Metric != "wrist_temperature" || !strings.HasPrefix(alerts[1].Text, texts[1]) {
+			t.Fatalf("%s: second alert = %+v", lang, alerts[1])
+		}
+		if v.Verdict.Reason == "" || strings.Contains(v.Verdict.Reason, "{") {
+			t.Fatalf("%s: reason = %q", lang, v.Verdict.Reason)
+		}
+	}
+	if (*View)(nil).Alerts() != nil {
+		t.Fatal("nil view must have no alerts")
+	}
+	other := &View{Findings: []health.InsightFinding{{Key: "hrv_below", Text: "x"}}}
+	if len(other.Alerts()) != 0 {
+		t.Fatalf("other findings are not alerts: %+v", other.Alerts())
+	}
+}

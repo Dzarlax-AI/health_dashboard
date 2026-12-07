@@ -139,19 +139,6 @@ var sr = LangStrings{
 	"fmt_duration_h":  "%d h",
 	"fmt_duration_m":  "%d min",
 
-	"insight_steps_good":    "U %d od poslednjih 7 dana imao si bar prosečan broj koraka. Odlična doslednost!",
-	"insight_steps_low":     "Samo u %d od poslednjih 7 dana koraka je bilo više od proseka. Kratka šetnja pomaže da se vratiš na uobičajeni nivo.",
-	"insight_hrv_drop":      "Posle veoma aktivnih dana HRV obično pada. Planiraj dane oporavka posle njih.",
-	"insight_hrv_resilient": "HRV ostaje stabilan posle aktivnih dana — oporavak je dobar.",
-	"insight_sleep_active":  "Aktivnim danima spavaš %s, a danima odmora %s — aktivnost pomaže snu.",
-	"insight_sleep_rest":    "Danima odmora spavaš bolje (%s prema %s). Možda večernja aktivnost utiče na san.",
-	"insight_overtrain":     "Aktivnost je visoka iako je telo umorno. Postoji rizik od pretreniranosti — isplaniraj dan odmora.",
-
-	// Alerts
-	"alert_rr_anomaly":         "Frekvencija disanja je primetno drugačija nego obično. To može biti rani znak bolesti ili stresa. Prati kako se osećaš i odmori se ako nešto nije u redu.",
-	"alert_wrist_temp_anomaly": "Temperatura zgloba je primetno drugačija nego obično. Moguća je groznica, upala ili hormonske promene. Prati kako se osećaš.",
-	"alert_hrv_cv_high":        "Oporavak ove nedelje nije bio ujednačen: varijabilnost pulsa (HRV) se mnogo menjala iz dana u dan. Proveri san i nivo stresa.",
-
 	// Headline (cross-metric signal of the day)
 	"headline_stress_title":                              "Telo je pod opterećenjem",
 	"headline_stress_detail":                             "Više pokazatelja istovremeno ukazuje na opterećenje: %s. Danas smanji intenzitet.",
@@ -287,7 +274,6 @@ var sr = LangStrings{
 	"tg_yesterday":                   "Juče",
 	"tg_recommendation":              "Plan za danas",
 	"tg_alerts":                      "Obrati pažnju",
-	"tg_insights":                    "Zapažanja",
 	"tg_sources":                     "Izvori",
 	"tg_energy":                      "Energija",
 	"tg_energy_morning":              "Ujutru je bilo %d",

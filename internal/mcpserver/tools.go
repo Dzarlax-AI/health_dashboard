@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -14,14 +15,16 @@ import (
 
 func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("get_health_briefing",
-		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, insights, and health alerts. Best starting point for consumers that must not guess missing/stale/low-coverage states."),
+		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, and health alerts (week shifts of breathing rate and wrist temperature from the daily insight findings). Best starting point for consumers that must not guess missing/stale/low-coverage states."),
 		mcp.WithString("lang", mcp.Description("Response language: en, ru, sr (default: en)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		lang := req.GetString("lang", "en")
-		briefing, err := ctxdb.FromContext(ctx).GetHealthBriefing(lang)
+		db := ctxdb.FromContext(ctx)
+		briefing, err := db.GetHealthBriefing(lang)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		db.AttachInsightAlerts(ctx, briefing, lang, time.Now())
 		return jsonResult(briefing)
 	})
 

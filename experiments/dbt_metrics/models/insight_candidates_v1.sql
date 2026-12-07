@@ -1,7 +1,9 @@
 {{ config(enabled=var('hdbt_decision_worker', false), materialized='ephemeral') }}
 
 -- Finding candidates of insight_day/1 (design section 4.2): illness_like,
--- recovery_strain, single-metric signals, sleep_debt_3n and positive trends.
+-- recovery_strain, single-metric signals, sleep_debt_3n, positive trends and
+-- the week shifts of breathing and wrist temperature (the former Go alerts:
+-- policy week_shift).
 -- Steps and energy produce no findings in v1. Novelty and ranking come later.
 with receipts as (
     select * from {{ ref('insight_receipts_v1') }}
@@ -136,9 +138,38 @@ with receipts as (
       and not exists (select from {{ ref('insight_shown_v1') }} sh
                       where sh.input_hash = r.input_hash and sh.kind = 'trend_positive'
                         and sh.day >= r.d - ((r.policy->'trend'->>'cooldown_days')::int - 1))
+), week_checked as (
+    select r.input_hash, r.policy, w.cfg, w.cfg->>'key' as key,
+           count(s.value) filter (where s.day >= r.d - ((r.policy->'week_shift'->>'recent_days')::int - 1)) as n_recent,
+           avg(s.value) filter (where s.day >= r.d - ((r.policy->'week_shift'->>'recent_days')::int - 1)) as mean_recent,
+           count(s.value) filter (where s.day < r.d - ((r.policy->'week_shift'->>'recent_days')::int - 1)) as n_base,
+           avg(s.value) filter (where s.day < r.d - ((r.policy->'week_shift'->>'recent_days')::int - 1)) as mean_base,
+           stddev_pop(s.value) filter (where s.day < r.d - ((r.policy->'week_shift'->>'recent_days')::int - 1)) as sd_base
+    from receipts r
+    cross join lateral jsonb_array_elements(r.policy->'week_shift'->'metrics') w(cfg)
+    left join series s on s.input_hash = r.input_hash and s.key = w.cfg->>'key' and s.usable and s.value > 0
+     and s.day between r.d - ((r.policy->'week_shift'->>'recent_days')::int
+                              + (r.policy->'week_shift'->>'baseline_days')::int - 1) and r.d
+    group by r.input_hash, r.policy, w.cfg
+), week_finding(input_hash, finding_key, kind, direction, metrics, safety, severity, action, vals, norm, explanation_key, domain) as (
+    select c.input_hash, c.cfg->>'finding_key', 'multiday'::text,
+           case when c.mean_recent > c.mean_base then 'above' else 'below' end,
+           array[c.key], false,
+           (c.policy->'week_shift'->>'severity')::float8, c.policy->'week_shift'->>'action',
+           jsonb_build_object('now', round(c.mean_recent::numeric, (c.cfg->>'decimals')::int),
+                              'before', round(c.mean_base::numeric, (c.cfg->>'decimals')::int)),
+           jsonb_build_object('sd', round(c.sd_base::numeric, (c.cfg->>'decimals')::int + 1)),
+           null::text, c.cfg->>'domain'
+    from week_checked c
+    where c.n_recent >= (c.policy->'week_shift'->>'min_recent')::int
+      and c.n_base >= (c.policy->'week_shift'->>'min_baseline')::int
+      and c.n_recent + c.n_base >= (c.policy->'week_shift'->>'min_total')::int
+      and c.sd_base > 0
+      and abs(c.mean_recent - c.mean_base) > (c.policy->'week_shift'->>'sd_factor')::float8 * c.sd_base
 )
 select * from illness_finding
 union all select * from strain_finding
 union all select * from signal_finding
 union all select * from sleep_finding
 union all select * from trend_finding
+union all select * from week_finding

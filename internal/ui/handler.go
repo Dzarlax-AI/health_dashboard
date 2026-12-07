@@ -1595,7 +1595,8 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 // applyInsightVerdict gives the briefing the verdict of the same insight_day
 // revision as Today: the decision label and reason carry its text for released
 // clients (the decision id stays), and the optional verdict field carries the
-// whole structure. Readiness and mode are left as captured.
+// whole structure. Readiness and mode are left as captured. The alerts of the
+// briefing are the week-shift findings of the same revision.
 func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schema string, b *health.BriefingResponse, lang string) {
 	if b == nil || b.DailyDecision == nil || b.Date != db.TodayContext(ctx) {
 		return
@@ -1604,6 +1605,10 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
 	if err != nil {
 		log.Printf("health briefing: insight_day: %v", err)
+	}
+	if view != nil {
+		// The week-shift findings are the briefing's alerts (decision D2).
+		b.Alerts = view.Alerts()
 	}
 	if view == nil || view.Verdict == nil {
 		return

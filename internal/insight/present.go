@@ -383,6 +383,9 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 			detail = r.text("insight.sleep_debt_3n.usual", "value", Duration(r.lang, med))
 		}
 		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
+	case IsWeekShift(f.FindingKey):
+		// The former alert text, in full on every day it holds.
+		return r.text("insight." + f.FindingKey + ".full"), ""
 	case f.Kind == "trend_positive":
 		now, _ := Float(f.Values, "now")
 		before, _ := Float(f.Values, "before")
@@ -429,6 +432,8 @@ func (r renderer) finding(f ResultFinding, echoMismatch bool) (health.InsightFin
 func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
 	var text string
 	switch {
+	case IsWeekShift(l.FindingKey):
+		text = r.text("insight." + l.FindingKey + ".full")
 	case l.FindingKey == "recovery_strain":
 		text = r.text("insight.chronic.recovery_strain", "days", fmt.Sprint(l.Streak))
 	default:

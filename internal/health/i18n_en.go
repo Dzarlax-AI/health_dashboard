@@ -159,20 +159,6 @@ var en = LangStrings{
 	"fmt_duration_m":  "%d min",
 	"unit_pct_total":  "%.0f%% of total",
 
-	// Insights
-	"insight_steps_good":    "You reached your average step count on %d of the last 7 days. Nice consistency!",
-	"insight_steps_low":     "Only %d of the last 7 days were above your average steps. A short walk helps you get back to your usual level.",
-	"insight_hrv_drop":      "Your HRV tends to drop after very active days. Plan recovery days after them.",
-	"insight_hrv_resilient": "Your HRV stays steady after active days — your recovery is solid.",
-	"insight_sleep_active":  "You sleep %s on active days and %s on rest days — activity helps your sleep.",
-	"insight_sleep_rest":    "You sleep better on rest days (%s vs %s). Evening activity might be affecting your sleep.",
-	"insight_overtrain":     "Your activity is high even though your body looks tired. You risk overtraining — plan a rest day.",
-
-	// Alerts
-	"alert_rr_anomaly":         "Your breathing rate is well outside your usual. This can be an early sign of getting sick or of stress. Watch how you feel and rest if something is off.",
-	"alert_wrist_temp_anomaly": "Your wrist temperature is well outside your usual. This can mean fever, inflammation or hormonal changes. Watch how you feel.",
-	"alert_hrv_cv_high":        "Your recovery was uneven this week: heart rate variability (HRV) changed a lot from day to day. Check your sleep and stress.",
-
 	// Headline (cross-metric signal of the day)
 	"headline_stress_title":                              "Your body is under strain",
 	"headline_stress_detail":                             "Several numbers point the same way: %s. Take it lighter today.",
@@ -308,7 +294,6 @@ var en = LangStrings{
 	"tg_yesterday":                   "Yesterday",
 	"tg_recommendation":              "Plan for today",
 	"tg_alerts":                      "Worth a look",
-	"tg_insights":                    "Observations",
 	"tg_sources":                     "Sources",
 	"tg_energy":                      "Energy",
 	"tg_energy_morning":              "It was %d this morning",

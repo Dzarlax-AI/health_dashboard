@@ -123,17 +123,6 @@ func TestComputeSleepAnalysis_IgnoresZeroNightsAndUsesTimeInBedEfficiency(t *tes
 	}
 }
 
-func TestComputeAlerts_RequiresBaselineVariance(t *testing.T) {
-	alerts := computeAlerts(RawMetrics{
-		Resp:      repeatFloat(18, minBaseline+2),
-		WristTemp: repeatFloat(36.8, minBaseline+2),
-		HRV:       repeatFloat(40, minBaseline+2),
-	}, GetStrings("en"))
-	if len(alerts) != 0 {
-		t.Fatalf("alerts with zero-variance baselines = %+v, want none", alerts)
-	}
-}
-
 func TestComputeLegacyEnergyBank_MissingInputsReturnNil(t *testing.T) {
 	ls := GetStrings("en")
 	if got := computeLegacyEnergyBank(RawMetrics{}, 70, nil, ls); got != nil {

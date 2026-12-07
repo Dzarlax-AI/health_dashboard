@@ -184,6 +184,23 @@ type InsightPolicy struct {
 		BonusCap       float64 `yaml:"bonus_cap"`
 		Action         string  `yaml:"action"`
 	} `yaml:"sleep_debt"`
+	// WeekShift is the former briefing alert of breathing and wrist temperature.
+	WeekShift struct {
+		RecentDays   int     `yaml:"recent_days"`
+		BaselineDays int     `yaml:"baseline_days"`
+		MinRecent    int     `yaml:"min_recent"`
+		MinBaseline  int     `yaml:"min_baseline"`
+		MinTotal     int     `yaml:"min_total"`
+		SDFactor     float64 `yaml:"sd_factor"`
+		Severity     float64 `yaml:"severity"`
+		Action       string  `yaml:"action"`
+		Metrics      []struct {
+			Key        string `yaml:"key"`
+			FindingKey string `yaml:"finding_key"`
+			Domain     string `yaml:"domain"`
+			Decimals   int    `yaml:"decimals"`
+		} `yaml:"metrics"`
+	} `yaml:"week_shift"`
 	Trend struct {
 		RecentDays    int                  `yaml:"recent_days"`
 		BaselineDays  int                  `yaml:"baseline_days"`
