@@ -19,14 +19,20 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	}
 	resp.Today = s.Today()
 
-	// Readiness: the briefing score belongs to the newest data day (resp.Date).
-	if resp.Date != "" {
-		score := resp.ReadinessDisplayScore
-		if score <= 0 {
-			score = resp.ReadinessScore
-		}
-		if score > 0 {
-			resp.ReadinessLatest = &health.DatedValue{Value: float64(score), Date: resp.Date}
+	// Readiness: a served score belongs to the newest data day (resp.Date).
+	// Without one (missing or stale), the newest scored day of the history
+	// stands in with its own date.
+	served := resp.ReadinessServing != nil && resp.ReadinessServing.Status != "missing" && resp.ReadinessServing.Status != "stale"
+	if score := resp.ReadinessDisplayScore; served && score > 0 && resp.Date != "" {
+		resp.ReadinessLatest = &health.DatedValue{Value: float64(score), Date: resp.Date}
+	} else if points, err := s.GetReadinessHistoryContext(ctx, 30); err != nil {
+		log.Printf("[LATEST_VALUES] readiness: %v", err)
+	} else {
+		for i := len(points) - 1; i >= 0; i-- {
+			if points[i].Score > 0 && points[i].Date != "" {
+				resp.ReadinessLatest = &health.DatedValue{Value: float64(points[i].Score), Date: points[i].Date}
+				break
+			}
 		}
 	}
 
