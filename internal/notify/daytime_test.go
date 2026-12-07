@@ -51,22 +51,38 @@ func TestDaytimeMessageUsesFinalizationTime(t *testing.T) {
 }
 
 func TestDaytimeGuidanceRequiresSleepCause(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := testdb.NewPool(ctx, testdb.DSN(t), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := storage.NewFromPool(pool)
+	defer db.Close()
+	changed := func(a archivedGuidanceContext, b *health.BriefingResponse) bool {
+		t.Helper()
+		got, err := sleepChangedGuidance(ctx, db, a, b, "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
 	archived := archivedGuidanceContext{Decision: &health.DailyDecision{Mode: "moderate"}, Basis: map[string]string{"rule_version": "dashboard-guidance-caps-v1", "energy_action": "push_hard", "readiness_status": health.ReadinessServingFresh, "readiness_confidence": health.ReadinessConfidenceFinal, "sleep_confidence": health.SleepQualityConfidenceLow}}
 	current := &health.BriefingResponse{DailyDecision: &health.DailyDecision{Mode: "push_hard"}, SleepQuality: &health.SleepQualityBreakdown{Confidence: health.SleepQualityConfidenceFinal}}
-	if !sleepChangedGuidance(archived, current, "en") {
+	if !changed(archived, current) {
 		t.Fatal("final sleep should release the archived cap")
 	}
 	current.DailyDecision.Mode = "active_recovery"
-	if sleepChangedGuidance(archived, current, "en") {
+	if changed(archived, current) {
 		t.Fatal("energy-only movement must not trigger")
 	}
 	current.DailyDecision.Mode = "push_hard"
 	archived.Basis["energy_action"] = "moderate"
-	if sleepChangedGuidance(archived, current, "en") {
+	if changed(archived, current) {
 		t.Fatal("missing causal counterfactual must not trigger")
 	}
 	archived.Basis["rule_version"] = "other"
-	if sleepChangedGuidance(archived, current, "en") {
+	if changed(archived, current) {
 		t.Fatal("unknown rule version must not trigger")
 	}
 }
