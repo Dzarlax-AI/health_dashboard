@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Rule tests of the insight_* dbt models on synthetic receipts.
 
+Also builds worker_insight_decisions_v2 (insight_day/2): every /1 case is replayed
+as a /2 receipt (calculated sleep need and typical wake time replaced by their
+raw inputs) and must give the /1 result plus sleep_need and typical_wake_min;
+extra cases pin the median rules of insight_sleep_need_v1 and
+insight_typical_wake_v1.
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -27,6 +33,9 @@ SCHEMA = "insight_rules"
 DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/postgres")
 
 
+MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2"]
+
+
 def run_dbt(directory):
     cfg = parse_dsn(DSN)
     profile = {
@@ -40,7 +49,7 @@ def run_dbt(directory):
     proc = subprocess.run(
         [str(dbt if dbt.exists() else "dbt"), "build", "--profiles-dir", str(directory), "--project-dir", str(PROJECT),
          "--target-path", str(directory / "target"), "--log-path", str(directory / "logs"),
-         "--select", "worker_insight_decisions", "--vars", json.dumps({"hdbt_decision_worker": True})],
+         "--select", *MODELS, "--vars", json.dumps({"hdbt_decision_worker": True})],
         capture_output=True, text=True,
         env=dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false", HOME=str(directory)),
     )
@@ -48,7 +57,7 @@ def run_dbt(directory):
         print(proc.stdout[-4000:], proc.stderr[-2000:])
         raise SystemExit("dbt build failed")
     results = json.loads((directory / "target/run_results.json").read_text())["results"]
-    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == {"worker_insight_decisions"}, results
+    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == set(MODELS), results
 
 
 # The same file and digest as policyRevVectorYAML in presentation_test.go: Go and
@@ -80,6 +89,103 @@ def check_policy_rev_vector():
     assert insight_policy_revision(POLICY_REV_VECTOR.replace("z: 1.5", "z: 1.6").encode()) != POLICY_REV_DIGEST
 
 
+def check_v2(all_cases, names, published, v2_hashes, published2):
+    """A /2 receipt of the same facts gives the /1 result, plus the two new fields."""
+    failures = []
+    for name, inputs, _ in all_cases:
+        h1 = next(h for h, ns in names.items() if name in ns)
+        if h1 not in published:
+            continue
+        try:
+            h2 = v2_hashes[name]
+            assert h2 in published2, "no /2 result"
+            r1, r2 = dict(published[h1]), dict(published2[h2])
+            need, wake = r2.pop("sleep_need"), r2.pop("typical_wake_min")
+            assert r2 == {**r1, "schema": "insight_day/2"}, (r1, r2)
+            want_wake = inputs.get("typical_wake_min")
+            assert wake == (want_wake if isinstance(want_wake, (int, float)) and not isinstance(want_wake, bool) else None), wake
+            assert set(need) == {"hours", "basis", "n", "window"}, need
+        except Exception as error:
+            failures.append(f"/2 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def rule_receipt(history=None, goal=None, anchor="watch", wake_minutes=None, tag=""):
+    inputs = cases.v2_receipt(cases.receipt(mode="moderate" if not tag else "moderate", policy_rev=cases.POLICY_REV))
+    for k in ("sleep_goal_h", "wake_times"):
+        inputs.pop(k, None)
+    inputs["policy_rev"] = cases.POLICY_REV
+    if history is not None:
+        inputs["sleep_history"] = history
+    if anchor:
+        inputs["sleep_anchor"] = cases.sleep_history(cases.DAY, {0: 400}, status="insufficient_history", source=anchor)[0]
+    if goal is not None:
+        inputs["sleep_goal_h"] = goal
+    if wake_minutes is not None:
+        inputs["wake_times"] = [{"date": cases.day_text(i + 1), "minutes": m} for i, m in enumerate(wake_minutes)]
+    inputs["mode"] = "moderate"
+    inputs["shown"] = [{"date": cases.day_text(1), "finding_key": "rule-" + tag, "direction": "x", "kind": "signal"}]  # unique hash
+    return inputs
+
+
+# name -> (receipt, expected sleep_need (hours, basis, n), expected typical wake, evening expected)
+def v2_rule_cases():
+    steps = lambda n, base: {o: base + o * 10 for o in range(1, n + 1)}
+    eight = steps(8, 400)  # 410..480 minutes; middle pair 440, 450 -> 445 min
+    return {
+        "usual_even": (rule_receipt(cases.sleep_history(cases.DAY, eight), tag="a", wake_minutes=[300 + 10 * i for i in range(8)]),
+                       (round(445 / 60, 3), "usual", 8), 340, True),
+        "usual_odd": (rule_receipt(cases.sleep_history(cases.DAY, steps(7, 400)), tag="b", wake_minutes=[300 + 10 * i for i in range(7)]),
+                      (round(440 / 60, 3), "usual", 7), 330, True),
+        "six_nights": (rule_receipt(cases.sleep_history(cases.DAY, steps(6, 400)), tag="c", wake_minutes=[400] * 7),
+                       (None, "none", 6), 400, False),
+        "goal_wins": (rule_receipt(cases.sleep_history(cases.DAY, eight), goal=7.5, tag="d", wake_minutes=[400] * 7),
+                      (7.5, "goal", 8), 400, True),
+        "other_cohort": (rule_receipt(cases.sleep_history(cases.DAY, eight), anchor="phone", tag="e", wake_minutes=[400] * 7),
+                         (None, "none", 0), 400, False),
+        "provisional_nights": (rule_receipt(cases.sleep_history(cases.DAY, eight, finalization="provisional"), tag="f", wake_minutes=[400] * 7),
+                               (None, "none", 0), 400, False),
+        "no_anchor": (rule_receipt(cases.sleep_history(cases.DAY, eight), anchor=None, tag="g", wake_minutes=[400] * 7),
+                      (None, "none", 0), 400, False),
+        "six_wakes": (rule_receipt(cases.sleep_history(cases.DAY, eight), tag="h", wake_minutes=[400] * 6),
+                      (round(445 / 60, 3), "usual", 8), None, False),
+        "outside_window": (rule_receipt(cases.sleep_history(cases.DAY, {31: 400, 32: 400, 33: 400, 34: 400, 35: 400, 36: 400, 37: 400}),
+                                        tag="i", wake_minutes=[400] * 7),
+                           (None, "none", 0), 400, False),
+    }
+
+
+def insert_v2_rule_cases(cur):
+    hashes = {}
+    for name, (inputs, _, _, _) in v2_rule_cases().items():
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 2))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=2 and inputs=%s::jsonb",
+                    (json.dumps(inputs),))
+        hashes[name] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v2_rules(hashes, published2):
+    failures = []
+    for name, (_, (hours, basis, n), wake, evening) in v2_rule_cases().items():
+        try:
+            r = published2[hashes[name]]
+            need = r["sleep_need"]
+            assert need["basis"] == basis and need["n"] == n, need
+            if hours is None:
+                assert need["hours"] is None, need
+            else:
+                assert abs(need["hours"] - hours) < 1e-9, (need, hours)
+            assert need["window"] == {"from": cases.day_text(30), "to": cases.day_text(1)}, need["window"]
+            assert r["typical_wake_min"] == wake, r["typical_wake_min"]
+            assert (r["evening"] is not None) == evening, r["evening"]
+            if evening:
+                assert r["evening"]["basis"] == basis and r["evening"]["wake_min"] == wake, r["evening"]
+        except Exception as error:
+            failures.append(f"/2 rule {name}: {type(error).__name__}: {error}")
+    return failures
+
+
 def main():
     conn = psycopg2.connect(DSN)
     conn.autocommit = True
@@ -93,12 +199,25 @@ def main():
         cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and inputs=%s::jsonb",
                     (json.dumps(inputs),))
         names.setdefault(cur.fetchone()[0], []).append(name)
+    v2_names, v2_inputs = {}, {}
+    for name, inputs, _ in all_cases:
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 2))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=2 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v2_names.setdefault(row[0], []).append(name)
+            v2_inputs[name] = row[0]
+    rule_hashes = insert_v2_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
         run_dbt(Path(tmp))
     cur.execute("select input_hash, result from hdbt_w_insight")
     published = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v2")
+    published2 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -108,6 +227,8 @@ def main():
         except Exception as error:  # report every failing case, not only the first
             failures.append(f"{name}: {type(error).__name__}: {error}")
     assert len(published) == len(names), (len(published), len(names))
+    failures += check_v2(all_cases, names, published, v2_inputs, published2)
+    failures += check_v2_rules(rule_hashes, published2)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(

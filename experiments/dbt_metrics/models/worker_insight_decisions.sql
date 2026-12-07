@@ -7,7 +7,7 @@
 -- instead of comparing it with a reference. Numbers stay numbers; the texts are
 -- chosen from keys by Go.
 with receipts as (
-    select * from {{ ref('insight_receipts_v1') }}
+    select * from {{ ref('insight_receipts_v1') }} where formula_version = 1
 ), tiles as (
     select * from {{ ref('insight_monitor_v1') }} where age = 0
 ), ranked as (

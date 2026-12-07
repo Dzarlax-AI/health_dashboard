@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sort"
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -15,8 +14,9 @@ import (
 )
 
 // insight_day on the Go side (design docs/ai-plans/2026-12-06-insights-v2-design.md,
-// plan section 5.3 and 5.4). It writes /1 and reads /1 and /2. Go only collects the receipt inputs and reads the
-// published result by the exact input hash; dbt is the only calculator.
+// plan section 5.3 and 5.4). It writes /2 and reads /1 and /2. Go only collects the receipt inputs and reads the
+// published result by the exact input hash; dbt is the only calculator (the
+// sleep need and the typical wake time included, since /2).
 
 const (
 	insightDayWindowDays = 45 // D-44..D
@@ -174,68 +174,35 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	if err != nil {
 		return nil, fmt.Errorf("insight sleep nights: %w", err)
 	}
-	seen := map[string]bool{}
-	type baselineNight struct {
-		date, source, epoch, algorithm, finalization string
-		hours                                        float64
-	}
-	var baseline []baselineNight
-	var cohort *baselineNight // the night of the day (else the latest night) fixes the cohort
+	var nights []insightNightRow
 	for nightRows.Next() {
-		var date, status, source, epoch, algorithm, finalization string
-		var minutes *int
-		if err := nightRows.Scan(&date, &status, &minutes, &source, &epoch, &algorithm, &finalization); err != nil {
+		var n insightNightRow
+		if err := nightRows.Scan(&n.date, &n.status, &n.minutes, &n.source, &n.epoch, &n.algorithm, &n.finalization); err != nil {
 			nightRows.Close()
 			return nil, err
 		}
-		if seen[date] || minutes == nil || (status != "available" && status != "insufficient_history") {
-			continue
-		}
-		seen[date] = true
-		in.Series["sleep_duration"] = append(in.Series["sleep_duration"], insight.Point{Date: date, Value: float64(*minutes) / 60})
-		if status == "available" {
-			in.SleepNights = append(in.SleepNights, date)
-		}
-		night := baselineNight{date, source, epoch, algorithm, finalization, float64(*minutes) / 60}
-		if cohort == nil || date >= cohort.date {
-			cohort = &night
-		}
-		// The "usual" sleep need: comparable, finalized nights of D-30..D-1
-		// (today's night and nights without enough history do not count). The
-		// cohort filter below keeps one source, epoch and algorithm.
-		if status == "available" && finalization == "final" && date >= day.AddDate(0, 0, -30).Format(time.DateOnly) && date < b.Date {
-			baseline = append(baseline, night)
-		}
+		nights = append(nights, n)
 	}
 	nightRows.Close()
 	if err := nightRows.Err(); err != nil {
 		return nil, err
 	}
-	var durations []float64
-	for _, n := range baseline {
-		if cohort != nil && n.source == cohort.source && n.epoch == cohort.epoch && n.algorithm == cohort.algorithm {
-			durations = append(durations, n.hours)
-		}
-	}
+	applyInsightNights(in, nights, day)
 
-	if minutes, ok, err := s.typicalDerivedWakeMinutes(b.Date, 14, loc); err == nil && ok {
-		in.TypicalWakeMin = &minutes
+	// Raw inputs of the typical wake time (insight_typical_wake_v1): the local
+	// wake minutes of the last 14 days, as stored.
+	wakes, err := derivedWakeTimes(ctx, s.pool, b.Date, 14, loc)
+	if err != nil {
+		return nil, fmt.Errorf("insight wake times: %w", err)
 	}
+	in.WakeTimes = wakes
 	goal, goalErr := s.GetEffectiveSleepGoal(ctx, b.Date)
 	if goalErr != nil {
 		return nil, fmt.Errorf("insight sleep goal: %w", goalErr)
 	}
 	if goal != nil && goal.Hours > 0 {
 		hours := goal.Hours
-		in.SleepNeedH, in.SleepNeedBasis = &hours, "goal"
-	} else if len(durations) >= 7 {
-		sort.Float64s(durations)
-		median := durations[len(durations)/2]
-		if len(durations)%2 == 0 {
-			median = (durations[len(durations)/2-1] + durations[len(durations)/2]) / 2
-		}
-		median = insight.Round3(median)
-		in.SleepNeedH, in.SleepNeedBasis = &median, "usual"
+		in.SleepGoalH = &hours
 	}
 
 	shown, err := s.insightShown(ctx, day.AddDate(0, 0, -insightShownDays).Format(time.DateOnly), day.AddDate(0, 0, -1).Format(time.DateOnly))
@@ -244,6 +211,44 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	}
 	in.Shown = shown
 	return in, nil
+}
+
+// insightNightRow is one row of insightSleepNightsSQL.
+type insightNightRow struct {
+	date, status, source, epoch, algorithm, finalization string
+	minutes                                              *int
+}
+
+// applyInsightNights puts the sleep nights of the window D-44..D into the
+// receipt: the duration series, the nights with enough history, the anchor night
+// (the night of the day, else the latest) and the nights of D-30..D-1 as raw
+// material of the sleep need. Rows come ordered by date, a comparable night
+// first; one night per date counts. Nothing is calculated here (the median is
+// dbt's, insight_sleep_need_v1).
+func applyInsightNights(in *insight.Inputs, rows []insightNightRow, day time.Time) {
+	seen := map[string]bool{}
+	var anchor *insight.SleepNight
+	historyFrom := day.AddDate(0, 0, -30).Format(time.DateOnly)
+	for _, r := range rows {
+		if seen[r.date] || r.minutes == nil || (r.status != "available" && r.status != "insufficient_history") {
+			continue
+		}
+		seen[r.date] = true
+		hours := float64(*r.minutes) / 60
+		in.Series["sleep_duration"] = append(in.Series["sleep_duration"], insight.Point{Date: r.date, Value: hours})
+		if r.status == "available" {
+			in.SleepNights = append(in.SleepNights, r.date)
+		}
+		night := insight.SleepNight{Date: r.date, Hours: hours, Status: r.status, Finalization: r.finalization,
+			Source: r.source, Epoch: r.epoch, Algorithm: r.algorithm}
+		if anchor == nil || r.date >= anchor.Date {
+			anchor = &night
+		}
+		if r.date >= historyFrom && r.date < in.Date {
+			in.SleepHistory = append(in.SleepHistory, night)
+		}
+	}
+	in.SleepAnchor = anchor
 }
 
 // insightSleepNightsSQL reads every night of the window with the comparison
@@ -256,6 +261,40 @@ var insightSleepNightsSQL = `
 	` + dbtmetrics.SleepDurationComparisonFieldsSQL() + `
 	 where n.wake_date between $1 and $2
 	 order by n.wake_date, (status = 'available') desc, duration_minutes desc nulls last`
+
+// derivedWakeTimes lists the canonical wake times (derived metric wake_time)
+// of the days before beforeDate, at most `days` of them, as local minutes after
+// midnight. It is the receipt input of the typical wake time; dbt takes the
+// median (insight_typical_wake_v1).
+func derivedWakeTimes(ctx context.Context, queryer wakeQueryer, beforeDate string, days int, loc *time.Location) ([]insight.WakeTime, error) {
+	rows, err := queryer.Query(ctx, `
+		SELECT to_char(metric_date,'YYYY-MM-DD'), value_timestamp
+		  FROM derived_metrics
+		 WHERE metric_name=$1
+		   AND metric_date < $2
+		   AND metric_date >= $2::date - $3::int
+		 ORDER BY metric_date DESC
+		 LIMIT $3
+	`, DerivedMetricWakeTime, beforeDate, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []insight.WakeTime
+	for rows.Next() {
+		var date string
+		var wake *time.Time
+		if err := rows.Scan(&date, &wake); err != nil {
+			return nil, err
+		}
+		if wake == nil {
+			continue
+		}
+		local := wake.In(loc)
+		out = append(out, insight.WakeTime{Date: date, Minutes: local.Hour()*60 + local.Minute()})
+	}
+	return out, rows.Err()
+}
 
 // insightShown lists the findings delivered in the morning reports of earlier
 // days, from report_history.context.insight. The latest delivery of a day wins.
@@ -299,11 +338,17 @@ func (s *DB) insightShown(ctx context.Context, from, to string) ([]insight.Shown
 // recordInsightReceipt stores the receipt and returns its exact hash. enabled
 // is false when decision capture is off (nothing is written then).
 func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash string, enabled bool, queuedAt time.Time, err error) {
+	return s.recordInsightReceiptVersion(ctx, in, insight.WriteFormulaVersion)
+}
+
+// recordInsightReceiptVersion is recordInsightReceipt for an explicit formula
+// version (the /1 end-to-end check writes a /1 receipt).
+func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs, version int) (hash string, enabled bool, queuedAt time.Time, err error) {
 	raw, err := in.Canonical()
 	if err != nil {
 		return "", false, queuedAt, err
 	}
-	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), insight.WriteFormulaVersion).Scan(&hash); err != nil {
+	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), version).Scan(&hash); err != nil {
 		return "", false, queuedAt, err
 	}
 	// A failed probe is an error; "disabled" is only a confirmed false.
@@ -316,7 +361,7 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 	if _, err = s.pool.Exec(ctx, `
 		INSERT INTO hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
 		VALUES ('insight_day',$1,$2,statement_timestamp(),$4,$3::jsonb,'{"authority":"dbt"}'::jsonb)
-		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw), insight.WriteFormulaVersion); err != nil {
+		ON CONFLICT (metric,decision_key,input_hash) DO NOTHING`, in.Date, hash, json.RawMessage(raw), version); err != nil {
 		return hash, false, queuedAt, err
 	}
 	// The receipt's own capture time: how long its result has been awaited.
@@ -383,7 +428,7 @@ func (s *DB) deliveredInsight(ctx context.Context, date string) (*InsightDeliver
 	return doc.Insight, nil
 }
 
-// InsightDay returns the insight_day/1 revision the surfaces show for the
+// InsightDay returns the insight_day revision the surfaces show for the
 // briefing (plan 5.3): the result of the exact desired input hash; until it is
 // published the revision of today's morning delivery; without a delivery the
 // fallback, which carries only the briefing's verdict and readiness.
@@ -436,7 +481,33 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 			return rev, err
 		}
 	}
+	rev.applyPublishedSleepFields()
 	return rev, nil
+}
+
+// applyPublishedSleepFields fills the receipt's SleepNeedH and TypicalWakeMin
+// (the fields the presenter reads) from the published result, never from Go
+// arithmetic. A /2 result carries them; a /1 result (a delivered revision of an
+// earlier release) carries the same facts in its evening block. Without a
+// result they stay empty, so no bedtime line appears before publication.
+func (r *InsightDayRevision) applyPublishedSleepFields() {
+	if r.Inputs == nil || r.Result == nil {
+		return
+	}
+	r.Inputs.SleepNeedH, r.Inputs.SleepNeedBasis, r.Inputs.TypicalWakeMin = nil, "", nil
+	res := r.Result
+	if res.SleepNeed != nil && res.SleepNeed.Hours != nil {
+		r.Inputs.SleepNeedH, r.Inputs.SleepNeedBasis = res.SleepNeed.Hours, res.SleepNeed.Basis
+	} else if res.Version == 1 && res.Evening != nil {
+		hours := res.Evening.SleepNeedH
+		r.Inputs.SleepNeedH, r.Inputs.SleepNeedBasis = &hours, res.Evening.Basis
+	}
+	if res.TypicalWakeMin != nil {
+		r.Inputs.TypicalWakeMin = res.TypicalWakeMin
+	} else if res.Version == 1 && res.Evening != nil {
+		wake := res.Evening.WakeMin
+		r.Inputs.TypicalWakeMin = &wake
+	}
 }
 
 // EnsureInsightReceipt queues the receipt of the briefing's day. It is a no-op

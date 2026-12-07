@@ -57,7 +57,28 @@ type Shown struct {
 	Kind       string `json:"kind,omitempty"`
 }
 
-// Inputs is the receipt of insight_day/1 (design section 3).
+// SleepNight is one completed night of the /2 receipt: the raw facts dbt needs
+// to decide the cohort and the sleep need. Hours are unrounded.
+type SleepNight struct {
+	Date         string  `json:"date"`
+	Hours        float64 `json:"hours"`
+	Status       string  `json:"status"`
+	Finalization string  `json:"finalization"`
+	Source       string  `json:"source"`
+	Epoch        string  `json:"epoch"`
+	Algorithm    string  `json:"algorithm"`
+}
+
+// WakeTime is the local wake time of one day, in minutes after midnight.
+type WakeTime struct {
+	Date    string `json:"date"`
+	Minutes int    `json:"minutes"`
+}
+
+// Inputs is the receipt of insight_day (design section 3). Version 1 carries
+// the calculated TypicalWakeMin, SleepNeedH and SleepNeedBasis; version 2
+// carries their raw inputs (SleepGoalH, SleepAnchor, SleepHistory, WakeTimes)
+// and dbt calculates them.
 type Inputs struct {
 	Date              string             `json:"date"`
 	PolicyRev         string             `json:"policy_rev"`
@@ -71,7 +92,17 @@ type Inputs struct {
 	TypicalWakeMin    *int               `json:"typical_wake_min"`
 	SleepNeedH        *float64           `json:"sleep_need_h"`
 	SleepNeedBasis    string             `json:"sleep_need_basis,omitempty"`
-	Shown             []Shown            `json:"shown"`
+	// insight_day/2 raw inputs of the sleep need and the typical wake time.
+	// SleepGoalH is the effective goal setting (an input, not a calculation).
+	// SleepAnchor is the night of the day, else the latest night, even without
+	// enough history: it fixes the cohort (source, epoch, algorithm).
+	// SleepHistory lists the nights of D-30..D-1, WakeTimes the wake times of
+	// the last 14 days.
+	SleepGoalH   *float64     `json:"sleep_goal_h,omitempty"`
+	SleepAnchor  *SleepNight  `json:"sleep_anchor,omitempty"`
+	SleepHistory []SleepNight `json:"sleep_history,omitempty"`
+	WakeTimes    []WakeTime   `json:"wake_times,omitempty"`
+	Shown        []Shown      `json:"shown"`
 }
 
 // Canonical sorts every list so equal facts give equal JSON, and returns the
@@ -86,6 +117,8 @@ func (in *Inputs) Canonical() ([]byte, error) {
 		}
 	}
 	sort.Strings(in.SleepNights)
+	sort.SliceStable(in.SleepHistory, func(i, j int) bool { return in.SleepHistory[i].Date < in.SleepHistory[j].Date })
+	sort.SliceStable(in.WakeTimes, func(i, j int) bool { return in.WakeTimes[i].Date < in.WakeTimes[j].Date })
 	sort.SliceStable(in.Shown, func(i, j int) bool {
 		a, b := in.Shown[i], in.Shown[j]
 		if a.Date != b.Date {
