@@ -1507,6 +1507,7 @@ export interface components {
                 current: number;
                 drain_so_far: number;
                 explanation_key?: string;
+                fill_pct?: number;
                 flag_details?: {
                     description: string;
                     key: string;

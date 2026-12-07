@@ -427,8 +427,12 @@ type EnergyBank struct {
 	// MorningLevel is the morning level exactly as the energy snapshot
 	// recorded it (0-100). Unlike Capacity it is never rebuilt from the
 	// clamped current value plus drain; nil when it was not recorded.
-	MorningLevel  *int   `json:"morning_level,omitempty"`
-	Current       int    `json:"current"`        // 0-100, capacity - drain
+	MorningLevel *int `json:"morning_level,omitempty"`
+	Current      int  `json:"current"` // 0-100, capacity - drain
+	// FillPct is the ring fill: round(Current / Capacity * 100). Nil when
+	// Capacity is 0 or the energy display macro did not run. Optional, so
+	// older clients ignore it.
+	FillPct       *int   `json:"fill_pct,omitempty"`
 	DrainSoFar    int    `json:"drain_so_far"`   // 0-100, total accumulated drain
 	Strain        int    `json:"strain"`         // 0-100, ACWR-flavoured activity load
 	Stress        int    `json:"stress"`         // 0-100, autonomic z-score deviation
@@ -461,6 +465,9 @@ type EnergyBank struct {
 	// result does not carry them.
 	RestoreDelta       *int               `json:"-"`
 	SnapshotComponents map[string]float64 `json:"-"`
+	// DisplayBand is the energy_display_v1 band for Current (good|medium|
+	// low|critical). Not part of the API; Level reads it.
+	DisplayBand string `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:
 	//   - imputed_sleep        (v2.0)
@@ -543,6 +550,12 @@ func (e *EnergyBank) Level() string {
 	if e == nil {
 		return ""
 	}
+	// Banks produced by the energy_display_v1 macro carry its band.
+	if e.DisplayBand != "" {
+		return e.DisplayBand
+	}
+	// Banks without a macro result (the legacy v1 path with no energy
+	// snapshot) keep the same 70/40/20 thresholds.
 	switch {
 	case e.Current >= 70:
 		return "good"
