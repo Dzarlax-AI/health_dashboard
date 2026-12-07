@@ -382,7 +382,16 @@ func (s *DB) GetSettingExists(key string) bool {
 // signature cannot carry it) but is logged; callers that gate an expensive or
 // non-idempotent action on a stored value must use GetSettingStrict.
 func (s *DB) GetSetting(key, fallback string) string {
-	val, err := s.GetSettingStrict(key)
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.GetSettingContext(ctx, key, fallback)
+}
+
+// GetSettingContext is GetSetting bounded by the caller's ctx, so a cancelled
+// request or scheduler run stops the lookup. A cancelled lookup yields the
+// fallback, like any other database error.
+func (s *DB) GetSettingContext(ctx context.Context, key, fallback string) string {
+	val, err := s.GetSettingStrictContext(ctx, key)
 	if err != nil {
 		log.Printf("GetSetting %s: %v", key, err)
 		s.noteSwallowedUnitError(err)
@@ -398,9 +407,14 @@ func (s *DB) GetSetting(key, fallback string) string {
 // empty, and an error only for real database failures (pgx.ErrNoRows is not
 // one).
 func (s *DB) GetSettingStrict(key string) (string, error) {
-	var val *string
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.GetSettingStrictContext(ctx, key)
+}
+
+// GetSettingStrictContext is GetSettingStrict bounded by the caller's ctx.
+func (s *DB) GetSettingStrictContext(ctx context.Context, key string) (string, error) {
+	var val *string
 	if err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, key).Scan(&val); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", nil
@@ -503,17 +517,44 @@ func (s *DB) GetAIConfig(defaults AIConfig) AIConfig {
 // GetNotifyConfig builds a NotifyConfig from the settings table,
 // falling back to the supplied env-derived defaults for any unset key.
 func (s *DB) GetNotifyConfig(defaults NotifyConfig) NotifyConfig {
+	return s.getNotifyConfig(context.Background(), defaults, true)
+}
+
+// GetNotifyConfigContext is GetNotifyConfig bounded by the caller's ctx.
+func (s *DB) GetNotifyConfigContext(ctx context.Context, defaults NotifyConfig) NotifyConfig {
+	return s.getNotifyConfig(ctx, defaults, false)
+}
+
+// getNotifyConfig reads the settings. With perRead set every read gets its own
+// bounded background ctx (the legacy behaviour); otherwise all share ctx.
+func (s *DB) getNotifyConfig(ctx context.Context, defaults NotifyConfig, perRead bool) NotifyConfig {
+	str := func(key, fb string) string {
+		if perRead {
+			return s.GetSetting(key, fb)
+		}
+		return s.GetSettingContext(ctx, key, fb)
+	}
+	num := func(key string, fb int) int {
+		v := str(key, "")
+		if v == "" {
+			return fb
+		}
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+		return fb
+	}
 	return NotifyConfig{
-		Lang:               s.GetSetting("report_lang", defaults.Lang),
-		Timezone:           s.GetSetting("timezone", defaults.Timezone),
-		MorningWeekdayHour: getSettingInt(s, "report_morning_weekday", defaults.MorningWeekdayHour),
-		MorningWeekendHour: getSettingInt(s, "report_morning_weekend", defaults.MorningWeekendHour),
-		EveningWeekdayHour: getSettingInt(s, "report_evening_weekday", defaults.EveningWeekdayHour),
-		EveningWeekendHour: getSettingInt(s, "report_evening_weekend", defaults.EveningWeekendHour),
-		DaytimeEnabled:     getSettingBool(s, "report_daytime_enabled", false),
-		DaytimeStartHour:   getSettingInt(s, "report_daytime_start_hour", 9),
-		DaytimeEndHour:     getSettingInt(s, "report_daytime_end_hour", 21),
-		MorningCapHour:     getSettingInt(s, "report_morning_cap", defaults.MorningCapHour),
+		Lang:               str("report_lang", defaults.Lang),
+		Timezone:           str("timezone", defaults.Timezone),
+		MorningWeekdayHour: num("report_morning_weekday", defaults.MorningWeekdayHour),
+		MorningWeekendHour: num("report_morning_weekend", defaults.MorningWeekendHour),
+		EveningWeekdayHour: num("report_evening_weekday", defaults.EveningWeekdayHour),
+		EveningWeekendHour: num("report_evening_weekend", defaults.EveningWeekendHour),
+		DaytimeEnabled:     parseSettingBool(str("report_daytime_enabled", ""), false),
+		DaytimeStartHour:   num("report_daytime_start_hour", 9),
+		DaytimeEndHour:     num("report_daytime_end_hour", 21),
+		MorningCapHour:     num("report_morning_cap", defaults.MorningCapHour),
 	}
 }
 

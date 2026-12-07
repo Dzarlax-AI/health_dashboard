@@ -1,6 +1,9 @@
 package storage
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // MorningCapInputs are the settings the morning cap of a profile is derived
 // from. The scheduler (notify.Config.MorningCapTime) and the insight_day
@@ -49,10 +52,17 @@ func MorningCapTime(in MorningCapInputs, now time.Time) time.Time {
 // MorningCapAt is the morning cap of the profile for the day of now, from its
 // stored notification settings (defaults fill what is not stored).
 func (s *DB) MorningCapAt(defaults NotifyConfig, now time.Time) time.Time {
-	cfg := s.GetNotifyConfig(defaults)
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.MorningCapAtContext(ctx, defaults, now)
+}
+
+// MorningCapAtContext is MorningCapAt bounded by the caller's ctx.
+func (s *DB) MorningCapAtContext(ctx context.Context, defaults NotifyConfig, now time.Time) time.Time {
+	cfg := s.GetNotifyConfigContext(ctx, defaults)
 	loc := ResolveReportLocation(cfg.Timezone)
 	in := MorningCapInputs{Loc: loc, WeekdayHour: cfg.MorningWeekdayHour, WeekendHour: cfg.MorningWeekendHour, CapHour: cfg.MorningCapHour}
-	if h, m, ok := s.GetTypicalWakeTime(14, loc); ok {
+	if h, m, ok := s.GetTypicalWakeTimeContext(ctx, 14, loc); ok {
 		in.TypicalHour, in.TypicalMinute, in.TypicalWakeOK = h, m, true
 	}
 	return MorningCapTime(in, now)
@@ -70,13 +80,20 @@ type MorningClock struct {
 // MorningClockAt is the morning cap and the morning report time of the profile
 // for the day of now, from its stored notification settings.
 func (s *DB) MorningClockAt(defaults NotifyConfig, now time.Time) MorningClock {
-	cfg := s.GetNotifyConfig(defaults)
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.MorningClockAtContext(ctx, defaults, now)
+}
+
+// MorningClockAtContext is MorningClockAt bounded by the caller's ctx.
+func (s *DB) MorningClockAtContext(ctx context.Context, defaults NotifyConfig, now time.Time) MorningClock {
+	cfg := s.GetNotifyConfigContext(ctx, defaults)
 	loc := ResolveReportLocation(cfg.Timezone)
 	hour := cfg.MorningWeekdayHour
 	if wd := now.In(loc).Weekday(); wd == time.Saturday || wd == time.Sunday {
 		hour = cfg.MorningWeekendHour
 	}
-	clock := MorningClock{Cap: s.MorningCapAt(defaults, now)}
+	clock := MorningClock{Cap: s.MorningCapAtContext(ctx, defaults, now)}
 	if hour >= 0 && hour < 24 {
 		minutes := hour * 60
 		clock.ReportMin = &minutes

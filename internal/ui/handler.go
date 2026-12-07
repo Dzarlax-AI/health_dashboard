@@ -1504,7 +1504,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	// from /api/ai-briefing separately and update their UI when it arrives,
 	// instead of waiting on this endpoint.
 	if resp != nil {
-		today := db.Today()
+		today := db.TodayContext(r.Context())
 		resp.SleepDurationComparison = db.GetSleepDurationComparison(r.Context(), today)
 		if resp.SleepDurationComparison != nil {
 			resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey
@@ -1530,11 +1530,11 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 // clients (the decision id stays), and the optional verdict field carries the
 // whole structure. Readiness and mode are left as captured.
 func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schema string, b *health.BriefingResponse, lang string) {
-	if b == nil || b.DailyDecision == nil || b.Date != db.Today() {
+	if b == nil || b.DailyDecision == nil || b.Date != db.TodayContext(ctx) {
 		return
 	}
 	now := time.Now()
-	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAt(h.mgr.NotifyDefaultsFor(schema), now))
+	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
 	if err != nil {
 		log.Printf("health briefing: insight_day: %v", err)
 	}
@@ -1578,7 +1578,7 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if snapshot.Date != db.Today() {
+	if snapshot.Date != db.TodayContext(r.Context()) {
 		// Do not relabel yesterday's latest sample as Today. The client can
 		// retain its last factual response and retry after ingestion catches up.
 		http.Error(w, "today insight data unavailable", http.StatusServiceUnavailable)
@@ -1588,7 +1588,7 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	// keeps the factual response and reports it as not fresh.
 	fresh := false
 	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
-	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningClockAt(h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
+	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningClockAtContext(r.Context(), h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
 	if viewErr != nil {
 		log.Printf("today insights: insight_day: %v", viewErr)
 	}
