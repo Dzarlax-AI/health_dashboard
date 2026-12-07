@@ -2,35 +2,37 @@ package health
 
 import "testing"
 
-func riskStatus(in *MetricEvidenceInput, spec metricEvalSpec) (string, bool) {
-	evals := evalMetric(in, spec)
-	if len(evals) == 0 {
-		return "", false
+// signalStrength is the strength of the metric signal the macros emit for the
+// given evidence, or "" when none fires.
+func signalStrength(t *testing.T, in IllnessEvidenceInput, metric string) string {
+	t.Helper()
+	for _, s := range computeIllnessMacro(t, in).Signals {
+		if s.Metric == metric && s.Kind == "metric" {
+			return s.Strength
+		}
 	}
-	return evals[0].signal.Strength, true
+	return ""
 }
 
 // Boundary behaviour of the physiological z-thresholds (characterization:
-// unchanged by this fix, pinned so the load thresholds cannot leak into them).
-func TestEvalMetricBoundaryZ(t *testing.T) {
-	spec := metricEvalSpec{metric: "resting_heart_rate", role: "support", category: "autonomic", direction: "high", mildZ: 1.0, strongZ: 1.5, highIsBad: true}
+// pinned so the load thresholds cannot leak into them).
+func TestIllnessMacroBoundaryZ(t *testing.T) {
 	cases := []struct {
 		z    float64
 		want string
 	}{{0.99, ""}, {1.0, "mild"}, {1.01, "mild"}, {1.49, "mild"}, {1.5, "strong"}, {1.51, "strong"}}
 	for _, c := range cases {
-		got, _ := riskStatus(&MetricEvidenceInput{Metric: "resting_heart_rate", ZScore: c.z, Status: "ok"}, spec)
-		if got != c.want {
+		in := IllnessEvidenceInput{RHR: &MetricEvidenceInput{Metric: "resting_heart_rate", ZScore: c.z, Status: "ok"}}
+		if got := signalStrength(t, in, "resting_heart_rate"); got != c.want {
 			t.Errorf("z=%.2f strength=%q want %q", c.z, got, c.want)
 		}
 	}
-	lowSpec := metricEvalSpec{metric: "heart_rate_variability", role: "support", category: "autonomic", direction: "low", mildZ: -1.0, strongZ: -1.5}
 	for _, c := range []struct {
 		z    float64
 		want string
 	}{{-0.99, ""}, {-1.0, "mild"}, {-1.49, "mild"}, {-1.5, "strong"}, {-1.51, "strong"}} {
-		got, _ := riskStatus(&MetricEvidenceInput{Metric: "heart_rate_variability", ZScore: c.z, Status: "ok"}, lowSpec)
-		if got != c.want {
+		in := IllnessEvidenceInput{HRV: &MetricEvidenceInput{Metric: "heart_rate_variability", ZScore: c.z, Status: "ok"}}
+		if got := signalStrength(t, in, "heart_rate_variability"); got != c.want {
 			t.Errorf("hrv z=%.2f strength=%q want %q", c.z, got, c.want)
 		}
 	}
@@ -42,33 +44,38 @@ func TestSustainedHRLoadBoundaryUsesOwnThresholds(t *testing.T) {
 		v    float64
 		want string
 	}{{1.49, ""}, {1.5, "mild"}, {1.51, "mild"}, {1.99, "mild"}, {2.0, "strong"}, {2.01, "strong"}} {
-		evals := evalSustainedHRLoad(&MetricEvidenceInput{Metric: "sustained_hr_load", Value: c.v, ZScore: 0, Status: "ok", ActivityContext: "normal"})
-		got := ""
-		if len(evals) > 0 {
-			got = evals[0].signal.Strength
-		}
-		if got != c.want {
+		in := IllnessEvidenceInput{SustainedHRLoad: &MetricEvidenceInput{Metric: "sustained_hr_load", Value: c.v, ZScore: 0, Status: "ok", ActivityContext: "normal"}}
+		if got := signalStrength(t, in, "sustained_hr_load"); got != c.want {
 			t.Errorf("load=%.2f strength=%q want %q", c.v, got, c.want)
 		}
 	}
 	// A large ZScore with a small load must not fire.
-	if evals := evalSustainedHRLoad(&MetricEvidenceInput{Value: 0.4, ZScore: 9, Status: "ok", ActivityContext: "normal"}); len(evals) != 0 {
-		t.Fatalf("load 0.4 with z=9 fired: %+v", evals)
+	in := IllnessEvidenceInput{SustainedHRLoad: &MetricEvidenceInput{Metric: "sustained_hr_load", Value: 0.4, ZScore: 9, Status: "ok", ActivityContext: "normal"}}
+	if got := signalStrength(t, in, "sustained_hr_load"); got != "" {
+		t.Fatalf("load 0.4 with z=9 fired: %q", got)
 	}
 }
 
 func TestProdromeBoundaryUsesLoadValue(t *testing.T) {
 	mk := func(v float64) IllnessEvidenceInput {
 		return IllnessEvidenceInput{
-			SustainedHRLoad:      &MetricEvidenceInput{Value: v, ZScore: 0, Status: "ok", ActivityContext: "normal"},
-			RHR:                  &MetricEvidenceInput{ZScore: 1.0, Status: "ok"},
+			SustainedHRLoad:      &MetricEvidenceInput{Metric: "sustained_hr_load", Value: v, ZScore: 0, Status: "ok", ActivityContext: "normal"},
+			RHR:                  &MetricEvidenceInput{Metric: "resting_heart_rate", ZScore: 1.0, Status: "ok"},
 			AutonomicPatternDays: 2,
 		}
 	}
-	if got := evalAutonomicProdrome(mk(1.99)); len(got) != 0 {
+	has := func(in IllnessEvidenceInput) bool {
+		for _, s := range computeIllnessMacro(t, in).Signals {
+			if s.Metric == "autonomic_prodrome" {
+				return true
+			}
+		}
+		return false
+	}
+	if has(mk(1.99)) {
 		t.Fatalf("load 1.99 produced prodrome")
 	}
-	if got := evalAutonomicProdrome(mk(2.0)); len(got) != 1 {
+	if !has(mk(2.0)) {
 		t.Fatalf("load 2.0 did not produce prodrome")
 	}
 }
@@ -76,14 +83,14 @@ func TestProdromeBoundaryUsesLoadValue(t *testing.T) {
 func TestStaleEvidenceNeverClassifiesAsNormal(t *testing.T) {
 	for _, st := range []string{"stale", "warmup", "missing"} {
 		in := IllnessEvidenceInput{
-			RHR:             &MetricEvidenceInput{ZScore: 0, Status: st},
-			SustainedHRLoad: &MetricEvidenceInput{Status: st},
+			RHR:             &MetricEvidenceInput{Metric: "resting_heart_rate", ZScore: 0, Status: st},
+			SustainedHRLoad: &MetricEvidenceInput{Metric: "sustained_hr_load", Status: st},
 		}
-		for _, e := range evaluateIllnessSignals(in) {
-			if e.signal.Status == "ok" {
-				t.Errorf("status %q surfaced as ok: %+v", st, e.signal)
+		for _, s := range computeIllnessMacro(t, in).Signals {
+			if s.Status == "ok" {
+				t.Errorf("status %q surfaced as ok: %+v", st, s)
 			}
-			if e.contributes {
+			if s.Contributes {
 				t.Errorf("status %q contributes", st)
 			}
 		}

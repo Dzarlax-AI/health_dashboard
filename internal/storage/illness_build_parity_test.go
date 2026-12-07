@@ -3,11 +3,12 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand"
-	"reflect"
 	"testing"
 	"time"
 
+	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
 
@@ -82,6 +83,17 @@ func seedIllnessHistory(t *testing.T, db *DB) (first string, days int) {
 	return "2025-12-22", 60
 }
 
+// The golden results (fixtures/golden/illness_evidence_build.json.gz) are the
+// evidence the former Go builder gave for every date and night variant in each
+// zone below. illnessBuildZones are the report zones the build is pinned in: the
+// default (UTC) and two zones that move the 05:00 UTC channel readings to the
+// previous (Los Angeles) and the same (Kiritimati, +14) local day.
+var illnessBuildZones = []string{"", "America/Los_Angeles", "Pacific/Kiritimati"}
+
+func illnessBuildKey(zone, date string, variant int) string {
+	return fmt.Sprintf("%s|%s|%d", zone, date, variant)
+}
+
 func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -89,42 +101,46 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 	ctx := context.Background()
 	statuses := map[string]bool{}
 	var objective, autonomic, signature int
-	for i := 0; i < days; i++ {
-		date := subtractDays(first, -i)
-		for variant, night := range illnessSleepNights(date) {
-			var injected *health.MetricEvidenceInput
-			if night != nil {
-				injected = localShadowSleepDisruption(date, night.Total, night.Baseline)
-			}
-			want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, injected)
-			got, err := db.buildIllnessEvidenceInput(ctx, date, nil, night)
-			if err != nil {
+	var golden map[string]health.IllnessEvidenceInput
+	goldenfix.Read(t, "illness_evidence_build.json.gz", &golden)
+	if len(golden) != len(illnessBuildZones)*days*len(illnessSleepNights(first)) {
+		t.Fatalf("%d golden results do not cover every zone, date and night variant", len(golden))
+	}
+	for _, zone := range illnessBuildZones {
+		if zone != "" {
+			if err := db.SaveSettings(map[string]string{"timezone": zone}); err != nil {
 				t.Fatal(err)
 			}
-			if !metricNear(got.RespiratoryRate, want.RespiratoryRate) || !metricNear(got.SpO2Average, want.SpO2Average) ||
-				!metricNear(got.RHR, want.RHR) || !metricNear(got.HRV, want.HRV) || !metricNear(got.WristTempDeviation, want.WristTempDeviation) ||
-				!metricNear(got.SleepDisruption, want.SleepDisruption) || !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) ||
-				!reflect.DeepEqual(got.SpO2LowCluster, want.SpO2LowCluster) || got.ObjectivePatternDays != want.ObjectivePatternDays ||
-				got.AutonomicPatternDays != want.AutonomicPatternDays || len(got.StressFlags) != len(want.StressFlags) || got.Date != want.Date {
-				t.Fatalf("%s variant=%d\nmacro     %s\nreference %s", date, variant, dumpIllness(got), dumpIllness(want))
-			}
-			for k := range got.StressFlags {
-				if got.StressFlags[k] != want.StressFlags[k] {
-					t.Fatalf("%s flags %v vs %v", date, got.StressFlags, want.StressFlags)
+		}
+		for i := 0; i < days; i++ {
+			date := subtractDays(first, -i)
+			for variant, night := range illnessSleepNights(date) {
+				want, ok := golden[illnessBuildKey(zone, date, variant)]
+				if !ok {
+					t.Fatalf("no golden result for %s %s variant=%d", zone, date, variant)
 				}
-			}
-			if got.ObjectivePatternDays > 0 {
-				objective++
-			}
-			if got.AutonomicPatternDays > 0 {
-				autonomic++
-			}
-			if len(got.StressFlags) > 0 && got.StressFlags[0] == "illness_signature" {
-				signature++
-			}
-			for _, m := range []*health.MetricEvidenceInput{got.RespiratoryRate, got.RHR, got.HRV, got.WristTempDeviation, got.SleepDisruption, got.SpO2Average, got.SustainedHRLoad} {
-				if m != nil {
-					statuses[m.Status] = true
+				got, err := db.buildIllnessEvidenceInput(ctx, date, nil, night)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if goldenfix.Diff(got, want) != "" {
+					t.Fatalf("%s %s variant=%d: %s\nmacro  %s\ngolden %s", zone, date, variant, goldenfix.Diff(got, want), dumpIllness(got), dumpIllness(want))
+				}
+				if zone == "" {
+					if got.ObjectivePatternDays > 0 {
+						objective++
+					}
+					if got.AutonomicPatternDays > 0 {
+						autonomic++
+					}
+					if len(got.StressFlags) > 0 && got.StressFlags[0] == "illness_signature" {
+						signature++
+					}
+					for _, m := range []*health.MetricEvidenceInput{got.RespiratoryRate, got.RHR, got.HRV, got.WristTempDeviation, got.SleepDisruption, got.SpO2Average, got.SustainedHRLoad} {
+						if m != nil {
+							statuses[m.Status] = true
+						}
+					}
 				}
 			}
 		}
@@ -189,7 +205,8 @@ func TestIllnessEvidenceSurvivesNonFiniteActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	const date = "2026-02-05"
-	want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, nil)
+	var want health.IllnessEvidenceInput
+	goldenfix.Read(t, "illness_evidence_nonfinite.json", &want)
 	got, err := db.buildIllnessEvidenceInput(ctx, date, nil, nil)
 	if err != nil {
 		t.Fatal(err)

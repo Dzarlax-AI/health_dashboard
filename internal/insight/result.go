@@ -1,10 +1,10 @@
 package insight
 
 import (
-	"strings"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Result is the published insight_day result (versions 1, 2 and 3 decode alike) (design section 5). Numbers are

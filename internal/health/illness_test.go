@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestComputeIllnessSuspicion_SingleMildRespiratoryCapsAtLow(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_SingleMildRespiratoryCapsAtLow(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18, Baseline: 16.8, ZScore: 1.6, Unit: "br/min", Method: "personal_baseline_mad", Status: "ok",
@@ -19,8 +19,8 @@ func TestComputeIllnessSuspicion_SingleMildRespiratoryCapsAtLow(t *testing.T) {
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_SingleLowSpO2MinimumNeverHigh(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_SingleLowSpO2MinimumNeverHigh(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		SpO2LowCluster: &SpO2ClusterEvidence{
 			Status: "ok", ValidReadings: 8, Below94Count: 1, Below92Count: 1, Min: 91, Avg: 96.1,
@@ -35,8 +35,8 @@ func TestComputeIllnessSuspicion_SingleLowSpO2MinimumNeverHigh(t *testing.T) {
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_RepeatedSpO2LowsPlusRespiratoryStrongIsModerate(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_RepeatedSpO2LowsPlusRespiratoryStrongIsModerate(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18.2, Baseline: 16.8, ZScore: 2.2, Unit: "br/min", Method: "personal_baseline_mad", Status: "ok",
@@ -51,8 +51,8 @@ func TestComputeIllnessSuspicion_RepeatedSpO2LowsPlusRespiratoryStrongIsModerate
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_RespiratoryPlusSleepOnlyStaysLow(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_RespiratoryPlusSleepOnlyStaysLow(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-04-11",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18.1, Baseline: 16.8, ZScore: 1.6, Unit: "br/min", Method: "personal_baseline_mad", Status: "ok",
@@ -67,8 +67,8 @@ func TestComputeIllnessSuspicion_RespiratoryPlusSleepOnlyStaysLow(t *testing.T) 
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_RespiratoryPlusSustainedHRLoadOnlyStaysLow(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_RespiratoryPlusSustainedHRLoadOnlyStaysLow(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-03",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18.4, Baseline: 16.9, ZScore: 2.2, Unit: "br/min", Method: "daily_scores_mean_std", Status: "ok",
@@ -83,8 +83,8 @@ func TestComputeIllnessSuspicion_RespiratoryPlusSustainedHRLoadOnlyStaysLow(t *t
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_RepeatedAutonomicLoadWithRHRIsModerateProdrome(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_RepeatedAutonomicLoadWithRHRIsModerateProdrome(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-02-06",
 		AutonomicPatternDays: 4,
 		SustainedHRLoad: &MetricEvidenceInput{
@@ -109,8 +109,8 @@ func TestComputeIllnessSuspicion_RepeatedAutonomicLoadWithRHRIsModerateProdrome(
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_RepeatedAutonomicLoadNeedsRHRGate(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_RepeatedAutonomicLoadNeedsRHRGate(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-02-05",
 		AutonomicPatternDays: 3,
 		SustainedHRLoad: &MetricEvidenceInput{
@@ -125,8 +125,8 @@ func TestComputeIllnessSuspicion_RepeatedAutonomicLoadNeedsRHRGate(t *testing.T)
 	}
 }
 
-func TestComputeIllnessSuspicion_AutonomicProdromeRequiresKnownNormalActivity(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_AutonomicProdromeRequiresKnownNormalActivity(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-02-06",
 		AutonomicPatternDays: 4,
 		SustainedHRLoad: &MetricEvidenceInput{
@@ -144,8 +144,8 @@ func TestComputeIllnessSuspicion_AutonomicProdromeRequiresKnownNormalActivity(t 
 	}
 }
 
-func TestComputeIllnessSuspicion_ThreeDayAutonomicLoadAllowsBorderlineRHR(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_ThreeDayAutonomicLoadAllowsBorderlineRHR(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-02-05",
 		AutonomicPatternDays: 3,
 		SustainedHRLoad: &MetricEvidenceInput{
@@ -163,8 +163,8 @@ func TestComputeIllnessSuspicion_ThreeDayAutonomicLoadAllowsBorderlineRHR(t *tes
 	}
 }
 
-func TestComputeIllnessSuspicion_AutonomicProdromeNeverHigh(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_AutonomicProdromeNeverHigh(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-02-08",
 		AutonomicPatternDays: 4,
 		SustainedHRLoad: &MetricEvidenceInput{
@@ -179,8 +179,8 @@ func TestComputeIllnessSuspicion_AutonomicProdromeNeverHigh(t *testing.T) {
 	}
 }
 
-func TestComputeIllnessSuspicion_OxygenPlusAutonomicWithoutRespiratoryOrSickStaysLow(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_OxygenPlusAutonomicWithoutRespiratoryOrSickStaysLow(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		SpO2Average: &MetricEvidenceInput{
 			Metric: "blood_oxygen_saturation", Value: 95.2, Baseline: 96.3, ZScore: -2.1, Unit: "%", Method: "daily_scores_mean_std", Status: "ok",
@@ -195,8 +195,8 @@ func TestComputeIllnessSuspicion_OxygenPlusAutonomicWithoutRespiratoryOrSickStay
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_ObjectivePersistenceIsModerateWithoutSubjective(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_ObjectivePersistenceIsModerateWithoutSubjective(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-06-03",
 		ObjectivePatternDays: 2,
 		RHR: &MetricEvidenceInput{
@@ -212,8 +212,8 @@ func TestComputeIllnessSuspicion_ObjectivePersistenceIsModerateWithoutSubjective
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_ObjectivePersistenceAloneStaysNone(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_ObjectivePersistenceAloneStaysNone(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-06-03",
 		ObjectivePatternDays: 2,
 	})
@@ -223,8 +223,8 @@ func TestComputeIllnessSuspicion_ObjectivePersistenceAloneStaysNone(t *testing.T
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_PersistenceDoesNotCreateHighWithoutAdditionalPrimary(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_PersistenceDoesNotCreateHighWithoutAdditionalPrimary(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:                 "2026-06-03",
 		ObjectivePatternDays: 3,
 		RHR: &MetricEvidenceInput{
@@ -237,8 +237,8 @@ func TestComputeIllnessSuspicion_PersistenceDoesNotCreateHighWithoutAdditionalPr
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_MildRespiratoryDoesNotCreateHigh(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_MildRespiratoryDoesNotCreateHigh(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-05-23",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18.0, Baseline: 16.9, ZScore: 1.6, Unit: "br/min", Method: "daily_scores_mean_std", Status: "ok",
@@ -259,8 +259,8 @@ func TestComputeIllnessSuspicion_MildRespiratoryDoesNotCreateHigh(t *testing.T) 
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_IllnessSignatureIsHigh(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_IllnessSignatureIsHigh(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date:        "2026-06-02",
 		StressFlags: []string{"illness_signature"},
 	})
@@ -304,8 +304,8 @@ func TestApplyIllnessSafetyCap_AutonomicProdromeUsesAutonomicReason(t *testing.T
 	}
 }
 
-func TestComputeIllnessSuspicion_HighActivityHRLoadDoesNotFalsePositive(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_HighActivityHRLoadDoesNotFalsePositive(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		SustainedHRLoad: &MetricEvidenceInput{
 			Metric: "sustained_hr_load", Value: 2.1, Baseline: 0, ZScore: 2.1, Method: "sustained_hr_load_z", Status: "ok", ActivityContext: "high",
@@ -320,8 +320,8 @@ func TestComputeIllnessSuspicion_HighActivityHRLoadDoesNotFalsePositive(t *testi
 	assertNonDiagnosticWording(t, got)
 }
 
-func TestComputeIllnessSuspicion_MissingAndWarmupAreExplicit(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_MissingAndWarmupAreExplicit(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		SpO2Average: &MetricEvidenceInput{
 			Metric: "blood_oxygen_saturation", Status: "missing", Method: "personal_baseline_mad",
@@ -338,8 +338,8 @@ func TestComputeIllnessSuspicion_MissingAndWarmupAreExplicit(t *testing.T) {
 	}
 }
 
-func TestComputeIllnessSuspicion_NoNaNInfOutput(t *testing.T) {
-	got := ComputeIllnessSuspicion(IllnessEvidenceInput{
+func TestIllnessMacro_NoNaNInfOutput(t *testing.T) {
+	got := computeIllnessMacro(t, IllnessEvidenceInput{
 		Date: "2026-06-02",
 		RespiratoryRate: &MetricEvidenceInput{
 			Metric: "respiratory_rate", Value: 18, Baseline: 16.8, ZScore: 2.2, Unit: "br/min", Method: "personal_baseline_mad", Status: "ok",

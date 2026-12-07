@@ -142,24 +142,17 @@ func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.Bri
 	if err != nil || snapshot == nil {
 		return nil
 	}
-	display := snapshot.Bank
-	if display < 0 {
-		display = 0
+	// Clamp, drain floor, capacity and band come from the energy_display_v1 macro.
+	display, err := s.energySnapshotDisplay(snapshot)
+	if err != nil {
+		return err
 	}
-	if display > 100 {
-		display = 100
+	resp.EnergyBank.Current = *display.Display
+	resp.EnergyBank.Capacity = *display.Capacity
+	resp.EnergyBank.DrainSoFar = *display.Drain
+	if display.Band != nil {
+		resp.EnergyBank.DisplayBand = *display.Band
 	}
-	drain := snapshot.DrainDelta
-	if drain < 0 {
-		drain = 0
-	}
-	capacity := display + drain
-	if capacity > 100 {
-		capacity = 100
-	}
-	resp.EnergyBank.Current = display
-	resp.EnergyBank.Capacity = capacity
-	resp.EnergyBank.DrainSoFar = drain
 	resp.EnergyBank.Components = nil
 	resp.EnergyBank.Flags = snapshot.Flags
 

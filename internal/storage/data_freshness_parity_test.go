@@ -1,16 +1,16 @@
 package storage
 
 import (
-	"reflect"
-	"sort"
 	"testing"
 	"time"
+
+	"health-receiver/internal/goldenfix"
 )
 
 // Parity of the report freshness (B6, N3): the macro data_freshness_v1 against
-// the Go code it replaces. The oracle below is the verbatim pre-B6
-// computeFreshness arithmetic (internal/notify/report.go) on top of the
-// still-live MetricsLastSeen, with the clock injected.
+// the results of the Go code it replaced (the pre-B6 computeFreshness
+// arithmetic), pinned in experiments/dbt_metrics/fixtures/golden/
+// data_freshness.json with the clock injected.
 
 const (
 	oracleSilenceSleep = 36 * time.Hour
@@ -18,45 +18,11 @@ const (
 	oracleSilencePhone = 24 * time.Hour
 )
 
-type oracleFreshness struct {
-	sleep, watch, phone                time.Duration
-	sleepKnown, watchKnown, phoneKnown bool
-}
-
-func (f oracleFreshness) stale(known bool, d, limit time.Duration) bool { return !known || d > limit }
-
-func oracleComputeFreshness(db *DB, now time.Time) oracleFreshness {
-	seen := db.MetricsLastSeen("sleep_total", "heart_rate_variability", "resting_heart_rate", "step_count")
-	f := oracleFreshness{}
-	age := func(metric string) (time.Duration, bool) {
-		t, ok := seen[metric]
-		if !ok {
-			return 0, false
-		}
-		d := now.Sub(t)
-		if d < 0 {
-			d = 0
-		}
-		return d, true
-	}
-	f.sleep, f.sleepKnown = age("sleep_total")
-	hrv, hrvK := age("heart_rate_variability")
-	rhr, rhrK := age("resting_heart_rate")
-	if hrvK || rhrK {
-		f.watchKnown = true
-		if !hrvK {
-			hrv = 9999 * time.Hour
-		}
-		if !rhrK {
-			rhr = 9999 * time.Hour
-		}
-		f.watch = hrv
-		if rhr < hrv {
-			f.watch = rhr
-		}
-	}
-	f.phone, f.phoneKnown = age("step_count")
-	return f
+// oracleFreshnessGolden is the expected result of one case: the age of each
+// group in nanoseconds (0 when unknown) and whether the group was known.
+type oracleFreshnessGolden struct {
+	Sleep, Watch, Phone                int64
+	SleepKnown, WatchKnown, PhoneKnown bool
 }
 
 func insertTestPoint(t *testing.T, db *DB, record int64, metric, date, quality string, qty float64) {
@@ -76,7 +42,7 @@ func newTestRecord(t *testing.T, db *DB) int64 {
 	return id
 }
 
-func TestDataFreshnessMatchesGoOracle(t *testing.T) {
+func TestDataFreshnessMatchesGolden(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Belgrade")
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +104,11 @@ func TestDataFreshnessMatchesGoOracle(t *testing.T) {
 			{"sleep_total", "2026-12-06 20:00:00 +0100"}, {"sleep_total", "2026-12-07"}}},
 		{"impossible calendar day is unknown", now, []pt{{"step_count", "2026-02-30 10:00:00 +0100"}}},
 	}
+	var golden map[string]oracleFreshnessGolden
+	goldenfix.Read(t, "data_freshness.json", &golden)
+	if len(golden) != len(cases) {
+		t.Fatalf("%d cases but %d golden results", len(cases), len(golden))
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			db, done := testDB(t)
@@ -146,7 +117,10 @@ func TestDataFreshnessMatchesGoOracle(t *testing.T) {
 			for _, p := range c.pts {
 				insertTestPoint(t, db, record, p.metric, p.date, "ok", 1)
 			}
-			want := oracleComputeFreshness(db, c.now)
+			want, ok := golden[c.name]
+			if !ok {
+				t.Fatalf("no golden result for %q", c.name)
+			}
 			got := db.DataFreshnessContext(t.Context(), c.now)
 			check := func(group string, g SourceFreshness, known bool, d, limit time.Duration) {
 				t.Helper()
@@ -163,9 +137,9 @@ func TestDataFreshnessMatchesGoOracle(t *testing.T) {
 					t.Fatalf("%s threshold %dh", group, g.SilenceHours)
 				}
 			}
-			check("sleep", got.Sleep, want.sleepKnown, want.sleep, oracleSilenceSleep)
-			check("watch", got.Watch, want.watchKnown, want.watch, oracleSilenceWatch)
-			check("phone", got.Phone, want.phoneKnown, want.phone, oracleSilencePhone)
+			check("sleep", got.Sleep, want.SleepKnown, time.Duration(want.Sleep), oracleSilenceSleep)
+			check("watch", got.Watch, want.WatchKnown, time.Duration(want.Watch), oracleSilenceWatch)
+			check("phone", got.Phone, want.PhoneKnown, time.Duration(want.Phone), oracleSilencePhone)
 		})
 	}
 }
@@ -191,75 +165,14 @@ func TestWatchSilentUsesTheWatchGroup(t *testing.T) {
 	}
 }
 
-// oracleWeeklyQuality is the pre-B6 WeeklyQualityReport with the clock injected
-// (NOW() and time.Now() replaced by now).
-func oracleWeeklyQuality(t *testing.T, db *DB, days int, now time.Time) WeeklyQualityStats {
-	t.Helper()
-	ctx := t.Context()
-	stats := WeeklyQualityStats{Days: days, Impossible: map[string]int{}, Suspect: map[string]int{}}
-	rows, err := db.pool.Query(ctx, `
-		SELECT metric_name, quality, COUNT(*)
-		  FROM metric_points
-		 WHERE quality IN ('impossible','suspect')
-		   AND SUBSTRING(date,1,10) >= TO_CHAR($2::timestamptz - INTERVAL '1 day' * $1, 'YYYY-MM-DD')
-		 GROUP BY metric_name, quality`, days, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows.Next() {
-		var name, quality string
-		var count int
-		if err := rows.Scan(&name, &quality, &count); err != nil {
-			t.Fatal(err)
-		}
-		if quality == "impossible" {
-			stats.Impossible[name] = count
-		} else {
-			stats.Suspect[name] = count
-		}
-	}
-	rows.Close()
-	expected := map[string]bool{}
-	for i := 1; i <= days; i++ {
-		expected[now.AddDate(0, 0, -i).Format("2006-01-02")] = true
-	}
-	rows2, err := db.pool.Query(ctx, `
-		SELECT DISTINCT SUBSTRING(date,1,10)
-		  FROM metric_points
-		 WHERE metric_name = 'sleep_total' AND quality = 'ok' AND qty > 0
-		   AND SUBSTRING(date,1,10) >= TO_CHAR($2::timestamptz - INTERVAL '1 day' * $1, 'YYYY-MM-DD')`, days, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for rows2.Next() {
-		var d string
-		if rows2.Scan(&d) == nil {
-			delete(expected, d)
-		}
-	}
-	rows2.Close()
-	for d := range expected {
-		stats.MissedSleepNights = append(stats.MissedSleepNights, d)
-	}
-	sort.Strings(stats.MissedSleepNights)
-	var lastHRV *string
-	db.pool.QueryRow(ctx, `SELECT MAX(date) FROM metric_points WHERE metric_name = 'heart_rate_variability'`).Scan(&lastHRV)
-	if lastHRV != nil {
-		if ts, err := parseMetricDate(*lastHRV); err == nil {
-			gap := now.Sub(ts)
-			if gap > time.Duration(days)*24*time.Hour {
-				gap = time.Duration(days) * 24 * time.Hour
-			}
-			if gap > 6*time.Hour {
-				stats.WatchOffHoursTotal = int(gap.Hours())
-			}
-		}
-	}
-	return stats
-}
+// weeklyQualityLocation is the fixed report zone of the weekly quality tests;
+// the host's time.Local must not decide which calendar day a night belongs to.
+var weeklyQualityLocation = time.FixedZone("CET", 3600)
 
-func TestWeeklyQualityMatchesGoOracle(t *testing.T) {
-	now := time.Date(2026, 12, 7, 9, 30, 0, 0, time.Local)
+func TestWeeklyQualityMatchesGolden(t *testing.T) {
+	now := time.Date(2026, 12, 7, 9, 30, 0, 0, weeklyQualityLocation)
+	var golden map[string]WeeklyQualityStats
+	goldenfix.Read(t, "weekly_quality.json", &golden)
 	day := func(back int) string { return now.AddDate(0, 0, -back).Format("2006-01-02") }
 	stamp := func(back int, hh string) string { return day(back) + " " + hh + " +0100" }
 	type pt struct {
@@ -305,15 +218,21 @@ func TestWeeklyQualityMatchesGoOracle(t *testing.T) {
 			for _, p := range c.pts {
 				insertTestPoint(t, db, record, p.metric, p.date, p.quality, p.qty)
 			}
-			want := oracleWeeklyQuality(t, db, c.days, now)
+			want, ok := golden[c.name]
+			if !ok {
+				t.Fatalf("no golden result for %q", c.name)
+			}
 			got, err := db.weeklyQualityReportAt(c.days, now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("macro %+v\noracle %+v", got, want)
+			if d := goldenfix.Diff(got, want); d != "" {
+				t.Fatalf("macro %+v\ngolden %+v\n%s", got, want, d)
 			}
 		})
+	}
+	if len(golden) != len(cases) {
+		t.Fatalf("%d cases but %d golden results", len(cases), len(golden))
 	}
 }
 
@@ -332,19 +251,20 @@ func TestWeeklyQualityIgnoresDateStyle(t *testing.T) {
 	if _, err := unit.pool.Exec(ctx, `SET LOCAL DateStyle = 'German, DMY'`); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 12, 7, 9, 30, 0, 0, time.Local)
+	now := time.Date(2026, 12, 7, 9, 30, 0, 0, weeklyQualityLocation)
 	record := newTestRecord(t, unit)
 	for _, back := range []int{1, 3} {
 		insertTestPoint(t, unit, record, "sleep_total", now.AddDate(0, 0, -back).Format("2006-01-02")+" 06:00:00 +0100", "ok", 7)
 	}
 	insertTestPoint(t, unit, record, "heart_rate_variability", "2026-12-07 7:00:00,5 +0100", "ok", 40)
-	want := oracleWeeklyQuality(t, unit, 7, now)
+	var want WeeklyQualityStats
+	goldenfix.Read(t, "weekly_quality_datestyle.json", &want)
 	got, err := unit.weeklyQualityReportAt(7, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, want) || len(got.MissedSleepNights) != 5 {
-		t.Fatalf("macro %+v\noracle %+v", got, want)
+	if d := goldenfix.Diff(got, want); d != "" || len(got.MissedSleepNights) != 5 {
+		t.Fatalf("macro %+v\ngolden %+v\n%s", got, want, d)
 	}
 	if fresh := unit.DataFreshnessContext(ctx, now); !fresh.Watch.Known {
 		t.Fatalf("freshness under German DateStyle: %+v", fresh)

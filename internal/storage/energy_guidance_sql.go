@@ -60,6 +60,15 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	if err != nil {
 		return nil, err
 	}
+	// The legacy bank has no snapshot; its band still comes from the
+	// energy_display_v1 macro, never from Go thresholds.
+	display, err := s.evaluateEnergyDisplay(ctx, e.Current, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	if display.Band != nil {
+		e.DisplayBand = *display.Band
+	}
 	ls := health.GetStrings(lang)
 	e.VerdictReason = energyReasonText(ls, reason, e.HRVZRaw, e.Stress, e.Strain)
 	e.Components = []health.EnergyBankComponent{

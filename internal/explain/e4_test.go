@@ -80,23 +80,23 @@ func e4Cases() []v2Case {
 	three, twenty := 3, 20
 	return []v2Case{
 		energyCase("scored", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 61, Current: 41, DrainSoFar: 20, MorningLevel: intp(0), ActionVerdict: "active_recovery",
+			Capacity: 61, Current: 41, DisplayBand: "medium", DrainSoFar: 20, MorningLevel: intp(0), ActionVerdict: "active_recovery",
 			VerdictReason: "Your body is still recovering, so keep the effort low.",
 			Flags:         []string{"calibration_warmup", "sustained_load", "backfilled"}, HRVZRaw: -0.8,
 		}, &twenty, map[string]float64{"sleep_total_h": 6.4, "sleep_quality": 0.72, "active_kcal": 540, "sustained_hr_load_z": 3.5})),
 		energyCase("neutral", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 70, Current: 55, DrainSoFar: 15, MorningLevel: intp(0), ActionVerdict: "moderate", Flags: []string{"imputed_sleep", "data_accruing"},
+			Capacity: 70, Current: 55, DisplayBand: "medium", DrainSoFar: 15, MorningLevel: intp(0), ActionVerdict: "moderate", Flags: []string{"imputed_sleep", "data_accruing"},
 		}, &three, nil)),
 		energyCase("high_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 90, Current: 80, DrainSoFar: 10, MorningLevel: intp(0), ActionVerdict: "active_recovery",
+			Capacity: 90, Current: 80, DisplayBand: "good", DrainSoFar: 10, MorningLevel: intp(0), ActionVerdict: "active_recovery",
 			VerdictReason: "Your body is still recovering, so keep the effort low.", HRVZRaw: -0.6,
 		}, nil, nil)),
 		energyCase("low_bank_recovery", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 50, Current: 25, DrainSoFar: 25, ActionVerdict: "active_recovery",
+			Capacity: 50, Current: 25, DisplayBand: "low", DrainSoFar: 25, ActionVerdict: "active_recovery",
 			VerdictReason: "Your body is still recovering, so keep the effort low.",
 		}, nil, nil)),
 		energyCase("high_bank_moderate", health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{
-			Capacity: 90, Current: 80, DrainSoFar: 10, ActionVerdict: "moderate",
+			Capacity: 90, Current: 80, DisplayBand: "good", DrainSoFar: 10, ActionVerdict: "moderate",
 		}, nil, nil)),
 		energyCase("missing_data", health.NewEnergyExplanation("2026-12-05", nil, nil, nil)),
 		vitalCase(KeyRestingHR, "scored", withRHR),
@@ -144,7 +144,7 @@ func TestE4Statuses(t *testing.T) {
 
 func TestEnergyEquationOnlyWhenNumbersAddUp(t *testing.T) {
 	// Capacity stops at 100, so 100 - 25 != 70: no equation is drawn.
-	e := health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{Capacity: 100, Current: 70, DrainSoFar: 25, ActionVerdict: "moderate"}, nil, nil)
+	e := health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{Capacity: 100, Current: 70, DisplayBand: "good", DrainSoFar: 25, ActionVerdict: "moderate"}, nil, nil)
 	for _, b := range PresentEnergy(e, nil, "en").Blocks {
 		if b.Type == BlockEquation {
 			t.Fatalf("equation shown for numbers that do not add up: %+v", b)
@@ -204,7 +204,7 @@ func TestSleepScoreNamesWeakestPartOnlyWhenNotGood(t *testing.T) {
 
 func TestEnergySummaryLevelFollowsTheBankNotTheVerdict(t *testing.T) {
 	mk := func(current int, verdict string) health.EnergyExplanation {
-		return health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{Capacity: 100, Current: current, DrainSoFar: 100 - current, ActionVerdict: verdict,
+		return health.NewEnergyExplanation("2026-12-05", &health.EnergyBank{Capacity: 100, Current: current, DisplayBand: energyBandForTest(current), DrainSoFar: 100 - current, ActionVerdict: verdict,
 			VerdictReason: "Your body is still recovering, so keep the effort low."}, nil, nil)
 	}
 	summary := func(e health.EnergyExplanation) ExplanationBlock { return PresentEnergy(e, nil, "en").Blocks[0] }
@@ -222,5 +222,21 @@ func TestEnergySummaryLevelFollowsTheBankNotTheVerdict(t *testing.T) {
 	}
 	if mod := summary(mk(80, "moderate")); strings.Contains(mod.Text, "low") || mod.Action != "" && mod.Tone == ToneWarning {
 		t.Errorf("high bank + moderate stays calm: %+v", mod)
+	}
+}
+
+// energyBandForTest is the energy_display_v1 band the storage layer attaches to a
+// bank (cut points 70/40/20, see macros/energy_display_v1.sql). The presenter
+// only reads EnergyBank.DisplayBand, so fixtures carry it explicitly.
+func energyBandForTest(current int) string {
+	switch {
+	case current >= 70:
+		return "good"
+	case current >= 40:
+		return "medium"
+	case current >= 20:
+		return "low"
+	default:
+		return "critical"
 	}
 }
