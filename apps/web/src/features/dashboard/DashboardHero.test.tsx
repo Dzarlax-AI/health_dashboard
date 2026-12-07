@@ -7,6 +7,7 @@ import type { DashboardViewModel } from "./model";
 const model: DashboardViewModel = {
   alerts: [],
   date: "not-a-date",
+  today: "not-a-date",
   degradedResources: [],
   detail: "Measured effort is useful today.",
   metricCards: [],

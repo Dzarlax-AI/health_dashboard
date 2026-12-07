@@ -16,7 +16,8 @@ import { AppHeader } from "../../components/AppHeader";
 import { StatusPanel } from "../../components/StatusPanel";
 import { resolveLocale, translate } from "../../i18n";
 import { tp } from "../../i18n/pages";
-import { groupMetricsCatalog } from "./catalog";
+import { datedDay } from "../dashboard/dated";
+import { groupMetricsCatalog, todayIso } from "./catalog";
 
 type LoadState =
   | { status: "loading" }
@@ -80,6 +81,7 @@ export function MetricsPage() {
     return () => controller.abort();
   }, [locale, reloadKey]);
 
+  const today = useMemo(() => todayIso(), []);
   const categories = useMemo(() => {
     if (state.status !== "ready") return [];
     return groupMetricsCatalog(state.catalog, state.latest, query, locale);
@@ -205,6 +207,11 @@ export function MetricsPage() {
                           {metric.unit ? (
                             <span className="metric-tile__unit">
                               {metric.unit}
+                            </span>
+                          ) : null}
+                          {datedDay(metric.date, today, locale) ? (
+                            <span className="metric-tile__unit metric-tile__date">
+                              · {datedDay(metric.date, today, locale)}
                             </span>
                           ) : null}
                         </>

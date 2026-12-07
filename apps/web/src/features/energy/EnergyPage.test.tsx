@@ -156,3 +156,22 @@ it("offers the Why panel only when the energy bank announces an explanation key"
   expect(await screen.findByText("81")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Why this score/ })).not.toBeInTheDocument();
 });
+
+it("shows the latest reserve with its day when today's bank is stale", async () => {
+  window.history.replaceState({}, "", "/energy?lang=ru");
+  const fixture = fixtureResources("ru", "normal");
+  vi.mocked(getHealthBriefing).mockResolvedValue({
+    ...fixture.briefing,
+    date: "2026-12-07",
+    today: "2026-12-07",
+    energy_bank_status: "stale",
+    energy_latest: { date: "2026-12-06", value: 57 },
+  });
+  vi.mocked(getTodayInsights).mockResolvedValue(fixture.todayInsights!);
+  vi.mocked(getSession).mockResolvedValue({ is_admin: false });
+  vi.mocked(getEnergyHistory).mockResolvedValue(fixture.energyHistory!);
+  render(<EnergyPage />);
+  expect(await screen.findByText(/· 6 дек/)).toBeVisible();
+  expect(screen.getByTestId("energy-reserve").textContent).toBe("57");
+  expect(screen.queryByText("Недостаточно данных")).not.toBeInTheDocument();
+});

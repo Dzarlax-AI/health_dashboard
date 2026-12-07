@@ -5,6 +5,7 @@ import { Surface } from "../../components/Surface";
 import { StatusBadge } from "../../components/StatusBadge";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { translate, type Locale } from "../../i18n";
+import { withDay } from "./dated";
 import type { DashboardViewModel } from "./model";
 
 interface DashboardHeroProps {
@@ -52,8 +53,8 @@ export function DashboardHero({ locale, model }: DashboardHeroProps) {
       <p className="today-hero__date">{dateLabel}</p>
       <div className="today-hero__layout">
         <ReadinessRing
-          value={model.readiness.value ?? 0}
-          label={translate(locale, "readiness")}
+          value={model.readiness.value ?? Number.NaN}
+          label={withDay(translate(locale, "readiness"), model.readiness.asOf, model.today, locale)}
           status={model.readiness.label}
           outOfLabel={translate(locale, "scoreOutOf")}
         />

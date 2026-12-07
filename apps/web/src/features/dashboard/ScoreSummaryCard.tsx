@@ -40,7 +40,7 @@ export function ScoreSummaryCard({
       ) : (
         <div className="summary-card__text">
           <p className="summary-card__eyebrow">{fallbackLabel}</p>
-          <strong>{score.detail}</strong>
+          <strong>{score.detail ?? "—"}</strong>
           <span>{score.status}</span>
         </div>
       )}

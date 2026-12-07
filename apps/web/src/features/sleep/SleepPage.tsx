@@ -1,3 +1,4 @@
+import { datedDay, withDay } from "../dashboard/dated";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import {
@@ -116,14 +117,14 @@ function NightColumn({
   );
 }
 
-function ScoreRing({ score, duration, locale }: { score?: number; duration?: number; locale: Locale }) {
+function ScoreRing({ score, duration, locale, day }: { score?: number; duration?: number; locale: Locale; day?: string }) {
   const value = Math.max(0, Math.min(100, score ?? ((duration ?? 0) / 9) * 100));
   return (
     <div className="sleep-score" style={{ "--sleep-score": value } as React.CSSProperties}>
       <div className="sleep-score__inner">
         <strong>{score !== undefined ? `${score}` : duration !== undefined ? hours(duration, locale) : "—"}</strong>
         {score !== undefined ? <small>{translate(locale, "scoreOutOf")}</small> : null}
-        <span>{score !== undefined ? translate(locale, "sleepQuality") : duration !== undefined ? translate(locale, "sleepDuration") : ""}</span>
+        <span>{score !== undefined ? translate(locale, "sleepQuality") : duration !== undefined ? `${translate(locale, "sleepDuration")}${day ? ` · ${day}` : ""}` : ""}</span>
       </div>
     </div>
   );
@@ -159,6 +160,9 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   const current = days.find((day) => day.date === resources.briefing.date);
   const visible = (range === "all" ? days : days.slice(0, range)).reverse();
   const score = resources.briefing.sleep_quality?.score_pct;
+  // The briefing-date night when it exists, else the newest night with its day.
+  const heroNight = current ?? days[0];
+  const heroDay = datedDay(heroNight?.date, resources.briefing.today || resources.briefing.date, locale);
 
   useEffect(() => {
     if (!selectedDate || selectedDate === resources.comparison?.wake_date || resources.comparison == null) return;
@@ -290,6 +294,8 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
           <div className="sleep-hero__score">
             <ScoreRing
               score={current ? score : undefined}
+              duration={current && score !== undefined ? undefined : heroNight?.total}
+              day={heroDay}
               locale={locale}
             />
             {current && score !== undefined ? (
@@ -301,8 +307,8 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
             ) : null}
           </div>
           <div className="sleep-key-metrics">
-            <article><span>{translate(locale, "sleepDuration")}</span><strong>{current ? hours(current.total, locale) : "—"}</strong></article>
-            <article><span>{translate(locale, "sleepWake")}</span><strong>{time(current?.wake, locale)}</strong></article>
+            <article><span>{withDay(translate(locale, "sleepDuration"), heroNight?.date, resources.briefing.today || resources.briefing.date, locale)}</span><strong>{heroNight ? hours(heroNight.total, locale) : "—"}</strong></article>
+            <article><span>{withDay(translate(locale, "sleepWake"), heroNight?.date, resources.briefing.today || resources.briefing.date, locale)}</span><strong>{time(heroNight?.wake, locale)}</strong></article>
             <article><span>{translate(locale, "sleepRegularity")}</span><strong>{resources.briefing.sleep_regularity_index !== undefined ? `${resources.briefing.sleep_regularity_index.toFixed(0)} / 100` : "—"}</strong></article>
           </div>
         </div>
@@ -380,7 +386,14 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
         </section>
       ) : null}
 
-      {comparison && <SleepComparisonCard value={comparison} locale={locale} />}
+      {comparison && (
+        <SleepComparisonCard
+          value={comparison}
+          locale={locale}
+          today={resources.briefing.today || resources.briefing.date}
+          latestNight={days[0] ? { date: days[0].date, minutes: days[0].total * 60 } : undefined}
+        />
+      )}
 
       <section className="sleep-section surface">
         <div className="sleep-section__title">

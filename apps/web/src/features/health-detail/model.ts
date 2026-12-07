@@ -1,5 +1,6 @@
 import type { HealthBriefingResponse, MetricPlotSeries } from "../../api/client";
 import { translate, type Locale } from "../../i18n";
+import { datedDay } from "../dashboard/dated";
 import type { HealthSectionConfig } from "./config";
 import type { HealthDetailResources } from "./loader";
 
@@ -16,6 +17,10 @@ export interface HealthTrend {
 
 export interface HealthDetailModel {
   date: string;
+  /** "Today" on the server (falls back to the briefing date). */
+  today: string;
+  /** Day of the hero value when it is not today's, formatted; empty otherwise. */
+  heroDay: string;
   titleKey: HealthSectionConfig["titleKey"];
   status: "good" | "fair" | "low" | "unknown";
   statusLabel: string;
@@ -90,7 +95,18 @@ export function buildHealthDetailModel(
   const primary = config.primaryMetric
     ? latestPoint(resources.metrics[config.primaryMetric])
     : undefined;
-  const recoveryScore = resources.briefing.readiness_today;
+  const today = resources.briefing.today || resources.briefing.date;
+  const servingStatus = resources.briefing.readiness_serving?.status;
+  const latestReadiness = resources.briefing.readiness_latest;
+  const useLatestReadiness =
+    latestReadiness !== undefined &&
+    Number.isFinite(latestReadiness.value) &&
+    (servingStatus === "missing" || servingStatus === "stale" || !Number.isFinite(resources.briefing.readiness_today));
+  const recoveryScore = useLatestReadiness ? latestReadiness.value : resources.briefing.readiness_today;
+  const heroDate =
+    config.key === "recovery"
+      ? useLatestReadiness ? latestReadiness.date : undefined
+      : primary?.date?.slice(0, 10);
   const activityRatio = activityComparison(resources.metrics.step_count);
   let heroValue = "—";
   if (config.key === "activity" && primary) {
@@ -137,6 +153,8 @@ export function buildHealthDetailModel(
 
   return {
     date: resources.briefing.date,
+    today,
+    heroDay: datedDay(heroDate, today, locale),
     titleKey: config.titleKey,
     status: section?.status ?? "unknown",
     statusLabel: section?.status_label ?? "",

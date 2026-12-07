@@ -1,3 +1,4 @@
+import { withDay } from "../dashboard/dated";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
@@ -125,8 +126,12 @@ export function EnergyPage() {
   const domain = state.status === "ready" ? state.insights.domains?.find((item) => item.key === "energy") : undefined;
   const energyStale = briefing?.energy_bank_status === "stale";
   const bank = energyStale ? undefined : briefing?.energy_bank;
-  const reserve = energyStale ? undefined : briefing?.energy_bank_current ?? bank?.current;
-  const reserveMessage = energyStale ? translate(locale, "energyInsufficientData") : bank?.verdict_reason ||
+  const todayReserve = energyStale ? undefined : briefing?.energy_bank_current ?? bank?.current;
+  // Today's bank has not arrived (or is stale): the newest known value stands in with its day.
+  const latest = todayReserve === undefined ? briefing?.energy_latest : undefined;
+  const reserve = todayReserve ?? latest?.value;
+  const reserveLabel = withDay(translate(locale, "energyReserve"), latest?.date, briefing?.today || briefing?.date, locale);
+  const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : bank?.verdict_reason ||
     (reserve === undefined ? translate(locale, briefingFailed ? "errorDetail" : briefing ? "unavailableDetail" : "loadingDetail") : "");
   const points = history?.points;
   const number = new Intl.NumberFormat(locale);
@@ -144,7 +149,7 @@ export function EnergyPage() {
               style={{ "--detail-progress": reserve === undefined ? 0 : Math.min(100, Math.max(0, reserve)) } as CSSProperties}>
               <div className="health-detail-gauge__inner">
                 <strong data-testid="energy-reserve">{reserve === undefined ? "—" : number.format(reserve)}</strong>
-                <span>{translate(locale, "energyReserve")}</span>
+                <span>{reserveLabel}</span>
               </div>
             </div>
             <div className="health-detail-hero__copy">

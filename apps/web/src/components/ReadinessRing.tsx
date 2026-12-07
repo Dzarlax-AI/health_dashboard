@@ -12,9 +12,10 @@ interface ReadinessRingProps {
   outOfLabel?: string;
 }
 
+/** A missing value is NaN, not 0: the ring shows an empty track and a dash. */
 function clampScore(value: number): number {
   if (!Number.isFinite(value)) {
-    return 0;
+    return Number.NaN;
   }
   return Math.min(100, Math.max(0, Math.round(value)));
 }
@@ -28,15 +29,18 @@ export function ReadinessRing({
   size = "hero",
   outOfLabel,
 }: ReadinessRingProps) {
-  const score = clampScore(value);
-  const accessibleLabel = [label, outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`, status, subline].filter(Boolean).join(", ");
+  const clamped = clampScore(value);
+  const known = !Number.isNaN(clamped);
+  const score = known ? clamped : 0;
+  const shown = known ? String(clamped) : "—";
+  const accessibleLabel = [label, !known ? undefined : outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`, status, subline].filter(Boolean).join(", ");
 
   return (
     <figure
       className={`score-gauge score-gauge--${tone} score-gauge--${size}`}
       data-score-gauge
       data-readiness-ring={tone === "readiness" ? true : undefined}
-      data-score={score}
+      data-score={known ? score : undefined}
       aria-label={accessibleLabel}
     >
       <div className="score-gauge__frame" data-gauge-frame>
@@ -63,8 +67,8 @@ export function ReadinessRing({
         </svg>
         <div className="score-gauge__content" data-gauge-content aria-hidden="true">
           <span className="score-gauge__value">
-            {score}
-            <small>{outOfLabel ?? "/100"}</small>
+            {shown}
+            {known ? <small>{outOfLabel ?? "/100"}</small> : null}
           </span>
         </div>
       </div>

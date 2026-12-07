@@ -177,8 +177,36 @@ describe("dashboard model", () => {
     [-20, 0],
     [52.6, 53],
     [130, 100],
-    [Number.NaN, 0],
   ])("clamps visual percent %s to %s", (value, expected) => {
     expect(clampPercent(value)).toBe(expected);
+  });
+
+  it("keeps a missing value missing instead of drawing 0", () => {
+    expect(clampPercent(Number.NaN)).toBeNaN();
+  });
+
+  it("falls back to the latest readiness and energy with their day", () => {
+    const model = buildDashboardViewModel(
+      briefing({
+        date: "2026-12-07",
+        today: "2026-12-07",
+        readiness_serving: { status: "missing", confidence: "low" },
+        readiness_latest: { date: "2026-12-05", value: 71 },
+        energy_bank: undefined,
+        energy_latest: { date: "2026-12-06", value: 44 },
+      }),
+    );
+    expect(model.today).toBe("2026-12-07");
+    expect(model.readiness).toMatchObject({ value: 71, asOf: "2026-12-05" });
+    expect(model.energy).toMatchObject({ value: 44, asOf: "2026-12-06" });
+  });
+
+  it("keeps today's values undated and never turns a missing one into 0", () => {
+    const model = buildDashboardViewModel(
+      briefing({ readiness_today: Number.NaN, readiness_latest: { date: "2026-08-02", value: 60 } }),
+    );
+    expect(model.today).toBe("2026-08-02");
+    expect(model.readiness?.asOf).toBeUndefined();
+    expect(model.readiness?.value).toBeUndefined();
   });
 });

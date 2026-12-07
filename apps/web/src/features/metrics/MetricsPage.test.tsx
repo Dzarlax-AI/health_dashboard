@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 import * as client from "../../api/client";
 import * as ops from "../../api/operations";
+import * as catalog from "./catalog";
 import { MetricsPage } from "./MetricsPage";
 
 describe("MetricsPage", () => {
@@ -61,5 +62,23 @@ describe("MetricsPage", () => {
     fireEvent.change(search, { target: { value: "heart" } });
     expect(screen.getByText("Heart Rate")).toBeInTheDocument();
     expect(screen.queryByText("Steps")).not.toBeInTheDocument();
+  });
+
+  it("prints the day of a value that is not today's and nothing for today's", async () => {
+    window.history.replaceState({}, "", "/metrics?lang=ru");
+    const today = catalog.todayIso();
+    vi.spyOn(ops, "listMetrics").mockResolvedValue([
+      { name: "step_count", display_name: "Шаги", units: "count", count: 1, min: "2026-01-01", max: today },
+      { name: "heart_rate", display_name: "Пульс", units: "bpm", count: 1, min: "2026-01-01", max: today },
+    ]);
+    vi.spyOn(ops, "getLatestMetricValues").mockResolvedValue([
+      { metric: "step_count", value: 900, unit: "count", date: "2026-12-01" },
+      { metric: "heart_rate", value: 62, unit: "bpm", date: today },
+    ]);
+    vi.spyOn(client, "getSession").mockResolvedValue({ is_admin: false });
+    render(<MetricsPage />);
+    expect(await screen.findByText("Шаги")).toBeInTheDocument();
+    expect(screen.getByText(/· 1 дек/)).toBeInTheDocument();
+    expect(screen.getAllByText(/·/)).toHaveLength(1);
   });
 });

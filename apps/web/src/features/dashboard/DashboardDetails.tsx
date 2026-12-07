@@ -1,3 +1,4 @@
+import { withDay } from "./dated";
 import type {
   AIBriefingResponse,
   EnergyHistoryDayResponse,
@@ -200,7 +201,7 @@ export function DashboardDetails({
               href={`/metrics/${encodeURIComponent(metric.metric)}?lang=${locale}`}
               key={metric.metric}
             >
-              <span>{metric.name}</span>
+              <span>{withDay(metric.name, metric.as_of, model.today, locale)}</span>
               <strong>
                 {metric.value} <small>{metric.unit}</small>
               </strong>

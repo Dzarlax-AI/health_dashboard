@@ -292,6 +292,8 @@ export interface GroupedMetricCard {
   displayName: string;
   value?: string;
   unit: string;
+  /** Day of the latest value, as the server sent it. */
+  date?: string;
 }
 
 export interface GroupedMetricCategory {
@@ -334,6 +336,7 @@ export function groupMetricsCatalog(
       displayName: item.display_name || item.name,
       value: lv ? formatCompactValue(lv.value) : undefined,
       unit: lv?.unit || item.units || "",
+      date: lv?.date?.slice(0, 10),
     };
   };
 

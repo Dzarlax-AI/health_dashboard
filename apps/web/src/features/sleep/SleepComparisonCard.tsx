@@ -1,12 +1,16 @@
 import type { SleepDurationComparison } from "../../api/client";
 import { translate, type Locale } from "../../i18n";
 
+import { withDay } from "../dashboard/dated";
 import { dateLabel } from "./dateLabel";
 
-export function SleepComparisonCard({ value, locale, onToday = false }: {
+export function SleepComparisonCard({ value, locale, onToday = false, latestNight, today }: {
   value: SleepDurationComparison;
   locale: Locale;
   onToday?: boolean;
+  /** Newest known night, shown with its day when the compared night has no record. */
+  latestNight?: { date: string; minutes: number };
+  today?: string;
 }) {
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const duration = (minutes: number) =>
@@ -38,6 +42,9 @@ export function SleepComparisonCard({ value, locale, onToday = false }: {
           t(delta < 0 ? "sleepComparisonLess" : "sleepComparisonMore").replace("{minutes}", String(Math.abs(delta)))}</strong>}
       </div>
       {value.duration_minutes !== null && <p>{t("sleepComparisonRecorded")} {duration(value.duration_minutes)}</p>}
+      {value.duration_minutes === null && latestNight ? (
+        <p>{withDay(`${t("sleepComparisonRecorded")} ${duration(Math.round(latestNight.minutes))}`, latestNight.date, today ?? value.wake_date, locale)}</p>
+      ) : null}
       {value.status !== "available" && <p>{t(statusCopy[value.status])}</p>}
       {value.finalization === "provisional" && <p className="sleep-coverage">{t("sleepComparisonPreliminary")}</p>}
       {onToday
