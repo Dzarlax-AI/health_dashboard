@@ -1,6 +1,5 @@
 """Go/dbt contract fixtures for complete Readiness with frozen reader inputs."""
 import json
-import math
 
 from readiness_hrv_fixture import ANCHOR, CASES, RHR, SLEEP
 
@@ -73,33 +72,3 @@ def prepare(psql, container, cases):
         SELECT * FROM jsonb_to_recordset('{payload}'::jsonb) AS s({COLUMNS});
         GRANT SELECT ON source_data.readiness_score_inputs TO pilot_dbt;
     """)
-
-
-def verify(run, psql, container, cases, lab, env):
-    source = lab / "readiness-score-input.json"
-    output = lab / "readiness-score-oracle.json"
-    source.write_text(json.dumps(cases))
-    run(["go","test","./internal/health","-run","^TestReadinessScoreShadowOracle$","-count=1"],
-        env=env | {"READINESS_SCORE_ORACLE_INPUT": str(source),"READINESS_SCORE_ORACLE_OUTPUT": str(output)})
-    expected = json.loads(output.read_text())
-    rows = json.loads(psql(container, "SELECT json_agg(r) FROM dbt_output.semantic_readiness_score_v1 r;", capture=True))
-    if len(rows) != len(expected) or {r["case_id"] for r in rows} != set(expected):
-        raise AssertionError("score case identities differ")
-    for row in rows:
-        name = row["case_id"]
-        for key, want in expected[name].items():
-            got = row[key]
-            if key in ("weighted_sum", "available_weight", "hrv_contribution", "rhr_contribution", "sleep_contribution") and want is not None:
-                ok = got is not None and math.isclose(got,want,rel_tol=1e-9,abs_tol=1e-9)
-            else:
-                ok = got == want
-            if not ok:
-                raise AssertionError(f"{name}.{key}: dbt {got!r}, Go {want!r}")
-        if name.startswith("band_") and row["display_score"] != int(name.split("_")[1]):
-            raise AssertionError(f"{name}: fixture did not exercise requested band boundary")
-    reasons = {r["cap_reason"] for r in rows}
-    required = {"missing_same_day_evidence","sleep_quality_low","hrv_provisional","hrv_sparse",
-                "stress_headline","sleep_debt_headline","illness_suspicion_high","illness_suspicion_moderate"}
-    if not required.issubset(reasons):
-        raise AssertionError(f"unexercised readiness caps: {required - reasons}")
-    print(f"PASS: {len(rows)} composite Readiness snapshots: unrounded weights, raw and displayed score, band, confidence and cap reason")

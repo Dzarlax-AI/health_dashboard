@@ -14,7 +14,7 @@ from profile_graph_catalog import graph_catalog_vars, verify_graph_catalog
 from readiness_score_cases import prepare, score_cases
 from run_briefing_components import fixtures as briefing_rows
 from run_pilot import IMAGE
-from run_readiness_hrv_shadow import snapshot_fixture_sql
+from readiness_hrv_fixture import snapshot_fixture_sql
 
 PILOT = Path(__file__).resolve().parents[1]
 DB = "health_profile_graph_fixture"

@@ -46,48 +46,7 @@ func watchNight(offset int, total float64, awake *float64) alignedFixtureDay {
 	return alignedFixtureDay{Offset: offset, Sleep: fp(total), Deep: fp(1), REM: fp(1.5), Core: fp(total - 2.5), Awake: awake}
 }
 
-func TestWeeklySleep_NightWithoutAwakeRowIsStructuralZero(t *testing.T) {
-	// Last night: staged Watch night, no awake row (HAE awake=0 is dropped
-	// by qty>0 upstream). The night before woke 1.5 h. The old compacted
-	// Awake[0] was that earlier 1.5 h, giving last night 78.6% efficiency.
-	d := readerMetrics("2026-03-10", []alignedFixtureDay{
-		watchNight(0, 7, nil),
-		watchNight(1, 7, fp(1.5)),
-	})
-	got := computeSleepAnalysis(d)
-	if got == nil || got.Nights != 2 {
-		t.Fatalf("weekly = %+v, want 2 nights", got)
-	}
-	if got.Efficiency != 100 {
-		t.Fatalf("Efficiency = %v, want 100 (structural zero awake)", got.Efficiency)
-	}
-	if got.AwakeAvg != 0.75 {
-		t.Fatalf("AwakeAvg = %v, want 0.75 over both nights", got.AwakeAvg)
-	}
-}
-
-func TestWeeklySleep_EfficiencyIsAsleepOverTimeInBed(t *testing.T) {
-	// sleep_total is asleep time, so 7 h asleep + 1 h awake = 87.5%,
-	// not (7-1)/7 = 85.7%.
-	d := readerMetrics("2026-03-10", []alignedFixtureDay{watchNight(0, 7, fp(1))})
-	if got := computeSleepAnalysis(d); got == nil || got.Efficiency != 87.5 {
-		t.Fatalf("weekly = %+v, want efficiency 87.5", got)
-	}
-}
-
-func TestWeeklySleep_MissingAwakeWithUnmatchedStagesStaysUnknown(t *testing.T) {
-	// Stages cover 4 of 7 h: a missing awake row is not a structural zero.
-	d := readerMetrics("2026-03-10", []alignedFixtureDay{
-		{Offset: 0, Sleep: fp(7), Deep: fp(1), Core: fp(3)},
-		watchNight(1, 7, fp(1)),
-	})
-	got := computeSleepAnalysis(d)
-	if got == nil || got.Efficiency != 0 || got.AwakeAvg != 1 {
-		t.Fatalf("weekly = %+v, want no efficiency and awake avg 1 from the known night", got)
-	}
-}
-
-func TestWeeklySleep_MixedSourcesAndGapsStayOnTheirDates(t *testing.T) {
+func TestWeeklySleepInputs_MixedSourcesAndGapsStayOnTheirDates(t *testing.T) {
 	// Night 0: staged Watch. Night 1: coarse RingConn (no stages, no awake).
 	// Nights 9-10: older Watch nights outside the 7-day window. The old
 	// compacted series averaged all four nights and paired night 0 deep with
@@ -98,13 +57,7 @@ func TestWeeklySleep_MixedSourcesAndGapsStayOnTheirDates(t *testing.T) {
 		watchNight(9, 5, fp(2)),
 		watchNight(10, 5, fp(2)),
 	})
-	got := computeSleepAnalysis(d)
-	if got == nil || got.Nights != 2 || got.TotalAvg != 7 {
-		t.Fatalf("weekly = %+v, want 2 nights averaging 7 h", got)
-	}
-	if got.DeepAvg != 1 || got.AwakeAvg != 0.5 {
-		t.Fatalf("weekly = %+v, want stage averages only from the staged night", got)
-	}
+	// The weekly averages of this input are pinned in weekly_sleep_cases.json.
 	sleep, deep, _, awake := WeeklySleepInputs(d)
 	if len(sleep) != 7 || sleep[1] == nil || *sleep[1] != 6 || deep[1] != nil || awake[1] != nil || sleep[2] != nil {
 		t.Fatalf("aligned inputs sleep=%v deep=%v awake=%v", sleep, deep, awake)
@@ -188,7 +141,8 @@ func TestHeadline_StressDoesNotFireOnStaleData(t *testing.T) {
 	if h := computeHeadline(d, GetStrings("en")); h != nil && (h.Key == "stress" || h.Key == "sleep_debt") {
 		t.Fatalf("headline = %q on stale data", h.Key)
 	}
-	b := ComputeReadinessBriefing(d, "en")
+	b := RenderReadinessBriefing(d, "en", &ReadinessProjection{RawScore: 70, DisplayScore: 70, Confidence: ReadinessConfidenceFinal},
+		nil, computeHeadline(d, GetStrings("en")))
 	if b.ReadinessCapReason == "stress_headline" || b.ReadinessCapReason == "sleep_debt_headline" {
 		t.Fatalf("readiness capped by a stale headline: %q", b.ReadinessCapReason)
 	}

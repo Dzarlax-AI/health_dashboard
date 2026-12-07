@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
 
@@ -56,52 +57,24 @@ func TestCompletedNightSleepRequiresCommittedRawPointAndFinalizes(t *testing.T) 
 
 	// The periodic finalizer must reuse the canonical writer's assessment and
 	// eligibility rules for outliers and partial captures as well as the normal night.
-	for _, test := range []struct {
-		date     string
-		hours    float64
-		capture  string
-		complete bool
-	}{
-		{date: "2026-09-08", hours: 15, capture: health.NightCaptureComplete, complete: true},
-		{date: "2026-09-09", hours: 7, capture: health.NightCapturePartial},
-	} {
-		wake, _ := time.ParseInLocation(time.DateOnly, test.date, loc)
-		observed := time.Date(wake.Year(), wake.Month(), wake.Day(), 11, 0, 0, 0, loc)
-		var coveredStart, coveredEnd *time.Time
-		generation := ""
-		if test.complete {
-			end := time.Date(wake.Year(), wake.Month(), wake.Day(), 12, 0, 0, 0, loc)
-			start := end.AddDate(0, 0, -1)
-			coveredStart, coveredEnd, generation = &start, &end, "complete-"+test.date
-		}
-		canonical, err := health.CanonicalizeCompletedNight(health.CanonicalNightInput{
-			WakeDate: test.date, DurationHours: test.hours, Source: source, SourceEpoch: "health-sync-ios-v1",
-			InputHash: "input-" + test.date, CaptureCompleteness: test.capture, CoverageGeneration: generation,
-			CoveredIntervalStart: coveredStart, CoveredIntervalEnd: coveredEnd, ObservedAt: observed,
-			AlgorithmVersion: CompletedNightSleepAlgorithmVersion,
-		}, morning, loc)
-		if err != nil {
-			t.Fatalf("canonicalize %s: %v", test.date, err)
-		}
+	// The canonical rows (outlier, partial capture, legacy) were produced once by
+	// the former Go CanonicalizeCompletedNight and are pinned as a golden fixture;
+	// the completed_night_sleep_v1 macro is the only formula source now.
+	var canonicalRows []health.CompletedNightSleep
+	goldenfix.Read(t, "completed_night_inputs.json", &canonicalRows)
+	if len(canonicalRows) != 3 {
+		t.Fatalf("fixture has %d rows", len(canonicalRows))
+	}
+	for _, canonical := range canonicalRows[:2] {
 		if err := db.SaveCompletedNightSleep(ctx, canonical, nil); err != nil {
-			t.Fatalf("save %s: %v", test.date, err)
+			t.Fatalf("save %s: %v", canonical.WakeDate, err)
 		}
 	}
 	// Legacy rows may claim complete/plausible without coverage metadata. The
 	// historical finalizer trusted those persisted fields, kept the assessment,
 	// and preserved an existing finalized_at value.
 	legacyDate := "2026-09-07"
-	legacyStart := time.Date(2026, 9, 6, 12, 0, 0, 0, loc)
-	legacyEnd := legacyStart.AddDate(0, 0, 1)
-	legacy, err := health.CanonicalizeCompletedNight(health.CanonicalNightInput{
-		WakeDate: legacyDate, DurationHours: 7, Source: source, SourceEpoch: "health-sync-ios-v1",
-		InputHash: "legacy-input", CaptureCompleteness: health.NightCaptureComplete,
-		CoverageGeneration: "legacy-generation", CoveredIntervalStart: &legacyStart, CoveredIntervalEnd: &legacyEnd,
-		ObservedAt: legacyEnd, AlgorithmVersion: CompletedNightSleepAlgorithmVersion,
-	}, morning, loc)
-	if err != nil {
-		t.Fatalf("canonicalize legacy row: %v", err)
-	}
+	legacy := canonicalRows[2]
 	if err := db.SaveCompletedNightSleep(ctx, legacy, nil); err != nil {
 		t.Fatalf("save legacy row: %v", err)
 	}

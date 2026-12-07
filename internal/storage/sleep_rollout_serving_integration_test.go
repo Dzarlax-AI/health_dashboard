@@ -248,7 +248,8 @@ func TestSleepRolloutBriefingOmitsUnmeasuredStages(t *testing.T) {
 			if err := db.applyLocalShadowSleep(context.Background(), &data, map[string]*LocalShadowSleep{date: {Total: &total, Deep: tc.deep, REM: tc.rem}}); err != nil {
 				t.Fatal(err)
 			}
-			briefing := health.ComputeBriefing(data, "en")
+			// Sections come from the in-memory section scorers: no section results, no projection.
+			briefing := health.RenderBriefing(data, "en", &health.ReadinessProjection{}, nil, nil, nil, nil, nil)
 			sleep := slices.IndexFunc(briefing.Sections, func(section health.BriefingSection) bool {
 				return section.Key == "sleep"
 			})

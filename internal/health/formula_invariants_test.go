@@ -5,63 +5,6 @@ import (
 	"testing"
 )
 
-func TestReadinessScore_Invariants(t *testing.T) {
-	cases := []struct {
-		name  string
-		hrv   []float64
-		rhr   []float64
-		sleep []float64
-	}{
-		{"no data neutral", nil, nil, nil},
-		{"stable baseline", repeatFloat(40, minBaseline+2), repeatFloat(55, minBaseline+2), repeatFloat(7.5, minBaseline+2)},
-		{"poor today", prependFloat(20, repeatFloat(50, minBaseline+1)), prependFloat(75, repeatFloat(55, minBaseline+1)), prependFloat(4.5, repeatFloat(7.5, minBaseline+1))},
-		{"excellent today", prependFloat(70, repeatFloat(45, minBaseline+1)), prependFloat(45, repeatFloat(55, minBaseline+1)), prependFloat(8.0, repeatFloat(7.2, minBaseline+1))},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := ComputeReadinessScore(c.hrv, c.rhr, c.sleep)
-			if got < 0 || got > 100 {
-				t.Fatalf("readiness score out of bounds: %d", got)
-			}
-		})
-	}
-}
-
-func TestReadinessScore_MinimumDataGateAndZeroVariance(t *testing.T) {
-	if got := ComputeReadinessScore(repeatFloat(40, minBaseline+1), repeatFloat(55, minBaseline+1), repeatFloat(7.5, minBaseline+1)); got != 70 {
-		t.Fatalf("readiness with insufficient baseline = %d, want neutral 70", got)
-	}
-
-	got := ComputeReadinessScore(
-		repeatFloat(40, minBaseline+2),
-		repeatFloat(55, minBaseline+2),
-		repeatFloat(7.5, minBaseline+2),
-	)
-	if got != 70 {
-		t.Fatalf("readiness with zero-variance baseline = %d, want neutral 70", got)
-	}
-}
-
-func TestReadinessScore_DirectionalMonotonicity(t *testing.T) {
-	baselineHRV := alternatingFloat(39, 41, 14)
-	baselineRHR := alternatingFloat(54, 56, 14)
-	baselineSleep := alternatingFloat(7.1, 7.3, 14)
-
-	strong := ComputeReadinessScore(
-		prependFloat(52, append(repeatFloat(48, 6), baselineHRV...)),
-		prependFloat(48, append(repeatFloat(50, 6), baselineRHR...)),
-		prependFloat(8.0, append(repeatFloat(7.8, 6), baselineSleep...)),
-	)
-	weak := ComputeReadinessScore(
-		prependFloat(28, append(repeatFloat(32, 6), baselineHRV...)),
-		prependFloat(70, append(repeatFloat(66, 6), baselineRHR...)),
-		prependFloat(5.2, append(repeatFloat(5.6, 6), baselineSleep...)),
-	)
-	if strong <= weak {
-		t.Fatalf("strong readiness = %d, weak readiness = %d, want strong > weak", strong, weak)
-	}
-}
-
 func TestReadinessBand_MonotonicBoundaries(t *testing.T) {
 	cases := []struct {
 		score int
@@ -98,28 +41,6 @@ func TestScoreSleep_StatusFloorPreventsShortSleepGood(t *testing.T) {
 	}
 	if sec.Status != "fair" {
 		t.Fatalf("short sleep status = %q, want fair", sec.Status)
-	}
-}
-
-func TestComputeSleepAnalysis_IgnoresZeroNightsAndUsesTimeInBedEfficiency(t *testing.T) {
-	got := computeSleepAnalysis(RawMetrics{
-		Sleep: []float64{5, 0, 7},
-		Deep:  []float64{1, 0, 1.4},
-		REM:   []float64{1, 0, 1.5},
-		Awake: []float64{6, 0, 0.2},
-	})
-	if got == nil {
-		t.Fatalf("computeSleepAnalysis returned nil")
-	}
-	if got.Nights != 2 {
-		t.Fatalf("Nights = %d, want 2", got.Nights)
-	}
-	if got.TotalAvg != 6 {
-		t.Fatalf("TotalAvg = %v, want 6", got.TotalAvg)
-	}
-	// sleep_total is asleep time: 5 h asleep + 6 h awake = 5/11 in bed.
-	if got.Efficiency != 45.5 {
-		t.Fatalf("Efficiency = %v, want 45.5", got.Efficiency)
 	}
 }
 
@@ -217,15 +138,21 @@ func TestComputeBriefing_StressHeadlineVetoesPushHard(t *testing.T) {
 		ActiveEnergyToday:      0,
 		ActiveEnergyChronic28d: 500,
 	}
-	resp := ComputeBriefing(d, "en")
-	if resp.EnergyBank == nil {
+	// 65 is the readiness the former ComputeBriefing passed on for this input
+	// (the stress headline caps it); the legacy bank takes it as morning capacity.
+	headline := computeHeadline(d, GetStrings("en"))
+	bank := computeLegacyEnergyBank(d, 65, headline, GetStrings("en"))
+	if bank == nil {
 		t.Fatalf("EnergyBank missing")
 	}
-	if resp.Headline == nil || resp.Headline.Key != "stress" {
-		t.Fatalf("Headline = %+v, want stress", resp.Headline)
+	if headline == nil || headline.Key != "stress" {
+		t.Fatalf("Headline = %+v, want stress", headline)
 	}
-	if resp.EnergyBank.ActionVerdict == "push_hard" {
-		t.Fatalf("stress headline must veto push_hard, got %+v", resp.EnergyBank)
+	if bank.ActionVerdict == "push_hard" {
+		t.Fatalf("stress headline must veto push_hard, got %+v", bank)
+	}
+	if chooseVerdict(bank.HRVZRaw, bank.Current) != "push_hard" {
+		t.Fatalf("test setup: without the veto the verdict must be push_hard, got %+v", bank)
 	}
 }
 

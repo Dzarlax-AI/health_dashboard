@@ -1,5 +1,6 @@
 """Deterministic, synthetic Readiness HRV snapshots for the shadow pilot."""
 
+import math
 from datetime import date, timedelta
 
 
@@ -67,3 +68,44 @@ repair = case("morning_repair_pending", BASE[1:], reader="morning", start=1,
               evidence=False, raw_today=False, repair_today=True)
 repair["candidate_dates"], repair["candidate_values"] = dated(BASE)
 CASES.append(repair)
+
+
+def literal(value: object) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        if not math.isfinite(float(value)):
+            raise ValueError("non-finite synthetic input")
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def snapshot_fixture_sql() -> str:
+    statements = ["""CREATE TABLE source_data.readiness_hrv_snapshot_inputs (
+ snapshot_id text NOT NULL, profile text NOT NULL, target_date text NOT NULL,
+ reader text NOT NULL, reader_path text NOT NULL, snapshot_state text NOT NULL,
+ observed_date text, raw_ms double precision, cached_ms double precision,
+ repair_pending boolean NOT NULL, cache_row_eligible boolean NOT NULL,
+ evidence_present boolean NOT NULL
+);"""]
+    columns = ("snapshot_id", "profile", "target_date", "reader", "reader_path",
+               "snapshot_state", "observed_date", "raw_ms", "cached_ms",
+               "repair_pending", "cache_row_eligible", "evidence_present")
+    for item in CASES:
+        rows = zip(item["candidate_dates"], item["candidate_values"], strict=True)
+        rows = list(rows) or [(None, None)]
+        for day, value in rows:
+            warm = item["reader_path"] == "morning_warm"
+            is_today = day == item["target_date"]
+            vals = (item["snapshot_id"], item["profile"], item["target_date"],
+                    item["reader"], item["reader_path"], item["snapshot_state"],
+                    day, value if not warm or (is_today and item["raw_today"]) else None,
+                    value if warm else None, is_today and item["repair_today"],
+                    warm, item["evidence_present"])
+            statements.append("INSERT INTO source_data.readiness_hrv_snapshot_inputs (" +
+                              ",".join(columns) + ") VALUES (" +
+                              ",".join(literal(v) for v in vals) + ");")
+    statements.append("GRANT SELECT ON source_data.readiness_hrv_snapshot_inputs TO pilot_dbt;")
+    return "\n".join(statements)

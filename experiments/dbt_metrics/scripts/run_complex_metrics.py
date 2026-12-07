@@ -16,10 +16,8 @@ def main():
         "HRV correction, withdrawal and recovery": [sys.executable, SCRIPTS / "run_hrv_transition.py"],
         "Sleep, balance and wake": [sys.executable, SCRIPTS / "run_complex_sleep.py"],
         "Main-night reference, Today, dated Sleep and sent report": ["bash", SCRIPTS / "run_sleep_reference.sh", "--docker"],
-        "Readiness components, total and limits": [sys.executable, SCRIPTS / "run_readiness_hrv_shadow.py", "--with-score", "--with-chips"],
         "Personal baselines": ["bash", SCRIPTS / "personal_baseline_shadow.sh"],
         "Workout period and types": ["bash", SCRIPTS / "test_workout_shadow.sh"],
-        "Energy transitions and snapshots": ["bash", SCRIPTS / "test_energy_bank_shadow.sh"],
         "Briefing sections, trends and signals": [sys.executable, SCRIPTS / "run_briefing_components.py"],
     }
     results = {}

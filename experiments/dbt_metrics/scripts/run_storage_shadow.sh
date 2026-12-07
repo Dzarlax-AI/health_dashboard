@@ -7,7 +7,7 @@ case "${1:-}" in
         fixture=energy_capture
         models=(semantic_energy_bank_v3 semantic_energy_guidance_v1 semantic_energy_legacy_v1)
         config='{energy_bank_shadow: true}'
-        tests='^TestEnergy((Bank|Guidance|Legacy)DBTParity|MissingRHRBriefing|ObservedReserveWithoutLegacyVerdict)$|^TestMetricRuntimeEnergyCapture$'
+        tests='^TestEnergy(MissingRHRBriefing|ObservedReserveWithoutLegacyVerdict)$|^TestMetricRuntimeEnergyCapture$'
         guard=ENERGY_BANK_PILOT
         ;;
     workouts)

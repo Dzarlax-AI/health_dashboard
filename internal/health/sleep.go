@@ -2,7 +2,6 @@ package health
 
 import (
 	"fmt"
-	"math"
 )
 
 func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
@@ -217,60 +216,4 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		})
 	}
 	return sec
-}
-
-// computeSleepAnalysis is the Go twin of the weekly_sleep_analysis macro.
-// Both read WeeklySleepInputs: newest-first calendar-aligned arrays where
-// index 0 is the LastDate night and nil means no data.
-func computeSleepAnalysis(d RawMetrics) *SleepAnalysis {
-	return weeklySleepAnalysis(WeeklySleepInputs(d))
-}
-
-func weeklySleepAnalysis(sleep, deep, rem, awake []*float64) *SleepAnalysis {
-	if len(sleep) == 0 {
-		return nil
-	}
-	sa := SleepAnalysis{}
-	at := func(values []*float64, i int) *float64 {
-		if i < len(values) {
-			return values[i]
-		}
-		return nil
-	}
-	n := min(weeklySleepWindow, len(sleep))
-	var totals, deeps, rems, awakes []float64
-	for i := 0; i < n; i++ {
-		total := at(sleep, i)
-		if total == nil || *total <= 0 {
-			continue
-		}
-		totals = append(totals, *total)
-		// Stage averages are taken over the same recorded nights.
-		if v := at(deep, i); v != nil {
-			deeps = append(deeps, *v)
-		}
-		if v := at(rem, i); v != nil {
-			rems = append(rems, *v)
-		}
-		if v := at(awake, i); v != nil {
-			awakes = append(awakes, *v)
-		}
-	}
-	round2 := func(values []float64) float64 {
-		if len(values) == 0 {
-			return 0
-		}
-		return math.Round(avg(values)*100) / 100
-	}
-	sa.Nights = len(totals)
-	sa.TotalAvg, sa.DeepAvg, sa.REMAvg, sa.AwakeAvg = round2(totals), round2(deeps), round2(rems), round2(awakes)
-
-	// Efficiency of the LastDate night only: asleep / (asleep + awake).
-	// sleep_total is asleep time for every source (HAE totalSleep, the XML
-	// importer and the iOS client exclude awake and in-bed records), so
-	// adding awake gives time in bed. Unknown awake leaves it unset.
-	if total, wake := at(sleep, 0), at(awake, 0); total != nil && *total > 0 && wake != nil && *total+*wake > 0 {
-		sa.Efficiency = math.Round(*total/(*total+*wake)*100*10) / 10
-	}
-	return &sa
 }

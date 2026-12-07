@@ -1,32 +1,34 @@
 package storage
 
 import (
-	"reflect"
 	"testing"
 
+	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
 
+// The primary SQL path of the dashboard sleep quality against results pinned
+// from the former Go ComputeSleepQualityBreakdown. The fixture
+// experiments/dbt_metrics/fixtures/golden/sleep_quality_cases.json holds every
+// input and result; it was generated once before the Go formula was deleted.
 func TestDashboardQualityPrimarySQL(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
-	component := func(value float64) health.ReadinessComponentEvidence {
-		return health.ReadinessComponentEvidence{Value: &value, Present: true, Freshness: "ok", Confidence: "final"}
+	var cases []struct {
+		Name     string
+		Evidence *health.ReadinessEvidenceInput
+		Want     *health.SleepQualityBreakdown
 	}
-	evidence := health.ReadinessEvidenceInput{SleepQuality: component(80), SleepDuration: component(7), SleepDeep: component(1), SleepREM: component(1.5), SleepAwake: component(0.2)}
-	stale := evidence
-	stale.SleepDeep.Freshness = "stale"
-	partial := stale
-	partial.SleepREM.Value = nil
-	for _, e := range []*health.ReadinessEvidenceInput{nil, &evidence, &stale, &partial} {
-		d := health.RawMetrics{ReadinessEvidence: e}
+	goldenfix.Read(t, "sleep_quality_cases.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("empty fixture")
+	}
+	for _, c := range cases {
+		d := health.RawMetrics{ReadinessEvidence: c.Evidence}
 		_, _, got, _, err := db.briefingMetrics(t.Context(), &d, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := health.ComputeReadinessBriefing(d, "en").SleepQuality
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("quality got %+v want %+v", got, want)
-		}
+		goldenfix.Check(t, c.Name, got, c.Want)
 	}
 }

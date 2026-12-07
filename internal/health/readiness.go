@@ -1,7 +1,5 @@
 package health
 
-import "math"
-
 func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 	if len(d.HRV) == 0 && len(d.RHR) == 0 {
 		return nil
@@ -82,46 +80,11 @@ func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 	return sec
 }
 
-// ---------------------------------------------------------------------------
-// Readiness Score — z-score based, following Plews et al. (2013/2014)
-// ---------------------------------------------------------------------------
-//
-// Each metric is converted to a z-score against a 30-day personal baseline.
-// A blended z-score (today 60% + 7-day trend 40%) captures both immediate
-// state and accumulated fatigue/debt.
-//
-// References:
-//   - Plews et al. (2013): lnRMSSD rolling mean + CV for training adaptation
-//   - Buchheit (2014): combining HRV trend with autonomic markers
-//   - Bellenger et al. (2016): HRV-guided training improves outcomes
-//   - Walker (2017): sleep debt accumulates, one good night doesn't erase it
-//   - Li et al. (2025): U-shaped sleep duration mortality curve (6.5-8h optimal)
-//
-// Mapping: z=0 (at baseline) → 70, z=+1 → 85, z=-1 → 55, clamped [0,100].
-// This means 70 = "normal you", not "average human".
-//
-// Component weights (evidence-based):
-//   - HRV:   40% — strongest autonomic recovery marker (Plews 2013)
-//   - RHR:   25% — complementary cardiac marker (Buchheit 2014)
-//   - Sleep: 35% — duration + consistency penalty (Walker 2017)
-
+// The readiness score itself is computed by the readiness_score_v1 dbt macro;
+// the constants below are the evidence thresholds the serving state reads.
 const (
-	zToScoreCenter = 70.0 // z=0 maps to this score
-	zToScoreScale  = 15.0 // each 1 SD = 15 points
-	minReadiness   = 0
-	maxReadiness   = 100
-
 	// Minimum data points in baseline for meaningful z-score.
 	minBaseline = 7
-
-	// Component weights.
-	wHRV   = 0.40
-	wRHR   = 0.25
-	wSleep = 0.35
-
-	// Blending: today vs 7-day trend.
-	wToday = 0.60
-	wTrend = 0.40
 
 	MinSleepWindowHRVSamplesForFullConfidence = 4
 	MinUnalignedHRVSamplesForProvisionalUse   = 3
@@ -136,208 +99,6 @@ func zScore(value, mean, sd float64) float64 {
 		return 0
 	}
 	return (value - mean) / sd
-}
-
-// zToScore maps a z-score to 0-100 readiness.
-func zToScore(z float64) float64 {
-	return math.Min(float64(maxReadiness),
-		math.Max(float64(minReadiness), zToScoreCenter+z*zToScoreScale))
-}
-
-// sleepCV returns the coefficient of variation of sleep durations.
-// High CV (>15%) indicates inconsistent sleep, which is independently
-// associated with worse health outcomes (Huang et al. 2020).
-func sleepCV(vals []float64) float64 {
-	if len(vals) < 3 {
-		return 0
-	}
-	m := avg(vals)
-	if m < 0.1 {
-		return 0
-	}
-	return stddev(vals) / m * 100
-}
-
-// readinessHRVComponent keeps the diagnostic values used by the scoring path.
-type readinessHRVComponent struct {
-	today, recentMean, baselineMean, baselineSD, zToday, zTrend, blended float64
-}
-
-func computeReadinessHRV(values []float64) (readinessHRVComponent, bool) {
-	if len(values) < minBaseline+2 {
-		return readinessHRVComponent{}, false
-	}
-	c := readinessHRVComponent{today: values[0], recentMean: avg(safeSlice(values, 0, 7))}
-	base := safeSlice(values, 7, len(values))
-	c.baselineMean, c.baselineSD = avg(base), stddev(base)
-	c.zToday = zScore(c.today, c.baselineMean, c.baselineSD)
-	c.zTrend = zScore(c.recentMean, c.baselineMean, c.baselineSD)
-	c.blended = c.zToday*wToday + c.zTrend*wTrend
-	return c, true
-}
-
-// computeReadiness computes a single composite 0-100 readiness score.
-//
-// Data slices must be sorted most-recent-first (index 0 = today).
-// Needs at least minBaseline+2 days of data for meaningful results.
-func computeReadiness(d RawMetrics) (score int, label, tip string, recoveryPct int) {
-	weighted, weight := readinessWeightedInputs(d)
-	if weight == 0 {
-		return 70, "", "", 70
-	}
-	s := int(math.Round(zToScore(weighted / weight)))
-	return s, "", "", s
-}
-
-// readinessWeightedInputs returns the numerator and denominator used for the
-// headline score, before normalization, clamping, and rounding.
-func readinessWeightedInputs(d RawMetrics) (float64, float64) {
-	totalZ, totalWeight := 0.0, 0.0
-
-	// --- HRV (higher = better) ---
-	if hrv, ok := computeReadinessHRV(d.HRV); ok {
-		totalZ += hrv.blended * wHRV
-		totalWeight += wHRV
-	}
-
-	// --- RHR (lower = better → invert z-score) ---
-	if len(d.RHR) >= minBaseline+2 {
-		today := d.RHR[0]
-		recent7 := avg(safeSlice(d.RHR, 0, 7))
-		baseVals := safeSlice(d.RHR, 7, len(d.RHR))
-		baseMean := avg(baseVals)
-		baseSD := stddev(baseVals)
-
-		zToday := -zScore(today, baseMean, baseSD) // inverted
-		zTrend := -zScore(recent7, baseMean, baseSD)
-		blended := zToday*wToday + zTrend*wTrend
-
-		totalZ += blended * wRHR
-		totalWeight += wRHR
-	}
-
-	// --- Sleep (duration + consistency) ---
-	if len(d.Sleep) >= minBaseline+2 {
-		today := d.Sleep[0]
-		recent7 := safeSlice(d.Sleep, 0, 7)
-		recent7Avg := avg(recent7)
-		baseVals := safeSlice(d.Sleep, 7, len(d.Sleep))
-		baseMean := avg(baseVals)
-		baseSD := stddev(baseVals)
-
-		// Duration z-score
-		zToday := zScore(today, baseMean, baseSD)
-		zTrend := zScore(recent7Avg, baseMean, baseSD)
-		durationZ := zToday*wToday + zTrend*wTrend
-
-		// Absolute duration penalty (U-shaped: <6h and >9.5h are bad)
-		absPenalty := 0.0
-		switch {
-		case recent7Avg < 5.0:
-			absPenalty = -1.5
-		case recent7Avg < 5.5:
-			absPenalty = -1.0
-		case recent7Avg < 6.0:
-			absPenalty = -0.5
-		case recent7Avg >= 10.0:
-			absPenalty = -1.0
-		case recent7Avg >= 9.5:
-			absPenalty = -0.5
-		}
-
-		// Consistency penalty: CV > 15% = inconsistent (Huang et al. 2020)
-		cv := sleepCV(recent7)
-		consistencyPenalty := 0.0
-		if cv > 25 {
-			consistencyPenalty = -0.5
-		} else if cv > 15 {
-			consistencyPenalty = -0.25
-		}
-
-		sleepZ := durationZ + absPenalty + consistencyPenalty
-		totalZ += sleepZ * wSleep
-		totalWeight += wSleep
-	}
-
-	return totalZ, totalWeight
-}
-
-type readinessComputation struct {
-	RawScore     int
-	DisplayScore int
-	Confidence   string
-	CapReason    string
-	Components   []ReadinessComponentSummary
-	Serving      *ReadinessServingState
-}
-
-func computeReadinessWithEvidence(d RawMetrics) readinessComputation {
-	scoreInput := d
-	e := d.ReadinessEvidence
-	if e != nil {
-		if !e.HRV.Present {
-			scoreInput.HRV = nil
-		}
-		if !e.RHR.Present {
-			scoreInput.RHR = nil
-		}
-		if !e.SleepDuration.Present {
-			scoreInput.Sleep = nil
-		}
-	}
-	raw, _, _, _ := computeReadiness(scoreInput)
-	out := readinessComputation{
-		RawScore:     raw,
-		DisplayScore: raw,
-		Confidence:   ReadinessConfidenceFinal,
-	}
-	if e == nil {
-		out.Serving = readinessServingState(out.Confidence, out.CapReason, out.Components)
-		return out
-	}
-	out.Components = readinessComponentSummaries(*e)
-
-	if !e.HRV.Present || !e.RHR.Present || !e.SleepDuration.Present {
-		out.cap(readinessFairCap, ReadinessConfidenceProvisional, "missing_same_day_evidence")
-	}
-	if e.HRV.Present {
-		switch {
-		case e.HRV.Confidence == ReadinessConfidenceProvisional:
-			out.cap(readinessFairCap, ReadinessConfidenceProvisional, "hrv_provisional")
-		case e.HRV.SampleCount > 0 && e.HRV.SampleCount < MinSleepWindowHRVSamplesForFullConfidence:
-			out.cap(readinessFairCap, ReadinessConfidenceProvisional, "hrv_sparse")
-		}
-	}
-	if !e.RHR.Present && e.OvernightHR.Present {
-		out.cap(readinessFairCap, ReadinessConfidenceProvisional, "rhr_missing_overnight_hr_available")
-	}
-	if e.SleepQuality.Present && e.SleepQuality.Confidence == ReadinessConfidenceLow {
-		out.DisplayScore -= 10
-		if out.DisplayScore < 0 {
-			out.DisplayScore = 0
-		}
-		out.cap(readinessFairCap, ReadinessConfidenceProvisional, "sleep_quality_low")
-	}
-	switch e.IllnessConfidence {
-	case IllnessConfidenceHigh:
-		out.cap(readinessLowCap, ReadinessConfidenceLow, "illness_suspicion_high")
-	case IllnessConfidenceModerate:
-		out.cap(readinessFairCap, ReadinessConfidenceProvisional, "illness_suspicion_moderate")
-	}
-	out.Serving = readinessServingState(out.Confidence, out.CapReason, out.Components)
-	return out
-}
-
-func (r *readinessComputation) cap(maxScore int, confidence, reason string) {
-	if r.DisplayScore > maxScore {
-		r.DisplayScore = maxScore
-	}
-	if readinessConfidenceRank(confidence) > readinessConfidenceRank(r.Confidence) {
-		r.Confidence = confidence
-	}
-	if readinessCapReasonRank(reason) > readinessCapReasonRank(r.CapReason) {
-		r.CapReason = reason
-	}
 }
 
 func readinessConfidenceRank(conf string) int {
@@ -457,14 +218,6 @@ func readinessComponentSummaries(e ReadinessEvidenceInput) []ReadinessComponentS
 		})
 	}
 	return out
-}
-
-// ComputeReadinessScore is the public API for daily_scores backfill.
-// Takes pre-sorted (most-recent-first) slices.
-func ComputeReadinessScore(hrv, rhr, sleep []float64) int {
-	d := RawMetrics{HRV: hrv, RHR: rhr, Sleep: sleep}
-	score, _, _, _ := computeReadiness(d)
-	return score
 }
 
 // ReadinessBand returns the stable band key (optimal / fair / low) for a
