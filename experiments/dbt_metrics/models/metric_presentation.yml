@@ -107,6 +107,7 @@ models:
             verdict.stale_watch: {en: "Your watch has not sent data for a while", ru: "Часы давно не присылали данные", sr: "Sat dugo nije slao podatke"}
             verdict.no_measurements: {en: "No measurements yet today", ru: "Сегодня измерений пока нет", sr: "Danas još nema merenja"}
             verdict.assessed: {en: "Morning assessment · {time}", ru: "Утренняя оценка · {time}", sr: "Jutarnja procena · {time}"}
+            verdict.assessed_recalculated: {en: "Morning assessment · {time} · recalculated at {now}", ru: "Утренняя оценка · {time} · пересчитано в {now}", sr: "Jutarnja procena · {time} · ponovo izračunato u {now}"}
             verdict.updated: {en: "Updated at {time}: {reason}", ru: "Обновлено в {time}: {reason}", sr: "Ažurirano u {time}: {reason}"}
             verdict.update_reason.sleep_corrected: {en: "your sleep was fully counted", ru: "досчитался сон", sr: "san je do kraja izračunat"}
             verdict.update_reason.illness_signal: {en: "several measures differ from usual", ru: "несколько показателей отличаются от обычного", sr: "više pokazatelja odstupa od uobičajenog"}

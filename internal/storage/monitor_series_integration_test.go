@@ -36,7 +36,10 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 			('blood_oxygen_saturation','2033-03-01 03:00:00 +0000','watch','%',96,'live','ok'),
 			('blood_oxygen_saturation','2033-03-01 05:00:00 +0000','watch','%',94,'live','ok'),
 			('wrist_temperature','2033-03-01 01:00:00 +0000','watch','degC',35.5,'live','ok'),
-			('wrist_temperature','2033-03-01 05:00:00 +0000','watch','degC',35.75,'live','ok')
+			('wrist_temperature','2033-03-01 05:00:00 +0000','watch','degC',35.75,'live','ok'),
+			-- Apple stamps the night's sample at the start of the sleep period,
+			-- before the main episode (23:00): it still belongs to wake date 03-02.
+			('wrist_temperature','2033-03-01 21:00:00 +0000','watch','degC',36.25,'live','ok')
 		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +50,9 @@ func TestMonitorSeriesReadsTheMonitorsOwnBasis(t *testing.T) {
 		// Overnight mean of the main-sleep window only: the 13:00 reading is left out.
 		{"respiratory_rate", []MonitorSeriesPoint{{"2033-03-01", 15.5}}},
 		{"spo2", []MonitorSeriesPoint{{"2033-03-01", 95}}},
-		// The last sleeping sample of the night.
-		{"wrist_temp", []MonitorSeriesPoint{{"2033-03-01", 35.75}}},
+		// The last sample of the night's noon-to-noon window, even one stamped
+		// before the main episode starts.
+		{"wrist_temp", []MonitorSeriesPoint{{"2033-03-01", 35.75}, {"2033-03-02", 36.25}}},
 		// Daily means; a missing or zero day has no point, never 0.
 		{"resting_hr", []MonitorSeriesPoint{{"2033-03-01", 60.5}, {"2033-03-03", 62}}},
 		{"hrv", []MonitorSeriesPoint{{"2033-03-01", 40}, {"2033-03-03", 45}}},
