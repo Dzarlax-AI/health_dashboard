@@ -19,6 +19,8 @@ type MorningCapInputs struct {
 // MorningCapTime resolves the configured or adaptive deadline of the day of now
 // (in Loc): an hour past the typical wake time when known (clamped to 23:00),
 // else the configured cap hour, else the morning hour + 4 with a floor of 11.
+// The typical wake time is the published insight_day/2 value when there is one,
+// else the Go median (DB.TypicalWakeContext).
 func MorningCapTime(in MorningCapInputs, now time.Time) time.Time {
 	loc := in.Loc
 	if loc == nil {
@@ -62,7 +64,7 @@ func (s *DB) MorningCapAtContext(ctx context.Context, defaults NotifyConfig, now
 	cfg := s.GetNotifyConfigContext(ctx, defaults)
 	loc := ResolveReportLocation(cfg.Timezone)
 	in := MorningCapInputs{Loc: loc, WeekdayHour: cfg.MorningWeekdayHour, WeekendHour: cfg.MorningWeekendHour, CapHour: cfg.MorningCapHour}
-	if h, m, ok := s.GetTypicalWakeTimeContext(ctx, 14, loc); ok {
+	if h, m, ok := s.TypicalWakeContext(ctx, now, loc); ok {
 		in.TypicalHour, in.TypicalMinute, in.TypicalWakeOK = h, m, true
 	}
 	return MorningCapTime(in, now)

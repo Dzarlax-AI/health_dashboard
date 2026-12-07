@@ -986,7 +986,9 @@ func buildNotifyCfg(db *storage.DB, c storage.NotifyConfig) notify.Config {
 			loc = configured
 		}
 	}
-	if h, m, ok := db.GetTypicalWakeTime(14, loc); ok {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if h, m, ok := db.TypicalWakeContext(ctx, time.Now(), loc); ok {
 		cfg.TypicalWakeHour = h
 		cfg.TypicalWakeMinute = m
 		cfg.TypicalWakeOK = true
