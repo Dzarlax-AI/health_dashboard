@@ -1840,6 +1840,7 @@ export interface components {
                 /** Format: date-time */
                 assessed_at?: string;
                 assessed_label?: string;
+                badge?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
                 mode?: string;
@@ -1853,7 +1854,7 @@ export interface components {
                     source: "exact" | "delivered" | "fallback";
                 };
                 /** @enum {string} */
-                state: "ready" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
+                state: "ready" | "night" | "preliminary" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
                 title: string;
                 update_label?: string;
                 /** @enum {string} */
@@ -3121,6 +3122,7 @@ export interface components {
                 /** Format: date-time */
                 assessed_at?: string;
                 assessed_label?: string;
+                badge?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
                 mode?: string;
@@ -3134,7 +3136,7 @@ export interface components {
                     source: "exact" | "delivered" | "fallback";
                 };
                 /** @enum {string} */
-                state: "ready" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
+                state: "ready" | "night" | "preliminary" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
                 title: string;
                 update_label?: string;
                 /** @enum {string} */

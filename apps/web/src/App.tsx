@@ -21,6 +21,7 @@ import {
 import { loadDashboardResources, type DashboardResources } from "./features/dashboard/loader";
 import { buildDashboardViewModel, hasTodayVerdict } from "./features/dashboard/model";
 import { ScoreSummaryCard } from "./features/dashboard/ScoreSummaryCard";
+import { sleepNightLabel, sleepNightScore } from "./features/dashboard/sleepNight";
 import { SleepComparisonCard } from "./features/sleep/SleepComparisonCard";
 import { TodayInsights } from "./features/dashboard/TodayInsights";
 import { TodayScreen } from "./features/dashboard/TodayScreen";
@@ -345,12 +346,12 @@ function DashboardApp() {
                     ) : null}
                     {model.sleep ? (
                       <ScoreSummaryCard
-                        score={model.sleep}
+                        score={sleepNightScore(model.sleep, locale)}
                         locale={locale}
-                        fallbackLabel={translate(locale, "sleep")}
+                        fallbackLabel={sleepNightLabel(translate(locale, "sleep"), model, locale)}
                         href={`/sleep?lang=${locale}`}
                         displayStatus={
-                          model.sleep.status === "final"
+                          model.sleep.night ? undefined : model.sleep.status === "final"
                             ? translate(locale, "statusFinal")
                             : translate(locale, "statusPartial")
                         }

@@ -7,13 +7,18 @@ import { Surface } from "../../components/Surface";
 import { translate, type Locale, type MessageKey } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
-import type { DashboardScore, DashboardViewModel } from "./model";
+import { sleepNightLabel, sleepNightScore } from "./sleepNight";
+import type { DashboardViewModel } from "./model";
 
 type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
 type Finding = NonNullable<TodayInsightsResponse["findings"]>[number];
 type MonitorTile = NonNullable<TodayInsightsResponse["monitor"]>[number];
 
-const verdictStateLabels: Record<Exclude<Verdict["state"], "ready">, MessageKey> = {
+// Status badges of the non-ready states. Night has no badge: it carries the
+// moon instead. A state the server adds later gets no badge and still renders
+// the server title calmly.
+const verdictStateLabels: Partial<Record<string, MessageKey>> = {
+  preliminary: "todayVerdictPreliminary",
   waiting_sleep: "todayVerdictWaitingSleep",
   stale_watch: "todayVerdictStaleWatch",
   no_measurements: "todayVerdictNoMeasurements",
@@ -29,15 +34,16 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
 }
 
 function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict }) {
-  const calm = verdict.state !== "ready";
+  const night = verdict.state === "night";
+  const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
+  const badge = verdict.badge || (labelKey ? translate(locale, labelKey) : "");
   return (
     <div className="today-verdict-wrap" data-verdict-state={verdict.state} data-day-part={verdict.day_part}>
     <Surface tone="glass" className="today-verdict">
       <div className="today-verdict__meta">
+        {night ? <Moon className="today-verdict__moon" aria-hidden="true" size={20} strokeWidth={1.8} /> : null}
         {verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
-        {calm ? (
-          <StatusBadge tone="neutral">{translate(locale, verdictStateLabels[verdict.state as Exclude<Verdict["state"], "ready">])}</StatusBadge>
-        ) : null}
+        {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
       </div>
       <h1 className="today-verdict__title">{verdict.title}</h1>
       {verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
@@ -48,21 +54,6 @@ function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict })
     </Surface>
     </div>
   );
-}
-
-/** The latest night stands in until today's night is scored, as on the sleep screen. */
-function sleepNightScore(score: DashboardScore, locale: Locale): DashboardScore {
-  if (!score.night) return score;
-  const hours = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(score.night.hours);
-  return { ...score, detail: `${hours} ${translate(locale, "sleepHoursShort")}` };
-}
-
-function sleepRingLabel(model: DashboardViewModel, locale: Locale): string {
-  const label = translate(locale, "todayRingSleep");
-  const night = model.sleep?.night;
-  if (!night || night.date === model.date) return label;
-  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${night.date}T12:00:00`));
-  return `${label} · ${day}`;
 }
 
 function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewModel }) {
@@ -93,7 +84,7 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
           // The night's duration lives in the monitor tile and the status word is not the ring's own label.
           score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : sleepNightScore(model.sleep, locale)}
           locale={locale}
-          fallbackLabel={sleepRingLabel(model, locale)}
+          fallbackLabel={sleepNightLabel(translate(locale, "todayRingSleep"), model, locale)}
           href={`/sleep?lang=${locale}`}
           compactExplanation
         />
