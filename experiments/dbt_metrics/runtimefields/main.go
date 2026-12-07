@@ -46,10 +46,13 @@ func main() {
 	morning := health.SelectMorningReportSleep("2026-10-26", []health.CompletedNightSleep{night})
 	total, deep, rem, awake := 7.5, 1.5, 1.5, 0.5
 	quality := health.ComputeSleepQualityBreakdown(&total, &deep, &rem, &awake, health.ReadinessComponentEvidence{Present: true, Freshness: health.ReadinessFreshnessOK, Confidence: health.ReadinessConfidenceFinal})
-	illness := health.ComputeIllnessSuspicion(health.IllnessEvidenceInput{Date: "2026-10-26", StressFlags: []string{"illness_signature"}})
-	if len(illness.Signals) == 0 {
-		panic("expected illness signal")
-	}
+	// The live signals come from the illness_*_v1 macros; this literal is the
+	// signature-flag signal they emit for StressFlags=[illness_signature].
+	illness := &health.IllnessSuspicion{Date: "2026-10-26", Signals: []health.IllnessEvidenceSignal{{
+		Metric: "stress_flags", Kind: "stress_flag", Role: "context", Category: "stress_flag", Direction: "present",
+		Strength: "mild", Status: "ok", Contributes: true, Method: "stress_flags",
+		Evidence: "Existing stress flag present: illness_signature.",
+	}}}
 	if len(balance.Periods) == 0 {
 		panic("expected balance periods")
 	}

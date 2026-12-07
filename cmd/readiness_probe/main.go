@@ -128,7 +128,10 @@ func computeDate(db *storage.DB, date, lang string, includeIllness bool) (dayRes
 	var checkin *health.SubjectiveCheckinSummary
 	if includeIllness {
 		checkin = checkinForDate(db, date)
-		ill := health.ComputeIllnessSuspicion(db.BuildIllnessEvidenceInput(date, checkin))
+		ill, err := db.IllnessSuspicionForDate(date, checkin)
+		if err != nil {
+			return dayResult{}, err
+		}
 		resp.SubjectiveCheckin = checkin
 		resp.IllnessSuspicion = ill
 		health.ApplyIllnessSafetyCap(resp, health.GetStrings(lang))
