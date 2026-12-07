@@ -589,22 +589,12 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	return insight.Render(in), rev, nil
 }
 
-// insightWatchSilence is the freshness threshold of the watch (HRV and resting
-// heart rate), the same 36 hours the reports use for the "watch is off" banner.
-const insightWatchSilence = 36 * time.Hour
-
 // watchSilent reports whether HRV and resting heart rate were last written
-// longer ago than the threshold. Unknown freshness (no readings ever, or a
-// failed lookup) is not evidence of silence.
+// longer ago than the watch threshold (36 hours, held by the macro
+// data_freshness_v1, the same one the reports use for the "watch is off"
+// banner). Unknown freshness (no readings ever, or a failed lookup) is not
+// evidence of silence.
 func (s *DB) watchSilent(ctx context.Context, now time.Time) bool {
-	seen := s.MetricsLastSeenContext(ctx, "heart_rate_variability", "resting_heart_rate")
-	if len(seen) == 0 {
-		return false
-	}
-	for _, t := range seen {
-		if now.Sub(t) <= insightWatchSilence {
-			return false
-		}
-	}
-	return true
+	watch := s.DataFreshnessContext(ctx, now).Watch
+	return watch.Known && watch.Stale
 }

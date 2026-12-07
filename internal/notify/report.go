@@ -319,76 +319,41 @@ func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) 
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-// Per-metric silence thresholds for the "device off" banners. Tuned to be
-// forgiving — a 24h gap is "phone in airplane mode for the day", a 36h gap
-// is "watch wasn't worn last night either". Beyond that we replace the
-// section with a banner instead of pretending to have data.
-const (
-	silenceSleep = 36 * time.Hour
-	silenceWatch = 36 * time.Hour
-	silencePhone = 24 * time.Hour
-)
-
-// freshness summarises per-metric-group silence durations for the report
-// formatter. Computed once per send (one DB query), passed to both
-// formatMorning and formatEvening so they don't duplicate the lookup.
+// freshness summarises per-source silence for the report formatter. The
+// thresholds and the stale/known decisions are the dbt macro data_freshness_v1
+// (sleep 36 h, watch 36 h, phone 24 h); Go only carries the rows and formats
+// the age. Computed once per send (one DB query), passed to both formatMorning
+// and formatEvening so they don't duplicate the lookup.
 type freshness struct {
+	// sleep, watch, phone are the whole-hour ages of the last write.
 	sleep, watch, phone time.Duration
 	// known flags distinguish "no data ever recorded" (e.g. user just signed
-	// up) from "data exists but it's old". For the banners we treat both the
-	// same — but logging is clearer this way.
-	sleepKnown, watchKnown, phoneKnown bool
+	// up) from "data exists but it's old". stale flags are the macro's verdict
+	// (an unknown source is stale).
+	sleepKnown, watchKnown, phoneKnown   bool
+	sleepIsStale, watchIsOff, phoneIsOff bool
 }
 
-// computeFreshness queries the storage layer for last-seen times of the four
-// metrics that gate the morning report's main sections. Watch presence is the
-// MIN age across HRV and RHR — if either was recorded recently, the watch was
-// on. Phone presence uses step_count, which is written by both iPhone and
-// Apple Watch, so it stays fresh as long as either device is moving.
+// computeFreshness reads the macro's verdicts for the three sources that gate
+// the morning report's sections. Watch presence is the fresher of HRV and
+// resting heart rate; phone presence uses step_count, written by both iPhone
+// and Apple Watch.
 func computeFreshness(db *storage.DB, now time.Time) freshness {
-	seen := db.MetricsLastSeen(
-		"sleep_total",
-		"heart_rate_variability",
-		"resting_heart_rate",
-		"step_count",
-	)
-	f := freshness{}
-	age := func(metric string) (time.Duration, bool) {
-		t, ok := seen[metric]
-		if !ok {
-			return 0, false
-		}
-		d := now.Sub(t)
-		if d < 0 {
-			d = 0
-		}
-		return d, true
-	}
-	f.sleep, f.sleepKnown = age("sleep_total")
-	hrv, hrvK := age("heart_rate_variability")
-	rhr, rhrK := age("resting_heart_rate")
-	if hrvK || rhrK {
-		f.watchKnown = true
-		// Use the freshest of the two — watch is "on" if either sensor wrote
-		// recently. Default the missing sensor to a huge value so MIN works.
-		if !hrvK {
-			hrv = 9999 * time.Hour
-		}
-		if !rhrK {
-			rhr = 9999 * time.Hour
-		}
-		f.watch = hrv
-		if rhr < hrv {
-			f.watch = rhr
-		}
-	}
-	f.phone, f.phoneKnown = age("step_count")
-	return f
+	return freshnessFrom(db.DataFreshness(now))
 }
 
-func (f freshness) sleepStale() bool { return !f.sleepKnown || f.sleep > silenceSleep }
-func (f freshness) watchOff() bool   { return !f.watchKnown || f.watch > silenceWatch }
-func (f freshness) phoneOff() bool   { return !f.phoneKnown || f.phone > silencePhone }
+func freshnessFrom(d storage.DataFreshness) freshness {
+	age := func(s storage.SourceFreshness) time.Duration { return time.Duration(s.AgeHours) * time.Hour }
+	return freshness{
+		sleep: age(d.Sleep), watch: age(d.Watch), phone: age(d.Phone),
+		sleepKnown: d.Sleep.Known, watchKnown: d.Watch.Known, phoneKnown: d.Phone.Known,
+		sleepIsStale: d.Sleep.Stale, watchIsOff: d.Watch.Stale, phoneIsOff: d.Phone.Stale,
+	}
+}
+
+func (f freshness) sleepStale() bool { return f.sleepIsStale }
+func (f freshness) watchOff() bool   { return f.watchIsOff }
+func (f freshness) phoneOff() bool   { return f.phoneIsOff }
 
 // fmtSilence renders a duration as "Nh" or "N days" via the configured lang.
 // Switches to days at the 48h mark — "73h ago" reads worse than "3 days ago".

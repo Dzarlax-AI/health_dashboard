@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,16 +24,16 @@ func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 
 	if len(s.Impossible) > 0 {
 		fmt.Fprintf(&sb, "%s\n", tr(lang, "tg_digest_impossible"))
-		for metric, n := range s.Impossible {
-			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), n)
+		for _, metric := range sortedKeys(s.Impossible) {
+			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), s.Impossible[metric])
 		}
 		sb.WriteByte('\n')
 	}
 
 	if len(s.Suspect) > 0 {
 		fmt.Fprintf(&sb, "%s\n", tr(lang, "tg_digest_suspect"))
-		for metric, n := range s.Suspect {
-			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), n)
+		for _, metric := range sortedKeys(s.Suspect) {
+			fmt.Fprintf(&sb, "  • %s — %d\n", prettyMetric(metric, lang), s.Suspect[metric])
 		}
 		sb.WriteByte('\n')
 	}
@@ -51,6 +52,16 @@ func formatWeeklyDigest(s storage.WeeklyQualityStats, lang string) string {
 
 	sb.WriteString(tr(lang, "tg_digest_more_in_ui") + "\n")
 	return strings.TrimRight(sb.String(), "\n")
+}
+
+// sortedKeys orders the metrics of a digest list so the message is stable.
+func sortedKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // prettyMetric is the reader-facing short name of a metric from the metric

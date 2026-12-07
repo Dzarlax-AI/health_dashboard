@@ -507,10 +507,11 @@ func TestFormatMorningLegacy_FiltersStaleReasonsBeforeCapAndShowsFreshness(t *te
 	loc, _ := time.LoadLocation("UTC")
 	briefing := sampleBriefing()
 	out := formatMorning(briefing, nil, "en", loc, freshness{
-		sleep:      48 * time.Hour,
-		watch:      time.Hour,
-		sleepKnown: true,
-		watchKnown: true,
+		sleep:        48 * time.Hour,
+		watch:        time.Hour,
+		sleepKnown:   true,
+		watchKnown:   true,
+		sleepIsStale: true,
 	}, false)
 
 	if !strings.Contains(out, "Mixed markers") || strings.Contains(out, "Adequate sleep") {
@@ -731,5 +732,24 @@ func TestMorningUntrackedIntervalKeepsCanonicalIncompleteCaveat(t *testing.T) {
 		if !strings.Contains(out, morningSleepCopy("en", "partial")) || !strings.Contains(out, morningSleepCopy("en", "untracked_stability")) {
 			t.Fatalf("missing capture or stability caveat: %s", out)
 		}
+	}
+}
+
+// B6 (N3): the thresholds live in the macro data_freshness_v1; Go carries its
+// verdicts into the banners and formats the age.
+func TestFreshnessCarriesMacroVerdicts(t *testing.T) {
+	f := freshnessFrom(storage.DataFreshness{
+		Sleep: storage.SourceFreshness{Known: true, AgeHours: 36, SilenceHours: 36},
+		Watch: storage.SourceFreshness{Known: true, Stale: true, AgeHours: 37, SilenceHours: 36},
+		Phone: storage.SourceFreshness{Stale: true, SilenceHours: 24},
+	})
+	if f.sleepStale() || !f.watchOff() || !f.phoneOff() || f.phoneKnown || !f.watchKnown {
+		t.Fatalf("verdicts not carried: %+v", f)
+	}
+	if got := fmtSilence(f.watch, "en"); !strings.Contains(got, "37") {
+		t.Fatalf("age text %q", got)
+	}
+	if got := fmtSilence(freshnessFrom(storage.DataFreshness{Sleep: storage.SourceFreshness{Known: true, AgeHours: 50}}).sleep, "en"); !strings.Contains(got, "2") {
+		t.Fatalf("days text %q", got)
 	}
 }
