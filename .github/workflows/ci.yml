@@ -161,7 +161,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
         env:
           POSTGRES_DB: health_test
           POSTGRES_USER: postgres
@@ -384,9 +384,9 @@ jobs:
           docker network create health-ci
           docker run -d --name health-ci-db --network health-ci \
             -e POSTGRES_DB=health -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD="$root_password" \
-            postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+            postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
           docker run --rm --network health-ci -e PGPASSWORD="$root_password" \
-            postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193 \
+            postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 \
             /bin/sh -ec '
               for i in $(seq 1 30); do
                 if test "$(psql -h health-ci-db -U postgres -d health -Atc "SELECT 1" 2>/dev/null)" = "1"; then
@@ -868,7 +868,7 @@ jobs:
           set -euo pipefail
           pg_password="$(openssl rand -hex 16)"
           cid="$(docker run --rm -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD="$pg_password" \
-            postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193)"
+            postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71)"
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           ready=0
           for _ in $(seq 1 60); do
