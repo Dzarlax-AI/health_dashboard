@@ -3,6 +3,7 @@ package storage
 import (
 	"testing"
 
+	"health-receiver/internal/ai"
 	"health-receiver/internal/health"
 	"health-receiver/internal/insight"
 )
@@ -44,5 +45,29 @@ func TestPhrasingHashChangesWithRenderedFindings(t *testing.T) {
 		if got == h {
 			t.Errorf("%s did not change the hash", name)
 		}
+	}
+}
+
+func TestPhrasingHashObservedValueAndMixedSoWhat(t *testing.T) {
+	build := func(value float64, kind, direction string) ai.PhrasingInput {
+		res := &insight.Result{PolicyRev: "p1", Findings: []insight.ResultFinding{{FindingKey: "signal_hrv", Kind: kind, Metrics: []string{"hrv"}, Values: map[string]any{"value": value}}}}
+		rev := &InsightDayRevision{Date: "2026-12-07", Result: res, Source: insight.SourceExact}
+		view := &insight.View{Verdict: &health.InsightVerdict{State: "ready", Mode: "rest"},
+			Findings: []health.InsightFinding{{Key: "signal_hrv", Direction: direction, Text: "ВСР ниже обычного", Detail: "45–60 мс"}}}
+		in, ok := BuildPhrasingInput(view, rev, "ru")
+		if !ok {
+			t.Fatal("no input")
+		}
+		return in
+	}
+	a, b := build(38, "signal", "below"), build(37, "signal", "below")
+	if a.Findings[0].Observed == "" || a.Hash() == b.Hash() {
+		t.Fatalf("observed value must change the hash: %q", a.Findings[0].Observed)
+	}
+	if a.Findings[0].SoWhat == "" {
+		t.Fatal("below must carry its so-what")
+	}
+	if m := build(38, "combined", "mixed"); m.Findings[0].SoWhat != "" {
+		t.Fatalf("mixed must not carry a so-what: %q", m.Findings[0].SoWhat)
 	}
 }

@@ -58,6 +58,9 @@ type PhrasingFinding struct {
 	Numbers   []string `json:"numbers,omitempty"`
 	Text      string   `json:"text"`
 	Detail    string   `json:"detail,omitempty"`
+	// Observed is the display value (with unit) the finding is about, apart
+	// from the usual range in Detail.
+	Observed string `json:"observed,omitempty"`
 }
 
 // PhrasingInput is the exact input of one phrasing. The model sees nothing
@@ -154,6 +157,9 @@ const (
 	PhrasingCallFailed = "call_failed" // this attempt's provider call failed
 	PhrasingNotStarted = "not_started" // reservation could not be written: nothing sent
 	PhrasingBadInput   = "bad_input"
+	// PhrasingUnconfirmed: the row could not be moved from reserved. No
+	// output, no retry.
+	PhrasingUnconfirmed = "unconfirmed"
 )
 
 // PhrasingResult is the outcome of one Phrase or Read. Output is set only for
@@ -268,7 +274,9 @@ func Phrase(ctx context.Context, store PhrasingStore, gen PhrasingGenerator, dat
 		Prompt: phrasingSystemPrompt, UserPayload: payload, Language: in.Lang, ResponseSchema: phrasingResponseSchema,
 	})
 	if err != nil {
-		finish(PhrasingRecord{State: PhrasingStateFailed})
+		if !finish(PhrasingRecord{State: PhrasingStateFailed}) {
+			return PhrasingResult{Status: PhrasingUnconfirmed}
+		}
 		return PhrasingResult{Status: PhrasingCallFailed, Err: err}
 	}
 	out, err := parsePhrasingOutput(result.Text)
@@ -276,13 +284,15 @@ func Phrase(ctx context.Context, store PhrasingStore, gen PhrasingGenerator, dat
 		err = ValidatePhrasing(in, *out)
 	}
 	if err != nil {
-		finish(PhrasingRecord{State: PhrasingStateFailed})
+		if !finish(PhrasingRecord{State: PhrasingStateFailed}) {
+			return PhrasingResult{Status: PhrasingUnconfirmed}
+		}
 		return PhrasingResult{Status: PhrasingRejected, Err: err}
 	}
 	if !finish(PhrasingRecord{State: PhrasingStateDone, Output: out}) {
 		// The text was not stored: the row stays reserved, so nothing is shown
 		// and nothing is retried.
-		return PhrasingResult{Status: PhrasingAmbiguous}
+		return PhrasingResult{Status: PhrasingUnconfirmed}
 	}
 	return PhrasingResult{Status: PhrasingReady, Output: out, At: time.Now().UTC()}
 }
@@ -323,11 +333,12 @@ func validatePhrasingInput(in PhrasingInput) error {
 }
 
 var (
-	// A display value: optional sign, digits, optional unit word, % or degree.
-	valuePattern   = regexp.MustCompile(`([+\-−–]?)(\d+(?:[.,]\d+)?)(?:\s*(%|°[CFcf]?|\p{L}+))?`)
-	wordPattern    = regexp.MustCompile(`[\p{L}]+(?:-[\p{L}]+)?`)
-	phrasingMarkup = regexp.MustCompile("[\n\r\t*#`{}<>\\[\\]|@/]|https?:|www\\.")
-	sentenceEnd    = regexp.MustCompile(`[.!?…]+(\s|$)`)
+	// A quantity: optional sign, number, optional range end, optional unit
+	// (%, degrees, a word or a compound unit such as уд/мин).
+	quantityPattern = regexp.MustCompile(`([+\-−–]?)\s?(\d+(?:[.,]\d+)?)(?:\s?[–\-−]\s?([+\-−–]?)\s?(\d+(?:[.,]\d+)?))?(?:\s?(%|°[CcFf]?|\p{L}+(?:/\p{L}+)?))?`)
+	wordPattern     = regexp.MustCompile(`[\p{L}]+(?:-[\p{L}]+)?`)
+	phrasingMarkup  = regexp.MustCompile("[\n\r\t*#`{}<>\\[\\]|@]|https?:|www\\.")
+	sentenceEnd     = regexp.MustCompile(`[.!?…]+(\s|$)`)
 )
 
 // Reasons are bounded codes: validator errors never carry model text.
@@ -340,14 +351,30 @@ var (
 	errPhrasingFinding  = errors.New("finding")
 	errPhrasingTooLong  = errors.New("length")
 	errPhrasingInputBad = errors.New("input")
+	errPhrasingPolarity = errors.New("polarity")
+	errPhrasingEmpty    = errors.New("empty")
 )
 
 // functionWords are the only words allowed beyond the cited findings' own
-// language: connectives and address. No verbs of instruction.
+// language: connectives and address. No instruction verbs and no negations.
 var functionWords = map[string]string{
-	"ru": "и а но поэтому потому что как это эта этот эти у тебя тебе твой твоя твоё твои сегодня сейчас на в во с со по за от из для чем при же ещё уже не более менее был была было были есть сейчас очень немного заметно чуть пока тоже или то так всё ночь ночи ночью дня дни день утром",
-	"en": "the a an and but so because that this these is are was were your you today now of in on at for by with than to it as be been also still currently slightly clearly more less not or has have had",
-	"sr": "i a ali pa zato što jer je su bio bila bilo tvoj tvoja tvoje tvoji ti ti danas sada od na u za po sa nego više manje nije ne još već vrlo malo jasno ili to tako sve",
+	"ru": "и а но поэтому потому что как это эта этот эти у тебя тебе твой твоя твоё твои сегодня сейчас на в во с со по за от из для чем при же ещё уже более менее был была было были есть очень немного заметно чуть пока тоже или то так всё ночь ночи ночью дня дни день утром",
+	"en": "the a an and but so because that this these is are was were your you today now of in on at for by with than to it as be been also still currently slightly clearly or has have had",
+	"sr": "i a ali pa zato što jer je su bio bila bilo tvoj tvoja tvoje tvoji ti danas sada od na u za po sa nego još već vrlo malo jasno ili to tako sve",
+}
+
+var negations = map[string]string{
+	"ru": "не ни нет без нельзя никак никогда",
+	"en": "not no never without none neither nor cannot",
+	"sr": "ne ni nije nema bez nikad nikako",
+}
+
+// Direction words: a text may use a direction only when the finding's own
+// fact line uses that direction.
+var directionWords = map[string][][]string{
+	"ru": {{"выше", "больше", "повышен", "повышенный", "вырос", "выросла"}, {"ниже", "меньше", "понижен", "пониженный", "упал", "упала", "снизился", "снизилась"}},
+	"en": {{"above", "higher", "more", "greater", "elevated", "up", "increased"}, {"below", "lower", "less", "down", "reduced", "decreased"}},
+	"sr": {{"iznad", "viši", "viša", "više", "povišen", "povišena"}, {"ispod", "niži", "niža", "manje", "snižen", "snižena"}},
 }
 
 var spelledNumbers = map[string]string{
@@ -364,36 +391,62 @@ func wordSet(list string) map[string]bool {
 	return m
 }
 
-// normalizeValue gives one comparable form of a display value.
-func normalizeValue(sign, num, unit string) string {
+func normSign(sign string) string {
 	if sign == "-" || sign == "–" {
-		sign = "−"
+		return "−"
 	}
-	return sign + strings.Replace(num, ",", ".", 1) + " " + strings.ToLower(unit)
+	return sign
 }
 
-func valuesIn(s string) []string {
-	var out []string
-	for _, m := range valuePattern.FindAllStringSubmatch(s, -1) {
-		out = append(out, normalizeValue(m[1], m[2], m[3]))
+// quantitiesIn parses signed values, ranges and units. Singles and ranges
+// come back apart: the bounds of a range are not values of their own.
+func quantitiesIn(s string) (singles, ranges []string) {
+	for _, m := range quantityPattern.FindAllStringSubmatch(s, -1) {
+		unit := strings.ToLower(m[5])
+		num := func(x string) string { return strings.Replace(x, ",", ".", 1) }
+		if m[4] != "" {
+			ranges = append(ranges, normSign(m[1])+num(m[2])+"–"+normSign(m[3])+num(m[4])+" "+unit)
+			continue
+		}
+		singles = append(singles, normSign(m[1])+num(m[2])+" "+unit)
 	}
-	return out
+	return singles, ranges
 }
 
-// findingVocabulary is the language of one finding: its name, catalog plain
+func wordsIn(s string) []string { return wordPattern.FindAllString(strings.ToLower(s), -1) }
+
+// findingGrounding is the language of one finding: its name, catalog plain
 // text, rendered fact line and norm detail. The action and the so-what are
 // excluded: they carry instructions, which only the server shows.
-func findingVocabulary(f PhrasingFinding, lang string) (map[string]bool, map[string]bool) {
-	words, values := wordSet(functionWords[lang]), map[string]bool{}
-	for _, text := range []string{f.Name, f.Plain, f.Text, f.Detail} {
-		for _, w := range wordPattern.FindAllString(strings.ToLower(text), -1) {
-			words[w] = true
+type findingGrounding struct {
+	words, content, factWords map[string]bool
+	singles, ranges           map[string]bool
+}
+
+func groundingOf(f PhrasingFinding, lang string) findingGrounding {
+	g := findingGrounding{words: wordSet(functionWords[lang]), content: map[string]bool{}, factWords: map[string]bool{}, singles: map[string]bool{}, ranges: map[string]bool{}}
+	function := wordSet(functionWords[lang])
+	for _, text := range []string{f.Name, f.Plain, f.Text, f.Detail, f.Observed} {
+		for _, w := range wordsIn(text) {
+			g.words[w] = true
 		}
-		for _, v := range valuesIn(text) {
-			values[v] = true
+		sg, rg := quantitiesIn(text)
+		for _, v := range sg {
+			g.singles[v] = true
+		}
+		for _, v := range rg {
+			g.ranges[v] = true
 		}
 	}
-	return words, values
+	for _, text := range []string{f.Name, f.Text} {
+		for _, w := range wordsIn(text) {
+			g.factWords[w] = true
+			if !function[w] {
+				g.content[w] = true
+			}
+		}
+	}
+	return g
 }
 
 func scriptOK(lang, text string) bool {
@@ -411,9 +464,10 @@ func scriptOK(lang, text string) bool {
 }
 
 // checkPhrasedText grounds a text in the cited finding: every word comes from
-// the finding's language, every display value (sign and unit included) is one
-// of its values, and nothing reads like an instruction or a clinical claim,
-// because such words are in no finding text.
+// the finding's language, every quantity (sign, range and unit included) is
+// one of its quantities, polarity is the finding's, and the text says
+// something of the finding. Instructions and clinical claims fail because
+// their words are in no finding text.
 func checkPhrasedText(in PhrasingInput, cited PhrasingFinding, text string) error {
 	if strings.TrimSpace(text) == "" || text != strings.TrimSpace(text) {
 		return errPhrasingShape
@@ -424,19 +478,53 @@ func checkPhrasedText(in PhrasingInput, cited PhrasingFinding, text string) erro
 	if !scriptOK(in.Lang, text) {
 		return errPhrasingScript
 	}
-	words, values := findingVocabulary(cited, in.Lang)
-	for _, v := range valuesIn(text) {
-		if !values[v] {
+	for _, r := range text {
+		if !(unicode.IsLetter(r) || (r >= '0' && r <= '9') || unicode.IsSpace(r) || strings.ContainsRune(".,:;!?…-–—−+%°()'\"«»/", r)) {
+			return errPhrasingMarkup
+		}
+	}
+	g := groundingOf(cited, in.Lang)
+	singles, ranges := quantitiesIn(text)
+	for _, v := range singles {
+		if !g.singles[v] {
 			return errPhrasingNumber
 		}
 	}
-	spelled := wordSet(spelledNumbers[in.Lang])
-	for _, w := range wordPattern.FindAllString(strings.ToLower(text), -1) {
-		if spelled[w] && !words[w] {
+	for _, v := range ranges {
+		if !g.ranges[v] {
 			return errPhrasingNumber
 		}
-		if !words[w] {
+	}
+	spelled, negated := wordSet(spelledNumbers[in.Lang]), wordSet(negations[in.Lang])
+	words := wordsIn(text)
+	if len(words) < 2 {
+		return errPhrasingEmpty
+	}
+	hasContent := false
+	for _, w := range words {
+		switch {
+		case spelled[w] && !g.words[w]:
+			return errPhrasingNumber
+		case negated[w] && !g.factWords[w]:
+			return errPhrasingPolarity
+		case !g.words[w]:
 			return errPhrasingWording
+		}
+		hasContent = hasContent || g.content[w]
+	}
+	if !hasContent {
+		return errPhrasingEmpty
+	}
+	for _, group := range directionWords[in.Lang] {
+		used, grounded := false, false
+		for _, w := range group {
+			for _, tw := range words {
+				used = used || tw == w
+			}
+			grounded = grounded || g.factWords[w]
+		}
+		if used && !grounded {
+			return errPhrasingPolarity
 		}
 	}
 	return nil

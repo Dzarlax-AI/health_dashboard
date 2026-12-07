@@ -112,8 +112,8 @@ func TestPhraseFailureAfterSendNoRetry(t *testing.T) {
 			if first.Status == PhrasingReady || first.Output != nil {
 				t.Fatalf("first result must not carry text: %s", first.Status)
 			}
-			if name == "crash before finish" && first.Status != PhrasingAmbiguous {
-				t.Fatalf("unconfirmed finish = %s, want ambiguous", first.Status)
+			if name == "crash before finish" && first.Status != PhrasingUnconfirmed {
+				t.Fatalf("unconfirmed finish = %s, want unconfirmed", first.Status)
 			}
 			// Every later read and tick: no second generation.
 			for i := 0; i < 3; i++ {
@@ -305,5 +305,83 @@ func TestPhrasingDisabledByDefault(t *testing.T) {
 	// The flag lives in storage; here only check the hash is stable.
 	if testInput().Hash() != testInput().Hash() {
 		t.Fatal("hash not deterministic")
+	}
+}
+
+func TestValidatePolarityNumbersAndEmptiness(t *testing.T) {
+	mk := func(text string) PhrasingOutput {
+		return PhrasingOutput{Main: PhrasingText{FindingID: "f", Text: text}}
+	}
+	ru := PhrasingInput{Lang: "ru", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "f", Name: "ВСР", Text: "ВСР ниже обычного", Observed: "38 мс", Detail: "обычно 45–60 мс", Direction: "below"}}}
+	en := PhrasingInput{Lang: "en", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "f", Name: "HRV", Text: "HRV is below usual", Observed: "38 ms", Detail: "usually 45–60 ms", Direction: "below"}}}
+	sr := PhrasingInput{Lang: "sr", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "f", Name: "HRV", Text: "HRV je ispod uobičajenog", Observed: "38 ms", Detail: "uobičajeno 45–60 ms", Direction: "below"}}}
+	accept := map[string]struct {
+		in  PhrasingInput
+		txt string
+	}{
+		"ru observed": {ru, "ВСР ниже обычного: 38 мс."},
+		"ru range":    {ru, "ВСР обычно 45–60 мс."},
+		"en observed": {en, "HRV is below usual: 38 ms."},
+		"sr observed": {sr, "HRV je ispod uobičajenog: 38 ms."},
+	}
+	for n, c := range accept {
+		if err := ValidatePhrasing(c.in, mk(c.txt)); err != nil {
+			t.Errorf("%s rejected: %v", n, err)
+		}
+	}
+	reject := map[string]struct {
+		in  PhrasingInput
+		txt string
+	}{
+		"ru negation":     {ru, "ВСР не ниже обычного."},
+		"ru opposite":     {ru, "ВСР выше обычного."},
+		"en negation":     {en, "HRV is not below usual."},
+		"en opposite":     {en, "HRV is above usual."},
+		"sr negation":     {sr, "HRV nije ispod uobičajenog."},
+		"sr opposite":     {sr, "HRV je iznad uobičajenog."},
+		"range bound":     {ru, "ВСР −60 мс."},
+		"detached minus":  {ru, "ВСР − 38 мс."},
+		"bound as value":  {ru, "ВСР ниже обычного: 60 мс."},
+		"emoji only":      {ru, "🙂"},
+		"punct only":      {ru, "..."},
+		"function only":   {ru, "Сегодня."},
+		"emoji with text": {ru, "ВСР ниже обычного 🙂"},
+	}
+	for n, c := range reject {
+		if ValidatePhrasing(c.in, mk(c.txt)) == nil {
+			t.Errorf("%s accepted", n)
+		}
+	}
+	hr := PhrasingInput{Lang: "ru", Mode: "rest", Findings: []PhrasingFinding{{FindingID: "f", Name: "Пульс покоя", Text: "Пульс покоя выше обычного", Observed: "62 уд/мин", Detail: "обычно 52–58 уд/мин", Direction: "above"}}}
+	if err := ValidatePhrasing(hr, mk("Пульс покоя выше обычного: 62 уд/мин.")); err != nil {
+		t.Errorf("compound unit round trip: %v", err)
+	}
+	if ValidatePhrasing(hr, mk("Пульс покоя выше обычного: 62 уд.")) == nil {
+		t.Error("changed unit accepted")
+	}
+}
+
+type finishStore struct {
+	*memPhrasingStore
+}
+
+func (f finishStore) Finish(context.Context, string, string, string) (bool, error) { return false, nil }
+
+func TestUnconfirmedFinishOnEveryPath(t *testing.T) {
+	in := testInput()
+	for name, c := range map[string]struct {
+		text string
+		err  error
+	}{"provider error": {"", errors.New("x")}, "rejection": {`{"main":{"finding_id":"hrv_low","text":"Прими аспирин"},"findings":[]}`, nil}, "valid": {goodJSON, nil}} {
+		var calls int32
+		st := finishStore{newMemStore()}
+		res := Phrase(context.Background(), st, gen(&calls, c.text, c.err), "d", in)
+		if res.Status != PhrasingUnconfirmed || res.Output != nil {
+			t.Errorf("%s: %s", name, res.Status)
+		}
+		Phrase(context.Background(), st, gen(&calls, goodJSON, nil), "d", in)
+		if calls != 1 {
+			t.Errorf("%s: calls %d", name, calls)
+		}
 	}
 }

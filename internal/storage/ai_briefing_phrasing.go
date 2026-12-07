@@ -82,6 +82,9 @@ func BuildPhrasingInput(view *insight.View, rev *InsightDayRevision, lang string
 			break
 		}
 		pf := ai.PhrasingFinding{FindingID: f.Key, Name: f.Key, Text: f.Text, Detail: f.Detail, Action: action, Direction: f.Direction}
+		if rf, ok := byKey[f.Key]; ok {
+			pf.Observed = insight.ObservedText(lang, rf)
+		}
 		if rf, ok := byKey[f.Key]; ok && len(rf.Metrics) > 0 {
 			if entry, ok := cat.Entries[insight.MetricEntryID(rf.Metrics[0])]; ok {
 				pf.Name = entry.Name.For(lang)
@@ -92,9 +95,11 @@ func BuildPhrasingInput(view *insight.View, rev *InsightDayRevision, lang string
 						pf.SoWhat = entry.SoWhat.Higher.For(lang)
 					case "below":
 						pf.SoWhat = entry.SoWhat.Lower.For(lang)
-					default:
+					case "usual":
 						pf.SoWhat = entry.SoWhat.Usual.For(lang)
 					}
+					// Any other direction (mixed) has no catalog explanation of
+					// its own: none is sent rather than a misleading "usual".
 				}
 			}
 		}
@@ -161,7 +166,7 @@ func (s *DB) RefreshInsightPhrasing(ctx context.Context, cfg AIConfig, lang stri
 	gen := ai.PhrasingGeneratorFor(provider, ai.ProviderConfig{APIKey: active.APIKey, Model: active.Model, ReasoningEffort: active.ReasoningEffort})
 	res := ai.Phrase(ctx, s.PhrasingStore(), gen, rev.Date, in)
 	switch res.Status {
-	case ai.PhrasingCallFailed, ai.PhrasingRejected, ai.PhrasingNotStarted, ai.PhrasingBadInput:
+	case ai.PhrasingCallFailed, ai.PhrasingRejected, ai.PhrasingNotStarted, ai.PhrasingBadInput, ai.PhrasingUnconfirmed:
 		// Only the bounded status: the error may carry provider text.
 		return fmt.Errorf("insight phrasing: %s", res.Status)
 	}
