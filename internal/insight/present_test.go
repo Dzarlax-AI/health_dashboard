@@ -221,3 +221,130 @@ func TestMonitorRangeNamesTheUnitOnce(t *testing.T) {
 		}
 	}
 }
+
+func intp(v int) *int { return &v }
+
+// noNightResult is what dbt publishes before the night arrives: waiting_sleep
+// with a provisional mode from pulse, HRV and energy.
+func noNightResult(mode string) *Result {
+	res := syntheticResult()
+	res.Verdict = ResultVerdict{State: "waiting_sleep", Mode: mode, ReasonKey: "verdict.reason.no_night", ActionID: dbtmetrics.Presentation().InsightPolicy.ModeActions[mode]}
+	return res
+}
+
+func noNightInput(lang string, at time.Time, mode string) RenderInput {
+	return RenderInput{Lang: lang, Now: at, Source: SourceExact, InputHash: "h", Result: noNightResult(mode),
+		Decision: &health.DailyDecision{ID: "d", Mode: mode, Label: "Old label", Reason: "Old reason"}, Readiness: 93,
+		TypicalWakeMin: intp(7 * 60)}
+}
+
+func TestNightBeforeWakeTellsToSleep(t *testing.T) {
+	at := time.Date(2026, 12, 7, 1, 33, 0, 0, time.UTC)
+	in := noNightInput("ru", at, "push_hard")
+	in.Result.Evening = &ResultEvening{WakeMin: 420, BedtimeMin: 23 * 60}
+	v := Render(in)
+	if v.Verdict.State != "night" || v.Verdict.DayPart != "evening" || v.Verdict.Title != "🌙 Пора спать" {
+		t.Fatalf("night verdict: %+v", v.Verdict)
+	}
+	if v.Verdict.Reason != "Уже поздно — постарайся лечь сейчас." {
+		t.Fatalf("past bedtime reason: %q", v.Verdict.Reason)
+	}
+	if v.Verdict.Action != nil || len(v.Findings) != 0 || len(v.Lines) != 0 || v.Evening != nil || v.Verdict.Mode != "" || v.Verdict.Badge != "" {
+		t.Fatalf("night has no action, findings, mode or bedtime hint: %+v %+v %+v", v.Verdict, v.Findings, v.Evening)
+	}
+	if len(v.Monitor) != 2 {
+		t.Fatalf("monitor tiles stay as published: %+v", v.Monitor)
+	}
+}
+
+func TestNightBeforeBedtimeIsNeutral(t *testing.T) {
+	// Late sleeper: wake 10:00, need 8 h, so bedtime 02:00; at 01:33 it is not late yet.
+	in := noNightInput("ru", time.Date(2026, 12, 7, 1, 33, 0, 0, time.UTC), "moderate")
+	in.TypicalWakeMin, in.SleepNeedH = intp(600), f64(8)
+	if v := Render(in); v.Verdict.State != "night" || v.Verdict.Reason != "Хороший сон — основа завтрашнего дня." {
+		t.Fatalf("before bedtime: %+v", v.Verdict)
+	}
+	// Past the derived bedtime it is late.
+	in.Now = time.Date(2026, 12, 7, 2, 10, 0, 0, time.UTC)
+	if v := Render(in); v.Verdict.Reason != "Уже поздно — постарайся лечь сейчас." {
+		t.Fatalf("past derived bedtime: %+v", v.Verdict)
+	}
+	// Without any bedtime the line is neutral.
+	in.SleepNeedH = nil
+	if v := Render(in); v.Verdict.Reason != "Хороший сон — основа завтрашнего дня." {
+		t.Fatalf("no bedtime: %+v", v.Verdict)
+	}
+}
+
+func TestWakeFallsBackToMorningReportThenSeven(t *testing.T) {
+	in := noNightInput("en", time.Date(2026, 12, 7, 7, 30, 0, 0, time.UTC), "moderate")
+	in.TypicalWakeMin, in.MorningReportMin = nil, intp(8*60)
+	if v := Render(in); v.Verdict.State != "night" {
+		t.Fatalf("before the morning report hour it is night: %+v", v.Verdict)
+	}
+	in.MorningReportMin = nil
+	if v := Render(in); v.Verdict.State != "preliminary" {
+		t.Fatalf("past 07:00 without settings it is preliminary: %+v", v.Verdict)
+	}
+}
+
+func TestPreliminaryAfterWakeByMode(t *testing.T) {
+	at := time.Date(2026, 12, 7, 8, 30, 0, 0, time.UTC)
+	policy := dbtmetrics.Presentation().InsightPolicy
+	for _, mode := range []string{"push_hard", "moderate", "active_recovery", "rest"} {
+		v := Render(noNightInput("ru", at, mode))
+		shown := mode
+		if mode == "push_hard" {
+			shown = "moderate"
+		}
+		r := renderer{c: dbtmetrics.Presentation(), lang: "ru"}
+		if v.Verdict.State != "preliminary" || v.Verdict.Badge != "Предварительно" || v.Verdict.Mode != shown ||
+			v.Verdict.Title != r.text("verdict."+shown+".morning") {
+			t.Fatalf("%s: %+v", mode, v.Verdict)
+		}
+		if v.Verdict.Reason != "Сон с часов ещё не пришёл, оценка по пульсу и ВСР. Обновится, когда придёт сон." {
+			t.Fatalf("%s: reason %q", mode, v.Verdict.Reason)
+		}
+		if v.Verdict.Action == nil || v.Verdict.Action.ID != policy.ModeActions[shown] || v.Verdict.Action.ID == "keep_intensity" {
+			t.Fatalf("%s: action %+v", mode, v.Verdict.Action)
+		}
+	}
+}
+
+func TestWaitingAfterMorningCapKeepsVerdictFromDecision(t *testing.T) {
+	in := noNightInput("ru", time.Date(2026, 12, 7, 11, 30, 0, 0, time.UTC), "rest")
+	in.PastMorningCap = true
+	v := Render(in)
+	if v.Verdict.State != "ready" || v.Verdict.Title != "Сегодня день отдыха" || v.Verdict.Reason != "Данных сна за ночь нет, оценка по пульсу и энергии." || v.Verdict.Badge != "" {
+		t.Fatalf("after the cap: %+v", v.Verdict)
+	}
+}
+
+func TestStaleWatchUnchangedAtNight(t *testing.T) {
+	in := noNightInput("en", time.Date(2026, 12, 7, 1, 33, 0, 0, time.UTC), "moderate")
+	in.Result.Verdict.State = "stale_watch"
+	in.WatchSilent = true
+	if v := Render(in); v.Verdict.State != "stale_watch" {
+		t.Fatalf("stale watch: %+v", v.Verdict)
+	}
+}
+
+func TestNightAndPreliminaryTextsInEveryLanguage(t *testing.T) {
+	for _, lang := range dbtmetrics.PresentationLanguages {
+		for _, at := range []time.Time{time.Date(2026, 12, 7, 1, 33, 0, 0, time.UTC), time.Date(2026, 12, 7, 0, 10, 0, 0, time.UTC)} {
+			in := noNightInput(lang, at, "push_hard")
+			in.SleepNeedH = f64(8)
+			v := Render(in)
+			if v.Verdict.State != "night" || v.Verdict.Title == "" || v.Verdict.Reason == "" {
+				t.Fatalf("%s night: %+v", lang, v.Verdict)
+			}
+		}
+		for _, mode := range []string{"push_hard", "moderate", "active_recovery", "rest"} {
+			v := Render(noNightInput(lang, time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC), mode))
+			if v.Verdict.State != "preliminary" || v.Verdict.Title == "" || v.Verdict.Reason == "" || v.Verdict.Badge == "" ||
+				v.Verdict.Action == nil || v.Verdict.Action.Text == "" {
+				t.Fatalf("%s %s preliminary: %+v", lang, mode, v.Verdict)
+			}
+		}
+	}
+}

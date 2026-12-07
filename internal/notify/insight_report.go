@@ -27,7 +27,7 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 	if b == nil || b.DailyDecision == nil {
 		return reportInsight{}
 	}
-	view, rev, err := db.InsightDayView(ctx, b, cfg.Lang, now, cfg.MorningCapTime(now))
+	view, rev, err := db.InsightDayView(ctx, b, cfg.Lang, now, cfg.morningClock(now))
 	if err != nil {
 		log.Printf("report: insight_day: %v", err)
 	}
@@ -147,4 +147,15 @@ func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bo
 // known reports whether a real revision (exact or delivered) backs the text.
 func (r reportInsight) known() bool {
 	return r.rev != nil && r.rev.Source != insight.SourceFallback && r.view != nil
+}
+
+// morningClock is the morning cap and the morning report time of the day of
+// now, the same schedule the scheduler uses.
+func (c Config) morningClock(now time.Time) storage.MorningClock {
+	clock := storage.MorningClock{Cap: c.MorningCapTime(now)}
+	if h := c.morningHour(now.In(c.location()).Weekday()); h >= 0 && h < 24 {
+		minutes := h * 60
+		clock.ReportMin = &minutes
+	}
+	return clock
 }

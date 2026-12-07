@@ -12,15 +12,23 @@ import "time"
 // InsightVerdict is the verdict of the day: a title that depends on the time
 // of day, one reason, one action, and when it was assessed or updated.
 type InsightVerdict struct {
-	// State is ready, waiting_sleep, stale_watch (the watch has been silent),
-	// no_measurements (it synced recently but sent no resting heart rate or HRV
-	// yet) or updating (the revision of
-	// this snapshot is still being calculated).
-	State string `json:"state" jsonschema:"enum=ready,enum=waiting_sleep,enum=stale_watch,enum=no_measurements,enum=updating"`
+	// State is ready, night (the new day began by date but it is still before
+	// the usual wake time and no night has arrived: a bedtime nudge, no
+	// assessment), preliminary (past the usual wake time, before the morning
+	// cap, still no night: a provisional verdict from pulse and HRV that the
+	// night will update), waiting_sleep, stale_watch (the watch has been
+	// silent), no_measurements (it synced recently but sent no resting heart
+	// rate or HRV yet) or updating (the revision of this snapshot is still being
+	// calculated). Clients must render an unknown state as a calm status with
+	// the server title.
+	State string `json:"state" jsonschema:"enum=ready,enum=night,enum=preliminary,enum=waiting_sleep,enum=stale_watch,enum=no_measurements,enum=updating"`
 	// Mode is the today_decision mode the verdict rests on.
 	Mode string `json:"mode,omitempty"`
 	// Title is the localized headline for the current part of the day.
 	Title string `json:"title"`
+	// Badge is a short localized label shown next to the title ("Preliminary"
+	// for the preliminary state); empty otherwise.
+	Badge string `json:"badge,omitempty"`
 	// DayPart is morning, day or evening (profile time).
 	DayPart string `json:"day_part" jsonschema:"enum=morning,enum=day,enum=evening"`
 	// Reason is one short sentence without the numbers of the rings.

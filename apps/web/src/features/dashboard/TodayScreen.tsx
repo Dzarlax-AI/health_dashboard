@@ -13,7 +13,11 @@ type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
 type Finding = NonNullable<TodayInsightsResponse["findings"]>[number];
 type MonitorTile = NonNullable<TodayInsightsResponse["monitor"]>[number];
 
-const verdictStateLabels: Record<Exclude<Verdict["state"], "ready">, MessageKey> = {
+// Status badges of the non-ready states. Night has no badge: it carries the
+// moon instead. A state the server adds later gets no badge and still renders
+// the server title calmly.
+const verdictStateLabels: Partial<Record<string, MessageKey>> = {
+  preliminary: "todayVerdictPreliminary",
   waiting_sleep: "todayVerdictWaitingSleep",
   stale_watch: "todayVerdictStaleWatch",
   no_measurements: "todayVerdictNoMeasurements",
@@ -29,15 +33,16 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
 }
 
 function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict }) {
-  const calm = verdict.state !== "ready";
+  const night = verdict.state === "night";
+  const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
+  const badge = verdict.badge || (labelKey ? translate(locale, labelKey) : "");
   return (
     <div className="today-verdict-wrap" data-verdict-state={verdict.state} data-day-part={verdict.day_part}>
     <Surface tone="glass" className="today-verdict">
       <div className="today-verdict__meta">
+        {night ? <Moon className="today-verdict__moon" aria-hidden="true" size={20} strokeWidth={1.8} /> : null}
         {verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
-        {calm ? (
-          <StatusBadge tone="neutral">{translate(locale, verdictStateLabels[verdict.state as Exclude<Verdict["state"], "ready">])}</StatusBadge>
-        ) : null}
+        {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
       </div>
       <h1 className="today-verdict__title">{verdict.title}</h1>
       {verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
