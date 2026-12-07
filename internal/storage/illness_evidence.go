@@ -28,6 +28,9 @@ func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, 
 	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
 }
 
+// illnessEvidenceUnavailableFlag marks an input whose evaluation failed; classifyIllness turns it into an error.
+const illnessEvidenceUnavailableFlag = "evidence_unavailable"
+
 // illnessObjectiveLookbackDays is the evaluated day plus the days before it
 // that feed the objective persistence pattern.
 const illnessObjectiveLookbackDays = 3
@@ -64,6 +67,10 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	}
 	out, err := s.evaluateIllnessEvidence(ctx, date, rows, loadRows, flags)
 	if err != nil {
+		if ctx.Err() == nil {
+			// The callers cannot receive an error here; classifyIllness reports it.
+			in.StressFlags = []string{illnessEvidenceUnavailableFlag}
+		}
 		return in
 	}
 	in.RespiratoryRate, in.RHR, in.HRV = out.picked["resp"], out.picked["rhr"], out.picked["hrv"]
@@ -148,8 +155,15 @@ func (s *DB) channelRawRow(ctx context.Context, date string, channel BaselineCha
 	if err != nil || !todayOK {
 		return row
 	}
+	if !isFiniteFloat(bl.Median) || !isFiniteFloat(today) {
+		return row
+	}
 	row.ChOK, row.ChState, row.ChAgeNs = true, string(bl.State), int64(bl.NewestAge)
-	row.ChMedian, row.ChMADSD, row.ChN, row.ChToday = bl.Median, bl.MADSD, bl.SampleCount, today
+	mad := bl.MADSD
+	if !isFiniteFloat(mad) {
+		mad = 0 // an unusable spread reads as missing, as before
+	}
+	row.ChMedian, row.ChMADSD, row.ChN, row.ChToday = bl.Median, mad, bl.SampleCount, today
 	return row
 }
 
@@ -170,6 +184,9 @@ func (s *DB) addDailyRaw(ctx context.Context, row *illnessChannelRow, date, metr
 		return
 	}
 	for _, r := range samples {
+		if !isFiniteFloat(r.Value) {
+			continue
+		}
 		row.DailyDates = append(row.DailyDates, r.Date)
 		row.DailyVals = append(row.DailyVals, r.Value)
 	}
@@ -196,7 +213,8 @@ func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]
 			continue
 		}
 		row := illnessLoadRow{Day: d, LoadState: l.state, LoadValue: l.value}
-		if l.state == "ok" {
+		// Only the evaluated day and strong load days can carry a prodrome.
+		if l.state == "ok" && (i == 0 || l.value >= health.IllnessLoadStrong) {
 			if v, ok := s.dailyScoreValue(ctx, d, "steps"); ok {
 				row.Steps = &v
 			}
@@ -562,7 +580,7 @@ func stddevFloat(vals []float64) float64 {
 	var sum float64
 	for _, v := range vals {
 		d := v - mean
-		sum += d * d
+		sum += float64(d * d) // no fused multiply-add: same result on every platform
 	}
 	return math.Sqrt(sum / float64(len(vals)))
 }

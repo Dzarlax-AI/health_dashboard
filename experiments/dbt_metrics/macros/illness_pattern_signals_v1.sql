@@ -15,7 +15,7 @@ with cluster_in as (
                     jsonb_build_object('metric', 'blood_oxygen_saturation', 'kind', 'spo2_cluster', 'role', 'primary',
                         'category', 'oxygen', 'direction', 'low',
                         'strength', case when below92 >= 3 then 'strong' when below94 >= 2 then 'mild' else 'weak' end,
-                        'status', 'ok', 'value', coalesce((j->>'min')::float8, 0), 'unit', '%',
+                        'status', 'ok', 'value', (j->>'min')::float8, 'unit', '%',
                         'method', 'same_day_low_count', 'evidence', 'SpO2 has low readings on the evaluated date.',
                         'sources', case when jsonb_typeof(j->'sources') = 'array' and jsonb_array_length(j->'sources') > 0 then j->'sources' end)
            end as signal,
@@ -27,12 +27,12 @@ with cluster_in as (
     where status <> 'ok' or below94 > 0 or below92 > 0
 ), prodrome as (
     select d.profile, d.capture,
-           coalesce((d.doc->>'autonomic_days')::int, 0) as days, coalesce((d.doc->'rhr'->>'z_score')::float8, 0) as rhr_z,
+           coalesce((d.doc->>'autonomic_days')::int, 0) as days, (d.doc->'rhr'->>'z_score')::float8 as rhr_z,
            coalesce(nullif(d.doc->'load'->>'activity_context', ''), 'unknown') as ctx
     from {{ inputs }} d
     where jsonb_typeof(d.doc->'rhr') = 'object' and coalesce(nullif(d.doc->'rhr'->>'status', ''), 'ok') = 'ok'
       and jsonb_typeof(d.doc->'load') = 'object' and coalesce(nullif(d.doc->'load'->>'status', ''), 'ok') = 'ok'
-      and coalesce((d.doc->'load'->>'value')::float8, 0) >= 2.0 and d.doc->'load'->>'activity_context' = 'normal'
+      and (d.doc->'load'->>'value')::float8 >= 2.0 and d.doc->'load'->>'activity_context' = 'normal'
 ), prodrome_signal as (
     select profile, capture, 90 as ord, 0 as sub,
            jsonb_build_object('metric', 'autonomic_prodrome', 'kind', 'autonomic_pattern', 'role', 'context',

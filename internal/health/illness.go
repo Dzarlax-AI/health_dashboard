@@ -108,21 +108,21 @@ func illnessReason(confidence, pattern string) string {
 
 // IllnessMetricDoc is one MetricEvidenceInput as the signal macros read it.
 type IllnessMetricDoc struct {
-	Metric          string  `json:"metric"`
-	Value           float64 `json:"value"`
-	Baseline        float64 `json:"baseline"`
-	ZScore          float64 `json:"z_score"`
-	Unit            string  `json:"unit"`
-	Method          string  `json:"method"`
-	Status          string  `json:"status"`
-	ActivityContext string  `json:"activity_context"`
+	Metric          string   `json:"metric"`
+	Value           *float64 `json:"value"`
+	Baseline        *float64 `json:"baseline"`
+	ZScore          *float64 `json:"z_score"`
+	Unit            string   `json:"unit"`
+	Method          string   `json:"method"`
+	Status          string   `json:"status"`
+	ActivityContext string   `json:"activity_context"`
 }
 
 type IllnessClusterDoc struct {
 	Status  string               `json:"status"`
 	Below94 int                  `json:"below94"`
 	Below92 int                  `json:"below92"`
-	Min     float64              `json:"min"`
+	Min     *float64             `json:"min"`
 	Sources []SpO2SourceEvidence `json:"sources"`
 }
 
@@ -144,11 +144,13 @@ type IllnessSignalsDoc struct {
 	AutonomicDays int                `json:"autonomic_days"`
 }
 
-func illnessFinite(v float64) float64 {
+// illnessFinite maps a non-finite measurement to absent (null): it never
+// compares as a signal, exactly as NaN did.
+func illnessFinite(v float64) *float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0
+		return nil
 	}
-	return v
+	return &v
 }
 
 func metricDocOf(in *MetricEvidenceInput) *IllnessMetricDoc {

@@ -1,4 +1,4 @@
-.PHONY: dev build backfill backfill-force energy-backfill energy-backfill-dry wake-backfill wake-backfill-dry tenant-isolation import contract-generate contract-check web-install web-install-browsers web-dev web-check web-test-visual docker-build-backend docker-build-frontend docker-build-images test-container-images test-compatible-image-pair test-compatible-image-pair-negative test-release-contract-helpers test-production-routing-config test-production-traefik-rules docker-up docker-down test test-unit test-db-storage test-db-ui test-db-ui-fast test-db-energy test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-import test-db-security test-db smoke-health-post
+.PHONY: dev build backfill backfill-force energy-backfill energy-backfill-dry wake-backfill wake-backfill-dry tenant-isolation import contract-generate contract-check web-install web-install-browsers web-dev web-check web-test-visual docker-build-backend docker-build-frontend docker-build-images test-container-images test-compatible-image-pair test-compatible-image-pair-negative test-release-contract-helpers test-production-routing-config test-production-traefik-rules docker-up docker-down test test-unit test-db-storage test-db-illness test-db-ui test-db-ui-fast test-db-energy test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-import test-db-security test-db smoke-health-post
 
 ADDR ?= :8080
 .PHONY: test-db-insights-notifications
@@ -146,6 +146,10 @@ test-unit:
 test-db-storage:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=30m
 
+test-db-illness:
+	HEALTH_DB_TESTS=1 go test ./internal/health -run '^TestIllnessSignalMacros' -count=1 -timeout=120s
+	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestIllness(Channel|PatternDays|HRLoad|StressFlags)Macro|TestIllnessDailyZScore|TestIllnessEvidenceBuildMatchesReference|TestIllnessSignatureSurvivesNonFiniteHistory)' -count=1 -timeout=300s
+
 test-db-ui:
 	HEALTH_DB_TESTS=1 go test ./internal/ui -count=1 -timeout=120s
 
@@ -175,7 +179,7 @@ test-db-insights-notifications:
 	HEALTH_DB_TESTS=1 go test ./internal/notify -run '^(TestMorningDelivery|TestArchived|TestDaytime|TestProactive)' -count=1 -timeout=120s
 	HEALTH_DB_TESTS=1 go test ./internal/ui -run '^(TestReportHistory|TestDaytimeSettings)' -count=1 -timeout=120s
 
-test-db: test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-sleep-eligibility
+test-db: test-db-illness test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-sleep-eligibility
 
 test-db-sleep-eligibility:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^TestSleepEligibility' -count=1 -timeout=180s

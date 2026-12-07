@@ -17,8 +17,8 @@ with specs(ord, slot, spec_metric, role, category, direction, mild_z, strong_z, 
 ), evidence as (
     select d.profile, d.capture, s.*, e.j,
            coalesce(nullif(e.j->>'metric', ''), s.spec_metric) as metric,
-           coalesce((e.j->>'value')::float8, 0) as value, coalesce((e.j->>'baseline')::float8, 0) as baseline,
-           coalesce((e.j->>'z_score')::float8, 0) as z, nullif(e.j->>'unit', '') as unit,
+           (e.j->>'value')::float8 as value, (e.j->>'baseline')::float8 as baseline,
+           (e.j->>'z_score')::float8 as z, nullif(e.j->>'unit', '') as unit,
            nullif(e.j->>'method', '') as method, coalesce(nullif(e.j->>'status', ''), 'ok') as status,
            nullif(e.j->>'activity_context', '') as ctx
     from {{ inputs }} d

@@ -137,3 +137,29 @@ func dumpIllness(in health.IllnessEvidenceInput) string {
 	b, _ := json.Marshal(in)
 	return string(b)
 }
+
+// One non-finite value in a baseline history must not drop the evidence: a
+// fresh stored illness_signature still classifies as high.
+func TestIllnessSignatureSurvivesNonFiniteHistory(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const date = "2026-10-08"
+	if _, err := db.pool.Exec(ctx, "insert into daily_scores(date,sleep_total,stress_flags) values($1,4,array['illness_signature'])", date); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `insert into daily_scores(date,rhr_avg,resp_avg,spo2_avg)
+		select to_char(date '2026-10-08'-n,'YYYY-MM-DD'), case when n=3 then 'NaN'::float8 else 60+n%3 end, case when n=4 then 'NaN'::float8 else 14+n%3 end, 96
+		from generate_series(1,14) n`); err != nil {
+		t.Fatal(err)
+	}
+	seedSignatureChannels(t, db, date, false)
+	in := db.BuildIllnessEvidenceInput(date, nil)
+	got, err := db.classifyIllness(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Confidence != health.IllnessConfidenceHigh {
+		t.Fatalf("confidence = %s, want high; flags=%v", got.Confidence, in.StressFlags)
+	}
+}

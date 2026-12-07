@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
+	"health-receiver/internal/testdb"
 )
 
 // Parity of the estimator-stage macros (illness_channels_v1,
@@ -25,11 +25,7 @@ const parityDay = "2026-02-15"
 
 func parityPG(t *testing.T) *pgx.Conn {
 	t.Helper()
-	dsn := os.Getenv("READINESS_TEST_DSN")
-	if os.Getenv("HEALTH_DB_TESTS") != "1" || dsn == "" {
-		t.Skip("set HEALTH_DB_TESTS=1 and READINESS_TEST_DSN")
-	}
-	conn, err := pgx.Connect(context.Background(), dsn)
+	conn, err := pgx.Connect(context.Background(), testdb.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +132,8 @@ func oraclePicked(r illnessChannelRow) evidenceCandidate {
 	return oracleDaily(r)
 }
 
-func near(a, b float64) bool { return math.Abs(a-b) <= 1e-9 }
+// near is exact: thresholds compare the z-score, so the estimator must match bit for bit.
+func near(a, b float64) bool { return a == b }
 
 func sameEvidence(t *testing.T, label string, got channelOut, want *health.MetricEvidenceInput, wantN int, check bool) {
 	t.Helper()
@@ -199,6 +196,25 @@ func parityRows(rng *rand.Rand) []illnessChannelRow {
 				}
 			}
 		}
+	}
+	// Histories where PostgreSQL's stddev_pop and the two-pass Go formula differ in the last bit.
+	codex := []float64{15, 15, 22, 13, 21, 16, 12, 20, 12, 20, 17, 18, 21, 12, 12, 22}
+	for i := 0; i < 4000; i++ {
+		day := batchDay(len(rows) % parityBatch)
+		n := 7 + rng.Intn(20)
+		vals := make([]float64, n)
+		for j := range vals {
+			vals[j] = float64(10 + rng.Intn(15))
+		}
+		if i == 0 {
+			vals = codex
+		}
+		today := float64(10+rng.Intn(60)) / 4
+		if i == 0 {
+			today = 24.25
+		}
+		rows = append(rows, illnessChannelRow{Day: day, Key: "resp", Metric: "respiratory_rate", Unit: "br/min", ChPresent: true, DailyPresent: true, DailyValue: &today,
+			DailySource: "daily_scores", DailyVals: vals, DailyDates: dates(day, n, 1), DailySuffix: suffixes["resp"]})
 	}
 	// invalid freshness date: never ok
 	day := batchDay(len(rows) % parityBatch)
@@ -416,5 +432,19 @@ func TestIllnessStressFlagsMacroMatchesReference(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestIllnessDailyZScoreAtCodexBoundaryIsStrong(t *testing.T) {
+	conn := parityPG(t)
+	today := 24.25
+	row := illnessChannelRow{Day: parityDay, Key: "resp", Metric: "respiratory_rate", Unit: "br/min", DailyPresent: true, DailyValue: &today, DailySource: "daily_scores",
+		DailyVals: []float64{15, 15, 22, 13, 21, 16, 12, 20, 12, 20, 17, 18, 21, 12, 12, 22}}
+	for i := range row.DailyVals {
+		row.DailyDates = append(row.DailyDates, batchDay(i+1))
+	}
+	got := macroChannels(t, conn, []illnessChannelRow{row})[parityDay+"|resp|picked"]
+	if got.ZScore != 2 || got.Status != "ok" {
+		t.Fatalf("z = %v status %s, want exactly 2 ok", got.ZScore, got.Status)
 	}
 }

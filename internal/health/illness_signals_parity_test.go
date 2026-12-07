@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand"
-	"os"
 	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/testdb"
 )
 
 // The illness signal stage lives in the dbt macros illness_*_v1. The Go
@@ -38,11 +38,7 @@ func macroIllness(t *testing.T, conn *pgx.Conn, in IllnessEvidenceInput) *Illnes
 
 func parityConn(t *testing.T) *pgx.Conn {
 	t.Helper()
-	dsn := os.Getenv("READINESS_TEST_DSN")
-	if os.Getenv("HEALTH_DB_TESTS") != "1" || dsn == "" {
-		t.Skip("set HEALTH_DB_TESTS=1 and READINESS_TEST_DSN")
-	}
-	conn, err := pgx.Connect(context.Background(), dsn)
+	conn, err := pgx.Connect(context.Background(), testdb.DSN(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +180,16 @@ func parityFixtures() []IllnessEvidenceInput {
 			}
 			add(in)
 		}
+	}
+	// Non-finite measurements are absent: they never compare as a signal.
+	nan := math.NaN()
+	for _, v := range []float64{nan} {
+		if math.IsNaN(v) {
+			add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: v, Baseline: 96, ZScore: 0}})
+		}
+		add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: 95, Baseline: nan, ZScore: 0}})
+		add(IllnessEvidenceInput{RespiratoryRate: z(2), RHR: &MetricEvidenceInput{Status: "ok", ZScore: v}, SustainedHRLoad: load(2, "normal"), AutonomicPatternDays: 3})
+		add(IllnessEvidenceInput{RespiratoryRate: &MetricEvidenceInput{Status: "ok", Value: 20, Baseline: 15, ZScore: v}})
 	}
 	// Random mixtures over all inputs.
 	rng := rand.New(rand.NewSource(7))

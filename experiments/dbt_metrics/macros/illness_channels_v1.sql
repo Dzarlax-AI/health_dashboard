@@ -1,11 +1,17 @@
 {% macro illness_channels_v1(inputs) %}
-with daily_stats as (
-    select i.day, i.key, count(*) as n, avg(v.val) as mean, stddev_pop(v.val) as sd,
-           max(v.dt collate "C") as newest
+with samples as (
+    select i.day, i.key, v.val, v.dt, v.ord
     from {{ inputs }} i
-    cross join lateral unnest(i.daily_vals, i.daily_dates) as v(val, dt)
+    cross join lateral unnest(i.daily_vals, i.daily_dates) with ordinality as v(val, dt, ord)
     where i.daily_present and v.val > 0 and v.val < 'Infinity'::float8
-    group by i.day, i.key
+), means as (
+    select day, key, count(*) as n, sum(val order by ord) / count(*)::float8 as mean, max(dt collate "C") as newest
+    from samples group by day, key
+), daily_stats as (
+    select m.day, m.key, m.n, m.mean, m.newest,
+           sqrt(sum((s.val - m.mean) * (s.val - m.mean) order by s.ord) / m.n::float8) as sd
+    from means m join samples s on s.day = m.day and s.key = m.key
+    group by m.day, m.key, m.n, m.mean, m.newest
 ), channel as (
     select i.day, i.key, i.metric, i.unit, 'channel'::text as estimator,
            case when i.ch_ok then i.ch_today else 0 end as value,
