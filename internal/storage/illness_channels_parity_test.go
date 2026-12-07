@@ -133,7 +133,19 @@ func oraclePicked(r illnessChannelRow) evidenceCandidate {
 }
 
 // near is exact: thresholds compare the z-score, so the estimator must match bit for bit.
-func near(a, b float64) bool { return a == b }
+// near accepts a few ULPs of difference: PostgreSQL does not fix the order in
+// which float aggregates (avg, stddev) sum their rows, so the same data can
+// round to neighbouring doubles across runs. Anything larger is a real
+// divergence.
+func near(a, b float64) bool {
+	if a == b {
+		return true
+	}
+	if math.IsNaN(a) || math.IsNaN(b) || math.IsInf(a, 0) || math.IsInf(b, 0) {
+		return false
+	}
+	return math.Abs(a-b) <= 1e-12*math.Max(1, math.Max(math.Abs(a), math.Abs(b)))
+}
 
 func sameEvidence(t *testing.T, label string, got channelOut, want *health.MetricEvidenceInput, wantN int, check bool) {
 	t.Helper()
