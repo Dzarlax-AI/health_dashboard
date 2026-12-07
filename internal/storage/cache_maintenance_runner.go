@@ -50,7 +50,7 @@ func WithoutAbsorption() MaintenanceOption {
 // RunCacheMaintenance resumes startup recovery without holding the cache lock
 // across the historical range. The caller runs one installation-wide worker.
 // finish must synchronously refresh Today and drain durable dirty generations.
-func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error, opts ...MaintenanceOption) error {
+func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]string) error, opts ...MaintenanceOption) (retErr error) {
 	var options maintenanceOptions
 	for _, opt := range opts {
 		opt(&options)
@@ -105,19 +105,40 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		return fmt.Errorf("read timezone setting: %w", err)
 	}
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
+	var timer *maintenanceTimer  // phase/run timing log lines; nil without a target
+	if state.TargetIdentity != "" {
+		timer = newMaintenanceTimer(state.TargetIdentity)
+		defer func() {
+			result := "ok"
+			if retErr != nil {
+				result = "error"
+			}
+			timer.finish(result)
+		}()
+	}
 	for state.NextDate != "" {
 		date := state.NextDate
+		unitStart := time.Now()
 		if err := s.cacheMu.LockBackground(ctx); err != nil {
 			return err
 		}
+		var (
+			unitPhase   string
+			unitDates   int
+			unitRetried bool
+			hold        time.Duration
+			held        = time.Now()
+		)
 		err = func() error {
 			defer s.cacheMu.Unlock()
+			defer func() { hold = time.Since(held) }()
 			// Read protection after acquiring the gate: a foreground mutation
 			// may have completed while this background unit was waiting.
 			current, err := s.LoadCacheMaintenance(ctx)
 			if err != nil {
 				return err
 			}
+			unitPhase = current.Phase
 			last, unitTimeout := date, 30*time.Second
 			if current.Phase != "aggregates" {
 				if last, unitTimeout, err = maintenanceUnitEndCapped(current.Phase, date, current.EndDate, ladder.capFor(current.Phase, date)); err != nil {
@@ -143,10 +164,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); maintenanceRetryable(ctx, unitCtx, err) && smaller > 0 {
 					log.Printf("maintenance %s %s..%s rolled back (%v); retrying in units of %d dates", current.Phase, date, last, err, smaller)
 					ladder.stepDown(current.Phase, smaller, last)
+					unitRetried = true
 					return nil
 				}
 				return fmt.Errorf("maintenance %s %s: %w", current.Phase, date, err)
 			}
+			unitDates = daysBetween(date, last) // inclusive span
 
 			next, err := addDay(last)
 			if err != nil {
@@ -185,6 +208,9 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		}()
 		if err != nil {
 			return err
+		}
+		if timer != nil {
+			timer.unit(unitPhase, unitDates, unitStart, hold, unitRetried)
 		}
 	}
 	state, err = s.LoadCacheMaintenance(ctx)
