@@ -20,7 +20,7 @@ import (
 // SchemaContractVersion is bumped whenever the declared tenant schema
 // contract changes. Existing tenants are not current until both the permanent
 // marker and registry metadata carry this version and checksum.
-const SchemaContractVersion = 29
+const SchemaContractVersion = 30
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally
@@ -277,6 +277,8 @@ func SchemaContractChecksum() string {
 	sort.Strings(manifest.Indexes)
 	var canonical strings.Builder
 	fmt.Fprintf(&canonical, "view:sleep_duration_reference_v1:security_invoker=true\n%s\n", dbtmetrics.SleepDurationReferenceSQL("completed_night_sleep"))
+	// v30: the decision queue trigger accepts any version of these metrics.
+	fmt.Fprintf(&canonical, "trigger:hdbt_enqueue_decision:metrics=%s:any-formula-version\n", strings.Join(hdbtDecisionMetrics, ","))
 	for _, table := range manifest.Tables {
 		fmt.Fprintf(&canonical, "table:%s:relkind=ordinary-or-partitioned-table\n", table)
 	}

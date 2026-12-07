@@ -188,8 +188,13 @@ func TestInsightDayDecisionIsQueuedByTriggerAndMigration(t *testing.T) {
 		('insight_day','insight-test','live',now(),1,'{}','{"authority":"dbt"}'),
 		('insight_day','insight-test','live2',now(),2,'{}','{"authority":"dbt"}'),
 		('energy_bank','insight-test','live3',now(),3,'{}','{}'),
-		('today_decision','insight-test','live4',now(),1,'{}','{}')`)
-	if got := queued(); got != "insight_day/live,insight_day/pending,today_decision/live4" {
+		('today_decision','insight-test','live4',now(),1,'{}','{}'),
+		('wake_segments','insight-test','arch1',now(),2,'{}','{}'),
+		('wake_confirmation','insight-test','arch2',now(),2,'{}','{}'),
+		('personal_baseline','insight-test','arch3',now(),1,'{}','{}')`)
+	// v30: the trigger filters by decision metric name and takes any formula
+	// version; archive receipts of other metrics are never queued.
+	if got := queued(); got != "energy_bank/live3,insight_day/live,insight_day/live2,insight_day/pending,today_decision/live4" {
 		t.Fatalf("trigger queued %q", got)
 	}
 }
@@ -561,4 +566,30 @@ func TestHDBTStepsRetainedPreimageAcceptsMiddleMinute(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDailyStepSeries(t, db, "", day, DailyStepPoint{day, 13})
+}
+
+func TestHDBTVerificationRejectsTheV29QueueTrigger(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := tx.Exec(ctx, decisionJournalDDL); err != nil {
+		t.Fatal(err)
+	}
+	if err := unit.verifyHDBTEnrollmentTrigger(ctx); err != nil {
+		t.Fatalf("v30 trigger: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `create or replace trigger hdbt_enqueue_decision after insert on hdbt_decision_inputs
+		for each row when ((new.metric,new.formula_version) in (('energy_bank',4),('readiness',3),('today_decision',1),('insight_day',1)))
+		execute function hdbt_enqueue_decision()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := unit.verifyHDBTEnrollmentTrigger(ctx); err == nil {
+		t.Fatal("a v29 trigger must not verify under the v30 contract")
+	}
 }

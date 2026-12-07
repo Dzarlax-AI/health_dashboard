@@ -169,3 +169,58 @@ func TestDeriveUpdateReasonComparesSleepAtReceiptPrecision(t *testing.T) {
 		t.Fatalf("an arrived night is reported as sleep: %s", got)
 	}
 }
+
+func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := unit.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(hdbtDDL)
+	exec(decisionJournalDDL)
+	exec(`update hdbt_state set shadow_enabled=true;
+ insert into settings(key,value) values('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	hash := func(version int) string {
+		var h string
+		if err := unit.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(`{"a":1}`), version).Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	// version 1 keeps the pre-v30 identity: sha256 of [1,<inputs>]
+	var legacy string
+	if err := unit.pool.QueryRow(ctx, `select encode(sha256(convert_to(jsonb_build_array(1,'{"a":1}'::jsonb)::text,'UTF8')),'hex')`).Scan(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	if hash(1) != legacy || hash(1) == hash(2) {
+		t.Fatalf("hash must keep the /1 identity and differ by version: %s %s %s", legacy, hash(1), hash(2))
+	}
+	for v := 1; v <= 3; v++ {
+		h := hash(v)
+		exec(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
+ values ('insight_day','2026-01-01',$1,now(),$2,'{}','{"authority":"dbt"}')`, h, v)
+		exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
+ values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"}`)
+	}
+	for v, want := range map[int]bool{1: true, 2: true, 3: false} {
+		res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(v))
+		if err != nil || (res != nil) != want || (want && res.Version != v) {
+			t.Fatalf("version %d: result %+v err %v, want found=%v", v, res, err, want)
+		}
+	}
+	// a /2 row whose result names /1 reads as missing
+	exec(`update hdbt_decision_results set result='{"schema":"insight_day/1","policy_rev":"p"}' where input_hash=$1`, hash(2))
+	if res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(2)); err != nil || res != nil {
+		t.Fatalf("schema/version mismatch must read as missing: %+v %v", res, err)
+	}
+}
