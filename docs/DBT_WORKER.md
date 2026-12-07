@@ -9,7 +9,7 @@ Schema contract v17 adds an independent dirty-date queue and a published hourly/
 3. On the trusted operator host, use the matching backend binary and the installation's normal isolated database environment. In a private directory run `/app/dbt_worker_secret --schema SCHEMA --tenant-id UUID --out /secure/profile-dbt.dsn`. The command verifies the active registry and tenant contract and creates a new mode-0400 file. Give the worker UID 65532 read access, e.g. by setting that file's owner on the host. During credential rotation generate a new file and recreate the container with the new mount. For `sslmode=verify-full`, the worker uses the system CA bundle unless the DSN specifies `sslrootcert`. Mount a custom CA at the absolute path specified in the DSN.
 4. Provide `HEALTH_DBT_WORKER_IMAGE` as the immutable digest reference, `HEALTH_DBT_TENANT_ID`, `HEALTH_DBT_TENANT_SCHEMA` and `HEALTH_DBT_TENANT_SECRET_PATH` as deployment inputs. The Compose supplement joins the base project's network. For an external Postgres attach the service to its normal private database network. Each enrolled profile needs its own service instance and secret.
 5. Start the worker with `docker compose -f docker-compose.yml -f compose.dbt-worker.yml --profile dbt up -d dbt-worker`. Its only database credential belongs to the named tenant. It has owner access inside that schema. The worker checks the UUID-derived login, private schema ownership, tenant marker and isolation before calculating.
-6. In a session authenticated to the selected tenant, set the tenant schema as the search path and run `UPDATE hdbt_state SET shadow_enabled=true WHERE singleton`. The first pass inventories dates present in source and aggregate history, then processes batches (default 16, configurable from 1 to 366). Subsequent passes start with changed dates. For each requested date the workspace includes occupied dates within two days and step inputs within four days to reconcile offset aliases. If any sync advances the journal during a build, the worker discards that attempt. Under continuous ingestion, reduce the batch size so each batch fits between changes. Repeated failures back off up to five minutes. A source date outside the supported calendar (years 0001 through 9999) yields `unsupported_calendar_date` and stays in the queue for correction.
+6. In a session authenticated to the selected tenant, set the tenant schema as the search path and run `UPDATE hdbt_state SET shadow_enabled=true WHERE singleton`. The first pass inventories dates present in source and aggregate history, then processes batches (changed dates: `HEALTH_DBT_BATCH_DAYS`, default 16, 1 to 366; the inventory bootstrap uses its own, larger limit, see "Bootstrap batches"). Subsequent passes start with changed dates. For each requested date the workspace includes occupied dates within two days and step inputs within four days to reconcile offset aliases. If any sync advances the journal during a build, the worker discards that attempt. Under continuous ingestion, reduce the batch size so each batch fits between changes. Repeated failures back off up to five minutes. A source date outside the supported calendar (years 0001 through 9999) yields `unsupported_calendar_date` and stays in the queue for correction.
 
 ## Verify and switch
 
@@ -57,6 +57,56 @@ The graces plus 11 s of reserves (SIGKILL settle, reaper, status write) must fit
 A pending batch waits only once. After its run starts, retries (a stale publication because the watermark moved during the build, or a failed build) skip the window; the next run that publishes ends that state, so dates that arrive later wait again. A stale attempt also lets decision replay run, so a busy source cannot starve receipts; the publication fence is unchanged. While waiting, the poll reports `debouncing`, skips decision replay and sleeps only the remaining window (at most `HEALTH_DBT_IDLE_POLL_SECONDS`, default 5, the idle poll interval). An update that lands just after an idle poll is noticed up to one idle interval late, then waits the quiet window: for an isolated update the median wait before capture is about 7.5 s, which leaves about half of the 15 s p50 target for capture, dbt and publication. The 5 s idle poll doubles idle connections compared with 10 s. Neither setting proves the end-to-end p50 without a sync-to-visible measurement. Bootstrap, backfill and `--once` runs are never delayed; set the quiet window to `0` to turn debouncing off.
 
 All of these settings are forwarded by `compose.dbt-worker.yml` with the code defaults, so they can be set in the worker's env file. Not done here: the control connection is still opened per poll (the advisory worker lock is tied to it, so keeping it open changes lock semantics), and there is no cross-tenant concurrency permit.
+
+## Bootstrap batches, replay caps and dbt threads
+
+A bootstrap (first enrollment, or a `FORMULA` change) has nothing waiting on it but its own completion, so it runs with limits of its own. Changed dates from sync keep the small batch.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HEALTH_DBT_BATCH_DAYS` | 16 | Dates per build while changed dates (`hdbt_dirty`) are pending. Unchanged. |
+| `HEALTH_DBT_BOOTSTRAP_BATCH_DAYS` | 64 | Start size of an inventory-backfill batch. Used only by a poll that has backfill dates and no changed date; a poll with a changed date uses the steady batch, so a sync never waits behind a large batch. |
+| `HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS` | 4 | Floor of the adaptive size. |
+| `HEALTH_DBT_BOOTSTRAP_STALE_SHRINK` | 2 | Consecutive `stale` publications that shrink the bootstrap size. |
+| `HEALTH_DBT_REPLAY_BATCH` | 16 | Decision receipts per replay (steady state). |
+| `HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH` | 128 | Replay cap while catching up: an inventory backfill or a receipt backlog deeper than the steady cap is pending, and no changed date waits. A failed large replay returns to the steady cap until the worker restarts. |
+| `HEALTH_DBT_THREADS` | 1 | dbt `threads` (1 to 8). |
+
+Replay no longer shares the aggregate batch size, so a large replay cannot enlarge an aggregate build and the two are limited separately. They still run one after the other under the worker lock, which is why the catch-up replay cap applies only while no changed date is waiting. Giving replay a time budget and a queue-driven cap belongs to the decision-replay unit (U4).
+
+**Adaptive size.** The bootstrap size only shrinks, in halving steps down to the floor. It shrinks after `HEALTH_DBT_BOOTSTRAP_STALE_SHRINK` stale publications in a row (a sync moved the watermark during the build, and the whole batch is discarded), and at once after one confirmed size failure of a bootstrap-sized batch. A failure is confirmed only if dbt's own `run_results.json` names a statement timeout, out of memory, a shared-memory or temporary-file limit or a full disk, or the 30 minute build deadline passed, and in both cases the cleanup of the run was verified (no process and no backend left). Lock timeouts, connection loss, SQL errors, configuration, authorization, integrity and `dbt_backend_survived` never shrink the size and keep their existing handling and backoff. A published batch ends the stale streak; the size returns to the configured start when the inventory queue is empty. Each shrink logs `{"event": "bootstrap_batch_shrunk", "from": ..., "to": ..., "reason": ...}`.
+
+**No inter-poll sleep.** While a poll leaves work behind (`building`), the next poll starts at once (it used to wait 1 s); a stale poll waits at most 1 s. The loop still checks the stop flag between polls and every 0.25 s while a build runs. Failures back off as before.
+
+The status lines are unchanged. The cycle line adds `batch_limit` and `replay_limit`.
+
+**Measurements** (`scripts/bench/full-recompute.sh`, workloads `worker`, `replay` and `full`; one laptop with 12 CPUs, one local PostgreSQL 17 with `max_connections=100` and default `work_mem`, Go and dbt on the same CPUs, so they are not OVH numbers; synthetic corpus 3 500 days, 7.4 M points, about 2.1 k per date). Worker bootstrap alone (`HEALTH_DBT_BOOTSTRAP_BATCH_DAYS`, 1 thread):
+
+| Bootstrap batch | cycles | dbt seconds | wall seconds |
+|---|---|---|---|
+| 16 (previous worker: 16 per build, 1 s sleep per poll) | 219 | 540 | 875 |
+| 32 | 110 | 358 | 453 |
+| 64 | 55 | 297 to 302 | 369 to 379 (two runs) |
+| 128 | 28 | 339 | 400 |
+
+A 365-day corpus gives the same order (16: 69 s, 32: 47 s, 64: 37 s, 128: 47 s, 366 in one batch: 75 s; the previous worker 93 s), so the cost per date is lowest around 64 and grows again above it. 64 is the default. A bootstrap batch of 64 dates is about 135 k source points. A batch costs about 5.4 s of dbt plus about 1.3 s of capture and publication.
+
+Decision replay of 7 002 receipts after a bootstrap (workload `replay`: results dropped, every receipt queued again):
+
+| Replay cap | cycles | wall seconds |
+|---|---|---|
+| 64 | 110 | 248 |
+| 128 | 55 | 132 |
+
+At 365 days (732 receipts): cap 16 took 110 s (the previous worker 159 s with its 1 s sleep), 64 took 31 s, 128 took 17 s, 256 took 15 s. A replay build costs about 1.3 s plus about 10 ms per receipt, so 128 takes about 2.5 s per cycle and 256 about 4.4 s; 128 is the default and keeps the delay a changed date can see behind one replay to about 3 s.
+
+End to end (workload `full`: Go maintenance and the worker bootstrap together, 3 500 days): 371 s in total (Go 370 s, worker ready after 339 s, 0 stale), against 974 s for the previous worker (Go 448 s, worker ready after 973 s). The Go aggregates phase (229 s) is now the longest leg. A first enrollment on a fresh import (workload `initial`, every date also dirty, so batches stay at the steady size) took 966 s against 2 281 s.
+
+**dbt threads.** The model chain is retained points, step hours, hourly, daily: each depends on the one before, so `threads` can only parallelize tests. At 3 500 days and a 64-date batch: 369 to 379 s with 1 thread, 392 s with 2. At 365 days: 36.7 s, 43.9 s and 43.5 s for 1, 2 and 4 threads at a 64-date batch, and 69.4 s, 81.1 s and 72.5 s at a 16-date batch. No thread count raised the number of simultaneous dbt sessions above 2. The default stays 1.
+
+**Connection budget** (`max_connections=100`). Per worker, measured by sampling `pg_stat_activity` every 0.2 s during bootstrap and replay, client backends only (parallel query workers use background-worker slots, not connection slots): 1 control connection plus 1 or 2 dbt sessions, so 3 at the peak. Worst case while a build is being cleaned up: the control connection, the reaper connection, the status-write connection and one abandoned reaper still blocked, so 4; the dbt sessions are already gone by then. With `HEALTH_DBT_THREADS=T` the dbt part is at most T sessions plus one for dbt's own metadata queries. For five workers at the defaults: 15 connections at the measured peak and at most 20 in the worst cleanup case, next to the Go pools (5 tenants × `MaxConns=8` = 40, plus registry and graph pools) and the other services on the instance, well under 100. With `T=4` five workers would hold up to 30 for dbt alone, for no measured gain.
+
+**Shutdown with several sessions.** `test_tenant_aggregate_worker_bootstrap.py` drives a fake dbt that holds three real sessions mid-query. After a stop or a build deadline the cleanup cancels and terminates every backend of the run's `application_name`, and no session is left before the next capture. An oversized batch (the fake dbt hangs above 8 dates) hits the deadline, its sessions are drained, the size halves and the bootstrap completes at the smaller size.
 
 ## Local checks
 
