@@ -47,7 +47,7 @@ def comparison(container):
         return result.stdout.strip()
 
     env=Environment(undefined=StrictUndefined)
-    for name in ('readiness_effective_eligibility_v1','readiness_hrv_math_v1','readiness_score_v1'):
+    for name in ('readiness_effective_eligibility_v1','readiness_hrv_math_v1','readiness_band_v1','readiness_score_v1'):
         macro=env.from_string((ROOT/'macros'/(name+'.sql')).read_text()).module
         env.globals[name]=getattr(macro,name)
     fields=('hrv','rhr','sleep')
