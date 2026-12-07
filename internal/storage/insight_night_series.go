@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -79,20 +80,97 @@ func nightWindowPointsSQLWith(nightPredicate string) string {
 	 ORDER BY d.wake_date, d.metric_name, ` + metricInstantSQL("d.date") + `, d.qty`
 }
 
+// WristTemperatureMetric is the one night vital not read from the main
+// episode window: Apple Health writes one sleeping wrist temperature per night
+// and stamps it at the start of the sleep period (often 23:00 or bedtime),
+// hours before the longest continuous episode starts. It is read over the
+// night's tenant-local noon-to-noon coverage window instead.
+const WristTemperatureMetric = "wrist_temperature"
+
+// nightCoverPointsSQLWith selects the ok-quality points of the requested
+// metrics inside each night's covered_interval (one night row per wake date,
+// the latest observed), deduplicated and ordered like nightWindowPointsSQLWith.
+// A night without a coverage interval yields no point.
+func nightCoverPointsSQLWith(nightPredicate string) string {
+	return `
+	WITH night AS (
+		SELECT DISTINCT ON (n.wake_date) n.wake_date, n.covered_interval_start AS start_at, n.covered_interval_end AS end_at
+		  FROM completed_night_sleep n
+		 WHERE ` + nightPredicate + `
+		   AND n.wake_date BETWEEN $1 AND $2
+		   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end > n.covered_interval_start
+		 ORDER BY n.wake_date, n.observed_at DESC
+	)
+	SELECT d.wake_date, d.metric_name, d.qty
+	  FROM (
+		SELECT DISTINCT ON (m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `)
+		       m.wake_date, p.metric_name, p.date, p.qty::float8 AS qty
+		  FROM night m
+		  JOIN metric_points p
+		    ON p.metric_name = ANY($3::text[])
+		   AND ` + metricInstantSQL("p.date") + ` >= (m.start_at AT TIME ZONE 'UTC')
+		   AND ` + metricInstantSQL("p.date") + ` <  (m.end_at AT TIME ZONE 'UTC')
+		 WHERE p.quality = 'ok' AND p.qty IS NOT NULL
+		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
+		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
+	  ) d
+	 ORDER BY d.wake_date, d.metric_name, ` + metricInstantSQL("d.date") + `, d.qty`
+}
+
+var (
+	nightCoverPointsSQL         = nightCoverPointsSQLWith(`n.claim_eligibility = 'eligible'`)
+	nightCoverObservedPointsSQL = nightCoverPointsSQLWith(`n.capture_completeness = 'complete' AND n.duration_assessment = 'plausible'`)
+)
+
 // NightWindowMetricPoints returns the raw points of the requested metrics for
 // eligible nights with wake dates in [fromWake, toWake], in time order within a
 // night.
 func (s *DB) NightWindowMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
-	return s.nightWindowMetricPoints(ctx, nightWindowPointsSQL, fromWake, toWake, metrics)
+	return s.nightWindowMetricPoints(ctx, nightWindowPointsSQL, nightCoverPointsSQL, fromWake, toWake, metrics)
 }
 
 // NightWindowObservedMetricPoints is NightWindowMetricPoints for a snapshot of
 // a night that may not be finalized yet (see nightWindowObservedPointsSQL).
 func (s *DB) NightWindowObservedMetricPoints(ctx context.Context, fromWake, toWake string, metrics ...string) ([]NightMetricPoint, error) {
-	return s.nightWindowMetricPoints(ctx, nightWindowObservedPointsSQL, fromWake, toWake, metrics)
+	return s.nightWindowMetricPoints(ctx, nightWindowObservedPointsSQL, nightCoverObservedPointsSQL, fromWake, toWake, metrics)
 }
 
-func (s *DB) nightWindowMetricPoints(ctx context.Context, query, fromWake, toWake string, metrics []string) ([]NightMetricPoint, error) {
+// nightWindowMetricPoints reads the wrist temperature over the coverage window
+// and every other metric over the main episode, then merges them by wake date
+// and metric, keeping each metric's time order within a night.
+func (s *DB) nightWindowMetricPoints(ctx context.Context, episodeQuery, coverQuery, fromWake, toWake string, metrics []string) ([]NightMetricPoint, error) {
+	var episodeMetrics, coverMetrics []string
+	for _, m := range metrics {
+		if m == WristTemperatureMetric {
+			coverMetrics = append(coverMetrics, m)
+		} else {
+			episodeMetrics = append(episodeMetrics, m)
+		}
+	}
+	var out []NightMetricPoint
+	for _, part := range []struct {
+		query   string
+		metrics []string
+	}{{episodeQuery, episodeMetrics}, {coverQuery, coverMetrics}} {
+		if len(part.metrics) == 0 {
+			continue
+		}
+		points, err := s.queryNightMetricPoints(ctx, part.query, fromWake, toWake, part.metrics)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, points...)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].WakeDate != out[j].WakeDate {
+			return out[i].WakeDate < out[j].WakeDate
+		}
+		return out[i].Metric < out[j].Metric
+	})
+	return out, nil
+}
+
+func (s *DB) queryNightMetricPoints(ctx context.Context, query, fromWake, toWake string, metrics []string) ([]NightMetricPoint, error) {
 	rows, err := s.pool.Query(ctx, query, fromWake, toWake, metrics)
 	if err != nil {
 		return nil, err

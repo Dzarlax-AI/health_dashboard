@@ -573,6 +573,7 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	}
 	if rev.Delivered != nil && rev.Delivered.CapturedAt != nil {
 		in.AssessedAt = rev.Delivered.CapturedAt
+		in.RecalculatedAt = rev.CapturedAt
 	}
 	return insight.Render(in), rev, nil
 }

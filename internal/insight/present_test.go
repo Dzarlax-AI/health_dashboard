@@ -441,3 +441,37 @@ func TestWeekShiftFindingsRenderAsAlertsInEveryLanguage(t *testing.T) {
 		t.Fatalf("other findings are not alerts: %+v", other.Alerts())
 	}
 }
+
+func TestAssessedCaptionNamesTheLastRecalculation(t *testing.T) {
+	at := func(h, m int) *time.Time { v := time.Date(2026, 12, 6, h, m, 0, 0, time.UTC); return &v }
+	render := func(lang string, delivered *Delivered, recalculated *time.Time) *health.InsightVerdict {
+		return Render(RenderInput{
+			Lang: lang, Now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC), Source: SourceExact, InputHash: "h", Result: syntheticResult(),
+			Decision:  &health.DailyDecision{ID: "d", Mode: "moderate", Label: "Old label", Reason: "Old reason"},
+			Readiness: 65, PastMorningCap: true, Delivered: delivered, UpdatedAt: recalculated,
+			AssessedAt: at(7, 45), RecalculatedAt: recalculated,
+		}).Verdict
+	}
+	same := &Delivered{Mode: "moderate", ReasonFindingID: "hrv:down"}
+	want := map[string]string{
+		"en": "Morning assessment · 07:45 · recalculated at 11:20",
+		"ru": "Утренняя оценка · 07:45 · пересчитано в 11:20",
+		"sr": "Jutarnja procena · 07:45 · ponovo izračunato u 11:20",
+	}
+	for lang, label := range want {
+		if v := render(lang, same, at(11, 20)); v.AssessedLabel != label || v.UpdateLabel != "" {
+			t.Errorf("%s: got %q / %q, want %q", lang, v.AssessedLabel, v.UpdateLabel, label)
+		}
+	}
+	// Same minute, or no later capture: the plain morning caption.
+	for _, rc := range []*time.Time{nil, at(7, 45), at(7, 0)} {
+		if v := render("en", same, rc); v.AssessedLabel != "Morning assessment · 07:45" {
+			t.Errorf("recalculated %v: got %q", rc, v.AssessedLabel)
+		}
+	}
+	// The update caption already names the time: the assessed one stays plain.
+	other := &Delivered{Mode: "rest", ReasonFindingID: "hrv:down"}
+	if v := render("en", other, at(11, 20)); v.AssessedLabel != "Morning assessment · 07:45" || v.UpdateLabel == "" {
+		t.Errorf("with an update: got %q / %q", v.AssessedLabel, v.UpdateLabel)
+	}
+}

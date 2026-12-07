@@ -51,6 +51,10 @@ type RenderInput struct {
 	// AssessedAt is the capture of the delivered revision, or of the current
 	// one without a delivery.
 	AssessedAt *time.Time
+	// RecalculatedAt is the capture of the current revision when it is not
+	// the delivered one: the assessed caption then also says when the day was
+	// last recalculated, unless the update caption already gives that time.
+	RecalculatedAt *time.Time
 	// WatchSilent is true when the watch has not written HRV or resting heart
 	// rate for longer than the freshness threshold. A recent sync without
 	// measurements is a neutral "no measurements yet", not a silent watch.
@@ -677,8 +681,27 @@ func Render(in RenderInput) *View {
 		v.UpdateLabel = r.text("verdict.updated", "time", in.UpdatedAt.In(in.Now.Location()).Format("15:04"),
 			"reason", r.text("verdict.update_reason."+reason))
 	}
+	r.recalculatedCaption(in, v)
 
 	return view
+}
+
+// recalculatedCaption extends the assessed caption with the time of the last
+// recalculation when the revision shown was captured after the assessed one,
+// at a different minute, and no update caption already names that time.
+func (r renderer) recalculatedCaption(in RenderInput, v *health.InsightVerdict) {
+	if v.AssessedLabel == "" || v.UpdateLabel != "" || in.AssessedAt == nil || in.RecalculatedAt == nil ||
+		!in.RecalculatedAt.After(*in.AssessedAt) {
+		return
+	}
+	assessed := in.AssessedAt.In(in.Now.Location()).Format("15:04")
+	recalculated := in.RecalculatedAt.In(in.Now.Location()).Format("15:04")
+	if recalculated == assessed {
+		return
+	}
+	if label := r.text("verdict.assessed_recalculated", "time", assessed, "now", recalculated); label != "" {
+		v.AssessedLabel = label
+	}
 }
 
 // night renders the night before the usual wake time: a title, one line about
@@ -726,6 +749,7 @@ func (r renderer) preliminary(in RenderInput, view *View, rules PreliminaryRules
 		v.AssessedAt = in.AssessedAt
 		v.AssessedLabel = r.text("verdict.assessed", "time", in.AssessedAt.In(in.Now.Location()).Format("15:04"))
 	}
+	r.recalculatedCaption(in, v)
 }
 
 func decisionMode(in RenderInput) string {
