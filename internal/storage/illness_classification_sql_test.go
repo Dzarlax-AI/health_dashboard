@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"os"
-	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -32,18 +31,13 @@ func TestIllnessClassificationShadow(t *testing.T) {
 	check := func(in health.IllnessEvidenceInput) {
 		t.Helper()
 		in.Date = "2026-11-18"
-		want := health.ComputeIllnessSuspicion(in)
-		got, err := unit.classifyIllness(ctx, in)
+		want, signals, err := unit.classifyIllnessSignals(ctx, in)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("case %d: classifier %s/%s vs Go %s/%s or evidence differs", n, got.Confidence, got.Pattern, want.Confidence, want.Pattern)
-		}
-		confidences[got.Confidence] = true
-		patterns[got.Pattern] = true
-		_, rules := health.IllnessClassificationInputs(in)
-		data, err := json.Marshal(map[string]any{"illness_signals": rules})
+		confidences[want.Confidence] = true
+		patterns[want.Pattern] = true
+		data, err := json.Marshal(map[string]any{"illness_signals": json.RawMessage(signals)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,8 +66,8 @@ func TestIllnessClassificationShadow(t *testing.T) {
 		load.ActivityContext = "normal"
 		return health.IllnessEvidenceInput{RHR: metric(1), SustainedHRLoad: load, AutonomicPatternDays: days}
 	}
-	if got := health.ComputeIllnessSuspicion(prodrome(2)); got.Pattern != health.IllnessPatternAutonomicProdrome {
-		t.Fatalf("fixture must exercise the prodrome rule, got %q", got.Pattern)
+	if got, err := unit.classifyIllness(ctx, prodrome(2)); err != nil || got.Pattern != health.IllnessPatternAutonomicProdrome {
+		t.Fatalf("fixture must exercise the prodrome rule, got %v %v", got, err)
 	}
 	for bits := 0; bits < 256; bits++ {
 		in := health.IllnessEvidenceInput{}
@@ -144,7 +138,7 @@ func TestIllnessClassificationShadow(t *testing.T) {
 	if err := tx.QueryRow(ctx, "select count(*) from derived.illness_suspicion_v1 where profile='illness-missing'").Scan(&missing); err != nil || missing != 0 {
 		t.Fatal("unavailable captures must produce no decision", err)
 	}
-	t.Logf("%d synthetic input combinations matched the previous Go classifier and the dbt view", n)
+	t.Logf("%d synthetic input combinations matched between the signal macros and the dbt view", n)
 	if len(confidences) != 4 || len(patterns) != 5 {
 		t.Fatal("coverage of confidence or pattern incomplete", confidences, patterns)
 	}

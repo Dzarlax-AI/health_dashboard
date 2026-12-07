@@ -162,9 +162,15 @@ func TestStressMacroLoadNullForEmptySeries(t *testing.T) {
 }
 
 func TestLoadFixtureExercisesProdrome(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
 	load := &health.MetricEvidenceInput{Status: "ok", Value: health.IllnessLoadStrong, ActivityContext: "normal"}
 	in := health.IllnessEvidenceInput{RHR: &health.MetricEvidenceInput{Status: "ok", ZScore: 1}, SustainedHRLoad: load, AutonomicPatternDays: 2}
-	if got := health.ComputeIllnessSuspicion(in); got.Pattern != health.IllnessPatternAutonomicProdrome {
+	got, err := db.classifyIllness(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pattern != health.IllnessPatternAutonomicProdrome {
 		t.Fatalf("pattern = %q", got.Pattern)
 	}
 }

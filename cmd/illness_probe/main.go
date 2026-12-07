@@ -67,11 +67,14 @@ func printDate(db *storage.DB, schema, date string, includeCheckin bool) {
 	if includeCheckin {
 		checkin = checkinForDate(db, date)
 	}
-	ill := db.BuildIllnessEvidenceInput(date, checkin)
+	suspicion, err := db.IllnessSuspicionForDate(date, checkin)
+	if err != nil {
+		log.Fatal(err)
+	}
 	out := map[string]any{
 		"schema":             schema,
 		"date":               date,
-		"illness_suspicion":  health.ComputeIllnessSuspicion(ill),
+		"illness_suspicion":  suspicion,
 		"subjective_checkin": checkin,
 	}
 	printJSON(out)
@@ -104,7 +107,10 @@ func runSweep(db *storage.DB, schema string, days int, includeCheckin bool) {
 		if includeCheckin {
 			checkin = checkinForDate(db, date)
 		}
-		ill := health.ComputeIllnessSuspicion(db.BuildIllnessEvidenceInput(date, checkin))
+		ill, err := db.IllnessSuspicionForDate(date, checkin)
+		if err != nil {
+			log.Fatal(err)
+		}
 		counts[ill.Confidence]++
 		if ill.Confidence == "moderate" || ill.Confidence == "high" {
 			h := hit{Date: date, Confidence: ill.Confidence}
@@ -155,7 +161,10 @@ func runRange(db *storage.DB, schema, from, to string, includeCheckin bool) {
 		if includeCheckin {
 			checkin = checkinForDate(db, date)
 		}
-		ill := health.ComputeIllnessSuspicion(db.BuildIllnessEvidenceInput(date, checkin))
+		ill, err := db.IllnessSuspicionForDate(date, checkin)
+		if err != nil {
+			log.Fatal(err)
+		}
 		out.Counts[ill.Confidence]++
 		d := day{Date: date, Confidence: ill.Confidence, Pattern: ill.Pattern}
 		for _, sig := range ill.Signals {

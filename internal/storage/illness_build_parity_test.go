@@ -1,0 +1,139 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"math/rand"
+	"reflect"
+	"testing"
+	"time"
+
+	"health-receiver/internal/health"
+)
+
+func metricNear(a, b *health.MetricEvidenceInput) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Metric == b.Metric && a.Unit == b.Unit && a.Method == b.Method && a.Status == b.Status && a.ActivityContext == b.ActivityContext &&
+		near(a.Value, b.Value) && near(a.Baseline, b.Baseline) && near(a.ZScore, b.ZScore)
+}
+
+// seedIllnessHistory writes a 70-day history with gaps, an illness episode,
+// stored flags and loads, so every estimator state is reached on some date.
+func seedIllnessHistory(t *testing.T, db *DB) (first string, days int) {
+	t.Helper()
+	ctx := context.Background()
+	rng := rand.New(rand.NewSource(3))
+	start, _ := time.Parse(isoDate, "2025-12-20")
+	var recordID int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO health_records (payload) VALUES ('{}') RETURNING id`).Scan(&recordID); err != nil {
+		t.Fatal(err)
+	}
+	var loadDays []string
+	for i := 0; i < 70; i++ {
+		d := start.AddDate(0, 0, i).Format(isoDate)
+		ill := i >= 45 && i <= 49
+		jit := func(scale float64) float64 { return rng.NormFloat64() * scale }
+		rhr, resp, spo2, sleep := 60+jit(1.5), 15+jit(0.4), 96+jit(0.5), 7.2+jit(0.6)
+		hrv, temp := 50+jit(4), 35+jit(0.15)
+		load := 0.3
+		var flags any = []string{}
+		if ill {
+			rhr, resp, spo2, sleep, hrv, temp = rhr+9, resp+3, spo2-1.5, sleep-2, hrv-14, temp+0.6
+			load = 3
+			loadDays = append(loadDays, d)
+			flags = []string{"illness_signature"}
+		}
+		if i == 20 {
+			flags = []string{"data_accruing"}
+		}
+		steps, cal := 4000.0+jit(300), 2100.0+jit(100)
+		if i == 47 {
+			steps = 9000
+		}
+		var rhrArg, respArg, spo2Arg, sleepArg any = rhr, resp, spo2, sleep
+		switch {
+		case i%11 == 3:
+			rhrArg = nil
+		case i%13 == 4:
+			respArg, spo2Arg = nil, nil
+		case i%17 == 5:
+			sleepArg = nil
+		}
+		var loadArg any = load
+		if i%19 == 6 {
+			loadArg = nil
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, rhr_avg, resp_avg, spo2_avg, sleep_total, steps, calories, sustained_hr_load, stress_flags, baseline_hr_overnight)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$2)`, d, rhrArg, respArg, spo2Arg, sleepArg, steps, cal, loadArg, flags); err != nil {
+			t.Fatal(err)
+		}
+		if i%9 == 8 || (i > 30 && i < 34) {
+			continue // channel gap
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points(health_record_id,metric_name,date,source,qty,quality)
+			SELECT $1, m.metric, $2 || ' 05:00:00 +0000', 'A', m.qty, 'ok'
+			FROM (VALUES ('heart_rate_variability',$3::float8),('wrist_temperature',$4::float8),('respiratory_rate',$5::float8)) m(metric,qty)`, recordID, d, hrv, temp, resp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedAwakeHRForLoad(t, db, daysRange("2025-12-20", 25), loadDays, 69, 8)
+	return "2025-12-22", 60
+}
+
+func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	first, days := seedIllnessHistory(t, db)
+	ctx := context.Background()
+	statuses := map[string]bool{}
+	var objective, autonomic, signature int
+	sleep := &health.MetricEvidenceInput{Metric: "sleep_total", Unit: "hr", Method: "local_shadow_sleep", Status: "ok", Value: 5, Baseline: 7, ZScore: -2}
+	for i := 0; i < days; i++ {
+		date := subtractDays(first, -i)
+		for _, injected := range []*health.MetricEvidenceInput{nil, sleep} {
+			want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, injected)
+			got := db.buildIllnessEvidenceInput(ctx, date, nil, injected)
+			if !metricNear(got.RespiratoryRate, want.RespiratoryRate) || !metricNear(got.SpO2Average, want.SpO2Average) ||
+				!metricNear(got.RHR, want.RHR) || !metricNear(got.HRV, want.HRV) || !metricNear(got.WristTempDeviation, want.WristTempDeviation) ||
+				!metricNear(got.SleepDisruption, want.SleepDisruption) || !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) ||
+				!reflect.DeepEqual(got.SpO2LowCluster, want.SpO2LowCluster) || got.ObjectivePatternDays != want.ObjectivePatternDays ||
+				got.AutonomicPatternDays != want.AutonomicPatternDays || len(got.StressFlags) != len(want.StressFlags) || got.Date != want.Date {
+				t.Fatalf("%s injected=%v\nmacro     %s\nreference %s", date, injected != nil, dumpIllness(got), dumpIllness(want))
+			}
+			for k := range got.StressFlags {
+				if got.StressFlags[k] != want.StressFlags[k] {
+					t.Fatalf("%s flags %v vs %v", date, got.StressFlags, want.StressFlags)
+				}
+			}
+			if got.ObjectivePatternDays > 0 {
+				objective++
+			}
+			if got.AutonomicPatternDays > 0 {
+				autonomic++
+			}
+			if len(got.StressFlags) > 0 && got.StressFlags[0] == "illness_signature" {
+				signature++
+			}
+			for _, m := range []*health.MetricEvidenceInput{got.RespiratoryRate, got.RHR, got.HRV, got.WristTempDeviation, got.SleepDisruption, got.SpO2Average, got.SustainedHRLoad} {
+				if m != nil {
+					statuses[m.Status] = true
+				}
+			}
+		}
+	}
+	if objective == 0 || autonomic == 0 || signature == 0 {
+		t.Errorf("fixture must reach persistence (%d), autonomic days (%d) and a kept signature (%d)", objective, autonomic, signature)
+	}
+	for _, s := range []string{"ok", "warmup", "stale", "missing"} {
+		if !statuses[s] {
+			t.Errorf("history never produced status %q (got %v)", s, statuses)
+		}
+	}
+}
+
+func dumpIllness(in health.IllnessEvidenceInput) string {
+	b, _ := json.Marshal(in)
+	return string(b)
+}

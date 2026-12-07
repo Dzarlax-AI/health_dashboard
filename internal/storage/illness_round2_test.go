@@ -78,7 +78,10 @@ func TestStoredIllnessSignatureRequiresFreshChannelBaselines(t *testing.T) {
 			for _, f := range in.StressFlags {
 				has = has || f == "illness_signature"
 			}
-			got := health.ComputeIllnessSuspicion(in)
+			got, err := db.classifyIllness(context.Background(), in)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if stale && (has || got.Confidence == health.IllnessConfidenceHigh || got.Confidence == health.IllnessConfidenceModerate) {
 				t.Fatalf("stale baselines: flag=%v confidence=%s", has, got.Confidence)
 			}
@@ -310,7 +313,9 @@ func TestIllnessEvidenceReusesLoadsAndHonoursContext(t *testing.T) {
 	if (got.SustainedHRLoad != nil && got.SustainedHRLoad.Status == "ok") || got.AutonomicPatternDays != 0 {
 		t.Fatalf("cancelled build produced load evidence: %+v days=%d", got.SustainedHRLoad, got.AutonomicPatternDays)
 	}
-	_ = health.ComputeIllnessSuspicion(got) // a partial build must still classify without panicking
+	if _, err := counted.classifyIllness(context.Background(), got); err != nil { // a partial build must still classify
+		t.Fatal(err)
+	}
 	if _, err := counted.stressLoadInputsContext(ctx, "2026-02-05", time.UTC); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stressLoadInputsContext err = %v, want context.Canceled", err)
 	}
