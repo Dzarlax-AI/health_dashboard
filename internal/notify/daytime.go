@@ -61,7 +61,9 @@ func evaluateDaytimeGuidance(ctx context.Context, db *storage.DB, cfg Config, no
 	if !night.IsDefinitiveClaimEligible() || night.InputHash == "" || night.FinalizedAt == nil || !night.FinalizedAt.After(morning.PreparedAt) || night.FinalizedAt.After(now) || night.InputHash == archived.Sleep.InputHash {
 		return nil, nil
 	}
-	if !sleepChangedGuidance(archived, briefing, cfg.Lang) {
+	if changed, e := sleepChangedGuidance(ctx, db, archived, briefing, cfg.Lang); e != nil {
+		return nil, e
+	} else if !changed {
 		return nil, nil
 	}
 	if update, e := db.LastDeliveredProactiveAnalysis(ctx, date, daytimeSleepAnalysisRule); e != nil {
@@ -84,9 +86,9 @@ func evaluateDaytimeGuidance(ctx context.Context, db *storage.DB, cfg Config, no
 
 // sleepChangedGuidance attributes the change only when changing sleep quality
 // under the original rule inputs alone yields the actual new mode.
-func sleepChangedGuidance(archived archivedGuidanceContext, briefing *health.BriefingResponse, lang string) bool {
+func sleepChangedGuidance(ctx context.Context, db *storage.DB, archived archivedGuidanceContext, briefing *health.BriefingResponse, lang string) (bool, error) {
 	if archived.Decision == nil || briefing == nil || briefing.DailyDecision == nil || briefing.SleepQuality == nil || archived.Basis["rule_version"] != "dashboard-guidance-caps-v1" || archived.Basis["energy_action"] == "" {
-		return false
+		return false, nil
 	}
 	energy := &health.EnergyBank{ActionVerdict: archived.Basis["energy_action"]}
 	var readiness *health.ReadinessServingState
@@ -101,9 +103,15 @@ func sleepChangedGuidance(archived archivedGuidanceContext, briefing *health.Bri
 	if archived.Basis["sleep_confidence"] != "" {
 		oldSleep = &health.SleepQualityBreakdown{Confidence: archived.Basis["sleep_confidence"]}
 	}
-	old := health.ResolveDashboardTodayGuidance(energy, readiness, illness, oldSleep, health.GetStrings(lang))
-	updated := health.ResolveDashboardTodayGuidance(energy, readiness, illness, briefing.SleepQuality, health.GetStrings(lang))
-	return old != nil && updated != nil && old.Action == archived.Decision.Mode && updated.Action != old.Action && updated.Action == briefing.DailyDecision.Mode
+	// Decision logic runs in the dbt today_guidance_v1 macro, not in Go.
+	got, err := db.ResolveTodayGuidance(ctx, health.GetStrings(lang),
+		storage.TodayGuidanceInput{Energy: energy, Readiness: readiness, Illness: illness, Sleep: oldSleep},
+		storage.TodayGuidanceInput{Energy: energy, Readiness: readiness, Illness: illness, Sleep: briefing.SleepQuality})
+	if err != nil {
+		return false, err
+	}
+	old, updated := got[0], got[1]
+	return old != nil && updated != nil && old.Guidance.Action == archived.Decision.Mode && updated.Guidance.Action != old.Guidance.Action && updated.Guidance.Action == briefing.DailyDecision.Mode, nil
 }
 
 func daytimeWindow(now time.Time, loc *time.Location, start, end int) bool {
