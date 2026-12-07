@@ -33,7 +33,7 @@ func (s *DB) insightSleepBriefing(ctx context.Context, b *health.BriefingRespons
 		empty := health.MorningReportSleep{}
 		return briefingForInsightSleep(b, empty), empty, nil
 	}
-	if night != nil && health.MorningSleepAnalysisEligible(&sleep, b.Date) {
+	if night != nil && (health.MorningSleepAnalysisEligible(&sleep, b.Date) || health.PreliminaryMorningSleepExplanationEligible(&sleep, b.Date)) {
 		sleep.Episode, sleep.AnalysisStatus, err = s.recordedMorningSleepEpisode(ctx, *night)
 		if err != nil {
 			return nil, health.MorningReportSleep{}, err
@@ -51,10 +51,17 @@ func (s *DB) insightSleepBriefing(ctx context.Context, b *health.BriefingRespons
 // A complete recorded episode is fresh factual data even while the future
 // calendar window remains open. Keep its confidence provisional for claims.
 func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep health.MorningReportSleep, lang string) {
-	if snapshot == nil || sleep.Date != snapshot.Date || sleep.Capture != health.NightCaptureComplete || sleep.Assessment != health.NightDurationPlausible || sleep.Hours == nil {
+	if snapshot == nil || sleep.Date != snapshot.Date || sleep.Assessment != health.NightDurationPlausible || sleep.Hours == nil {
 		return
 	}
-	if sleep.Finalization == health.NightFinalFinal {
+	// A partial night with recorded stages gets the same recorded-episode
+	// presentation, described as the night recorded so far. It becomes a
+	// different fact set when capture completes, so the slot regenerates.
+	partialNight := health.PartialNightProseEligible(&sleep, snapshot.Date)
+	if sleep.Capture != health.NightCaptureComplete && !partialNight {
+		return
+	}
+	if !partialNight && sleep.Finalization == health.NightFinalFinal {
 		sleep.ReportDate = snapshot.Date
 		for _, fact := range health.RecordedSleepNarrativeFacts(sleep, lang) {
 			if fact.ID == "sleep_recorded_architecture" {
@@ -63,7 +70,7 @@ func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep
 		}
 		return
 	}
-	if sleep.Finalization != health.NightFinalProvisional {
+	if !partialNight && sleep.Finalization != health.NightFinalProvisional {
 		return
 	}
 	facts := make([]health.DailyInsightNarrativeFact, 0, len(snapshot.NarrativeFacts)+1)
@@ -85,7 +92,9 @@ func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep
 		d.Insight.GapReason, d.Insight.Remediation = "sleep_recorded_episode", ""
 		d.Insight.Meaning = ""
 		d.Insight.Observation = health.RecordedSleepAnalysisText(sleep, lang)
-		if d.Insight.Observation == "" {
+		if d.Insight.Observation == "" && partialNight {
+			d.Insight.Observation = health.RecordedSleepDurationFact(lang, *sleep.Hours).Statement
+		} else if d.Insight.Observation == "" {
 			d.Insight.Observation = health.RecordedSleepEpisodeFact(lang, *sleep.Hours).Statement
 		}
 		d.Insight.ClaimID = ""

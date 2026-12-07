@@ -109,6 +109,32 @@ func PreliminaryMorningSleepExplanationEligible(sleep *MorningReportSleep, repor
 		(sleep.Capture == NightCaptureComplete && sleep.Finalization == NightFinalProvisional)
 }
 
+// HasRecordedStages reports whether the episode carries at least one recorded
+// stage duration for the night (not just a total).
+func (e *MorningSleepEpisode) HasRecordedStages() bool {
+	if e == nil || (e.StageStatus != "recorded" && e.StageStatus != "recorded_aggregate") {
+		return false
+	}
+	return e.DeepMinutes != nil || e.REMMinutes != nil || e.CoreMinutes != nil || e.UnspecifiedMinutes != nil
+}
+
+// PartialNightProseEligible permits free-text sleep prose for a plausible,
+// same-day night whose capture is still partial but which already carries its
+// dated duration and recorded stages. The prose describes the night recorded so
+// far; comparisons and baselines stay reserved for the complete night. Nights
+// without stages, outliers and older nights keep the deterministic path.
+func PartialNightProseEligible(sleep *MorningReportSleep, reportDate string) bool {
+	return sleep != nil && sleep.Capture == NightCapturePartial &&
+		PreliminaryMorningSleepExplanationEligible(sleep, reportDate) && sleep.Episode.HasRecordedStages()
+}
+
+// MorningSleepProseEligible is the one predicate every surface (Today Sleep
+// slot, morning bundle, morning report) uses to decide whether AI sleep prose
+// may exist: a complete plausible night, or a partial one that has stages.
+func MorningSleepProseEligible(sleep *MorningReportSleep, reportDate string) bool {
+	return MorningSleepAnalysisEligible(sleep, reportDate) || PartialNightProseEligible(sleep, reportDate)
+}
+
 // MorningSleepExplanation localizes a server-approved preliminary sleep
 // interpretation. The model supplies only one of these stable choices.
 func MorningSleepExplanation(choice, lang string) (string, bool) {

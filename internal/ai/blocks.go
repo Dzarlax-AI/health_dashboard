@@ -46,11 +46,17 @@ func hashInputs(v any) string {
 
 const morningDurationComparisonPrompt = "Use night_sleep.duration_comparison (or night_sleep.comparison for a limited record) as the sole source for the comparison with usual sleep. Use the supplied signed delta only when status is available. Otherwise describe the recorded episode using available details. A provisional record can be revised. Draw no conclusions about sleep quality or the cause of the duration difference from the delta."
 
+const morningPartialNightPrompt = "night_sleep.recorded_so_far is true: the night is still being recorded. Describe it as the night recorded so far, using its duration, stages, wakefulness and timing. Make no definitive claim about the whole night, no verdict on its quality and no comparison with usual sleep. Do not mention capture, completeness, finalization or data states."
+
 func comparisonPrompt(evidence health.MorningInsightEvidence) string {
-	if evidence.NightSleep == nil || evidence.NightSleep.Comparison == nil {
-		return ""
+	prompt := ""
+	if evidence.NightSleep != nil && evidence.NightSleep.Comparison != nil && !health.PartialNightProseEligible(evidence.NightSleep, evidence.Date) {
+		prompt = morningDurationComparisonPrompt
 	}
-	return morningDurationComparisonPrompt
+	if health.PartialNightProseEligible(evidence.NightSleep, evidence.Date) {
+		prompt = morningPartialNightPrompt
+	}
+	return prompt
 }
 
 // HashInsightBundle hashes the exact provider-facing evidence packet. The
@@ -163,7 +169,7 @@ func GenerateInsightBundle(ctx context.Context, provider Provider, cfg ProviderC
 	var invalidPreliminary map[string]string
 	if preliminarySleep {
 		invalidPreliminary = make(map[string]string)
-		if !health.MorningSleepAnalysisEligible(evidence.NightSleep, evidence.Date) {
+		if !health.MorningSleepProseEligible(evidence.NightSleep, evidence.Date) {
 			sleepText = selectedSleepExplanation(envelope.Sleep, evidence.NightSleep, lang)
 			if sleepText == "" {
 				invalidPreliminary[BlockSleep] = "unsupported preliminary sleep explanation"
@@ -220,7 +226,7 @@ func insightBundleSchema(preliminary bool, evidence *health.MorningInsightEviden
 	for key, value := range insightBundleResponseSchema.Schema["properties"].(map[string]any) {
 		properties[key] = value
 	}
-	if !health.MorningSleepAnalysisEligible(evidence.NightSleep, evidence.Date) {
+	if !health.MorningSleepProseEligible(evidence.NightSleep, evidence.Date) {
 		choices := []string{health.MorningSleepChoiceRecordedDuration, health.MorningSleepChoiceAwaitingCompletion}
 		properties["sleep"] = map[string]any{
 			"type": "string", "enum": choices,

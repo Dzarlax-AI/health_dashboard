@@ -206,9 +206,10 @@ func aiInsightUsableFacts(snapshot *DailyInsightSnapshot) []DailyInsightNarrativ
 	sleepUnconfirmed := insightSleepUnconfirmed(snapshot)
 	fresh := dailyInsightFreshNarrativeFacts(snapshot)
 	facts := make([]DailyInsightNarrativeFact, 0, len(fresh))
+	partialNight := hasPartialNightProse(snapshot)
 	for _, original := range fresh {
 		if sleepUnconfirmed && (original.Domain == "sleep" || factMentionsSleep(original)) {
-			if !hasRecordedSleepEpisode(snapshot) || original.Domain != "sleep" || !aiInsightPartialSleepFactIsSafe(original) {
+			if partialNight || !hasRecordedSleepEpisode(snapshot) || original.Domain != "sleep" || !aiInsightPartialSleepFactIsSafe(original) {
 				continue
 			}
 		}
@@ -242,6 +243,21 @@ func aiInsightPartialSleepSafeFacts(snapshot *DailyInsightSnapshot) []DailyInsig
 		}
 	}
 	return facts
+}
+
+// hasPartialNightProse reports a recorded-so-far night (partial capture with
+// stages). Only the Sleep slot may talk about it; Overall and cross-domain
+// context keep treating the night as unconfirmed.
+func hasPartialNightProse(snapshot *DailyInsightSnapshot) bool {
+	if !hasRecordedSleepEpisode(snapshot) {
+		return false
+	}
+	for _, fact := range snapshot.NarrativeFacts {
+		if fact.ID == "sleep_current_recorded_duration" && strings.ToLower(fact.Meaning) == partialSleepCurrentDurationMeaning {
+			return true
+		}
+	}
+	return false
 }
 
 func hasRecordedSleepEpisode(snapshot *DailyInsightSnapshot) bool {

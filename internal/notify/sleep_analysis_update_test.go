@@ -417,3 +417,23 @@ func TestMaterialSleepCorrectionIsDeliveredOnce(t *testing.T) {
 		t.Fatalf("unchanged ticks after the cooldown repeated the correction: %d", n)
 	}
 }
+
+// AI sleep prose for a partial night, and its regeneration when the night
+// completes, never reaches the sleep-update decision: the identity follows the
+// recorded observations only, and the preliminary update text stays server-made.
+func TestPartialNightProseAndRegenerationDoNotCreateSleepUpdate(t *testing.T) {
+	hours, deep, core := 5.61, 50, 200
+	old := 8.07
+	night := health.MorningReportSleep{ReportDate: "2026-12-07", Date: "2026-12-07", Hours: &hours, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional,
+		Episode: &health.MorningSleepEpisode{StageStatus: "recorded", AsleepMinutes: 337, DeepMinutes: &deep, CoreMinutes: &core}}
+	nightless := health.MorningReportSleep{ReportDate: "2026-12-07", Date: "2026-12-06", Hours: &old, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible}
+	first := preliminaryFirstNight(nightless, night, "2026-12-07", "en")
+	if first == nil || first.Source != "server" {
+		t.Fatalf("preliminary update stays server-written: %+v", first)
+	}
+	complete := night
+	complete.Capture = health.NightCaptureComplete
+	if newSleepAnalysisSnapshot(complete, "regenerated model text").Identity != first.Identity || newSleepAnalysisSnapshot(complete, "other text").Identity != first.Identity {
+		t.Fatal("partial to complete with a regenerated text must keep the analysis identity")
+	}
+}
