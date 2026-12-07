@@ -800,13 +800,13 @@ def worker_scenarios(sql, require_status, worker_source, other_revision=None):
     for k, (inputs, want) in enumerate([
         (receipt(today=DAY + timedelta(days=1)), "usual"),
         (receipt(today=DAY + timedelta(days=2), series_over={"hrv": series("hrv", start=12, today=DAY + timedelta(days=2))}), "insufficient"),
-        (receipt(today=DAY + timedelta(days=3), over={"resting_hr": {0: 66.0}}), "omitted"),
+        (receipt(today=DAY + timedelta(days=3), over={"resting_hr": {0: 66.0}}), "deviation"),
         (receipt(today=DAY + timedelta(days=4), over={"resting_hr": {0: 66.0, 1: 66.0}}), "shown"),
     ]):
         states[insert(inputs)] = want
     require_status("published")
     got = {fetch(h)["domains"][0]["state"] for h in states}
-    assert got == {"usual", "insufficient", "omitted", "shown"}, got
+    assert got == {"usual", "insufficient", "deviation", "shown"}, got
     assert all(fetch(h)["domains"][0]["state"] == want for h, want in states.items())
     require_status("idle")
 
