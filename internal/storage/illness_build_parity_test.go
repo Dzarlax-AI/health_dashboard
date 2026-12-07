@@ -123,17 +123,8 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !metricNear(got.RespiratoryRate, want.RespiratoryRate) || !metricNear(got.SpO2Average, want.SpO2Average) ||
-					!metricNear(got.RHR, want.RHR) || !metricNear(got.HRV, want.HRV) || !metricNear(got.WristTempDeviation, want.WristTempDeviation) ||
-					!metricNear(got.SleepDisruption, want.SleepDisruption) || !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) ||
-					goldenfix.Diff(got.SpO2LowCluster, want.SpO2LowCluster) != "" || got.ObjectivePatternDays != want.ObjectivePatternDays ||
-					got.AutonomicPatternDays != want.AutonomicPatternDays || len(got.StressFlags) != len(want.StressFlags) || got.Date != want.Date {
-					t.Fatalf("%s %s variant=%d\nmacro     %s\nreference %s", zone, date, variant, dumpIllness(got), dumpIllness(want))
-				}
-				for k := range got.StressFlags {
-					if got.StressFlags[k] != want.StressFlags[k] {
-						t.Fatalf("%s flags %v vs %v", date, got.StressFlags, want.StressFlags)
-					}
+				if goldenfix.Diff(got, want) != "" {
+					t.Fatalf("%s %s variant=%d: %s\nmacro  %s\ngolden %s", zone, date, variant, goldenfix.Diff(got, want), dumpIllness(got), dumpIllness(want))
 				}
 				if zone == "" {
 					if got.ObjectivePatternDays > 0 {
