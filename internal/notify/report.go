@@ -923,8 +923,8 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		}
 		if !currentRecovery {
 			// Latest known values with their day, never a period average.
-			if l := b.ReadinessLatest; l != nil {
-				pair.target.facts = append(pair.target.facts, readinessLatestFact(lang, l, date))
+			if fact, ok := readinessLatestFact(lang, b, date); ok {
+				pair.target.facts = append(pair.target.facts, fact)
 			}
 			if sec != nil {
 				for _, d := range sec.Details {
@@ -1017,8 +1017,10 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		l := b.EnergyLatest
 		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), int(l.Value))+datedSuffix(lang, l.Date, date))
 	}
-	if len(recovery.facts) == 0 && recovery.explanation == "" && b.ReadinessLatest != nil && !mismatch {
-		recovery.facts = append(recovery.facts, readinessLatestFact(lang, b.ReadinessLatest, date))
+	if len(recovery.facts) == 0 && recovery.explanation == "" && !mismatch {
+		if fact, ok := readinessLatestFact(lang, b, date); ok {
+			recovery.facts = append(recovery.facts, fact)
+		}
 	}
 	if len(recovery.facts) == 0 && recovery.explanation == "" {
 		recovery.explanation = map[string]string{"en": "Current recovery data is unavailable.", "ru": "Актуальных данных о восстановлении пока нет.", "sr": "Trenutni podaci o oporavku nisu dostupni."}[lang]
@@ -1036,10 +1038,20 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	return view
 }
 
-// readinessLatestFact is the newest readiness score with its day when that is
-// not the report day: "Готовность: 72 из 100 · 6 дек".
-func readinessLatestFact(lang string, l *health.DatedValue, today string) string {
-	return tr(lang, "tg_readiness") + ": " + fmt.Sprintf(tr(lang, "score_of_100"), int(l.Value)) + datedSuffix(lang, l.Date, today)
+// readinessLatestFact is the recovery value of the morning report: the same
+// selection the Today ring and the AI evidence use, with its day when that is
+// not the report day and a preliminary mark while the night is unconfirmed:
+// "Восстановление: 72 из 100 · 6 дек".
+func readinessLatestFact(lang string, b *health.BriefingResponse, today string) (string, bool) {
+	c, ok := health.MorningCanonicalReadiness(b, lang)
+	if !ok {
+		return "", false
+	}
+	fact := tr(lang, "tg_readiness") + ": " + fmt.Sprintf(tr(lang, "score_of_100"), c.Score) + datedSuffix(lang, c.Date, today)
+	if c.Preliminary {
+		fact += " (" + strings.ToLower(tr(lang, "tg_preliminary")) + ")"
+	}
+	return fact, true
 }
 
 func formatMorning(b *health.BriefingResponse, aiBlocks map[string]string, lang string, loc *time.Location, f freshness, _ bool, sleepContext ...health.MorningReportSleep) string {
