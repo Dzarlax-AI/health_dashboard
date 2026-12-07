@@ -581,31 +581,15 @@ type VerdictBands struct {
 	CompatibleFormulaDays int    `json:"compatible_formula_days"` // distinct eligible dates after compatibility whitelist
 }
 
-// Level buckets Current into critical/low/medium/good so the dashboard can
-// pick a colour and a plain-language explanation without duplicating the
-// thresholds in every template. Aligned with the readiness palette
-// (good ≥70, medium ≥40) and splits the low band at 20 so a near-empty tank
-// renders red while a merely "low" reading stays amber.
+// Level is the energy_display_v1 band (critical|low|medium|good) of the bank,
+// so the dashboard can pick a colour and a plain-language explanation. The
+// macro owns the thresholds; a bank the macro has not evaluated has no band
+// and Level is empty.
 func (e *EnergyBank) Level() string {
 	if e == nil {
 		return ""
 	}
-	// Banks produced by the energy_display_v1 macro carry its band.
-	if e.DisplayBand != "" {
-		return e.DisplayBand
-	}
-	// Banks without a macro result (the legacy v1 path with no energy
-	// snapshot) keep the same 70/40/20 thresholds.
-	switch {
-	case e.Current >= 70:
-		return "good"
-	case e.Current >= 40:
-		return "medium"
-	case e.Current >= 20:
-		return "low"
-	default:
-		return "critical"
-	}
+	return e.DisplayBand
 }
 
 // EnergyBankComponent breaks down the capacity/strain/stress numbers so the

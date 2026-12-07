@@ -318,21 +318,16 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 		// matches the `chronicAvg` convention used by Energy Bank's strain
 		// (Gabbett 2016 ACWR: today / prior chronic mean).
 		today := sp.vals[0]
-		var pct7, pct30 float64
-		var label7, label30, status7, status30 string
-		if trends != nil {
-			t := trends[sp.metric]
-			pct7, pct30, status7, status30 = t.Pct7, t.Pct30, t.Status7, t.Status30
-			if t.Has7 {
-				label7 = trendLabel(pct7, ls["trend_vs_7d"])
-			}
-			if t.Has30 {
-				label30 = trendLabel(pct30, ls["trend_vs_30d"])
-			}
-		} else {
-			invert := sp.metric == "resting_heart_rate"
-			pct7, label7, status7 = formatTrend(today, avg(safeSlice(sp.vals, 1, 8)), invert, ls["trend_vs_7d"])
-			pct30, label30, status30 = formatTrend(today, avg(safeSlice(sp.vals, 1, len(sp.vals))), invert, ls["trend_vs_30d"])
+		// The dated macro owns the comparison. A metric without a macro
+		// result shows the latest value with its date and no trend.
+		t := trends[sp.metric]
+		pct7, pct30, status7, status30 := t.Pct7, t.Pct30, t.Status7, t.Status30
+		var label7, label30 string
+		if t.Has7 {
+			label7 = trendLabel(pct7, ls["trend_vs_7d"])
+		}
+		if t.Has30 {
+			label30 = trendLabel(pct30, ls["trend_vs_30d"])
 		}
 
 		card := MetricCard{
@@ -373,28 +368,6 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 		out = append(out, card)
 	}
 	return out
-}
-
-// formatTrend converts a (today, baseline) pair into a rounded pct, a label
-// like "+13% vs last 7d", and a positive/negative/neutral status.
-// `invertBetter=true` for metrics where lower is better (RHR).
-func formatTrend(today, baseline float64, invertBetter bool, suffix string) (float64, string, string) {
-	pct := roundTo1(pctChange(today, baseline))
-	if baseline == 0 {
-		return 0, "", "neutral"
-	}
-	directional := pct
-	if invertBetter {
-		directional = -pct
-	}
-	status := "neutral"
-	switch {
-	case directional > 1:
-		status = "positive"
-	case directional < -1:
-		status = "negative"
-	}
-	return pct, trendLabel(pct, suffix), status
 }
 
 func trendLabel(pct float64, suffix string) string {

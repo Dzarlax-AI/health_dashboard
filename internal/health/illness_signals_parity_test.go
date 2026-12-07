@@ -5,18 +5,21 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand"
-	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/testdb"
 )
 
-// The illness signal stage lives in the dbt macros illness_*_v1. The Go
-// reference in illness_oracle_test.go is the oracle: every fixture below must
-// give the same signals, confidence and pattern through both.
+// The illness signal stage lives in the dbt macros illness_*_v1. The golden
+// file experiments/dbt_metrics/fixtures/golden/illness_signals.json.gz holds
+// the signals, confidence and pattern the former Go reference gave for every
+// fixture below, in the same order. Non-finite measurements (NaN, +Inf, -Inf)
+// are absent, so their expected result is the one of the same input without
+// them.
 
 func macroIllness(t *testing.T, conn *pgx.Conn, in IllnessEvidenceInput) *IllnessSuspicion {
 	t.Helper()
@@ -34,6 +37,12 @@ func macroIllness(t *testing.T, conn *pgx.Conn, in IllnessEvidenceInput) *Illnes
 		t.Fatal(err)
 	}
 	return PresentIllnessSuspicion(in, signals, confidence, pattern)
+}
+
+// computeIllnessMacro evaluates one input through the illness_*_v1 macros.
+func computeIllnessMacro(t *testing.T, in IllnessEvidenceInput) *IllnessSuspicion {
+	t.Helper()
+	return macroIllness(t, parityConn(t), cloneIllnessInput(in))
 }
 
 func parityConn(t *testing.T) *pgx.Conn {
@@ -181,15 +190,17 @@ func parityFixtures() []IllnessEvidenceInput {
 			add(in)
 		}
 	}
-	// Non-finite measurements are absent: they never compare as a signal.
-	nan := math.NaN()
-	for _, v := range []float64{nan} {
-		if math.IsNaN(v) {
-			add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: v, Baseline: 96, ZScore: 0}})
-		}
-		add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: 95, Baseline: nan, ZScore: 0}})
+	// Non-finite measurements (NaN, +Inf, -Inf) are absent: they never compare
+	// as a signal, in any field of any metric.
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: v, Baseline: 96, ZScore: 0}})
+		add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: 95, Baseline: v, ZScore: 0}})
+		add(IllnessEvidenceInput{SpO2Average: &MetricEvidenceInput{Status: "ok", Value: 95, Baseline: 96, ZScore: v}})
 		add(IllnessEvidenceInput{RespiratoryRate: z(2), RHR: &MetricEvidenceInput{Status: "ok", ZScore: v}, SustainedHRLoad: load(2, "normal"), AutonomicPatternDays: 3})
 		add(IllnessEvidenceInput{RespiratoryRate: &MetricEvidenceInput{Status: "ok", Value: 20, Baseline: 15, ZScore: v}})
+		add(IllnessEvidenceInput{RespiratoryRate: z(2), SustainedHRLoad: load(v, "high")})
+		add(IllnessEvidenceInput{RespiratoryRate: z(2), HRV: &MetricEvidenceInput{Status: "ok", Value: v, Baseline: v, ZScore: -1.5}})
+		add(IllnessEvidenceInput{SpO2LowCluster: &SpO2ClusterEvidence{Status: "ok", Below94Count: 2, Below92Count: 1, Min: v, Avg: v}})
 	}
 	// Random mixtures over all inputs.
 	rng := rand.New(rand.NewSource(7))
@@ -227,18 +238,21 @@ func parityFixtures() []IllnessEvidenceInput {
 	return out
 }
 
-func TestIllnessSignalMacrosMatchReference(t *testing.T) {
+func TestIllnessSignalMacrosMatchGolden(t *testing.T) {
 	conn := parityConn(t)
-	confidences, patterns := map[string]bool{}, map[string]bool{}
+	var golden []*IllnessSuspicion
+	goldenfix.Read(t, "illness_signals.json.gz", &golden)
 	cases := parityFixtures()
+	if len(cases) != len(golden) {
+		t.Fatalf("%d fixtures but %d golden results", len(cases), len(golden))
+	}
+	confidences, patterns := map[string]bool{}, map[string]bool{}
 	for i, in := range cases {
-		// The reference mutates empty statuses to ok; give each side its own copy.
-		want := ComputeIllnessSuspicion(cloneIllnessInput(in))
 		got := macroIllness(t, conn, cloneIllnessInput(in))
-		if !reflect.DeepEqual(got, want) {
+		if d := goldenfix.Diff(got, golden[i]); d != "" {
 			gj, _ := json.MarshalIndent(got, "", " ")
-			wj, _ := json.MarshalIndent(want, "", " ")
-			t.Fatalf("case %d differs\ninput %+v\nmacro %s\nreference %s", i, in, gj, wj)
+			wj, _ := json.MarshalIndent(golden[i], "", " ")
+			t.Fatalf("case %d differs at %s\ninput %+v\nmacro %s\ngolden %s", i, d, in, gj, wj)
 		}
 		confidences[got.Confidence] = true
 		patterns[got.Pattern] = true

@@ -161,7 +161,7 @@ MACRO_PARITY_TESTS := \
 	TestDailyDecisionIDUnchangedByMacroGuidance \
 	TestDashboardCardCarryFollowsLatestValueRule \
 	TestDashboardQualityPrimarySQL \
-	TestDataFreshnessMatchesGoOracle \
+	TestDataFreshnessMatchesGolden \
 	TestDecisionBoundaryMacroMatchesGo \
 	TestEnergyBankDBTParity \
 	TestEnergyDisplayMacroParity \
@@ -215,7 +215,7 @@ MACRO_PARITY_TESTS := \
 	TestWakeWriterUsesSharedSQLCandidateAndConfirmation \
 	TestWatchSilentUsesTheWatchGroup \
 	TestWeeklyQualityIgnoresDateStyle \
-	TestWeeklyQualityMatchesGoOracle \
+	TestWeeklyQualityMatchesGolden \
 	TestWeeklySleepSQLMatchesGoOnAlignedNights \
 	TestWorkoutDBTParity
 empty :=
@@ -225,7 +225,7 @@ test-db-macro-parity:
 	HEALTH_DB_TESTS=1 go test ./internal/storage ./internal/insight -run '^($(subst $(space),|,$(strip $(MACRO_PARITY_TESTS))))$$' -count=1 -timeout=600s
 
 test-db-illness:
-	HEALTH_DB_TESTS=1 go test ./internal/health -run '^TestIllnessSignalMacros' -count=1 -timeout=120s
+	HEALTH_DB_TESTS=1 go test ./internal/health -run '^(TestIllnessSignalMacros|TestIllnessMacro|TestSustainedHRLoadBoundary|TestProdromeBoundary|TestStaleEvidence)' -count=1 -timeout=120s
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestIllness(Channel|PatternDays|HRLoad|StressFlags)Macro|TestIllnessDailyZScore|TestIllnessEvidenceBuildMatchesReference|TestIllnessSignatureSurvivesNonFiniteHistory|TestIllnessEvidenceSurvivesNonFiniteActivity)' -count=1 -timeout=300s
 
 test-db-ui:

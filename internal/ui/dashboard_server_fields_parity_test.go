@@ -121,42 +121,41 @@ func TestActivityVsUsualMatchesWebRule(t *testing.T) {
 	}
 }
 
-// webSleepTile ports the branch order of buildDashboardViewModel's sleep tile
-// (apps/web/src/features/dashboard/model.ts), minus its average fallback,
-// which the owner rule replaces with "latest value and its date".
-func webSleepTile(in storage.SleepTileInput) health.SleepTile {
-	if in.ScorePct != nil && in.Confidence != "provisional" {
-		return health.SleepTile{Mode: "score", Value: *in.ScorePct, Date: in.ScoreDate}
-	}
-	if in.NightHours != nil && *in.NightHours > 0 {
-		return health.SleepTile{Mode: "duration", Value: *in.NightHours, Date: in.NightDate}
-	}
-	return health.SleepTile{Mode: "none"}
-}
-
-func TestSleepTileMatchesWebRule(t *testing.T) {
+// The sleep tile rule (the branch order of the former web tile, minus its
+// average fallback, which the owner rule replaces with "latest value and its
+// date"): a non-provisional score wins; else the latest night with hours above
+// zero, with its own date; else nothing. Every case states its expected tile.
+func TestSleepTileMatchesRule(t *testing.T) {
 	db, _, cleanup := testTenantDB(t)
 	defer cleanup()
 	f := func(v float64) *float64 { return &v }
-	cases := map[string]storage.SleepTileInput{
-		"nothing":               {},
-		"final-score":           {ScorePct: f(82), Confidence: "final", ScoreDate: "2031-01-05"},
-		"partial-score":         {ScorePct: f(64), Confidence: "partial", ScoreDate: "2031-01-05"},
-		"zero-score":            {ScorePct: f(0), Confidence: "final", ScoreDate: "2031-01-05"},
-		"provisional-no-night":  {ScorePct: f(70), Confidence: "provisional", ScoreDate: "2031-01-05"},
-		"provisional-night":     {ScorePct: f(70), Confidence: "provisional", ScoreDate: "2031-01-05", NightHours: f(7.25), NightDate: "2031-01-04"},
-		"no-score-night":        {Confidence: "missing", ScoreDate: "2031-01-05", NightHours: f(6.5), NightDate: "2031-01-03"},
-		"score-wins-over-night": {ScorePct: f(55), Confidence: "low", ScoreDate: "2031-01-05", NightHours: f(8), NightDate: "2031-01-05"},
-		"zero-night":            {NightHours: f(0), NightDate: "2031-01-04"},
+	cases := []struct {
+		name string
+		in   storage.SleepTileInput
+		want health.SleepTile
+	}{
+		{"nothing", storage.SleepTileInput{}, health.SleepTile{Mode: "none"}},
+		{"final-score", storage.SleepTileInput{ScorePct: f(82), Confidence: "final", ScoreDate: "2031-01-05"}, health.SleepTile{Mode: "score", Value: 82, Date: "2031-01-05"}},
+		{"partial-score", storage.SleepTileInput{ScorePct: f(64), Confidence: "partial", ScoreDate: "2031-01-05"}, health.SleepTile{Mode: "score", Value: 64, Date: "2031-01-05"}},
+		{"zero-score", storage.SleepTileInput{ScorePct: f(0), Confidence: "final", ScoreDate: "2031-01-05"}, health.SleepTile{Mode: "score", Value: 0, Date: "2031-01-05"}},
+		{"provisional-no-night", storage.SleepTileInput{ScorePct: f(70), Confidence: "provisional", ScoreDate: "2031-01-05"}, health.SleepTile{Mode: "none"}},
+		{"provisional-night", storage.SleepTileInput{ScorePct: f(70), Confidence: "provisional", ScoreDate: "2031-01-05", NightHours: f(7.25), NightDate: "2031-01-04"}, health.SleepTile{Mode: "duration", Value: 7.25, Date: "2031-01-04"}},
+		{"no-score-night", storage.SleepTileInput{Confidence: "missing", ScoreDate: "2031-01-05", NightHours: f(6.5), NightDate: "2031-01-03"}, health.SleepTile{Mode: "duration", Value: 6.5, Date: "2031-01-03"}},
+		{"score-wins-over-night", storage.SleepTileInput{ScorePct: f(55), Confidence: "low", ScoreDate: "2031-01-05", NightHours: f(8), NightDate: "2031-01-05"}, health.SleepTile{Mode: "score", Value: 55, Date: "2031-01-05"}},
+		// A night of zero hours is no night: it never shows as 0 h with a date.
+		{"zero-night", storage.SleepTileInput{NightHours: f(0), NightDate: "2031-01-04"}, health.SleepTile{Mode: "none"}},
+		{"zero-night-provisional-score", storage.SleepTileInput{ScorePct: f(70), Confidence: "provisional", ScoreDate: "2031-01-05", NightHours: f(0), NightDate: "2031-01-04"}, health.SleepTile{Mode: "none"}},
+		{"zero-night-final-score", storage.SleepTileInput{ScorePct: f(77), Confidence: "final", ScoreDate: "2031-01-05", NightHours: f(0), NightDate: "2031-01-04"}, health.SleepTile{Mode: "score", Value: 77, Date: "2031-01-05"}},
+		{"negative-night", storage.SleepTileInput{NightHours: f(-1), NightDate: "2031-01-04"}, health.SleepTile{Mode: "none"}},
+		{"tiny-night", storage.SleepTileInput{NightHours: f(0.01), NightDate: "2031-01-04"}, health.SleepTile{Mode: "duration", Value: 0.01, Date: "2031-01-04"}},
 	}
-	for name, in := range cases {
-		want := webSleepTile(in)
-		got, err := db.SleepTile(context.Background(), in)
+	for _, c := range cases {
+		got, err := db.SleepTile(context.Background(), c.in)
 		if err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got.Mode != want.Mode || got.Date != want.Date || math.Abs(got.Value-want.Value) > 1e-9 {
-			t.Errorf("%s: sql=%+v oracle=%+v", name, *got, want)
+		if got.Mode != c.want.Mode || got.Date != c.want.Date || math.Abs(got.Value-c.want.Value) > 1e-9 {
+			t.Errorf("%s: sql=%+v want=%+v", c.name, *got, c.want)
 		}
 	}
 }
