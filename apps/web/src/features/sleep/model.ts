@@ -25,15 +25,25 @@ function hoursOf(value: number | undefined): number {
   return value !== undefined && Number.isFinite(value) ? Math.max(value, 0) : 0;
 }
 
+/**
+ * A stage's hours as the server resolved them: its share of asleep time when
+ * `stage_pct` is sent (so an unclassified core-only night shows as unspecified),
+ * else the raw stage hours.
+ */
+function resolvedStageHours(total: number, pct: number | undefined, raw: number | undefined): number {
+  return pct !== undefined && Number.isFinite(pct) ? (Math.max(pct, 0) / 100) * total : hoursOf(raw);
+}
+
 export function sleepDayFromNight(night: SleepNight): SleepDay {
   const total = hoursOf(night.asleep_hours);
+  const pct = night.stage_pct;
   return {
     date: night.date.slice(0, 10),
     total,
-    deep: hoursOf(night.deep_hours),
-    rem: hoursOf(night.rem_hours),
-    core: hoursOf(night.core_hours),
-    unspecified: hoursOf(night.unspecified_hours),
+    deep: resolvedStageHours(total, pct?.deep, night.deep_hours),
+    rem: resolvedStageHours(total, pct?.rem, night.rem_hours),
+    core: resolvedStageHours(total, pct?.core, night.core_hours),
+    unspecified: resolvedStageHours(total, pct?.unspecified, night.unspecified_hours),
     awake: hoursOf(night.awake_hours),
     inBed: night.in_bed_hours === undefined ? total : hoursOf(night.in_bed_hours),
     coverage: night.coverage ?? "partial",
