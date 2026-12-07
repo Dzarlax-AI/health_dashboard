@@ -8,6 +8,7 @@ export type HealthBriefingResponse = components["schemas"]["HealthBriefingRespon
 export type AIBriefingResponse = components["schemas"]["AIBriefingResponse"];
 export type TodayInsightsResponse = components["schemas"]["TodayInsightsResponse"];
 export type DerivedMetricsResponse = components["schemas"]["DerivedMetricsResponse"];
+export type MonitorSeriesResponse = components["schemas"]["MonitorSeriesResponse"];
 export type MetricDataResponse = components["schemas"]["MetricDataResponse"] | components["schemas"]["MetricQuantityResponse"];
 export type MetricRangeResponse = components["schemas"]["MetricRangeResponse"];
 export type ReadinessHistoryResponse = components["schemas"]["ReadinessHistoryResponse"];
@@ -201,6 +202,19 @@ export async function getDerivedMetrics(
 ): Promise<DerivedMetricsResponse> {
   const { data, error, response } = await client.GET("/api/derived-metrics", {
     params: { query: { metric, from, to } },
+    signal,
+  });
+  return requireData(data, error, response);
+}
+
+export async function getMonitorSeries(
+  key: "resting_hr" | "hrv" | "respiratory_rate" | "wrist_temp" | "spo2",
+  from: string,
+  to: string,
+  signal?: AbortSignal,
+): Promise<MonitorSeriesResponse> {
+  const { data, error, response } = await client.GET("/api/monitor-series", {
+    params: { query: { key, from, to } },
     signal,
   });
   return requireData(data, error, response);

@@ -71,6 +71,7 @@ func GenerateOpenAPI() ([]byte, error) {
 		"SleepGoalRequest":                SleepGoalRequest{},
 		"SleepGoalResponse":               SleepGoalResponse{},
 		"TodayInsightsResponse":           TodayInsightsResponse{},
+		"MonitorSeriesResponse":           MonitorSeriesResponse{},
 	}
 	maintenance := maintenanceSchemas()
 	for name, value := range maintenance {
@@ -259,6 +260,22 @@ func clientPaths() map[string]any {
 	)
 	todayInsightsOperation["responses"].(map[string]any)["503"] = plainTextResponse(
 		"Current-day source data is not available yet.",
+	)
+	monitorSeriesOperation := getOperation(
+		"getMonitorSeries",
+		"History of one Today monitor tile, on the monitor's own overnight or daily basis",
+		[]any{
+			requiredEnumQueryParameter("key", "Monitor tile key. Missing or unsupported values return 400.", "resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2"),
+			dateQueryParameter("from", "Start date in YYYY-MM-DD; defaults to 13 days before to."),
+			dateQueryParameter("to", "End date in YYYY-MM-DD; defaults to tenant-local today."),
+		},
+		jsonResponseRef("MonitorSeriesResponse"),
+	)
+	monitorSeriesOperation["responses"].(map[string]any)["400"] = jsonErrorResponse(
+		"Missing or unsupported key, or an invalid date range.",
+	)
+	monitorSeriesOperation["responses"].(map[string]any)["500"] = jsonErrorResponse(
+		"The monitor series could not be read.",
 	)
 	inboxContractParam := map[string]any{
 		"name":        "X-Health-Inbox-Contract",
@@ -495,6 +512,9 @@ func clientPaths() map[string]any {
 		},
 		"/api/energy-history": map[string]any{
 			"get": energyOperation,
+		},
+		"/api/monitor-series": map[string]any{
+			"get": monitorSeriesOperation,
 		},
 		"/api/derived-metrics": map[string]any{
 			"get": derivedMetricsOperation,

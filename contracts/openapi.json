@@ -4545,6 +4545,49 @@
         ],
         "type": "object"
       },
+      "MonitorSeriesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "date",
+                "value"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "from",
+          "to",
+          "points"
+        ],
+        "type": "object"
+      },
       "MonitoringReport": {
         "additionalProperties": false,
         "properties": {
@@ -13034,6 +13077,121 @@
           }
         },
         "summary": "Earliest and latest dates for a metric"
+      }
+    },
+    "/api/monitor-series": {
+      "get": {
+        "operationId": "getMonitorSeries",
+        "parameters": [
+          {
+            "description": "Monitor tile key. Missing or unsupported values return 400.",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "resting_hr",
+                "hrv",
+                "respiratory_rate",
+                "wrist_temp",
+                "spo2"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Start date in YYYY-MM-DD; defaults to 13 days before to.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End date in YYYY-MM-DD; defaults to tenant-local today.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorSeriesResponse"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Missing or unsupported key, or an invalid date range."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The monitor series could not be read."
+          }
+        },
+        "summary": "History of one Today monitor tile, on the monitor's own overnight or daily basis"
       }
     },
     "/api/notifications/preferences": {

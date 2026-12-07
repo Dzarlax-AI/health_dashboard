@@ -6,6 +6,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -78,6 +79,8 @@ export interface MetricChartProps {
   sleepRows?: SleepPhaseRow[];
   /** Catalog names per sleep stage id; the id is shown when absent. */
   phaseNames?: Partial<Record<(typeof SLEEP_PHASE_METRICS)[number], string>>;
+  /** The personal usual range, drawn as a shaded band behind line and bar series. */
+  band?: { low: number; high: number };
 }
 
 export function MetricChart({
@@ -92,6 +95,7 @@ export function MetricChart({
   sources = [],
   sleepRows = [],
   phaseNames,
+  band,
 }: MetricChartProps) {
   const tooltipStyle = {
     background: chartTheme.tooltipBackground,
@@ -252,6 +256,21 @@ export function MetricChart({
 
   const primaryColor =
     mode === "readiness" ? chartTheme.readiness : chartTheme.energy;
+  // The band must stay inside the axis, otherwise a flat series hides it.
+  const autoDomain: [number | string | ((m: number) => number), number | string | ((m: number) => number)] = band
+    ? [(m: number) => Math.min(m, band.low), (m: number) => Math.max(m, band.high)]
+    : ["auto", "auto"];
+  const bandArea = band ? (
+    <ReferenceArea
+      y1={band.low}
+      y2={band.high}
+      className="metric-chart__band"
+      fill={chartTheme.text}
+      fillOpacity={0.14}
+      stroke="none"
+      ifOverflow="extendDomain"
+    />
+  ) : null;
 
   return (
     <div className="metric-chart-box" role="img" aria-label={label}>
@@ -267,11 +286,13 @@ export function MetricChart({
               tick={{ fill: chartTheme.text, fontSize: 11 }}
             />
             <YAxis
+              domain={band ? autoDomain : [0, "auto"]}
               axisLine={false}
               tickLine={false}
               width={48}
               tick={{ fill: chartTheme.text, fontSize: 11 }}
             />
+            {bandArea}
             <Tooltip
               contentStyle={tooltipStyle}
               formatter={(value) => [
@@ -297,12 +318,13 @@ export function MetricChart({
               tick={{ fill: chartTheme.text, fontSize: 11 }}
             />
             <YAxis
-              domain={mode === "readiness" ? [0, 100] : ["auto", "auto"]}
+              domain={mode === "readiness" ? [0, 100] : autoDomain}
               axisLine={false}
               tickLine={false}
               width={48}
               tick={{ fill: chartTheme.text, fontSize: 11 }}
             />
+            {bandArea}
             <Tooltip
               contentStyle={tooltipStyle}
               formatter={(value, name) => [
