@@ -16,7 +16,8 @@ func MorningProviderPayload(evidence health.MorningInsightEvidence) ([]byte, err
 		return nil, err
 	}
 	sleep := evidence.NightSleep
-	eligible := health.MorningSleepAnalysisEligible(sleep, evidence.Date)
+	eligible := health.MorningSleepProseEligible(sleep, evidence.Date)
+	partialNight := health.PartialNightProseEligible(sleep, evidence.Date)
 	var payload map[string]any
 	if err = json.Unmarshal(raw, &payload); err != nil {
 		return nil, err
@@ -31,6 +32,11 @@ func MorningProviderPayload(evidence health.MorningInsightEvidence) ([]byte, err
 		return json.Marshal(payload)
 	}
 	night := map[string]any{"date": sleep.Date, "recorded_sleep_minutes": int(math.Round(*sleep.Hours * 60))}
+	if partialNight {
+		// The night is still being recorded: no comparison or baseline can
+		// describe it, and the prose must treat it as the night so far.
+		night["recorded_so_far"] = true
+	}
 	if sleep.YesterdayActivity != nil {
 		activity := map[string]any{"date": sleep.YesterdayActivity.Date}
 		for key, value := range map[string]*float64{"steps": sleep.YesterdayActivity.Steps, "calories": sleep.YesterdayActivity.Calories, "exercise": sleep.YesterdayActivity.Exercise} {
@@ -40,19 +46,19 @@ func MorningProviderPayload(evidence health.MorningInsightEvidence) ([]byte, err
 		}
 		night["yesterday_activity"] = activity
 	}
-	if sleep.Comparison != nil {
+	if sleep.Comparison != nil && !partialNight {
 		night["duration_comparison"] = comparisonObservations(sleep.Comparison)
 		if sleep.Comparison.DurationMinutes != nil {
 			night["recorded_sleep_minutes"] = *sleep.Comparison.DurationMinutes
 		}
 	}
-	if sleep.RecentRecordedMeanHours != nil {
+	if sleep.RecentRecordedMeanHours != nil && !partialNight {
 		night["recent_recorded_mean_minutes"] = int(math.Round(*sleep.RecentRecordedMeanHours * 60))
 		night["recent_recorded_nights"] = sleep.RecentRecordedNights
 		night["recent_mean_includes_this_night"] = true
 		night["difference_from_recent_mean_minutes"] = sleep.RecentRecordedDifferenceMinutes
 	}
-	if sleep.BaselineHours != nil {
+	if sleep.BaselineHours != nil && !partialNight {
 		night["prior_comparable_mean_minutes"] = int(math.Round(*sleep.BaselineHours * 60))
 		night["prior_comparable_nights"] = sleep.BaselineNights
 	}

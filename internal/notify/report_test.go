@@ -753,3 +753,23 @@ func TestFreshnessCarriesMacroVerdicts(t *testing.T) {
 		t.Fatalf("days text %q", got)
 	}
 }
+
+func TestPartialNightAIProseSkippedWhenObservedRunIsShown(t *testing.T) {
+	hours, deep := 5.61, 50
+	b := &health.BriefingResponse{Date: "2026-12-07"}
+	sleep := func(observed bool) *health.MorningReportSleep {
+		s := &health.MorningReportSleep{ReportDate: "2026-12-07", Date: "2026-12-07", Hours: &hours, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional,
+			Episode: &health.MorningSleepEpisode{StageStatus: "recorded", AsleepMinutes: 337, DeepMinutes: &deep}}
+		if observed {
+			s.Observed = &health.MorningSleepReadiness{State: health.MorningSleepObservedStable, Hours: 3.2, Wake: time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC)}
+		}
+		return s
+	}
+	blocks := map[string]string{ai.BlockSleep: "A calm stretch of deeper sleep so far."}
+	if view := buildMorningSleepView(b, blocks, sleep(false), "en"); view.explanation != blocks[ai.BlockSleep] {
+		t.Fatalf("partial night with stages must use the AI prose: %q", view.explanation)
+	}
+	if view := buildMorningSleepView(b, blocks, sleep(true), "en"); view.explanation == blocks[ai.BlockSleep] || view.explanationAI {
+		t.Fatalf("observed run is shown: canonical partial prose must not attach: %+v", view)
+	}
+}

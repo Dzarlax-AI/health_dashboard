@@ -33,7 +33,7 @@ func (s *DB) insightSleepBriefing(ctx context.Context, b *health.BriefingRespons
 		empty := health.MorningReportSleep{}
 		return briefingForInsightSleep(b, empty), empty, nil
 	}
-	if night != nil && health.MorningSleepAnalysisEligible(&sleep, b.Date) {
+	if night != nil && (health.MorningSleepAnalysisEligible(&sleep, b.Date) || health.PreliminaryMorningSleepExplanationEligible(&sleep, b.Date)) {
 		sleep.Episode, sleep.AnalysisStatus, err = s.recordedMorningSleepEpisode(ctx, *night)
 		if err != nil {
 			return nil, health.MorningReportSleep{}, err
@@ -51,7 +51,33 @@ func (s *DB) insightSleepBriefing(ctx context.Context, b *health.BriefingRespons
 // A complete recorded episode is fresh factual data even while the future
 // calendar window remains open. Keep its confidence provisional for claims.
 func applyRecordedSleepPresentation(snapshot *health.DailyInsightSnapshot, sleep health.MorningReportSleep, lang string) {
-	if snapshot == nil || sleep.Date != snapshot.Date || sleep.Capture != health.NightCaptureComplete || sleep.Assessment != health.NightDurationPlausible || sleep.Hours == nil {
+	if snapshot == nil || sleep.Date != snapshot.Date || sleep.Assessment != health.NightDurationPlausible || sleep.Hours == nil {
+		return
+	}
+	// A partial night with recorded stages keeps its public, factual Sleep
+	// domain (partial, with its gap reason and remediation). Only the Sleep AI
+	// slot input receives the recorded stage fact, through an explicit path in
+	// health.aiInsightPartialSleepSafeFacts; Overall never sees it.
+	// Duration and stages come together from the same canonical night, so the
+	// slot never pairs a briefing total from one source with another
+	// source's stages.
+	if health.PartialNightProseEligible(&sleep, snapshot.Date) {
+		sleep.ReportDate = snapshot.Date
+		current := health.RecordedSleepNarrativeFacts(sleep, lang)
+		replaced := make(map[string]bool, len(current))
+		for _, fact := range current {
+			replaced[fact.ID] = true
+		}
+		facts := make([]health.DailyInsightNarrativeFact, 0, len(snapshot.NarrativeFacts)+len(current))
+		for _, fact := range snapshot.NarrativeFacts {
+			if !(fact.Domain == "sleep" && replaced[fact.ID]) {
+				facts = append(facts, fact)
+			}
+		}
+		snapshot.NarrativeFacts = append(facts, current...)
+		return
+	}
+	if sleep.Capture != health.NightCaptureComplete {
 		return
 	}
 	if sleep.Finalization == health.NightFinalFinal {

@@ -25,7 +25,7 @@ func MorningReportAIMetadata(cfg AIConfig, lang, date string, briefing *health.B
 		evidence.FactContext = &facts
 		health.NormalizeMorningInsightEvidence(&evidence, lang)
 		if health.PreliminaryMorningSleepExplanationEligible(evidence.NightSleep, date) {
-			if !health.MorningSleepAnalysisEligible(&sleep, date) {
+			if !health.MorningSleepProseEligible(&sleep, date) {
 				provenance[ai.BlockSleep] = "server_selected"
 			}
 		}

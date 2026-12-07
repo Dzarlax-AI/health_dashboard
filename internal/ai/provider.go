@@ -13,7 +13,7 @@ const (
 	ProviderOpenAI = "openai"
 
 	DefaultMaxOutputTokens = 5000
-	PromptRevision         = "health-briefing-v12-recovery-points"
+	PromptRevision         = "health-briefing-v13-partial-night-sleep"
 	SynthesisMaxTokens     = 2048 // a full Russian bundle needs ~1.4k output tokens
 )
 

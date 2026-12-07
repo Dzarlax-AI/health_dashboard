@@ -235,13 +235,25 @@ func aiInsightPartialSleepSafeFacts(snapshot *DailyInsightSnapshot) []DailyInsig
 	facts := make([]DailyInsightNarrativeFact, 0, 1)
 	for _, fact := range dailyInsightFreshNarrativeFacts(snapshot) {
 		if fact.Domain == "sleep" && aiInsightPartialSleepFactIsSafe(fact) {
-			if fact.ID != "sleep_current_recorded_duration" && !hasRecordedSleepEpisode(snapshot) {
+			if fact.ID != "sleep_current_recorded_duration" && !hasRecordedSleepEpisode(snapshot) && !(fact.ID == "sleep_recorded_architecture" && hasPartialSleepDomain(snapshot)) {
 				continue
 			}
 			facts = append(facts, fact)
 		}
 	}
 	return facts
+}
+
+// hasPartialSleepDomain reports the public partial Sleep domain. A recorded
+// stage fact may reach the Sleep slot only in that state; it is never part of
+// Overall or cross-domain context.
+func hasPartialSleepDomain(snapshot *DailyInsightSnapshot) bool {
+	for _, d := range snapshot.Domains {
+		if d.Key == "sleep" && d.DataState == "partial" && d.Insight.State == "insufficient_data" && d.Insight.GapReason == "sleep_partial" {
+			return true
+		}
+	}
+	return false
 }
 
 func hasRecordedSleepEpisode(snapshot *DailyInsightSnapshot) bool {

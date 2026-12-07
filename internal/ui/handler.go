@@ -1752,11 +1752,13 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	combined := db.GetAIInsightCombined(date, lang)
 	var decision *health.DailyDecision
 	var recommendation *storage.AIBlock
+	var todayBriefing *health.BriefingResponse
 	if date == today {
 		if briefing, err := db.GetHealthBriefing(lang); err != nil {
 			log.Printf("ai briefing decision: %v", err)
 		} else if briefing != nil {
 			decision = briefing.DailyDecision
+			todayBriefing = briefing
 		}
 		recommendation = db.GetAIBlock(today, lang, "RECOMMENDATION")
 	}
@@ -1774,8 +1776,18 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	// The bundle cache verifier is cheap on matching input. Calling it for a
 	// stale decision ensures a late health update replaces a morning plan;
 	// historical reads remain cache-only.
-	if date == today && aiCfg.Enabled() && (combined == "" || !freshForDecision) {
-		db.EnsureTodayAIInsightAsync(aiCfg, lang)
+	// A populated cache can also be outdated without a decision change: the
+	// night completing changes the evidence hash. Re-verify then; the ensure
+	// call keeps its single-flight, backoff and lease gates.
+	// A detected stale bundle reports generating=true at once: the regen
+	// goroutine sets AIRegenInFlight only after it starts, and a client that
+	// saw generating=false with a populated cache would stop polling.
+	bundleStale := false
+	if date == today && aiCfg.Enabled() {
+		bundleStale = combined != "" && freshForDecision && db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)
+		if combined == "" || !freshForDecision || bundleStale {
+			db.EnsureTodayAIInsightAsync(aiCfg, lang)
+		}
 	}
 
 	// `sections[]` is the canonical shape going forward: an ordered array
@@ -1817,7 +1829,7 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 		combined,
 		sections,
 		blocks,
-		date == today && db.AIRegenInFlight(lang),
+		date == today && (bundleStale || db.AIRegenInFlight(lang)),
 		!aiCfg.Enabled(),
 	)
 	if statuses, err := db.GetAIGenerationStatuses(r.Context(), date, lang); err == nil {

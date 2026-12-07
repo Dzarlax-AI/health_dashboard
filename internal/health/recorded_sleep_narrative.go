@@ -12,10 +12,15 @@ const recordedSleepComparisonMeaning = "current recorded duration compared with 
 // RecordedSleepNarrativeFacts shares the same dated observations between the
 // morning explanation and the independent Sleep opinion.
 func RecordedSleepNarrativeFacts(sleep MorningReportSleep, lang string) []DailyInsightNarrativeFact {
-	if !MorningSleepAnalysisEligible(&sleep, sleep.ReportDate) {
+	if !MorningSleepProseEligible(&sleep, sleep.ReportDate) {
 		return nil
 	}
+	// A partial night is described as recorded so far: its duration fact
+	// carries the "completeness unconfirmed" meaning, and no comparison exists.
 	facts := []DailyInsightNarrativeFact{RecordedSleepEpisodeFact(lang, *sleep.Hours)}
+	if PartialNightProseEligible(&sleep, sleep.ReportDate) {
+		facts = []DailyInsightNarrativeFact{RecordedSleepDurationFact(lang, *sleep.Hours)}
+	}
 	add := func(id, meaning, statement string) {
 		facts = append(facts, DailyInsightNarrativeFact{ID: id, Domain: "sleep", Meaning: meaning, Window: "current recorded episode", Authority: "server_derived", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{id}})
 	}
@@ -45,7 +50,7 @@ func RecordedSleepNarrativeFacts(sleep MorningReportSleep, lang string) []DailyI
 			add("sleep_recorded_architecture", recordedSleepArchitectureMeaning, strings.Join(parts, "; ")+".")
 		}
 	}
-	if sleep.RecentRecordedMeanHours != nil && sleep.RecentRecordedDifferenceMinutes != nil && sleep.RecentRecordedNights >= 2 {
+	if MorningSleepAnalysisEligible(&sleep, sleep.ReportDate) && sleep.RecentRecordedMeanHours != nil && sleep.RecentRecordedDifferenceMinutes != nil && sleep.RecentRecordedNights >= 2 {
 		statement := fmt.Sprintf("Sleep: %s; mean of %d recent recorded nights including this one: %s; difference: %+d min.", readableSleepDuration(*sleep.Hours, lang), sleep.RecentRecordedNights, readableSleepDuration(*sleep.RecentRecordedMeanHours, lang), *sleep.RecentRecordedDifferenceMinutes)
 		if lang == "ru" {
 			statement = fmt.Sprintf("Сон за ночь: %s; среднее %d последних ночей, включая эту: %s; разница: %+d мин.", readableSleepDuration(*sleep.Hours, lang), sleep.RecentRecordedNights, readableSleepDuration(*sleep.RecentRecordedMeanHours, lang), *sleep.RecentRecordedDifferenceMinutes)
