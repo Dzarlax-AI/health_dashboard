@@ -92,6 +92,12 @@ func weekShiftScenarios() []weekShiftScenario {
 		mean, sd := avg(baseline), stddev(baseline)
 		flat := func(v float64) func(int) float64 { return func(int) float64 { return v } }
 		add := func(name string, points [][2]float64) {
+			// Round to 1e-9: arm64 fuses multiply-add (FMA) and amd64 does not,
+			// so unrounded values differ in the last bit between machines and
+			// the committed fixture would be stale on one of them.
+			for i := range points {
+				points[i][1] = math.Round(points[i][1]*1e9) / 1e9
+			}
 			out = append(out, weekShiftScenario{Name: m.key + "/" + name, Metric: m.key, Points: points})
 		}
 		add("steady", weekShiftSeries(m.base, m.amp, 29, nil))
