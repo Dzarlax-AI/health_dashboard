@@ -1,6 +1,11 @@
 package storage
 
-import "context"
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+)
 
 // NightMetricPoint is one raw ok-quality reading inside the main-sleep window
 // of one night, keyed by the wake date. Go only snapshots the points into the
@@ -100,6 +105,82 @@ func (s *DB) nightWindowMetricPoints(ctx context.Context, query, fromWake, toWak
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// MonitorSeriesPoint is one day of a monitor tile's series, keyed by the date
+// the monitor itself uses (the wake date for night vitals).
+type MonitorSeriesPoint struct {
+	Date  string
+	Value float64
+}
+
+// Monitor tile keys whose history MonitorSeries can return.
+var monitorSeriesKeys = map[string]bool{
+	"resting_hr": true, "hrv": true, "respiratory_rate": true, "wrist_temp": true, "spo2": true,
+}
+
+// IsMonitorSeriesKey reports whether key is a monitor tile with a day series.
+func IsMonitorSeriesKey(key string) bool { return monitorSeriesKeys[key] }
+
+// MonitorSeries returns the per-day values of one monitor tile over
+// [from, to], read from the same sources as the insight_day monitor:
+// resting heart rate and HRV are the daily means of daily_scores; breathing
+// and SpO2 are the means of the main-sleep window readings per wake date; the
+// wrist temperature is the last sleeping sample of the night. A day without a
+// value has no point (never zero).
+func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]MonitorSeriesPoint, error) {
+	switch key {
+	case "resting_hr", "hrv":
+		col := "rhr_avg"
+		if key == "hrv" {
+			col = "hrv_avg"
+		}
+		rows, err := s.pool.Query(ctx, `SELECT date, `+col+` FROM daily_scores WHERE date >= $1 AND date <= $2 AND `+col+` > 0 ORDER BY date`, from, to)
+		if err != nil {
+			return nil, err
+		}
+		return scanMonitorSeries(rows)
+	case "respiratory_rate", "spo2":
+		metric := InsightNightRespiratoryRate
+		if key == "spo2" {
+			metric = InsightNightSpO2
+		}
+		rows, err := s.pool.Query(ctx,
+			`SELECT wake_date, avg(qty)::float8 FROM (`+nightWindowObservedPointsSQL+`) q GROUP BY wake_date ORDER BY wake_date`,
+			from, to, []string{metric})
+		if err != nil {
+			return nil, err
+		}
+		return scanMonitorSeries(rows)
+	case "wrist_temp":
+		points, err := s.NightWindowObservedMetricPoints(ctx, from, to, "wrist_temperature")
+		if err != nil {
+			return nil, err
+		}
+		var out []MonitorSeriesPoint
+		for _, p := range points { // time order within a night: the last one stays
+			if n := len(out); n > 0 && out[n-1].Date == p.WakeDate {
+				out[n-1].Value = p.Value
+				continue
+			}
+			out = append(out, MonitorSeriesPoint{Date: p.WakeDate, Value: p.Value})
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("unknown monitor series %q", key)
+}
+
+func scanMonitorSeries(rows pgx.Rows) ([]MonitorSeriesPoint, error) {
+	defer rows.Close()
+	var out []MonitorSeriesPoint
+	for rows.Next() {
+		var p MonitorSeriesPoint
+		if err := rows.Scan(&p.Date, &p.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }

@@ -81,26 +81,30 @@ describe("MetricChart band", () => {
 describe("MonitorDetail", () => {
   it("loads the 14-day window, shows the band and the date of an earlier last value", async () => {
     const load = vi.fn().mockResolvedValue({
-      metric: "resting_heart_rate", bucket: "day", agg: "avg",
-      points: [{ date: "2026-12-05", qty: 60 }, { date: "2026-12-06", qty: 63 }],
+      key: "resting_hr", from: "2026-11-24", to: "2026-12-07",
+      points: [{ date: "2026-12-05", value: 60 }, { date: "2026-12-06", value: 63 }],
     });
     const { container } = render(
       <MonitorDetail id="d" locale="en" tile={tile()} metric="resting_heart_rate" today="2026-12-07" load={load} />,
     );
     await waitFor(() => expect(container.querySelector(".metric-chart__band")).toBeInTheDocument());
-    expect(load).toHaveBeenCalledWith(
-      "resting_heart_rate", { from: "2026-11-24", to: "2026-12-07", bucket: "day" }, expect.any(AbortSignal),
-    );
+    expect(load).toHaveBeenCalledWith("resting_hr", "2026-11-24", "2026-12-07", expect.any(AbortSignal));
     expect(screen.getByText(/Shaded band: your usual range, 52–58 bpm/)).toBeInTheDocument();
     expect(screen.getByTestId("monitor-detail-latest")).toHaveTextContent("Latest value: 63 bpm, Dec 6.");
     expect(screen.getByRole("link", { name: "Full history" })).toHaveAttribute("href", "/metrics/resting_heart_rate?lang=en");
   });
 
   it("omits the date when the last point is today", async () => {
-    const load = vi.fn().mockResolvedValue({ metric: "m", bucket: "day", agg: "avg", points: [{ date: "2026-12-07", qty: 61 }] });
+    const load = vi.fn().mockResolvedValue({ key: "resting_hr", from: "a", to: "b", points: [{ date: "2026-12-07", value: 61 }] });
     render(<MonitorDetail id="d" locale="en" tile={tile()} metric="m" today="2026-12-07" load={load} />);
     await screen.findByRole("img", { name: "Resting heart rate" });
     expect(screen.queryByTestId("monitor-detail-latest")).not.toBeInTheDocument();
+  });
+
+  it("asks the monitor series for the tile key, so breathing and SpO2 keep their overnight basis", async () => {
+    const load = vi.fn().mockResolvedValue({ key: "spo2", from: "a", to: "b", points: [] });
+    render(<MonitorDetail id="d" locale="en" tile={tile({ key: "spo2" })} metric="blood_oxygen_saturation" today="2026-12-07" load={load} />);
+    await waitFor(() => expect(load).toHaveBeenCalledWith("spo2", "2026-11-24", "2026-12-07", expect.any(AbortSignal)));
   });
 
   it("says so when the load fails", async () => {
@@ -118,7 +122,7 @@ describe("Today monitor tiles", () => {
   }
 
   it("makes metric tiles buttons that open and close the detail, and the sleep tile a link", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ metric: "m", bucket: "day", agg: "avg", points: [] }), { status: 200 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ key: "resting_hr", from: "a", to: "b", points: [] }), { status: 200 })));
     setup();
     const rhr = screen.getByRole("button", { name: /^Resting heart rate: 64 bpm/ });
     expect(rhr).toHaveAttribute("aria-expanded", "false");

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 
-import { queryMetricData, type MetricPoint } from "../../api/operations";
+import { getMonitorSeries } from "../../api/client";
+import type { MetricPoint } from "../../api/operations";
 import { translate, type Locale } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { MetricChart } from "../metrics/MetricChart";
 import { formatDay, isEarlier } from "./dated";
 import { monitorBand, monitorWindow, type MonitorTile } from "./monitorMetrics";
+
+type MonitorSeriesKey = Parameters<typeof getMonitorSeries>[0];
 
 type State =
   | { status: "loading" }
@@ -18,26 +21,30 @@ interface MonitorDetailProps {
   tile: MonitorTile;
   metric: string;
   today: string;
-  load?: typeof queryMetricData;
+  load?: typeof getMonitorSeries;
 }
 
 /** The last 14 days of one monitor measure with the personal usual band and its explanation. */
-export function MonitorDetail({ id, locale, tile, metric, today, load = queryMetricData }: MonitorDetailProps) {
+export function MonitorDetail({ id, locale, tile, metric, today, load = getMonitorSeries }: MonitorDetailProps) {
   const [state, setState] = useState<State>({ status: "loading" });
 
   useEffect(() => {
     const controller = new AbortController();
     const { from, to } = monitorWindow(today);
-    load(metric, { from, to, bucket: "day" }, controller.signal)
+    // The monitor-series operation returns what the tile itself reads: breathing and
+    // SpO2 over the main sleep window by wake date, not calendar-day averages.
+    load(tile.key as MonitorSeriesKey, from, to, controller.signal)
       .then((response) => {
-        const points = (response.points ?? []).filter((p) => Number.isFinite(p.qty));
+        const points: MetricPoint[] = (response.points ?? [])
+          .filter((p) => Number.isFinite(p.value))
+          .map((p) => ({ date: p.date, qty: p.value }));
         setState({ status: "ready", points });
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: "error" });
       });
     return () => controller.abort();
-  }, [metric, today, load]);
+  }, [tile.key, today, load]);
 
   const band = monitorBand(tile);
   const points = state.status === "ready" ? state.points : [];

@@ -643,6 +643,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/monitor-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History of one Today monitor tile, on the monitor's own overnight or daily basis */
+        get: operations["getMonitorSeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications/preferences": {
         parameters: {
             query?: never;
@@ -2080,6 +2097,15 @@ export interface components {
         MetricRangeResponse: {
             max: string;
             min: string;
+        };
+        MonitorSeriesResponse: {
+            from: string;
+            key: string;
+            points: {
+                date: string;
+                value: number;
+            }[] | null;
+            to: string;
         };
         MonitoringReport: {
             rows: {
@@ -5601,6 +5627,64 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    getMonitorSeries: {
+        parameters: {
+            query: {
+                /** @description Monitor tile key. Missing or unsupported values return 400. */
+                key: "resting_hr" | "hrv" | "respiratory_rate" | "wrist_temp" | "spo2";
+                /** @description Start date in YYYY-MM-DD; defaults to 13 days before to. */
+                from?: string;
+                /** @description End date in YYYY-MM-DD; defaults to tenant-local today. */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorSeriesResponse"];
+                };
+            };
+            /** @description Missing or unsupported key, or an invalid date range. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
                 };
             };
             /** @description The backend could not load or encode the tenant response. */

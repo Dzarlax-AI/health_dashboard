@@ -154,6 +154,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/metrics/range", h.guard(h.metricRange))
 	mux.HandleFunc("/api/metrics/data", h.guard(h.metricData))
 	mux.HandleFunc("GET /api/derived-metrics", h.guard(h.derivedMetrics))
+	mux.HandleFunc("GET /api/monitor-series", h.guard(h.monitorSeries))
 	mux.HandleFunc("GET /api/explanations/{key}", h.guard(h.explanation))
 	mux.HandleFunc("GET /api/sleep/comparison", h.guard(h.sleepDurationComparison))
 	mux.HandleFunc("GET /api/sleep/balance", h.guard(h.sleepDurationBalance))
@@ -1018,6 +1019,44 @@ func (h *Handler) derivedMetrics(w http.ResponseWriter, r *http.Request) {
 		To:     to,
 		Values: out,
 	})
+}
+
+// monitorSeries handles GET /api/monitor-series: the history of one Today
+// monitor tile on the monitor's own basis (night window by wake date for
+// breathing and SpO2), so a chart opened from a tile plots what the tile read.
+func (h *Handler) monitorSeries(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	key := strings.TrimSpace(query.Get("key"))
+	if !storage.IsMonitorSeriesKey(key) {
+		jsonError(w, "unknown monitor key", http.StatusBadRequest)
+		return
+	}
+	db := h.tenantDB(r)
+	to := strings.TrimSpace(query.Get("to"))
+	if to == "" {
+		to = tenantLocalToday(h, db, h.tenantSchema(r))
+	}
+	toDate, toErr := time.Parse("2006-01-02", to)
+	from := strings.TrimSpace(query.Get("from"))
+	if from == "" && toErr == nil {
+		from = toDate.AddDate(0, 0, -13).Format("2006-01-02")
+	}
+	fromDate, fromErr := time.Parse("2006-01-02", from)
+	if fromErr != nil || toErr != nil || fromDate.After(toDate) || toDate.Sub(fromDate) > 400*24*time.Hour {
+		jsonError(w, "from and to must be a valid ascending YYYY-MM-DD range of at most 400 days", http.StatusBadRequest)
+		return
+	}
+	points, err := db.MonitorSeries(r.Context(), key, from, to)
+	if err != nil {
+		jsonError(w, "failed to read monitor series", http.StatusInternalServerError)
+		return
+	}
+	out := make([]clientapi.MonitorSeriesPoint, 0, len(points))
+	for _, p := range points {
+		out = append(out, clientapi.MonitorSeriesPoint{Date: p.Date, Value: p.Value})
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	jsonResponse(w, clientapi.MonitorSeriesResponse{Key: key, From: from, To: to, Points: out})
 }
 
 func (h *Handler) sleepDurationBalance(w http.ResponseWriter, r *http.Request) {
