@@ -128,3 +128,46 @@ func TestDaytimeSleepAnalysisUpdateBeforeFinalityKeepsBothVersions(t *testing.T)
 		t.Fatal("finality or sync hash alone sent a correction")
 	}
 }
+
+func TestPreliminaryFirstNightAfterNightlessMorningReport(t *testing.T) {
+	hours := 5.61
+	old := 8.07
+	night := health.MorningReportSleep{ReportDate: "2026-12-07", Date: "2026-12-07", Hours: &hours, Capture: health.NightCapturePartial, Assessment: health.NightDurationPlausible, Finalization: health.NightFinalProvisional}
+	nightless := health.MorningReportSleep{ReportDate: "2026-12-07", Date: "2026-12-06", Hours: &old, Capture: health.NightCaptureComplete, Assessment: health.NightDurationPlausible}
+
+	got := preliminaryFirstNight(nightless, night, "2026-12-07", "en")
+	if got == nil || got.Identity == "" || got.Text == "" {
+		t.Fatalf("partial night after a night-less report must produce an update: %+v", got)
+	}
+	// The same facts, once complete, keep the identity: no repeat at noon.
+	complete := night
+	complete.Capture = health.NightCaptureComplete
+	if health.SleepAnalysisIdentity(complete) != got.Identity {
+		t.Fatal("complete night with unchanged facts must keep the preliminary identity")
+	}
+	// The previous report already described this date: normal path only.
+	if preliminaryFirstNight(night, night, "2026-12-07", "en") != nil {
+		t.Fatal("report that already had the night must not get a preliminary update")
+	}
+	// Implausible or missing night stays silent.
+	short := night
+	short.Assessment = health.NightDurationUnknown
+	if preliminaryFirstNight(nightless, short, "2026-12-07", "en") != nil {
+		t.Fatal("unassessed night must not trigger")
+	}
+	if preliminaryFirstNight(nightless, nightless, "2026-12-07", "en") != nil {
+		t.Fatal("older night must not trigger")
+	}
+}
+
+func TestSleepAnalysisUpdateFormatFirstNightHasNoBefore(t *testing.T) {
+	cur, prev := 5.61, 8.07
+	c := &sleepAnalysisUpdate{
+		previous: sleepAnalysisSnapshot{Sleep: health.MorningReportSleep{Date: "2026-12-06", Hours: &prev}},
+		current:  sleepAnalysisSnapshot{Text: "text", Sleep: health.MorningReportSleep{Date: "2026-12-07", Hours: &cur}},
+	}
+	msg := formatSleepAnalysisUpdate(c, "en")
+	if strings.Contains(msg, "→") || !strings.Contains(msg, formatSleepDuration(cur, "en")) {
+		t.Fatalf("unexpected message: %q", msg)
+	}
+}

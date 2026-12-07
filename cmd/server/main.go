@@ -1019,7 +1019,13 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 			if err != nil {
 				log.Printf("morning report: wake detection: %v", err)
 			}
-			action := notify.DecideMorningAction(notify.MorningGateInputs{Now: now, Cap: ncfg.MorningCapTime(now), WakeReady: err == nil && wake.Ready})
+			gate := notify.MorningGateInputs{Now: now, Cap: ncfg.MorningCapTime(now), WakeReady: err == nil && wake.Ready}
+			// Past the (adaptive) cap but without last night: a profile that
+			// records nights regularly keeps waiting up to the configured cap.
+			if gate.NightWaitCap = ncfg.MorningNightWaitCap(now); err == nil && !gate.Cap.IsZero() && !now.Before(gate.Cap) && now.Before(gate.NightWaitCap) && notify.NightStillPending(wake, now) {
+				gate.AwaitingNight = db.RecordsNightsRegularly(ctx, today)
+			}
+			action := notify.DecideMorningAction(gate)
 			eligible = action == notify.MorningActionForce || action == notify.MorningActionSendReport
 
 			ncfg.AIConfig = db.GetAIConfig(mgr.AIDefaultsFor(ctx, schema))

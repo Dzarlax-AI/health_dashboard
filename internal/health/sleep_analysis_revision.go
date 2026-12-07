@@ -13,6 +13,22 @@ func SleepAnalysisIdentity(sleep MorningReportSleep) string {
 	if !MorningSleepAnalysisEligible(&sleep, sleep.ReportDate) {
 		return ""
 	}
+	return sleepObservationIdentity(sleep)
+}
+
+// PreliminarySleepAnalysisIdentity is SleepAnalysisIdentity for a plausible
+// same-day night whose capture is still partial (or not yet confirmed). It
+// hashes the same observations, so the identity does not change when the
+// night later becomes complete with unchanged facts: the sleep update sent for
+// the preliminary night then is not repeated at calendar completion.
+func PreliminarySleepAnalysisIdentity(sleep MorningReportSleep) string {
+	if !MorningSleepAnalysisEligible(&sleep, sleep.ReportDate) && !PreliminaryMorningSleepExplanationEligible(&sleep, sleep.ReportDate) {
+		return ""
+	}
+	return sleepObservationIdentity(sleep)
+}
+
+func sleepObservationIdentity(sleep MorningReportSleep) string {
 	round := func(n int) int { return int(math.Round(float64(n)/5)) * 5 }
 	optional := func(n *int) *int {
 		if n == nil {

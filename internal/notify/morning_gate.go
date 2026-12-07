@@ -61,6 +61,12 @@ type MorningGateInputs struct {
 	CheckinStatus     string // deprecated, ignored; retained for call-site compatibility
 	ReportAlreadySent bool
 
+	// AwaitingNight means the profile records nights regularly and last
+	// night is not (fully) in yet. Until NightWaitCap the report keeps
+	// waiting past Cap instead of being force-sent without the night.
+	AwaitingNight bool
+	NightWaitCap  time.Time
+
 	CheckinEnabled bool // deprecated, ignored; retained for call-site compatibility
 }
 
@@ -73,10 +79,29 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 		return MorningActionNoop
 	}
 	if !in.Cap.IsZero() && !in.Now.Before(in.Cap) {
+		if in.AwaitingNight && in.Now.Before(in.NightWaitCap) {
+			return MorningActionWait
+		}
 		return MorningActionForce
 	}
 	if !in.WakeReady {
 		return MorningActionWait
 	}
 	return MorningActionSendReport
+}
+
+// nightArrivingWindow: a night whose segments were received this recently is
+// still being handed over by the watch, so the report keeps waiting for it.
+const nightArrivingWindow = 30 * time.Minute
+
+// NightStillPending reports a wake status without a night for today (no
+// candidate at all) or with one that is still arriving and not yet ready.
+func NightStillPending(status storage.MorningWakeStatus, now time.Time) bool {
+	if status.Ready {
+		return false
+	}
+	if status.Reason == "no_data" {
+		return true
+	}
+	return !status.LatestIngest.IsZero() && now.Sub(status.LatestIngest) < nightArrivingWindow
 }

@@ -92,3 +92,79 @@ func TestCheckinWindows(t *testing.T) {
 		t.Fatal("answered row must stop reminders and suppression")
 	}
 }
+
+func TestMorningGateWaitsForMissingNightPastAdaptiveCap(t *testing.T) {
+	loc := time.UTC
+	cap := time.Date(2026, 12, 7, 10, 30, 0, 0, loc)
+	late := time.Date(2026, 12, 7, 14, 0, 0, 0, loc)
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 7, h, m, 0, 0, loc) }
+	cases := []struct {
+		name     string
+		now      time.Time
+		ready    bool
+		awaiting bool
+		want     MorningAction
+	}{
+		{"regular recorder, no night, at adaptive cap", at(10, 31), false, true, MorningActionWait},
+		{"regular recorder, no night, late cap reached", at(14, 0), false, true, MorningActionForce},
+		{"rare recorder keeps old force at cap", at(10, 31), false, false, MorningActionForce},
+		{"night arrived and wake ready past adaptive cap", at(11, 5), true, false, MorningActionForce},
+		{"before cap, no night still waits", at(10, 0), false, true, MorningActionWait},
+		{"before cap, ready sends", at(10, 0), true, false, MorningActionSendReport},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DecideMorningAction(MorningGateInputs{Now: tc.now, Cap: cap, WakeReady: tc.ready, AwaitingNight: tc.awaiting, NightWaitCap: late})
+			if got != tc.want {
+				t.Fatalf("got %s want %s", got, tc.want)
+			}
+		})
+	}
+	if got := DecideMorningAction(MorningGateInputs{Now: at(11, 0), Cap: cap, AwaitingNight: true, NightWaitCap: late, ReportAlreadySent: true}); got != MorningActionNoop {
+		t.Fatalf("sent report must stay noop, got %s", got)
+	}
+}
+
+func TestNightStillPending(t *testing.T) {
+	now := time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name   string
+		status storage.MorningWakeStatus
+		want   bool
+	}{
+		{"no candidate", storage.MorningWakeStatus{Reason: "no_data"}, true},
+		{"ready", storage.MorningWakeStatus{Ready: true, Reason: "confirmed"}, false},
+		{"still arriving", storage.MorningWakeStatus{Reason: "ingest_quiet", LatestIngest: now.Add(-5 * time.Minute)}, true},
+		{"settled but unconfirmed", storage.MorningWakeStatus{Reason: "awaiting_activity", LatestIngest: now.Add(-2 * time.Hour)}, false},
+	}
+	for _, tc := range cases {
+		if got := NightStillPending(tc.status, now); got != tc.want {
+			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestMorningNightWaitCapIgnoresAdaptiveCap(t *testing.T) {
+	loc, _ := time.LoadLocation("Europe/Belgrade")
+	cfg := Config{Timezone: "Europe/Belgrade", MorningWeekdayHour: 10, MorningWeekendHour: 12, TypicalWakeOK: true, TypicalWakeHour: 9, TypicalWakeMinute: 30}
+	now := time.Date(2026, 12, 7, 10, 40, 0, 0, loc) // Monday
+	if got := cfg.MorningCapTime(now); !got.Equal(time.Date(2026, 12, 7, 10, 30, 0, 0, loc)) {
+		t.Fatalf("adaptive cap=%s", got)
+	}
+	if got := cfg.MorningNightWaitCap(now); !got.Equal(time.Date(2026, 12, 7, 14, 0, 0, 0, loc)) {
+		t.Fatalf("night wait cap=%s", got)
+	}
+	// A late typical wake never makes the wait cap earlier than the cap.
+	cfg.TypicalWakeHour = 15
+	if got := cfg.MorningNightWaitCap(now); !got.Equal(cfg.MorningCapTime(now)) {
+		t.Fatalf("wait cap %s must not precede cap %s", got, cfg.MorningCapTime(now))
+	}
+}
+
+func TestRegularNightRecorderRule(t *testing.T) {
+	for n, want := range map[int]bool{0: false, 7: false, 8: true, 14: true} {
+		if got := storage.RegularNightRecorder(n); got != want {
+			t.Errorf("%d nights: got %v want %v", n, got, want)
+		}
+	}
+}

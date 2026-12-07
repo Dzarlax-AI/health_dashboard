@@ -51,6 +51,34 @@ func MorningCapTime(in MorningCapInputs, now time.Time) time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), cap, 0, 0, 0, loc)
 }
 
+// A profile "records nights regularly" when at least MorningRegularNightsMin of
+// its last MorningRegularNightsWindow wake dates before today have a recorded
+// night (more than half). Such a profile keeps its morning report waiting for
+// a night that has not arrived yet; one that rarely wears the watch does not.
+const (
+	MorningRegularNightsWindow = 14
+	MorningRegularNightsMin    = 8
+)
+
+// RegularNightRecorder applies the rule above to a count of recorded wake dates.
+func RegularNightRecorder(recordedNights int) bool {
+	return recordedNights >= MorningRegularNightsMin
+}
+
+// RecordsNightsRegularly reports whether the profile recorded a night on at
+// least MorningRegularNightsMin of the MorningRegularNightsWindow wake dates
+// before today (a local YYYY-MM-DD). Errors report false: the existing
+// "send at the cap" behaviour is the safe fallback.
+func (s *DB) RecordsNightsRegularly(ctx context.Context, today string) bool {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		select count(distinct wake_date) from completed_night_sleep
+		 where wake_date::text < $1::text
+		   and wake_date::text >= to_char(($1::text)::date - $2::int, 'YYYY-MM-DD')
+		   and duration_hours > 0`, today, MorningRegularNightsWindow).Scan(&n)
+	return err == nil && RegularNightRecorder(n)
+}
+
 // MorningCapAt is the morning cap of the profile for the day of now, from its
 // stored notification settings (defaults fill what is not stored).
 func (s *DB) MorningCapAt(defaults NotifyConfig, now time.Time) time.Time {
