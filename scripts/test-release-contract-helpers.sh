@@ -5,6 +5,7 @@ set -eu
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 classifier="$script_dir/classify-image-changes.sh"
 dbt_worker_classifier="$script_dir/classify-dbt-worker-changes.sh"
+test_lane_classifier="$script_dir/classify-test-lanes.sh"
 changed_paths_lister="$script_dir/list-changed-paths.sh"
 manifest="$script_dir/create-compatibility-manifest.py"
 resolver="$script_dir/resolve-release-image.sh"
@@ -31,6 +32,24 @@ assert_classification() {
 		fail "$name: expected backend=$expected_backend, got backend=$actual_backend"
 	[ "$actual_frontend" = "$expected_frontend" ] ||
 		fail "$name: expected frontend=$expected_frontend, got frontend=$actual_frontend"
+
+	tests_run=$((tests_run + 1))
+}
+
+assert_test_lanes() {
+	name=$1
+	input=$2
+	expected_go=$3
+	expected_web=$4
+
+	output=$(printf '%s' "$input" | "$test_lane_classifier")
+	actual_go=$(printf '%s\n' "$output" | sed -n 's/^go_tests=//p')
+	actual_web=$(printf '%s\n' "$output" | sed -n 's/^web_tests=//p')
+
+	[ "$actual_go" = "$expected_go" ] ||
+		fail "$name: expected go_tests=$expected_go, got go_tests=$actual_go"
+	[ "$actual_web" = "$expected_web" ] ||
+		fail "$name: expected web_tests=$expected_web, got web_tests=$actual_web"
 
 	tests_run=$((tests_run + 1))
 }
@@ -148,6 +167,33 @@ assert_dbt_worker "mixed paths" 'apps/web/src/app.html
 internal/storage/sql/hdbt_v17.sql
 ' true
 assert_dbt_worker "empty input" '' true
+
+assert_test_lanes "docs only" 'docs/DBT_WORKER.md
+README.md
+analysis/notes.txt
+' false false
+assert_test_lanes "frontend only" 'apps/web/src/app.tsx
+package.json
+pnpm-lock.yaml
+' false true
+assert_test_lanes "backend only" 'internal/ui/handler.go
+cmd/server/main.go
+root.go
+go.sum
+experiments/dbt_metrics/macros/x.sql
+Dockerfile.dbt-worker
+' true false
+assert_test_lanes "contract" 'contracts/openapi.json
+' true true
+assert_test_lanes "workflow" '.github/workflows/ci.yml
+' true true
+assert_test_lanes "scripts" 'scripts/classify-test-lanes.sh
+' true true
+assert_test_lanes "unknown root file" 'Makefile
+' true true
+assert_test_lanes "nested markdown" 'experiments/dbt_metrics/README.md
+' true false
+assert_test_lanes "empty input" '' true true
 
 # A rename across the skip allowlist must still report the guarded source path.
 rename_repo=$(mktemp -d)
