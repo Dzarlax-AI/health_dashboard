@@ -6608,6 +6608,14 @@
                 "core_hours": {
                   "type": "number"
                 },
+                "coverage": {
+                  "enum": [
+                    "complete",
+                    "partial",
+                    "coarse"
+                  ],
+                  "type": "string"
+                },
                 "date": {
                   "type": "string"
                 },
@@ -6623,11 +6631,38 @@
                 "efficiency_reason": {
                   "type": "string"
                 },
+                "in_bed_hours": {
+                  "type": "number"
+                },
                 "rem_hours": {
                   "type": "number"
                 },
                 "source": {
                   "type": "string"
+                },
+                "stage_pct": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "core": {
+                      "type": "number"
+                    },
+                    "deep": {
+                      "type": "number"
+                    },
+                    "rem": {
+                      "type": "number"
+                    },
+                    "unspecified": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "deep",
+                    "rem",
+                    "core",
+                    "unspecified"
+                  ],
+                  "type": "object"
                 },
                 "stages_measured": {
                   "type": "boolean"

@@ -2573,13 +2573,22 @@ export interface components {
                 asleep_hours?: number;
                 awake_hours?: number;
                 core_hours?: number;
+                /** @enum {string} */
+                coverage?: "complete" | "partial" | "coarse";
                 date: string;
                 deep_hours?: number;
                 efficiency?: number;
                 efficiency_eligible: boolean;
                 efficiency_reason: string;
+                in_bed_hours?: number;
                 rem_hours?: number;
                 source?: string;
+                stage_pct?: {
+                    core: number;
+                    deep: number;
+                    rem: number;
+                    unspecified: number;
+                };
                 stages_measured?: boolean;
                 unspecified_hours?: number;
             }[] | null;
