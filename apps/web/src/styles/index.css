@@ -645,6 +645,45 @@ a.today-insights__domain:hover {
   margin-top: var(--space-5);
 }
 
+/* The meadow behind the rings and the verdict: morning by day, night in the
+   evening, at night and in the dark theme. Cards stay readable on top. */
+.today-top {
+  --top-veil: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.4));
+  --top-meadow: url("../assets/morning-meadow-hero.webp");
+
+  display: grid;
+  gap: var(--space-5);
+  padding: clamp(14px, 3vw, 36px);
+  border-radius: var(--today-radius);
+  background-image: var(--top-veil), var(--top-meadow);
+  background-position: center 48%;
+  background-size: cover;
+}
+
+.today-top[data-day-part="evening"],
+.today-top[data-verdict-state="night"] {
+  --top-veil: linear-gradient(180deg, rgba(11, 16, 14, 0.2), rgba(11, 16, 14, 0.5));
+  --top-meadow: url("../assets/night-meadow-hero.webp");
+
+  background-position: center 42%;
+}
+
+[dark-mode] .today-top {
+  --top-veil: linear-gradient(180deg, rgba(11, 16, 14, 0.08), rgba(11, 16, 14, 0.42));
+  --top-meadow: url("../assets/night-meadow-hero.webp");
+
+  background-position: center 42%;
+}
+
+.today-top .summary-card {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+[dark-mode] .today-top .summary-card {
+  background: rgba(20, 26, 23, 0.6);
+}
+
 .today-verdict {
   display: grid;
   gap: var(--space-3);

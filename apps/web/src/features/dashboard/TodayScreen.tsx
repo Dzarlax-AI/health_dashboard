@@ -285,15 +285,18 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   const lines = todayInsights.lines ?? [];
   return (
     <div className="today-screen">
-      <TodayRings locale={locale} model={model} />
-      {/* The verdict being ready says nothing about the briefing behind the rings: its freshness rides in the verdict's meta row. */}
-      <TodayVerdict
-        locale={locale}
-        verdict={verdict}
-        freshness={model.state === "partial" || model.state === "stale"
-          ? translate(locale, model.state === "partial" ? "state_partial" : "state_stale")
-          : undefined}
-      />
+      {/* The meadow sits behind the rings and the verdict together. */}
+      <div className="today-top" data-day-part={verdict.day_part} data-verdict-state={verdict.state}>
+        <TodayRings locale={locale} model={model} />
+        {/* The verdict being ready says nothing about the briefing behind the rings: its freshness rides in the verdict's meta row. */}
+        <TodayVerdict
+          locale={locale}
+          verdict={verdict}
+          freshness={model.state === "partial" || model.state === "stale"
+            ? translate(locale, model.state === "partial" ? "state_partial" : "state_stale")
+            : undefined}
+        />
+      </div>
       {evening?.text ? (
         <div className="today-evening-wrap" data-testid="today-evening">
           <Surface className="today-evening">
