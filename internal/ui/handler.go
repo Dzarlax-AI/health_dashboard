@@ -1779,8 +1779,15 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	// A populated cache can also be outdated without a decision change: the
 	// night completing changes the evidence hash. Re-verify then; the ensure
 	// call keeps its single-flight, backoff and lease gates.
-	if date == today && aiCfg.Enabled() && (combined == "" || !freshForDecision || db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)) {
-		db.EnsureTodayAIInsightAsync(aiCfg, lang)
+	// A detected stale bundle reports generating=true at once: the regen
+	// goroutine sets AIRegenInFlight only after it starts, and a client that
+	// saw generating=false with a populated cache would stop polling.
+	bundleStale := false
+	if date == today && aiCfg.Enabled() {
+		bundleStale = combined != "" && freshForDecision && db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)
+		if combined == "" || !freshForDecision || bundleStale {
+			db.EnsureTodayAIInsightAsync(aiCfg, lang)
+		}
 	}
 
 	// `sections[]` is the canonical shape going forward: an ordered array
@@ -1822,7 +1829,7 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 		combined,
 		sections,
 		blocks,
-		date == today && db.AIRegenInFlight(lang),
+		date == today && (bundleStale || db.AIRegenInFlight(lang)),
 		!aiCfg.Enabled(),
 	)
 	if statuses, err := db.GetAIGenerationStatuses(r.Context(), date, lang); err == nil {
