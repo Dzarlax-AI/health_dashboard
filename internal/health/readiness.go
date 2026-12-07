@@ -473,6 +473,12 @@ func ReadinessBand(score int) string {
 	return "low"
 }
 
+// ReadinessLabel is the localized band word for a readiness score.
+func ReadinessLabel(score int, ls LangStrings) string {
+	label, _ := readinessLabelTip(score, ls)
+	return label
+}
+
 func readinessLabelTip(score int, ls LangStrings) (label, tip string) {
 	switch ReadinessBand(score) {
 	case "optimal":

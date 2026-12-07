@@ -95,3 +95,22 @@ func shortOf(t *testing.T, day string) string {
 	}
 	return d.Format("Jan ") + strings.TrimPrefix(d.Format("2"), "0")
 }
+
+func TestEveningReadinessFallbackShowsTheDatedDaysOwnScore(t *testing.T) {
+	loc := time.UTC
+	today := time.Now().In(loc).Format("2006-01-02")
+	old := time.Now().In(loc).AddDate(0, 0, -2).Format("2006-01-02")
+	// Today has no served score (0); the newest scored day is two days back.
+	b := &health.BriefingResponse{
+		Date:            today,
+		ReadinessScore:  0,
+		ReadinessLatest: &health.DatedValue{Value: 82, Date: old},
+	}
+	got := formatEvening(b, &storage.DashboardResponse{}, "en", loc, freshness{})
+	if !strings.Contains(got, "82 of 100 · "+shortOf(t, old)) {
+		t.Fatalf("fallback must print the dated day's own score:\n%s", got)
+	}
+	if strings.Contains(got, "0 of 100") && !strings.Contains(got, "82 of 100") {
+		t.Fatalf("today's zero under an old date:\n%s", got)
+	}
+}

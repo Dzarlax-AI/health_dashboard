@@ -1257,11 +1257,16 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		// Same capture as the verdict: the number the morning report named.
 		score, label = b.ReadinessToday, b.ReadinessTodayLabel
 	}
-	emoji := readinessEmoji(score)
 	readinessDated := ""
-	if l := b.ReadinessLatest; l != nil {
+	if l := b.ReadinessLatest; l != nil && (score <= 0 || l.Date != b.Date) {
+		// No score for the briefing day: the newest scored day speaks with
+		// its own number, word and date, never today's under an old date.
+		score, label = int(l.Value), health.ReadinessLabel(int(l.Value), health.GetStrings(lang))
+		readinessDated = datedSuffix(lang, l.Date, today)
+	} else if l != nil {
 		readinessDated = datedSuffix(lang, l.Date, today)
 	}
+	emoji := readinessEmoji(score)
 	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
 		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
 	if b.Verdict != nil && b.Verdict.Reason != "" {
