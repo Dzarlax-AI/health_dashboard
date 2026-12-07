@@ -44,7 +44,7 @@ path	method	access	kind	openapi	path_clients
 /api/metrics/data	GET	profile	api	yes	react,ios
 /api/metrics/latest	GET	profile	api	yes	react,ios
 /api/metrics/range	GET	profile	api	yes	react,ios
-/api/monitor-series	GET	profile	api	yes	react
+/api/monitor-series	GET	profile	api	yes	react,ios
 /api/notifications/preferences	GET	profile	api	yes	react,ios
 /api/notifications/preferences	PUT	profile	api	yes	react,ios
 /api/prompts/{prompt_id}/answer	POST	profile	api	yes	react,ios
