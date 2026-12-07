@@ -22,6 +22,14 @@ func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Man
 		if err := db.RefreshCurrentAIInsights(bounded, cfg, lang, "lifecycle"); err != nil && ctx.Err() == nil {
 			log.Printf("AI insight lifecycle: refresh: %v", err)
 		}
+		// Insights v2 phrasing: off unless HEALTH_INSIGHT_PHRASING_ENABLED=1;
+		// at most one provider attempt per profile, language and day.
+		if storage.InsightPhrasingEnabled() {
+			now := time.Now()
+			if err := db.RefreshInsightPhrasing(bounded, cfg, lang, now, db.MorningClockAt(defaults, now), defaults); err != nil && ctx.Err() == nil {
+				log.Printf("AI insight lifecycle: phrasing: %v", err)
+			}
+		}
 	}
 	tick()
 	ticker := time.NewTicker(time.Minute)

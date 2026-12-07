@@ -1605,6 +1605,12 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 		State: storage.DailyInsightStateDisabled, NarrativeMode: storage.TodayInsightsB1NarrativeModeDisabled,
 		FreshForSnapshot: fresh, Slots: disabledTodayInsightNarrativeSlots(fresh),
 	}
+	// A valid AI phrasing of this exact revision (flag off by default). No
+	// text, for any reason, leaves ai_insight out and the state disabled.
+	if out := db.ReadInsightPhrasing(r.Context(), view, rev, lang); out != nil && resp.DailyInsightSnapshot != nil {
+		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(out, snapshot.Date)
+		resp.Generation.State = storage.DailyInsightStateReady
+	}
 	jsonResponse(w, resp)
 }
 
