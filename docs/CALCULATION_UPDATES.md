@@ -53,6 +53,12 @@ The backend writes `insight_day/2` receipts. Go no longer calculates the sleep n
 
 **Weekly digest (N5, macro `weekly_data_quality_v1`).** The counts of impossible and suspect points per metric, the missed sleep nights and the watch-off hours (silence since the last HRV write, capped at the window, not reported under 6 h) come from one macro. The MCP weekly macro `mcp_weekly_summary_v1` does not fit (it sums ISO weeks of a metric). The only visible difference: the metrics inside "impossible" and "suspect" lists are now printed in alphabetical order (the Go map made the order random). `TestWeeklyQualityMatchesGoOracle` compares the macro with the former code (window edges, quality filter, zero quantity, the 6 h and window-cap edges, future HRV).
 
+## Morning cap takes the published typical wake time (S2, B6)
+
+The adaptive deadline (typical wake time + 1 h, clamped to 23:00) takes the typical wake time from the published `insight_day/2` result (`typical_wake_min`, calculated by dbt) through `DB.PublishedTypicalWake`, instead of the Go median. Which result: today's newest published `/2` result (latest receipt capture wins); until today's receipt has one, yesterday's stands in. Not used: anything older, a `/1` result, a result with fewer than seven wake times (null), a blocked result, a value outside 0..1439, and any result when result reads are off.
+
+When no `/2` result is published (profiles without decision capture, a new profile, or before the first result) `DB.TypicalWakeContext` falls back to the former Go path, `GetTypicalWakeTime` with its median over canonical wake rows and its sleep-stage fallback, unchanged. Only when neither knows the wake time does the static order apply: the configured cap hour, else the morning hour + 4 with a floor of 11, clamped to 23. So no profile loses the adaptive cap; the Go median goes away once every profile publishes `/2` (wave B). `TestMorningCapUsesPublishedTypicalWake` covers each case.
+
 ## Overnight baseline range writer (no formula change)
 
 The baseline phase of full recompute and of historical repair now writes `daily_scores.baseline_hr_overnight` for up to 128 dates per maintenance unit instead of one date per transaction. Only the execution strategy changed. The formula, the wake-window rule, the `quality='ok'` filter, the median, the fallback 03:00 to 06:00 window and the rule that a date without a valid median is left untouched are the same, and `AggregateContractVersion` is not bumped.

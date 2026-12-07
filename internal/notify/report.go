@@ -52,7 +52,8 @@ type Config struct {
 	// Adaptive cap from the user's typical wake-time (median over recent
 	// days, +60min). When TypicalWakeOK is true these override MorningCapHour
 	// so the deadline tracks late-rising days. Populated by the scheduler
-	// from storage.GetTypicalWakeTime; zero when not enough segment data.
+	// from storage.TypicalWakeContext (the published insight_day/2 value, else
+	// the Go median); zero when neither is known.
 	TypicalWakeHour   int
 	TypicalWakeMinute int
 	TypicalWakeOK     bool
