@@ -121,6 +121,11 @@ func TestDataFreshnessMatchesGoOracle(t *testing.T) {
 		{"RFC 3339 and fractional seconds", now, []pt{
 			{"sleep_total", now.Add(-30 * time.Hour).UTC().Format("2006-01-02T15:04:05.250Z")},
 			{"step_count", now.Add(-10 * time.Hour).Format("2006-01-02 15:04:05.5 -0700")}}},
+		{"one-digit hour and comma fraction", now, []pt{
+			{"sleep_total", "2026-12-07 7:00:00 +0100"},
+			{"step_count", "2026-12-06 18:00:00,5 +0100"},
+			{"heart_rate_variability", "2026-12-05 9:30:15,25 +01:00"}}},
+		{"one-digit hour in RFC 3339", now, []pt{{"step_count", "2026-12-07T5:00:00Z"}, {"sleep_total", "2026-12-06T4:30:00,5+01:00"}}},
 		{"DST: 24h across the clock change is not stale", dstNow, []pt{
 			{"step_count", "2026-03-28 22:00:00 +0100"}, // 21:00Z; now 21:00Z next day
 			{"sleep_total", "2026-03-28 10:00:00 +0100"}}},
@@ -285,6 +290,7 @@ func TestWeeklyQualityMatchesGoOracle(t *testing.T) {
 		{"watch silent exactly 6h", 7, []pt{hrv(6 * time.Hour)}},
 		{"watch silent 6h plus 1s", 7, []pt{hrv(6*time.Hour + time.Second)}},
 		{"watch silent 6h minus 1s", 7, []pt{hrv(6*time.Hour - time.Second)}},
+		{"one-digit hour and comma fraction in the HRV text", 7, []pt{{"heart_rate_variability", day(1) + " 7:05:00,5 +0100", "ok", 40}}},
 		{"watch silent 25.5h truncates", 7, []pt{hrv(25*time.Hour + 30*time.Minute)}},
 		{"watch silent beyond the window is capped", 7, []pt{hrv(400 * time.Hour)}},
 		{"watch silent exactly the window", 7, []pt{hrv(7 * 24 * time.Hour)}},
@@ -308,5 +314,39 @@ func TestWeeklyQualityMatchesGoOracle(t *testing.T) {
 				t.Fatalf("macro %+v\noracle %+v", got, want)
 			}
 		})
+	}
+}
+
+// The macros must not depend on the session DateStyle: under German, DMY the
+// expected night days still match the stored YYYY-MM-DD text.
+func TestWeeklyQualityIgnoresDateStyle(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := unit.pool.Exec(ctx, `SET LOCAL DateStyle = 'German, DMY'`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 9, 30, 0, 0, time.Local)
+	record := newTestRecord(t, unit)
+	for _, back := range []int{1, 3} {
+		insertTestPoint(t, unit, record, "sleep_total", now.AddDate(0, 0, -back).Format("2006-01-02")+" 06:00:00 +0100", "ok", 7)
+	}
+	insertTestPoint(t, unit, record, "heart_rate_variability", "2026-12-07 7:00:00,5 +0100", "ok", 40)
+	want := oracleWeeklyQuality(t, unit, 7, now)
+	got, err := unit.weeklyQualityReportAt(7, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) || len(got.MissedSleepNights) != 5 {
+		t.Fatalf("macro %+v\noracle %+v", got, want)
+	}
+	if fresh := unit.DataFreshnessContext(ctx, now); !fresh.Watch.Known {
+		t.Fatalf("freshness under German DateStyle: %+v", fresh)
 	}
 }

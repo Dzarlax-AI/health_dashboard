@@ -9,11 +9,11 @@ with seen as (
   -- "YYYY-MM-DD HH:MM:SS +hhmm" or "+hh:mm", or RFC 3339. One that does not
   -- parse leaves the metric unknown; an older valid point does not stand in.
   select s.metric_name,
-         case when s.d ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)? ([+-](0[0-9]|1[0-5])(:?)[0-5][0-9])$'
-                or s.d ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]+)?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$' then
+         case when s.d ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.,][0-9]+)? ([+-](0[0-9]|1[0-5])(:?)[0-5][0-9])$'
+                or s.d ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.,][0-9]+)?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$' then
            case when left(s.d, 4) <> '0000'
                  and substring(s.d, 9, 2)::int <= extract(day from make_date(left(s.d, 4)::int, substring(s.d, 6, 2)::int, 1) + interval '1 month' - interval '1 day')::int
-             then s.d::timestamptz
+             then regexp_replace(replace(s.d, ',', '.'), '^([0-9]{4}-[0-9]{2}-[0-9]{2}[ T])([0-9]):', '\10\2:')::timestamptz
            end
          end as ts
   from seen s
@@ -37,7 +37,7 @@ with seen as (
 )
 select a.grp,
        a.last_seen is not null as known,
-       a.last_seen,
+       extract(epoch from a.last_seen)::float8 as last_seen_epoch,
        case when a.age is not null then floor(extract(epoch from a.age) / 3600)::int end as age_hours,
        a.silence_h as silence_hours,
        (a.last_seen is null or a.age > a.silence_h * interval '1 hour') as stale

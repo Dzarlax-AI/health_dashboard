@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -107,13 +108,14 @@ func (s *DB) DataFreshnessContext(ctx context.Context, now time.Time) DataFreshn
 	for rows.Next() {
 		var grp string
 		var f SourceFreshness
-		var seen *time.Time
+		var seen *float64
 		var age *int
 		if err := rows.Scan(&grp, &f.Known, &seen, &age, &f.SilenceHours, &f.Stale); err != nil {
 			return out
 		}
 		if seen != nil {
-			f.LastSeen = *seen
+			sec := math.Floor(*seen)
+			f.LastSeen = time.Unix(int64(sec), int64((*seen-sec)*1e9)).UTC()
 		}
 		if age != nil {
 			f.AgeHours = *age

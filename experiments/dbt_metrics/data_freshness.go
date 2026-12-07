@@ -13,7 +13,7 @@ var weeklyDataQualityMacro string
 
 // DataFreshnessSQL is the silence of the data sources behind the report
 // banners. Bind $1 is the moment of the check (timestamptz). One row per group
-// (phone, sleep, watch): known, last_seen, age_hours (whole hours since the
+// (phone, sleep, watch): known, last_seen_epoch (Unix seconds, independent of the session DateStyle), age_hours (whole hours since the
 // last write, never negative; NULL when unknown), silence_hours (the group's
 // threshold: sleep 36, watch 36, phone 24) and stale (unknown, or older than
 // the threshold by more than the exact threshold).
