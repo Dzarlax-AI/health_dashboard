@@ -2,6 +2,12 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## MCP analytics computed in dbt (one intentional change: find_anomalies with SD = 0)
+
+The MCP tools `compare_periods`, `find_anomalies`, `get_weekly_summary` and `get_personal_records` now take their arithmetic from dbt macros (`mcp_period_compare_v1`, `mcp_metric_anomalies_v1`, `mcp_weekly_summary_v1`, `mcp_personal_records_v1`). The daily points, the SUM or AVG choice per metric, the ISO-week grouping, the rounding to two places and the tie rules are the same as before, and the responses are byte-identical in the parity fixtures. `TestMCPPeriodCompareMatchesGoOracle`, `TestMCPMetricAnomaliesMatchesGoOracle`, `TestMCPWeeklySummaryMatchesGoOracle` and `TestMCPPersonalRecordMatchesGoOracle` compare them with the former Go arithmetic.
+
+The one change: when every point in the window has the same value, the population SD is 0 and `find_anomalies` now returns an empty `anomalies` list. Before, each z-score was 0/0 or x/0 (NaN or Inf). Points that differed from the mean only by floating-point noise could be reported as infinite-z anomalies, and an infinite z-score cannot be encoded as JSON, so the response was an error. `mean` and `stddev` are reported as before (`stddev` is 0). `TestMCPMetricAnomaliesZeroSDHasNoAnomalies` covers this case.
+
 ## Overnight baseline range writer (no formula change)
 
 The baseline phase of full recompute and of historical repair now writes `daily_scores.baseline_hr_overnight` for up to 128 dates per maintenance unit instead of one date per transaction. Only the execution strategy changed. The formula, the wake-window rule, the `quality='ok'` filter, the median, the fallback 03:00 to 06:00 window and the rule that a date without a valid median is left untouched are the same, and `AggregateContractVersion` is not bumped.

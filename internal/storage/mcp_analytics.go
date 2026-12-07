@@ -1,0 +1,175 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The MCP analytics tools hand daily points to dbt macros and keep only the
+// response shaping in Go. Points keep the order the caller read them in, which
+// fixes the float summation order and the earliest-date tie breaks.
+
+type mcpPointRow struct {
+	Grp string  `json:"grp"`
+	D   string  `json:"d"`
+	Q   float64 `json:"q"`
+	Ord int64   `json:"ord"`
+}
+
+func mcpPointRows(grp string, points []DataPoint) []mcpPointRow {
+	rows := make([]mcpPointRow, 0, len(points))
+	for i, p := range points {
+		rows = append(rows, mcpPointRow{Grp: grp, D: p.Date, Q: p.Qty, Ord: int64(i + 1)})
+	}
+	return rows
+}
+
+func mcpPayload(rows []mcpPointRow) (string, error) {
+	if rows == nil {
+		rows = []mcpPointRow{}
+	}
+	data, err := json.Marshal(rows)
+	return string(data), err
+}
+
+// MCPPeriodValues is one period of a comparison: Value is the total for a SUM
+// metric and the mean for an AVG metric, 0 for an empty period.
+type MCPPeriodValues struct {
+	Value      float64
+	Min        float64
+	Max        float64
+	DataPoints int
+}
+
+// MCPPeriodCompare computes both periods and change_pct in dbt. ChangePct is
+// nil when period A's value is 0.
+func (s *DB) MCPPeriodCompare(ctx context.Context, isSum bool, a, b []DataPoint) (MCPPeriodValues, MCPPeriodValues, *float64, error) {
+	payload, err := mcpPayload(append(mcpPointRows("a", a), mcpPointRows("b", b)...))
+	if err != nil {
+		return MCPPeriodValues{}, MCPPeriodValues{}, nil, fmt.Errorf("period compare payload: %w", err)
+	}
+	var pa, pb MCPPeriodValues
+	var changePct *float64
+	err = s.pool.QueryRow(ctx, dbtmetrics.MCPPeriodCompareSQL(isSum), payload).Scan(
+		&pa.DataPoints, &pa.Value, &pa.Min, &pa.Max,
+		&pb.DataPoints, &pb.Value, &pb.Min, &pb.Max,
+		&changePct,
+	)
+	if err != nil {
+		return MCPPeriodValues{}, MCPPeriodValues{}, nil, fmt.Errorf("period compare: %w", err)
+	}
+	return pa, pb, changePct, nil
+}
+
+// MCPAnomalyPoint is one scored day. Z and Mean/StdDev are rounded to 2 places
+// as the tool reports them. IsAnomaly is decided on the unrounded z.
+type MCPAnomalyPoint struct {
+	Date      string
+	Value     float64
+	Z         float64
+	Kind      string
+	IsAnomaly bool
+}
+
+// MCPAnomalyScan is the result of MCPMetricAnomalies. Enough is false when the
+// series has fewer than three points.
+type MCPAnomalyScan struct {
+	Enough bool
+	Mean   float64
+	StdDev float64
+	Points []MCPAnomalyPoint
+}
+
+// MCPMetricAnomalies scores each point against the series mean and population
+// SD. When SD is 0 no point is flagged.
+func (s *DB) MCPMetricAnomalies(ctx context.Context, points []DataPoint, sigma float64) (MCPAnomalyScan, error) {
+	payload, err := mcpPayload(mcpPointRows("", points))
+	if err != nil {
+		return MCPAnomalyScan{}, fmt.Errorf("anomaly payload: %w", err)
+	}
+	rows, err := s.pool.Query(ctx, dbtmetrics.MCPMetricAnomaliesSQL(), payload, sigma)
+	if err != nil {
+		return MCPAnomalyScan{}, fmt.Errorf("metric anomalies: %w", err)
+	}
+	defer rows.Close()
+	var out MCPAnomalyScan
+	for rows.Next() {
+		var n, ord int64
+		var p MCPAnomalyPoint
+		var z *float64
+		if err := rows.Scan(&n, &out.Mean, &out.StdDev, &p.Date, &p.Value, &ord, &z, &p.IsAnomaly, &p.Kind); err != nil {
+			return MCPAnomalyScan{}, fmt.Errorf("scan metric anomaly: %w", err)
+		}
+		if z != nil {
+			p.Z = *z
+		}
+		out.Enough = true
+		out.Points = append(out.Points, p)
+	}
+	return out, rows.Err()
+}
+
+// MCPWeek is one ISO week of a weekly summary: the sum for a SUM metric or the
+// mean of the days present for an AVG metric, rounded to 2 places.
+type MCPWeek struct {
+	Week       string
+	Value      float64
+	DataPoints int
+}
+
+// MCPWeeklySummary groups daily points into ISO weeks in first-seen order.
+// It returns nil when there are no usable days.
+func (s *DB) MCPWeeklySummary(ctx context.Context, isSum bool, points []DataPoint) ([]MCPWeek, error) {
+	payload, err := mcpPayload(mcpPointRows("", points))
+	if err != nil {
+		return nil, fmt.Errorf("weekly payload: %w", err)
+	}
+	rows, err := s.pool.Query(ctx, dbtmetrics.MCPWeeklySummarySQL(isSum), payload)
+	if err != nil {
+		return nil, fmt.Errorf("weekly summary: %w", err)
+	}
+	defer rows.Close()
+	var out []MCPWeek
+	for rows.Next() {
+		var w MCPWeek
+		if err := rows.Scan(&w.Week, &w.DataPoints, &w.Value); err != nil {
+			return nil, fmt.Errorf("scan weekly summary: %w", err)
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// MCPRecord is the best and worst day of a series. Ties resolve to the
+// earliest day in the input order.
+type MCPRecord struct {
+	BestValue  float64
+	BestDate   string
+	WorstValue float64
+	WorstDate  string
+}
+
+// MCPPersonalRecord returns the record for a non-empty series. ok is false
+// when the series is empty.
+func (s *DB) MCPPersonalRecord(ctx context.Context, points []DataPoint) (rec MCPRecord, ok bool, err error) {
+	payload, err := mcpPayload(mcpPointRows("", points))
+	if err != nil {
+		return MCPRecord{}, false, fmt.Errorf("record payload: %w", err)
+	}
+	err = s.pool.QueryRow(ctx, dbtmetrics.MCPPersonalRecordsSQL(), payload).Scan(
+		&rec.BestValue, &rec.BestDate, &rec.WorstValue, &rec.WorstDate,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MCPRecord{}, false, nil
+	}
+	if err != nil {
+		return MCPRecord{}, false, fmt.Errorf("personal records: %w", err)
+	}
+	return rec, true, nil
+}

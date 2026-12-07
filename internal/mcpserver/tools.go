@@ -3,9 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
-	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -133,6 +131,22 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			agg = "SUM"
 		}
 
+		// Daily points come from the day-bucket read, which handles multi-device
+		// dedup. dbt computes the period totals or means, min/max and change_pct.
+		db := ctxdb.FromContext(ctx)
+		aPoints, err := db.MetricDataForContractContext(ctx, metric, aFromStr, aToStr+" 23:59:59", "day", agg, false)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		bPoints, err := db.MetricDataForContractContext(ctx, metric, bFromStr, bToStr+" 23:59:59", "day", agg, false)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		aVals, bVals, changePct, err := db.MCPPeriodCompare(ctx, storage.UsesCurrentMetricSum(metric), aPoints, bPoints)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+
 		type periodStats struct {
 			From       string  `json:"from"`
 			To         string  `json:"to"`
@@ -141,52 +155,8 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			Max        float64 `json:"max"`
 			DataPoints int     `json:"data_points"`
 		}
-
-		// Use GetMetricData (day bucket) which handles multi-device dedup
-		// correctly for SUM metrics, then aggregate daily values.
-		queryPeriod := func(from, to string) (periodStats, error) {
-			points, err := ctxdb.FromContext(ctx).MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
-			if err != nil {
-				return periodStats{From: from, To: to}, err
-			}
-			ps := periodStats{From: from, To: to, DataPoints: len(points)}
-			if len(points) == 0 {
-				return ps, nil
-			}
-			sum := 0.0
-			ps.Min = points[0].Qty
-			ps.Max = points[0].Qty
-			for _, p := range points {
-				sum += p.Qty
-				if p.Qty < ps.Min {
-					ps.Min = p.Qty
-				}
-				if p.Qty > ps.Max {
-					ps.Max = p.Qty
-				}
-			}
-			if storage.UsesCurrentMetricSum(metric) {
-				ps.Value = sum // total over period
-			} else {
-				ps.Value = sum / float64(len(points)) // average over period
-			}
-			return ps, nil
-		}
-
-		a, err := queryPeriod(aFromStr, aToStr)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-		b, err := queryPeriod(bFromStr, bToStr)
-		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
-		}
-
-		var changePct *float64
-		if a.Value != 0 {
-			pct := (b.Value - a.Value) / a.Value * 100
-			changePct = &pct
-		}
+		a := periodStats{From: aFromStr, To: aToStr, Value: aVals.Value, Min: aVals.Min, Max: aVals.Max, DataPoints: aVals.DataPoints}
+		b := periodStats{From: bFromStr, To: bToStr, Value: bVals.Value, Min: bVals.Min, Max: bVals.Max, DataPoints: bVals.DataPoints}
 
 		return jsonResult(map[string]any{
 			"metric": metric, "agg": agg,
@@ -224,26 +194,20 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		if storage.UsesCurrentMetricSum(metric) {
 			agg = "SUM"
 		}
-		points, err := ctxdb.FromContext(ctx).MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
+		db := ctxdb.FromContext(ctx)
+		points, err := db.MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		if len(points) < 3 {
+		// dbt scores each day against the mean and population SD; a series
+		// with SD 0 has no anomalies.
+		scan, err := db.MCPMetricAnomalies(ctx, points, sigma)
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		if !scan.Enough {
 			return mcp.NewToolResultText("not enough data points to detect anomalies"), nil
 		}
-
-		var sum float64
-		for _, p := range points {
-			sum += p.Qty
-		}
-		mean := sum / float64(len(points))
-
-		var variance float64
-		for _, p := range points {
-			d := p.Qty - mean
-			variance += d * d
-		}
-		stddev := math.Sqrt(variance / float64(len(points)))
 
 		type anomaly struct {
 			Date   string  `json:"date"`
@@ -252,20 +216,16 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			Type   string  `json:"type"`
 		}
 		var anomalies []anomaly
-		for _, p := range points {
-			z := (p.Qty - mean) / stddev
-			if math.Abs(z) >= sigma {
-				t := "high"
-				if z < 0 {
-					t = "low"
-				}
-				anomalies = append(anomalies, anomaly{Date: p.Date, Value: p.Qty, ZScore: math.Round(z*100) / 100, Type: t})
+		for _, p := range scan.Points {
+			if !p.IsAnomaly {
+				continue
 			}
+			anomalies = append(anomalies, anomaly{Date: p.Date, Value: p.Value, ZScore: p.Z, Type: p.Kind})
 		}
 
 		return jsonResult(map[string]any{
 			"metric": metric, "from": from, "to": to,
-			"mean": math.Round(mean*100) / 100, "stddev": math.Round(stddev*100) / 100,
+			"mean": scan.Mean, "stddev": scan.StdDev,
 			"sigma": sigma, "anomalies": anomalies,
 		})
 	})
@@ -282,7 +242,13 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 
 		metricList := strings.Split(metricsStr, ",")
 		result := map[string]any{}
+		db := ctxdb.FromContext(ctx)
 
+		type weekData struct {
+			Week       string  `json:"week"`
+			Value      float64 `json:"value"`
+			DataPoints int     `json:"data_points"`
+		}
 		for _, metric := range metricList {
 			metric = strings.TrimSpace(metric)
 			if metric == "" {
@@ -292,52 +258,19 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			if storage.UsesCurrentMetricSum(metric) {
 				agg = "SUM"
 			}
-			// Use GetMetricData which handles multi-device dedup,
-			// then aggregate daily values into weeks in Go.
-			points, err := ctxdb.FromContext(ctx).MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
+			// Daily points come from the day-bucket read (multi-device dedup);
+			// dbt groups them into ISO weeks and sums or averages each week.
+			points, err := db.MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("%s: %v", metric, err)), nil
 			}
-			type weekData struct {
-				Week       string  `json:"week"`
-				Value      float64 `json:"value"`
-				DataPoints int     `json:"data_points"`
-			}
-			weekMap := map[string]*weekData{}
-			var weekOrder []string
-			for _, p := range points {
-				if len(p.Date) < 10 {
-					continue
-				}
-				// Compute ISO week from date string.
-				t, perr := time.Parse("2006-01-02", p.Date[:10])
-				if perr != nil {
-					continue
-				}
-				y, w := t.ISOWeek()
-				wk := fmt.Sprintf("%d-W%02d", y, w)
-				wd, ok := weekMap[wk]
-				if !ok {
-					wd = &weekData{Week: wk}
-					weekMap[wk] = wd
-					weekOrder = append(weekOrder, wk)
-				}
-				wd.Value += p.Qty
-				wd.DataPoints++
-			}
-			// For AVG metrics, convert accumulated sum to average.
-			if !storage.UsesCurrentMetricSum(metric) {
-				for _, wd := range weekMap {
-					if wd.DataPoints > 0 {
-						wd.Value /= float64(wd.DataPoints)
-					}
-				}
+			weekRows, err := db.MCPWeeklySummary(ctx, storage.UsesCurrentMetricSum(metric), points)
+			if err != nil {
+				return mcp.NewToolResultError(fmt.Sprintf("%s: %v", metric, err)), nil
 			}
 			var weeks []weekData
-			for _, wk := range weekOrder {
-				w := weekMap[wk]
-				w.Value = math.Round(w.Value*100) / 100
-				weeks = append(weeks, *w)
+			for _, w := range weekRows {
+				weeks = append(weeks, weekData{Week: w.Week, Value: w.Value, DataPoints: w.DataPoints})
 			}
 			result[metric] = map[string]any{"agg": agg, "weeks": weeks}
 		}
@@ -349,9 +282,10 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		mcp.WithString("metric", mcp.Description("Filter to a single metric. If omitted, returns records for all metrics.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metric := storage.CanonicalMetricName(req.GetString("metric", ""))
+		db := ctxdb.FromContext(ctx)
 
 		// Get list of metrics to process.
-		metrics, err := ctxdb.FromContext(ctx).ReadMetricCatalog(ctx, false)
+		metrics, err := db.ReadMetricCatalog(ctx, false)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -370,7 +304,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 				continue
 			}
 			// Use GetMetricData with day bucket — handles dedup correctly.
-			minDate, maxDate, rerr := ctxdb.FromContext(ctx).GetMetricDateRange(m.Name)
+			minDate, maxDate, rerr := db.GetMetricDateRange(m.Name)
 			if rerr != nil || minDate == "" {
 				continue
 			}
@@ -378,22 +312,22 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			if storage.UsesCurrentMetricSum(m.Name) {
 				agg = "SUM"
 			}
-			points, derr := ctxdb.FromContext(ctx).MetricDataForContractContext(ctx, m.Name, minDate, maxDate+" 23:59:59", "day", agg, false)
+			points, derr := db.MetricDataForContractContext(ctx, m.Name, minDate, maxDate+" 23:59:59", "day", agg, false)
 			if derr != nil || len(points) == 0 {
 				continue
 			}
-			rec := record{Metric: m.Name, BestValue: points[0].Qty, WorstValue: points[0].Qty, BestDate: points[0].Date, WorstDate: points[0].Date}
-			for _, p := range points[1:] {
-				if p.Qty > rec.BestValue {
-					rec.BestValue = p.Qty
-					rec.BestDate = p.Date
-				}
-				if p.Qty < rec.WorstValue {
-					rec.WorstValue = p.Qty
-					rec.WorstDate = p.Date
-				}
+			// dbt picks the best and worst day; ties go to the earliest day.
+			rec, ok, err := db.MCPPersonalRecord(ctx, points)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
 			}
-			records = append(records, rec)
+			if !ok {
+				continue
+			}
+			records = append(records, record{
+				Metric: m.Name, BestValue: rec.BestValue, BestDate: rec.BestDate,
+				WorstValue: rec.WorstValue, WorstDate: rec.WorstDate,
+			})
 		}
 		return jsonResult(records)
 	})
