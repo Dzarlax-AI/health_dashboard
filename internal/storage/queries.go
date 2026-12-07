@@ -101,23 +101,29 @@ var dashboardCacheQuery = `
 			('apple_exercise_time', 'SUM', 10),
 			('walking_running_distance', 'SUM', 11),
 			('wrist_temperature', 'AVG', 12)
-	), carry AS (
-		-- Latest earlier day with a non-zero value: the card shows it, with
-		-- its own date, when today has none.
-		SELECT r.metric,
-		       (SELECT MAX(SUBSTRING(h.hour, 1, 10))
-		        FROM hourly_metrics h
-		        WHERE h.metric_name = r.metric
-		          AND SUBSTRING(h.hour, 1, 10) < d.today
-		          AND h.avg_val <> 0) AS date
+	), carry_candidates AS (
+		-- The latest earlier days with any non-zero hourly row. The card
+		-- carries the newest of them whose source-resolved daily value is
+		-- non-zero (see carried below), with its own date, when today has
+		-- none. Bounded so the lookup stays on idx_hourly_metric_date.
+		SELECT r.metric, c.date
 		FROM requested r
 		CROSS JOIN days d
+		CROSS JOIN LATERAL (
+			SELECT DISTINCT SUBSTRING(h.hour, 1, 10) AS date
+			FROM hourly_metrics h
+			WHERE h.metric_name = r.metric
+			  AND SUBSTRING(h.hour, 1, 10) < d.today
+			  AND h.avg_val <> 0
+			ORDER BY 1 DESC
+			LIMIT 31
+		) c
 	), wanted AS (
 		SELECT r.metric, d.today AS date FROM requested r CROSS JOIN days d
 		UNION
 		SELECT r.metric, d.previous FROM requested r CROSS JOIN days d WHERE d.previous IS NOT NULL
 		UNION
-		SELECT metric, date FROM carry WHERE date IS NOT NULL
+		SELECT metric, date FROM carry_candidates
 	), source_totals AS (
 		SELECT SUBSTRING(h.hour, 1, 10) AS date,
 		       h.metric_name,
@@ -162,14 +168,20 @@ var dashboardCacheQuery = `
 	       r.metric,
 	       current.value,
 	       COALESCE(previous.value, 0),
-	       c.date,
+	       carried.date,
 	       carried.value
 	FROM days d
 	CROSS JOIN requested r
 	LEFT JOIN values_by_day current ON current.date = d.today AND current.metric_name = r.metric
 	LEFT JOIN values_by_day previous ON previous.date = d.previous AND previous.metric_name = r.metric
-	LEFT JOIN carry c ON c.metric = r.metric
-	LEFT JOIN values_by_day carried ON carried.date = c.date AND carried.metric_name = r.metric
+	LEFT JOIN LATERAL (
+		SELECT v.date, v.value
+		FROM carry_candidates c
+		JOIN values_by_day v ON v.date = c.date AND v.metric_name = c.metric
+		WHERE c.metric = r.metric AND v.value <> 0
+		ORDER BY v.date DESC
+		LIMIT 1
+	) carried ON true
 	ORDER BY r.ordinal`
 
 // LatestValue is the most recent value for a single metric, used by GetLatestMetricValues.

@@ -46,6 +46,8 @@ func TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot(t *testing.T) {
 			('wrist_temperature', '2026-09-05 04:00', 'Apple Watch', 36.3, 2),
 			('wrist_temperature', '2026-09-05 05:00', 'Apple Watch', 36.6, 1),
 			('active_energy', '2026-09-08 10:00', 'Apple Watch', 400, 1),
+			('active_energy', '2026-09-09 10:00', 'Apple Watch', 0, 1),
+			('active_energy', '2026-09-09 10:00', 'iPhone', 100, 1),
 			('active_energy', '2026-09-10 08:00', 'Apple Watch', 0, 1)
 	`)
 	if err != nil {
@@ -124,7 +126,9 @@ func TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot(t *testing.T) {
 	if card := cards["wrist_temperature"]; math.Abs(card.Value-36.4) > 1e-5 || card.Date != "2026-09-05" || card.Prev != 0 {
 		t.Fatalf("wrist_temperature = %#v, want 2026-09-05 weighted average 36.4", card)
 	}
-	// A zero today is not a value: the latest non-zero day is shown instead.
+	// A zero today is not a value: the latest day whose source-resolved total
+	// is non-zero is shown instead. On 2026-09-09 the Watch total (0) wins
+	// over the iPhone (100), so that day is skipped.
 	if card := cards["active_energy"]; card.Value != 400 || card.Date != "2026-09-08" {
 		t.Fatalf("active_energy = %#v, want 400 from 2026-09-08", card)
 	}
