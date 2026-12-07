@@ -3130,6 +3130,82 @@
                   "caps"
                 ],
                 "type": "object"
+              },
+              "top_movers_vs_baseline": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delta_points": {
+                      "type": "number"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "component",
+                        "cap",
+                        "residual"
+                      ],
+                      "type": "string"
+                    },
+                    "note": {
+                      "enum": [
+                        "absent_today",
+                        "absent_before"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "delta_points"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "top_movers_vs_previous_day": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "delta_points": {
+                      "type": "number"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "component",
+                        "cap",
+                        "residual"
+                      ],
+                      "type": "string"
+                    },
+                    "note": {
+                      "enum": [
+                        "absent_today",
+                        "absent_before"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "delta_points"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
               }
             },
             "required": [

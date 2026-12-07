@@ -181,6 +181,44 @@
       "delta_points": -0.436
     }
   ],
+  "top_movers_vs_previous_day": [
+    {
+      "kind": "component",
+      "key": "sleep",
+      "delta_points": 20.3,
+      "note": "absent_today"
+    },
+    {
+      "kind": "cap",
+      "key": "sleep_quality_low",
+      "delta_points": 10
+    },
+    {
+      "kind": "component",
+      "key": "hrv",
+      "delta_points": -6.4,
+      "note": "absent_today"
+    }
+  ],
+  "top_movers_vs_baseline": [
+    {
+      "kind": "cap",
+      "key": "missing_same_day_evidence",
+      "delta_points": -5
+    },
+    {
+      "kind": "component",
+      "key": "sleep",
+      "delta_points": 2.444,
+      "note": "absent_today"
+    },
+    {
+      "kind": "component",
+      "key": "hrv",
+      "delta_points": -1.408,
+      "note": "absent_today"
+    }
+  ],
   "limitations": [
     {
       "code": "component_unavailable",

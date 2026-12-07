@@ -234,6 +234,28 @@
       "delta_points": -0.6
     }
   ],
+  "top_movers_vs_baseline": [
+    {
+      "kind": "component",
+      "key": "sleep",
+      "delta_points": -18.6
+    },
+    {
+      "kind": "cap",
+      "key": "sleep_quality_low",
+      "delta_points": -9.5
+    },
+    {
+      "kind": "component",
+      "key": "hrv",
+      "delta_points": 5.2
+    },
+    {
+      "kind": "residual",
+      "key": "rounding_and_nonlinearity",
+      "delta_points": -0.6
+    }
+  ],
   "limitations": [
     {
       "code": "previous_day_unavailable"

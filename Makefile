@@ -202,6 +202,7 @@ MACRO_PARITY_TESTS := \
 	TestReadinessEvidenceMacroKeepsDeepShareQuality \
 	TestReadinessEvidenceMacroMatchesGo \
 	TestReadinessEvidenceMacroMatchesGoRandomized \
+	TestReadinessExplanationDecisionMacrosMatchGoldenFixtures \
 	TestReadinessExplanationMacroMatchesGoOracle \
 	TestRecoverySleepAssessmentSQLMatchesGoOracle \
 	TestRolloutNodesListsSleep \
