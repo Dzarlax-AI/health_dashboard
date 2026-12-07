@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 	"health-receiver/internal/storage"
 )
 
@@ -74,5 +75,25 @@ func TestEveningTodayCardsKeepUnrecognizedAndBlankUnits(t *testing.T) {
 		if got := eveningCardUnit(tc.metric, tc.unit, "en"); got != tc.want {
 			t.Errorf("eveningCardUnit(%q, %q) = %q, want %q", tc.metric, tc.unit, got, tc.want)
 		}
+	}
+}
+
+// A card the dashboard carried from an earlier day names that day, so the
+// "today" block never presents an older value as today's.
+func TestEveningTodayCardsDateCarriedValues(t *testing.T) {
+	loc := time.UTC
+	now := time.Now().In(loc)
+	today := now.Format("2006-01-02")
+	earlier := now.AddDate(0, 0, -3).Format("2006-01-02")
+	dash := &storage.DashboardResponse{Date: today, Cards: []storage.CardData{
+		{Metric: "step_count", Value: 4000, Unit: "count", Date: today},
+		{Metric: "active_energy", Value: 400, Unit: "kcal", Date: earlier},
+	}}
+	got := formatEvening(&health.BriefingResponse{Date: today}, dash, "en", loc, freshness{})
+	if want := "400 kcal · " + insight.ShortDate("en", earlier); !strings.Contains(got, want) {
+		t.Errorf("carried card misses its date %q:\n%s", want, got)
+	}
+	if strings.Contains(got, "4000 steps ·") {
+		t.Errorf("today's card must not carry a date:\n%s", got)
 	}
 }

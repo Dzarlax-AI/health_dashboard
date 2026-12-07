@@ -1134,8 +1134,16 @@ func latestActivityLines(dash *storage.DashboardResponse, lang string) ([]string
 	if dash == nil || insight.ShortDate(lang, dash.Date) == "" {
 		return nil, ""
 	}
-	byMetric := make(map[string]storage.CardData, len(dash.Cards))
-	for _, c := range dash.Cards {
+	return activityLines(dash.Cards, dash.Date, lang), dash.Date
+}
+
+// activityLines renders steps, active energy and exercise cards. A card whose
+// value belongs to another day than day (the dashboard carries the latest
+// value when a day has none) names its own date, so an older value is never
+// read as the day's.
+func activityLines(cards []storage.CardData, day, lang string) []string {
+	byMetric := make(map[string]storage.CardData, len(cards))
+	for _, c := range cards {
 		byMetric[c.Metric] = c
 	}
 	icons := map[string]string{"step_count": "👟", "active_energy": "🔥", "apple_exercise_time": "🏃"}
@@ -1149,9 +1157,14 @@ func latestActivityLines(dash *storage.DashboardResponse, lang string) ([]string
 		if unit := eveningCardUnit(metric, c.Unit, lang); unit != "" {
 			line += " " + html.EscapeString(unit)
 		}
+		if c.Date != "" && c.Date != day {
+			if d := insight.ShortDate(lang, c.Date); d != "" {
+				line += " · " + html.EscapeString(d)
+			}
+		}
 		lines = append(lines, line)
 	}
-	return lines, dash.Date
+	return lines
 }
 
 func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, lang string, loc *time.Location, f freshness, extra ...eveningInsight) string {
@@ -1189,27 +1202,10 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		}
 	default:
 		fmt.Fprintf(&sb, "📊 <b>%s</b>\n", tr(lang, "tg_today"))
-		dashMap := make(map[string]storage.CardData, len(dash.Cards))
-		for _, c := range dash.Cards {
-			dashMap[c.Metric] = c
-		}
-		icons := map[string]string{
-			"step_count":          "👟",
-			"active_energy":       "🔥",
-			"apple_exercise_time": "🏃",
-		}
 		// Localized units instead of the raw storage unit ("count"). No
 		// comparison with yesterday: today is still in progress, so a
 		// percentage against a complete day always reads as a drop.
-		for _, metric := range []string{"step_count", "active_energy", "apple_exercise_time"} {
-			c, ok := dashMap[metric]
-			if !ok || c.Value <= 0 {
-				continue
-			}
-			line := fmt.Sprintf("  %s %.0f", icons[metric], math.Round(c.Value))
-			if unit := eveningCardUnit(metric, c.Unit, lang); unit != "" {
-				line += " " + html.EscapeString(unit)
-			}
+		for _, line := range activityLines(dash.Cards, today, lang) {
 			sb.WriteString(line + "\n")
 		}
 		sb.WriteByte('\n')

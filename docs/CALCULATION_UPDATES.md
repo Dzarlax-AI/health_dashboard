@@ -6,7 +6,7 @@ Go schedules live processing and owns its transactions. The local migration embe
 
 Every dashboard card without a value for the dashboard day now shows its latest earlier non-zero value, with the date that value belongs to (`CardData.date`). Before, only resting heart rate and wrist temperature carried, and only from the previous day; every other card without a value today was hidden, and a measured zero of heart rate, energy, sleep and similar cards was hidden too. The carried value uses the same aggregation as today's value (source priority for sums, sample-weighted average for averages, physical step hours for steps). A measured zero still counts as today's value only for steps. A card with no history at all is still hidden. `prev` stays the previous day's value. The unit label comes from the day the value belongs to.
 
-The rule is `dashboard_card_carry_v1`; the latest earlier day per card is found in `dashboardCacheQuery`. `TestDashboardCardCarryFollowsLatestValueRule` checks the macro against the rule, and `TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot` checks a five-day-old carry end to end. The response shape is unchanged.
+The rule is `dashboard_card_carry_v1`; the latest earlier day per card is found in `dashboardCacheQuery`. `TestDashboardCardCarryFollowsLatestValueRule` checks the macro against the rule, and `TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot` checks a five-day-old carry end to end. The response shape is unchanged. The evening Telegram report and the MCP `get_dashboard` tool read these cards: in the evening activity block a carried card names its own date, so an older value is never presented as today's.
 
 ## Briefing callers read the dbt macros (no formula change)
 
