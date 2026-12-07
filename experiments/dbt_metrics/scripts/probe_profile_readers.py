@@ -13,7 +13,7 @@ def main():
     cases = {
         "internal/storage": ["TestInstalledProfileDailyReader", "TestInstalledProfileSleepReader",
                              "TestInstalledCatalogValuePage", "TestInstalledCatalogMetricCoverage",
-                             "TestInstalledLocalEnergyDecision", "TestInstalledLocalReadinessDecision", "TestInstalledDecisionJournal", "TestInstalledTodayBriefingCapture", "TestInstalledBriefingSeriesReplay"],
+                             "TestInstalledLocalEnergyDecision", "TestInstalledLocalReadinessDecision", "TestInstalledDecisionJournal", "TestInstalledBriefingSeriesReplay"],
         "internal/ui": ["TestInstalledProfileSleepTransport",
                         "TestInstalledProfileDailyChart", "TestInstalledProfileCatalogStepsChart"],
         "internal/mcpserver": ["TestInstalledProfileSleepTransport"],

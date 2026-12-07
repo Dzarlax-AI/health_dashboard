@@ -6,36 +6,6 @@ import (
 	"time"
 )
 
-func TestCanonicalizeCompletedNightRequiresCoverageForComplete(t *testing.T) {
-	loc := time.FixedZone("test", 0)
-	now := time.Date(2026, 9, 10, 8, 0, 0, 0, loc)
-	_, err := CanonicalizeCompletedNight(CanonicalNightInput{
-		WakeDate: "2026-09-10", DurationHours: 7.2, Source: "Watch", SourceEpoch: "initial",
-		InputHash: "hash", CaptureCompleteness: NightCaptureComplete, ObservedAt: now, AlgorithmVersion: "v1",
-	}, now, loc)
-	if err == nil {
-		t.Fatal("complete record without coverage commitment was accepted")
-	}
-}
-
-func TestCanonicalizeCompletedNightKeepsOutlierSeparateFromCapture(t *testing.T) {
-	loc := time.FixedZone("test", 0)
-	start := time.Date(2026, 9, 9, 22, 0, 0, 0, loc)
-	end := time.Date(2026, 9, 10, 8, 0, 0, 0, loc)
-	now := time.Date(2026, 9, 10, 19, 0, 0, 0, loc)
-	got, err := CanonicalizeCompletedNight(CanonicalNightInput{
-		WakeDate: "2026-09-10", DurationHours: 2.5, Source: "Watch", SourceEpoch: "initial",
-		InputHash: "hash", CaptureCompleteness: NightCaptureComplete, CoverageGeneration: "sync-1",
-		CoveredIntervalStart: &start, CoveredIntervalEnd: &end, ObservedAt: now, AlgorithmVersion: "v1",
-	}, now, loc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.CaptureCompleteness != NightCaptureComplete || got.DurationAssessment != NightDurationOutlier || got.FinalizationState != NightFinalFinal || got.ClaimEligibility != NightClaimIneligible {
-		t.Fatalf("canonical night = %#v", got)
-	}
-}
-
 func TestEvaluateRecentSleepBelowReferenceUsesFourNightsAndSevenDayCadence(t *testing.T) {
 	loc := time.FixedZone("test", 0)
 	date := time.Date(2026, 9, 10, 19, 0, 0, 0, loc)
@@ -126,13 +96,13 @@ func TestEvaluateRecentSleepBelowReferenceKeepsMorningObservationProvisional(t *
 	now := time.Date(2026, 9, 10, 8, 0, 0, 0, loc)
 	start := now.Add(-9 * time.Hour)
 	end := now
-	current, err := CanonicalizeCompletedNight(CanonicalNightInput{
+	// The provisional morning observation the former Go CanonicalizeCompletedNight
+	// produced for this input (complete capture, plausible, not yet finalized).
+	current := CompletedNightSleep{
 		WakeDate: "2026-09-10", DurationHours: 7.4, Source: "Watch", SourceEpoch: "initial", InputHash: "today",
-		CaptureCompleteness: NightCaptureComplete, CoverageGeneration: "sync-1", CoveredIntervalStart: &start,
-		CoveredIntervalEnd: &end, ObservedAt: now, AlgorithmVersion: "v1",
-	}, now, loc)
-	if err != nil {
-		t.Fatal(err)
+		CaptureCompleteness: NightCaptureComplete, DurationAssessment: NightDurationPlausible,
+		FinalizationState: NightFinalProvisional, ClaimEligibility: NightClaimIneligible, ObservedAt: now,
+		AlgorithmVersion: "v1", CoverageGeneration: "sync-1", CoveredIntervalStart: &start, CoveredIntervalEnd: &end,
 	}
 	records := []CompletedNightSleep{
 		finalNight(now.AddDate(0, 0, -3), 8, "prior-3"),

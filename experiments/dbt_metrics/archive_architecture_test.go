@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 
 	"github.com/jackc/pgx/v5"
@@ -191,39 +189,5 @@ func TestPrepareArchiveSRI(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, "insert into replay.expected_sri values($1,$2)", nights, value); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestVerifyArchiveNightQuality(t *testing.T) {
-	pool := markedArchivePool(t)
-	rows, err := pool.Query(t.Context(), `select total_hours,deep_hours,rem_hours,awake_hours,
-        evidence_present,evidence_freshness,evidence_confidence,quality from archive_formula.semantic_sleep_quality_v1`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var days, scored, diff int
-	for rows.Next() {
-		var total, deep, rem, awake *float64
-		var evidence health.ReadinessComponentEvidence
-		var got health.SleepQualityBreakdown
-		if err := rows.Scan(&total, &deep, &rem, &awake, &evidence.Present, &evidence.Freshness, &evidence.Confidence, &got); err != nil {
-			t.Fatal(err)
-		}
-		want := health.ComputeSleepQualityBreakdown(total, deep, rem, awake, evidence)
-		days++
-		if want.ScorePct != nil {
-			scored++
-		}
-		if !reflect.DeepEqual(got, *want) {
-			diff++
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("days=%d scored=%d differences=%d", days, scored, diff)
-	if diff > 0 {
-		t.Fail()
 	}
 }

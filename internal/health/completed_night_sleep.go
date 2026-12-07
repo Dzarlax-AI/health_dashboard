@@ -72,67 +72,6 @@ func PlausibleNightDuration(hours float64) bool {
 	return hours >= 3 && hours <= 14
 }
 
-// CanonicalizeCompletedNight keeps capture completeness, plausibility, and
-// finalization independent. In particular, a complete but implausible duration
-// remains an outlier fact rather than becoming a misleading partial record.
-func CanonicalizeCompletedNight(in CanonicalNightInput, now time.Time, loc *time.Location) (CompletedNightSleep, error) {
-	if loc == nil {
-		return CompletedNightSleep{}, fmt.Errorf("night canonicalization requires a tenant timezone")
-	}
-	if _, err := time.ParseInLocation("2006-01-02", in.WakeDate, loc); err != nil {
-		return CompletedNightSleep{}, fmt.Errorf("invalid wake date: %w", err)
-	}
-	if in.Source == "" || in.SourceEpoch == "" || in.InputHash == "" || in.AlgorithmVersion == "" {
-		return CompletedNightSleep{}, fmt.Errorf("night canonicalization requires source, epoch, input hash, and algorithm version")
-	}
-	if in.ObservedAt.IsZero() {
-		return CompletedNightSleep{}, fmt.Errorf("night canonicalization requires observed time")
-	}
-
-	capture := in.CaptureCompleteness
-	switch capture {
-	case NightCaptureComplete:
-		if in.CoverageGeneration == "" || in.CoveredIntervalStart == nil || in.CoveredIntervalEnd == nil || !in.CoveredIntervalEnd.After(*in.CoveredIntervalStart) {
-			return CompletedNightSleep{}, fmt.Errorf("complete night requires a valid coverage commitment")
-		}
-	case NightCapturePartial:
-	case NightCaptureUnknown, "":
-		capture = NightCaptureUnknown
-	default:
-		return CompletedNightSleep{}, fmt.Errorf("invalid capture completeness %q", capture)
-	}
-
-	assessment := NightDurationUnknown
-	if in.DurationHours > 0 {
-		assessment = NightDurationPlausible
-		if !PlausibleNightDuration(in.DurationHours) {
-			assessment = NightDurationOutlier
-		}
-	}
-	state := NightFinalProvisional
-	finalizedAt := (*time.Time)(nil)
-	finalAt, err := nightFinalizationTime(in.WakeDate, loc)
-	if err != nil {
-		return CompletedNightSleep{}, err
-	}
-	if !now.Before(finalAt) {
-		state = NightFinalFinal
-		finalized := finalAt
-		finalizedAt = &finalized
-	}
-	eligibility := NightClaimIneligible
-	if capture == NightCaptureComplete && assessment == NightDurationPlausible && state == NightFinalFinal {
-		eligibility = NightClaimEligible
-	}
-	return CompletedNightSleep{
-		WakeDate: in.WakeDate, DurationHours: in.DurationHours, Source: in.Source, SourceEpoch: in.SourceEpoch,
-		InputHash: in.InputHash, CaptureCompleteness: capture, DurationAssessment: assessment,
-		FinalizationState: state, ClaimEligibility: eligibility, ObservedAt: in.ObservedAt,
-		FinalizedAt: finalizedAt, AlgorithmVersion: in.AlgorithmVersion, CoverageGeneration: in.CoverageGeneration,
-		CoveredIntervalStart: in.CoveredIntervalStart, CoveredIntervalEnd: in.CoveredIntervalEnd,
-	}, nil
-}
-
 func nightFinalizationTime(wakeDate string, loc *time.Location) (time.Time, error) {
 	date, err := time.ParseInLocation("2006-01-02", wakeDate, loc)
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"health-receiver/internal/health"
 	"health-receiver/internal/sleepshadow"
 	"health-receiver/internal/storage"
 )
@@ -529,7 +528,9 @@ func TestLocalSleepRolloutRehearsal(t *testing.T) {
 			t.Fatalf("post-rollback EnergyBank %s: got %+v, want %+v", day, got, want)
 		}
 	}
-	wantStored := health.ComputeReadinessScore(nil, nil, []float64{8.5})
+	// 70 is the readiness of a lone 8.5 h night, pinned from the former Go
+	// ComputeReadinessScore(nil, nil, []float64{8.5}).
+	const wantStored = 70
 	var stored int
 	if err := oldPool.QueryRow(ctx, `SELECT readiness FROM daily_scores WHERE date=$1`, secondNight).Scan(&stored); err != nil || stored != wantStored {
 		t.Fatalf("persisted readiness after final receipt: got %d want %d: %v", stored, wantStored, err)

@@ -189,7 +189,6 @@ Run the paired authenticated tool and morning report harness with `--night-card`
 
 ## Readiness HRV contribution
 
-Run `python3 experiments/dbt_metrics/scripts/run_readiness_hrv_shadow.py` from the repository root with Docker, Go, and the pilot dbt environment installed. The runner creates a disposable PostgreSQL instance and uses synthetic data. The model is opt-in through `readiness_hrv_shadow`.
 
 `semantic_readiness_hrv_component_v1` reports the selected observation dates and values, availability and its reason, personal baseline, and unrounded contribution to Readiness. A historical calculation uses dated raw means. The cache-backed morning calculation can use the same day's fresh mean over a cached value and uses eligible prior cached values. A pending repair suppresses that day's cached HRV. The capture records the actual reader path and same-day evidence gate. A missing morning capture is marked unrecoverable. A later correction has its own capture identity.
 

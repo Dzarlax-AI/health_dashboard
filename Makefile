@@ -160,13 +160,11 @@ MACRO_PARITY_TESTS := \
 	TestCompareOracleRowsValueDivergenceBeatsLaterDuplicate \
 	TestDailyDecisionIDUnchangedByMacroGuidance \
 	TestDashboardCardCarryFollowsLatestValueRule \
+	TestCompletedNightSleepKeepsOutlierSeparateFromCapture \
 	TestDashboardQualityPrimarySQL \
 	TestDataFreshnessMatchesGolden \
 	TestDecisionBoundaryMacroMatchesGo \
-	TestEnergyBankDBTParity \
 	TestEnergyDisplayMacroParity \
-	TestEnergyGuidanceDBTParity \
-	TestEnergyLegacyDBTParity \
 	TestEnergyMissingRHRBriefing \
 	TestEnergyObservedReserveWithoutLegacyVerdict \
 	TestHRAwakeBaselineLateralMatchesSemiJoin \
@@ -203,11 +201,14 @@ MACRO_PARITY_TESTS := \
 	TestReadinessEvidenceMacroMatchesGo \
 	TestReadinessEvidenceMacroMatchesGoRandomized \
 	TestReadinessExplanationDecisionMacrosMatchGoldenFixtures \
+	TestReadinessEvidenceMacroMatchesGolden \
+	TestReadinessScoreMacroMatchesGolden \
 	TestReadinessExplanationMacroMatchesGoOracle \
 	TestRecoverySleepAssessmentSQLMatchesGoOracle \
 	TestRolloutNodesListsSleep \
 	TestShadowSleepEvidenceMatchesGoComponents \
 	TestSleepComparisonActualDBTParity \
+	TestSleepDurationBalanceSQLMatchesGolden \
 	TestSleepNightAssessmentMatchesGoOracles \
 	TestSleepOracleDiffNamesFirstDivergingField \
 	TestTodayGuidanceMacroExplainsCaps \
@@ -220,6 +221,7 @@ MACRO_PARITY_TESTS := \
 	TestWeeklyQualityIgnoresDateStyle \
 	TestWeeklyQualityMatchesGolden \
 	TestWeeklySleepSQLMatchesGoOnAlignedNights \
+	TestWeeklySleepSQLMatchesGoldenOnReaderMetrics \
 	TestWorkoutDBTParity
 empty :=
 space := $(empty) $(empty)

@@ -1020,7 +1020,7 @@ func narrativeDailyRows(lastDate string, count int, sleepValue, stepsValue float
 }
 
 func TestBriefingResponseJSONExcludesRawMetricsCarry(t *testing.T) {
-	resp := ComputeBriefing(RawMetrics{LastDate: "2026-09-21", Daily: []DailyHealthMetrics{{Date: "private-date"}}}, "en")
+	resp := RenderBriefing(RawMetrics{LastDate: "2026-09-21", Daily: []DailyHealthMetrics{{Date: "private-date"}}}, "en", &ReadinessProjection{}, nil, nil, nil, nil, nil)
 	encoded, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatalf("marshal briefing: %v", err)

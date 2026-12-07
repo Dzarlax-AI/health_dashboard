@@ -111,14 +111,10 @@ def run(lab, pg, profile, recovery, night_card_only=False, night_card_html=None)
         proof = re.search(r'dates=90 .*rounded_mismatches=\d+',sleep)
         if not proof:
             raise RuntimeError('missing sleep parity proof')
-        quality = execute(['go','test','./experiments/dbt_metrics','-count=1','-run','^TestSemanticNightQualityParity$','-v'],env)
-        quality_checks = re.findall(r'[\w-]+ rows=\d+ scored=\d+ mismatches=0', quality)
-        if len(quality_checks) != 2:
-            raise RuntimeError('missing main-night Go formula parity proof')
         hrv = None if night_card_only else json.loads(execute([sys.executable,PILOT/'scripts/run_semantic_hrv_oracle.py'],env))
         return dict(dataset=name,provenance=provenance,coverage=output,
                     checks=dict(catalog=catalog,dbt={r['unique_id']:r['status'] for r in results},edge_cases=edge_cases,
-                    security_invoker_views=acl,cross_role_denials=2,sleep_go=proof[0],night_quality_go=quality_checks,hrv_go=hrv))
+                    security_invoker_views=acl,cross_role_denials=2,sleep_go=proof[0],hrv_go=hrv))
     finally:
         execute([pg/'pg_ctl','-D',lab/'db','-m','fast','-w','stop'],env)
 

@@ -1,6 +1,6 @@
 # Health Dashboard — Scoring & Calculation Logic
 
-All calculations run server-side in `internal/health/scoring.go → ComputeBriefing()`.
+All calculations run server-side in `internal/health/scoring.go → the dbt macros (RenderBriefing)`.
 Data is fetched by `internal/storage/briefing.go → GetHealthBriefing()`.
 
 > **Why open-source the scoring?** A 2025 review of consumer wearable readiness scores found that proprietary algorithms (Oura, Whoop, Garmin) routinely differ by 20+ points on the same night's data — readiness/recovery is computed in opaque black boxes that lack independent validation [[29]](#ref-29). Every threshold here is sourced from published research and documented below; users (and Claude) can inspect, dispute, and improve it.

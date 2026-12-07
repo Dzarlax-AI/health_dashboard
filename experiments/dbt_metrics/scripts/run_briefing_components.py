@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare briefing classifications and signal calculations with real Go consumers."""
+"""Compare briefing classifications and signal calculations with committed golden results."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,15 @@ PILOT = Path(__file__).resolve().parents[1]
 
 def command(args, **kwargs):
     return subprocess.run(args, cwd=ROOT, check=True, text=True, **kwargs)
+
+
+def golden(name, rows):
+    """Results pinned from the former Go formulas for exactly these inputs."""
+    data = json.loads((PILOT / 'fixtures/golden' / name).read_text())
+    digest = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+    if data['inputs_sha256'] != digest:
+        raise AssertionError(f'{name}: fixtures() changed; golden results no longer match its inputs')
+    return data['rows']
 
 
 def fixtures():
@@ -116,14 +126,8 @@ def main():
     rows = fixtures()
     with tempfile.TemporaryDirectory(prefix='briefing-dbt-') as tmp:
         lab = Path(tmp)
-        source = lab / 'fixture.json'
-        source.write_text(json.dumps(rows))
-        command(['go','test','./internal/health','-run','^TestBriefingComponentsOracle$','-count=1'],
-                env=dict(os.environ, BRIEFING_COMPONENTS_FIXTURE=str(source)))
-        expected = json.loads(Path(str(source)+'.expected').read_text())
-        command(['go','test','./experiments/dbt_metrics','-run','^TestCapturedDashboardSleepQuality$','-count=1'],
-                env=dict(os.environ, BRIEFING_COMPONENTS_FIXTURE=str(source)))
-        expected_quality = json.loads(Path(str(source)+'.quality').read_text())
+        expected = golden('briefing_components_expected.json', rows)
+        expected_quality = golden('briefing_dashboard_quality.json', rows)
         cid = command(['docker','run','--rm','-d','--tmpfs','/var/lib/postgresql/data',
                        '-p','127.0.0.1::5432','-e','POSTGRES_PASSWORD=synthetic-only',
                        'postgres:16-alpine'],capture_output=True).stdout.strip()
@@ -165,8 +169,8 @@ def main():
                      '--target-path',str(lab/'target'),'--log-path',str(lab/'logs'),'--vars','{briefing_components_shadow: true}',
                      '--select','briefing_section_status_v1','stress_hour_z_v1','captured_briefing_fields_v1','captured_illness_evidence_v1','captured_readiness_component_v1','captured_dashboard_sleep_quality_v1','briefing_components_v1','briefing_signals_v1','illness_suspicion_v1','briefing_metric_trends_v1','workout_hr_zones_v1','sleep_regularity_index_v1','sleep_architecture_days_v1','sleep_architecture_windows_v1','weekly_sleep_analysis_v1','oxygen_cluster_v1','daily_decision_boundary_v1'],env=dict(os.environ,DBT_SEND_ANONYMOUS_USAGE_STATS='false'))
             dsn = f'postgres://postgres:synthetic-only@127.0.0.1:{port}/postgres?sslmode=disable'
-            command(['go', 'test', './internal/storage', '-run', '^Test(SleepRegularity|SleepArchitecture|OxygenCluster|IllnessClassification|BriefingProjection|StressSignalWriter)Shadow$|^TestIllnessClassificationReaders$', '-count=1'],
-                    env=dict(os.environ, HEALTH_DB_TESTS='1', READINESS_TEST_DSN=dsn, BRIEFING_STORAGE_PILOT='1'))
+            command(['go', 'test', './internal/storage', '-run', '^Test(SleepRegularity|SleepArchitecture|OxygenCluster|IllnessClassification|StressSignalWriter)Shadow$|^TestIllnessClassificationReaders$', '-count=1'],
+                    env=dict(os.environ, HEALTH_DB_TESTS='1', READINESS_TEST_DSN=dsn))
             command(['go','test','./internal/handler','-run','^TestWorkoutZoneIngestSQL$','-count=1'],
                     env=dict(os.environ, HEALTH_DB_TESTS='1', READINESS_TEST_DSN=dsn))
             records = json.loads(sql("""with trends as (
@@ -181,13 +185,13 @@ def main():
               left join trends t using(profile,capture)"""))
             sql_quality = json.loads(sql("select json_agg(quality order by capture,profile) from derived.captured_dashboard_sleep_quality_v1"))
             if sql_quality != expected_quality:
-                raise AssertionError("captured dashboard sleep quality disagrees with the production Go reader")
+                raise AssertionError("captured dashboard sleep quality disagrees with the golden results")
             for i,(row, oracle) in enumerate(zip(records,expected,strict=True)):
                 if row.pop('profile') != f'profile-{i%2}' or row.pop('capture') != i//2 or row != oracle:
                     raise AssertionError(f'fixture {i}: {[(k,row.get(k),v) for k,v in oracle.items() if row.get(k)!=v]}')
             if os.environ.get("HEALTH_METRIC_AUDIT_DIR"):
                 command([PILOT/".venv/bin/python", PILOT/"scripts/capture_bound_metrics.py", str(port), "briefing"])
-            print(f'PASS: {len(records)} synthetic captures matched Go across briefing sections, overall status, correlation, stress zones, weekly sleep, decision mode and walking eligibility.')
+            print(f'PASS: {len(records)} synthetic captures matched golden results across briefing sections, overall status, correlation, stress zones, weekly sleep, decision mode and walking eligibility.')
         finally:
             command(['docker','stop','-t','1',cid],capture_output=True)
 

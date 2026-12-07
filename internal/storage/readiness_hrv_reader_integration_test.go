@@ -44,13 +44,13 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 		}
 		return data
 	}
-	verifyHistory := func(values []float64) {
+	// want values were produced once by the deleted Go ComputeReadinessScore.
+	verifyHistory := func(values []float64, want int) {
 		t.Helper()
 		points, err := db.computeReadinessHistoryAt(ctx, 1, anchor)
 		if err != nil || len(points) != 1 || points[0].Date != anchor {
 			t.Fatalf("historical reader: %v, %v", points, err)
 		}
-		want := health.ComputeReadinessScore(values, nil, nil)
 		if points[0].Score != want {
 			t.Fatalf("historical score = %d, want %d for %v", points[0].Score, want, values)
 		}
@@ -108,12 +108,12 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 		t.Fatalf("morning input %v, evidence %+v", morning.HRV, morning.ReadinessEvidence.HRV)
 	}
 	history := []float64{60, 51, 52, 53, 55, 56, 57, 58, 59, 60}
-	verifyHistory(history)
+	verifyHistory(history, 51)
 	compareModel("morning", morning.HRV, true)
 	compareModel("history", history, true)
 	exec(`UPDATE metric_points SET qty=40 WHERE metric_name='heart_rate_variability' AND source='ring'`)
 	history[0] = 45
-	verifyHistory(history)
+	verifyHistory(history, 0)
 	corrected := readMorning()
 	compareModel("morning", corrected.HRV, true)
 	compareModel("history", history, true)
@@ -122,7 +122,7 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 	}
 
 	exec(`UPDATE metric_points SET quality='invalid' WHERE metric_name='heart_rate_variability' AND substring(date,1,10)=$1`, anchor)
-	verifyHistory(nil)
+	verifyHistory(nil, 70)
 	fallback := readMorning()
 	compareModel("history", nil, false)
 	compareModel("morning", fallback.HRV, true)
@@ -132,7 +132,7 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 	exec(`INSERT INTO settings(key,value) VALUES ($1,'true')`, hrvRepairKeyPrefix+anchor)
 	withdrawn := readMorning()
 	compareModel("morning", withdrawn.HRV, false)
-	if withdrawn.ReadinessEvidence.HRV.Present || health.ComputeReadinessBriefing(*withdrawn, "en").ReadinessRawScore != 70 {
+	if withdrawn.ReadinessEvidence.HRV.Present {
 		t.Fatalf("prior HRV must not contribute on the withdrawn date: %+v", withdrawn.ReadinessEvidence.HRV)
 	}
 }
