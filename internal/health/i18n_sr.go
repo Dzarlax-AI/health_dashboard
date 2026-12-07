@@ -194,13 +194,13 @@ var sr = LangStrings{
 	"energy_reason_rebound_addon":               "Puls je bio povišen, ali je HRV iznad uobičajenog — to je znak oporavka, ne stresa.",
 	"energy_reason_illness_suspicion_moderate":  "Telo pokazuje znake moguće bolesti, pa je danas bolje samo lagana aktivnost.",
 	"energy_reason_illness_suspicion_high":      "Više znakova liči na početak bolesti, pa se danas odmori.",
-	"illness_reason_autonomic_moderate":         "Telo je već nekoliko dana pod pojačanim opterećenjem i pri uobičajenoj aktivnosti. To se dešava pre bolesti ili tokom oporavka. Ovo nije dijagnoza.",
+	"illness_reason_autonomic_moderate":         "Poslednjih dana telo je više puta bilo pod pojačanim opterećenjem i pri uobičajenoj aktivnosti. To se dešava pre bolesti ili tokom oporavka. Ovo nije dijagnoza.",
 	"illness_reason_autonomic_low":              "Jedan pokazatelj opterećenja tela je izvan uobičajenog opsega. Ovo nije dijagnoza.",
 	"illness_reason_high":                       "Više pokazatelja sa sata liči na znake respiratornog opterećenja ili bolesti. Ovo nije dijagnoza.",
 	"illness_reason_moderate":                   "Deo pokazatelja sa sata liči na znake respiratornog opterećenja ili bolesti. Ovo nije dijagnoza.",
 	"illness_reason_low":                        "Jedan pokazatelj sa sata je malo izvan uobičajenog opsega. Ovo nije dijagnoza.",
 	"illness_reason_none":                       "Pokazatelji sa sata ne ukazuju na respiratorno opterećenje ili bolest.",
-	"energy_reason_autonomic_prodrome_moderate": "Telo je već nekoliko dana pod pojačanim opterećenjem, pa je danas bolje samo lagana aktivnost.",
+	"energy_reason_autonomic_prodrome_moderate": "Poslednjih dana telo je više puta bilo pod pojačanim opterećenjem, pa je danas bolje samo lagana aktivnost.",
 
 	// v2.2 hero-row stress-flag chips.
 	"stress_flags_aria":                         "Signali opterećenja",

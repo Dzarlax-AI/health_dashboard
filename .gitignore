@@ -11,6 +11,7 @@ bin/
 /server
 # `go build` inside a cmd directory names the binary after it
 cmd/*/server
+!cmd/*/server/
 cmd/*/*.test
 /backfill
 /import

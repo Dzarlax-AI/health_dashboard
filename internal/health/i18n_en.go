@@ -214,7 +214,7 @@ var en = LangStrings{
 	"energy_reason_rebound_addon":               "Your pulse was up, but HRV is above your usual — that's a sign of recovery, not stress.",
 	"energy_reason_illness_suspicion_moderate":  "Your body shows signs you may be getting sick, so stick to light activity today.",
 	"energy_reason_illness_suspicion_high":      "Several signs look like you may be getting sick, so rest today.",
-	"illness_reason_autonomic_moderate":         "Your body has shown extra strain for several days, even during normal activity. This can happen before an illness or during recovery. It is not a diagnosis.",
+	"illness_reason_autonomic_moderate":         "Your body has shown extra strain on several recent days, even during normal activity. This can happen before an illness or during recovery. It is not a diagnosis.",
 	"illness_reason_autonomic_low":              "One sign of strain on your body is outside its usual range. This is not a diagnosis.",
 	"illness_reason_high":                       "Multiple wearable signals are consistent with respiratory stress or illness. This is not a diagnosis.",
 	"illness_reason_moderate":                   "Some wearable signals are consistent with respiratory stress or illness. This is not a diagnosis.",
