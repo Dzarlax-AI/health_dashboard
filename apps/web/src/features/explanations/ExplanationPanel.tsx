@@ -12,7 +12,7 @@ interface ExplanationPanelProps {
   subject?: string;
   date?: string;
   load?: typeof getExplanation;
-  /** Renders only a small "?" toggle (the panel opens below it) instead of the text link. */
+  /** Renders only a small "?" toggle that opens the explanation in a modal dialog instead of the inline text link. */
   compact?: boolean;
 }
 
@@ -39,6 +39,7 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
   const activeKey = current.linked ?? explanationKey;
   const [state, setState] = useState<LoadState>({ status: "idle" });
   const panelId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const requestKey = `${activeKey ?? ""}|${locale}|${date ?? ""}`;
   const fetchedKey = useRef<string | null>(null);
@@ -73,6 +74,14 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
     }
   }, [state]);
 
+  // Compact mode shows the explanation in a native modal: focus trap, Esc and the backdrop come from the browser.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!compact || !open || !dialog || dialog.open) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }, [compact, open]);
+
   if (!explanationKey) return null;
 
   const openLinked = (key: string) => {
@@ -86,6 +95,34 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
     focusHeadline.current = true;
     setNav({ root: explanationKey, trail: trail.slice(0, -1), linked: trail.length > 1 ? previous : undefined });
   };
+
+  const closeDialog = () => {
+    const dialog = dialogRef.current;
+    if (dialog && typeof dialog.close === "function") dialog.close();
+    else setOpen(false);
+  };
+
+  const body = (
+    <>
+      {trail.length ? (
+        <button type="button" className="explanation__back" onClick={goBack}>
+          <span aria-hidden="true">←</span> {translate(locale, "whyBack")}
+        </button>
+      ) : null}
+      {state.status === "ready" ? (
+        <>
+          <p className="explanation__headline" ref={headlineRef} tabIndex={-1}>
+            {state.view.title}
+          </p>
+          <ExplanationBlocks view={state.view} locale={locale} onOpenExplanation={openLinked} />
+        </>
+      ) : state.status === "error" ? (
+        <p className="explanation__muted">{translate(locale, "whyError")}</p>
+      ) : (
+        <p className="explanation__muted">{translate(locale, "whyLoading")}</p>
+      )}
+    </>
+  );
 
   return (
     <section
@@ -111,25 +148,33 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
           </>
         )}
       </button>
-      {open ? (
-        <div id={panelId} className="explanation__body">
-          {trail.length ? (
-            <button type="button" className="explanation__back" onClick={goBack}>
-              <span aria-hidden="true">←</span> {translate(locale, "whyBack")}
+      {open && compact ? (
+        <dialog
+          ref={dialogRef}
+          id={panelId}
+          className="explanation__dialog"
+          aria-label={subject ? `${translate(locale, "whyTitle")}: ${subject}` : translate(locale, "whyTitle")}
+          onClose={() => setOpen(false)}
+          onClick={(event) => {
+            // A click on the backdrop lands on the dialog element itself.
+            if (event.target === event.currentTarget) closeDialog();
+          }}
+        >
+          <div className="explanation__body">
+            <button
+              type="button"
+              className="explanation__close"
+              aria-label={translate(locale, "whyClose")}
+              onClick={closeDialog}
+            >
+              <span aria-hidden="true">×</span>
             </button>
-          ) : null}
-          {state.status === "ready" ? (
-            <>
-              <p className="explanation__headline" ref={headlineRef} tabIndex={-1}>
-                {state.view.title}
-              </p>
-              <ExplanationBlocks view={state.view} locale={locale} onOpenExplanation={openLinked} />
-            </>
-          ) : state.status === "error" ? (
-            <p className="explanation__muted">{translate(locale, "whyError")}</p>
-          ) : (
-            <p className="explanation__muted">{translate(locale, "whyLoading")}</p>
-          )}
+            {body}
+          </div>
+        </dialog>
+      ) : open ? (
+        <div id={panelId} className="explanation__body">
+          {body}
         </div>
       ) : null}
     </section>

@@ -243,6 +243,7 @@ const messages = {
     whyError: "Could not load the explanation.",
     whyMoreDetails: "More details",
     whyBack: "Back",
+    whyClose: "Close",
   },
   ru: {
     appTitle: "Здоровье",
@@ -484,6 +485,7 @@ const messages = {
     whyError: "Не удалось загрузить объяснение.",
     whyMoreDetails: "Подробнее",
     whyBack: "Назад",
+    whyClose: "Закрыть",
   },
   sr: {
     appTitle: "Zdravlje",
@@ -725,6 +727,7 @@ const messages = {
     whyError: "Objašnjenje nije moguće učitati.",
     whyMoreDetails: "Više detalja",
     whyBack: "Nazad",
+    whyClose: "Zatvori",
   },
 } as const;
 

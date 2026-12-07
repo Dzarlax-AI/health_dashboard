@@ -2791,6 +2791,52 @@ a.today-insights__domain:hover {
   min-inline-size: 0;
 }
 
+/* The compact "?" opens the explanation in a modal dialog. */
+.explanation__dialog {
+  inline-size: min(560px, calc(100vw - 32px));
+  max-block-size: min(85vh, 720px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  overflow: auto;
+}
+
+.explanation__dialog::backdrop {
+  background: rgba(20, 20, 24, 0.42);
+}
+
+.explanation__dialog .explanation__body {
+  position: relative;
+  padding: var(--space-5) var(--space-5) var(--space-5);
+  padding-inline-end: calc(var(--space-5) + 32px);
+  border: 0;
+  border-radius: 0;
+  font-size: var(--text-base);
+}
+
+.explanation__close {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
 .today-finding {
   display: flex;
   flex-wrap: wrap;
@@ -2803,12 +2849,23 @@ a.today-insights__domain:hover {
   min-inline-size: 0;
 }
 
-/* Equal card heights across the row; the explanation button sits on one line under all three. */
+/* Equal card heights across the row: the "?" sits in the card's top corner, not on its own row,
+   so a card with no explanation is as tall as one with it. An opened explanation still opens below. */
 .today-rings .summary-card-wrap {
+  position: relative;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: 1fr;
+  grid-auto-rows: auto;
   gap: var(--space-2);
   justify-items: center;
+}
+
+.today-rings .summary-card-wrap .explanation__toggle--compact {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-3);
+  z-index: 1;
+  background: var(--surface);
 }
 
 .today-rings .summary-card-wrap > .summary-card-link,
