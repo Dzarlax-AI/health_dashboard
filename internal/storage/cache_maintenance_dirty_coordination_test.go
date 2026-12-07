@@ -122,9 +122,19 @@ func runDirtyAbsorptionAt(t *testing.T, now time.Time, to string, failFirstAbsor
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The transition did not commit: the retry repeats absorption.
-		if state.Phase != CacheMaintenancePhaseAggregates || state.NextDate != to {
-			t.Fatalf("after the failed absorption the cursor is %s %s, want aggregates %s", state.Phase, state.NextDate, to)
+		// The transition did not commit: the cursor stays at the start of the
+		// last aggregate unit (earlier units stay checkpointed) and the retry
+		// replays that unit and repeats absorption.
+		span, _ := maintenancePhaseSpan(CacheMaintenancePhaseAggregates)
+		lastUnit := from
+		for addDays(lastUnit, span) <= to {
+			lastUnit = addDays(lastUnit, span)
+		}
+		if lastUnit == from {
+			t.Fatalf("fixture %s..%s fits one aggregate unit of %d dates; it must span more", from, to, span)
+		}
+		if state.Phase != CacheMaintenancePhaseAggregates || state.NextDate != lastUnit {
+			t.Fatalf("after the failed absorption the cursor is %s %s, want aggregates %s", state.Phase, state.NextDate, lastUnit)
 		}
 		if len(seen) != 0 {
 			t.Fatalf("finish ran before absorption succeeded: %v", seen)
@@ -181,7 +191,10 @@ func TestAbsorptionFailureIsRetriedWithThePhaseTransition(t *testing.T) {
 	remarked := []string{"2024-01-25"}
 	pending := []string{"2024-01-22"}
 	outside := []string{"2023-06-01", "2025-03-01"}
-	seen := runDirtyAbsorptionFailing(t, "2024-01-31", true, append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
+	// The run spans more than one aggregate unit, so the failure happens after
+	// an earlier unit was checkpointed and the retry replays only the last one.
+	const to = "2024-02-15"
+	seen := runDirtyAbsorptionAt(t, localNoon(to), to, true, append(append([]string{}, applied...), earlyWindow...), remarked, pending, outside)
 	if want := wantOnce(earlyWindow, remarked, pending, outside); !reflect.DeepEqual(seen, want) {
 		t.Fatalf("durable dirty dates at finish = %v, want the clean-run set %v", seen, want)
 	}

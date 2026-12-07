@@ -40,6 +40,11 @@ var maintenanceSustainedChunkDates = 128
 // phase's 3 minutes.
 func maintenancePhaseSpan(phase string) (dates int, timeout time.Duration) {
 	switch phase {
+	case "aggregates":
+		dates = 1
+		if maintenanceAggregatesRange {
+			dates = maintenanceAggregateChunkDates
+		}
 	case "baseline":
 		dates = baselineMaintenanceChunkDates
 	case "sustained":

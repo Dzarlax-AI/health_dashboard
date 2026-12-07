@@ -162,16 +162,24 @@ func (s *DB) listMetricNamesContext(ctx context.Context, date string) ([]string,
 var errAggregateSavepointFailed = errors.New("aggregate rebuild savepoint failed; parent transaction must be rolled back")
 
 func (s *DB) rebuildHistoricalHourlyMetric(ctx context.Context, date, metric string) error {
+	return s.rebuildHistoricalHourlyMetricScoped(ctx, metric, "AND SUBSTRING(date,1,10) = $2", "SUBSTRING(hour,1,10) = $2", date)
+}
+
+// rebuildHistoricalHourlyMetricScoped is the hourly rebuild of one metric over a
+// scope: pointScope restricts the source points and hourScope the stale sleep
+// hours to delete; both use $2, whose value is scopeArg (one date, or the
+// eligible date set of an aggregate range unit).
+func (s *DB) rebuildHistoricalHourlyMetricScoped(ctx context.Context, metric, pointScope, hourScope string, scopeArg any) error {
 	name := "legacy_hourly_avg"
 	if aggFuncFor(metric) == "SUM" {
 		name = "legacy_hourly_sum"
 	}
 	query := aggregateSQLWith(name, map[string]string{
 		"SLEEP_DEDUP": sleepDedupClause(metric),
-		"FROM_CLAUSE": "AND SUBSTRING(date,1,10) = $2",
+		"FROM_CLAUSE": pointScope,
 	})
 	if !isSleepMetric(metric) {
-		_, err := s.pool.Exec(ctx, query, metric, date)
+		_, err := s.pool.Exec(ctx, query, metric, scopeArg)
 		return err
 	}
 
@@ -196,10 +204,10 @@ func (s *DB) rebuildHistoricalHourlyMetric(ctx context.Context, date, metric str
 		}
 		return workErr
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM hourly_metrics WHERE metric_name = $1 AND SUBSTRING(hour,1,10) = $2`, metric, date); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM hourly_metrics WHERE metric_name = $1 AND `+hourScope, metric, scopeArg); err != nil {
 		return fail(fmt.Errorf("delete stale sleep hours: %w", err))
 	}
-	if _, err := tx.Exec(ctx, query, metric, date); err != nil {
+	if _, err := tx.Exec(ctx, query, metric, scopeArg); err != nil {
 		return fail(fmt.Errorf("insert sleep hours: %w", err))
 	}
 	settled = true
