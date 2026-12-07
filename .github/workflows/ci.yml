@@ -20,15 +20,11 @@ on:
         type: boolean
         default: false
       db_test_lane:
-        description: "Additional DB lane selection for manual runs"
+        description: "Add the full storage package to the DB lanes on manual runs"
         type: choice
         default: stable
         options:
           - stable
-          - routine
-          - ui
-          - energy
-          - readiness
           - storage
 
 env:
@@ -53,6 +49,8 @@ jobs:
       backend: ${{ steps.classify.outputs.backend }}
       frontend: ${{ steps.classify.outputs.frontend }}
       dbt_worker: ${{ steps.classify.outputs.dbt_worker }}
+      go_tests: ${{ steps.classify.outputs.go_tests }}
+      web_tests: ${{ steps.classify.outputs.web_tests }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -89,9 +87,17 @@ jobs:
 
           ./scripts/classify-image-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
           ./scripts/classify-dbt-worker-changes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
+          ./scripts/classify-test-lanes.sh < "$changed_paths" | tee -a "$GITHUB_OUTPUT"
 
+  # Tests run on pull requests and manual runs. A push to main only lands
+  # through a pull request that already passed them, so main builds, smoke-tests
+  # and publishes the images without running the suites again. Pull requests
+  # skip a suite only when scripts/classify-test-lanes.sh finds no changed path
+  # that can reach it.
   build:
     name: Build, Vet & Test
+    needs: [classify-image-changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -131,6 +137,8 @@ jobs:
 
   web:
     name: Web Typecheck, Lint & Test
+    needs: [classify-image-changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.web_tests != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -156,9 +164,18 @@ jobs:
       - name: Test responsive score geometry
         run: make web-test-visual
 
+  # Four lanes in parallel, each on its own disposable PostgreSQL. Every lane
+  # bootstraps the fixed database identities, as the single job did before
+  # the split; only the security lane runs the destructive identity lifecycle.
   db-tests:
-    name: DB Tests
+    name: DB Tests (${{ matrix.lane }})
+    needs: [classify-image-changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [security, parity, routine, flows]
     services:
       postgres:
         image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
@@ -180,7 +197,6 @@ jobs:
       PGDATABASE: health_test
       PGUSER: postgres
       PGPASSWORD: postgres
-      GOCACHE: /tmp/health-go-build-cache
     steps:
       - uses: actions/checkout@v5
 
@@ -196,7 +212,8 @@ jobs:
 
       # Keep DB_IDENTITY_TEST_DSN step-local. The lifecycle test is destructive
       # by design and must not run again as part of the full tenant package.
-      - name: Run PostgreSQL 16 database identity lifecycle
+      - name: Run database identity lifecycle
+        if: ${{ matrix.lane == 'security' }}
         env:
           DB_IDENTITY_TEST_DSN: postgres://postgres:postgres@localhost:5432/health_test
         run: |
@@ -232,41 +249,47 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run tenant isolation DB lane
+        if: ${{ matrix.lane == 'security' }}
         run: make test-db-security
 
       - name: Verify fixed identities after registry initialization
+        if: ${{ matrix.lane == 'security' }}
         run: |
           ADMIN_DATABASE_URL="$ADMIN_TEST_DSN" \
           REGISTRY_DATABASE_URL="$REGISTRY_TEST_DSN" \
             "$RUNNER_TEMP/tenant_isolation" --mode verify-db-identities
 
       - name: Verify dbt journal and chart cutover
+        if: ${{ matrix.lane == 'security' }}
         run: go test ./internal/storage -run "^TestHDBT" -count=1 -timeout=120s -v
 
+      - name: Run macro parity DB lane
+        if: ${{ matrix.lane == 'parity' }}
+        run: make test-db-macro-parity
+
+      # make test-db without the macro parity lane, which runs on its own.
+      - name: Run routine DB lane
+        if: ${{ matrix.lane == 'routine' }}
+        run: make test-db-illness test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-sleep-eligibility
+
       - name: Run import and durable-delivery DB lane
+        if: ${{ matrix.lane == 'flows' }}
         run: make test-db-import
 
       - name: Run insights and notification DB lane
+        if: ${{ matrix.lane == 'flows' }}
         run: make test-db-insights-notifications
 
-      - name: Run routine DB lane
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.db_test_lane == 'stable' || inputs.db_test_lane == 'routine' }}
-        run: make test-db
-
       - name: Run full UI DB lane
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.db_test_lane == 'stable' || inputs.db_test_lane == 'ui' }}
+        if: ${{ matrix.lane == 'flows' }}
         run: make test-db-ui
 
       - name: Run full Energy DB lane
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.db_test_lane == 'stable' || inputs.db_test_lane == 'energy' }}
+        if: ${{ matrix.lane == 'flows' }}
         run: make test-db-energy
 
-      - name: Run Readiness DB lane
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.db_test_lane == 'readiness' }}
-        run: make test-db-readiness
-
       - name: Run full Storage DB lane
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.db_test_lane == 'storage' }}
+        if: ${{ matrix.lane == 'flows' && github.event_name == 'workflow_dispatch' && inputs.db_test_lane == 'storage' }}
         run: make test-db-storage
 
   race:
@@ -306,7 +329,11 @@ jobs:
 
   container-smoke:
     name: Container Smoke & Restart
-    needs: [build, db-tests, web]
+    needs: [classify-image-changes, build, db-tests, web]
+    # Skipped suites (main pushes, pull requests that cannot reach them) do not
+    # block the smoke test; a failed or cancelled one does. A docs-only pull
+    # request has nothing to smoke-test.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (github.event_name != 'pull_request' || needs.classify-image-changes.outputs.go_tests != 'false' || needs.classify-image-changes.outputs.web_tests != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -483,7 +510,7 @@ jobs:
     name: Docker Build & Push (amd64)
     needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -555,7 +582,7 @@ jobs:
     name: Frontend Docker Build & Push (amd64)
     needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -842,14 +869,14 @@ jobs:
             echo "- API contract: \`$API_CONTRACT_VERSION\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  dbt-worker:
-    name: Tenant dbt worker image
-    # Pull requests that touch only paths the worker cannot reach skip this job;
-    # pushes to main and manual runs always build it (it feeds publish-dbt-worker).
+  # Worker safeguards (Python, each on a disposable PostgreSQL). Like the other
+  # suites they run on pull requests and manual runs, not again on main.
+  dbt-worker-tests:
+    name: Tenant dbt worker tests
     needs: [classify-image-changes]
-    if: ${{ github.event_name != 'pull_request' || needs.classify-image-changes.outputs.dbt_worker != 'false' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.dbt_worker != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -857,6 +884,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: experiments/dbt_metrics/requirements.lock
       - name: Verify archive rehearsal safeguards and oracle
         run: python3 experiments/dbt_metrics/scripts/test_serving_archive.py
       - name: Verify worker parse cache safeguards
@@ -877,7 +909,7 @@ jobs:
           done
           test "$ready" = 1
           mapping="$(docker port "$cid" 5432/tcp | head -n1)"
-          python3 -m venv "$RUNNER_TEMP/worker-venv"
+          python -m venv "$RUNNER_TEMP/worker-venv"
           "$RUNNER_TEMP/worker-venv/bin/pip" install --quiet -r experiments/dbt_metrics/requirements.lock psycopg2-binary
           PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
             HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
@@ -890,10 +922,48 @@ jobs:
           PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
             INSIGHT_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
             python experiments/dbt_metrics/scripts/test_insight_day.py
-      - name: Build and test the worker with an isolated tenant
+
+  # Builds the worker image (dependency layers cached between runs) and checks
+  # it against an isolated tenant. On main this is the image that gets published.
+  dbt-worker:
+    name: Tenant dbt worker image
+    # Pull requests that touch only paths the worker cannot reach skip this job;
+    # pushes to main and manual runs always build it (it feeds publish-dbt-worker).
+    needs: [classify-image-changes]
+    if: ${{ github.event_name != 'pull_request' || needs.classify-image-changes.outputs.dbt_worker != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: experiments/dbt_metrics/requirements.lock
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build the worker image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile.dbt-worker
+          build-args: |
+            BUILD_REVISION=${{ github.sha }}
+          load: true
+          push: false
+          tags: health-dbt-worker:ci
+          cache-from: type=gha,scope=dbt-worker
+          cache-to: type=gha,mode=max,scope=dbt-worker
+      - name: Test the worker with an isolated tenant
         run: |
-          docker build -f Dockerfile.dbt-worker --build-arg BUILD_REVISION="$GITHUB_SHA" -t health-dbt-worker:ci .
-          # venv from the previous step: insight_day_cases imports the worker (psycopg2, yaml)
+          # insight_day_cases imports the worker (psycopg2, yaml)
+          python -m venv "$RUNNER_TEMP/worker-venv"
+          "$RUNNER_TEMP/worker-venv/bin/pip" install --quiet -r experiments/dbt_metrics/requirements.lock psycopg2-binary
           "$RUNNER_TEMP/worker-venv/bin/python" experiments/dbt_metrics/scripts/check_tenant_aggregate_worker.py --worker-image health-dbt-worker:ci
       - name: Save tested main image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -940,6 +1010,7 @@ jobs:
     name: Compatibility Gate
     needs:
       - dbt-worker
+      - dbt-worker-tests
       - classify-image-changes
       - build
       - web
@@ -957,7 +1028,10 @@ jobs:
           REF_NAME: ${{ github.ref }}
           EVENT_NAME: ${{ github.event_name }}
           DBT_WORKER_RESULT: ${{ needs.dbt-worker.result }}
+          DBT_WORKER_TESTS_RESULT: ${{ needs.dbt-worker-tests.result }}
           DBT_WORKER_REQUIRED: ${{ needs.classify-image-changes.outputs.dbt_worker }}
+          GO_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.go_tests }}
+          WEB_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.web_tests }}
           CLASSIFY_RESULT: ${{ needs.classify-image-changes.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
@@ -969,25 +1043,47 @@ jobs:
           RELEASED_PAIR_RESULT: ${{ needs.released-pair.result }}
         run: |
           set -eu
-          for result in "$CLASSIFY_RESULT" "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$ROUTING_RESULT" "$CANDIDATE_RESULT"; do
-            test "$result" = success
-          done
+          expect() {
+            if test "$2" != "$3"; then
+              echo "::error::$1 is $2, expected $3"
+              exit 1
+            fi
+          }
+          # A suite runs unless the classifier ruled it out for a pull request.
+          required() {
+            if test "$EVENT_NAME" = pull_request && test "$1" = false; then echo skipped; else echo success; fi
+          }
 
-          # Only a pull request classified as unable to affect the worker may skip it.
-          if test "$EVENT_NAME" = pull_request && test "$DBT_WORKER_REQUIRED" = false; then
-            test "$DBT_WORKER_RESULT" = skipped
+          expect classify "$CLASSIFY_RESULT" success
+          expect routing "$ROUTING_RESULT" success
+          expect worker-image "$DBT_WORKER_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
+
+          if test "$EVENT_NAME" = push; then
+            # main: the pull request already ran the suites.
+            for result in "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$DBT_WORKER_TESTS_RESULT"; do
+              expect suite "$result" skipped
+            done
+            expect container-smoke "$CANDIDATE_RESULT" success
           else
-            test "$DBT_WORKER_RESULT" = success
+            expect build "$BUILD_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+            expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+            expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"
+            expect worker-tests "$DBT_WORKER_TESTS_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
+            if test "$EVENT_NAME" = pull_request && test "$GO_TESTS_REQUIRED" = false && test "$WEB_TESTS_REQUIRED" = false; then
+              expect container-smoke "$CANDIDATE_RESULT" skipped
+            else
+              expect container-smoke "$CANDIDATE_RESULT" success
+            fi
           fi
 
           if test "$REF_NAME" = refs/heads/main; then
-            test "$BACKEND_RELEASE_RESULT" = success
-            test "$FRONTEND_RELEASE_RESULT" = success
-            test "$RELEASED_PAIR_RESULT" = success
+            expect backend-release "$BACKEND_RELEASE_RESULT" success
+            expect frontend-release "$FRONTEND_RELEASE_RESULT" success
+            expect released-pair "$RELEASED_PAIR_RESULT" success
           else
-            test "$BACKEND_RELEASE_RESULT" = skipped
-            test "$FRONTEND_RELEASE_RESULT" = skipped
-            test "$RELEASED_PAIR_RESULT" = skipped
+            expect backend-release "$BACKEND_RELEASE_RESULT" skipped
+            expect frontend-release "$FRONTEND_RELEASE_RESULT" skipped
+            expect released-pair "$RELEASED_PAIR_RESULT" skipped
           fi
 
   docker-arm64:
