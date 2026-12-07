@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 )
@@ -40,7 +41,12 @@ func TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot(t *testing.T) {
 			('sleep_total', '2026-09-09 08:00', 'Apple Watch', 7, 1),
 			('sleep_total', '2026-09-10 08:00', 'Apple Watch', 7, 1),
 			('sleep_total', '2026-09-10 08:00', 'RingConn', 12, 1),
-			('resting_heart_rate', '2026-09-09 08:00', 'Apple Watch', 55, 1)
+			('resting_heart_rate', '2026-09-09 08:00', 'Apple Watch', 55, 1),
+			('wrist_temperature', '2026-09-04 04:00', 'Apple Watch', 36.1, 1),
+			('wrist_temperature', '2026-09-05 04:00', 'Apple Watch', 36.3, 2),
+			('wrist_temperature', '2026-09-05 05:00', 'Apple Watch', 36.6, 1),
+			('active_energy', '2026-09-08 10:00', 'Apple Watch', 400, 1),
+			('active_energy', '2026-09-10 08:00', 'Apple Watch', 0, 1)
 	`)
 	if err != nil {
 		t.Fatalf("seed hourly cache: %v", err)
@@ -110,8 +116,23 @@ func TestGetDashboardServesOnlyAnAtomicallyCompletedSnapshot(t *testing.T) {
 	if card := cards["sleep_total"]; card.Value != 7 || card.Prev != 7 {
 		t.Fatalf("sleep_total = %#v, want conservative cross-validated cache value", card)
 	}
-	if card := cards["resting_heart_rate"]; card.Value != 55 || card.Prev != 55 {
-		t.Fatalf("resting_heart_rate = %#v, want prior cached value for slow metric", card)
+	if card := cards["resting_heart_rate"]; card.Value != 55 || card.Prev != 55 || card.Date != "2026-09-09" {
+		t.Fatalf("resting_heart_rate = %#v, want prior cached value with its date", card)
+	}
+	// Latest value with its date: five days back, weighted like today's AVG
+	// (avg_val is float4, hence the tolerance).
+	if card := cards["wrist_temperature"]; math.Abs(card.Value-36.4) > 1e-5 || card.Date != "2026-09-05" || card.Prev != 0 {
+		t.Fatalf("wrist_temperature = %#v, want 2026-09-05 weighted average 36.4", card)
+	}
+	// A zero today is not a value: the latest non-zero day is shown instead.
+	if card := cards["active_energy"]; card.Value != 400 || card.Date != "2026-09-08" {
+		t.Fatalf("active_energy = %#v, want 400 from 2026-09-08", card)
+	}
+	if card := cards["step_count"]; card.Date != "2026-09-10" {
+		t.Fatalf("step_count date = %q, want today", card.Date)
+	}
+	if _, ok := cards["respiratory_rate"]; ok {
+		t.Fatalf("respiratory_rate has no history and must not be shown")
 	}
 }
 

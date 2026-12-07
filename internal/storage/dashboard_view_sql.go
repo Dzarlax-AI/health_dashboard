@@ -88,12 +88,15 @@ type dashboardCardInput struct {
 	Previous      *string  `json:"Previous"`
 	Measured      *float64 `json:"Measured"`
 	PreviousValue float64  `json:"PreviousValue"`
+	CarryDate     *string  `json:"CarryDate"`
+	CarryValue    *float64 `json:"CarryValue"`
 }
 
 var dashboardCardCarrySQL = `with inputs as (
     select i."Ord" as ord,i."Metric" as metric,i."Today" as today,i."Previous" as previous,
-           i."Measured" as measured,i."PreviousValue" as previous_value
-    from jsonb_to_recordset($1::jsonb) as i("Ord" int,"Metric" text,"Today" text,"Previous" text,"Measured" float8,"PreviousValue" float8)
+           i."Measured" as measured,i."PreviousValue" as previous_value,
+           i."CarryDate" as carry_date,i."CarryValue" as carry_value
+    from jsonb_to_recordset($1::jsonb) as i("Ord" int,"Metric" text,"Today" text,"Previous" text,"Measured" float8,"PreviousValue" float8,"CarryDate" text,"CarryValue" float8)
 ), r as (` + dbtmetrics.DashboardCardCarrySQL("inputs") + `)
 select metric,value,prev,date from r order by ord`
 

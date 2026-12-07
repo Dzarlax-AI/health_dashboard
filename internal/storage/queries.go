@@ -101,6 +101,23 @@ var dashboardCacheQuery = `
 			('apple_exercise_time', 'SUM', 10),
 			('walking_running_distance', 'SUM', 11),
 			('wrist_temperature', 'AVG', 12)
+	), carry AS (
+		-- Latest earlier day with a non-zero value: the card shows it, with
+		-- its own date, when today has none.
+		SELECT r.metric,
+		       (SELECT MAX(SUBSTRING(h.hour, 1, 10))
+		        FROM hourly_metrics h
+		        WHERE h.metric_name = r.metric
+		          AND SUBSTRING(h.hour, 1, 10) < d.today
+		          AND h.avg_val <> 0) AS date
+		FROM requested r
+		CROSS JOIN days d
+	), wanted AS (
+		SELECT r.metric, d.today AS date FROM requested r CROSS JOIN days d
+		UNION
+		SELECT r.metric, d.previous FROM requested r CROSS JOIN days d WHERE d.previous IS NOT NULL
+		UNION
+		SELECT metric, date FROM carry WHERE date IS NOT NULL
 	), source_totals AS (
 		SELECT SUBSTRING(h.hour, 1, 10) AS date,
 		       h.metric_name,
@@ -108,9 +125,7 @@ var dashboardCacheQuery = `
 		       SUM(h.avg_val)::double precision AS source_total
 		FROM hourly_metrics h
 		JOIN requested r ON r.metric = h.metric_name AND r.aggregation = 'SUM' AND r.metric <> 'step_count'
-		CROSS JOIN days d
-		WHERE SUBSTRING(h.hour, 1, 10) = d.today
-		   OR SUBSTRING(h.hour, 1, 10) = d.previous
+		JOIN wanted w ON w.metric = h.metric_name AND w.date = SUBSTRING(h.hour, 1, 10)
 		GROUP BY SUBSTRING(h.hour, 1, 10), h.metric_name, h.source
 	), sum_values AS (
 		SELECT date,
@@ -132,11 +147,9 @@ var dashboardCacheQuery = `
 		        NULLIF(SUM(h.sample_count), 0))::double precision AS value
 		FROM hourly_metrics h
 		JOIN requested r ON r.metric = h.metric_name AND r.aggregation = 'AVG'
-		CROSS JOIN days d
-		WHERE SUBSTRING(h.hour, 1, 10) = d.today
-		   OR SUBSTRING(h.hour, 1, 10) = d.previous
+		JOIN wanted w ON w.metric = h.metric_name AND w.date = SUBSTRING(h.hour, 1, 10)
 		GROUP BY SUBSTRING(h.hour, 1, 10), h.metric_name
-	), step_days AS (` + physicalStepTotalsSQL("substring(date,1,10) in (select today from days union all select previous from days)", "hourly_metrics", "substring(hour,1,10) in (select today from days union all select previous from days)") + `
+	), step_days AS (` + physicalStepTotalsSQL("substring(date,1,10) in (select date from wanted where metric = 'step_count')", "hourly_metrics", "substring(hour,1,10) in (select date from wanted where metric = 'step_count')") + `
 	), values_by_day AS (
 		SELECT day AS date, 'step_count' AS metric_name, source_total AS value FROM step_days
 		UNION ALL
@@ -148,11 +161,15 @@ var dashboardCacheQuery = `
 	       d.previous,
 	       r.metric,
 	       current.value,
-	       COALESCE(previous.value, 0)
+	       COALESCE(previous.value, 0),
+	       c.date,
+	       carried.value
 	FROM days d
 	CROSS JOIN requested r
 	LEFT JOIN values_by_day current ON current.date = d.today AND current.metric_name = r.metric
 	LEFT JOIN values_by_day previous ON previous.date = d.previous AND previous.metric_name = r.metric
+	LEFT JOIN carry c ON c.metric = r.metric
+	LEFT JOIN values_by_day carried ON carried.date = c.date AND carried.metric_name = r.metric
 	ORDER BY r.ordinal`
 
 // LatestValue is the most recent value for a single metric, used by GetLatestMetricValues.
@@ -865,9 +882,10 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	for rows.Next() {
 		var today, previous *string
 		var metric string
-		var measured *float64
+		var measured, carryValue *float64
 		var previousValue float64
-		if err := rows.Scan(&today, &previous, &metric, &measured, &previousValue); err != nil {
+		var carryDate *string
+		if err := rows.Scan(&today, &previous, &metric, &measured, &previousValue, &carryDate, &carryValue); err != nil {
 			return fmt.Errorf("scan dashboard cache: %w", err)
 		}
 		if today == nil {
@@ -877,6 +895,7 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 		inputs = append(inputs, dashboardCardInput{
 			Ord: len(inputs), Metric: metric, Today: *today, Previous: previous,
 			Measured: measured, PreviousValue: previousValue,
+			CarryDate: carryDate, CarryValue: carryValue,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -886,16 +905,16 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	// every query shares a single connection and a second query cannot begin
 	// until the first result set has been explicitly closed.
 	rows.Close()
-	// The carry-forward rule (previous day's resting HR / wrist temperature
-	// when today has none, with that day's date) is the dbt macro
+	// The carry-forward rule (a card without a value today shows its latest
+	// earlier value with that day's date) is the dbt macro
 	// dashboard_card_carry_v1.
 	cards, err := s.carryDashboardCards(ctx, inputs)
 	if err != nil {
 		return err
 	}
 	result.Cards = cards
-	if result.Date != "" {
-		units, err := s.dashboardSnapshotUnits(ctx, result.Date)
+	if len(result.Cards) > 0 {
+		units, err := s.dashboardSnapshotUnits(ctx, result.Cards)
 		if err != nil {
 			return err
 		}
@@ -917,11 +936,17 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	return nil
 }
 
-// dashboardSnapshotUnits retains a unit only when the current-day source
-// data agrees on one non-empty value. A missing label is safer than claiming
-// that miles are kilometres or kJ are kcal; this runs off-request-path while
-// the completed snapshot is being built.
-func (s *DB) dashboardSnapshotUnits(ctx context.Context, date string) (map[string]string, error) {
+// dashboardSnapshotUnits retains a unit only when the source data of the day
+// a card's value belongs to (today, or the carried day) agrees on one
+// non-empty value. A missing label is safer than claiming that miles are
+// kilometres or kJ are kcal; this runs off-request-path while the completed
+// snapshot is being built.
+func (s *DB) dashboardSnapshotUnits(ctx context.Context, cards []CardData) (map[string]string, error) {
+	metrics := make([]string, len(cards))
+	dates := make([]string, len(cards))
+	for i, c := range cards {
+		metrics[i], dates[i] = c.Metric, c.Date
+	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT metric_name,
 			CASE
@@ -931,8 +956,9 @@ func (s *DB) dashboardSnapshotUnits(ctx context.Context, date string) (map[strin
 				ELSE ''
 			END AS unit
 		FROM metric_points
-		WHERE SUBSTRING(date, 1, 10) = $1
-		GROUP BY metric_name`, date)
+		JOIN unnest($1::text[], $2::text[]) AS card(metric, day)
+		  ON card.metric = metric_name AND card.day = SUBSTRING(date, 1, 10)
+		GROUP BY metric_name`, metrics, dates)
 	if err != nil {
 		return nil, fmt.Errorf("read dashboard units: %w", err)
 	}
