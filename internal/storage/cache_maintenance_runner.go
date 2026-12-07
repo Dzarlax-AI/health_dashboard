@@ -140,15 +140,32 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			}
 			unitPhase = current.Phase
 			last, unitTimeout := date, 30*time.Second
-			if current.Phase != "aggregates" {
+			if current.Phase != "aggregates" || maintenanceAggregatesRange {
 				if last, unitTimeout, err = maintenanceUnitEndCapped(current.Phase, date, current.EndDate, ladder.capFor(current.Phase, date)); err != nil {
 					return err
+				}
+			}
+			// The dates this unit must not write, decided under the gate: a
+			// durable foreground flag or an applied generation of this process.
+			var protected map[string]bool
+			if current.Phase == "aggregates" && maintenanceAggregatesRange {
+				protected = make(map[string]bool)
+				for d := date; d <= last; {
+					if current.ForegroundDates[d] || s.cacheAppliedGenerations[d] != 0 {
+						protected[d] = true
+					}
+					if d, err = addDay(d); err != nil {
+						return err
+					}
 				}
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			defer cancel()
 			unitCtx = markMaintenanceUnit(unitCtx)
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
+				if current.Phase == "aggregates" && maintenanceAggregatesRange {
+					return unit.rebuildHistoricalAggregateRange(unitCtx, date, last, protected)
+				}
 				if current.Phase == "aggregates" {
 					if current.ForegroundDates[date] || s.cacheAppliedGenerations[date] != 0 {
 						return nil
