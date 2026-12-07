@@ -1,6 +1,9 @@
 package api
 
-import "health-receiver/internal/storage"
+import (
+	"health-receiver/internal/health"
+	"health-receiver/internal/storage"
+)
 
 // MetricCatalogItem keeps stable series identifiers separate from localized
 // presentation. Count remains the number of hourly cache rows, not raw samples.
@@ -123,4 +126,7 @@ type SectionResponse struct {
 	Details  []SectionDetail  `json:"details"`
 	Charts   []SectionChart   `json:"charts"`
 	Explains []SectionExplain `json:"explains"`
+	// ActivityVsUsual is set for the activity section: the newest daily step
+	// total against the mean of the 30 days before it (dbt activity_vs_usual_v1).
+	ActivityVsUsual *health.ActivityVsUsual `json:"activity_vs_usual,omitempty"`
 }

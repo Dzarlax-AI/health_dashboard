@@ -1848,6 +1848,12 @@ export interface components {
             };
             sleep_regularity_index?: number;
             sleep_regularity_nights?: number;
+            sleep_tile?: {
+                date?: string;
+                /** @enum {string} */
+                mode: "score" | "duration" | "none";
+                value?: number;
+            };
             subjective_checkin?: {
                 answer?: string;
                 status: string;
@@ -2492,6 +2498,14 @@ export interface components {
             next_cursor?: string;
         };
         SectionResponse: {
+            activity_vs_usual?: {
+                baseline_avg: number;
+                baseline_days: number;
+                date: string;
+                pct_of_usual: number;
+                progress_pct: number;
+                value: number;
+            };
             charts: {
                 agg?: string;
                 color?: string;
