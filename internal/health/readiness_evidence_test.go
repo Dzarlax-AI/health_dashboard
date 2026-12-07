@@ -237,3 +237,28 @@ func missingReadinessComponent(metric string) ReadinessComponentEvidence {
 		MissingReason: "missing_same_day_value",
 	}
 }
+
+func TestReadinessServingStateAccruingOutranksCap(t *testing.T) {
+	ok := func(metric string) ReadinessComponentSummary {
+		return ReadinessComponentSummary{Metric: metric, Present: true, Freshness: ReadinessFreshnessOK, Confidence: ReadinessConfidenceFinal, SampleCount: 6}
+	}
+	sparseHRV := ok("heart_rate_variability")
+	sparseHRV.SampleCount = 2
+	provisionalHRV := ok("heart_rate_variability")
+	provisionalHRV.Confidence = ReadinessConfidenceProvisional
+	for name, tc := range map[string]struct {
+		confidence, reason string
+		components         []ReadinessComponentSummary
+		want               string
+	}{
+		"sleep debt cap with complete data":  {ReadinessConfidenceProvisional, "sleep_debt_headline", []ReadinessComponentSummary{ok("heart_rate_variability"), ok("resting_heart_rate")}, ReadinessServingCapped},
+		"illness cap hides sparse HRV":       {ReadinessConfidenceLow, "illness_suspicion_high", []ReadinessComponentSummary{sparseHRV, ok("resting_heart_rate")}, ReadinessServingDataAccruing},
+		"illness cap hides provisional HRV":  {ReadinessConfidenceProvisional, "illness_suspicion_moderate", []ReadinessComponentSummary{provisionalHRV, ok("resting_heart_rate")}, ReadinessServingDataAccruing},
+		"RHR not yet computed, overnight HR": {ReadinessConfidenceProvisional, "rhr_missing_overnight_hr_available", []ReadinessComponentSummary{ok("heart_rate_variability"), ok("heart_rate")}, ReadinessServingDataAccruing},
+		"complete data, no cap":              {ReadinessConfidenceFinal, "", []ReadinessComponentSummary{ok("heart_rate_variability"), ok("resting_heart_rate")}, ReadinessServingFresh},
+	} {
+		if got := readinessServingState(tc.confidence, tc.reason, tc.components).Status; got != tc.want {
+			t.Errorf("%s: status %q, want %q", name, got, tc.want)
+		}
+	}
+}
