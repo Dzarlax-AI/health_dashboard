@@ -922,6 +922,10 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 	mismatch := evidence.Date != "" && evidence.Date != date
 	if v := b.Verdict; v != nil && !mismatch {
 		view.label, view.reason, view.action = v.Title, v.Reason, ""
+		if v.Badge != "" {
+			// A preliminary verdict (no night yet) keeps its badge in the report.
+			view.label = v.Badge + " · " + v.Title
+		}
 		if v.Action != nil {
 			view.action = v.Action.Text
 		}

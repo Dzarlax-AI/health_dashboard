@@ -40,6 +40,43 @@ describe("TodayScreen", () => {
     expect(document.querySelector(".status-badge--danger, .status-badge--warn")).not.toBeInTheDocument();
   });
 
+  it("shows the night as a calm moon verdict without a badge or action", () => {
+    setup((value) => {
+      value.verdict = { state: "night", day_part: "evening", title: "🌙 Time to sleep", reason: "Good sleep is the base of tomorrow." };
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "🌙 Time to sleep" })).toBeInTheDocument();
+    expect(document.querySelector(".today-verdict__moon")).toBeInTheDocument();
+    expect(document.querySelector(".today-verdict .status-badge")).not.toBeInTheDocument();
+    expect(document.querySelector(".today-verdict__action")).not.toBeInTheDocument();
+  });
+
+  it("shows a preliminary verdict with a neutral badge and its action", () => {
+    setup((value) => {
+      value.verdict = {
+        state: "preliminary", day_part: "morning", title: "A steady day today", badge: "Preliminary",
+        reason: "Sleep from your watch has not arrived yet.", action: { id: "moderate_activity", text: "Keep a steady pace." },
+      };
+    });
+    expect(screen.getByText("Preliminary")).toBeInTheDocument();
+    expect(screen.getByText("Keep a steady pace.")).toBeInTheDocument();
+    expect(document.querySelector(".status-badge--danger, .status-badge--warn")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the local badge for preliminary", () => {
+    setup((value) => {
+      value.verdict = { state: "preliminary", day_part: "morning", title: "A steady day today" };
+    }, "ru");
+    expect(screen.getByText("Предварительно")).toBeInTheDocument();
+  });
+
+  it("does not crash on a state it does not know", () => {
+    setup((value) => {
+      value.verdict = { state: "something_new" as never, day_part: "morning", title: "Server title" };
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "Server title" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("renders the three rings with the new captions and the morning energy level", () => {
     setup();
     expect(screen.getByText("Energy now")).toBeInTheDocument();

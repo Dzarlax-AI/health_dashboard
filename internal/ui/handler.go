@@ -1534,7 +1534,7 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		return
 	}
 	now := time.Now()
-	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningCapAt(h.mgr.NotifyDefaultsFor(schema), now))
+	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAt(h.mgr.NotifyDefaultsFor(schema), now))
 	if err != nil {
 		log.Printf("health briefing: insight_day: %v", err)
 	}
@@ -1588,7 +1588,7 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	// keeps the factual response and reports it as not fresh.
 	fresh := false
 	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
-	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningCapAt(h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
+	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningClockAt(h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
 	if viewErr != nil {
 		log.Printf("today insights: insight_day: %v", viewErr)
 	}

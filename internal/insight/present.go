@@ -54,6 +54,50 @@ type RenderInput struct {
 	// rate for longer than the freshness threshold. A recent sync without
 	// measurements is a neutral "no measurements yet", not a silent watch.
 	WatchSilent bool
+	// TypicalWakeMin and SleepNeedH come from the receipt inputs (minutes after
+	// local midnight, hours). MorningReportMin is the profile's morning report
+	// time, the wake time fallback. All are optional; they only pick which
+	// published fields to show by time of day while no night has arrived.
+	TypicalWakeMin   *int
+	SleepNeedH       *float64
+	MorningReportMin *int
+}
+
+// defaultWakeMin is the wake time used without a typical wake time and a
+// morning report hour: 07:00.
+const defaultWakeMin = 7 * 60
+
+// wakeMin is the usual wake time of the profile: the typical wake time of the
+// receipt, else the morning report hour, else 07:00.
+func (in RenderInput) wakeMin() int {
+	switch {
+	case in.TypicalWakeMin != nil && *in.TypicalWakeMin >= 0 && *in.TypicalWakeMin < 1440:
+		return *in.TypicalWakeMin
+	case in.MorningReportMin != nil && *in.MorningReportMin >= 0 && *in.MorningReportMin < 1440:
+		return *in.MorningReportMin
+	}
+	return defaultWakeMin
+}
+
+// bedtimeMin is the usual bedtime: the evening block of the result, else the
+// wake time minus the sleep need of the receipt (display arithmetic only, no
+// rounding or buffer). ok is false when neither is known.
+func (in RenderInput) bedtimeMin() (int, bool) {
+	if in.Result != nil && in.Result.Evening != nil {
+		return in.Result.Evening.BedtimeMin, true
+	}
+	if in.TypicalWakeMin != nil && in.SleepNeedH != nil && *in.SleepNeedH > 0 {
+		bed := *in.TypicalWakeMin - int(math.Round(*in.SleepNeedH*60))
+		return ((bed % 1440) + 1440) % 1440, true
+	}
+	return 0, false
+}
+
+// pastBedtime says whether now (before the wake time, after midnight) is past
+// the usual bedtime. A bedtime before midnight (later in the clock than the
+// wake time) is always past by then.
+func pastBedtime(nowMin, bedMin, wakeMin int) bool {
+	return bedMin > wakeMin || nowMin >= bedMin
 }
 
 // View is the presentation of one revision.
@@ -565,8 +609,16 @@ func Render(in RenderInput) *View {
 	state := res.Verdict.State
 	switch {
 	case state == "waiting_sleep" && !in.PastMorningCap:
-		v.State = "waiting_sleep"
-		v.Title = r.text("verdict.waiting_sleep")
+		// dbt has no night for the new day yet. Before the usual wake time it is
+		// still night: a bedtime nudge instead of an assessment. Past it, the
+		// provisional mode dbt computed from pulse, HRV and energy is shown as a
+		// preliminary verdict that the night will update.
+		nowMin := in.Now.Hour()*60 + in.Now.Minute()
+		if wake := in.wakeMin(); nowMin < wake {
+			r.night(in, view, nowMin, wake)
+		} else {
+			r.preliminary(in, view)
+		}
 		return view
 	case state == "stale_watch":
 		if in.WatchSilent {
@@ -628,4 +680,69 @@ func Render(in RenderInput) *View {
 	}
 
 	return view
+}
+
+// night renders the night before the usual wake time: a title, one line about
+// bedtime, no action and no findings. The monitor tiles stay as published; the
+// bedtime hint of the evening is stale by now and is dropped.
+func (r renderer) night(in RenderInput, view *View, nowMin, wake int) {
+	v := view.Verdict
+	v.State, v.DayPart, v.Mode = "night", "evening", ""
+	v.Title = r.text("verdict.night")
+	v.Reason = r.text("verdict.night.calm")
+	if bed, ok := in.bedtimeMin(); ok && pastBedtime(nowMin, bed, wake) {
+		v.Reason = r.text("verdict.night.late")
+	}
+	view.Findings, view.Lines, view.Evening = nil, nil, nil
+}
+
+// preliminaryModes are the modes a preliminary verdict may speak for.
+var preliminaryModes = map[string]bool{"push_hard": true, "moderate": true, "active_recovery": true, "rest": true}
+
+// preliminary renders the morning past the usual wake time while the night has
+// not arrived: the provisional mode of the result with a "Preliminary" badge
+// and a reason that says the night will update it.
+func (r renderer) preliminary(in RenderInput, view *View) {
+	v, res := view.Verdict, in.Result
+	v.State = "preliminary"
+	v.Badge = r.text("verdict.preliminary_badge")
+	v.Reason = r.text("verdict.reason.preliminary")
+	mode := res.Verdict.Mode
+	actionID := res.Verdict.ActionID
+	if mode == "push_hard" {
+		// Without the night the recovery picture is incomplete (no sleep
+		// duration, no overnight vitals), so a hard day is never recommended on
+		// pulse and HRV alone: the presentation caps it to a steady day until the
+		// night arrives and the exact revision speaks for itself.
+		mode = "moderate"
+		actionID = ""
+		if p := r.c.InsightPolicy; p != nil {
+			actionID = p.ModeActions[mode]
+		}
+	}
+	v.Mode = ""
+	if preliminaryModes[mode] {
+		v.Mode = mode
+		v.Title = r.text("verdict." + mode + "." + v.DayPart)
+		if actionID == "" || actionID == "none" {
+			if p := r.c.InsightPolicy; p != nil {
+				actionID = p.ModeActions[mode]
+			}
+		}
+		if actionID != "" && actionID != "none" {
+			if t := r.action(actionID); t != "" {
+				v.Action = &health.InsightAction{ID: actionID, Text: t}
+			}
+		}
+	}
+	if v.Title == "" && in.Decision != nil && in.Decision.Mode != "push_hard" {
+		v.Title = in.Decision.Label
+	}
+	if v.Title == "" {
+		v.Title = r.text("verdict.waiting_sleep")
+	}
+	if in.AssessedAt != nil {
+		v.AssessedAt = in.AssessedAt
+		v.AssessedLabel = r.text("verdict.assessed", "time", in.AssessedAt.In(in.Now.Location()).Format("15:04"))
+	}
 }
