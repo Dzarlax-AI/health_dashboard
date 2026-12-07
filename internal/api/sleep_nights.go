@@ -14,10 +14,20 @@ import (
 // inside the sleep period. Stage fields are omitted when the metric has no
 // value for that date.
 //
-// Efficiency is the canonical server verdict from health.ComputeSleepEfficiency
-// (percent, one decimal, the unit of Today's sleep.efficiency). It is omitted
-// when the night is not eligible; efficiency_eligible and efficiency_reason say
-// why. Clients must not recompute it from the hour fields.
+// Efficiency is the canonical server verdict from the dbt macro
+// recovery_sleep_assessment_v1 (percent, one decimal, the unit of Today's
+// sleep.efficiency). It is omitted when the night is not eligible;
+// efficiency_eligible and efficiency_reason say why. Clients must not
+// recompute it from the hour fields.
+//
+// Coverage, InBedHours and StagePct come from the dbt macro
+// sleep_night_composition_v1. Coverage says how much of the asleep time the
+// source staged: complete (stages add up to the total), partial (a gap larger
+// than 0.08 h is reported as unspecified) or coarse (the source reported no
+// real stages, so all asleep time is unspecified). InBedHours is asleep plus
+// awake time. StagePct is each stage's share of asleep time in percent, with
+// the gap and coarse time counted as unspecified. All three are omitted when
+// the night has neither a total nor any stage time.
 type SleepNight struct {
 	Date             string   `json:"date"`
 	AsleepHours      *float64 `json:"asleep_hours,omitempty"`
@@ -36,10 +46,21 @@ type SleepNight struct {
 	// unspecified or total sleep. Omitted when Source is omitted. When false,
 	// deep_hours, rem_hours and core_hours are omitted; a stage value of 0 is
 	// only returned when the source actually reported it.
-	StagesMeasured   *bool    `json:"stages_measured,omitempty"`
-	Efficiency       *float64 `json:"efficiency,omitempty"`
-	EfficiencyValid  bool     `json:"efficiency_eligible"`
-	EfficiencyReason string   `json:"efficiency_reason"`
+	StagesMeasured   *bool          `json:"stages_measured,omitempty"`
+	Efficiency       *float64       `json:"efficiency,omitempty"`
+	EfficiencyValid  bool           `json:"efficiency_eligible"`
+	EfficiencyReason string         `json:"efficiency_reason"`
+	Coverage         *string        `json:"coverage,omitempty" jsonschema:"enum=complete,enum=partial,enum=coarse"`
+	InBedHours       *float64       `json:"in_bed_hours,omitempty"`
+	StagePct         *SleepStagePct `json:"stage_pct,omitempty"`
+}
+
+// SleepStagePct is each stage's share of the night's asleep time, in percent.
+type SleepStagePct struct {
+	Deep        float64 `json:"deep"`
+	REM         float64 `json:"rem"`
+	Core        float64 `json:"core"`
+	Unspecified float64 `json:"unspecified"`
 }
 
 // SleepNightsResponse is the whole sleep-night series for a wake-date range,
@@ -58,11 +79,69 @@ type SleepNightMetricSeries struct {
 	// stage sums (storage.DB.SleepNightSources). Optional: without it the
 	// source and stages_measured fields are omitted.
 	Sources map[string]storage.SleepNightSource
+	// Assessments is the dbt verdict per wake date (storage.DB.AssessSleepNights
+	// over SleepNightRows). A night without one is reported as no data.
+	Assessments map[string]storage.SleepNightAssessment
 }
 
-// NewSleepNightsResponse joins the metric series by wake date and applies the
-// canonical efficiency decision tree per night.
+// SleepNightRows joins the metric series by wake date (ascending) into the
+// per-night inputs of the dbt sleep assessment. A night with a named source
+// takes its stage values from that source alone.
+func SleepNightRows(s SleepNightMetricSeries) []health.SleepRow {
+	rows, _, dates := joinSleepNights(s)
+	out := make([]health.SleepRow, len(dates))
+	for i, date := range dates {
+		out[i] = *rows[date]
+	}
+	return out
+}
+
+// NewSleepNightsResponse joins the metric series by wake date and attaches the
+// dbt verdict (s.Assessments) per night.
 func NewSleepNightsResponse(from, to string, s SleepNightMetricSeries) SleepNightsResponse {
+	rows, sources, dates := joinSleepNights(s)
+	nights := make([]SleepNight, 0, len(dates))
+	for _, date := range dates {
+		r := rows[date]
+		assessment, ok := s.Assessments[date]
+		if !ok {
+			assessment.Efficiency = health.SleepEfficiencyResult{EligibilityReason: health.SleepEligibilityDataMissing}
+		}
+		verdict := assessment.Efficiency
+		night := SleepNight{
+			Date:             date,
+			AsleepHours:      r.Total,
+			AwakeHours:       r.Awake,
+			DeepHours:        r.Deep,
+			REMHours:         r.REM,
+			CoreHours:        r.Core,
+			UnspecifiedHours: r.Unspecified,
+			EfficiencyValid:  verdict.Eligible,
+			EfficiencyReason: verdict.EligibilityReason,
+			InBedHours:       assessment.InBedHours,
+		}
+		if assessment.Coverage != "" {
+			coverage := assessment.Coverage
+			night.Coverage = &coverage
+		}
+		if p := assessment.StagePct; p != nil {
+			night.StagePct = &SleepStagePct{Deep: p.Deep, REM: p.REM, Core: p.Core, Unspecified: p.Unspecified}
+		}
+		if src, ok := sources[date]; ok {
+			name := src.Source
+			measured := r.Deep != nil || r.REM != nil || r.Core != nil
+			night.Source, night.StagesMeasured = &name, &measured
+		}
+		if verdict.Efficiency != nil {
+			pct := math.Round(*verdict.Efficiency*100*10) / 10
+			night.Efficiency = &pct
+		}
+		nights = append(nights, night)
+	}
+	return SleepNightsResponse{From: from, To: to, Nights: nights}
+}
+
+func joinSleepNights(s SleepNightMetricSeries) (map[string]*health.SleepRow, map[string]storage.SleepNightSource, []string) {
 	rows := map[string]*health.SleepRow{}
 	row := func(date string) *health.SleepRow {
 		r, ok := rows[date]
@@ -112,33 +191,7 @@ func NewSleepNightsResponse(from, to string, s SleepNightMetricSeries) SleepNigh
 		dates = append(dates, date)
 	}
 	sort.Strings(dates)
-	nights := make([]SleepNight, 0, len(dates))
-	for _, date := range dates {
-		r := rows[date]
-		verdict := health.ComputeSleepEfficiency(*r)
-		night := SleepNight{
-			Date:             date,
-			AsleepHours:      r.Total,
-			AwakeHours:       r.Awake,
-			DeepHours:        r.Deep,
-			REMHours:         r.REM,
-			CoreHours:        r.Core,
-			UnspecifiedHours: r.Unspecified,
-			EfficiencyValid:  verdict.Eligible,
-			EfficiencyReason: verdict.EligibilityReason,
-		}
-		if src, ok := sources[date]; ok {
-			name := src.Source
-			measured := r.Deep != nil || r.REM != nil || r.Core != nil
-			night.Source, night.StagesMeasured = &name, &measured
-		}
-		if verdict.Efficiency != nil {
-			pct := math.Round(*verdict.Efficiency*100*10) / 10
-			night.Efficiency = &pct
-		}
-		nights = append(nights, night)
-	}
-	return SleepNightsResponse{From: from, To: to, Nights: nights}
+	return rows, sources, dates
 }
 
 // MetricDataSummary describes the points of a MetricDataResponse so clients do

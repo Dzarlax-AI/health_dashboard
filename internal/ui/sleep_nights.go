@@ -16,9 +16,10 @@ import (
 const maxSleepNightsDays = 366
 
 // sleepNights serves the whole sleep-night series (stages plus the canonical
-// efficiency verdict) in one call. It reads the six sleep_* day series through
+// efficiency verdict and stage coverage) in one call. It reads the six sleep_* day series through
 // the same contract-aware readers as /api/metrics/data so values match what
-// clients already display, then applies health.ComputeSleepEfficiency.
+// clients already display, then takes the efficiency verdict and stage composition from the dbt macros
+// recovery_sleep_assessment_v1 and sleep_night_composition_v1.
 func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 	version, ok := metriccontract.Read(w, r)
 	if !ok {
@@ -111,5 +112,10 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	series.Sources = sources
+	series.Assessments, err = db.AssessSleepNights(r.Context(), clientapi.SleepNightRows(series))
+	if err != nil {
+		jsonError(w, "could not assess sleep nights", http.StatusInternalServerError)
+		return
+	}
 	jsonResponse(w, clientapi.NewSleepNightsResponse(from, to, series))
 }
