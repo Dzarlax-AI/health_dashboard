@@ -483,7 +483,11 @@ func insightContains(list []string, s string) bool {
 // InsightDayView resolves the revision of the briefing and renders it in lang.
 // Readiness and the decision come from the briefing capture, never from the
 // result, so the number next to "Why?" is always the explained one.
-func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now, morningCap time.Time) (*insight.View, *InsightDayRevision, error) {
+//
+// The morning clock only picks what to show while no night has arrived: before
+// the usual wake time (the receipt's typical wake time, else the morning report
+// time) the night, past it and before the cap the preliminary verdict.
+func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock) (*insight.View, *InsightDayRevision, error) {
 	rev, err := s.InsightDay(ctx, b)
 	if err != nil {
 		return nil, rev, err
@@ -492,9 +496,12 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	in := insight.RenderInput{
 		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
 		Decision: b.DailyDecision, Readiness: b.ReadinessToday,
-		PastMorningCap: rev.Delivered != nil || !now.Before(morningCap),
+		PastMorningCap: rev.Delivered != nil || !now.Before(morning.Cap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
-		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(now),
+		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(now), MorningReportMin: morning.ReportMin,
+	}
+	if rev.Inputs != nil {
+		in.TypicalWakeMin, in.SleepNeedH = rev.Inputs.TypicalWakeMin, rev.Inputs.SleepNeedH
 	}
 	if rev.Delivered != nil && rev.Delivered.CapturedAt != nil {
 		in.AssessedAt = rev.Delivered.CapturedAt

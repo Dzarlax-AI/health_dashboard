@@ -3611,6 +3611,9 @@
               "assessed_label": {
                 "type": "string"
               },
+              "badge": {
+                "type": "string"
+              },
               "day_part": {
                 "enum": [
                   "morning",
@@ -3657,6 +3660,8 @@
               "state": {
                 "enum": [
                   "ready",
+                  "night",
+                  "preliminary",
                   "waiting_sleep",
                   "stale_watch",
                   "no_measurements",
@@ -9037,6 +9042,9 @@
               "assessed_label": {
                 "type": "string"
               },
+              "badge": {
+                "type": "string"
+              },
               "day_part": {
                 "enum": [
                   "morning",
@@ -9083,6 +9091,8 @@
               "state": {
                 "enum": [
                   "ready",
+                  "night",
+                  "preliminary",
                   "waiting_sleep",
                   "stale_watch",
                   "no_measurements",

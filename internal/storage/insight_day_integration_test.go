@@ -162,4 +162,10 @@ func TestDeriveUpdateReasonComparesSleepAtReceiptPrecision(t *testing.T) {
 	if got := deriveUpdateReason(mk(7.5), mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
 		t.Fatalf("a real correction is reported: %s", got)
 	}
+	// A delivery made before the night arrived (no sleep for the day) reads
+	// "sleep counted" once the night is in.
+	noNight := &insight.Inputs{Date: "2026-06-15", Series: map[string][]insight.Point{"sleep_duration": {{Date: "2026-06-14", Value: 7}}}}
+	if got := deriveUpdateReason(noNight, mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
+		t.Fatalf("an arrived night is reported as sleep: %s", got)
+	}
 }

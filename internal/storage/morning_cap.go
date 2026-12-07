@@ -57,3 +57,29 @@ func (s *DB) MorningCapAt(defaults NotifyConfig, now time.Time) time.Time {
 	}
 	return MorningCapTime(in, now)
 }
+
+// MorningClock is the morning schedule of a profile for the day of now: the
+// morning cap (past it a missing night yields a verdict, not a wait) and the
+// morning report time in minutes after local midnight (nil when unknown), the
+// wake time fallback of the night and preliminary verdicts.
+type MorningClock struct {
+	Cap       time.Time
+	ReportMin *int
+}
+
+// MorningClockAt is the morning cap and the morning report time of the profile
+// for the day of now, from its stored notification settings.
+func (s *DB) MorningClockAt(defaults NotifyConfig, now time.Time) MorningClock {
+	cfg := s.GetNotifyConfig(defaults)
+	loc := ResolveReportLocation(cfg.Timezone)
+	hour := cfg.MorningWeekdayHour
+	if wd := now.In(loc).Weekday(); wd == time.Saturday || wd == time.Sunday {
+		hour = cfg.MorningWeekendHour
+	}
+	clock := MorningClock{Cap: s.MorningCapAt(defaults, now)}
+	if hour >= 0 && hour < 24 {
+		minutes := hour * 60
+		clock.ReportMin = &minutes
+	}
+	return clock
+}

@@ -96,6 +96,14 @@ models:
             verdict.rest.day: {en: "Better to rest today", ru: "Сегодня лучше отдыхать", sr: "Danas je bolje odmarati"}
             verdict.rest.evening: {en: "🌙 Go to bed early", ru: "🌙 Ляг пораньше", sr: "🌙 Idi ranije na spavanje"}
             verdict.waiting_sleep: {en: "Waiting for sleep data from your watch", ru: "Жду данные сна с часов", sr: "Čekam podatke o snu sa sata"}
+            # Night (before the usual wake time, no night yet) and the preliminary
+            # morning (past wake, before the morning cap): presentation only, chosen
+            # by Go from the time of day; dbt still publishes waiting_sleep.
+            verdict.night: {en: "🌙 Time to sleep", ru: "🌙 Пора спать", sr: "🌙 Vreme je za spavanje"}
+            verdict.night.late: {en: "It's already late, try to fall asleep now.", ru: "Уже поздно — постарайся лечь сейчас.", sr: "Već je kasno, pokušaj da zaspiš sada."}
+            verdict.night.calm: {en: "Good sleep is the base of tomorrow.", ru: "Хороший сон — основа завтрашнего дня.", sr: "Dobar san je osnova sutrašnjeg dana."}
+            verdict.preliminary_badge: {en: "Preliminary", ru: "Предварительно", sr: "Preliminarno"}
+            verdict.reason.preliminary: {en: "Sleep from your watch has not arrived yet, so this is based on pulse and HRV. It will update when sleep arrives.", ru: "Сон с часов ещё не пришёл, оценка по пульсу и ВСР. Обновится, когда придёт сон.", sr: "San sa sata još nije stigao, procena je po pulsu i HRV. Ažuriraće se kada stigne san."}
             verdict.stale_watch: {en: "Your watch has not sent data for a while", ru: "Часы давно не присылали данные", sr: "Sat dugo nije slao podatke"}
             verdict.no_measurements: {en: "No measurements yet today", ru: "Сегодня измерений пока нет", sr: "Danas još nema merenja"}
             verdict.assessed: {en: "Morning assessment · {time}", ru: "Утренняя оценка · {time}", sr: "Jutarnja procena · {time}"}
