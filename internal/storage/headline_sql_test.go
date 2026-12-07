@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"health-receiver/internal/testdb"
 	"math"
 	"math/rand"
-	"os"
 	"testing"
 	"time"
 
@@ -15,15 +15,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// macroParityPool opens the disposable PostgreSQL named by
-// READINESS_TEST_DSN. The macro parity tests only run SELECTs over inline
-// inputs, so no schema is needed.
+// macroParityPool opens the disposable test PostgreSQL the same way as every
+// other DB test (testdb.DSN: READINESS_TEST_DSN, else the libpq PG*
+// variables CI sets), so the parity tests run in CI instead of skipping.
+// They only run SELECTs over inline inputs, so no schema is needed.
 func macroParityPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := os.Getenv("READINESS_TEST_DSN")
-	if os.Getenv("HEALTH_DB_TESTS") != "1" || dsn == "" {
-		t.Skip("set HEALTH_DB_TESTS=1 and READINESS_TEST_DSN for macro parity tests")
-	}
+	dsn := testdb.DSN(t)
 	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)
