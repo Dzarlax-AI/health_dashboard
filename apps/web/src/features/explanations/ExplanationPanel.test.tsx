@@ -122,6 +122,19 @@ describe("ExplanationBlocks layers", () => {
 });
 
 describe("ExplanationPanel", () => {
+  it("opens the compact explanation in a modal dialog that the close button dismisses", async () => {
+    const load = vi.fn().mockResolvedValue(view);
+    const { container } = render(<ExplanationPanel locale="en" explanationKey="readiness" subject="Energy" load={load} compact />);
+    expect(container.querySelector("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Why this score/ }));
+    const dialog = container.querySelector("dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveAttribute("open");
+    expect(await screen.findByText("Why this score: 46")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(container.querySelector("dialog")).toBeNull());
+  });
+
   it("renders nothing without an explanation key", () => {
     const { container } = render(<ExplanationPanel locale="en" />);
     expect(container).toBeEmptyDOMElement();

@@ -44,10 +44,13 @@ export function DashboardDetails({
     label: dayLabel(point.date, locale),
     value: point.score,
   }));
+  const energyToday = model.today;
   const energyPoints: TrendPoint[] = (energyHistory?.points ?? []).map((point) => ({
-    label: dayLabel(point.date, locale),
+    label: point.date === energyToday ? translate(locale, "today") : dayLabel(point.date, locale),
     value: point.current_eod,
+    secondary: point.capacity,
   }));
+  const energyHasToday = (energyHistory?.points ?? []).some((point) => point.date === energyToday);
   const aiSections = ai?.sections ?? [];
 
   return (
@@ -161,7 +164,13 @@ export function DashboardDetails({
             ariaLabel={translate(locale, "energyTrend")}
             data={energyPoints}
             tone="energy"
+            kind="bar"
+            valueLabel={translate(locale, "energySeriesEndOfDay")}
+            secondaryLabel={translate(locale, "energySeriesMorning")}
           />
+          {energyPoints.length >= 2 && energyHasToday ? (
+            <p className="trend-chart__note">{translate(locale, "energyTodaySoFar")}</p>
+          ) : null}
           {energyPoints.length < 2 ? (
             <p className="empty-note">{translate(locale, "historyAccruing")}</p>
           ) : null}

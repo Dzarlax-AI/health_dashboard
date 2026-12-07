@@ -99,6 +99,9 @@ const messages = {
     trends: "Health trends",
     readinessTrend: "Recovery · 30 days",
     energyTrend: "Energy · 14 days",
+    energySeriesMorning: "Morning",
+    energySeriesEndOfDay: "End of day",
+    energyTodaySoFar: "Today’s end-of-day value is so far.",
     historyAccruing: "The history is still taking shape.",
     partiallyAvailable: "Some details are unavailable",
     optionalDataUnavailable: "The main health summary is current; supporting details could not be refreshed.",
@@ -243,6 +246,7 @@ const messages = {
     whyError: "Could not load the explanation.",
     whyMoreDetails: "More details",
     whyBack: "Back",
+    whyClose: "Close",
   },
   ru: {
     appTitle: "Здоровье",
@@ -340,6 +344,9 @@ const messages = {
     trends: "Тренды здоровья",
     readinessTrend: "Восстановление · 30 дней",
     energyTrend: "Энергия · 14 дней",
+    energySeriesMorning: "Утром",
+    energySeriesEndOfDay: "К концу дня",
+    energyTodaySoFar: "За сегодня — на текущий момент.",
     historyAccruing: "История ещё накапливается.",
     partiallyAvailable: "Часть деталей недоступна",
     optionalDataUnavailable: "Основная сводка актуальна, но некоторые дополнительные данные не обновились.",
@@ -484,6 +491,7 @@ const messages = {
     whyError: "Не удалось загрузить объяснение.",
     whyMoreDetails: "Подробнее",
     whyBack: "Назад",
+    whyClose: "Закрыть",
   },
   sr: {
     appTitle: "Zdravlje",
@@ -581,6 +589,9 @@ const messages = {
     trends: "Zdravstveni trendovi",
     readinessTrend: "Oporavak · 30 dana",
     energyTrend: "Energija · 14 dana",
+    energySeriesMorning: "Ujutru",
+    energySeriesEndOfDay: "Na kraju dana",
+    energyTodaySoFar: "Za danas — do sada.",
     historyAccruing: "Istorija se još formira.",
     partiallyAvailable: "Neki detalji nisu dostupni",
     optionalDataUnavailable: "Glavni zdravstveni pregled je svež, ali dodatni detalji nisu osveženi.",
@@ -725,6 +736,7 @@ const messages = {
     whyError: "Objašnjenje nije moguće učitati.",
     whyMoreDetails: "Više detalja",
     whyBack: "Nazad",
+    whyClose: "Zatvori",
   },
 } as const;
 

@@ -134,6 +134,7 @@ export function EnergyPage() {
   const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : bank?.verdict_reason ||
     (reserve === undefined ? translate(locale, briefingFailed ? "errorDetail" : briefing ? "unavailableDetail" : "loadingDetail") : "");
   const points = history?.points;
+  const energyToday = briefing?.today || briefing?.date;
   const number = new Intl.NumberFormat(locale);
   return (
     <div className="app-shell health-detail-shell energy-shell" data-locale={locale}>
@@ -173,10 +174,18 @@ export function EnergyPage() {
           <section className="health-detail-section surface">
             <div className="health-detail-section__header"><h2>{translate(locale, "energyTrend")}</h2></div>
             <LazyTrendChart ariaLabel={translate(locale, "energyTrend")} tone="energy" kind="bar"
+              valueLabel={translate(locale, "energySeriesEndOfDay")}
+              secondaryLabel={translate(locale, "energySeriesMorning")}
               data={[...points].sort((a, b) => a.date.localeCompare(b.date)).slice(-14).map((point) => ({
-                label: new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${point.date}T12:00:00`)),
+                label: point.date === energyToday
+                  ? translate(locale, "today")
+                  : new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${point.date}T12:00:00`)),
                 value: point.current_eod,
+                secondary: point.capacity,
               }))} />
+            {points.length >= 2 && points.some((point) => point.date === energyToday) ? (
+              <p className="trend-chart__note">{translate(locale, "energyTodaySoFar")}</p>
+            ) : null}
             <details className="energy-history-details" open={points.length === 1}>
               <summary>{translate(locale, "energyDailyValues")}</summary>
             <div className="energy-history-list">
@@ -184,7 +193,7 @@ export function EnergyPage() {
                 <div key={point.date} className="energy-history-list__row">
                   <span>{new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${point.date}T12:00:00`))}</span>
                   <meter min={Math.min(-50, ...points.map((p) => p.current_eod))} max={Math.max(100, ...points.map((p) => p.current_eod))} value={point.current_eod} aria-label={point.date} />
-                  <strong>{point.current_eod}</strong>
+                  <strong>{point.capacity} → {point.current_eod}</strong>
                 </div>
               ))}
             </div>
