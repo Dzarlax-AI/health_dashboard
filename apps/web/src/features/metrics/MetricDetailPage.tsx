@@ -5,6 +5,7 @@ import {
   ClientApiError,
   getReadinessHistory,
   getSession,
+  getSleepNights,
   type SessionResponse,
 } from "../../api/client";
 import {
@@ -27,6 +28,7 @@ import { tp } from "../../i18n/pages";
 import {
   buildMetricCsv,
   buildSleepPhaseRows,
+  sleepNightPoints,
   computeSeriesStats,
   daysBetweenInclusive,
   formatCompactValue,
@@ -34,7 +36,6 @@ import {
   isSleepChartMetric,
   READINESS_MAX_DAYS,
   shiftDateIso,
-  SLEEP_PHASE_METRICS,
   supportedMetricAggregations,
   todayIso,
   type SleepPhaseMetric,
@@ -326,53 +327,12 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
       }
 
       if (isSleepChartMetric(metricName) && !bucket && !effectiveAgg && !bySource && !compare) {
-        const phasePromise = Promise.all(
-          SLEEP_PHASE_METRICS.map((phase) =>
-            queryMetricData(
-              phase,
-              {
-                from: resolvedFrom,
-                to: effectiveTo,
-                bucket: "day",
-                agg: "SUM",
-                view: "quantity",
-              },
-              controller.signal,
-            ),
-          ),
-        );
-        const totalPromise =
-          metricName === "sleep_total"
-            ? queryMetricData(
-                "sleep_total",
-                {
-                  from: resolvedFrom,
-                  to: effectiveTo,
-                  bucket: "day",
-                  agg: "SUM",
-                  view: "quantity",
-                },
-                controller.signal,
-              )
-            : Promise.resolve(null);
-
-        const [responses, totalResponse] = await Promise.all([
-          phasePromise,
-          totalPromise,
-        ]);
+        // One request for all stages: the server's nights, with unmeasured stages left empty.
+        const nights = await getSleepNights(controller.signal, resolvedFrom, effectiveTo);
         if (!isCurrent()) return;
         clearSessionRecoveryAttempt(window.sessionStorage);
 
-        const phasePoints: Partial<Record<SleepPhaseMetric, MetricPoint[]>> = {};
-        SLEEP_PHASE_METRICS.forEach((phase, index) => {
-          phasePoints[phase] = responses[index].points ?? [];
-        });
-        const totalPoints = totalResponse ? (totalResponse.points ?? []) : null;
-        const sleepRows = buildSleepPhaseRows(phasePoints, totalPoints);
-        const selectedPoints: MetricPoint[] =
-          metricName === "sleep_total"
-            ? (totalPoints ?? [])
-            : (phasePoints[metricName as SleepPhaseMetric] ?? []);
+        const sleepRows = buildSleepPhaseRows(nights, metricName === "sleep_total");
         if (effectivePreset === "all" && !resolvedFrom && sleepRows.length > 0) {
           setFrom(sleepRows[0].date);
         }
@@ -381,7 +341,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
           mode: "sleep",
           bucket: "day",
           agg: "SUM",
-          points: selectedPoints,
+          points: sleepNightPoints(nights, metricName as SleepPhaseMetric | "sleep_total"),
           comparePoints: [],
           compareShiftDays: 0,
           sources: [],

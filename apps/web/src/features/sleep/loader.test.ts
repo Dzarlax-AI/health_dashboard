@@ -4,23 +4,18 @@ import type {
   AIBriefingResponse,
   DerivedMetricsResponse,
   HealthBriefingResponse,
-  MetricDataResponse,
   MetricRangeResponse,
   SectionResponse,
   SessionResponse,
   SleepDurationBalanceResponse,
   SleepGoalResponse,
+  SleepNight,
 } from "../../api/client";
 import { fixtureResources } from "../dashboard/fixtures";
-import { loadSleepResources, sleepMetrics, type SleepLoaders } from "./loader";
+import { loadSleepResources, type SleepLoaders } from "./loader";
 
-function metricResponse(metric = "sleep_total"): MetricDataResponse {
-  return {
-    metric,
-    agg: "AVG",
-    bucket: "day",
-    points: [],
-  };
+function night(date: string): SleepNight {
+  return { date, efficiency_eligible: false, efficiency_reason: "", asleep_hours: 7 };
 }
 
 function loaders(overrides: Partial<SleepLoaders> = {}): SleepLoaders {
@@ -33,7 +28,7 @@ function loaders(overrides: Partial<SleepLoaders> = {}): SleepLoaders {
     session: vi.fn(async () => ({}) as SessionResponse),
     balance: vi.fn(async () => ({ state: "incomplete", confidence: "normal", wake_date: "2026-08-05", window_start_date: "2026-07-23", calculated_through: "2026-08-05T12:00:00Z", balance_hours: null, periods: [] }) as SleepDurationBalanceResponse),
     goal: vi.fn(async () => ({ goal: null }) as SleepGoalResponse),
-    metric: vi.fn(async (metric) => metricResponse(metric)),
+    nights: vi.fn(async () => [night("2026-08-05")]),
     ...overrides,
   };
 }
@@ -47,9 +42,9 @@ describe("sleep resource loader", () => {
     const result = await loadSleepResources("en", undefined, testLoaders);
 
     expect(result.briefing.date).toBe("");
-    expect(result.metrics).toEqual({});
+    expect(result.nights).toBeUndefined();
     expect(testLoaders.wake).not.toHaveBeenCalled();
-    expect(testLoaders.metric).not.toHaveBeenCalled();
+    expect(testLoaders.nights).not.toHaveBeenCalled();
   });
 
   it("reuses the Today comparison only for the matching wake date", async () => {
@@ -69,10 +64,10 @@ describe("sleep resource loader", () => {
     expect(testLoaders.comparison).toHaveBeenCalledWith(undefined, previousDate);
   });
 
-  it("loads the complete available sleep range for the All period", async () => {
+  it("loads the nights for the complete available range for the All period", async () => {
     const testLoaders = loaders();
 
-    await loadSleepResources("en", undefined, testLoaders);
+    const result = await loadSleepResources("en", undefined, testLoaders);
 
     expect(testLoaders.range).toHaveBeenCalledWith("sleep_total", undefined);
     expect(testLoaders.balance).toHaveBeenCalledWith(undefined, "2026-08-05");
@@ -83,73 +78,37 @@ describe("sleep resource loader", () => {
       "2026-08-05",
       undefined,
     );
-    expect(testLoaders.metric).toHaveBeenCalledTimes(sleepMetrics.length);
-    for (const metric of sleepMetrics) {
-      expect(testLoaders.metric).toHaveBeenCalledWith(
-        metric,
-        undefined,
-        "2026-08-05",
-        undefined,
-      );
-    }
+    expect(testLoaders.nights).toHaveBeenCalledWith(undefined, "2020-01-01", "2026-08-05");
+    expect(result.nights).toEqual([night("2026-08-05")]);
   });
 
-  it("publishes chart history before the advisory bounds arrive", async () => {
-    let release!: (value: MetricRangeResponse) => void;
-    const deps = loaders({ range: () => new Promise((resolve) => { release = resolve; }) });
-    const charts = vi.fn(() => release({ min: "2020-01-01", max: "2026-08-05" }));
-    const result = await loadSleepResources("en", undefined, deps, charts);
-    expect(charts).toHaveBeenCalledWith(expect.objectContaining({ metrics: expect.objectContaining({
-      sleep_total: expect.objectContaining({ metric: "sleep_total" }),
-    }) }));
-    expect(result.range?.min).toBe("2020-01-01");
+  it("publishes night history before the supporting requests finish", async () => {
+    const charts = vi.fn();
+    const testLoaders = loaders({ ai: () => new Promise(() => undefined) });
+    void loadSleepResources("en", undefined, testLoaders, charts);
+    await vi.waitFor(() => expect(charts).toHaveBeenCalled());
+    expect(charts).toHaveBeenCalledWith(expect.objectContaining({ nights: [night("2026-08-05")] }));
   });
 
-  it("retries sleep_total once without discarding the other phase metrics", async () => {
-    let totalAttempts = 0;
+  it("reports nights as missing when only that request fails", async () => {
     const testLoaders = loaders({
-      metric: vi.fn(async (metric) => {
-        if (metric === "sleep_total" && totalAttempts++ === 0) {
-          throw new Error("temporary failure");
-        }
-        return metricResponse(metric);
+      nights: vi.fn(async () => {
+        throw new Error("temporary failure");
       }),
     });
 
     const result = await loadSleepResources("en", undefined, testLoaders);
 
-    expect(totalAttempts).toBe(2);
-    expect(result.metrics.sleep_total?.metric).toBe("sleep_total");
-    expect(result.missing).not.toContain("sleep_total");
-  });
-
-  it("rejects when the load is aborted as a successful sleep_total retry resolves", async () => {
-    const controller = new AbortController();
-    let totalAttempts = 0;
-    const testLoaders = loaders({
-      metric: vi.fn(async (metric) => {
-        if (metric === "sleep_total" && totalAttempts++ === 0) {
-          throw new Error("temporary failure");
-        }
-        if (metric === "sleep_total") {
-          controller.abort(new DOMException("Superseded", "AbortError"));
-        }
-        return metricResponse(metric);
-      }),
-    });
-
-    await expect(loadSleepResources("en", controller.signal, testLoaders)).rejects.toMatchObject({
-      name: "AbortError",
-    });
-    expect(totalAttempts).toBe(2);
+    expect(result.nights).toBeUndefined();
+    expect(result.missing).toContain("nights");
   });
 
   it("rejects an aborted load instead of publishing partial settled results", async () => {
     const controller = new AbortController();
     const testLoaders = loaders({
-      metric: vi.fn(async () => {
+      nights: vi.fn(async () => {
         controller.abort(new DOMException("Superseded", "AbortError"));
-        return metricResponse();
+        return [night("2026-08-05")];
       }),
     });
 

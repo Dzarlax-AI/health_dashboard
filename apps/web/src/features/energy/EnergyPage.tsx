@@ -146,7 +146,7 @@ export function EnergyPage() {
           </div>
           <div className="health-detail-hero__body">
             <div className={`health-detail-gauge${reserve === undefined ? " is-neutral" : ""}`}
-              style={{ "--detail-progress": reserve === undefined ? 0 : Math.min(100, Math.max(0, reserve)) } as CSSProperties}>
+              style={{ "--detail-progress": reserve === undefined ? 0 : Math.min(100, Math.max(0, bank?.fill_pct ?? reserve)) } as CSSProperties}>
               <div className="health-detail-gauge__inner">
                 <strong data-testid="energy-reserve">{reserve === undefined ? "—" : number.format(reserve)}</strong>
                 <span>{reserveLabel}</span>

@@ -10,6 +10,8 @@ interface ReadinessRingProps {
   size?: ScoreSize;
   /** Localised "of 100" suffix, e.g. "из 100". Scores are points, never percent. */
   outOfLabel?: string;
+  /** Arc fill in percent, when the server computed it; defaults to the value. */
+  fill?: number;
 }
 
 /** A missing value is NaN, not 0: the ring shows an empty track and a dash. */
@@ -28,10 +30,12 @@ export function ReadinessRing({
   tone = "readiness",
   size = "hero",
   outOfLabel,
+  fill,
 }: ReadinessRingProps) {
   const clamped = clampScore(value);
   const known = !Number.isNaN(clamped);
   const score = known ? clamped : 0;
+  const arc = fill !== undefined && Number.isFinite(fill) ? Math.min(100, Math.max(0, Math.round(fill))) : score;
   const shown = known ? String(clamped) : "—";
   const accessibleLabel = [label, !known ? undefined : outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`, status, subline].filter(Boolean).join(", ");
 
@@ -59,9 +63,9 @@ export function ReadinessRing({
             cy="60"
             r="50"
             pathLength="100"
-            strokeDasharray={`${score} 100`}
-            strokeLinecap={score > 0 ? "round" : "butt"}
-            strokeOpacity={score > 0 ? undefined : 0}
+            strokeDasharray={`${arc} 100`}
+            strokeLinecap={arc > 0 ? "round" : "butt"}
+            strokeOpacity={arc > 0 ? undefined : 0}
             transform="rotate(-90 60 60)"
           />
         </svg>

@@ -1,4 +1,4 @@
-import type { HealthBriefingResponse, SleepNight, TodayInsightsResponse } from "../../api/client";
+import type { HealthBriefingResponse, TodayInsightsResponse } from "../../api/client";
 
 export type DashboardDataState = "ready" | "partial" | "stale" | "unavailable";
 export type ScoreTone = "readiness" | "energy" | "sleep";
@@ -12,7 +12,9 @@ export interface DashboardScore {
   capacity?: number;
   tone: ScoreTone;
   explanationKey?: string;
-  /** Sleep only: the latest night on the server when today's has no score yet. */
+  /** Energy only: ring fill from the server (`energy_bank.fill_pct`); absent on the legacy path. */
+  fillPct?: number;
+  /** Sleep only: the latest night's duration when the server shows a duration tile. */
   night?: { date: string; hours: number };
   /** Day of a value that is not today's: the latest known one stands in with its date. */
   asOf?: string;
@@ -83,7 +85,6 @@ export function buildDashboardViewModel(
   briefing: HealthBriefingResponse,
   degradedResources: readonly string[] = [],
   todayInsights?: TodayInsightsResponse,
-  latestSleepNight?: SleepNight,
 ): DashboardViewModel {
   const state = classifyBriefing(briefing);
   const guidance = briefing.today_guidance;
@@ -121,6 +122,9 @@ export function buildDashboardViewModel(
             briefing.energy_bank.morning_level === undefined
               ? undefined
               : Math.round(briefing.energy_bank.morning_level),
+          fillPct: briefing.energy_bank.fill_pct === undefined
+            ? undefined
+            : finiteOrUndefined(clampPercent(briefing.energy_bank.fill_pct)),
           tone: "energy" as const,
           explanationKey: briefing.energy_bank.explanation_key,
         }
@@ -135,29 +139,27 @@ export function buildDashboardViewModel(
           }
         : undefined;
 
+  // The server picks the sleep tile: a score, the latest night's duration, or none.
+  const tile = briefing.sleep_tile;
   const quality = briefing.sleep_quality;
-  const sleep =
-    quality?.score_pct !== undefined && quality.confidence !== "provisional"
+  const sleep: DashboardScore | undefined =
+    tile?.mode === "score" && tile.value !== undefined
       ? {
           label: "",
-          value: finiteOrUndefined(clampPercent(quality.score_pct)),
-          status: quality.confidence,
-          detail: briefing.sleep
-            ? `${briefing.sleep.total_avg.toFixed(1)} h`
-            : undefined,
+          value: finiteOrUndefined(clampPercent(tile.value)),
+          status: quality?.confidence ?? "",
           tone: "sleep" as const,
-          explanationKey: quality.explanation_key,
+          explanationKey: quality?.explanation_key,
+          asOf: tile.date,
         }
-      : // One rule with the sleep screen: until today's night has a score, show
-        // the latest night the server has, with its date; never an average.
-        latestSleepNight?.asleep_hours !== undefined
+      : tile?.mode === "duration" && tile.value !== undefined && tile.date
         ? {
             label: "",
             status: "",
             tone: "sleep" as const,
-            night: { date: latestSleepNight.date, hours: latestSleepNight.asleep_hours },
+            night: { date: tile.date, hours: tile.value },
           }
-        : briefing.sleep
+        : tile || briefing.sleep
           ? { label: "", status: "", detail: "—", tone: "sleep" as const }
           : undefined;
 

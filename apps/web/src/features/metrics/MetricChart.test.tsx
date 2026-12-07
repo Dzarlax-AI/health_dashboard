@@ -15,23 +15,24 @@ vi.mock("recharts", async () => {
   };
 });
 
+import type { SleepNight } from "../../api/client";
 import { buildSleepPhaseRows } from "./catalog";
+
+function night(date: string, hours: Partial<SleepNight>): SleepNight {
+  return { date, efficiency_eligible: false, efficiency_reason: "", ...hours };
+}
 import { MetricChart } from "./MetricChart";
 
 describe("MetricChart sleep_total rendering", () => {
   it("plots stored sleep_total as a dedicated line/dot series above mismatched stages and preserves total-only nights without relabeling as unspecified", () => {
     const sleepRows = buildSleepPhaseRows(
-      {
-        sleep_deep: [{ date: "2026-11-22", qty: 1.5 }],
-        sleep_core: [{ date: "2026-11-22", qty: 4.0 }],
-        sleep_rem: [{ date: "2026-11-22", qty: 1.5 }],
-      },
       [
-        // Night with only stored sleep_total (no stage metrics sent)
-        { date: "2026-11-21", qty: 7.4 },
+        // Night with only stored sleep_total (no stage values sent)
+        night("2026-11-21", { asleep_hours: 7.4 }),
         // Night where stored sleep_total (8.2h) differs from summed stages (7.0h)
-        { date: "2026-11-22", qty: 8.2 },
+        night("2026-11-22", { asleep_hours: 8.2, deep_hours: 1.5, core_hours: 4.0, rem_hours: 1.5 }),
       ],
+      true,
     );
 
     const { container } = render(
@@ -87,10 +88,10 @@ describe("MetricChart sleep_total rendering", () => {
   });
 
   it("omits the sleep_total overlay line when rendering a phase-only sleep chart", () => {
-    const sleepRows = buildSleepPhaseRows({
-      sleep_deep: [{ date: "2026-11-22", qty: 1.5 }],
-      sleep_core: [{ date: "2026-11-22", qty: 4.0 }],
-    });
+    const sleepRows = buildSleepPhaseRows(
+      [night("2026-11-22", { asleep_hours: 5.5, deep_hours: 1.5, core_hours: 4.0 })],
+      false,
+    );
 
     const { container } = render(
       <MetricChart

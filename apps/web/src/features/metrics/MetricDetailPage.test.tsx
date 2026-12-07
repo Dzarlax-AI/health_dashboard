@@ -127,40 +127,26 @@ describe("MetricDetailPage", () => {
       min: "2026-11-21",
       max: "2026-11-22",
     });
-    const querySpy = vi.spyOn(ops, "queryMetricData").mockImplementation(async (metric) => {
-      if (metric === "sleep_total") {
-        return {
-          metric,
-          bucket: "day",
-          agg: "SUM",
-          points: [
-            // Night with ONLY stored sleep_total (no stage points)
-            { date: "2026-11-21", qty: 7.4 },
-            // Night where stored sleep_total (8.2) differs from sum of stages (7.0)
-            { date: "2026-11-22", qty: 8.2 },
-          ],
-        };
-      }
-      if (metric === "sleep_deep") {
-        return { metric, bucket: "day", agg: "SUM", points: [{ date: "2026-11-22", qty: 1.5 }] };
-      }
-      if (metric === "sleep_core") {
-        return { metric, bucket: "day", agg: "SUM", points: [{ date: "2026-11-22", qty: 4.0 }] };
-      }
-      if (metric === "sleep_rem") {
-        return { metric, bucket: "day", agg: "SUM", points: [{ date: "2026-11-22", qty: 1.5 }] };
-      }
-      return { metric, bucket: "day", agg: "SUM", points: [] };
-    });
+    const nights: client.SleepNight[] = [
+      // Night with ONLY stored sleep_total (no stage values)
+      { date: "2026-11-21", efficiency_eligible: false, efficiency_reason: "", asleep_hours: 7.4 },
+      // Night where stored sleep_total (8.2) differs from the stages (7.0)
+      {
+        date: "2026-11-22",
+        efficiency_eligible: false,
+        efficiency_reason: "",
+        asleep_hours: 8.2,
+        deep_hours: 1.5,
+        core_hours: 4.0,
+        rem_hours: 1.5,
+      },
+    ];
+    const nightsSpy = vi.spyOn(client, "getSleepNights").mockResolvedValue(nights);
 
     render(<MetricDetailPage metricName="sleep_total" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sleep total" })).toBeInTheDocument();
-    expect(querySpy).toHaveBeenCalledWith(
-      "sleep_total",
-      expect.objectContaining({ bucket: "day", agg: "SUM", view: "quantity" }),
-      expect.any(AbortSignal),
-    );
+    expect(nightsSpy).toHaveBeenCalledWith(expect.any(AbortSignal), expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), expect.any(String));
     // Stats must reflect stored sleep_total [7.4, 8.2] -> avg 7.8, min 7.4, max 8.2, sum 15.6 -> "16"
     expect(await screen.findByText("7.8 hr")).toBeInTheDocument();
     expect(screen.getByText("7.4 hr")).toBeInTheDocument();
@@ -168,38 +154,17 @@ describe("MetricDetailPage", () => {
     expect(screen.getByText(/^Latest · /)).toBeInTheDocument();
     expect(screen.queryByText("No measurements recorded in this period.")).not.toBeInTheDocument();
 
-    const rows = buildSleepPhaseRows(
-      {
-        sleep_deep: [{ date: "2026-11-22", qty: 1.5 }],
-        sleep_core: [{ date: "2026-11-22", qty: 4.0 }],
-        sleep_rem: [{ date: "2026-11-22", qty: 1.5 }],
-      },
-      [
-        { date: "2026-11-21", qty: 7.4 },
-        { date: "2026-11-22", qty: 8.2 },
-      ],
-    );
+    const rows = buildSleepPhaseRows(nights, true);
     expect(rows).toEqual([
-      {
-        date: "2026-11-21",
-        sleep_deep: 0,
-        sleep_core: 0,
-        sleep_rem: 0,
-        sleep_unspecified: 0,
-        sleep_awake: 0,
-        sleep_total: 7.4,
-      },
+      { date: "2026-11-21", sleep_total: 7.4 },
       {
         date: "2026-11-22",
         sleep_deep: 1.5,
         sleep_core: 4,
         sleep_rem: 1.5,
-        sleep_unspecified: 0,
-        sleep_awake: 0,
         sleep_total: 8.2,
       },
-    ]);
-  });
+    ]);  });
 
   it("restricts aggregation selector to supported aggregations for SUM and AVG metrics", async () => {
     expect(supportedMetricAggregations("step_count")).toEqual(["", "SUM", "MAX", "MIN"]);
@@ -252,18 +217,15 @@ describe("MetricDetailPage", () => {
       min: "2026-11-01",
       max: "2026-11-24",
     });
-    vi.spyOn(ops, "queryMetricData").mockImplementation(async (metric) => ({
-      metric,
-      bucket: "day",
-      agg: "SUM",
-      points: [{ date: "2026-11-23", qty: metric === "sleep_deep" ? 1.5 : 3.0 }],
-    }));
+    vi.spyOn(client, "getSleepNights").mockResolvedValue([
+      { date: "2026-11-23", efficiency_eligible: false, efficiency_reason: "", asleep_hours: 3, deep_hours: 1.5 },
+    ]);
 
     const { unmount } = render(<MetricDetailPage metricName="sleep_deep" />);
     expect(await screen.findAllByText("1.5")).not.toHaveLength(0);
     unmount();
 
-    vi.spyOn(ops, "queryMetricData").mockRejectedValue(
+    vi.spyOn(client, "getSleepNights").mockRejectedValue(
       new client.ClientApiError(500, "phase load failed"),
     );
     render(<MetricDetailPage metricName="sleep_deep" />);

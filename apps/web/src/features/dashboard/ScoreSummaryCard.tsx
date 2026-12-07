@@ -34,6 +34,7 @@ export function ScoreSummaryCard({
           status={displayStatus || score.label || score.status}
           subline={subline}
           outOfLabel={locale ? translate(locale, "scoreOutOf") : undefined}
+          fill={score.fillPct}
           tone={score.tone}
           size="card"
         />

@@ -31,7 +31,7 @@ import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { dateLabel } from "./dateLabel";
 import { sleepStageName, useMetricCatalogIndex } from "../metrics/names";
 import { SleepComparisonCard } from "./SleepComparisonCard";
-import { buildSleepDays, sleepComposition, sleepInsight, type SleepDay } from "./model";
+import { buildSleepDays, sleepInsight, type SleepDay } from "./model";
 
 type SleepState =
   | { status: "loading" }
@@ -68,9 +68,9 @@ function dateTime(value: string | undefined, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(parsed);
 }
 
-function percentage(value: number, total: number, locale: Locale): string {
-  if (total <= 0) return "0%";
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format((value / total) * 100)}%`;
+function percentage(value: number | undefined, locale: Locale): string {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)}%`;
 }
 
 function NightColumn({
@@ -86,8 +86,7 @@ function NightColumn({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const composition = sleepComposition(day);
-  const total = Math.max(composition.inBed, 0.01);
+  const total = Math.max(day.inBed, 0.01);
   return (
     <button
       className={`sleep-history__night${selected ? " is-selected" : ""}`}
@@ -99,14 +98,14 @@ function NightColumn({
       <span
         className="sleep-history__column"
         aria-hidden="true"
-        style={{ height: `${Math.min((composition.inBed / 10) * 100, 100)}%` }}
+        style={{ height: `${Math.min((day.inBed / 10) * 100, 100)}%` }}
       >
         {phaseKeys.map((key) =>
-          composition[key] > 0 ? (
+          day[key] > 0 ? (
             <span
               key={key}
               className={`sleep-phase-bar__segment sleep-phase-bar__segment--${key}`}
-              style={{ height: `${Math.max((composition[key] / total) * 100, 1)}%` }}
+              style={{ height: `${Math.max((day[key] / total) * 100, 1)}%` }}
             />
           ) : null,
         )}
@@ -246,7 +245,6 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   const sleepDomain = todayInsights?.domains?.find((domain) => domain.key === "sleep");
   const historicInsight =
     historicAI?.date === selectedDate ? sleepInsight(historicAI) : "";
-  const selectedComposition = selected ? sleepComposition(selected) : undefined;
   const balanceHours = balance?.balance_hours ?? undefined;
 
   async function saveGoal(event: FormEvent<HTMLFormElement>) {
@@ -409,11 +407,11 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
                 aria-label={`${translate(locale, "sleepPhases")}: ${hours(selected.total, locale)}`}
               >
                 {asleepPhaseKeys.map((key) =>
-                  selectedComposition && selectedComposition[key] > 0 ? (
+                  selected && selected[key] > 0 ? (
                     <span
                       key={key}
                       className={`sleep-phase-bar__segment sleep-phase-bar__segment--${key}`}
-                      style={{ width: `${(selectedComposition[key] / Math.max(selectedComposition.asleep, 0.01)) * 100}%` }}
+                      style={{ width: `${(selected[key] / Math.max(selected.total, 0.01)) * 100}%` }}
                     />
                   ) : null,
                 )}
@@ -426,9 +424,9 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
                       {phaseName(key)}
                     </span>
                     <span className="sleep-phase-breakdown__percentage">
-                      {selectedComposition ? percentage(selectedComposition[key], selectedComposition.asleep, locale) : "0%"}
+                      {percentage(selected?.stagePct?.[key], locale)}
                     </span>
-                    <strong>{hours(selectedComposition?.[key] ?? 0, locale)}</strong>
+                    <strong>{hours(selected?.[key] ?? 0, locale)}</strong>
                   </div>
                 ))}
               </div>
@@ -437,12 +435,12 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
                   <i className="sleep-phase-dot sleep-phase-dot--awake" />
                   {phaseName("awake")}
                 </span>
-                <strong>{hours(selectedComposition?.awake ?? 0, locale)}</strong>
+                <strong>{hours(selected?.awake ?? 0, locale)}</strong>
               </div>
             </div>
-            {selectedComposition && selectedComposition.coverage !== "complete" ? (
-              <p className={`sleep-coverage sleep-coverage--${selectedComposition.coverage}`}>
-                {translate(locale, selectedComposition.coverage === "coarse" ? "sleepCoverageCoarse" : "sleepCoveragePartial")}
+            {selected && selected.coverage !== "complete" ? (
+              <p className={`sleep-coverage sleep-coverage--${selected.coverage}`}>
+                {translate(locale, selected.coverage === "coarse" ? "sleepCoverageCoarse" : "sleepCoveragePartial")}
               </p>
             ) : null}
             {selectedDate !== resources.briefing.date ? (

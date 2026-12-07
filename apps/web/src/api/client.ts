@@ -251,14 +251,66 @@ export async function getSession(signal?: AbortSignal): Promise<SessionResponse>
   return requireData(data, error, response);
 }
 
-/** The newest night with sleep data, however old: the row the sleep screen shows. */
-export async function getLatestSleepNight(signal?: AbortSignal): Promise<SleepNight | undefined> {
+/** The server accepts at most 366 days between `from` and `to`. */
+const maxSleepNightsSpanDays = 366;
+const dayMs = 24 * 60 * 60 * 1000;
+
+function dayIndex(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`) / dayMs;
+}
+
+function addDays(date: string, days: number): string {
+  return new Date((dayIndex(date) + days) * dayMs).toISOString().slice(0, 10);
+}
+
+/**
+ * Splits an inclusive YYYY-MM-DD range into consecutive windows the server accepts.
+ * Windows do not overlap and together cover every day in the range.
+ */
+export function sleepNightWindows(from: string, to: string): [string, string][] {
+  if (dayIndex(to) - dayIndex(from) < 0) return [[from, to]];
+  const windows: [string, string][] = [];
+  let start = from;
+  for (;;) {
+    const end = addDays(start, maxSleepNightsSpanDays) < to ? addDays(start, maxSleepNightsSpanDays) : to;
+    windows.push([start, end]);
+    if (end >= to) return windows;
+    start = addDays(end, 1);
+  }
+}
+
+/** One night per date, oldest first; a later copy of the same date wins. */
+export function mergeSleepNights(nights: readonly SleepNight[]): SleepNight[] {
+  const byDate = new Map<string, SleepNight>();
+  for (const night of nights) byDate.set(night.date.slice(0, 10), night);
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function fetchSleepNights(signal: AbortSignal | undefined, from?: string, to?: string): Promise<SleepNight[]> {
   const { data, error, response } = await client.GET("/api/sleep/nights", {
-    params: { query: { latest: "1" } },
+    params: { query: { from, to } },
     signal,
   });
-  const nights = requireData(data, error, response).nights ?? [];
-  return nights.reduce<SleepNight | undefined>((newest, night) => (!newest || night.date > newest.date ? night : newest), undefined);
+  return requireData(data, error, response).nights ?? [];
+}
+
+/**
+ * Nights in an inclusive range, oldest first. A range longer than the server
+ * limit is requested in windows and merged; without both bounds the server
+ * applies its own default window.
+ */
+export async function getSleepNights(
+  signal?: AbortSignal,
+  from?: string,
+  to?: string,
+): Promise<SleepNight[]> {
+  if (from === undefined || to === undefined) {
+    return mergeSleepNights(await fetchSleepNights(signal, from, to));
+  }
+  const batches = await Promise.all(
+    sleepNightWindows(from, to).map(([start, end]) => fetchSleepNights(signal, start, end)),
+  );
+  return mergeSleepNights(batches.flat());
 }
 
 export async function getSleepDurationComparison(
