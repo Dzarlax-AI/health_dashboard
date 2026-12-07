@@ -1014,12 +1014,23 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 		today := now.Format("2006-01-02")
 		reportDone := morningReportDoneForLifecycle(db, today)
 		eligible := reportDone
+		checkinEligible := reportDone
 		if !reportDone {
 			wake, err := db.ComputeMorningWakeStatus(today, loc, now)
 			if err != nil {
 				log.Printf("morning report: wake detection: %v", err)
 			}
-			action := notify.DecideMorningAction(notify.MorningGateInputs{Now: now, Cap: ncfg.MorningCapTime(now), WakeReady: err == nil && wake.Ready})
+			gate := notify.MorningGateInputs{Now: now, Cap: ncfg.MorningCapTime(now), WakeReady: err == nil && wake.Ready}
+			// A profile that records nights regularly keeps its report waiting,
+			// up to the configured cap, while the report's own sleep evidence has
+			// no night for today or that night is still being written. The
+			// independent check-in keeps the plain wake-or-cap eligibility.
+			gate.NightWaitCap = ncfg.MorningNightWaitCap(now)
+			if err == nil && now.Before(gate.NightWaitCap) && notify.NightAwaited(db.HasNightForWakeDate(ctx, today), wake) {
+				gate.AwaitingNight = db.RecordsNightsRegularly(ctx, today)
+			}
+			checkinEligible = notify.MorningCheckinEligible(gate)
+			action := notify.DecideMorningAction(gate)
 			eligible = action == notify.MorningActionForce || action == notify.MorningActionSendReport
 
 			ncfg.AIConfig = db.GetAIConfig(mgr.AIDefaultsFor(ctx, schema))
@@ -1031,7 +1042,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 				log.Printf("morning report: read published inbox report: %v", pubErr)
 			}
 			if published != nil {
-				eligible = true
+				eligible, checkinEligible = true, true
 			} else if eligible {
 				deadline := morningAIReportDeadline(db, cfg.Lang, today, now)
 				if sendMu != nil {
@@ -1086,7 +1097,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 		}
 		// A failed report must not prevent the independent question. Conversely,
 		// check-in errors cannot affect a report that has already been attempted.
-		runTenantCheckinCycle(db, mgr, schema, ncfg, time.Now().In(loc), eligible)
+		runTenantCheckinCycle(db, mgr, schema, ncfg, time.Now().In(loc), checkinEligible)
 		if apnsSender != nil {
 			if err := apnspush.ProcessTenantDeliveries(ctx, db, apnsSender, defaults, time.Now(), 20); err != nil {
 				log.Printf("apns: deliver after morning trigger: %v", err)

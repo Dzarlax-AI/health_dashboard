@@ -119,6 +119,23 @@ func (c Config) computeMorningCap(now time.Time, loc *time.Location) time.Time {
 	}, now)
 }
 
+// MorningNightWaitCap is how long a report that still lacks last night may
+// wait: the configured/default cap (morning hour + 4, floor 11:00), ignoring
+// the adaptive typical-wake cap, which is typically only about an hour after
+// waking and too early for a watch that has not handed the night over yet.
+// Never earlier than MorningCapTime.
+func (c Config) MorningNightWaitCap(now time.Time) time.Time {
+	loc := c.location()
+	now = now.In(loc)
+	late := storage.MorningCapTime(storage.MorningCapInputs{
+		Loc: loc, WeekdayHour: c.MorningWeekdayHour, WeekendHour: c.MorningWeekendHour, CapHour: c.MorningCapHour,
+	}, now)
+	if cap := c.computeMorningCap(now, loc); cap.After(late) {
+		return cap
+	}
+	return late
+}
+
 // NextEvening returns the next time the evening report should fire (in configured tz).
 func (c Config) NextEvening(from time.Time) time.Time {
 	loc := c.location()

@@ -61,6 +61,13 @@ type MorningGateInputs struct {
 	CheckinStatus     string // deprecated, ignored; retained for call-site compatibility
 	ReportAlreadySent bool
 
+	// AwaitingNight means the profile records nights regularly and last
+	// night is not (fully) in yet. Until NightWaitCap the report keeps
+	// waiting (even for a ready wake or past Cap) instead of publishing
+	// without the night. Report publication only: see MorningCheckinEligible.
+	AwaitingNight bool
+	NightWaitCap  time.Time
+
 	CheckinEnabled bool // deprecated, ignored; retained for call-site compatibility
 }
 
@@ -72,6 +79,9 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 	if in.ReportAlreadySent {
 		return MorningActionNoop
 	}
+	if in.AwaitingNight && in.Now.Before(in.NightWaitCap) {
+		return MorningActionWait
+	}
 	if !in.Cap.IsZero() && !in.Now.Before(in.Cap) {
 		return MorningActionForce
 	}
@@ -79,4 +89,27 @@ func DecideMorningAction(in MorningGateInputs) MorningAction {
 		return MorningActionWait
 	}
 	return MorningActionSendReport
+}
+
+// NightStillSettling reports a night that is still arriving: the detector's
+// durable input-change clock says still_writing (receipt times are old after
+// a restart or delayed processing), or its newest segment is under 30 minutes
+// old (recent_segment, which the detector checks before the quiet window).
+func NightStillSettling(status storage.MorningWakeStatus) bool {
+	return !status.Ready && (status.Reason == "still_writing" || status.Reason == "recent_segment")
+}
+
+// NightAwaited decides whether a regular night recorder's report should keep
+// waiting: the report's dated sleep evidence has no night for today, or the
+// night is there but its inputs are still changing.
+func NightAwaited(nightRecorded bool, status storage.MorningWakeStatus) bool {
+	return !nightRecorded || NightStillSettling(status)
+}
+
+// MorningCheckinEligible is the report-wait-free eligibility the independent
+// check-in uses: waiting for a night never delays or closes the check-in.
+func MorningCheckinEligible(in MorningGateInputs) bool {
+	in.AwaitingNight = false
+	action := DecideMorningAction(in)
+	return action == MorningActionForce || action == MorningActionSendReport
 }
