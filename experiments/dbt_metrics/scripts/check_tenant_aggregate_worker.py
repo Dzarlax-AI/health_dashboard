@@ -188,7 +188,7 @@ else:
 
     def status(proc):
         stdout, _ = proc.communicate(timeout=120)
-        return json.loads(stdout.strip())["status"], proc.returncode
+        return json.loads(stdout.strip().splitlines()[-1])["status"], proc.returncode
 
     def require_status(want, **args):
         got = worker(**args)
