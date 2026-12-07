@@ -196,7 +196,10 @@ function MonitorTileView({
       <span className="monitor-tile__range">{tile.range_text || tile.note || ""}</span>
     </>
   );
-  const accessibleName = `${tile.label}: ${[valueText, tile.state_label].filter(Boolean).join(", ")}. ${translate(locale, "todayMonitorOpen")}`;
+  const datedValue = day ? `${valueText} · ${day}` : valueText;
+  const described = `${tile.label}: ${[datedValue, tile.state_label].filter(Boolean).join(", ")}`;
+  // Only metric tiles open the 14-day panel; the sleep link goes to the sleep page.
+  const accessibleName = target.kind === "sleep" ? described : `${described}. ${translate(locale, "todayMonitorOpen")}`;
   return (
     <li
       className="monitor-tile"

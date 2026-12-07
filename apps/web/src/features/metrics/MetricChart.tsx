@@ -286,7 +286,7 @@ export function MetricChart({
               tick={{ fill: chartTheme.text, fontSize: 11 }}
             />
             <YAxis
-              domain={autoDomain}
+              domain={band ? autoDomain : [0, "auto"]}
               axisLine={false}
               tickLine={false}
               width={48}

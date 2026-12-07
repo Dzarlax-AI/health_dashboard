@@ -5687,13 +5687,15 @@ export interface operations {
                     };
                 };
             };
-            /** @description The backend could not load or encode the tenant response. */
+            /** @description The monitor series could not be read. */
             500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/plain": string;
+                    "application/json": {
+                        error: string;
+                    };
                 };
             };
         };

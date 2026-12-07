@@ -6,7 +6,7 @@ import { translate, type Locale } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { MetricChart } from "../metrics/MetricChart";
 import { formatDay, isEarlier } from "./dated";
-import { monitorBand, monitorWindow, type MonitorTile } from "./monitorMetrics";
+import { formatMonitorValue, monitorBand, monitorDigits, monitorWindow, type MonitorTile } from "./monitorMetrics";
 
 type MonitorSeriesKey = Parameters<typeof getMonitorSeries>[0];
 
@@ -37,14 +37,15 @@ export function MonitorDetail({ id, locale, tile, metric, today, load = getMonit
       .then((response) => {
         const points: MetricPoint[] = (response.points ?? [])
           .filter((p) => Number.isFinite(p.value))
-          .map((p) => ({ date: p.date, qty: p.value }));
+          .map((p) => ({ date: p.date, qty: Number(p.value.toFixed(monitorDigits(tile.key))) }));
         setState({ status: "ready", points });
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: "error" });
       });
     return () => controller.abort();
-  }, [tile.key, today, load]);
+      // A dashboard reload that brings a new reading for this tile refetches the series.
+  }, [tile.key, tile.value, tile.as_of, today, load]);
 
   const band = monitorBand(tile);
   const points = state.status === "ready" ? state.points : [];
@@ -77,7 +78,7 @@ export function MonitorDetail({ id, locale, tile, metric, today, load = getMonit
           {last && isEarlier(lastDay, today) ? (
             <p className="monitor-detail__note" data-testid="monitor-detail-latest">
               {translate(locale, "todayMonitorLatest")
-                .replace("{value}", `${last.qty}${tile.unit ? ` ${tile.unit}` : ""}`)
+                .replace("{value}", `${formatMonitorValue(last.qty, tile.key, locale)}${tile.unit ? ` ${tile.unit}` : ""}`)
                 .replace("{day}", formatDay(lastDay, locale))}
             </p>
           ) : null}

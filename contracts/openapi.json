@@ -13138,13 +13138,22 @@
           },
           "500": {
             "content": {
-              "text/plain": {
+              "application/json": {
                 "schema": {
-                  "type": "string"
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
                 }
               }
             },
-            "description": "The backend could not load or encode the tenant response."
+            "description": "The monitor series could not be read."
           }
         },
         "summary": "History of one Today monitor tile, on the monitor's own overnight or daily basis"

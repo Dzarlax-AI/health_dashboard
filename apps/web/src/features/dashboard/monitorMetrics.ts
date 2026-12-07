@@ -41,3 +41,17 @@ export function monitorBand(tile: MonitorTile): { low: number; high: number } | 
 export function monitorWindow(today: string): { from: string; to: string } {
   return { from: shiftDateIso(today, -(MONITOR_WINDOW_DAYS - 1)), to: today };
 }
+
+/** Decimals shown for each monitor measure; the series endpoint returns unrounded means. */
+const DISPLAY_DIGITS: Record<MonitorKey, number> = {
+  resting_hr: 0, hrv: 0, respiratory_rate: 1, wrist_temp: 2, spo2: 1, sleep_duration: 1,
+};
+
+export function monitorDigits(key: MonitorKey): number {
+  return DISPLAY_DIGITS[key];
+}
+
+export function formatMonitorValue(value: number, key: MonitorKey, locale: string): string {
+  const digits = monitorDigits(key);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value);
+}

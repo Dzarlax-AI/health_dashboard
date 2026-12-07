@@ -78,6 +78,19 @@ describe("MetricChart band", () => {
   });
 });
 
+describe("MetricChart bars", () => {
+  it("keeps zero in the axis of a bar chart without a band", () => {
+    const points = [{ date: "2026-12-05", qty: 60 }, { date: "2026-12-06", qty: 63 }];
+    const { container } = render(<MetricChart locale="en" label="X" unit="" bucket="day" mode="bar" points={points} />);
+    const heights = [...container.querySelectorAll(".recharts-bar-rectangle path, .recharts-bar-rectangle rect")]
+      .map((n) => Number(n.getAttribute("height")))
+      .filter((h) => h > 0);
+    expect(heights).toHaveLength(2);
+    // from a zero baseline 60 and 63 are nearly equal; an auto-fitted axis would make one bar tiny
+    expect(Math.min(...heights) / Math.max(...heights)).toBeGreaterThan(0.9);
+  });
+});
+
 describe("MonitorDetail", () => {
   it("loads the 14-day window, shows the band and the date of an earlier last value", async () => {
     const load = vi.fn().mockResolvedValue({
@@ -107,6 +120,19 @@ describe("MonitorDetail", () => {
     await waitFor(() => expect(load).toHaveBeenCalledWith("spo2", "2026-11-24", "2026-12-07", expect.any(AbortSignal)));
   });
 
+  it("refetches when the open tile gets a new reading, and rounds the latest value for the locale", async () => {
+    const load = vi.fn().mockResolvedValue({
+      key: "respiratory_rate", from: "a", to: "b", points: [{ date: "2026-12-06", value: 16.833333333333332 }],
+    });
+    const rr = (patch: Partial<MonitorTile>) => tile({ key: "respiratory_rate", unit: "br/min", ...patch });
+    const { rerender } = render(<MonitorDetail id="d" locale="ru" tile={rr({ value: 16 })} metric="respiratory_rate" today="2026-12-07" load={load} />);
+    expect(await screen.findByTestId("monitor-detail-latest")).toHaveTextContent("16,8 br/min");
+    rerender(<MonitorDetail id="d" locale="ru" tile={rr({ value: 16 })} metric="respiratory_rate" today="2026-12-07" load={load} />);
+    expect(load).toHaveBeenCalledTimes(1);
+    rerender(<MonitorDetail id="d" locale="ru" tile={rr({ value: 17 })} metric="respiratory_rate" today="2026-12-07" load={load} />);
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  });
+
   it("says so when the load fails", async () => {
     const load = vi.fn().mockRejectedValue(new Error("boom"));
     render(<MonitorDetail id="d" locale="en" tile={tile()} metric="m" today="2026-12-07" load={load} />);
@@ -132,6 +158,7 @@ describe("Today monitor tiles", () => {
     fireEvent.click(rhr);
     expect(screen.queryByRole("heading", { name: /last 14 days/ })).not.toBeInTheDocument();
     const sleep = document.querySelector('[data-monitor-key="sleep_duration"] a.monitor-tile__open');
+    expect(sleep?.getAttribute("aria-label")).not.toMatch(/14/);
     expect(sleep).toHaveAttribute("href", "/sleep?lang=en");
     vi.unstubAllGlobals();
   });

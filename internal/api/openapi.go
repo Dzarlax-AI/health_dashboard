@@ -274,6 +274,9 @@ func clientPaths() map[string]any {
 	monitorSeriesOperation["responses"].(map[string]any)["400"] = jsonErrorResponse(
 		"Missing or unsupported key, or an invalid date range.",
 	)
+	monitorSeriesOperation["responses"].(map[string]any)["500"] = jsonErrorResponse(
+		"The monitor series could not be read.",
+	)
 	inboxContractParam := map[string]any{
 		"name":        "X-Health-Inbox-Contract",
 		"in":          "header",
