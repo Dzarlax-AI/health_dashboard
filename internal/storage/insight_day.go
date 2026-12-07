@@ -99,10 +99,10 @@ const insightHashSQL = `select encode(sha256(convert_to(jsonb_build_array(1,$1::
 // CollectInsightDayInputs gathers the receipt of the briefing's day. It
 // returns nil when the briefing does not describe the profile's today.
 func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResponse) (*insight.Inputs, error) {
-	if b == nil || b.DailyDecision == nil || b.Date == "" || b.Date != s.Today() {
+	if b == nil || b.DailyDecision == nil || b.Date == "" || b.Date != s.TodayContext(ctx) {
 		return nil, nil
 	}
-	loc := s.reportTZLocation()
+	loc := s.reportTZLocationContext(ctx)
 	day, err := time.ParseInLocation(time.DateOnly, b.Date, loc)
 	if err != nil {
 		return nil, err
@@ -492,13 +492,13 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	if err != nil {
 		return nil, rev, err
 	}
-	local := now.In(s.reportTZLocation())
+	local := now.In(s.reportTZLocationContext(ctx))
 	in := insight.RenderInput{
 		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
 		Decision: b.DailyDecision, Readiness: b.ReadinessToday,
 		PastMorningCap: rev.Delivered != nil || !now.Before(morning.Cap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
-		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(now), MorningReportMin: morning.ReportMin,
+		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(ctx, now), MorningReportMin: morning.ReportMin,
 	}
 	if rev.Inputs != nil {
 		in.TypicalWakeMin, in.SleepNeedH = rev.Inputs.TypicalWakeMin, rev.Inputs.SleepNeedH
@@ -516,8 +516,8 @@ const insightWatchSilence = 36 * time.Hour
 // watchSilent reports whether HRV and resting heart rate were last written
 // longer ago than the threshold. Unknown freshness (no readings ever, or a
 // failed lookup) is not evidence of silence.
-func (s *DB) watchSilent(now time.Time) bool {
-	seen := s.MetricsLastSeen("heart_rate_variability", "resting_heart_rate")
+func (s *DB) watchSilent(ctx context.Context, now time.Time) bool {
+	seen := s.MetricsLastSeenContext(ctx, "heart_rate_variability", "resting_heart_rate")
 	if len(seen) == 0 {
 		return false
 	}

@@ -166,6 +166,11 @@ func (s *DB) Today() string {
 	return time.Now().In(s.reportTZLocation()).Format("2006-01-02")
 }
 
+// TodayContext is Today with the timezone lookup bounded by the caller's ctx.
+func (s *DB) TodayContext(ctx context.Context) string {
+	return time.Now().In(s.reportTZLocationContext(ctx)).Format("2006-01-02")
+}
+
 // resolveBaselineWindow picks the [start, end) interval for the
 // "last 3h of main sleep" baseline.
 //

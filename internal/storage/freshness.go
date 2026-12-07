@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"log"
 	"strconv"
 	"strings"
@@ -17,13 +18,19 @@ import (
 // (metric_name, date, source) serves MAX(date) per metric as an index-only
 // scan; idx_points_metric_date covers (metric_name, day) lookups elsewhere.
 func (s *DB) MetricsLastSeen(metrics ...string) map[string]time.Time {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	return s.MetricsLastSeenContext(ctx, metrics...)
+}
+
+// MetricsLastSeenContext is MetricsLastSeen bounded by the caller's ctx. A
+// cancelled lookup returns what MetricsLastSeen returns on a failed query: no
+// freshness information.
+func (s *DB) MetricsLastSeenContext(ctx context.Context, metrics ...string) map[string]time.Time {
 	out := map[string]time.Time{}
 	if len(metrics) == 0 {
 		return out
 	}
-
-	ctx, cancel := queryCtx()
-	defer cancel()
 
 	// Build $1, $2, ... placeholders. We can't use ANY($1) cleanly with pgx
 	// SimpleProtocol mode + array binding, so expand inline.
