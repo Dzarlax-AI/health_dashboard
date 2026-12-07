@@ -87,6 +87,9 @@ type SectionDetail struct {
 	Value string `json:"value"`
 	Trend string `json:"trend"`
 	Note  string `json:"note,omitempty"`
+	// AsOf is the day (YYYY-MM-DD) the value was measured. Present whenever
+	// known; clients show it only when it is not the profile's today.
+	AsOf string `json:"as_of,omitempty"`
 }
 
 type SectionChart struct {

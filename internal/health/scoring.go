@@ -231,6 +231,45 @@ func (d *RawMetrics) SleepCardSeries() (string, []float64) {
 	return "sleep_total", d.Sleep
 }
 
+// LatestDate returns the newest calendar day whose row supplied a value for
+// the metric, i.e. the day behind index 0 of the compacted legacy series
+// (d.HRV[0], d.Steps[0], ...). Empty when the date-aligned rows carry no value.
+func (d RawMetrics) LatestDate(metric string) string {
+	if metric == "night_sleep_total" {
+		if len(d.NightSleepByDate) > 0 {
+			return d.NightSleepByDate[0].Date
+		}
+		return ""
+	}
+	for _, row := range d.Daily {
+		var v *float64
+		switch metric {
+		case "step_count":
+			v = row.Steps
+		case "sleep_total":
+			v = row.Sleep
+		case "heart_rate_variability":
+			v = row.HRV
+		case "resting_heart_rate":
+			v = row.RHR
+		case "respiratory_rate":
+			v = row.Resp
+		case "blood_oxygen_saturation":
+			v = row.SpO2
+		case "vo2_max":
+			v = row.VO2
+		case "active_energy":
+			v = row.Calories
+		case "apple_exercise_time":
+			v = row.Exercise
+		}
+		if v != nil {
+			return row.Date
+		}
+	}
+	return ""
+}
+
 func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTrend) []MetricCard {
 	type cardSpec struct {
 		name    string
@@ -286,6 +325,7 @@ func buildMetricCards(d RawMetrics, ls LangStrings, trends map[string]MetricTren
 			Metric: sp.metric,
 			Value:  fmtFloat(today, sp.decimal),
 			Unit:   sp.unit,
+			AsOf:   d.LatestDate(sp.metric),
 			// Legacy single-baseline fields — kept pointing at the 30-day
 			// baseline so existing template renders stay correct.
 			TrendPct:    pct30,

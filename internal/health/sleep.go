@@ -122,7 +122,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	}
 	sec.Details = append(sec.Details, BriefingDetail{
 		Label: ls["lbl_duration"], Value: fmt.Sprintf(ls["unit_hrs_night"], FormatHoursLS(todaySleep, ls)),
-		Note: durationNote, Trend: trend(todayPct, false),
+		Note: durationNote, Trend: trend(todayPct, false), AsOf: latest.Date,
 	})
 
 	// For a published night, the current values (including a confirmed
@@ -162,7 +162,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_deep_sleep"], Value: fmt.Sprintf(ls["unit_pct_total"], todayDeepPct),
-			Note: dNote, Trend: deepTrend,
+			Note: dNote, Trend: deepTrend, AsOf: latest.Date,
 		})
 	}
 	if showREM {
@@ -176,7 +176,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_rem"], Value: fmt.Sprintf(ls["unit_pct_total"], todayRemPct),
-			Note: rNote, Trend: remTrend,
+			Note: rNote, Trend: remTrend, AsOf: latest.Date,
 		})
 	}
 

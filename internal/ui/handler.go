@@ -1460,7 +1460,7 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, d := range data.Details {
 		out.Details = append(out.Details, clientapi.SectionDetail{
-			Label: d.Label, Value: d.Value, Trend: d.Trend, Note: d.Note,
+			Label: d.Label, Value: d.Value, Trend: d.Trend, Note: d.Note, AsOf: d.AsOf,
 		})
 	}
 	for _, c := range data.Charts {
@@ -1505,6 +1505,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	// instead of waiting on this endpoint.
 	if resp != nil {
 		today := db.Today()
+		db.AttachLatestValues(r.Context(), resp)
 		resp.SleepDurationComparison = db.GetSleepDurationComparison(r.Context(), today)
 		if resp.SleepDurationComparison != nil {
 			resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey

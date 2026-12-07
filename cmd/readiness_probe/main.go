@@ -227,10 +227,10 @@ func buildRawMetrics(date string, rows []dayRollup) health.RawMetrics {
 		appendPositive(&d.VO2, r.VO2)
 		appendPositive(&d.Resp, r.Resp)
 		if len(d.StepsWithDates) < 7 && r.Steps != nil && *r.Steps > 0 {
-			d.StepsWithDates = append(d.StepsWithDates, health.DatedValue{Date: r.Date, Val: *r.Steps})
+			d.StepsWithDates = append(d.StepsWithDates, health.DatedSample{Date: r.Date, Val: *r.Steps})
 		}
 		if len(d.HRVWithDates) < 7 && r.HRV != nil && *r.HRV > 0 {
-			d.HRVWithDates = append(d.HRVWithDates, health.DatedValue{Date: r.Date, Val: *r.HRV})
+			d.HRVWithDates = append(d.HRVWithDates, health.DatedSample{Date: r.Date, Val: *r.HRV})
 		}
 	}
 	if len(rows) > 0 {

@@ -27,7 +27,7 @@ type RawMetrics struct {
 	// app hasn't synced new-format data yet — caller must fall back to
 	// `Sleep` in that case.
 	NightSleep       []float64
-	NightSleepByDate []DatedValue `json:"-"`
+	NightSleepByDate []DatedSample `json:"-"`
 	// A published sleep block explicitly owns presence and absence of each
 	// current-night stage in ReadinessEvidence.
 	SleepStagesDateAligned bool `json:"-"`
@@ -45,8 +45,8 @@ type RawMetrics struct {
 	Resp      []float64
 	WristTemp []float64
 	// For correlation chart
-	StepsWithDates []DatedValue
-	HRVWithDates   []DatedValue
+	StepsWithDates []DatedSample
+	HRVWithDates   []DatedSample
 
 	// Intraday partial-day totals — used by Energy Bank to drain capacity in
 	// proportion to today's accumulating activity. Read from hourly_metrics
@@ -161,10 +161,17 @@ type MorningReadinessContext struct {
 	CapReason  string `json:"cap_reason,omitempty"`
 }
 
-// DatedValue is a single metric data point paired with its calendar date.
-type DatedValue struct {
+// DatedSample is a single metric data point paired with its calendar date.
+type DatedSample struct {
 	Date string
 	Val  float64
+}
+
+// DatedValue is a value together with the day it was measured. Clients show
+// the date when it is not the profile's today.
+type DatedValue struct {
+	Value float64 `json:"value"`
+	Date  string  `json:"date"` // YYYY-MM-DD
 }
 
 type BriefingDetail struct {
@@ -172,6 +179,9 @@ type BriefingDetail struct {
 	Value string `json:"value"`
 	Note  string `json:"note"`
 	Trend string `json:"trend"` // "up", "down", "stable"
+	// AsOf is the day (YYYY-MM-DD) of the row that supplied Value. Always
+	// set when known; clients show it only when it is not today.
+	AsOf string `json:"as_of,omitempty"`
 }
 
 type BriefingSection struct {
@@ -276,6 +286,9 @@ type MetricCard struct {
 	Trend30dPct    float64 `json:"trend_30d_pct"`
 	Trend30dLabel  string  `json:"trend_30d_label,omitempty"`
 	Trend30dStatus string  `json:"trend_30d_status,omitempty"`
+	// AsOf is the day (YYYY-MM-DD) of the row that supplied Value (the
+	// newest recorded day for this metric, which may be older than today).
+	AsOf string `json:"as_of,omitempty"`
 }
 
 // ReadinessPoint is a single historical readiness data point.
@@ -410,11 +423,11 @@ type HeadlineSignal struct {
 // Headline answers "what's notable today?"; EnergyBank answers "what should
 // you do?". Intentionally a separate field so the two signals stay legible.
 type EnergyBank struct {
-	Capacity      int    `json:"capacity"`       // 0-100, set at briefing time
+	Capacity int `json:"capacity"` // 0-100, set at briefing time
 	// MorningLevel is the morning level exactly as the energy snapshot
 	// recorded it (0-100). Unlike Capacity it is never rebuilt from the
 	// clamped current value plus drain; nil when it was not recorded.
-	MorningLevel *int `json:"morning_level,omitempty"`
+	MorningLevel  *int   `json:"morning_level,omitempty"`
 	Current       int    `json:"current"`        // 0-100, capacity - drain
 	DrainSoFar    int    `json:"drain_so_far"`   // 0-100, total accumulated drain
 	Strain        int    `json:"strain"`         // 0-100, ACWR-flavoured activity load
@@ -564,13 +577,21 @@ type HeadlineMetricDelta struct {
 }
 
 type BriefingResponse struct {
-	Date           string            `json:"date"`
-	Greeting       string            `json:"greeting"`
-	Overall        string            `json:"overall"` // "good", "fair", "low"
-	Headline       *HeadlineSignal   `json:"headline,omitempty"`
-	Sections       []BriefingSection `json:"sections"`
-	Highlights     []BriefingDetail  `json:"highlights"`
-	ReadinessScore int               `json:"readiness_score"` // 7-day sliding window
+	Date string `json:"date"`
+	// Today is the profile's local calendar day (YYYY-MM-DD). Date is the
+	// newest day with data, which can be earlier.
+	Today string `json:"today,omitempty"`
+	// ReadinessLatest and EnergyLatest carry the newest known readiness score
+	// and current energy with their day, whenever any value exists (also when
+	// it is today's). Clients compare the date with Today.
+	ReadinessLatest *DatedValue       `json:"readiness_latest,omitempty"`
+	EnergyLatest    *DatedValue       `json:"energy_latest,omitempty"`
+	Greeting        string            `json:"greeting"`
+	Overall         string            `json:"overall"` // "good", "fair", "low"
+	Headline        *HeadlineSignal   `json:"headline,omitempty"`
+	Sections        []BriefingSection `json:"sections"`
+	Highlights      []BriefingDetail  `json:"highlights"`
+	ReadinessScore  int               `json:"readiness_score"` // 7-day sliding window
 	// ReadinessBand is the stable enum key ("optimal" / "fair" / "low")
 	// derived from ReadinessScore via the canonical ReadinessBand()
 	// helper. Surfaced server-side so iOS / other consumers don't
@@ -604,9 +625,9 @@ type BriefingResponse struct {
 	// /api/explanations/readiness can explain this score. Clients show a
 	// "Why?" affordance only when it is present.
 	ReadinessExplanationKey string `json:"readiness_explanation_key,omitempty"`
-	RecoverySource       string                `json:"recovery_source,omitempty"`
-	RecoveryPct          int                   `json:"recovery_pct"`
-	ReadinessToday       int                   `json:"readiness_today"` // today only vs baseline
+	RecoverySource          string `json:"recovery_source,omitempty"`
+	RecoveryPct             int    `json:"recovery_pct"`
+	ReadinessToday          int    `json:"readiness_today"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
 	ReadinessTodayBand    string                  `json:"readiness_today_band"`
 	ReadinessTodayLabel   string                  `json:"readiness_today_label"`
@@ -629,12 +650,12 @@ type BriefingResponse struct {
 	// DailyDecision is the versioned action boundary consumed by native
 	// clients. It mirrors the final conservative TodayGuidance after all
 	// safety caps have settled; AI may explain it but cannot replace it.
-	DailyDecision      *DailyDecision             `json:"daily_decision,omitempty"`
+	DailyDecision *DailyDecision `json:"daily_decision,omitempty"`
 	// Verdict is the insight_day verdict of the day (title by time of day, one
 	// reason, one action) built from the same capture as ReadinessToday. The
 	// label and reason of DailyDecision carry the same text for released
 	// clients. Optional: absent on paths that do not resolve the revision.
-	Verdict *InsightVerdict `json:"verdict,omitempty"`
+	Verdict            *InsightVerdict            `json:"verdict,omitempty"`
 	IllnessSuspicion   *IllnessSuspicion          `json:"illness_suspicion,omitempty"`
 	ContextAnnotations []ContextAnnotationSummary `json:"context_annotations,omitempty"`
 	// SubjectiveCheckin is the morning self-report (one-tap).

@@ -186,7 +186,7 @@ func TestSleepRolloutCardPreservesLegacyNightOnlyDates(t *testing.T) {
 	total := 6.0
 	data := &health.RawMetrics{
 		LastDate: "2026-01-30", ReadinessEvidence: &health.ReadinessEvidenceInput{},
-		NightSleepByDate: []health.DatedValue{
+		NightSleepByDate: []health.DatedSample{
 			{Date: "2026-01-30", Val: 9},
 			{Date: "2026-01-29", Val: 7},
 			{Date: "2026-01-28", Val: 8},

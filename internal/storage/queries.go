@@ -874,11 +874,16 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 		}
 		result.Date = *today
 		var value float64
+		cardDate := *today
 		if measured != nil {
 			value = *measured
 		}
 		if value == 0 && (metric == "resting_heart_rate" || metric == "wrist_temperature") && previousValue != 0 {
 			value = previousValue
+			// The carried-over value belongs to the previous day, not today.
+			if previous != nil {
+				cardDate = *previous
+			}
 		}
 		if value == 0 && (metric != "step_count" || measured == nil) {
 			continue
@@ -887,7 +892,7 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 			Metric: metric,
 			Value:  value,
 			Prev:   previousValue,
-			Date:   *today,
+			Date:   cardDate,
 		})
 	}
 	if err := rows.Err(); err != nil {

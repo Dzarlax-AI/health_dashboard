@@ -28,7 +28,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_blood_o2"], Value: fmtFloat(todaySpO2, 1) + "%",
-			Note: note, Trend: spo2Trend,
+			Note: note, Trend: spo2Trend, AsOf: d.LatestDate("blood_oxygen_saturation"),
 		})
 	}
 
@@ -53,7 +53,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_vo2"], Value: fmtFloat(todayVO2, 1) + " ml/kg/min",
-			Note: note, Trend: trend(pct, false),
+			Note: note, Trend: trend(pct, false), AsOf: d.LatestDate("vo2_max"),
 		})
 	}
 
@@ -78,7 +78,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_resp"], Value: fmtFloat(todayResp, 1) + " br/min",
-			Note: note, Trend: respTrend,
+			Note: note, Trend: respTrend, AsOf: d.LatestDate("respiratory_rate"),
 		})
 	}
 
