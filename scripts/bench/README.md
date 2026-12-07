@@ -22,7 +22,9 @@ the caches are rebuilt by the bench), `--workload full,score,policy`,
 (default: a new temp dir; with `--keep` the PostgreSQL data and the snapshot
 survive, so a later call with the same `--scratch` skips corpus load and the
 initial build), `--xml FILE` (reuse a generated export), `--batch-days N`
-(worker `HEALTH_DBT_BATCH_DAYS`, default 16), `--no-parse-cache`, `--timeout`.
+(worker `HEALTH_DBT_BATCH_DAYS`, default 16), `--worker-env K=V` (repeatable, extra worker environment, e.g. `HEALTH_DBT_THREADS=2`), `--no-parse-cache`, `--timeout`.
+`--worker-project DIR` runs the worker (and its dbt project) from another `experiments/dbt_metrics` copy, e.g. a checkout of an older revision, for before/after runs from one snapshot.
+Workload `worker` bumps only `hdbt_state.formula_id` (the worker leg of `full` without the Go phases). Workload `replay` drops the decision results and queues every receipt again (a receipt backlog; only decision replay runs). While a worker leg runs, `sample-connections.py` records the peak number of PostgreSQL client backends of the tenant login (`control`, `dbt`, `other`) into `connections.json` and the report.
 
 ## What it does
 

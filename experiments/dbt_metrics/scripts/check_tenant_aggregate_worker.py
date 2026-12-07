@@ -130,6 +130,9 @@ def exercise(image, directory, network, cid, cache_volume=None):
 
     def worker(*, wait=True, extra=None, name=None, loop=False, expired_attempt=None, mounts=(), native_catalog=False):
         active = dict(env, **(extra or {}))
+        # The rehearsal sizes every batch by HEALTH_DBT_BATCH_DAYS; bootstrap and replay follow it.
+        active.setdefault("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", active["HEALTH_DBT_BATCH_DAYS"])
+        active.setdefault("HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", active["HEALTH_DBT_BATCH_DAYS"])
         args = [] if loop else ["--once"]
         if native_catalog:
             args = ["--install-native-catalog"]

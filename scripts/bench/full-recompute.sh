@@ -5,7 +5,7 @@
 #
 #   scripts/bench/full-recompute.sh [--days N | --from-dump FILE] [--workload full,score,policy]
 #                                   [--runs K] [--scratch DIR] [--keep] [--xml FILE]
-#                                   [--batch-days N] [--timeout SECONDS] [--no-parse-cache]
+#                                   [--batch-days N] [--worker-env K=V]... [--worker-project DIR] [--timeout SECONDS] [--no-parse-cache]
 #
 # Nothing here touches production: the database is a throwaway cluster in the
 # scratch directory (initdb/pg_ctl from Homebrew PostgreSQL 17, no Docker).
@@ -23,6 +23,8 @@ XML=""
 BATCH_DAYS=16
 TIMEOUT=7200
 PARSE_CACHE=1
+WORKER_ENV=()
+WORKER_PROJECT=""
 PG_BIN="${PG_BIN:-/opt/homebrew/opt/postgresql@17/bin}"
 SCHEMA="health_bench_t"
 DB="health_bench_recompute"
@@ -44,6 +46,8 @@ while [ $# -gt 0 ]; do
     --batch-days) BATCH_DAYS="$2"; shift 2 ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
     --no-parse-cache) PARSE_CACHE=0; shift ;;
+    --worker-env) WORKER_ENV+=("$2"); shift 2 ;;
+    --worker-project) WORKER_PROJECT="$2"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage 2 ;;
   esac
@@ -193,6 +197,7 @@ start_worker() { # $1 = project dir holding scripts/tenant_aggregate_worker.py, 
   if [ "$PARSE_CACHE" = 1 ]; then mkdir -m 700 "$cache"; extra=(HEALTH_DBT_PARSE_CACHE_DIR="$cache"); fi
   env PATH="$VENV/bin:$PATH" HEALTH_DBT_WORKER_ENABLED=true HEALTH_DBT_TENANT_SCHEMA="$SCHEMA" HEALTH_DBT_TENANT_ID="$tid" \
     HEALTH_DBT_TENANT_DSN_FILE="$DSN_FILE" HEALTH_DBT_BATCH_DAYS="$BATCH_DAYS" ${extra[@]+"${extra[@]}"} \
+    ${WORKER_ENV[@]+"${WORKER_ENV[@]}"} \
     "$VENV/bin/python" "$1/scripts/tenant_aggregate_worker.py" > "$2" 2>&1 &
   WORKER_PID=$!
 }
@@ -210,12 +215,21 @@ stop_worker() {
 run_once() {
   local label="$1" workload="$2" dir="$SCRATCH/runs/$1"
   rm -rf "$dir"; mkdir -p "$dir"
-  local go_leg=0 worker_leg=0 project="$ROOT/experiments/dbt_metrics" identity="-"
+  local go_leg=0 worker_leg=0 project="${WORKER_PROJECT:-$ROOT/experiments/dbt_metrics}" identity="-"
   case "$workload" in
     initial) go_leg=1; worker_leg=1 ;;
     full)    go_leg=1; worker_leg=1
       tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'"
       tenant_sql "UPDATE hdbt_state SET formula_id='$FORMULA_PREV' WHERE singleton" ;;
+    worker)  worker_leg=1
+      # Worker leg alone (what a FORMULA bump costs the worker, no Go phases competing for CPU).
+      tenant_sql "UPDATE hdbt_state SET formula_id='$FORMULA_PREV' WHERE singleton" ;;
+    replay)  worker_leg=1
+      # A receipt backlog: results dropped and every decision input queued again (what a bootstrap on a tenant
+      # with history leaves behind). Aggregates are untouched; only decision replay runs.
+      tenant_sql "DELETE FROM hdbt_decision_results; INSERT INTO hdbt_decision_queue(metric,decision_key,input_hash)
+        SELECT metric,decision_key,input_hash FROM hdbt_decision_inputs
+        WHERE metric IN ('energy_bank','readiness','today_decision','insight_day') ON CONFLICT DO NOTHING" ;;
     score)   go_leg=1
       tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'" ;;
     policy)  worker_leg=1
@@ -233,7 +247,12 @@ run_once() {
 
   local t0 go_end="" worker_end="" dec_end="" t_go_done="" go_json=""
   t0="$(now)"
-  [ "$worker_leg" = 1 ] && start_worker "$project" "$dir/worker.log"
+  local sampler_pid=""
+  if [ "$worker_leg" = 1 ]; then
+    start_worker "$project" "$dir/worker.log"
+    "$VENV/bin/python" "$ROOT/scripts/bench/sample-connections.py" 127.0.0.1 "$PORT" "$DB" "$dir/connections.json" 0.2 &
+    sampler_pid=$!
+  fi
   local go_pid=""
   if [ "$go_leg" = 1 ]; then
     ( "$SCRATCH/bin/driver" maintain --dsn-file "$DSN_FILE" --schema "$SCHEMA" > "$dir/go.json" 2> "$dir/go.log" && rc=0 || rc=$?; echo "$rc" > "$dir/go.rc" ) &
@@ -257,6 +276,7 @@ run_once() {
   done
   local t_end; t_end="$(now)"
   stop_worker
+  [ -n "$sampler_pid" ] && { kill -TERM "$sampler_pid" 2>/dev/null; wait "$sampler_pid" 2>/dev/null; } || true
   if [ -n "$go_pid" ]; then
     # After a timeout the driver may still be running: stop it before waiting.
     [ -f "$dir/go.rc" ] || pkill -TERM -P "$go_pid" 2>/dev/null || true
@@ -292,6 +312,10 @@ try:
 except FileNotFoundError:
     pass
 s["worker_cycles"] = cycles
+try:
+    s["connections"] = json.load(open(d + "/connections.json"))
+except (FileNotFoundError, ValueError):
+    s["connections"] = None
 before = open(d + "/probe-before.txt").read().split("\n")[0]
 after = open(d + "/probe-after.txt").read().split("\n")[0]
 s["probe_before"], s["probe_after"] = before, after
@@ -302,6 +326,10 @@ boot_dates = sum(c["dates"] for c in cycles if "bootstrap" in c["kind"])
 if workload in ("initial", "full", "score"):
     checks.append(("go: all 8 phases logged", len(phase_lines) == 8))
     checks.append(("go: run line result=ok", any(p["line"] == "run" and p["result"] == "ok" for p in phases)))
+if workload == "replay":
+    checks.append((f"worker: receipts replayed ({sum(c['receipts'] for c in cycles)})", sum(c["receipts"] for c in cycles) > 0))
+if workload == "worker":
+    checks.append((f"worker: bootstrap ran ({boot_dates} dates)", boot_dates > 0))
 if workload in ("initial", "full"):
     agg = next((int(p["dates"]) for p in phase_lines if p["phase"] == "aggregates"), 0)
     checks.append((f"worker: bootstrap covered the history ({boot_dates} >= {agg} dates)", agg > 0 and boot_dates >= agg))
@@ -357,7 +385,13 @@ for path in runs:
         for name, k in kinds.items():
             print(f"    {name:<26}{k['cycles']:>7}{k['dates']:>7}{k['receipts']:>9}{k['stale']:>6}{k['dbt']:>9.1f}{k['total']:>9.1f}{str(k['warm'])+'/'+str(k['cold']):>10}")
         wall_cycles = sum(c["total_seconds"] for c in cyc)
+        boot = [c for c in cyc if "bootstrap" in c["kind"]]
+        if boot:
+            print(f"    bootstrap: {len(boot)} cycles, {sum(c['dates'] for c in boot)} dates ({sum(c['dates'] for c in boot) / len(boot):.1f}/cycle),"
+                  f" {sum(c['stale'] for c in boot)} stale, {sum(c['total_seconds'] for c in boot):.1f}s in cycles")
         print(f"    sum of cycle seconds {wall_cycles:.1f}s (rest of the worker wall time is poll sleeps and idle cycles)")
+    if s.get("connections"):
+        print(f"  peak PostgreSQL backends of the tenant login: {s['connections']['peak']} ({s['connections']['samples']} samples)")
     print(f"  probe before: {s['probe_before']}")
     print(f"  probe after : {s['probe_after']}")
     print("    columns: go_ok worker_ok decisions_ok | target | completed | generation | ready | source_generation | formula | backfill | dirty | queue_pending | queue_blocked | inputs | results")
