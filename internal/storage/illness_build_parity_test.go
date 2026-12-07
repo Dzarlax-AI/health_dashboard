@@ -163,3 +163,30 @@ func TestIllnessSignatureSurvivesNonFiniteHistory(t *testing.T) {
 		t.Fatalf("confidence = %s, want high; flags=%v", got.Confidence, in.StressFlags)
 	}
 }
+
+// A prior day with NaN steps and calories must not break the load rows.
+func TestIllnessEvidenceSurvivesNonFiniteActivity(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	days := daysRange("2026-02-02", 4)
+	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), days, 69, 8)
+	for _, d := range daysRange("2026-01-01", 36) {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, steps, calories, sustained_hr_load) VALUES ($1, 4000, 2100, 1.0)`, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE daily_scores SET steps='NaN', calories='NaN' WHERE date='2026-01-30'`); err != nil {
+		t.Fatal(err)
+	}
+	const date = "2026-02-05"
+	want := db.oracleBuildIllnessEvidenceInput(ctx, date, nil, nil)
+	got := db.buildIllnessEvidenceInput(ctx, date, nil, nil)
+	if !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) || got.SustainedHRLoad.Status != "ok" ||
+		got.AutonomicPatternDays != want.AutonomicPatternDays || got.AutonomicPatternDays == 0 {
+		t.Fatalf("macro %s\nreference %s", dumpIllness(got), dumpIllness(want))
+	}
+	if _, err := db.classifyIllness(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+}

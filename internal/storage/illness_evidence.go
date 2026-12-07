@@ -221,8 +221,13 @@ func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]
 			if v, ok := s.dailyScoreValue(ctx, d, "calories"); ok {
 				row.Cal = &v
 			}
-			row.StepsBase = s.chronicAvgContext(ctx, d, "steps")
-			row.CalBase = s.chronicAvgContext(ctx, d, "calories")
+			// A non-finite base never matched the old `base > 0` guard.
+			if b := s.chronicAvgContext(ctx, d, "steps"); isFiniteFloat(b) {
+				row.StepsBase = b
+			}
+			if b := s.chronicAvgContext(ctx, d, "calories"); isFiniteFloat(b) {
+				row.CalBase = b
+			}
 		}
 		rows = append(rows, row)
 	}
