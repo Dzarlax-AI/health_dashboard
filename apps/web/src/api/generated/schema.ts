@@ -1747,6 +1747,22 @@ export interface components {
                     rounded: number;
                     scale: number;
                 };
+                top_movers_vs_baseline?: {
+                    delta_points: number;
+                    key: string;
+                    /** @enum {string} */
+                    kind: "component" | "cap" | "residual";
+                    /** @enum {string} */
+                    note?: "absent_today" | "absent_before";
+                }[] | null;
+                top_movers_vs_previous_day?: {
+                    delta_points: number;
+                    key: string;
+                    /** @enum {string} */
+                    kind: "component" | "cap" | "residual";
+                    /** @enum {string} */
+                    note?: "absent_today" | "absent_before";
+                }[] | null;
             };
             readiness_explanation_key?: string;
             readiness_label: string;

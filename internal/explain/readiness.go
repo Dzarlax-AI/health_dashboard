@@ -1,9 +1,6 @@
 package explain
 
 import (
-	"math"
-	"sort"
-
 	"health-receiver/internal/health"
 )
 
@@ -11,9 +8,6 @@ const (
 	// readinessBarScale is the contribution (score points) that fills half of
 	// a signed bar. It is presentation geometry, not part of the score.
 	readinessBarScale = 25.0
-	// residualMinPoints hides a trailing rounding residual smaller than this.
-	residualMinPoints = 0.5
-	topMovers         = 3
 )
 
 var readinessComponentOrder = []string{"hrv", "rhr", "sleep"}
@@ -151,12 +145,13 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	}
 
 	// 4. changes against yesterday and against the baseline.
+	// movers are the server's choice (top_movers_vs_*): shown as they come.
 	moverBlock := func(titleKey string, cmp *health.ExplanationComparison, movers []health.ExplanationMover) {
 		if cmp == nil {
 			return
 		}
 		title := t.Fill(titleKey, map[string]string{"a": whole(cmp.Displayed), "b": whole(e.Displayed)})
-		rows := selectMovers(movers)
+		rows := movers
 		if len(rows) == 0 {
 			view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Title: title, Text: t.Get("readiness.no_change")})
 			return
@@ -181,8 +176,8 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		}
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Level: LevelFactors, Title: title, Items: items})
 	}
-	moverBlock("readiness.changes_yesterday", e.PreviousDay, e.MoversVsPreviousDay)
-	moverBlock("readiness.changes_baseline", e.Baseline, e.MoversVsBaseline)
+	moverBlock("readiness.changes_yesterday", e.PreviousDay, e.TopMoversVsPreviousDay)
+	moverBlock("readiness.changes_baseline", e.Baseline, e.TopMoversVsBaseline)
 
 	// 5. facts (level 3): baselines, distance from usual and confidence.
 	var facts []ExplanationItem
@@ -221,31 +216,6 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	}
 	view.Blocks = append(view.Blocks, scaleNote(t.Get("readiness.scale_note")))
 	return view
-}
-
-// selectMovers keeps the server's order (|delta| descending), the top three
-// non-residual movers and a residual only when it is large enough to matter.
-func selectMovers(movers []health.ExplanationMover) []health.ExplanationMover {
-	var top []health.ExplanationMover
-	var residual *health.ExplanationMover
-	for i := range movers {
-		m := movers[i]
-		if m.Kind == health.ExplanationMoverResidual {
-			if math.Abs(m.DeltaPoints) >= residualMinPoints {
-				residual = &m
-			}
-			continue
-		}
-		top = append(top, m)
-	}
-	sort.SliceStable(top, func(i, j int) bool { return math.Abs(top[i].DeltaPoints) > math.Abs(top[j].DeltaPoints) })
-	if len(top) > topMovers {
-		top = top[:topMovers]
-	}
-	if residual != nil {
-		top = append(top, *residual)
-	}
-	return top
 }
 
 func contains(list []string, v string) bool {

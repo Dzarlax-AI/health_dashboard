@@ -101,6 +101,7 @@ func v2Cases() []v2Case {
 			e.Displayed = int(math.Round(sum))
 			e.Baseline = &health.ExplanationComparison{Displayed: 62}
 			e.PreviousDay, e.MoversVsPreviousDay, e.MoversVsBaseline = nil, nil, nil
+			e.TopMoversVsPreviousDay, e.TopMoversVsBaseline = nil, nil
 			return e
 		}),
 		// Scored but held down by a ceiling (illness suspicion).

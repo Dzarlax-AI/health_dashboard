@@ -210,12 +210,18 @@ def v3_rule_cases():
         "tiny_readiness": (base("k", readiness=424242.0), None, None, (None, None)),
         "tiny_sleep_today": (base("l", sleep_today=424243.0, readiness=50), None, None, (None, 50)),
         "huge_sleep_goal": (base("m", need=40000000.0), None, "published", None),
+        # a wake time too large for an integer minute and a sleep goal that underflows float8 read as
+        # unknown for their receipt only: no typical wake time, no bedtime, the build goes on
+        "huge_wake": (base("n", wake=100000000000000.0), None, "none", None),
+        "tiny_sleep_goal": (base("o", need=424244.0), None, "none", None),
+        "huge_sleep_goal_float8": (base("p", need=424245.0), None, "none", None),
     }
 
 
 # Numbers a JSON encoder cannot write: the placeholder in the receipt text is replaced
 # before the receipt is stored (float8 underflows at 1e-400, numeric keeps it).
-V3_RAW = {"tiny_readiness": ("424242.0", "1e-400"), "tiny_sleep_today": ("424243.0", "1e-400")}
+V3_RAW = {"tiny_readiness": ("424242.0", "1e-400"), "tiny_sleep_today": ("424243.0", "1e-400"),
+          "tiny_sleep_goal": ("424244.0", "1e-400"), "huge_sleep_goal_float8": ("424245.0", "1e400")}
 
 
 def v3_literal(name, inputs):
@@ -253,6 +259,13 @@ def check_v3_rules(hashes, published3):
             elif night_kind == "bed_after_midnight":
                 # wake 480, need 5 h: 480 - 300 - 15 = 165 (02:45), past from 165
                 assert p["night"] == {"default_wake_min": 420, "bedtime_min": 165, "past_from_min": 165}, p["night"]
+            if name == "huge_wake":
+                assert published3[hashes[name]]["typical_wake_min"] is None, published3[hashes[name]]["typical_wake_min"]
+                assert published3[hashes[name]]["evening"] is None, published3[hashes[name]]["evening"]
+            if name in ("tiny_sleep_goal", "huge_sleep_goal_float8"):
+                need = published3[hashes[name]]["sleep_need"]
+                assert need["basis"] == "none" and need["hours"] is None, need
+                assert published3[hashes[name]]["typical_wake_min"] == 420, published3[hashes[name]]["typical_wake_min"]
             if facts is not None:
                 assert (p["update"]["facts"]["sleep_today_milli"], p["update"]["facts"]["readiness"]) == facts, p["update"]["facts"]
         except Exception as error:
@@ -302,15 +315,37 @@ def v2_rule_cases():
         "outside_window": (rule_receipt(cases.sleep_history(cases.DAY, {31: 400, 32: 400, 33: 400, 34: 400, 35: 400, 36: 400, 37: 400}),
                                         tag="i", wake_minutes=[400] * 7),
                            (None, "none", 0), 400, False),
+        # unrepresentable numbers read as unknown for their receipt only (see V2_RAW)
+        "huge_wake": (rule_receipt(cases.sleep_history(cases.DAY, eight), tag="j", wake_minutes=[100000000000000.0] * 7),
+                      (round(445 / 60, 3), "usual", 8), None, False),
+        "tiny_goal": (rule_receipt(cases.sleep_history(cases.DAY, eight), goal=424242.0, tag="k", wake_minutes=[400] * 7),
+                      (round(445 / 60, 3), "usual", 8), 400, True),
+        "huge_goal": (rule_receipt(cases.sleep_history(cases.DAY, eight), goal=424243.0, tag="l", wake_minutes=[400] * 7),
+                      (round(445 / 60, 3), "usual", 8), 400, True),
+        "tiny_wake_minutes": (rule_receipt(cases.sleep_history(cases.DAY, eight), tag="m", wake_minutes=[400] * 7 + [424244.0]),
+                              (round(445 / 60, 3), "usual", 8), 400, True),
+        "tiny_night_hours": (rule_receipt(cases.sleep_history(cases.DAY, {**eight, 9: 424245}),
+                                          tag="n", wake_minutes=[400] * 7),
+                             (round(445 / 60, 3), "usual", 8), 400, True),
     }
+
+
+# Numbers a JSON encoder cannot write: the placeholder is replaced in the receipt text before it is stored.
+V2_RAW = {"tiny_goal": ("424242.0", "1e-400"), "huge_goal": ("424243.0", "1e400"),
+          "tiny_wake_minutes": ("424244.0", "1e-400"), "tiny_night_hours": ("7070.75", "1e-400")}
 
 
 def insert_v2_rule_cases(cur):
     hashes = {}
     for name, (inputs, _, _, _) in v2_rule_cases().items():
-        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 2))
-        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=2 and inputs=%s::jsonb",
-                    (json.dumps(inputs),))
+        text = cases.sql_literal(inputs)
+        if name in V2_RAW:
+            old, new = V2_RAW[name]
+            assert old in text, (name, old)
+            text = text.replace(old, new)
+        cur.execute(cases.insert_receipt_sql(text, 2))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=2 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
         hashes[name] = cur.fetchone()[0]
     return hashes
 

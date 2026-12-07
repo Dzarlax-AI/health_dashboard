@@ -83,6 +83,9 @@ func TestReadinessExplanationBuilder(t *testing.T) {
 			if len(e.Components) != 3 || len(e.Steps.Caps) != 0 || e.Confidence != "final" {
 				t.Fatalf("unexpected plain explanation %+v", e)
 			}
+			if len(e.TopMoversVsBaseline) == 0 || len(e.TopMoversVsBaseline) > 4 || len(e.Baselines) != 3 {
+				t.Fatalf("top movers %+v baselines %+v", e.TopMoversVsBaseline, e.Baselines)
+			}
 		}},
 	}
 	for name, c := range cases {

@@ -47,11 +47,11 @@ func InsightPresentationSQL(receipts string) string {
 // a relation with input_hash, inputs (jsonb) and d (date). One row per receipt:
 // need_h, basis (goal|usual|none), n, window_from, window_to.
 func InsightSleepNeedSQL(receipts string) string {
-	return strings.ReplaceAll(macroBody(insightSleepNeedMacro), "{{ receipts }}", receipts)
+	return expandJSONFloat(strings.ReplaceAll(macroBody(insightSleepNeedMacro), "{{ receipts }}", receipts))
 }
 
 // InsightTypicalWakeSQL is the typical wake time of insight_day/2 receipts, on
 // the same relation. One row per receipt: wake_min (null below seven values), n.
 func InsightTypicalWakeSQL(receipts string) string {
-	return strings.ReplaceAll(macroBody(insightTypicalWakeMacro), "{{ receipts }}", receipts)
+	return expandJSONFloat(strings.ReplaceAll(macroBody(insightTypicalWakeMacro), "{{ receipts }}", receipts))
 }

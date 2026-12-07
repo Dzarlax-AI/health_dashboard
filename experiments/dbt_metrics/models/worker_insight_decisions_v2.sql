@@ -140,7 +140,7 @@ select 'insight_day'::text as metric, r.decision_key, r.input_hash, 2 as formula
            'sleep_need', jsonb_build_object(
                'hours', to_jsonb(r.need_n), 'basis', r.need_basis, 'n', r.need_n_nights,
                'window', jsonb_build_object('from', r.window_from, 'to', r.window_to)),
-           'typical_wake_min', to_jsonb(round(r.wake_n::numeric)::int)) as result
+           'typical_wake_min', to_jsonb(case when abs(r.wake_n) < 1e9 then round(r.wake_n::numeric)::int end)) as result
 from receipts r
 join verdicts vd using (input_hash)
 join monitor mo using (input_hash)
