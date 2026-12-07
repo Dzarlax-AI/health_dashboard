@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"strconv"
+	"strings"
 	"time"
 
 	"health-receiver/internal/health"
@@ -16,11 +18,14 @@ const daytimeIllnessRule = "illness_signal"
 
 const (
 	illnessFindingKey = "illness_like"
-	// illnessLastSeenKey stores the local date of the last evaluation that saw
-	// the finding. An episode closes after two calm days in a row.
-	illnessLastSeenKey = "daytime_illness_last_seen"
-	illnessCalmDays    = 2
-	illnessMinCats     = 2
+	// illnessCalmKey stores "<count>|<last calm date>": the number of
+	// evaluated days in a row on which the finding was absent. Days without an
+	// evaluation (worker down, revision unpublished) are never counted. An
+	// episode closes after illnessCalmDays confirmed calm days; the finding
+	// returning resets the count.
+	illnessCalmKey  = "daytime_illness_calm"
+	illnessCalmDays = 2
+	illnessMinCats  = 2
 )
 
 // illnessSignal is the server's published illness assessment of today.
@@ -101,11 +106,15 @@ func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, bas
 	if err != nil {
 		return false
 	}
-	lastSeen := db.GetSetting(illnessLastSeenKey, "")
-	// Calm full days before today, plus today when the finding is absent.
-	calm := illnessCalmFullDays(lastSeen, date, loc)
-	if !sig.Present {
+	calm, calmDate := illnessCalmState(db.GetSetting(illnessCalmKey, ""))
+	if sig.Present {
+		if calm != 0 {
+			_ = db.SaveSettings(map[string]string{illnessCalmKey: "0|"})
+		}
+		calm = 0
+	} else if calmDate != date {
 		calm++
+		_ = db.SaveSettings(map[string]string{illnessCalmKey: fmt.Sprintf("%d|%s", calm, date)})
 	}
 	if active != nil && calm >= illnessCalmDays {
 		if ok, e := db.ResolveProactiveEvent(ctx, daytimeIllnessRule, *active, now); e != nil || !ok {
@@ -115,9 +124,6 @@ func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, bas
 	}
 	if !sig.Present {
 		return false
-	}
-	if lastSeen != date {
-		_ = db.SaveSettings(map[string]string{illnessLastSeenKey: date})
 	}
 	if sig.InMorning {
 		// The morning report already told the user; no second message.
@@ -137,22 +143,14 @@ func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, bas
 	return err == nil && created
 }
 
-// illnessCalmFullDays counts the whole days between the last day the finding
-// was seen and today, exclusive on both ends.
-func illnessCalmFullDays(lastSeen, today string, loc *time.Location) int {
-	if lastSeen == "" {
-		return illnessCalmDays
+// illnessCalmState parses the stored "<count>|<date>" value.
+func illnessCalmState(v string) (int, string) {
+	cnt, date, ok := strings.Cut(v, "|")
+	n, err := strconv.Atoi(cnt)
+	if !ok || err != nil || n < 0 {
+		return 0, ""
 	}
-	a, e1 := time.ParseInLocation("2006-01-02", lastSeen, loc)
-	b, e2 := time.ParseInLocation("2006-01-02", today, loc)
-	if e1 != nil || e2 != nil {
-		return 0
-	}
-	n := int(b.Sub(a).Round(24*time.Hour)/(24*time.Hour)) - 1
-	if n < 0 {
-		return 0
-	}
-	return n
+	return n, date
 }
 
 // formatDaytimeIllness is neutral: no diagnosis, no metric values.

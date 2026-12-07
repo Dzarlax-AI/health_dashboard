@@ -51,10 +51,13 @@ func TestIllnessInMorningDelivery(t *testing.T) {
 	}
 }
 
-func TestIllnessCalmFullDays(t *testing.T) {
-	for last, want := range map[string]int{"2026-11-12": 0, "2026-11-11": 0, "2026-11-10": 1, "2026-11-09": 2, "2026-11-01": 10, "": 2, "bad": 0} {
-		if got := illnessCalmFullDays(last, "2026-11-12", time.UTC); got != want {
-			t.Fatalf("%q: got %d want %d", last, got, want)
+func TestIllnessCalmState(t *testing.T) {
+	for in, want := range map[string]struct {
+		n int
+		d string
+	}{"": {0, ""}, "bad": {0, ""}, "2|2026-11-12": {2, "2026-11-12"}, "x|y": {0, ""}, "-1|d": {0, ""}} {
+		if n, d := illnessCalmState(in); n != want.n || d != want.d {
+			t.Fatalf("%q: got %d %q", in, n, d)
 		}
 	}
 }
@@ -211,5 +214,57 @@ func TestIllnessRespectsQuietHoursAndBudget(t *testing.T) {
 	}
 	if h.fire(h.now) || h.cards(t) != 0 {
 		t.Fatalf("budget exhausted but a card was published")
+	}
+}
+
+func (h *illnessHarness) active(t *testing.T) bool {
+	t.Helper()
+	a, err := h.db.ActiveProactiveEpisode(h.ctx, daytimeIllnessRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a != nil
+}
+
+func TestIllnessGapDaysDoNotCloseEpisode(t *testing.T) {
+	h := &illnessHarness{daytimeScenario: newDaytimeScenario(t), known: true, present: true}
+	h.fire(h.now)
+	// Days 1-2 are never evaluated; day 3 still has the finding.
+	h.fire(h.now.AddDate(0, 0, 3))
+	if !h.active(t) || h.cards(t) != 1 {
+		t.Fatalf("unevaluated days closed the episode: active=%v cards=%d", h.active(t), h.cards(t))
+	}
+	// One calm evaluation after a gap is still only one confirmed day.
+	h.present = false
+	h.fire(h.now.AddDate(0, 0, 6))
+	if !h.active(t) {
+		t.Fatal("one confirmed calm day after a gap must not close the episode")
+	}
+	// Re-evaluating the same day does not count twice.
+	h.fire(h.now.AddDate(0, 0, 6).Add(time.Hour))
+	if !h.active(t) {
+		t.Fatal("same calm day counted twice")
+	}
+	h.fire(h.now.AddDate(0, 0, 7))
+	if h.active(t) {
+		t.Fatal("two confirmed calm days must close the episode")
+	}
+}
+
+func TestIllnessSignalReturningResetsCalmCount(t *testing.T) {
+	h := &illnessHarness{daytimeScenario: newDaytimeScenario(t), known: true, present: true}
+	h.fire(h.now)
+	h.present = false
+	h.fire(h.now.AddDate(0, 0, 1))
+	h.present = true
+	h.fire(h.now.AddDate(0, 0, 2))
+	h.present = false
+	h.fire(h.now.AddDate(0, 0, 3))
+	if !h.active(t) {
+		t.Fatal("calm count was not reset when the signal returned")
+	}
+	h.fire(h.now.AddDate(0, 0, 4))
+	if h.active(t) {
+		t.Fatal("two calm days after the reset must close the episode")
 	}
 }
