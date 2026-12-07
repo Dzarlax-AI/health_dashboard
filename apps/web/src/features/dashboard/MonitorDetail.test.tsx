@@ -56,9 +56,9 @@ describe("monitor tile mapping", () => {
     expect(monitorWindow("2026-12-07")).toEqual({ from: "2026-11-24", to: "2026-12-07" });
   });
 
-  it("has a band for the usual range, but not for the wrist temperature deviation", () => {
+  it("has a band for the usual range, the absolute wrist temperature included", () => {
     expect(monitorBand(tile())).toEqual({ low: 52, high: 58 });
-    expect(monitorBand(tile({ key: "wrist_temp" }))).toBeUndefined();
+    expect(monitorBand(tile({ key: "wrist_temp", usual_low: 35.4, usual_high: 36.2 }))).toEqual({ low: 35.4, high: 36.2 });
     expect(monitorBand(tile({ usual_low: undefined }))).toBeUndefined();
   });
 });

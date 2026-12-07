@@ -183,7 +183,7 @@ models:
               - {key: resting_hr, domain: recovery, adverse: above, category: autonomic, signal: true, min_delta: 2, max_jump: 12, unit: bpm, decimals: 1, explanation_key: resting_hr}
               - {key: hrv, domain: recovery, adverse: below, category: autonomic, signal: true, min_delta: 4, max_jump: 30, unit: ms, decimals: 1, explanation_key: hrv}
               - {key: respiratory_rate, domain: recovery, adverse: above, category: respiratory, signal: true, min_delta: 0.5, max_jump: 4, unit: br/min, decimals: 1}
-              - {key: wrist_temp, domain: recovery, adverse: above, category: temperature, signal: true, min_delta: 0.2, max_jump: 1.5, unit: degC, decimals: 2, deviation: true}
+              - {key: wrist_temp, domain: recovery, adverse: above, category: temperature, signal: true, min_delta: 0.2, max_jump: 1.5, unit: degC, decimals: 2}
               - {key: spo2, domain: recovery, adverse: below, category: oxygen, signal: true, min_delta: 1, max_jump: 5, unit: percent, decimals: 1}
               - {key: sleep_duration, domain: sleep, adverse: below, signal: false, min_delta: 0.5, unit: h, decimals: 2, explanation_key: sleep_duration}
             # A single-metric finding needs the adverse state today and yesterday.

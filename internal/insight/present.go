@@ -149,14 +149,6 @@ func Number(lang string, v float64, decimals int) string {
 	return s
 }
 
-func signed(lang string, v float64, decimals int) string {
-	s := Number(lang, v, decimals)
-	if v > 0 && !strings.HasPrefix(s, "+") {
-		s = "+" + s
-	}
-	return strings.Replace(s, "-", "−", 1)
-}
-
 var shortMonths = map[string][12]string{
 	"en": {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
 	"ru": {"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"},
@@ -209,7 +201,7 @@ func ClockMinutes(min int) string {
 func (r renderer) unit(key string) string {
 	switch key {
 	case "wrist_temp":
-		return "°"
+		return "°C"
 	case "spo2":
 		return "%"
 	case "sleep_duration":
@@ -235,19 +227,15 @@ func (r renderer) valueText(key string, v float64) string {
 	case "sleep_duration":
 		return Duration(r.lang, v)
 	case "wrist_temp":
-		return signed(r.lang, v, 1) + r.unit(key)
+		return Number(r.lang, v, 1) + " °C"
 	case "spo2":
 		return Number(r.lang, v, 0) + " %"
 	}
 	return strings.TrimSpace(Number(r.lang, v, displayDecimals(key)) + " " + r.unit(key))
 }
 
-// boundText formats a bound of a personal range. The bounds of the wrist
-// temperature are absolute values, not deviations, so they carry no sign.
+// boundText formats a bound of a personal range.
 func (r renderer) boundText(key string, v float64) string {
-	if key == "wrist_temp" {
-		return Number(r.lang, v, 1) + " °C"
-	}
 	return r.valueText(key, v)
 }
 
@@ -263,10 +251,8 @@ func (r renderer) rangeText(key string, lo, hi float64, absolute bool) string {
 		// The unit is the common suffix after the number; keep it on the upper bound only.
 		var lowNum string
 		switch {
-		case key == "wrist_temp" && absolute:
-			lowNum = Number(r.lang, lo, 1)
 		case key == "wrist_temp":
-			lowNum = signed(r.lang, lo, 1)
+			lowNum = Number(r.lang, lo, 1)
 		case key == "spo2":
 			lowNum = Number(r.lang, lo, 0)
 		default:

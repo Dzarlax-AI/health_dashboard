@@ -438,7 +438,7 @@ def cases():
     add("temperature_first_reading", receipt(series_over={"wrist_temp": [[day_text(0), 36.4]]}), check_temp_no_baseline("few_samples"))
     add("temperature_last_known_without_baseline",
         receipt(series_over={"wrist_temp": [[day_text(3), 36.4], [day_text(2), 36.5]]}), check_temp_no_baseline("no_value_today"))
-    add("temperature_is_a_deviation", receipt(over={"wrist_temp": {0: 35.4}}), check_temp_deviation)
+    add("temperature_is_absolute", receipt(over={"wrist_temp": {0: 35.4}}), check_temp_absolute)
     add("implausible_jump", receipt(over={"hrv": {0: 8.0}}), check_implausible)
     add("jump_confirmed_next_day_not_a_signal_yet", receipt(over={"hrv": {0: 8.0, 1: 8.0}}), check_confirmed_jump)
     add("no_night_waits_for_sleep", receipt(omit={"sleep_duration": (0,)}), check_no_night)
@@ -535,7 +535,8 @@ def check_temp_no_baseline(reason):
     def check(r):
         t = tile(r, "wrist_temp")
         assert t["state"] == "insufficient" and t["state_reason"] == reason, t
-        assert t["value"] is None, t  # a deviation, never an absolute reading
+        # The tile shows the absolute reading even without a baseline.
+        assert t["value"] is not None and 36 < t["value"] < 37, t
     return check
 
 
@@ -547,10 +548,11 @@ def check_one_day_hrv_above(r):
         assert d["state"] != "omitted" or d.get("finding_key"), d
 
 
-def check_temp_deviation(r):
+def check_temp_absolute(r):
     t = tile(r, "wrist_temp")
-    assert t["state"] == "below" and -0.5 < t["value"] < -0.3, t
-    assert t["usual_low"] == -0.2 and t["usual_high"] == 0.2, t
+    # The reading itself, in degrees, against an absolute usual range.
+    assert t["state"] == "below" and abs(t["value"] - 35.4) < 0.01, t
+    assert t["usual_low"] > t["value"] and abs(t["usual_high"] - t["usual_low"] - 0.4) < 0.011, t
     assert t["unit"] == "degC"
     assert r["findings"] == [] and domain(r, "recovery")["state"] == "deviation"
 
