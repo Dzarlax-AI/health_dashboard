@@ -177,7 +177,7 @@ func TestBriefingReadinessExplanationSetting(t *testing.T) {
 		t.Fatalf("displayed %d != briefing %d", on.ReadinessExplanation.Displayed, on.ReadinessDisplayScore)
 	}
 	stripped := *on
-	stripped.ReadinessExplanation = nil
+	stripped.ReadinessExplanation, stripped.ReadinessExplanationKey = nil, ""
 	strippedJSON, _ := json.Marshal(&stripped)
 	var a, b map[string]any
 	_ = json.Unmarshal(offJSON, &a)
