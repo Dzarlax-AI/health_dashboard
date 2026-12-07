@@ -14,7 +14,7 @@ const (
 
 	DefaultMaxOutputTokens = 5000
 	PromptRevision         = "health-briefing-v12-recovery-points"
-	SynthesisMaxTokens     = 1400
+	SynthesisMaxTokens     = 2048 // a full Russian bundle needs ~1.4k output tokens
 )
 
 // Model describes a model exposed by an AI provider.
