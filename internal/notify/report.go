@@ -449,14 +449,16 @@ func alertEmoji(severity string) string {
 	return "⚠️"
 }
 
+// readinessEmoji maps the score through the readiness band so the emoji and
+// the band shown everywhere else cannot disagree.
 func readinessEmoji(score int) string {
-	switch {
-	case score < 60:
-		return statusEmoji["low"]
-	case score < 75:
+	switch health.ReadinessBand(score) {
+	case "optimal":
+		return statusEmoji["good"]
+	case "fair":
 		return statusEmoji["fair"]
 	default:
-		return statusEmoji["good"]
+		return statusEmoji["low"]
 	}
 }
 

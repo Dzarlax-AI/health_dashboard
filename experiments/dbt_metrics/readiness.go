@@ -16,7 +16,8 @@ func ReadinessScoreSQL(captures string) string {
 	body := macroBody(readinessScoreMacro)
 	// Bounded reader inputs are already filtered. Evaluate weighted and raw
 	// scores once per date; the multi-profile dbt view keeps predicate pushdown.
-	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized").Replace(body)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
 }
 
 // ReadinessHRVMathSQL scores the HRV observations selected for this reader.

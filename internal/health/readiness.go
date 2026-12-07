@@ -448,9 +448,12 @@ func ComputeReadinessScore(hrv, rhr, sleep []float64) int {
 }
 
 // ReadinessBand returns the stable band key (optimal / fair / low) for a
-// 0-100 readiness score. Single source of truth for the band thresholds;
-// callers that need the localized label go through readinessLabelTip,
-// which now reads the band first and then looks up the matching i18n key.
+// 0-100 readiness score. The thresholds are defined once in SQL by
+// experiments/dbt_metrics/macros/readiness_band_v1.sql; this Go mapping must
+// stay identical to that macro (TestReadinessBandMacroMatchesGoForEveryScore
+// checks every integer 0..100). Callers that need the localized label go
+// through readinessLabelTip, which reads the band first and then looks up the
+// matching i18n key.
 //
 // Exposed (capital R) so iOS and other JSON consumers receive the band
 // in /api/dashboard / /api/health-briefing payloads and don't need to

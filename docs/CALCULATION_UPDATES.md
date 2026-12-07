@@ -8,6 +8,22 @@ The MCP tools `compare_periods`, `find_anomalies`, `get_weekly_summary` and `get
 
 The one change: when every point in the window has the same value, the population SD is 0 and `find_anomalies` now returns an empty `anomalies` list. Before, each z-score was 0/0 or x/0 (NaN or Inf). Points that differed from the mean only by floating-point noise could be reported as infinite-z anomalies, and an infinite z-score cannot be encoded as JSON, so the response was an error. `mean` and `stddev` are reported as before (`stddev` is 0). `TestMCPMetricAnomaliesZeroSDHasNoAnomalies` covers this case.
 
+## Readiness band emoji follows the band (visible change)
+
+The readiness band (`optimal` at 80 and above, `fair` at 50 and above, otherwise `low`) is defined once in `experiments/dbt_metrics/macros/readiness_band_v1.sql`. `readiness_score_v1` uses that macro for its `band` column. The Go `health.ReadinessBand` mapping stays identical to it; `TestReadinessBandMacroMatchesGoForEveryScore` compares every integer 0..100 against the macro on PostgreSQL. The band thresholds and the scores themselves do not change.
+
+Before, the Telegram and report readiness emoji in `internal/notify/report.go` used their own cut-offs (60 and 75), which disagreed with the band. Now the emoji is taken from the band. Only the displayed emoji changes:
+
+| Readiness score | Band | Emoji before | Emoji after |
+| --- | --- | --- | --- |
+| 0-49 | low | red | red |
+| 50-59 | fair | red | yellow |
+| 60-74 | fair | yellow | yellow |
+| 75-79 | fair | green | yellow |
+| 80-100 | optimal | green | green |
+
+`TestReadinessEmojiFollowsBand` pins the mapping at the boundaries.
+
 ## Overnight baseline range writer (no formula change)
 
 The baseline phase of full recompute and of historical repair now writes `daily_scores.baseline_hr_overnight` for up to 128 dates per maintenance unit instead of one date per transaction. Only the execution strategy changed. The formula, the wake-window rule, the `quality='ok'` filter, the median, the fallback 03:00 to 06:00 window and the rule that a date without a valid median is left untouched are the same, and `AggregateContractVersion` is not bumped.
