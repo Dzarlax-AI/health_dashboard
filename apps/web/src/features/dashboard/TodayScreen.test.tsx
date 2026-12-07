@@ -146,10 +146,13 @@ describe("TodayScreen", () => {
     setup();
     const evening = screen.getByTestId("today-evening");
     expect(evening).toHaveTextContent("To wake at 7:30, aim to fall asleep by 23:15.");
+    // The rings and the verdict share the meadow block; the evening line follows it.
+    const top = document.querySelector(".today-top") as HTMLElement;
     const verdict = document.querySelector(".today-verdict-wrap") as HTMLElement;
-    expect(verdict.nextElementSibling).toBe(evening);
     const rings = document.querySelector(".today-rings") as HTMLElement;
+    expect(rings.parentElement).toBe(top);
     expect(rings.nextElementSibling).toBe(verdict);
+    expect(top.nextElementSibling).toBe(evening);
     const findings = screen.getByRole("heading", { name: "What to look at" }).closest("section");
     expect(evening.nextElementSibling).toBe(findings);
   });
