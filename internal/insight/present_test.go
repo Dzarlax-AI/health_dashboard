@@ -425,6 +425,14 @@ func TestWeekShiftFindingsRenderAsAlertsInEveryLanguage(t *testing.T) {
 			t.Fatalf("%s: reason = %q", lang, v.Verdict.Reason)
 		}
 	}
+	// A week shift the card limit omitted is still an alert.
+	res := syntheticResult()
+	res.Findings, res.Lines = nil, nil
+	res.Omitted = []ResultOmitted{{FindingKey: "wrist_temp_week_shift", Kind: "multiday", Direction: "above"}, {FindingKey: "hrv_below", Kind: "signal", Direction: "below"}}
+	omitted := renderLang(t, "en", SourceExact, res).Alerts()
+	if len(omitted) != 1 || omitted[0].Metric != "wrist_temperature" || !strings.HasPrefix(omitted[0].Text, want["en"][1]) {
+		t.Fatalf("omitted week shift alerts = %+v", omitted)
+	}
 	if (*View)(nil).Alerts() != nil {
 		t.Fatal("nil view must have no alerts")
 	}

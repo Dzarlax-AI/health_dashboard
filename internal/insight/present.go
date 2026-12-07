@@ -110,6 +110,9 @@ type View struct {
 	// DomainTexts maps recovery, sleep and energy to the one line the released
 	// clients show in the domain card.
 	DomainTexts map[string]string
+	// omittedShifts are week-shift findings the card limit left out: they are
+	// still the briefing's alerts (Alerts lists them after cards and lines).
+	omittedShifts []health.InsightFinding
 }
 
 var tileEntry = map[string]string{
@@ -589,6 +592,13 @@ func Render(in RenderInput) *View {
 		for _, l := range res.Lines {
 			if item, ok := r.line(l); ok {
 				view.Lines = append(view.Lines, item)
+			}
+		}
+		for _, o := range res.Omitted {
+			if IsWeekShift(o.FindingKey) {
+				if text := r.text("insight." + o.FindingKey + ".full"); text != "" {
+					view.omittedShifts = append(view.omittedShifts, health.InsightFinding{Key: o.FindingKey, Kind: o.Kind, Direction: o.Direction, Text: text})
+				}
 			}
 		}
 	}
