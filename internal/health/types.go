@@ -159,6 +159,8 @@ type MorningReadinessContext struct {
 	Confidence string `json:"confidence,omitempty"`
 	Status     string `json:"status,omitempty"`
 	CapReason  string `json:"cap_reason,omitempty"`
+	// Date is the day Score belongs to when it differs from the evidence day.
+	Date string `json:"date,omitempty"`
 }
 
 // DatedSample is a single metric data point paired with its calendar date.

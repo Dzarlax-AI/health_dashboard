@@ -257,6 +257,7 @@ var sr = LangStrings{
 	"tg_morning_header":              "Jutarnji izveštaj",
 	"tg_evening_header":              "Dan dosad",
 	"tg_readiness":                   "Oporavak",
+	"tg_preliminary":                 "Preliminarno",
 	"tg_readiness_today":             "danas",
 	"tg_readiness_trend":             "za 7 dana",
 	"tg_today":                       "Danas dosad",

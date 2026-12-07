@@ -259,6 +259,7 @@ var ru = LangStrings{
 	"tg_morning_header":              "Утренний отчёт",
 	"tg_evening_header":              "Что накопилось за день",
 	"tg_readiness":                   "Восстановление",
+	"tg_preliminary":                 "Предварительно",
 	"tg_readiness_today":             "сегодня",
 	"tg_readiness_trend":             "за 7 дней",
 	"tg_today":                       "Сегодня",

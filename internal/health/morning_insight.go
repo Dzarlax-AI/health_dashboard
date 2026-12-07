@@ -63,6 +63,13 @@ func BuildMorningInsightEvidenceWithOptions(briefing *BriefingResponse, raw *Raw
 			evidence.Readiness.Confidence = briefing.ReadinessServing.Confidence
 		}
 	}
+	if c, ok := MorningCanonicalReadiness(briefing, "en"); ok && (c.Score != evidence.Readiness.Score || c.Date != briefing.Date) {
+		// Same value the report line and the Today ring show.
+		evidence.Readiness.Score, evidence.Readiness.RawScore, evidence.Readiness.Label, evidence.Readiness.CapReason = c.Score, c.Score, c.Label, ""
+		if c.Date != briefing.Date {
+			evidence.Readiness.Date = c.Date
+		}
+	}
 	if briefing.EnergyBank != nil {
 		copyEnergy := *briefing.EnergyBank
 		evidence.EnergyBank = &copyEnergy

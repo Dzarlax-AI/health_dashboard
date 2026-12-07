@@ -277,6 +277,7 @@ var en = LangStrings{
 	"tg_morning_header":              "Morning report",
 	"tg_evening_header":              "Day so far",
 	"tg_readiness":                   "Recovery",
+	"tg_preliminary":                 "Preliminary",
 	"tg_readiness_today":             "today",
 	"tg_readiness_trend":             "7-day trend",
 	"tg_today":                       "Today so far",
