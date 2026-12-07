@@ -20,19 +20,19 @@ const legacyBankSelectSQL = `select capacity,current,drained,strain,stress,hrv_z
 
 // Coherence selects the morning capacity before the daily fallback is calculated.
 func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang string, projection *health.ReadinessProjection) (*health.BriefingResponse, error) {
-	trends, weekly, quality, statuses, err := s.briefingMetrics(ctx, d)
-	if err != nil {
-		return nil, err
-	}
 	headline, err := s.headlineSQL(ctx, *d, health.GetStrings(lang))
 	if err != nil {
 		return nil, err
 	}
-	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, statuses, headline)
 	headlineKey := ""
-	if resp.Headline != nil {
-		headlineKey = resp.Headline.Key
+	if headline != nil {
+		headlineKey = headline.Key
 	}
+	trends, weekly, quality, sections, err := s.briefingMetrics(ctx, d, headlineKey)
+	if err != nil {
+		return nil, err
+	}
+	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, sections, headline)
 	e := health.EnergyBank{}
 	var reason string
 	var rhrBase float64

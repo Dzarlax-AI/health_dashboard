@@ -195,6 +195,22 @@ type BriefingSection struct {
 	StatusLabel string           `json:"status_label,omitempty"`
 	Summary     string           `json:"summary"`
 	Details     []BriefingDetail `json:"details"`
+	// ExplanationKey is section_sleep or section_recovery when GET
+	// /api/explanations/{key} can explain the status; absent otherwise.
+	ExplanationKey string `json:"explanation_key,omitempty"`
+	// Steps are the scored parts behind the status, from briefing_section_notes_v1.
+	Steps []SectionStep `json:"steps,omitempty"`
+}
+
+// SectionStep is one scored part of a section status: the measured value, the
+// points it earned and the most it could. Aux is a second number of the part
+// (the HRV tolerance in percent).
+type SectionStep struct {
+	Key    string   `json:"key"`
+	Value  *float64 `json:"value,omitempty"`
+	Aux    *float64 `json:"aux,omitempty"`
+	Points int      `json:"points"`
+	Max    int      `json:"max"`
 }
 
 type CorrelationPoint struct {

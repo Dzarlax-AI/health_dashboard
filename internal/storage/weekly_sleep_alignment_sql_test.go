@@ -35,7 +35,7 @@ func TestWeeklySleepSQLMatchesGoOnAlignedNights(t *testing.T) {
 		"legacy undated": {Sleep: []float64{8, 0, 7, 8, 7, 7, 8, 16}, Deep: []float64{2, 0}, Awake: []float64{0.89}, REM: []float64{1.005}},
 	}
 	for name, d := range cases {
-		_, got, _, _, err := db.briefingMetrics(t.Context(), &d)
+		_, got, _, _, err := db.briefingMetrics(t.Context(), &d, "")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -45,7 +45,7 @@ func TestWeeklySleepSQLMatchesGoOnAlignedNights(t *testing.T) {
 		}
 	}
 	d := cases["efficiency asleep over in bed"]
-	if _, got, _, _, _ := db.briefingMetrics(t.Context(), &d); got == nil || got.Efficiency != 87.5 {
+	if _, got, _, _, _ := db.briefingMetrics(t.Context(), &d, ""); got == nil || got.Efficiency != 87.5 {
 		t.Fatalf("sql efficiency = %+v, want 87.5", got)
 	}
 }

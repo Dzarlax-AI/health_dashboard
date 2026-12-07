@@ -69,3 +69,10 @@ func weeklyCaptureInputs(d health.RawMetrics) map[string]any {
 	sleep, deep, rem, awake := health.WeeklySleepInputs(d)
 	return map[string]any{"Sleep": sleep, "Deep": deep, "REM": rem, "Awake": awake}
 }
+
+// briefingSectionInputs is the receipt's section_inputs_v1: the six series the
+// catalog replay scores. It is deliberately not the serving input
+// (health.SectionInputs), so captured receipts keep their content.
+func briefingSectionInputs(d *health.RawMetrics) map[string]any {
+	return map[string]any{"Steps": d.Steps, "Cal": d.Cal, "Exercise": d.Exercise, "SpO2": d.SpO2, "VO2": d.VO2, "Resp": d.Resp}
+}

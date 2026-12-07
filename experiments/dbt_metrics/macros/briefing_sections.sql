@@ -8,7 +8,7 @@ with series as (
            avg(x.value::float8) as mean,stddev_pop(x.value::float8) as sd
     from {{ captures }} c
     cross join (values ('Steps'),('Cal'),('Exercise'),('SpO2'),('VO2'),('Resp'),
-                       ('Sleep'),('Deep'),('Awake'),('HRV'),('RHR')) series(name)
+                       ('HRV'),('RHR')) series(name)
     left join lateral jsonb_array_elements_text(coalesce(nullif(c.inputs->'raw'->series.name,'null'::jsonb),'[]'))
         with ordinality x(value,position) on true
     group by c.profile,c.capture,series.name
@@ -31,30 +31,67 @@ with series as (
     select profile,capture,case when name in ('Steps','Cal','Exercise') then 'activity'
                                when name in ('SpO2','VO2','Resp') then 'cardio' else 'recovery' end as section,
            bool_or(n>0 and name<>'Exercise') as present,avg(points)/2 as fraction
-    from components where name not in ('Sleep','Deep','Awake') group by 1,2,3
+    from components group by 1,2,3
 ), classified as (
     select s.profile,s.capture,section,case when fraction is null then ''
          when fraction >= case when section='recovery' then 0.75 else 0.7 end then
              case when section='recovery' and c.inputs->>'headline'='stress' then 'fair' else 'good' end
          when fraction>=0.4 then 'fair' else 'low' end as status
     from section_scores s join {{ captures }} c using(profile,capture) where present
+), nights as (
+    -- Recorded nights, newest first: the aligned SleepNights input, or for undated
+    -- inputs the Sleep/Deep/Awake arrays read as contiguous nights.
+    select c.profile,c.capture,n.ord::int as ord,(n.night->>'sleep')::float8 as sleep,
+           (n.night->>'deep')::float8 as deep,(n.night->>'awake')::float8 as awake,n.night->>'date' as night_date
+    from {{ captures }} c
+    cross join lateral (
+        select night,ord from jsonb_array_elements(case when jsonb_typeof(c.inputs->'raw'->'SleepNights')='array'
+            then c.inputs->'raw'->'SleepNights' else '[]'::jsonb end) with ordinality x(night,ord)
+        union all
+        select jsonb_build_object('sleep',s.v::float8,'deep',d.v::float8,'awake',a.v::float8),s.ord
+        from jsonb_array_elements_text(coalesce(nullif(c.inputs->'raw'->'Sleep','null'::jsonb),'[]')) with ordinality s(v,ord)
+        left join jsonb_array_elements_text(coalesce(nullif(c.inputs->'raw'->'Deep','null'::jsonb),'[]')) with ordinality d(v,ord) on d.ord=s.ord
+        left join jsonb_array_elements_text(coalesce(nullif(c.inputs->'raw'->'Awake','null'::jsonb),'[]')) with ordinality a(v,ord) on a.ord=s.ord
+        where jsonb_typeof(c.inputs->'raw'->'SleepNights') is distinct from 'array'
+    ) n
+), sleep_agg as (
+    select profile,capture,count(*) as nights,
+           avg(sleep) filter (where ord<=3) as recent,avg(sleep) as baseline,stddev_pop(sleep) as sd,
+           count(*) filter (where ord<=3) as recent_n,
+           count(deep) filter (where ord<=3) as deep_n,avg(deep) filter (where ord<=3) as deep3,
+           count(awake) filter (where ord<=3) as awake_n,avg(awake) filter (where ord<=3) as awake3,
+           max(sleep) filter (where ord=1) as today,max(night_date) filter (where ord=1) as today_date
+    from nights where sleep>0 group by 1,2
 ), sleep_points as (
-    select s.profile,s.capture,s.recent3,
-       case when s.recent3>=7 then 3 when s.recent3>=6 then 2 when s.recent3>=5 then 1 else 0 end +
-       case when d.n>=3 and d.recent3/nullif(s.recent3,0)*100>=15 then 2
-            when d.n>=3 and d.recent3/nullif(s.recent3,0)*100>=10 then 1 else 0 end +
-       case when a.n>=3 and a.recent3<0.5 then 1 else 0 end +
-       case when coalesce((c.inputs->'raw'->>'SleepRegularityIndex')::float8>=75, s.n>=7 and s.sd<=0.5) then 1 else 0 end as points
-    from series s join series d using(profile,capture) join series a using(profile,capture) join {{ captures }} c using(profile,capture)
-    where s.name='Sleep' and s.n>0 and d.name='Deep' and a.name='Awake'
+    select s.profile,s.capture,s.recent,s.baseline,s.sd,s.nights,s.today,s.today_date,
+       (s.recent_n=3 and s.deep_n=3 and s.recent>0) as deep_ok,
+       case when s.recent_n=3 and s.deep_n=3 and s.recent>0 then s.deep3/s.recent*100 end as deep_pct,
+       (s.recent_n=3 and s.awake_n=3) as awake_ok,s.awake3,
+       (c.inputs->'raw'->>'SleepRegularityIndex')::float8 as sri,
+       case when s.recent>=7 then 3 when s.recent>=6 then 2 when s.recent>=5 then 1 else 0 end as p_duration,
+       case when s.recent_n=3 and s.deep_n=3 and s.recent>0 and s.deep3/s.recent*100>=15 then 2
+            when s.recent_n=3 and s.deep_n=3 and s.recent>0 and s.deep3/s.recent*100>=10 then 1 else 0 end as p_deep,
+       case when s.recent_n=3 and s.awake_n=3 and s.awake3<0.5 then 1 else 0 end as p_awake,
+       case when (c.inputs->'raw'->>'SleepRegularityIndex') is not null
+                 then case when (c.inputs->'raw'->>'SleepRegularityIndex')::float8>=75 then 1 else 0 end
+            when s.nights>=7 and s.sd<=0.5 then 1 else 0 end as p_regularity
+    from sleep_agg s join {{ captures }} c using(profile,capture)
+), sleep_scored as (
+    select *,p_duration+p_deep+p_awake+p_regularity as points from sleep_points
 ), statuses as (
     select * from classified union all
-    select profile,capture,'sleep',case when points>=5 and recent3>=6 then 'good'
-           when points>=3 or recent3>=5 then 'fair' else 'low' end from sleep_points
+    select profile,capture,'sleep',case when points>=5 and recent>=6 then 'good'
+           when points>=3 or recent>=5 then 'fair' else 'low' end from sleep_scored
 )
 select c.profile,c.capture,coalesce(jsonb_object_agg(section,status) filter(where section is not null),'{}') as sections,
        case when count(*) filter(where status='low')>=2 then 'low'
             when count(*) filter(where status in ('fair','low'))>count(*) filter(where status='good') then 'fair'
-            else 'good' end as overall
+            else 'good' end as overall,
+       (select coalesce(jsonb_object_agg(k.name,jsonb_build_object('n',k.n,'recent3',k.recent3,'recent7',k.recent7,
+               'baseline',k.baseline,'change3',k.change3,'change7',k.change7,'threshold',k.threshold,'points',k.points)),'{}')
+        from components k where k.profile=c.profile and k.capture=c.capture) as components,
+       (select coalesce(jsonb_object_agg(f.section,f.fraction),'{}') from section_scores f
+        where f.profile=c.profile and f.capture=c.capture and f.fraction is not null) as fractions,
+       (select to_jsonb(p)-'profile'-'capture' from sleep_scored p where p.profile=c.profile and p.capture=c.capture) as sleep
 from {{ captures }} c left join statuses using(profile,capture) group by 1,2
 {% endmacro %}

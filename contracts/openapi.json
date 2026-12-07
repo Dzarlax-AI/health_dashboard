@@ -3320,6 +3320,9 @@
                     "null"
                   ]
                 },
+                "explanation_key": {
+                  "type": "string"
+                },
                 "icon": {
                   "type": "string"
                 },
@@ -3336,6 +3339,38 @@
                 },
                 "status_label": {
                   "type": "string"
+                },
+                "steps": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "aux": {
+                        "type": "number"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "max": {
+                        "type": "integer"
+                      },
+                      "points": {
+                        "type": "integer"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "points",
+                      "max"
+                    ],
+                    "type": "object"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "summary": {
                   "type": "string"
@@ -11759,7 +11794,9 @@
                 "resting_hr",
                 "hrv",
                 "sleep_score",
-                "sleep_need"
+                "sleep_need",
+                "section_sleep",
+                "section_recovery"
               ],
               "type": "string"
             }

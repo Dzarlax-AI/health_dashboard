@@ -34,7 +34,7 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 
 	switch key {
-	case explain.KeyReadiness, explain.KeyRestingHR, explain.KeyHRV, explain.KeyEnergy, explain.KeySleepScore:
+	case explain.KeyReadiness, explain.KeyRestingHR, explain.KeyHRV, explain.KeyEnergy, explain.KeySleepScore, explain.KeySectionSleep, explain.KeySectionRecovery:
 		briefing, err := db.GetHealthBriefing(lang)
 		if err != nil {
 			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
@@ -112,6 +112,22 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		jsonResponse(w, explain.PresentVital(key, e, explain.DefaultCatalog, lang))
+	case explain.KeySectionSleep, explain.KeySectionRecovery:
+		if briefing.Date == "" || (date != "" && date != briefing.Date) {
+			notFound("no explanation available for this date")
+			return
+		}
+		want := "sleep"
+		if key == explain.KeySectionRecovery {
+			want = "recovery"
+		}
+		var section *health.BriefingSection
+		for i := range briefing.Sections {
+			if briefing.Sections[i].Key == want {
+				section = &briefing.Sections[i]
+			}
+		}
+		jsonResponse(w, explain.PresentSection(key, briefing.Date, section, explain.DefaultCatalog, lang))
 	case explain.KeyEnergy, explain.KeySleepScore:
 		if briefing.Date == "" || (date != "" && date != briefing.Date) {
 			notFound("no explanation available for this date")

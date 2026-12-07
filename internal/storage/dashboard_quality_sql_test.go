@@ -20,7 +20,7 @@ func TestDashboardQualityPrimarySQL(t *testing.T) {
 	partial.SleepREM.Value = nil
 	for _, e := range []*health.ReadinessEvidenceInput{nil, &evidence, &stale, &partial} {
 		d := health.RawMetrics{ReadinessEvidence: e}
-		_, _, got, _, err := db.briefingMetrics(t.Context(), &d)
+		_, _, got, _, err := db.briefingMetrics(t.Context(), &d, "")
 		if err != nil {
 			t.Fatal(err)
 		}

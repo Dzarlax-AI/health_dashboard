@@ -1,6 +1,6 @@
 package health
 
-func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string) *BriefingSection {
+func scoreCardio(d RawMetrics, ls LangStrings) *BriefingSection {
 	if len(d.SpO2) == 0 && len(d.VO2) == 0 && len(d.Resp) == 0 {
 		return nil
 	}
@@ -10,7 +10,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 	if len(d.SpO2) >= 3 {
 		recent := avg(d.SpO2[:min(3, len(d.SpO2))])
 		todaySpO2 := d.SpO2[0]
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if recent >= 95 {
 				score += 2
@@ -37,7 +37,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 		todayVO2 := d.VO2[0]
 		baseline := avg(d.VO2)
 		pct := pctChange(recent, baseline)
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if pct > -3 {
 				score += 2
@@ -60,7 +60,7 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 	if len(d.Resp) >= 3 {
 		recent := avg(d.Resp[:min(3, len(d.Resp))])
 		todayResp := d.Resp[0]
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if recent >= 12 && recent <= 20 {
 				score += 2
@@ -82,8 +82,8 @@ func scoreCardio(d RawMetrics, ls LangStrings, sectionsByName map[string]string)
 		})
 	}
 
-	status := sectionsByName["cardio"]
-	if sectionsByName == nil && maxScore > 0 {
+	status := ""
+	if maxScore > 0 {
 		ratio := float64(score) / float64(maxScore)
 		switch {
 		case ratio >= 0.7:

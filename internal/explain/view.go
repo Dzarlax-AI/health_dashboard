@@ -56,10 +56,14 @@ const (
 	KeyHRV           = "hrv"
 	KeySleepScore    = "sleep_score"
 	KeySleepNeed     = "sleep_need"
+	// KeySectionSleep and KeySectionRecovery explain the status of the sleep and
+	// recovery sections of the dashboard.
+	KeySectionSleep    = "section_sleep"
+	KeySectionRecovery = "section_recovery"
 )
 
 // Keys lists every explanation key the operation serves, in display order.
-var Keys = []string{KeyReadiness, KeySleepDuration, KeyEnergy, KeyRestingHR, KeyHRV, KeySleepScore, KeySleepNeed}
+var Keys = []string{KeyReadiness, KeySleepDuration, KeyEnergy, KeyRestingHR, KeyHRV, KeySleepScore, KeySleepNeed, KeySectionSleep, KeySectionRecovery}
 
 // Rule versions of the explanations that have no rule version of their own
 // in the source object. They change only when the wording rules change.
@@ -68,6 +72,7 @@ const (
 	VitalRuleVersion      = "vital_explanation_v1"
 	SleepScoreRuleVersion = "sleep_score_explanation_v1"
 	SleepNeedRuleVersion  = "sleep_need_explanation_v1"
+	SectionRuleVersion    = "section_explanation_v1"
 )
 
 // ExplanationView is the response of GET /api/explanations/{key}.
