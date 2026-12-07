@@ -50,6 +50,7 @@ func ApplyIllnessSafetyCap(resp *BriefingResponse, ls LangStrings) {
 	if resp == nil || resp.IllnessSuspicion == nil {
 		return
 	}
+	resp.IllnessSuspicion.Reason = localizedIllnessReason(ls, resp.IllnessSuspicion.Confidence, resp.IllnessSuspicion.Pattern)
 	switch resp.IllnessSuspicion.Confidence {
 	case IllnessConfidenceHigh:
 		applyReadinessResponseCap(resp, readinessLowCap, ReadinessConfidenceLow, "illness_suspicion_high", ls)
@@ -83,6 +84,21 @@ func verdictRank(v string) int {
 	default:
 		return 2
 	}
+}
+
+// localizedIllnessReason is illnessReason in the reader's language; the
+// English illnessReason stays the language-neutral stored explanation.
+func localizedIllnessReason(ls LangStrings, confidence, pattern string) string {
+	key := "illness_reason_none"
+	if pattern == IllnessPatternAutonomicProdrome && (confidence == IllnessConfidenceModerate || confidence == IllnessConfidenceLow) {
+		key = "illness_reason_autonomic_" + confidence
+	} else if confidence == IllnessConfidenceHigh || confidence == IllnessConfidenceModerate || confidence == IllnessConfidenceLow {
+		key = "illness_reason_" + confidence
+	}
+	if text := ls[key]; text != "" {
+		return text
+	}
+	return illnessReason(confidence, pattern)
 }
 
 func illnessReason(confidence, pattern string) string {

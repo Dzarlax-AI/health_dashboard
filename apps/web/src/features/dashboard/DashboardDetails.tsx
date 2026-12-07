@@ -80,8 +80,8 @@ export function DashboardDetails({
               )}
             </StatusBadge>
           </div>
+          {/* The server's localized reason already names the pattern; the raw pattern key is not reader copy. */}
           <p>{model.illness.reason}</p>
-          {model.illness.pattern ? <p>{model.illness.pattern}</p> : null}
         </Surface>
       ) : null}
 
