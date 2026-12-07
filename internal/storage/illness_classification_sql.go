@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
@@ -20,11 +19,6 @@ func (s *DB) classifyIllness(ctx context.Context, in health.IllnessEvidenceInput
 // classifyIllnessSignals also returns the signals array with the categorical
 // operands the classifier reads.
 func (s *DB) classifyIllnessSignals(ctx context.Context, in health.IllnessEvidenceInput) (*health.IllnessSuspicion, []byte, error) {
-	for _, f := range in.StressFlags {
-		if f == illnessEvidenceUnavailableFlag {
-			return nil, nil, errors.New("illness evidence evaluation failed")
-		}
-	}
 	payload, err := json.Marshal(in.SignalsDoc())
 	if err != nil {
 		return nil, nil, err
@@ -46,5 +40,9 @@ func (s *DB) classifyIllnessSignals(ctx context.Context, in health.IllnessEviden
 func (s *DB) IllnessSuspicionForDate(date string, checkin *health.SubjectiveCheckinSummary) (*health.IllnessSuspicion, error) {
 	ctx, cancel := longCtx()
 	defer cancel()
-	return s.classifyIllness(ctx, s.buildIllnessEvidenceInput(ctx, date, checkin, nil))
+	in, err := s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.classifyIllness(ctx, in)
 }

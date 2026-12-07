@@ -41,8 +41,8 @@ func readinessEvidenceInputs(latest dailyScoreRow, fresh *dayRow) (latestJSON, f
 	return latestJSON, freshJSON, err
 }
 
-// readinessEvidenceSQL is readiness_evidence_v1 for the inputs
-// buildReadinessEvidence takes. It is not wired into a live call site yet.
+// readinessEvidenceSQL classifies the readiness evidence of date through
+// readiness_evidence_v1 from the cached latest row and today's fresh row.
 func readinessEvidenceSQL(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, date string, latest dailyScoreRow, fresh *dayRow) (*health.ReadinessEvidenceInput, error) {
@@ -67,4 +67,26 @@ func readinessEvidenceSQL(ctx context.Context, q interface {
 
 func (s *DB) readinessEvidenceSQL(ctx context.Context, date string, latest dailyScoreRow, fresh *dayRow) (*health.ReadinessEvidenceInput, error) {
 	return readinessEvidenceSQL(ctx, s.pool, date, latest, fresh)
+}
+
+// shadowSleepEvidence classifies the sleep components of a published sleep
+// block for date. The block states its own awake time, so a missing awake
+// value is not read as a measured zero.
+func (s *DB) shadowSleepEvidence(ctx context.Context, date string, block *LocalShadowSleep) (*health.ReadinessEvidenceInput, error) {
+	latest, err := json.Marshal(map[string]any{
+		"date": date, "slp": evidenceFloat(block.Total), "deep": evidenceFloat(block.Deep), "rem": evidenceFloat(block.REM),
+		"core": evidenceFloat(block.Core), "awake": evidenceFloat(block.Awake), "infer_zero_awake": false,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, readinessEvidenceQuery, date, json.RawMessage(latest), nil).Scan(&raw); err != nil {
+		return nil, err
+	}
+	out := &health.ReadinessEvidenceInput{}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

@@ -24,17 +24,21 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	if err != nil {
 		return nil, err
 	}
-	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, statuses)
-	headline := ""
+	headline, err := s.headlineSQL(ctx, *d, health.GetStrings(lang))
+	if err != nil {
+		return nil, err
+	}
+	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, statuses, headline)
+	headlineKey := ""
 	if resp.Headline != nil {
-		headline = resp.Headline.Key
+		headlineKey = resp.Headline.Key
 	}
 	e := health.EnergyBank{}
 	var reason string
 	var rhrBase float64
 	available, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (bool, error) {
 		query := legacyBankSQL
-		args := []any{resp.ReadinessScore, headline, d.Sleep, d.HRV, d.RHR, d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d}
+		args := []any{resp.ReadinessScore, headlineKey, d.Sleep, d.HRV, d.RHR, d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d}
 		if journal && d.LastDate != "" {
 			query += `, decision_packets as (
                 select 'energy_legacy'::text as metric,$10::text as decision_key,1 as formula_version,

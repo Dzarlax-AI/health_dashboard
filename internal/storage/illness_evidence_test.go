@@ -45,7 +45,10 @@ func TestBuildIllnessEvidenceInput_UsesDailyRHRFallbackAndAutonomicPattern(t *te
 
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), daysRange("2026-02-02", 4), 69, 8)
 
-	in := db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	in, err := db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if in.RHR == nil || in.RHR.Status != "ok" {
 		t.Fatalf("RHR evidence = %+v, want daily fallback ok", in.RHR)
 	}
@@ -77,7 +80,10 @@ func TestBuildIllnessEvidenceInput_DoesNotCountUnknownActivityAsProdromeDay(t *t
 		}
 	}
 
-	in := db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	in, err := db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if in.AutonomicPatternDays != 0 {
 		t.Fatalf("AutonomicPatternDays = %d, want 0 when activity context is unknown", in.AutonomicPatternDays)
 	}
@@ -117,7 +123,10 @@ func TestBuildIllnessEvidenceInput_PreservesMetricPointsRHRProvenance(t *testing
 		t.Fatalf("seed metric point: %v", err)
 	}
 
-	in := db.BuildIllnessEvidenceInput("2026-01-31", nil)
+	in, err := db.BuildIllnessEvidenceInput("2026-01-31", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if in.RHR == nil || in.RHR.Status != "ok" {
 		t.Fatalf("RHR evidence = %+v, want metric_points fallback ok", in.RHR)
 	}

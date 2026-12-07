@@ -73,7 +73,10 @@ func TestStoredIllnessSignatureRequiresFreshChannelBaselines(t *testing.T) {
 			if !written {
 				t.Fatalf("stale=%v: writer did not produce the stored flag: %v", stale, res.Flags)
 			}
-			in := db.BuildIllnessEvidenceInput(date, nil)
+			in, err := db.BuildIllnessEvidenceInput(date, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			has := false
 			for _, f := range in.StressFlags {
 				has = has || f == "illness_signature"
@@ -294,7 +297,10 @@ func TestIllnessEvidenceReusesLoadsAndHonoursContext(t *testing.T) {
 	db.pool = cp
 	defer func() { db.pool = orig }()
 	counted := db
-	in := counted.BuildIllnessEvidenceInputContext(context.Background(), "2026-02-05", nil)
+	in, err := counted.BuildIllnessEvidenceInputContext(context.Background(), "2026-02-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if cp.series != 4 {
 		t.Fatalf("hourly series recomputed %d times, want 4 (today reused)", cp.series)
 	}
@@ -306,7 +312,10 @@ func TestIllnessEvidenceReusesLoadsAndHonoursContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
-	got := counted.BuildIllnessEvidenceInputContext(ctx, "2026-02-05", nil)
+	got, err := counted.BuildIllnessEvidenceInputContext(ctx, "2026-02-05", nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled build error = %v, want context.Canceled", err)
+	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatal("cancelled context did not stop the load recomputation promptly")
 	}

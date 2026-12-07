@@ -2,9 +2,10 @@
 /*
   Readiness evidence classification. Parity with storage buildReadinessEvidence
   and sleepQualityEvidence. `inputs` columns: profile, capture, date text,
-  latest jsonb {date,hrv,rhr,slp,deep,rem,core,awake,resp,night_hr}, fresh jsonb
+  latest jsonb {date,hrv,rhr,slp,deep,rem,core,awake,resp,night_hr,infer_zero_awake}, fresh jsonb
   {hrv,rhr,slp,deep,rem,core,awake,resp,hrv_n,rhr_n,resp_n} (NULL = no fresh row).
-  Output: one row per input; evidence is a jsonb object shaped like
+  infer_zero_awake (default true) = false keeps a missing awake value missing
+  (published sleep blocks state their own awake time). Output: one row per input; evidence is a jsonb object shaped like
   health.ReadinessEvidenceInput (components carry value, present, freshness,
   confidence, sample_count, missing_reason). HRV confidence: >=4 samples final,
   otherwise provisional; a stale component is provisional; a missing one keeps
@@ -35,8 +36,10 @@ with i as (
     select p.*,i.latest,i.fresh,
            -- Zero awake rows are not stored: a night with total and every asleep stage is a measured zero.
            case when awake_v is null and slp_v is not null and deep_v is not null and rem_v is not null and core_v is not null
+                     and coalesce((i.latest->>'infer_zero_awake')::boolean,true)
                 then 0::float8 else awake_v end as awake_f,
            case when awake_v is null and slp_v is not null and deep_v is not null and rem_v is not null and core_v is not null
+                     and coalesce((i.latest->>'infer_zero_awake')::boolean,true)
                 then p.date else awake_sd end as awake_fsd
     from p join i on i.profile=p.profile and i.capture=p.capture
 ), comps as (
