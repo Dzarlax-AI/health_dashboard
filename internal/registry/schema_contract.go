@@ -73,7 +73,9 @@ func VerifySchemaContract(ctx context.Context, query SchemaContractQuerier) erro
 		if err != nil || !equalRegistryColumns(columns, wantColumns) {
 			return fmt.Errorf("registry schema contract columns drift for %s", table)
 		}
-		constraints, err := collectSchemaContractRows(ctx, query, `SELECT conname||':'||pg_get_constraintdef(oid,true) FROM pg_constraint WHERE conrelid=to_regclass($1) ORDER BY conname`, "health_registry."+table)
+		// PostgreSQL 18 also stores NOT NULL as pg_constraint rows (contype 'n').
+		// Nullability is already pinned by attnotnull in the column check above.
+		constraints, err := collectSchemaContractRows(ctx, query, `SELECT conname||':'||pg_get_constraintdef(oid,true) FROM pg_constraint WHERE conrelid=to_regclass($1) AND contype <> 'n' ORDER BY conname`, "health_registry."+table)
 		if err != nil || !equalSortedStrings(constraints, registryContractConstraints[table]) {
 			return fmt.Errorf("registry schema contract constraints drift for %s: got=%v", table, constraints)
 		}

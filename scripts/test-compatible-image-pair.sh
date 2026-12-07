@@ -7,7 +7,7 @@ build_revision="${BUILD_REVISION:-unknown}"
 backend_build_revision="${BACKEND_BUILD_REVISION:-$build_revision}"
 frontend_build_revision="${FRONTEND_BUILD_REVISION:-$build_revision}"
 api_contract_version="${API_CONTRACT_VERSION:-unknown}"
-postgres_image="${POSTGRES_IMAGE:-postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193}"
+postgres_image="${POSTGRES_IMAGE:-postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71}"
 proxy_image="${PROXY_IMAGE:-nginxinc/nginx-unprivileged:1.31.3-alpine3.24@sha256:a6c3ec0c0d249d68b0682df854d4a9e222b90fb607dc3fcf2f1d2fcbc85d347e}"
 
 script_dir="$(CDPATH= cd "$(dirname "$0")" && pwd)"
