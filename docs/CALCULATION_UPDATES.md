@@ -24,6 +24,16 @@ Before, the Telegram and report readiness emoji in `internal/notify/report.go` u
 
 `TestReadinessEmojiFollowsBand` pins the mapping at the boundaries.
 
+## insight_day/2: sleep need and typical wake time in dbt (V30-2, no contract bump)
+
+The backend writes `insight_day/2` receipts. Go no longer calculates the sleep need or the typical wake time; the receipt carries their raw inputs and dbt calculates them (macros `insight_sleep_need_v1` and `insight_typical_wake_v1`, model `worker_insight_decisions_v2`). `SchemaContractVersion` stays 30; the `/1` model and reader stay in place.
+
+- **Sleep need.** The goal (`sleep_goal_h`, a setting) wins. Otherwise the median of at least 7 nights that are `available` and `final`, in the cohort of the anchor night (source, epoch, algorithm), within D-30..D-1. The anchor is the night of day D, else the latest night, even with status `insufficient_history`. An even count gives the mean of the two middle values; the result is rounded to 3 decimals as `insight.Round3` did. Output: `sleep_need {hours, basis goal|usual|none, n, window}`. It stays the median (decision D4), not the mean of `sleep_duration_reference_v1`.
+- **Typical wake time.** At least 7 local wake minutes (`wake_times`, last 14 days before D); the median, and for an even count the upper middle value, as `typicalDerivedWakeMinutes` does. Output: `typical_wake_min`.
+- **Behaviour change (D8).** The bedtime used to be computed in Go from receipt fields before the result existed. Now `SleepNeedH` and `TypicalWakeMin` that the presenter reads are filled only from the published result (a `/1` result keeps feeding them from its evening block). Until the result is published (seconds to minutes after capture, or with capture off) there is no bedtime line. `internal/insight/present.go` is unchanged.
+- **Parity.** `internal/storage/insight_sleep_need_parity_test.go` keeps the Go implementation as the oracle and compares it with the macros on fixtures (source change on day D, 6 and 7 usable nights, goal priority, even counts, upper-middle wake time, window edges, DST, random cases) and compares the rendered night hint. `experiments/dbt_metrics/scripts/test_insight_day.py` replays every `/1` case as a `/2` receipt and requires the `/1` result plus the two new fields.
+- **Rollback.** Release V30-1 (writes `/1`, reads both versions).
+
 ## Overnight baseline range writer (no formula change)
 
 The baseline phase of full recompute and of historical repair now writes `daily_scores.baseline_hr_overnight` for up to 128 dates per maintenance unit instead of one date per transaction. Only the execution strategy changed. The formula, the wake-window rule, the `quality='ok'` filter, the median, the fallback 03:00 to 06:00 window and the rule that a date without a valid median is left untouched are the same, and `AggregateContractVersion` is not bumped.
