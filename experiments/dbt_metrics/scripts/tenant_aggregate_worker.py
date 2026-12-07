@@ -1215,18 +1215,21 @@ def replay_decisions(conn, config, schema, batch):
         # backend-first rollout writes the new revision before the workers
         # follow), and is not selected here, so it cannot starve the batch.
         # The batch is taken per (metric, formula_version) group before the
-        # LIMIT, round-robin over the groups: one deep group cannot starve
-        # another, and a deferred receipt never occupies a slot.
+        # LIMIT, round-robin over the groups, oldest receipt first within a
+        # group and between group heads: one deep group cannot starve another,
+        # even with fewer slots than groups (a group that keeps receiving new
+        # receipts loses to an older head of another group on the next pass),
+        # and a deferred receipt never occupies a slot.
         cur.execute(f"""select k.metric,k.decision_key,k.input_hash
             from (values {SUPPORTED_PAIRS_SQL}) g(metric,version)
             cross join lateral (
-                select q.metric,q.decision_key,q.input_hash,
-                       row_number() over (order by q.decision_key,q.input_hash) rn
+                select q.metric,q.decision_key,q.input_hash,j.captured_at,
+                       row_number() over (order by j.captured_at,q.decision_key,q.input_hash) rn
                 from hdbt_decision_queue q join hdbt_decision_inputs j using(metric,decision_key,input_hash)
                 where q.metric=g.metric and j.formula_version=g.version and q.blocked_reason is null
                   and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s)
-                order by q.decision_key,q.input_hash limit %s) k
-            order by k.rn,g.metric,g.version,k.decision_key,k.input_hash limit %s""",
+                order by j.captured_at,q.decision_key,q.input_hash limit %s) k
+            order by k.rn,k.captured_at,g.metric,g.version,k.decision_key,k.input_hash limit %s""",
             (insight_policy_rev(), batch, batch))
         keys = cur.fetchall()
         if not keys:

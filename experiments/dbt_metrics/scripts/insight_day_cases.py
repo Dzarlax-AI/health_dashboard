@@ -557,14 +557,25 @@ def insight_policy_rev_of_file(path):
     return tenant_aggregate_worker.insight_policy_revision(path.read_bytes())
 
 
-def integrity_sql(worker_source):
-    """The worker's INSIGHT_INTEGRITY expression, read from its source."""
+def integrity_sql(worker_source, version=1):
+    """The worker's integrity expression for insight_day/<version>, read from
+    its source: a plain INSIGHT_INTEGRITY string (contract v29 workers) or the
+    per-version INSIGHT_INTEGRITY_TEMPLATE (contract v30 and later)."""
     import ast
 
+    found = {}
     for node in ast.parse(worker_source).body:
-        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "INSIGHT_INTEGRITY":
-            return ast.literal_eval(node.value)
-    raise AssertionError("INSIGHT_INTEGRITY not found")
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in (
+                "INSIGHT_INTEGRITY", "INSIGHT_INTEGRITY_TEMPLATE"):
+            try:
+                found[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    if "INSIGHT_INTEGRITY_TEMPLATE" in found:
+        return found["INSIGHT_INTEGRITY_TEMPLATE"].replace("{version}", str(version))
+    if isinstance(found.get("INSIGHT_INTEGRITY"), str):
+        return found["INSIGHT_INTEGRITY"]
+    raise AssertionError("insight_day integrity expression not found")
 
 
 def worker_scenarios(sql, require_status, worker_source, other_revision=None):

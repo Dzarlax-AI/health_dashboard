@@ -592,4 +592,14 @@ func TestHDBTVerificationRejectsTheV29QueueTrigger(t *testing.T) {
 	if err := unit.verifyHDBTEnrollmentTrigger(ctx); err == nil {
 		t.Fatal("a v29 trigger must not verify under the v30 contract")
 	}
+	// An extra archive metric in the name list would queue receipts no worker
+	// computes; the marker checksum cannot see it, so verification must.
+	if _, err := tx.Exec(ctx, `create or replace trigger hdbt_enqueue_decision after insert on hdbt_decision_inputs
+		for each row when (new.metric in ('energy_bank','readiness','today_decision','insight_day','personal_baseline'))
+		execute function hdbt_enqueue_decision()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := unit.verifyHDBTEnrollmentTrigger(ctx); err == nil {
+		t.Fatal("a trigger that also accepts personal_baseline must not verify")
+	}
 }

@@ -176,6 +176,17 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.replay(batch=3), "building")
         self.assertEqual(sorted(self.builds[1]), ["e1", "e2", "r1"])  # rn 1 of each group, then rn 2
 
+    def test_busy_group_cannot_starve_another_with_fewer_slots_than_groups(self):
+        # batch 1, energy_bank keeps receiving receipts: the older readiness
+        # head wins once the energy heads ahead of it are done.
+        self.receipt("energy_bank", 4, "2026-01-01", "e0")
+        self.receipt("energy_bank", 4, "2026-01-02", "e1")
+        self.receipt("readiness", 3, "2026-01-01", "r0")
+        for n in range(3):
+            self.replay(batch=1)
+            self.receipt("energy_bank", 4, f"2026-02-0{n + 1}", f"new{n}")
+        self.assertEqual([b[0] for b in self.builds], ["e0", "e1", "r0"])
+
     def test_supported_pair_blocked_as_unsupported_by_an_older_release_is_queued_again(self):
         self.receipt("insight_day", 1, "2026-01-01", "i1")
         self.sql("update hdbt_decision_queue set blocked_reason='unsupported_formula'")

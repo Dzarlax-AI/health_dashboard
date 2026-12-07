@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -113,10 +114,34 @@ func (s *DB) verifyHDBTEnrollmentTrigger(ctx context.Context) error {
 	if strings.Contains(definition, "formula_version") {
 		return errors.New("decision queue trigger still filters by formula version")
 	}
-	for _, metric := range hdbtDecisionMetrics {
-		if !strings.Contains(definition, "'"+metric+"'") {
-			return errors.New("decision queue trigger does not accept " + metric)
-		}
+	// The whole predicate must be exactly the decision metric list: an extra
+	// member (an archive metric such as personal_baseline) would queue
+	// receipts no worker computes, and the marker checksum cannot see it.
+	if got, want := hdbtTriggerPredicate(definition), expectedHDBTTriggerPredicate(); got != want {
+		return fmt.Errorf("decision queue trigger predicate %q, want %q", got, want)
 	}
 	return nil
+}
+
+// hdbtTriggerPredicate returns the WHEN clause of a pg_get_triggerdef text.
+func hdbtTriggerPredicate(definition string) string {
+	_, after, ok := strings.Cut(definition, " WHEN ")
+	if !ok {
+		return ""
+	}
+	predicate, _, ok := strings.Cut(after, " EXECUTE FUNCTION ")
+	if !ok {
+		return ""
+	}
+	return predicate
+}
+
+// expectedHDBTTriggerPredicate is how PostgreSQL renders the v30 trigger's
+// WHEN (NEW.metric IN (...)) clause.
+func expectedHDBTTriggerPredicate() string {
+	quoted := make([]string, len(hdbtDecisionMetrics))
+	for i, metric := range hdbtDecisionMetrics {
+		quoted[i] = "'" + metric + "'::text"
+	}
+	return "((new.metric = ANY (ARRAY[" + strings.Join(quoted, ", ") + "])))"
 }
