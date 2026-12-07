@@ -146,8 +146,8 @@ test-unit:
 test-db-storage:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=30m
 
-# Every storage test that checks a dbt macro against its Go oracle. Keep in
-# sync when adding a *_parity_test.go, *_sql_test.go or *oracle*_test.go file.
+# Every storage test that checks a dbt macro against its Go oracle or its
+# product rule. Keep in sync when adding such a test.
 MACRO_PARITY_TESTS := \
 	TestBriefingSectionsMacroMatchesGoScorers \
 	TestChipDBTRecoverySleepFeatures \
@@ -159,7 +159,7 @@ MACRO_PARITY_TESTS := \
 	TestCompareOracleRowsMissingExtraAndOrder \
 	TestCompareOracleRowsValueDivergenceBeatsLaterDuplicate \
 	TestDailyDecisionIDUnchangedByMacroGuidance \
-	TestDashboardCardCarryMatchesGoLoop \
+	TestDashboardCardCarryFollowsLatestValueRule \
 	TestDashboardQualityPrimarySQL \
 	TestDataFreshnessMatchesGoOracle \
 	TestDecisionBoundaryMacroMatchesGo \
@@ -189,6 +189,7 @@ MACRO_PARITY_TESTS := \
 	TestInsightSleepNeedParityWithGoOracle \
 	TestInsightTypicalWakeParityWithGoOracle \
 	TestLiveBriefingServesMacroHeadlineAndGuidance \
+	TestMorningCapUsesPublishedTypicalWake \
 	TestPhysicalStepParityThroughRefreshAndRebuild \
 	TestReadinessBandMacroMatchesGoForEveryScore \
 	TestReadinessEvidenceMacroKeepsDeepShareQuality \
