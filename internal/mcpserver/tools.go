@@ -66,7 +66,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("get_dashboard",
-		mcp.WithDescription("Get today's health summary: steps, calories, heart rate, SpO2, HRV, sleep and more. Includes trend vs yesterday."),
+		mcp.WithDescription("Get today's health summary: steps, calories, heart rate, SpO2, HRV, sleep and more. Includes trend vs yesterday. A card without a value today shows the newest earlier non-zero daily value (searching the 31 latest earlier days that have non-zero data), so a more recent day whose total resolved to zero is skipped; its date field says which day the value belongs to."),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		cards, err := ctxdb.FromContext(ctx).GetDashboard()
 		if err != nil {
