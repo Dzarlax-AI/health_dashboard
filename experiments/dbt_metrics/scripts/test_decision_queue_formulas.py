@@ -300,9 +300,15 @@ class QueueTest(unittest.TestCase):
             "c8": "result #- '{presentation,night,default_wake_min}'",
             "c9": "result #- '{presentation,update,facts,readiness}'",
             "ca": "jsonb_set(result, '{presentation,stand_in,same_mode_only}', '\"yes\"')",
+            "cb": "jsonb_set(result, '{presentation,stand_in,drop_modes}', '[42]')",
+            "cc": "jsonb_set(result, '{presentation,stand_in,drop_kinds}', '[true]')",
+            "cd": "jsonb_set(result, '{presentation,preliminary,cap_modes}', '{\"push_hard\": 5}')",
+            "ce": "jsonb_set(result, '{presentation,update,rules}', '[{}]')",
+            "cf": "jsonb_set(result, '{presentation,update,rules}', '[{\"reason\":\"r\",\"test\":\"nope\",\"key\":\"k\"}]')",
+            "cg": "jsonb_set(result, '{presentation,update,rules}', '[{\"reason\":\"r\",\"test\":\"fact_changed\"}]')",
         }
         for n, hash_ in enumerate(broken):
-            self.receipt("insight_day", 3, f"2026-02-0{n + 1}", hash_)
+            self.receipt("insight_day", 3, f"2026-02-{n + 1:02d}", hash_)
         self.sql("truncate hdbt_w_insight_v3")
         worker = self.worker
         real = self.fake_build()
@@ -316,7 +322,7 @@ class QueueTest(unittest.TestCase):
 
         with mock.patch.object(worker, "build", build), \
                 mock.patch.object(worker, "insight_policy_rev", return_value=self.rev):
-            worker.replay_decisions(self.conn, {}, self.schema, 10)
+            worker.replay_decisions(self.conn, {}, self.schema, 50)
         self.assertEqual({h: reason for (_, _, h), reason in self.queue().items()}, {h: "presentation" for h in broken})
 
     def test_mixed_insight_day_1_and_2_batch_publishes_both_with_their_own_schema(self):

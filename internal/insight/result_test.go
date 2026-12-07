@@ -1,6 +1,7 @@
 package insight
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -56,9 +57,15 @@ func TestParseResultRejectsAnIncompletePresentation(t *testing.T) {
 		"no readiness":     strings.Replace(completePresentation, `,"readiness":65`, ``, 1),
 		"flag as number":   strings.Replace(completePresentation, `"same_mode_only":true`, `"same_mode_only":1`, 1),
 		"rules not a list": strings.Replace(completePresentation, `"rules":[]`, `"rules":{}`, 1),
+		"mode as number":   strings.Replace(completePresentation, `"drop_modes":["rest"]`, `"drop_modes":[42]`, 1),
+		"kind as number":   strings.Replace(completePresentation, `"drop_kinds":["trend_positive"]`, `"drop_kinds":[1]`, 1),
+		"cap as number":    strings.Replace(completePresentation, `"push_hard":"moderate"`, `"push_hard":5`, 1),
+		"empty rule":       strings.Replace(completePresentation, `"rules":[]`, `"rules":[{}]`, 1),
+		"unknown test":     strings.Replace(completePresentation, `"rules":[]`, `"rules":[{"reason":"r","test":"other","key":"k"}]`, 1),
+		"rule without key": strings.Replace(completePresentation, `"rules":[]`, `"rules":[{"reason":"r","test":"fact_changed"}]`, 1),
 	} {
-		if err := parse(block); err == nil {
-			t.Errorf("%s: must be rejected", name)
+		if err := parse(block); !errors.Is(err, ErrIncompletePresentation) {
+			t.Errorf("%s: must be rejected as an incomplete presentation, got %v", name, err)
 		}
 	}
 }

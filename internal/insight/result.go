@@ -1,6 +1,7 @@
 package insight
 
 import (
+	"strings"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,6 +135,11 @@ func FormulaVersionOfSchema(schema string) (int, bool) {
 func ParseResult(raw []byte) (*Result, error) {
 	var r Result
 	if err := json.Unmarshal(raw, &r); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) && strings.HasPrefix(typeErr.Field, "presentation") {
+			// a block of the wrong shape is unpublished, like an incomplete one
+			return nil, fmt.Errorf("%w: %v", ErrIncompletePresentation, err)
+		}
 		return nil, err
 	}
 	version, ok := FormulaVersionOfSchema(r.Schema)

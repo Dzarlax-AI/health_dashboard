@@ -313,6 +313,17 @@ func validatePresentation(raw []byte) error {
 			return fmt.Errorf("%w: %v must be %s", ErrIncompletePresentation, f.path, f.kinds)
 		}
 	}
+	// element types and the update rules: the typed block must decode, and every
+	// rule must name a known test, a key and a reason
+	var typed Presentation
+	if err := json.Unmarshal(doc.Presentation, &typed); err != nil {
+		return fmt.Errorf("%w: %v", ErrIncompletePresentation, err)
+	}
+	for i, rule := range typed.Update.Rules {
+		if rule.Reason == "" || rule.Key == "" || (rule.Test != "finding_appeared" && rule.Test != "fact_changed") {
+			return fmt.Errorf("%w: update rule %d needs a reason, a key and a known test", ErrIncompletePresentation, i)
+		}
+	}
 	return nil
 }
 

@@ -122,12 +122,38 @@ PRESENTATION_FIELDS = [
     ("update,rules", "array"), ("update,fallback", "string"),
     ("update,facts,sleep_today_milli", "number null"), ("update,facts,readiness", "number null"),
 ]
+PRESENTATION_UPDATE_TESTS = ("finding_appeared", "fact_changed")
+
+
+def _presentation_element_checks():
+    """Conditions on what the arrays and maps of the block hold (the field kinds are checked apart)."""
+    def arr(path):
+        x = "s.result#>'{presentation,%s}'" % path
+        return "case when jsonb_typeof(%s) = 'array' then %s else '[]'::jsonb end" % (x, x)
+    checks = [
+        "exists (select from jsonb_array_elements(%s) e where jsonb_typeof(e) is distinct from 'string')" % arr(path)
+        for path in ("stand_in,drop_kinds", "stand_in,drop_modes")]
+    cap = "s.result#>'{presentation,preliminary,cap_modes}'"
+    checks.append(
+        "exists (select from jsonb_each(case when jsonb_typeof(%s) = 'object' then %s else '{}'::jsonb end) c"
+        " where jsonb_typeof(c.value) is distinct from 'string')" % (cap, cap))
+    tests = ", ".join("'%s'" % t for t in PRESENTATION_UPDATE_TESTS)
+    checks.append(
+        "exists (select from jsonb_array_elements(%s) e where not (jsonb_typeof(e) = 'object'"
+        " and coalesce(jsonb_typeof(e->'reason'), '') = 'string' and e->>'reason' <> ''"
+        " and coalesce(jsonb_typeof(e->'key'), '') = 'string' and e->>'key' <> ''"
+        " and coalesce(jsonb_typeof(e->'test'), '') = 'string' and e->>'test' in (%s)"
+        " and coalesce(jsonb_typeof(e->'null_changes'), 'boolean') = 'boolean'))" % (arr("update,rules"), tests))
+    return checks
+
+
 INSIGHT_INTEGRITY_V3_EXTRA = (
     "\n    when jsonb_typeof(s.result->'presentation') is distinct from 'object'\n      or "
     + "\n      or ".join(
         "coalesce(jsonb_typeof(s.result#>'{presentation,%s}'), 'missing') not in (%s)"
         % (path, ", ".join("'%s'" % kind for kind in kinds.split()))
         for path, kinds in PRESENTATION_FIELDS)
+    + "\n      or " + "\n      or ".join(_presentation_element_checks())
     + " then 'presentation'\n    end")
 INSIGHT_INTEGRITY = {
     version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
