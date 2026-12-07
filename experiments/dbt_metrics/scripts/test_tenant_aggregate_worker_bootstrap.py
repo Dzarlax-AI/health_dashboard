@@ -237,7 +237,7 @@ class ReplayCapTest(hard.TestCase):
             self.assertIsNone(worker.catch_up_replay_cap(conn, 4, worker.BootstrapPlanner(limits(bootstrap_replay=4))))
 
 
-def run_once(planner, publish, build, bootstrap_flag=True, config=None):
+def run_once(planner, publish, build, bootstrap_flag=True, config=None, decisions=None, catch_up=None):
     """once() with the database steps replaced; returns (status or error category, capture sizes)."""
     conn = mock.MagicMock()
     sizes = []
@@ -250,8 +250,9 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None):
             worker.CYCLE["bootstrap_limit"] = True
         return 1, "epoch", [f"2026-01-{n % 28 + 1:02d}" for n in range(limit)]
 
-    decisions = mock.Mock()
-    decisions.run.return_value = None
+    if decisions is None:
+        decisions = mock.Mock()
+        decisions.run.return_value = None
     real_connect = psycopg2.connect if psycopg2 else None
 
     def connect(*args, **kwargs):
@@ -266,7 +267,7 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None):
         mock.patch.object(worker, "capture", capture),
         mock.patch.object(worker, "build", build),
         mock.patch.object(worker, "publish", side_effect=publish),
-        mock.patch.object(worker, "catch_up_replay_cap", return_value=None),
+        mock.patch.object(worker, "catch_up_replay_cap", return_value=catch_up),
         mock.patch.object(worker, "write_status_by"),
     )
     with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
@@ -311,6 +312,16 @@ class OncePlannerTest(hard.TestCase):
         survived.deadline, survived.detail = 0, {}
         run_once(planner, lambda *a: "building", mock.Mock(side_effect=survived))
         self.assertEqual(planner.size, 8)
+
+    def test_replay_uses_its_own_caps_not_the_aggregate_batch(self):
+        planner = worker.BootstrapPlanner(limits(replay=3))
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        run_once(planner, lambda *a: "building", mock.Mock(), decisions=decisions, catch_up=99)
+        self.assertEqual(decisions.run.call_args.args[3:], (3, 99))  # steady replay cap, catch-up cap
+        decisions.reset_mock()
+        run_once(planner, lambda *a: "building", mock.Mock(), decisions=decisions, catch_up=None)
+        self.assertEqual(decisions.run.call_args.args[3:], (3, None))
 
     def test_a_drained_inventory_resets_the_size(self):
         planner = worker.BootstrapPlanner(limits())

@@ -1560,11 +1560,11 @@ class DecisionReplay:
             return "decision_retry"
 
 
-def catch_up_replay_cap(conn, batch, planner):
+def catch_up_replay_cap(conn, steady, planner):
     """The larger replay cap while the worker is catching up (an inventory bootstrap or
-    a receipt backlog deeper than the steady cap) and no dirty date waits, else None.
+    a receipt backlog deeper than the steady replay cap) and no dirty date waits, else None.
     A database error here only means "use the steady cap": replay reports its own."""
-    if planner is None or planner.limits.bootstrap_replay <= batch:
+    if planner is None or planner.limits.bootstrap_replay <= steady:
         return None
     try:
         with conn, conn.cursor() as cur:
@@ -1575,8 +1575,8 @@ def catch_up_replay_cap(conn, batch, planner):
             if cur.fetchone()[0]:
                 return planner.limits.bootstrap_replay
             cur.execute("select count(*) from (select 1 from hdbt_decision_queue where blocked_reason is null"
-                        " limit %s) q", (batch + 1,))
-            return planner.limits.bootstrap_replay if cur.fetchone()[0] > batch else None
+                        " limit %s) q", (steady + 1,))
+            return planner.limits.bootstrap_replay if cur.fetchone()[0] > steady else None
     except psycopg2.Error:
         return None
 
@@ -1590,7 +1590,9 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
     sized_by_planner = False
 
     def replay():
-        return decisions.run(conn, config, schema, batch, catch_up_replay_cap(conn, batch, planner))
+        # Replay has its own steady cap (the aggregate batch only applies without limits).
+        cap = planner.limits.replay if planner is not None else batch
+        return decisions.run(conn, config, schema, cap, catch_up_replay_cap(conn, cap, planner))
 
     conn = psycopg2.connect(
         **config,
@@ -1652,7 +1654,10 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         if result != "stale" and debounce is not None:
             debounce.published()
         if planner is not None and sized_by_planner:
-            planner.stale_attempt() if result == "stale" else planner.published()
+            if result == "stale":
+                planner.stale_attempt()
+            else:
+                planner.published()
         if result == "stale":
             # Receipts are independent of the aggregate watermark; a stale attempt
             # must not starve them. Their status never replaces "stale".
