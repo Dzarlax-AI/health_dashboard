@@ -1323,12 +1323,22 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var summary *clientapi.MetricDataSummary
+	if len(points) > 0 {
+		sums, serr := db.SummarizeSeries(r.Context(), map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: points})
+		if serr != nil {
+			jsonError(w, "could not summarize metric data", http.StatusInternalServerError)
+			return
+		}
+		all, ok := sums[storage.SeriesSummaryGroupAll]
+		summary = clientapi.MetricDataSummaryFromSeries(all, ok, aggFunc)
+	}
 	jsonResponse(w, clientapi.MetricDataResponse{
 		Metric:  metric,
 		Bucket:  bucket,
 		Agg:     aggFunc,
 		Points:  points,
-		Summary: clientapi.NewMetricDataSummary(points, aggFunc),
+		Summary: summary,
 		From:    from,
 		To:      to,
 		AxisMin: axisMin,
@@ -1350,7 +1360,21 @@ func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	if pts == nil {
 		pts = []health.ReadinessPoint{}
 	}
-	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance, Change: clientapi.NewReadinessChange(pts)})
+	var change *clientapi.ReadinessChange
+	if len(pts) >= 2 {
+		series := make([]storage.DataPoint, 0, len(pts))
+		for _, p := range pts {
+			series = append(series, storage.DataPoint{Date: p.Date, Qty: float64(p.Score)})
+		}
+		sums, serr := h.tenantDB(r).SummarizeSeries(r.Context(), map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: series})
+		if serr != nil {
+			http.Error(w, serr.Error(), http.StatusInternalServerError)
+			return
+		}
+		all, ok := sums[storage.SeriesSummaryGroupAll]
+		change = clientapi.ReadinessChangeFromSeries(all, ok)
+	}
+	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance, Change: change})
 }
 
 // energyHistory serves the EnergyBank trend chart in two modes:
@@ -1514,6 +1538,9 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 			Title: e.Title, Body: e.Body,
 		})
 	}
+	if key == "activity" {
+		out.ActivityVsUsual = h.activityVsUsual(r.Context(), h.tenantDB(r))
+	}
 	jsonResponse(w, out)
 }
 
@@ -1554,6 +1581,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 			resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 		}
+		resp.SleepTile = h.sleepTile(r.Context(), db, resp)
 		h.applyInsightVerdict(r.Context(), db, schema, resp, lang)
 		resp.AIInsight = db.GetAIInsightCombined(today, lang)
 		if resp.AIInsight == "" {

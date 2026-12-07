@@ -254,3 +254,28 @@ func NewReadinessChange(points []health.ReadinessPoint) *ReadinessChange {
 		FromScore: first.Score, ToScore: last.Score, Delta: last.Score - first.Score,
 	}
 }
+
+// MetricDataSummaryFromSeries builds the summary of a metric response from the
+// dbt series summary (storage.SeriesSummary). It returns nil when the series
+// had no usable point.
+func MetricDataSummaryFromSeries(s storage.SeriesSummary, ok bool, aggregation string) *MetricDataSummary {
+	if !ok || s.Points == 0 {
+		return nil
+	}
+	return &MetricDataSummary{
+		Last: s.Last, Avg: s.Avg, Min: s.Min, Max: s.Max,
+		Points: s.Points, Aggregation: aggregation, Rule: "unweighted_mean_of_bucket_values",
+	}
+}
+
+// ReadinessChangeFromSeries builds the window change from the dbt series
+// summary of the readiness scores. It returns nil below two points.
+func ReadinessChangeFromSeries(s storage.SeriesSummary, ok bool) *ReadinessChange {
+	if !ok || !s.HasChange {
+		return nil
+	}
+	return &ReadinessChange{
+		FromDate: s.FirstDate, ToDate: s.LastDate,
+		FromScore: int(s.First), ToScore: int(s.Last), Delta: int(s.Delta),
+	}
+}

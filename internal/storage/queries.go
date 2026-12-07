@@ -861,6 +861,7 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	defer rows.Close()
 
 	var result DashboardResponse
+	var inputs []dashboardCardInput
 	for rows.Next() {
 		var today, previous *string
 		var metric string
@@ -873,26 +874,9 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 			break
 		}
 		result.Date = *today
-		var value float64
-		cardDate := *today
-		if measured != nil {
-			value = *measured
-		}
-		if value == 0 && (metric == "resting_heart_rate" || metric == "wrist_temperature") && previousValue != 0 {
-			value = previousValue
-			// The carried-over value belongs to the previous day, not today.
-			if previous != nil {
-				cardDate = *previous
-			}
-		}
-		if value == 0 && (metric != "step_count" || measured == nil) {
-			continue
-		}
-		result.Cards = append(result.Cards, CardData{
-			Metric: metric,
-			Value:  value,
-			Prev:   previousValue,
-			Date:   cardDate,
+		inputs = append(inputs, dashboardCardInput{
+			Ord: len(inputs), Metric: metric, Today: *today, Previous: previous,
+			Measured: measured, PreviousValue: previousValue,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -902,6 +886,14 @@ func (s *DB) writeDashboardSnapshot(ctx context.Context) error {
 	// every query shares a single connection and a second query cannot begin
 	// until the first result set has been explicitly closed.
 	rows.Close()
+	// The carry-forward rule (previous day's resting HR / wrist temperature
+	// when today has none, with that day's date) is the dbt macro
+	// dashboard_card_carry_v1.
+	cards, err := s.carryDashboardCards(ctx, inputs)
+	if err != nil {
+		return err
+	}
+	result.Cards = cards
 	if result.Date != "" {
 		units, err := s.dashboardSnapshotUnits(ctx, result.Date)
 		if err != nil {

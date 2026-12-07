@@ -3582,6 +3582,29 @@
           "sleep_regularity_nights": {
             "type": "integer"
           },
+          "sleep_tile": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "score",
+                  "duration",
+                  "none"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
           "subjective_checkin": {
             "additionalProperties": false,
             "properties": {
@@ -6176,6 +6199,38 @@
       "SectionResponse": {
         "additionalProperties": false,
         "properties": {
+          "activity_vs_usual": {
+            "additionalProperties": false,
+            "properties": {
+              "baseline_avg": {
+                "type": "number"
+              },
+              "baseline_days": {
+                "type": "integer"
+              },
+              "date": {
+                "type": "string"
+              },
+              "pct_of_usual": {
+                "type": "integer"
+              },
+              "progress_pct": {
+                "type": "integer"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "baseline_avg",
+              "baseline_days",
+              "pct_of_usual",
+              "progress_pct",
+              "date"
+            ],
+            "type": "object"
+          },
           "charts": {
             "items": {
               "additionalProperties": false,

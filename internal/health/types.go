@@ -237,6 +237,28 @@ const (
 	SleepQualityConfidenceLow     = "low"
 )
 
+// ActivityVsUsual compares the newest daily total with the mean of up to 30
+// days before it (dbt macro activity_vs_usual_v1). Date is the day of Value,
+// which is the latest value, not necessarily today. Clients draw it as is.
+type ActivityVsUsual struct {
+	Value        float64 `json:"value"`
+	BaselineAvg  float64 `json:"baseline_avg"`
+	BaselineDays int     `json:"baseline_days"`
+	PctOfUsual   int     `json:"pct_of_usual"`
+	// ProgressPct is the gauge fill: PctOfUsual capped at 100.
+	ProgressPct int    `json:"progress_pct"`
+	Date        string `json:"date"` // YYYY-MM-DD
+}
+
+// SleepTile is what the dashboard sleep tile shows (dbt macro sleep_tile_v1):
+// the score when there is one, otherwise the latest recorded night with its
+// own date, never an average. Mode "none" means there is nothing to show.
+type SleepTile struct {
+	Mode  string  `json:"mode" jsonschema:"enum=score,enum=duration,enum=none"`
+	Value float64 `json:"value,omitempty"` // score percent, or hours for mode duration
+	Date  string  `json:"date,omitempty"`  // YYYY-MM-DD the value belongs to
+}
+
 // SleepQualityBreakdown exposes the factors behind the existing EnergyBank
 // SleepQuality score. Pointer components stay nil when the source did not
 // provide enough stage data, so API consumers cannot confuse missing input
@@ -659,6 +681,8 @@ type BriefingResponse struct {
 
 	// SleepDurationComparison explains the tenant-local wake date in the Today response.
 	SleepDurationComparison *SleepDurationComparison `json:"sleep_duration_comparison,omitempty"`
+	// SleepTile is the server's choice for the dashboard sleep tile.
+	SleepTile *SleepTile `json:"sleep_tile,omitempty"`
 
 	// DailyDecision is the versioned action boundary consumed by native
 	// clients. It mirrors the final conservative TodayGuidance after all
