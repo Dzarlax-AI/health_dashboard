@@ -658,7 +658,7 @@ def worker_scenarios(sql, require_status, worker_source, other_revision=None):
     # metric; the worker blocks versions it does not compute as
     # unsupported_formula without publishing them. Archive metrics stay out.
     sql("""insert into hdbt_decision_inputs values
-        ('energy_bank','2026-03-02','v3',now(),3,'{}','{}'),('insight_day','2026-03-02','v2',now(),2,'{}','{}'),
+        ('energy_bank','2026-03-02','v3',now(),3,'{}','{}'),('insight_day','2026-03-02','v3',now(),3,'{}','{}'),
         ('personal_baseline','2026-03-02','pb',now(),1,'{}','{}')""")
     assert sql("select count(*) from hdbt_decision_queue where decision_key='2026-03-02'") == "2"
     require_status("idle")
