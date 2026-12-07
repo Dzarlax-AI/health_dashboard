@@ -128,3 +128,14 @@ func TestDaytimeWaitIsAnchoredAcrossReceipts(t *testing.T) {
 		t.Fatal("a new date starts a new wait")
 	}
 }
+
+func TestEveningExtrasLeaveWeekShiftsToTheAlertSection(t *testing.T) {
+	r := reportInsight{view: &insight.View{Findings: []health.InsightFinding{
+		{Key: "respiratory_rate_week_shift", Kind: "multiday", Novelty: "new", Text: "breathing"},
+		{Key: "sleep_debt_3n", Kind: "multiday", Novelty: "new", Text: "debt"},
+	}}}
+	got := r.eveningExtras().findings
+	if len(got) != 1 || got[0].Key != "sleep_debt_3n" {
+		t.Fatalf("evening extras = %+v, want only the sleep debt (the week shift is an alert)", got)
+	}
+}

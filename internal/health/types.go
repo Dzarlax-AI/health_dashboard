@@ -680,10 +680,16 @@ type BriefingResponse struct {
 	RecoveryPct             int    `json:"recovery_pct"`
 	ReadinessToday          int    `json:"readiness_today"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
-	ReadinessTodayBand    string                  `json:"readiness_today_band"`
-	ReadinessTodayLabel   string                  `json:"readiness_today_label"`
-	Correlation           []CorrelationPoint      `json:"correlation"`
-	Insights              []Insight               `json:"insights"`
+	ReadinessTodayBand  string `json:"readiness_today_band"`
+	ReadinessTodayLabel string `json:"readiness_today_label"`
+	// Correlation and Insights are retired (decision D2): the server no longer
+	// fills them and sends null. The fields stay so that released clients and
+	// the generated contract keep decoding the response.
+	Correlation []CorrelationPoint `json:"correlation"`
+	Insights    []Insight          `json:"insights"`
+	// Alerts are the week-shift findings of breathing and wrist temperature of
+	// the day's insight_day revision (set by the API handler, the reports and
+	// the MCP tool; GetHealthBriefing leaves them empty).
 	Alerts                []Alert                 `json:"alerts,omitempty"`
 	Sleep                 *SleepAnalysis          `json:"sleep"`
 	SleepQuality          *SleepQualityBreakdown  `json:"sleep_quality,omitempty"`

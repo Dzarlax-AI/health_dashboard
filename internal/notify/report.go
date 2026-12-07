@@ -1249,20 +1249,6 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	// Alerts that surfaced during the day still matter at evening.
 	renderAlerts(&sb, b.Alerts, lang)
 
-	if len(b.Insights) > 0 && b.Verdict == nil {
-		fmt.Fprintf(&sb, "💡 <b>%s</b>\n", tr(lang, "tg_insights"))
-		for i, ins := range b.Insights {
-			if i >= 3 {
-				break
-			}
-			icon := "✅"
-			if ins.Type == "warning" {
-				icon = "⚠️"
-			}
-			fmt.Fprintf(&sb, "  %s %s\n", icon, ins.Text)
-		}
-	}
-
 	return strings.TrimRight(sb.String(), "\n")
 }
 

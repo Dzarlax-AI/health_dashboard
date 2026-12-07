@@ -110,6 +110,9 @@ type View struct {
 	// DomainTexts maps recovery, sleep and energy to the one line the released
 	// clients show in the domain card.
 	DomainTexts map[string]string
+	// omittedShifts are week-shift findings the card limit left out: they are
+	// still the briefing's alerts (Alerts lists them after cards and lines).
+	omittedShifts []health.InsightFinding
 }
 
 var tileEntry = map[string]string{
@@ -383,6 +386,9 @@ func (r renderer) findingText(f ResultFinding) (string, string) {
 			detail = r.text("insight.sleep_debt_3n.usual", "value", Duration(r.lang, med))
 		}
 		return r.text("insight.sleep_debt_3n."+form, "total", Duration(r.lang, math.Abs(total)/60)), detail
+	case IsWeekShift(f.FindingKey):
+		// The former alert text, in full on every day it holds.
+		return r.text("insight." + f.FindingKey + ".full"), ""
 	case f.Kind == "trend_positive":
 		now, _ := Float(f.Values, "now")
 		before, _ := Float(f.Values, "before")
@@ -429,6 +435,8 @@ func (r renderer) finding(f ResultFinding, echoMismatch bool) (health.InsightFin
 func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
 	var text string
 	switch {
+	case IsWeekShift(l.FindingKey):
+		text = r.text("insight." + l.FindingKey + ".full")
 	case l.FindingKey == "recovery_strain":
 		text = r.text("insight.chronic.recovery_strain", "days", fmt.Sprint(l.Streak))
 	default:
@@ -584,6 +592,13 @@ func Render(in RenderInput) *View {
 		for _, l := range res.Lines {
 			if item, ok := r.line(l); ok {
 				view.Lines = append(view.Lines, item)
+			}
+		}
+		for _, o := range res.Omitted {
+			if IsWeekShift(o.FindingKey) {
+				if text := r.text("insight." + o.FindingKey + ".full"); text != "" {
+					view.omittedShifts = append(view.omittedShifts, health.InsightFinding{Key: o.FindingKey, Kind: o.Kind, Direction: o.Direction, Text: text})
+				}
 			}
 		}
 	}

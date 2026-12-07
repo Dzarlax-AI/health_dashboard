@@ -88,7 +88,16 @@ func (s *DB) morningInsightEvidence(ctx context.Context, briefing *health.Briefi
 	} else {
 		sleep.BaselineHours, sleep.BaselineNights = nil, 0
 	}
-	evidence := health.BuildMorningInsightEvidenceWithOptions(briefing, raw, health.MorningInsightOptions{ExcludeSections: map[string]bool{"sleep": true, "activity": true, "cardio": true}})
+	// The week-shift alerts live in the insight_day revision, not in the
+	// briefing (D2). Every evidence caller (generator, report, review) attaches
+	// them here, so the bundle hash stays the same across them.
+	evBriefing := briefing
+	if len(briefing.Alerts) == 0 && briefing.DailyDecision != nil {
+		withAlerts := *briefing
+		s.AttachInsightAlerts(ctx, &withAlerts, lang, time.Now())
+		evBriefing = &withAlerts
+	}
+	evidence := health.BuildMorningInsightEvidenceWithOptions(evBriefing, raw, health.MorningInsightOptions{ExcludeSections: map[string]bool{"sleep": true, "activity": true, "cardio": true}})
 	evidence.Date = today
 	evidence.NightSleep = &sleep
 	context := health.BuildInsightFactContext(health.BuildDailyInsightSnapshot(briefingForInsightSleep(briefing, sleep), lang))

@@ -44,7 +44,6 @@ func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, 
 	ls := GetStrings(lang)
 
 	resp := readinessBriefingWithQuality(d, ls, projection, quality, headline)
-	readinessScore := resp.ReadinessScore
 
 	// Serving renders the briefing_sections and briefing_section_notes_v1
 	// result; without it (tests, probes) the Go scorers evaluate in memory.
@@ -75,9 +74,6 @@ func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, 
 	resp.Overall = overallStatus(sections)
 	resp.Sections = sections
 	resp.Highlights = highlights
-	resp.Correlation = buildCorrelation(d)
-	resp.Insights = computeInsights(d, activitySec, readinessScore, ls)
-	resp.Alerts = computeAlerts(d, ls)
 	resp.Sleep = weeklySleep
 	resp.MetricCards = metricCards
 	resp.RawMetrics = &d

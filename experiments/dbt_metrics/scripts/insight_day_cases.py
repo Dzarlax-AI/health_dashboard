@@ -11,6 +11,7 @@ from the receipt day: 0 is the day itself.
 
 from datetime import date, timedelta
 import json
+from pathlib import Path
 
 DAY = date(2026, 6, 15)
 WOBBLE = [0.0, 0.6, -0.6, 1.0, -1.0, 0.3, -0.3]
@@ -209,10 +210,10 @@ def check_usual(r, rev=None):
     assert tile(r, "respiratory_rate").get("explanation_key") is None
 
 
-def check_signal(key, direction, action="easy_day", novelty="new"):
+def check_signal(key, direction, action="easy_day", novelty="new", also=()):
     def check(r):
         f = finding(r, f"{key}_{direction}")
-        assert keys(r) == [f"{key}_{direction}"], keys(r)
+        assert keys(r) == [f"{key}_{direction}", *also], keys(r)
         assert f["kind"] == "signal" and f["direction"] == direction and f["rank"] == 1
         assert f["novelty"] == novelty and f["action"] == action and f["metrics"] == [key]
         assert f["text_key"] == f"insight.{key}_{direction}." + ("full" if novelty == "new" else "short")
@@ -282,6 +283,37 @@ def check_positive(key, direction, now, before):
     return check
 
 
+WEEK_SHIFT_ORACLE = Path(__file__).resolve().parents[1] / "fixtures" / "week_shift_oracle.json"
+
+
+def week_shift_cases():
+    """Replays the scenarios of the Go oracle (internal/health/week_shift_oracle_test.go:
+    the former briefing alerts for breathing and wrist temperature) through the
+    dbt models: the week-shift finding of the metric must be present exactly when
+    the oracle fired, in the oracle's direction. The finding may be a card, the
+    chronic line or omitted by the card limit; all three mean "fired"."""
+    doc = json.loads(WEEK_SHIFT_ORACLE.read_text())
+    assert doc["day"] == DAY.isoformat()
+    out = []
+    for sc in doc["scenarios"]:
+        metric = sc["metric"]
+        points = sorted(sc["points"], key=lambda p: -p[0])
+        inputs = receipt(series_over={metric: [[day_text(int(o)), v] for o, v in points]})
+        key = f"{metric}_week_shift"
+
+        def check(r, key=key, fires=sc["fires"], direction=sc.get("direction"), name=sc["name"]):
+            found = [i for sec in ("findings", "lines", "omitted") for i in r[sec] if i["finding_key"] == key]
+            assert bool(found) == fires, (name, "oracle fires" if fires else "oracle silent", found)
+            if fires:
+                assert len(found) == 1 and found[0]["direction"] == direction and found[0]["kind"] == "multiday", (name, found)
+                for f in r["findings"]:
+                    if f["finding_key"] == key:
+                        assert f["text_key"] == f"insight.{key}.full" and f["action"] == "easy_day" and "safety" not in f, f
+
+        out.append(("week_shift/" + sc["name"], inputs, check))
+    return out
+
+
 def cases():
     out = []
 
@@ -310,7 +342,10 @@ def cases():
     add("hrv_two_days_below", receipt(over={"hrv": {0: 36.0, 1: 36.0}}), check_signal("hrv", "below"))
     add("resp_two_days_above", receipt(over={"respiratory_rate": {0: 16.6, 1: 16.6}}), check_signal("respiratory_rate", "above"))
     add("spo2_two_days_below", receipt(over={"spo2": {0: 94.0, 1: 94.0}}), check_signal("spo2", "below"))
-    add("temp_two_days_above", receipt(over={"wrist_temp": {0: 36.6, 1: 36.6}}), check_signal("wrist_temp", "above"))
+    # the two hot days also move the week far outside the tight wrist baseline: the week shift
+    # (the former alert) ranks after the signal
+    add("temp_two_days_above", receipt(over={"wrist_temp": {0: 36.6, 1: 36.6}}),
+        check_signal("wrist_temp", "above", also=("wrist_temp_week_shift",)))
     add("rhr_improving_is_not_a_finding", receipt(over={"resting_hr": {0: 50.0, 1: 50.0}}), lambda r: (
         check_none(r), tile(r, "resting_hr")["state"] == "below" or (_ for _ in ()).throw(AssertionError("tile"))))
     # --- combined
@@ -420,6 +455,7 @@ def cases():
         r["evening"]["bedtime_min"] == 1425 or (_ for _ in ()).throw(AssertionError(r["evening"]))))
     add("evening_needs_wake_time", receipt(wake=None), lambda r: (
         r["evening"] is None or (_ for _ in ()).throw(AssertionError(r["evening"]))))
+    out += week_shift_cases()
     return out
 
 

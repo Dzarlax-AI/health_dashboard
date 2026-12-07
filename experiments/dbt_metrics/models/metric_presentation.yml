@@ -124,6 +124,10 @@ models:
             insight.recovery_strain.short: {en: "Still: pulse above usual, HRV below.", ru: "Всё ещё: пульс выше, ВСР ниже.", sr: "I dalje: puls viši, HRV niži."}
             insight.signal.full: {en: "{name} {state} for a second day in a row.", ru: "{name} {state} второй день подряд.", sr: "{name} {state} drugi dan zaredom."}
             insight.signal.short: {en: "{name}: {state} again.", ru: "{name}: снова {state}.", sr: "{name}: opet {state}."}
+            insight.respiratory_rate_week_shift.full: {en: "Your breathing rate is well outside your usual. This can be an early sign of getting sick or of stress. Watch how you feel.", ru: "Частота дыхания заметно отличается от обычной. Так бывает в начале болезни или при стрессе. Последи за самочувствием.", sr: "Frekvencija disanja je primetno drugačija nego obično. To može biti rani znak bolesti ili stresa. Prati kako se osećaš."}
+            insight.wrist_temp_week_shift.full: {en: "Your wrist temperature is well outside your usual. This can mean fever, inflammation or hormonal changes. Watch how you feel.", ru: "Температура запястья заметно отличается от обычной. Возможны жар, воспаление или гормональные изменения. Последи за самочувствием.", sr: "Temperatura zgloba je primetno drugačija nego obično. Moguća je groznica, upala ili hormonske promene. Prati kako se osećaš."}
+            verdict.reason.respiratory_rate_week_shift: {en: "Your breathing rate this week is well outside your usual.", ru: "Частота дыхания на этой неделе заметно отличается от обычной.", sr: "Frekvencija disanja ove nedelje je primetno drugačija nego obično."}
+            verdict.reason.wrist_temp_week_shift: {en: "Your wrist temperature this week is well outside your usual.", ru: "Температура запястья на этой неделе заметно отличается от обычной.", sr: "Temperatura zgloba ove nedelje je primetno drugačija nego obično."}
             insight.sleep_debt_3n.full: {en: "Sleep debt over 3 nights: {total}", ru: "Недосып за 3 ночи — {total}", sr: "Manjak sna za 3 noći — {total}"}
             insight.sleep_debt_3n.usual: {en: "You usually sleep {value}", ru: "Обычно спишь {value}", sr: "Obično spavaš {value}"}
             insight.sleep_debt_3n.short: {en: "Sleep is still shorter than usual.", ru: "Сон всё ещё короче обычного.", sr: "San je i dalje kraći nego obično."}
@@ -200,6 +204,24 @@ models:
               metrics:
                 - {key: hrv, good: above, min_delta: 3, finding_key: hrv_trend_up_good, explanation_key: hrv}
                 - {key: resting_hr, good: below, min_delta: 1.5, finding_key: resting_hr_trend_up_good, explanation_key: resting_hr}
+            # The week shift of breathing and wrist temperature (the former
+            # alerts of the briefing): the mean of the last 7 days differs from
+            # the mean of the 23 days before it by more than sd_factor
+            # population standard deviations of those 23 days. Positive values
+            # only; min_recent / min_baseline / min_total are counts of days
+            # with a value in each window.
+            week_shift:
+              recent_days: 7
+              baseline_days: 23
+              min_recent: 4
+              min_baseline: 2
+              min_total: 9
+              sd_factor: 2
+              severity: 40
+              action: easy_day
+              metrics:
+                - {key: respiratory_rate, finding_key: respiratory_rate_week_shift, domain: recovery, decimals: 1}
+                - {key: wrist_temp, finding_key: wrist_temp_week_shift, domain: recovery, decimals: 2}
             novelty: {cooldown_days: 3, chronic_streak: 3, lookback_days: 14, weight_new: 1.0, weight_repeat: 0.6, weight_chronic: 0.2}
             limits: {signal_cards: 2, positive_cards: 1, chronic_lines: 1}
             evening: {buffer_min: 15, round_min: 15}

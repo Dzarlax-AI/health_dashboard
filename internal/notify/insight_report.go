@@ -39,6 +39,8 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 		return reportInsight{rev: rev}
 	}
 	b.Verdict = view.Verdict
+	// The briefing's alerts are the week-shift findings of this revision.
+	b.Alerts = view.Alerts()
 	if view.Verdict.State == "ready" {
 		d := *b.DailyDecision
 		d.Label, d.Reason = view.Verdict.Title, view.Verdict.Reason
@@ -90,7 +92,9 @@ func (r reportInsight) eveningExtras() eveningInsight {
 	}
 	if r.view != nil {
 		for _, f := range r.view.Findings {
-			if f.Kind == "trend_positive" || f.Novelty != "new" || morning[f.Key] {
+			// A week shift is the briefing's alert: the evening report already
+			// lists it among the alerts, every day it holds.
+			if f.Kind == "trend_positive" || f.Novelty != "new" || morning[f.Key] || insight.IsWeekShift(f.Key) {
 				continue
 			}
 			e.findings = append(e.findings, f)

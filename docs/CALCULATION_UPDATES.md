@@ -43,6 +43,20 @@ Before, the Telegram and report readiness emoji in `internal/notify/report.go` u
 
 `TestReadinessEmojiFollowsBand` pins the mapping at the boundaries.
 
+## Briefing alerts and legacy insights move to dbt (D2; new insight policy revision, no schema bump)
+
+`internal/health/insights.go` and `alerts.go` are deleted. `insight_day` computes the two alerts that survive as findings, with the same rule as before: the new finding keys `respiratory_rate_week_shift` and `wrist_temp_week_shift` (kind `multiday`, model `insight_candidates_v1`, policy block `insight_policy.week_shift`). The mean of the last 7 days differs from the mean of the 23 days before it by more than 2 population standard deviations of those 23 days (either direction); it needs 4 days with a value in the week, 2 in the baseline and 9 in total; values at or below 0 are missing; a flat baseline (SD 0) stays silent. Editing `insight_policy` changes `policy_rev`, so this is a new policy revision: the backend and the dbt workers must be deployed together (a receipt of another revision waits for its own worker). `SchemaContractVersion` and the formula versions (`insight_day/1`, `/2`) do not change.
+
+`BriefingResponse.Alerts` is filled from the day's insight_day view (briefing endpoint, morning and evening reports, MCP `get_health_briefing`); `GetHealthBriefing` leaves it empty. `correlation` and `insights` stay in the response as `null` (retired; released clients decode them as optional).
+
+Parity: `internal/health/week_shift_oracle_test.go` keeps the old Go rule as the oracle and writes 42 scenarios to `experiments/dbt_metrics/fixtures/week_shift_oracle.json` (both thresholds at 1.98 and 2.02 SD in both directions, today and the day before missing, coverage edges 3/4 recent days, 1/2 baseline days and 8/9 total days, flat baseline, stale data ten days old, non-positive values, sparse baseline, data older than 30 days). `scripts/test_insight_day.py` replays every scenario through the real dbt models and requires the finding exactly when the oracle fires, in the oracle's direction.
+
+Visible changes:
+- **Data source.** Breathing is now the overnight mean of the main-sleep window and wrist temperature the night's sleeping sample (as the other insight_day tiles), not the daily value of the aggregate cache. The window is anchored at the receipt day (today) instead of the last date with data.
+- **Texts.** The alert texts are kept in en/ru/sr, minus the advice clause ("rest if something is off"): findings never carry advice. A repeat and a chronic line show the same full text.
+- **Ranking.** The finding competes with the other cards (limit 2) and, as the top card, can be the verdict's reason (`verdict.reason.<key>`, new short texts) and action `easy_day`. Before, alerts never touched the verdict. It also appears in the morning report as a new finding, and with a revision that is not yet published (or a fallback) the alerts list is empty.
+- **Removed.** The HRV variability alert (CV over 15 %) and the legacy briefing insights (steps, HRV after active days, sleep on active days, overtraining) and the evening "Observations" block are gone (decision D2); the `correlation` chart data is no longer computed. In the evening report an alert is no longer repeated as a "new finding" (it is listed once, in the alerts section).
+
 ## insight_day/2: sleep need and typical wake time in dbt (V30-2, no contract bump)
 
 The backend writes `insight_day/2` receipts. Go no longer calculates the sleep need or the typical wake time; the receipt carries their raw inputs and dbt calculates them (macros `insight_sleep_need_v1` and `insight_typical_wake_v1`, model `worker_insight_decisions_v2`). `SchemaContractVersion` stays 30; the `/1` model and reader stay in place.

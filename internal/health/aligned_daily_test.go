@@ -204,38 +204,3 @@ func TestHeadline_StressFiresOnTheLastDateNight(t *testing.T) {
 		t.Fatalf("headline = %+v, want stress", h)
 	}
 }
-
-func TestAlerts_RespiratoryWindowIsTheLastCalendarWeek(t *testing.T) {
-	// Resp stopped 10 days ago; the last readings were elevated. The old
-	// compacted series used them as the "recent 7 days".
-	var days []alignedFixtureDay
-	for offset := 10; offset < 30; offset++ {
-		resp := 14.0 + float64(offset%2)*0.2
-		if offset < 17 {
-			resp = 19
-		}
-		days = append(days, alignedFixtureDay{Offset: offset, Resp: fp(resp)})
-	}
-	d := readerMetrics("2026-03-30", days)
-	for _, alert := range computeAlerts(d, GetStrings("en")) {
-		if alert.Metric == "respiratory_rate" {
-			t.Fatalf("stale respiratory alert: %+v", alert)
-		}
-	}
-	// The same pattern ending at LastDate still alerts.
-	days = days[:0]
-	for offset := 0; offset < 20; offset++ {
-		resp := 14.0 + float64(offset%2)*0.2
-		if offset < 7 {
-			resp = 19
-		}
-		days = append(days, alignedFixtureDay{Offset: offset, Resp: fp(resp)})
-	}
-	found := false
-	for _, alert := range computeAlerts(readerMetrics("2026-03-30", days), GetStrings("en")) {
-		found = found || alert.Metric == "respiratory_rate"
-	}
-	if !found {
-		t.Fatal("current respiratory anomaly did not alert")
-	}
-}
