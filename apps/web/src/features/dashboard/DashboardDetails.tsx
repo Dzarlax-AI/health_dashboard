@@ -17,6 +17,8 @@ interface DashboardDetailsProps {
   model: DashboardViewModel;
   ai?: AIBriefingResponse;
   hideLegacyAI?: boolean;
+  /** The v2 Today screen replaces the metric cards with the health monitor. */
+  hideTodayMetrics?: boolean;
   readinessHistory?: ReadinessHistoryResponse;
   energyHistory?: EnergyHistoryDayResponse;
 }
@@ -33,6 +35,7 @@ export function DashboardDetails({
   model,
   ai,
   hideLegacyAI = false,
+  hideTodayMetrics = false,
   readinessHistory,
   energyHistory,
 }: DashboardDetailsProps) {
@@ -189,7 +192,7 @@ export function DashboardDetails({
         </section>
       ) : null}
 
-      {model.metricCards && model.metricCards.length > 0 ? (
+      {!hideTodayMetrics && model.metricCards && model.metricCards.length > 0 ? (
         <section className="metric-grid" aria-label={translate(locale, "metrics")}>
           {model.metricCards.slice(0, 6).map((metric) => (
             <a

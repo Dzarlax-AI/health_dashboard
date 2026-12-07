@@ -111,6 +111,19 @@ describe("foundation fixtures", () => {
     expect(screen.queryByText("Legacy fallback insight.")).not.toBeInTheDocument();
   });
 
+  it("renders the v2 Today screen when the server sends a verdict and drops the old blocks", async () => {
+    vi.stubEnv("VITE_ENABLE_FIXTURES", "false");
+    window.history.replaceState({}, "", "/?lang=en");
+    mockedLoadDashboardResources.mockResolvedValue(fixtureResources("en", "today_v2"));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Take it easier today" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Health monitor" })).toBeInTheDocument();
+    expect(screen.queryByText("Server insight")).not.toBeInTheDocument();
+    expect(document.querySelector(".metric-grid")).not.toBeInTheDocument();
+  });
+
   it("shows the sign-in fallback after a failed one-time session recovery", async () => {
     vi.stubEnv("VITE_ENABLE_FIXTURES", "false");
     window.history.replaceState({}, "", "/?lang=en");

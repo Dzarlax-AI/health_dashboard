@@ -1,0 +1,231 @@
+import type { ReactNode } from "react";
+import { ArrowRight, Moon } from "lucide-react";
+
+import type { TodayInsightsResponse } from "../../api/client";
+import { StatusBadge } from "../../components/StatusBadge";
+import { Surface } from "../../components/Surface";
+import { translate, type Locale, type MessageKey } from "../../i18n";
+import { ExplanationPanel } from "../explanations/ExplanationPanel";
+import { ScoreSummaryCard } from "./ScoreSummaryCard";
+import type { DashboardViewModel } from "./model";
+
+type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
+type Finding = NonNullable<TodayInsightsResponse["findings"]>[number];
+type MonitorTile = NonNullable<TodayInsightsResponse["monitor"]>[number];
+
+const verdictStateLabels: Record<Exclude<Verdict["state"], "ready">, MessageKey> = {
+  waiting_sleep: "todayVerdictWaitingSleep",
+  stale_watch: "todayVerdictStaleWatch",
+  no_measurements: "todayVerdictNoMeasurements",
+  updating: "todayVerdictUpdating",
+};
+
+function findingHref(destination: Finding["destination"], locale: Locale): string | undefined {
+  if (!destination.id) return undefined;
+  if (destination.kind === "sleep" && destination.id === "sleep") return `/sleep?lang=${locale}`;
+  if (destination.kind === "section") return `/${encodeURIComponent(destination.id)}?lang=${locale}`;
+  if (destination.kind === "metric") return `/metrics/${encodeURIComponent(destination.id)}?lang=${locale}`;
+  return undefined;
+}
+
+function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict }) {
+  const calm = verdict.state !== "ready";
+  return (
+    <div className="today-verdict-wrap" data-verdict-state={verdict.state} data-day-part={verdict.day_part}>
+    <Surface tone="glass" className="today-verdict">
+      <div className="today-verdict__meta">
+        {verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
+        {calm ? (
+          <StatusBadge tone="neutral">{translate(locale, verdictStateLabels[verdict.state as Exclude<Verdict["state"], "ready">])}</StatusBadge>
+        ) : null}
+      </div>
+      <h1 className="today-verdict__title">{verdict.title}</h1>
+      {verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
+      {verdict.update_label ? (
+        <p className="today-verdict__update" role="status">{verdict.update_label}</p>
+      ) : null}
+      {verdict.action?.text ? <p className="today-verdict__action">{verdict.action.text}</p> : null}
+    </Surface>
+    </div>
+  );
+}
+
+function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewModel }) {
+  if (!model.readiness && !model.energy && !model.sleep) return null;
+  return (
+    <section className="today-rings" aria-label={translate(locale, "supportingScores")}>
+      {model.energy ? (
+        <ScoreSummaryCard
+          score={model.energy}
+          locale={locale}
+          fallbackLabel={translate(locale, "todayRingEnergy")}
+          href={`/energy?lang=${locale}`}
+          compactExplanation
+        />
+      ) : null}
+      {model.readiness ? (
+        <ScoreSummaryCard
+          score={{ ...model.readiness, explanationKey: model.readinessExplanationKey }}
+          locale={locale}
+          fallbackLabel={translate(locale, "todayRingRecovery")}
+          href={`/recovery?lang=${locale}`}
+          displayStatus={model.readiness.label}
+          compactExplanation
+        />
+      ) : null}
+      {model.sleep ? (
+        <ScoreSummaryCard
+          // The night's duration lives in the monitor tile and the status word is not the ring's own label.
+          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : model.sleep}
+          locale={locale}
+          fallbackLabel={translate(locale, "todayRingSleep")}
+          href={`/sleep?lang=${locale}`}
+          compactExplanation
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function TodayFindings({ locale, findings, lines }: { locale: Locale; findings: readonly Finding[]; lines: readonly Finding[] }) {
+  if (findings.length === 0 && lines.length === 0) return null;
+  return (
+    <section className="today-findings" aria-labelledby="today-findings-title">
+      <h2 id="today-findings-title" className="today-section-title">{translate(locale, "todayAttention")}</h2>
+      <ul className="today-findings__list">
+        {findings.map((finding) => {
+          const href = findingHref(finding.destination, locale);
+          const body: ReactNode = (
+            <>
+              <strong>{finding.text}</strong>
+              {finding.detail ? <p>{finding.detail}</p> : null}
+              {href ? <ArrowRight aria-hidden="true" size={18} strokeWidth={1.8} /> : null}
+            </>
+          );
+          return (
+            <li key={finding.key} data-finding-kind={finding.kind} data-novelty={finding.novelty}>
+              <Surface className="today-finding">
+                {href ? (
+                  <a className="today-finding__body" href={href}>{body}</a>
+                ) : (
+                  <div className="today-finding__body">{body}</div>
+                )}
+                <ExplanationPanel locale={locale} explanationKey={finding.explanation_key} subject={finding.text} compact />
+              </Surface>
+            </li>
+          );
+        })}
+      </ul>
+      {lines.length > 0 ? (
+        // Chronic lines are published outside the card limit: compact rows under the cards.
+        <ul className="today-findings__lines">
+          {lines.map((line) => {
+            const href = findingHref(line.destination, locale);
+            return (
+              <li key={line.key} data-finding-kind={line.kind} data-line="chronic">
+                {href ? <a href={href}>{line.text}</a> : <span>{line.text}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+/** Marker and usual band as shares of an axis the server values are only placed on. */
+function rangeGeometry(tile: MonitorTile): { band: [number, number]; marker: number } | undefined {
+  const { usual_low: low, usual_high: high, value } = tile;
+  if (low === undefined || high === undefined || value === undefined) return undefined;
+  const span = high - low;
+  const pad = (span > 0 ? span : Math.abs(value - low) || 1) * 0.75;
+  const min = Math.min(low, value) - pad;
+  const max = Math.max(high, value) + pad;
+  const share = (x: number) => ((x - min) / (max - min)) * 100;
+  return { band: [share(low), share(high)], marker: share(value) };
+}
+
+function MonitorTileView({ locale, tile }: { locale: Locale; tile: MonitorTile }) {
+  const geometry = rangeGeometry(tile);
+  return (
+    <li
+      className="monitor-tile"
+      data-monitor-key={tile.key}
+      data-state={tile.state}
+      data-adverse={tile.adverse ? "true" : undefined}
+    >
+      <div className="monitor-tile__head">
+        <span className="monitor-tile__label">{tile.label}</span>
+        <ExplanationPanel locale={locale} explanationKey={tile.explanation_key} subject={tile.label} compact />
+      </div>
+      <strong className="monitor-tile__value">{tile.value_text || "—"}</strong>
+      {geometry ? (
+        <div
+          className="monitor-tile__bar"
+          role="img"
+          aria-label={[tile.range_text, tile.state_label].filter(Boolean).join(", ")}
+        >
+          <span
+            className="monitor-tile__band"
+            style={{ left: `${geometry.band[0]}%`, width: `${geometry.band[1] - geometry.band[0]}%` }}
+          />
+          <span className="monitor-tile__marker" style={{ left: `${geometry.marker}%` }} />
+        </div>
+      ) : (
+        <div className="monitor-tile__bar monitor-tile__bar--empty" aria-hidden="true" />
+      )}
+      <span className="monitor-tile__state">{tile.state_label}</span>
+      <span className="monitor-tile__range">{tile.range_text || tile.note || ""}</span>
+    </li>
+  );
+}
+
+function TodayMonitor({ locale, tiles }: { locale: Locale; tiles: readonly MonitorTile[] }) {
+  return (
+    <section className="today-monitor" aria-labelledby="today-monitor-title">
+      <h2 id="today-monitor-title" className="today-section-title">{translate(locale, "todayMonitor")}</h2>
+      {tiles.length > 0 ? (
+        <ul className="today-monitor__grid">
+          {tiles.map((tile) => <MonitorTileView key={tile.key} locale={locale} tile={tile} />)}
+        </ul>
+      ) : (
+        <p className="empty-note">{translate(locale, "todayMonitorEmpty")}</p>
+      )}
+    </section>
+  );
+}
+
+interface TodayScreenProps {
+  locale: Locale;
+  model: DashboardViewModel;
+  todayInsights: TodayInsightsResponse;
+}
+
+export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) {
+  const { verdict, evening } = todayInsights;
+  if (!verdict) return null;
+  const findings = todayInsights.findings ?? [];
+  const lines = todayInsights.lines ?? [];
+  return (
+    <div className="today-screen">
+      {model.state !== "ready" && model.state !== "unavailable" ? (
+        // The verdict being ready says nothing about the briefing behind the rings.
+        <div className="today-freshness" data-resource-state={model.state}>
+          <StatusBadge tone="warn">{translate(locale, model.state === "partial" ? "state_partial" : "state_stale")}</StatusBadge>
+        </div>
+      ) : null}
+      <TodayRings locale={locale} model={model} />
+      <TodayVerdict locale={locale} verdict={verdict} />
+      {evening?.text ? (
+        <div className="today-evening-wrap" data-testid="today-evening">
+          <Surface className="today-evening">
+            <Moon aria-hidden="true" size={20} strokeWidth={1.8} />
+            <p>{evening.text}</p>
+          </Surface>
+        </div>
+      ) : null}
+      <TodayFindings locale={locale} findings={findings} lines={lines} />
+      <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} />
+    </div>
+  );
+}

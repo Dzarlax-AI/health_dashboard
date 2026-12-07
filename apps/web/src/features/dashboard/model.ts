@@ -36,6 +36,11 @@ export interface DashboardViewModel {
   readinessExplanationKey?: string;
 }
 
+/** The v2 Today screen is used only when the server sent a verdict. */
+export function hasTodayVerdict(todayInsights?: TodayInsightsResponse): boolean {
+  return Boolean(todayInsights?.verdict);
+}
+
 export function clampPercent(value: number): number {
   if (!Number.isFinite(value)) {
     return 0;

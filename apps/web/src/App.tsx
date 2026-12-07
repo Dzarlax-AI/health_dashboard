@@ -19,10 +19,11 @@ import {
   todayInsightsPollDelayMs,
 } from "./features/dashboard/aiPolling";
 import { loadDashboardResources, type DashboardResources } from "./features/dashboard/loader";
-import { buildDashboardViewModel } from "./features/dashboard/model";
+import { buildDashboardViewModel, hasTodayVerdict } from "./features/dashboard/model";
 import { ScoreSummaryCard } from "./features/dashboard/ScoreSummaryCard";
 import { SleepComparisonCard } from "./features/sleep/SleepComparisonCard";
 import { TodayInsights } from "./features/dashboard/TodayInsights";
+import { TodayScreen } from "./features/dashboard/TodayScreen";
 import { resolveHealthSection } from "./features/health-detail/config";
 import { HealthDetailPage } from "./features/health-detail/HealthDetailPage";
 import { InboxPage } from "./features/inbox/InboxPage";
@@ -322,37 +323,43 @@ function DashboardApp() {
                 }}
               />
             ) : null}
-            <DashboardHero locale={locale} model={model} />
-            <TodayInsights locale={locale} todayInsights={model.todayInsights} />
-            {model.energy || model.sleep ? (
-              <section
-                className="supporting-scores"
-                aria-label={translate(locale, "supportingScores")}
-              >
-                {model.energy ? (
-                  <ScoreSummaryCard
-                    score={model.energy}
-                    locale={locale}
-                    fallbackLabel={translate(locale, "energy")}
-                    href={`/energy?lang=${locale}`}
-                  />
+            {model.todayInsights && hasTodayVerdict(model.todayInsights) ? (
+              <TodayScreen locale={locale} model={model} todayInsights={model.todayInsights} />
+            ) : (
+              <>
+                <DashboardHero locale={locale} model={model} />
+                <TodayInsights locale={locale} todayInsights={model.todayInsights} />
+                {model.energy || model.sleep ? (
+                  <section
+                    className="supporting-scores"
+                    aria-label={translate(locale, "supportingScores")}
+                  >
+                    {model.energy ? (
+                      <ScoreSummaryCard
+                        score={model.energy}
+                        locale={locale}
+                        fallbackLabel={translate(locale, "energy")}
+                        href={`/energy?lang=${locale}`}
+                      />
+                    ) : null}
+                    {model.sleep ? (
+                      <ScoreSummaryCard
+                        score={model.sleep}
+                        locale={locale}
+                        fallbackLabel={translate(locale, "sleep")}
+                        href={`/sleep?lang=${locale}`}
+                        displayStatus={
+                          model.sleep.status === "final"
+                            ? translate(locale, "statusFinal")
+                            : translate(locale, "statusPartial")
+                        }
+                      />
+                    ) : null}
+                  </section>
                 ) : null}
-                {model.sleep ? (
-                  <ScoreSummaryCard
-                    score={model.sleep}
-                    locale={locale}
-                    fallbackLabel={translate(locale, "sleep")}
-                    href={`/sleep?lang=${locale}`}
-                    displayStatus={
-                      model.sleep.status === "final"
-                        ? translate(locale, "statusFinal")
-                        : translate(locale, "statusPartial")
-                    }
-                  />
-                ) : null}
-              </section>
-            ) : null}
-            {state.resources.briefing.sleep_duration_comparison && (
+              </>
+            )}
+            {!hasTodayVerdict(model.todayInsights) && state.resources.briefing.sleep_duration_comparison && (
               <SleepComparisonCard value={state.resources.briefing.sleep_duration_comparison} locale={locale} onToday />
             )}
             <DashboardDetails
@@ -360,6 +367,7 @@ function DashboardApp() {
               model={model}
               ai={undefined}
               hideLegacyAI={Boolean(model.todayInsights)}
+              hideTodayMetrics={hasTodayVerdict(model.todayInsights)}
               readinessHistory={state.resources.readinessHistory}
               energyHistory={state.resources.energyHistory}
             />
