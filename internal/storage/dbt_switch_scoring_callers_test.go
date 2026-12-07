@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
 
@@ -87,9 +88,11 @@ func TestShadowSleepEvidenceMatchesGoComponents(t *testing.T) {
 	}
 }
 
-// The briefing serves the headline_v1 and today_guidance_v1 verdicts; the Go
-// evaluators are the oracle. Both a complete today and a today without its
-// night (the last values stand in) are compared on the final response.
+// The briefing serves the headline_v1 and today_guidance_v1 verdicts. The
+// headline is compared with the result pinned from the former Go evaluator
+// (headline_cases.json.gz, "live"); the guidance resolver is the oracle. Both
+// a complete today and a today without its night (the last values stand in)
+// are compared on the final response.
 func TestLiveBriefingServesMacroHeadlineAndGuidance(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -120,13 +123,15 @@ func TestLiveBriefingServesMacroHeadlineAndGuidance(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data := db.rawMetricsFromDailyScores(day)
-			if data == nil {
-				t.Fatal("no raw metrics")
+			var golden headlineGoldenFile
+			goldenfix.Read(t, "headline_cases.json.gz", &golden)
+			wantHeadline, ok := golden.Live[tc.name]
+			if !ok {
+				t.Fatalf("no golden headline for %q", tc.name)
 			}
 			ls := health.GetStrings("en")
-			if want := health.ComputeHeadline(*data, ls); !reflect.DeepEqual(got.Headline, want) {
-				t.Fatalf("headline\n got  %+v\n want %+v", got.Headline, want)
+			if diff := sameHeadline(got.Headline, wantHeadline); diff != "" {
+				t.Fatalf("headline differs from golden: %s\n got  %+v\n want %+v", diff, got.Headline, wantHeadline)
 			}
 			want := oracleResolveDashboardTodayGuidance(got.EnergyBank, got.ReadinessServing, got.IllnessSuspicion, got.SleepQuality, ls)
 			if want != nil {

@@ -21,7 +21,7 @@ import (
 // the resulting per-hour z-series through the shared briefing stress SQL.
 //
 //   - SustainedHRLoadZ: dimensionless z-load that feeds the
-//     β · sustained_hr_load term in DrainV2. Higher = more autonomic
+//     β · sustained_hr_load term of the energy_bank_v3 drain. Higher = more autonomic
 //     load. Returns 0 when any prerequisite fails (coverage gate,
 //     calibration state, missing baseline).
 //

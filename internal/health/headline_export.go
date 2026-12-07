@@ -16,12 +16,6 @@ func HeadlineSeriesInputs(d RawMetrics) HeadlineSeries {
 	return HeadlineSeries{RHR: h.rhr, HRV: h.hrv, Sleep: h.sleep, Awake: h.awake}
 }
 
-// ComputeHeadline is the Go headline evaluator. The headline_v1 macro is
-// compared against it until the live call sites move to the macro.
-func ComputeHeadline(d RawMetrics, ls LangStrings) *HeadlineSignal {
-	return computeHeadline(d, ls)
-}
-
 // HeadlineFromVerdict renders the localized title and detail of a headline the
 // headline_v1 macro decided. key is stress, sleep_debt, stable or
 // single_deviation; deviation is above_baseline or below_baseline for the

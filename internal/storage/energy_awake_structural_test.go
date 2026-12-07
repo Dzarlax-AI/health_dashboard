@@ -67,7 +67,16 @@ func TestEnergyBankSQLMissingAwakeStructuralZero(t *testing.T) {
 	}
 }
 
-func TestEnergyAwakeHoursMatchesStructuralZeroRule(t *testing.T) {
+// The structural-zero rule at its edges (the former table of the Go helper
+// energyAwakeHours, now checked on the macro): a night is measured, not
+// imputed, exactly when awake is reported or the stages account for the total
+// within 2%.
+func TestEnergyBankSQLStructuralZeroEdges(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := context.Background()
+	const date = "2026-03-20"
+	cfg := DefaultEnergyConfig()
 	cases := []struct {
 		name string
 		in   dailyInputs
@@ -77,12 +86,22 @@ func TestEnergyAwakeHoursMatchesStructuralZeroRule(t *testing.T) {
 		{"edge 2%", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.8)}, true},
 		{"off by 3%", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.7)}, false},
 		{"no stages", dailyInputs{SleepTotal: fp(8)}, false},
-		{"reported awake", dailyInputs{SleepTotal: fp(8), SleepAwake: fp(0.4)}, true},
+		{"reported awake", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepAwake: fp(0.4)}, true},
 		{"no total", dailyInputs{SleepDeep: fp(1)}, false},
 	}
 	for _, c := range cases {
-		if _, ok := energyAwakeHours(c.in); ok != c.ok {
-			t.Errorf("%s: ok=%v want %v", c.name, ok, c.ok)
+		m := map[string]dailyInputs{}
+		for i := 0; i < energyWindowDays; i++ {
+			m[subtractDays(date, energyWindowDays-1-i)] = dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepCore: fp(4.8), SleepAwake: fp(0.3), ActiveKcal: fp(500)}
+		}
+		c.in.ActiveKcal = fp(500)
+		m[date] = c.in
+		res, _, err := db.evaluateEnergyBankSQL(ctx, date, cfg, m, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if measured := !slices.Contains(res.Flags, "imputed_sleep"); measured != c.ok {
+			t.Errorf("%s: measured=%v want %v (flags %v)", c.name, measured, c.ok, res.Flags)
 		}
 	}
 }

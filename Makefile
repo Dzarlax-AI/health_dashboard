@@ -146,8 +146,8 @@ test-unit:
 test-db-storage:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=30m
 
-# Every storage test that checks a dbt macro against its Go oracle or its
-# product rule. Keep in sync when adding such a test.
+# Every storage test that checks a dbt macro against its Go oracle, a golden
+# fixture or its product rule. Keep in sync when adding such a test.
 MACRO_PARITY_TESTS := \
 	TestBriefingSectionsMacroMatchesGoScorers \
 	TestChipDBTRecoverySleepFeatures \
@@ -164,13 +164,20 @@ MACRO_PARITY_TESTS := \
 	TestDashboardQualityPrimarySQL \
 	TestDataFreshnessMatchesGolden \
 	TestDecisionBoundaryMacroMatchesGo \
+	TestEnergyBankMacroMatchesGolden \
+	TestEnergyBankMacroSeedConvergence \
+	TestEnergyBankSQLStructuralZeroEdges \
 	TestEnergyDisplayMacroParity \
+	TestEnergyGuidanceHRVOnlyActiveRecoveryDoesNotBlameActivity \
+	TestEnergyGuidanceMacroMatchesGolden \
+	TestEnergyGuidanceReasonIsQualitative \
+	TestEnergyLegacyMacroMatchesGolden \
 	TestEnergyMissingRHRBriefing \
 	TestEnergyObservedReserveWithoutLegacyVerdict \
 	TestHRAwakeBaselineLateralMatchesSemiJoin \
 	TestHeadlineMacroExplainsSteps \
-	TestHeadlineMacroMatchesGo \
-	TestHeadlineMacroMatchesGoRandomized \
+	TestHeadlineMacroMatchesGolden \
+	TestHeadlineMacroMatchesGoldenHealthFixtures \
 	TestIllnessChannelMacroMatchesReference \
 	TestIllnessClassificationReaders \
 	TestIllnessClassificationShadow \

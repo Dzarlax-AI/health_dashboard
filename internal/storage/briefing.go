@@ -676,7 +676,7 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 			resp.EnergyBank.RestoreDelta, resp.EnergyBank.SnapshotComponents = &restore, snap.Components
 			// v2.2 stress flags: surface the §4.3 set (acute_stress,
 			// sustained_load, calibration_warmup, stale_stress) plus the
-			// v2.0 imputed_* set from the snapshot. computeBankFromDays
+			// v2.0 imputed_* set from the snapshot. The energy_bank_v3 macro
 			// merges today's StressFlags into BankResult.Flags before the
 			// snapshot is written, so snap.Flags is the authoritative
 			// "today's flags" carrier — read it here instead of going

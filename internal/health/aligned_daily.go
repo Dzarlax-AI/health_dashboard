@@ -204,41 +204,6 @@ func WeeklySleepInputs(d RawMetrics) (sleep, deep, rem, awake []*float64) {
 	return sleep, deep, rem, awake
 }
 
-// alignedDelta compares the LastDate value with the day-8+ baseline of a
-// calendar-aligned series. It requires today's value; an older observation
-// never stands in for it.
-func alignedDelta(vals []*float64, metric, unit string) (HeadlineMetricDelta, bool) {
-	if len(vals) == 0 || vals[0] == nil || *vals[0] <= 0 {
-		return HeadlineMetricDelta{}, false
-	}
-	present := 0
-	var baseline []float64
-	for i, v := range vals {
-		if v == nil || *v <= 0 {
-			continue
-		}
-		present++
-		if i >= 7 {
-			baseline = append(baseline, *v)
-		}
-	}
-	if present < minBaseline+2 || len(baseline) < 2 {
-		return HeadlineMetricDelta{}, false
-	}
-	today := *vals[0]
-	base := avg(baseline)
-	sd := stddev(baseline)
-	return HeadlineMetricDelta{
-		Metric:   metric,
-		Value:    today,
-		Baseline: base,
-		DeltaAbs: today - base,
-		DeltaPct: pctChange(today, base),
-		ZScore:   zScore(today, base, sd),
-		Unit:     unit,
-	}, true
-}
-
 // splitAligned returns the positive values of days [0,7) and [7,n).
 func splitAligned(vals []*float64) (recent, baseline []float64) {
 	for i, v := range vals {

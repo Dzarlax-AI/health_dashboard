@@ -4,7 +4,7 @@ import "math"
 
 // MinHRCoverageHours is the §4.4 MIN_COVERAGE gate: below this many
 // hours of HR-covered awake time, the day's sustained_hr_load is
-// unreliable (watch off charger, sync gap) and DrainV2 falls back to
+// unreliable (watch off charger, sync gap) and the energy_bank_v3 drain falls back to
 // v2.0 (kcal-only) drain with a stale_stress flag.
 //
 // Lives here in `internal/health` because both the storage-side

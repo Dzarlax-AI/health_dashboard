@@ -8,7 +8,7 @@ package health
 // whose z exceeds `zThreshold` (typically 0.5, settings-driven from
 // PR-7) contribute, and the contribution scales with how far above
 // threshold the hour ran. The result is the "z-load" that feeds the
-// β · sustained_hr_load term in DrainV2 (PR-8).
+// β · sustained_hr_load term of the energy_bank_v3 drain (PR-8).
 //
 // Callers MUST gate this on the §4.4 MIN_COVERAGE = 8 hours
 // requirement (counted via storage.HRCoverageHours) — pass an empty
