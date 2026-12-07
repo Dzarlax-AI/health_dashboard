@@ -188,7 +188,7 @@ def cycle_reset():
     CYCLE.clear()
     CYCLE.update(started=time.monotonic(), kind="none", dates=0, receipts=0, stale=0, dbt_builds=0,
                  dbt_seconds=0.0, dbt_aggregate_seconds=0.0, dbt_decision_seconds=0.0, parse="n/a",
-                 decision_seconds=0.0, decision_results="")
+                 decision_seconds=0.0, decision_results="", batch_limit=0, replay_limit=0)
 
 
 def cycle_note_build(target, seconds, parse):
@@ -209,6 +209,7 @@ def cycle_line(result, failures, backlog=None):
             "dbt_seconds": CYCLE["dbt_seconds"], "dbt_aggregate_seconds": CYCLE["dbt_aggregate_seconds"],
             "dbt_decision_seconds": CYCLE["dbt_decision_seconds"], "parse": CYCLE["parse"],
             "decision_seconds": CYCLE["decision_seconds"],
+            "batch_limit": CYCLE["batch_limit"], "replay_limit": CYCLE["replay_limit"],
             "total_seconds": round(time.monotonic() - CYCLE["started"], 3), "failures": failures}
     return json.dumps(line)
 
@@ -740,7 +741,13 @@ def next_delay(result, failures, debounce, idle):
     if failures:
         return min(300, 5 * 2**failures)
     if result == "building":
-        return 1
+        # Bootstrap or a replay backlog remains: go straight to the next poll. The
+        # loop still checks the stop flag between polls and between builds.
+        return 0
+    if result == "stale":
+        # The source moved while a batch was building; retry soon (a bootstrap is
+        # usually waiting), not after a full idle interval.
+        return min(1.0, idle)
     if result == "debouncing" and debounce is not None and debounce.wake:
         return min(idle, debounce.wake)
     return idle
@@ -751,6 +758,121 @@ def debounce_from_environment():
     quiet = float(setting("HEALTH_DBT_DEBOUNCE_QUIET_SECONDS", "5", pattern))
     cap = float(setting("HEALTH_DBT_DEBOUNCE_MAX_SECONDS", "30", pattern))
     return Debounce(quiet, cap)
+
+
+# Work limits. Steady state (dirty dates from sync) keeps the small batch so a
+# sync reaches the dashboard quickly. A bootstrap (first enrollment, FORMULA
+# change) has nothing waiting on it but its own completion, so it takes larger
+# batches; the size adapts downwards (see BootstrapPlanner).
+DEFAULT_BOOTSTRAP_BATCH = 64
+DEFAULT_BOOTSTRAP_REPLAY = 128
+DEFAULT_BOOTSTRAP_FLOOR = 4
+DEFAULT_THREADS = 1
+BUILD_DEADLINE_SECONDS = 1800
+# dbt error texts of a statement that was too big for its limits. Lock timeouts,
+# connection loss, permission and SQL errors are deliberately absent: they are
+# not a sign that the batch is too large.
+SIZE_FAILURE = re.compile(
+    r"canceling statement due to statement timeout|out of memory|could not resize shared memory segment"
+    r"|no space left on device|temporary file size exceeds|temp_file_limit",
+    re.IGNORECASE,
+)
+
+
+def bounded_int(name, default, low, high, category="configuration"):
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    if not re.fullmatch(r"[0-9]{1,4}", raw) or not low <= int(raw) <= high:
+        raise WorkerError(category)
+    return int(raw)
+
+
+class Limits:
+    """Per-poll limits. `steady` and `replay` are the steady-state caps (dirty
+    aggregate dates, decision receipts); `bootstrap` and `bootstrap_replay` apply
+    only while an inventory backfill or a deep receipt backlog is the only work
+    and no dirty date is waiting."""
+
+    def __init__(self, steady, replay, bootstrap, bootstrap_replay, floor, stale_shrink, threads):
+        self.steady, self.replay = steady, replay
+        self.bootstrap, self.bootstrap_replay = bootstrap, bootstrap_replay
+        self.floor, self.stale_shrink, self.threads = floor, stale_shrink, threads
+
+
+def limits_from_environment():
+    steady = bounded_int("HEALTH_DBT_BATCH_DAYS", 16, 1, 366, "batch_size")
+    bootstrap = bounded_int("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", DEFAULT_BOOTSTRAP_BATCH, 1, 366)
+    replay = bounded_int("HEALTH_DBT_REPLAY_BATCH", 16, 1, 366)
+    bootstrap_replay = bounded_int("HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", DEFAULT_BOOTSTRAP_REPLAY, 1, 366)
+    floor = bounded_int("HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS", min(DEFAULT_BOOTSTRAP_FLOOR, bootstrap), 1, 366)
+    if floor > bootstrap:
+        raise WorkerError("configuration")
+    return Limits(
+        steady, replay, bootstrap, bootstrap_replay, floor,
+        bounded_int("HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", 2, 1, 20),
+        dbt_threads(),
+    )
+
+
+def dbt_threads():
+    return bounded_int("HEALTH_DBT_THREADS", DEFAULT_THREADS, 1, 8)
+
+
+class BootstrapPlanner:
+    """The adaptive bootstrap batch size.
+
+    It only ever shrinks, in halving steps bounded below by `limits.floor`:
+    after `stale_shrink` consecutive stale publications (the source moved under a
+    build, and a stale attempt discards the whole batch), and after one confirmed
+    size failure (a dbt statement timeout, out of memory or a build deadline whose
+    cleanup was verified). A published batch ends the stale streak. It resets when
+    the inventory queue is empty. Configuration, authorization, integrity and
+    unverified-cleanup failures never reach it.
+    """
+
+    def __init__(self, limits):
+        self.limits = limits
+        self.size = limits.bootstrap
+        self.stale = 0
+
+    def reset(self):
+        self.size, self.stale = self.limits.bootstrap, 0
+
+    def published(self):
+        self.stale = 0
+
+    def stale_attempt(self):
+        self.stale += 1
+        if self.stale >= self.limits.stale_shrink:
+            self.stale = 0
+            self.shrink("stale")
+
+    def size_failure(self, reason):
+        self.stale = 0
+        self.shrink(reason)
+
+    def shrink(self, reason):
+        smaller = max(self.limits.floor, self.size // 2)
+        if smaller < self.size:
+            print(json.dumps({"event": "bootstrap_batch_shrunk", "from": self.size, "to": smaller,
+                              "reason": reason}), flush=True)
+            self.size = smaller
+
+
+def size_failure_reason(results_path):
+    """'statement_timeout' (or another size category) when dbt's own results show
+    that a statement exceeded a size limit, else None. Unreadable results: None."""
+    try:
+        results = json.loads(Path(results_path).read_text())["results"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    for result in results:
+        if result.get("status") in ("error", "fail"):
+            match = SIZE_FAILURE.search(str(result.get("message") or ""))
+            if match:
+                return "statement_timeout" if "timeout" in match.group(0).lower() else "resources"
+    return None
 
 
 def steady_dirty_mark(cur):
@@ -794,9 +916,7 @@ def configuration():
             raise WorkerError("system_ca_unavailable")
         config["sslrootcert"] = roots
     config["port"] = int(config.get("port", "5432"))
-    batch = int(os.getenv("HEALTH_DBT_BATCH_DAYS", "16"))
-    if not 1 <= batch <= 366:
-        raise WorkerError("batch_size")
+    batch = bounded_int("HEALTH_DBT_BATCH_DAYS", 16, 1, 366, "batch_size")
     return schema, str(tenant), config, batch
 
 
@@ -888,7 +1008,7 @@ def date_window(days, radius):
     )
 
 
-def capture(cur, batch, attempt):
+def capture(cur, batch, attempt, bootstrap_batch=None):
     cur.execute("set transaction isolation level repeatable read")
     generation = watermark(cur)
     cur.execute("""select shadow_enabled,initialized,formula_id,enrollment_epoch,ready,source_generation
@@ -902,12 +1022,23 @@ def capture(cur, batch, attempt):
         raise WorkerError("journal_regressed")
     if not initialized or formula != FORMULA:
         initialize(cur)
+    # Dirty dates always win and keep the steady batch: a sync must not wait behind a
+    # large bootstrap batch. The bootstrap size applies only to a poll that has the
+    # inventory backfill and no dirty date.
+    cur.execute("select exists(select from hdbt_backfill), exists(select from hdbt_dirty)")
+    backfill_pending, dirty_pending = cur.fetchone()
+    CYCLE["backfill_pending"] = backfill_pending
+    limit = batch
+    if bootstrap_batch is not None and backfill_pending and not dirty_pending:
+        limit = bootstrap_batch
+        CYCLE["bootstrap_limit"] = True
+    CYCLE["batch_limit"] = limit
     cur.execute(
         """select date from (
             (select date,0 as priority from hdbt_dirty order by date limit %s) union all
             (select date,1 as priority from hdbt_backfill order by date limit %s)
         ) pending group by date order by min(priority),date limit %s""",
-        (batch, batch, batch),
+        (limit, limit, limit),
     )
     core = [r[0] for r in cur.fetchall()]
     if not core:
@@ -1103,7 +1234,7 @@ def dbt_profile(config, schema):
         config,
         type="postgres",
         schema=schema,
-        threads=1,
+        threads=dbt_threads(),
         # Empty: PGOPTIONS carries both (see dbt_session_options).
         search_path="",
         application_name="",
@@ -1191,12 +1322,18 @@ def build(config, schema, dates, attempt, target="aggregates"):
         tree = OwnedTree(proc, preexisting)
         accepted = False
         try:
-            deadline = time.monotonic() + 1800
+            deadline = time.monotonic() + BUILD_DEADLINE_SECONDS
             while not tree.exited():
-                if STOP.wait(0.25) or time.monotonic() >= deadline:
+                if STOP.wait(0.25):
                     raise WorkerError("build_interrupted")
+                if time.monotonic() >= deadline:
+                    error = WorkerError("build_interrupted")
+                    error.size_failure = "build_deadline"  # honoured only once cleanup is verified
+                    raise error
             if tree.returncode():
-                raise WorkerError("dbt_build")
+                error = WorkerError("dbt_build")
+                error.size_failure = size_failure_reason(path / "target" / "run_results.json")
+                raise error
             # Even a successful leader may leave a child holding the tenant credential.
             # The receipt is accepted only once the whole tree has drained.
             if not tree.settle(time.monotonic() + DRAIN_SETTLE):
@@ -1399,24 +1536,62 @@ def replay_decisions(conn, config, schema, batch):
 class DecisionReplay:
     def __init__(self):
         self.retry_after = 0.0
+        self.large_failed = False
 
-    def run(self, conn, config, schema, batch):
+    def run(self, conn, config, schema, batch, bootstrap_batch=None):
+        """Replay up to `batch` receipts, or up to `bootstrap_batch` for a catch-up
+        poll (None when the caller has no catch-up). A failed large replay returns to
+        the steady cap until the worker restarts."""
         if time.monotonic() < self.retry_after:
             return None
+        large = bootstrap_batch is not None and bootstrap_batch > batch and not self.large_failed
+        cap = bootstrap_batch if large else batch
+        CYCLE["replay_limit"] = cap
         try:
-            return replay_decisions(conn, config, schema, batch)
+            return replay_decisions(conn, config, schema, cap)
         except Exception as error:
             if STOP.is_set() or (isinstance(error, WorkerError) and str(error) == SURVIVED):
                 raise
+            if large:
+                self.large_failed = True
+                print(json.dumps({"event": "replay_cap_reset", "from": cap, "to": batch}), flush=True)
             # The decision cooldown never delays the aggregate loop.
             self.retry_after = time.monotonic() + 10
             return "decision_retry"
 
 
-def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None):
+def catch_up_replay_cap(conn, batch, planner):
+    """The larger replay cap while the worker is catching up (an inventory bootstrap or
+    a receipt backlog deeper than the steady cap) and no dirty date waits, else None.
+    A database error here only means "use the steady cap": replay reports its own."""
+    if planner is None or planner.limits.bootstrap_replay <= batch:
+        return None
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("select exists(select from hdbt_dirty)")
+            if cur.fetchone()[0]:
+                return None
+            cur.execute("select exists(select from hdbt_backfill)")
+            if cur.fetchone()[0]:
+                return planner.limits.bootstrap_replay
+            cur.execute("select count(*) from (select 1 from hdbt_decision_queue where blocked_reason is null"
+                        " limit %s) q", (batch + 1,))
+            return planner.limits.bootstrap_replay if cur.fetchone()[0] > batch else None
+    except psycopg2.Error:
+        return None
+
+
+def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None, planner=None):
     global active_connection
     authorized = False
     cycle_reset()
+    # True once this poll runs a batch sized by the bootstrap limit; only such a batch
+    # can shrink the planner.
+    sized_by_planner = False
+
+    def replay():
+        return decisions.run(conn, config, schema, batch, catch_up_replay_cap(conn, batch, planner))
+
     conn = psycopg2.connect(
         **config,
         connect_timeout=5,
@@ -1452,10 +1627,13 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 return "debouncing"
         with conn, conn.cursor() as cur:
             attempt = str(uuid.uuid4())
-            candidate = capture(cur, batch, attempt)
+            candidate = capture(cur, batch, attempt, planner.size if planner else None)
+        if planner is not None and CYCLE.get("backfill_pending") is False:
+            planner.reset()  # the inventory is drained: the next bootstrap starts from the configured size
+        sized_by_planner = bool(CYCLE.get("bootstrap_limit"))
         if isinstance(candidate, str):
             if candidate in ("idle", "waiting_journal"):
-                decision_status = decisions.run(conn, config, schema, batch)
+                decision_status = replay()
                 return decision_status or candidate
             return candidate
         generation, epoch, dates = candidate
@@ -1473,17 +1651,24 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 )
         if result != "stale" and debounce is not None:
             debounce.published()
+        if planner is not None and sized_by_planner:
+            planner.stale_attempt() if result == "stale" else planner.published()
         if result == "stale":
             # Receipts are independent of the aggregate watermark; a stale attempt
             # must not starve them. Their status never replaces "stale".
-            decisions.run(conn, config, schema, batch)
+            replay()
         elif result in ("published", "building"):
-            decision_status = decisions.run(conn, config, schema, batch)
+            decision_status = replay()
             if result == "published" and decision_status:
                 return decision_status
         return result
     except Exception as error:
         category = str(error) if isinstance(error, WorkerError) else "database_error"
+        # A confirmed size failure of a bootstrap-sized batch (the error is only tagged when
+        # dbt's own results name it, and an unverified cleanup raises SURVIVED instead).
+        reason = getattr(error, "size_failure", None)
+        if planner is not None and sized_by_planner and reason and category != SURVIVED:
+            planner.size_failure(reason)
         if category == SURVIVED:
             # The diagnostic goes out first: the status write is best effort. It uses its
             # own short connection in a thread abandoned at the shutdown deadline, so
@@ -1567,13 +1752,14 @@ def main():
         debounce = None if args.once or args.install_native_catalog else debounce_from_environment()
         idle = idle_poll_seconds()
         shutdown_graces()
+        planner = BootstrapPlanner(limits_from_environment())
     except WorkerError as error:
         print(json.dumps({"status": str(error), "consecutive_failures": 1}), flush=True)
         return 1
     while not STOP.is_set():
         try:
             result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog,
-                          debounce=debounce)
+                          debounce=debounce, planner=planner)
             failures = 0
         except Exception as error:
             if STOP.is_set():

@@ -329,7 +329,7 @@ class DebounceTest(TestCase):
         now += worker.next_delay("debouncing", 0, debounce, idle)
         self.assertEqual(now, 15.0)  # sleeps the remaining 5 s, not another 10
         self.assertTrue(debounce.ready(1, now))
-        self.assertEqual(worker.next_delay("building", 0, debounce, idle), 1)
+        self.assertEqual(worker.next_delay("building", 0, debounce, idle), 0)  # bootstrap: no inter-poll sleep
         self.assertEqual(worker.next_delay("debouncing", 2, debounce, idle), 20)
 
     def test_environment_validation(self):
