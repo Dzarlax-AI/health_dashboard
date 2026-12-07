@@ -23,8 +23,12 @@ func MorningCanonicalReadiness(b *BriefingResponse, lang string) (CanonicalReadi
 	}
 	s := b.ReadinessServing
 	served := s != nil && s.Status != ReadinessServingMissing && s.Status != ReadinessServingStale && b.Date != ""
-	if served && b.ReadinessToday > 0 {
+	// A served 0 is a real score (readiness is clamped to [0, 100]); the ring shows it too.
+	if served {
 		score := b.ReadinessToday
+		if score < 0 {
+			score = 0
+		}
 		if score > 100 {
 			score = 100
 		}
@@ -33,8 +37,11 @@ func MorningCanonicalReadiness(b *BriefingResponse, lang string) (CanonicalReadi
 			Preliminary: s.Status != ReadinessServingFresh || s.Confidence != ReadinessConfidenceFinal,
 		}, true
 	}
-	if l := b.ReadinessLatest; l != nil && l.Value > 0 {
+	if l := b.ReadinessLatest; l != nil {
 		score := int(l.Value)
+		if score < 0 {
+			score = 0
+		}
 		if score > 100 {
 			score = 100
 		}

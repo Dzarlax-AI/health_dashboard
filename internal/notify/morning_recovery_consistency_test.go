@@ -26,6 +26,7 @@ func TestMorningRecoveryLineMatchesAIEvidence(t *testing.T) {
 		{"capped provisional", health.ReadinessServingCapped, health.ReadinessConfidenceProvisional, 65, &health.DatedValue{Value: 65, Date: "2026-06-14"}, 65, true},
 		{"older latest keeps its own day", health.ReadinessServingStale, health.ReadinessConfidenceProvisional, 65, &health.DatedValue{Value: 88, Date: "2026-06-13"}, 88, false},
 		{"final", health.ReadinessServingFresh, health.ReadinessConfidenceFinal, 80, &health.DatedValue{Value: 80, Date: "2026-06-14"}, 80, false},
+		{"served zero is kept, not replaced by an older score", health.ReadinessServingFresh, health.ReadinessConfidenceFinal, 0, &health.DatedValue{Value: 72, Date: "2026-06-13"}, 0, false},
 	}
 	scoreRE := regexp.MustCompile(`Recovery(?::| is) (\d+) of 100`)
 	for _, tc := range cases {
