@@ -2610,10 +2610,13 @@ a.today-insights__domain:hover {
 
 @media (prefers-reduced-transparency: reduce) {
   .surface--glass,
+  .today-top .summary-card,
+  [dark-mode] .today-top .summary-card,
   .today-hero__recommendation,
   .status-panel,
   .score-gauge__frame {
     background: var(--surface);
+    backdrop-filter: none;
   }
 
   .today-hero__layout
