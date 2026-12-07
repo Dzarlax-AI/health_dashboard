@@ -2,7 +2,7 @@ package health
 
 import "fmt"
 
-func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]string) *BriefingSection {
+func scoreActivity(d RawMetrics, ls LangStrings) *BriefingSection {
 	if len(d.Steps) == 0 && len(d.Cal) == 0 {
 		return nil
 	}
@@ -14,7 +14,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		stepsRecent = avg(d.Steps[:min(3, len(d.Steps))])
 		stepsBase := avg(d.Steps)
 		pct := pctChange(stepsRecent, stepsBase)
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if pct > -10 {
 				score += 2
@@ -40,7 +40,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		calRecent := avg(d.Cal[:min(3, len(d.Cal))])
 		calBase := avg(d.Cal)
 		pct := pctChange(calRecent, calBase)
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if pct > -10 {
 				score += 2
@@ -63,7 +63,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 
 	if len(d.Exercise) >= 3 {
 		exRecent := avg(d.Exercise[:min(3, len(d.Exercise))])
-		if sectionsByName == nil {
+		{
 			maxScore += 2
 			if exRecent >= 30 {
 				score += 2
@@ -88,8 +88,8 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		})
 	}
 
-	status := sectionsByName["activity"]
-	if sectionsByName == nil && maxScore > 0 {
+	status := ""
+	if maxScore > 0 {
 		ratio := float64(score) / float64(maxScore)
 		switch {
 		case ratio >= 0.7:

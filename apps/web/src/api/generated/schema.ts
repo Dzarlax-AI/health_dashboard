@@ -1789,11 +1789,19 @@ export interface components {
                     trend: string;
                     value: string;
                 }[] | null;
+                explanation_key?: string;
                 icon: string;
                 key: string;
                 /** @enum {string} */
                 status: "good" | "fair" | "low";
                 status_label?: string;
+                steps?: {
+                    aux?: number;
+                    key: string;
+                    max: number;
+                    points: number;
+                    value?: number;
+                }[] | null;
                 summary: string;
                 title: string;
             }[] | null;
@@ -4878,7 +4886,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Explanation key, as announced by an explanation_key field. */
-                key: "readiness" | "sleep_duration" | "energy" | "resting_hr" | "hrv" | "sleep_score" | "sleep_need";
+                key: "readiness" | "sleep_duration" | "energy" | "resting_hr" | "hrv" | "sleep_score" | "sleep_need" | "section_sleep" | "section_recovery";
             };
             cookie?: never;
         };

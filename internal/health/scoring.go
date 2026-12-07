@@ -40,21 +40,32 @@ func ComputeBriefingWithMetrics(d RawMetrics, lang string, projection *Readiness
 // RenderBriefing composes the dashboard from the dated metric results. headline
 // is the verdict of the headline_v1 dbt macro (nil: no headline); serving never
 // derives it here.
-func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, trends map[string]MetricTrend, weeklySleep *SleepAnalysis, quality *SleepQualityBreakdown, sectionsByName map[string]string, headline *HeadlineSignal) *BriefingResponse {
+func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, trends map[string]MetricTrend, weeklySleep *SleepAnalysis, quality *SleepQualityBreakdown, sectionResults *SectionResults, headline *HeadlineSignal) *BriefingResponse {
 	ls := GetStrings(lang)
-
-	recoverySec := scoreRecovery(d, ls)
-	sleepSec := scoreSleep(d, ls)
-	activitySec := scoreActivity(d, ls, sectionsByName)
-	cardioSec := scoreCardio(d, ls, sectionsByName)
 
 	resp := readinessBriefingWithQuality(d, ls, projection, quality, headline)
 	readinessScore := resp.ReadinessScore
 
+	// Serving renders the briefing_sections and briefing_section_notes_v1
+	// result; without it (tests, probes) the Go scorers evaluate in memory.
 	var sections []BriefingSection
-	for _, sec := range []*BriefingSection{recoverySec, sleepSec, activitySec, cardioSec} {
-		if sec != nil {
-			sections = append(sections, *sec)
+	var activitySec *BriefingSection
+	if sectionResults != nil {
+		sections = renderSections(sectionResults, ls)
+		for i := range sections {
+			if sections[i].Key == "activity" {
+				activitySec = &sections[i]
+			}
+		}
+	} else {
+		recoverySec := scoreRecovery(d, ls)
+		sleepSec := scoreSleep(d, ls)
+		activitySec = scoreActivity(d, ls)
+		cardioSec := scoreCardio(d, ls)
+		for _, sec := range []*BriefingSection{recoverySec, sleepSec, activitySec, cardioSec} {
+			if sec != nil {
+				sections = append(sections, *sec)
+			}
 		}
 	}
 
@@ -76,6 +87,9 @@ func RenderBriefing(d RawMetrics, lang string, projection *ReadinessProjection, 
 	// "all good" in section cards (converging-evidence rule, Meeusen 2013).
 	applyCoherencePass(resp, ls)
 	resp.Overall = overallStatus(resp.Sections) // re-derive after coherence
+	if sectionResults != nil {
+		resp.Overall = sectionResults.Overall
+	}
 	updateReadinessServing(resp)
 
 	return resp

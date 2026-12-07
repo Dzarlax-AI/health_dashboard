@@ -120,7 +120,7 @@ func TestInstalledBriefingSeriesReplay(t *testing.T) {
 	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture)
 	d := health.RawMetrics{LastDate: "2026-01-18", Steps: []float64{75, 50, 50}, RHR: []float64{50, 60}, HRV: []float64{45, 35}, Resp: []float64{16, 14},
 		Sleep: []float64{8, 6, 8, 6, 8, 6, 8, 99}, NightSleep: []float64{7, 6}, Deep: []float64{1.25, 1}, REM: []float64{1.5}, Awake: []float64{0.5}}
-	trends, weekly, _, _, err := unit.briefingMetrics(ctx, &d)
+	trends, weekly, _, _, err := unit.briefingMetrics(ctx, &d, "")
 	if err != nil {
 		t.Fatal(err)
 	}

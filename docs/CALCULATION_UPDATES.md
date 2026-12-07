@@ -11,6 +11,10 @@ Two label-level differences, no number changes:
 - The `method` of the sleep-disruption signal of a published night is `daily_scores_mean_std:local_shadow_sleep` (it was `local_shadow_sleep`).
 - A failed illness evidence evaluation is now an error returned through the briefing and the shadow readiness. Before, an internal `evidence_unavailable` stress flag carried the failure to the classifier.
 
+## Briefing sections read the dbt macros (no number changes)
+
+The status, the per-line notes and trends and the summary of the sleep, recovery, activity and cardio sections now come from `briefing_sections` (extended with the sleep nights and HRV/RHR inputs) and the new `briefing_section_notes_v1`. Go only picks the inputs and localizes the text. Both sections also return their scored steps, served as `explanation_key` and `steps` on the briefing section (additive fields) and explained by `GET /api/explanations/section_sleep` and `section_recovery`. When a metric has no value for the day, the line shows the latest value with its date, never 0 or an average. `TestBriefingSectionsMacroMatchesGoScorers` compares the macros with the former Go scorers on PostgreSQL; the scorers remain only as test oracles and for the pure `ComputeBriefing*` family that B7 removes. The readiness caps (R2) are still in Go.
+
 ## MCP analytics computed in dbt (one intentional change: find_anomalies with SD = 0)
 
 The MCP tools `compare_periods`, `find_anomalies`, `get_weekly_summary` and `get_personal_records` now take their arithmetic from dbt macros (`mcp_period_compare_v1`, `mcp_metric_anomalies_v1`, `mcp_weekly_summary_v1`, `mcp_personal_records_v1`). The daily points, the SUM or AVG choice per metric, the ISO-week grouping, the rounding to two places and the tie rules are the same as before, and the responses are byte-identical in the parity fixtures. `TestMCPPeriodCompareMatchesGoOracle`, `TestMCPMetricAnomaliesMatchesGoOracle`, `TestMCPWeeklySummaryMatchesGoOracle` and `TestMCPPersonalRecordMatchesGoOracle` compare them with the former Go arithmetic.
