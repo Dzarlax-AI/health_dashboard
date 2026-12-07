@@ -41,6 +41,13 @@ MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_ins
 
 
 def run_dbt(directory):
+    # one build per decision model: every model of one build would read the receipts of all
+    # versions, which multiplies the time of the whole insight graph by the number of models
+    for version, model in enumerate(MODELS, 1):
+        run_dbt_model(directory, model, version)
+
+
+def run_dbt_model(directory, model, version):
     cfg = parse_dsn(DSN)
     profile = {
         "type": "postgres", "host": cfg.get("host", "127.0.0.1"), "port": int(cfg.get("port", 5432)),
@@ -53,7 +60,7 @@ def run_dbt(directory):
     proc = subprocess.run(
         [str(dbt if dbt.exists() else "dbt"), "build", "--profiles-dir", str(directory), "--project-dir", str(PROJECT),
          "--target-path", str(directory / "target"), "--log-path", str(directory / "logs"),
-         "--select", *MODELS, "--vars", json.dumps({"hdbt_decision_worker": True})],
+         "--select", model, "--vars", json.dumps({"hdbt_decision_worker": True, "insight_only_version": version})],
         capture_output=True, text=True,
         env=dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false", HOME=str(directory)),
     )
@@ -61,7 +68,7 @@ def run_dbt(directory):
         print(proc.stdout[-4000:], proc.stderr[-2000:])
         raise SystemExit("dbt build failed")
     results = json.loads((directory / "target/run_results.json").read_text())["results"]
-    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == set(MODELS), results
+    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == {model}, results
 
 
 # The same file and digest as policyRevVectorYAML in presentation_test.go: Go and

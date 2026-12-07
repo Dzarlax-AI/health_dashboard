@@ -12,6 +12,10 @@ with base as (
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using (metric, decision_key, input_hash)
     cross join {{ ref('semantic_metric_presentation_v1') }} p
     where j.metric = 'insight_day' and j.formula_version in (1, 2, 3)
+    {%- if var('insight_only_version', none) %}
+      -- a build of one decision model (the rule tests) takes only the receipts of its version
+      and j.formula_version = {{ var('insight_only_version') | int }}
+    {%- endif %}
       and jsonb_typeof(j.inputs) = 'object'
       and pg_input_is_valid(j.inputs->>'date', 'date')
       and j.decision_key = j.inputs->>'date'
