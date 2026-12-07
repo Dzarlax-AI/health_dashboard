@@ -124,15 +124,36 @@ def receipt(
     return inputs
 
 
-def input_hash_sql(placeholder="%s"):
-    return f"encode(sha256(convert_to(jsonb_build_array(1, {placeholder}::jsonb)::text,'UTF8')),'hex')"
+def input_hash_sql(placeholder="%s", version=1):
+    return f"encode(sha256(convert_to(jsonb_build_array({version}, {placeholder}::jsonb)::text,'UTF8')),'hex')"
 
 
-def insert_receipt_sql(inputs_json_sql):
+def insert_receipt_sql(inputs_json_sql, version=1):
     """SQL inserting one receipt; the Go writer's hash and the authority result."""
     return f"""insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
-        select 'insight_day', i->>'date', {input_hash_sql('i')}, now(), 1, i, '{{"authority":"dbt"}}'::jsonb
+        select 'insight_day', i->>'date', {input_hash_sql('i', version)}, now(), {version}, i, '{{"authority":"dbt"}}'::jsonb
         from (select {inputs_json_sql}::jsonb i) x on conflict do nothing"""
+
+
+def v2_receipt(inputs):
+    """The insight_day/2 receipt of the same facts as a /1 receipt: the calculated
+    sleep need and typical wake time are replaced by their raw inputs (the need
+    as the goal, the wake time as eight identical local wake minutes), so dbt
+    must reproduce what /1 echoed."""
+    out = {k: v for k, v in inputs.items() if k not in ("typical_wake_min", "sleep_need_h", "sleep_need_basis")}
+    today = date.fromisoformat(inputs["date"]) if isinstance(inputs.get("date"), str) and len(inputs["date"]) == 10 else None
+    if inputs.get("sleep_need_h") is not None:
+        out["sleep_goal_h"] = inputs["sleep_need_h"]
+    if inputs.get("typical_wake_min") is not None and today is not None:
+        out["wake_times"] = [{"date": (today - timedelta(days=i)).isoformat(), "minutes": inputs["typical_wake_min"]}
+                             for i in range(1, 9)]
+    return out
+
+
+def sleep_history(today, minutes, status="available", finalization="final", source="watch", epoch="1", algorithm="v1"):
+    """Nights of D-30..D-1 of the /2 receipt; minutes maps the offset to minutes asleep."""
+    return [{"date": day_text(o, today), "hours": m / 60, "status": status, "finalization": finalization,
+             "source": source, "epoch": epoch, "algorithm": algorithm} for o, m in sorted(minutes.items(), reverse=True)]
 
 
 def sql_literal(inputs):

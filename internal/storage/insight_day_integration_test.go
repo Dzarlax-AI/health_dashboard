@@ -41,7 +41,7 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	}
 	publish := func(hash string) {
 		exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
- jsonb_build_object('schema','insight_day/1','policy_rev','p','verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev','p','verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, hash)
 	}
 
@@ -108,7 +108,7 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 	}
 	policy := a.PolicyRev
 	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
- jsonb_build_object('schema','insight_day/1','policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, policy)
 	// A delivered morning report that recorded revision A.
 	delivery := (&InsightDayRevision{Date: a.Date, InputHash: a.DesiredHash, PolicyRev: policy, Source: insight.SourceExact,

@@ -39,7 +39,8 @@ WORK = (
     "hdbt_i_publish,hdbt_i_calendar,hdbt_i_points,hdbt_i_records,hdbt_i_repairs,hdbt_i_daily_withdrawals,"
     "hdbt_w_points,hdbt_w_step,hdbt_w_hourly,hdbt_w_daily"
 )
-DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions"]
+DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions",
+                   "worker_insight_decisions_v2"]
 # The (metric, formula_version) pairs this release computes, each with the
 # relation its dbt model stages results in. This constant, not any row in the
 # database, decides which formula versions run: the queue trigger accepts every
@@ -47,13 +48,13 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # missing here is blocked as 'unsupported_formula' without delaying supported
 # receipts. A new version of a formula is one entry here, its own dbt model
 # (listed in DECISION_MODELS, filtering `formula_version = N`) and, for
-# insight_day, its own entry in INSIGHT_INTEGRITY. insight_day/2 is added by
-# the release that ships its model.
+# insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 4): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
+    ("insight_day", 2): "hdbt_w_insight_v2",
 }
 UNSUPPORTED_FORMULA = "unsupported_formula"
 SUPPORTED_PAIRS_SQL = ",".join(f"('{metric}',{version})" for metric, version in SUPPORTED_FORMULAS)

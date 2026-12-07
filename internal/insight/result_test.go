@@ -14,7 +14,7 @@ func TestParseResultAcceptsReadableFormulaVersions(t *testing.T) {
 			t.Fatalf("schema %q must be rejected", schema)
 		}
 	}
-	if WriteFormulaVersion != 1 {
-		t.Fatalf("V30-1 keeps writing insight_day/1, got %d", WriteFormulaVersion)
+	if WriteFormulaVersion != 2 {
+		t.Fatalf("V30-2 writes insight_day/2, got %d", WriteFormulaVersion)
 	}
 }
