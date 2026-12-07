@@ -7,7 +7,7 @@ import { Surface } from "../../components/Surface";
 import { translate, type Locale, type MessageKey } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
-import type { DashboardViewModel } from "./model";
+import type { DashboardScore, DashboardViewModel } from "./model";
 
 type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
 type Finding = NonNullable<TodayInsightsResponse["findings"]>[number];
@@ -50,6 +50,21 @@ function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict })
   );
 }
 
+/** The latest night stands in until today's night is scored, as on the sleep screen. */
+function sleepNightScore(score: DashboardScore, locale: Locale): DashboardScore {
+  if (!score.night) return score;
+  const hours = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(score.night.hours);
+  return { ...score, detail: `${hours} ${translate(locale, "sleepHoursShort")}` };
+}
+
+function sleepRingLabel(model: DashboardViewModel, locale: Locale): string {
+  const label = translate(locale, "todayRingSleep");
+  const night = model.sleep?.night;
+  if (!night || night.date === model.date) return label;
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${night.date}T12:00:00`));
+  return `${label} · ${day}`;
+}
+
 function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewModel }) {
   if (!model.readiness && !model.energy && !model.sleep) return null;
   return (
@@ -76,9 +91,9 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
       {model.sleep ? (
         <ScoreSummaryCard
           // The night's duration lives in the monitor tile and the status word is not the ring's own label.
-          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : model.sleep}
+          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : sleepNightScore(model.sleep, locale)}
           locale={locale}
-          fallbackLabel={translate(locale, "todayRingSleep")}
+          fallbackLabel={sleepRingLabel(model, locale)}
           href={`/sleep?lang=${locale}`}
           compactExplanation
         />

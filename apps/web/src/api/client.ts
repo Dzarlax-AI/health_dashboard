@@ -18,6 +18,7 @@ export type EnergyHistoryDayResponse =
   components["schemas"]["EnergyHistoryDayResponse"];
 export type SessionResponse = components["schemas"]["SessionResponse"];
 export type SleepDurationBalanceResponse = components["schemas"]["SleepDurationBalanceResponse"];
+export type SleepNight = NonNullable<components["schemas"]["SleepNightsResponse"]["nights"]>[number];
 export type SleepGoalRequest = components["schemas"]["SleepGoalRequest"];
 export type SleepGoalResponse = components["schemas"]["SleepGoalResponse"];
 export type SleepGoalValue = NonNullable<SleepGoalResponse["goal"]>;
@@ -234,6 +235,16 @@ export async function getEnergyHistory(
 export async function getSession(signal?: AbortSignal): Promise<SessionResponse> {
   const { data, error, response } = await client.GET("/api/session", { signal });
   return requireData(data, error, response);
+}
+
+/** The newest night with sleep data, however old: the row the sleep screen shows. */
+export async function getLatestSleepNight(signal?: AbortSignal): Promise<SleepNight | undefined> {
+  const { data, error, response } = await client.GET("/api/sleep/nights", {
+    params: { query: { latest: "1" } },
+    signal,
+  });
+  const nights = requireData(data, error, response).nights ?? [];
+  return nights.reduce<SleepNight | undefined>((newest, night) => (!newest || night.date > newest.date ? night : newest), undefined);
 }
 
 export async function getSleepDurationComparison(

@@ -238,6 +238,7 @@ function DashboardApp() {
             state.resources.briefing,
             state.resources.missing,
             state.resources.todayInsights,
+            state.resources.latestSleepNight,
           )
         : undefined,
     [state],

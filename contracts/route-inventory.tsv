@@ -64,7 +64,7 @@ path	method	access	kind	openapi	path_clients
 /api/sleep/comparison	GET	profile	api	yes	react,ios
 /api/sleep/goal	GET	profile	api	yes	react
 /api/sleep/goal	PUT	profile	api	yes	react
-/api/sleep/nights	GET	profile	api	yes	ios
+/api/sleep/nights	GET	profile	api	yes	react,ios
 /api/today-insights	GET	profile	api	yes	react,ios
 /health	GET	ingest-key	protocol	-	ios
 /health	POST	ingest-key	protocol	-	ios

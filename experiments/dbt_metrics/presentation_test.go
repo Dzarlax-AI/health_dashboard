@@ -35,7 +35,7 @@ var (
 	presentationAudiences   = []string{"user", "details_only"}
 	templatePlaceholders    = []string{"{name}", "{state}", "{usual}", "{value}"}
 	// Placeholders of the insight_texts block.
-	insightPlaceholders = []string{"{name}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
+	insightPlaceholders = []string{"{name}", "{date}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
 		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
 	// Verbs of advice are allowed only in the verdict and the action texts (one
 	// action per screen); doctor words only in the illness card (design 7).

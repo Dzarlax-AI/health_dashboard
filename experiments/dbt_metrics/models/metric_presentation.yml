@@ -139,6 +139,7 @@ models:
             monitor.state.below: {en: "below usual", ru: "ниже обычного", sr: "ispod uobičajenog"}
             monitor.state.insufficient: {en: "not enough data", ru: "мало данных", sr: "malo podataka"}
             monitor.state.waiting_night: {en: "waiting for last night's data", ru: "ждём данные за ночь", sr: "čekamo podatke za noć"}
+            monitor.state.as_of: {en: "data for {date}", ru: "данные за {date}", sr: "podaci za {date}"}
             monitor.state.not_yet_today: {en: "no measurement today yet", ru: "сегодня ещё не измерено", sr: "danas još nije izmereno"}
             monitor.range: {en: "Usually {low}–{high}", ru: "Обычно {low}–{high}", sr: "Obično {low}–{high}"}
             monitor.usual: {en: "Usually {value}", ru: "Обычно {value}", sr: "Obično {value}"}

@@ -1,4 +1,4 @@
-import type { HealthBriefingResponse, TodayInsightsResponse } from "../../api/client";
+import type { HealthBriefingResponse, SleepNight, TodayInsightsResponse } from "../../api/client";
 
 export type DashboardDataState = "ready" | "partial" | "stale" | "unavailable";
 export type ScoreTone = "readiness" | "energy" | "sleep";
@@ -12,6 +12,8 @@ export interface DashboardScore {
   capacity?: number;
   tone: ScoreTone;
   explanationKey?: string;
+  /** Sleep only: the latest night on the server when today's has no score yet. */
+  night?: { date: string; hours: number };
 }
 
 export interface DashboardViewModel {
@@ -72,6 +74,7 @@ export function buildDashboardViewModel(
   briefing: HealthBriefingResponse,
   degradedResources: readonly string[] = [],
   todayInsights?: TodayInsightsResponse,
+  latestSleepNight?: SleepNight,
 ): DashboardViewModel {
   const state = classifyBriefing(briefing);
   const guidance = briefing.today_guidance;
@@ -112,15 +115,18 @@ export function buildDashboardViewModel(
           tone: "sleep" as const,
           explanationKey: quality.explanation_key,
         }
-      : briefing.sleep
+      : // One rule with the sleep screen: until today's night has a score, show
+        // the latest night the server has, with its date; never an average.
+        latestSleepNight?.asleep_hours !== undefined
         ? {
             label: "",
-            status: quality?.confidence || "duration",
-            detail: `${briefing.sleep.total_avg.toFixed(1)} h`,
+            status: "",
             tone: "sleep" as const,
-            explanationKey: quality?.explanation_key,
+            night: { date: latestSleepNight.date, hours: latestSleepNight.asleep_hours },
           }
-        : undefined;
+        : briefing.sleep
+          ? { label: "", status: "", detail: "—", tone: "sleep" as const }
+          : undefined;
 
   return {
     date: briefing.date,
