@@ -160,3 +160,36 @@ func TestSleepTileMatchesWebRule(t *testing.T) {
 		}
 	}
 }
+
+// Activity arrived today but sleep only yesterday: the tile shows yesterday's
+// night with its own date (same night as /api/sleep/nights?latest=1), not "none".
+func TestSleepTileFallsBackToLatestNightWithoutTodaysSleep(t *testing.T) {
+	db, schema, cleanup := testTenantDB(t)
+	defer cleanup()
+	if _, err := sharedTenantPool.Exec(t.Context(), `ALTER TABLE metric_points ADD COLUMN IF NOT EXISTS quality TEXT NOT NULL DEFAULT 'ok'`); err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.InsertRaw(storage.Record{ContentType: "application/json", Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	points := []storage.MetricPoint{
+		{MetricName: "sleep_total", Units: "hr", Date: "2031-05-09 07:00:00 +0000", Qty: 7.25, Source: "Watch"},
+		{MetricName: "step_count", Units: "count", Date: "2031-05-10 09:00:00 +0000", Qty: 1200, Source: "Watch"},
+	}
+	if err := db.InsertPoints(id, points); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range points {
+		if _, err := sharedTenantPool.Exec(t.Context(), `INSERT INTO hourly_metrics(metric_name,hour,source,avg_val,min_val,max_val,sample_count)
+			VALUES ($1,$2,$3,$4,$4,$4,1)`, p.MetricName, p.Date[:13]+":00", p.Source, p.Qty); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = schema
+	b := &health.BriefingResponse{Date: "2031-05-10", Sleep: &health.SleepAnalysis{}}
+	tile := (&Handler{}).sleepTile(context.Background(), db, b)
+	if tile == nil || tile.Mode != "duration" || tile.Date != "2031-05-09" || math.Abs(tile.Value-7.25) > 1e-9 {
+		t.Fatalf("tile=%+v", tile)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
@@ -20,9 +21,10 @@ func (h *Handler) sleepTile(ctx context.Context, db *storage.DB, b *health.Brief
 			in.ScorePct = &score
 		}
 	}
-	if b.Sleep != nil && b.Sleep.LatestTotal != nil {
-		in.NightHours = b.Sleep.LatestTotal
-		in.NightDate = b.Sleep.LatestDate
+	if hours, date, err := latestSleepNight(ctx, db); err != nil {
+		log.Printf("health briefing: latest sleep night: %v", err)
+	} else if hours != nil {
+		in.NightHours, in.NightDate = hours, date
 	}
 	tile, err := db.SleepTile(ctx, in)
 	if err != nil {
@@ -30,6 +32,26 @@ func (h *Handler) sleepTile(ctx context.Context, db *storage.DB, b *health.Brief
 		return nil
 	}
 	return tile
+}
+
+// latestSleepNight is the night /api/sleep/nights?latest=1 serves: the newest
+// date with sleep_total, whatever its age, built by the same series reader and
+// night builder. hours is nil when there is no night.
+func latestSleepNight(ctx context.Context, db *storage.DB) (hours *float64, date string, err error) {
+	_, newest, err := db.MetricDateRangeForContract("sleep_total", false)
+	if err != nil || newest == "" {
+		return nil, "", err
+	}
+	total, err := db.MetricDataForContractContext(ctx, "sleep_total", newest, newest+" 23:59:59", "day",
+		storage.CurrentMetricAggregation("sleep_total", ""), false)
+	if err != nil {
+		return nil, "", err
+	}
+	resp := clientapi.NewSleepNightsResponse(newest, newest, clientapi.SleepNightMetricSeries{Total: total})
+	if n := len(resp.Nights); n > 0 {
+		return resp.Nights[n-1].AsleepHours, resp.Nights[n-1].Date, nil
+	}
+	return nil, "", nil
 }
 
 // activityVsUsual compares the newest daily step total with the 30 days
