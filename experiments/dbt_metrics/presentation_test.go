@@ -522,6 +522,43 @@ func TestInsightPolicyIsConsistent(t *testing.T) {
 	}
 }
 
+// The verdict rules insight_day/3 publishes are complete and consistent with
+// the texts and actions the presenter shows.
+func TestInsightPresentationRulesAreConsistent(t *testing.T) {
+	policy := Presentation().InsightPolicy
+	rules := policy.Presentation
+	if rules.DayParts.MorningUntilHour != 12 || rules.DayParts.DayUntilHour != 19 {
+		t.Errorf("day parts %+v", rules.DayParts)
+	}
+	if !rules.StandIn.SameModeOnly || !rules.StandIn.DropOnReadinessMismatch || !slices.Equal(rules.StandIn.DropKinds, []string{"trend_positive"}) {
+		t.Errorf("stand-in rules %+v", rules.StandIn)
+	}
+	for from, to := range rules.Preliminary.CapModes {
+		if _, ok := policy.ModeActions[from]; !ok {
+			t.Errorf("cap mode %s has no mode action", from)
+		}
+		if !slices.Contains(rules.Preliminary.Modes, to) {
+			t.Errorf("cap %s -> %s lands on a mode the preliminary verdict does not speak for", from, to)
+		}
+	}
+	for _, mode := range rules.Preliminary.Modes {
+		if _, ok := policy.ModeActions[mode]; !ok {
+			t.Errorf("preliminary mode %s has no mode action", mode)
+		}
+	}
+	if rules.UpdateFallback == "" || len(rules.UpdateReasons) == 0 {
+		t.Fatalf("update rules missing: %+v", rules)
+	}
+	for _, r := range append(slices.Clone(rules.UpdateReasons), InsightUpdateRule{Reason: rules.UpdateFallback, Test: "finding_appeared", Key: "x"}) {
+		if r.Test != "finding_appeared" && r.Test != "fact_changed" || r.Key == "" {
+			t.Errorf("update rule %+v", r)
+		}
+		if _, ok := Presentation().InsightText("verdict.update_reason."+r.Reason, "en"); !ok {
+			t.Errorf("update reason %s has no text", r.Reason)
+		}
+	}
+}
+
 // Shared with insight_day_cases.POLICY_REV_VECTOR (Python): both languages must
 // produce this digest for the same file, whatever else the file holds.
 const policyRevVectorYAML = `models:

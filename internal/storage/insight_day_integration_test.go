@@ -42,6 +42,7 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	publish := func(hash string) {
 		exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
  jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev','p','verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ || case when formula_version>=3 then jsonb_build_object('presentation','`+completePresentationJSON+`'::jsonb) else '{}'::jsonb end
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, hash)
 	}
 
@@ -109,6 +110,7 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 	policy := a.PolicyRev
 	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
  jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb)
+ || case when formula_version>=3 then jsonb_build_object('presentation','`+completePresentationJSON+`'::jsonb) else '{}'::jsonb end
  from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, policy)
 	// A delivered morning report that recorded revision A.
 	delivery := (&InsightDayRevision{Date: a.Date, InputHash: a.DesiredHash, PolicyRev: policy, Source: insight.SourceExact,
@@ -151,23 +153,42 @@ func TestInsightCaptureProbeErrorIsAnError(t *testing.T) {
 	}
 }
 
+// legacyUpdateReason is the update reason of a revision whose result and
+// delivered revision predate /3: the declared rules over facts taken from the
+// receipts.
+func legacyUpdateReason(prev, cur *insight.Inputs, res *insight.Result, delivered *InsightDelivery) string {
+	return insight.UpdateReason(res, cur, insight.UpdateFactsFromInputs(prev), delivered.FindingKeys)
+}
+
 func TestDeriveUpdateReasonComparesSleepAtReceiptPrecision(t *testing.T) {
 	mk := func(v float64) *insight.Inputs {
 		return &insight.Inputs{Date: "2026-06-15", Series: map[string][]insight.Point{"sleep_duration": {{Date: "2026-06-15", Value: v}}}}
 	}
 	res := &insight.Result{}
-	if got := deriveUpdateReason(mk(7.5), mk(7.5000004), res, &InsightDelivery{}); got == "sleep_corrected" {
+	if got := legacyUpdateReason(mk(7.5), mk(7.5000004), res, &InsightDelivery{}); got == "sleep_corrected" {
 		t.Fatalf("a difference below receipt precision is not a correction: %s", got)
 	}
-	if got := deriveUpdateReason(mk(7.5), mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
+	if got := legacyUpdateReason(mk(7.5), mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
 		t.Fatalf("a real correction is reported: %s", got)
 	}
 	// A delivery made before the night arrived (no sleep for the day) reads
 	// "sleep counted" once the night is in.
 	noNight := &insight.Inputs{Date: "2026-06-15", Series: map[string][]insight.Point{"sleep_duration": {{Date: "2026-06-14", Value: 7}}}}
-	if got := deriveUpdateReason(noNight, mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
+	if got := legacyUpdateReason(noNight, mk(7.25), res, &InsightDelivery{}); got != "sleep_corrected" {
 		t.Fatalf("an arrived night is reported as sleep: %s", got)
 	}
+}
+
+// completePresentationJSON is a complete insight_day/3 presentation block.
+const completePresentationJSON = `{"day_parts":{"morning_until_hour":12,"day_until_hour":19},"stand_in":{"same_mode_only":true,"drop_kinds":[],"drop_on_readiness_mismatch":true,"drop_modes":[]},
+ "preliminary":{"cap_modes":{},"mode":null,"action_id":null},"night":{"default_wake_min":420,"bedtime_min":null,"past_from_min":null},
+ "update":{"rules":[],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":null}}}`
+
+func withPresentation(version int) string {
+	if version >= 3 {
+		return `,"presentation":` + completePresentationJSON
+	}
+	return ""
 }
 
 func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
@@ -205,18 +226,23 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	if hash(1) != legacy || hash(1) == hash(2) {
 		t.Fatalf("hash must keep the /1 identity and differ by version: %s %s %s", legacy, hash(1), hash(2))
 	}
-	for v := 1; v <= 3; v++ {
+	for v := 1; v <= 4; v++ {
 		h := hash(v)
 		exec(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
  values ('insight_day','2026-01-01',$1,now(),$2,'{}','{"authority":"dbt"}')`, h, v)
 		exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
- values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"}`)
+ values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"`+withPresentation(v)+`}`)
 	}
-	for v, want := range map[int]bool{1: true, 2: true, 3: false} {
+	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: false} {
 		res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(v))
 		if err != nil || (res != nil) != want || (want && res.Version != v) {
 			t.Fatalf("version %d: result %+v err %v, want found=%v", v, res, err, want)
 		}
+	}
+	// a /3 row whose presentation block is incomplete reads as missing (the fallback verdict), not as an error
+	exec(`update hdbt_decision_results set result='{"schema":"insight_day/3","policy_rev":"p","presentation":{"day_parts":{},"stand_in":{}}}' where input_hash=$1`, hash(3))
+	if res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(3)); err != nil || res != nil {
+		t.Fatalf("an incomplete presentation block must read as missing: %+v %v", res, err)
 	}
 	// a /2 row whose result names /1 reads as missing
 	exec(`update hdbt_decision_results set result='{"schema":"insight_day/1","policy_rev":"p"}' where input_hash=$1`, hash(2))
@@ -225,9 +251,10 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	}
 }
 
-// A published insight_day/2 result carries the sleep need dbt computed; the
-// reader hands it over unchanged and the evening fields follow from it.
-func TestInsightDayReadsPublishedSleepNeedV2(t *testing.T) {
+// A published insight_day/3 result carries the sleep need dbt computed and the
+// presentation block; the reader hands them over unchanged and the evening
+// fields follow from them.
+func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
@@ -253,16 +280,19 @@ func TestInsightDayReadsPublishedSleepNeedV2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := `{"schema":"insight_day/2","policy_rev":"p","verdict":{"state":"ready","mode":"moderate"},
+	fixture := `{"schema":"insight_day/3","policy_rev":"p","verdict":{"state":"ready","mode":"moderate"},
  "findings":[],"lines":[],"monitor":[],"domains":[],"omitted":[],"all_usual":true,"evening":null,
  "sleep_need":{"hours":7.5,"basis":"usual","n":14,"window":{"from":"2026-11-20","to":"2026-12-04"}},
- "typical_wake_min":420}`
+ "typical_wake_min":420,
+ "presentation":{"day_parts":{"morning_until_hour":12,"day_until_hour":19},"stand_in":{"same_mode_only":true,"drop_kinds":["trend_positive"],"drop_on_readiness_mismatch":true,"drop_modes":["rest"]},
+  "preliminary":{"cap_modes":{"push_hard":"moderate"},"mode":"moderate","action_id":"moderate_activity"},"night":{"default_wake_min":420,"bedtime_min":1365,"past_from_min":0},
+  "update":{"rules":[{"reason":"recovery_changed","test":"fact_changed","key":"readiness","null_changes":false}],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":65}}}}`
 	exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
  select metric,decision_key,input_hash,formula_version,$2::jsonb from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, fixture)
 
 	exact, err := unit.InsightDay(ctx, b)
 	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {
-		t.Fatalf("published /2 result must read exact: %+v %v", exact, err)
+		t.Fatalf("published /3 result must read exact: %+v %v", exact, err)
 	}
 	need := exact.Result.SleepNeed
 	if need == nil || need.Hours == nil || *need.Hours != 7.5 || need.Basis != "usual" || need.N != 14 ||
@@ -271,5 +301,76 @@ func TestInsightDayReadsPublishedSleepNeedV2(t *testing.T) {
 	}
 	if exact.Inputs.SleepNeedH == nil || *exact.Inputs.SleepNeedH != 7.5 || exact.Inputs.TypicalWakeMin == nil || *exact.Inputs.TypicalWakeMin != 420 {
 		t.Fatalf("evening fields must follow the published result: %+v", exact.Inputs)
+	}
+	p := exact.Result.Presentation
+	if p == nil || exact.Result.Version != 3 || p.Night.BedtimeMin == nil || *p.Night.BedtimeMin != 1365 || p.Night.DefaultWakeMin != 420 || p.Preliminary.Mode == nil || *p.Preliminary.Mode != "moderate" ||
+		p.Update.Facts[insight.FactReadiness] == nil || *p.Update.Facts[insight.FactReadiness] != 65 || p.DayParts.DayUntilHour != 19 {
+		t.Fatalf("presentation block must read as published: %+v", p)
+	}
+}
+
+// The update reason of a revision that replaced the delivered one comes from
+// the facts dbt published with both results (no receipt arithmetic in Go), and
+// from the receipt of a delivered revision that predates /3.
+func TestInsightDayUpdateReasonFromPublishedFacts(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := unit.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(hdbtDDL)
+	exec(decisionJournalDDL)
+	exec(`update hdbt_state set shadow_enabled=true;
+ insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	briefing := func(readiness int) *health.BriefingResponse {
+		return &health.BriefingResponse{Date: unit.Today(), ReadinessToday: readiness, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
+	}
+	a, err := unit.InsightDay(ctx, briefing(65))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := `[{"reason":"illness_signal","test":"finding_appeared","key":"illness_like"},
+ {"reason":"sleep_corrected","test":"fact_changed","key":"sleep_today_milli","null_changes":true},
+ {"reason":"recovery_changed","test":"fact_changed","key":"readiness","null_changes":false}]`
+	publish := func(hash string, readiness int) {
+		exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
+ jsonb_build_object('schema','insight_day/'||formula_version,'policy_rev',$2::text,'verdict',jsonb_build_object('state','ready','mode','moderate'),
+  'findings','[]'::jsonb,'lines','[]'::jsonb,'monitor','[]'::jsonb,'domains','[]'::jsonb,
+  'presentation',jsonb_set(jsonb_set('`+completePresentationJSON+`'::jsonb,'{update,rules}',$3::jsonb),'{update,facts,readiness}',to_jsonb($4::int)))
+ from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, hash, a.PolicyRev, rules, readiness)
+	}
+	publish(a.DesiredHash, 65)
+	delivery := (&InsightDayRevision{Date: a.Date, InputHash: a.DesiredHash, PolicyRev: a.PolicyRev, Source: insight.SourceExact,
+		Result: &insight.Result{Verdict: insight.ResultVerdict{Mode: "moderate"}}}).Delivery()
+	ctxJSON, _ := json.Marshal(map[string]any{"insight": delivery})
+	exec(`insert into report_history (id, delivery_key, revision, kind, format_revision, local_date, timezone, language, prepared_at, is_preview, plain_body, decision_id, context, ai_metadata, fallback_reason)
+ values (gen_random_uuid(), 'report:morning:'||$1::text, 1, 'morning', 'v1', $1, 'UTC', 'en', now(), false, 'x', 'd', $2::jsonb, '{}', '')`, a.Date, string(ctxJSON))
+	exec(`insert into report_delivery_attempts(id,report_id,format,body,status,reserved_at,error_code)
+ select gen_random_uuid(), id, 'html', 'x', 'sent', now(), '' from report_history`)
+
+	b, err := unit.InsightDay(ctx, briefing(40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	publish(b.DesiredHash, 40)
+	exact, err := unit.InsightDay(ctx, briefing(40))
+	if err != nil || exact.Source != insight.SourceExact || exact.UpdateReason != "recovery_changed" {
+		t.Fatalf("delivered readiness 65, now 40: %+v %v", exact, err)
+	}
+	// Same readiness in both published facts: nothing named changed.
+	exec(`update hdbt_decision_results set result=jsonb_set(result,'{presentation,update,facts,readiness}','65') where input_hash=$1`, b.DesiredHash)
+	same, err := unit.InsightDay(ctx, briefing(40))
+	if err != nil || same.UpdateReason != "other" {
+		t.Fatalf("equal published facts fall back to other: %q %v", same.UpdateReason, err)
 	}
 }

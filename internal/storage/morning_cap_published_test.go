@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// The typical wake time of the morning cap is the published insight_day/2
+// The typical wake time of the morning cap is the published insight_day/2 or /3
 // value; with none published it is the Go median as before. Parity of the cap
 // itself: the same MorningCapTime rules, fed with the published minutes.
 func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
@@ -102,6 +102,10 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 	// Two receipts the same day: the later capture wins.
 	publish(today, 2, "480", 1)
 	expect("later receipt wins", 480, true)
+
+	// A /3 result carries the same field: the newest capture of /2 or /3 wins.
+	publish(today, 3, "465", 0)
+	expect("/3 result is read", 465, true)
 
 	// Today wins over yesterday; yesterday stands in when today has none.
 	clear()

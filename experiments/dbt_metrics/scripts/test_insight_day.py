@@ -7,6 +7,10 @@ raw inputs) and must give the /1 result plus sleep_need and typical_wake_min;
 extra cases pin the median rules of insight_sleep_need_v1 and
 insight_typical_wake_v1.
 
+Also builds worker_insight_decisions_v3 (insight_day/3): every /1 case is replayed
+as a /3 receipt and must give the /2 result plus the "presentation" block; extra
+cases pin the preliminary cap, the bedtime and the update facts of that block.
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -33,10 +37,17 @@ SCHEMA = "insight_rules"
 DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/postgres")
 
 
-MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2"]
+MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3"]
 
 
 def run_dbt(directory):
+    # one build per decision model: every model of one build would read the receipts of all
+    # versions, which multiplies the time of the whole insight graph by the number of models
+    for version, model in enumerate(MODELS, 1):
+        run_dbt_model(directory, model, version)
+
+
+def run_dbt_model(directory, model, version):
     cfg = parse_dsn(DSN)
     profile = {
         "type": "postgres", "host": cfg.get("host", "127.0.0.1"), "port": int(cfg.get("port", 5432)),
@@ -49,7 +60,7 @@ def run_dbt(directory):
     proc = subprocess.run(
         [str(dbt if dbt.exists() else "dbt"), "build", "--profiles-dir", str(directory), "--project-dir", str(PROJECT),
          "--target-path", str(directory / "target"), "--log-path", str(directory / "logs"),
-         "--select", *MODELS, "--vars", json.dumps({"hdbt_decision_worker": True})],
+         "--select", model, "--vars", json.dumps({"hdbt_decision_worker": True, "insight_only_version": version})],
         capture_output=True, text=True,
         env=dict(os.environ, DBT_SEND_ANONYMOUS_USAGE_STATS="false", HOME=str(directory)),
     )
@@ -57,7 +68,7 @@ def run_dbt(directory):
         print(proc.stdout[-4000:], proc.stderr[-2000:])
         raise SystemExit("dbt build failed")
     results = json.loads((directory / "target/run_results.json").read_text())["results"]
-    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == set(MODELS), results
+    assert {r["unique_id"].split(".")[-1] for r in results if r["status"] == "success"} == {model}, results
 
 
 # The same file and digest as policyRevVectorYAML in presentation_test.go: Go and
@@ -107,6 +118,145 @@ def check_v2(all_cases, names, published, v2_hashes, published2):
             assert set(need) == {"hours", "basis", "n", "window"}, need
         except Exception as error:
             failures.append(f"/2 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+PRESENTATION_KEYS = {"day_parts", "stand_in", "preliminary", "night", "update"}
+
+
+def check_v3(all_cases, v2_hashes, v3_hashes, published2, published3):
+    """A /3 receipt of the same facts gives the /2 result, plus the presentation block."""
+    failures = []
+    for name, inputs, _ in all_cases:
+        if name not in v2_hashes or name not in v3_hashes:
+            continue
+        try:
+            r2, r3 = dict(published2[v2_hashes[name]]), dict(published3[v3_hashes[name]])
+            presentation = r3.pop("presentation")
+            assert r3 == {**r2, "schema": "insight_day/3"}, (r2, r3)
+            assert set(presentation) == PRESENTATION_KEYS, presentation
+            assert presentation["day_parts"] == {"morning_until_hour": 12, "day_until_hour": 19}, presentation["day_parts"]
+            assert presentation["stand_in"] == {"same_mode_only": True, "drop_kinds": ["trend_positive"],
+                                                "drop_on_readiness_mismatch": True, "drop_modes": ["rest", "active_recovery"]}, presentation["stand_in"]
+            pre = presentation["preliminary"]
+            assert pre["cap_modes"] == {"push_hard": "moderate"}, pre
+            mode = r2["verdict"]["mode"]
+            capped = "moderate" if mode == "push_hard" else mode
+            if capped in ("moderate", "active_recovery", "rest"):
+                assert pre["mode"] == capped, (mode, pre)
+                # a capped mode takes the mode action of the lower mode; any other keeps the
+                # verdict action (a finding's), else the mode action
+                mode_actions = {"moderate": "moderate_activity", "active_recovery": "easy_day", "rest": "rest_day"}
+                verdict_action = r2["verdict"].get("action_id")
+                want = mode_actions[capped] if mode == "push_hard" or verdict_action in (None, "", "none") else verdict_action
+                assert pre["action_id"] == want, (mode, verdict_action, pre)
+            else:
+                assert pre["mode"] is None and pre["action_id"] is None, (mode, pre)
+            rules = presentation["update"]["rules"]
+            assert [r["reason"] for r in rules] == ["illness_signal", "sleep_corrected", "recovery_changed"], rules
+            assert presentation["update"]["fallback"] == "other"
+            facts = presentation["update"]["facts"]
+            assert set(facts) == {"sleep_today_milli", "readiness"}, facts
+            assert facts["readiness"] == r2["verdict"]["readiness_echo"], facts
+            ev = r2["evening"]
+            night = presentation["night"]
+            if ev is not None:
+                assert night["bedtime_min"] == ev["bedtime_min"], (night, ev)
+                assert night["past_from_min"] == (0 if ev["bedtime_min"] > ev["wake_min"] else ev["bedtime_min"]), (night, ev)
+        except Exception as error:
+            failures.append(f"/3 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def v3_rule_cases():
+    """name -> (receipt tweaks, expected preliminary (mode, action), expected night (bedtime, past_from) or None, facts)."""
+    def base(tag, mode="push_hard", wake=420, need=8.0, readiness=70, sleep_today=None, series_today=True):
+        inputs = cases.v2_receipt(cases.receipt(mode=mode, policy_rev=cases.POLICY_REV))
+        for k in ("sleep_goal_h", "wake_times"):
+            inputs.pop(k, None)
+        inputs["policy_rev"] = cases.POLICY_REV
+        if mode is None:
+            inputs.pop("mode", None)
+        else:
+            inputs["mode"] = mode
+        inputs["readiness"] = readiness
+        if wake is not None:
+            inputs["wake_times"] = [{"date": cases.day_text(i + 1), "minutes": wake} for i in range(8)]
+        if need is not None:
+            inputs["sleep_goal_h"] = need
+        series = [p for p in inputs["series"].get("sleep_duration", []) if p[0] != cases.day_text(0)]
+        if sleep_today is not None:
+            series.append([cases.day_text(0), sleep_today])
+        inputs["series"]["sleep_duration"] = series
+        inputs["shown"] = [{"date": cases.day_text(1), "finding_key": "v3-" + tag, "direction": "x", "kind": "signal"}]
+        return inputs
+
+    return {
+        # a hard day is capped to a steady one with the steady action
+        "push_hard_capped": (base("a"), ("moderate", "moderate_activity"), None, None),
+        "rest": (base("b", mode="rest"), ("rest", "rest_day"), None, None),
+        "active_recovery": (base("c", mode="active_recovery"), ("active_recovery", "easy_day"), None, None),
+        "unknown_mode": (base("d", mode=None), (None, None), None, None),
+        # wake 06:00, need 8 h: bedtime before midnight is always past; after midnight is past from its minute
+        "bedtime_before_midnight": (base("e", wake=360, need=8.0), None, "bed_before_midnight", None),
+        "bedtime_after_midnight": (base("f", wake=480, need=5.0), None, "bed_after_midnight", None),
+        "no_need_no_night": (base("g", need=None, wake=420), None, "none", None),
+        "no_wake_no_night": (base("h", wake=None), None, "none", None),
+        # sleep today at receipt precision, 3 decimals, half up
+        "sleep_today": (base("i", sleep_today=7.4236, readiness=63), None, None, (7424, 63)),
+        "no_sleep_today": (base("j", readiness=0), None, None, (None, 0)),
+        # a number that underflows float8 (see V3_RAW) or overflows an int must not abort the build:
+        # the value reads as unknown and the other receipts of the batch still publish
+        "tiny_readiness": (base("k", readiness=424242.0), None, None, (None, None)),
+        "tiny_sleep_today": (base("l", sleep_today=424243.0, readiness=50), None, None, (None, 50)),
+        "huge_sleep_goal": (base("m", need=40000000.0), None, "published", None),
+    }
+
+
+# Numbers a JSON encoder cannot write: the placeholder in the receipt text is replaced
+# before the receipt is stored (float8 underflows at 1e-400, numeric keeps it).
+V3_RAW = {"tiny_readiness": ("424242.0", "1e-400"), "tiny_sleep_today": ("424243.0", "1e-400")}
+
+
+def v3_literal(name, inputs):
+    text = cases.sql_literal(inputs)
+    if name in V3_RAW:
+        old, new = V3_RAW[name]
+        assert old in text, (name, old)
+        text = text.replace(old, new)
+    return text
+
+
+def insert_v3_rule_cases(cur):
+    hashes = {}
+    for name, (inputs, *_rest) in v3_rule_cases().items():
+        cur.execute(cases.insert_receipt_sql(v3_literal(name, inputs), 3))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=3 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
+        hashes[name] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v3_rules(hashes, published3):
+    failures = []
+    for name, (inputs, pre, night_kind, facts) in v3_rule_cases().items():
+        try:
+            p = published3[hashes[name]]["presentation"]
+            if pre is not None:
+                assert (p["preliminary"]["mode"], p["preliminary"]["action_id"]) == pre, p["preliminary"]
+            assert p["night"]["default_wake_min"] == 420, p["night"]
+            if night_kind == "none":
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": None, "past_from_min": None}, p["night"]
+            elif night_kind == "bed_before_midnight":
+                # wake 360, need 8 h, buffer 15, rounded to 15: 360 - 480 - 15 = -135 -> 21:45 = 1305, past from 0
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": 1305, "past_from_min": 0}, p["night"]
+            elif night_kind == "bed_after_midnight":
+                # wake 480, need 5 h: 480 - 300 - 15 = 165 (02:45), past from 165
+                assert p["night"] == {"default_wake_min": 420, "bedtime_min": 165, "past_from_min": 165}, p["night"]
+            if facts is not None:
+                assert (p["update"]["facts"]["sleep_today_milli"], p["update"]["facts"]["readiness"]) == facts, p["update"]["facts"]
+        except Exception as error:
+            failures.append(f"/3 rule {name}: {type(error).__name__}: {error}")
     return failures
 
 
@@ -210,6 +360,20 @@ def main():
             v2_names.setdefault(row[0], []).append(name)
             v2_inputs[name] = row[0]
     rule_hashes = insert_v2_rule_cases(cur)
+    v3_hashes = {}
+    # every third case: the /3 receipts share the build of the /1 and /2 models, so a full
+    # replay would triple the dbt time of the CI job; the rules have their own /3 cases
+    for position, (name, inputs, _) in enumerate(all_cases):
+        if position % 3:
+            continue
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 3))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=3 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v3_hashes[name] = row[0]
+    v3_rule_hashes = insert_v3_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
@@ -218,6 +382,8 @@ def main():
     published = {h: r for h, r in cur.fetchall()}
     cur.execute("select input_hash, result from hdbt_w_insight_v2")
     published2 = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v3")
+    published3 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -229,6 +395,8 @@ def main():
     assert len(published) == len(names), (len(published), len(names))
     failures += check_v2(all_cases, names, published, v2_inputs, published2)
     failures += check_v2_rules(rule_hashes, published2)
+    failures += check_v3(all_cases, v2_inputs, v3_hashes, published2, published3)
+    failures += check_v3_rules(v3_rule_hashes, published3)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(

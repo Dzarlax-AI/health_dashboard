@@ -40,7 +40,7 @@ WORK = (
     "hdbt_w_points,hdbt_w_step,hdbt_w_hourly,hdbt_w_daily"
 )
 DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions",
-                   "worker_insight_decisions_v2"]
+                   "worker_insight_decisions_v2", "worker_insight_decisions_v3"]
 # The (metric, formula_version) pairs this release computes, each with the
 # relation its dbt model stages results in. This constant, not any row in the
 # database, decides which formula versions run: the queue trigger accepts every
@@ -48,13 +48,15 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # missing here is blocked as 'unsupported_formula' without delaying supported
 # receipts. A new version of a formula is one entry here, its own dbt model
 # (listed in DECISION_MODELS, filtering `formula_version = N`) and, for
-# insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2).
+# insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2,
+# insight_day/3: V30b).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 4): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
     ("insight_day", 2): "hdbt_w_insight_v2",
+    ("insight_day", 3): "hdbt_w_insight_v3",
 }
 UNSUPPORTED_FORMULA = "unsupported_formula"
 SUPPORTED_PAIRS_SQL = ",".join(f"('{metric}',{version})" for metric, version in SUPPORTED_FORMULAS)
@@ -106,10 +108,58 @@ INSIGHT_INTEGRITY_TEMPLATE = """case
     end"""
 # One integrity check per supported insight_day formula version (the schema
 # string names the version, so a /1 result never passes as /2 and back).
+# insight_day/3 results also carry the presentation block (the verdict rules
+# and the values dbt derives from them): a result without it is blocked.
+# The fields every presentation block must carry, with the JSON kinds each may
+# have; the same list as presentationFields in internal/insight/presentation.go
+# (the Go decoder rejects a block that misses any of them).
+PRESENTATION_FIELDS = [
+    ("day_parts,morning_until_hour", "number"), ("day_parts,day_until_hour", "number"),
+    ("stand_in,same_mode_only", "boolean"), ("stand_in,drop_kinds", "array"),
+    ("stand_in,drop_on_readiness_mismatch", "boolean"), ("stand_in,drop_modes", "array"),
+    ("preliminary,cap_modes", "object"), ("preliminary,mode", "string null"), ("preliminary,action_id", "string null"),
+    ("night,default_wake_min", "number"), ("night,bedtime_min", "number null"), ("night,past_from_min", "number null"),
+    ("update,rules", "array"), ("update,fallback", "string"),
+    ("update,facts,sleep_today_milli", "number null"), ("update,facts,readiness", "number null"),
+]
+PRESENTATION_UPDATE_TESTS = ("finding_appeared", "fact_changed")
+
+
+def _presentation_element_checks():
+    """Conditions on what the arrays and maps of the block hold (the field kinds are checked apart)."""
+    def arr(path):
+        x = "s.result#>'{presentation,%s}'" % path
+        return "case when jsonb_typeof(%s) = 'array' then %s else '[]'::jsonb end" % (x, x)
+    checks = [
+        "exists (select from jsonb_array_elements(%s) e where jsonb_typeof(e) is distinct from 'string')" % arr(path)
+        for path in ("stand_in,drop_kinds", "stand_in,drop_modes")]
+    cap = "s.result#>'{presentation,preliminary,cap_modes}'"
+    checks.append(
+        "exists (select from jsonb_each(case when jsonb_typeof(%s) = 'object' then %s else '{}'::jsonb end) c"
+        " where jsonb_typeof(c.value) is distinct from 'string')" % (cap, cap))
+    tests = ", ".join("'%s'" % t for t in PRESENTATION_UPDATE_TESTS)
+    checks.append(
+        "exists (select from jsonb_array_elements(%s) e where not (jsonb_typeof(e) = 'object'"
+        " and coalesce(jsonb_typeof(e->'reason'), '') = 'string' and e->>'reason' <> ''"
+        " and coalesce(jsonb_typeof(e->'key'), '') = 'string' and e->>'key' <> ''"
+        " and coalesce(jsonb_typeof(e->'test'), '') = 'string' and e->>'test' in (%s)"
+        " and coalesce(jsonb_typeof(e->'null_changes'), 'boolean') = 'boolean'))" % (arr("update,rules"), tests))
+    return checks
+
+
+INSIGHT_INTEGRITY_V3_EXTRA = (
+    "\n    when jsonb_typeof(s.result->'presentation') is distinct from 'object'\n      or "
+    + "\n      or ".join(
+        "coalesce(jsonb_typeof(s.result#>'{presentation,%s}'), 'missing') not in (%s)"
+        % (path, ", ".join("'%s'" % kind for kind in kinds.split()))
+        for path, kinds in PRESENTATION_FIELDS)
+    + "\n      or " + "\n      or ".join(_presentation_element_checks())
+    + " then 'presentation'\n    end")
 INSIGHT_INTEGRITY = {
     version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
     for metric, version in SUPPORTED_FORMULAS if metric == "insight_day"
 }
+INSIGHT_INTEGRITY[3] = INSIGHT_INTEGRITY[3].removesuffix("end") + INSIGHT_INTEGRITY_V3_EXTRA.lstrip("\n")
 INSIGHT_INTEGRITY_ALL = "case j.formula_version " + " ".join(
     f"when {version} then ({sql})" for version, sql in INSIGHT_INTEGRITY.items()) + " end"
 STOP = threading.Event()

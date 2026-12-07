@@ -3,6 +3,7 @@ package insight
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,20 +64,17 @@ type RenderInput struct {
 	MorningReportMin *int
 }
 
-// defaultWakeMin is the wake time used without a typical wake time and a
-// morning report hour: 07:00.
-const defaultWakeMin = 7 * 60
-
 // wakeMin is the usual wake time of the profile: the typical wake time of the
-// receipt, else the morning report hour, else 07:00.
-func (in RenderInput) wakeMin() int {
+// receipt, else the morning report hour, else the default dbt publishes
+// (Presentation.Night.DefaultWakeMin).
+func (in RenderInput) wakeMin(defaultMin int) int {
 	switch {
 	case in.TypicalWakeMin != nil && *in.TypicalWakeMin >= 0 && *in.TypicalWakeMin < 1440:
 		return *in.TypicalWakeMin
 	case in.MorningReportMin != nil && *in.MorningReportMin >= 0 && *in.MorningReportMin < 1440:
 		return *in.MorningReportMin
 	}
-	return defaultWakeMin
+	return defaultMin
 }
 
 // bedtimeMin is the usual bedtime: the evening block of the result, else the
@@ -91,13 +89,6 @@ func (in RenderInput) bedtimeMin() (int, bool) {
 		return ((bed % 1440) + 1440) % 1440, true
 	}
 	return 0, false
-}
-
-// pastBedtime says whether now (before the wake time, after midnight) is past
-// the usual bedtime. A bedtime before midnight (later in the clock than the
-// wake time) is always past by then.
-func pastBedtime(nowMin, bedMin, wakeMin int) bool {
-	return bedMin > wakeMin || nowMin >= bedMin
 }
 
 // View is the presentation of one revision.
@@ -118,18 +109,6 @@ type View struct {
 var tileEntry = map[string]string{
 	"resting_hr": "resting_heart_rate", "hrv": "heart_rate_variability", "respiratory_rate": "respiratory_rate",
 	"wrist_temp": "wrist_temperature", "spo2": "blood_oxygen_saturation", "sleep_duration": "sleep_total",
-}
-
-// DayPart is morning before 12:00, day until 19:00 and evening after.
-func DayPart(t time.Time) string {
-	switch h := t.Hour(); {
-	case h < 12:
-		return "morning"
-	case h < 19:
-		return "day"
-	default:
-		return "evening"
-	}
 }
 
 type renderer struct {
@@ -418,8 +397,8 @@ func destination(f ResultFinding) health.DailyInsightDestination {
 	return health.DailyInsightDestination{Kind: "section", ID: "recovery"}
 }
 
-func (r renderer) finding(f ResultFinding, echoMismatch bool) (health.InsightFinding, bool) {
-	if echoMismatch && f.Kind == "trend_positive" {
+func (r renderer) finding(f ResultFinding, dropKinds map[string]bool) (health.InsightFinding, bool) {
+	if dropKinds[f.Kind] {
 		return health.InsightFinding{}, false
 	}
 	text, detail := r.findingText(f)
@@ -455,33 +434,37 @@ func (r renderer) line(l ResultLine) (health.InsightFinding, bool) {
 	}, true
 }
 
-// dropTrend says whether positive-trend findings must not be shown: a stand-in
-// (not the exact revision) whose readiness echo differs from the briefing's, or
-// whose current briefing mode suppresses trends (trend.suppress_modes, e.g. a
-// rest day), is judged by the current briefing, not by the older result.
-func dropTrend(in RenderInput) bool {
+// droppedKinds are the finding kinds of a stand-in revision that must not be
+// shown: the rule is declared by the result (Presentation.StandIn); this only
+// compares it with the request-time facts. A stand-in (not the exact revision)
+// whose readiness echo differs from the briefing's, or whose live briefing mode
+// is one of the declared modes (a rest day suppresses trends), is judged by the
+// current briefing, not by the older result.
+func droppedKinds(in RenderInput, p StandInRules) map[string]bool {
 	res := in.Result
 	if res == nil || in.Source == SourceExact {
-		return false
+		return nil
 	}
-	if res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness {
-		return true
+	drop := false
+	if p.DropOnReadinessMismatch && res.Verdict.ReadinessEcho != nil && int(math.Round(*res.Verdict.ReadinessEcho)) != in.Readiness {
+		drop = true
 	}
-	if in.Decision != nil {
-		if p := dbtmetrics.Presentation().InsightPolicy; p != nil {
-			for _, m := range p.Trend.SuppressModes {
-				if m == in.Decision.Mode {
-					return true
-				}
-			}
-		}
+	if in.Decision != nil && slices.Contains(p.DropModes, in.Decision.Mode) {
+		drop = true
 	}
-	return false
+	if !drop {
+		return nil
+	}
+	kinds := map[string]bool{}
+	for _, k := range p.DropKinds {
+		kinds[k] = true
+	}
+	return kinds
 }
 
 // domainTexts gives the line every released-client domain card shows. A domain
 // is "as usual" only in the usual state (design section 4.8).
-func (r renderer) domainTexts(in RenderInput) map[string]string {
+func (r renderer) domainTexts(in RenderInput, dropKinds map[string]bool) map[string]string {
 	out := map[string]string{}
 	res := in.Result
 	if res == nil {
@@ -492,7 +475,7 @@ func (r renderer) domainTexts(in RenderInput) map[string]string {
 	}
 	findings := map[string]string{}
 	for _, f := range res.Findings {
-		if v, ok := r.finding(f, dropTrend(in)); ok {
+		if v, ok := r.finding(f, dropKinds); ok {
 			findings[f.FindingKey] = v.Text
 		}
 	}
@@ -539,7 +522,9 @@ func tileDomain(key string) string {
 // Render builds the presentation of one revision.
 func Render(in RenderInput) *View {
 	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang}
-	part := DayPart(in.Now)
+	rules := in.rules()
+	dropKinds := droppedKinds(in, rules.StandIn)
+	part := rules.DayParts.At(in.Now)
 	v := &health.InsightVerdict{DayPart: part, State: "ready"}
 	if in.Decision != nil {
 		v.Mode = in.Decision.Mode
@@ -547,7 +532,7 @@ func Render(in RenderInput) *View {
 	readiness := in.Readiness
 	v.Readiness = &readiness
 	res := in.Result
-	view := &View{Verdict: v, DomainTexts: r.domainTexts(in)}
+	view := &View{Verdict: v, DomainTexts: r.domainTexts(in, dropKinds)}
 	v.Revision = &health.InsightRevisionInfo{Source: in.Source, InputHash: in.InputHash}
 	if res != nil {
 		v.Revision.PolicyRev = res.PolicyRev
@@ -578,14 +563,13 @@ func Render(in RenderInput) *View {
 	// (a push_hard headline on a rest day) would contradict the briefing. The
 	// verdict then keeps the briefing's own mode, title and action.
 	staleVerdict := res == nil
-	if res != nil && in.Source != SourceExact && in.Decision != nil && res.Verdict.Mode != in.Decision.Mode {
+	if res != nil && rules.StandIn.SameModeOnly && in.Source != SourceExact && in.Decision != nil && res.Verdict.Mode != in.Decision.Mode {
 		staleVerdict = true
 	}
 	if res != nil {
-		echoMismatch := dropTrend(in)
 		view.Monitor = r.monitor(res)
 		for _, f := range res.Findings {
-			if item, ok := r.finding(f, echoMismatch); ok {
+			if item, ok := r.finding(f, dropKinds); ok {
 				view.Findings = append(view.Findings, item)
 			}
 		}
@@ -629,10 +613,10 @@ func Render(in RenderInput) *View {
 		// provisional mode dbt computed from pulse, HRV and energy is shown as a
 		// preliminary verdict that the night will update.
 		nowMin := in.Now.Hour()*60 + in.Now.Minute()
-		if wake := in.wakeMin(); nowMin < wake {
-			r.night(in, view, nowMin, wake)
+		if wake := in.wakeMin(rules.Night.DefaultWakeMin); nowMin < wake {
+			r.night(rules, view, nowMin)
 		} else {
-			r.preliminary(in, view)
+			r.preliminary(in, view, rules.Preliminary)
 		}
 		return view
 	case state == "stale_watch":
@@ -700,57 +684,39 @@ func Render(in RenderInput) *View {
 // night renders the night before the usual wake time: a title, one line about
 // bedtime, no action and no findings. The monitor tiles stay as published; the
 // bedtime hint of the evening is stale by now and is dropped.
-func (r renderer) night(in RenderInput, view *View, nowMin, wake int) {
+func (r renderer) night(rules Presentation, view *View, nowMin int) {
 	v := view.Verdict
 	v.State, v.DayPart, v.Mode = "night", "evening", ""
 	v.Title = r.text("verdict.night")
 	v.Reason = r.text("verdict.night.calm")
-	if bed, ok := in.bedtimeMin(); ok && pastBedtime(nowMin, bed, wake) {
+	if rules.Night.PastFromMin != nil && nowMin >= *rules.Night.PastFromMin {
 		v.Reason = r.text("verdict.night.late")
 	}
 	view.Findings, view.Lines, view.Evening = nil, nil, nil
 }
 
-// preliminaryModes are the modes a preliminary verdict may speak for.
-var preliminaryModes = map[string]bool{"push_hard": true, "moderate": true, "active_recovery": true, "rest": true}
-
 // preliminary renders the morning past the usual wake time while the night has
 // not arrived: the provisional mode of the result with a "Preliminary" badge
-// and a reason that says the night will update it.
-func (r renderer) preliminary(in RenderInput, view *View) {
-	v, res := view.Verdict, in.Result
+// and a reason that says the night will update it. The mode and its action are
+// the ones dbt published (a hard day is never recommended on pulse and HRV
+// alone: dbt lowers it to a steady day until the night arrives and the exact
+// revision speaks for itself).
+func (r renderer) preliminary(in RenderInput, view *View, rules PreliminaryRules) {
+	v := view.Verdict
 	v.State = "preliminary"
 	v.Badge = r.text("verdict.preliminary_badge")
 	v.Reason = r.text("verdict.reason.preliminary")
-	mode := res.Verdict.Mode
-	actionID := res.Verdict.ActionID
-	if mode == "push_hard" {
-		// Without the night the recovery picture is incomplete (no sleep
-		// duration, no overnight vitals), so a hard day is never recommended on
-		// pulse and HRV alone: the presentation caps it to a steady day until the
-		// night arrives and the exact revision speaks for itself.
-		mode = "moderate"
-		actionID = ""
-		if p := r.c.InsightPolicy; p != nil {
-			actionID = p.ModeActions[mode]
-		}
-	}
 	v.Mode = ""
-	if preliminaryModes[mode] {
-		v.Mode = mode
-		v.Title = r.text("verdict." + mode + "." + v.DayPart)
-		if actionID == "" || actionID == "none" {
-			if p := r.c.InsightPolicy; p != nil {
-				actionID = p.ModeActions[mode]
-			}
-		}
-		if actionID != "" && actionID != "none" {
-			if t := r.action(actionID); t != "" {
-				v.Action = &health.InsightAction{ID: actionID, Text: t}
+	if rules.Mode != nil {
+		v.Mode = *rules.Mode
+		v.Title = r.text("verdict." + v.Mode + "." + v.DayPart)
+		if rules.ActionID != nil {
+			if t := r.action(*rules.ActionID); t != "" {
+				v.Action = &health.InsightAction{ID: *rules.ActionID, Text: t}
 			}
 		}
 	}
-	if v.Title == "" && in.Decision != nil && in.Decision.Mode != "push_hard" {
+	if _, lowered := rules.CapModes[decisionMode(in)]; v.Title == "" && in.Decision != nil && !lowered {
 		v.Title = in.Decision.Label
 	}
 	if v.Title == "" {
@@ -760,4 +726,11 @@ func (r renderer) preliminary(in RenderInput, view *View) {
 		v.AssessedAt = in.AssessedAt
 		v.AssessedLabel = r.text("verdict.assessed", "time", in.AssessedAt.In(in.Now.Location()).Format("15:04"))
 	}
+}
+
+func decisionMode(in RenderInput) string {
+	if in.Decision == nil {
+		return ""
+	}
+	return in.Decision.Mode
 }
