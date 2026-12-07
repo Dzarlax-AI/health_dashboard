@@ -318,6 +318,7 @@ var en = LangStrings{
 	"tg_warn_stale":                  "<i>Your last data is %d day(s) old. Open the app on your phone to send new data.</i>",
 	"tg_warn_no_sleep":               "<i>No sleep for last night yet. Open the app on your phone to update your data.</i>",
 	"tg_warn_no_activity":            "<i>No activity data for today yet.</i>",
+	"tg_latest_activity":             "Latest activity · %s",
 	"tg_vs_yesterday_up":             "+%.0f%% vs yesterday",
 	"tg_vs_yesterday_down":           "%.0f%% vs yesterday",
 

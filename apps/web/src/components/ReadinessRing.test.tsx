@@ -25,9 +25,6 @@ describe("ReadinessRing", () => {
     [-12, "0"],
     [48.6, "49"],
     [125, "100"],
-    [Number.NaN, "0"],
-    [Number.POSITIVE_INFINITY, "0"],
-    [Number.NEGATIVE_INFINITY, "0"],
   ])("clamps score %s to %s", (value, expected) => {
     render(<ReadinessRing value={value} label="Readiness" />);
     expect(screen.getByLabelText(new RegExp(`Readiness, ${expected}/100`))).toHaveAttribute(
@@ -35,6 +32,16 @@ describe("ReadinessRing", () => {
       expected,
     );
   });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "shows a dash, never a fake 0, for the missing value %s",
+    (value) => {
+      const { container } = render(<ReadinessRing value={value} label="Readiness" />);
+      expect(container.querySelector(".score-gauge__value")?.textContent).toBe("—");
+      expect(container.querySelector("[data-score]")).toBeNull();
+      expect(screen.getByLabelText("Readiness")).toBeInTheDocument();
+    },
+  );
 
   it("hides the rounded stroke cap dot when score is 0", () => {
     const { container } = render(<ReadinessRing value={0} label="Energy" tone="energy" />);

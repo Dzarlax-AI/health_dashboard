@@ -1,3 +1,4 @@
+import { formatDay } from "../dashboard/dated";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -495,6 +496,18 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
     return computeSeriesStats(effectiveChartState.points);
   }, [effectiveChartState]);
 
+  const latestPointStat = useMemo(() => {
+    if (effectiveChartState.status !== "ready") return null;
+    const flat =
+      effectiveChartState.mode === "by_source"
+        ? effectiveChartState.sources.flatMap((s) => s.points ?? [])
+        : effectiveChartState.points;
+    return flat.reduce<MetricPoint | null>(
+      (latest, point) => (Number.isFinite(point.qty) && (!latest || point.date > latest.date) ? point : latest),
+      null,
+    );
+  }, [effectiveChartState]);
+
   const handleDownloadCsv = () => {
     if (effectiveChartState.status !== "ready") return;
     const csv = buildMetricCsv(
@@ -702,6 +715,15 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
 
           {stats ? (
             <div className="metric-stats">
+              {latestPointStat ? (
+                <div className="metric-stat">
+                  <span>{tp(locale, "statLatest")} · {formatDay(latestPointStat.date.slice(0, 10), locale)}</span>
+                  <strong>
+                    {formatCompactValue(latestPointStat.qty)}
+                    {unit ? ` ${unit}` : ""}
+                  </strong>
+                </div>
+              ) : null}
               <div className="metric-stat">
                 <span>{tp(locale, "statAvg")}</span>
                 <strong>

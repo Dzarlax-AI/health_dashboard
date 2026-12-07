@@ -38,7 +38,8 @@ func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 			note = ls["hrv_note_low"]
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
-			Label: ls["lbl_hrv"], Value: fmtFloat(recent, 0) + " ms", Note: note, Trend: t,
+			Label: ls["lbl_hrv"], Value: fmtFloat(d.HRV[0], 0) + " ms", Note: note, Trend: t,
+			AsOf: d.LatestDate("heart_rate_variability"),
 		})
 	}
 
@@ -60,7 +61,8 @@ func scoreRecovery(d RawMetrics, ls LangStrings) *BriefingSection {
 			note = ls["rhr_note_high"]
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
-			Label: ls["lbl_resting_hr"], Value: fmtFloat(recent, 0) + " bpm", Note: note, Trend: t,
+			Label: ls["lbl_resting_hr"], Value: fmtFloat(d.RHR[0], 0) + " bpm", Note: note, Trend: t,
+			AsOf: d.LatestDate("resting_heart_rate"),
 		})
 	}
 
@@ -469,6 +471,12 @@ func ReadinessBand(score int) string {
 		return "fair"
 	}
 	return "low"
+}
+
+// ReadinessLabel is the localized band word for a readiness score.
+func ReadinessLabel(score int, ls LangStrings) string {
+	label, _ := readinessLabelTip(score, ls)
+	return label
 }
 
 func readinessLabelTip(score int, ls LangStrings) (label, tip string) {

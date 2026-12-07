@@ -220,11 +220,11 @@ func applyLocalShadowSleep(data *health.RawMetrics, blocks map[string]*LocalShad
 			}
 		}
 	}
-	nights := make([]health.DatedValue, 0, len(nightValues))
+	nights := make([]health.DatedSample, 0, len(nightValues))
 	for date, value := range nightValues {
-		nights = append(nights, health.DatedValue{Date: date, Val: value})
+		nights = append(nights, health.DatedSample{Date: date, Val: value})
 	}
-	slices.SortFunc(nights, func(a, b health.DatedValue) int { return strings.Compare(b.Date, a.Date) })
+	slices.SortFunc(nights, func(a, b health.DatedSample) int { return strings.Compare(b.Date, a.Date) })
 	data.NightSleep = datedValues(nights)
 	block := blocks[data.LastDate]
 	if block == nil {

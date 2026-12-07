@@ -33,7 +33,7 @@ func TestDailyHealthMetricsKeepsMissingValuesOnTheirCalendarDate(t *testing.T) {
 }
 
 func TestMergeDatedMetricsAlignsSparseMetricSeries(t *testing.T) {
-	got := mergeDatedMetrics(map[string][]health.DatedValue{
+	got := mergeDatedMetrics(map[string][]health.DatedSample{
 		"hrv": {
 			{Date: "2026-08-03", Val: 38},
 			{Date: "2026-08-02", Val: 42},
@@ -68,7 +68,7 @@ func TestFallbackDailyMetricsPreserveMeasuredZeroAwake(t *testing.T) {
 	if got := dailyMetricQuantityPredicate("sleep_total"); got != "qty > 0" {
 		t.Fatalf("sleep_total predicate = %q, want positive-only predicate", got)
 	}
-	got := mergeDatedMetrics(map[string][]health.DatedValue{
+	got := mergeDatedMetrics(map[string][]health.DatedSample{
 		"awake": {{Date: "2026-08-04", Val: 0}},
 	})
 	if len(got) != 1 || got[0].Awake == nil || *got[0].Awake != 0 {

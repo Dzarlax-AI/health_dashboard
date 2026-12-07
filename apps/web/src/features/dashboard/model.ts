@@ -14,10 +14,14 @@ export interface DashboardScore {
   explanationKey?: string;
   /** Sleep only: the latest night on the server when today's has no score yet. */
   night?: { date: string; hours: number };
+  /** Day of a value that is not today's: the latest known one stands in with its date. */
+  asOf?: string;
 }
 
 export interface DashboardViewModel {
   date: string;
+  /** "Today" on the server; `date` only when the server did not send it. */
+  today: string;
   state: DashboardDataState;
   readiness?: DashboardScore;
   energy?: DashboardScore;
@@ -43,9 +47,14 @@ export function hasTodayVerdict(todayInsights?: TodayInsightsResponse): boolean 
   return Boolean(todayInsights?.verdict);
 }
 
+/** NaN or a missing value stays NaN: callers must not turn it into a shown 0. */
+function finiteOrUndefined(value: number): number | undefined {
+  return Number.isFinite(value) ? value : undefined;
+}
+
 export function clampPercent(value: number): number {
   if (!Number.isFinite(value)) {
-    return 0;
+    return Number.NaN;
   }
   return Math.min(100, Math.max(0, Math.round(value)));
 }
@@ -78,36 +87,60 @@ export function buildDashboardViewModel(
 ): DashboardViewModel {
   const state = classifyBriefing(briefing);
   const guidance = briefing.today_guidance;
-  const readiness =
-    state === "unavailable"
+  const today = briefing.today || briefing.date;
+  const latestReadiness = briefing.readiness_latest;
+  const servedToday = state === "ready" || state === "partial";
+  const readinessFromLatest =
+    !servedToday && latestReadiness !== undefined && Number.isFinite(latestReadiness.value);
+  const readiness: DashboardScore | undefined = readinessFromLatest
+    ? {
+        label: briefing.readiness_today_label || briefing.readiness_label,
+        value: clampPercent(latestReadiness.value),
+        status: briefing.readiness_tip,
+        tone: "readiness" as const,
+        asOf: latestReadiness.date,
+      }
+    : state === "unavailable"
       ? undefined
       : {
           label: briefing.readiness_today_label || briefing.readiness_label,
-          value: clampPercent(briefing.readiness_today),
+          value: finiteOrUndefined(clampPercent(briefing.readiness_today)),
           status: briefing.readiness_serving?.reason || briefing.readiness_tip,
           tone: "readiness" as const,
         };
 
-  const energy = briefing.energy_bank
-    ? {
-        label: briefing.energy_bank.verdict_label || "",
-        value: clampPercent(briefing.energy_bank.current),
-        status: briefing.energy_bank.verdict_reason,
-        capacity:
-          briefing.energy_bank.morning_level === undefined
-            ? undefined
-            : Math.round(briefing.energy_bank.morning_level),
-        tone: "energy" as const,
-        explanationKey: briefing.energy_bank.explanation_key,
-      }
-    : undefined;
+  const latestEnergy = briefing.energy_latest;
+  const bankIsToday = briefing.energy_bank !== undefined && briefing.energy_bank_status !== "stale";
+  const energy: DashboardScore | undefined =
+    briefing.energy_bank && (bankIsToday || latestEnergy === undefined)
+      ? {
+          label: briefing.energy_bank.verdict_label || "",
+          value: finiteOrUndefined(clampPercent(briefing.energy_bank.current)),
+          status: briefing.energy_bank.verdict_reason,
+          capacity:
+            briefing.energy_bank.morning_level === undefined
+              ? undefined
+              : Math.round(briefing.energy_bank.morning_level),
+          tone: "energy" as const,
+          explanationKey: briefing.energy_bank.explanation_key,
+        }
+      : latestEnergy !== undefined && Number.isFinite(latestEnergy.value)
+        ? {
+            label: "",
+            value: clampPercent(latestEnergy.value),
+            status: "",
+            tone: "energy" as const,
+            explanationKey: briefing.energy_bank?.explanation_key,
+            asOf: latestEnergy.date,
+          }
+        : undefined;
 
   const quality = briefing.sleep_quality;
   const sleep =
     quality?.score_pct !== undefined && quality.confidence !== "provisional"
       ? {
           label: "",
-          value: clampPercent(quality.score_pct),
+          value: finiteOrUndefined(clampPercent(quality.score_pct)),
           status: quality.confidence,
           detail: briefing.sleep
             ? `${briefing.sleep.total_avg.toFixed(1)} h`
@@ -130,6 +163,7 @@ export function buildDashboardViewModel(
 
   return {
     date: briefing.date,
+    today,
     state,
     readiness,
     energy,

@@ -120,10 +120,10 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 			break
 		}
 		if r.steps != nil && *r.steps >= 0 {
-			d.StepsWithDates = append(d.StepsWithDates, health.DatedValue{Date: r.date, Val: *r.steps})
+			d.StepsWithDates = append(d.StepsWithDates, health.DatedSample{Date: r.date, Val: *r.steps})
 		}
 		if r.hrv != nil && *r.hrv > 0 {
-			d.HRVWithDates = append(d.HRVWithDates, health.DatedValue{Date: r.date, Val: *r.hrv})
+			d.HRVWithDates = append(d.HRVWithDates, health.DatedSample{Date: r.date, Val: *r.hrv})
 		}
 	}
 
@@ -352,7 +352,7 @@ func (s *DB) metricPointDailyPoint(metric, date string) float64 {
 // standard preferred-source aggregation (MAX of per-source SUM). Used for
 // metrics that are not yet cached in daily_scores — currently
 // night_sleep_total and nap_total.
-func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.DatedValue {
+func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.DatedSample {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	rows, err := s.pool.Query(ctx, `
@@ -371,9 +371,9 @@ func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.Da
 		return nil
 	}
 	defer rows.Close()
-	var out []health.DatedValue
+	var out []health.DatedSample
 	for rows.Next() {
-		var v health.DatedValue
+		var v health.DatedSample
 		if err := rows.Scan(&v.Date, &v.Val); err == nil {
 			out = append(out, v)
 		}
@@ -391,7 +391,7 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 	ctx, cancel := queryCtx()
 	defer cancel()
 
-	getDailyWithDates := func(metric string, days int, agg string) []health.DatedValue {
+	getDailyWithDates := func(metric string, days int, agg string) []health.DatedSample {
 		var err error
 		var rows pgx.Rows
 		quantityPredicate := dailyMetricQuantityPredicate(metric)
@@ -429,9 +429,9 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 			return nil
 		}
 		defer rows.Close()
-		var out []health.DatedValue
+		var out []health.DatedSample
 		for rows.Next() {
-			var dv health.DatedValue
+			var dv health.DatedSample
 			if err := rows.Scan(&dv.Date, &dv.Val); err == nil {
 				out = append(out, dv)
 			}
@@ -443,7 +443,7 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 		return out
 	}
 
-	series := map[string][]health.DatedValue{
+	series := map[string][]health.DatedSample{
 		"hrv":         getDailyWithDates("heart_rate_variability", 30, "AVG"),
 		"rhr":         getDailyWithDates("resting_heart_rate", 30, "AVG"),
 		"sleep":       getDailyWithDates("sleep_total", 30, "SUM"),
@@ -498,7 +498,7 @@ func dailyMetricQuantityPredicate(metric string) string {
 	return "qty > 0"
 }
 
-func datedValues(in []health.DatedValue) []float64 {
+func datedValues(in []health.DatedSample) []float64 {
 	out := make([]float64, 0, len(in))
 	for _, value := range in {
 		out = append(out, value.Val)
@@ -506,14 +506,14 @@ func datedValues(in []health.DatedValue) []float64 {
 	return out
 }
 
-func firstDated(in []health.DatedValue, n int) []health.DatedValue {
+func firstDated(in []health.DatedSample, n int) []health.DatedSample {
 	if len(in) <= n {
 		return in
 	}
 	return in[:n]
 }
 
-func mergeDatedMetrics(series map[string][]health.DatedValue) []health.DailyHealthMetrics {
+func mergeDatedMetrics(series map[string][]health.DatedSample) []health.DailyHealthMetrics {
 	byDate := make(map[string]*health.DailyHealthMetrics)
 	valuePtr := func(value float64) *float64 {
 		v := value
@@ -641,6 +641,16 @@ func (s *DB) chronicAvgContext(ctx context.Context, lastDate, col string) float6
 // all scoring and insight computation to the health package.
 // lang selects the output language ("en", "ru", "sr").
 func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
+	briefing, err := s.healthBriefingWithoutLatest(lang)
+	if err == nil && briefing != nil {
+		ctx, cancel := queryCtx()
+		defer cancel()
+		s.AttachLatestValues(ctx, briefing)
+	}
+	return briefing, err
+}
+
+func (s *DB) healthBriefingWithoutLatest(lang string) (*health.BriefingResponse, error) {
 	if briefing, handled, err := s.sleepRolloutBriefing(lang, false); handled || err != nil {
 		return briefing, err
 	}

@@ -2122,6 +2122,22 @@
             ],
             "type": "string"
           },
+          "energy_latest": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "date"
+            ],
+            "type": "object"
+          },
           "greeting": {
             "type": "string"
           },
@@ -2195,6 +2211,9 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "as_of": {
+                  "type": "string"
+                },
                 "label": {
                   "type": "string"
                 },
@@ -2395,6 +2414,9 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "as_of": {
+                  "type": "string"
+                },
                 "badge": {
                   "type": "string"
                 },
@@ -3135,6 +3157,22 @@
           "readiness_label": {
             "type": "string"
           },
+          "readiness_latest": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "date"
+            ],
+            "type": "object"
+          },
           "readiness_provenance": {
             "enum": [
               "go",
@@ -3250,6 +3288,9 @@
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "as_of": {
+                        "type": "string"
+                      },
                       "label": {
                         "type": "string"
                       },
@@ -3552,6 +3593,9 @@
               "status"
             ],
             "type": "object"
+          },
+          "today": {
+            "type": "string"
           },
           "today_guidance": {
             "additionalProperties": false,
@@ -6145,6 +6189,9 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "as_of": {
+                  "type": "string"
+                },
                 "label": {
                   "type": "string"
                 },

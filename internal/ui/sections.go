@@ -60,6 +60,7 @@ type SectionDetail struct {
 	Value string
 	Trend string // "positive", "negative", "stable"
 	Note  string
+	AsOf  string // YYYY-MM-DD of the measured value
 }
 
 // SectionPageData is the payload behind /api/section/{key}.
@@ -219,6 +220,7 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 						Value: d.Value,
 						Trend: d.Trend,
 						Note:  d.Note,
+						AsOf:  d.AsOf,
 					})
 				}
 				break

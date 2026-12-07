@@ -1508,6 +1508,10 @@ export interface components {
             energy_bank_current?: number;
             /** @enum {string} */
             energy_bank_status?: "stale";
+            energy_latest?: {
+                date: string;
+                value: number;
+            };
             greeting: string;
             headline?: {
                 detail: string;
@@ -1525,6 +1529,7 @@ export interface components {
                 title: string;
             };
             highlights: {
+                as_of?: string;
                 label: string;
                 note: string;
                 trend: string;
@@ -1570,6 +1575,7 @@ export interface components {
                 type: string;
             }[] | null;
             metric_cards: {
+                as_of?: string;
                 badge?: string;
                 metric: string;
                 name: string;
@@ -1726,6 +1732,10 @@ export interface components {
             };
             readiness_explanation_key?: string;
             readiness_label: string;
+            readiness_latest?: {
+                date: string;
+                value: number;
+            };
             /** @enum {string} */
             readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
@@ -1755,6 +1765,7 @@ export interface components {
             recovery_source?: string;
             sections: {
                 details: {
+                    as_of?: string;
                     label: string;
                     note: string;
                     trend: string;
@@ -1823,6 +1834,7 @@ export interface components {
                 answer?: string;
                 status: string;
             };
+            today?: string;
             today_guidance?: {
                 action: string;
                 confidence: string;
@@ -2467,6 +2479,7 @@ export interface components {
                 virtual?: boolean;
             }[] | null;
             details: {
+                as_of?: string;
                 label: string;
                 note?: string;
                 trend: string;

@@ -21,7 +21,7 @@ import {
 import { loadDashboardResources, type DashboardResources } from "./features/dashboard/loader";
 import { buildDashboardViewModel, hasTodayVerdict } from "./features/dashboard/model";
 import { ScoreSummaryCard } from "./features/dashboard/ScoreSummaryCard";
-import { sleepNightLabel, sleepNightScore } from "./features/dashboard/sleepNight";
+import { scoreLabel, sleepNightLabel, sleepNightScore } from "./features/dashboard/sleepNight";
 import { SleepComparisonCard } from "./features/sleep/SleepComparisonCard";
 import { TodayInsights } from "./features/dashboard/TodayInsights";
 import { TodayScreen } from "./features/dashboard/TodayScreen";
@@ -340,7 +340,7 @@ function DashboardApp() {
                       <ScoreSummaryCard
                         score={model.energy}
                         locale={locale}
-                        fallbackLabel={translate(locale, "energy")}
+                        fallbackLabel={scoreLabel(translate(locale, "energy"), model.energy, model, locale)}
                         href={`/energy?lang=${locale}`}
                       />
                     ) : null}
@@ -362,7 +362,13 @@ function DashboardApp() {
               </>
             )}
             {!hasTodayVerdict(model.todayInsights) && state.resources.briefing.sleep_duration_comparison && (
-              <SleepComparisonCard value={state.resources.briefing.sleep_duration_comparison} locale={locale} onToday />
+              <SleepComparisonCard
+                value={state.resources.briefing.sleep_duration_comparison}
+                locale={locale}
+                onToday
+                today={model.today}
+                latestNight={model.sleep?.night ? { date: model.sleep.night.date, minutes: model.sleep.night.hours * 60 } : undefined}
+              />
             )}
             <DashboardDetails
               locale={locale}

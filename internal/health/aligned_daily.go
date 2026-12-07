@@ -85,8 +85,20 @@ func alignedMetric(d RawMetrics, n int, legacy []float64, pick func(DailyHealthM
 // sleepNight is one calendar night of the aligned sleep series.
 type sleepNight struct {
 	// Index is days before LastDate (0 = the LastDate night).
-	Index                   int
+	Index int
+	// Date is the calendar night (YYYY-MM-DD); empty when LastDate is unknown.
+	Date                    string
 	Sleep, Deep, REM, Awake *float64
+}
+
+// daysBefore returns the calendar day n days before day, or "" when day is
+// not a valid YYYY-MM-DD.
+func daysBefore(day string, n int) string {
+	t, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, -n).Format(time.DateOnly)
 }
 
 // structuralAwake applies the shared awake rule to one dated night. Hourly
@@ -136,7 +148,7 @@ func alignedSleepSeries(d RawMetrics, n int) []sleepNight {
 		}
 		out := make([]sleepNight, len(sleep))
 		for i := range out {
-			out[i] = sleepNight{Index: i, Sleep: sleep[i], Deep: at(deep, i), REM: at(rem, i), Awake: at(awake, i)}
+			out[i] = sleepNight{Index: i, Date: daysBefore(d.LastDate, i), Sleep: sleep[i], Deep: at(deep, i), REM: at(rem, i), Awake: at(awake, i)}
 		}
 		return out
 	}
@@ -149,7 +161,7 @@ func alignedSleepSeries(d RawMetrics, n int) []sleepNight {
 	}
 	out := make([]sleepNight, n)
 	for i, row := range rows {
-		night := sleepNight{Index: i}
+		night := sleepNight{Index: i, Date: row.Date}
 		if row.Sleep != nil && *row.Sleep > 0 && isFinite(*row.Sleep) {
 			value := *row.Sleep
 			night.Sleep = &value

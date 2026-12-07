@@ -1,3 +1,4 @@
+import { withDay } from "../dashboard/dated";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { ClientApiError, getTodayInsights } from "../../api/client";
@@ -83,7 +84,7 @@ function HeroGauge({
       <div className="health-detail-gauge__inner">
         <strong>{model.heroValue}</strong>
         {config.key === "recovery" && model.heroProgress !== undefined ? <small>{translate(locale, "scoreOutOf")}</small> : null}
-        <span>{heroLabel(config, locale)}</span>
+        <span>{model.heroDay ? `${heroLabel(config, locale)} · ${model.heroDay}` : heroLabel(config, locale)}</span>
       </div>
     </div>
   );
@@ -106,7 +107,7 @@ function DetailStrip({
     <section className="health-detail-kpis" aria-label={translate(locale, "healthDetailMain")}>
       {details.slice(0, 4).map((detail) => (
         <article key={`${detail.label}-${detail.value}`} data-trend={detail.trend}>
-          <span>{detail.label}</span>
+          <span>{withDay(detail.label, detail.as_of, model.today, locale)}</span>
           <strong>{detail.value || "—"}</strong>
           {detail.note ? <small>{detail.note}</small> : null}
         </article>
@@ -218,7 +219,7 @@ export function HealthDetailReady({
           <HeroGauge model={model} config={config} locale={locale} />
           <div className="health-detail-hero__copy">
             {model.statusLabel ? <span className="health-detail-status" data-status={model.status}>{model.statusLabel}</span> : null}
-            <h2>{heroLabel(config, locale)}</h2>
+            <h2>{model.heroDay ? `${heroLabel(config, locale)} · ${model.heroDay}` : heroLabel(config, locale)}</h2>
             <p>{model.heroProgress !== undefined && config.key === "activity"
               ? `${model.heroComparison}% ${translate(locale, "healthDetailUsual")}`
               : model.heroProgress === undefined && config.key === "activity"

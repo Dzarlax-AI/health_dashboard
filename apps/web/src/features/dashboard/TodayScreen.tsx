@@ -7,7 +7,7 @@ import { Surface } from "../../components/Surface";
 import { translate, type Locale, type MessageKey } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
-import { sleepNightLabel, sleepNightScore } from "./sleepNight";
+import { scoreLabel, sleepNightLabel, sleepNightScore } from "./sleepNight";
 import type { DashboardViewModel } from "./model";
 
 type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
@@ -64,7 +64,7 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
         <ScoreSummaryCard
           score={model.energy}
           locale={locale}
-          fallbackLabel={translate(locale, "todayRingEnergy")}
+          fallbackLabel={scoreLabel(translate(locale, "todayRingEnergy"), model.energy, model, locale)}
           href={`/energy?lang=${locale}`}
           compactExplanation
         />
@@ -73,7 +73,7 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
         <ScoreSummaryCard
           score={{ ...model.readiness, explanationKey: model.readinessExplanationKey }}
           locale={locale}
-          fallbackLabel={translate(locale, "todayRingRecovery")}
+          fallbackLabel={scoreLabel(translate(locale, "todayRingRecovery"), model.readiness, model, locale)}
           href={`/recovery?lang=${locale}`}
           displayStatus={model.readiness.label}
           compactExplanation

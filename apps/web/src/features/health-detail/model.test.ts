@@ -157,3 +157,42 @@ describe("health detail model", () => {
     expect(model.trends[0].points).toEqual([{ date: "2026-08-05", value: 70 }]);
   });
 });
+
+describe("health detail latest value", () => {
+  it("uses the latest readiness with its day when today's is missing", () => {
+    const base = resources();
+    const model = buildHealthDetailModel(
+      resources({
+        briefing: {
+          ...base.briefing,
+          today: "2026-08-06",
+          readiness_today: 0,
+          readiness_serving: { status: "missing", confidence: "low" },
+          readiness_latest: { date: "2026-08-04", value: 72 },
+        } as unknown as HealthDetailResources["briefing"],
+      }),
+      healthSectionConfigs.recovery,
+      "en",
+    );
+    expect(model.heroValue).toBe("72");
+    expect(model.heroProgress).toBe(72);
+    expect(model.heroDay).toMatch(/Aug/);
+  });
+
+  it("prints the activity point's own day, not the briefing date", () => {
+    const model = buildHealthDetailModel(
+      resources({
+        metrics: { step_count: { points: [{ date: "2026-08-03T00:00:00Z", qty: 5000 }] } } as unknown as HealthDetailResources["metrics"],
+      }),
+      healthSectionConfigs.activity,
+      "en",
+    );
+    expect(model.heroValue).toBe("5,000");
+    expect(model.heroDay).toMatch(/3/);
+  });
+
+  it("leaves today's value undated", () => {
+    const model = buildHealthDetailModel(resources(), healthSectionConfigs.recovery, "en");
+    expect(model.heroDay).toBe("");
+  });
+});

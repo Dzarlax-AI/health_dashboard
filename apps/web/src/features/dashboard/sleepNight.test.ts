@@ -3,7 +3,7 @@ import type { DashboardViewModel } from "./model";
 import { sleepNightLabel, sleepNightScore } from "./sleepNight";
 
 const model = (date: string) =>
-  ({ date, sleep: { label: "", status: "", tone: "sleep", night: { date: "2026-12-06", hours: 8.07 } } }) as unknown as DashboardViewModel;
+  ({ date, today: date, sleep: { label: "", status: "", tone: "sleep", night: { date: "2026-12-06", hours: 8.07 } } }) as unknown as DashboardViewModel;
 
 describe("latest sleep night", () => {
   it("gives the hours and a dated label for an earlier night", () => {

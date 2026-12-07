@@ -194,4 +194,24 @@ describe("hasTodayVerdict and fallback", () => {
     render(<TodayScreen locale="en" model={model} todayInsights={insights} />);
     expect(screen.getByText("Last known data")).toBeInTheDocument();
   });
+
+  it("keeps recovery and energy rings with the latest value and its date when today's is missing", () => {
+    const insights = todayInsightsV2("ru")!;
+    const resources = fixtureResources("ru", "normal");
+    const briefing = {
+      ...resources.briefing,
+      date: "2026-12-07",
+      today: "2026-12-07",
+      readiness_serving: { status: "missing", confidence: "low" },
+      readiness_latest: { date: "2026-12-05", value: 71 },
+      energy_bank: undefined,
+      energy_latest: { date: "2026-12-06", value: 44 },
+    } as typeof resources.briefing;
+    const model = buildDashboardViewModel(briefing, [], insights);
+    render(<TodayScreen locale="ru" model={model} todayInsights={insights} />);
+    expect(screen.getByText(/· 5 дек/)).toBeInTheDocument();
+    expect(screen.getByText(/· 6 дек/)).toBeInTheDocument();
+    expect(document.querySelector('[data-score="71"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-score="44"]')).toBeInTheDocument();
+  });
 });

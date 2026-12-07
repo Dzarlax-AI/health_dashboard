@@ -32,7 +32,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		}
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_steps"], Value: fmt.Sprintf(ls["unit_steps_day"], fmtFloat(stepsToday, 0)),
-			Note: note, Trend: trend(pct, false),
+			Note: note, Trend: trend(pct, false), AsOf: d.LatestDate("step_count"),
 		})
 	}
 
@@ -57,7 +57,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		// Display today's value.
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_active_cal"], Value: fmtFloat(d.Cal[0], 0) + " kcal",
-			Note: calNote, Trend: trend(pct, false),
+			Note: calNote, Trend: trend(pct, false), AsOf: d.LatestDate("active_energy"),
 		})
 	}
 
@@ -84,7 +84,7 @@ func scoreActivity(d RawMetrics, ls LangStrings, sectionsByName map[string]strin
 		// Display today's value.
 		sec.Details = append(sec.Details, BriefingDetail{
 			Label: ls["lbl_exercise"], Value: fmt.Sprintf(ls["unit_min_day"], fmtFloat(d.Exercise[0], 0)),
-			Note: exNote, Trend: exTrend,
+			Note: exNote, Trend: exTrend, AsOf: d.LatestDate("apple_exercise_time"),
 		})
 	}
 

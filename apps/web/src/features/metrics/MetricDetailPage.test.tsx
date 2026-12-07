@@ -164,7 +164,8 @@ describe("MetricDetailPage", () => {
     // Stats must reflect stored sleep_total [7.4, 8.2] -> avg 7.8, min 7.4, max 8.2, sum 15.6 -> "16"
     expect(await screen.findByText("7.8 hr")).toBeInTheDocument();
     expect(screen.getByText("7.4 hr")).toBeInTheDocument();
-    expect(screen.getByText("8.2 hr")).toBeInTheDocument();
+    expect(screen.getAllByText("8.2 hr").length).toBeGreaterThan(0);
+    expect(screen.getByText(/^Latest · /)).toBeInTheDocument();
     expect(screen.queryByText("No measurements recorded in this period.")).not.toBeInTheDocument();
 
     const rows = buildSleepPhaseRows(

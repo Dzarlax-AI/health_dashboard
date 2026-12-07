@@ -1,4 +1,5 @@
 import { translate, type Locale } from "../../i18n";
+import { withDay } from "./dated";
 import type { DashboardScore, DashboardViewModel } from "./model";
 
 /** The latest night stands in until today's night is scored, as on the sleep screen. */
@@ -10,8 +11,10 @@ export function sleepNightScore(score: DashboardScore, locale: Locale): Dashboar
 
 /** The card label, dated when the night shown is not today's. */
 export function sleepNightLabel(label: string, model: DashboardViewModel, locale: Locale): string {
-  const night = model.sleep?.night;
-  if (!night || night.date === model.date) return label;
-  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${night.date}T12:00:00`));
-  return `${label} · ${day}`;
+  return withDay(label, model.sleep?.night?.date, model.today, locale);
+}
+
+/** A ring label dated when the score shown is an earlier day's. */
+export function scoreLabel(label: string, score: DashboardScore | undefined, model: DashboardViewModel, locale: Locale): string {
+  return withDay(label, score?.asOf, model.today, locale);
 }
