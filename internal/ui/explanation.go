@@ -6,6 +6,7 @@ import (
 
 	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 )
 
 // explanation serves GET /api/explanations/{key}: the one canonical operation
@@ -51,7 +52,38 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 		}
 		env := comparison.Envelope()
 		jsonResponse(w, explain.PresentSleepDuration(env.Date, env.RuleVersion, *env.SleepDuration, explain.DefaultCatalog, lang))
+	case explain.KeySleepNeed:
+		briefing, err := db.GetHealthBriefing(lang)
+		if err != nil {
+			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
+			return
+		}
+		if briefing == nil || (date != "" && date != briefing.Date) {
+			jsonError(w, "no explanation available for this date", http.StatusNotFound)
+			return
+		}
+		rev, err := db.InsightDay(r.Context(), briefing)
+		if err != nil {
+			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
+			return
+		}
+		var published *insight.Result
+		if rev != nil {
+			published = rev.Result
+		}
+		jsonResponse(w, sleepNeedExplanation(published, briefing.Date, lang))
 	}
+}
+
+// sleepNeedExplanation presents the sleep need of the published insight_day
+// result the surfaces show. Only a /2 result carries it; without one the
+// explanation says it is not available.
+func sleepNeedExplanation(res *insight.Result, date, lang string) explain.ExplanationView {
+	var need *insight.ResultSleepNeed
+	if res != nil {
+		need = res.SleepNeed
+	}
+	return explain.PresentSleepNeed(date, need, explain.DefaultCatalog, lang)
 }
 
 // presentBriefingExplanation serves the keys whose source is the briefing the

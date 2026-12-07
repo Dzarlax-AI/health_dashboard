@@ -11758,7 +11758,8 @@
                 "energy",
                 "resting_hr",
                 "hrv",
-                "sleep_score"
+                "sleep_score",
+                "sleep_need"
               ],
               "type": "string"
             }

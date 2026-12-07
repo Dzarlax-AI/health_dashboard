@@ -1,0 +1,125 @@
+{
+  "en": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "en",
+    "title": "How much sleep you need",
+    "value": {
+      "text": "8.0 h"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Your sleep goal is 8.0 h."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Basis",
+            "text": "Your sleep goal"
+          },
+          {
+            "label": "Goal",
+            "text": "8.0 h"
+          },
+          {
+            "label": "Comparable nights",
+            "text": "3"
+          },
+          {
+            "label": "Window",
+            "text": "2026-12-01 to 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "ru": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "ru",
+    "title": "Сколько сна нужно",
+    "value": {
+      "text": "8,0 ч"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Цель сна: 8,0 ч."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Основа",
+            "text": "Цель сна"
+          },
+          {
+            "label": "Цель",
+            "text": "8,0 ч"
+          },
+          {
+            "label": "Сопоставимых ночей",
+            "text": "3"
+          },
+          {
+            "label": "Окно",
+            "text": "с 2026-12-01 по 2026-12-04"
+          }
+        ]
+      }
+    ]
+  },
+  "sr": {
+    "key": "sleep_need",
+    "date": "2026-12-04",
+    "rule_version": "sleep_need_explanation_v1",
+    "lang": "sr",
+    "title": "Koliko sna je potrebno",
+    "value": {
+      "text": "8,0 h"
+    },
+    "status": "calculated",
+    "blocks": [
+      {
+        "type": "summary",
+        "level": 1,
+        "tone": "neutral",
+        "text": "Cilj sna: 8,0 h."
+      },
+      {
+        "type": "facts",
+        "level": 3,
+        "items": [
+          {
+            "label": "Osnova",
+            "text": "Cilj sna"
+          },
+          {
+            "label": "Cilj",
+            "text": "8,0 h"
+          },
+          {
+            "label": "Uporedivih noći",
+            "text": "3"
+          },
+          {
+            "label": "Period",
+            "text": "od 2026-12-01 do 2026-12-04"
+          }
+        ]
+      }
+    ]
+  }
+}
