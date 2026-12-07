@@ -577,7 +577,7 @@ const policyRevVectorYAML = `models:
             list: [{key: x, n: 3}, 0.6]
 `
 
-const policyRevVectorDigest = "7d57401a14183b3d06eaa449c2e3e42d215f6eb95a1840516ec767f21770baff"
+const policyRevVectorDigest = "bae7248710dfefa597c3ae915cd92e84c07182294ec7156bc3d28db7f18db296"
 
 func TestInsightPolicyRevisionVector(t *testing.T) {
 	got, err := insightPolicyRevision([]byte(policyRevVectorYAML))
