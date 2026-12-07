@@ -7,6 +7,7 @@ import { Surface } from "../../components/Surface";
 import { translate, type Locale, type MessageKey } from "../../i18n";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
+import { sleepNightLabel, sleepNightScore } from "./sleepNight";
 import type { DashboardViewModel } from "./model";
 
 type Verdict = NonNullable<TodayInsightsResponse["verdict"]>;
@@ -81,9 +82,9 @@ function TodayRings({ locale, model }: { locale: Locale; model: DashboardViewMod
       {model.sleep ? (
         <ScoreSummaryCard
           // The night's duration lives in the monitor tile and the status word is not the ring's own label.
-          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : model.sleep}
+          score={model.sleep.value !== undefined ? { ...model.sleep, detail: undefined, status: "" } : sleepNightScore(model.sleep, locale)}
           locale={locale}
-          fallbackLabel={translate(locale, "todayRingSleep")}
+          fallbackLabel={sleepNightLabel(translate(locale, "todayRingSleep"), model, locale)}
           href={`/sleep?lang=${locale}`}
           compactExplanation
         />

@@ -171,6 +171,33 @@ func signed(lang string, v float64, decimals int) string {
 	return strings.Replace(s, "-", "−", 1)
 }
 
+var shortMonths = map[string][12]string{
+	"en": {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+	"ru": {"янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"},
+	"sr": {"jan", "feb", "mar", "apr", "maj", "jun", "jul", "avg", "sep", "okt", "nov", "dec"},
+}
+
+// ShortDate formats a YYYY-MM-DD day as "6 дек", "Dec 6" or "6. dec".
+// It returns "" for anything else.
+func ShortDate(lang, day string) string {
+	d, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return ""
+	}
+	months, ok := shortMonths[lang]
+	if !ok {
+		months, lang = shortMonths["en"], "en"
+	}
+	m := months[d.Month()-1]
+	switch lang {
+	case "ru":
+		return fmt.Sprintf("%d %s", d.Day(), m)
+	case "sr":
+		return fmt.Sprintf("%d. %s", d.Day(), m)
+	}
+	return fmt.Sprintf("%s %d", m, d.Day())
+}
+
 // Duration formats hours as "7 h 30 min" in the reader's language.
 func Duration(lang string, hours float64) string {
 	minutes := int(math.Round(math.Abs(hours) * 60))
@@ -291,9 +318,33 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 		if t.Key == "respiratory_rate" || t.Key == "spo2" {
 			tile.Note = r.text("monitor.note.night")
 		}
+		if t.StateReason == "no_value_today" {
+			// Today has no value yet: the tile shows the latest earlier one and
+			// names its day, like the sleep screen does until the new night comes.
+			tile.RangeText, tile.UsualLow, tile.UsualHigh = "", nil, nil
+			switch day := ShortDate(r.lang, t.AsOf); {
+			case t.Value != nil && day != "":
+				tile.StateLabel = r.text("monitor.state.as_of", "date", day)
+			case nightTile(t.Key):
+				tile.Value, tile.ValueText = nil, ""
+				tile.StateLabel = r.text("monitor.state.waiting_night")
+			default:
+				tile.Value, tile.ValueText = nil, ""
+				tile.StateLabel = r.text("monitor.state.not_yet_today")
+			}
+		}
 		tiles = append(tiles, tile)
 	}
 	return tiles
+}
+
+// nightTile reports the monitor measures that come from the night's sleep.
+func nightTile(key string) bool {
+	switch key {
+	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp":
+		return true
+	}
+	return false
 }
 
 func (r renderer) findingName(f ResultFinding) string {

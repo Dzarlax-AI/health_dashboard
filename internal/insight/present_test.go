@@ -222,6 +222,52 @@ func TestMonitorRangeNamesTheUnitOnce(t *testing.T) {
 	}
 }
 
+func TestMonitorTileWithoutTodayValueShowsTheLatestDay(t *testing.T) {
+	res := syntheticResult()
+	res.Monitor = append(res.Monitor,
+		ResultTile{Key: "sleep_duration", Unit: "h", State: "usual"},
+		ResultTile{Key: "spo2", Unit: "%", State: "insufficient", StateReason: "no_value_today"})
+	for i := range res.Monitor {
+		switch res.Monitor[i].Key {
+		case "sleep_duration", "resting_hr":
+			v := 8.07
+			lo, hi := 7.0, 9.0
+			res.Monitor[i].Value, res.Monitor[i].State, res.Monitor[i].StateReason = &v, "insufficient", "no_value_today"
+			res.Monitor[i].AsOf, res.Monitor[i].UsualLow, res.Monitor[i].UsualHigh = "2026-12-06", &lo, &hi
+		}
+	}
+	v := renderLang(t, "ru", SourceExact, res)
+	seen := 0
+	for _, tile := range v.Monitor {
+		switch tile.Key {
+		case "sleep_duration", "resting_hr":
+			seen++
+			if tile.Value == nil || tile.ValueText == "" || tile.StateLabel != "данные за 6 дек" || tile.RangeText != "" {
+				t.Fatalf("tile must show the latest day with its date: %+v", tile)
+			}
+		case "spo2":
+			seen++
+			if tile.Value != nil || tile.StateLabel != "ждём данные за ночь" {
+				t.Fatalf("a night tile with no earlier value waits for the night: %+v", tile)
+			}
+		}
+	}
+	if seen != 3 {
+		t.Fatalf("saw %d tiles, want 3", seen)
+	}
+}
+
+func TestShortDate(t *testing.T) {
+	for _, c := range []struct{ lang, want string }{{"ru", "6 дек"}, {"en", "Dec 6"}, {"sr", "6. dec"}, {"de", "Dec 6"}} {
+		if got := ShortDate(c.lang, "2026-12-06"); got != c.want {
+			t.Errorf("%s: %q, want %q", c.lang, got, c.want)
+		}
+	}
+	if ShortDate("ru", "") != "" {
+		t.Error("empty day must give empty text")
+	}
+}
+
 func intp(v int) *int { return &v }
 
 // noNightResult is what dbt publishes before the night arrives: waiting_sleep

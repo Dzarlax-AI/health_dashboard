@@ -27,6 +27,7 @@ function loaders(): DashboardLoaders {
       points: [],
     }),
     session: vi.fn<DashboardLoaders["session"]>().mockResolvedValue({ is_admin: false }),
+    latestSleepNight: vi.fn<DashboardLoaders["latestSleepNight"]>().mockResolvedValue(undefined),
   };
 }
 

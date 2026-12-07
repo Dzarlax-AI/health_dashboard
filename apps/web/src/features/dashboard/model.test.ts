@@ -100,7 +100,20 @@ describe("dashboard model", () => {
     );
 
     expect(model.sleep?.value).toBeUndefined();
-    expect(model.sleep?.detail).toBe("7.6 h");
+    // Never the 30-day average in place of a night.
+    expect(model.sleep?.detail).toBe("—");
+  });
+
+  it("shows the latest night with its date until today's night is scored", () => {
+    const model = buildDashboardViewModel(
+      briefing({ sleep_quality: { confidence: "missing", duration_pct: 0 } }),
+      [],
+      undefined,
+      { date: "2026-12-06", asleep_hours: 8.07, efficiency_eligible: true, efficiency_reason: "" } as never,
+    );
+
+    expect(model.sleep?.value).toBeUndefined();
+    expect(model.sleep?.night).toEqual({ date: "2026-12-06", hours: 8.07 });
   });
 
   it("shows only substantive illness suspicion and preserves optional failures", () => {
