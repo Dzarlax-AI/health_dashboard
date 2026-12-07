@@ -20,6 +20,22 @@ type Result struct {
 	Domains   []ResultDomain  `json:"domains"`
 	AllUsual  bool            `json:"all_usual"`
 	Evening   *ResultEvening  `json:"evening"`
+	// SleepNeed and TypicalWakeMin are calculated by dbt in /2 results; /1
+	// results lack them.
+	SleepNeed      *ResultSleepNeed `json:"sleep_need"`
+	TypicalWakeMin *int             `json:"typical_wake_min"`
+}
+
+// ResultSleepNeed is the sleep need of a /2 result. Hours is null with basis
+// "none" (neither a goal nor seven comparable nights).
+type ResultSleepNeed struct {
+	Hours  *float64 `json:"hours"`
+	Basis  string   `json:"basis"`
+	N      int      `json:"n"`
+	Window struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	} `json:"window"`
 }
 
 type ResultVerdict struct {
@@ -87,12 +103,13 @@ type ResultEvening struct {
 	Basis      string  `json:"basis"`
 }
 
-// WriteFormulaVersion is the insight_day formula version the backend writes.
-const WriteFormulaVersion = 1
+// WriteFormulaVersion is the insight_day formula version the backend writes
+// (V30-2: /2, dbt calculates the sleep need and the typical wake time).
+const WriteFormulaVersion = 2
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
-// the decoder accept side by side (v30: the backend still writes only
-// WriteFormulaVersion; the next release switches the writer without a bump).
+// the decoder accept side by side (the backend writes only WriteFormulaVersion;
+// /1 stays readable for delivered revisions and for a rollback to V30-1).
 var ReadableFormulaVersions = []int{1, 2}
 
 // SchemaFor is the result schema string of a formula version.
