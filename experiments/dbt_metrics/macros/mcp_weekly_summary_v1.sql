@@ -2,8 +2,8 @@
 with dated as (
   select case when left(p.d, 10) ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$' then
            case when left(p.d, 4) <> '0000' then
-             case when substr(p.d, 9, 2)::int <= extract(day from make_date(left(p.d, 4)::int, substr(p.d, 6, 2)::int, 1) + interval '1 month' - interval '1 day')::int
-               then make_date(left(p.d, 4)::int, substr(p.d, 6, 2)::int, substr(p.d, 9, 2)::int)
+             case when SUBSTRING(p.d, 9, 2)::int <= extract(day from make_date(left(p.d, 4)::int, SUBSTRING(p.d, 6, 2)::int, 1) + interval '1 month' - interval '1 day')::int
+               then make_date(left(p.d, 4)::int, SUBSTRING(p.d, 6, 2)::int, SUBSTRING(p.d, 9, 2)::int)
              end
            end
          end as dt, p.q, p.ord
