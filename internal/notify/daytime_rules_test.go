@@ -35,8 +35,9 @@ func TestDaytimeRuleCatalogIsCompleteAndPlain(t *testing.T) {
 
 func TestDaytimeRuleEnabledDefaultsOnWithoutDB(t *testing.T) {
 	for _, rule := range DaytimeRules {
-		if !rule.Default || !DaytimeRuleEnabled(nil, rule) {
-			t.Fatalf("%s must default on", rule.ID)
+		// illness_signal ships off for every profile; the owner enables it.
+		if want := rule.ID != "illness_signal"; rule.Default != want || DaytimeRuleEnabled(nil, rule) != want {
+			t.Fatalf("%s default is wrong", rule.ID)
 		}
 	}
 }
@@ -87,7 +88,7 @@ func TestDaytimeVerdictChangeToggleSuppressesGuidanceCard(t *testing.T) {
 func TestDaytimeMissingKeyKeepsRulesOnAndSleepToggleIsIndependent(t *testing.T) {
 	sc := newDaytimeScenario(t)
 	for _, rule := range DaytimeRules {
-		if !DaytimeRuleEnabled(sc.db, rule) {
+		if rule.ID != "illness_signal" && !DaytimeRuleEnabled(sc.db, rule) {
 			t.Fatalf("%s must be on when the key is missing", rule.ID)
 		}
 	}

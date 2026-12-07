@@ -44,6 +44,17 @@ var DaytimeRules = []DaytimeRule{
 			"sr": {"Promena preporuke za dan", "Kada novi podaci o snu promene preporuku za danas."},
 		},
 	},
+	{
+		ID:           "illness_signal",
+		InternalRule: daytimeIllnessRule,
+		// Off for every profile until the owner switches it on.
+		Default: false,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Signs your body needs rest", "When several measures differ from your usual for two days in a row."},
+			"ru": {"Признаки, что нужен отдых", "Когда несколько показателей два дня подряд отличаются от обычного."},
+			"sr": {"Znaci da je potreban odmor", "Kada nekoliko pokazatelja dva dana zaredom odstupa od uobičajenog."},
+		},
+	},
 }
 
 // LookupDaytimeRule returns the catalog entry for a public toggle id.
