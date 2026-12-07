@@ -24,6 +24,7 @@ import test_tenant_aggregate_worker_hardening as hard  # noqa: E402
 
 worker = hard.worker
 psycopg2 = hard.psycopg2
+needs_psycopg2 = unittest.skipIf(psycopg2 is None, "psycopg2 is not installed")
 needs_pg = hard.needs_pg
 
 
@@ -142,6 +143,7 @@ def pg_error(base, code, message):
     return cls(message)
 
 
+@needs_psycopg2
 class DatabaseSizeFailureTest(hard.TestCase):
     def test_only_confirmed_resource_errors_count(self):
         errors = psycopg2.errors
@@ -442,6 +444,7 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
                 result = error
         return result, calls
 
+    @needs_psycopg2
     def test_cancelled_probe_propagates_and_replays_nothing(self):
         conn = mock.MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
@@ -457,6 +460,7 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
         self.assertIsInstance(result, psycopg2.errors.QueryCanceled)
         self.assertEqual(calls, [])
 
+    @needs_psycopg2
     def test_a_probe_error_without_a_stop_still_uses_the_steady_cap(self):
         conn = mock.MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
@@ -472,6 +476,7 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
         self.assertEqual((result, calls), ("stopped", []))
 
     @needs_pg
+    @needs_psycopg2
     def test_real_cancel_during_the_probe(self):
         conn = psycopg2.connect(**hard.admin_config())
         self.addCleanup(conn.close)
