@@ -39,7 +39,9 @@ describe("dashboard model", () => {
     [{ readiness_serving: { status: "missing", confidence: "low" } }, "unavailable"],
     [{ readiness_serving: { status: "stale", confidence: "low" } }, "stale"],
     [{ readiness_serving: { status: "low_coverage", confidence: "final" } }, "partial"],
-    [{ readiness_serving: { status: "capped", confidence: "final" } }, "partial"],
+    // A rule-capped score (sleep debt, stress, illness) is complete data, not data still arriving.
+    [{ readiness_serving: { status: "capped", confidence: "final" } }, "ready"],
+    [{ readiness_serving: { status: "capped", confidence: "provisional" } }, "ready"],
     [
       { readiness_serving: { status: "data_accruing", confidence: "provisional" } },
       "partial",

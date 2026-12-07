@@ -37,7 +37,7 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
   return undefined;
 }
 
-function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict }) {
+function TodayVerdict({ locale, verdict, freshness }: { locale: Locale; verdict: Verdict; freshness?: string }) {
   const night = verdict.state === "night";
   const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
   const badge = verdict.badge || (labelKey ? translate(locale, labelKey) : "");
@@ -48,6 +48,7 @@ function TodayVerdict({ locale, verdict }: { locale: Locale; verdict: Verdict })
         {night ? <Moon className="today-verdict__moon" aria-hidden="true" size={20} strokeWidth={1.8} /> : null}
         {verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
         {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
+        {freshness ? <StatusBadge tone="warn">{freshness}</StatusBadge> : null}
       </div>
       <h1 className="today-verdict__title">{verdict.title}</h1>
       {verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
@@ -284,14 +285,15 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   const lines = todayInsights.lines ?? [];
   return (
     <div className="today-screen">
-      {model.state !== "ready" && model.state !== "unavailable" ? (
-        // The verdict being ready says nothing about the briefing behind the rings.
-        <div className="today-freshness" data-resource-state={model.state}>
-          <StatusBadge tone="warn">{translate(locale, model.state === "partial" ? "state_partial" : "state_stale")}</StatusBadge>
-        </div>
-      ) : null}
       <TodayRings locale={locale} model={model} />
-      <TodayVerdict locale={locale} verdict={verdict} />
+      {/* The verdict being ready says nothing about the briefing behind the rings: its freshness rides in the verdict's meta row. */}
+      <TodayVerdict
+        locale={locale}
+        verdict={verdict}
+        freshness={model.state === "partial" || model.state === "stale"
+          ? translate(locale, model.state === "partial" ? "state_partial" : "state_stale")
+          : undefined}
+      />
       {evening?.text ? (
         <div className="today-evening-wrap" data-testid="today-evening">
           <Surface className="today-evening">

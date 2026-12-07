@@ -75,6 +75,11 @@ export function classifyBriefing(
   if (status === "stale") {
     return "stale";
   }
+  // "capped" is complete data whose score a rule limits (sleep debt, stress,
+  // illness): nothing is still arriving, so it is not a partial state.
+  if (status === "capped") {
+    return "ready";
+  }
   if (status !== "fresh" || confidence !== "final") {
     return "partial";
   }
