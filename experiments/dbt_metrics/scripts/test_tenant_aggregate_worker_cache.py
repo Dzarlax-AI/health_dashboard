@@ -285,5 +285,27 @@ class ParseCacheTest(unittest.TestCase):
         self.assert_closed([acquired[0].fd])
 
 
+class CycleLineTest(unittest.TestCase):
+    """The per-poll timing line is extra output: the status line keeps its format."""
+
+    def test_idle_poll_has_no_cycle_line(self):
+        worker.cycle_reset()
+        self.assertIsNone(worker.cycle_line("idle", 0))
+
+    def test_cycle_line_reports_kind_builds_and_parse_state(self):
+        worker.cycle_reset()
+        worker.CYCLE.update(kind="bootstrap", dates=16)
+        worker.cycle_note_build("aggregates", 2.5, "cold")
+        worker.cycle_note_build("decisions", 1.0, "warm")
+        line = json.loads(worker.cycle_line("building", 0))
+        self.assertEqual(line["event"], "cycle")
+        self.assertEqual((line["kind"], line["dates"], line["dbt_builds"]), ("bootstrap", 16, 2))
+        self.assertEqual((line["dbt_seconds"], line["dbt_aggregate_seconds"], line["dbt_decision_seconds"]), (3.5, 2.5, 1.0))
+        self.assertEqual(line["parse"], "mixed")
+        # No key spelled "status": health checks grep the status line only.
+        self.assertNotIn('"status"', worker.cycle_line("building", 0))
+        worker.CYCLE.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

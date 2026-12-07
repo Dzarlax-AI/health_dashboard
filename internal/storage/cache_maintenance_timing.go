@@ -1,0 +1,92 @@
+package storage
+
+import (
+	"log"
+	"time"
+)
+
+// maintenanceLogf is the sink for the phase timing lines (tests replace it).
+var maintenanceLogf = log.Printf
+
+// maintenanceTimer turns the runner's units into one structured log line per
+// finished phase and one per run. It only measures: it never changes what the
+// runner does and costs a few time.Now calls per unit.
+//
+// Phase line:
+//
+//	cache_maintenance_phase phase=<p> dates=<n> units=<n> seconds=<s> retries=<n> longest_gate_hold_ms=<ms>
+//
+// seconds is wall time from the phase's first unit to its last one, so it
+// includes waits for the gate, journal commits and rolled-back attempts.
+// retries counts ladder step-downs (a rolled-back unit retried in smaller
+// units); longest_gate_hold_ms is the longest single background hold of
+// cacheMu by a unit of the phase, journal advance included.
+//
+// Run line:
+//
+//	cache_maintenance_run identity=<id> result=<ok|error> seconds=<s> phases=<n> retries=<n> longest_gate_hold_ms=<ms>
+type maintenanceTimer struct {
+	now      func() time.Time
+	logf     func(string, ...any)
+	identity string
+	started  time.Time
+	phases   int
+	retries  int
+	maxHold  time.Duration
+
+	phase      string
+	phaseStart time.Time
+	phaseEnd   time.Time
+	dates      int
+	units      int
+	phRetries  int
+	phMaxHold  time.Duration
+}
+
+func newMaintenanceTimer(identity string) *maintenanceTimer {
+	t := &maintenanceTimer{now: time.Now, logf: maintenanceLogf, identity: identity}
+	t.started = t.now()
+	return t
+}
+
+// unit records one finished attempt of phase: dates is the span it completed
+// (0 for a rolled-back attempt), hold the time the gate was held, retried that
+// the attempt rolled back and the runner stepped down to smaller units.
+// unitStart is when the attempt began waiting for the gate.
+func (t *maintenanceTimer) unit(phase string, dates int, unitStart time.Time, hold time.Duration, retried bool) {
+	if phase != t.phase {
+		t.flush()
+		t.phase, t.phaseStart = phase, unitStart
+	}
+	t.phaseEnd = t.now()
+	t.dates += dates
+	t.units++
+	if retried {
+		t.phRetries++
+	}
+	if hold > t.phMaxHold {
+		t.phMaxHold = hold
+	}
+}
+
+// flush logs the open phase, if any.
+func (t *maintenanceTimer) flush() {
+	if t.phase == "" {
+		return
+	}
+	t.logf("cache_maintenance_phase phase=%s dates=%d units=%d seconds=%.3f retries=%d longest_gate_hold_ms=%d",
+		t.phase, t.dates, t.units, t.phaseEnd.Sub(t.phaseStart).Seconds(), t.phRetries, t.phMaxHold.Milliseconds())
+	t.phases++
+	t.retries += t.phRetries
+	if t.phMaxHold > t.maxHold {
+		t.maxHold = t.phMaxHold
+	}
+	t.phase, t.dates, t.units, t.phRetries, t.phMaxHold = "", 0, 0, 0, 0
+}
+
+// finish logs the run line (after the last phase line).
+func (t *maintenanceTimer) finish(result string) {
+	t.flush()
+	t.logf("cache_maintenance_run identity=%s result=%s seconds=%.3f phases=%d retries=%d longest_gate_hold_ms=%d",
+		t.identity, result, t.now().Sub(t.started).Seconds(), t.phases, t.retries, t.maxHold.Milliseconds())
+}

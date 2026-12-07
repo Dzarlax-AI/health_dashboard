@@ -179,6 +179,40 @@ def cancel_on_shutdown(read_fd):
         time.sleep(0.1)
 
 
+# Per-cycle timing, reported as one extra JSON line ("event": "cycle") before the
+# status line. It only observes: nothing here changes what a cycle does.
+CYCLE = {}
+
+
+def cycle_reset():
+    CYCLE.clear()
+    CYCLE.update(started=time.monotonic(), kind="none", dates=0, receipts=0, stale=0, dbt_builds=0,
+                 dbt_seconds=0.0, dbt_aggregate_seconds=0.0, dbt_decision_seconds=0.0, parse="n/a",
+                 decision_seconds=0.0, decision_results="")
+
+
+def cycle_note_build(target, seconds, parse):
+    CYCLE["dbt_builds"] = CYCLE.get("dbt_builds", 0) + 1
+    CYCLE["dbt_seconds"] = round(CYCLE.get("dbt_seconds", 0.0) + seconds, 3)
+    key = "dbt_decision_seconds" if target == "decisions" else "dbt_aggregate_seconds"
+    CYCLE[key] = round(CYCLE.get(key, 0.0) + seconds, 3)
+    seen = CYCLE.get("parse", "n/a")
+    CYCLE["parse"] = parse if seen in ("n/a", parse) else "mixed"
+
+
+def cycle_line(result, failures, backlog=None):
+    """The cycle line for the finished poll, or None when the worker did no work."""
+    if not CYCLE or CYCLE.get("kind") == "none" and not CYCLE.get("receipts") and not CYCLE.get("dbt_builds"):
+        return None
+    line = {"event": "cycle", "result": result, "kind": CYCLE["kind"], "dates": CYCLE["dates"],
+            "receipts": CYCLE["receipts"], "stale": CYCLE["stale"], "dbt_builds": CYCLE["dbt_builds"],
+            "dbt_seconds": CYCLE["dbt_seconds"], "dbt_aggregate_seconds": CYCLE["dbt_aggregate_seconds"],
+            "dbt_decision_seconds": CYCLE["dbt_decision_seconds"], "parse": CYCLE["parse"],
+            "decision_seconds": CYCLE["decision_seconds"],
+            "total_seconds": round(time.monotonic() - CYCLE["started"], 3), "failures": failures}
+    return json.dumps(line)
+
+
 class WorkerError(Exception):
     """Safe, fixed diagnostic category for a failed poll."""
 
@@ -883,6 +917,11 @@ def capture(cur, batch, attempt):
             )
             return "idle"
         return generation, epoch, []
+    # Cycle log only: which queue the batch came from (bootstrap = inventory backfill).
+    cur.execute("select exists(select from hdbt_backfill where date=any(%s)), exists(select from hdbt_dirty where date=any(%s))",
+                (core, core))
+    from_backfill, from_dirty = cur.fetchone()
+    CYCLE["kind"] = "+".join(k for k, on in (("bootstrap", from_backfill), ("dirty_aggregate", from_dirty)) if on) or "aggregate"
     try:
         days = [date.fromisoformat(d) for d in core]
     except ValueError:
@@ -1120,6 +1159,10 @@ def build(config, schema, dates, attempt, target="aggregates"):
         )
         if cache:
             cache.restore(path / "target")
+            parse = "warm" if (path / "target" / "partial_parse.msgpack").exists() else "cold"
+        else:
+            parse = "disabled"
+        build_started = time.monotonic()
         preexisting = OwnedTree.children_before()
         if STOP.is_set():
             raise WorkerError("build_interrupted")  # nothing started, nothing to clean
@@ -1191,6 +1234,7 @@ def build(config, schema, dates, attempt, target="aggregates"):
             valid = valid and any(r["status"] == "pass" for r in results)
         if not valid:
             raise WorkerError("dbt_receipt")
+        cycle_note_build(target, time.monotonic() - build_started, parse)
         if cache:
             cache.save(path / "target")
 
@@ -1244,6 +1288,7 @@ def replay_decisions(conn, config, schema, batch):
     # an old date after the aggregate watermark has already been acknowledged.
     # Select missing identities independently so every revision can be replayed.
     attempt = str(uuid.uuid4())
+    CYCLE.setdefault("receipts", 0)
     with conn, conn.cursor() as cur:
         cur.execute("select enrollment_epoch from hdbt_state where singleton and shadow_enabled")
         state = cur.fetchone()
@@ -1285,6 +1330,12 @@ def replay_decisions(conn, config, schema, batch):
         keys = cur.fetchall()
         if not keys:
             return
+        replay_started = time.monotonic()
+        CYCLE["receipts"] = CYCLE.get("receipts", 0) + len(keys)
+        if CYCLE.get("kind", "none") == "none":
+            CYCLE["kind"] = "decision_replay"
+        elif CYCLE["kind"] != "decision_replay":
+            CYCLE["kind"] += "+decision_replay"
         cur.execute("""insert into hdbt_work_lease values(true,%s::uuid)
             on conflict(singleton) do update set attempt=excluded.attempt""", (attempt,))
         cur.execute("truncate hdbt_i_decisions")
@@ -1341,6 +1392,7 @@ def replay_decisions(conn, config, schema, batch):
             join hdbt_decision_inputs j using(metric,decision_key,input_hash)
             where q.blocked_reason is null and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})
             and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s))""", (insight_policy_rev(),))
+        CYCLE["decision_seconds"] = round(CYCLE.get("decision_seconds", 0.0) + time.monotonic() - replay_started, 3)
         return "building" if cur.fetchone()[0] else "published"
 
 
@@ -1364,6 +1416,7 @@ class DecisionReplay:
 def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None):
     global active_connection
     authorized = False
+    cycle_reset()
     conn = psycopg2.connect(
         **config,
         connect_timeout=5,
@@ -1407,12 +1460,14 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             return candidate
         generation, epoch, dates = candidate
         if dates:
+            CYCLE["dates"] = len(dates)
             build(config, schema, dates, attempt)
         if STOP.is_set():
             return "stopped"
         with conn, conn.cursor() as cur:
             result = publish(cur, generation, epoch, dates)
             if result == "stale":
+                CYCLE["stale"] = CYCLE.get("stale", 0) + 1
                 cur.execute(
                     "update hdbt_state set heartbeat_at=now(),last_status='stale' where singleton and shadow_enabled"
                 )
@@ -1529,6 +1584,10 @@ def main():
                 return stop_exit(int(args.install_native_catalog))
             result = str(error) if isinstance(error, WorkerError) else "worker_error"
             failures = min(failures + 1, 6)
+        cycle = cycle_line(result, failures)
+        if cycle:
+            print(cycle, flush=True)
+        CYCLE.clear()
         print(json.dumps({"status": result, "consecutive_failures": failures}), flush=True)
         if args.install_native_catalog:
             return int(result != "catalog_installed")
