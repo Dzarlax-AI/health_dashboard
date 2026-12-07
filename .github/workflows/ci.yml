@@ -654,7 +654,9 @@ jobs:
     name: Released Image Pair
     needs: [docker-amd64, docker-frontend-amd64]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' }}
+    # A skipped job anywhere up the chain (the suites on main) would skip this
+    # one too without an explicit status check.
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.docker-amd64.result == 'success' && needs.docker-frontend-amd64.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -978,7 +980,7 @@ jobs:
 
   publish-dbt-worker:
     name: Publish verified dbt worker
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !cancelled() && needs.compatibility-gate.result == 'success' }}
     needs: [compatibility-gate]
     runs-on: ubuntu-latest
     permissions:
@@ -1090,7 +1092,7 @@ jobs:
     name: Docker Build & Push (arm64)
     needs: [compatibility-gate]
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.build_arm64 }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.build_arm64 && !cancelled() && needs.compatibility-gate.result == 'success' }}
     permissions:
       contents: read
       packages: write
