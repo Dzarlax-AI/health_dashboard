@@ -234,7 +234,7 @@ func (s *DB) EnsureIndexesContext(ctx context.Context) error {
 		// stays one query instead of 21·(WakeTime+Coverage+Baseline+
 		// HourlySeries) round-trips. NULL when coverage gate fails
 		// (<8h HR-covered awake) or baselines are still in
-		// calibration; in either case DrainV2's β term contributes 0
+		// calibration; in either case the drain's β term contributes 0
 		// for that day and falls back to v2.0 (kcal-only) drain.
 		{"daily_scores", "sustained_hr_load", `ALTER TABLE daily_scores ADD COLUMN IF NOT EXISTS sustained_hr_load REAL`},
 

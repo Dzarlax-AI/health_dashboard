@@ -362,7 +362,7 @@ multiple stress signals are a known clinical failure mode (Meeusen 2013
 [[16]](#ref-16), Plews 2014 [[18]](#ref-18)) — the headline forces the
 multi-signal convergence to be visible.
 
-Computed in `internal/health/headline.go::computeHeadline`. Priority order:
+Computed by the dbt macro `headline_v1` (`experiments/dbt_metrics/macros/headline_v1.sql`); `internal/health/headline_export.go` only renders its wording. Priority order:
 
 ### Priority 1 — Stress (multi-signal converging evidence)
 
@@ -443,7 +443,7 @@ the headline with section verdicts so the briefing is **internally consistent**:
 
 ## Energy Bank legacy fallback
 
-> **Status:** this is the compatibility fallback in `internal/health/energy.go::computeLegacyEnergyBank`. The normal dashboard/report path uses the latest v2 row from `energy_snapshots` when one exists for the requested local date. The legacy formula remains for fresh tenants, cold-start days, and older compatibility history; it is not the source of truth for current Energy Bank methodology.
+> **Status:** this is the compatibility fallback computed by the dbt macro `energy_legacy_v1` (read in `internal/storage/energy_guidance_sql.go`). The normal dashboard/report path uses the latest v2 row from `energy_snapshots` when one exists for the requested local date. The legacy formula remains for fresh tenants, cold-start days, and older compatibility history; it is not the source of truth for current Energy Bank methodology.
 
 The fallback is returned in `response.energy_bank` only until the storage
 briefing path replaces it with the latest v2 snapshot. Where the Headline

@@ -56,7 +56,7 @@ func (c EnergyConfig) EffectiveAlpha() float64 {
 }
 
 // EffectiveBeta returns the live stress-drain coefficient applied by
-// DrainV2. Returns 0 when StressDrainEnabled=false regardless of the
+// the energy_bank_v3 drain. Returns 0 when StressDrainEnabled=false regardless of the
 // stored Beta — the two-key design lets us pre-tune Beta and flip
 // the master switch in one atomic step after the §4.5 validation
 // rubric returns `validated` for the tenant, without leaving Beta
@@ -91,7 +91,7 @@ func DefaultEnergyConfig() EnergyConfig {
 		StressDrainEnabled: false,
 		AlphaFactor:        1.0,
 		AlphaFactorSource:  "default",
-		// FormulaVersion 2 = DrainV2 accepts the v2.2
+		// FormulaVersion 2 = the drain accepts the v2.2
 		// sustained_hr_load term. Bank values are identical to
 		// FormulaVersion 1 when StressDrainEnabled=false (β=0 zeroes
 		// the new term), so the bump doesn't shift history for

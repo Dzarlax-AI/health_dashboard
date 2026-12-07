@@ -1,7 +1,7 @@
 {% macro headline_v1(inputs) %}
 /*
-  Daily headline (stress / sleep_debt / single deviation / stable). Parity with
-  internal/health/headline.go computeHeadline. `inputs` columns: profile,
+  Daily headline (stress / sleep_debt / single deviation / stable). The Go evaluator is deleted; its results are pinned in
+  fixtures/golden/headline_cases.json.gz. `inputs` columns: profile,
   capture, rhr float8[], hrv float8[], sleep float8[] (calendar-aligned,
   newest first, index 1 = LastDate, NULL = no data) and awake float8 (the
   LastDate night's awake hours, NULL = unknown). Output: one row per input

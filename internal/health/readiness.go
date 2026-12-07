@@ -93,14 +93,6 @@ const (
 	readinessLowCap  = 45
 )
 
-// zScore returns (value - mean) / sd. Returns 0 if sd ≈ 0 (no variance).
-func zScore(value, mean, sd float64) float64 {
-	if sd < 1e-9 {
-		return 0
-	}
-	return (value - mean) / sd
-}
-
 func readinessConfidenceRank(conf string) int {
 	switch conf {
 	case ReadinessConfidenceLow:
@@ -264,18 +256,4 @@ func readinessLabelTip(score int, ls LangStrings) (label, tip string) {
 	default:
 		return ls["readiness_low"], ls["tip_low"]
 	}
-}
-
-// safeSlice returns s[from:to] clamped to valid indices.
-func safeSlice(s []float64, from, to int) []float64 {
-	if from < 0 {
-		from = 0
-	}
-	if to > len(s) {
-		to = len(s)
-	}
-	if from >= to {
-		return nil
-	}
-	return s[from:to]
 }
