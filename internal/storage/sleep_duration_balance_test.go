@@ -229,3 +229,47 @@ func TestSleepDurationBalanceEmptyInputsAndNestedCacheTransaction(t *testing.T) 
 		t.Fatal(err)
 	}
 }
+
+// A snapshot written by the previous algorithm version has no coverage counts
+// (its measured_periods column holds the default 0). It must not publish "0 of
+// 14"; a current-version row with a real 0 does.
+func TestGetSleepDurationBalanceWithholdsCountsOfOlderAlgorithmRows(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	// An existing tenant's table has the v1 shape; the full migration path adds the new columns.
+	if _, err := db.pool.Exec(ctx, `DROP TABLE IF EXISTS sleep_duration_balance_snapshot`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `CREATE TABLE sleep_duration_balance_snapshot (
+		wake_date TEXT PRIMARY KEY, window_start_date TEXT NOT NULL, calculated_through TIMESTAMPTZ NOT NULL,
+		state TEXT NOT NULL, confidence TEXT NOT NULL, incomplete_reason TEXT NOT NULL DEFAULT '',
+		last_complete_date TEXT NOT NULL DEFAULT '', balance_hours DOUBLE PRECISION, periods JSONB NOT NULL,
+		input_hash TEXT NOT NULL, algorithm_version TEXT NOT NULL, calculated_at TIMESTAMPTZ NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO sleep_duration_balance_snapshot
+		(wake_date,window_start_date,calculated_through,state,confidence,periods,input_hash,algorithm_version,calculated_at)
+		VALUES ('2028-10-29','2028-10-16',now(),'complete','high','[]','h','sleep-duration-balance-v1',now())`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnsureSleepDurationBalanceTablesContext(ctx); err != nil {
+		t.Fatalf("columns must be added to an existing table: %v", err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO sleep_duration_balance_snapshot
+		(wake_date,window_start_date,calculated_through,state,confidence,periods,input_hash,algorithm_version,calculated_at,goal_source,measured_periods)
+		VALUES ('2028-10-30','2028-10-17',now(),'incomplete','low','[]','h',$1,now(),'default',0)`, SleepDurationBalanceAlgorithmVersion); err != nil {
+		t.Fatal(err)
+	}
+	old, err := db.GetSleepDurationBalance(ctx, "2028-10-29")
+	if err != nil || old == nil {
+		t.Fatalf("old row: %+v, %v", old, err)
+	}
+	if old.RequiredPeriods != 0 || old.MeasuredPeriods != 0 {
+		t.Fatalf("a previous-version row must not carry coverage counts: measured %d of %d", old.MeasuredPeriods, old.RequiredPeriods)
+	}
+	current, err := db.GetSleepDurationBalance(ctx, "2028-10-30")
+	if err != nil || current == nil || current.RequiredPeriods != health.SleepDurationBalanceWindowDays || current.MeasuredPeriods != 0 || current.GoalSource != "default" {
+		t.Fatalf("a current-version row publishes its counts, even a real 0: %+v, %v", current, err)
+	}
+}

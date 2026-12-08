@@ -635,19 +635,28 @@ type SleepDurationBalanceSnapshot = health.SleepDurationBalance
 func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*SleepDurationBalanceSnapshot, error) {
 	var result health.SleepDurationBalance
 	var periods []byte
+	var algorithmVersion string
 	err := s.pool.QueryRow(ctx, `
 		SELECT wake_date,window_start_date,calculated_through,state,confidence,incomplete_reason,
-		       last_complete_date,balance_hours,periods,goal_source,measured_periods
+		       last_complete_date,balance_hours,periods,goal_source,measured_periods,algorithm_version
 		  FROM sleep_duration_balance_snapshot WHERE wake_date=$1`, wakeDate).
 		Scan(&result.WakeDate, &result.WindowStartDate, &result.CalculatedThrough, &result.State, &result.Confidence,
-			&result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods, &result.GoalSource, &result.MeasuredPeriods)
+			&result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods, &result.GoalSource, &result.MeasuredPeriods, &algorithmVersion)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
 		}
 		return nil, err
 	}
-	result.RequiredPeriods = health.SleepDurationBalanceWindowDays
+	// A row written by an earlier algorithm version has no coverage counts: its
+	// measured_periods column holds the default 0, which is "not recorded", not
+	// "0 of 14". Publish the counts only for rows of the current version; the
+	// next reconcile rewrites the row.
+	if algorithmVersion == SleepDurationBalanceAlgorithmVersion {
+		result.RequiredPeriods = health.SleepDurationBalanceWindowDays
+	} else {
+		result.MeasuredPeriods, result.GoalSource = 0, ""
+	}
 	if err := json.Unmarshal(periods, &result.Periods); err != nil {
 		return nil, fmt.Errorf("decode sleep duration balance periods: %w", err)
 	}
