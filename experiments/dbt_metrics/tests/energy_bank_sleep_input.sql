@@ -1,7 +1,8 @@
 {{ config(enabled=var('energy_bank_shadow', false)) }}
 
 -- Plan 2.5 / 2.6 / 2.10 (science audit sleep #4, #6, load #2, #3): sleep need
--- denominator, unrecorded awake, and a night without sleep input. A night whose total is
+-- denominator, unrecorded awake (a structural zero when deep+rem+core add up to the
+-- total within 2%, unknown otherwise), and a night without sleep input. A night whose total is
 -- outside the plausible 3.0-14 h range counts as having no sleep input (1.25 h holds the
 -- bank, 3.0 h is used). Every other day
 -- is a normal 8 h night (deep 1.5 h, rem 1.8 h, awake 0.5 h) with no drain, so the
@@ -14,9 +15,12 @@ with scenarios(capture_id, sleep_total, deep, rem, awake, core, sleep_need, miss
       ('six_goal_8',           6.0, 1.2, 1.5, 0.3,  3.0, 8.0,          null,      6.0/8.0*6.0/6.3,            'complete',           array[]::text[]),
       ('goal_not_positive',    6.0, 1.2, 1.5, 0.3,  3.0, 0.0,          null,      6.0/7.0*6.0/6.3,            'complete',           array[]::text[]),
       ('seven_default_need',   7.0, 1.4, 1.6, 0.4,  3.6, null,         null,      1.0*7.0/7.4,                'complete',           array[]::text[]),
-      ('awake_absent',         6.0, 1.2, 1.5, null, 3.3, null,         null,      6.0/7.0,                    'efficiency_unknown', array['efficiency_unknown']),
+      ('awake_absent_stages_sum', 6.0, 1.2, 1.5, null, 3.3, null,      null,      6.0/7.0,                    'complete',           array[]::text[]),
+      ('awake_absent_within_2pct', 6.0, 1.2, 1.5, null, 3.2, null,     null,      6.0/7.0,                    'complete',           array[]::text[]),
+      ('awake_absent',         6.0, 1.2, 1.5, null, 2.0, null,         null,      6.0/7.0,                    'efficiency_unknown', array['efficiency_unknown']),
+      ('awake_absent_no_core', 6.0, 1.2, 1.5, null, null, null,        null,      6.0/7.0,                    'efficiency_unknown', array['efficiency_unknown']),
       ('awake_recorded_zero',  6.0, 1.2, 1.5, 0.0,  3.3, null,         null,      6.0/7.0,                    'complete',           array[]::text[]),
-      ('coarse_duration_only', 6.0, null, null, 0.3,  null, null,     null,      6.0/7.0,                    'duration_only',      array[]::text[]),
+      ('coarse_duration_only', 6.0, null, null, 0.3,  null, null,     null,      6.0/7.0,                    'duration_only',      array['duration_only']),
       ('missing_target',       null, null, null, null, null, null,     20,        null::float8,               'missing',            array['missing_sleep_input']),
       ('missing_mid_history',  8.0, 1.5, 1.8, 0.5,  4.2, null,         12,        8.0/8.5,                    'complete',           array[]::text[]),
       ('short_1_25h_no_stages', 1.25, null, null, null, null, null,    null,      null::float8,               'missing',            array['missing_sleep_input']),
@@ -56,6 +60,7 @@ where abs(s.unrounded_bank - e.exp_bank) > 1e-9
    or (e.exp_sq is null and (s.components ? 'sleep_quality' or s.restore_delta <> 0))
    or (e.exp_sq is not null and e.capture_id <> 'missing_mid_history'
        and abs((s.components->>'sleep_quality')::float8 - e.exp_sq) > 1e-9)
-   or (e.capture_id = 'awake_absent' and (s.components->>'efficiency_used')::boolean)
+   or (e.capture_id in ('awake_absent','awake_absent_no_core') and (s.components->>'efficiency_used')::boolean)
+   or (e.capture_id in ('awake_absent_stages_sum','awake_absent_within_2pct') and not (s.components->>'efficiency_used')::boolean)
    or (e.capture_id = 'six_no_goal' and ((s.components->>'sleep_need_h')::float8 <> 7.0 or not (s.components->>'efficiency_used')::boolean))
    or (e.capture_id = 'six_goal_8' and (s.components->>'sleep_need_h')::float8 <> 8.0)

@@ -6,15 +6,17 @@ import (
 	"testing"
 )
 
-// Formula 5: awake time that was not recorded is unknown, not a structural
-// zero. The efficiency factor is dropped for that night and the flag
-// efficiency_unknown says so; a recorded 0 stays a recorded 0. A night with no
-// total holds the bank (missing_sleep_input) instead of being imputed.
+// Formula 5: a missing awake row is a structural zero when deep+rem+core add up
+// to sleep_total within 2% (the hourly cache drops zero-quantity sleep_awake
+// rows), exactly as in formula 4. When the stages do not add up, awake is
+// unknown: the efficiency factor is dropped for that night and the flag
+// efficiency_unknown says so. A night with no total holds the bank
+// (missing_sleep_input) instead of being imputed.
 func TestEnergyBankSQLUnknownAwakeAndMissingNight(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := context.Background()
-	const date = "2026-03-20"
+	date := "2026-03-20"
 	cfg := DefaultEnergyConfig()
 	night := func(total, deep, rem float64, core, awake *float64) dailyInputs {
 		return dailyInputs{SleepTotal: fp(total), SleepDeep: fp(deep), SleepRem: fp(rem),
@@ -36,22 +38,23 @@ func TestEnergyBankSQLUnknownAwakeAndMissingNight(t *testing.T) {
 	}
 	has := func(r BankResult, flag string) bool { return slices.Contains(r.Flags, flag) }
 
-	// (a) awake nil == awake 0 numerically (efficiency factor 1 either way), but
-	// only the unrecorded one is flagged and reports that efficiency was not used.
+	// (a) stages (1.4+1.8+4.8=8.0) sum to total: awake nil is a recorded 0.
 	nilAwake := run(date, night(8, 1.4, 1.8, fp(4.8), nil))
 	zeroAwake := run(date, night(8, 1.4, 1.8, fp(4.8), fp(0)))
-	if !has(nilAwake, "efficiency_unknown") || has(nilAwake, "missing_sleep_input") || nilAwake.State != "fresh" {
-		t.Fatalf("unrecorded awake: flags=%v state=%s", nilAwake.Flags, nilAwake.State)
+	if len(nilAwake.Flags) != 0 || nilAwake.State != "fresh" || nilAwake.Components["efficiency_used"] != 1 {
+		t.Fatalf("structural zero: flags=%v state=%s efficiency_used=%v, want a complete night", nilAwake.Flags, nilAwake.State, nilAwake.Components["efficiency_used"])
 	}
-	if len(zeroAwake.Flags) != 0 || zeroAwake.Components["efficiency_used"] != 1 || nilAwake.Components["efficiency_used"] != 0 {
-		t.Fatalf("recorded zero awake: flags=%v efficiency_used=%v/%v", zeroAwake.Flags, zeroAwake.Components["efficiency_used"], nilAwake.Components["efficiency_used"])
+	if nilAwake.Bank != zeroAwake.Bank || !slices.Equal(nilAwake.Flags, zeroAwake.Flags) {
+		t.Fatalf("missing awake with summing stages must equal awake=0: %d %v vs %d %v", nilAwake.Bank, nilAwake.Flags, zeroAwake.Bank, zeroAwake.Flags)
 	}
-	if nilAwake.Bank != zeroAwake.Bank {
-		t.Fatalf("dropping the efficiency factor equals awake=0: %d vs %d", nilAwake.Bank, zeroAwake.Bank)
+	// 7.9/8 is 1.25% off: still within the 2% tolerance.
+	if r := run(date, night(8, 1.4, 1.8, fp(4.7), nil)); len(r.Flags) != 0 {
+		t.Fatalf("stages within 2%% of total must be a structural zero: %v", r.Flags)
 	}
-	// Stages that do not add up no longer matter: unrecorded awake is simply unknown.
-	if off := run(date, night(8, 1.4, 1.8, fp(4.3), nil)); !has(off, "efficiency_unknown") || has(off, "missing_sleep_input") {
-		t.Fatalf("stages off by >2%% with no awake: flags=%v", off.Flags)
+	// Stages that do not add up (7.5/8 is 6.25% off): awake stays unknown, no zero is invented.
+	off := run(date, night(8, 1.4, 1.8, fp(4.3), nil))
+	if !has(off, "efficiency_unknown") || has(off, "missing_sleep_input") || off.Components["efficiency_used"] != 0 {
+		t.Fatalf("stages off by >2%% with no awake: flags=%v efficiency_used=%v", off.Flags, off.Components["efficiency_used"])
 	}
 	// A reported awake value is used as before.
 	if r := run(date, night(8, 1.4, 1.8, fp(1), fp(2))); len(r.Flags) != 0 || r.Components["efficiency_used"] != 1 || r.Bank >= zeroAwake.Bank {
@@ -85,8 +88,11 @@ func TestEnergyBankSQLSleepInputFlags(t *testing.T) {
 		flag string // "" = complete
 	}{
 		{"complete", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepAwake: fp(0.4)}, ""},
-		{"awake unrecorded", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepCore: fp(4.8)}, "efficiency_unknown"},
+		{"awake unrecorded, stages sum to total (structural zero)", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepCore: fp(4.8)}, ""},
+		{"awake unrecorded, stages at the 2% edge", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.8)}, ""},
 		{"awake unrecorded, stages 3% off", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.7)}, "efficiency_unknown"},
+		{"awake unrecorded, no core", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8)}, "efficiency_unknown"},
+		{"coarse night", dailyInputs{SleepTotal: fp(8)}, "duration_only"},
 		{"no total", dailyInputs{SleepDeep: fp(1)}, "missing_sleep_input"},
 		{"zero total", dailyInputs{SleepTotal: fp(0)}, "missing_sleep_input"},
 	}

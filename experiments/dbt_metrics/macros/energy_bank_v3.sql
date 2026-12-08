@@ -2,13 +2,15 @@
 -- EnergyBank v2, formula revision 5 (science audit, plan 2.5/2.6/2.10):
 --  * the duration term is min(1, sleep_total / need), need = the day's `sleep_need`
 --    (the user's manual sleep goal effective on that date) else 7 h, not 8 h;
---  * awake time that was not recorded is unknown, not a structural zero (rev. 4
---    treated it as 0 when the stages summed to the total): the efficiency factor
---    is dropped for that night (the other multiplicative factors stay, nothing is
---    imputed) and the row carries the flag `efficiency_unknown`. A recorded 0
---    stays a recorded 0;
+--  * awake time that was not recorded is unknown unless it is a structural zero
+--    (the hourly cache drops zero-quantity sleep_awake rows, so a missing awake row
+--    whose deep+rem+core add up to sleep_total within 2% is a recorded 0, the same
+--    rule as rev. 4 and ok_awake_structural_zero). When the stages do not add up,
+--    the efficiency factor is dropped for that night (the other multiplicative
+--    factors stay, nothing is imputed) and the row carries the flag
+--    `efficiency_unknown`;
 --  * a coarse night (total known, no deep or rem) uses the duration factor alone
---    (sleep_input_status 'duration_only');
+--    (sleep_input_status 'duration_only', flag `duration_only`);
 --  * a night whose `sleep_total` is outside the plausible 3.0-14 h range (the bounds of
 --    `completed_night_duration_assessment_v1`, e.g. a 1.25 h partial capture) has no usable
 --    sleep input, exactly like a missing night: it is neither a real short night nor a
@@ -28,12 +30,12 @@ with recursive calendar as (
     select c.*, d.sleep_total, d.active_kcal, d.hr_load, d.stress_flags,
            case when usable.ok and d.deep is not null and d.rem is not null then
                 least(1.0, d.sleep_total/need.hours)
-                * coalesce(d.sleep_total/(d.sleep_total+d.awake), 1.0)
+                * coalesce(d.sleep_total/(d.sleep_total+d.awake_eff), 1.0)
                 * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
                                      - greatest(0.0,0.20-d.rem/d.sleep_total))
                 when usable.ok then least(1.0, d.sleep_total/need.hours)
            end as sq,
-           usable.ok and d.deep is not null and d.rem is not null and d.awake is null as efficiency_unknown,
+           usable.ok and d.deep is not null and d.rem is not null and d.awake_eff is null as efficiency_unknown,
            usable.ok and (d.deep is null or d.rem is null) as duration_only,
            need.hours as sleep_need_h,
            case when d.active_kcal >= 0 then
@@ -44,7 +46,17 @@ with recursive calendar as (
                             and d.hr_load > 0 and d.hr_load < 'Infinity'::float8
                        then d.hr_load*c.beta else 0.0 end
            end as drain
-    from calendar c left join {{ days }} d using (profile, capture_id, day)
+    from calendar c left join (
+        -- Missing awake is a structural zero only when the stages account for the
+        -- night (ok_awake_structural_zero: staged>0 and |staged-total|/total <= 2%);
+        -- otherwise it stays unknown.
+        select x.*, case when x.awake is not null then x.awake
+                         when coalesce(x.deep,0)+coalesce(x.rem,0)+coalesce(x.core,0) > 0
+                              and x.sleep_total > 0
+                              and abs(coalesce(x.deep,0)+coalesce(x.rem,0)+coalesce(x.core,0)-x.sleep_total)
+                                  /x.sleep_total <= 0.020000001 then 0.0 end as awake_eff
+        from {{ days }} x
+    ) d using (profile, capture_id, day)
     cross join lateral (
         -- Outside the plausible range the night counts as having no sleep input.
         select coalesce(d.sleep_total between {{ sleep_plausible_min_hours() }} and 14, false) as ok
@@ -89,6 +101,7 @@ with recursive calendar as (
                 when g.gap_count>=2 then 'estimated' else 'fresh' end as state,
            array_remove(array[case when d.sq is null then 'missing_sleep_input' end,
                               case when d.efficiency_unknown then 'efficiency_unknown' end,
+                              case when d.duration_only then 'duration_only' end,
                               case when d.drain is null then 'imputed_activity' end],null)
                || coalesce(d.stress_flags,'{}'::text[]) as flags
     from filled d join steps b using (profile,capture_id,i)

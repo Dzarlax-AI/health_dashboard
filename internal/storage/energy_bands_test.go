@@ -643,3 +643,33 @@ func TestComputeUserVerdictBands_V3CompatibleWithV4UnderCustomSettings(t *testin
 		t.Fatalf("counts latest:%d compatible:%d, want 5/35", bands.LatestFormulaDays, bands.CompatibleFormulaDays)
 	}
 }
+
+// A coarse night (duration_only) and a night with unrecorded awake time
+// (efficiency_unknown) are real inputs: they stay in the calibration sample.
+// Only a held night (missing_sleep_input) is excluded.
+func TestComputeUserVerdictBands_DurationOnlyAndEfficiencyUnknownStayInTheSample(t *testing.T) {
+	db, cleanup := testEnergyDB(t)
+	defer cleanup()
+	if err := db.SaveSettings(map[string]string{"energy.formula_version": "5"}); err != nil {
+		t.Fatal(err)
+	}
+	rows := []energySnapshotSeed{
+		energySnapshot(bandTestDate(0), 20, 70, 5, nil),
+		energySnapshot(bandTestDate(1), 20, 71, 5, []string{"duration_only"}),
+		energySnapshot(bandTestDate(2), 20, 72, 5, []string{"efficiency_unknown"}),
+		energySnapshot(bandTestDate(3), 20, 73, 5, []string{"duration_only", "efficiency_unknown"}),
+		energySnapshot(bandTestDate(4), 20, 74, 5, nil),
+		energySnapshot(bandTestDate(5), 20, 90, 5, []string{"missing_sleep_input"}),
+	}
+	for i := 6; i < 36; i++ {
+		rows = append(rows, energySnapshot(bandTestDate(i), 20, 30+i, 4, nil))
+	}
+	insertEnergySnapshots(t, db, rows...)
+	bands, err := db.ComputeUserVerdictBands(context.Background())
+	if err != nil {
+		t.Fatalf("ComputeUserVerdictBands: %v", err)
+	}
+	if bands.UsedDays != 35 || bands.LatestFormulaDays != 5 || bands.CompatibleFormulaDays != 35 {
+		t.Fatalf("counts used:%d latest:%d compatible:%d, want 35/5/35 (duration_only and efficiency_unknown days are samples)", bands.UsedDays, bands.LatestFormulaDays, bands.CompatibleFormulaDays)
+	}
+}
