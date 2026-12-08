@@ -14,7 +14,7 @@ models:
     config:
       enabled: "{{ var('energy_bank_shadow', false) }}"
     description: >-
-      EnergyBank v2 formula revision 4 before optional experimental nap credit.
+      EnergyBank v2 formula revision 5 (duration term min(1, total/need) with need = manual goal else 7 h; unrecorded awake leaves efficiency unknown and the factor is dropped; a night without sleep input holds the bank and is flagged missing_sleep_input instead of being imputed) before optional experimental nap credit.
       Uses 21 calendar days, the first seven for lookback and 14 forward transitions.
       Observed inputs are frozen at capture. Retrospective stale computations produce
       no EOD snapshot. The signed internal bank can exist when UI rendering is suppressed.
@@ -23,6 +23,11 @@ models:
         data_tests: [not_null]
       - name: capture_id
         data_tests: [not_null]
+      - name: sleep_input_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['complete', 'efficiency_unknown', 'duration_only', 'missing']
       - name: state
         data_tests:
           - accepted_values:

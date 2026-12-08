@@ -8,13 +8,15 @@ with selected as (
            case when c.awake_minutes is not null then 'recorded'
                 when c.continuity_reason='continuous_recording' and c.awakening_count=0
                   and c.deep_minutes is not null and c.rem_minutes is not null and c.core_minutes is not null
-                then 'inferred_zero_complete_stages' else 'missing' end as awake_basis
+                then 'not_observed' else 'missing' end as awake_basis
     from {{ ref('semantic_sleep_continuity_v1') }} c
     left join {{ source('source_data','completed_night_sleep') }} n using (wake_date)
 ), inputs as (
     select c.wake_date,c.awake_basis,c.duration_hours as total_hours,c.deep_minutes::double precision/60 as deep_hours,
-           c.rem_minutes::double precision/60 as rem_hours,case when c.awake_basis='inferred_zero_complete_stages' then 0::double precision
-                else c.awake_minutes::double precision/60 end as awake_hours,
+           c.rem_minutes::double precision/60 as rem_hours,
+           -- Audit sleep #4 / plan D-13: awake that was not recorded is unknown (NULL), never an inferred zero.
+           case when c.awake_basis='recorded' then c.awake_minutes::double precision/60 end as awake_hours,
+           {% if var('archived_profile_fields', false) %}g.goal_hours::double precision{% else %}null::double precision{% endif %} as sleep_need_hours,
            case when c.source is null then 'no_canonical_night'
                 when c.duration_hours<=0 then 'no_positive_duration'
                 when c.capture_completeness<>'complete' then 'incomplete_capture'
@@ -22,9 +24,17 @@ with selected as (
                 when c.stage_reason not in ('recorded_episode','matched_day_summary') then c.stage_reason
                 when c.deep_minutes is null or c.rem_minutes is null or c.awake_basis='missing' then 'missing_stage_components'
                 when c.finalization_state<>'final' or c.claim_eligibility<>'eligible' then 'night_not_final_eligible'
+                when c.awake_basis='not_observed' then 'awake_not_observed'
                 when c.stage_reason='recorded_episode' and c.continuity_reason in ('gaps_in_episode','open_awake_boundary') then c.continuity_reason
                 else c.stage_reason end as quality_basis
     from selected c
+    {% if var('archived_profile_fields', false) %}
+    -- The manual goal in force on that wake date (latest effective_date on or before it).
+    left join lateral (
+        select a.goal_hours from {{ ref('archived_sleep_goal_v1') }} a
+        where a.effective_date <= c.wake_date order by a.effective_date desc, a.version desc limit 1
+    ) g on true
+    {% endif %}
 ), attributed as (
     select *,quality_basis in ('recorded_episode','matched_day_summary','gaps_in_episode','open_awake_boundary') as evidence_present,
            case when quality_basis in ('recorded_episode','matched_day_summary','gaps_in_episode','open_awake_boundary') then 'ok' else 'missing' end as evidence_freshness,

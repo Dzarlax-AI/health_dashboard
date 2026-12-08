@@ -36,7 +36,7 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 	var trends map[string]health.MetricTrend
 	var weekly *health.SleepAnalysis
 	var quality health.SleepQualityBreakdown
-	evidence, err := json.Marshal(d.ReadinessEvidence)
+	evidence, err := s.qualityEvidenceJSON(ctx, d.ReadinessEvidence)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -52,8 +52,32 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 	return trends, weekly, &quality, &results, err
 }
 
+// qualityEvidenceJSON marshals the readiness evidence for the sleep quality SQL
+// and adds the user's manual sleep goal effective on the evidence date as
+// SleepNeed (hours). Without a goal the SQL uses 7 h (audit sleep #6).
+func (s *DB) qualityEvidenceJSON(ctx context.Context, e *health.ReadinessEvidenceInput) ([]byte, error) {
+	raw, err := json.Marshal(e)
+	if err != nil || e == nil || e.Date == "" {
+		return raw, err
+	}
+	goal, err := s.GetEffectiveSleepGoal(ctx, e.Date)
+	if err != nil || goal == nil || !(goal.Hours > 0) {
+		return raw, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	need, err := json.Marshal(health.ReadinessComponentEvidence{Metric: "sleep_need", Value: &goal.Hours, Present: true, Freshness: health.ReadinessFreshnessOK})
+	if err != nil {
+		return nil, err
+	}
+	fields["SleepNeed"] = need
+	return json.Marshal(fields)
+}
+
 func (s *DB) dashboardSleepQuality(ctx context.Context, d *health.RawMetrics) (*health.SleepQualityBreakdown, error) {
-	evidence, err := json.Marshal(d.ReadinessEvidence)
+	evidence, err := s.qualityEvidenceJSON(ctx, d.ReadinessEvidence)
 	if err != nil {
 		return nil, err
 	}
