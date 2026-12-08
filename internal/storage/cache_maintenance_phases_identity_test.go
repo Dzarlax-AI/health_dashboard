@@ -982,6 +982,7 @@ type phaseFixture struct {
 	db      *DB
 	tables  map[string]string // table -> insertable column list
 	baseOut map[string][]string
+	units   map[string][][2]string // phase -> unit ranges of the last run
 }
 
 // newPhaseFixture seeds a few months of inputs, runs the real maintenance once,
@@ -1057,6 +1058,9 @@ func (f *phaseFixture) restore(t *testing.T, trusted bool) {
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// The foreground-applied generations live in memory on the shared *DB: an arm
+	// must not inherit the other arm's, or it could skip an aggregate rebuild.
+	clearAppliedGenerations(f.db)
 }
 
 // sourceCorrection rewrites the corrected days' HRV readings and marks them dirty,
@@ -1086,9 +1090,11 @@ func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 		maintenanceUnitObserver, maintenanceAggregateBeforeLock, maintenanceNow = oldObs, oldAgg, oldNow
 	}()
 	repairing := false // the dirty-date repair runs every phase by design: not part of the selection
-	maintenanceUnitObserver = func(phase, _, _ string) {
+	f.units = map[string][][2]string{}
+	maintenanceUnitObserver = func(phase, from, to string) {
 		if !repairing {
 			seen[phase] = true
+			f.units[phase] = append(f.units[phase], [2]string{from, to})
 		}
 	}
 	maintenanceAggregateBeforeLock = func(_, _ string) { seen["aggregates"] = true }
@@ -1404,3 +1410,186 @@ func TestSelectiveRunWritesOnlyItsPhases(t *testing.T) {
 }
 
 var _ = errors.New
+
+// legacyAckedPoint is what a rolled-back release does for a source day outside
+// the interrupted run's range: it stores readings, marks the day dirty and
+// acknowledges it, leaving no dirty entry for the new binary to notice.
+func (f *phaseFixture) legacyAckedPoint(t *testing.T, date string) {
+	t.Helper()
+	ctx := context.Background()
+	receipt := insertTestRawRecord(t, f.db, "legacy-"+date)
+	if _, err := f.db.pool.Exec(ctx, `
+		INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source, quality)
+		SELECT $1, 'step_count', 'count', $2 || ' 0' || h || ':40:00 +0200', 100 + h, 'Apple Watch', 'ok' FROM generate_series(6, 9) h`, receipt, date); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.pool.Exec(ctx, `INSERT INTO daily_scores (date, steps) VALUES ($1, 1) ON CONFLICT (date) DO NOTHING`, date); err != nil {
+		t.Fatal(err)
+	}
+	legacyWrite(t, ctx, f.db, func(j *legacyJournal) {
+		j.Generation++
+		j.Dirty = map[string]uint64{date: j.Generation}
+		j.ForegroundDates = map[string]bool{date: true}
+	})
+	legacyWrite(t, ctx, f.db, func(j *legacyJournal) { j.Dirty = map[string]uint64{} })
+}
+
+// walked reports whether a unit of the phase in the last run covered the date.
+func (f *phaseFixture) walked(phase, date string) bool {
+	for _, r := range f.units[phase] {
+		if r[0] <= date && date <= r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// A full restart must take the bounds a new begin takes. A correction the old
+// binary accepted and acknowledged outside the interrupted run's range, after
+// its EndDate or before its FromDate, would otherwise be certified without the
+// restarted phases ever walking it. (The aggregate phase leaves a date the
+// foreground path marked alone by design, so the later phases are the check.)
+func TestSelectiveRunRestartTakesFreshBoundsForLegacyAckedCorrections(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	f, cleanup := newPhaseFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	defer withVersionBump(t, scoreBump)()
+	from, to := state0From(t, f), state0To(t, f)
+	after, _ := time.Parse(isoDate, to)
+	before, _ := time.Parse(isoDate, from)
+	for name, date := range map[string]string{
+		"after EndDate":   after.AddDate(0, 0, 3).Format(isoDate),
+		"before FromDate": before.AddDate(0, 0, -3).Format(isoDate),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.restore(t, true)
+			state, err := f.db.BeginCacheMaintenance(ctx, from, to)
+			if err != nil || state.Phase != "derived" {
+				t.Fatalf("not selective: %q %v", state.Phase, err)
+			}
+			if _, err := f.db.AdvanceCacheMaintenance(ctx, "2024-06-20"); err != nil {
+				t.Fatal(err)
+			}
+			f.legacyAckedPoint(t, date)
+			if seen := f.run(t, nil); !reflect.DeepEqual(seen, allCachePhases) {
+				t.Fatalf("returning binary ran %v, want a full restart", seen)
+			}
+			for _, phase := range allCachePhases[1:] {
+				if !f.walked(phase, date) {
+					t.Fatalf("%s was never walked by %s (units %v)", date, phase, f.units[phase])
+				}
+			}
+		})
+	}
+}
+
+// An older binary that already knows the seal acknowledges a repair under its
+// own calculation identity. It must not carry the newer target's seal forward:
+// the newer binary restarts fully and the repaired date ends with its values.
+func TestSelectiveRunRestartsAfterAnOlderSealAwareBinaryAckedARepair(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	f, cleanup := newPhaseFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	defer withVersionBump(t, scoreBump)()
+	f.restore(t, true)
+	const date = "2024-06-03"
+	state, err := f.db.BeginCacheMaintenance(ctx, state0From(t, f), state0To(t, f))
+	if err != nil || state.Phase != "derived" {
+		t.Fatalf("not selective: %q %v", state.Phase, err)
+	}
+	if _, err = f.db.AdvanceCacheMaintenance(ctx, "2024-06-20"); err != nil {
+		t.Fatal(err)
+	}
+	var base string
+	if err := f.db.pool.QueryRow(ctx, `SELECT readiness::text || '/' || score_version::text FROM _snap_daily_scores WHERE date = $1`, date).Scan(&base); err != nil {
+		t.Fatal(err)
+	}
+	// The older binary: no score bump, so its identity differs from the target.
+	cacheMaintenanceVersionsHook = nil
+	if err := f.db.MarkCacheDirty(ctx, []string{date}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.pool.Exec(ctx, `UPDATE daily_scores SET readiness = 3, score_version = 2 WHERE date = $1`, date); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := f.db.CaptureCacheDirty(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.CompleteCacheDirty(ctx, dirty); err != nil {
+		t.Fatal(err)
+	}
+	cacheMaintenanceVersionsHook = scoreBump // the newer binary returns
+	if seen := f.run(t, nil); !reflect.DeepEqual(seen, allCachePhases) {
+		t.Fatalf("returning binary ran %v, want a full restart", seen)
+	}
+	var got string
+	if err := f.db.pool.QueryRow(ctx, `SELECT readiness::text || '/' || score_version::text FROM daily_scores WHERE date = $1`, date).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != base {
+		t.Fatalf("%s holds %s, want the new-code value %s", date, got, base)
+	}
+}
+
+// The seal also names its writer: a seal written for another identity is not
+// honoured even when generation and dirty digest still match.
+func TestJournalSealFromAnotherWriterIsNotHonoured(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	startSelectiveAtChronic(t, ctx, db)
+	doc, _ := readPhasesDoc(t, db)
+	if doc.Selective == nil || doc.Selective.WriterIdentity != doc.Selective.TargetIdentity {
+		t.Fatalf("seal not bound to its writer: %#v", doc.Selective)
+	}
+	doc.Selective.WriterIdentity = "someone-else"
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenancePhasesSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := db.alignCacheMaintenanceSelection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "aggregates" {
+		t.Fatalf("foreign-writer seal honoured: phase %q", state.Phase)
+	}
+}
+
+// An older seal-aware binary's journal writes leave the seal stale (journal level).
+func TestJournalOlderSealAwareBinaryDoesNotRefreshTheSeal(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	startSelectiveAtChronic(t, ctx, db)
+	newer := cacheMaintenanceVersionsHook
+	cacheMaintenanceVersionsHook = nil
+	if err := db.MarkCacheDirty(ctx, []string{"2024-01-04"}); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := db.CaptureCacheDirty(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteCacheDirty(ctx, dirty); err != nil {
+		t.Fatal(err)
+	}
+	cacheMaintenanceVersionsHook = newer
+	state, err := db.alignCacheMaintenanceSelection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "aggregates" || state.NextDate != jFrom {
+		t.Fatalf("older writer kept the seal: %q %q", state.Phase, state.NextDate)
+	}
+}

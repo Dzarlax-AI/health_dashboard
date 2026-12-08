@@ -229,7 +229,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				// (and never starts at aggregates), so every dirty entry stays
 				// durable for the ordinary dirty-date repair.
 				selective := phases.selectionHonoured(*st)
-				if err := advanceCacheMaintenancePhasesState(st, phases, versions, next); err != nil {
+				if err := advanceCacheMaintenancePhasesState(st, phases, versions, next, txCacheBounds(ctx, tx)); err != nil {
 					return err
 				}
 				if wasAggregates && st.Phase != CacheMaintenancePhaseAggregates {

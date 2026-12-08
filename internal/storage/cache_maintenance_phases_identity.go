@@ -160,6 +160,10 @@ type cachePhasesSelective struct {
 	Phases           []string `json:"phases"`
 	SealedGeneration uint64   `json:"sealed_generation"`
 	SealedDirty      string   `json:"sealed_dirty"`
+	// WriterIdentity is the calculation identity of the binary that last
+	// sealed the row. A seal is honoured only when it equals the target: an
+	// older seal-aware binary must never carry a newer target's seal forward.
+	WriterIdentity string `json:"writer_identity"`
 }
 
 func cacheDirtyDigest(st CacheMaintenanceState) string {
@@ -179,8 +183,14 @@ func (sel *cachePhasesSelective) sealedAt(st CacheMaintenanceState) bool {
 	return sel.SealedGeneration == st.Generation && sel.SealedDirty == cacheDirtyDigest(st)
 }
 
-func (sel *cachePhasesSelective) seal(st CacheMaintenanceState) {
-	sel.SealedGeneration, sel.SealedDirty = st.Generation, cacheDirtyDigest(st)
+func (sel *cachePhasesSelective) seal(st CacheMaintenanceState, writerIdentity string) {
+	sel.SealedGeneration, sel.SealedDirty, sel.WriterIdentity = st.Generation, cacheDirtyDigest(st), writerIdentity
+}
+
+// mayReseal reports whether the running binary may move the seal along with
+// its own write: only a binary that calculates the run's target does.
+func mayReseal(st CacheMaintenanceState) bool {
+	return st.TargetIdentity != "" && currentCacheMaintenanceVersions().identity() == st.TargetIdentity
 }
 
 // cachePhasesDoc is the value of _cache_maintenance_phases_v1.
@@ -314,7 +324,7 @@ func selectCachePhases(stored, current map[string]string) []string {
 func beginCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, fromDate, toDate string) error {
 	identity := versions.identity()
 	if state.TargetIdentity == identity {
-		_, err := reconcileCacheSelection(state, phases, versions)
+		_, err := reconcileCacheSelection(state, phases, versions, func() (string, string, error) { return fromDate, toDate, nil })
 		return err
 	}
 	if state.TargetIdentity == "" && state.CompletedIdentity == identity {
@@ -331,7 +341,7 @@ func beginCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cach
 	if len(selected) > 0 && len(selected) < len(cacheMaintenancePhaseOrder) {
 		state.Phase = selected[0]
 		phases.Selective = &cachePhasesSelective{TargetIdentity: identity, Phases: selected}
-		phases.Selective.seal(*state)
+		phases.Selective.seal(*state, identity)
 	}
 	return nil
 }
@@ -345,7 +355,8 @@ func beginCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cach
 //	(b) the selection equals the closure of the base-vs-current component diff,
 //	    recomputed now;
 //	(c) the cursor phase is selected or complete;
-//	(d) the seal matches: no other binary wrote the v1 row since.
+//	(d) the seal matches and was written by a binary calculating the target:
+//	    no other binary wrote the v1 row since.
 func selectionUsable(st CacheMaintenanceState, d cachePhasesDoc, versions cacheMaintenanceVersions) bool {
 	sel := d.Selective
 	if sel == nil || sel.TargetIdentity != st.TargetIdentity || !d.trusted(st) {
@@ -357,15 +368,17 @@ func selectionUsable(st CacheMaintenanceState, d cachePhasesDoc, versions cacheM
 	if st.Phase != CacheMaintenancePhaseComplete && !d.phaseSelected(st, st.Phase) {
 		return false
 	}
-	return sel.sealedAt(st)
+	return sel.WriterIdentity == st.TargetIdentity && sel.sealedAt(st)
 }
 
 // reconcileCacheSelection validates a saved selection against the journal.
 // A selection naming another target is stale and ignored (the cursor then
 // belongs to a full run). A selection that fails selectionUsable restarts a
-// full run from aggregates at FromDate. Otherwise the cursor moves past
+// full run from aggregates over fresh maintenance bounds (bounds returns the
+// range a new begin would take: an acknowledged correction outside the
+// interrupted range must be walked too). Otherwise the cursor moves past
 // unselected phases. It reports whether it restarted.
-func reconcileCacheSelection(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions) (bool, error) {
+func reconcileCacheSelection(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, bounds func() (from, to string, err error)) (bool, error) {
 	if state.TargetIdentity == "" || phases.Selective == nil {
 		return false, nil
 	}
@@ -374,8 +387,15 @@ func reconcileCacheSelection(state *CacheMaintenanceState, phases *cachePhasesDo
 		return false, nil
 	}
 	if !selectionUsable(*state, *phases, versions) {
+		from, to, err := bounds()
+		if err != nil {
+			return false, err
+		}
 		phases.Selective = nil
 		state.Phase = CacheMaintenancePhaseAggregates
+		if from != "" && to != "" {
+			state.FromDate, state.EndDate = from, to
+		}
 		state.NextDate = state.FromDate
 		if state.ForegroundDates == nil {
 			state.ForegroundDates = make(map[string]bool)
@@ -404,8 +424,8 @@ func skipUnselectedCachePhases(state *CacheMaintenanceState, phases *cachePhases
 
 // advanceCacheMaintenancePhasesState advances the cursor. A selection that is
 // no longer usable restarts the full run instead (the cursor does not advance).
-func advanceCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, nextDate string) error {
-	restarted, err := reconcileCacheSelection(state, phases, versions)
+func advanceCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, nextDate string, bounds func() (string, string, error)) error {
+	restarted, err := reconcileCacheSelection(state, phases, versions, bounds)
 	if err != nil || restarted {
 		return err
 	}
@@ -479,8 +499,8 @@ func (s *DB) withCacheMaintenancePhasesTx(ctx context.Context, update cachePhase
 	if err := update(tx, &state, &phases); err != nil {
 		return CacheMaintenanceState{}, err
 	}
-	if consistent && phases.Selective != nil && phases.Selective.TargetIdentity == beforePhases.Selective.TargetIdentity {
-		phases.Selective.seal(state) // this binary's own transition keeps the seal
+	if consistent && phases.Selective != nil && phases.Selective.TargetIdentity == beforePhases.Selective.TargetIdentity && mayReseal(state) {
+		phases.Selective.seal(state, currentCacheMaintenanceVersions().identity()) // own transition keeps the seal
 	}
 	afterState, err := encodeCacheMaintenanceState(state)
 	if err != nil {
@@ -538,10 +558,12 @@ func refreshSelectionSeal(ctx context.Context, tx pgx.Tx, next CacheMaintenanceS
 		return nil
 	}
 	old, err := decodeCacheMaintenanceState(oldRaw)
-	if err != nil || !doc.Selective.sealedAt(old) || doc.Selective.sealedAt(next) {
+	// Only a binary calculating the run's target may carry the seal forward;
+	// any other writer leaves it stale so the next resume restarts fully.
+	if err != nil || !doc.Selective.sealedAt(old) || doc.Selective.sealedAt(next) || !mayReseal(old) {
 		return nil
 	}
-	doc.Selective.seal(next)
+	doc.Selective.seal(next, currentCacheMaintenanceVersions().identity())
 	return saveCachePhasesDoc(ctx, tx, doc)
 }
 
@@ -591,8 +613,20 @@ func (s *DB) recordIdleCacheMaintenancePhases(ctx context.Context) error {
 // run when it is no longer usable) and moves the cursor past unselected phases.
 func (s *DB) alignCacheMaintenanceSelection(ctx context.Context) (CacheMaintenanceState, error) {
 	versions := currentCacheMaintenanceVersions()
-	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
-		_, err := reconcileCacheSelection(state, phases, versions)
+	return s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		_, err := reconcileCacheSelection(state, phases, versions, txCacheBounds(ctx, tx))
 		return err
 	})
+}
+
+// txCacheBounds returns the bounds a new begin would take, read inside the
+// journal transaction. An empty source keeps the stored range (from is "").
+func txCacheBounds(ctx context.Context, tx pgx.Tx) func() (string, string, error) {
+	return func() (string, string, error) {
+		from, to, empty, err := cacheMaintenanceDateRange(ctx, tx)
+		if err != nil || empty {
+			return "", "", err
+		}
+		return from, to, nil
+	}
 }

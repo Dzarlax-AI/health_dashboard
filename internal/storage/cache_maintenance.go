@@ -527,8 +527,8 @@ func (s *DB) AdvanceCacheMaintenance(ctx context.Context, nextDate string) (Cach
 			return CacheMaintenanceState{}, err
 		}
 	}
-	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
-		return advanceCacheMaintenancePhasesState(state, phases, versions, nextDate)
+	return s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		return advanceCacheMaintenancePhasesState(state, phases, versions, nextDate, txCacheBounds(ctx, tx))
 	})
 }
 

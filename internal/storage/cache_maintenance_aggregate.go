@@ -39,8 +39,18 @@ func IsBeforeEarliestPlausibleHealthDate(date string) bool {
 // range so gaps are repaired too. Dates before EarliestPlausibleHealthDate
 // are ignored. A truly empty source and cache returns empty=true.
 func (s *DB) CacheMaintenanceDateRange(ctx context.Context) (from, to string, empty bool, err error) {
+	return cacheMaintenanceDateRange(ctx, s.pool)
+}
+
+type cacheRowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// cacheMaintenanceDateRange is CacheMaintenanceDateRange over any querier, so a
+// journal transaction can take the same bounds a new begin would.
+func cacheMaintenanceDateRange(ctx context.Context, q cacheRowQuerier) (from, to string, empty bool, err error) {
 	var first, last sql.NullString
-	err = s.pool.QueryRow(ctx, `
+	err = q.QueryRow(ctx, `
 		SELECT MIN(day), MAX(day)
 		FROM (
 			SELECT SUBSTRING(date, 1, 10) AS day FROM metric_points
