@@ -215,13 +215,23 @@ func TestLocalReadinessUsesPublishedSleep(t *testing.T) {
 		}
 	}
 
+	// No awake value in the block. Deep+rem+core (1.5+1.5+3) add up to the 6 h total, so the
+	// awake time is a structural zero for the quality (the block itself stays unstated).
 	unknownAwake := strings.Replace(strings.Replace(moved, `"revision":2`, `"revision":3`, 1), `"zero_stages":["awake"],`, "", 1)
 	post(fullHTTP, full, unknownAwake, "applied")
 	unknown := read(fullHTTP, full, newDay)
-	if unknown.Sleep == nil || unknown.Sleep.Awake != nil || unknown.SleepQuality.Confidence != health.SleepQualityConfidencePartial || unknown.Score != current.Score {
-		t.Fatalf("unknown awake inferred as zero: %+v", unknown)
+	if unknown.Sleep == nil || unknown.Sleep.Awake != nil || unknown.SleepQuality.Confidence != health.SleepQualityConfidenceFinal || unknown.Score != current.Score {
+		t.Fatalf("stages that add up to the total must give a structural zero awake: %+v", unknown)
 	}
-	zeroDeep := strings.Replace(strings.Replace(strings.Replace(moved, `"revision":2`, `"revision":4`, 1),
+	// With the core stage not observed the stages no longer add up: awake stays unknown, not zero.
+	unexplained := strings.Replace(unknownAwake, `"revision":3`, `"revision":4`, 1)
+	unexplained = strings.Replace(unexplained, `"kind":"core"`, `"kind":"asleep_unspecified"`, 1)
+	post(fullHTTP, full, unexplained, "applied")
+	partial := read(fullHTTP, full, newDay)
+	if partial.Sleep == nil || partial.Sleep.Awake != nil || partial.SleepQuality.Confidence != health.SleepQualityConfidencePartial || partial.Score != current.Score {
+		t.Fatalf("unknown awake inferred as zero: %+v", partial)
+	}
+	zeroDeep := strings.Replace(strings.Replace(strings.Replace(moved, `"revision":2`, `"revision":5`, 1),
 		`"zero_stages":["awake"]`, `"zero_stages":["awake","deep"]`, 1), `"kind":"deep"`, `"kind":"core"`, 1)
 	post(fullHTTP, full, zeroDeep, "applied")
 	zeros := read(fullHTTP, full, newDay)

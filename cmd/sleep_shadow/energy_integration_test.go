@@ -314,11 +314,10 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		t.Fatalf("an empty date reused legacy sleep: %+v", gap)
 	}
 	post(profile, packet("A", 3, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, false), "applied", 200)
-	// Formula v5: unknown Awake is unknown, not a structural zero. The night is
-	// still used (stages and total are recorded) but its efficiency factor is
-	// dropped and the snapshot says so; it is neither held nor imputed.
-	if got := readSnapshot(newDay); slices.Contains(got.flags, "missing_sleep_input") || !slices.Contains(got.flags, "efficiency_unknown") || got.bank != 13 {
-		t.Fatalf("fully staged night with unknown Awake should drop only the efficiency factor: %+v", got)
+	// Formula v5: with no Awake row but deep+rem+core adding up to the total the night
+	// is a structural zero, as in v4: the efficiency factor is 1 and nothing is flagged.
+	if got := readSnapshot(newDay); slices.Contains(got.flags, "missing_sleep_input") || slices.Contains(got.flags, "efficiency_unknown") || got.components["efficiency_used"] != 1 || got.bank != 13 {
+		t.Fatalf("fully staged night with no Awake row is a structural zero: %+v", got)
 	}
 	post(profile, packet("A", 4, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
 	if got := readSnapshot(newDay); slices.Contains(got.flags, "missing_sleep_input") || slices.Contains(got.flags, "efficiency_unknown") || got.bank != 13 {
