@@ -23,8 +23,7 @@ func TestEnergyPublishedDecisionRequiresCurrentInputs(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 	cfg := DefaultEnergyConfig()
 	const day = "2026-01-22"
 	read := func() (BankResult, energyTrace) {
@@ -60,7 +59,7 @@ func TestEnergyPublishedDecisionRequiresCurrentInputs(t *testing.T) {
 	if b.Bank == 17 {
 		t.Fatal("late change on the first day of the 21-day window reused the previous result")
 	}
-	exec(`delete from daily_scores where date='2026-01-02'; update settings set value='false' where key='dbt_decision_result_reads_v1'`)
+	exec(`delete from daily_scores where date='2026-01-02'; update hdbt_state set shadow_enabled=false`)
 	b, _ = read()
 	if b.Bank != first.Bank {
 		t.Fatal("rollback did not restore direct computation")

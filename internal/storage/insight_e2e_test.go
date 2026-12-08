@@ -78,8 +78,7 @@ func TestInsightE2EWriteReceipt(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	for _, stmt := range []string{hdbtDDL, decisionJournalDDL, `update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`} {
+	for _, stmt := range []string{hdbtDDL, decisionJournalDDL, `update hdbt_state set shadow_enabled=true`} {
 		if _, err := unit.pool.Exec(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
@@ -121,8 +120,7 @@ func TestInsightE2EReadPublished(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	for _, stmt := range []string{hdbtDDL, decisionJournalDDL, `update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`} {
+	for _, stmt := range []string{hdbtDDL, decisionJournalDDL, `update hdbt_state set shadow_enabled=true`} {
 		if _, err := unit.pool.Exec(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}

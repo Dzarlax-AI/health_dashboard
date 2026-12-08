@@ -22,9 +22,6 @@ func checkNativeOxygenStress(t *testing.T, db *DB) {
 	if err := db.pool.QueryRow(ctx, `select numeric_value from tenant_native_metric_read_v1 where metric_id='oxygen_cluster.avg' and sample_key->>'capture'='2021-10-31'`).Scan(&avg); err != nil || avg != 94 {
 		t.Fatalf("oxygen mean %v, error %v", avg, err)
 	}
-	if err := db.SaveSettings(map[string]string{SettingDecisionCapture: "true"}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.pool.Exec(ctx, "insert into daily_scores(date) values($1)", day.Format(time.DateOnly)); err != nil {
 		t.Fatal(err)
 	}

@@ -13,17 +13,11 @@ import (
 //go:embed sql/hdbt_decision_inputs.sql
 var decisionJournalDDL string
 
-const SettingDecisionCapture = "dbt_decision_capture_v1"
-
-// SettingDecisionResultReads switches exact captured decisions independently of chart reads.
-const SettingDecisionResultReads = "dbt_decision_result_reads_v1"
-
 const decisionPublishedReadPredicate = `exists (
-    select from settings f cross join hdbt_state s
-    where f.key='` + SettingDecisionResultReads + `' and f.value='true'
-      and s.singleton and s.shadow_enabled
+    select from hdbt_state s
+    where s.singleton and s.shadow_enabled
       and not exists (
-        select from unnest(array['settings','hdbt_state','hdbt_decision_results','hdbt_decision_queue']) rel
+        select from unnest(array['hdbt_state','hdbt_decision_results','hdbt_decision_queue']) rel
         where to_regclass(format('%I.%I',current_schema(),rel)) is distinct from to_regclass(rel)
       )
 ) and not exists (
@@ -33,11 +27,10 @@ const decisionPublishedReadPredicate = `exists (
 
 const decisionCaptureProbeSQL = `select (current_setting('transaction_read_only')='off'
             and to_regclass(format('%I.hdbt_decision_inputs',current_schema()))=to_regclass('hdbt_decision_inputs')
-            and to_regclass(format('%I.settings',current_schema()))=to_regclass('settings')
-            and exists(select from settings where key=$1 and value='true')) is true`
+            and to_regclass(format('%I.settings',current_schema()))=to_regclass('settings')) is true`
 
-// Only an enabled writer pays for JSON packaging. One flag lookup covers
-// every result in a bulk score query. Older or read-only handles keep the
+// Only a writer that can physically capture pays for JSON packaging. One
+// structural probe covers every result in a bulk score query. Older or read-only handles keep the
 // original solver. A failed receipt insert cannot abort a caller's transaction.
 func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool) (T, error)) (T, error) {
 	return withDecisionJournalMode(ctx, s, false, read)
@@ -69,11 +62,10 @@ func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, rea
 	if u, ok := s.pool.(*cacheTransaction); ok {
 		unit = u
 		// After the first probe in this transaction succeeded, the referenced
-		// relations are known to exist, so a disabled writer re-checks the flag
-		// directly on the unit without opening a savepoint. The re-check keeps a
-		// flag written earlier in the same transaction visible.
+		// relations are known to exist, so an unavailable writer re-checks the
+		// structural probe directly on the unit without opening a savepoint.
 		if unit.decisionCapture.Load() == decisionCaptureDisabled {
-			if err := unit.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+			if err := unit.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled); err != nil {
 				if ctx.Err() != nil {
 					return result, ctx.Err()
 				}
@@ -92,7 +84,7 @@ func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, rea
 	}
 	attempt := func(db *DB, known bool) error {
 		if !known {
-			err := db.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled)
+			err := db.pool.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled)
 			if err != nil {
 				return err
 			}
@@ -177,7 +169,6 @@ const decisionJournalInsertSQL = `, saved_inputs as (
     insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
     select metric,decision_key,encode(sha256(convert_to(jsonb_build_array(formula_version,inputs)::text,'UTF8')),'hex'),
         statement_timestamp(),formula_version,inputs,result from decision_packets
-    where exists(select from settings where key='` + SettingDecisionCapture + `' and value='true')
     on conflict(metric,decision_key,input_hash) do nothing
 )`
 

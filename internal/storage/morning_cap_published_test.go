@@ -42,7 +42,7 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
  values ('insight_day',$1,$2,$3,jsonb_build_object('schema','insight_day/'||$3::text,'typical_wake_min',$4::jsonb))`, key, hash, version, typical)
 	}
 	reads := func(on bool) {
-		exec(`insert into settings(key,value) values($1,$2) on conflict(key) do update set value=excluded.value`, SettingDecisionResultReads, map[bool]string{true: "true", false: "false"}[on])
+		exec(`update hdbt_state set shadow_enabled=$1`, on)
 	}
 	clear := func() {
 		exec(`delete from hdbt_decision_results; delete from hdbt_decision_queue; delete from hdbt_decision_inputs`)
@@ -65,12 +65,12 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 		t.Fatalf("no result and no wake rows: cap %v, want static %v", got, staticCap)
 	}
 
-	// A result exists but result reads are off.
+	// A result exists but the worker is not enrolled (published reads are off).
 	publish(today, 2, "450", 5)
 	reads(false)
-	expect("reads off", 0, false)
+	expect("not enrolled", 0, false)
 	if got := capOf(); !got.Equal(staticCap) {
-		t.Fatalf("reads off: cap %v", got)
+		t.Fatalf("not enrolled: cap %v", got)
 	}
 	// With canonical wake rows the Go median (07:00) stands in for the missing
 	// result, exactly as before; the published value wins once readable.

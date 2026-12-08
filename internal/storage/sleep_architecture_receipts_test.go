@@ -15,7 +15,6 @@ func checkNativeSleepArchitecture(t *testing.T, db *DB) {
 			t.Fatal(err)
 		}
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value='true'", SettingDecisionCapture)
 	const day = "2026-10-25"
 	exec(`with receipt as (insert into health_records(automation_name,content_type,payload)
 		values('synthetic','application/json','{}') returning id)

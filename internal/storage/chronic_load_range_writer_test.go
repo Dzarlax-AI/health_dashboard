@@ -402,9 +402,9 @@ func TestChronicLoadRangeWriterStatementCountIsBounded(t *testing.T) {
 	if n30 != n875 || n875 != n1024 {
 		t.Fatalf("statement count grows within one chunk: %d %d %d", n30, n875, n1024)
 	}
-	// Application SQL statements (transaction control not counted), capture off.
-	if n1024 != 14 || n1025 != 22 {
-		t.Fatalf("application SQL statements: 1024 dates=%d (want 14), 1025 dates=%d (want 22)", n1024, n1025)
+	// Application SQL statements (transaction control not counted), capture on.
+	if n1024 != 12 || n1025 != 18 {
+		t.Fatalf("application SQL statements: 1024 dates=%d (want 12), 1025 dates=%d (want 18)", n1024, n1025)
 	}
 }
 
@@ -418,10 +418,6 @@ func TestChronicLoadRangeWriterCrossesChunkBoundary(t *testing.T) {
 	defer cleanup()
 	from, _ := seedChronicRangeFixtureUntil(t, db, time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC))
 	fromT, _ := time.Parse(isoDate, from)
-	ctx := context.Background()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	for _, dates := range []int{1024, 1025} {
 		to := fromT.AddDate(0, 0, dates-1).Format(isoDate)
 		old := runChronicRange(t, db, from, to, false, false)
@@ -456,13 +452,6 @@ func chronicFaultOnTargetInsert(date string) string {
 
 const chronicFaultTargetCleanup = `drop trigger if exists t4_fault on target_snapshots; drop function if exists t4_fault(); drop table if exists t4_writes`
 
-func enableCapture(t *testing.T, db *DB) {
-	t.Helper()
-	if _, err := db.pool.Exec(context.Background(), `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func requireSameChronicRun(t *testing.T, label string, old, neu chronicRunResult) {
 	t.Helper()
 	if old.written != neu.written || old.errText != neu.errText || old.digest != neu.digest || old.receipts != neu.receipts {
@@ -481,7 +470,6 @@ func TestChronicLoadRangeWriterTargetFailureParity(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	from, _ := seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	to := "2025-01-14"
 	installChronicFault(t, db, chronicFaultOnTargetInsert("2025-01-12"), chronicFaultTargetCleanup)
 	from = "2025-01-10"
@@ -507,7 +495,6 @@ func TestChronicLoadRangeWriterCaptureFailureParity(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	installChronicFault(t, db, `
 		create function t4_capture_fault() returns trigger language plpgsql as $$ begin
 		  if new.metric='chip_features' and new.decision_key like '2025-01-12/%' then raise exception 'injected capture failure'; end if;
@@ -537,7 +524,6 @@ func TestChronicLoadRangeWriterLaterChunkFailureKeepsPrefix(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	chronicRangeChunkDates = 3
 	defer func() { chronicRangeChunkDates = 1024 }()
 	installChronicFault(t, db, chronicFaultOnTargetInsert("2025-01-14"), chronicFaultTargetCleanup)
@@ -577,7 +563,6 @@ func TestChronicLoadRangeWriterDecisionJournalParity(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	const from, to = "2025-01-10", "2025-05-10"
 	const dates = 121
 	old := runChronicRange(t, db, from, to, false, false)
@@ -643,7 +628,6 @@ func TestChronicLoadRangeWriterProbeFailureKeepsReceipts(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	const from, to = "2025-01-10", "2025-01-14"
 	old := runChronicRange(t, db, from, to, false, false)
 	testFailTxProbes = 1
@@ -670,7 +654,6 @@ func TestChronicLoadRangeWriterRejectedCommitIsReplayed(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedChronicRangeFixture(t, db)
-	enableCapture(t, db)
 	chronicRangeChunkDates = 3
 	defer func() { chronicRangeChunkDates = 1024 }()
 	const from, to = "2025-01-10", "2025-01-18"

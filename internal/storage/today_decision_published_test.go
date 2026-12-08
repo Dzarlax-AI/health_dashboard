@@ -23,10 +23,6 @@ func TestTodayDecisionPublicationExactInputs(t *testing.T) {
 		}
 	}
 	exec("update hdbt_state set shadow_enabled=true")
-	setFlag := func(key, value string) {
-		exec("insert into settings(key,value) values($1,$2) on conflict(key) do update set value=excluded.value", key, value)
-	}
-	setFlag(SettingDecisionCapture, "true")
 	brief := &health.BriefingResponse{Date: "2026-01-18", ReadinessToday: 55}
 	check := func(want string) {
 		t.Helper()
@@ -39,17 +35,14 @@ func TestTodayDecisionPublicationExactInputs(t *testing.T) {
 	// A distinctive synthetic result proves that the serving path consumed the publication.
 	exec(`insert into hdbt_decision_results select metric,decision_key,input_hash,formula_version,
 		result || '{"mode":"rest"}'::jsonb from hdbt_decision_inputs where metric='today_decision'`)
-	setFlag(SettingDecisionResultReads, "true")
 	check("rest")
 	historical, err := unit.dailyDecision(ctx, brief)
 	if err != nil || historical == nil || historical.Mode != "rest" {
 		t.Fatalf("historical exact decision %+v, error %v", historical, err)
 	}
-	setFlag(SettingDecisionCapture, "false")
-	check("rest")
 	brief.ReadinessToday = 85
 	check("moderate")
 	brief.ReadinessToday = 55
-	setFlag(SettingDecisionResultReads, "false")
+	exec("update hdbt_state set shadow_enabled=false")
 	check("active_recovery")
 }

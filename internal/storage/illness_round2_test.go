@@ -164,9 +164,6 @@ func TestStressReceiptV2NotSuppressedByV1(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	const day = "2026-02-06" // gated: no data
 	ensureDailyRow(t, db, day)
 	if _, err := db.UpsertSustainedHRLoadForDate(day, time.UTC); err != nil {
@@ -199,9 +196,6 @@ func TestStressReceiptFractionalLoadReplaysAtRealPrecision(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69.5, 8)
 	ensureDailyRow(t, db, loadDay)
 	setZThreshold(t, db, "0.5")

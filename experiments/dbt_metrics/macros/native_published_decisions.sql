@@ -6,8 +6,6 @@ with receipts as (
         using (metric,decision_key,input_hash,formula_version)
     where exists(select from {{ adapter.quote(target.schema) }}.hdbt_state s
                  where s.singleton and s.shadow_enabled)
-      and exists(select from {{ adapter.quote(target.schema) }}.settings
-                 where key='dbt_decision_result_reads_v1' and value='true')
       {% if model == 'semantic_readiness_score_v1' %}
       and p.metric='readiness' and p.formula_version=3
       {% elif model == 'semantic_energy_bank_v3' %}

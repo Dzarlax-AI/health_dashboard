@@ -1,9 +1,12 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"health-receiver/internal/health"
 	"health-receiver/internal/insight"
 )
@@ -26,8 +29,7 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 
 	briefing := func(readiness int) *health.BriefingResponse {
 		return &health.BriefingResponse{Date: unit.Today(), ReadinessToday: readiness, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
@@ -78,6 +80,14 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	if blocked.Source != insight.SourceFallback {
 		t.Fatalf("blocked receipt must not be served: %+v", blocked)
 	}
+	// An unenrolled worker cannot publish: the receipt is still captured, but
+	// nothing waits for its result.
+	exec(`update hdbt_state set shadow_enabled=false`)
+	before := count()
+	unenrolled, err := unit.InsightDay(ctx, briefing(30))
+	if err != nil || unenrolled.Writable || unenrolled.DesiredHash == "" || count() != before+1 {
+		t.Fatalf("unenrolled profile must capture without awaiting: %+v receipts=%d err=%v", unenrolled, count(), err)
+	}
 }
 
 func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
@@ -98,8 +108,7 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 	briefing := func(readiness int) *health.BriefingResponse {
 		return &health.BriefingResponse{Date: unit.Today(), ReadinessToday: readiness, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
 	}
@@ -134,19 +143,25 @@ func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {
 	}
 }
 
+// probeFailPool fails only the decision capture probe.
+type probeFailPool struct{ storagePool }
+
+type probeFailedRow struct{ err error }
+
+func (r probeFailedRow) Scan(...any) error { return r.err }
+
+func (p probeFailPool) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if sql == decisionCaptureProbeSQL {
+		return probeFailedRow{errors.New("synthetic probe failure")}
+	}
+	return p.storagePool.QueryRow(ctx, sql, args...)
+}
+
 func TestInsightCaptureProbeErrorIsAnError(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
-	tx, err := db.pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback(ctx)
-	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
-	if _, err := unit.pool.Exec(ctx, `drop table settings cascade`); err != nil {
-		t.Fatal(err)
-	}
+	unit := &DB{pool: probeFailPool{storagePool: db.pool}}
 	in := &insight.Inputs{Date: "2026-06-15", PolicyRev: "p", IllnessConfidence: "none"}
 	if _, enabled, _, err := unit.recordInsightReceipt(ctx, in); err == nil || enabled {
 		t.Fatalf("a failed capture probe must be returned, got enabled=%v err=%v", enabled, err)
@@ -209,8 +224,7 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 	hash := func(version int) string {
 		var h string
 		if err := unit.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(`{"a":1}`), version).Scan(&h); err != nil {
@@ -272,8 +286,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 
 	b := &health.BriefingResponse{Date: unit.Today(), ReadinessToday: 65, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
 	a, err := unit.InsightDay(ctx, b)
@@ -330,8 +343,7 @@ func TestInsightDayUpdateReasonFromPublishedFacts(t *testing.T) {
 	}
 	exec(hdbtDDL)
 	exec(decisionJournalDDL)
-	exec(`update hdbt_state set shadow_enabled=true;
- insert into settings(key,value) values('dbt_decision_capture_v1','true'),('dbt_decision_result_reads_v1','true') on conflict(key) do update set value='true'`)
+	exec(`update hdbt_state set shadow_enabled=true`)
 	briefing := func(readiness int) *health.BriefingResponse {
 		return &health.BriefingResponse{Date: unit.Today(), ReadinessToday: readiness, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}}
 	}

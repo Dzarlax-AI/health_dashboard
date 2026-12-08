@@ -132,21 +132,10 @@ func TestInstalledDecisionJournal(t *testing.T) {
 		}
 	}
 	run()
-	count(0)
-	if _, err = tx.Exec(ctx, "insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
-	run()
 	count(2)
 	run()
 	count(2)
 	input.HRV[0] = 27
-	run()
-	count(3)
-	if _, err = tx.Exec(ctx, "insert into settings(key,value) values($1,'false') on conflict(key) do update set value=excluded.value", SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
-	input.HRV[0] = 29
 	run()
 	count(3)
 	// Verify every committed-shaped receipt, including the previous score.
@@ -175,9 +164,6 @@ func TestInstalledDecisionJournal(t *testing.T) {
 		}
 	}
 	// A journal insert error must not abort the surrounding business transaction.
-	if _, err = tx.Exec(ctx, "update settings set value='true' where key=$1", SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	brief := &health.BriefingResponse{ReadinessToday: 80}
 	for _, headline := range []string{"", "stress", "stress"} {
 		brief.Headline = &health.HeadlineSignal{Key: headline}
@@ -193,6 +179,7 @@ func TestInstalledDecisionJournal(t *testing.T) {
 	if _, err = tx.Exec(ctx, "alter table hdbt_decision_inputs add constraint synthetic_failure check(false) not valid"); err != nil {
 		t.Fatal(err)
 	}
+	input.HRV[0] = 29
 	run()
 	count(5)
 	// Rolling back a migration leaves the old solver available on this tenant.
@@ -204,14 +191,6 @@ func TestInstalledDecisionJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A true read-only consumer never attempts a receipt write.
-	if _, err = db.pool.Exec(ctx, "insert into settings(key,value) values($1,'true')", SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := db.pool.Exec(context.Background(), "delete from settings where key=$1", SettingDecisionCapture); err != nil {
-			t.Error(err)
-		}
-	})
 	ro, err := db.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		t.Fatal(err)

@@ -352,7 +352,7 @@ func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs
 		return "", false, queuedAt, err
 	}
 	// A failed probe is an error; "disabled" is only a confirmed false.
-	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled); err != nil {
 		return hash, false, queuedAt, fmt.Errorf("insight capture probe: %w", err)
 	}
 	if !enabled {
@@ -453,7 +453,15 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 	if err != nil {
 		return rev, err
 	}
-	rev.DesiredHash, rev.Writable, rev.QueuedAt = hash, enabled, queuedAt
+	rev.DesiredHash, rev.QueuedAt = hash, queuedAt
+	// A result is awaited only when an enrolled worker can publish it: an
+	// unenrolled profile still captures receipts, but notification paths must
+	// not hold reports for a publication that cannot come.
+	if enabled {
+		if rev.Writable, err = s.insightWorkerEnrolled(ctx); err != nil {
+			return rev, err
+		}
+	}
 	delivered, derr := s.deliveredInsight(ctx, in.Date)
 	if derr != nil {
 		log.Printf("insight day: read delivery: %v", derr)
@@ -586,4 +594,15 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 func (s *DB) watchSilent(ctx context.Context, now time.Time) bool {
 	watch := s.DataFreshnessContext(ctx, now).Watch
 	return watch.Known && watch.Stale
+}
+
+// insightWorkerEnrolled reports whether the tenant's dbt worker is enrolled
+// (hdbt_state.shadow_enabled), the same gate the published-result reads use.
+func (s *DB) insightWorkerEnrolled(ctx context.Context) (bool, error) {
+	var enrolled bool
+	err := s.pool.QueryRow(ctx, `select coalesce((select shadow_enabled from hdbt_state where singleton), false)`).Scan(&enrolled)
+	if err != nil {
+		return false, fmt.Errorf("insight worker enrollment: %w", err)
+	}
+	return enrolled, nil
 }

@@ -46,23 +46,16 @@ func TestDecisionJournalResolvesCaptureOncePerTransaction(t *testing.T) {
 
 	for _, tc := range []struct {
 		name            string
-		capture         bool
-		wantSavepoints  int // for 5 calculator calls (disabled: only the first, probing, call)
-		wantProbes      int // disabled re-checks the flag on every call, without a savepoint
+		setup           string // statement run in the unit transaction before the calls
+		wantSavepoints  int    // for 5 calculator calls (unavailable: only the first, probing, call)
+		wantProbes      int    // unavailable re-probes on every call, without a savepoint
 		wantCapturedIn5 int
 	}{
-		{"disabled", false, 1, 5, 0}, // one savepoint: the first probe only
-		{"enabled", true, 5, 1, 5},
+		{"writable", "", 5, 1, 5},
+		{"read_only_transaction", "SET TRANSACTION READ ONLY", 1, 5, 0}, // one savepoint: the first probe only
+		{"journal_relation_missing", "DROP TABLE hdbt_decision_inputs CASCADE", 1, 5, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := db.pool.Exec(ctx, `DELETE FROM settings WHERE key=$1`, SettingDecisionCapture); err != nil {
-				t.Fatal(err)
-			}
-			if tc.capture {
-				if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES($1,'true')`, SettingDecisionCapture); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if _, err := db.pool.Exec(ctx, `SELECT 1 FROM hdbt_decision_inputs LIMIT 0`); err != nil {
 				t.Skipf("decision journal table unavailable: %v", err)
 			}
@@ -73,6 +66,11 @@ func TestDecisionJournalResolvesCaptureOncePerTransaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer tx.Rollback(ctx)
+			if tc.setup != "" {
+				if _, err := tx.Exec(ctx, tc.setup); err != nil {
+					t.Fatal(err)
+				}
+			}
 			unit := &DB{pool: &cacheTransaction{Tx: countingTx{Tx: tx, mu: &mu, log: &log}, ctx: ctx}}
 			captured := 0
 			for i := 0; i < 5; i++ {
@@ -106,17 +104,14 @@ func TestDecisionJournalResolvesCaptureOncePerTransaction(t *testing.T) {
 	}
 }
 
-// A flag written earlier in the same cache transaction must be observed by
-// later calculators in that unit, in both directions.
-func TestDecisionJournalSeesFlagWrittenInSameTransaction(t *testing.T) {
+// A journal relation created or dropped earlier in the same cache transaction
+// must be observed by later calculators in that unit, in both directions.
+func TestDecisionJournalSeesJournalChangeInSameTransaction(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
 	if _, err := db.pool.Exec(ctx, `SELECT 1 FROM hdbt_decision_inputs LIMIT 0`); err != nil {
 		t.Skipf("decision journal table unavailable: %v", err)
-	}
-	if _, err := db.pool.Exec(ctx, `DELETE FROM settings WHERE key=$1`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
 	}
 	tx, err := db.pool.Begin(ctx)
 	if err != nil {
@@ -135,17 +130,18 @@ func TestDecisionJournalSeesFlagWrittenInSameTransaction(t *testing.T) {
 		}
 		return got
 	}
-	set := func(v string) {
+	exec := func(sql string) {
 		t.Helper()
-		if _, err := tx.Exec(ctx, `INSERT INTO settings(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, SettingDecisionCapture, v); err != nil {
+		if _, err := tx.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
 	}
+	exec(`DROP TABLE hdbt_decision_inputs CASCADE`)
 	if call() {
-		t.Fatal("captured before the flag was set")
+		t.Fatal("captured without a journal relation")
 	}
-	set("true")
+	exec(decisionJournalDDL)
 	if !call() {
-		t.Fatal("flag enabled inside the transaction was not observed")
+		t.Fatal("journal relation created inside the transaction was not observed")
 	}
 }

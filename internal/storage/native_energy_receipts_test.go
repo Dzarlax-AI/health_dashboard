@@ -15,7 +15,6 @@ func checkNativeEnergyReceipts(t *testing.T, db *DB) {
 			t.Fatal(err)
 		}
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value='true'", SettingDecisionCapture)
 	const date = "2026-03-31"
 	exec(`insert into energy_snapshots(ts_bucket,date,bank,drain_delta,restore_delta,formula_version,flags,computed_at)
  select (date '2026-03-31'-n)::timestamp at time zone 'UTC',(date '2026-03-31'-n)::text,51,0,0,3,'{}',now()
