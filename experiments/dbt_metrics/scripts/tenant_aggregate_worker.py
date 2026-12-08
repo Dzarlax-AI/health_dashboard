@@ -1080,8 +1080,9 @@ def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
     # dirty dates at once (an import or a dedup). A flood changes only the batch
     # size, never which dates are taken or in which order; a sync that lands in a
     # flood waits behind it either way and is reached sooner with larger batches.
-    # A planner size that has shrunk to the steady batch or below leaves a flood at
-    # the steady batch (the size before this rule).
+    # A flood stays under the planner even after it has shrunk to the steady batch or
+    # below, so a flood batch that keeps hitting a size limit keeps shrinking to the
+    # floor instead of retrying the same dates.
     depth_limit = (flood or 0) + 1
     cur.execute("select exists(select from hdbt_backfill), (select count(*) from"
                 " (select 1 from hdbt_dirty limit %s) d)", (depth_limit,))
@@ -1092,7 +1093,7 @@ def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
     CYCLE["dirty_flood"] = flooded
     limit = batch
     if bootstrap_batch is not None and (
-            (backfill_pending and not dirty_pending) or (flooded and bootstrap_batch > batch)):
+            (backfill_pending and not dirty_pending) or flooded):
         limit = bootstrap_batch
         CYCLE["bootstrap_limit"] = True
     CYCLE["batch_limit"] = limit

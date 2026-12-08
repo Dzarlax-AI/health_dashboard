@@ -260,7 +260,8 @@ class CaptureLimitTest(hard.TestCase):
             (False, 64, 64, 16, False, False),    # at the threshold: not yet a flood
             (False, 65, 64, 64, True, True),      # an import or a dedup: more than 64 dirty dates
             (True, 500, 64, 64, True, True),
-            (False, 500, 8, 16, False, True),     # a planner shrunk below the steady batch: steady, as before
+            (False, 500, 16, 16, True, True),     # shrunk to the steady size: still planner-sized, so it can shrink on
+            (False, 500, 8, 8, True, True),       # a shrunk planner keeps a flood below the steady batch
             (False, 500, None, 16, False, True),  # no planner: the old single limit
         ):
             with self.subTest(backfill=backfill, dirty=dirty, bootstrap=bootstrap):
