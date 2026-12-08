@@ -273,11 +273,12 @@ func TestSuspectBaselineEdgeCasesNonPositiveDatesAndNullSource(t *testing.T) {
 	}
 	add("", 10, 100)
 	add("to-null", 10, 100)
+	add("to-null", 11, 400)
 	insertSuspectFixture(t, db, points)
 	if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET source=NULL WHERE source='to-null'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ReplaySuspectPoints(suspectFixtureDay(0), suspectFixtureDay(10), SuspectSigma); err != nil {
+	if _, err := db.ReplaySuspectPoints(suspectFixtureDay(0), suspectFixtureDay(11), SuspectSigma); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := db.pool.Query(ctx, `SELECT COALESCE(source,'<null>'), SUBSTRING(date,1,10), qty FROM metric_points
@@ -297,6 +298,7 @@ func TestSuspectBaselineEdgeCasesNonPositiveDatesAndNullSource(t *testing.T) {
 	rows.Close()
 	want := []string{
 		fmt.Sprintf(" %s 100", suspectFixtureDay(10)),
+		fmt.Sprintf("<null> %s 400", suspectFixtureDay(11)),
 		fmt.Sprintf("B %s 500", suspectFixtureDay(7)),
 	}
 	if !slices.Equal(got, want) {
