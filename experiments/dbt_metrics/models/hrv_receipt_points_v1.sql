@@ -62,5 +62,5 @@ select date,coalesce(source,'') as source,qty,quality,coalesce(units,'') as unit
        case when catalog_xml then 'catalog_xml_sdnn' when method<>'unknown' then 'explicit_live_receipt' when origin='apple_health_xml' then 'apple_health_xml'
             else 'live_unattributed' end as channel,time_kind,recorded_at as start_at,
        case when time_kind='interval' then recorded_end end as end_at,
-       coalesce(receipt_content_type='application/json; metrics-contract=2',false) as live_contract_receipt
+       coalesce(origin='live' and receipt_content_type in ('application/json','application/json; metrics-contract=2'),false) as live_contract_receipt
 from classified

@@ -18,7 +18,8 @@
               precision, conflicting duplicates are decided there, not repeated here) or when it is a
               live observation whose only defect is the missing method: analytic_status =
               'unknown_method', channel = 'live_unattributed', unit 'ms', time_kind timestamp or
-              interval, a receipt of the live JSON metrics contract (live_contract_receipt), the
+              interval, a live JSON receipt (live_contract_receipt: origin live, content type application/json, the
+              pre-2026-11-15 type, or application/json; metrics-contract=2), the
               copies of its instant agree (min_qty = max_qty) and it is the first copy (ordinal = 1).
               The only HealthKit HRV type is SDNN and the live contract maps only its identifier to
               heart_rate_variability, so such a sample is SDNN. An explicit other method stays out

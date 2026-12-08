@@ -66,8 +66,9 @@ func TestReadinessV5ProductionShapedLiveHRVCountsAsSDNN(t *testing.T) {
 		contentType string
 		wantHRV     bool
 	}{
-		"live metrics contract": {"application/json; metrics-contract=2", true},
-		"another receipt type":  {"application/json", false},
+		"live metrics contract":   {"application/json; metrics-contract=2", true},
+		"plain live json receipt": {"application/json", true},
+		"another receipt type":    {"text/plain", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, done := testDB(t)
@@ -84,7 +85,7 @@ func TestReadinessV5ProductionShapedLiveHRVCountsAsSDNN(t *testing.T) {
 			}
 			if !tc.wantHRV {
 				if row.HRV != nil {
-					t.Fatalf("a receipt outside the live metrics contract must not count: %+v", row.HRV)
+					t.Fatalf("a receipt outside the live JSON types must not count: %+v", row.HRV)
 				}
 				return
 			}
