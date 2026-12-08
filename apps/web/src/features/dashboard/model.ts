@@ -110,7 +110,7 @@ export function buildDashboardViewModel(
       ? undefined
       : {
           label: briefing.readiness_today_label || briefing.readiness_label,
-          value: finiteOrUndefined(clampPercent(briefing.readiness_today)),
+          value: finiteOrUndefined(clampPercent(briefing.readiness_today ?? Number.NaN)),
           status: briefing.readiness_serving?.reason || briefing.readiness_tip,
           tone: "readiness" as const,
         };

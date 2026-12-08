@@ -693,11 +693,11 @@ type BriefingResponse struct {
 	// "Why?" affordance only when it is present.
 	ReadinessExplanationKey string `json:"readiness_explanation_key,omitempty"`
 	RecoverySource          string `json:"recovery_source,omitempty"`
-	RecoveryPct             int    `json:"recovery_pct"`
-	ReadinessToday          int    `json:"readiness_today"` // today only vs baseline
+	RecoveryPct             int    `json:"recovery_pct,omitempty"`
+	ReadinessToday          int    `json:"readiness_today,omitempty"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
-	ReadinessTodayBand  string `json:"readiness_today_band"`
-	ReadinessTodayLabel string `json:"readiness_today_label"`
+	ReadinessTodayBand  string `json:"readiness_today_band,omitempty"`
+	ReadinessTodayLabel string `json:"readiness_today_label,omitempty"`
 	// Correlation and Insights are retired (decision D2): the server no longer
 	// fills them and sends null. The fields stay so that released clients and
 	// the generated contract keep decoding the response.

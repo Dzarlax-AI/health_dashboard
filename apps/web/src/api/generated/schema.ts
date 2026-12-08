@@ -1673,6 +1673,7 @@ export interface components {
                         z: number;
                     }[] | null;
                 }[] | null;
+                components_present?: string[] | null;
                 /** @enum {string} */
                 confidence?: "final" | "provisional" | "low";
                 date: string;
@@ -1775,8 +1776,8 @@ export interface components {
                 date: string;
                 value: number;
             };
-            /** @enum {string} */
             readiness_present_weight?: number;
+            /** @enum {string} */
             readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
             readiness_score: number;
@@ -1791,18 +1792,17 @@ export interface components {
                     value?: number;
                 }[] | null;
                 /** @enum {string} */
-                components_present?: string[] | null;
                 confidence: "final" | "provisional" | "low";
                 reason?: string;
                 /** @enum {string} */
                 status: "fresh" | "missing" | "stale" | "data_accruing" | "low_coverage" | "capped";
             };
             readiness_tip: string;
-            readiness_today: number;
+            readiness_today?: number;
             /** @enum {string} */
-            readiness_today_band: "" | "optimal" | "fair" | "low";
-            readiness_today_label: string;
-            recovery_pct: number;
+            readiness_today_band?: "" | "optimal" | "fair" | "low";
+            readiness_today_label?: string;
+            recovery_pct?: number;
             recovery_source?: string;
             sections: {
                 details: {
