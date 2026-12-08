@@ -23,8 +23,8 @@
      (2) of them; otherwise raw, display, band and the cap columns are NULL. components_used /
      components_total / components_basis ('full' for 3 of 3, 'partial' for 2 of 3) state the
      basis; the label "по 2 из 3" is built by the reader from components_used and components_total.
-  4. Kept from v4: illness, headline and low-sleep-quality caps (the headline still comes from
-     headline_v1 over the receipt's headline inputs; unit U4 moves it to night values). The sleep
+  4. Kept from v4: illness, headline and low-sleep-quality caps (the headline comes from headline_v2
+     over the receipt's night series and its HeadlineSleep / HeadlineAwake, readiness_headline_v5). The sleep
      component is not a night-window series: it keeps the positional windows and the n >= 9
      rule of formula 4 on the `sleep` array. Its baseline_n is the count of positions beyond 7.
   Other input columns: case_id, profile, target_date (date or text), reader, captured, night_hrv_quality, sleep

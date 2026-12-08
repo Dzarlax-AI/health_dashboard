@@ -85,11 +85,11 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
     ), journal5 as (
         select * from journal where formula_version=5
     ), headlines5 as (
-        {{ readiness_headline_v4('journal5') }}
+        {{ readiness_headline_v5('journal5') }}
     ), inputs5 as (
         select j.case_id,j.profile,j.target_date,j.reader,j.night_hr,j.night_hrv,j.night_hrv_quality,j.sleep,
                j.sleep_present,j.low_sleep_quality,j.illness,
-               case when j.h_rhr is not null or j.h_hrv is not null or j.h_sleep is not null then h.headline
+               case when j.h_sleep is not null then h.headline
                     else coalesce(j.packet_headline,'') end as headline,j.captured
         from journal5 j join headlines5 h using (case_id)
     ), v5 as (

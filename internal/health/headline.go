@@ -29,8 +29,12 @@ func formatStressDetail(signals []HeadlineMetricDelta, ls LangStrings) string {
 	parts := make([]string, 0, len(signals))
 	for _, s := range signals {
 		switch s.Metric {
-		case "resting_heart_rate":
-			parts = append(parts, fmt.Sprintf(ls["headline_part_rhr"],
+		case "resting_heart_rate", "night_heart_rate":
+			key := "headline_part_rhr"
+			if s.Metric == "night_heart_rate" && ls["headline_part_night_hr"] != "" {
+				key = "headline_part_night_hr"
+			}
+			parts = append(parts, fmt.Sprintf(ls[key],
 				math.Round(s.Value), math.Round(s.DeltaAbs)))
 		case "heart_rate_variability":
 			parts = append(parts, fmt.Sprintf(ls["headline_part_hrv"], math.Round(s.Value)))
