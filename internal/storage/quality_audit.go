@@ -171,20 +171,22 @@ func (s *DB) MarkSuspectPoints(days int, sigma float64) (map[string]int, error) 
 }
 
 // MarkSuspectPointsAsOf is the nightly suspect sweep for the nominal run date
-// runDate (tenant-local YYYY-MM-DD). It evaluates the local dates
-// runDate-days .. runDate in ascending order with suspectPointsSQL: every ok
-// point of a z-eligible metric is compared with the trailing ok baseline of
-// the same metric and the same source on the 30 dates before its own date.
+// runDate (tenant-local YYYY-MM-DD). It re-evaluates the whole window
+// runDate-days .. runDate from scratch with suspectPointsSQL: the window's
+// suspect flags are returned to ok, then its dates are evaluated in ascending
+// order, so a point can move ok -> suspect or suspect -> ok. impossible flags
+// are never touched; flags before the window stay as they are.
 //
-// Ordering rule: a date's verdicts depend only on the ok/suspect state of
-// earlier dates, so evaluating dates in ascending order makes the result a
-// pure function of the stored points. Sequential nightly runs over nominal
-// dates R1..Rn therefore flag exactly what one replay of the dates R1-days ..
-// Rn flags (ReplaySuspectPoints). Points that arrive late for an earlier date
-// can only add flags to later dates in later runs (flags are never cleared
-// by the sweep); ReevaluateSuspectFlags restores the replay result.
+// Ordering rule: a date's verdicts depend only on its own points and the
+// ok/suspect state of earlier dates. Every date is last evaluated by the run
+// whose window ends `days` later, after all earlier dates are final, so
+// consecutive nightly runs over nominal dates R1..Rn flag exactly what one
+// ReplaySuspectPoints over R1-days .. Rn flags, also when points arrive late,
+// as long as they arrive within the window of a later run. Corrections that
+// arrive later than that need cmd/suspect_reeval (ReevaluateSuspectFlags).
 //
-// `sigma` defaults to 3 if non-positive. `days` defaults to 7.
+// It returns the newly flagged points per metric. `sigma` defaults to 3 if
+// non-positive. `days` defaults to 7.
 func (s *DB) MarkSuspectPointsAsOf(runDate string, days int, sigma float64) (map[string]int, error) {
 	if days <= 0 {
 		days = SuspectSweepDays
@@ -196,9 +198,8 @@ func (s *DB) MarkSuspectPointsAsOf(runDate string, days int, sigma float64) (map
 	return s.markSuspectRange(run.AddDate(0, 0, -days).Format(time.DateOnly), runDate, sigma)
 }
 
-// ReplaySuspectPoints evaluates the local dates from..to (inclusive) in
-// ascending order exactly as consecutive nightly sweeps would. It only adds
-// flags; it does not clear existing ones.
+// ReplaySuspectPoints re-evaluates the local dates from..to (inclusive) from
+// scratch in ascending order, as one nightly window spanning the range.
 func (s *DB) ReplaySuspectPoints(from, to string, sigma float64) (map[string]int, error) {
 	if _, err := time.Parse(time.DateOnly, from); err != nil {
 		return nil, fmt.Errorf("suspect replay from %q: %w", from, err)
@@ -239,19 +240,13 @@ func (s *DB) markSuspectRange(from, to string, sigma float64) (map[string]int, e
 			s.cacheMu.Unlock()
 			return out, fmt.Errorf("lock quality change journal: %w", err)
 		}
-		dates, err := suspectCandidateDates(ctx, tx, "metric_points", name, from, to)
+		flagged, unflagged, err := reevaluateSuspectWindowTx(ctx, tx, "metric_points", name, from, to, sigma)
 		if err != nil {
 			_ = tx.Rollback(ctx)
 			s.cacheMu.Unlock()
 			return out, fmt.Errorf("mark suspect %s: %w", name, err)
 		}
-		changes, err := markSuspectDatesTx(ctx, tx, "metric_points", name, dates, sigma, "")
-		if err != nil {
-			_ = tx.Rollback(ctx)
-			s.cacheMu.Unlock()
-			return out, fmt.Errorf("mark suspect %s: %w", name, err)
-		}
-		metricDates, projectionDates, n, err := s.recordCollectedQualityChanges(ctx, tx, state, name, changes)
+		metricDates, projectionDates, err := s.recordSuspectRowsTx(ctx, tx, state, name, flagged, unflagged)
 		if err != nil {
 			_ = tx.Rollback(ctx)
 			s.cacheMu.Unlock()
@@ -262,18 +257,126 @@ func (s *DB) markSuspectRange(from, to string, sigma float64) (map[string]int, e
 			return out, fmt.Errorf("commit mark suspect %s: %w", name, err)
 		}
 		s.cacheMu.Unlock()
+		if len(unflagged) > 0 {
+			log.Printf("[QUALITY] suspect sweep %s..%s returned %d %s points to ok", from, to, len(unflagged), name)
+		}
 		for _, date := range metricDates {
 			affected[date] = struct{}{}
 		}
-		if n > 0 {
-			out[name] = n
+		if len(metricDates) > 0 {
 			affectedMetrics[name] = projectionDates
+		}
+		if len(flagged) > 0 {
+			out[name] = len(flagged)
 		}
 	}
 	if err := s.finalizeQualityChanges(ctx, affected, affectedMetrics); err != nil {
 		return out, err
 	}
 	return out, nil
+}
+
+// reevaluateSuspectWindowTx returns the suspect flags of metric on the local
+// dates from..to to ok, replays those dates in ascending order and reports
+// the net change: points that became suspect and points that became ok.
+// Points flagged before and after are in neither list.
+func reevaluateSuspectWindowTx(ctx context.Context, tx pgx.Tx, table, metric, from, to string, sigma float64) (flagged, unflagged []suspectRow, err error) {
+	rows, err := tx.Query(ctx, `UPDATE `+table+` SET quality='ok'
+		 WHERE metric_name=$1 AND quality='suspect'
+		   AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3
+		RETURNING id, SUBSTRING(date,1,10), COALESCE(qty > 0, false)`, metric, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	reset, err := scanSuspectRows(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	dates, err := suspectCandidateDates(ctx, tx, table, metric, from, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	replayed, err := markSuspectDatesTx(ctx, tx, table, metric, dates, sigma, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	was := make(map[int64]bool, len(reset))
+	for _, r := range reset {
+		was[r.id] = true
+	}
+	is := make(map[int64]bool, len(replayed))
+	for _, r := range replayed {
+		is[r.id] = true
+		if !was[r.id] {
+			flagged = append(flagged, r)
+		}
+	}
+	for _, r := range reset {
+		if !is[r.id] {
+			unflagged = append(unflagged, r)
+		}
+	}
+	return flagged, unflagged, nil
+}
+
+// suspectRow is a point whose quality a suspect check changed.
+type suspectRow struct {
+	id       int64
+	date     string
+	positive bool
+}
+
+func scanSuspectRows(rows pgx.Rows) ([]suspectRow, error) {
+	defer rows.Close()
+	var out []suspectRow
+	for rows.Next() {
+		var r suspectRow
+		if err := rows.Scan(&r.id, &r.date, &r.positive); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// recordSuspectRowsTx journals a suspect change of one metric in the
+// caller's transaction: every affected date is dirty, points that became
+// suspect withdraw their positive daily cells, and positive HRV changes in
+// either direction queue an HRV repair. It returns the affected dates and the
+// dates whose metric caches must be cleared (HRV: only its repair dates).
+func (s *DB) recordSuspectRowsTx(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, metric string, flagged, unflagged []suspectRow) ([]string, []string, error) {
+	if len(flagged) == 0 && len(unflagged) == 0 {
+		return nil, nil, nil
+	}
+	dirty := map[string]struct{}{}
+	withdrawn := map[string]struct{}{}
+	positive := map[string]struct{}{}
+	for _, r := range flagged {
+		dirty[r.date] = struct{}{}
+		if r.positive {
+			withdrawn[r.date] = struct{}{}
+			positive[r.date] = struct{}{}
+		}
+	}
+	for _, r := range unflagged {
+		dirty[r.date] = struct{}{}
+		if r.positive {
+			positive[r.date] = struct{}{}
+		}
+	}
+	dates := uniqueSortedDates(cacheDateSetKeys(dirty))
+	var hrvDates []string
+	if metric == "heart_rate_variability" {
+		hrvDates = uniqueSortedDates(cacheDateSetKeys(positive))
+	}
+	withdrawals := withdrawalCells(metric, uniqueSortedDates(cacheDateSetKeys(withdrawn)))
+	if err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dates, hrvDates, withdrawals); err != nil {
+		return nil, nil, err
+	}
+	if metric == "heart_rate_variability" {
+		return dates, hrvDates, nil
+	}
+	return dates, dates, nil
 }
 
 // SuspectSweepDays and SuspectSigma are the parameters of the nightly
@@ -294,14 +397,15 @@ const (
 // ingest-time check and the re-evaluation replay. For metric $1 it flags the
 // ok points of table (alias mp) on the local date $2 whose deviation from
 // their own baseline exceeds $4 standard deviations. The baseline is
-// leave-date-out and per source: ok points of the same metric and the same
-// source on the local dates $3 .. $2-1 (the SuspectBaselineDays before the
-// point's date). Excluding the whole date, not only the point, keeps the
-// verdict independent of the order in which same-day points arrive and stops
-// a same-day cluster of outliers from widening its own baseline. A baseline
-// needs at least $5 distinct dates and a positive SD. scope may narrow the
-// flagged rows with further parameters from $6 on. It returns each flagged
-// row's local date and whether its quantity was positive.
+// leave-date-out and per source: ok points with a quantity, of the same
+// metric and the same source, on the local dates $3 .. $2-1 (the
+// SuspectBaselineDays before the point's date). Excluding the whole date, not
+// only the point, keeps the verdict independent of the order in which
+// same-day points arrive and stops a same-day cluster of outliers from
+// widening its own baseline. A baseline needs at least $5 distinct dates with
+// a quantity and a positive SD. scope may narrow the flagged rows with
+// further parameters from $6 on. It returns each flagged row's id, local
+// date and whether its quantity was positive.
 func suspectPointsSQL(table, scope string) string {
 	return `
 			WITH baseline AS (
@@ -312,6 +416,7 @@ func suspectPointsSQL(table, scope string) string {
 				  FROM ` + table + `
 				 WHERE metric_name = $1
 				   AND quality    = 'ok'
+				   AND qty IS NOT NULL
 				   AND SUBSTRING(date,1,10) >= $3
 				   AND SUBSTRING(date,1,10) <  $2
 				 GROUP BY source
@@ -321,13 +426,14 @@ func suspectPointsSQL(table, scope string) string {
 			  FROM baseline b
 			 WHERE mp.metric_name = $1
 			   AND mp.quality     = 'ok'
+			   AND mp.qty IS NOT NULL
 			   AND SUBSTRING(mp.date,1,10) = $2
 			   AND mp.source IS NOT DISTINCT FROM b.source
 			   AND b.days >= $5
 			   AND b.sd IS NOT NULL
 			   AND b.sd > 0
 			   AND ABS(mp.qty - b.mean) / b.sd > $4` + scope + `
-			RETURNING SUBSTRING(mp.date,1,10), mp.qty > 0`
+			RETURNING mp.id, SUBSTRING(mp.date,1,10), COALESCE(mp.qty > 0, false)`
 }
 
 // suspectBaselineFrom is the first local date of the baseline of date day.
@@ -339,11 +445,11 @@ func suspectBaselineFrom(day string) (string, error) {
 	return d.AddDate(0, 0, -SuspectBaselineDays).Format(time.DateOnly), nil
 }
 
-// suspectCandidateDates lists the local dates from..to that hold ok points of
-// metric, ascending.
+// suspectCandidateDates lists the local dates from..to that hold ok points
+// with a quantity of metric, ascending.
 func suspectCandidateDates(ctx context.Context, tx pgx.Tx, table, metric, from, to string) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT DISTINCT SUBSTRING(date,1,10) AS day FROM `+table+`
-		 WHERE metric_name=$1 AND quality='ok'
+		 WHERE metric_name=$1 AND quality='ok' AND qty IS NOT NULL
 		   AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3
 		 ORDER BY day`, metric, from, to)
 	if err != nil {
@@ -362,40 +468,28 @@ func suspectCandidateDates(ctx context.Context, tx pgx.Tx, table, metric, from, 
 }
 
 // markSuspectDatesTx applies suspectPointsSQL to dates in ascending order and
-// collects what it flagged.
-func markSuspectDatesTx(ctx context.Context, tx pgx.Tx, table, metric string, dates []string, sigma float64, scope string, scopeArgs ...any) (qualityChanges, error) {
+// returns the points it flagged.
+func markSuspectDatesTx(ctx context.Context, tx pgx.Tx, table, metric string, dates []string, sigma float64, scope string, scopeArgs ...any) ([]suspectRow, error) {
 	ordered := append([]string(nil), dates...)
 	sort.Strings(ordered)
-	var all qualityChanges
+	var all []suspectRow
 	for _, day := range ordered {
 		from, err := suspectBaselineFrom(day)
 		if err != nil {
-			return qualityChanges{}, fmt.Errorf("suspect date %q: %w", day, err)
+			return nil, fmt.Errorf("suspect date %q: %w", day, err)
 		}
 		args := append([]any{metric, day, from, sigma, SuspectMinBaselineDates}, scopeArgs...)
 		rows, err := tx.Query(ctx, suspectPointsSQL(table, scope), args...)
 		if err != nil {
-			return qualityChanges{}, err
+			return nil, err
 		}
-		changes, err := collectQualityChanges(metric, rows)
+		flagged, err := scanSuspectRows(rows)
 		if err != nil {
-			return qualityChanges{}, err
+			return nil, err
 		}
-		all = mergeQualityChanges(metric, all, changes)
+		all = append(all, flagged...)
 	}
 	return all, nil
-}
-
-// mergeQualityChanges joins the per-date results of one metric.
-func mergeQualityChanges(metric string, a, b qualityChanges) qualityChanges {
-	if b.count == 0 {
-		return a
-	}
-	out := qualityChanges{count: a.count + b.count}
-	out.dates = uniqueSortedDates(append(append([]string(nil), a.dates...), b.dates...))
-	out.positiveDates = uniqueSortedDates(append(append([]string(nil), a.positiveDates...), b.positiveDates...))
-	out.withdrawals = withdrawalCells(metric, out.positiveDates)
-	return out
 }
 
 func uniqueSortedDates(dates []string) []string {
@@ -531,20 +625,31 @@ func markIngestedSuspectTx(ctx context.Context, tx pgx.Tx, recordID int64, point
 		if len(dates) == 0 {
 			continue
 		}
-		changes, err := markSuspectDatesTx(ctx, tx, "metric_points", metric, dates, SuspectSigma, `
+		// Add-only: the record's own points are judged against earlier dates;
+		// later dates whose baseline this record changes are re-evaluated by
+		// the next nightly sweep.
+		flagged, err := markSuspectDatesTx(ctx, tx, "metric_points", metric, dates, SuspectSigma, `
 			   AND mp.health_record_id = $6`, recordID)
 		if err != nil {
 			return dailyPointRepairs{}, fmt.Errorf("ingest suspect check %s: %w", metric, err)
 		}
-		if changes.count == 0 {
+		if len(flagged) == 0 {
 			continue
 		}
-		log.Printf("[QUALITY] ingest record=%d flagged %d suspect %s points on %v", recordID, changes.count, metric, changes.dates)
-		if metric == "heart_rate_variability" {
-			repairs.hrvDates = append(repairs.hrvDates, changes.positiveDates...)
+		var flaggedDates, positiveDates []string
+		for _, r := range flagged {
+			flaggedDates = append(flaggedDates, r.date)
+			if r.positive {
+				positiveDates = append(positiveDates, r.date)
+			}
 		}
-		if len(changes.withdrawals) != 0 {
-			repairs.withdrawals = append(repairs.withdrawals, changes.withdrawals)
+		positiveDates = uniqueSortedDates(positiveDates)
+		log.Printf("[QUALITY] ingest record=%d flagged %d suspect %s points on %v", recordID, len(flagged), metric, uniqueSortedDates(flaggedDates))
+		if metric == "heart_rate_variability" {
+			repairs.hrvDates = append(repairs.hrvDates, positiveDates...)
+		}
+		if cells := withdrawalCells(metric, positiveDates); len(cells) != 0 {
+			repairs.withdrawals = append(repairs.withdrawals, cells)
 		}
 	}
 	return repairs, nil
@@ -560,12 +665,27 @@ func (s *DB) finalizeQualityChanges(ctx context.Context, affected map[string]str
 	}
 	sort.Strings(dates)
 	s.cacheMu.Lock()
+	err := s.clearQualityChangedCaches(ctx, dates, affectedMetrics)
+	s.cacheMu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Preserve the legacy best-effort immediate refresh behavior. Any failure
+	// leaves the durable dirty dates in the journal for the cache coordinator.
+	s.UpsertRecentCache(dates, true)
+	return nil
+}
+
+// clearQualityChangedCaches drops every cached value a quality change may
+// have made stale: AI blocks and backfilled Energy snapshots of the dates,
+// and per metric its hourly/minute rows and daily_scores columns, so a date
+// that lost its last contributing sample is not left with the old value. The
+// caller holds cacheMu (runtime) or runs it on a transaction-bound DB.
+func (s *DB) clearQualityChangedCaches(ctx context.Context, dates []string, affectedMetrics map[string][]string) error {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM ai_briefing_blocks WHERE date = ANY($1)`, dates); err != nil {
-		s.cacheMu.Unlock()
 		return fmt.Errorf("invalidate AI blocks after quality change: %w", err)
 	}
 	if _, err := s.pool.Exec(ctx, `DELETE FROM energy_snapshots WHERE date = ANY($1) AND 'backfilled' = ANY(flags)`, dates); err != nil {
-		s.cacheMu.Unlock()
 		return fmt.Errorf("invalidate backfilled energy snapshots after quality change: %w", err)
 	}
 	dailyColumns := map[string][]string{
@@ -589,25 +709,18 @@ func (s *DB) finalizeQualityChanges(ctx context.Context, affected map[string]str
 				}
 				return MarkMetricCatalogHoursChangedTx(ctx, unit.pool)
 			}); err != nil {
-				s.cacheMu.Unlock()
 				return fmt.Errorf("clear hourly %s after quality change: %w", metric, err)
 			}
 		}
 		if _, err := s.pool.Exec(ctx, `DELETE FROM minute_metrics WHERE metric_name=$1 AND SUBSTRING(minute,1,10)=ANY($2)`, metric, metricDates); err != nil {
-			s.cacheMu.Unlock()
 			return fmt.Errorf("clear minute %s after quality change: %w", metric, err)
 		}
 		for _, column := range dailyColumns[metric] {
 			if _, err := s.pool.Exec(ctx, "UPDATE daily_scores SET "+column+"=NULL WHERE date = ANY($1)", metricDates); err != nil {
-				s.cacheMu.Unlock()
 				return fmt.Errorf("clear daily %s after quality change: %w", column, err)
 			}
 		}
 	}
-	s.cacheMu.Unlock()
-	// Preserve the legacy best-effort immediate refresh behavior. Any failure
-	// leaves the durable dirty dates in the journal for the cache coordinator.
-	s.UpsertRecentCache(dates, true)
 	return nil
 }
 

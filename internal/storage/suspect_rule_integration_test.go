@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -378,9 +379,24 @@ func TestSuspectReevaluationDryRunApplyRevert(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range again.Metrics {
-		if m.AppliedCount != 0 {
-			t.Fatalf("second apply changed %d %s points", m.AppliedCount, m.Metric)
+		if m.Applied != 0 {
+			t.Fatalf("second apply changed %d %s points", m.Applied, m.Metric)
 		}
+	}
+	// A used run id is refused before anything is written.
+	opts.RunID = "run-1"
+	if _, err := db.ReevaluateSuspectFlags(ctx, opts); err == nil {
+		t.Fatal("apply reused run id run-1")
+	}
+	// Revert takes no range or metric, and refuses before any write.
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-1", JournalTable: "suspect_reeval_journal", Metrics: []string{hrv}}); err == nil {
+		t.Fatal("revert accepted --metric")
+	}
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-1", JournalTable: "suspect_reeval_journal", From: day}); err == nil {
+		t.Fatal("revert accepted --from")
+	}
+	if after := snapshot(); after[hrv+" "+day+" 03:00:00 +0100"] != "suspect" {
+		t.Fatal("a refused revert changed metric_points")
 	}
 
 	reverted, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-1", JournalTable: "suspect_reeval_journal"})
@@ -390,6 +406,13 @@ func TestSuspectReevaluationDryRunApplyRevert(t *testing.T) {
 	t.Logf("revert on fixture:\n%s", FormatSuspectReevalReport(reverted))
 	if after := snapshot(); !mapsEqual(before, after) {
 		t.Fatal("revert did not restore the former flags")
+	}
+	var pending int
+	if err := db.pool.QueryRow(ctx, `SELECT COUNT(*) FROM suspect_reeval_journal WHERE run_id='run-1' AND reverted_at IS NULL`).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 {
+		t.Fatalf("%d journal rows still pending after a clean revert", pending)
 	}
 }
 
@@ -403,4 +426,213 @@ func mapsEqual(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// A point that arrives late for an earlier date changes the baseline of later
+// dates; the next nightly run re-evaluates its window in both directions and
+// converges to the replay of the final data.
+func TestSuspectNightlySweepConvergesAfterLateArrival(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const metric, watch = "resting_heart_rate", "Apple Watch"
+	var points []MetricPoint
+	for d, qty := range []float64{59, 60, 61, 59, 60, 61, 60, 70} {
+		points = append(points, MetricPoint{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(d) + " 04:00:00 +0100", Qty: qty, Source: watch})
+	}
+	insertSuspectFixture(t, db, points)
+	late := suspectFixtureDay(7) + " 04:00:00 +0100"
+
+	if _, err := db.MarkSuspectPointsAsOf(suspectFixtureDay(7), SuspectSweepDays, SuspectSigma); err != nil {
+		t.Fatal(err)
+	}
+	if q := suspectQuality(t, db, metric, late, watch); q != "suspect" {
+		t.Fatalf("70 against 59–61 = %q, want suspect", q)
+	}
+
+	// A late 80 on day one widens day eight's baseline.
+	id := insertTestRawRecord(t, db, "late-arrival")
+	if _, _, err := db.InsertAcceptedPointsWithDates(id, []MetricPoint{
+		{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(0) + " 05:00:00 +0100", Qty: 80, Source: watch},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MarkSuspectPointsAsOf(suspectFixtureDay(8), SuspectSweepDays, SuspectSigma); err != nil {
+		t.Fatal(err)
+	}
+	if q := suspectQuality(t, db, metric, late, watch); q != "ok" {
+		t.Fatalf("after the late 80 and the next nightly run, 70 = %q, want ok", q)
+	}
+	sequential := suspectIDs(t, db)
+
+	if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET quality='ok' WHERE quality='suspect'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReplaySuspectPoints(suspectFixtureDay(0), suspectFixtureDay(8), SuspectSigma); err != nil {
+		t.Fatal(err)
+	}
+	if replay := suspectIDs(t, db); !slices.Equal(sequential, replay) {
+		t.Fatalf("replay flagged %v, nightly runs %v", replay, sequential)
+	}
+}
+
+func suspectIDs(t *testing.T, db *DB) []int64 {
+	t.Helper()
+	rows, err := db.pool.Query(context.Background(), `SELECT id FROM metric_points WHERE quality='suspect' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// Rows without a quantity neither count as baseline dates nor get judged.
+func TestSuspectBaselineIgnoresNullQuantities(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const metric, watch = "respiratory_rate", "Apple Watch"
+	insertSuspectFixture(t, db, []MetricPoint{
+		{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(0) + " 04:00:00 +0100", Qty: 14, Source: watch},
+		{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(1) + " 04:00:00 +0100", Qty: 14.2, Source: watch},
+	})
+	id := insertTestRawRecord(t, db, "null-qty")
+	for d := 2; d < 7; d++ {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source)
+			VALUES ($1, $2, 'count/min', $3, NULL, $4)`, id, metric, suspectFixtureDay(d)+" 04:00:00 +0100", watch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := suspectFixtureDay(7)
+	insertSuspectFixture(t, db, []MetricPoint{{MetricName: metric, Units: "count/min", Date: day + " 04:00:00 +0100", Qty: 25, Source: watch}})
+	flagged, err := db.MarkSuspectPointsAsOf(day, SuspectSweepDays, SuspectSigma)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flagged) != 0 {
+		t.Fatalf("flagged %v with 2 real baseline dates and 5 null-only dates, want nothing", flagged)
+	}
+}
+
+// Revert restores a point only while it is exactly as the run left it: a
+// reading corrected in place after the apply is left alone and reported.
+func TestSuspectReevalRevertSkipsCorrectedReading(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const metric, watch = "heart_rate_variability", "Apple Watch"
+	var points []MetricPoint
+	for d := 0; d < 10; d++ {
+		points = append(points, MetricPoint{MetricName: metric, Units: "ms", Date: suspectFixtureDay(d) + " 03:00:00 +0100", Qty: 35 + float64(d%3), Source: watch})
+	}
+	day := suspectFixtureDay(10)
+	corrected := day + " 03:00:00 +0100"
+	untouched := day + " 04:00:00 +0100"
+	points = append(points,
+		MetricPoint{MetricName: metric, Units: "ms", Date: corrected, Qty: 150, Source: watch},
+		MetricPoint{MetricName: metric, Units: "ms", Date: untouched, Qty: 160, Source: watch},
+	)
+	insertSuspectFixture(t, db, points)
+	const journal = "suspect_reeval_journal"
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{From: suspectFixtureDay(0), To: day,
+		Metrics: []string{metric}, Apply: true, JournalTable: journal, RunID: "run-c"}); err != nil {
+		t.Fatal(err)
+	}
+	if suspectQuality(t, db, metric, corrected, watch) != "suspect" || suspectQuality(t, db, metric, untouched, watch) != "suspect" {
+		t.Fatal("apply did not flag both outliers")
+	}
+	// A later sync corrects the reading in place: same id, same quality.
+	if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty=36 WHERE metric_name=$1 AND date=$2`, metric, corrected); err != nil {
+		t.Fatal(err)
+	}
+	report, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-c", JournalTable: journal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("revert after an in-place correction:\n%s", FormatSuspectReevalReport(report))
+	if m := report.Metrics[0]; m.Applied != 1 || m.Conflicts != 1 || m.Deleted != 0 {
+		t.Fatalf("revert report = %+v, want 1 restored and 1 conflict", m)
+	}
+	if q := suspectQuality(t, db, metric, untouched, watch); q != "ok" {
+		t.Fatalf("unchanged point after revert = %q, want ok", q)
+	}
+	var q string
+	var qty float64
+	if err := db.pool.QueryRow(ctx, `SELECT quality, qty FROM metric_points WHERE metric_name=$1 AND date=$2`, metric, corrected).Scan(&q, &qty); err != nil {
+		t.Fatal(err)
+	}
+	if q != "suspect" || qty != 36 {
+		t.Fatalf("corrected point after revert = %s %.1f, want it untouched (suspect 36)", q, qty)
+	}
+	var reverted, pending int
+	if err := db.pool.QueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE reverted_at IS NOT NULL), COUNT(*) FILTER (WHERE reverted_at IS NULL)
+		FROM suspect_reeval_journal WHERE run_id='run-c'`).Scan(&reverted, &pending); err != nil {
+		t.Fatal(err)
+	}
+	if reverted != 1 || pending != 1 {
+		t.Fatalf("journal reverted=%d pending=%d, want 1 and 1", reverted, pending)
+	}
+}
+
+// Withdrawing a date's only sample clears the cached daily value, so the
+// rebuild leaves it empty instead of keeping the withdrawn reading; revert
+// brings it back.
+func TestSuspectReevalApplyClearsStaleDailyValue(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const metric, watch = "resting_heart_rate", "Apple Watch"
+	var points []MetricPoint
+	for d := 0; d < 10; d++ {
+		points = append(points, MetricPoint{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(d) + " 04:00:00 +0100", Qty: 55 + float64(d%3), Source: watch})
+	}
+	day := suspectFixtureDay(10)
+	points = append(points, MetricPoint{MetricName: metric, Units: "count/min", Date: day + " 04:00:00 +0100", Qty: 90, Source: watch})
+	insertSuspectFixture(t, db, points)
+	rhr := func() *float64 {
+		t.Helper()
+		var v *float64
+		if err := db.pool.QueryRow(ctx, `SELECT rhr_avg FROM daily_scores WHERE date=$1`, day).Scan(&v); err != nil {
+			t.Fatalf("read daily rhr: %v", err)
+		}
+		return v
+	}
+	if err := db.UpsertRecentCache([]string{day}, true); err != nil {
+		t.Fatal(err)
+	}
+	if v := rhr(); v == nil || *v != 90 {
+		t.Fatalf("seeded rhr_avg = %v, want 90", v)
+	}
+
+	const journal = "suspect_reeval_journal"
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{From: suspectFixtureDay(0), To: day,
+		Metrics: []string{metric}, Apply: true, JournalTable: journal, RunID: "run-d"}); err != nil {
+		t.Fatal(err)
+	}
+	// The recovery pass rebuilds the dirty date from the remaining ok points;
+	// with none left it reports that there is no hourly data.
+	if err := db.UpsertRecentCache([]string{day}, true); err != nil && !errors.Is(err, ErrNoHourlyMetricData) {
+		t.Fatal(err)
+	}
+	if v := rhr(); v != nil {
+		t.Fatalf("rhr_avg after withdrawing the only sample = %v, want empty", *v)
+	}
+
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-d", JournalTable: journal}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertRecentCache([]string{day}, true); err != nil {
+		t.Fatal(err)
+	}
+	if v := rhr(); v == nil || *v != 90 {
+		t.Fatalf("rhr_avg after revert = %v, want 90", v)
+	}
 }

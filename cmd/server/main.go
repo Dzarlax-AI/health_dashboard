@@ -1406,10 +1406,10 @@ func nextQualityScanRun(now time.Time, loc *time.Location) time.Time {
 }
 
 // runDailyQualityScan ticks once per day at 03:00 (REPORT_TZ or system local)
-// and calls MarkSuspectPointsAsOf for that night's nominal date to flag
-// z-score outliers in the last 7 days of autonomic metrics. Cheap (one query
-// per metric and date) and idempotent — re-running only flips quality='ok'
-// rows whose deviation exceeds 3σ.
+// and calls MarkSuspectPointsAsOf for that night's nominal date, which
+// re-evaluates the last 7 days of autonomic metrics in both directions. Cheap
+// (one query per metric and date) and idempotent: re-running the same night
+// over unchanged data changes nothing.
 func runDailyQualityScan(db *storage.DB, schema string, defaults storage.NotifyConfig, refreshToday func([]string)) {
 	for {
 		// Resolve tz per iteration so per-tenant settings.timezone overrides
