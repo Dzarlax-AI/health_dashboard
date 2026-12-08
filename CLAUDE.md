@@ -382,9 +382,13 @@ Admin UI section "Data quality audit" on `/admin` exposes two actions: `GET /api
 ## Readiness Scoring
 
 Detailed in `SCORING.md`. Key parameters:
-- **Readiness = HRV×40% + RHR×30% + Sleep×30%** (ratio model, 0–100 scale)
+- **Readiness score**: `raw_score = round(clip(70 + 15·Z, 0, 100))`. `Z` = (sum of weighted component z-scores) / (sum of weights of the components that are available). Weights: HRV 0.40, RHR 0.25, sleep 0.35; a missing component is dropped and the remaining weights are renormalized.
+- **HRV** (weight 0.40): `weighted_z = 0.40 × (0.6·z_today + 0.4·z_trend)`, from `readiness_hrv_math_v1`. Available when same-day HRV is present.
+- **RHR** (weight 0.25): `z = −(0.6·z_today + 0.4·z_recent)`; higher resting heart rate is worse. Needs ≥9 daily values (7 recent + baseline).
+- **Sleep** (weight 0.35): `z = 0.6·z_today + 0.4·z_recent` on sleep duration, plus a duration penalty (7-day mean <5 h −1.5; 5–5.5 h −1; 5.5–6 h −0.5; 9.5–10 h −0.5; ≥10 h −1) and a variability penalty (CV >15 % −0.25; >25 % −0.5). Needs ≥9 daily values. This replaces the former "oversleep penalty" wording.
+- **No components available**: `Z = 0`, status `neutral_no_components`, raw score 70.
+- **Caps and confidence** (morning reader, `readiness_score_v1`): the evidence cap sets the score to at most 65 when same-day HRV, RHR or sleep is missing, HRV is provisional, or HRV has 1–3 samples. Low sleep quality subtracts 10 and caps at 65. Illness `high` caps at 45; illness `moderate` caps at 65. Headline `stress` or `sleep_debt` caps at 65 when the score is above 65. Confidence is `low` for illness `high`, `provisional` when a cap applies, otherwise `final`.
+- These rules describe current behaviour. Planned changes (missing-data handling, sleep z clipping, the 65/70 caps) are tracked in `docs/ai-plans/2026-12-08-science-audit-remediation.md` §6 Этап 2.
 - **Recent window**: 7 days for Readiness/Recovery; 3 days for Sleep/Activity/Cardio sections
-- **Minimum data**: 9 days (7 recent + 2 baseline)
-- **Oversleep penalty**: ≥9h sleep reduces absolute score (U-shaped mortality curve)
 - **Health alerts** (not score components): the week shifts of breathing rate and wrist temperature, which are `insight_day` findings computed by dbt (policy `week_shift` in `metric_presentation.yml`; `internal/insight` `View.Alerts()` turns them into `BriefingResponse.Alerts`). There is no Go alert or legacy-insight code.
 - **ScoreVersion**: bump in `scores.go` to invalidate cached scores after formula changes

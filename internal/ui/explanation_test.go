@@ -64,7 +64,7 @@ func TestEnergyExplanationOmitsRestoreAndInputsTheBankDoesNotCarry(t *testing.T)
 			t.Errorf("unexpected %q in %s", absent, body)
 		}
 	}
-	if !strings.Contains(body, "Used up by activity and stress") {
+	if !strings.Contains(body, "Used up by activity") {
 		t.Errorf("level 2 drain row must still render: %s", body)
 	}
 }

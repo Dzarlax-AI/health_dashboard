@@ -192,7 +192,7 @@ var ru = LangStrings{
 
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Температура, дыхание и ВСР вместе указывают, что организм, возможно, борется с инфекцией. Сегодня лучше отдохнуть и последить за самочувствием.",
-	"energy_reason_recovery_debt":               "Вчерашняя нагрузка дала о себе знать ночью: ВСР ниже обычной, пульс покоя выше. Сегодня держи день лёгким.",
+	"energy_reason_recovery_debt":               "Ночью ВСР была ниже обычной, а пульс покоя выше. Причиной могут быть нагрузка, алкоголь, поздняя еда или начало болезни. Сегодня держи день лёгким.",
 	"energy_reason_rebound_addon":               "Пульс был повышен, но ВСР выше обычной — это признак восстановления, а не стресса.",
 	"energy_reason_illness_suspicion_moderate":  "Организм подаёт признаки возможной болезни, поэтому сегодня лучше только лёгкая активность.",
 	"energy_reason_illness_suspicion_high":      "Несколько признаков похожи на начало болезни, поэтому сегодня лучше отдохнуть.",
@@ -208,7 +208,7 @@ var ru = LangStrings{
 	"stress_flags_aria":                         "Сигналы нагрузки",
 	"stress_flag_illness_signature_label":       "Признаки болезни",
 	"stress_flag_illness_signature_desc":        "Температура, дыхание и ВСР изменились так, как бывает при болезни. Отдохни и последи за самочувствием.",
-	"stress_flag_recovery_debt_label":           "Усталость со вчера",
+	"stress_flag_recovery_debt_label":           "Слабее восстановление ночью",
 	"stress_flag_recovery_debt_desc":            "За ночь организм не восстановился полностью: ВСР ниже, а пульс покоя выше обычного. Сегодня — лёгкий день.",
 	"stress_flag_parasympathetic_rebound_label": "Идёт восстановление",
 	"stress_flag_parasympathetic_rebound_desc":  "Пульс повышен, но ВСР выше обычной — организм восстанавливается, это не стресс. Ничего делать не нужно.",

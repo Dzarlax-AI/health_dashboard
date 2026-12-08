@@ -1,29 +1,32 @@
 package health
 
-// Quality validators — Layer 3, "hard-impossible" gate.
+// Quality validators — data-acceptance gate at ingest.
 //
 // Goal: drop sensor glitches at ingest time so they never poison the metric_points
-// table or downstream baselines. We only filter values that are *physiologically
-// impossible* (or strongly indicative of sensor malfunction), never values that
-// are merely unusual. A sick user with HRV 8 ms or RHR 105 is a real signal —
-// don't suppress it.
+// table or downstream baselines. The bounds below are device data-acceptance
+// limits: values outside them are treated as unusable readings (sensor or
+// transfer error, double-counted source), not as physiological facts. Values
+// that are merely unusual are kept. A sick user with HRV 8 ms or RHR 105 is a
+// real signal — don't suppress it.
 //
-// References for ranges:
-//   - HRV: Shaffer & Ginsberg 2017 (RMSSD typical 15–60 ms; clinical <10 still real
-//     but ≤4 = sensor floor; >300 = motion artifact in PPG).
-//   - HR / RHR: Spodick 1992; Avram et al. 2019. Adult resting HR floor ≈ 30 bpm
-//     in elite endurance athletes; max HR ceiling is ~220 - age; allow 250 to
-//     cover monitor errors during arrhythmia detection.
-//   - SpO2: SpO2 < 70 is a medical emergency requiring intervention, not a daily
-//     report. Apple Watch sensor bottoms out around 50 in error states.
-//   - Respiratory rate: normal 12–20; >40 sustained = ventilator territory; <4 =
-//     near apnea. Apple Watch only reports during sleep so artifacts cluster low.
-//   - Body mass: human range with margin.
-//   - Step count: per-data-point, can be a daily total or sub-day chunk. 100k cap
-//     is generous (ultra-runners log ~80k); higher = double-counted source.
+// The limits are set generously so that real readings pass. The literature
+// below describes typical physiological ranges and was consulted for context;
+// it is not the source of these gates:
+//   - HRV: Shaffer & Ginsberg 2017 (RMSSD typical 15–60 ms). A floor of 4 ms and
+//     a ceiling of 300 ms are device acceptance limits; >300 is typically PPG motion artifact.
+//   - HR / RHR: Spodick 1992; Avram et al. 2019. Acceptance limits are wider than
+//     typical resting values (e.g. 250 bpm allows for monitor errors during
+//     arrhythmia detection).
+//   - SpO2: the 70 % floor is an acceptance limit; Apple Watch readings can fall
+//     to about 50 in error states.
+//   - Respiratory rate: limits are wide because Apple Watch only reports during
+//     sleep and artifacts cluster low.
+//   - Body mass: wide human range with margin.
+//   - Step count: per-data-point, can be a daily total or sub-day chunk. The 100k
+//     cap is above realistic totals (ultra-runners log ~80k); higher suggests a double-counted source.
 
-// qualityRange is the inclusive physiological window for a metric. Values
-// strictly outside are dropped at ingest. Missing entry = no validation.
+// qualityRange is the inclusive device data-acceptance window for a metric.
+// Values strictly outside are dropped at ingest. Missing entry = no validation.
 type qualityRange struct {
 	Min, Max float64
 }

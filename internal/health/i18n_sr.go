@@ -190,7 +190,7 @@ var sr = LangStrings{
 
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Temperatura, disanje i HRV zajedno ukazuju da se telo možda bori sa infekcijom. Danas se odmori i prati kako se osećaš.",
-	"energy_reason_recovery_debt":               "Jučerašnje opterećenje se osetilo tokom noći: HRV je niži, a puls u mirovanju viši nego obično. Danas neka dan bude lagan.",
+	"energy_reason_recovery_debt":               "Tokom noći HRV je bio niži, a puls u mirovanju viši nego obično. Mogući uzroci: opterećenje, alkohol, kasni obrok ili početak bolesti. Danas neka dan bude lagan.",
 	"energy_reason_rebound_addon":               "Puls je bio povišen, ali je HRV iznad uobičajenog — to je znak oporavka, ne stresa.",
 	"energy_reason_illness_suspicion_moderate":  "Telo pokazuje znake moguće bolesti, pa je danas bolje samo lagana aktivnost.",
 	"energy_reason_illness_suspicion_high":      "Više znakova liči na početak bolesti, pa se danas odmori.",
@@ -206,7 +206,7 @@ var sr = LangStrings{
 	"stress_flags_aria":                         "Signali opterećenja",
 	"stress_flag_illness_signature_label":       "Znaci bolesti",
 	"stress_flag_illness_signature_desc":        "Temperatura, disanje i HRV su se promenili kao kad se razboliš. Odmori se i prati kako se osećaš.",
-	"stress_flag_recovery_debt_label":           "Umor od juče",
+	"stress_flag_recovery_debt_label":           "Slabiji oporavak tokom noći",
 	"stress_flag_recovery_debt_desc":            "Telo se tokom noći nije potpuno oporavilo: HRV je niži, a puls u mirovanju viši nego obično. Danas je lak dan.",
 	"stress_flag_parasympathetic_rebound_label": "Oporavak u toku",
 	"stress_flag_parasympathetic_rebound_desc":  "Puls je povišen, ali je HRV iznad uobičajenog — telo se oporavlja, to nije stres. Ništa ne treba da radiš.",

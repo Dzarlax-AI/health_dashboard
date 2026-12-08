@@ -78,8 +78,8 @@ peer-review validation.
 Two implications for design:
 1. **Multiple signals, multiple flags** — not a single "stress score". A
    composite obscures which physiological process is loaded. The
-   wearable-evaluation literature [[degruyter-2025]] is unanimous on
-   this:
+   wearable-evaluation literature [[degruyter-2025]] supports the general
+   point below (quote not confirmed verbatim against the abstract):
    > Raw HRV and RHR showed significant associations with validated
    > stress measures. **Proprietary composite algorithms lack
    > transparency and independent validation**. Composite scores add
@@ -105,8 +105,8 @@ wrist_temperature             191 samples   2025-10-08 → present   nightly onl
 **Critical gaps:**
 - **EDA / GSR** — Apple Watch doesn't report it. Fitbit Sense and Whoop 4.0+ do.
 - **Cortisol** — no non-invasive wearable path exists in 2026.
-- **Continuous HRV** — Apple measures HRV only during specific events
-  (Breathe app sessions, after exercise, occasionally nocturnal).
+- **Continuous HRV** — Apple reports HRV as SDNN, not RMSSD, and its
+  sampling schedule is not disclosed (samples are taken while the user is still).
   Whoop and Oura compute RMSSD continuously during sleep; Apple
   doesn't expose that aggregate even when the sensor has the data.
 - **Subjective check-ins** — Apple "State of Mind" exists since iOS 17
@@ -129,18 +129,20 @@ signal-to-noise ratio is too poor for daily decisions. **Apple Watch
 HRV is not standardised** — events fire at varying times of day,
 varying postures, varying contexts — so single readings are noisy.
 
-[MDPI sensors 2023 review][mdpi-hrv-wearable-2023]: time-domain RMSSD
-is the preferred metric for consumer wearables (vs frequency-domain
-LF/HF) because it's robust to short recordings (5 min sufficient) and
-doesn't need careful breathing control.
+[Li et al. 2023, *Int J Environ Res Public Health*][mdpi-hrv-wearable-2023]
+is a descriptive review of HRV in wearables. It does not set a minimum
+recording length (the "5 min sufficient" claim is not in it) and does not
+prefer time-domain RMSSD over frequency-domain measures.
 
 ### Nocturnal HRV vs daytime HRV
 
-[PMC 2025 validation study][pmc-nocturnal-2025]: nocturnal HRV
-(measured during deep sleep) is the cleanest baseline. Whoop uses last
-slow-wave sleep cycle exclusively; Oura averages 5-min segments across
-the night. Eliminates daytime confounders: caffeine, posture,
-sympathetic activation from notifications/screens.
+[PMC 2025 validation study, Dial 2025][pmc-nocturnal-2025] does not state
+that nocturnal HRV (measured during deep sleep) is the cleanest baseline.
+WHOOP weights its HRV baseline toward the last slow-wave sleep period
+rather than using it exclusively; Oura averages 5-min segments across
+the night. Overnight measurement reduces daytime confounders such as
+sympathetic activation from notifications/screens. The claim that it also
+removes caffeine and posture effects has no cited source.
 
 For our pipeline this means: **if we want HRV as a stress signal,
 restrict to overnight aggregates** computed from `metric_points` where
@@ -268,7 +270,8 @@ resp_shift[d]     = (today_resp_avg − baseline_resp[d]) / sd_resp[d]
 temp_shift[d]     = (today_temp − baseline_temp[d]) / sd_temp[d]
 ```
 
-Z-scores, not absolute. Interpretation per literature [[mdpi-rmssd-2025]]:
+Z-scores, not absolute. The cut-offs below are project conventions, not
+literature values: the cited paper [[mdpi-rmssd-2025]] contains no z-scale.
 - |z| ≤ 1 — within normal personal range
 - 1 < |z| ≤ 2 — meaningful deviation, worth flagging
 - |z| > 2 — anomaly, attention-worthy
@@ -479,7 +482,7 @@ upload — pure internal automaton over the user's own history):
 
 **HRV sparsity preflight.** Channel 1 requires a minimum sample
 density to be computable at all. Apple Watch HRV is event-triggered
-(Breathe sessions, post-exercise, occasional nocturnal) — a user
+(schedule not disclosed by Apple) — a user
 without a daily breathing habit may produce 0–2 overnight HRV
 samples per week. **If `count(overnight_HRV samples)` in the 30-day
 window < 15**, channel 1 is marked `cold` (per §4.1 calibration

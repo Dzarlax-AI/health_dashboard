@@ -45,7 +45,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Used up by activity and stress",
+            "label": "Used up by activity",
             "text": "-10",
             "value": -10,
             "tone": "negative"
@@ -127,7 +127,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Потрачено на активность и стресс",
+            "label": "Потрачено на активность",
             "text": "-10",
             "value": -10,
             "tone": "negative"
@@ -209,7 +209,7 @@
         "scale": 50,
         "items": [
           {
-            "label": "Potrošeno na aktivnost i stres",
+            "label": "Potrošeno na aktivnost",
             "text": "-10",
             "value": -10,
             "tone": "negative"
