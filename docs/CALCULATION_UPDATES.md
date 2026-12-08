@@ -2,6 +2,16 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Нижняя граница ночи 3,0 ч вместо 3 ч и 3,95 ч (изменение числа, версия не поднята)
+
+Одна граница правдоподобной ночи `internal/sleepbounds.PlausibleMinHours = 3.0` (Go) и макрос `sleep_plausible_min_hours()` (dbt, `macros/sleep_plausible_min_hours.sql`, подставляется в Go через `macroBody`). Ею пользуются четыре места: `completed_night_duration_assessment_v1` (ночь «plausible» при 3,0–14 ч), `PlausibleNightDuration` в `completed_night_sleep.go`, `sleep_balance_period_v1` (выброс при сумме < 3,0 ч) и `recovery_sleep_assessment_v1` вместе с `sleepTotalMinHours` в `recovery_stability.go` (раньше 3,95 ч).
+
+Что меняется по числам: ночи 3,0–3,95 ч теперь проходят в восстановление (`eligible = true`, эффективность `total/(total+awake)`), а в балансе сна ночи 3,0–3,95 ч больше не помечаются как выброс. Ночи до 3,0 ч по-прежнему не учитываются. Верхняя граница 14 ч не менялась. Обоснование: ночь 3–3,95 ч настоящая короткая ночь, и её исключение из восстановления скрывало бы самые тяжёлые ночи.
+
+Версия формулы не поднималась. `recoveryStabilityFormulaVersion` (`internal/storage/recovery_stability_writer.go`, сейчас 3) и `recovery_sleep_assessment_v1` меняют исход для части ночей, поэтому по правилам проекта версию надо поднять до 4 отдельным решением, а не в этом изменении. `SCHEMA_VERSION` не менялся. Существующие снимки до переразметки содержат старую классификацию для ночей 3–3,95 ч; пересчёт нужен для согласованности истории.
+
+Тесты: `TestComputeSleepEfficiency_SleepTotalOutOfRange`, `TestComputeSleepEfficiency_BorderlineMinimumTolerance`, `TestComputeSleepCaptureConfidence_PartialShortCapture` переведены на границу 3,0 ч; `TestRecoverySleepAssessmentSQLMatchesGoOracle` дополнен ночами 3,5 ч (eligible) и 2,9 ч (not eligible).
+
 ## Dashboard cards show the latest value with its date (visible change)
 
 Every dashboard card without a value for the dashboard day now shows its latest earlier non-zero value (among the 31 latest earlier days that have at least one non-zero hourly row, the newest whose source-resolved daily value is non-zero; days with only zero rows do not count toward the 31), with the date that value belongs to (`CardData.date`). Before, only resting heart rate and wrist temperature carried, and only from the previous day; every other card without a value today was hidden, and a measured zero of heart rate, energy, sleep and similar cards was hidden too. The carried value uses the same aggregation as today's value (source priority for sums, sample-weighted average for averages, physical step hours for steps). A measured zero still counts as today's value only for steps. A card with no history at all is still hidden. `prev` stays the previous day's value. The unit label comes from the day the value belongs to.

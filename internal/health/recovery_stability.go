@@ -5,7 +5,7 @@
 //
 // Eligibility patterns implemented (plan §4.2.1):
 //
-//   normal               → sleep_total ∈ [3.95,14], staged > 0, awake > 0
+//   normal               → sleep_total ∈ [3.0,14], staged > 0, awake > 0
 //                          → eff = total / (total + awake)
 //   ok_awake_structural_zero
 //                        → staged > 0, awake row absent, staged ≈ total
@@ -14,7 +14,7 @@
 //                        → staged > 0, awake row absent, but staged
 //                          inconsistent with total → ineligible
 //   sleep_total_out_of_range
-//                        → total NULL, ≤0, or ∉ [3.95,14] → ineligible
+//                        → total NULL, ≤0, or ∉ [3.0,14] → ineligible
 //   coarse_only_source   → no staged time (deep+rem+core all NULL/0),
 //                          unspecified may be present → ineligible for
 //                          efficiency primary target
@@ -29,7 +29,11 @@
 
 package health
 
-import "math"
+import (
+	"math"
+
+	"health-receiver/internal/sleepbounds"
+)
 
 // SleepEligibilityReason mirrors storage.Eligibility* string consts.
 // Defined here rather than imported because internal/health must not
@@ -74,18 +78,19 @@ const (
 
 // Sleep eligibility thresholds. Documented in plan §4.2.
 const (
-	// sleepTotalNominalMinHours is the methodology cutoff. The
-	// eligibility code applies sleepTotalMinHours below as a narrow
-	// numerical tolerance around this hard threshold; 3.99h should not
-	// be treated differently from 4.000h solely because of source
-	// rounding, while clearly short nights remain ineligible.
+	// sleepTotalNominalMinHours is the former 4 h methodology cutoff. It is
+	// no longer applied: eligibility uses sleepTotalMinHours (3.0 h, the
+	// shared plausible-night floor), so 3–4 h nights count as real short
+	// nights. Kept only as a reference value; nothing reads it.
 	sleepTotalNominalMinHours = 4.0
 
 	// sleepTotalMinHours / sleepTotalMaxHours bound the physiologically
 	// plausible nightly sleep range used for eligibility (narrower than
 	// the [0,14] range in quality.go because efficiency on extreme
-	// outliers is meaningless).
-	sleepTotalMinHours = 3.95
+	// outliers is meaningless). The minimum is the shared
+	// sleepbounds.PlausibleMinHours, the same bound as the completed-night
+	// gate.
+	sleepTotalMinHours = sleepbounds.PlausibleMinHours
 	sleepTotalMaxHours = 14.0
 
 	// structuralZeroTolerance is the relative gap allowed between
