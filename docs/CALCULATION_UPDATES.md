@@ -2,13 +2,13 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
-## Нижняя граница ночи 3,0 ч вместо 3 ч и 3,95 ч (изменение числа, версия не поднята)
+## Нижняя граница ночи 3,0 ч вместо 3 ч и 3,95 ч (recovery_stability formula 3 → 4)
 
 Одна граница правдоподобной ночи `internal/sleepbounds.PlausibleMinHours = 3.0` (Go) и макрос `sleep_plausible_min_hours()` (dbt, `macros/sleep_plausible_min_hours.sql`, подставляется в Go через `macroBody`). Ею пользуются четыре места: `completed_night_duration_assessment_v1` (ночь «plausible» при 3,0–14 ч), `PlausibleNightDuration` в `completed_night_sleep.go`, `sleep_balance_period_v1` (выброс при сумме < 3,0 ч) и `recovery_sleep_assessment_v1` вместе с `sleepTotalMinHours` в `recovery_stability.go` (раньше 3,95 ч).
 
 Что меняется по числам: ночи 3,0–3,95 ч теперь проходят в восстановление (`eligible = true`, эффективность `total/(total+awake)`), а в балансе сна ночи 3,0–3,95 ч больше не помечаются как выброс. Ночи до 3,0 ч по-прежнему не учитываются. Верхняя граница 14 ч не менялась. Обоснование: ночь 3–3,95 ч настоящая короткая ночь, и её исключение из восстановления скрывало бы самые тяжёлые ночи.
 
-Версия формулы не поднималась. `recoveryStabilityFormulaVersion` (`internal/storage/recovery_stability_writer.go`, сейчас 3) и `recovery_sleep_assessment_v1` меняют исход для части ночей, поэтому по правилам проекта версию надо поднять до 4 отдельным решением, а не в этом изменении. `SCHEMA_VERSION` не менялся. Существующие снимки до переразметки содержат старую классификацию для ночей 3–3,95 ч; пересчёт нужен для согласованности истории.
+Версия формулы `recoveryStabilityFormulaVersion` поднята 3 → 4: исход меняется для части ночей. Внутренний недельный долг чипа (`chip_recovery_sleep_v1`) использует ту же границу 3,0 ч. `SCHEMA_VERSION` не менялся. История пересчитывается.
 
 Тесты: `TestComputeSleepEfficiency_SleepTotalOutOfRange`, `TestComputeSleepEfficiency_BorderlineMinimumTolerance`, `TestComputeSleepCaptureConfidence_PartialShortCapture` переведены на границу 3,0 ч; `TestRecoverySleepAssessmentSQLMatchesGoOracle` дополнен ночами 3,5 ч (eligible) и 2,9 ч (not eligible).
 

@@ -10,8 +10,8 @@ cross join lateral (
             as a(day date, total double precision, goal_hours double precision, class text, confidence double precision, low boolean)
         where a.day between greatest(i.as_of_date - 6, i.epoch_start) and i.as_of_date
     )
-    select coalesce(sum(total order by day desc) filter (where total between 3.95 and 14), 0) as slept,
-           count(*) filter (where total between 3.95 and 14)::int as known_nights,
+    select coalesce(sum(total order by day desc) filter (where total between {{ sleep_plausible_min_hours() }} and 14), 0) as slept,
+           count(*) filter (where total between {{ sleep_plausible_min_hours() }} and 14)::int as known_nights,
            coalesce(max(goal_hours), 7.0::double precision) as goal,
            avg(confidence order by day desc) as mean_confidence,
            count(*) filter (where low)::int as low_days,
