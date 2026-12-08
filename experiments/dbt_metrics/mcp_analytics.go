@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-//go:embed macros/mcp_period_compare_v1.sql
+//go:embed macros/mcp_period_compare_v2.sql
 var mcpPeriodCompareMacro string
 
 //go:embed macros/mcp_metric_anomalies_v1.sql
@@ -32,8 +32,10 @@ func mcpSQL(macro string, replacements ...string) string {
 
 // MCPPeriodCompareSQL returns the two-period comparison. Bind $1 is the JSON
 // point rows with grp 'a' or 'b'. isSum selects the period total instead of
-// the mean. The single row holds a_n, a_value, a_min, a_max, the same for b,
-// and change_pct (NULL when period A's value is 0).
+// the mean. The single row holds a_n, a_value, a_min, a_max, a_days,
+// a_avg_per_day, the same for b, and change_pct. Value, min, max and the
+// average are NULL for an empty period; change_pct is NULL when either period
+// is empty or period A's value is 0.
 func MCPPeriodCompareSQL(isSum bool) string {
 	return mcpSQL(mcpPeriodCompareMacro, "{{ points }}", mcpPointsRelation, "{{ is_sum }}", boolLiteral(isSum))
 }

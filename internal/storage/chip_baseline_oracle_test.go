@@ -2,6 +2,7 @@ package storage
 
 import (
 	"health-receiver/internal/health"
+	"health-receiver/internal/sleepbounds"
 	"math"
 	"sort"
 	"time"
@@ -565,11 +566,9 @@ func firstPassiveBlockingReason(reasons []string) string {
 	return best
 }
 
-// recoveryStabilityPersonalSleepTargetH is the constant target nightly
-// sleep duration used by the sleep-debt feature. Hard-coded for Phase 0
-// (no per-user calibration). When/if user-specific targets land, this
-// becomes a setting and feature_version bumps.
-const recoveryStabilityPersonalSleepTargetH = 7.5
+// recoveryStabilityDefaultSleepGoalH is the goal of the sleep-debt feature when
+// the user has no manual goal (feature_version 4).
+const recoveryStabilityDefaultSleepGoalH = 7.0
 
 func recoveryFeatureContext(
 	t time.Time,
@@ -578,6 +577,18 @@ func recoveryFeatureContext(
 	effByDate map[string]health.SleepEfficiencyResult,
 	captureByDate map[string]health.SleepCaptureConfidenceResult,
 	archFields SleepArchitectureFeatureFields,
+) recoveryFeatures {
+	return recoveryFeatureContextGoal(t, epochStart, byDate, effByDate, captureByDate, archFields, nil)
+}
+
+func recoveryFeatureContextGoal(
+	t time.Time,
+	epochStart string,
+	byDate map[string]health.SleepRow,
+	effByDate map[string]health.SleepEfficiencyResult,
+	captureByDate map[string]health.SleepCaptureConfidenceResult,
+	archFields SleepArchitectureFeatureFields,
+	goal *float64,
 ) recoveryFeatures {
 	var out recoveryFeatures
 	out.SleepArchitectureFeatureFields = archFields
@@ -589,13 +600,12 @@ func recoveryFeatureContext(
 	out.SleepCaptureReason = capture.Reason
 	out.SleepCaptureLow = capture.LowConfidence
 
-	// Sleep debt over last 7 days: target * 7 − sum of sleep_total for
-	// the eligible nights. Missing/ineligible nights contribute 0 to
-	// the sum (i.e., counted as zero sleep against the target). This
-	// makes debt sensitive to coverage gaps, which is intentional —
-	// the eligible_count_7d feature lets downstream see how complete
-	// the window was.
+	// Sleep debt over last 7 days: sum(goal − hours) over nights with a
+	// known plausible duration (3.0–14 h, coarse nights included).
+	// Unknown nights contribute nothing; fewer than 3 known nights give
+	// no value.
 	var totalSlept float64
+	var known int
 	var confidenceSum float64
 	var confidenceDays int
 	for i := range 7 {
@@ -614,17 +624,22 @@ func recoveryFeatureContext(
 		if !ok || row.Total == nil {
 			continue
 		}
-		eff := effByDate[d]
-		if !eff.Eligible {
+		if *row.Total < sleepbounds.PlausibleMinHours || *row.Total > 14 {
 			continue
 		}
 		totalSlept += *row.Total
+		known++
 	}
 	if confidenceDays > 0 {
 		out.SleepCaptureMeanConfidence7d = ptrFloat(confidenceSum / float64(confidenceDays))
 	}
-	debt := recoveryStabilityPersonalSleepTargetH*7 - totalSlept
-	out.SleepDebt7dHours = ptrFloat(debt)
+	goalH := recoveryStabilityDefaultSleepGoalH
+	if goal != nil {
+		goalH = *goal
+	}
+	if known >= 3 {
+		out.SleepDebt7dHours = ptrFloat(goalH*float64(known) - totalSlept)
+	}
 
 	return out
 }

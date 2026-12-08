@@ -149,7 +149,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   const todayInsights = polledInsights ?? resources.todayInsights;
   const balance = updatedBalance ?? resources.balance;
   const goal = savedGoal === undefined ? resources.goal?.goal : savedGoal;
-  const goalHours = draftGoalHours ?? goal?.goal_hours?.toString() ?? "8";
+  const goalHours = draftGoalHours ?? goal?.goal_hours?.toString() ?? "7";
   const goalEffectiveDate = draftEffectiveDate ?? goal?.effective_date ?? resources.briefing.date;
   const [savingGoal, setSavingGoal] = useState(false);
   const [goalSaveError, setGoalSaveError] = useState(false);
@@ -339,13 +339,20 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
             <div><p>{translate(locale, "sleepBalanceEyebrow")}</p><h2>{translate(locale, "sleepBalanceTitle")}</h2></div>
             <strong>{balanceHours === undefined ? "—" : `${balanceHours >= 0 ? "+" : ""}${hours(balanceHours, locale)}`}</strong>
           </div>
-          {balance.state === "complete" && balanceHours !== undefined ? (
-            <p>{translate(locale, balance.confidence === "low" ? "sleepBalanceLowConfidence" : "sleepBalanceComplete")}</p>
-          ) : (
+          {balanceHours === undefined ? (
             <p>{translate(locale, "sleepBalanceIncomplete")}</p>
+          ) : balance.state === "partial" ? (
+            <p>{translate(locale, "sleepBalancePartial")}</p>
+          ) : (
+            <p>{translate(locale, balance.confidence === "low" ? "sleepBalanceLowConfidence" : "sleepBalanceComplete")}</p>
           )}
+          {balance.measured_periods !== undefined && balance.required_periods !== undefined ? (
+            <p className="sleep-balance__coverage">{sleepBalanceCoverage(locale, balance.measured_periods, balance.required_periods)}</p>
+          ) : null}
           {goal ? (
             <p className="sleep-balance__goal">{translate(locale, "sleepBalanceGoal")} {hours(goal.goal_hours, locale)}</p>
+          ) : balance.goal_source === "default" ? (
+            <p className="sleep-balance__goal">{translate(locale, "sleepBalanceDefaultGoal")}</p>
           ) : (
             <p className="sleep-balance__goal">{translate(locale, "sleepBalanceNoGoal")}</p>
           )}
@@ -564,4 +571,10 @@ export function SleepPage() {
       )}
     </div>
   );
+}
+
+function sleepBalanceCoverage(locale: Locale, measured: number, required: number): string {
+  if (locale === "ru") return `по ${measured} ${measured === 1 ? "ночи" : "ночам"} из ${required}`;
+  if (locale === "sr") return `na osnovu ${measured} od ${required} noći`;
+  return `based on ${measured} of ${required} nights`;
 }

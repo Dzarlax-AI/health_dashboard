@@ -66,6 +66,7 @@ func PresentSleepScore(date string, q *health.SleepQualityBreakdown, cat Catalog
 		}})
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Title: t.Get("sleepscore.notes"), Tone: ToneInfo, Items: []ExplanationItem{
 			{Text: t.Fill("sleepscore.note_partial", map[string]string{"pct": t.Int(q.DurationPct)}), Tone: ToneInfo},
+			{Text: t.Get("sleepscore.note_awake_missing"), Tone: ToneInfo},
 		}})
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: sleepScoreFacts(t, q, pct)})
 		return view

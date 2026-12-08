@@ -360,7 +360,7 @@ class ReplayDatabaseTest(hard.TestCase):
     def test_mixed_versions_deferred_and_blocked_groups_in_one_poll(self):
         self.decisions = worker.DecisionReplay()
         other = "f" * 64
-        self.receipts("energy_bank", 4, 6, "e")
+        self.receipts("energy_bank", 5, 6, "e")
         self.receipts("readiness", 3, 5, "r")
         self.receipts("readiness", 4, 3, "rv4")          # a formula bump this release cannot compute
         self.receipts("insight_day", 1, 2, "i1")
@@ -420,7 +420,7 @@ class ReplayDatabaseTest(hard.TestCase):
 
     def test_budget_stop_leaves_the_rest_queued_and_the_next_poll_resumes(self):
         self.decisions = worker.DecisionReplay()
-        self.receipts("energy_bank", 4, 20, "e")
+        self.receipts("energy_bank", 5, 20, "e")
         lim = limits(replay=4, bootstrap_replay=4, replay_budget=2)  # 1 s per fake build
         status, cycle = self.run_replay(lim)
         self.assertEqual((status, cycle["replay_stop"], cycle["replay_builds"]), ("building", "budget", 2))
@@ -434,7 +434,7 @@ class ReplayDatabaseTest(hard.TestCase):
         """Poll 1 replays until a sync marks a date dirty during its second build; poll 2
         builds the dirty date first (aggregates win), then replay resumes and drains."""
         self.decisions = worker.DecisionReplay()
-        self.receipts("energy_bank", 4, 20, "e")
+        self.receipts("energy_bank", 5, 20, "e")
         real = self.staging()
 
         def build(config, schema, dates, attempt, target="aggregates"):
@@ -484,7 +484,7 @@ class ReplayDatabaseTest(hard.TestCase):
         """A real statement timeout of the batch-sized publication statement on the
         control connection (after its transaction rolled back) halves the cap."""
         self.decisions = worker.DecisionReplay()
-        self.receipts("energy_bank", 4, 12, "e")
+        self.receipts("energy_bank", 5, 12, "e")
         # Inserting more than 4 results at once takes too long for this connection.
         self.sql("""create function slow_results() returns trigger language plpgsql as $$
             begin if (select count(*) from fresh) > 4 then perform pg_sleep(2); end if; return null; end $$;
@@ -505,7 +505,7 @@ class ReplayDatabaseTest(hard.TestCase):
 
     def test_lock_timeout_on_the_control_connection_does_not_shrink(self):
         self.decisions = worker.DecisionReplay()
-        self.receipts("energy_bank", 4, 12, "e")
+        self.receipts("energy_bank", 5, 12, "e")
         holder = self.connect()
         holder.cursor().execute("lock table hdbt_decision_results in exclusive mode")
         self.sql("set lock_timeout='200ms'")
@@ -515,7 +515,7 @@ class ReplayDatabaseTest(hard.TestCase):
 
     def test_kind_names_replay_once_after_aggregates(self):
         self.decisions = worker.DecisionReplay()
-        self.receipts("energy_bank", 4, 12, "e")
+        self.receipts("energy_bank", 5, 12, "e")
         status, cycle = self.run_replay(limits(replay=4, bootstrap_replay=4), kind="dirty_aggregate")
         self.assertEqual((status, cycle["replay_builds"]), ("published", 3))
         self.assertEqual(cycle["kind"], "dirty_aggregate+decision_replay")
@@ -543,7 +543,7 @@ class ReplayDatabaseTest(hard.TestCase):
         ceiling shrunk earlier to 4 of the configured 8."""
         self.decisions = worker.DecisionReplay()
         self.decisions.ceiling = 4
-        self.receipts("energy_bank", 4, 12, "e")
+        self.receipts("energy_bank", 5, 12, "e")
         real = self.fake_build()
 
         def build(config, schema, dates, attempt, target="aggregates"):
@@ -576,7 +576,7 @@ class ReplayDatabaseTest(hard.TestCase):
         self.assertEqual(len(self.queue()), 12)
 
     def test_probe_counts_and_bounds(self):
-        self.receipts("energy_bank", 4, 10, "e")
+        self.receipts("energy_bank", 5, 10, "e")
         self.assertEqual(worker.replay_probe(self.conn, 4), (False, False, 5))
         self.sql("insert into hdbt_dirty values ('2026-01-01', 1)")
         self.assertEqual(worker.replay_probe(self.conn, 64), (True, False, 10))

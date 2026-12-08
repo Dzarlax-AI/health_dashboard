@@ -22,7 +22,9 @@ with recursive folded as (
            (evidence#>>'{SleepDuration,value}')::float8 as total_hours,
            (evidence#>>'{SleepDeep,value}')::float8 as deep_hours,
            (evidence#>>'{SleepREM,value}')::float8 as rem_hours,
-           (evidence#>>'{SleepAwake,value}')::float8 as awake_hours
+           (evidence#>>'{SleepAwake,value}')::float8 as awake_hours,
+           -- Optional: the user's sleep goal effective on the capture date; absent means 7 h.
+           (evidence#>>'{SleepNeed,value}')::float8 as sleep_need_hours
     from folded where stopped or step=4
 ), calculated as ({{ semantic_sleep_quality('inputs') }})
 select profile,capture,quality,(quality->>'score_pct')::int as score_pct,

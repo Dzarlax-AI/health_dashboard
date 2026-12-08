@@ -1577,6 +1577,10 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		}
 		if resp.EnergyBank != nil {
 			resp.EnergyBank.ExplanationKey = explain.KeyEnergy
+			// A held bank shows the value published for its value_date.
+			if err := db.ApplyHeldEnergyValue(r.Context(), resp, lang); err != nil {
+				log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
+			}
 		}
 		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 			resp.SleepQuality.ExplanationKey = explain.KeySleepScore

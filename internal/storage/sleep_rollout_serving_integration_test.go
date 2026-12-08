@@ -158,7 +158,7 @@ func testSleepRolloutEnergyRefreshFence(t *testing.T, withdrawal bool) {
 	wantSleepHours := float64(legacySleepHours)
 	if withdrawal {
 		want, err = serving.ComputeBankForDate(ctx, "UTC", date)
-		if err != nil || !slices.Contains(want.Flags, "imputed_sleep") {
+		if err != nil || !slices.Contains(want.Flags, "missing_sleep_input") {
 			t.Fatalf("withdrawal fixture did not clear sleep: %v", err)
 		}
 		wantSleepHours = 0

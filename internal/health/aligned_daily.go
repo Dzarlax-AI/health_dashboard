@@ -23,12 +23,6 @@ import (
 // alignedWindowDays covers the 30-day reader window.
 const alignedWindowDays = 30
 
-// structuralAwakeTolerance is the relative staged-vs-total gap allowed when a
-// missing awake value is promoted to a structural zero. It is the same 2%
-// rule as ok_awake_structural_zero (recovery_sleep_assessment_v1,
-// ComputeSleepEfficiency).
-const structuralAwakeTolerance = 0.02
-
 // calendarDays returns newest-first rows for the n days ending at LastDate.
 // A day without a reader row keeps only its Date. ok is false when the input
 // has no dated rows.
@@ -101,11 +95,19 @@ func daysBefore(day string, n int) string {
 	return t.AddDate(0, 0, -n).Format(time.DateOnly)
 }
 
-// structuralAwake applies the shared awake rule to one dated night. Hourly
-// rollups drop sleep_awake rows with qty = 0, so a night with staged sleep
-// that adds up to sleep_total and no awake row woke 0 h. Any other missing
-// awake value stays unknown.
-func structuralAwake(row DailyHealthMetrics) *float64 {
+// structuralAwakeTolerance is the relative staged-vs-total gap allowed when a
+// missing awake value is promoted to a structural zero. It is the same 2%
+// rule as ok_awake_structural_zero (recovery_sleep_assessment_v1,
+// ComputeSleepEfficiency) and Energy formula 5.
+const structuralAwakeTolerance = 0.02
+
+// StructuralZeroAwake returns the awake time of one night. Hourly rollups drop
+// sleep_awake rows with qty = 0, so a missing awake row whose deep+rem+core add
+// up to the total within 2% is a recorded zero. Any other missing awake value
+// stays unknown (nil): wake time was not observed, so it is neither a zero nor
+// an average (science audit sleep #4, plan D-13). A recorded value, including
+// a recorded 0, is returned as is.
+func StructuralZeroAwake(total, deep, rem, core, awake *float64) *float64 {
 	nonNegative := func(v *float64) *float64 {
 		if v == nil || *v < 0 || !isFinite(*v) {
 			return nil
@@ -113,23 +115,28 @@ func structuralAwake(row DailyHealthMetrics) *float64 {
 		value := *v
 		return &value
 	}
-	if awake := nonNegative(row.Awake); awake != nil {
-		return awake
+	if a := nonNegative(awake); a != nil {
+		return a
 	}
-	if row.Sleep == nil || *row.Sleep <= 0 {
+	if total == nil || *total <= 0 || !isFinite(*total) {
 		return nil
 	}
 	staged := 0.0
-	for _, stage := range []*float64{row.Deep, row.REM, row.Core} {
+	for _, stage := range []*float64{deep, rem, core} {
 		if v := nonNegative(stage); v != nil {
 			staged += *v
 		}
 	}
-	if staged <= 0 || math.Abs(staged-*row.Sleep)/(*row.Sleep) > structuralAwakeTolerance+1e-9 {
+	if staged <= 0 || math.Abs(staged-*total)/(*total) > structuralAwakeTolerance+1e-9 {
 		return nil
 	}
 	zero := 0.0
 	return &zero
+}
+
+// recordedAwake applies StructuralZeroAwake to one dated night.
+func recordedAwake(row DailyHealthMetrics) *float64 {
+	return StructuralZeroAwake(row.Sleep, row.Deep, row.REM, row.Core, row.Awake)
 }
 
 // alignedSleepSeries returns n newest-first nights. Sleep counts only when
@@ -166,7 +173,7 @@ func alignedSleepSeries(d RawMetrics, n int) []sleepNight {
 			value := *row.Sleep
 			night.Sleep = &value
 			night.Deep, night.REM = nonNegative(row.Deep), nonNegative(row.REM)
-			night.Awake = structuralAwake(row)
+			night.Awake = recordedAwake(row)
 		}
 		out[i] = night
 	}

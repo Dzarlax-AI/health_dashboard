@@ -65,9 +65,9 @@ func (s *DB) VerifyLocalEnergyDecision(ctx context.Context, energySchema string,
         from jsonb_to_record($2::jsonb->'run') as r(target_day date,formula_version int,alpha float8,factor float8,stress_enabled bool,beta float8)`, id, packet.Inputs); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "insert into "+days+` (profile,capture_id,day,sleep_total,deep,rem,awake,core,active_kcal,hr_load,stress_flags)
-        select current_user,$1,day,sleep_total,deep,rem,awake,core,active_kcal,hr_load,stress_flags from
-        jsonb_to_recordset($2::jsonb->'days') as d(day date,sleep_total float8,deep float8,rem float8,awake float8,core float8,active_kcal float8,hr_load float8,stress_flags text[])`, id, packet.Inputs); err != nil {
+	if _, err = tx.Exec(ctx, "insert into "+days+` (profile,capture_id,day,sleep_total,deep,rem,awake,core,active_kcal,hr_load,stress_flags,sleep_need)
+        select current_user,$1,day,sleep_total,deep,rem,awake,core,active_kcal,hr_load,stress_flags,sleep_need from
+        jsonb_to_recordset($2::jsonb->'days') as d(day date,sleep_total float8,deep float8,rem float8,awake float8,core float8,active_kcal float8,hr_load float8,stress_flags text[],sleep_need float8)`, id, packet.Inputs); err != nil {
 		return err
 	}
 	var got BankResult

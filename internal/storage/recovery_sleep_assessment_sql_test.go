@@ -16,6 +16,8 @@ func TestRecoverySleepAssessmentSQLMatchesGoOracle(t *testing.T) {
 		{Date: "2031-01-02", Total: ptr(0), Core: ptr(1)},
 		{Date: "2031-01-03", Total: ptr(3.949), Core: ptr(3.949)},
 		{Date: "2031-01-04", Total: ptr(3.95), Core: ptr(3.95)},
+		{Date: "2031-01-11", Total: ptr(3.5), Core: ptr(3.5)},
+		{Date: "2031-01-12", Total: ptr(2.9), Core: ptr(2.9)},
 		{Date: "2031-01-05", Total: ptr(7), Deep: ptr(2), REM: ptr(2), Core: ptr(3), Awake: ptr(0.5)},
 		{Date: "2031-01-06", Total: ptr(7), Deep: ptr(2), Awake: ptr(0.1)},
 		{Date: "2031-01-07", Total: ptr(7), Unspecified: ptr(7)},
@@ -37,6 +39,14 @@ func TestRecoverySleepAssessmentSQLMatchesGoOracle(t *testing.T) {
 		if got, ok := captures[row.Date]; !ok || got != wantCapture {
 			t.Errorf("%s SQL capture=%#v, Go oracle=%#v", row.Date, got, wantCapture)
 		}
+	}
+	// Shared plausible-night floor is 3.0 h: a 3.5 h night is eligible and a
+	// 2.9 h night is not. Asserted on the SQL result, not only against the oracle.
+	if got := efficiency["2031-01-11"]; !got.Eligible {
+		t.Errorf("3.5 h night should be eligible, got %#v", got)
+	}
+	if got := efficiency["2031-01-12"]; got.Eligible {
+		t.Errorf("2.9 h night should not be eligible, got %#v", got)
 	}
 }
 

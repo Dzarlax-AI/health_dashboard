@@ -116,7 +116,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 
 func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("compare_periods",
-		mcp.WithDescription("Compare a metric between two date ranges. Useful for before/after analysis or week-over-week comparisons."),
+		mcp.WithDescription("Compare a metric between two date ranges. Useful for before/after analysis or week-over-week comparisons. A period with no data returns value/min/max null with status \"no_data\" (never 0) and change_pct is null; days_with_data, days_in_period, coverage and avg_per_day_with_data show how much of the period was measured."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithString("period_a_from", mcp.Required(), mcp.Description("Period A start date YYYY-MM-DD")),
 		mcp.WithString("period_a_to", mcp.Required(), mcp.Description("Period A end date YYYY-MM-DD")),
@@ -150,21 +150,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		type periodStats struct {
-			From       string  `json:"from"`
-			To         string  `json:"to"`
-			Value      float64 `json:"value"`
-			Min        float64 `json:"min"`
-			Max        float64 `json:"max"`
-			DataPoints int     `json:"data_points"`
-		}
-		a := periodStats{From: aFromStr, To: aToStr, Value: aVals.Value, Min: aVals.Min, Max: aVals.Max, DataPoints: aVals.DataPoints}
-		b := periodStats{From: bFromStr, To: bToStr, Value: bVals.Value, Min: bVals.Min, Max: bVals.Max, DataPoints: bVals.DataPoints}
-
-		return jsonResult(map[string]any{
-			"metric": metric, "agg": agg,
-			"period_a": a, "period_b": b, "change_pct": changePct,
-		})
+		return jsonResult(buildPeriodCompare(metric, agg, aFromStr, aToStr, bFromStr, bToStr, aVals, bVals, changePct))
 	})
 
 	s.AddTool(newReadOnlyTool("get_sleep_summary",
@@ -334,4 +320,69 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 		}
 		return jsonResult(records)
 	})
+}
+
+// periodStats is one period of compare_periods. value, min and max are null
+// (never 0) when the period has no data; the other fields are additive.
+type periodStats struct {
+	From              string   `json:"from"`
+	To                string   `json:"to"`
+	Value             *float64 `json:"value"`
+	Min               *float64 `json:"min"`
+	Max               *float64 `json:"max"`
+	DataPoints        int      `json:"data_points"`
+	Status            string   `json:"status,omitempty"` // "ok" or "no_data"
+	Reason            string   `json:"reason,omitempty"`
+	DaysWithData      int      `json:"days_with_data"`
+	DaysInPeriod      int      `json:"days_in_period"`
+	Coverage          *float64 `json:"coverage,omitempty"` // days_with_data / days_in_period
+	AvgPerDayWithData *float64 `json:"avg_per_day_with_data"`
+}
+
+func periodDays(from, to string) int {
+	f, err1 := time.Parse("2006-01-02", from)
+	t, err2 := time.Parse("2006-01-02", to)
+	if err1 != nil || err2 != nil || t.Before(f) {
+		return 0
+	}
+	return int(t.Sub(f).Hours()/24+0.5) + 1
+}
+
+func newPeriodStats(from, to string, v storage.MCPPeriodValues) periodStats {
+	p := periodStats{
+		From: from, To: to, Value: v.Value, Min: v.Min, Max: v.Max,
+		DataPoints: v.DataPoints, DaysWithData: v.DaysWithData,
+		DaysInPeriod: periodDays(from, to), AvgPerDayWithData: v.AvgPerDay,
+		Status: "ok",
+	}
+	if v.DataPoints == 0 || v.Value == nil {
+		p.Status, p.Reason = "no_data", "no data in this period"
+	}
+	if p.DaysInPeriod > 0 {
+		c := float64(v.DaysWithData) / float64(p.DaysInPeriod)
+		p.Coverage = &c
+	}
+	return p
+}
+
+func buildPeriodCompare(metric, agg, aFrom, aTo, bFrom, bTo string, aVals, bVals storage.MCPPeriodValues, changePct *float64) map[string]any {
+	a := newPeriodStats(aFrom, aTo, aVals)
+	b := newPeriodStats(bFrom, bTo, bVals)
+	out := map[string]any{
+		"metric": metric, "agg": agg,
+		"period_a": a, "period_b": b, "change_pct": changePct,
+	}
+	if changePct == nil {
+		switch {
+		case a.Status == "no_data" && b.Status == "no_data":
+			out["change_reason"] = "no data in both periods"
+		case a.Status == "no_data":
+			out["change_reason"] = "no data in period A"
+		case b.Status == "no_data":
+			out["change_reason"] = "no data in period B"
+		default:
+			out["change_reason"] = "period A value is 0, percent change is undefined"
+		}
+	}
+	return out
 }

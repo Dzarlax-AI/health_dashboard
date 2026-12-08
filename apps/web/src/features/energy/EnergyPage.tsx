@@ -130,7 +130,7 @@ export function EnergyPage() {
   // Today's bank has not arrived (or is stale): the newest known value stands in with its day.
   const latest = todayReserve === undefined ? briefing?.energy_latest : undefined;
   const reserve = todayReserve ?? latest?.value;
-  const reserveLabel = withDay(translate(locale, "energyReserve"), latest?.date, briefing?.today || briefing?.date, locale);
+  const reserveLabel = withDay(translate(locale, "energyReserve"), latest?.date ?? bank?.value_date, briefing?.today || briefing?.date, locale);
   const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : bank?.verdict_reason ||
     (reserve === undefined ? translate(locale, briefingFailed ? "errorDetail" : briefing ? "unavailableDetail" : "loadingDetail") : "");
   const points = history?.points;

@@ -69,7 +69,7 @@ func TestRevisionBoundSleepSelectionWithdrawal(t *testing.T) {
 		}
 		hours, exists := bank.Components["sleep_total_h"]
 		if minutes < 0 {
-			if !slices.Contains(bank.Flags, "imputed_sleep") || exists {
+			if !slices.Contains(bank.Flags, "missing_sleep_input") || exists {
 				t.Fatalf("expected ordinary missing sleep, flags=%v, observed component=%v", bank.Flags, exists)
 			}
 		} else if !exists || math.Abs(hours*60-float64(minutes)) > 0.01 {
@@ -312,7 +312,7 @@ func TestRevisionBoundSleepSelectionWithdrawal(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT energy,readiness FROM sleep_rollout_results WHERE day=$1::text::date`, date).Scan(&bank, &readiness); err != nil {
 		t.Fatal(err)
 	}
-	if readiness.Sleep == nil || readiness.Sleep.Total != nil || history[0].Score != readiness.Score || !slices.Contains(bank.Flags, "imputed_sleep") {
+	if readiness.Sleep == nil || readiness.Sleep.Total != nil || history[0].Score != readiness.Score || !slices.Contains(bank.Flags, "missing_sleep_input") {
 		t.Fatalf("withdrawal lost missing sleep semantics: readiness=%+v bank flags=%v", readiness.Sleep, bank.Flags)
 	}
 	if err := db.pool.QueryRow(ctx, `SELECT bank FROM energy_snapshots WHERE ts_bucket=$1`, day.Add(8*time.Hour)).Scan(&snapshot); err != nil || snapshot != 51 {

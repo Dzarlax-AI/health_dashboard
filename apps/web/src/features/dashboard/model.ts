@@ -132,6 +132,8 @@ export function buildDashboardViewModel(
             : finiteOrUndefined(clampPercent(briefing.energy_bank.fill_pct)),
           tone: "energy" as const,
           explanationKey: briefing.energy_bank.explanation_key,
+          // A held day shows the last value with the day it comes from.
+          asOf: briefing.energy_bank.value_date,
         }
       : latestEnergy !== undefined && Number.isFinite(latestEnergy.value)
         ? {

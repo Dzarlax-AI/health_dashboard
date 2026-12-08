@@ -38,6 +38,10 @@
           {
             "text": "Only the length of sleep is known so far: 94% of a full night.",
             "tone": "info"
+          },
+          {
+            "text": "Time awake or sleep stages were not recorded for this night, so only the length of sleep is shown and no overall score is given.",
+            "tone": "info"
           }
         ]
       },
@@ -96,6 +100,10 @@
           {
             "text": "Пока известна только длительность сна: 94% от полной ночи.",
             "tone": "info"
+          },
+          {
+            "text": "Время бодрствования или фазы сна за эту ночь не записаны, поэтому показана только длительность сна, общая оценка не выставлена.",
+            "tone": "info"
           }
         ]
       },
@@ -153,6 +161,10 @@
         "items": [
           {
             "text": "Za sada je poznato samo trajanje sna: 94% pune noći.",
+            "tone": "info"
+          },
+          {
+            "text": "Vreme budnosti ili faze sna za ovu noć nisu zabeleženi, pa je prikazano samo trajanje sna i ukupna ocena nije data.",
             "tone": "info"
           }
         ]

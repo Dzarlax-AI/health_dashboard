@@ -12,21 +12,22 @@ import (
 
 type recoverySleepDay struct {
 	Day           string   `json:"day"`
-	EligibleHours *float64 `json:"eligible_hours"`
+	Total         *float64 `json:"total"`
+	GoalHours     *float64 `json:"goal_hours"`
 	Class         string   `json:"class"`
 	Confidence    float64  `json:"confidence"`
 	Low           bool     `json:"low"`
 }
 
-func recoverySleepDays(t time.Time, byDate map[string]health.SleepRow, eff map[string]health.SleepEfficiencyResult, captures map[string]health.SleepCaptureConfidenceResult) []recoverySleepDay {
+func recoverySleepDays(t time.Time, byDate map[string]health.SleepRow, eff map[string]health.SleepEfficiencyResult, captures map[string]health.SleepCaptureConfidenceResult, goal *float64) []recoverySleepDay {
 	days := make([]recoverySleepDay, 0, 7)
 	for i := range 7 {
 		day := t.AddDate(0, 0, -i).Format(isoDate)
 		capture := sleepCaptureForDate(captures, day)
-		assessment := recoverySleepDay{Day: day, Class: capture.Class, Confidence: capture.Confidence, Low: capture.LowConfidence}
-		if eff[day].Eligible {
-			assessment.EligibleHours = byDate[day].Total
-		}
+		// The weekly debt uses every night with a known duration, coarse or
+		// without stages included; the SQL decides which durations are plausible.
+		assessment := recoverySleepDay{Day: day, Class: capture.Class, Confidence: capture.Confidence, Low: capture.LowConfidence,
+			Total: byDate[day].Total, GoalHours: goal}
 		days = append(days, assessment)
 	}
 	return days
@@ -40,7 +41,11 @@ select debt_hours, mean_confidence, low_days, class_counts from result`
 func (s *DB) recoveryFeatureContext(ctx context.Context, t time.Time, epochStart string, byDate map[string]health.SleepRow, eff map[string]health.SleepEfficiencyResult, captures map[string]health.SleepCaptureConfidenceResult, arch SleepArchitectureFeatureFields) (recoveryFeatures, error) {
 	capture := sleepCaptureForDate(captures, t.Format(isoDate))
 	out := recoveryFeatures{SleepArchitectureFeatureFields: arch, SleepCaptureClass: capture.Class, SleepCaptureConfidence: ptrFloat(capture.Confidence), SleepCaptureReason: capture.Reason, SleepCaptureLow: capture.LowConfidence}
-	payload, err := json.Marshal(recoverySleepDays(t, byDate, eff, captures))
+	goal, err := s.chipSleepGoalHours(ctx, t.Format(isoDate))
+	if err != nil {
+		return out, err
+	}
+	payload, err := json.Marshal(recoverySleepDays(t, byDate, eff, captures, goal))
 	if err != nil {
 		return out, err
 	}
@@ -49,4 +54,14 @@ func (s *DB) recoveryFeatureContext(ctx context.Context, t time.Time, epochStart
 		return out, fmt.Errorf("recovery sleep features %s: %w", t.Format(isoDate), err)
 	}
 	return out, nil
+}
+
+// chipSleepGoalHours is the manual sleep goal effective on date, or nil when
+// the user has none (the SQL then applies the 7 h default).
+func (s *DB) chipSleepGoalHours(ctx context.Context, date string) (*float64, error) {
+	goal, err := s.GetEffectiveSleepGoal(ctx, date)
+	if err != nil || goal == nil {
+		return nil, err
+	}
+	return &goal.Hours, nil
 }

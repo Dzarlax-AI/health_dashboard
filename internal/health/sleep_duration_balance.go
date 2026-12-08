@@ -11,11 +11,26 @@ import (
 const SleepDurationBalanceWindowDays = 14
 
 const (
+	// SleepBalanceMinMeasuredPeriods is the least number of fully covered
+	// periods that yields a balance (plan §5a p.3). Periods without complete
+	// coverage contribute nothing: never a deficit and never a fill.
+	SleepBalanceMinMeasuredPeriods = 6
+	// SleepBalanceDefaultGoalHours applies when the user has no manual goal
+	// (plan D-3); it is the AASM/SRS adult minimum, not a personal need.
+	SleepBalanceDefaultGoalHours = 7.0
+
+	SleepGoalSourceManual  = "manual"
+	SleepGoalSourceDefault = "default"
+	SleepGoalSourceMixed   = "mixed"
+)
+
+const (
 	SleepBalanceCoverageComplete = "complete"
 	SleepBalanceCoveragePartial  = "partial"
 	SleepBalanceCoverageUnknown  = "unknown"
 
 	SleepBalanceStateComplete   = "complete"
+	SleepBalanceStatePartial    = "partial"
 	SleepBalanceStateIncomplete = "incomplete"
 
 	SleepBalanceConfidenceNormal = "normal"
@@ -73,15 +88,17 @@ type SleepDurationBalancePeriod struct {
 	Start              time.Time
 	End                time.Time
 	GoalHours          float64
+	GoalSource         string
 	TotalSleepHours    float64
 	DeltaHours         float64
 	CaptureState       string
 	DurationAssessment string
 }
 
-// SleepDurationBalance is an explainable arithmetic result. BalanceHours is
-// nil unless all fourteen required periods have an explicit complete coverage
-// commitment and an effective manual goal.
+// SleepDurationBalance is an explainable arithmetic result over the periods
+// with an explicit complete coverage commitment. BalanceHours is nil unless at
+// least SleepBalanceMinMeasuredPeriods of the fourteen periods are measured;
+// the goal is the manual goal in effect, else SleepBalanceDefaultGoalHours.
 type SleepDurationBalance struct {
 	WakeDate          string
 	WindowStartDate   string
@@ -91,5 +108,8 @@ type SleepDurationBalance struct {
 	IncompleteReason  string
 	LastCompleteDate  string
 	BalanceHours      *float64
+	GoalSource        string
+	MeasuredPeriods   int
+	RequiredPeriods   int
 	Periods           []SleepDurationBalancePeriod
 }

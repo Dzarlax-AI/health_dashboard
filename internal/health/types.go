@@ -510,7 +510,10 @@ type EnergyBank struct {
 	DisplayBand string `json:"-"`
 	// Flags is the v2.0 imputed-data set plus the §4.3 v2.2 stress
 	// flags computed by the storage orchestrator. Currently populated:
-	//   - imputed_sleep        (v2.0)
+	//   - imputed_sleep        (v2.0; formula 4 and older history)
+	//   - missing_sleep_input  (formula 5: no night, the bank holds)
+	//   - efficiency_unknown   (formula 5: awake time not recorded)
+	//   - duration_only        (formula 5: total known, no deep/rem)
 	//   - imputed_activity     (v2.0)
 	//   - stale_stress         (§0 blocker 3 — HR coverage < 8h awake, day ended)
 	//   - data_accruing        (§0 blocker 3 — HR coverage < 8h awake, day still in progress)
@@ -532,6 +535,10 @@ type EnergyBank struct {
 	// (e.g. imputed_* or future server-only flags) so clients can
 	// detect "no localization yet" without rendering a missing tile.
 	FlagDetails []FlagDetail `json:"flag_details,omitempty"`
+	// ValueDate is the ISO date the number comes from. Set only while today's
+	// bank is held (flag missing_sleep_input): then Current is the last
+	// non-held value and clients show it "as of" this date. Absent otherwise.
+	ValueDate string `json:"value_date,omitempty"`
 	// ExplanationKey is "energy" when GET /api/explanations/energy can explain
 	// this bank. Set by the transport handler, never stored.
 	ExplanationKey string `json:"explanation_key,omitempty"`

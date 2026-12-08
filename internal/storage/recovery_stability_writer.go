@@ -48,12 +48,21 @@ import (
 //	3 — add a narrow 3.95h tolerance around the nominal 4.0h minimum
 //	    nightly sleep cutoff. This is a numerical boundary fix for
 //	    source-rounded values such as 3.99h, not a model change.
-const recoveryStabilityFormulaVersion = 3
+//	4 — the eligibility floor is the shared sleepbounds.PlausibleMinHours
+//	    (3.0 h), so 3.0–3.95 h nights are now eligible (science audit
+//	    sleep #1, plan item 2.7).
+const recoveryStabilityFormulaVersion = 4
 
 // recoveryStabilityFeatureVersion bumps when the feature set changes.
 // Separate from formula_version because feature surface and target
 // formula evolve independently.
-const recoveryStabilityFeatureVersion = 3
+//
+//	3 — initial feature set.
+//	4 — `sleep_debt_7d_hours` is now the sum of (goal - hours) over nights
+//	    with a known plausible duration (coarse nights included; goal is
+//	    the manual sleep goal, else 7 h), NULL below 3 known nights of 7.
+//	    Missing nights no longer count as a deficit against 52.5 h.
+const recoveryStabilityFeatureVersion = 4
 
 // ewmaWindowAdaptive and ewmaWindowSlow encode the §3.3 decision: 45d
 // adaptive baseline, 180d slow baseline. Effective windows; α is
@@ -369,6 +378,10 @@ func (s *DB) writeRecoveryStabilityRowClipped(
 		return fmt.Errorf("save rolling_3d_candidate_2of3 target %s: %w", date, err)
 	}
 
+	sleepGoalHours, err := s.chipSleepGoalHours(ctx, date)
+	if err != nil {
+		return fmt.Errorf("sleep goal %s: %w", date, err)
+	}
 	if err := s.SaveFeatureSnapshot(FeatureSnapshot{
 		replayInputs: func() map[string]any {
 			rows := make([]health.SleepRow, 0, 7)
@@ -378,7 +391,7 @@ func (s *DB) writeRecoveryStabilityRowClipped(
 				r.Date = day
 				rows = append(rows, r)
 			}
-			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(sleepEfficiencyLookup(effByDate), historyFloor)), "sleep": rows}
+			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(sleepEfficiencyLookup(effByDate), historyFloor)), "sleep": rows, "sleep_goal_hours": sleepGoalHours}
 		},
 		Date:           date,
 		SubScore:       SubScoreRecoveryStability,

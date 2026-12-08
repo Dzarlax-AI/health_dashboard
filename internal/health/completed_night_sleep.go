@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"health-receiver/internal/sleepbounds"
 )
 
 // CompletedNightSleep is the only input accepted by the definitive sleep
@@ -69,7 +71,7 @@ type CanonicalNightInput struct {
 }
 
 func PlausibleNightDuration(hours float64) bool {
-	return hours >= 3 && hours <= 14
+	return hours >= sleepbounds.PlausibleMinHours && hours <= 14
 }
 
 func nightFinalizationTime(wakeDate string, loc *time.Location) (time.Time, error) {

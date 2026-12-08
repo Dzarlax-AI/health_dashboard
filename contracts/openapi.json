@@ -2094,6 +2094,9 @@
               "stress": {
                 "type": "integer"
               },
+              "value_date": {
+                "type": "string"
+              },
               "verdict_label": {
                 "type": "string"
               },
@@ -6551,11 +6554,22 @@
             ],
             "type": "string"
           },
+          "goal_source": {
+            "enum": [
+              "manual",
+              "default",
+              "mixed"
+            ],
+            "type": "string"
+          },
           "incomplete_reason": {
             "type": "string"
           },
           "last_complete_date": {
             "type": "string"
+          },
+          "measured_periods": {
+            "type": "integer"
           },
           "periods": {
             "items": {
@@ -6576,6 +6590,9 @@
                 },
                 "goal_hours": {
                   "type": "number"
+                },
+                "goal_source": {
+                  "type": "string"
                 },
                 "start": {
                   "format": "date-time",
@@ -6605,9 +6622,13 @@
               "null"
             ]
           },
+          "required_periods": {
+            "type": "integer"
+          },
           "state": {
             "enum": [
               "complete",
+              "partial",
               "incomplete"
             ],
             "type": "string"

@@ -18,11 +18,15 @@ const energyRunSQL = `with energy_run as (
 
 // Use the text representation that the original pgx daily_scores reader exposed
 // when promoting the single-precision columns to float64.
+//
+// $7 carries the 21 per-day sleep needs (see energySleepNeeds), index 1 = target-20.
 const energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id,
 	date::date as day, sleep_total::text::float8 as sleep_total,
 	sleep_deep::text::float8 as deep, sleep_rem::text::float8 as rem,
 	sleep_awake::text::float8 as awake, sleep_core::text::float8 as core, calories::text::float8 as active_kcal,
-	sustained_hr_load::text::float8 as hr_load, stress_flags
+	sustained_hr_load::text::float8 as hr_load, stress_flags,
+	(select w.need from unnest($7::float8[]) with ordinality as w(need,i)
+	  where w.i = date::date-($1::text::date-21)) as sleep_need
 	from daily_scores
 	where date between ($1::text::date-20)::text and $1::text`
 
@@ -31,9 +35,9 @@ const energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id
 // rather than re-reading newer data after the caller's selection.
 const energySelectedDaysSQL = `select ''::text as profile, ''::text as capture_id,
 	($1::text::date-21+i::int) as day, sleep_total, deep, rem, awake, core, active_kcal, hr_load,
-	case when i=21 then $13::text[] end as stress_flags
-	from unnest($7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[], $14::float8[])
-	with ordinality as r(sleep_total,deep,rem,awake,active_kcal,hr_load,core,i)`
+	case when i=21 then $13::text[] end as stress_flags, sleep_need
+	from unnest($7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[], $14::float8[], $15::float8[])
+	with ordinality as r(sleep_total,deep,rem,awake,active_kcal,hr_load,core,sleep_need,i)`
 
 const energyPacketSQL = `jsonb_build_object('run',(select to_jsonb(er)-'profile'-'capture_id' from energy_run er),
     'days',(select coalesce(jsonb_agg(to_jsonb(d)-'profile'-'capture_id' order by day),'[]'::jsonb) from energy_days d))`
@@ -58,8 +62,14 @@ func (s *DB) readEnergyBankSQL(ctx context.Context, date string, cfg EnergyConfi
 
 func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyConfig, selected map[string]dailyInputs, journal bool) (BankResult, energyTrace, error) {
 	args := []any{date, cfg.FormulaVersion, cfg.Alpha, cfg.AlphaFactor, cfg.StressDrainEnabled, cfg.Beta}
+	needs, err := s.energySleepNeeds(ctx, date)
+	if err != nil {
+		return BankResult{}, energyTrace{}, err
+	}
 	source := energyDailyScoresSQL
-	if selected != nil {
+	if selected == nil {
+		args = append(args, needs)
+	} else {
 		source = energySelectedDaysSQL
 		var columns [6][]*float64
 		var core []*float64
@@ -73,7 +83,7 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 		for _, column := range columns {
 			args = append(args, column)
 		}
-		args = append(args, selected[date].StressFlags, core)
+		args = append(args, selected[date].StressFlags, core, needs)
 	}
 	// Compare the exact input packet and fetch the published answer in one snapshot.
 	// The trace also feeds the optional nap calculation and must match the same solver run.
@@ -103,8 +113,10 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 	}
 	var res BankResult
 	var trace energyTrace
+	// A held night (missing_sleep_input) has no sleep quality: NULL reads as 0.
+	var quality *float64
 	columns := []any{&res.Bank, &res.Display, &res.State, &res.Flags, &res.FormulaVersion, &res.AlphaUsed,
-		&res.TodayDrain, &res.TodayRestore, &res.Components, &trace.bank, &trace.quality, &trace.restore, &trace.incoming, &trace.beforeClamp}
+		&res.TodayDrain, &res.TodayRestore, &res.Components, &trace.bank, &quality, &trace.restore, &trace.incoming, &trace.beforeClamp}
 	query := energyRunSQL + source + energySolverCTE
 	if journal {
 		query += `, decision_packets as (
@@ -130,6 +142,9 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 	if err != nil {
 		return BankResult{}, energyTrace{}, err
 	}
+	if quality != nil {
+		trace.quality = *quality
+	}
 	if len(res.Flags) == 0 {
 		res.Flags = nil
 	}
@@ -138,4 +153,44 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 		capture.Result = res
 	}
 	return res, trace, nil
+}
+
+// energySleepNeeds returns the 21 per-day sleep needs of the Energy window
+// (index 0 = target-20 ... 20 = target): the latest sleep-goal archive row with
+// effective_date <= that day, or nil when no goal is effective yet. The solver
+// reads nil, a non-positive or a non-finite goal as the 7 h default.
+func (s *DB) energySleepNeeds(ctx context.Context, date string) ([]*float64, error) {
+	rows, err := s.pool.Query(ctx, `select effective_date, goal_hours from `+
+		s.productArchiveRelation(ctx, "sleep_goal", "tenant_native_sleep_goal_v1")+` order by effective_date`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type goal struct {
+		from  string
+		hours float64
+	}
+	var goals []goal
+	for rows.Next() {
+		var g goal
+		if err := rows.Scan(&g.from, &g.hours); err != nil {
+			return nil, err
+		}
+		goals = append(goals, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	needs := make([]*float64, energyWindowDays)
+	for i := range needs {
+		day := subtractDays(date, energyWindowDays-1-i)
+		for _, g := range goals {
+			if g.from > day {
+				break
+			}
+			hours := g.hours
+			needs[i] = &hours
+		}
+	}
+	return needs, nil
 }

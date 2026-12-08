@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -199,4 +201,71 @@ func TestInstalledDecisionJournal(t *testing.T) {
 	unit = &DB{pool: &cacheTransaction{Tx: ro, ctx: ctx}}
 	run()
 
+}
+
+// The replay must feed the dbt model the same per-day sleep need the product
+// solver used. An 8 h manual goal changes the duration factor of a 6 h night
+// from 6/7 to 6/8, so a replay that drops sleep_need reproduces another result.
+func TestVerifyLocalEnergyDecisionReplaysSleepNeed(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	var user string
+	if err := db.pool.QueryRow(ctx, `select current_user`).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	const replay, graph = "energy_replay_need_t", "energy_graph_need_t"
+	cleanup := func() {
+		_, _ = db.pool.Exec(context.Background(), `drop schema if exists `+graph+` cascade; drop schema if exists `+replay+` cascade`)
+	}
+	cleanup()
+	defer cleanup()
+	for _, ddl := range []string{
+		`create schema ` + replay,
+		`create schema ` + graph,
+		`create table ` + replay + `.runs (profile text not null, capture_id text not null, target_day date not null,
+			snapshot_kind text not null, formula_version int not null, alpha float8 not null, factor float8 not null,
+			stress_enabled boolean not null, beta float8 not null, primary key(profile,capture_id))`,
+		`create table ` + replay + `.days (profile text not null, capture_id text not null, day date not null,
+			sleep_total float8, deep float8, rem float8, awake float8, core float8, active_kcal float8, hr_load float8,
+			stress_flags text[], sleep_need float8, primary key(profile,capture_id,day))`,
+		`create view ` + graph + `.semantic_energy_bank_v3 as select * from (` + dbtmetrics.EnergyBankSQL(replay+".runs", replay+".days") + `) m`,
+		`insert into sleep_goal(effective_date,goal_hours,version,created_at,updated_at) values ('2026-01-01',8,'t',now(),now())`,
+	} {
+		if _, err := db.pool.Exec(ctx, ddl); err != nil {
+			t.Fatalf("%s: %v", ddl, err)
+		}
+	}
+	local := &DB{pool: db.pool, profileGraphSchema: graph}
+	cfg := DefaultEnergyConfig()
+	days := map[string]dailyInputs{}
+	for i := 0; i < energyWindowDays; i++ {
+		days[subtractDays("2026-01-18", i)] = dailyInputs{SleepTotal: fp(6), SleepDeep: fp(1.2), SleepRem: fp(1.5), SleepCore: fp(3.3), SleepAwake: fp(0.3), ActiveKcal: fp(500)}
+	}
+	var packet LocalEnergyDecision
+	if _, _, err := local.readEnergyBankSQL(context.WithValue(ctx, localEnergyCaptureKey{}, &packet), "2026-01-18", cfg, days); err != nil {
+		t.Fatal(err)
+	}
+	if packet.Result.Components["sleep_need_h"] != 8 {
+		t.Fatalf("capture must use the 8 h manual goal: %v", packet.Result.Components)
+	}
+	var frozen struct {
+		Days []struct {
+			SleepNeed *float64 `json:"sleep_need"`
+		}
+	}
+	if err := json.Unmarshal(packet.Inputs, &frozen); err != nil || len(frozen.Days) == 0 || frozen.Days[len(frozen.Days)-1].SleepNeed == nil || *frozen.Days[len(frozen.Days)-1].SleepNeed != 8 {
+		t.Fatalf("the packet carries the day's sleep need: %v %s", err, packet.Inputs)
+	}
+	if err := local.VerifyLocalEnergyDecision(ctx, replay, packet); err != nil {
+		t.Fatalf("replay with the 8 h goal must reproduce the captured result: %v", err)
+	}
+	// Without the need the same days would give the 7 h result: the check is not vacuous.
+	var wrong LocalEnergyDecision
+	wrong.Result = packet.Result
+	wrong.Inputs = bytes.ReplaceAll(packet.Inputs, []byte(`"sleep_need": 8`), []byte(`"sleep_need": 7`))
+	wrong.Inputs = bytes.ReplaceAll(wrong.Inputs, []byte(`"sleep_need":8`), []byte(`"sleep_need":7`))
+	if err := local.VerifyLocalEnergyDecision(ctx, replay, wrong); err == nil {
+		t.Fatal("a packet whose need was altered must not verify")
+	}
 }

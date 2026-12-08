@@ -552,7 +552,7 @@ func (s *DB) compareStudyEnergy(ctx context.Context, date string, old, next map[
 		return err
 	}
 	out.tally("energy_state_equal", a.State == b.State)
-	out.tally("energy_imputed_sleep_equal", slices.Contains(a.Flags, "imputed_sleep") == slices.Contains(b.Flags, "imputed_sleep"))
+	out.tally("energy_missing_sleep_input_equal", slices.Contains(a.Flags, "missing_sleep_input") == slices.Contains(b.Flags, "missing_sleep_input"))
 	comparable := a.State != "stale" && b.State != "stale"
 	out.tally("energy_comparable", comparable)
 	if !comparable {
