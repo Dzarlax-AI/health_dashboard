@@ -105,7 +105,8 @@ func GenerateOpenAPI() ([]byte, error) {
 		{"HealthBriefingResponse", []string{"readiness_provenance"}, []string{"go", "dbt"}},
 		{"ReadinessHistoryResponse", []string{"provenance"}, []string{"go", "dbt"}},
 		{"MetricQuantityResponse", []string{"provenance"}, []string{"go", "dbt"}},
-		{"SleepDurationBalanceResponse", []string{"state"}, []string{"complete", "incomplete"}},
+		{"SleepDurationBalanceResponse", []string{"state"}, []string{"complete", "partial", "incomplete"}},
+		{"SleepDurationBalanceResponse", []string{"goal_source"}, []string{"manual", "default", "mixed"}},
 		{"SleepDurationBalanceResponse", []string{"confidence"}, []string{"normal", "low"}},
 	} {
 		if err := setPropertyEnum(schemas[enum.schema], enum.path, enum.values...); err != nil {

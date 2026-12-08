@@ -2578,8 +2578,11 @@ export interface components {
             calculated_through: string;
             /** @enum {string} */
             confidence: "normal" | "low";
+            /** @enum {string} */
+            goal_source?: "manual" | "default" | "mixed";
             incomplete_reason?: string;
             last_complete_date?: string;
+            measured_periods?: number;
             periods: {
                 capture_state: string;
                 delta_hours: number;
@@ -2587,13 +2590,15 @@ export interface components {
                 /** Format: date-time */
                 end: string;
                 goal_hours: number;
+                goal_source?: string;
                 /** Format: date-time */
                 start: string;
                 total_sleep_hours: number;
                 wake_date: string;
             }[] | null;
+            required_periods?: number;
             /** @enum {string} */
-            state: "complete" | "incomplete";
+            state: "complete" | "partial" | "incomplete";
             wake_date: string;
             window_start_date: string;
         };

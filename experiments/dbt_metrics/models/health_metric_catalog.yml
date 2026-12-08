@@ -281,7 +281,11 @@
     "sleep_balance.confidence": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["confidence"]},
     "sleep_balance.incomplete_reason": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["incomplete_reason"]},
     "sleep_balance.balance_hours": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["balance_hours"]},
+    "sleep_balance.goal_source": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["goal_source"]},
+    "sleep_balance.measured_periods": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["measured_periods"]},
+    "sleep_balance.required_periods": {"lane": "complex_sleep", "model": "sleep_duration_balance_v1", "columns": ["required_periods"]},
     "sleep_balance_day.goal_hours": {"lane": "complex_sleep", "model": "sleep_balance_history_v1", "columns": ["goal_hours"]},
+    "sleep_balance_day.goal_source": {"lane": "complex_sleep", "model": "sleep_balance_history_v1", "columns": ["goal_source"]},
     "sleep_balance_day.total_sleep_hours": {"lane": "complex_sleep", "model": "sleep_balance_history_v1", "columns": ["total_hours"]},
     "sleep_balance_day.delta_hours": {"lane": "complex_sleep", "model": "sleep_balance_history_v1", "columns": ["delta_hours"]},
     "sleep_balance_day.capture_state": {"lane": "complex_sleep", "model": "sleep_balance_history_v1", "columns": ["coverage"]},
@@ -890,6 +894,7 @@
       "source_keys": ["SleepDurationBalancePeriod"],
       "fields": {
         "goal_hours": {"field": "GoalHours", "units": ["hr"], "value_type": "number"},
+        "goal_source": {"field": "GoalSource", "units": ["category"], "value_type": "text"},
         "total_sleep_hours": {"field": "TotalSleepHours", "units": ["hr"], "value_type": "number"},
         "delta_hours": {"field": "DeltaHours", "units": ["hr"], "value_type": "number"},
         "capture_state": {"field": "CaptureState", "units": ["category"], "value_type": "text"},
@@ -902,8 +907,8 @@
       "owner": "internal/health/sleep_duration_balance.go",
       "producer": "CalculateSleepDurationBalance",
       "grain": "wake_date × trailing 14 periods",
-      "method": "sum signed difference across complete periods",
-      "quality": "nil until all 14 periods and goals covered",
+      "method": "sum signed difference across measured (completely covered) periods against the manual goal, else 7 h",
+      "quality": "nil until at least 6 of 14 periods are measured; partial for 6-13",
       "consumers": ["Sleep balance", "Health MCP"],
       "parents": ["sleep_balance_day.delta_hours"],
       "source_keys": ["SleepDurationBalance"],
@@ -911,7 +916,10 @@
         "state": {"field": "State", "units": ["category"], "value_type": "text"},
         "confidence": {"field": "Confidence", "units": ["category"], "value_type": "text"},
         "incomplete_reason": {"field": "IncompleteReason", "units": ["category"], "value_type": "text"},
-        "balance_hours": {"field": "BalanceHours", "units": ["hr"], "value_type": "number"}
+        "balance_hours": {"field": "BalanceHours", "units": ["hr"], "value_type": "number"},
+        "goal_source": {"field": "GoalSource", "units": ["category"], "value_type": "text"},
+        "measured_periods": {"field": "MeasuredPeriods", "units": ["count"], "value_type": "integer"},
+        "required_periods": {"field": "RequiredPeriods", "units": ["count"], "value_type": "integer"}
       },
       "ignored_fields": ["WakeDate", "WindowStartDate", "CalculatedThrough", "LastCompleteDate", "Periods"]
     },

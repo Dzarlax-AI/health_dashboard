@@ -18,6 +18,31 @@ describe("SleepPage history periods", () => {
     expect(screen.getByLabelText("Effective from")).toHaveValue("2026-08-05");
   });
 
+  it("shows partial coverage and the default goal when no manual goal is set", () => {
+    const resources = sleepFixtureResources("en");
+    resources.goal = { goal: null };
+    resources.balance = {
+      ...resources.balance!, state: "partial", confidence: "low", balance_hours: -2.5,
+      goal_source: "default", measured_periods: 9, required_periods: 14,
+    };
+    render(<SleepReady resources={resources} locale="en" />);
+
+    expect(screen.getByText("based on 9 of 14 nights")).toBeInTheDocument();
+    expect(screen.getByText("Goal 7 h by default. Set your own below.")).toBeInTheDocument();
+    expect(screen.getByText(/missing nights add nothing/)).toBeInTheDocument();
+  });
+
+  it("formats the Russian coverage line and omits it for older responses", () => {
+    const resources = sleepFixtureResources("ru");
+    resources.balance = { ...resources.balance!, measured_periods: 8, required_periods: 14 };
+    const { unmount } = render(<SleepReady resources={resources} locale="ru" />);
+    expect(screen.getByText("по 8 ночам из 14")).toBeInTheDocument();
+    unmount();
+    resources.balance = { ...resources.balance!, measured_periods: undefined, required_periods: undefined };
+    render(<SleepReady resources={resources} locale="ru" />);
+    expect(screen.queryByText(/ночам из/)).not.toBeInTheDocument();
+  });
+
   it("shows the complete fixture history when All is selected", () => {
     const { container } = render(
       <SleepReady resources={sleepFixtureResources("en")} locale="en" />,

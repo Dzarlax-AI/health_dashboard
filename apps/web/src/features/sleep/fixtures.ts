@@ -109,6 +109,9 @@ export function sleepFixtureResources(locale: Locale, fixture: FixtureName = "no
       state: "complete",
       confidence: "normal",
       balance_hours: 1.25,
+      goal_source: "manual",
+      measured_periods: 14,
+      required_periods: 14,
       periods: [],
     },
     goal: {

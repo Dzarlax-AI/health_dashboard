@@ -7,7 +7,7 @@ with receipts as (
     from {{ source('source_data','hdbt_decision_inputs') }}
     where metric='chip_features' and formula_version=1 and jsonb_typeof(inputs->'primary_days')='array'
       and (inputs->>'sub_score',(inputs->>'feature_version')::int) in
-          (('recovery_stability',3),('passive_efficiency',1),('acute_risk',2),('chronic_load',3))
+          (('recovery_stability',4),('passive_efficiency',1),('acute_risk',2),('chronic_load',3))
 ), streams as (
     select r.revision||':'||k as case_id,r.revision,k,r.as_of_date,r.epoch_start,r.inputs->k as days
     from receipts r cross join (values ('primary_days'),('rhr_days')) s(k) where jsonb_typeof(r.inputs->k)='array'
@@ -33,9 +33,13 @@ rhr_dates as materialized (
 ), assessments as (
     select s.*,s.capture_class as class,s.capture_confidence as confidence,s.capture_reason as reason,s.capture_low as low
     from ({{ recovery_sleep_assessment_v1('sleep_values') }}) s
+), sleep_goals as (
+    select revision,nullif(inputs->>'sleep_goal_hours','')::float8 as goal_hours from receipts where sub_score='recovery_stability'
 ), sleep_inputs as (
-    select revision as case_id,as_of_date,epoch_start,jsonb_agg(to_jsonb(s) order by day) as days
-    from assessments s group by revision,as_of_date,epoch_start
+    select a.revision as case_id,a.as_of_date,a.epoch_start,
+           jsonb_agg(to_jsonb(a) || jsonb_build_object('goal_hours',g.goal_hours) order by a.day) as days
+    from assessments a join sleep_goals g using(revision)
+    group by a.revision,a.as_of_date,a.epoch_start
 ), sleep_stats as ({{ chip_recovery_sleep_v1('sleep_inputs') }})
 select r.date,r.sub_score,r.source_epoch,r.feature_version,r.computed_at,r.revision,
        a.today as prev_efficiency,a.mean7 as sleep_eff_mean_7d,a.adaptive_value as sleep_eff_ewma_45d,a.slow_value as sleep_eff_ewma_180d,

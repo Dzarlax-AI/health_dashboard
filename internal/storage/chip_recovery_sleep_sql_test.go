@@ -51,11 +51,12 @@ func TestChipDBTRecoverySleepFeatures(t *testing.T) {
 				t.Fatalf("source epoch %q", savedEpoch)
 			}
 			expected := recoveryFeatureContext(anchor, epochStart, rows, efficiencies, captures, SleepArchitectureFeatureFields{})
-			wantDebt := map[string]float64{"all_missing": 52.5, "mixed": 11.25, "epoch": 36, "surplus": -5.25}[scenario]
-			if actual.SleepDebt7dHours == nil || *actual.SleepDebt7dHours != wantDebt {
+			// 7 h default goal over known nights (>=3.95 h); the 2.5 h night is unknown.
+			wantDebt := map[string]*float64{"all_missing": nil, "mixed": ptrFloat(-6.25), "epoch": nil, "surplus": ptrFloat(-8.75)}[scenario]
+			if !chipValueEqual(actual.SleepDebt7dHours, wantDebt) {
 				t.Fatalf("weekly debt: got %v, want %v hours", actual.SleepDebt7dHours, wantDebt)
 			}
-			payload, err := json.Marshal(recoverySleepDays(anchor, rows, efficiencies, captures))
+			payload, err := json.Marshal(recoverySleepDays(anchor, rows, efficiencies, captures, nil))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,5 +76,64 @@ func TestChipDBTRecoverySleepFeatures(t *testing.T) {
 	var n int
 	if err := db.pool.QueryRow(ctx, `select count(*) from dbt_output.chip_recovery_sleep_v1 where case_id in ('unknown','incomplete')`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("unavailable capture produced %d results: %v", n, err)
+	}
+}
+
+// TestRecoverySleepDebtKnownNightsRule runs the chip macro directly (no dbt
+// build needed): debt is sum(goal - hours) over nights with a known plausible
+// duration, coarse nights included, NULL below three known nights of seven.
+func TestRecoverySleepDebtKnownNightsRule(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	anchor := time.Date(2026, 5, 7, 0, 0, 0, 0, time.UTC)
+	date := anchor.Format(isoDate)
+	build := func(hours map[int]float64, coarse bool) []recoverySleepDay {
+		rows := map[string]health.SleepRow{}
+		eff := map[string]health.SleepEfficiencyResult{}
+		captures := map[string]health.SleepCaptureConfidenceResult{}
+		for back := 0; back < 7; back++ {
+			day := anchor.AddDate(0, 0, -back).Format(isoDate)
+			total, ok := hours[back]
+			if !ok {
+				continue
+			}
+			row := health.SleepRow{Date: day, Total: &total, Core: ptrFloat(total)}
+			if coarse {
+				row = health.SleepRow{Date: day, Total: &total, Unspecified: ptrFloat(total)}
+			}
+			rows[day], eff[day], captures[day] = row, health.ComputeSleepEfficiency(row), health.ComputeSleepCaptureConfidence(row)
+		}
+		return recoverySleepDays(anchor, rows, eff, captures, nil)
+	}
+	debt := func(days []recoverySleepDay, goal *float64) *float64 {
+		for i := range days {
+			days[i].GoalHours = goal
+		}
+		payload, _ := json.Marshal(days)
+		var got *float64
+		if err := db.pool.QueryRow(t.Context(), recoverySleepFeaturesSQL, date, "", json.RawMessage(payload)).Scan(&got, new(*float64), new(int), new(map[string]int)); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, tc := range []struct {
+		name   string
+		hours  map[int]float64
+		coarse bool
+		goal   *float64
+		want   *float64
+	}{
+		{"two known nights give no value", map[int]float64{0: 5, 1: 5}, false, nil, nil},
+		{"three known nights", map[int]float64{0: 6, 3: 6, 5: 8}, false, nil, ptrFloat(21 - 20)},
+		{"gap nights never add debt", map[int]float64{0: 7, 1: 7, 2: 7, 4: 7}, false, nil, ptrFloat(0)},
+		{"coarse nights without stages count", map[int]float64{0: 7, 1: 6, 2: 8}, true, nil, ptrFloat(0)},
+		{"manual goal", map[int]float64{0: 7, 1: 7, 2: 7}, false, ptrFloat(8), ptrFloat(3)},
+		{"implausibly short night is unknown", map[int]float64{0: 2.5, 1: 7, 2: 7}, false, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := debt(build(tc.hours, tc.coarse), tc.goal); !chipValueEqual(got, tc.want) {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+		})
 	}
 }
