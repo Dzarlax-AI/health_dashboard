@@ -18,9 +18,9 @@ insert into source_data.sleep_stage_day(date,source,metric_name,observed_minutes
     ('2001-05-03','quality-watch','sleep_core',330),('2001-05-03','quality-watch','sleep_awake',0);
 do $$ begin
     if not exists(select from dbt_output.semantic_sleep_night_card_v1 where wake_date='2001-05-02'
-       and card->>'quality_awake_basis'='inferred_zero_complete_stages'
-       and card->'quality'='{"confidence":"final","duration_pct":100,"continuity_pct":100,"structure_pct":96,"score_pct":96}'::jsonb
-       and card #> '{stages,awake_minutes}'='null'::jsonb) then raise exception 'inferred zero provenance'; end if;
+       and card->>'quality_awake_basis'='not_observed' and card->>'quality_basis'='awake_not_observed'
+       and card->'quality'='{"confidence":"partial","duration_pct":100}'::jsonb
+       and card #> '{stages,awake_minutes}'='null'::jsonb) then raise exception 'unobserved awake is unknown, not zero'; end if;
     if not exists(select from dbt_output.semantic_sleep_night_card_v1 where wake_date='2001-05-03'
        and card->>'quality_awake_basis'='recorded' and card->>'quality_basis'='matched_day_summary'
        and card#>>'{quality,confidence}'='final') then raise exception 'explicit zero on matched source summary'; end if;

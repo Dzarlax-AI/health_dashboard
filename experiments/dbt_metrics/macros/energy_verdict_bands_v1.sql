@@ -7,7 +7,7 @@ samples as (
   from decisions d cross join (values ('latest'),('compatible')) s(sample)
   join {{ history }} h using(profile,capture_id)
   where h.day::text between (d.through_day-180)::text and d.through_day::text
-    and not ('imputed_sleep'=any(h.flags)) and not ('imputed_activity'=any(h.flags))
+    and not ('imputed_sleep'=any(h.flags)) and not ('missing_sleep_input'=any(h.flags)) and not ('imputed_activity'=any(h.flags))
     and not ('bootstrap_tail'=any(h.flags))
     and (h.formula_version=d.formula_version or
          (s.sample='compatible' and d.formula_version=2 and h.formula_version=1
