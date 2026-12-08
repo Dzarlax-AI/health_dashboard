@@ -73,8 +73,8 @@ func TestComputeSleepEfficiency_SleepTotalOutOfRange(t *testing.T) {
 	}{
 		{"zero total", fp(0)},
 		{"negative total", fp(-1)},
-		{"under floor", fp(3.5)},
-		{"under tolerance floor", fp(3.94)},
+		{"under floor", fp(2.9)},
+		{"just under floor", fp(2.999)},
 		{"over ceiling", fp(15)},
 	}
 	for _, c := range cases {
@@ -114,16 +114,29 @@ func TestComputeSleepEfficiency_BorderlineMinimumTolerance(t *testing.T) {
 		}
 	})
 
-	t.Run("clearly below tolerance stays ineligible", func(t *testing.T) {
+	t.Run("3.5h night is eligible under the shared 3.0h floor", func(t *testing.T) {
 		r := SleepRow{
 			Date:  "2026-01-16",
-			Total: fp(3.60),
-			Deep:  fp(0.9), REM: fp(0.7), Core: fp(2.0),
+			Total: fp(3.5),
+			Deep:  fp(0.9), REM: fp(0.7), Core: fp(1.9),
+			Awake: fp(0.05),
+		}
+		got := ComputeSleepEfficiency(r)
+		if !got.Eligible || got.EligibilityReason != SleepEligibilityOK {
+			t.Fatalf("expected 3.5h night to be eligible, got %+v", got)
+		}
+	})
+
+	t.Run("2.9h night stays ineligible below the 3.0h floor", func(t *testing.T) {
+		r := SleepRow{
+			Date:  "2026-01-17",
+			Total: fp(2.9),
+			Deep:  fp(0.9), REM: fp(0.7), Core: fp(1.3),
 			Awake: fp(0.05),
 		}
 		got := ComputeSleepEfficiency(r)
 		if got.Eligible || got.EligibilityReason != SleepEligibilitySleepTotalOutOfRange {
-			t.Fatalf("expected clearly short sleep to remain ineligible, got %+v", got)
+			t.Fatalf("expected 2.9h night to remain ineligible, got %+v", got)
 		}
 	})
 }
@@ -260,8 +273,8 @@ func TestComputeSleepCaptureConfidence_GoodCapture(t *testing.T) {
 func TestComputeSleepCaptureConfidence_PartialShortCapture(t *testing.T) {
 	got := ComputeSleepCaptureConfidence(SleepRow{
 		Date:  "2026-05-15",
-		Total: fp(3.94),
-		Deep:  fp(1.0), REM: fp(1.0), Core: fp(1.94),
+		Total: fp(2.9),
+		Deep:  fp(1.0), REM: fp(1.0), Core: fp(0.9),
 		Awake: fp(0.1),
 	})
 	if got.Class != SleepCapturePartialShort || !got.LowConfidence {

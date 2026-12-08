@@ -5,20 +5,20 @@ with raw as (
 ), keyed as (
     select *,case when total is null then 'missing'
                   when total<=0 or total>14 then 'invalid'
-                  when total<3.95 then case when staged>0 then 'short_staged' when coarse>0 then 'short_coarse' else 'short' end
+                  when total<{{ sleep_plausible_min_hours() }} then case when staged>0 then 'short_staged' when coarse>0 then 'short_coarse' else 'short' end
                   when staged<=0 then case when coarse>0 then 'coarse' else 'no_stages' end
                   when abs(staged-total)/total>0.25 then 'mismatch' else 'good' end as class_key,
            case when total is null then 'sleep_data_missing'
-                when total<3.95 or total>14 or total<=0 then 'sleep_total_out_of_range'
+                when total<{{ sleep_plausible_min_hours() }} or total>14 or total<=0 then 'sleep_total_out_of_range'
                 when staged<=0 then 'coarse_only_source'
                 when awake is null or awake=0 then
                      case when abs(staged-total)/total<=0.020000001 then 'ok_awake_structural_zero' else 'missing_awake_unknown' end
                 when total+awake<=0 then 'missing_awake_unknown' else 'ok' end as eligibility_reason,
-           case when total between 3.95 and 14 and staged>0 and
+           case when total between {{ sleep_plausible_min_hours() }} and 14 and staged>0 and
                     ((coalesce(awake,0)<>0 and total+awake>0) or
                      (coalesce(awake,0)=0 and abs(staged-total)/nullif(total,0)<=0.020000001))
                 then case when coalesce(awake,0)=0 then 1.0 else total/(total+awake) end end as efficiency,
-           case when total between 3.95 and 14 and staged>0 and
+           case when total between {{ sleep_plausible_min_hours() }} and 14 and staged>0 and
                     ((coalesce(awake,0)<>0 and total+awake>0) or
                      (coalesce(awake,0)=0 and abs(staged-total)/nullif(total,0)<=0.020000001))
                 then total end as eligible_hours

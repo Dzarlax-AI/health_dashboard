@@ -48,6 +48,10 @@ import (
 //	3 — add a narrow 3.95h tolerance around the nominal 4.0h minimum
 //	    nightly sleep cutoff. This is a numerical boundary fix for
 //	    source-rounded values such as 3.99h, not a model change.
+//	    Later, unversioned: the eligibility floor is the shared
+//	    sleepbounds.PlausibleMinHours (3.0 h), so 3.0–3.95 h nights are
+//	    now eligible. This changes numbers and is NOT yet a version
+//	    bump; see docs/CALCULATION_UPDATES.md.
 const recoveryStabilityFormulaVersion = 3
 
 // recoveryStabilityFeatureVersion bumps when the feature set changes.

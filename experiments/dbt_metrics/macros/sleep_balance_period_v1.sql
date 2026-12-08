@@ -34,7 +34,7 @@ select *, case when coverage is null then 'coverage_missing'
                when coverage='unknown' then 'coverage_unknown'
                when coverage<>'complete' then 'coverage_invalid'
                when goal_hours is null then 'goal_missing' end as reason,
-       case when flagged or total_hours>0 and (total_hours<3 or total_hours>14)
+       case when flagged or total_hours>0 and (total_hours<{{ sleep_plausible_min_hours() }} or total_hours>14)
             then 'outlier' else 'plausible' end as assessment
 from inputs
 {% endmacro %}
