@@ -3284,7 +3284,7 @@ func (h *Handler) adminQualityFix(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	suspectPerMetric, err := db.MarkSuspectPoints(7, 3)
+	suspectPerMetric, err := db.MarkSuspectPoints(storage.SuspectSweepDays, storage.SuspectSigma)
 	for _, n := range suspectPerMetric {
 		changed = changed || n > 0
 	}

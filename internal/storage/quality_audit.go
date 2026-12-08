@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
+	"time"
 
 	"health-receiver/internal/health"
 
@@ -206,26 +208,7 @@ func (s *DB) MarkSuspectPoints(days int, sigma float64) (map[string]int, error) 
 			s.cacheMu.Unlock()
 			return out, fmt.Errorf("lock quality change journal: %w", err)
 		}
-		rows, err := tx.Query(ctx, `
-			WITH baseline AS (
-				SELECT AVG(qty)    AS mean,
-				       STDDEV(qty) AS sd
-				  FROM metric_points
-				 WHERE metric_name = $1
-				   AND quality    = 'ok'
-				   AND SUBSTRING(date,1,10) >= TO_CHAR(NOW() - INTERVAL '30 days', 'YYYY-MM-DD')
-			)
-			UPDATE metric_points mp
-			   SET quality = 'suspect'
-			  FROM baseline b
-			 WHERE mp.metric_name = $1
-			   AND mp.quality     = 'ok'
-			   AND b.sd IS NOT NULL
-			   AND b.sd > 0
-			   AND SUBSTRING(mp.date,1,10) >= TO_CHAR(NOW() - INTERVAL '1 day' * $2, 'YYYY-MM-DD')
-			   AND ABS(mp.qty - b.mean) / b.sd > $3
-			RETURNING SUBSTRING(mp.date,1,10), mp.qty > 0`,
-			name, days, sigma)
+		rows, err := tx.Query(ctx, suspectPointsSQL(""), name, days, sigma)
 		if err != nil {
 			_ = tx.Rollback(ctx)
 			s.cacheMu.Unlock()
@@ -257,52 +240,159 @@ func (s *DB) MarkSuspectPoints(days int, sigma float64) (map[string]int, error) 
 	return out, nil
 }
 
-// The old quality is always ok for rows returned by a quality sweep.
-// Only positive quantities could have contributed to an HRV aggregate.
-func (s *DB) recordQualityChanges(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, metric string, rows pgx.Rows) ([]string, []string, int, error) {
+// SuspectSweepDays and SuspectSigma are the parameters of the nightly
+// suspect sweep. The ingest-time check uses the same window and threshold, so
+// it flags only what the next nightly sweep would flag.
+const (
+	SuspectSweepDays = 7
+	SuspectSigma     = 3.0
+)
+
+// suspectPointsSQL is the one >sigma check shared by the nightly sweep and the
+// ingest-time check: it flags ok points of metric $1 on dates within the last
+// $2 days whose deviation from the trailing 30-day ok baseline exceeds $3
+// standard deviations. scope may narrow the flagged rows (alias mp) with
+// further parameters from $4 on. It returns each flagged row's local date and
+// whether its quantity was positive.
+func suspectPointsSQL(scope string) string {
+	return `
+			WITH baseline AS (
+				SELECT AVG(qty)    AS mean,
+				       STDDEV(qty) AS sd
+				  FROM metric_points
+				 WHERE metric_name = $1
+				   AND quality    = 'ok'
+				   AND SUBSTRING(date,1,10) >= TO_CHAR(NOW() - INTERVAL '30 days', 'YYYY-MM-DD')
+			)
+			UPDATE metric_points mp
+			   SET quality = 'suspect'
+			  FROM baseline b
+			 WHERE mp.metric_name = $1
+			   AND mp.quality     = 'ok'
+			   AND b.sd IS NOT NULL
+			   AND b.sd > 0
+			   AND SUBSTRING(mp.date,1,10) >= TO_CHAR(NOW() - INTERVAL '1 day' * $2, 'YYYY-MM-DD')
+			   AND ABS(mp.qty - b.mean) / b.sd > $3` + scope + `
+			RETURNING SUBSTRING(mp.date,1,10), mp.qty > 0`
+}
+
+// qualityChanges is what a quality sweep changed for one metric: every
+// affected date, the dates whose flagged rows were positive (they may have fed
+// an aggregate), the row count and the daily withdrawal cells.
+type qualityChanges struct {
+	dates, positiveDates []string
+	count                int
+	withdrawals          []byte
+}
+
+// collectQualityChanges reads the rows returned by suspectPointsSQL (or the
+// impossible sweep). The old quality is always ok for those rows. Only
+// positive quantities could have contributed to an aggregate.
+func collectQualityChanges(metric string, rows pgx.Rows) (qualityChanges, error) {
 	defer rows.Close()
 	all := map[string]struct{}{}
 	valid := map[string]struct{}{}
-	count := 0
+	var out qualityChanges
 	for rows.Next() {
 		var date string
 		var wasPositive bool
 		if err := rows.Scan(&date, &wasPositive); err != nil {
-			return nil, nil, 0, err
+			return qualityChanges{}, err
 		}
 		all[date] = struct{}{}
 		if wasPositive {
 			valid[date] = struct{}{}
 		}
-		count++
+		out.count++
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, 0, err
+		return qualityChanges{}, err
 	}
 	rows.Close()
-	dates := cacheDateSetKeys(all)
-	positiveDates := cacheDateSetKeys(valid)
-	var hrvDates []string
-	if metric == "heart_rate_variability" {
-		hrvDates = positiveDates
-	}
-	var withdrawals []byte
-	if len(positiveDates) != 0 {
-		cells := make([][2]string, 0, len(positiveDates))
-		for _, date := range positiveDates {
+	out.dates = cacheDateSetKeys(all)
+	out.positiveDates = cacheDateSetKeys(valid)
+	sort.Strings(out.dates)
+	sort.Strings(out.positiveDates)
+	if len(out.positiveDates) != 0 {
+		cells := make([][2]string, 0, len(out.positiveDates))
+		for _, date := range out.positiveDates {
 			cells = append(cells, [2]string{date, metric})
 		}
 		var err error
-		withdrawals, err = json.Marshal(cells)
-		if err != nil {
-			return nil, nil, 0, err
+		if out.withdrawals, err = json.Marshal(cells); err != nil {
+			return qualityChanges{}, err
 		}
 	}
-	err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dates, hrvDates, withdrawals)
-	if metric == "heart_rate_variability" {
-		return dates, hrvDates, count, err
+	return out, nil
+}
+
+// recordQualityChanges journals one metric's sweep in the sweep transaction.
+func (s *DB) recordQualityChanges(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, metric string, rows pgx.Rows) ([]string, []string, int, error) {
+	changes, err := collectQualityChanges(metric, rows)
+	if err != nil {
+		return nil, nil, 0, err
 	}
-	return dates, dates, count, err
+	var hrvDates []string
+	if metric == "heart_rate_variability" {
+		hrvDates = changes.positiveDates
+	}
+	err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, changes.dates, hrvDates, changes.withdrawals)
+	if metric == "heart_rate_variability" {
+		return changes.dates, hrvDates, changes.count, err
+	}
+	return changes.dates, changes.dates, changes.count, err
+}
+
+// markIngestedSuspectTx runs the nightly suspect check on the autonomic points
+// a record just wrote, inside the ingest transaction and before the day's
+// cache refresh, so a same-day outlier never enters that day's aggregates.
+// It is scoped to the record's rows on the affected dates within the sweep
+// window; the nightly sweep stays as the safety net. Flagged positive rows
+// become daily withdrawals (and HRV repairs) exactly as in the sweep. The
+// affected dates are already dirty through the ingest itself.
+func markIngestedSuspectTx(ctx context.Context, tx pgx.Tx, recordID int64, points []MetricPoint) (dailyPointRepairs, error) {
+	byMetric := map[string]map[string]struct{}{}
+	for _, point := range points {
+		if !zScoreEligible[point.MetricName] || !(point.Qty > 0) || len(point.Date) < len(time.DateOnly) {
+			continue
+		}
+		if byMetric[point.MetricName] == nil {
+			byMetric[point.MetricName] = map[string]struct{}{}
+		}
+		byMetric[point.MetricName][point.Date[:len(time.DateOnly)]] = struct{}{}
+	}
+	var repairs dailyPointRepairs
+	metrics := make([]string, 0, len(byMetric))
+	for metric := range byMetric {
+		metrics = append(metrics, metric)
+	}
+	sort.Strings(metrics)
+	for _, metric := range metrics {
+		dates := cacheDateSetKeys(byMetric[metric])
+		sort.Strings(dates)
+		rows, err := tx.Query(ctx, suspectPointsSQL(`
+			   AND mp.health_record_id = $4
+			   AND SUBSTRING(mp.date,1,10) = ANY($5::text[])`),
+			metric, SuspectSweepDays, SuspectSigma, recordID, dates)
+		if err != nil {
+			return dailyPointRepairs{}, fmt.Errorf("ingest suspect check %s: %w", metric, err)
+		}
+		changes, err := collectQualityChanges(metric, rows)
+		if err != nil {
+			return dailyPointRepairs{}, fmt.Errorf("ingest suspect check %s: %w", metric, err)
+		}
+		if changes.count == 0 {
+			continue
+		}
+		log.Printf("[QUALITY] ingest record=%d flagged %d suspect %s points on %v", recordID, changes.count, metric, changes.dates)
+		if metric == "heart_rate_variability" {
+			repairs.hrvDates = append(repairs.hrvDates, changes.positiveDates...)
+		}
+		if len(changes.withdrawals) != 0 {
+			repairs.withdrawals = append(repairs.withdrawals, changes.withdrawals)
+		}
+	}
+	return repairs, nil
 }
 
 func (s *DB) finalizeQualityChanges(ctx context.Context, affected map[string]struct{}, affectedMetrics map[string][]string) error {

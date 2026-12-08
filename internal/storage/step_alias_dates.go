@@ -93,6 +93,14 @@ func insertPointsAndAliasDatesTx(ctx context.Context, tx pgx.Tx, recordID int64,
 	if err != nil {
 		return nil, dailyPointRepairs{}, err
 	}
+	// The nightly >3σ check, run on this record's autonomic points before the
+	// day's cache refresh, so a same-day outlier stays out of the day's mean.
+	suspect, err := markIngestedSuspectTx(ctx, tx, recordID, points)
+	if err != nil {
+		return nil, dailyPointRepairs{}, err
+	}
+	repairs.hrvDates = append(repairs.hrvDates, suspect.hrvDates...)
+	repairs.withdrawals = append(repairs.withdrawals, suspect.withdrawals...)
 	after, err := stepAliasDates(ctx, tx, dates)
 	return uniqueStepDates(append(before, after...)), repairs, err
 }
