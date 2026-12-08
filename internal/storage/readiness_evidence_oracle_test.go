@@ -16,6 +16,14 @@ func buildReadinessEvidence(date string, latest dailyScoreRow, fresh *dayRow) *h
 		}
 		return nil, ""
 	}
+	// The reader resolves a structural-zero awake (no awake row, stages sum to
+	// the total) before the macro; the oracle does the same.
+	latest.awake = health.StructuralZeroAwake(latest.slp, latest.deep, latest.rem, latest.core, latest.awake)
+	if fresh != nil {
+		f := *fresh
+		f.awake = health.StructuralZeroAwake(f.slp, f.deep, f.rem, f.core, f.awake)
+		fresh = &f
+	}
 	evidence := &health.ReadinessEvidenceInput{Date: date}
 	hrv, hrvDate := pick(nil, latest.hrv)
 	if fresh != nil {
@@ -39,7 +47,7 @@ func buildReadinessEvidence(date string, latest dailyScoreRow, fresh *dayRow) *h
 		awake, awakeDate = pick(fresh.awake, latest.awake)
 		resp, respDate = pick(fresh.resp, latest.resp)
 	}
-	// A missing awake value is unknown. It is never imputed as a measured zero (readiness/4).
+	// Any other missing awake value is unknown and never imputed (readiness/4).
 	evidence.HRV = readinessComponent("heart_rate_variability", date, hrvDate, hrv, sampleCount(fresh, "hrv"), "")
 	if evidence.HRV.Present {
 		if evidence.HRV.SampleCount >= health.MinSleepWindowHRVSamplesForFullConfidence {

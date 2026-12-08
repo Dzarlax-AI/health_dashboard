@@ -75,11 +75,14 @@ func TestBuildReadinessEvidence_SleepQualityRequiresDeepAndAwake(t *testing.T) {
 	}
 }
 
-func TestBuildReadinessEvidence_KeepsMissingAwakeUnknownForCompleteStagedNight(t *testing.T) {
+// Stages that do not add up to the total leave the awake time unobserved. (When
+// they do add up, the missing awake row is a recorded zero; see
+// TestReadinessV4UnknownAwakeIsNotImputed.)
+func TestBuildReadinessEvidence_KeepsMissingAwakeUnknownForUnexplainedStagedNight(t *testing.T) {
 	sleep := 7.5
 	deep := 1.0
 	rem := 1.5
-	core := 5.0
+	core := 4.0
 	latest := dailyScoreRow{
 		date: "2026-06-04",
 		slp:  &sleep,

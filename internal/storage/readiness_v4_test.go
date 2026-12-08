@@ -187,7 +187,8 @@ func TestReadinessV4UnknownAwakeIsNotImputed(t *testing.T) {
 	pool := macroParityPool(t)
 	ctx := context.Background()
 	const date = "2026-11-02"
-	staged := dailyScoreRow{date: date, slp: fp(7.5), deep: fp(1.1), rem: fp(1.6), core: fp(4.8)}
+	// Stages that do not add up to the total: the awake time was not observed.
+	staged := dailyScoreRow{date: date, slp: fp(7.5), deep: fp(1.1), rem: fp(1.6), core: fp(4.0)}
 	got, err := readinessEvidenceSQL(ctx, pool, date, staged, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +198,16 @@ func TestReadinessV4UnknownAwakeIsNotImputed(t *testing.T) {
 	}
 	if got.SleepQuality.Present || got.SleepQuality.Confidence == health.ReadinessConfidenceLow {
 		t.Fatalf("unknown awake gave quality %+v", got.SleepQuality)
+	}
+	// No awake row but stages that add up to the total: the hourly cache dropped a
+	// recorded zero, so it is a zero (structural zero), not unknown.
+	structural := dailyScoreRow{date: date, slp: fp(7.5), deep: fp(1.1), rem: fp(1.6), core: fp(4.8)}
+	got, err = readinessEvidenceSQL(ctx, pool, date, structural, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.SleepAwake.Present || got.SleepAwake.Value == nil || *got.SleepAwake.Value != 0 || !got.SleepQuality.Present {
+		t.Fatalf("structural zero awake: awake %+v quality %+v", got.SleepAwake, got.SleepQuality)
 	}
 	recorded := staged
 	recorded.awake = fp(0)

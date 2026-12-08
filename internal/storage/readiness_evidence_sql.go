@@ -23,19 +23,24 @@ func evidenceFloat(v *float64) any {
 // readinessEvidenceInputs maps the rows buildReadinessEvidence reads to the
 // JSON the readiness_evidence_v1 macro takes. fresh may be nil.
 func readinessEvidenceInputs(latest dailyScoreRow, fresh *dayRow) (latestJSON, freshJSON []byte, err error) {
+	// The hourly cache drops zero awake rows, so a recorded 0 arrives as a
+	// missing awake whose stages sum to the total. StructuralZeroAwake resolves
+	// it; any other missing awake stays missing (infer_zero_awake is false).
+	latestAwake := health.StructuralZeroAwake(latest.slp, latest.deep, latest.rem, latest.core, latest.awake)
 	latestJSON, err = json.Marshal(map[string]any{
 		"date": latest.date, "hrv": evidenceFloat(latest.hrv), "rhr": evidenceFloat(latest.rhr),
 		"slp": evidenceFloat(latest.slp), "deep": evidenceFloat(latest.deep), "rem": evidenceFloat(latest.rem),
-		"core": evidenceFloat(latest.core), "awake": evidenceFloat(latest.awake), "resp": evidenceFloat(latest.resp),
+		"core": evidenceFloat(latest.core), "awake": evidenceFloat(latestAwake), "resp": evidenceFloat(latest.resp),
 		"night_hr": evidenceFloat(latest.nightHR),
 	})
 	if err != nil || fresh == nil {
 		return latestJSON, nil, err
 	}
+	freshAwake := health.StructuralZeroAwake(fresh.slp, fresh.deep, fresh.rem, fresh.core, fresh.awake)
 	freshJSON, err = json.Marshal(map[string]any{
 		"hrv": evidenceFloat(fresh.hrv), "rhr": evidenceFloat(fresh.rhr), "slp": evidenceFloat(fresh.slp),
 		"deep": evidenceFloat(fresh.deep), "rem": evidenceFloat(fresh.rem), "core": evidenceFloat(fresh.core),
-		"awake": evidenceFloat(fresh.awake), "resp": evidenceFloat(fresh.resp),
+		"awake": evidenceFloat(freshAwake), "resp": evidenceFloat(fresh.resp),
 		"hrv_n": fresh.hrvN, "rhr_n": fresh.rhrN, "resp_n": fresh.respN,
 	})
 	return latestJSON, freshJSON, err
