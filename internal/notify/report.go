@@ -1256,7 +1256,7 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		score, label = b.ReadinessToday, b.ReadinessTodayLabel
 	}
 	readinessDated := ""
-	if l := b.ReadinessLatest; l != nil && (score <= 0 || l.Date != b.Date) {
+	if l := b.ReadinessLatest; l != nil && (b.ReadinessNoScore() || score <= 0 || l.Date != b.Date) {
 		// No score for the briefing day: the newest scored day speaks with
 		// its own number, word and date, never today's under an old date.
 		score, label = int(l.Value), health.ReadinessLabel(int(l.Value), health.GetStrings(lang))
@@ -1266,7 +1266,7 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	}
 	// Formula 4: no score today and none in the history gives no readiness
 	// line, never a 0.
-	if !b.ReadinessNoScore() || readinessDated != "" {
+	if !b.ReadinessNoScore() || b.ReadinessLatest != nil {
 		fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
 			readinessEmoji(score), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
 	}

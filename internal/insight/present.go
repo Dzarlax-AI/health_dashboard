@@ -38,6 +38,9 @@ type RenderInput struct {
 	// Decision and Readiness come from the briefing capture.
 	Decision  *health.DailyDecision
 	Readiness int
+	// NoReadiness marks a day without a readiness score (formula 4): the
+	// verdict then carries no readiness, never the default 0.
+	NoReadiness bool
 	// PastMorningCap is true once the morning budget of the profile has passed:
 	// a missing night then yields a verdict from the decision, not a wait.
 	PastMorningCap bool
@@ -519,8 +522,10 @@ func Render(in RenderInput) *View {
 	if in.Decision != nil {
 		v.Mode = in.Decision.Mode
 	}
-	readiness := in.Readiness
-	v.Readiness = &readiness
+	if !in.NoReadiness {
+		readiness := in.Readiness
+		v.Readiness = &readiness
+	}
 	res := in.Result
 	view := &View{Verdict: v, DomainTexts: r.domainTexts(in, dropKinds)}
 	v.Revision = &health.InsightRevisionInfo{Source: in.Source, InputHash: in.InputHash}

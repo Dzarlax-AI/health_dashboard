@@ -574,7 +574,7 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	local := now.In(s.reportTZLocationContext(ctx))
 	in := insight.RenderInput{
 		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
-		Decision: b.DailyDecision, Readiness: b.ReadinessToday,
+		Decision: b.DailyDecision, Readiness: b.ReadinessToday, NoReadiness: b.ReadinessNoScore(),
 		PastMorningCap: rev.Delivered != nil || !now.Before(morning.Cap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
 		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(ctx, now), MorningReportMin: morning.ReportMin,

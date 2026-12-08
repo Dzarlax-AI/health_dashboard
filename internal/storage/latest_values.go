@@ -23,7 +23,7 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	// Without one (missing or stale), the newest scored day of the history
 	// stands in with its own date.
 	served := resp.ReadinessServing != nil && resp.ReadinessServing.Status != "missing" && resp.ReadinessServing.Status != "stale"
-	if score := resp.ReadinessDisplayScore; served && score > 0 && resp.Date != "" {
+	if score := resp.ReadinessDisplayScore; served && !resp.ReadinessNoScore() && resp.Date != "" {
 		resp.ReadinessLatest = &health.DatedValue{Value: float64(score), Date: resp.Date}
 	} else if points, err := s.GetReadinessHistoryContext(ctx, 30); err != nil {
 		log.Printf("[LATEST_VALUES] readiness: %v", err)
@@ -39,7 +39,8 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 			// any age, with its own date (never a 0 or an average).
 			var date string
 			var score float64
-			err := s.pool.QueryRow(ctx, `select date, readiness::float8 from daily_scores where readiness is not null order by date desc limit 1`).Scan(&date, &score)
+			err := s.pool.QueryRow(ctx, `select date, readiness::float8 from daily_scores
+				where readiness is not null and score_version = $1 order by date desc limit 1`, ScoreVersion).Scan(&date, &score)
 			if err == nil {
 				resp.ReadinessLatest = &health.DatedValue{Value: score, Date: date}
 			} else if !errors.Is(err, pgx.ErrNoRows) {

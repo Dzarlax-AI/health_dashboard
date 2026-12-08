@@ -108,7 +108,7 @@ export function buildHealthDetailModel(
     heroValue = localeNumber(locale, primary.qty);
   } else if (config.key === "cardio" && primary) {
     heroValue = localeNumber(locale, primary.qty, 1);
-  } else if (config.key === "recovery" && Number.isFinite(recoveryScore)) {
+  } else if (config.key === "recovery" && recoveryScore !== undefined && Number.isFinite(recoveryScore)) {
     heroValue = localeNumber(locale, recoveryScore);
   }
 
@@ -157,7 +157,7 @@ export function buildHealthDetailModel(
     heroProgress:
       config.key === "activity"
         ? activityUsual?.progress_pct
-        : config.key === "recovery" && Number.isFinite(recoveryScore)
+        : config.key === "recovery" && recoveryScore !== undefined && Number.isFinite(recoveryScore)
           ? Math.max(0, Math.min(100, recoveryScore))
           : undefined,
     heroComparison: activityUsual?.pct_of_usual,

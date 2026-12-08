@@ -23,4 +23,9 @@ func TestEveningNoScoreWithoutLatestHasNoReadinessLine(t *testing.T) {
 	if got := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{}); !strings.Contains(got, "77 of 100") {
 		t.Fatalf("evening report misses the dated latest score:\n%s", got)
 	}
+	// The history reader may score the same day the morning reader could not.
+	b.ReadinessLatest = &health.DatedValue{Value: 64, Date: today}
+	if got := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{}); !strings.Contains(got, "64 of 100") {
+		t.Fatalf("evening report drops a same-day history score:\n%s", got)
+	}
 }
