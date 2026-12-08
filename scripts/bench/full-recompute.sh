@@ -231,7 +231,13 @@ run_once() {
         SELECT metric,decision_key,input_hash FROM hdbt_decision_inputs
         WHERE metric IN ('energy_bank','readiness','today_decision','insight_day') ON CONFLICT DO NOTHING" ;;
     score)   go_leg=1
-      tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'" ;;
+      tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'"
+      # Per-phase identity (U5): a score-formula bump changes only the derived component. No-op on a build without the key.
+      tenant_sql "UPDATE settings SET value=jsonb_set(jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"'),'{components,derived}','\"bench-previous-score\"')::text WHERE key='_cache_maintenance_phases_v1'" ;;
+    scorefull) go_leg=1
+      # The legacy case: a journal without trusted per-phase components (the key is removed), so the score bump runs all eight phases.
+      tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'"
+      tenant_sql "DELETE FROM settings WHERE key='_cache_maintenance_phases_v1'" ;;
     policy)  worker_leg=1
       # The policy revision is a hash of the insight_policy block of metric_presentation.yml. Bump it in a copy of the
       # dbt project, run the worker from that copy. (Go reads the embedded catalog; the today-producer is not driven here.)
@@ -323,8 +329,14 @@ s["probe_before"], s["probe_after"] = before, after
 checks = []
 phase_lines = [p for p in phases if p["line"] == "phase"]
 boot_dates = sum(c["dates"] for c in cycles if "bootstrap" in c["kind"])
-if workload in ("initial", "full", "score"):
+if workload in ("initial", "full"):
     checks.append(("go: all 8 phases logged", len(phase_lines) == 8))
+if workload == "score":
+    # Per-phase identity: with trusted components a score bump runs exactly the derived phase.
+    checks.append(("go: only the derived phase ran", [p["phase"] for p in phase_lines] == ["derived"]))
+if workload == "scorefull":
+    checks.append(("go: all 8 phases logged (legacy journal)", len(phase_lines) == 8))
+if workload in ("initial", "full", "score", "scorefull"):
     checks.append(("go: run line result=ok", any(p["line"] == "run" and p["result"] == "ok" for p in phases)))
 if workload == "replay":
     checks.append((f"worker: receipts replayed ({sum(c['receipts'] for c in cycles)})", sum(c["receipts"] for c in cycles) > 0))
@@ -333,7 +345,7 @@ if workload == "worker":
 if workload in ("initial", "full"):
     agg = next((int(p["dates"]) for p in phase_lines if p["phase"] == "aggregates"), 0)
     checks.append((f"worker: bootstrap covered the history ({boot_dates} >= {agg} dates)", agg > 0 and boot_dates >= agg))
-if workload in ("score", "policy"):
+if workload in ("score", "scorefull", "policy"):
     checks.append(("worker: no aggregate bootstrap", boot_dates == 0))
 if workload == "policy":
     checks.append(("worker: polled at least once", any('"status"' in l for l in open(d + "/worker.log"))))

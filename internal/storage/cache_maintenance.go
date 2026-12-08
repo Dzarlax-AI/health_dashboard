@@ -62,18 +62,67 @@ type CacheMaintenanceState struct {
 // CacheMaintenanceIdentity identifies the code contracts that determine
 // historical aggregate and score cache contents.
 func CacheMaintenanceIdentity() string {
-	return cacheMaintenanceIdentityFor(AuxiliaryCacheVersion)
+	return currentCacheMaintenanceVersions().identity()
 }
 
 // cacheMaintenanceIdentityFor builds the identity for a given auxiliary version
 // (tests compare it with the previous version's identity).
 func cacheMaintenanceIdentityFor(auxiliary int) string {
+	v := currentCacheMaintenanceVersions()
+	v.Auxiliary = auxiliary
+	return v.identity()
+}
+
+// cacheMaintenanceVersions is every code version the identity hashes. The
+// per-phase component hashes (cache_maintenance_phases_identity.go) are built
+// from the same fields, so the identity and the components cannot disagree
+// about what a version is.
+type cacheMaintenanceVersions struct {
+	Aggregates string
+	// SustainedZ is the Energy z-threshold the sustained load reads. It is not
+	// part of the identity text (that stays byte-identical); only the sustained
+	// component hashes it.
+	SustainedZ float64
+	Score      int
+	Auxiliary  int
+	Energy     int
+	Recovery   [2]int // formula, feature
+	Passive    [2]int
+	Acute      [2]int
+	Chronic    [2]int
+}
+
+// cacheMaintenanceVersionsHook lets a test bump one version without editing a
+// constant. It is nil in production.
+var cacheMaintenanceVersionsHook func(*cacheMaintenanceVersions)
+
+func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
+	v := cacheMaintenanceVersions{
+		Aggregates: AggregateContractChecksum(),
+		SustainedZ: DefaultEnergyConfig().ZThreshold,
+		Score:      ScoreVersion,
+		Auxiliary:  AuxiliaryCacheVersion,
+		Energy:     DefaultEnergyConfig().FormulaVersion,
+		Recovery:   [2]int{recoveryStabilityFormulaVersion, recoveryStabilityFeatureVersion},
+		Passive:    [2]int{passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion},
+		Acute:      [2]int{acuteRiskFormulaVersion, acuteRiskFeatureVersion},
+		Chronic:    [2]int{chronicLoadFormulaVersion, chronicLoadFeatureVersion},
+	}
+	if cacheMaintenanceVersionsHook != nil {
+		cacheMaintenanceVersionsHook(&v)
+	}
+	return v
+}
+
+// identity is the hash the journal stores. Its input text is frozen: changing
+// it would force a full recompute on every tenant at the next release.
+func (v cacheMaintenanceVersions) identity() string {
 	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d",
-		AggregateContractChecksum(), ScoreVersion, auxiliary, DefaultEnergyConfig().FormulaVersion,
-		recoveryStabilityFormulaVersion, recoveryStabilityFeatureVersion,
-		passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion,
-		acuteRiskFormulaVersion, acuteRiskFeatureVersion,
-		chronicLoadFormulaVersion, chronicLoadFeatureVersion)
+		v.Aggregates, v.Score, v.Auxiliary, v.Energy,
+		v.Recovery[0], v.Recovery[1],
+		v.Passive[0], v.Passive[1],
+		v.Acute[0], v.Acute[1],
+		v.Chronic[0], v.Chronic[1])
 	sum := sha256.Sum256([]byte(parts))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
@@ -234,6 +283,10 @@ func saveCacheMaintenanceRow(ctx context.Context, tx pgx.Tx, state CacheMaintena
 	if err != nil {
 		return err
 	}
+	// Every write of this binary keeps an active selective run's seal current.
+	if err := refreshSelectionSeal(ctx, tx, state); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE settings SET value = $2, updated_at = NOW()::TEXT WHERE key = $1`, cacheMaintenanceSettingKey, raw); err != nil {
 		return fmt.Errorf("save cache maintenance journal: %w", err)
 	}
@@ -295,9 +348,9 @@ func (s *DB) BeginCacheMaintenance(ctx context.Context, fromDate, toDate string)
 	if fromDate > toDate {
 		return CacheMaintenanceState{}, errors.New("cache maintenance range starts after it ends")
 	}
-	identity := CacheMaintenanceIdentity()
-	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState) error {
-		return beginCacheMaintenanceState(state, identity, fromDate, toDate)
+	versions := currentCacheMaintenanceVersions()
+	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		return beginCacheMaintenancePhasesState(state, phases, versions, fromDate, toDate)
 	})
 }
 
@@ -468,13 +521,14 @@ func (s *DB) CompleteCacheDirty(ctx context.Context, captured map[string]uint64)
 // AdvanceCacheMaintenance advances the inclusive range cursor. An empty next
 // date or a date after EndDate moves the journal to the next durable phase.
 func (s *DB) AdvanceCacheMaintenance(ctx context.Context, nextDate string) (CacheMaintenanceState, error) {
+	versions := currentCacheMaintenanceVersions()
 	if nextDate != "" {
 		if err := validateCacheDate(nextDate); err != nil {
 			return CacheMaintenanceState{}, err
 		}
 	}
-	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState) error {
-		return advanceCacheMaintenanceState(state, nextDate)
+	return s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		return advanceCacheMaintenancePhasesState(state, phases, versions, nextDate, txCacheBounds(ctx, tx))
 	})
 }
 
@@ -533,8 +587,9 @@ func advanceCacheMaintenanceState(state *CacheMaintenanceState, nextDate string)
 // and every dirty date have completed. Foreground protection remains durable
 // until this point.
 func (s *DB) FinishCacheMaintenance(ctx context.Context) (CacheMaintenanceState, error) {
-	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState) error {
-		return finishCacheMaintenanceState(state)
+	versions := currentCacheMaintenanceVersions()
+	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		return finishCacheMaintenancePhasesState(state, phases, versions)
 	})
 }
 
