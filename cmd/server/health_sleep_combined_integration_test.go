@@ -245,7 +245,7 @@ func TestHealthSleepSwiftAndArchiveIntegration(t *testing.T) {
 			if err := root.QueryRow(ctx, `SELECT energy,readiness FROM `+fixture.schema+`.sleep_rollout_results WHERE day=$1::text::date`, date).Scan(&bank, &readiness); err != nil {
 				t.Fatal(err)
 			}
-			if readiness.Sleep == nil || readiness.Sleep.Total != nil || !slices.Contains(bank.Flags, "imputed_sleep") || observation() != before {
+			if readiness.Sleep == nil || readiness.Sleep.Total != nil || !slices.Contains(bank.Flags, "missing_sleep_input") || observation() != before {
 				t.Fatal("withdrawal did not repair dependents while preserving the observed snapshot")
 			}
 			legacy, err := db.GetSleepSummary(date, date)
@@ -259,7 +259,7 @@ func TestHealthSleepSwiftAndArchiveIntegration(t *testing.T) {
 				t.Fatal(err)
 			}
 			legacyBank, err := db.ComputeBankForDate(ctx, "UTC", date)
-			if err != nil || slices.Contains(legacyBank.Flags, "imputed_sleep") {
+			if err != nil || slices.Contains(legacyBank.Flags, "missing_sleep_input") {
 				t.Fatal("fixture should demonstrate a stale ordinary EnergyBank input after raw deletion alone")
 			}
 			// Explicitly reconcile the derived block in the disposable
@@ -274,7 +274,7 @@ func TestHealthSleepSwiftAndArchiveIntegration(t *testing.T) {
 				t.Fatal("Go did not converge after ordinary fixture inputs were reconciled")
 			}
 			ordinaryBank, err := db.ComputeBankForDate(ctx, "UTC", date)
-			if err != nil || !slices.Contains(ordinaryBank.Flags, "imputed_sleep") {
+			if err != nil || !slices.Contains(ordinaryBank.Flags, "missing_sleep_input") {
 				t.Fatal("ordinary EnergyBank did not restore missing-sleep policy after reconciliation")
 			}
 			var cachedSleep *float64

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -64,7 +65,38 @@ type BankResult struct {
 	// Components is an optional audit trail. Currently exposes today's
 	// raw inputs so the dashboard `<details>` view can show "what the
 	// formula saw"; nil when unavailable.
-	Components map[string]float64
+	Components EnergyComponents
+}
+
+// EnergyComponents is the audit trail of one Energy step. The solver also
+// reports boolean parts (efficiency_used); they decode as 1 / 0 so the trail
+// stays one numeric map for every reader and snapshot.
+type EnergyComponents map[string]float64
+
+func (c *EnergyComponents) UnmarshalJSON(data []byte) error {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		*c = nil
+		return nil
+	}
+	out := make(EnergyComponents, len(raw))
+	for k, v := range raw {
+		switch x := v.(type) {
+		case float64:
+			out[k] = x
+		case bool:
+			if x {
+				out[k] = 1
+			} else {
+				out[k] = 0
+			}
+		}
+	}
+	*c = out
+	return nil
 }
 
 // dailyInputs is the per-day raw data the iteration consumes. All

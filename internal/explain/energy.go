@@ -9,7 +9,7 @@ import (
 // energyFlagOrder is the order of plain notes for the energy flags. Flags the
 // list does not know (backfill and internal bookkeeping) stay silent.
 var energyFlagOrder = []string{
-	"imputed_sleep", "imputed_activity", "data_accruing", "stale_stress", "calibration_warmup",
+	"imputed_sleep", "missing_sleep_input", "efficiency_unknown", "duration_only", "imputed_activity", "data_accruing", "stale_stress", "calibration_warmup",
 	"illness_signature", "recovery_debt", "acute_stress", "sustained_load",
 }
 
@@ -141,11 +141,16 @@ func PresentEnergy(e health.EnergyExplanation, cat Catalog, lang string) Explana
 	var notes []ExplanationItem
 	for _, f := range energyFlagOrder {
 		if slices.Contains(e.Flags, f) && t.Has("energy.flag_"+f) {
+			text := t.Get("energy.flag_" + f)
+			if f == "missing_sleep_input" && e.ValueDate != "" {
+				// A held day shows the last value together with its date.
+				text = t.Fill("energy.flag_missing_sleep_input_dated", map[string]string{"date": e.ValueDate})
+			}
 			tone := ToneInfo
 			if f == "illness_signature" {
 				tone = ToneWarning
 			}
-			notes = append(notes, ExplanationItem{Text: t.Get("energy.flag_" + f), Tone: tone})
+			notes = append(notes, ExplanationItem{Text: text, Tone: tone})
 		}
 	}
 	if len(notes) > 0 {

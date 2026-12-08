@@ -151,7 +151,7 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		t.Helper()
 		return readBucket(at(day, "23:55"))
 	}
-	if old, new := readSnapshot(oldDay), readSnapshot(newDay); old.bank != 9 || new.bank != 32 {
+	if old, new := readSnapshot(oldDay), readSnapshot(newDay); old.bank != 15 || new.bank != 32 {
 		t.Fatalf("unexpected pre-transfer EnergyBank: %d, %d", old.bank, new.bank)
 	}
 	if digest(true) != observed {
@@ -267,7 +267,7 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		t.Fatal("confirmation or startup with the other schema changed EnergyBank")
 	}
 	handler = start()
-	if old, new := readSnapshot(oldDay), readSnapshot(newDay); old.bank != 27 || new.bank != 4 || old.restore != 60 || new.restore != 45 {
+	if old, new := readSnapshot(oldDay), readSnapshot(newDay); old.bank != 35 || new.bank != 13 || old.restore != 68 || new.restore != 45 {
 		t.Fatalf("pending transfer did not recover after restart: %+v %+v", old, new)
 	}
 	if err := pool.QueryRow(ctx, `SELECT
@@ -310,18 +310,18 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 	post(profile, packet("alone", 1, 0, tz, aloneStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
 	post(profile, packet("alone", 2, 0, "Asia/Singapore", aloneStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
 	gap := readSnapshot("2026-01-29")
-	if _, hasTotal := gap.components["sleep_total_h"]; hasTotal || !slices.Contains(gap.flags, "imputed_sleep") {
+	if _, hasTotal := gap.components["sleep_total_h"]; hasTotal || !slices.Contains(gap.flags, "missing_sleep_input") {
 		t.Fatalf("an empty date reused legacy sleep: %+v", gap)
 	}
 	post(profile, packet("A", 3, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, false), "applied", 200)
-	// Formula v4: unknown Awake is a structural zero when the staged hours
-	// (core+deep+rem = 6) account for sleep_total, the same rule as Recovery
-	// Stability's ok_awake_structural_zero, so the recorded stages are used.
-	if got := readSnapshot(newDay); slices.Contains(got.flags, "imputed_sleep") || got.bank != 4 {
-		t.Fatalf("fully staged night with unknown Awake should be a structural zero: %+v", got)
+	// Formula v5: unknown Awake is unknown, not a structural zero. The night is
+	// still used (stages and total are recorded) but its efficiency factor is
+	// dropped and the snapshot says so; it is neither held nor imputed.
+	if got := readSnapshot(newDay); slices.Contains(got.flags, "missing_sleep_input") || !slices.Contains(got.flags, "efficiency_unknown") || got.bank != 13 {
+		t.Fatalf("fully staged night with unknown Awake should drop only the efficiency factor: %+v", got)
 	}
 	post(profile, packet("A", 4, 0, "Asia/Singapore", aStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
-	if got := readSnapshot(newDay); slices.Contains(got.flags, "imputed_sleep") || got.bank != 4 {
+	if got := readSnapshot(newDay); slices.Contains(got.flags, "missing_sleep_input") || slices.Contains(got.flags, "efficiency_unknown") || got.bank != 13 {
 		t.Fatalf("confirmed zero Awake did not use recorded stages: %+v", got)
 	}
 	t.Run("current day snapshots are insert only", func(t *testing.T) {
@@ -341,7 +341,7 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		post(profile, packet("today", 1, 0, tz, packetStart, []float64{5, 0.5, 0.5}, staged, true), "applied", 200)
 		first := readBucket(firstBucket)
 		if first.components["sleep_total_h"] != 6 || slices.Contains(first.flags, "backfilled") ||
-			slices.Contains(first.flags, "imputed_sleep") {
+			slices.Contains(first.flags, "missing_sleep_input") {
 			t.Fatalf("first intraday snapshot did not use the published night: %+v", first)
 		}
 		firstRow, allRows := snapshotDigest(firstBucket), digest(false)
@@ -361,7 +361,7 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		secondBucket := at(today, "09:10")
 		second := readBucket(secondBucket)
 		if second.components["sleep_total_h"] != 7.5 || slices.Contains(second.flags, "backfilled") ||
-			slices.Contains(second.flags, "imputed_sleep") || first.restore == second.restore {
+			slices.Contains(second.flags, "missing_sleep_input") || first.restore == second.restore {
 			t.Fatalf("next free bucket did not record the revised sleep: first=%+v second=%+v", first, second)
 		}
 		snapshotDigest(secondBucket)
@@ -390,7 +390,10 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		nightStart := at(yesterday, "00:30").Format(time.RFC3339)
 		// The last night still has complete data. Yesterday is the eighth
 		// scattered gap until its stages are backfilled.
-		exec(`UPDATE daily_scores SET sleep_awake=NULL WHERE date IN
+		// Formula 5: only a night without a usable total/stage input is a gap (an
+		// unrecorded Awake just drops the efficiency factor), so the gaps are
+		// nights with the sleep columns cleared.
+		exec(`UPDATE daily_scores SET sleep_total=NULL,sleep_deep=NULL,sleep_rem=NULL,sleep_awake=NULL WHERE date IN
 			(SELECT ($1::date-i)::text FROM unnest(ARRAY[1,3,5,7,9,11,12,13]) AS g(i))`, today)
 		occupied := at(today, "09:20")
 		now = occupied
@@ -426,7 +429,7 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 
 		post(profile, coarse(1), "applied", http.StatusOK)
 		if got := readBriefing(); got.EnergyBankStatus != "stale" || got.EnergyBank != nil || got.EnergyBankCurrent != nil {
-			t.Fatalf("expected unavailable current bank: %+v", got.EnergyBank)
+			t.Fatalf("expected unavailable current bank: %+v status=%q current=%v", got.EnergyBank, got.EnergyBankStatus, got.EnergyBankCurrent)
 		}
 		saved := archived()
 		now = at(today, "09:22")

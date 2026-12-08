@@ -51,7 +51,7 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2,
 # insight_day/3: V30b).
 SUPPORTED_FORMULAS = {
-    ("energy_bank", 4): "hdbt_w_energy",
+    ("energy_bank", 5): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",

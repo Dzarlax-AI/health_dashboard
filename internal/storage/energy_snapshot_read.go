@@ -24,6 +24,22 @@ type LatestEnergySnapshot struct {
 	Components map[string]float64
 }
 
+// EnergyHeldValueDate is the date of the last stored Energy value that is not
+// itself a held day: the newest snapshot date before `before` whose flags carry
+// neither missing_sleep_input nor the stale marker. A day without sleep data
+// holds the bank, so its number belongs to that date. Empty when there is none.
+func (s *DB) EnergyHeldValueDate(ctx context.Context, before string) (string, error) {
+	var date string
+	err := s.pool.QueryRow(ctx, `SELECT date FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
+		WHERE date < $1 AND date >= ($1::date-30)::text
+		  AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
+		ORDER BY date DESC, ts_bucket DESC LIMIT 1`, before, energySnapshotStaleFlag).Scan(&date)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return date, err
+}
+
 // GetLatestEnergySnapshotForDate returns the most recent (by
 // ts_bucket) energy_snapshots row whose `date` column matches
 // `dateStr` ("YYYY-MM-DD" in the tenant's TZ). Returns nil with no
@@ -60,7 +76,7 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 	}
 	if len(components) > 0 {
 		// A malformed audit trail only drops the optional detail.
-		var parsed map[string]float64
+		var parsed EnergyComponents
 		if json.Unmarshal(components, &parsed) == nil {
 			snap.Components = parsed
 		}

@@ -15,7 +15,17 @@ samples as (
          -- v4 changes only structural-zero awake nights, not drain coefficients,
          -- so v3 stays compatible under any settings; the settings_changed
          -- guard below still drops snapshots from before a settings change.
-         (s.sample='compatible' and d.formula_version=4 and h.formula_version=3))
+         (s.sample='compatible' and d.formula_version=4 and h.formula_version=3) or
+         -- v5 keeps the 0-100 scale and the drain terms. Against v4 it changes the
+         -- duration denominator (8 h -> the day's need, default 7 h: a 7-8 h night
+         -- restores slightly more), drops the efficiency factor for unrecorded awake
+         -- (numerically the v4 structural zero) and holds missing nights (those rows
+         -- carry missing_sleep_input and are excluded above). The compatible sample
+         -- is only the warm-up until 30 v5 days exist; the older, slightly lower
+         -- distribution makes the personal thresholds marginally conservative, which
+         -- is better than falling back to the fixed default bands. v3 is accepted
+         -- through v4 (same chain).
+         (s.sample='compatible' and d.formula_version=5 and h.formula_version in (3,4)))
     and ((d.alpha_effective=0.08 and d.beta_effective=0) or
          d.settings_changed is null or h.computed_at>=d.settings_changed)
 ), {{ energy_calibrated_bands_v1() }}

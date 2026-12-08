@@ -48,6 +48,9 @@ func (s *DB) writeHistoricalEnergyBucket(ctx context.Context, date string, ts ti
 		_, err := s.pool.Exec(ctx, `DELETE FROM energy_snapshots WHERE ts_bucket=$1 AND 'backfilled'=ANY(flags)`, ts)
 		return err
 	}
+	// A held day (flag missing_sleep_input) keeps its row: the bank is the previous
+	// night's value, the flag travels with it so readers show the last value with
+	// its date and the verdict bands skip the row.
 	res.Flags = append(res.Flags, "backfilled")
 	raw, err := json.Marshal(res.Components)
 	if err != nil {

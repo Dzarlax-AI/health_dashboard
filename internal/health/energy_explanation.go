@@ -6,7 +6,10 @@ import "slices"
 const (
 	EnergyExplanationCalculated = "calculated"
 	// EnergyExplanationEstimated means a number is shown but part of its
-	// input (last night's sleep or today's activity) was estimated.
+	// input (last night's sleep or today's activity) was estimated. A night
+	// without sleep data (missing_sleep_input), unrecorded awake time
+	// (efficiency_unknown) and a night with duration only (duration_only) are
+	// not estimates: nothing is imputed, so they stay "calculated".
 	EnergyExplanationEstimated = "estimated"
 	EnergyExplanationNoData    = "no_data"
 )
@@ -38,6 +41,9 @@ type EnergyExplanation struct {
 	ActiveKcal         *float64 `json:"active_kcal"`
 	HeartLoad          *float64 `json:"heart_load"`
 	SleepQualityFactor *float64 `json:"sleep_quality_factor"`
+	// ValueDate is the date of the last night the value comes from when
+	// the day holds the bank (flag missing_sleep_input); empty otherwise.
+	ValueDate string `json:"-"`
 	// HRVZ is today's HRV distance from the personal usual used by the verdict.
 	HRVZ *float64 `json:"hrv_z"`
 	// MorningRecorded: Capacity is the recorded morning level.

@@ -3,7 +3,9 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,7 +164,7 @@ func (s *DB) energyGoldenBankNonFinite(t *testing.T, c energyBankGoldenCase) ene
 	for _, column := range columns {
 		args = append(args, column)
 	}
-	args = append(args, selected[energyGoldenDate].StressFlags, core)
+	args = append(args, selected[energyGoldenDate].StressFlags, core, make([]*float64, energyWindowDays))
 	var r BankResult
 	var components []byte
 	var trace energyTrace
@@ -177,8 +179,24 @@ func (s *DB) energyGoldenBankNonFinite(t *testing.T, c energyBankGoldenCase) ene
 	}
 	out := goldenBankResult(r)
 	if components != nil && string(components) != "null" {
-		if err := json.Unmarshal(components, &out.Components); err != nil {
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(components, &raw); err != nil {
 			t.Fatalf("%s: components %s: %v", c.Name, components, err)
+		}
+		out.Components = map[string]goldenNum{}
+		for k, v := range raw {
+			// Boolean parts (efficiency_used) read as 1 / 0, like EnergyComponents.
+			switch string(v) {
+			case "true":
+				v = json.RawMessage("1")
+			case "false":
+				v = json.RawMessage("0")
+			}
+			var n goldenNum
+			if err := json.Unmarshal(v, &n); err != nil {
+				t.Fatalf("%s: component %s=%s: %v", c.Name, k, v, err)
+			}
+			out.Components[k] = n
 		}
 	}
 	return out
@@ -193,7 +211,9 @@ func TestEnergyBankMacroMatchesGolden(t *testing.T) {
 		t.Fatalf("fixture holds %d cases", len(golden.Cases))
 	}
 	byName := map[string]BankResult{}
-	for _, c := range golden.Cases {
+	update := os.Getenv("UPDATE_ENERGY_GOLDEN") == "1"
+	var changed []string
+	for ci, c := range golden.Cases {
 		var got BankResult
 		var gotGolden energyBankGoldenResult
 		if strings.HasPrefix(c.Name, "drain nan_") || strings.HasPrefix(c.Name, "drain inf_") {
@@ -201,6 +221,17 @@ func TestEnergyBankMacroMatchesGolden(t *testing.T) {
 		} else {
 			got = db.energyGoldenBank(t, c)
 			gotGolden = goldenBankResult(got)
+		}
+		if update {
+			// Regenerate: the macro is the only formula source. Record what moved.
+			if d := goldenfix.Diff(gotGolden, c.Want); d != "" {
+				changed = append(changed, fmt.Sprintf("%s: %s | bank %d -> %d flags %v -> %v", c.Name, d, c.Want.Bank, gotGolden.Bank, c.Want.Flags, gotGolden.Flags))
+			}
+			golden.Cases[ci].Want = gotGolden
+			golden.Cases[ci].Cfg.FormulaVersion = energyFormulaVersionForGolden
+			golden.Cases[ci].MacroWant, golden.Cases[ci].Divergence = nil, ""
+			byName[c.Name] = got
+			continue
 		}
 		want := c.Want
 		if c.MacroWant != nil {
@@ -219,6 +250,14 @@ func TestEnergyBankMacroMatchesGolden(t *testing.T) {
 				t.Fatalf("%s: sleep quality %v outside [0,1]", c.Name, sq)
 			}
 		}
+	}
+
+	if update {
+		if err := goldenfix.Write("energy_bank_cases.json.gz", golden); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("energy_bank_cases regenerated: %d of %d cases changed\n%s", len(changed), len(golden.Cases), strings.Join(changed, "\n"))
+		return
 	}
 
 	// Product rules that the pinned numbers must keep expressing.
@@ -250,18 +289,22 @@ func TestEnergyBankMacroMatchesGolden(t *testing.T) {
 	if r := byName["all clean is fresh"]; r.TodayDrain != 40 || r.TodayRestore < 35 || r.TodayRestore > 50 {
 		t.Errorf("deltas: drain %d restore %d", r.TodayDrain, r.TodayRestore)
 	}
+	// Formula 5: a night without usable sleep input is never imputed; the bank
+	// holds (no restore) and the day carries missing_sleep_input.
+	// An earlier partial row holds its own step only; the converged bank is the clean one.
 	if r := byName["partial sleep row imputed"]; r.State != "fresh" || r.Bank != byName["all clean is fresh"].Bank {
-		t.Errorf("partial sleep row must impute to the clean bank: %+v", r)
+		t.Errorf("partial sleep row must not move the converged bank: %+v", r)
 	}
-	if r := byName["today missing flagged not state"]; r.State != "fresh" || len(r.Flags) != 1 || r.Flags[0] != "imputed_sleep" {
+	if r := byName["today missing flagged not state"]; r.State != "fresh" || len(r.Flags) != 1 || r.Flags[0] != "missing_sleep_input" || r.TodayRestore != 0 {
 		t.Errorf("today missing: %+v", r)
 	}
 	if byName["multi night perfect sleep"].Bank <= byName["multi night poor sleep 0.5"].Bank {
 		t.Errorf("perfect nights must beat poor nights: %d vs %d", byName["multi night perfect sleep"].Bank, byName["multi night poor sleep 0.5"].Bank)
 	}
-	// One day from the documented walk: sleep quality 0.875, 700 kcal at 0.08 = 56 drain.
-	if sq := byName["end to end one day night"].Components["sleep_quality"]; math.Abs(sq-0.875) > 1e-9 {
-		t.Errorf("end to end sleep quality %v, want 0.875", sq)
+	// One day from the documented walk: 7 h of sleep against the 7 h default need
+	// (rev. 5; it was 0.875 against 8 h), 700 kcal at 0.08 = 56 drain.
+	if sq := byName["end to end one day night"].Components["sleep_quality"]; math.Abs(sq-1) > 1e-9 {
+		t.Errorf("end to end sleep quality %v, want 1", sq)
 	}
 	for _, name := range []string{"drain v2_default_alpha_typical_day", "drain stress_enabled_anxious_day"} {
 		if _, ok := byName[name]; !ok {
@@ -272,6 +315,9 @@ func TestEnergyBankMacroMatchesGolden(t *testing.T) {
 		t.Errorf("anxious day drain %d, want 46", r.TodayDrain)
 	}
 }
+
+// energyFormulaVersionForGolden is the formula revision the pinned cases run under.
+const energyFormulaVersionForGolden = 5
 
 // The iteration starts from a fixed seed; any other seed must reach the same
 // bank within a point (the property that lets the seed stay unpersisted).
@@ -315,7 +361,7 @@ func sleepQualityForTest(total, deep, rem, awake float64) float64 {
 	if total <= 0 {
 		return 0
 	}
-	duration := math.Max(0, math.Min(1, total/8))
+	duration := math.Max(0, math.Min(1, total/7))
 	efficiency := total / (total + awake)
 	structure := math.Max(0.5, 1-math.Max(0, 0.15-deep/total)-math.Max(0, 0.20-rem/total))
 	return duration * efficiency * structure

@@ -75,7 +75,7 @@ func TestHealthSleepRevisionBoundWithdrawal(t *testing.T) {
 		}
 		bank, err := db.ComputeBankForDate(ctx, "UTC", date)
 		_, observedSleep := bank.Components["sleep_total_h"]
-		if err != nil || observedSleep || !slices.Contains(bank.Flags, "imputed_sleep") {
+		if err != nil || observedSleep || !slices.Contains(bank.Flags, "missing_sleep_input") {
 			t.Fatalf("withdrawal did not reach EnergyBank: observed=%v error=%v", observedSleep, err)
 		}
 		briefing, err := db.GetHealthBriefing("en")
