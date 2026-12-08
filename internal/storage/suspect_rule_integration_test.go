@@ -7,8 +7,11 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // suspectFixtureDay is the local date `offset` days after 2026-08-01. The
@@ -634,5 +637,192 @@ func TestSuspectReevalApplyClearsStaleDailyValue(t *testing.T) {
 	}
 	if v := rhr(); v == nil || *v != 90 {
 		t.Fatalf("rhr_avg after revert = %v, want 90", v)
+	}
+}
+
+// twoMonthHRVFixture holds ordinary HRV from 2026-08-01 to 2026-09-15 with
+// one outlier on 2026-08-20 and one on 2026-09-10.
+func twoMonthHRVFixture(t *testing.T, db *DB) (aug, sep string) {
+	t.Helper()
+	const metric, watch = "heart_rate_variability", "Apple Watch"
+	var points []MetricPoint
+	for d := 0; d <= 45; d++ {
+		for h, qty := range []float64{34, 36, 38} {
+			points = append(points, MetricPoint{MetricName: metric, Units: "ms",
+				Date: fmt.Sprintf("%s 0%d:00:00 +0100", suspectFixtureDay(d), h+2), Qty: qty + float64(d%2), Source: watch})
+		}
+	}
+	aug = suspectFixtureDay(19) + " 05:00:00 +0100"
+	sep = suspectFixtureDay(40) + " 05:00:00 +0100"
+	points = append(points,
+		MetricPoint{MetricName: metric, Units: "ms", Date: aug, Qty: 150, Source: watch},
+		MetricPoint{MetricName: metric, Units: "ms", Date: sep, Qty: 155, Source: watch},
+	)
+	insertSuspectFixture(t, db, points)
+	return aug, sep
+}
+
+// A point written between a month's recompute and its publish keeps its
+// state: the guard compares with the snapshot the verdict came from.
+func TestSuspectReevalApplySkipsPointChangedAfterPlan(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	defer func() { suspectReevalHooks.afterPlan = nil }()
+	ctx := context.Background()
+	const metric, watch = "heart_rate_variability", "Apple Watch"
+	aug, sep := twoMonthHRVFixture(t, db)
+	// A sync on its own connection; the command holds the test pool's
+	// connections (advisory lock and month transaction).
+	other, err := pgxpool.NewWithConfig(ctx, db.pool.(*pgxpool.Pool).Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	suspectReevalHooks.afterPlan = func(m, month string) error {
+		if month != "2026-08" {
+			return nil
+		}
+		// The sync corrects the planned outlier after the month's recompute.
+		_, err := other.Exec(ctx, `UPDATE metric_points SET qty=36 WHERE metric_name=$1 AND date=$2`, metric, aug)
+		return err
+	}
+	report, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{From: suspectFixtureDay(0), To: suspectFixtureDay(45),
+		Metrics: []string{metric}, Apply: true, JournalTable: "suspect_reeval_journal", RunID: "run-snap"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("apply with a write between plan and publish:\n%s", FormatSuspectReevalReport(report))
+	if q := suspectQuality(t, db, metric, aug, watch); q != "ok" {
+		t.Fatalf("corrected point = %q, want it left ok", q)
+	}
+	if q := suspectQuality(t, db, metric, sep, watch); q != "suspect" {
+		t.Fatalf("September outlier = %q, want suspect", q)
+	}
+	if m := report.Metrics[0]; m.Applied != 1 || m.Conflicts != 1 || m.Flagged != 1 {
+		t.Fatalf("report = %+v, want 1 written and 1 conflict", m)
+	}
+	var journalled int
+	if err := db.pool.QueryRow(ctx, `SELECT COUNT(*) FROM suspect_reeval_journal WHERE run_id='run-snap'`).Scan(&journalled); err != nil {
+		t.Fatal(err)
+	}
+	if journalled != 1 {
+		t.Fatalf("journal holds %d rows, want only the written one", journalled)
+	}
+}
+
+// A month that fails before commit writes nothing and adds nothing to the
+// report; the interrupted run stays applying and can be reverted.
+func TestSuspectReevalFailedMonthIsNotCounted(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	defer func() { suspectReevalHooks.beforeCommit = nil }()
+	ctx := context.Background()
+	const metric, watch, journal = "heart_rate_variability", "Apple Watch", "suspect_reeval_journal"
+	aug, sep := twoMonthHRVFixture(t, db)
+	suspectReevalHooks.beforeCommit = func(m, month string) error {
+		if month == "2026-09" {
+			return errors.New("forced failure")
+		}
+		return nil
+	}
+	report, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{From: suspectFixtureDay(0), To: suspectFixtureDay(45),
+		Metrics: []string{metric}, Apply: true, JournalTable: journal, RunID: "run-fail"})
+	if err == nil {
+		t.Fatal("apply with a failing month succeeded")
+	}
+	if m := report.Metrics[0]; m.Applied != 1 || m.Flagged != 1 || m.Conflicts != 0 {
+		t.Fatalf("report = %+v, want only August's one change", m)
+	}
+	if suspectQuality(t, db, metric, aug, watch) != "suspect" || suspectQuality(t, db, metric, sep, watch) != "ok" {
+		t.Fatal("want August committed and September untouched")
+	}
+	runStatus := func() string {
+		t.Helper()
+		var status string
+		if err := db.pool.QueryRow(ctx, `SELECT status FROM suspect_reeval_journal_runs WHERE run_id='run-fail'`).Scan(&status); err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	if s := runStatus(); s != "applying" {
+		t.Fatalf("interrupted run status = %q, want applying", s)
+	}
+	suspectReevalHooks.beforeCommit = nil
+	reverted, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-fail", JournalTable: journal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reverted.RunStatus != "applying" || reverted.Metrics[0].Applied != 1 {
+		t.Fatalf("revert of the interrupted run = %+v (was %s), want August restored", reverted.Metrics[0], reverted.RunStatus)
+	}
+	if q := suspectQuality(t, db, metric, aug, watch); q != "ok" {
+		t.Fatalf("August outlier after revert = %q, want ok", q)
+	}
+	if s := runStatus(); s != "reverted" {
+		t.Fatalf("run status after revert = %q, want reverted", s)
+	}
+}
+
+// Revert of a run id the journal does not know is an error.
+func TestSuspectReevalRevertUnknownRun(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "nope", JournalTable: "suspect_reeval_journal"}); err == nil {
+		t.Fatal("revert on a missing journal succeeded")
+	}
+	twoMonthHRVFixture(t, db)
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{From: suspectFixtureDay(0), To: suspectFixtureDay(45),
+		Metrics: []string{"heart_rate_variability"}, Apply: true, JournalTable: "suspect_reeval_journal", RunID: "run-known"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "nope", JournalTable: "suspect_reeval_journal"}); err == nil || !strings.Contains(err.Error(), "unknown run id") {
+		t.Fatalf("revert of an unknown run id: %v, want unknown run id", err)
+	}
+}
+
+// Apply and revert of one journal are serialized: while another command
+// holds the journal's advisory lock, both are refused at once.
+func TestSuspectReevalJournalLockRefusesSecondCommand(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const journal = "suspect_reeval_journal"
+	twoMonthHRVFixture(t, db)
+	// Another command's session, outside the test pool.
+	other, err := pgxpool.NewWithConfig(ctx, db.pool.(*pgxpool.Pool).Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	conn, err := other.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	var got bool
+	if err := conn.QueryRow(ctx, suspectReevalLockSQL("pg_try_advisory_lock"), journal).Scan(&got); err != nil || !got {
+		t.Fatalf("take the journal lock: %v %v", got, err)
+	}
+	apply := SuspectReevalOptions{From: suspectFixtureDay(0), To: suspectFixtureDay(45),
+		Metrics: []string{"heart_rate_variability"}, Apply: true, JournalTable: journal, RunID: "run-locked"}
+	if _, err := db.ReevaluateSuspectFlags(ctx, apply); err == nil || !strings.Contains(err.Error(), "another suspect re-evaluation") {
+		t.Fatalf("apply under a held lock: %v, want refused", err)
+	}
+	if _, err := db.ReevaluateSuspectFlags(ctx, SuspectReevalOptions{RevertRun: "run-locked", JournalTable: journal}); err == nil || !strings.Contains(err.Error(), "another suspect re-evaluation") {
+		t.Fatalf("revert under a held lock: %v, want refused", err)
+	}
+	var flagged int
+	if err := db.pool.QueryRow(ctx, `SELECT COUNT(*) FROM metric_points WHERE quality='suspect'`).Scan(&flagged); err != nil {
+		t.Fatal(err)
+	}
+	if flagged != 0 {
+		t.Fatalf("a refused apply flagged %d points", flagged)
+	}
+	if _, err := conn.Exec(ctx, suspectReevalLockSQL("pg_advisory_unlock"), journal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReevaluateSuspectFlags(ctx, apply); err != nil {
+		t.Fatalf("apply after the lock is released: %v", err)
 	}
 }

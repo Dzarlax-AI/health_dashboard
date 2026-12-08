@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // SuspectReevalOptions configures ReevaluateSuspectFlags.
@@ -65,10 +66,20 @@ type SuspectReevalMetric struct {
 
 // SuspectReevalReport is the outcome of ReevaluateSuspectFlags.
 type SuspectReevalReport struct {
-	Apply   bool
-	Revert  bool
-	RunID   string
-	Metrics []*SuspectReevalMetric
+	Apply  bool
+	Revert bool
+	RunID  string
+	// RunStatus is the run's status before a revert (applying or applied for
+	// an interrupted or a complete apply, reverted for a repeated revert).
+	RunStatus string
+	Metrics   []*SuspectReevalMetric
+}
+
+// suspectReevalHooks lets tests act between a month's recompute and its
+// publish, and fail a month before it commits.
+var suspectReevalHooks struct {
+	afterPlan    func(metric, month string) error
+	beforeCommit func(metric, month string) error
 }
 
 // ReevaluateSuspectFlags re-derives the suspect flags of a date range under
@@ -76,23 +87,37 @@ type SuspectReevalReport struct {
 // metric's points from From-SuspectBaselineDays to To into a temporary table,
 // returns that copy's suspect flags inside the range to ok, replays the range
 // in ascending date order exactly like the nightly sweep, and compares the
-// result with metric_points. Retired metrics (body_mass, vo2_max) simply
-// return every suspect flag in the range to ok. impossible flags are never
-// touched; flags before From stay as they are and serve as baseline context.
+// result with the copy's own former state. Retired metrics (body_mass,
+// vo2_max) simply return every suspect flag in the range to ok. impossible
+// flags are never touched; flags before From stay as they are and serve as
+// baseline context.
 //
-// The plan is computed without locks and a dry run stops there. Apply first
-// reserves the run id, then publishes the plan one calendar month at a time,
-// each month in its own transaction under the cache-journal lock: a change is
-// written only where the point still has the planned quality, quantity and
-// receipt; it is journalled (run, point id, key, qty, receipt, old, new) in
-// JournalTable so RevertRun can undo it; the dates are marked dirty through
-// the normal journal (HRV repairs and withdrawals included) and their cached
-// values for the metric are cleared like after the nightly sweep.
+// A dry run computes that plan without locks and writes nothing. Apply and
+// revert hold a session advisory lock on the journal table for the whole
+// command (a second apply or revert of the same journal fails fast). Apply
+// reserves the run id in JournalTable+"_runs" (status applying, then
+// applied) and walks the range one calendar month at a time; each month is
+// one transaction that takes the cache-journal lock, recomputes that month's
+// verdicts from the committed state (the month plus its 30-day lead, so
+// earlier months' results and any newer data count), and publishes them
+// guarded by the snapshot's quality, qty and health_record_id. Each change is
+// journalled (run, point id, key, qty, receipt, old, new), its date is marked
+// dirty through the normal journal (HRV repairs and withdrawals included) and
+// the metric's cached values on the date are cleared like after the nightly
+// sweep. Counts reach the report only after their month commits.
 func (s *DB) ReevaluateSuspectFlags(ctx context.Context, opts SuspectReevalOptions) (*SuspectReevalReport, error) {
 	if opts.RevertRun != "" {
 		if opts.Apply || opts.RunID != "" || opts.From != "" || opts.To != "" || len(opts.Metrics) != 0 {
 			return nil, errors.New("revert takes only the run id and the journal table")
 		}
+		if opts.JournalTable == "" {
+			return nil, errors.New("revert needs the journal table")
+		}
+		release, err := s.lockSuspectReevalJournal(ctx, opts.JournalTable)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
 		return s.revertSuspectReeval(ctx, opts)
 	}
 	if opts.Apply && (opts.JournalTable == "" || opts.RunID == "") {
@@ -118,30 +143,42 @@ func (s *DB) ReevaluateSuspectFlags(ctx context.Context, opts SuspectReevalOptio
 	if opts.ExampleLimit <= 0 {
 		opts.ExampleLimit = 10
 	}
-	journal := ""
-	if opts.Apply {
-		journal = pgx.Identifier{opts.JournalTable}.Sanitize()
-		if err := s.ensureSuspectReevalJournal(ctx, opts.JournalTable); err != nil {
-			return nil, err
-		}
-		if err := s.reserveSuspectReevalRun(ctx, opts, metrics); err != nil {
-			return nil, err
-		}
-	}
 	report := &SuspectReevalReport{Apply: opts.Apply, RunID: opts.RunID}
-	for _, metric := range metrics {
-		m, changes, err := s.planSuspectReeval(ctx, opts, metric)
-		if m != nil {
-			report.Metrics = append(report.Metrics, m)
-		}
-		if err != nil {
-			return report, fmt.Errorf("re-evaluate %s: %w", metric, err)
-		}
-		if opts.Apply && len(changes) > 0 {
-			if err := s.publishSuspectReeval(ctx, journal, opts.RunID, m, changes); err != nil {
-				return report, fmt.Errorf("apply %s: %w", metric, err)
+	if !opts.Apply {
+		for _, metric := range metrics {
+			m, err := s.planSuspectReeval(ctx, opts, metric)
+			if m != nil {
+				report.Metrics = append(report.Metrics, m)
+			}
+			if err != nil {
+				return report, fmt.Errorf("re-evaluate %s: %w", metric, err)
 			}
 		}
+		return report, nil
+	}
+
+	release, err := s.lockSuspectReevalJournal(ctx, opts.JournalTable)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := s.ensureSuspectReevalJournal(ctx, opts.JournalTable); err != nil {
+		return nil, err
+	}
+	if err := s.reserveSuspectReevalRun(ctx, opts, metrics); err != nil {
+		return nil, err
+	}
+	journal := pgx.Identifier{opts.JournalTable}.Sanitize()
+	for _, metric := range metrics {
+		m := &SuspectReevalMetric{Metric: metric, Retired: retiredSuspectMetrics[metric], To: opts.To}
+		report.Metrics = append(report.Metrics, m)
+		if err := s.applySuspectReevalMetric(ctx, opts, journal, m); err != nil {
+			return report, fmt.Errorf("apply %s: %w", metric, err)
+		}
+	}
+	runs := pgx.Identifier{opts.JournalTable + "_runs"}.Sanitize()
+	if _, err := s.pool.Exec(ctx, `UPDATE `+runs+` SET status='applied', finished_at=NOW() WHERE run_id=$1`, opts.RunID); err != nil {
+		return report, fmt.Errorf("mark run applied: %w", err)
 	}
 	return report, nil
 }
@@ -167,15 +204,52 @@ func suspectReevalMetrics(requested []string) ([]string, error) {
 	return out, nil
 }
 
+// lockSuspectReevalJournal takes a session advisory lock keyed on the
+// journal table for the whole apply or revert, on a connection held until
+// release. It fails at once when another command holds it. The command's
+// transactions use further connections, so the pool needs at least two.
+func (s *DB) lockSuspectReevalJournal(ctx context.Context, table string) (func(), error) {
+	pool, ok := s.pool.(*pgxpool.Pool)
+	if !ok {
+		return nil, errors.New("suspect re-evaluation needs a connection pool")
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var got bool
+	if err := conn.QueryRow(ctx, suspectReevalLockSQL("pg_try_advisory_lock"), table).Scan(&got); err != nil {
+		conn.Release()
+		return nil, fmt.Errorf("lock journal %s: %w", table, err)
+	}
+	if !got {
+		conn.Release()
+		return nil, fmt.Errorf("another suspect re-evaluation apply or revert is running on journal %s", table)
+	}
+	return func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, suspectReevalLockSQL("pg_advisory_unlock"), table)
+		conn.Release()
+	}, nil
+}
+
+func suspectReevalLockSQL(fn string) string {
+	return `SELECT ` + fn + `(hashtext('suspect_reeval'), hashtext(current_schema() || '.' || $1))`
+}
+
 func (s *DB) ensureSuspectReevalJournal(ctx context.Context, table string) error {
 	journal := pgx.Identifier{table}.Sanitize()
 	runs := pgx.Identifier{table + "_runs"}.Sanitize()
 	_, err := s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS `+runs+` (
-		run_id     TEXT PRIMARY KEY,
-		created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-		from_date  TEXT,
-		to_date    TEXT NOT NULL,
-		metrics    TEXT[] NOT NULL
+		run_id      TEXT PRIMARY KEY,
+		status      TEXT NOT NULL DEFAULT 'applying',
+		created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+		finished_at TIMESTAMPTZ,
+		reverted_at TIMESTAMPTZ,
+		from_date   TEXT,
+		to_date     TEXT NOT NULL,
+		metrics     TEXT[] NOT NULL
 	);
 	CREATE TABLE IF NOT EXISTS `+journal+` (
 		run_id           TEXT NOT NULL REFERENCES `+runs+`(run_id),
@@ -197,16 +271,16 @@ func (s *DB) ensureSuspectReevalJournal(ctx context.Context, table string) error
 	return nil
 }
 
-// reserveSuspectReevalRun claims the run id before anything is written, so
-// two applies never share one journal key.
+// reserveSuspectReevalRun claims the run id (status applying) before
+// anything is written, so two applies never share one journal key.
 func (s *DB) reserveSuspectReevalRun(ctx context.Context, opts SuspectReevalOptions, metrics []string) error {
 	runs := pgx.Identifier{opts.JournalTable + "_runs"}.Sanitize()
 	var from *string
 	if opts.From != "" {
 		from = &opts.From
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO `+runs+` (run_id, from_date, to_date, metrics)
-		VALUES ($1, $2, $3, $4) ON CONFLICT (run_id) DO NOTHING`, opts.RunID, from, opts.To, metrics)
+	tag, err := s.pool.Exec(ctx, `INSERT INTO `+runs+` (run_id, status, from_date, to_date, metrics)
+		VALUES ($1, 'applying', $2, $3, $4) ON CONFLICT (run_id) DO NOTHING`, opts.RunID, from, opts.To, metrics)
 	if err != nil {
 		return fmt.Errorf("reserve run id: %w", err)
 	}
@@ -216,40 +290,57 @@ func (s *DB) reserveSuspectReevalRun(ctx context.Context, opts SuspectReevalOpti
 	return nil
 }
 
-// planSuspectReeval computes one metric's changes in a read transaction that
+// suspectReevalFrom resolves an empty From to the metric's first date. It
+// returns "" when the metric has no points.
+func suspectReevalFrom(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, metric, from string) (string, error) {
+	if from != "" {
+		return from, nil
+	}
+	var first *string
+	if err := q.QueryRow(ctx, `SELECT MIN(SUBSTRING(date,1,10)) FROM metric_points WHERE metric_name=$1`, metric).Scan(&first); err != nil {
+		return "", err
+	}
+	if first == nil {
+		return "", nil
+	}
+	return *first, nil
+}
+
+// planSuspectReeval is the dry run of one metric: a read transaction that
 // takes no lock and writes only a temporary table.
-func (s *DB) planSuspectReeval(ctx context.Context, opts SuspectReevalOptions, metric string) (*SuspectReevalMetric, []SuspectReevalChange, error) {
+func (s *DB) planSuspectReeval(ctx context.Context, opts SuspectReevalOptions, metric string) (*SuspectReevalMetric, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	from := opts.From
-	if from == "" {
-		var first *string
-		if err := tx.QueryRow(ctx, `SELECT MIN(SUBSTRING(date,1,10)) FROM metric_points WHERE metric_name=$1`, metric).Scan(&first); err != nil {
-			return nil, nil, err
-		}
-		if first == nil {
-			return &SuspectReevalMetric{Metric: metric, Retired: retiredSuspectMetrics[metric]}, nil, nil
-		}
-		from = *first
+	m := &SuspectReevalMetric{Metric: metric, Retired: retiredSuspectMetrics[metric], To: opts.To}
+	from, err := suspectReevalFrom(ctx, tx, metric, opts.From)
+	if err != nil || from == "" {
+		return m, err
 	}
-	m := &SuspectReevalMetric{Metric: metric, Retired: retiredSuspectMetrics[metric], From: from, To: opts.To}
-	var changes []SuspectReevalChange
-	if m.Retired {
-		changes, err = retiredSuspectChanges(ctx, tx, metric, from, opts.To)
-	} else {
-		changes, err = replaySuspectChanges(ctx, tx, metric, from, opts.To)
-	}
+	m.From = from
+	changes, err := suspectReevalChanges(ctx, tx, metric, m.Retired, from, opts.To)
 	if err != nil {
-		return m, nil, err
+		return m, err
 	}
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM metric_points WHERE metric_name=$1 AND quality='suspect'
 		AND SUBSTRING(date,1,10) BETWEEN $2 AND $3`, metric, from, opts.To).Scan(&m.SuspectBefore); err != nil {
-		return m, nil, err
+		return m, err
 	}
+	m.addChanges(changes, opts.ExampleLimit)
+	return m, nil
+}
+
+// addChanges folds changes (planned in a dry run, written in apply) into
+// the metric's counts, dates and examples.
+func (m *SuspectReevalMetric) addChanges(changes []SuspectReevalChange, exampleLimit int) {
 	dates := map[string]struct{}{}
+	for _, d := range m.Dates {
+		dates[d] = struct{}{}
+	}
 	for _, c := range changes {
 		if c.New == "ok" {
 			m.Unflagged++
@@ -257,16 +348,25 @@ func (s *DB) planSuspectReeval(ctx context.Context, opts SuspectReevalOptions, m
 			m.Flagged++
 		}
 		dates[c.Date[:len(time.DateOnly)]] = struct{}{}
-		if len(m.Examples) < opts.ExampleLimit {
+		if len(m.Examples) < exampleLimit {
 			m.Examples = append(m.Examples, c)
 		}
 	}
 	m.Dates = uniqueSortedDates(cacheDateSetKeys(dates))
-	return m, changes, nil
 }
 
-// replaySuspectChanges computes the replayed flags of metric on a temporary
-// copy and returns the points whose quality would change.
+func suspectReevalChanges(ctx context.Context, tx pgx.Tx, metric string, retired bool, from, to string) ([]SuspectReevalChange, error) {
+	if retired {
+		return retiredSuspectChanges(ctx, tx, metric, from, to)
+	}
+	return replaySuspectChanges(ctx, tx, metric, from, to)
+}
+
+// replaySuspectChanges replays the dates from..to of metric on a temporary
+// copy of the transaction's snapshot and returns the points whose quality
+// would change. Quality, qty and health_record_id all come from that one
+// snapshot, so a later write to a point fails the publish guard instead of
+// pairing an old verdict with a new reading.
 func replaySuspectChanges(ctx context.Context, tx pgx.Tx, metric, from, to string) ([]SuspectReevalChange, error) {
 	baselineFrom, err := suspectBaselineFrom(from)
 	if err != nil {
@@ -276,7 +376,7 @@ func replaySuspectChanges(ctx context.Context, tx pgx.Tx, metric, from, to strin
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `CREATE TEMP TABLE suspect_replay ON COMMIT DROP AS
-		SELECT id, health_record_id, metric_name, date, source, qty, quality
+		SELECT id, health_record_id, metric_name, date, source, qty, quality, quality AS snapshot_quality
 		  FROM metric_points
 		 WHERE metric_name=$1 AND SUBSTRING(date,1,10) BETWEEN $2 AND $3`, metric, baselineFrom, to); err != nil {
 		return nil, err
@@ -287,11 +387,11 @@ func replaySuspectChanges(ctx context.Context, tx pgx.Tx, metric, from, to strin
 	if _, _, err := reevaluateSuspectWindowTx(ctx, tx, "suspect_replay", metric, from, to, SuspectSigma); err != nil {
 		return nil, err
 	}
-	return querySuspectChanges(ctx, tx, `SELECT mp.id, mp.health_record_id, mp.metric_name, mp.date, COALESCE(mp.source,''), mp.qty, mp.quality, r.quality
-		  FROM suspect_replay r JOIN metric_points mp ON mp.id=r.id
-		 WHERE SUBSTRING(r.date,1,10) BETWEEN $1 AND $2
-		   AND mp.quality IN ('ok','suspect') AND mp.quality<>r.quality
-		 ORDER BY mp.date, mp.source, mp.id`, from, to)
+	return querySuspectChanges(ctx, tx, `SELECT id, health_record_id, metric_name, date, COALESCE(source,''), qty, snapshot_quality, quality
+		  FROM suspect_replay
+		 WHERE SUBSTRING(date,1,10) BETWEEN $1 AND $2
+		   AND snapshot_quality IN ('ok','suspect') AND snapshot_quality<>quality
+		 ORDER BY date, source, id`, from, to)
 }
 
 func retiredSuspectChanges(ctx context.Context, tx pgx.Tx, metric, from, to string) ([]SuspectReevalChange, error) {
@@ -318,86 +418,152 @@ func querySuspectChanges(ctx context.Context, tx pgx.Tx, sql string, args ...any
 	return out, rows.Err()
 }
 
-// publishSuspectReeval writes one metric's plan in calendar-month batches.
-func (s *DB) publishSuspectReeval(ctx context.Context, journal, runID string, m *SuspectReevalMetric, changes []SuspectReevalChange) error {
-	byMonth := map[string][]SuspectReevalChange{}
-	var months []string
-	for _, c := range changes {
-		month := c.Date[:len("2006-01")]
-		if byMonth[month] == nil {
-			months = append(months, month)
-		}
-		byMonth[month] = append(byMonth[month], c)
+// suspectReevalMonths splits from..to into calendar-month windows.
+func suspectReevalMonths(from, to string) ([][2]string, error) {
+	first, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, err
 	}
-	sort.Strings(months)
-	for _, month := range months {
-		batch := byMonth[month]
-		applied, err := s.publishSuspectReevalBatch(ctx, journal, runID, m.Metric, batch)
-		if err != nil {
-			return fmt.Errorf("month %s: %w", month, err)
+	last, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return nil, err
+	}
+	var out [][2]string
+	for start := first; !start.After(last); {
+		next := time.Date(start.Year(), start.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+		end := next.AddDate(0, 0, -1)
+		if end.After(last) {
+			end = last
 		}
-		m.Applied += applied
-		m.Conflicts += len(batch) - applied
+		out = append(out, [2]string{start.Format(time.DateOnly), end.Format(time.DateOnly)})
+		start = next
+	}
+	return out, nil
+}
+
+// applySuspectReevalMetric applies one metric month by month.
+func (s *DB) applySuspectReevalMetric(ctx context.Context, opts SuspectReevalOptions, journal string, m *SuspectReevalMetric) error {
+	from, err := suspectReevalFrom(ctx, s.pool, m.Metric, opts.From)
+	if err != nil || from == "" {
+		return err
+	}
+	m.From = from
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM metric_points WHERE metric_name=$1 AND quality='suspect'
+		AND SUBSTRING(date,1,10) BETWEEN $2 AND $3`, m.Metric, from, opts.To).Scan(&m.SuspectBefore); err != nil {
+		return err
+	}
+	months, err := suspectReevalMonths(from, opts.To)
+	if err != nil {
+		return err
+	}
+	for _, window := range months {
+		written, conflicts, err := s.applySuspectReevalMonth(ctx, journal, opts.RunID, m.Metric, m.Retired, window[0], window[1])
+		if err != nil {
+			return fmt.Errorf("month %s: %w", window[0][:7], err)
+		}
+		// Counted only once the month has committed.
+		m.Applied += len(written)
+		m.Conflicts += conflicts
+		m.addChanges(written, opts.ExampleLimit)
 	}
 	return nil
 }
 
-func (s *DB) publishSuspectReevalBatch(ctx context.Context, journal, runID, metric string, batch []SuspectReevalChange) (int, error) {
-	ids := make([]int64, len(batch))
-	records := make([]int64, len(batch))
-	qtys := make([]*float64, len(batch))
-	olds := make([]string, len(batch))
-	news := make([]string, len(batch))
-	for i, c := range batch {
-		ids[i], records[i], qtys[i], olds[i], news[i] = c.PointID, c.HealthRecordID, c.Qty, c.Old, c.New
-	}
-	applied := 0
+// applySuspectReevalMonth is one bounded transaction: lock the cache
+// journal, recompute the month's verdicts from the committed state and
+// publish them guarded by the snapshot. It returns the written changes and
+// the number of planned changes the guard skipped.
+func (s *DB) applySuspectReevalMonth(ctx context.Context, journal, runID, metric string, retired bool, from, to string) ([]SuspectReevalChange, int, error) {
+	var written []SuspectReevalChange
+	conflicts := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Match ingestion's journal-before-point lock order.
 		state, err := lockCacheMaintenanceRow(ctx, tx)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `WITH plan AS (
-				SELECT * FROM unnest($2::bigint[], $3::bigint[], $4::float8[], $5::text[], $6::text[])
-				    AS p(id, health_record_id, qty, old_quality, new_quality)
-			), upd AS (
-				UPDATE metric_points mp SET quality=p.new_quality
-				  FROM plan p
-				 WHERE mp.id=p.id AND mp.quality=p.old_quality
-				   AND mp.health_record_id=p.health_record_id
-				   AND mp.qty IS NOT DISTINCT FROM p.qty::real
-				RETURNING mp.id, mp.health_record_id, mp.metric_name, mp.date, mp.source, mp.qty, p.old_quality, p.new_quality
-			), logged AS (
-				INSERT INTO `+journal+` (run_id, point_id, health_record_id, metric_name, date, source, qty, old_quality, new_quality)
-				SELECT $1, id, health_record_id, metric_name, date, source, qty, old_quality, new_quality FROM upd
-			)
-			SELECT id, SUBSTRING(date,1,10), COALESCE(qty > 0, false), new_quality FROM upd`,
-			runID, ids, records, qtys, olds, news)
+		changes, err := suspectReevalChanges(ctx, tx, metric, retired, from, to)
 		if err != nil {
-			return fmt.Errorf("apply quality changes: %w", err)
+			return err
 		}
-		n, err := s.recordSuspectReevalRows(ctx, tx, state, metric, rows)
-		applied = n
-		return err
+		if hook := suspectReevalHooks.afterPlan; hook != nil {
+			if err := hook(metric, from[:7]); err != nil {
+				return err
+			}
+		}
+		if len(changes) > 0 {
+			ids, err := s.publishSuspectReevalChanges(ctx, tx, state, journal, runID, metric, changes)
+			if err != nil {
+				return err
+			}
+			for _, c := range changes {
+				if ids[c.PointID] {
+					written = append(written, c)
+				}
+			}
+			conflicts = len(changes) - len(written)
+		}
+		if hook := suspectReevalHooks.beforeCommit; hook != nil {
+			return hook(metric, from[:7])
+		}
+		return nil
 	})
-	return applied, err
+	if err != nil {
+		return nil, 0, err
+	}
+	return written, conflicts, nil
+}
+
+// publishSuspectReevalChanges writes the changes whose point still has the
+// snapshot's quality, qty and health_record_id, journals them and records
+// them like the sweep. It returns the ids written.
+func (s *DB) publishSuspectReevalChanges(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, journal, runID, metric string, changes []SuspectReevalChange) (map[int64]bool, error) {
+	ids := make([]int64, len(changes))
+	records := make([]int64, len(changes))
+	qtys := make([]*float64, len(changes))
+	olds := make([]string, len(changes))
+	news := make([]string, len(changes))
+	for i, c := range changes {
+		ids[i], records[i], qtys[i], olds[i], news[i] = c.PointID, c.HealthRecordID, c.Qty, c.Old, c.New
+	}
+	rows, err := tx.Query(ctx, `WITH plan AS (
+			SELECT * FROM unnest($2::bigint[], $3::bigint[], $4::float8[], $5::text[], $6::text[])
+			    AS p(id, health_record_id, qty, old_quality, new_quality)
+		), upd AS (
+			UPDATE metric_points mp SET quality=p.new_quality
+			  FROM plan p
+			 WHERE mp.id=p.id AND mp.quality=p.old_quality
+			   AND mp.health_record_id=p.health_record_id
+			   AND mp.qty IS NOT DISTINCT FROM p.qty::real
+			RETURNING mp.id, mp.health_record_id, mp.metric_name, mp.date, mp.source, mp.qty, p.old_quality, p.new_quality
+		), logged AS (
+			INSERT INTO `+journal+` (run_id, point_id, health_record_id, metric_name, date, source, qty, old_quality, new_quality)
+			SELECT $1, id, health_record_id, metric_name, date, source, qty, old_quality, new_quality FROM upd
+		)
+		SELECT id, SUBSTRING(date,1,10), COALESCE(qty > 0, false), new_quality FROM upd`,
+		runID, ids, records, qtys, olds, news)
+	if err != nil {
+		return nil, fmt.Errorf("apply quality changes: %w", err)
+	}
+	return s.recordSuspectReevalRows(ctx, tx, state, metric, rows)
 }
 
 // recordSuspectReevalRows reads (id, date, positive, new quality) rows of
 // changed points and, in the same transaction, journals them through the
 // sweep's own path (recordSuspectRowsTx) and clears the metric's cached
 // values on those dates (clearQualityChangedCaches), so a date that lost its
-// last contributing sample is rebuilt rather than kept.
-func (s *DB) recordSuspectReevalRows(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, metric string, rows pgx.Rows) (int, error) {
+// last contributing sample is rebuilt rather than kept. It returns the ids.
+func (s *DB) recordSuspectReevalRows(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState, metric string, rows pgx.Rows) (map[int64]bool, error) {
 	defer rows.Close()
 	var flagged, unflagged []suspectRow
+	ids := map[int64]bool{}
 	for rows.Next() {
 		var r suspectRow
 		var quality string
 		if err := rows.Scan(&r.id, &r.date, &r.positive, &quality); err != nil {
-			return 0, err
+			return nil, err
 		}
+		ids[r.id] = true
 		if quality == "suspect" {
 			flagged = append(flagged, r)
 		} else {
@@ -405,32 +571,45 @@ func (s *DB) recordSuspectReevalRows(ctx context.Context, tx pgx.Tx, state Cache
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	rows.Close()
 	dates, projection, err := s.recordSuspectRowsTx(ctx, tx, state, metric, flagged, unflagged)
 	if err != nil {
-		return 0, fmt.Errorf("mark dirty dates: %w", err)
+		return nil, fmt.Errorf("mark dirty dates: %w", err)
 	}
 	if len(dates) > 0 {
 		unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
 		if err := unit.clearQualityChangedCaches(ctx, dates, map[string][]string{metric: projection}); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	return len(flagged) + len(unflagged), nil
+	return ids, nil
 }
 
-// revertSuspectReeval undoes one applied run, metric by metric and month by
-// month. A point is restored only while it still has the quality, quantity
-// and receipt the run left; other points are reported as conflicts (or as
-// deleted) and stay pending in the journal.
+// revertSuspectReeval undoes one run, metric by metric and month by month;
+// the run may be applied or interrupted while applying (whatever committed
+// is restored). A point is restored only while it still has the quality,
+// quantity and receipt the run left; other points are reported as conflicts
+// (or as deleted) and stay pending in the journal for a later revert.
 func (s *DB) revertSuspectReeval(ctx context.Context, opts SuspectReevalOptions) (*SuspectReevalReport, error) {
-	if opts.JournalTable == "" {
-		return nil, errors.New("revert needs the journal table")
-	}
 	journal := pgx.Identifier{opts.JournalTable}.Sanitize()
-	report := &SuspectReevalReport{Apply: true, Revert: true, RunID: opts.RevertRun}
+	runs := pgx.Identifier{opts.JournalTable + "_runs"}.Sanitize()
+	var installed bool
+	if err := s.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL AND to_regclass($2) IS NOT NULL`, journal, runs).Scan(&installed); err != nil {
+		return nil, err
+	}
+	if !installed {
+		return nil, fmt.Errorf("journal %s does not exist", opts.JournalTable)
+	}
+	var status string
+	if err := s.pool.QueryRow(ctx, `SELECT status FROM `+runs+` WHERE run_id=$1`, opts.RevertRun).Scan(&status); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("unknown run id %q in journal %s", opts.RevertRun, opts.JournalTable)
+		}
+		return nil, err
+	}
+	report := &SuspectReevalReport{Apply: true, Revert: true, RunID: opts.RevertRun, RunStatus: status}
 	rows, err := s.pool.Query(ctx, `SELECT metric_name, SUBSTRING(date,1,7) AS month FROM `+journal+`
 		 WHERE run_id=$1 AND reverted_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2`, opts.RevertRun)
 	if err != nil {
@@ -458,12 +637,12 @@ func (s *DB) revertSuspectReeval(ctx context.Context, opts SuspectReevalOptions)
 			byMetric[u.metric] = m
 			report.Metrics = append(report.Metrics, m)
 		}
+		var restored, pending, deleted int
 		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			state, err := lockCacheMaintenanceRow(ctx, tx)
 			if err != nil {
 				return err
 			}
-			var pending, deleted int
 			if err := tx.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE mp.id IS NULL)
 				  FROM `+journal+` j LEFT JOIN metric_points mp ON mp.id=j.point_id
 				 WHERE j.run_id=$1 AND j.metric_name=$2 AND SUBSTRING(j.date,1,7)=$3 AND j.reverted_at IS NULL`,
@@ -487,17 +666,19 @@ func (s *DB) revertSuspectReeval(ctx context.Context, opts SuspectReevalOptions)
 			if err != nil {
 				return err
 			}
-			n, err := s.recordSuspectReevalRows(ctx, tx, state, u.metric, rows)
-			if err != nil {
-				return err
-			}
-			m.Applied += n
-			m.Deleted += deleted
-			m.Conflicts += pending - deleted - n
-			return nil
+			ids, err := s.recordSuspectReevalRows(ctx, tx, state, u.metric, rows)
+			restored = len(ids)
+			return err
 		}); err != nil {
 			return report, fmt.Errorf("revert %s %s: %w", u.metric, u.month, err)
 		}
+		// Counted only once the month has committed.
+		m.Applied += restored
+		m.Deleted += deleted
+		m.Conflicts += pending - deleted - restored
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE `+runs+` SET status='reverted', reverted_at=NOW() WHERE run_id=$1`, opts.RevertRun); err != nil {
+		return report, fmt.Errorf("mark run reverted: %w", err)
 	}
 	return report, nil
 }
@@ -507,7 +688,7 @@ func FormatSuspectReevalReport(r *SuspectReevalReport) string {
 	var b strings.Builder
 	switch {
 	case r.Revert:
-		fmt.Fprintf(&b, "Suspect re-evaluation REVERT of run %s\n", r.RunID)
+		fmt.Fprintf(&b, "Suspect re-evaluation REVERT of run %s (was %s)\n", r.RunID, r.RunStatus)
 	case r.Apply:
 		fmt.Fprintf(&b, "Suspect re-evaluation APPLY run %s\n", r.RunID)
 	default:
