@@ -51,7 +51,7 @@ func TestChipDBTRecoverySleepFeatures(t *testing.T) {
 				t.Fatalf("source epoch %q", savedEpoch)
 			}
 			expected := recoveryFeatureContext(anchor, epochStart, rows, efficiencies, captures, SleepArchitectureFeatureFields{})
-			// 7 h default goal over known nights (>=3.95 h); the 2.5 h night is unknown.
+			// 7 h default goal over known nights (>=3.0 h); the 2.5 h night is unknown.
 			wantDebt := map[string]*float64{"all_missing": nil, "mixed": ptrFloat(-6.25), "epoch": nil, "surplus": ptrFloat(-8.75)}[scenario]
 			if !chipValueEqual(actual.SleepDebt7dHours, wantDebt) {
 				t.Fatalf("weekly debt: got %v, want %v hours", actual.SleepDebt7dHours, wantDebt)

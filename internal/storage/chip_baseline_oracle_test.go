@@ -2,6 +2,7 @@ package storage
 
 import (
 	"health-receiver/internal/health"
+	"health-receiver/internal/sleepbounds"
 	"math"
 	"sort"
 	"time"
@@ -600,7 +601,7 @@ func recoveryFeatureContextGoal(
 	out.SleepCaptureLow = capture.LowConfidence
 
 	// Sleep debt over last 7 days: sum(goal − hours) over nights with a
-	// known plausible duration (3.95–14 h, coarse nights included).
+	// known plausible duration (3.0–14 h, coarse nights included).
 	// Unknown nights contribute nothing; fewer than 3 known nights give
 	// no value.
 	var totalSlept float64
@@ -623,7 +624,7 @@ func recoveryFeatureContextGoal(
 		if !ok || row.Total == nil {
 			continue
 		}
-		if *row.Total < 3.95 || *row.Total > 14 {
+		if *row.Total < sleepbounds.PlausibleMinHours || *row.Total > 14 {
 			continue
 		}
 		totalSlept += *row.Total
