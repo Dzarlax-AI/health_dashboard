@@ -230,4 +230,33 @@ describe("dashboard model", () => {
     expect(model.readiness?.asOf).toBeUndefined();
     expect(model.readiness?.value).toBeUndefined();
   });
+  // Readiness formula 5 adds optional night fields. The released clients decode a response with and
+  // without them to the same dashboard, and an HRV from three samples is no data-quality state.
+  it("decodes the optional night-window fields without changing the dashboard", () => {
+    const without = briefing({ readiness_components: [{ metric: "heart_rate_variability", present: true, freshness: "ok", sample_count: 3 }] });
+    const withFields = briefing({
+      readiness_components: [
+        {
+          metric: "heart_rate_variability",
+          present: true,
+          freshness: "ok",
+          sample_count: 3,
+          window: "night",
+          night_date: "2026-08-02",
+          coverage_h: 4.5,
+          device: "Apple Watch",
+          quality: "limited",
+        },
+      ],
+      readiness_components_used: 2,
+      readiness_components_total: 3,
+      readiness_components_basis: "partial",
+      readiness_baseline_warming: ["hrv"],
+      latest_night_hr: { value: 51, night_date: "2026-08-02", n: 90, source: "Apple Watch" },
+      latest_night_hrv: { value: 49, night_date: "2026-07-31", n: 4 },
+    });
+    expect(classifyBriefing(withFields)).toBe("ready");
+    expect(classifyBriefing(without)).toBe("ready");
+    expect(buildDashboardViewModel(withFields).readiness).toEqual(buildDashboardViewModel(without).readiness);
+  });
 });

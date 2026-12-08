@@ -55,6 +55,10 @@ func allowedNumbers(t *testing.T, src any, extra ...string) map[string]bool {
 		case string:
 			for _, m := range numberRE.FindAllString(x, -1) {
 				allowed[m] = true
+				// A date part such as "09" is shown as the day "9".
+				if trimmed := strings.TrimLeft(m, "0"); trimmed != "" {
+					allowed[trimmed] = true
+				}
 			}
 		case []any:
 			for _, i := range x {
@@ -96,7 +100,7 @@ func assertNoInventedNumbers(t *testing.T, v ExplanationView, allowed map[string
 }
 
 func TestReadinessPresenterDoesNotCompute(t *testing.T) {
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
 		for _, lang := range []string{"en", "ru", "sr"} {
 			e := loadReadiness(t, name)
 			v := PresentReadiness(e, nil, lang)
@@ -259,7 +263,7 @@ func TestEveryCatalogLanguageDefinesTheSameKeys(t *testing.T) {
 
 func TestBlockTypesAreV1PlusSummary(t *testing.T) {
 	allowed := map[string]bool{BlockEquation: true, BlockContributions: true, BlockChanges: true, BlockFacts: true, BlockNotes: true, BlockText: true, BlockSummary: true}
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
 		for _, b := range PresentReadiness(loadReadiness(t, name), nil, "en").Blocks {
 			if !allowed[b.Type] {
 				t.Fatalf("unexpected block type %q", b.Type)

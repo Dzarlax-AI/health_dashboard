@@ -35,7 +35,7 @@ func canonicalJSON(t *testing.T, raw []byte) any {
 }
 
 func TestExplanationFixturesMatchTypesAndReconstruct(t *testing.T) {
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
 		t.Run(name, func(t *testing.T) {
 			raw, e := readExplanationFixture(t, name)
 			out, err := json.Marshal(e)
@@ -297,7 +297,7 @@ func TestExplanationNullPreviousDayDatesAbsentFromHistory(t *testing.T) {
 	for _, r := range history {
 		dates[r.Date] = true
 	}
-	for _, name := range []string{"g1", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g3", "g4", "g5", "g6", "g7"} {
 		_, e := readExplanationFixture(t, name)
 		if e.PreviousDay != nil {
 			continue

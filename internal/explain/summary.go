@@ -134,7 +134,7 @@ func readinessSummary(t Texts, e health.ReadinessExplanation, lowering []health.
 	}
 	text := t.Get("presentation.so_what.readiness."+state) + capSentence
 	if partial {
-		text += " " + t.Get("summary.readiness_partial")
+		text += " " + t.Get(nightKey(e.FormulaVersion >= 5, "summary.readiness_partial"))
 	}
 	action, tone := "none", ToneNeutral
 	switch state {
@@ -143,7 +143,7 @@ func readinessSummary(t Texts, e health.ReadinessExplanation, lowering []health.
 	case stateLower:
 		action, tone = "rest_day", ToneWarning
 	}
-	if partial && tone == TonePositive {
+	if partial && tone == TonePositive && e.FormulaVersion < 5 {
 		tone = ToneNeutral
 	}
 	return summaryBlock(text, t.actionText(action), tone)

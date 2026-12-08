@@ -96,10 +96,14 @@ func applyCoherencePass(resp *BriefingResponse, ls LangStrings) {
 	switch resp.Headline.Key {
 	case "stress":
 		// Downgrade good Recovery to fair, with note explaining why.
+		summaryKey := "rec_summary_fair_stress"
+		if usesNightReadiness(resp) && ls[summaryKey+"_night"] != "" {
+			summaryKey += "_night" // formula 5 reads the heart rate in sleep, not the resting heart rate
+		}
 		for i := range resp.Sections {
 			if resp.Sections[i].Key == "recovery" && resp.Sections[i].Status == "good" {
 				resp.Sections[i].Status = "fair"
-				resp.Sections[i].Summary = ls["rec_summary_fair_stress"]
+				resp.Sections[i].Summary = ls[summaryKey]
 			}
 		}
 		// Cap readiness label at "fair" — per Meeusen 2013 / Plews 2014,

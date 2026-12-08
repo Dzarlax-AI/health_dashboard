@@ -311,11 +311,20 @@ func nightExplanationInputs(in readinessScoreInput, r readinessMacroRow) []healt
 		c := *v
 		return &c
 	}
-	today := func(series []health.NightValue) (device string) {
+	today := func(series []health.NightValue) health.NightValue {
 		if len(series) > 0 && series[0].Date == in.Date {
-			return series[0].Device
+			return series[0]
 		}
-		return ""
+		return health.NightValue{}
+	}
+	// night fills the night facts of an input of the night of the date; a recent-nights input has none.
+	night := func(in health.ExplanationInput, n health.NightValue) health.ExplanationInput {
+		if n.Date == "" {
+			return in
+		}
+		cov := n.CoverageH
+		in.Source, in.NightDate, in.CoverageH = n.Device, n.Date, &cov
+		return in
 	}
 	if r.HRVContribution != nil {
 		quality := "ok"
@@ -323,12 +332,12 @@ func nightExplanationInputs(in readinessScoreInput, r readinessMacroRow) []healt
 			quality = "limited"
 		}
 		inputs = append(inputs,
-			health.ExplanationInput{Key: "hrv_current_ms", Value: value(r.HRVCurrent), Unit: "ms", Source: today(in.NightHRV), Window: "night", Quality: quality, N: int(r.HRVNightN)},
+			night(health.ExplanationInput{Key: "hrv_current_ms", Value: value(r.HRVCurrent), Unit: "ms", Window: "night", Quality: quality, N: int(r.HRVNightN)}, today(in.NightHRV)),
 			health.ExplanationInput{Key: "hrv_recent7_mean_ms", Value: value(r.HRVRecent7), Unit: "ms", Window: "7n", N: int(r.HRVRecentN)})
 	}
 	if r.RHRContribution != nil {
 		inputs = append(inputs,
-			health.ExplanationInput{Key: "rhr_today", Value: value(r.RHRToday), Unit: "bpm", Source: today(in.NightHR), Window: "night", N: int(r.RHRNightN)},
+			night(health.ExplanationInput{Key: "rhr_today", Value: value(r.RHRToday), Unit: "bpm", Window: "night", N: int(r.RHRNightN)}, today(in.NightHR)),
 			health.ExplanationInput{Key: "rhr_recent7_mean", Value: value(r.RHRRecent), Unit: "bpm", Window: "7n", N: int(r.RHRRecentN)})
 	}
 	if r.SleepContribution != nil {
@@ -401,6 +410,20 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 	e.Steps = health.ExplanationSteps{Intercept: calc.Intercept, Scale: calc.Scale, Numerator: *r.Numerator, Denominator: *r.Denominator,
 		PreClip: calc.PreClip, Clip: calc.Clip, Clipped: calc.Clipped, Rounded: calc.Rounded, Caps: calc.Caps}
 	e.PreviousDay, e.Baseline = calc.PreviousDay, calc.Baseline
+	if in.NightMode {
+		// Formula 5 optional fields: the basis of the score, the channels still gathering baseline
+		// nights, and the newest eligible nights (display only, as of the date).
+		e.ComponentsUsed, e.ComponentsTotal, e.ComponentsBasis = health.NightBasis(len(r.ComponentsPresent), 3, !noScore)
+		for _, c := range []struct {
+			key  string
+			skip *string
+		}{{"hrv", r.HRVSkip}, {"rhr", r.RHRSkip}} {
+			if c.skip != nil && *c.skip == "insufficient_observations" {
+				e.BaselineWarming = append(e.BaselineWarming, c.key)
+			}
+		}
+		e.LatestNightHR, e.LatestNightHRV = in.LatestNightHR.Transport(), in.LatestNightHRV.Transport()
+	}
 	if noScore {
 		// Nothing to compare: there is no score today, so no comparison and no movers.
 		e.PreviousDay, e.Baseline, e.Steps.Caps = nil, nil, nil

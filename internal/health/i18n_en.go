@@ -85,10 +85,11 @@ var en = LangStrings{
 	"rhr_note_high":   "higher than usual — may mean stress or incomplete recovery",
 
 	// Recovery section summaries
-	"rec_summary_good":        "You're well recovered. Your body's ready for activity.",
-	"rec_summary_fair":        "Recovery is moderate. Keep today at a comfortable pace.",
-	"rec_summary_low":         "Your body needs more rest. Take it easy if you can.",
-	"rec_summary_fair_stress": "HRV and resting heart rate look fine on their own, but other numbers point to built-up strain. Take it a bit easier today.",
+	"rec_summary_good":              "You're well recovered. Your body's ready for activity.",
+	"rec_summary_fair":              "Recovery is moderate. Keep today at a comfortable pace.",
+	"rec_summary_low":               "Your body needs more rest. Take it easy if you can.",
+	"rec_summary_fair_stress":       "HRV and resting heart rate look fine on their own, but other numbers point to built-up strain. Take it a bit easier today.",
+	"rec_summary_fair_stress_night": "HRV and heart rate in sleep look fine on their own, but other numbers point to built-up strain. Take it a bit easier today.",
 
 	// Sleep duration detail notes
 	"sleep_dur_stable": "about the same as usual",
@@ -169,6 +170,7 @@ var en = LangStrings{
 	"headline_stress_title":                              "Your body is under strain",
 	"headline_stress_detail":                             "Several numbers point the same way: %s. Take it lighter today.",
 	"headline_part_rhr":                                  "resting heart rate %.0f bpm (%.0f above usual)",
+	"headline_part_night_hr":                             "heart rate in sleep %.0f bpm (%.0f above usual)",
 	"headline_part_hrv":                                  "heart rate variability (HRV) %.0f ms — lower than usual",
 	"headline_part_sleep":                                "sleep %s",
 	"headline_part_awake":                                "awake at night %s",
@@ -180,6 +182,8 @@ var en = LangStrings{
 	"headline_dev_heart_rate_variability_below_baseline": "Heart rate variability (HRV) below your usual",
 	"headline_dev_resting_heart_rate_above_baseline":     "Resting heart rate above your usual",
 	"headline_dev_resting_heart_rate_below_baseline":     "Resting heart rate below your usual",
+	"headline_dev_night_heart_rate_above_baseline":       "Heart rate in sleep above your usual",
+	"headline_dev_night_heart_rate_below_baseline":       "Heart rate in sleep below your usual",
 	"headline_dev_sleep_total_above_baseline":            "Slept more than usual",
 	"headline_dev_sleep_total_below_baseline":            "Slept less than usual",
 	"headline_dev_generic":                               "Something is different from your usual",

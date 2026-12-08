@@ -150,6 +150,7 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 		return nil
 	}
 	d.ReadinessEvidence = evidence
+	health.MarkNightEvidence(d)
 
 	return d
 }
@@ -378,6 +379,7 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 		return nil
 	}
 	out.ReadinessEvidence = evidence
+	health.MarkNightEvidence(out)
 	return out
 }
 

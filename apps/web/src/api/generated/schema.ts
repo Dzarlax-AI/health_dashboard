@@ -1593,6 +1593,18 @@ export interface components {
                 text: string;
                 type: string;
             }[] | null;
+            latest_night_hr?: {
+                n: number;
+                night_date: string;
+                source?: string;
+                value: number;
+            };
+            latest_night_hrv?: {
+                n: number;
+                night_date: string;
+                source?: string;
+                value: number;
+            };
             metric_cards: {
                 as_of?: string;
                 badge?: string;
@@ -1614,17 +1626,28 @@ export interface components {
             overall: "" | "good" | "fair" | "low";
             /** @enum {string} */
             readiness_band: "" | "optimal" | "fair" | "low";
+            readiness_baseline_warming?: string[] | null;
             readiness_cap_reason?: string;
             readiness_components?: {
                 confidence?: string;
+                coverage_h?: number;
+                device?: string;
                 freshness: string;
                 metric: string;
                 missing_reason?: string;
+                night_date?: string;
                 present: boolean;
+                /** @enum {string} */
+                quality?: "final" | "limited";
                 sample_count?: number;
                 value?: number;
+                window?: string;
             }[] | null;
+            /** @enum {string} */
+            readiness_components_basis?: "full" | "partial";
             readiness_components_present?: string[] | null;
+            readiness_components_total?: number;
+            readiness_components_used?: number;
             readiness_confidence?: string;
             readiness_display_score: number;
             readiness_explanation?: {
@@ -1648,6 +1671,7 @@ export interface components {
                     window_from?: string;
                     window_through?: string;
                 } | null;
+                baseline_warming?: string[] | null;
                 baselines: {
                     center: number | null;
                     key: string;
@@ -1673,7 +1697,11 @@ export interface components {
                         z: number;
                     }[] | null;
                 }[] | null;
+                /** @enum {string} */
+                components_basis?: "full" | "partial";
                 components_present?: string[] | null;
+                components_total?: number;
+                components_used?: number;
                 /** @enum {string} */
                 confidence?: "final" | "provisional" | "low";
                 date: string;
@@ -1681,14 +1709,28 @@ export interface components {
                 formula_version: number;
                 input_hash: string;
                 inputs: {
+                    coverage_h?: number;
                     key: string;
                     n: number;
+                    night_date?: string;
                     quality?: string;
                     source?: string;
                     unit: string;
                     value: number | null;
                     window: string;
                 }[] | null;
+                latest_night_hr?: {
+                    n: number;
+                    night_date: string;
+                    source?: string;
+                    value: number;
+                };
+                latest_night_hrv?: {
+                    n: number;
+                    night_date: string;
+                    source?: string;
+                    value: number;
+                };
                 limitations: {
                     /** @enum {string} */
                     code: "previous_day_unavailable" | "baseline_unavailable" | "component_unavailable";
@@ -1784,12 +1826,18 @@ export interface components {
             readiness_serving?: {
                 components?: {
                     confidence?: string;
+                    coverage_h?: number;
+                    device?: string;
                     freshness: string;
                     metric: string;
                     missing_reason?: string;
+                    night_date?: string;
                     present: boolean;
+                    /** @enum {string} */
+                    quality?: "final" | "limited";
                     sample_count?: number;
                     value?: number;
+                    window?: string;
                 }[] | null;
                 /** @enum {string} */
                 confidence: "final" | "provisional" | "low";

@@ -35,6 +35,9 @@ type readinessScoreInput struct {
 	NightHR         []health.NightValue `json:",omitempty"`
 	NightHRV        []health.NightValue `json:",omitempty"`
 	NightHRVQuality string              `json:",omitempty"`
+	// LatestNightHR / LatestNightHRV are display-only (the explanation shows them when a night is
+	// missing); they are not part of the receipt.
+	LatestNightHR, LatestNightHRV *health.LatestNight `json:"-"`
 }
 
 // legacyReadinessFormula is the formula of the day-series input (HRV/RHR arrays) the Go
@@ -375,6 +378,7 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 		// Formula 5: night series instead of the day series. The HRV/RHR day arrays,
 		// their presence flags and the provisional/samples fields are not part of the receipt.
 		i.NightMode, i.NightHR, i.NightHRV, i.NightHRVQuality = true, d.NightHR, d.NightHRV, d.NightHRVQuality
+		i.LatestNightHR, i.LatestNightHRV = d.LatestNightHR, d.LatestNightHRV
 		i.HRV, i.RHR, i.HRVPresent, i.RHRPresent, i.Provisional, i.Samples = nil, nil, false, false, false, 0
 		// headline_v2 reads the night series and the sleep series; the day heart rate and HRV are not inputs.
 		i.HeadlineRHR, i.HeadlineHRV = nil, nil

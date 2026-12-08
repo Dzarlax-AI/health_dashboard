@@ -49,9 +49,15 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 	}
 	t := NewTexts(cat, lang)
 	name := t.presentationName(spec.catalogID)
+	// Formula 5: the value is the night of the date (heart rate and HRV in sleep), compared with the
+	// nights of the last 30 days; the day wording of formula 4 would name the wrong window.
+	night := e.FormulaVersion >= 5
+	if night {
+		name = t.Get("readiness.comp_" + spec.component + "_night")
+	}
 	view := ExplanationView{
 		Key: spec.key, Date: e.Date, RuleVersion: VitalRuleVersion, Lang: t.Lang(),
-		Title: t.Fill("vital.title", map[string]string{"name": name}), Value: ExplanationValue{Text: "—"}, Blocks: []ExplanationBlock{},
+		Title: t.Fill(nightKey(night, "vital.title"), map[string]string{"name": name}), Value: ExplanationValue{Text: "—"}, Blocks: []ExplanationBlock{},
 	}
 
 	var today, recent *health.ExplanationInput
@@ -141,8 +147,14 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 	}
 	if view.Status == VitalNoData {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Items: []ExplanationItem{
-			{Text: t.Get("vital.status_no_reading"), Tone: ToneWarning},
+			{Text: t.Get(nightKey(night, "vital.status_no_reading")), Tone: nightTone(night, ToneWarning)},
 		}})
+		if night {
+			// The newest night with its date, only from latest_night_*; never a 0 or an average.
+			if latest := latestNightText(t, lang, spec.component, e); latest != "" {
+				view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockNotes, Level: LevelFactors, Items: []ExplanationItem{{Text: latest, Tone: ToneInfo}}})
+			}
+		}
 		return view
 	}
 
@@ -168,7 +180,7 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 		}
 	}
 	if view.Status == VitalInsufficient {
-		notes = append(notes, ExplanationItem{Text: t.Get("vital.note_history"), Tone: ToneInfo})
+		notes = append(notes, ExplanationItem{Text: t.Get(nightKey(night, "vital.note_history")), Tone: ToneInfo})
 	}
 	if base != nil && base.State == "zero_spread" {
 		notes = append(notes, ExplanationItem{Text: t.Get("vital.note_no_spread"), Tone: ToneInfo})
@@ -180,13 +192,13 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 	// level 3: today, usual, window and distance, all as stored.
 	var facts []ExplanationItem
 	if haveToday {
-		facts = append(facts, ExplanationItem{Label: t.Get("vital.today"), Text: withUnit(*today.Value)})
+		facts = append(facts, ExplanationItem{Label: t.Get(nightKey(night, "vital.today")), Text: withUnit(*today.Value)})
 		if spec.component == "hrv" {
-			facts = append(facts, ExplanationItem{Label: t.Get("vital.readings"), Text: t.Int(today.N)})
+			facts = append(facts, ExplanationItem{Label: t.Get(nightKey(night, "vital.readings")), Text: t.Int(today.N)})
 		}
 	}
 	if recent != nil && recent.Value != nil {
-		facts = append(facts, ExplanationItem{Label: t.Get("vital.recent"), Text: withUnit(*recent.Value)})
+		facts = append(facts, ExplanationItem{Label: t.Get(nightKey(night, "vital.recent")), Text: withUnit(*recent.Value)})
 	}
 	if base != nil {
 		vals := map[string]string{"n": t.Int(base.N)}
@@ -203,7 +215,7 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 		}
 		facts = append(facts, ExplanationItem{Label: t.Fill("readiness.baseline_label", map[string]string{"c": name}), Text: text})
 		if base.State != "insufficient_observations" {
-			facts = append(facts, ExplanationItem{Label: t.Get("vital.days"), Text: t.Int(base.N)})
+			facts = append(facts, ExplanationItem{Label: t.Get(nightKey(night, "vital.days")), Text: t.Int(base.N)})
 		}
 	}
 	if comp != nil {
@@ -220,4 +232,12 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
 	return view
+}
+
+// nightTone keeps a missing night neutral: a gap in the record is not a warning.
+func nightTone(night bool, tone string) string {
+	if night {
+		return ToneInfo
+	}
+	return tone
 }

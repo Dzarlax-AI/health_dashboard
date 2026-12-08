@@ -396,6 +396,21 @@ func TestReadinessV5SparseFixtureSameResultOnEveryPath(t *testing.T) {
 			t.Fatalf("night input: %+v", in)
 		}
 	}
+	for _, in := range e.Inputs {
+		if in.Key == "rhr_today" && (in.NightDate != v5Last || in.CoverageH == nil || *in.CoverageH <= 0) {
+			t.Fatalf("night input facts: %+v", in)
+		}
+		if in.Window == "7n" && (in.NightDate != "" || in.CoverageH != nil) {
+			t.Fatalf("recent-nights input must not carry the night facts: %+v", in)
+		}
+	}
+	// Optional formula 5 fields: the basis follows the components that made the score.
+	if e.ComponentsTotal == nil || *e.ComponentsTotal != 3 || e.ComponentsUsed == nil || *e.ComponentsUsed != len(e.Components) {
+		t.Fatalf("components used/total: %v/%v for %d components", e.ComponentsUsed, e.ComponentsTotal, len(e.Components))
+	}
+	if wantBasis := map[bool]string{true: "full", false: "partial"}[len(e.Components) == 3]; e.ComponentsBasis != wantBasis {
+		t.Fatalf("components basis %q, want %q", e.ComponentsBasis, wantBasis)
+	}
 }
 
 // No night is ever 0 or an average: a profile without episodes has no component and no latest value;

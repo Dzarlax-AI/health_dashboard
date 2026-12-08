@@ -210,7 +210,7 @@ func TestExplanationV2KeepsNumbersFromSource(t *testing.T) {
 			assertNoInventedNumbers(t, c.present(t, lang), allowedNumbers(t, src, extra...))
 		}
 	}
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
 		e := loadReadiness(t, name)
 		v := PresentReadiness(e, nil, "en")
 		if v.Value.Text == "" || !strings.Contains(v.Title, v.Value.Text) {
@@ -244,7 +244,7 @@ func levelTexts(v ExplanationView, maxLevel int) []string {
 func TestExplanationV2LevelOneAndTwoPassCopyLint(t *testing.T) {
 	var cases []v2Case
 	cases = append(cases, v2Cases()...)
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
 		cases = append(cases, readinessCase(name, func(t *testing.T) health.ReadinessExplanation { return loadReadiness(t, name) }))
 	}
 	for _, c := range cases {

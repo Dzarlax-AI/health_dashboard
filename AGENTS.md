@@ -291,7 +291,7 @@ Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 
 - **On startup**: incremental backfill (refreshes last 48h). Only force-rebuilds when caches are empty (first import). Use `cmd/backfill --force` for manual full rebuild.
 - **After `POST /health`**: inline `UpsertRecentCache()` rebuilds hourly+daily for affected dates directly from metric_points (no stale window). Today receives a cache-ready signal on success, or explicit affected dates for recovery on failure; successful ingestion does not rebuild the same aggregate cache again. Data-driven follow-ups wait 2 seconds and failed coordinator passes wait 60 seconds.
-- **ScoreVersion** constant in `scores.go` (currently 4): bump to invalidate all cached readiness scores on next run
+- **ScoreVersion** constant in `scores.go` (currently 5): bump to invalidate all cached readiness scores on next run
 - **Force rebuild**: wipes cache tables, recomputes everything from `metric_points`
 
 ## Sleep Dedup
@@ -381,14 +381,14 @@ Admin UI section "Data quality audit" on `/admin` exposes two actions: `GET /api
 
 ## Readiness Scoring
 
-Detailed in `SCORING.md`. Key parameters:
-- **Readiness score**: `raw_score = round(clip(70 + 15·Z, 0, 100))`. `Z` = (sum of weighted component z-scores) / (sum of weights of the components that are available). Weights: HRV 0.40, RHR 0.25, sleep 0.35; a missing component is dropped and the remaining weights are renormalized.
-- **HRV** (weight 0.40): `weighted_z = 0.40 × (0.6·z_today + 0.4·z_trend)`, from `readiness_hrv_math_v1`. Available when same-day HRV is present.
-- **RHR** (weight 0.25): `z = −(0.6·z_today + 0.4·z_recent)`; higher resting heart rate is worse. Needs ≥9 daily values (7 recent + baseline).
-- **Sleep** (weight 0.35): `z = 0.6·z_today + 0.4·z_recent` on sleep duration, plus a duration penalty (7-day mean <5 h −1.5; 5–5.5 h −1; 5.5–6 h −0.5; 9.5–10 h −0.5; ≥10 h −1) and a variability penalty (CV >15 % −0.25; >25 % −0.5). Needs ≥9 daily values. This replaces the former "oversleep penalty" wording.
-- **No components available**: `Z = 0`, status `neutral_no_components`, raw score 70.
-- **Caps and confidence** (morning reader, `readiness_score_v1`): the evidence cap sets the score to at most 65 when same-day HRV, RHR or sleep is missing, HRV is provisional, or HRV has 1–3 samples. Low sleep quality subtracts 10 and caps at 65. Illness `high` caps at 45; illness `moderate` caps at 65. Headline `stress` or `sleep_debt` caps at 65 when the score is above 65. Confidence is `low` for illness `high`, `provisional` when a cap applies, otherwise `final`.
-- These rules describe current behaviour. Planned changes (missing-data handling, sleep z clipping, the 65/70 caps) are tracked in `docs/ai-plans/2026-12-08-science-audit-remediation.md` §6 Этап 2.
+Detailed in `SCORING.md`. Key parameters (live formula 5, `ScoreVersion` 5; formulas 3 and 4 stay for old receipts):
+- **Readiness score**: `raw_score = round(clip(70 + 15·Z, 0, 100))`. `Z` = (sum of weighted component z-scores) / (sum of weights of the components present). Weights: HRV 0.40, night heart rate 0.25, sleep 0.35. Needs at least 2 components, renormalised over the present ones (label "по 2 из 3"); with fewer there is no score (`no_components` / `insufficient_components`), never a neutral 70. A missing component is absent: no cap, no penalty.
+- **Night values** (`readiness_night_vitals_v1`): heart rate and HRV are one median per night keyed by wake date, not daily averages. Night = the owner's longest complete episode plus episodes within 60 min; a gap over 3 h is a separate sleep, in between is `ambiguous_segment` (no value). Device is chosen per channel (Apple Watch, then other watches, then rings). Night heart rate needs 24 points over two thirds of the hours; night HRV needs at least 3 SDNN points (n = 3 scores normally, no HRV caps; live receipts `application/json` and `metrics-contract=2` count as SDNN).
+- **Baseline**: calendar nights D-29..D-7 of the same cohort (device + epoch + method), at least 7; recent = nights D-6..D. A cohort change resets the baseline for 7 nights (`readiness_baseline_state_v2`).
+- **HRV** (0.40): `0.6·z_today + 0.4·z_recent` on night values. **Night heart rate** (0.25): `−(0.6·z_today + 0.4·z_recent)`. API metric id stays `resting_heart_rate`; clients label by `window` ("heart rate in sleep").
+- **Sleep** (0.35): `z = 0.6·z_today + 0.4·z_recent`, z part clamped to [−2.5, +1.0], then the duration penalty (7-day mean <5 h −1.5; 5–5.5 h −1; 5.5–6 h −0.5; 9.5–10 h −0.5; ≥10 h −1) and the variability penalty (CV >15 % −0.25; >25 % −0.5). Positional windows, at least 9 daily values.
+- **Caps and confidence** (morning reader): low sleep quality subtracts 10 and caps at 65; illness `high` caps at 45, `moderate` at 65; headline `stress` or `sleep_debt` caps at 65 when the score is above 65. The headline is `headline_v2` (night values, at least 7 baseline nights). There is no evidence cap and no HRV cap in formula 5.
+- **Display only**: `latest_night_hr` / `latest_night_hrv` (value, date, n, source) when tonight has no value; never enter the score.
 - **Recent window**: 7 days for Readiness/Recovery; 3 days for Sleep/Activity/Cardio sections
 - **Health alerts** (not score components): the week shifts of breathing rate and wrist temperature, which are `insight_day` findings computed by dbt (policy `week_shift` in `metric_presentation.yml`; `internal/insight` `View.Alerts()` turns them into `BriefingResponse.Alerts`). There is no Go alert or legacy-insight code.
 - **ScoreVersion**: bump in `scores.go` to invalidate cached scores after formula changes
