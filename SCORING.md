@@ -18,7 +18,7 @@ on the hero card; the table here is the authoritative mapping.
 
 | Score / module | Status | What that means |
 |---|---|---|
-| Readiness v1 | `heuristic_personalized` | Expert-tuned ratio formula on personal baselines (HRV 40% / RHR 30% / Sleep 30%). Not a validated forecasting model — weights are literature-anchored, not learned from outcome data. |
+| Readiness v1 | `heuristic_personalized` | Expert-tuned z-score model on personal baselines (weights HRV 0.40 / RHR 0.25 / Sleep 0.35, `70 + 15·Z`). Not a validated forecasting model — the weights and constants are heuristic choices, not learned from outcome data and not derived from a published source. |
 | Energy Bank v2 (live when a same-day snapshot exists) | `heuristic_prescriptive` | Stateful bank snapshots drive current capacity and history; the legacy v1 daily formula remains a fallback for fresh tenants or dates without a v2 snapshot. Verdict thresholds and optional stress drain remain configuration/calibration dependent. |
 | Energy Bank optional extensions | `experimental_formula` | Further personalization and restore work remains on the roadmap; the live state-machine bank is already the production path when a same-day snapshot exists. Optional stress drain is separately gated. See `ENERGY_BANK.md`. |
 | Recovery Stability sub-score | `validated_floor_candidate` | Leakage-aware forward target with eligibility tree, source-epoch clipping and EWMA45 baseline floor. Phase 1 feasibility (PR #101) confirmed Ridge ≈ EWMA45 — production layer is the baseline floor; no learned model on top yet. See `READINESS_REDESIGN_PHASE1_RECOVERY_FEASIBILITY.md`. |
@@ -54,7 +54,7 @@ Two different "recent" and "baseline" definitions are used depending on context:
 
 **% change** = `(recent − baseline) / baseline × 100`
 
-> **Why 7 for "recent"?** The 7-day rolling average is the consensus recommendation for HRV-guided training decisions [[18]](#ref-18) [[19]](#ref-19). It aligns with the ACWR acute window [[2]](#ref-2) and fully covers the 72-hour post-exercise HRV suppression window [[1]](#ref-1) while reducing single-day noise. The coefficient of variation (CV) of the 7-day window is also a strong indicator of overreaching [[18]](#ref-18).
+> **Why 7 for "recent"?** The 7-day rolling average is the consensus recommendation for HRV-guided training decisions [[18]](#ref-18) [[19]](#ref-19). It aligns with the ACWR acute window [[2]](#ref-2) and fully covers the 72-hour post-exercise HRV suppression window [[1]](#ref-1) while reducing single-day noise. The coefficient of variation (CV) of the 7-day window is discussed in the HRV-monitoring literature as a possible marker of training strain, but the direction and size of the effect are not settled (see "HRV coefficient of variation (CV)" below); the readiness formula does not use it for HRV.
 
 > **Why 9 total for Readiness?** With 7 recent days and only 1 baseline day, the baseline is a single data point. Requiring at least 2 baseline days (9 total) ensures a meaningful comparison. Section cards use simpler absolute or point-based logic so 3 days is sufficient.
 
@@ -64,61 +64,63 @@ Two different "recent" and "baseline" definitions are used depending on context:
 
 Shown as the big number in the hero card.
 
+Readiness is a **z-score model** (formula `readiness_score_v1`, `experiments/dbt_metrics/macros/readiness_score_v1.sql`). Each component is a z-score of the person's own recent values against their own baseline; the components are combined with fixed weights and mapped to 0–100:
+
 ```
-readiness = HRV_score × 0.40 + RHR_score × 0.30 + Sleep_score × 0.30
+Z     = (0.40·HRV_z + 0.25·RHR_z + 0.35·Sleep_z) / (sum of weights of the components that are available)
+score = floor( clamp(70 + 15 × Z, 0, 100) + 0.5 )
 ```
 
-All three sub-scores use the same **ratio model**: `score = clamp(70 + (ratio − 1) × 150, 0, 100)`
+- Weights: **HRV 0.40**, **RHR 0.25**, **Sleep 0.35** (`readiness_hrv_math_v1.sql:3`, `readiness_score_v1.sql:38-40`).
+- A perfectly average day (Z = 0) → **70**; each +1 of Z adds 15 points; the result is clamped to 0–100.
+- **Window.** Values are the non-empty daily values of the last 30 calendar days, most recent first. "Recent" = positions 1–7, "baseline" = positions 8 onward; the baseline mean and SD (population SD) exclude the recent 7 (`readiness_effective_eligibility_v1.sql:6-7`, `readiness_score_v1.sql:14-17`).
+- **Minimum data.** A component is calculated only with at least **9** values; otherwise it is skipped with reason `insufficient_observations` (`readiness_effective_eligibility_v1.sql:4`, `readiness_score_v1.sql:27,31`). In the morning reader a component whose same-day value is absent is skipped as `missing_same_day_evidence`.
+- **Renormalisation.** The weighted sum is divided by the sum of the weights of the components actually available, so a missing component does not pull Z toward zero by itself (`readiness_score_v1.sql:38-43`).
+- **No components at all.** If the available weight is 0, Z is taken as 0 and the score is **70**, with status `neutral_no_components` (`readiness_score_v1.sql:43,71`).
+- **Cap 65 when a same-day measurement is missing.** In the morning reader, if HRV, RHR or sleep has no same-day value (`missing_same_day_evidence`), HRV is provisional (`hrv_provisional`), or HRV has only 1–3 samples (`hrv_sparse`), the score is capped at **65** (`readiness_score_v1.sql:44-49`). Other caps (illness suspicion, low sleep quality, stress / sleep-debt headline) are described in the coherence section below.
 
-This means:
-- A perfectly average day (ratio = 1.0) → **70**
-- ~10% above baseline (ratio = 1.10) → **85**
-- ~20% above baseline (ratio = 1.20) → **100**
-- ~15% below baseline (ratio = 0.85) → **47**
-- ~33% below baseline (ratio = 0.67) → **~5**
+This describes the current behaviour. A missing measurement is currently treated as a reason to cap or to default to a neutral 70, not as "no estimate"; the science audit flags this (`docs/ai-plans/2026-12-08-science-audit-remediation.md`, stage 2) and it may change.
 
-A score of 100 is genuinely exceptional, not the default.
+> **About the weights.** HRV is given the largest single weight, which is in line with the general practice of treating HRV as a primary recovery marker [[3]](#ref-3) [[4]](#ref-4). The specific values 0.40 / 0.25 / 0.35, the 0.6 / 0.4 blend of "today" and "recent 7-day" z-scores, and the constants 70 and 15 have no published source: they are expert-chosen starting values (`docs/science-audit/hrv-rhr-readiness.md`, F1–F2). Earlier text of this document described a 40 / 30 / 30 ratio model; that is no longer the code.
 
-> **Why HRV 40% / RHR 30% / Sleep 30%?** WHOOP's published methodology states HRV should be the single biggest recovery factor [[3]](#ref-3). Marco Altini's HRV4Training model uses HRV at roughly double the weight of RHR [[4]](#ref-4), implying a ~2:1 HRV:RHR ratio — matching this codebase's 40:30 ratio. Oura analysis suggests RHR explains ~29% of readiness variance [[5]](#ref-5), consistent with the 30% weight.
+### HRV sub-score
 
-### HRV sub-score (0–100)
+`z_today = (HRV_today − baseline_mean) / baseline_SD`, `z_trend = (mean of recent 7 − baseline_mean) / baseline_SD`
 
-`ratio = recent_HRV / baseline_HRV`
-
-Applied directly to the ratio model (higher HRV = better).
+`HRV_z = 0.6·z_today + 0.4·z_trend`; contribution = `0.40 × HRV_z`. If the baseline SD is below 1e-9, z is 0. Values are the raw daily HRV in ms, without a log transform (`readiness_hrv_math_v1.sql:2-12`).
 
 > Using personal baseline rather than population norms is the recommended approach for HRV interpretation: individual longitudinal changes are more meaningful than cross-sectional comparisons [[6]](#ref-6) [[7]](#ref-7).
 
-### Resting HR sub-score (0–100)
+### Resting HR sub-score
 
-`ratio = baseline_RHR / recent_RHR`  ← inverted because lower RHR is better
+Same shape as HRV with the sign reversed (lower RHR is better):
 
-Applied to the ratio model.
+`RHR_z = −(0.6·(RHR_today − baseline_mean)/baseline_SD + 0.4·(mean of recent 7 − baseline_mean)/baseline_SD)`; contribution = `0.25 × RHR_z`. Baseline SD below 1e-9 → 0 (`readiness_score_v1.sql:27-30`).
 
-### Sleep sub-score (0–100)
+### Sleep sub-score
 
-Blends two components equally (50/50):
+Sleep is measured in hours of sleep per night, with the same shape as HRV (higher is better):
 
-**Absolute component** — based on recent average sleep duration [[8]](#ref-8) [[9]](#ref-9), with oversleep penalty [[20]](#ref-20):
+`Sleep_z = 0.6·z_today + 0.4·z_trend + duration_penalty + variability_penalty`; contribution = `0.35 × Sleep_z` (`readiness_score_v1.sql:31-35`).
 
-| Recent avg sleep | Score |
+The two penalties are added to the z-score directly, in z units; they are not caps on a 0–100 score.
+
+**Duration penalty** — based on the mean of the recent 7 values, with a penalty for both short and long sleep [[8]](#ref-8) [[9]](#ref-9) [[20]](#ref-20) (`readiness_score_v1.sql:7-9`):
+
+| Recent 7-day mean sleep | Penalty (z units) |
 |---|---|
-| ≥ 10.0 h | 40 (oversleep penalty) |
-| ≥ 9.5 h | 60 (oversleep penalty) |
-| ≥ 9.0 h | 80 (oversleep penalty) |
-| ≥ 8.0 h | 95 |
-| ≥ 7.5 h | 85 |
-| ≥ 7.0 h | 75 |
-| ≥ 6.5 h | 60 |
-| ≥ 6.0 h | 45 |
-| ≥ 5.5 h | 30 |
-| < 5.5 h | 15 |
+| < 5.0 h | −1.5 |
+| < 5.5 h | −1.0 |
+| < 6.0 h | −0.5 |
+| 6.0 h to < 9.5 h | 0 |
+| ≥ 9.5 h (oversleep) | −0.5 |
+| ≥ 10.0 h (oversleep) | −1.0 |
 
-> **Why penalize oversleep?** A 2025 meta-analysis of 79 cohort studies (Li et al.) found that sleep ≥ 9 hours is associated with **34% higher all-cause mortality** (HR 1.34, 95% CI 1.26–1.42) — a stronger effect than short sleep (14% higher, HR 1.14). The U-shaped mortality curve means both extremes carry risk. The penalty is applied as a cap on the absolute score using `math.Min` so it only reduces, never raises [[20]](#ref-20).
+**Variability penalty** — coefficient of variation of the recent 7 values (population SD / mean × 100): > 25 % → −0.5; > 15 % → −0.25; otherwise 0 (`readiness_score_v1.sql:10-11`).
 
-**Relative component** — `ratio = recent_sleep / baseline_sleep`, applied to the ratio model.
+The positive side of the sleep z (sleeping more than usual) is not capped.
 
-`sleep_score = abs_score × 0.5 + rel_score × 0.5`
+> **Why penalize oversleep?** A 2025 meta-analysis of 79 cohort studies (Li et al.) found that sleep ≥ 9 hours is associated with **34% higher all-cause mortality** (HR 1.34, 95% CI 1.26–1.42) — a stronger effect than short sleep (14% higher, HR 1.14) [[20]](#ref-20). This is epidemiological evidence about long-term mortality, not about acute recovery, and the code applies its penalty only from 9.5 h (−0.5) and 10 h (−1.0), not from 9 h. The penalty thresholds and step sizes, and the variability thresholds, have no published source (`docs/science-audit/hrv-rhr-readiness.md`, F4). Long sleep can also be an expected response to illness or prior sleep loss.
 
 ### Readiness labels
 
@@ -137,7 +139,7 @@ Blends two components equally (50/50):
 
 Available at `GET /api/readiness-history?days=N` (default 30, max 365).
 
-For each output day D, the score is computed using a **sliding 30-day window**: HRV, RHR, and sleep_total values for D and the 29 days before D, sorted most-recent-first (D is index 0). The same `computeReadiness` formula applies.
+For each output day D, the score is computed using a **sliding 30-day window**: HRV, RHR, and sleep_total values for D and the 29 days before D, sorted most-recent-first (D is index 0). The same readiness formula applies (the `history` reader of `readiness_score_v1`).
 
 **Important**: the `valsBefore` helper in `briefing.go` sorts days by **date** descending, so index 0 is always the most recent calendar day — not the highest-value day. An earlier bug sorted by value, which inflated "recent" averages.
 
@@ -905,15 +907,19 @@ Temperature anomalies as small as 0.4°C over 2–3 weeks can be detected with <
 
 ### HRV coefficient of variation (CV) [[18]](#ref-18) [[19]](#ref-19)
 
-Triggers when the HRV CV over the last 7 calendar days (≥ 4 days with data) exceeds **15%**, suggesting autonomic instability or overreaching.
+Documented rule: an alert when the HRV CV over the last 7 calendar days (≥ 4 days with data) exceeds **15%**. **Status:** the alert type `hrv_cv` exists in the `Alert` type, but no code that produces it was found in the current macros or Go sources (`docs/science-audit/hrv-rhr-readiness.md`, F19); this text may describe a rule that is not active.
 
-The CV of the 7-day rolling average is a strong indicator of maladaptation to training load (Plews et al. 2012, 2014). High CV indicates inconsistent recovery patterns even when the average HRV looks normal. Used as a supplement to the HRV sub-score, which only evaluates the mean.
+**What the literature does and does not support.**
+- The 15 % threshold has no source. The cited works use the CV of ln RMSSD, not of the raw SDNN that this system stores, and neither gives 15 % as a threshold.
+- Plews et al. 2012 [[19]](#ref-19) is a study of two athletes; in the athlete with non-functional overreaching the CV of the 7-day ln RMSSD *decreased* (−0.65 %/week). It does not show that a high CV signals trouble. Plews et al. 2014 [[18]](#ref-18) concludes that at least 3 valid measurements per week are needed for the weekly mean; its abstract says nothing about CV as an overreaching indicator.
+- A recent review (Esco et al. 2025) takes the opposite view: higher RMSSD CV "purportedly" indicates greater perturbation of autonomic homeostasis, often insufficient recovery, citing work by Flatt and Esco. So the idea that a high CV is a signal has literature support, but the direction depends on the phase (CV can rise with acute overload and fall in deep overreaching), and the evidence is mostly in athletes with morning measurements.
+- Conclusion: "a high 7-day HRV CV is a signal worth watching" is plausible; "CV > 15 % means overreaching" is not established. Used alone, the rule would be a heuristic, not a validated detector (`docs/science-audit/verification-literature.md`, "Plews 2012 vs Esco 2025").
 
 ---
 
 ## Known limitations
 
-1. **Readiness requires 9 days minimum** — with fewer days, baseline is too thin to be meaningful. Score defaults to 70 (neutral) if a component has insufficient data.
+1. **Each readiness component requires at least 9 values** — with fewer, the baseline is too thin to be meaningful and that component is skipped; the remaining weights are renormalised. If every component is skipped, the score is 70 (neutral, status `neutral_no_components`). A missing same-day measurement in the morning caps the score at 65.
 
 2. **Section windows differ by design** — Recovery uses 7-day recent / days 8+ baseline (matches Readiness); Sleep / Activity / Cardio use 3-day recent / all-30-day baseline. The 3-day window makes these sections more responsive to acute changes, while the full-window baseline is acceptable because they use point-based or absolute-value scoring rather than ratio-based.
 
