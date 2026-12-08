@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"log"
 	"net/http"
 	"slices"
 
@@ -137,15 +138,16 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			jsonResponse(w, explain.PresentSleepScore(briefing.Date, briefing.SleepQuality, explain.DefaultCatalog, lang))
 			return
 		}
-		e := health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents)
-		if slices.Contains(e.Flags, "missing_sleep_input") && h != nil {
-			// A held day shows the last value together with the date it comes from.
+		if briefing.EnergyBank != nil && slices.Contains(briefing.EnergyBank.Flags, "missing_sleep_input") && h != nil {
+			// A held day explains the value published for its value_date, like the briefing.
 			if db := h.tenantDB(r); db != nil {
-				if d, err := db.EnergyHeldValueDate(r.Context(), briefing.Date); err == nil {
-					e.ValueDate = d
+				if err := db.ApplyHeldEnergyValue(r.Context(), briefing, lang); err != nil {
+					log.Printf("[ENERGY] held value (date=%s): %v", briefing.Date, err)
 				}
 			}
 		}
+		e := health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents)
+		e.ValueDate = briefing.EnergyBank.ValueDate
 		jsonResponse(w, explain.PresentEnergy(e, explain.DefaultCatalog, lang))
 	}
 }

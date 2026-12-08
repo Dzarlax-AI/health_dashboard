@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+
+	"health-receiver/internal/health"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -82,4 +85,45 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 		}
 	}
 	return &snap, nil
+}
+
+// ApplyHeldEnergyValue makes a held Energy bank show the number published for
+// the date it is labelled with. A day without usable sleep input (flag
+// missing_sleep_input) holds the bank, but the stored bank of that day is
+// recomputed by a rolling window and can differ from the value published for the
+// last real day, while clients label the number with that day (value_date). So
+// the bank, capacity, drain, restore, inputs and the verdict are taken from that
+// date's latest (end-of-day) snapshot, and the day's own flags stay. No-op for a
+// bank that is not held or has no earlier real value.
+func (s *DB) ApplyHeldEnergyValue(ctx context.Context, resp *health.BriefingResponse, lang string) error {
+	if resp == nil || resp.EnergyBank == nil || resp.Date == "" || !slices.Contains(resp.EnergyBank.Flags, "missing_sleep_input") {
+		return nil
+	}
+	date, err := s.EnergyHeldValueDate(ctx, resp.Date)
+	if err != nil || date == "" {
+		return err
+	}
+	snap, err := s.GetLatestEnergySnapshotForDate(ctx, date)
+	if err != nil || snap == nil {
+		return err
+	}
+	d, err := s.energySnapshotDisplay(snap)
+	if err != nil {
+		return err
+	}
+	b := resp.EnergyBank
+	b.ValueDate = date
+	b.Current, b.Capacity, b.DrainSoFar = *d.Display, *d.Capacity, *d.Drain
+	b.MorningLevel, b.FillPct = d.MorningLevel, d.FillPct
+	b.DisplayBand = ""
+	if d.Band != nil {
+		b.DisplayBand = *d.Band
+	}
+	restore := snap.RestoreDelta
+	b.RestoreDelta, b.SnapshotComponents = &restore, snap.Components
+	bands, err := s.ComputeUserVerdictBandsThrough(ctx, date)
+	if err != nil {
+		bands = health.DefaultV2VerdictBands()
+	}
+	return s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
 }
