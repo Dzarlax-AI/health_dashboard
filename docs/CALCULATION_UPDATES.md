@@ -12,6 +12,44 @@ Go schedules live processing and owns its transactions. The local migration embe
 
 Тесты: `TestComputeSleepEfficiency_SleepTotalOutOfRange`, `TestComputeSleepEfficiency_BorderlineMinimumTolerance`, `TestComputeSleepCaptureConfidence_PartialShortCapture` переведены на границу 3,0 ч; `TestRecoverySleepAssessmentSQLMatchesGoOracle` дополнен ночами 3,5 ч (eligible) и 2,9 ч (not eligible).
 
+## Баланс сна по измеренным ночам, цель 7 ч по умолчанию (sleep balance formula 2, recovery_stability feature_version 4)
+
+Баланс сна (`sleep_balance_period_v2`, `sleep_balance_window_v2`, journal `sleep_balance` formula 2). Цель — ручная цель пользователя, действующая на дату, иначе 7 ч (было 8 ч). Новое поле `goal_source`: `manual`, `default` или `mixed`. Баланс складывается только из периодов с полным покрытием. Пропущенный или частичный период ничего не добавляет: он не считается долгом и не заполняется средним. Баланс отдаётся при 6 и более измеренных периодах из 14:
+
+- `state = complete` при 14 из 14;
+- `state = partial` при 6–13, confidence `low`;
+- `state = incomplete` при < 6, баланс `null`.
+
+Новые необязательные поля ответа: `goal_source`, `measured_periods`, `required_periods` (и `goal_source` у периода). Страница сна в вебе пишет «по N ночам из 14» и «цель 7 ч по умолчанию», если ручной цели нет. Снимки пересчитываются при следующем reconcile.
+
+Чип `sleep_debt_7d_hours` (`chip_recovery_sleep_v1`, recovery_stability `feature_version` 3 → 4) теперь равен Σ(цель − часы) по ночам с известной длительностью 3,0–14 ч, включая ночи без стадий. Цель — ручная или 7 ч. Если известных ночей меньше 3 из 7, чип равен NULL. Раньше формула `52,5 − сумма` превращала каждую пропущенную ночь в 7,5 ч недосыпа. Смена версии пересчитывает исторические `feature_snapshots` recovery_stability.
+
+Обоснование: пользователь, который иногда снимает часы на ночь, не должен получать долг сна за ночи без записи (план аудита, §1 правило 7, §5a).
+
+## Качество сна: длительность от потребности, неизвестное пробуждение остаётся неизвестным (visible change)
+
+`semantic_sleep_quality` и Go-сторона (`aligned_daily.go`, `briefing_metric_trends.go`):
+
+- множитель длительности равен `min(1, total / need)`, где `need` — ручная цель на дату или 7 ч (было фиксированное 8 ч);
+- время бодрствования, которое не записано, теперь NULL (`awake_basis = 'not_observed'`). Раньше при стадиях, сумма которых сходится с итогом, оно считалось нулём (`inferred_zero_complete_stages`). Записанный 0 остаётся нулём. Без записанного бодрствования непрерывность неизвестна, и, как для любой неполной ночи, оценка качества не выдаётся. В объяснении появляется пометка `sleepscore.note_awake_missing`.
+
+## EnergyBank formula 5: без подстановки сна, потребность вместо 8 ч (visible change)
+
+`semantic_energy_bank_v3` (formula revision 5), `energy_bank_sql.go` (колонка `sleep_need` по дням), `energy_config.go` (`FormulaVersion = 5`), `native_published_decisions.sql`, воркер (`("energy_bank", 5)`).
+
+- Длительность считается как `min(1, sleep_total / need)`; `need` — ручная цель на дату, иначе 7 ч (было 8 ч).
+- Если бодрствование не записано, множитель эффективности выпадает. Остальные множители остаются, ничего не подставляется, флаг `efficiency_unknown`. В ревизии 4 такое бодрствование считалось структурным нулём.
+- Ночь без стадий (известен только итог) использует только множитель длительности (`sleep_input_status = 'duration_only'`).
+- Ночь без пригодных данных о сне больше не заполняется средним за 7 дней или медианой и не считается ночью с нулевым качеством. Шаг удерживает банк (нет восстановления, расход не применяется), а день получает флаг `missing_sleep_input`. Брифинг отдаёт необязательное поле `energy_bank.value_date` с датой последнего настоящего значения, и веб подписывает резерв этой датой («Energy reserve · 6 дек»).
+- Новое поле компонентов `sleep_input_status`: `complete`, `efficiency_unknown`, `duration_only` или `missing`. Декодер `EnergyComponents` принимает старые и новые снимки.
+- Пороги вердикта (`energy_verdict_bands_v1`) принимают снимки v5 вместе с v4 и v3. Дни с `missing_sleep_input` исключаются из выборки порогов, как раньше `imputed_sleep`.
+
+Известное ограничение: удержание пропускает расход этого дня. Это вернётся на рассмотрение в этапе 6 плана аудита. Голдены перегенерированы (`UPDATE_ENERGY_GOLDEN`). История пересчитывается полным пересчётом.
+
+## MCP compare_periods: «нет данных» вместо нуля (mcp_period_compare_v2)
+
+Если в периоде A, B или в обоих нет данных, период получает `status: "no_data"`, а `value`, `min`, `max` и `avg_per_day_with_data` равны `null` (было 0). `change_pct` от «нет данных» не считается: он `null`, причина в новом поле `change_reason`. Измеренный ноль остаётся нулём. Для каждого периода добавлено покрытие: `days_with_data`, `days_in_period`, `coverage` и `avg_per_day_with_data` (на день с данными, а не на календарный день). `TestMCPPeriodCompare*` и `period_compare_test.go` покрывают пустые и частичные периоды.
+
 ## Dashboard cards show the latest value with its date (visible change)
 
 Every dashboard card without a value for the dashboard day now shows its latest earlier non-zero value (among the 31 latest earlier days that have at least one non-zero hourly row, the newest whose source-resolved daily value is non-zero; days with only zero rows do not count toward the 31), with the date that value belongs to (`CardData.date`). Before, only resting heart rate and wrist temperature carried, and only from the previous day; every other card without a value today was hidden, and a measured zero of heart rate, energy, sleep and similar cards was hidden too. The carried value uses the same aggregation as today's value (source priority for sums, sample-weighted average for averages, physical step hours for steps). A measured zero still counts as today's value only for steps. A card with no history at all is still hidden. `prev` stays the previous day's value. The unit label comes from the day the value belongs to.
