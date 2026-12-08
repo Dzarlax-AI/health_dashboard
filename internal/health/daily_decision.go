@@ -27,6 +27,12 @@ func BuildDailyDecision(resp *BriefingResponse) *DailyDecision {
 		return nil
 	}
 	mode := fallbackDecisionMode(resp.ReadinessToday)
+	// A day without a readiness score (readiness formula 4: fewer than two
+	// components) is unknown, not low: missing data never makes the fallback
+	// stricter. It keeps the mode the former neutral score produced.
+	if resp.ReadinessCapReason == ReadinessStatusNoComponents || resp.ReadinessCapReason == ReadinessStatusInsufficientComponents {
+		mode = fallbackDecisionMode(70)
+	}
 	if resp.EnergyBank != nil {
 		mode = resp.EnergyBank.ActionVerdict
 	}

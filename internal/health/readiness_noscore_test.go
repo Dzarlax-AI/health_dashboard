@@ -22,3 +22,15 @@ func TestNoScoreBriefingIsMissingWithoutZero(t *testing.T) {
 		}
 	}
 }
+
+func TestDailyDecisionFallbackTreatsNoScoreAsUnknownNotRest(t *testing.T) {
+	for _, reason := range []string{ReadinessStatusNoComponents, ReadinessStatusInsufficientComponents} {
+		d := BuildDailyDecision(&BriefingResponse{Date: "2026-12-08", ReadinessCapReason: reason})
+		if d == nil || d.Mode != "active_recovery" {
+			t.Fatalf("%s: mode %+v, want active_recovery (a missing score must not mean rest)", reason, d)
+		}
+	}
+	if d := BuildDailyDecision(&BriefingResponse{Date: "2026-12-08", ReadinessToday: 30}); d.Mode != "rest" {
+		t.Fatalf("a real low score keeps rest, got %s", d.Mode)
+	}
+}
