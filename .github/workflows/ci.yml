@@ -920,6 +920,10 @@ jobs:
           PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
             HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
             python experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_bootstrap.py
+          # decision replay: queue-driven caps, time budget, dirty priority, size shrink, cycle counts
+          PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
+            HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \
+            python experiments/dbt_metrics/scripts/test_tenant_aggregate_worker_replay.py
           # decision queue: formula versions, unsupported_formula, policy_rev deferral, v29 -> v30 trigger migration
           PATH="$RUNNER_TEMP/worker-venv/bin:$PATH" \
             HEALTH_WORKER_TEST_DSN="postgresql://postgres:${pg_password}@127.0.0.1:${mapping##*:}/postgres" \

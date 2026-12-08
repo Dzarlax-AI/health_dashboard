@@ -64,23 +64,29 @@ A bootstrap (first enrollment, or a `FORMULA` change) has nothing waiting on it 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HEALTH_DBT_BATCH_DAYS` | 16 | Dates per build while changed dates (`hdbt_dirty`) are pending. Unchanged. |
+| `HEALTH_DBT_BATCH_DAYS` | 16 | Dates per build while changed dates (`hdbt_dirty`) are pending and their number is at most the flood threshold. |
 | `HEALTH_DBT_BOOTSTRAP_BATCH_DAYS` | 64 | Start size of an inventory-backfill batch. Used only by a poll that has backfill dates and no changed date; a poll with a changed date uses the steady batch, so a sync never waits behind a large batch. |
 | `HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS` | 4, or the bootstrap size if smaller | Floor of the adaptive size. Must not exceed the bootstrap size. |
 | `HEALTH_DBT_BOOTSTRAP_STALE_SHRINK` | 2 | Consecutive `stale` publications that shrink the bootstrap size. |
-| `HEALTH_DBT_REPLAY_BATCH` | 16 | Decision receipts per replay (steady state). |
-| `HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH` | 128 | Replay cap while catching up: an inventory backfill or a receipt backlog deeper than the steady cap is pending, and no changed date waits. A failed large replay returns to the steady cap until the worker restarts. |
+| `HEALTH_DBT_REPLAY_BATCH` | 16 | Smallest replay build, and the size while changed dates or backfill dates wait. |
+| `HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH` | 256 | Largest replay build (1 to 4096, never below the steady size). The build size follows the receipt backlog between the two. |
+| `HEALTH_DBT_REPLAY_BUDGET_SECONDS` | 30 | Time one poll may spend on replay builds (1 to 600). The poll stops before a build that would exceed it, based on the previous build's duration. |
+| `HEALTH_DBT_DIRTY_FLOOD_DAYS` | 64 | Above this many pending changed dates (an import, a dedup), changed-date batches use the adaptive bootstrap size instead of the steady 16. |
 | `HEALTH_DBT_THREADS` | 1 | dbt `threads` (1 to 8). |
 
-The defaults live in the worker. `compose.dbt-worker.yml` forwards these six variables empty when they are unset, and the worker treats an empty value as unset, so setting only `HEALTH_DBT_BOOTSTRAP_BATCH_DAYS=2` gives a floor of 2 instead of failing as `configuration`.
+The defaults live in the worker. `compose.dbt-worker.yml` forwards these eight variables empty when they are unset, and the worker treats an empty value as unset, so setting only `HEALTH_DBT_BOOTSTRAP_BATCH_DAYS=2` gives a floor of 2 instead of failing as `configuration`.
 
-Replay no longer shares the aggregate batch size, so a large replay cannot enlarge an aggregate build and the two are limited separately. They still run one after the other under the worker lock, which is why the catch-up replay cap applies only while no changed date is waiting. A stop that cancels the catch-up probe propagates as a stop (it is not turned into the steady cap), and the worker checks the stop flag again between the probe and the replay, so no replay transaction starts after a stop. Giving replay a time budget and a queue-driven cap belongs to the decision-replay unit (U4).
+**Decision replay.** Replay has its own sizes and a time budget, separate from the aggregate batch, and runs after the aggregate step of a poll under the same worker lock. Before each replay build the worker reads, on its control connection, whether changed dates or backfill dates are pending and how deep the unblocked queue is (counted up to the current cap plus one). With changed or backfill dates pending it runs one steady-size build and returns, so aggregates come next. Otherwise the build size is the backlog, between `HEALTH_DBT_REPLAY_BATCH` and the current cap, and it keeps building until the queue is drained, the next build would exceed `HEALTH_DBT_REPLAY_BUDGET_SECONDS`, or a changed date appears. A changed date that arrives during a build waits for that build only (at the 256 default about 3 to 4 s on the bench below). A stop ends the loop before the next transaction; a failed probe counts as "changed dates pending". Selection, leasing, classification and publication of each build are unchanged and in the same transactions as before.
+
+**Replay cap.** The cap starts at `HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH` and halves (never below the steady size) after a confirmed size failure of a build larger than the steady size, using the same rules as the bootstrap size: dbt's `run_results.json` or the build deadline with a verified cleanup, or a size SQLSTATE on the control connection after rollback. Lock timeouts, a stop, connection loss, configuration, authorization, integrity errors and `dbt_backend_survived` never shrink it. Each shrink logs `{"event": "replay_cap_shrunk", "from": ..., "to": ..., "reason": ...}`. The cap returns to its start when the queue drains. A failed build waits 10 s before the next replay.
+
+**Dirty flood.** When more than `HEALTH_DBT_DIRTY_FLOOD_DAYS` changed dates are pending, capture uses the adaptive bootstrap size for changed dates too. Only the size changes: halos, generation checks and the publication fence are the same, and a normal sync (at most the threshold) keeps 16. The bootstrap size is not reset to its start while a flood is pending, so a shrink during a flood holds until both the inventory and the flood are drained.
 
 **Adaptive size.** The bootstrap size only shrinks, in halving steps down to the floor. It shrinks after `HEALTH_DBT_BOOTSTRAP_STALE_SHRINK` stale publications in a row (a sync moved the watermark during the build, and the whole batch is discarded), and at once after one confirmed size failure of a bootstrap-sized batch. A failure is confirmed only if dbt's own `run_results.json` names a statement timeout, out of memory, a shared-memory or temporary-file limit or a full disk, or the 30 minute build deadline passed, and in both cases the cleanup of the run was verified (no process and no backend left). The batch-sized SQL on the worker's control connection (capture staging the batch and publication, under its 10 minute statement timeout) counts too: after its transaction has rolled back, a statement timeout (SQLSTATE 57014 with "statement timeout"), out of memory (53200), a full disk or shared-memory segment (53100), insufficient resources (53000) or `temp_file_limit` (53400) shrinks the size. The attempt counts as bootstrap-sized as soon as capture chooses the bootstrap limit, before it stages anything. Lock timeouts, the cancel of a stop, connection loss, SQL errors, configuration, authorization, integrity and `dbt_backend_survived` never shrink the size and keep their existing handling and backoff. Any published batch, bootstrap or changed dates, ends the stale streak (only bootstrap-sized stale attempts count towards it); the size returns to the configured start when the inventory queue is empty. Each shrink logs `{"event": "bootstrap_batch_shrunk", "from": ..., "to": ..., "reason": ...}`.
 
 **No inter-poll sleep.** While a poll leaves work behind (`building`), the next poll starts at once (it used to wait 1 s); a stale poll waits at most 1 s. The loop still checks the stop flag between polls and every 0.25 s while a build runs. Failures back off as before.
 
-The status lines are unchanged. The cycle line adds `batch_limit` and `replay_limit`.
+The status lines are unchanged. The cycle line adds `batch_limit` and `replay_limit`, and since the decision-replay change `dirty_flood`, `replay_builds`, `replay_published`, `replay_blocked` (count per block reason), `replay_deferred`, `replay_requeued` and `replay_stop` (`drained`, `budget`, `aggregates`, `stopped` or a failure status).
 
 **Measurements** (`scripts/bench/full-recompute.sh`, workloads `worker`, `replay` and `full`; one laptop with 12 CPUs, one local PostgreSQL 17 with `max_connections=100` and default `work_mem`, Go and dbt on the same CPUs, so they are not OVH numbers; synthetic corpus 3 500 days, 7.4 M points, about 2.1 k per date). Worker bootstrap alone (`HEALTH_DBT_BOOTSTRAP_BATCH_DAYS`, 1 thread):
 
@@ -100,13 +106,25 @@ Decision replay of 7 002 receipts after a bootstrap (workload `replay`: results 
 | 64 | 110 | 248 |
 | 128 | 55 | 132 |
 
-At 365 days (732 receipts): cap 16 took 110 s (the previous worker 159 s with its 1 s sleep), 64 took 31 s, 128 took 17 s, 256 took 15 s. A replay build costs about 1.3 s plus about 10 ms per receipt, so 128 takes about 2.5 s per cycle and 256 about 4.4 s; 128 is the default and keeps the delay a changed date can see behind one replay to about 3 s.
+With the replay budget (same workload, 3 500 days, 7 002 receipts; one run each). Before: the U3 worker, one build of up to 128 per poll. After: several builds per poll within 30 s, size up to the cap:
+
+| Largest replay build | polls | builds | dbt seconds per build | wall seconds |
+|---|---|---|---|---|
+| before (128, one per poll) | 55 | 55 | | 148.7 |
+| 128 | 5 | 55 | 2.2 | 137.1 |
+| 256 | 4 | 28 | 3.3 | 100.2 |
+| 512 | 7 | 14 | 10.0 | 144.8 |
+| 1024 | 7 | 7 | 60.2 | 424.7 |
+
+The cost per receipt grows quickly above 256, so 256 is the default. Peak connections in every run: 1 control plus 1 dbt. The first-enrollment workload (`initial`) with the dirty-flood rule was not measured again.
+
+At 365 days (732 receipts): cap 16 took 110 s (the previous worker 159 s with its 1 s sleep), 64 took 31 s, 128 took 17 s, 256 took 15 s. A replay build costs about 1.3 s plus about 10 ms per receipt, so 128 takes about 2.5 s per cycle and 256 about 4.4 s; With the U3 worker 128 was the default; see the replay-budget table for the current one.
 
 End to end (workload `full`: Go maintenance and the worker bootstrap together, 3 500 days): 371 s in total (Go 370 s, worker ready after 339 s, 0 stale), against 974 s for the previous worker (Go 448 s, worker ready after 973 s). The Go aggregates phase (229 s) is now the longest leg. A first enrollment on a fresh import (workload `initial`, every date also dirty, so batches stay at the steady size) took 966 s against 2 281 s.
 
 **dbt threads.** The model chain is retained points, step hours, hourly, daily: each depends on the one before, so `threads` can only parallelize tests. At 3 500 days and a 64-date batch: 369 to 379 s with 1 thread, 392 s with 2. At 365 days: 36.7 s, 43.9 s and 43.5 s for 1, 2 and 4 threads at a 64-date batch, and 69.4 s, 81.1 s and 72.5 s at a 16-date batch. No thread count raised the number of simultaneous dbt sessions above 2. The default stays 1.
 
-**Connection budget** (`max_connections=100`, of which PostgreSQL reserves `superuser_reserved_connections`, 3 by default). Per worker, measured by sampling `pg_stat_activity` every 0.2 s during bootstrap and replay, client backends only (parallel query workers use background-worker slots, not connection slots): 1 control connection plus 1 or 2 dbt sessions, so 3 at the peak. With `HEALTH_DBT_THREADS=T` the dbt part is at most T sessions plus one for dbt's own metadata queries.
+**Connection budget** (`max_connections=100`, of which PostgreSQL reserves `superuser_reserved_connections`, 3 by default). Per worker, measured by sampling `pg_stat_activity` every 0.2 s during bootstrap and replay, client backends only (parallel query workers use background-worker slots, not connection slots): 1 control connection plus 1 or 2 dbt sessions, so 3 at the peak. Decision replay runs its builds one after the other on the same connections (the backlog probe uses the control connection), so the budget and the larger cap add no session; the replay bench peaked at 2. With `HEALTH_DBT_THREADS=T` the dbt part is at most T sessions plus one for dbt's own metadata queries.
 
 Worst case per worker, while a build is being cleaned up and the reaper times out: the control connection (1), the reaper (1: at most one is outstanding per run, an abandoned blocked one is waited for, never duplicated, and no new build starts while a run is unverified), the status write (1: one at a time) and the dbt sessions that are still alive because the reaper could not end them (T+1). That is T+4, so 5 at the defaults: an unverified cleanup is exactly the case where the dbt sessions may still be there. Beyond this bound, a backend whose client connection the worker already closed or abandoned after a network fault stays until the server notices (TCP keepalives), and the worker cannot limit that.
 

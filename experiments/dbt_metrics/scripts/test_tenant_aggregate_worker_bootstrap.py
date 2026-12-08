@@ -39,23 +39,37 @@ class LimitsTest(hard.TestCase):
         with mock.patch.dict(os.environ, clear=True):
             current = worker.limits_from_environment()
         self.assertEqual((current.steady, current.replay), (16, 16))
-        self.assertEqual((current.bootstrap, current.bootstrap_replay), (64, 128))
+        self.assertEqual((current.bootstrap, current.bootstrap_replay), (64, 256))
         self.assertEqual((current.floor, current.stale_shrink, current.threads), (4, 2, 1))
+        self.assertEqual((current.replay_budget, current.dirty_flood), (30, 64))
 
     def test_environment_overrides_and_validation(self):
         env = {"HEALTH_DBT_BATCH_DAYS": "8", "HEALTH_DBT_BOOTSTRAP_BATCH_DAYS": "100", "HEALTH_DBT_REPLAY_BATCH": "5",
                "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH": "200", "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS": "10",
-               "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK": "3", "HEALTH_DBT_THREADS": "2"}
+               "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK": "3", "HEALTH_DBT_THREADS": "2",
+               "HEALTH_DBT_REPLAY_BUDGET_SECONDS": "90", "HEALTH_DBT_DIRTY_FLOOD_DAYS": "200"}
         with mock.patch.dict(os.environ, env, clear=True):
             current = worker.limits_from_environment()
         self.assertEqual((current.steady, current.bootstrap, current.replay, current.bootstrap_replay),
                          (8, 100, 5, 200))
         self.assertEqual((current.floor, current.stale_shrink, current.threads), (10, 3, 2))
+        self.assertEqual((current.replay_budget, current.dirty_flood), (90, 200))
+        # The largest replay build is never below the steady one (the rehearsal sets it to 1).
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH": "1"}, clear=True):
+            self.assertEqual(worker.limits_from_environment().bootstrap_replay, 16)
+        # Receipts per replay build may exceed a year of dates.
+        with mock.patch.dict(os.environ, {"HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH": "1024"}, clear=True):
+            self.assertEqual(worker.limits_from_environment().bootstrap_replay, 1024)
         for name, value, category in (("HEALTH_DBT_BATCH_DAYS", "0", "batch_size"),
                                       ("HEALTH_DBT_BATCH_DAYS", "367", "batch_size"),
                                       ("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", "x", "configuration"),
                                       ("HEALTH_DBT_THREADS", "0", "configuration"),
                                       ("HEALTH_DBT_THREADS", "9", "configuration"),
+                                      ("HEALTH_DBT_REPLAY_BUDGET_SECONDS", "0", "configuration"),
+                                      ("HEALTH_DBT_REPLAY_BUDGET_SECONDS", "601", "configuration"),
+                                      ("HEALTH_DBT_REPLAY_BUDGET_SECONDS", "1.5", "configuration"),
+                                      ("HEALTH_DBT_DIRTY_FLOOD_DAYS", "0", "configuration"),
+                                      ("HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", "4097", "configuration"),
                                       ("HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS", "65", "configuration")):
             with self.subTest(name=name, value=value), mock.patch.dict(os.environ, {name: value}, clear=True):
                 with self.assertRaises(worker.WorkerError) as raised:
@@ -73,11 +87,12 @@ class LimitsTest(hard.TestCase):
     def test_empty_values_mean_unset(self):
         names = ("HEALTH_DBT_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS",
                  "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", "HEALTH_DBT_REPLAY_BATCH", "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH",
-                 "HEALTH_DBT_THREADS")
+                 "HEALTH_DBT_THREADS", "HEALTH_DBT_REPLAY_BUDGET_SECONDS", "HEALTH_DBT_DIRTY_FLOOD_DAYS")
         with mock.patch.dict(os.environ, dict.fromkeys(names, ""), clear=True):
             current = worker.limits_from_environment()
         self.assertEqual((current.steady, current.replay, current.bootstrap, current.bootstrap_replay),
-                         (16, 16, 64, 128))
+                         (16, 16, 64, 256))
+        self.assertEqual((current.replay_budget, current.dirty_flood), (30, 64))
         self.assertEqual((current.floor, current.stale_shrink, current.threads), (4, 2, 1))
 
     def test_compose_leaves_the_new_limits_to_the_worker(self):
@@ -86,7 +101,8 @@ class LimitsTest(hard.TestCase):
         compose = (Path(__file__).resolve().parents[3] / "compose.dbt-worker.yml").read_text()
         for name in ("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", "HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS",
                      "HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", "HEALTH_DBT_REPLAY_BATCH",
-                     "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", "HEALTH_DBT_THREADS"):
+                     "HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", "HEALTH_DBT_THREADS", "HEALTH_DBT_REPLAY_BUDGET_SECONDS",
+                     "HEALTH_DBT_DIRTY_FLOOD_DAYS"):
             with self.subTest(name=name):
                 self.assertIn(f"{name}: ${{{name}:-}}\n", compose)
 
@@ -205,7 +221,9 @@ class FakeCursor:
     """Answers the few statements capture() runs before it picks the date batch."""
 
     def __init__(self, backfill, dirty):
-        self.backfill, self.dirty, self.selected, self.row = backfill, dirty, None, None
+        # dirty: a bool (one dirty date or none) or the number of dirty dates
+        self.backfill, self.dirty, self.selected, self.row = backfill, int(dirty), None, None
+        self.depth_limit = None
 
     def execute(self, sql, params=None):
         text = " ".join(sql.split())
@@ -213,8 +231,9 @@ class FakeCursor:
             self.row = ({"version": 1, "generation": 7},)
         elif "from hdbt_state where singleton" in text and "shadow_enabled,initialized" in text:
             self.row = (True, True, worker.FORMULA, 1, True, 7)
-        elif text.startswith("select exists(select from hdbt_backfill), exists(select from hdbt_dirty)"):
-            self.row = (self.backfill, self.dirty)
+        elif text.startswith("select exists(select from hdbt_backfill), (select count(*) from"):
+            self.depth_limit = params[0]
+            self.row = (self.backfill, min(self.dirty, params[0]))
         elif text.startswith("select date from ("):
             self.selected = params
             self.row = None
@@ -228,11 +247,33 @@ class FakeCursor:
 
 
 class CaptureLimitTest(hard.TestCase):
-    def capture(self, backfill, dirty, bootstrap):
+    def capture(self, backfill, dirty, bootstrap, flood=None):
         worker.cycle_reset()
         cur = FakeCursor(backfill, dirty)
-        self.assertEqual(worker.capture(cur, 16, str(uuid.uuid4()), bootstrap), "idle")
+        self.assertEqual(worker.capture(cur, 16, str(uuid.uuid4()), bootstrap, flood), "idle")
         return cur.selected, dict(worker.CYCLE)
+
+    def test_a_dirty_flood_takes_the_bootstrap_size_and_a_sync_keeps_the_steady_batch(self):
+        for backfill, dirty, bootstrap, expected, flagged, flood in (
+            (False, 3, 64, 16, False, False),     # a normal sync
+            (True, 3, 64, 16, False, False),      # a sync during a bootstrap still wins with the small batch
+            (False, 64, 64, 16, False, False),    # at the threshold: not yet a flood
+            (False, 65, 64, 64, True, True),      # an import or a dedup: more than 64 dirty dates
+            (True, 500, 64, 64, True, True),
+            (False, 500, 8, 16, False, True),     # a planner shrunk below the steady batch: steady, as before
+            (False, 500, None, 16, False, True),  # no planner: the old single limit
+        ):
+            with self.subTest(backfill=backfill, dirty=dirty, bootstrap=bootstrap):
+                selected, cycle = self.capture(backfill, dirty, bootstrap, flood=64)
+                # Only the size changes: the same query takes dirty dates first, then backfill.
+                self.assertEqual(selected, (expected,) * 3)
+                self.assertEqual(cycle.get("bootstrap_limit", False), flagged)
+                self.assertEqual(cycle["batch_limit"], expected)
+                self.assertEqual(cycle["dirty_flood"], flood)
+        # The depth query stops counting just past the threshold.
+        cur = FakeCursor(False, 10_000)
+        worker.capture(cur, 16, str(uuid.uuid4()), 64, 64)
+        self.assertEqual(cur.depth_limit, 65)
 
     def test_dirty_dates_keep_the_steady_batch(self):
         for backfill, dirty, bootstrap, expected, flagged in (
@@ -251,55 +292,36 @@ class CaptureLimitTest(hard.TestCase):
 
 
 class ReplayCapTest(hard.TestCase):
-    def test_a_failed_large_replay_returns_to_the_steady_cap(self):
-        replay = worker.DecisionReplay()
+    """The replay caps of a poll; test_tenant_aggregate_worker_replay.py covers the loop."""
+
+    def test_without_limits_one_steady_build(self):
         caps = []
-
-        def fake(conn, config, schema, cap):
-            caps.append(cap)
-            if len(caps) == 1:
-                raise RuntimeError("timeout")
-            return "published"
-
-        with mock.patch.object(worker, "replay_decisions", fake), contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(replay.run(None, {}, "s", 4, 64), "decision_retry")
-            self.assertGreater(replay.retry_after, 0)
-            replay.retry_after = 0.0  # the 10 s cooldown has passed
-            self.assertEqual(replay.run(None, {}, "s", 4, 64), "published")
-        self.assertEqual(caps, [64, 4])
-        self.assertIn("replay_cap_reset", out.getvalue())
-
-    def test_without_a_catch_up_cap_the_steady_cap_is_used(self):
-        caps = []
-        with mock.patch.object(worker, "replay_decisions", lambda conn, config, schema, cap: caps.append(cap)):
+        with mock.patch.object(worker, "replay_decisions", lambda conn, config, schema, cap: caps.append(cap)), \
+                mock.patch.object(worker, "replay_probe") as probe:
             worker.DecisionReplay().run(None, {}, "s", 4)
-            worker.DecisionReplay().run(None, {}, "s", 4, 4)  # not larger: steady
-            worker.DecisionReplay().run(None, {}, "s", 4, 32)
-        self.assertEqual(caps, [4, 4, 32])
+        self.assertEqual(caps, [4])
+        probe.assert_not_called()
 
     @needs_pg
-    def test_catch_up_cap_only_without_dirty_dates(self):
-        planner = worker.BootstrapPlanner(limits(bootstrap_replay=64))
+    def test_probe_reads_dirty_backfill_and_a_bounded_backlog(self):
         conn = psycopg2.connect(**hard.admin_config())
         self.addCleanup(conn.close)
-        if True:
-            cur = conn.cursor()
-            cur.execute("create temp table hdbt_dirty(date text); create temp table hdbt_backfill(date text);"
-                        " create temp table hdbt_decision_queue(blocked_reason text)")
-            self.assertIsNone(worker.catch_up_replay_cap(conn, 4, None))
-            self.assertIsNone(worker.catch_up_replay_cap(conn, 4, planner))  # nothing to catch up
-            cur.execute("insert into hdbt_decision_queue values (null),(null),(null),(null)")
-            self.assertIsNone(worker.catch_up_replay_cap(conn, 4, planner))  # backlog not deeper than the cap
-            cur.execute("insert into hdbt_decision_queue values (null),('unsupported_formula')")
-            self.assertEqual(worker.catch_up_replay_cap(conn, 4, planner), 64)  # deep backlog
-            cur.execute("insert into hdbt_dirty values ('2026-01-01')")
-            self.assertIsNone(worker.catch_up_replay_cap(conn, 4, planner))  # a dirty date keeps the small cap
-            cur.execute("delete from hdbt_dirty; delete from hdbt_decision_queue; insert into hdbt_backfill values ('x')")
-            self.assertEqual(worker.catch_up_replay_cap(conn, 4, planner), 64)  # bootstrap in progress
-            self.assertIsNone(worker.catch_up_replay_cap(conn, 4, worker.BootstrapPlanner(limits(bootstrap_replay=4))))
+        cur = conn.cursor()
+        cur.execute("create temp table hdbt_dirty(date text); create temp table hdbt_backfill(date text);"
+                    " create temp table hdbt_decision_queue(blocked_reason text)")
+        conn.commit()
+        self.assertEqual(worker.replay_probe(conn, 4), (False, False, 0))
+        cur.execute("insert into hdbt_decision_queue select null from generate_series(1,10)"
+                    " union all select 'unsupported_formula'")
+        conn.commit()
+        self.assertEqual(worker.replay_probe(conn, 4), (False, False, 5))  # counts stop at ceiling+1
+        self.assertEqual(worker.replay_probe(conn, 64), (False, False, 10))  # blocked receipts never count
+        cur.execute("insert into hdbt_dirty values ('2026-01-01'); insert into hdbt_backfill values ('x')")
+        conn.commit()
+        self.assertEqual(worker.replay_probe(conn, 64), (True, True, 10))
 
 
-def run_once(planner, publish, build, bootstrap_flag=True, config=None, decisions=None, catch_up=None,
+def run_once(planner, publish, build, bootstrap_flag=True, config=None, decisions=None,
              control=None, staging=None):
     """once() with the database steps replaced; returns (status or error category, capture sizes).
 
@@ -307,7 +329,7 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None, decision
     after the fake capture has chosen its limit, where the real one stages the batch."""
     sizes = []
 
-    def capture(cur, batch, attempt, bootstrap_batch=None):
+    def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
         limit = bootstrap_batch if bootstrap_flag and bootstrap_batch else batch
         sizes.append(limit)
         worker.CYCLE.update(batch_limit=limit, backfill_pending=True)
@@ -334,7 +356,6 @@ def run_once(planner, publish, build, bootstrap_flag=True, config=None, decision
         mock.patch.object(worker, "capture", capture),
         mock.patch.object(worker, "build", build),
         mock.patch.object(worker, "publish", side_effect=publish),
-        mock.patch.object(worker, "catch_up_replay_cap", return_value=catch_up),
         mock.patch.object(worker, "write_status_by"),
     )
     with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
@@ -394,25 +415,28 @@ class OncePlannerTest(hard.TestCase):
         planner = worker.BootstrapPlanner(limits(replay=3))
         decisions = mock.Mock()
         decisions.run.return_value = None
-        run_once(planner, lambda *a: "building", mock.Mock(), decisions=decisions, catch_up=99)
-        self.assertEqual(decisions.run.call_args.args[3:], (3, 99))  # steady replay cap, catch-up cap
-        decisions.reset_mock()
-        run_once(planner, lambda *a: "building", mock.Mock(), decisions=decisions, catch_up=None)
-        self.assertEqual(decisions.run.call_args.args[3:], (3, None))
+        run_once(planner, lambda *a: "building", mock.Mock(), decisions=decisions)
+        self.assertEqual(decisions.run.call_args.args[3:], (3, planner.limits))  # steady replay cap, its limits
 
     def test_a_drained_inventory_resets_the_size(self):
         planner = worker.BootstrapPlanner(limits())
         planner.size = 4
 
-        def capture(cur, batch, attempt, bootstrap_batch=None):
+        flood = [True]
+
+        def capture(cur, batch, attempt, bootstrap_batch=None, flood_days=None):
             worker.CYCLE["backfill_pending"] = False
+            worker.CYCLE["dirty_flood"] = flood[0]
             return "idle"
 
         decisions = mock.Mock()
         decisions.run.return_value = None
         with mock.patch.object(worker.psycopg2, "connect", create=True), mock.patch.object(worker, "authorize"), \
-                mock.patch.object(worker, "capture", capture), mock.patch.object(worker, "catch_up_replay_cap",
-                                                                                 return_value=None):
+                mock.patch.object(worker, "capture", capture):
+            # A dirty flood keeps the shrunk size: its batches are planner-sized too.
+            self.assertEqual(worker.once("s", "t", {}, 4, decisions, planner=planner), "idle")
+            self.assertEqual(planner.size, 4)
+            flood[0] = False
             self.assertEqual(worker.once("s", "t", {}, 4, decisions, planner=planner), "idle")
         self.assertEqual(planner.size, 16)
 
@@ -424,7 +448,7 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
         calls = []
         decisions = worker.DecisionReplay()
 
-        def capture(cur, batch, attempt, bootstrap_batch=None):
+        def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
             worker.CYCLE["backfill_pending"] = True
             return "idle"
 
@@ -432,7 +456,7 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
                    mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", capture),
                    mock.patch.object(worker, "replay_decisions", lambda *a: calls.append(a))]
         if probe is not None:
-            patches.append(mock.patch.object(worker, "catch_up_replay_cap", probe))
+            patches.append(mock.patch.object(worker, "replay_probe", probe))
         self.addCleanup(worker.STOP.clear)
         with contextlib.ExitStack() as stack:
             for patch in patches:
@@ -465,12 +489,16 @@ class ShutdownDuringReplayProbeTest(hard.TestCase):
         conn = mock.MagicMock()
         cursor = conn.cursor.return_value.__enter__.return_value
         cursor.execute.side_effect = pg_error(psycopg2.errors.UndefinedTable, "42P01", "missing")
-        self.assertIsNone(worker.catch_up_replay_cap(conn, 4, worker.BootstrapPlanner(limits(bootstrap_replay=64))))
+        self.assertIsNone(worker.replay_probe(conn, 64))
+        caps = []
+        with mock.patch.object(worker, "replay_decisions", lambda conn, config, schema, cap: caps.append(cap)):
+            worker.DecisionReplay().run(conn, {}, "s", 4, limits(bootstrap_replay=64))
+        self.assertEqual(caps, [4])
 
     def test_stop_between_probe_and_replay(self):
-        def probe(conn, cap, planner):
+        def probe(conn, ceiling):
             worker.STOP.set()
-            return 64
+            return (False, False, 64)
 
         result, calls = self.once_idle(mock.MagicMock(), probe)
         self.assertEqual((result, calls), ("stopped", []))
