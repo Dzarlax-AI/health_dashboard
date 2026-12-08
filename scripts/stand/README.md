@@ -43,3 +43,7 @@ Caveats:
 - The night delay ignores other metrics; daytime HR may sync on a different schedule.
 - Partial first and last ISO weeks are excluded from the weekly distributions. Nights and heart-rate days in `totals` cover the full window.
 - The script is only as good as the `date` text. Rows with a bad or offset-less date are skipped, not guessed.
+
+## Result of the first prod run (2026-12-08)
+
+`sync_delay_by_day` came out as `>3d` for 95–97 % of nights in every profile. That is an artefact, not real behaviour: the iOS app re-sends recent days and `ON CONFLICT ... SET received_at` moves `received_at` forward, so `min(received_at)` on `metric_points` is the last resend, not the first arrival. Sync delay must be measured from immutable `health_records.received_at` (see `docs/science-audit/stand-protocol.md` §2); the coverage sections (nights, HR days, gaps, sources) are unaffected.
