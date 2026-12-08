@@ -110,3 +110,43 @@ func TestScoreSleep_LatestStagedNightShowsDeepDespiteCoarseNeighbour(t *testing.
 		t.Fatalf("latest staged night details deep=%v rem=%v, want both shown: %+v", deep, rem, sec.Details)
 	}
 }
+
+// A missing awake row is a recorded zero only when deep+rem+core add up to the
+// total within 2% (the hourly cache drops zero-quantity awake rows). Otherwise
+// awake stays unknown, never a zero or an average.
+func TestStructuralZeroAwake(t *testing.T) {
+	cases := []struct {
+		name                       string
+		total, deep, rem, core, aw *float64
+		want                       *float64
+	}{
+		{"stages equal total", fp(8), fp(1.4), fp(1.8), fp(4.8), nil, fp(0)},
+		{"1.25 percent off", fp(8), fp(1.4), fp(1.8), fp(4.7), nil, fp(0)},
+		{"6 percent off", fp(8), fp(1.4), fp(1.8), fp(4.3), nil, nil},
+		{"coarse only", fp(8), nil, nil, nil, nil, nil},
+		{"no total", nil, fp(1.4), fp(1.8), fp(4.8), nil, nil},
+		{"recorded awake wins", fp(8), fp(1.4), fp(1.8), fp(4.8), fp(0.4), fp(0.4)},
+		{"recorded zero stays zero", fp(8), fp(1.4), fp(1.8), fp(4.3), fp(0), fp(0)},
+		{"negative awake is not a value", fp(8), fp(1.4), fp(1.8), fp(4.3), fp(-1), nil},
+	}
+	for _, c := range cases {
+		got := StructuralZeroAwake(c.total, c.deep, c.rem, c.core, c.aw)
+		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAlignedSleepSeries_StructuralZeroAwakeIsRecorded(t *testing.T) {
+	d := readerMetrics("2026-03-10", []alignedFixtureDay{
+		watchNight(0, 8, nil),
+		{Offset: 1, Sleep: fp(8), Deep: fp(1), REM: fp(1.5), Core: fp(3)},
+	})
+	nights := alignedSleepSeries(d, 2)
+	if nights[0].Awake == nil || *nights[0].Awake != 0 {
+		t.Fatalf("stages equal total: awake=%v, want a recorded 0", nights[0].Awake)
+	}
+	if nights[1].Awake != nil {
+		t.Fatalf("stages do not add up: awake=%v, want unknown", *nights[1].Awake)
+	}
+}

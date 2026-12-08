@@ -4,9 +4,12 @@
 -- Formula revision 2026-12 (science audit sleep #4, #6): the duration term is
 -- min(1, total / need) with need = the caller's `sleep_need_hours` (the user's
 -- manual sleep goal effective on that date) else 7 h, not a fixed 8 h. Awake
--- time that was not observed stays NULL: it is never turned into a zero, so
+-- time that was not observed stays NULL: the macro never turns it into a zero, so
 -- continuity is unknown and, as for any partial night, no score is issued.
--- Only a recorded awake value (including a recorded 0) gives continuity.
+-- Only a recorded awake value (including a recorded 0) gives continuity. The
+-- caller passes 0 for a structural zero (no awake row, but deep+rem+core add up to
+-- the total within 2%: the hourly cache drops zero-quantity awake rows) and NULL
+-- when the stages do not explain the missing row.
 with factors as (
     select i.*,
            least(1.0::double precision,total_hours / need.hours) as duration_factor,

@@ -71,11 +71,13 @@ func (s *DB) readinessEvidenceSQL(ctx context.Context, date string, latest daily
 
 // shadowSleepEvidence classifies the sleep components of a published sleep
 // block for date. The block states its own awake time, so a missing awake
-// value is not read as a measured zero.
+// value is not read as a measured zero, except a structural zero: deep+rem+core
+// add up to the total within 2% (hourly rollups drop zero awake rows).
 func (s *DB) shadowSleepEvidence(ctx context.Context, date string, block *LocalShadowSleep) (*health.ReadinessEvidenceInput, error) {
+	awake := health.StructuralZeroAwake(block.Total, block.Deep, block.REM, block.Core, block.Awake)
 	latest, err := json.Marshal(map[string]any{
 		"date": date, "slp": evidenceFloat(block.Total), "deep": evidenceFloat(block.Deep), "rem": evidenceFloat(block.REM),
-		"core": evidenceFloat(block.Core), "awake": evidenceFloat(block.Awake), "infer_zero_awake": false,
+		"core": evidenceFloat(block.Core), "awake": evidenceFloat(awake), "infer_zero_awake": false,
 	})
 	if err != nil {
 		return nil, err

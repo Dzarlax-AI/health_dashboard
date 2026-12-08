@@ -2,7 +2,8 @@
 
 -- Sleep audit #4, #6: duration = min(1, total / need) with need = goal else 7 h;
 -- unobserved awake is NULL, so continuity is unknown and no score is issued;
--- a recorded zero is kept as a recorded zero.
+-- a recorded zero (also the structural zero the callers pass when the stages add up
+-- to the total, see semantic_sleep_quality_v1) is kept as a recorded zero.
 with inputs as (
     select * from (values
       ('six_no_goal',   6.0::float8, 1.2::float8, 1.5::float8, 0.3::float8,  null::float8, true, 'ok', 'final'),

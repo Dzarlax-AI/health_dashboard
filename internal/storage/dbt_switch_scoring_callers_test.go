@@ -144,3 +144,28 @@ func TestLiveBriefingServesMacroHeadlineAndGuidance(t *testing.T) {
 		})
 	}
 }
+
+// A published sleep block with no awake value whose deep+rem+core add up to the
+// total within 2% has a recorded zero awake time (hourly rollups drop zero
+// rows), so its quality gets a continuity part. A block whose stages do not add
+// up keeps awake missing.
+func TestShadowSleepEvidenceStructuralZeroAwake(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	const date = "2026-03-10"
+	f := func(v float64) *float64 { return &v }
+	sums, err := db.shadowSleepEvidence(context.Background(), date, &LocalShadowSleep{Total: f(7), Deep: f(1.2), REM: f(1.6), Core: f(4.2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sums.SleepAwake.Present || sums.SleepAwake.Value == nil || *sums.SleepAwake.Value != 0 {
+		t.Fatalf("stages sum to the total: awake %+v, want a present 0", sums.SleepAwake)
+	}
+	off, err := db.shadowSleepEvidence(context.Background(), date, &LocalShadowSleep{Total: f(7.5), Deep: f(1.2), REM: f(1.6), Core: f(4.2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.SleepAwake.Present || off.SleepAwake.Value != nil {
+		t.Fatalf("stages 6.7%% short of the total: awake %+v, want missing", off.SleepAwake)
+	}
+}

@@ -6,6 +6,13 @@
 with selected as (
     select c.*, n.duration_hours,n.duration_assessment,n.claim_eligibility,
            case when c.awake_minutes is not null then 'recorded'
+                -- The hourly cache drops zero-quantity sleep_awake rows, so a missing awake row whose
+                -- deep+rem+core add up to the total (2%, the ok_awake_structural_zero rule of
+                -- recovery_sleep_assessment_v1) is a recorded zero. Any other missing awake stays unknown.
+                when c.deep_minutes is not null and c.rem_minutes is not null and c.core_minutes is not null
+                  and n.duration_hours>0
+                  and abs(c.deep_minutes+c.rem_minutes+c.core_minutes-n.duration_hours*60)/(n.duration_hours*60)<=0.020000001
+                then 'structural_zero'
                 when c.continuity_reason='continuous_recording' and c.awakening_count=0
                   and c.deep_minutes is not null and c.rem_minutes is not null and c.core_minutes is not null
                 then 'not_observed' else 'missing' end as awake_basis
@@ -14,8 +21,10 @@ with selected as (
 ), inputs as (
     select c.wake_date,c.awake_basis,c.duration_hours as total_hours,c.deep_minutes::double precision/60 as deep_hours,
            c.rem_minutes::double precision/60 as rem_hours,
-           -- Audit sleep #4 / plan D-13: awake that was not recorded is unknown (NULL), never an inferred zero.
-           case when c.awake_basis='recorded' then c.awake_minutes::double precision/60 end as awake_hours,
+           -- Audit sleep #4 / plan D-13: awake that was not recorded and does not follow from the stages
+           -- is unknown (NULL), never an inferred zero; a structural zero is a recorded zero.
+           case when c.awake_basis='recorded' then c.awake_minutes::double precision/60
+                when c.awake_basis='structural_zero' then 0::double precision end as awake_hours,
            {% if var('archived_profile_fields', false) %}g.goal_hours::double precision{% else %}null::double precision{% endif %} as sleep_need_hours,
            case when c.source is null then 'no_canonical_night'
                 when c.duration_hours<=0 then 'no_positive_duration'
