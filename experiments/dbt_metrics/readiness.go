@@ -11,6 +11,9 @@ var readinessScoreMacro string
 //go:embed macros/readiness_score_v4.sql
 var readinessScoreV4Macro string
 
+//go:embed macros/readiness_score_v5.sql
+var readinessScoreV5Macro string
+
 //go:embed macros/readiness_headline_v4.sql
 var readinessHeadlineV4Macro string
 
@@ -24,6 +27,19 @@ var readinessHRVMathMacro string
 // the reader. ReadinessScoreSQL stays the formula-3 evaluator.
 func ReadinessScoreV4SQL(captures string) string {
 	body := macroBody(readinessScoreV4Macro)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessScoreV5SQL runs readiness formula 5 on the input relation supplied by the reader.
+// Required columns of captures: case_id (unique), profile, target_date, reader, captured, sleep,
+// sleep_present, low_sleep_quality, illness, headline, night_hr and night_hrv (jsonb arrays of
+// night objects {date,value,n,coverage_h,device,epoch,method,points_version}, any order) and
+// night_hrv_quality. The output carries every readiness_v3_columns() column plus
+// components_used, components_total, components_basis and the night channel facts documented
+// at the top of macros/readiness_score_v5.sql.
+func ReadinessScoreV5SQL(captures string) string {
+	body := macroBody(readinessScoreV5Macro)
 	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
 		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
 }

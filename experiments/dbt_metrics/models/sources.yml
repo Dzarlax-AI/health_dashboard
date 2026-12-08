@@ -27,6 +27,8 @@ sources:
       - name: hrv_point
       - name: readiness_night_vitals_expected
         description: Fixture-only expectations (case_name, wake_date, expected jsonb) of the night-vitals test.
+      - name: readiness_v5_inputs
+        description: Fixture-only inputs (case_name, input jsonb) of the readiness formula 5 golden test.
       - name: workout
       - name: daily_hrv
       - name: readiness_hrv_snapshot_inputs

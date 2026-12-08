@@ -35,18 +35,22 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
                     when 'moderate' in (i."Illness",j.inputs->>'final_illness') then 'moderate'
                     else i."Illness" end as illness, j.inputs->>'headline' as packet_headline,
                i."HeadlineRHR" as h_rhr, i."HeadlineHRV" as h_hrv, i."HeadlineSleep" as h_sleep, i."HeadlineAwake" as h_awake,
+               i."NightHR" as night_hr, i."NightHRV" as night_hrv, i."NightHRVQuality" as night_hrv_quality,
                true as captured
         from {{ source('source_data','hdbt_decision_inputs') }} j
         cross join lateral jsonb_to_record(j.inputs->'effective') as i(
               "Date" text, "HRV" float8[], "RHR" float8[], "Sleep" float8[],
               "HRVPresent" boolean, "RHRPresent" boolean, "SleepPresent" boolean,
               "LowQuality" boolean, "Provisional" boolean, "Samples" int, "Illness" text,
-              "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8)
+              "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8,
+              "NightHR" jsonb, "NightHRV" jsonb, "NightHRVQuality" text)
         where (j.metric='readiness' or (j.metric='today_briefing' and jsonb_typeof(j.inputs->'headline')='string'
-              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4)
+              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4,5)
         {% if native %}and j.metric='today_briefing' and j.inputs->>'reader'='morning'
-          and j.inputs->'effective' ?& array['Date','HRV','RHR','Sleep','HRVPresent','RHRPresent','SleepPresent',
-                                            'LowQuality','Provisional','Samples','Illness']
+          and (case when j.formula_version=5
+                    then j.inputs->'effective' ?& array['Date','NightHR','NightHRV','Sleep','SleepPresent','LowQuality','Illness']
+                    else j.inputs->'effective' ?& array['Date','HRV','RHR','Sleep','HRVPresent','RHRPresent','SleepPresent',
+                                                        'LowQuality','Provisional','Samples','Illness'] end)
           and (j.inputs#>>'{effective,Date}')=j.decision_key {% endif %}
     ), inputs as (
         select case_id,profile,target_date,reader,hrv,rhr,sleep,hrv_present,rhr_present,sleep_present,low_sleep_quality,
@@ -78,10 +82,24 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
         select *,weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason from hrv_scores4
     ), v4 as (
         {{ readiness_score_v4('retained4') }}
+    ), journal5 as (
+        select * from journal where formula_version=5
+    ), headlines5 as (
+        {{ readiness_headline_v4('journal5') }}
+    ), inputs5 as (
+        select j.case_id,j.profile,j.target_date,j.reader,j.night_hr,j.night_hrv,j.night_hrv_quality,j.sleep,
+               j.sleep_present,j.low_sleep_quality,j.illness,
+               case when j.h_rhr is not null or j.h_hrv is not null or j.h_sleep is not null then h.headline
+                    else coalesce(j.packet_headline,'') end as headline,j.captured
+        from journal5 j join headlines5 h using (case_id)
+    ), v5 as (
+        {{ readiness_score_v5('inputs5') }}
     )
     select * from v3
     union all
     select {{ readiness_v3_columns() }} from v4
+    union all
+    select {{ readiness_v3_columns() }} from v5
 ) journal_replay
 {% endif %}
 

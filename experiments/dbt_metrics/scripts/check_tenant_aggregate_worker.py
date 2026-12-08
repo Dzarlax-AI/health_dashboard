@@ -324,13 +324,17 @@ else:
     # A receipt arriving after bootstrap must wake the decision lane without a
     # new source generation. Another revision preserves the original result.
     def receipt(samples, score, version=3):
-        payload = json.dumps({"reader": "history", "effective": {
+        effective = {
             "Date": "2026-01-18", "HRV": [], "RHR": [], "Sleep": [], "HRVPresent": False,
             "RHRPresent": False, "SleepPresent": False, "LowQuality": False,
-            "Provisional": False, "Samples": samples, "Illness": ""}})
+            "Provisional": False, "Samples": samples, "Illness": ""}
+        if version == 5:
+            # Formula 5 reads the night series instead of the day arrays.
+            effective.update(NightHR=[], NightHRV=[], NightHRVQuality="")
+        payload = json.dumps({"reader": "history", "effective": effective})
         result = json.dumps(dict(RawScore=score, DisplayScore=score, Confidence="", CapReason=""))
-        if version == 4:
-            # Formula 4: no component gives no score (never a neutral 70).
+        if version in (4, 5):
+            # Formulas 4 and 5: no component gives no score (never a neutral 70).
             result = json.dumps(dict(RawScore=None, DisplayScore=None, Confidence="", CapReason="",
                                      Status="no_components", PresentWeight=0, Components=[]))
         sql(f"""insert into hdbt_decision_inputs
@@ -340,6 +344,7 @@ else:
 
     receipt(0, 70)
     receipt(1, None, version=4)
+    receipt(5, None, version=5)
     require_status("published", extra={"HEALTH_DBT_BATCH_DAYS": "16"})
     require_status("idle")
     receipt(2, 71)
@@ -416,7 +421,7 @@ else:
         pending = worker(wait=False, extra={"HEALTH_DBT_BATCH_DAYS": "16", "HEALTH_DBT_REPLAY_BUDGET_SECONDS": "600"})
         wait_at_model_gate()
         receipt(4, 70)
-        assert sql("select count(*) from hdbt_decision_results") == "3"  # two formula 3 and one formula 4
+        assert sql("select count(*) from hdbt_decision_results") == "4"  # two formula 3, one formula 4 and one formula 5
     stdout, _ = pending.communicate(timeout=120)
     lines = [json.loads(line) for line in stdout.strip().splitlines() if line.startswith("{")]
     assert (lines[-1]["status"], pending.returncode) == ("published", 0), lines[-1]
@@ -425,7 +430,7 @@ else:
     assert (cycle["replay_builds"], cycle["receipts"], cycle["replay_published"], cycle["replay_stop"]) == (
         2, 3, 3, "drained"), cycle
     sql("drop trigger fixture_pause_decision on hdbt_decision_results; drop function fixture_pause_decision()")
-    assert sql("select count(*) from hdbt_decision_results") == "6"
+    assert sql("select count(*) from hdbt_decision_results") == "7"
     assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, null, 0, 50, 50]"  # formula 5: no sleep input = unknown quality (NULL), bank held
     require_status("idle")
     # insight_day/1: dbt is the only calculator. Publication from the receipt
