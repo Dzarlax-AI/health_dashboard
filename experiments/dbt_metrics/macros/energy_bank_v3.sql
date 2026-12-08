@@ -9,6 +9,10 @@
 --    stays a recorded 0;
 --  * a coarse night (total known, no deep or rem) uses the duration factor alone
 --    (sleep_input_status 'duration_only');
+--  * a night whose `sleep_total` is outside the plausible 3.0-14 h range (the bounds of
+--    `completed_night_duration_assessment_v1`, e.g. a 1.25 h partial capture) has no usable
+--    sleep input, exactly like a missing night: it is neither a real short night nor a
+--    zero-quality night, and its need-based duration must not drive the bank down;
 --  * a night without usable sleep input is not imputed from a 7-day average or a
 --    median and does not count as a zero-quality night: that step holds the bank
 --    (no restore, no drain applied), and the target day carries the flag
@@ -22,15 +26,15 @@ with recursive calendar as (
     cross join generate_series(0,20) n
 ), raw as (
     select c.*, d.sleep_total, d.active_kcal, d.hr_load, d.stress_flags,
-           case when d.sleep_total > 0 and d.deep is not null and d.rem is not null then
+           case when usable.ok and d.deep is not null and d.rem is not null then
                 least(1.0, d.sleep_total/need.hours)
                 * coalesce(d.sleep_total/(d.sleep_total+d.awake), 1.0)
                 * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
                                      - greatest(0.0,0.20-d.rem/d.sleep_total))
-                when d.sleep_total > 0 then least(1.0, d.sleep_total/need.hours)
+                when usable.ok then least(1.0, d.sleep_total/need.hours)
            end as sq,
-           d.sleep_total > 0 and d.deep is not null and d.rem is not null and d.awake is null as efficiency_unknown,
-           d.sleep_total > 0 and (d.deep is null or d.rem is null) as duration_only,
+           usable.ok and d.deep is not null and d.rem is not null and d.awake is null as efficiency_unknown,
+           usable.ok and (d.deep is null or d.rem is null) as duration_only,
            need.hours as sleep_need_h,
            case when d.active_kcal >= 0 then
                 case when d.active_kcal > 0 and d.active_kcal < 'Infinity'::float8
@@ -41,6 +45,10 @@ with recursive calendar as (
                        then d.hr_load*c.beta else 0.0 end
            end as drain
     from calendar c left join {{ days }} d using (profile, capture_id, day)
+    cross join lateral (
+        -- Outside the plausible range the night counts as having no sleep input.
+        select coalesce(d.sleep_total between {{ sleep_plausible_min_hours() }} and 14, false) as ok
+    ) usable
     cross join lateral (
         -- A goal that is missing, not positive or not finite reads as no goal.
         select case when d.sleep_need > 0 and d.sleep_need < 'Infinity'::float8

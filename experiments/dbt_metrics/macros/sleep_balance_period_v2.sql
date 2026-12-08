@@ -1,5 +1,8 @@
 {% macro sleep_balance_period_v2(captures, goals, coverage, episodes) %}
 -- v2 (sleep #32, D-3): goal defaults to 7 h with goal_source; a goal never makes a period unmeasured.
+-- A period with complete coverage but no sleep episode is not measured (`episodes_missing`):
+-- clients have reported complete coverage without sending the night's episodes, and a
+-- missing night must never become a zero-hour night (plan §1 rule 7, §5a).
 with periods as (
     select c.profile, c.capture, c.wake_date, c.zone, c.wake_date - n as period_day
     from {{ captures }} c cross join generate_series(0,13) n
@@ -10,7 +13,7 @@ with periods as (
 ), inputs as (
     select b.*, coalesce(goal.hours, 7.0::double precision) as goal_hours,
            case when goal.hours is null then 'default' else 'manual' end as goal_source, k.state as coverage,
-           coalesce(e.total_hours,0)::double precision as total_hours, e.flagged
+           coalesce(e.total_hours,0)::double precision as total_hours, e.total_hours is null as episodes_missing, e.flagged
     from bounds b
     left join {{ coverage }} k using(profile,capture,period_day)
     left join lateral (
@@ -34,7 +37,8 @@ with periods as (
 select *, case when coverage is null then 'coverage_missing'
                when coverage='partial' then 'coverage_partial'
                when coverage='unknown' then 'coverage_unknown'
-               when coverage<>'complete' then 'coverage_invalid' end as reason,
+               when coverage<>'complete' then 'coverage_invalid'
+               when episodes_missing then 'episodes_missing' end as reason,
        case when flagged or total_hours>0 and (total_hours<{{ sleep_plausible_min_hours() }} or total_hours>14)
             then 'outlier' else 'plausible' end as assessment
 from inputs

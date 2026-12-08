@@ -1,7 +1,9 @@
 {{ config(enabled=var('energy_bank_shadow', false)) }}
 
 -- Plan 2.5 / 2.6 / 2.10 (science audit sleep #4, #6, load #2, #3): sleep need
--- denominator, unrecorded awake, and a night without sleep input. Every other day
+-- denominator, unrecorded awake, and a night without sleep input. A night whose total is
+-- outside the plausible 3.0-14 h range counts as having no sleep input (1.25 h holds the
+-- bank, 3.0 h is used). Every other day
 -- is a normal 8 h night (deep 1.5 h, rem 1.8 h, awake 0.5 h) with no drain, so the
 -- bank follows b' = b + (100-b)*sq from 50 at the seventh calendar day.
 with scenarios(capture_id, sleep_total, deep, rem, awake, core, sleep_need, miss_day, exp_sq, exp_status, exp_flags) as (
@@ -16,7 +18,12 @@ with scenarios(capture_id, sleep_total, deep, rem, awake, core, sleep_need, miss
       ('awake_recorded_zero',  6.0, 1.2, 1.5, 0.0,  3.3, null,         null,      6.0/7.0,                    'complete',           array[]::text[]),
       ('coarse_duration_only', 6.0, null, null, 0.3,  null, null,     null,      6.0/7.0,                    'duration_only',      array[]::text[]),
       ('missing_target',       null, null, null, null, null, null,     20,        null::float8,               'missing',            array['missing_sleep_input']),
-      ('missing_mid_history',  8.0, 1.5, 1.8, 0.5,  4.2, null,         12,        8.0/8.5,                    'complete',           array[]::text[])
+      ('missing_mid_history',  8.0, 1.5, 1.8, 0.5,  4.2, null,         12,        8.0/8.5,                    'complete',           array[]::text[]),
+      ('short_1_25h_no_stages', 1.25, null, null, null, null, null,    null,      null::float8,               'missing',            array['missing_sleep_input']),
+      ('short_1_25h_stages',   1.25, 0.3, 0.3, 0.1, 0.55, null,       null,      null::float8,               'missing',            array['missing_sleep_input']),
+      ('long_14_5h',           14.5, 2.5, 3.0, 0.5, 8.5, null,         null,      null::float8,               'missing',            array['missing_sleep_input']),
+      ('lower_bound_3h',       3.0, 0.6, 0.7, 0.2,  1.5, null,         null,      3.0/7.0*3.0/3.2,            'complete',           array[]::text[]),
+      ('upper_bound_14h',      14.0, 2.5, 3.0, 0.5, 8.5, null,         null,      1.0*14.0/14.5,              'complete',           array[]::text[])
 ), runs as (
     select 'p'::text as profile, capture_id, date '2026-03-21' as target_day, 'observed_intraday'::text as snapshot_kind,
            5 as formula_version, 0.08::float8 as alpha, 1.0::float8 as factor, false as stress_enabled, 0::float8 as beta
@@ -35,8 +42,8 @@ with scenarios(capture_id, sleep_total, deep, rem, awake, core, sleep_need, miss
 -- bank after the 13 normal transitions before the target day (days 7..19), and one more normal step
 expected as (
     select capture_id, exp_status, exp_flags,
-           case when capture_id = 'missing_target' then 100.0 - 50.0*power(1.0 - 8.0/8.5, 13)
-                when capture_id = 'missing_mid_history' then 100.0 - 50.0*power(1.0 - 8.0/8.5, 13)
+           case when capture_id in ('missing_target','short_1_25h_no_stages','short_1_25h_stages','long_14_5h') then 100.0 - 50.0*power(1.0 - 8.0/8.5, 13)
+                when capture_id in ('missing_mid_history') then 100.0 - 50.0*power(1.0 - 8.0/8.5, 13)
                 else (100.0 - 50.0*power(1.0 - 8.0/8.5, 13)) + (100.0 - (100.0 - 50.0*power(1.0 - 8.0/8.5, 13)))*exp_sq end as exp_bank,
            exp_sq
     from scenarios
