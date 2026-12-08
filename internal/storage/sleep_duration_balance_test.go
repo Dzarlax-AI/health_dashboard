@@ -273,3 +273,90 @@ func TestGetSleepDurationBalanceWithholdsCountsOfOlderAlgorithmRows(t *testing.T
 		t.Fatalf("a current-version row publishes its counts, even a real 0: %+v, %v", current, err)
 	}
 }
+
+func TestReconcileStaleSleepDurationBalancesUpgradesOnceAndOnlyOnce(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	if err := db.EnsureSleepDurationBalanceTablesContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	loc := time.UTC
+	wakes := []string{"2028-10-29", "2028-10-30"}
+	for _, w := range wakes {
+		wake, _ := time.ParseInLocation(time.DateOnly, w, loc)
+		for off := 0; off < health.SleepDurationBalanceWindowDays; off++ {
+			day := wake.AddDate(0, 0, -off)
+			ds := day.Format(time.DateOnly)
+			end := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, loc)
+			if _, err := db.pool.Exec(ctx, `insert into sleep_period_coverage(
+				wake_date,source_epoch,capture_completeness,coverage_generation,covered_interval_start,covered_interval_end,observed_at,input_hash)
+				values($1,'synthetic','complete','generation',$2,$3,$3,$4) on conflict do nothing`, ds, end.AddDate(0, 0, -1), end, "coverage-"+ds); err != nil {
+				t.Fatal(err)
+			}
+			es := time.Date(day.Year(), day.Month(), day.Day()-1, 23, 30, 0, 0, loc)
+			if _, err := db.pool.Exec(ctx, `insert into completed_sleep_episode(
+				episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+				values($1,$2,$3,$4,'Synthetic Watch','synthetic',$1,'generation','complete','plausible',$5) on conflict do nothing`,
+				"episode-"+ds, ds, es, es.Add(7*time.Hour), end); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO sleep_duration_balance_snapshot
+			(wake_date,window_start_date,calculated_through,state,confidence,periods,input_hash,algorithm_version,calculated_at,goal_source,measured_periods)
+			VALUES ($1,$1,now(),'complete','high','[]','old','sleep-duration-balance-v1','2000-01-01',NULL,0)`, w); err != nil {
+			// goal_source may be NOT NULL; retry with the default
+			if _, err2 := db.pool.Exec(ctx, `INSERT INTO sleep_duration_balance_snapshot
+				(wake_date,window_start_date,calculated_through,state,confidence,periods,input_hash,algorithm_version,calculated_at,goal_source,measured_periods)
+				VALUES ($1,$1,now(),'complete','high','[]','old','sleep-duration-balance-v1','2000-01-01','',0)`, w); err2 != nil {
+				t.Fatal(err, err2)
+			}
+		}
+	}
+	now := time.Date(2028, 10, 30, 15, 0, 0, 0, time.UTC)
+	res, err := db.ReconcileStaleSleepDurationBalances(ctx, now)
+	if err != nil || res.Stale != 2 || res.Reconciled != 2 || res.Failed != 0 {
+		t.Fatalf("first run: %+v %v", res, err)
+	}
+	type row struct {
+		version, hash, source string
+		measured              int
+		at                    time.Time
+	}
+	read := func() map[string]row {
+		out := map[string]row{}
+		rs, err := db.pool.Query(ctx, `select wake_date,algorithm_version,input_hash,goal_source,measured_periods,calculated_at from sleep_duration_balance_snapshot`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var d string
+			var r row
+			if err := rs.Scan(&d, &r.version, &r.hash, &r.source, &r.measured, &r.at); err != nil {
+				t.Fatal(err)
+			}
+			out[d] = r
+		}
+		return out
+	}
+	first := read()
+	for _, w := range wakes {
+		r := first[w]
+		if r.version != SleepDurationBalanceAlgorithmVersion || r.source != "default" || r.measured != health.SleepDurationBalanceWindowDays || r.hash == "old" {
+			t.Fatalf("%s not upgraded: %+v", w, r)
+		}
+	}
+	res, err = db.ReconcileStaleSleepDurationBalances(ctx, now.Add(time.Hour))
+	if err != nil || res.Stale != 0 || res.Reconciled != 0 {
+		t.Fatalf("second run: %+v %v", res, err)
+	}
+	for w, r := range read() {
+		if !r.at.Equal(first[w].at) || r.hash != first[w].hash {
+			t.Fatalf("%s rewritten by second run", w)
+		}
+	}
+}

@@ -728,6 +728,15 @@ func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, sch
 		if err := db.ReconcileRecentCompletedNightSleep(queue.ctx, time.Now()); err != nil {
 			log.Printf("[%s] startup completed-night reconciliation: %v", schema, err)
 		}
+		// The cache refresh above wrote the inputs the balance reads. Upgrade
+		// snapshots of an older algorithm version once; later startups find none.
+		started := time.Now()
+		res, err := db.ReconcileStaleSleepDurationBalances(queue.ctx, time.Now())
+		if err != nil {
+			log.Printf("[%s] sleep balance reconcile: aborted: %v", schema, err)
+		}
+		log.Printf("[%s] sleep balance reconcile: stale=%d reconciled=%d failed=%d in %s",
+			schema, res.Stale, res.Reconciled, res.Failed, time.Since(started).Round(time.Millisecond))
 	}
 	queue.Enqueue(schema, run)
 }
