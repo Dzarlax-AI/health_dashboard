@@ -55,7 +55,7 @@ func LegacySleepSelectionSQL(relation, priority, minHours, divergence, tradition
 	).Replace(body))
 }
 
-//go:embed macros/sleep_balance_period_v1.sql
+//go:embed macros/sleep_balance_period_v2.sql
 var sleepBalancePeriodMacro string
 
 // SleepBalancePeriodSQL renders the canonical balance period calculation from
@@ -71,7 +71,7 @@ func SleepBalancePeriodSQL(captures, goals, coverage, episodes string) string {
 	).Replace(body)
 }
 
-//go:embed macros/sleep_balance_window_v1.sql
+//go:embed macros/sleep_balance_window_v2.sql
 var sleepBalanceWindowMacro string
 
 // SleepBalanceWindowSQL renders the canonical balance window summary from the

@@ -16,9 +16,11 @@ import (
 )
 
 // SleepDurationBalanceAlgorithmVersion identifies the transparent accounting
-// implementation. It is deliberately separate from any future model of sleep
+// implementation. v2 (sleep #32, D-3, plan 5a p.3): default 7 h goal with a
+// goal_source, balance over measured periods only (from 6 of 14), state
+// "partial" for 6-13. It is deliberately separate from any future model of sleep
 // need, readiness, or recommendation.
-const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v1"
+const SleepDurationBalanceAlgorithmVersion = "sleep-duration-balance-v2"
 
 // SleepPeriodCoverageCommitment attests that the controlled adapter read one
 // complete tenant-local noon-to-noon window. A complete window may contain no
@@ -100,6 +102,8 @@ func (s *DB) EnsureSleepDurationBalanceTablesContext(ctx context.Context) error 
 			algorithm_version       TEXT NOT NULL,
 			calculated_at           TIMESTAMPTZ NOT NULL
 		)`,
+		`ALTER TABLE sleep_duration_balance_snapshot ADD COLUMN IF NOT EXISTS goal_source TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sleep_duration_balance_snapshot ADD COLUMN IF NOT EXISTS measured_periods INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := s.pool.Exec(ctx, ddl); err != nil {
 			return err
@@ -342,15 +346,17 @@ func calculateSleepDurationBalanceSQL(ctx context.Context, db *DB, wakeDate stri
 	       coalesce(w.incomplete_reason,''),coalesce(w.last_complete_date::text,''),w.balance_hours,
 	       coalesce((select jsonb_agg(jsonb_build_object(
 	          'WakeDate',p.period_day::text,'Start',p.starts_at,'End',p.ends_at,
-	          'GoalHours',p.goal_hours,'TotalSleepHours',p.total_hours,'DeltaHours',p.total_hours-p.goal_hours,
+	          'GoalHours',p.goal_hours,'GoalSource',p.goal_source,'TotalSleepHours',p.total_hours,'DeltaHours',p.total_hours-p.goal_hours,
 	          'CaptureState',p.coverage,'DurationAssessment',p.assessment) order by p.period_day)
-	          from balance_periods p where p.reason is null and p.period_day<=w.last_complete_date),'[]'::jsonb)
+	          from balance_periods p where p.reason is null),'[]'::jsonb),
+	       w.goal_source,w.measured_periods,w.required_periods
 	  from balance_window w`
 	var result health.SleepDurationBalance
 	var periods []byte
 	if err := db.pool.QueryRow(ctx, query, json.RawMessage(inputs)).Scan(
 		&result.WakeDate, &result.WindowStartDate, &result.CalculatedThrough, &result.State,
 		&result.Confidence, &result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods,
+		&result.GoalSource, &result.MeasuredPeriods, &result.RequiredPeriods,
 	); err != nil {
 		return health.SleepDurationBalance{}, err
 	}
@@ -451,7 +457,7 @@ func (s *DB) saveSleepDurationBalanceSnapshot(ctx context.Context, result health
 	}
 	_, err = withDecisionJournal(ctx, s, func(db *DB, journal bool) (struct{}, error) {
 		args := []any{result.WakeDate, result.WindowStartDate, result.CalculatedThrough, result.State, result.Confidence,
-			result.IncompleteReason, result.LastCompleteDate, result.BalanceHours, json.RawMessage(periods), inputHash, SleepDurationBalanceAlgorithmVersion, now.UTC()}
+			result.IncompleteReason, result.LastCompleteDate, result.BalanceHours, json.RawMessage(periods), inputHash, SleepDurationBalanceAlgorithmVersion, now.UTC(), result.GoalSource, result.MeasuredPeriods}
 		sql := ""
 		if journal {
 			packet, err := json.Marshal(map[string]any{"wake_date": result.WakeDate, "zone": loc.String(), "goals": goals,
@@ -465,13 +471,13 @@ func (s *DB) saveSleepDurationBalanceSnapshot(ctx context.Context, result health
 			}
 			args = append(args, json.RawMessage(packet), json.RawMessage(observed))
 			sql = `with decision_packets as (select 'sleep_balance'::text as metric,$1::text as decision_key,
-            1 as formula_version,$13::jsonb as inputs,$14::jsonb as result)` + decisionJournalInsertSQL
+            2 as formula_version,$15::jsonb as inputs,$16::jsonb as result)` + decisionJournalInsertSQL
 		}
 		_, err := db.pool.Exec(ctx, sql+`
 		INSERT INTO sleep_duration_balance_snapshot(
 			wake_date,window_start_date,calculated_through,state,confidence,incomplete_reason,
-			last_complete_date,balance_hours,periods,input_hash,algorithm_version,calculated_at
-		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			last_complete_date,balance_hours,periods,input_hash,algorithm_version,calculated_at,goal_source,measured_periods
+		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		ON CONFLICT(wake_date) DO UPDATE SET
 			window_start_date=excluded.window_start_date,
 			calculated_through=excluded.calculated_through,
@@ -483,7 +489,9 @@ func (s *DB) saveSleepDurationBalanceSnapshot(ctx context.Context, result health
 			periods=excluded.periods,
 			input_hash=excluded.input_hash,
 			algorithm_version=excluded.algorithm_version,
-			calculated_at=excluded.calculated_at
+			calculated_at=excluded.calculated_at,
+			goal_source=excluded.goal_source,
+			measured_periods=excluded.measured_periods
 		WHERE sleep_duration_balance_snapshot.input_hash IS DISTINCT FROM excluded.input_hash
 			OR sleep_duration_balance_snapshot.algorithm_version IS DISTINCT FROM excluded.algorithm_version
             OR sleep_duration_balance_snapshot.calculated_through IS DISTINCT FROM excluded.calculated_through`, args...)
@@ -620,8 +628,8 @@ func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, 
 }
 
 // SleepDurationBalanceSnapshot is the persisted, client-safe representation.
-// It contains no hidden physiological inference: nil BalanceHours means the
-// required manual goal or coverage window is not yet available.
+// It contains no hidden physiological inference: nil BalanceHours means fewer
+// than the required measured periods are available.
 type SleepDurationBalanceSnapshot = health.SleepDurationBalance
 
 func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*SleepDurationBalanceSnapshot, error) {
@@ -629,16 +637,17 @@ func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*Sle
 	var periods []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT wake_date,window_start_date,calculated_through,state,confidence,incomplete_reason,
-		       last_complete_date,balance_hours,periods
+		       last_complete_date,balance_hours,periods,goal_source,measured_periods
 		  FROM sleep_duration_balance_snapshot WHERE wake_date=$1`, wakeDate).
 		Scan(&result.WakeDate, &result.WindowStartDate, &result.CalculatedThrough, &result.State, &result.Confidence,
-			&result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods)
+			&result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods, &result.GoalSource, &result.MeasuredPeriods)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
 		}
 		return nil, err
 	}
+	result.RequiredPeriods = health.SleepDurationBalanceWindowDays
 	if err := json.Unmarshal(periods, &result.Periods); err != nil {
 		return nil, fmt.Errorf("decode sleep duration balance periods: %w", err)
 	}

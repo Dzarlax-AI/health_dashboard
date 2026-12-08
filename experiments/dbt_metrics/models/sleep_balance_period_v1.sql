@@ -4,7 +4,7 @@ with {% if var('tenant_native_catalog',false) %}
     balance_capture as (
       select current_user::text as profile,j.decision_key||':'||j.input_hash as capture,
              (inputs->>'wake_date')::date as wake_date,inputs->>'zone' as zone,inputs
-      from {{ source('source_data','hdbt_decision_inputs') }} j where metric='sleep_balance' and formula_version=1
+      from {{ source('source_data','hdbt_decision_inputs') }} j where metric='sleep_balance' and formula_version=2
         and inputs ?& array['wake_date','zone','goals','coverage','episodes']
     ), balance_goal as (
       select profile,capture,g."EffectiveDate" as effective_date,g."Hours" as hours from balance_capture c
@@ -17,7 +17,7 @@ with {% if var('tenant_native_catalog',false) %}
       from balance_capture c cross join lateral jsonb_to_recordset(nullif(inputs->'episodes','null'))
       e("ID" text,"Start" timestamptz,"End" timestamptz,"DurationAssessment" text)
     ), {% endif %}period_rows as (
-    {{ sleep_balance_period_v1(
+    {{ sleep_balance_period_v2(
         'balance_capture' if var('tenant_native_catalog',false) else source('complex_sleep','balance_capture'),
         'balance_goal' if var('tenant_native_catalog',false) else source('complex_sleep','balance_goal'),
         'balance_coverage' if var('tenant_native_catalog',false) else source('complex_sleep','balance_coverage'),
