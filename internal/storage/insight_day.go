@@ -14,7 +14,7 @@ import (
 )
 
 // insight_day on the Go side (design docs/ai-plans/2026-12-06-insights-v2-design.md,
-// plan section 5.3 and 5.4). It writes /2 and reads /1 and /2. Go only collects the receipt inputs and reads the
+// plan section 5.3 and 5.4). It writes insight.WriteFormulaVersion and reads every insight.ReadableFormulaVersions. Go only collects the receipt inputs and reads the
 // published result by the exact input hash; dbt is the only calculator (the
 // sleep need and the typical wake time included, since /2).
 

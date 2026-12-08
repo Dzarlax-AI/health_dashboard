@@ -129,6 +129,34 @@ describe("TodayScreen", () => {
     expect(document.querySelector('[data-monitor-key="spo2"]')).not.toHaveAttribute("data-adverse");
   });
 
+  it("marks a favourable deviation green and keeps partial and usual tiles neutral", () => {
+    setup((value) => {
+      const tiles = value.monitor ?? [];
+      // HRV above usual is the good direction; the server says favorable.
+      tiles[1] = { ...tiles[1], state: "above", state_label: "above usual", adverse: undefined, favorable: true };
+      // Today's resting heart rate is still being refined: the number without a verdict.
+      tiles[0] = {
+        ...tiles[0],
+        value: 57,
+        value_text: "57 bpm",
+        state: "partial",
+        state_label: "partial day so far",
+        adverse: undefined,
+        favorable: undefined,
+      };
+    });
+    const hrv = document.querySelector('[data-monitor-key="hrv"]') as HTMLElement;
+    expect(hrv).toHaveAttribute("data-favorable", "true");
+    expect(hrv).not.toHaveAttribute("data-adverse");
+    const rhr = document.querySelector('[data-monitor-key="resting_hr"]') as HTMLElement;
+    expect(rhr).toHaveAttribute("data-state", "partial");
+    expect(within(rhr).getByText("57 bpm")).toBeInTheDocument();
+    expect(within(rhr).getByText("partial day so far")).toBeInTheDocument();
+    expect(rhr).not.toHaveAttribute("data-favorable");
+    expect(rhr).not.toHaveAttribute("data-adverse");
+    expect(document.querySelector('[data-monitor-key="spo2"]')).not.toHaveAttribute("data-favorable");
+  });
+
   it("keeps the monitor visible with no tiles", () => {
     setup((value) => {
       value.monitor = undefined;

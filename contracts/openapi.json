@@ -9191,6 +9191,9 @@
                 "explanation_key": {
                   "type": "string"
                 },
+                "favorable": {
+                  "type": "boolean"
+                },
                 "key": {
                   "enum": [
                     "resting_hr",
@@ -9216,7 +9219,8 @@
                     "usual",
                     "above",
                     "below",
-                    "insufficient"
+                    "insufficient",
+                    "partial"
                   ],
                   "type": "string"
                 },

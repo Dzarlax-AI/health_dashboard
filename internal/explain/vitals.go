@@ -43,6 +43,20 @@ func IsVitalKey(key string) bool { _, ok := vitalSpecs[key]; return ok }
 // baselines and components, so both explanations always agree. key must be
 // KeyRestingHR or KeyHRV.
 func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang string) ExplanationView {
+	return presentVital(key, e, cat, lang, false)
+}
+
+// PresentVitalPartialDay is PresentVital for a value of the profile's current
+// day, which Apple Health still refines during the day (the monitor tile shows
+// it as "partial"). The value is shown, but it is not judged: the summary says
+// the day is not over instead of the usual-level verdict ("good sign", "keep
+// today light"), and the comparison sentence is left out. The effect on the
+// recovery score is the readiness explanation's own and is shown unchanged.
+func PresentVitalPartialDay(key string, e health.ReadinessExplanation, cat Catalog, lang string) ExplanationView {
+	return presentVital(key, e, cat, lang, true)
+}
+
+func presentVital(key string, e health.ReadinessExplanation, cat Catalog, lang string, partial bool) ExplanationView {
 	spec, ok := vitalSpecs[key]
 	if !ok {
 		spec = vitalSpecs[KeyHRV]
@@ -111,6 +125,12 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 		view.Blocks = append(view.Blocks, summaryBlock(t.Get("presentation.phrase."+phrase), "", ToneInfo))
 	case VitalInsufficient:
 		view.Blocks = append(view.Blocks, summaryBlock(t.Get("presentation.phrase.insufficient"), t.actionText("none"), ToneInfo))
+	case VitalCalculated:
+		if partial {
+			view.Blocks = append(view.Blocks, summaryBlock(t.Get("presentation.phrase.partial_day"), "", ToneInfo))
+			break
+		}
+		fallthrough
 	default:
 		z := 0.0
 		for _, zt := range comp.ZTerms {
@@ -148,10 +168,12 @@ func PresentVital(key string, e health.ReadinessExplanation, cat Catalog, lang s
 
 	// level 2: the finding with numbers, then the effect on readiness.
 	if view.Status == VitalCalculated {
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Text: t.Fill("presentation.finding."+spec.catalogID, map[string]string{
-			"name": name, "state": t.Get("presentation.state." + spec.catalogID + "." + state),
-			"value": withUnit(*today.Value), "usual": withUnit(*base.Center),
-		})})
+		if !partial {
+			view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Text: t.Fill("presentation.finding."+spec.catalogID, map[string]string{
+				"name": name, "state": t.Get("presentation.state." + spec.catalogID + "." + state),
+				"value": withUnit(*today.Value), "usual": withUnit(*base.Center),
+			})})
+		}
 		view.Blocks = append(view.Blocks, ExplanationBlock{
 			Type: BlockContributions, Level: LevelFactors, Title: t.Get("vital.effect"), Scale: vitalBarScale,
 			Items: []ExplanationItem{{Label: name, Text: t.Num(comp.Points, 1, true), Value: ptr(comp.Points), Tone: toneOf(comp.Points)}},

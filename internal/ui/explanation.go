@@ -112,6 +112,12 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			jsonResponse(w, explain.PresentReadiness(e, explain.DefaultCatalog, lang))
 			return
 		}
+		if e.Date != "" && e.Date == h.tenantDB(r).Today() {
+			// Today's resting heart rate and HRV are still refined during the
+			// day: the value is shown without a verdict, like the monitor tile.
+			jsonResponse(w, explain.PresentVitalPartialDay(key, e, explain.DefaultCatalog, lang))
+			return
+		}
 		jsonResponse(w, explain.PresentVital(key, e, explain.DefaultCatalog, lang))
 	case explain.KeySectionSleep, explain.KeySectionRecovery:
 		if briefing.Date == "" || (date != "" && date != briefing.Date) {
