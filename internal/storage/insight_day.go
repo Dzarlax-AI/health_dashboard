@@ -117,8 +117,11 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	if b.IllnessSuspicion != nil && b.IllnessSuspicion.Confidence != "" {
 		in.IllnessConfidence = b.IllnessSuspicion.Confidence
 	}
-	readiness := b.ReadinessToday
-	in.Readiness = &readiness
+	if !b.ReadinessNoScore() {
+		// Formula 4: a day without a score has no readiness observation.
+		readiness := b.ReadinessToday
+		in.Readiness = &readiness
+	}
 	if b.EnergyBank != nil {
 		in.Energy = &insight.Energy{EOD: b.EnergyBank.MorningLevel, Capacity: b.EnergyBank.Capacity}
 	}
@@ -571,7 +574,7 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 	local := now.In(s.reportTZLocationContext(ctx))
 	in := insight.RenderInput{
 		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
-		Decision: b.DailyDecision, Readiness: b.ReadinessToday,
+		Decision: b.DailyDecision, Readiness: b.ReadinessToday, NoReadiness: b.ReadinessNoScore(),
 		PastMorningCap: rev.Delivered != nil || !now.Before(morning.Cap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
 		AssessedAt: rev.CapturedAt, WatchSilent: s.watchSilent(ctx, now), MorningReportMin: morning.ReportMin,

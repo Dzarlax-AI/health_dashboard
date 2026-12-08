@@ -7,7 +7,7 @@ with receipts as (
     where exists(select from {{ adapter.quote(target.schema) }}.hdbt_state s
                  where s.singleton and s.shadow_enabled)
       {% if model == 'semantic_readiness_score_v1' %}
-      and p.metric='readiness' and p.formula_version=3
+      and p.metric='readiness' and p.formula_version=4
       {% elif model == 'semantic_energy_bank_v3' %}
       and p.metric='energy_bank' and p.formula_version=5
       {% elif model == 'daily_decision_boundary_v1' %}
@@ -19,7 +19,7 @@ with receipts as (
 {% if model == 'semantic_readiness_score_v1' %}
 select current_user::text as profile,'journal:'||input_hash as case_id,inputs#>>'{effective,Date}' as target_date,
        inputs->>'reader' as reader, (result->>'RawScore')::int as raw_score,
-       null::int as display_score, case when inputs->>'reader'='history' then
+       null::int as display_score, case when inputs->>'reader'='history' and (result->>'DisplayScore') is not null then
          case when (result->>'DisplayScore')::int>=80 then 'optimal' when (result->>'DisplayScore')::int>=50 then 'fair' else 'low' end
        end as band,null::text as confidence,null::text as cap_reason,null::text as recovery_source,
        inputs->>'reader'='history' as final_context

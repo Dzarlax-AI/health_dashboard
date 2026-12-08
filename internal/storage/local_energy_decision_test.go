@@ -146,7 +146,7 @@ func TestInstalledDecisionJournal(t *testing.T) {
         on j.metric='readiness' and r.profile=current_user and r.case_id='journal:'||j.input_hash
         where j.captured_at is not null and r.display_score is null and r.confidence is null and r.band is null
         and r.cap_reason is null and r.recovery_source is null
-        and j.result=jsonb_build_object('RawScore',r.raw_score,'DisplayScore',r.solver_display_score,
+        and (j.result-'Status'-'PresentWeight'-'Components')=jsonb_build_object('RawScore',r.raw_score,'DisplayScore',r.solver_display_score,
             'Confidence',coalesce(r.solver_confidence,''),'CapReason',coalesce(r.solver_cap_reason,''))`).Scan(&readinessMatches)
 	if err != nil || readinessMatches != 2 {
 		t.Fatalf("readiness matches %d, error %v", readinessMatches, err)

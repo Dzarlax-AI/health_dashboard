@@ -556,6 +556,11 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 }
 
 func renderReadiness(sb *strings.Builder, b *health.BriefingResponse, lang string) {
+	// Formula 4: a day without a score shows no readiness line (never 0).
+	if b.ReadinessServing != nil && (b.ReadinessServing.Reason == health.ReadinessStatusNoComponents ||
+		b.ReadinessServing.Reason == health.ReadinessStatusInsufficientComponents) {
+		return
+	}
 	today := b.ReadinessToday
 	trend := b.ReadinessScore
 	collapsed := abs(today-trend) <= 2
@@ -1246,12 +1251,12 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 
 	// Readiness — current 7-day trend (today's score is morning-based and stale by evening).
 	score, label := b.ReadinessScore, b.ReadinessLabel
-	if b.Verdict != nil && b.ReadinessToday > 0 {
+	if b.Verdict != nil && b.ReadinessToday > 0 && !b.ReadinessNoScore() {
 		// Same capture as the verdict: the number the morning report named.
 		score, label = b.ReadinessToday, b.ReadinessTodayLabel
 	}
 	readinessDated := ""
-	if l := b.ReadinessLatest; l != nil && (score <= 0 || l.Date != b.Date) {
+	if l := b.ReadinessLatest; l != nil && (b.ReadinessNoScore() || score <= 0 || l.Date != b.Date) {
 		// No score for the briefing day: the newest scored day speaks with
 		// its own number, word and date, never today's under an old date.
 		score, label = int(l.Value), health.ReadinessLabel(int(l.Value), health.GetStrings(lang))
@@ -1259,9 +1264,12 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	} else if l != nil {
 		readinessDated = datedSuffix(lang, l.Date, today)
 	}
-	emoji := readinessEmoji(score)
-	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
-		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
+	// Formula 4: no score today and none in the history gives no readiness
+	// line, never a 0.
+	if !b.ReadinessNoScore() || b.ReadinessLatest != nil {
+		fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
+			readinessEmoji(score), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
+	}
 	if b.Verdict != nil && b.Verdict.Reason != "" {
 		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
 	}

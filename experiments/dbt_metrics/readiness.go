@@ -8,8 +8,30 @@ import (
 //go:embed macros/readiness_score_v1.sql
 var readinessScoreMacro string
 
+//go:embed macros/readiness_score_v4.sql
+var readinessScoreV4Macro string
+
+//go:embed macros/readiness_headline_v4.sql
+var readinessHeadlineV4Macro string
+
 //go:embed macros/readiness_hrv_math_v1.sql
 var readinessHRVMathMacro string
+
+// ReadinessScoreV4SQL runs readiness formula 4 on the input relation supplied by
+// the reader. ReadinessScoreSQL stays the formula-3 evaluator.
+func ReadinessScoreV4SQL(captures string) string {
+	body := macroBody(readinessScoreV4Macro)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessHeadlineV4SQL decides the headline key of every row of inputs
+// (case_id, h_rhr, h_hrv, h_sleep, h_awake) with headline_v1.
+func ReadinessHeadlineV4SQL(inputs string) string {
+	body := macroBody(readinessHeadlineV4Macro)
+	body = strings.ReplaceAll(body, "{{ headline_v1('h_in') }}", HeadlineSQL("h_in"))
+	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
+}
 
 // ReadinessScoreSQL runs on the input relation supplied by the reader.
 func ReadinessScoreSQL(captures string) string {

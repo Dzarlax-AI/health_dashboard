@@ -1624,12 +1624,13 @@ export interface components {
                 sample_count?: number;
                 value?: number;
             }[] | null;
+            readiness_components_present?: string[] | null;
             readiness_confidence?: string;
             readiness_display_score: number;
             readiness_explanation?: {
                 as_of: string;
                 /** @enum {string} */
-                band: "optimal" | "fair" | "low";
+                band?: "optimal" | "fair" | "low";
                 baseline: {
                     caps: {
                         effect: number;
@@ -1664,12 +1665,15 @@ export interface components {
                     weight_effective: number;
                     weight_nominal: number;
                     z: number;
+                    z_clipped?: number;
+                    z_raw?: number;
                     z_terms: {
                         coefficient: number;
                         key: string;
                         z: number;
                     }[] | null;
                 }[] | null;
+                components_present?: string[] | null;
                 /** @enum {string} */
                 confidence?: "final" | "provisional" | "low";
                 date: string;
@@ -1707,6 +1711,7 @@ export interface components {
                     /** @enum {string} */
                     note?: "absent_today" | "absent_before";
                 }[] | null;
+                present_weight?: number;
                 previous_day: {
                     caps: {
                         effect: number;
@@ -1729,7 +1734,7 @@ export interface components {
                 reader: "morning" | "history";
                 source_generation?: string;
                 /** @enum {string} */
-                status: "calculated" | "neutral_no_components";
+                status: "calculated" | "neutral_no_components" | "no_components" | "insufficient_components";
                 steps: {
                     caps: {
                         after: number;
@@ -1771,6 +1776,7 @@ export interface components {
                 date: string;
                 value: number;
             };
+            readiness_present_weight?: number;
             /** @enum {string} */
             readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
@@ -1792,11 +1798,11 @@ export interface components {
                 status: "fresh" | "missing" | "stale" | "data_accruing" | "low_coverage" | "capped";
             };
             readiness_tip: string;
-            readiness_today: number;
+            readiness_today?: number;
             /** @enum {string} */
-            readiness_today_band: "" | "optimal" | "fair" | "low";
-            readiness_today_label: string;
-            recovery_pct: number;
+            readiness_today_band?: "" | "optimal" | "fair" | "low";
+            readiness_today_label?: string;
+            recovery_pct?: number;
             recovery_source?: string;
             sections: {
                 details: {

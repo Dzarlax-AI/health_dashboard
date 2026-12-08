@@ -15,40 +15,73 @@ with {% if not native %}captures as (
 select score.*, score.reader <> 'morning' or exists (
     select from {{ source('readiness_captures','readiness_score_inputs') }} c
     where c.profile=score.profile and c.case_id=score.case_id and c.headline is not null
-) as has_final_context from ({{ readiness_score_v1('captures') }}) as score
+) as has_final_context from (
+    -- Captures come from the live Go reader, which writes formula 4.
+    select {{ readiness_v3_columns() }} from ({{ readiness_score_v4('captures') }}) as v4_capture
+) as score
 
 {% endif %}
 {% if native or var('decision_journal_replay', false) %}
 {% if not native %}union all{% endif %}
 select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has_final_context from (
-    with inputs as (
+    with journal as (
         select (case j.metric when 'today_briefing' then 'briefing:' else 'journal:' end||j.input_hash)::text as case_id,current_user::text as profile,
+               j.formula_version,
                i."Date"::date as target_date, j.inputs->>'reader' as reader,
                i."HRV" as hrv, i."RHR" as rhr, i."Sleep" as sleep,
                i."HRVPresent" as hrv_present, i."RHRPresent" as rhr_present, i."SleepPresent" as sleep_present,
                i."LowQuality" as low_sleep_quality, i."Provisional" as hrv_provisional,
                i."Samples" as hrv_samples, case when 'high' in (i."Illness",j.inputs->>'final_illness') then 'high'
                     when 'moderate' in (i."Illness",j.inputs->>'final_illness') then 'moderate'
-                    else i."Illness" end as illness, j.inputs->>'headline' as headline, true as captured
+                    else i."Illness" end as illness, j.inputs->>'headline' as packet_headline,
+               i."HeadlineRHR" as h_rhr, i."HeadlineHRV" as h_hrv, i."HeadlineSleep" as h_sleep, i."HeadlineAwake" as h_awake,
+               true as captured
         from {{ source('source_data','hdbt_decision_inputs') }} j
         cross join lateral jsonb_to_record(j.inputs->'effective') as i(
               "Date" text, "HRV" float8[], "RHR" float8[], "Sleep" float8[],
               "HRVPresent" boolean, "RHRPresent" boolean, "SleepPresent" boolean,
-              "LowQuality" boolean, "Provisional" boolean, "Samples" int, "Illness" text)
+              "LowQuality" boolean, "Provisional" boolean, "Samples" int, "Illness" text,
+              "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8)
         where (j.metric='readiness' or (j.metric='today_briefing' and jsonb_typeof(j.inputs->'headline')='string'
-              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version=3
+              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4)
         {% if native %}and j.metric='today_briefing' and j.inputs->>'reader'='morning'
           and j.inputs->'effective' ?& array['Date','HRV','RHR','Sleep','HRVPresent','RHRPresent','SleepPresent',
                                             'LowQuality','Provisional','Samples','Illness']
           and (j.inputs#>>'{effective,Date}')=j.decision_key {% endif %}
+    ), inputs as (
+        select case_id,profile,target_date,reader,hrv,rhr,sleep,hrv_present,rhr_present,sleep_present,low_sleep_quality,
+               hrv_provisional,hrv_samples,illness,packet_headline as headline,captured from journal where formula_version=3
     ), eligibility as (
         {{ readiness_effective_eligibility_v1('inputs') }}
     ), hrv_scores as (
         {{ readiness_hrv_math_v1('eligibility') }}
     ), retained as (
         select *,weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason from hrv_scores
+    ), v3 as (
+        {{ readiness_score_v1('retained') }}
+    ), journal4 as (
+        select * from journal where formula_version=4
+    ), headlines4 as (
+        {{ readiness_headline_v4('journal4') }}
+    ), inputs4 as (
+        select j.case_id,j.profile,j.target_date,j.reader,j.hrv,j.rhr,j.sleep,j.hrv_present,j.rhr_present,j.sleep_present,
+               j.low_sleep_quality,j.hrv_provisional,j.hrv_samples,j.illness,
+               -- the receipt's own headline inputs decide; a briefing receipt without them keeps its packet headline
+               case when j.h_rhr is not null or j.h_hrv is not null or j.h_sleep is not null then h.headline
+                    else coalesce(j.packet_headline,'') end as headline,j.captured
+        from journal4 j join headlines4 h using (case_id)
+    ), eligibility4 as (
+        {{ readiness_effective_eligibility_v1('inputs4') }}
+    ), hrv_scores4 as (
+        {{ readiness_hrv_math_v1('eligibility4') }}
+    ), retained4 as (
+        select *,weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason from hrv_scores4
+    ), v4 as (
+        {{ readiness_score_v4('retained4') }}
     )
-    select * from ({{ readiness_score_v1('retained') }}) evaluated
+    select * from v3
+    union all
+    select {{ readiness_v3_columns() }} from v4
 ) journal_replay
 {% endif %}
 

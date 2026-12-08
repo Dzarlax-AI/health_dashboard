@@ -338,10 +338,28 @@ type MetricCard struct {
 // logic locally. Per-call cost is negligible (one ReadinessBand()
 // switch per row), and it keeps the "single source of truth" property
 // from drifting between endpoints.
+//
+// NoScore marks a date whose components did not make a score (formula 4:
+// no_components / insufficient_components). Such a point is stored as NULL in
+// daily_scores, never as 0 or a neutral 70, and is not served: the released iOS
+// app decodes every point strictly, so the history response simply has no point
+// for that date. Score is meaningless when NoScore is set.
 type ReadinessPoint struct {
-	Date  string `json:"date"`
-	Score int    `json:"score"`
-	Band  string `json:"band,omitempty"`
+	Date    string `json:"date"`
+	Score   int    `json:"score"`
+	Band    string `json:"band,omitempty"`
+	NoScore bool   `json:"-"`
+}
+
+// ScoredReadinessPoints drops the points without a score.
+func ScoredReadinessPoints(points []ReadinessPoint) []ReadinessPoint {
+	out := make([]ReadinessPoint, 0, len(points))
+	for _, p := range points {
+		if !p.NoScore {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Alert is a health anomaly notification (not a score component).
@@ -656,6 +674,11 @@ type BriefingResponse struct {
 	// paths that do not record it, such as sleep-rollout briefings.
 	ReadinessProvenance string                      `json:"readiness_provenance,omitempty"`
 	ReadinessComponents []ReadinessComponentSummary `json:"readiness_components,omitempty"`
+	// ReadinessComponentsPresent names the components that produced a z in the
+	// score (hrv, rhr, sleep; formula 4) and ReadinessPresentWeight is their
+	// summed nominal weight. Informational: a score needs at least two components.
+	ReadinessComponentsPresent []string `json:"readiness_components_present,omitempty"`
+	ReadinessPresentWeight     *float64 `json:"readiness_present_weight,omitempty"`
 	// ReadinessServing is the canonical serving/freshness contract for
 	// dashboards, MCP clients, and future confidence UI. The older
 	// top-level readiness_confidence/readiness_cap_reason/components fields
@@ -670,11 +693,11 @@ type BriefingResponse struct {
 	// "Why?" affordance only when it is present.
 	ReadinessExplanationKey string `json:"readiness_explanation_key,omitempty"`
 	RecoverySource          string `json:"recovery_source,omitempty"`
-	RecoveryPct             int    `json:"recovery_pct"`
-	ReadinessToday          int    `json:"readiness_today"` // today only vs baseline
+	RecoveryPct             int    `json:"recovery_pct,omitempty"`
+	ReadinessToday          int    `json:"readiness_today,omitempty"` // today only vs baseline
 	// ReadinessTodayBand mirrors ReadinessBand for the today-only score.
-	ReadinessTodayBand  string `json:"readiness_today_band"`
-	ReadinessTodayLabel string `json:"readiness_today_label"`
+	ReadinessTodayBand  string `json:"readiness_today_band,omitempty"`
+	ReadinessTodayLabel string `json:"readiness_today_label,omitempty"`
 	// Correlation and Insights are retired (decision D2): the server no longer
 	// fills them and sends null. The fields stay so that released clients and
 	// the generated contract keep decoding the response.

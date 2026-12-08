@@ -193,6 +193,9 @@ func (s *DB) CompareLocalDecisionJournal(ctx context.Context, metric, date strin
 		return summary, err
 	}
 	var kind, key, model, id, projection string
+	// The receipt result compared with the model projection. Formula 4 adds the status, the present
+	// weight and the components to the readiness result; the replay model exposes the four score keys.
+	resultExpr := "j.result"
 	var version int
 	switch metric {
 	case "today":
@@ -204,6 +207,7 @@ func (s *DB) CompareLocalDecisionJournal(ctx context.Context, metric, date strin
             'FormulaVersion',m.formula_version,'AlphaUsed',m.alpha_used,'TodayDrain',m.drain_delta,'TodayRestore',m.restore_delta,'Components',m.components)`
 	case "readiness-history", "readiness-morning":
 		kind, key, model, id, version = "readiness", strings.TrimPrefix(metric, "readiness-")+"/"+date, "semantic_readiness_score_v1", "case_id", ScoreVersion
+		resultExpr = "(j.result-'Status'-'PresentWeight'-'Components')"
 		projection = `jsonb_build_object('RawScore',m.raw_score,'DisplayScore',m.solver_display_score,
             'Confidence',coalesce(m.solver_confidence,''),'CapReason',coalesce(m.solver_cap_reason,''))`
 	default:
@@ -218,7 +222,7 @@ func (s *DB) CompareLocalDecisionJournal(ctx context.Context, metric, date strin
 	err := s.pool.QueryRow(ctx, `select count(*),count(*) filter(where supported and found and same),
         count(*) filter(where supported and not found),count(*) filter(where supported and found and not same),
         count(*) filter(where not supported) from (
-        select j.formula_version=$3 as supported,m.`+id+` is not null as found,j.result=`+projection+` as same
+        select j.formula_version=$3 as supported,m.`+id+` is not null as found,`+resultExpr+`=`+projection+` as same
         from hdbt_decision_inputs j left join `+s.profileGraphRelation(model)+` m
           on m.profile=current_user and m.`+id+`=`+receiptID+`
         where j.metric=$1 and j.decision_key=$2) records`, kind, key, version).Scan(&summary.Recorded, &summary.Matched, &summary.Missing, &summary.Different, &summary.Unsupported)

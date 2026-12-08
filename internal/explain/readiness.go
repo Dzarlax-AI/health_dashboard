@@ -53,6 +53,24 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		Blocks:      []ExplanationBlock{},
 	}
 
+	if e.Status == health.ExplanationStatusNoComponents || e.Status == health.ExplanationStatusInsufficientComponents {
+		// Formula 4: no score. Say so, name the components that did count, and stop.
+		view.Title = t.Get("readiness.title_no_score")
+		view.Value = ExplanationValue{Text: "\u2013"}
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelSummary, Text: t.Get("readiness.no_signals")})
+		var items []ExplanationItem
+		for _, c := range e.Components {
+			items = append(items, ExplanationItem{Label: compLabel(c.Key), Text: pts(c.Points), Value: ptr(c.Points), Tone: toneOf(c.Points)})
+		}
+		if len(items) > 0 {
+			view.Blocks = append(view.Blocks, ExplanationBlock{
+				Type: BlockContributions, Level: LevelFactors, Title: t.Get("readiness.components"), Scale: readinessBarScale, Items: items,
+			})
+		}
+		view.Blocks = append(view.Blocks, scaleNote(t.Get("readiness.scale_note")))
+		return view
+	}
+
 	var lowering []health.ExplanationCap
 	for _, c := range e.Steps.Caps {
 		if c.After < c.Before {
@@ -201,6 +219,12 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	if e.Status != health.ExplanationStatusNeutral {
 		for _, k := range keys {
 			if c, ok := byKey[k]; ok {
+				if c.ZRaw != nil && c.ZClipped != nil && *c.ZRaw != *c.ZClipped {
+					facts = append(facts, ExplanationItem{
+						Label: t.Fill("readiness.z_label", map[string]string{"c": compLabel(k)}),
+						Text:  t.Fill("readiness.sleep_clip", map[string]string{"raw": t.Num(*c.ZRaw, 1, true), "clipped": t.Num(*c.ZClipped, 1, true)}),
+					})
+				}
 				facts = append(facts, ExplanationItem{
 					Label: t.Fill("readiness.z_label", map[string]string{"c": compLabel(k)}),
 					Text:  t.Fill("readiness.z_detail", map[string]string{"z": t.Num(c.Z, 1, true)}),

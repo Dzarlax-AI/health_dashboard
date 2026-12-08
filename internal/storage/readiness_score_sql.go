@@ -21,34 +21,81 @@ type readinessScoreInput struct {
 	LowQuality, Provisional              bool
 	Samples                              int
 	Illness                              string
+	// Raw inputs of headline_v1 (formula 4): calendar-aligned series newest
+	// first, nil = no data, and the LastDate night's awake hours. Only the
+	// morning reader carries them; the receipt hash covers them.
+	HeadlineRHR, HeadlineHRV, HeadlineSleep []*float64 `json:",omitempty"`
+	HeadlineAwake                           *float64   `json:",omitempty"`
 }
 
-var readinessScoresSQL = `with inputs as (
+// readinessScoresSQL is the Go evaluator of readiness formula 4: headline_v1 on
+// the receipt's headline inputs, then readiness_score_v4. The v3 evaluator is the
+// readiness_score_v1 macro, kept for receipts captured under formula 3.
+var readinessScoresSQL = `with raw_inputs as (
 	select "Date" as target_date, "Date" as case_id, ''::text as profile, $2::text as reader,
 	"HRV" as hrv, "RHR" as rhr, "Sleep" as sleep, "HRVPresent" as hrv_present,
 	"RHRPresent" as rhr_present, "SleepPresent" as sleep_present,
 	"LowQuality" as low_sleep_quality, "Provisional" as hrv_provisional,
-	"Samples" as hrv_samples, "Illness" as illness, ''::text as headline,
+	"Samples" as hrv_samples, "Illness" as illness,
+	"HeadlineRHR" as h_rhr, "HeadlineHRV" as h_hrv, "HeadlineSleep" as h_sleep, "HeadlineAwake" as h_awake,
 	true as captured
 	from jsonb_to_recordset($1::jsonb) as i("Date" text, "HRV" float8[], "RHR" float8[], "Sleep" float8[],
 		"HRVPresent" bool, "RHRPresent" bool, "SleepPresent" bool, "LowQuality" bool,
-		"Provisional" bool, "Samples" int, "Illness" text)
+		"Provisional" bool, "Samples" int, "Illness" text,
+		"HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8)
+), headlines as (
+	` + dbtmetrics.ReadinessHeadlineV4SQL("raw_inputs") + `
+), inputs as (
+	select r.*, h.headline from raw_inputs r join headlines h using (case_id)
 ), eligibility as (
 	` + dbtmetrics.ReadinessEffectiveEligibilitySQL("inputs") + `
 ), hrv_scores as (` + dbtmetrics.ReadinessHRVMathSQL("eligibility") + `),
 captures as (select *, weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason from hrv_scores),
-scores as (` + dbtmetrics.ReadinessScoreSQL("captures") + `)
+scores as (` + dbtmetrics.ReadinessScoreV4SQL("captures") + `)
 `
 
-const readinessResultSQL = ` select target_date,raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,'') from scores order by target_date`
+const readinessResultSQL = ` select target_date,raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),
+	status,present_weight,coalesce(components_present,'{}') from scores order by target_date`
+
+// readinessResultJSON is the published result of one scored row (alias s). Go
+// journals it and the worker model publishes it; both must build the same object.
+const readinessResultJSON = `jsonb_build_object('RawScore',s.raw_score,'DisplayScore',s.display_score,
+            'Confidence',coalesce(s.confidence,''),'CapReason',coalesce(s.cap_reason,''),
+            'Status',s.status,'PresentWeight',s.present_weight,'Components',to_jsonb(coalesce(s.components_present,'{}'::text[])))`
 
 const readinessDecisionPackets = `, decision_packets as (
     select 'readiness'::text as metric, $2||'/'||s.target_date as decision_key, $3::int as formula_version,
         jsonb_build_object('reader',$2,'effective',e.input) as inputs,
-        jsonb_build_object('RawScore',s.raw_score,'DisplayScore',s.display_score,
-            'Confidence',coalesce(s.confidence,''),'CapReason',coalesce(s.cap_reason,'')) as result
+        ` + readinessResultJSON + ` as result
     from scores s join jsonb_array_elements($1::jsonb) e(input) on e.input->>'Date'=s.target_date
 )`
+
+// readinessProjectionRow scans the nullable columns of one scored row.
+type readinessProjectionRow struct {
+	raw, display *int
+	confidence   string
+	capReason    string
+	status       *string
+	weight       *float64
+	components   []string
+}
+
+func (r readinessProjectionRow) projection() health.ReadinessProjection {
+	p := health.ReadinessProjection{Confidence: r.confidence, CapReason: r.capReason, ComponentsPresent: r.components}
+	if r.raw != nil {
+		p.RawScore = *r.raw
+	}
+	if r.display != nil {
+		p.DisplayScore = *r.display
+	}
+	if r.status != nil {
+		p.Status = *r.status
+	}
+	if r.weight != nil {
+		p.PresentWeight = *r.weight
+	}
+	return p
+}
 
 // ReadinessProvenance values name the path that answered a readiness read.
 const (
@@ -144,7 +191,8 @@ func publicationMalformed(err error) bool {
 // including a late input revision, keeps the ordinary evaluator on the same request.
 func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payload []byte, count int) ([]health.ReadinessProjection, bool, error) {
 	const query = `select (r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
-        r.result->>'Confidence',r.result->>'CapReason' from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
+        r.result->>'Confidence',r.result->>'CapReason',r.result->>'Status',(r.result->>'PresentWeight')::float8,
+        array(select jsonb_array_elements_text(coalesce(r.result->'Components','[]'::jsonb))) from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
         join hdbt_decision_results r on r.metric='readiness'
           and r.decision_key=$2||'/'||(e.input->>'Date') and r.formula_version=$3::integer
           and r.input_hash=encode(sha256(convert_to(jsonb_build_array($3::integer,
@@ -158,11 +206,11 @@ func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payloa
 		defer rows.Close()
 		var scores []health.ReadinessProjection
 		for rows.Next() {
-			var score health.ReadinessProjection
-			if err := rows.Scan(&score.RawScore, &score.DisplayScore, &score.Confidence, &score.CapReason); err != nil {
+			var row readinessProjectionRow
+			if err := rows.Scan(&row.raw, &row.display, &row.confidence, &row.capReason, &row.status, &row.weight, &row.components); err != nil {
 				return nil, false, err
 			}
-			scores = append(scores, score)
+			scores = append(scores, row.projection())
 		}
 		return scores, len(scores) == count, rows.Err()
 	})
@@ -187,10 +235,11 @@ func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs 
 	scores := make([]health.ReadinessProjection, 0, len(inputs))
 	for rows.Next() {
 		var date string
-		var p health.ReadinessProjection
-		if err := rows.Scan(&date, &p.RawScore, &p.DisplayScore, &p.Confidence, &p.CapReason); err != nil {
+		var row readinessProjectionRow
+		if err := rows.Scan(&date, &row.raw, &row.display, &row.confidence, &row.capReason, &row.status, &row.weight, &row.components); err != nil {
 			return nil, err
 		}
+		p := row.projection()
 		if len(scores) >= len(inputs) || date != inputs[len(scores)].Date {
 			return nil, fmt.Errorf("unexpected readiness date %q", date)
 		}
@@ -211,6 +260,9 @@ func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs 
 
 func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 	i := readinessScoreInput{Date: d.LastDate, HRV: d.HRV, RHR: d.RHR, Sleep: d.Sleep, HRVPresent: true, RHRPresent: true, SleepPresent: true}
+	// The raw inputs of headline_v1: the evaluation derives the headline cap from them.
+	h := health.HeadlineSeriesInputs(*d)
+	i.HeadlineRHR, i.HeadlineHRV, i.HeadlineSleep, i.HeadlineAwake = h.RHR, h.HRV, h.Sleep, h.Awake
 	if e := d.ReadinessEvidence; e != nil {
 		i.HRVPresent, i.RHRPresent, i.SleepPresent = e.HRV.Present, e.RHR.Present, e.SleepDuration.Present
 		i.LowQuality = e.SleepQuality.Present && e.SleepQuality.Confidence == health.ReadinessConfidenceLow
@@ -285,7 +337,8 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 
 func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
 	const query = `select e.input->>'Date',(r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
-        r.result->>'Confidence',r.result->>'CapReason' from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
+        r.result->>'Confidence',r.result->>'CapReason',r.result->>'Status',(r.result->>'PresentWeight')::float8,
+        array(select jsonb_array_elements_text(coalesce(r.result->'Components','[]'::jsonb))) from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
         join hdbt_decision_results r on r.metric='readiness'
           and r.decision_key=$2||'/'||(e.input->>'Date') and r.formula_version=$3::integer
           and r.input_hash=encode(sha256(convert_to(jsonb_build_array($3::integer,
@@ -300,11 +353,11 @@ func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload
 		out := map[string]health.ReadinessProjection{}
 		for rows.Next() {
 			var date string
-			var score health.ReadinessProjection
-			if err := rows.Scan(&date, &score.RawScore, &score.DisplayScore, &score.Confidence, &score.CapReason); err != nil {
+			var row readinessProjectionRow
+			if err := rows.Scan(&date, &row.raw, &row.display, &row.confidence, &row.capReason, &row.status, &row.weight, &row.components); err != nil {
 				return nil, false, &publicationDecodeError{err}
 			}
-			out[date] = score
+			out[date] = row.projection()
 		}
 		return out, true, rows.Err()
 	})

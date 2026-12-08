@@ -93,7 +93,7 @@ func TestReadinessExplanationMacroMatchesGoOracle(t *testing.T) {
 		{name: "zero available weight", today: func(in *readinessScoreInput) {
 			in.HRVPresent, in.RHRPresent, in.SleepPresent = false, false, false
 		}, check: func(t *testing.T, c *readinessExplanationCalc) {
-			if len(c.Components) != 0 || c.PreClip != 70 || c.Baseline == nil {
+			if len(c.Components) != 0 || c.PreClip != 0 || c.Baseline == nil {
 				t.Fatalf("neutral calc %+v", c)
 			}
 		}},
@@ -129,16 +129,25 @@ func TestReadinessExplanationMacroMatchesGoOracle(t *testing.T) {
 					t.Fatalf("expected an absent_today mover: %+v", c.MoversVsPreviousDay)
 				}
 			}},
-		{name: "cap change without component change", today: func(in *readinessScoreInput) { in.HRV[0] = 80 },
-			headline: "stress", illness: "high", check: func(t *testing.T, c *readinessExplanationCalc) {
-				var cap bool
-				for _, m := range c.MoversVsBaseline {
-					cap = cap || m.Kind == "cap"
+		{name: "cap change without component change", today: func(in *readinessScoreInput) {
+			in.HRV[0] = 80
+			// Formula 4 derives the headline cap from the receipt's headline inputs.
+			for n := 0; n < 30; n++ {
+				v := 7 + float64(n%3)*0.25
+				if n == 0 {
+					v = 6.0
 				}
-				if !cap || len(c.Caps) == 0 {
-					t.Fatalf("expected a cap mover: %+v %+v", c.Caps, c.MoversVsBaseline)
-				}
-			}},
+				in.HeadlineSleep = append(in.HeadlineSleep, &v)
+			}
+		}, illness: "high", check: func(t *testing.T, c *readinessExplanationCalc) {
+			var cap bool
+			for _, m := range c.MoversVsBaseline {
+				cap = cap || m.Kind == "cap"
+			}
+			if !cap || len(c.Caps) == 0 {
+				t.Fatalf("expected a cap mover: %+v %+v", c.Caps, c.MoversVsBaseline)
+			}
+		}},
 		{name: "evidence quality and ceiling caps", today: func(in *readinessScoreInput) {
 			in.LowQuality, in.Provisional = true, true
 			in.HRV[0] = 80

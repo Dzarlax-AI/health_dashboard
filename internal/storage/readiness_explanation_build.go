@@ -31,21 +31,23 @@ const readinessExplainResultSQL = ` select target_date,status,raw_score,display_
 	sleep_n,sleep_today,sleep_recent,sleep_base,sleep_sd,sleep_recent_sd,
 	sleep_duration_penalty::float8,sleep_variability_penalty::float8,
 	hrv_current_ms,hrv_recent7_mean_ms,hrv_baseline_mean_ms,hrv_baseline_sd_ms,hrv_z_today,hrv_z_trend,
+	sleep_z_raw,sleep_z_clipped,present_weight,coalesce(components_present,'{}'),
 	(select encode(sha256(convert_to(jsonb_build_array($3::integer,
 		jsonb_build_object('reader',$2::text,'effective',e.input))::text,'UTF8')),'hex')
 	 from jsonb_array_elements($1::jsonb) e(input) where e.input->>'Date'=scores.target_date)
 	from scores order by target_date`
 
 // readinessExplainScoresSQL is readinessScoresSQL with the final briefing
-// context: $4 is the headline key and $5 the final illness confidence, merged
-// with the evidence illness exactly as the decision replay does (high over
-// moderate over the evidence value). readinessScoresSQL itself is unchanged.
+// illness: $4 is the final illness confidence, merged with the evidence illness
+// exactly as the decision replay does (high over moderate over the evidence
+// value). The headline is not an argument: formula 4 derives it from the
+// headline inputs of the receipt, as the briefing's headline_v1 does.
 var readinessExplainScoresSQL = func() string {
-	const from = `"Illness" as illness, ''::text as headline,`
-	const to = `case when 'high' in ("Illness",$5::text) then 'high' when 'moderate' in ("Illness",$5::text) then 'moderate'
-		else "Illness" end as illness, $4::text as headline,`
+	const from = `"Illness" as illness,`
+	const to = `case when 'high' in ("Illness",$4::text) then 'high' when 'moderate' in ("Illness",$4::text) then 'moderate'
+		else "Illness" end as illness,`
 	if strings.Count(readinessScoresSQL, from) != 1 {
-		panic("readinessScoresSQL no longer has the headline/illness projection the explanation builder rewrites")
+		panic("readinessScoresSQL no longer has the illness projection the explanation builder rewrites")
 	}
 	return strings.Replace(readinessScoresSQL, from, to, 1)
 }()
@@ -55,9 +57,9 @@ var readinessExplainScoresSQL = func() string {
 type readinessMacroRow struct {
 	Date                    string   `json:"target_date"`
 	Status                  string   `json:"status"`
-	Raw                     int      `json:"raw_score"`
-	Display                 int      `json:"display_score"`
-	Band                    string   `json:"band"`
+	Raw                     *int     `json:"raw_score"`
+	Display                 *int     `json:"display_score"`
+	Band                    *string  `json:"band"`
 	Confidence              string   `json:"confidence"`
 	CapReason               string   `json:"cap_reason"`
 	HRVContribution         *float64 `json:"hrv_contribution"`
@@ -93,6 +95,10 @@ type readinessMacroRow struct {
 	HRVBaseSD               *float64 `json:"hrv_baseline_sd_ms"`
 	HRVZToday               *float64 `json:"hrv_z_today"`
 	HRVZTrend               *float64 `json:"hrv_z_trend"`
+	SleepZRaw               *float64 `json:"sleep_z_raw"`
+	SleepZClipped           *float64 `json:"sleep_z_clipped"`
+	PresentWeight           *float64 `json:"present_weight"`
+	ComponentsPresent       []string `json:"components_present"`
 	InputHash               *string  `json:"input_hash"`
 }
 
@@ -152,7 +158,7 @@ const readinessExplanationRowsFrom = `jsonb_to_recordset($1::jsonb) as x(
 	hrv_contribution float8, rhr_contribution float8, sleep_contribution float8,
 	hrv_z_today float8, hrv_z_trend float8, rhr_z float8, rhr_today float8, rhr_recent float8, rhr_base float8, rhr_sd float8,
 	sleep_z float8, sleep_today float8, sleep_recent float8, sleep_base float8, sleep_sd float8,
-	sleep_duration_penalty float8, sleep_variability_penalty float8)`
+	sleep_duration_penalty float8, sleep_variability_penalty float8, sleep_z_raw float8, sleep_z_clipped float8)`
 
 // readReadinessMacroRows evaluates the macro in Go for the inputs, in input
 // order, without publications and without journaling.
@@ -164,7 +170,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, readinessExplainScoresSQL+readinessExplainResultSQL, json.RawMessage(payload), reader, ScoreVersion, headline, finalIllness)
+	rows, err := s.pool.Query(ctx, readinessExplainScoresSQL+readinessExplainResultSQL, json.RawMessage(payload), reader, ScoreVersion, finalIllness)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +187,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 			&r.SleepN, &r.SleepToday, &r.SleepRecent, &r.SleepBase, &r.SleepSD, &r.SleepRecentSD,
 			&r.SleepDurationPenalty, &r.SleepVariabilityPenalty,
 			&r.HRVCurrent, &r.HRVRecent7, &r.HRVBaseMean, &r.HRVBaseSD, &r.HRVZToday, &r.HRVZTrend,
+			&r.SleepZRaw, &r.SleepZClipped, &r.PresentWeight, &r.ComponentsPresent,
 			&r.InputHash); err != nil {
 			return nil, err
 		}
@@ -286,22 +293,41 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 	if r.Numerator == nil || r.Denominator == nil || r.InputHash == nil || calc == nil {
 		return nil, fmt.Errorf("readiness macro row is not captured")
 	}
+	noScore := r.Raw == nil
+	deref := func(v *int) int {
+		if v == nil {
+			return 0
+		}
+		return *v
+	}
+	band := ""
+	if r.Band != nil {
+		band = *r.Band
+	}
 	e := &health.ReadinessExplanation{
 		Status: r.Status, Date: r.Date, Reader: "morning", AsOf: asOf, FormulaVersion: ScoreVersion,
 		InputHash:  *r.InputHash,
 		Inputs:     explanationInputs(in, r),
 		Baselines:  explanationBaselines(r, calc.BaselineStates),
 		Components: calc.Components,
-		RawScore:   r.Raw, Displayed: r.Display, Band: r.Band, Confidence: r.Confidence, CapReason: r.CapReason,
-		Limitations: []health.ExplanationLimitation{},
+		RawScore:   deref(r.Raw), Displayed: deref(r.Display), Band: band, Confidence: r.Confidence, CapReason: r.CapReason,
+		Limitations:       []health.ExplanationLimitation{},
+		ComponentsPresent: r.ComponentsPresent, PresentWeight: r.PresentWeight,
 	}
 	e.Steps = health.ExplanationSteps{Intercept: calc.Intercept, Scale: calc.Scale, Numerator: *r.Numerator, Denominator: *r.Denominator,
 		PreClip: calc.PreClip, Clip: calc.Clip, Clipped: calc.Clipped, Rounded: calc.Rounded, Caps: calc.Caps}
 	e.PreviousDay, e.Baseline = calc.PreviousDay, calc.Baseline
-	if e.PreviousDay == nil {
+	if noScore {
+		// Nothing to compare: there is no score today, so no comparison and no movers.
+		e.PreviousDay, e.Baseline, e.Steps.Caps = nil, nil, nil
+		e.Steps.PreClip, e.Steps.Clipped, e.Steps.Rounded = 0, 0, 0
+		calc.MoversVsPreviousDay, calc.MoversVsBaseline = nil, nil
+		calc.TopMoversVsPreviousDay, calc.TopMoversVsBaseline = nil, nil
+	}
+	if e.PreviousDay == nil && !noScore {
 		e.Limitations = append(e.Limitations, health.ExplanationLimitation{Code: "previous_day_unavailable"})
 	}
-	if e.Baseline == nil {
+	if e.Baseline == nil && !noScore {
 		e.Limitations = append(e.Limitations, health.ExplanationLimitation{Code: "baseline_unavailable"})
 	}
 	e.Limitations = append(e.Limitations, explanationLimitations(r)...)
@@ -402,8 +428,14 @@ func (s *DB) attachReadinessExplanation(ctx context.Context, resp *health.Briefi
 		omit("build_failed", err)
 		return
 	}
+	// A day without a score carries its status as the briefing cap reason
+	// (formula 4); the explanation keeps it in Status and has no cap.
+	wantCap := e.CapReason
+	if e.Status == health.ExplanationStatusNoComponents || e.Status == health.ExplanationStatusInsufficientComponents {
+		wantCap = e.Status
+	}
 	if e.RawScore != resp.ReadinessRawScore || e.Displayed != resp.ReadinessDisplayScore ||
-		e.Confidence != resp.ReadinessConfidence || e.CapReason != resp.ReadinessCapReason {
+		e.Confidence != resp.ReadinessConfidence || wantCap != resp.ReadinessCapReason {
 		omit("displayed_readiness_mismatch", nil)
 		return
 	}

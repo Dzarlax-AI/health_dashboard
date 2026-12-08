@@ -90,7 +90,13 @@ export function buildHealthDetailModel(
     latestReadiness !== undefined &&
     Number.isFinite(latestReadiness.value) &&
     (servingStatus === "missing" || servingStatus === "stale" || !Number.isFinite(resources.briefing.readiness_today));
-  const recoveryScore = useLatestReadiness ? latestReadiness.value : resources.briefing.readiness_today;
+  // A missing serving state has no score for the day (readiness formula 4):
+  // its readiness_today is a default 0 and is never shown.
+  const recoveryScore = useLatestReadiness
+    ? latestReadiness.value
+    : servingStatus === "missing"
+      ? undefined
+      : resources.briefing.readiness_today;
   const heroDate =
     config.key === "recovery"
       ? useLatestReadiness ? latestReadiness.date : undefined
@@ -102,7 +108,7 @@ export function buildHealthDetailModel(
     heroValue = localeNumber(locale, primary.qty);
   } else if (config.key === "cardio" && primary) {
     heroValue = localeNumber(locale, primary.qty, 1);
-  } else if (config.key === "recovery" && Number.isFinite(recoveryScore)) {
+  } else if (config.key === "recovery" && recoveryScore !== undefined && Number.isFinite(recoveryScore)) {
     heroValue = localeNumber(locale, recoveryScore);
   }
 
@@ -151,7 +157,7 @@ export function buildHealthDetailModel(
     heroProgress:
       config.key === "activity"
         ? activityUsual?.progress_pct
-        : config.key === "recovery" && Number.isFinite(recoveryScore)
+        : config.key === "recovery" && recoveryScore !== undefined && Number.isFinite(recoveryScore)
           ? Math.max(0, Math.min(100, recoveryScore))
           : undefined,
     heroComparison: activityUsual?.pct_of_usual,

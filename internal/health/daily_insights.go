@@ -3442,7 +3442,11 @@ func buildRecoveryInsightDomain(resp *BriefingResponse, asOf *time.Time, copy in
 		state, confidence = resp.ReadinessServing.Status, resp.ReadinessServing.Confidence
 	}
 	domain := DailyInsightDomain{Key: "recovery", Band: firstNonEmptyInsight(resp.ReadinessTodayBand, resp.ReadinessBand, "unknown"), DataState: state, Confidence: confidence, AsOf: asOf, Destination: DailyInsightDestination{Kind: "section", ID: "recovery"}}
-	domain.Summary = localizedReadinessFact(copy, resp.ReadinessToday, resp.ReadinessTodayLabel)
+	score := resp.ReadinessToday
+	if resp.ReadinessNoScore() {
+		score = -1 // formula 4: no score today, never "0 of 100"
+	}
+	domain.Summary = localizedReadinessFact(copy, score, resp.ReadinessTodayLabel)
 	if domain.Summary == "" {
 		domain.Summary = firstInsightText(resp.ReadinessLabel, copy.recoveryMeaning)
 	}

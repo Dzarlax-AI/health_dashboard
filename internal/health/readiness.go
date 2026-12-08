@@ -110,6 +110,8 @@ func readinessCapReasonRank(reason string) int {
 		return 4
 	case "illness_suspicion_moderate":
 		return 3
+	case "no_components", "insufficient_components":
+		return 3
 	case "missing_same_day_evidence", "hrv_provisional", "hrv_sparse", "rhr_missing_overnight_hr_available":
 		return 2
 	case "sleep_quality_low", "stress_headline", "sleep_debt_headline":
@@ -133,11 +135,14 @@ func readinessServingState(confidence, reason string, components []ReadinessComp
 	status := ReadinessServingFresh
 	if len(components) == 0 && reason == "" {
 		status = ReadinessServingMissing
-	} else if hasComponentFreshness(components, ReadinessFreshnessMissing) || reason == "missing_same_day_evidence" {
+	} else if reason == "missing_same_day_evidence" || reason == ReadinessStatusNoComponents || reason == ReadinessStatusInsufficientComponents {
 		status = ReadinessServingMissing
 	} else if hasComponentFreshness(components, ReadinessFreshnessStale) {
 		status = ReadinessServingStale
-	} else if reason == "hrv_provisional" || reason == "hrv_sparse" || reason == "rhr_missing_overnight_hr_available" || readinessComponentsAccruing(components) {
+	} else if reason == "hrv_provisional" || reason == "hrv_sparse" || reason == "rhr_missing_overnight_hr_available" ||
+		readinessComponentsAccruing(components) || hasComponentFreshness(components, ReadinessFreshnessMissing) {
+		// Formula 4 scores over the components present: a missing same-day
+		// component no longer hides the score, it is data still arriving.
 		// Data still arriving outranks a rule cap: an illness or sleep-debt cap
 		// replaces the cap reason but must not hide accruing HRV or a missing RHR.
 		status = ReadinessServingDataAccruing

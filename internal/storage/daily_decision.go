@@ -57,7 +57,7 @@ func (s *DB) evaluateDailyDecision(ctx context.Context, b *health.BriefingRespon
 	if b.Headline != nil {
 		headline = b.Headline.Key
 	}
-	args := []any{b.ReadinessToday, guidance, bank, illness, sleep}
+	args := []any{health.DecisionReadiness(b), guidance, bank, illness, sleep}
 	query := decisionInputsSQL + ", result as (" + dbtmetrics.DailyDecisionSQL + ")"
 	var mode, domain string
 	var usePublished bool

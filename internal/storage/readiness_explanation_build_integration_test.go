@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -66,8 +67,8 @@ func TestReadinessExplanationBuilder(t *testing.T) {
 		"neutral": {func(in *readinessScoreInput) {
 			in.HRVPresent, in.RHRPresent, in.SleepPresent = false, false, false
 		}, func(t *testing.T, e *health.ReadinessExplanation) {
-			if e.Status != "neutral_no_components" || len(e.Components) != 0 || e.Steps.Denominator != 0 || e.Displayed != 65 {
-				t.Fatalf("unexpected neutral explanation %+v", e)
+			if e.Status != "no_components" || len(e.Components) != 0 || e.Steps.Denominator != 0 || e.Displayed != 0 || e.Band != "" {
+				t.Fatalf("unexpected no-component explanation %+v", e)
 			}
 			var unavailable int
 			for _, l := range e.Limitations {
@@ -75,7 +76,7 @@ func TestReadinessExplanationBuilder(t *testing.T) {
 					unavailable++
 				}
 			}
-			if unavailable != 3 || len(e.Steps.Caps) != 2 {
+			if unavailable != 3 || len(e.Steps.Caps) != 0 {
 				t.Fatalf("limitations %+v caps %+v", e.Limitations, e.Steps.Caps)
 			}
 		}},
@@ -208,9 +209,9 @@ func TestReadinessExplanationFinalContext(t *testing.T) {
 		name, headline, illness, reason string
 		displayed, limit                int
 	}{
-		{"stress headline caps above 65", "stress", "", "stress_headline", 65, 65},
-		{"final illness high", "balanced", "high", "illness_suspicion_high", 45, 45},
-		{"final illness moderate", "balanced", "moderate", "illness_suspicion_moderate", 65, 65},
+		{"sleep debt headline caps above 65", "sleep_debt", "", "sleep_debt_headline", 65, 65},
+		{"final illness high", "", "high", "illness_suspicion_high", 45, 45},
+		{"final illness moderate", "", "moderate", "illness_suspicion_moderate", 65, 65},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -221,6 +222,16 @@ func TestReadinessExplanationFinalContext(t *testing.T) {
 			}
 			if plain.RawScore < 80 || plain.Displayed != plain.RawScore || len(plain.Steps.Caps) != 0 {
 				t.Fatalf("fixture must score above the cap without context: %+v", plain.Steps)
+			}
+			if c.headline == "sleep_debt" {
+				// Formula 4 derives the headline from the receipt's headline inputs.
+				for n := 0; n < 30; n++ {
+					v := 7 + float64(n%3)*0.25
+					if n == 0 {
+						v = 6.0
+					}
+					in.HeadlineSleep = append(in.HeadlineSleep, &v)
+				}
 			}
 			e, err := db.buildMorningReadinessExplanation(ctx, in, c.headline, c.illness, db.reportTZLocation())
 			if err != nil {
@@ -234,15 +245,16 @@ func TestReadinessExplanationFinalContext(t *testing.T) {
 				last.Reason != c.reason || last.Limit == nil || *last.Limit != c.limit || last.Before != e.RawScore {
 				t.Fatalf("displayed %d reason %q caps %+v", e.Displayed, e.CapReason, e.Steps.Caps)
 			}
-			if e.InputHash != plain.InputHash {
+			// A headline case adds the headline inputs to the receipt, so its hash differs by design.
+			if c.headline == "" && e.InputHash != plain.InputHash {
 				t.Fatal("input hash must stay the hash of the effective receipt input")
 			}
 		})
 	}
 }
 
-// Moving the sleep penalties into one earlier CTE must not change any existing
-// output: the macro on main and the current macro agree on every existing column.
+// readiness_score_v1 is kept for formula-3 receipts: the macro of main and the
+// current v1 macro agree on every existing column.
 func TestReadinessMacroExistingOutputsUnchanged(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -257,6 +269,8 @@ func TestReadinessMacroExistingOutputsUnchanged(t *testing.T) {
 	body = strings.NewReplacer("{{ captures }}", "captures", "{{ materialization }}", "materialized").Replace(body)
 	cut := strings.LastIndex(readinessScoresSQL, "scores as (")
 	oldSQL := readinessScoresSQL[:cut] + "scores as (" + body + ")\n"
+	// readiness_score_v1 stays the formula-3 evaluator, unchanged, for receipts captured under 3.
+	v3SQL := readinessScoresSQL[:cut] + "scores as (" + dbtmetrics.ReadinessScoreSQL("captures") + ")\n"
 	const cols = `case_id,profile,target_date,reader,status,hrv_contribution,rhr_contribution,sleep_contribution,hrv_skip_reason,rhr_skip_reason,sleep_skip_reason,weighted_sum,available_weight,raw_score,display_score,band,confidence,cap_reason`
 	query := func(sql string) string {
 		return sql + ` select coalesce(jsonb_agg(to_jsonb(r) order by target_date),'[]'::jsonb)::text from (select ` + cols + ` from scores) r`
@@ -291,7 +305,7 @@ func TestReadinessMacroExistingOutputsUnchanged(t *testing.T) {
 		if err := db.pool.QueryRow(ctx, query(oldSQL), json.RawMessage(payload), reader).Scan(&before); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.pool.QueryRow(ctx, query(readinessScoresSQL), json.RawMessage(payload), reader).Scan(&after); err != nil {
+		if err := db.pool.QueryRow(ctx, query(v3SQL), json.RawMessage(payload), reader).Scan(&after); err != nil {
 			t.Fatal(err)
 		}
 		if before != after || len(before) < 100 {

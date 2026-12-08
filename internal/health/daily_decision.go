@@ -26,7 +26,7 @@ func BuildDailyDecision(resp *BriefingResponse) *DailyDecision {
 	if resp == nil {
 		return nil
 	}
-	mode := fallbackDecisionMode(resp.ReadinessToday)
+	mode := fallbackDecisionMode(DecisionReadiness(resp))
 	if resp.EnergyBank != nil {
 		mode = resp.EnergyBank.ActionVerdict
 	}

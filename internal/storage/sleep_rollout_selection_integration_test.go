@@ -303,8 +303,9 @@ func TestRevisionBoundSleepSelectionWithdrawal(t *testing.T) {
 		t.Fatal("Go briefing exposed the withdrawn night")
 	}
 	history, err := ordinary.GetReadinessHistoryContext(ctx, 1)
-	if err != nil || len(history) != 1 || history[0].Date != date {
-		t.Fatalf("Go readiness history did not include the projected date: rows=%d err=%v", len(history), err)
+	// One night is below the two-component rule of readiness/4: the date has no score and is left out.
+	if err != nil || len(history) != 0 {
+		t.Fatalf("Go readiness history carries a scoreless date: rows=%d err=%v", len(history), err)
 	}
 	var bank BankResult
 	var readiness LocalShadowReadiness
@@ -312,7 +313,7 @@ func TestRevisionBoundSleepSelectionWithdrawal(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT energy,readiness FROM sleep_rollout_results WHERE day=$1::text::date`, date).Scan(&bank, &readiness); err != nil {
 		t.Fatal(err)
 	}
-	if readiness.Sleep == nil || readiness.Sleep.Total != nil || history[0].Score != readiness.Score || !slices.Contains(bank.Flags, "missing_sleep_input") {
+	if readiness.Sleep == nil || readiness.Sleep.Total != nil || !readiness.NoScore || !slices.Contains(bank.Flags, "missing_sleep_input") {
 		t.Fatalf("withdrawal lost missing sleep semantics: readiness=%+v bank flags=%v", readiness.Sleep, bank.Flags)
 	}
 	if err := db.pool.QueryRow(ctx, `SELECT bank FROM energy_snapshots WHERE ts_bucket=$1`, day.Add(8*time.Hour)).Scan(&snapshot); err != nil || snapshot != 51 {

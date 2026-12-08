@@ -265,7 +265,7 @@ func (s *DB) servedSleepReadinessHistory(ctx context.Context, publication SleepR
 			if err != nil {
 				return nil, err
 			}
-			points = append(points, health.ReadinessPoint{Date: date, Score: readiness.Score, Band: readiness.Band})
+			points = append(points, health.ReadinessPoint{Date: date, Score: readiness.Score, Band: readiness.Band, NoScore: readiness.NoScore})
 		}
 		day = day.AddDate(0, 0, 1)
 	}

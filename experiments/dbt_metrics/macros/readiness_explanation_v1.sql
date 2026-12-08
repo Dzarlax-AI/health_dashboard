@@ -12,7 +12,7 @@ with rows_in as (
     select * from rows_in where src='today' limit 1
 ), days as (
     select h.* from rows_in h cross join today t
-    where h.src='history'
+    where h.src='history' and h.display_score is not null
       and h.target_date between to_char(t.target_date::date-30,'YYYY-MM-DD')
                             and to_char(t.target_date::date-1,'YYYY-MM-DD')
 ), all_rows as (
@@ -30,6 +30,8 @@ with rows_in as (
     from all_rows r
 ), comps as (
     select r.src, r.target_date, k.ord, k.key, k.contribution, k.z, k.weight, k.z_terms,
+           case when k.key='sleep' then r.sleep_z_raw::float8 end as z_raw,
+           case when k.key='sleep' then r.sleep_z_clipped::float8 end as z_clipped,
            coalesce(r.denominator,0)::float8 as den
     from zed r cross join lateral (values
         (1,'hrv',r.hrv_contribution::float8,
@@ -45,6 +47,7 @@ with rows_in as (
             jsonb_build_array(
                 jsonb_build_object('key','today_vs_baseline','z',r.sleep_zt,'coefficient',0.6),
                 jsonb_build_object('key','recent7_vs_baseline','z',r.sleep_zr,'coefficient',0.4),
+                jsonb_build_object('key','clip_adjustment','z',coalesce(r.sleep_z_clipped-r.sleep_z_raw,0),'coefficient',1),
                 jsonb_build_object('key','duration_penalty','z',coalesce(r.sleep_duration_penalty,0),'coefficient',1),
                 jsonb_build_object('key','variability_penalty','z',coalesce(r.sleep_variability_penalty,0),'coefficient',1)))
     ) k(ord,key,contribution,z,weight,z_terms)
@@ -67,8 +70,9 @@ with rows_in as (
            after_quality,display_score
     from today where coalesce(cap_reason,'')<>'' and after_quality is not null
 ), steps as (
-    select case when coalesce(t.denominator,0)<>0 then 70+15*t.numerator/t.denominator else 70::float8 end as pre_clip,
-           t.display_score as displayed
+    select case when t.raw_score is null then null::float8
+                when coalesce(t.denominator,0)<>0 then 70+15*t.numerator/t.denominator else 70::float8 end as pre_clip,
+           coalesce(t.display_score,0) as displayed
     from today t
 ), steps2 as (
     select s.*, least(100::float8,greatest(0::float8,s.pre_clip)) as clipped from steps s
@@ -116,7 +120,7 @@ cmp as (
 select jsonb_build_object(
     'intercept',70,'scale',15,'clip',jsonb_build_array(0,100),'pre_clip',s.pre_clip,'clipped',s.clipped,'rounded',floor(s.clipped+0.5)::int,
     'components',coalesce((select jsonb_agg(jsonb_build_object('key',p.key,'z',p.z,'z_terms',p.z_terms,
-            'weight_nominal',p.weight,'weight_effective',p.weight_effective,
+            'z_raw',p.z_raw,'z_clipped',p.z_clipped,'weight_nominal',p.weight,'weight_effective',p.weight_effective,
             'contribution',p.contribution,'points',p.points) order by p.ord)
         from points p where p.src='today'),'[]'::jsonb),
     'caps',coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('stage',c.stage,'reason',c.reason,

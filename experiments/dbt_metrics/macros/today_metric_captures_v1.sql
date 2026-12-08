@@ -15,7 +15,7 @@ from {{ source('source_data','hdbt_decision_inputs') }}
 where metric='stress_signals' and formula_version in (1,2)
   and inputs ?& array['hour_z','z_threshold','temp','resp','drop','rhr','day_hr']
 {% else %}
-where metric='today_briefing' and formula_version=3
+where metric='today_briefing' and formula_version in (3,4)
 {% if family in ('weekly','trend') %}and jsonb_typeof(inputs->'{{ family_key }}')='object'{% endif %}
 {% endif %}
 {% endif %}

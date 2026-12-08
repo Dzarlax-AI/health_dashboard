@@ -16,6 +16,13 @@ const (
 	explanationWeightSleep = 0.35
 )
 
+func derefInt(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
 func derefFloat(p *float64) float64 {
 	if p == nil {
 		return 0
@@ -71,9 +78,11 @@ func explanationComponents(r readinessMacroRow) []health.ExplanationComponent {
 		add("sleep", derefFloat(r.SleepZ), []health.ExplanationZTerm{
 			{Key: "today_vs_baseline", Z: zt, Coefficient: 0.6},
 			{Key: "recent7_vs_baseline", Z: ztr, Coefficient: 0.4},
+			{Key: "clip_adjustment", Z: derefFloat(r.SleepZClipped) - derefFloat(r.SleepZRaw), Coefficient: 1},
 			{Key: "duration_penalty", Z: derefFloat(r.SleepDurationPenalty), Coefficient: 1},
 			{Key: "variability_penalty", Z: derefFloat(r.SleepVariabilityPenalty), Coefficient: 1},
 		}, explanationWeightSleep, r.SleepContribution)
+		components[len(components)-1].ZRaw, components[len(components)-1].ZClipped = r.SleepZRaw, r.SleepZClipped
 	}
 	return components
 }
@@ -87,7 +96,7 @@ func explanationCaps(r readinessMacroRow, reader string) []health.ExplanationCap
 	}
 	if r.EvidenceReason != nil && r.AfterEvidence != nil {
 		caps = append(caps, health.ExplanationCap{Stage: health.ExplanationCapStageEvidence,
-			Reason: *r.EvidenceReason, Before: r.Raw, After: *r.AfterEvidence})
+			Reason: *r.EvidenceReason, Before: derefInt(r.Raw), After: *r.AfterEvidence})
 	}
 	if r.LowSleepQuality != nil && *r.LowSleepQuality && r.AfterEvidence != nil && r.AfterQuality != nil {
 		caps = append(caps, health.ExplanationCap{Stage: health.ExplanationCapStageSleepQuality,
@@ -99,7 +108,7 @@ func explanationCaps(r readinessMacroRow, reader string) []health.ExplanationCap
 			limit = 45
 		}
 		caps = append(caps, health.ExplanationCap{Stage: health.ExplanationCapStageCeiling,
-			Reason: r.CapReason, Limit: &limit, Before: *r.AfterQuality, After: r.Display})
+			Reason: r.CapReason, Limit: &limit, Before: *r.AfterQuality, After: derefInt(r.Display)})
 	}
 	return caps
 }
@@ -112,7 +121,7 @@ type explanationDay struct {
 }
 
 func explanationDayOf(r readinessMacroRow) explanationDay {
-	d := explanationDay{Date: r.Date, Displayed: r.Display, Points: map[string]float64{}}
+	d := explanationDay{Date: r.Date, Displayed: derefInt(r.Display), Points: map[string]float64{}}
 	for _, c := range explanationComponents(r) {
 		d.Points[c.Key] = c.Points
 	}
@@ -238,8 +247,9 @@ func oracleExplanationCalc(r readinessMacroRow, history []readinessMacroRow) *re
 			previous = &d
 		}
 	}
-	pre := 70.0
-	if *r.Denominator != 0 {
+	// No score (formula 4): the macro has no pre-clip value and the call reads it as 0.
+	pre := 0.0
+	if r.Raw != nil && *r.Denominator != 0 {
 		pre = 70 + 15**r.Numerator / *r.Denominator
 	}
 	clipped := math.Min(100, math.Max(0, pre))
@@ -249,7 +259,7 @@ func oracleExplanationCalc(r readinessMacroRow, history []readinessMacroRow) *re
 		calc.PreviousDay = explanationPreviousDay(*previous)
 	}
 	calc.Baseline = explanationBaseline(days, subtractDays(r.Date, 30), through)
-	calc.MoversVsPreviousDay = explanationMovers(calc.PreviousDay, calc.Components, calc.Caps, r.Display)
-	calc.MoversVsBaseline = explanationMovers(calc.Baseline, calc.Components, calc.Caps, r.Display)
+	calc.MoversVsPreviousDay = explanationMovers(calc.PreviousDay, calc.Components, calc.Caps, derefInt(r.Display))
+	calc.MoversVsBaseline = explanationMovers(calc.Baseline, calc.Components, calc.Caps, derefInt(r.Display))
 	return calc
 }

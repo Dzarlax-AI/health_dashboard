@@ -291,7 +291,7 @@ Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 
 - **On startup**: incremental backfill (refreshes last 48h). Only force-rebuilds when caches are empty (first import). Use `cmd/backfill --force` for manual full rebuild.
 - **After `POST /health`**: inline `UpsertRecentCache()` rebuilds hourly+daily for affected dates directly from metric_points (no stale window). Today receives a cache-ready signal on success, or explicit affected dates for recovery on failure; successful ingestion does not rebuild the same aggregate cache again. Data-driven follow-ups wait 2 seconds and failed coordinator passes wait 60 seconds.
-- **ScoreVersion** constant in `scores.go` (currently 3): bump to invalidate all cached readiness scores on next run
+- **ScoreVersion** constant in `scores.go` (currently 4): bump to invalidate all cached readiness scores on next run
 - **Force rebuild**: wipes cache tables, recomputes everything from `metric_points`
 
 ## Sleep Dedup

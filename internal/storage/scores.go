@@ -94,7 +94,7 @@ func (s *DB) RecomputeReadinessSince(fromDate string) error {
 // Bump this constant whenever the scoring logic changes —
 // rows with an older version will be ignored by the cache
 // and recomputed on the next request or backfill run.
-const ScoreVersion = 3
+const ScoreVersion = 4
 
 // HasStaleScores returns true if daily_scores contains rows with an outdated
 // score_version. This means the scoring formula changed since the last backfill
@@ -131,9 +131,16 @@ func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 	var pts []health.ReadinessPoint
 	for rows.Next() {
 		var p health.ReadinessPoint
-		if err := rows.Scan(&p.Date, &p.Score); err != nil {
+		var score *int
+		if err := rows.Scan(&p.Date, &score); err != nil {
 			log.Printf("readinessFromCache scan: %v", err)
 			continue
+		}
+		// A scored-version row with a NULL readiness is a date without a score.
+		if score == nil {
+			p.NoScore = true
+		} else {
+			p.Score = *score
 		}
 		pts = append(pts, p)
 	}
@@ -167,7 +174,7 @@ func (s *DB) saveReadinessScores(pts []health.ReadinessPoint) error {
 				readiness     = excluded.readiness,
 				score_version = excluded.score_version,
 				computed_at   = excluded.computed_at`,
-			p.Date, p.Score, ScoreVersion, now,
+			p.Date, readinessColumn(p), ScoreVersion, now,
 		); err != nil {
 			return fmt.Errorf("save %s: %w", p.Date, err)
 		}
@@ -266,4 +273,13 @@ func (s *DB) BackfillScores(force bool) error {
 	}
 	log.Printf("saved %d readiness scores (ScoreVersion=%d)", len(pts), ScoreVersion)
 	return nil
+}
+
+// readinessColumn is the daily_scores.readiness value of a point: NULL for a
+// date without a score, never 0 or a neutral 70.
+func readinessColumn(p health.ReadinessPoint) any {
+	if p.NoScore {
+		return nil
+	}
+	return p.Score
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -110,10 +111,23 @@ func (s *DB) VerifyLocalReadinessDecision(ctx context.Context, packet LocalReadi
 		return err
 	}
 	i := packet.Input
+	// Formula 4 receipts carry the raw headline inputs; the replay derives the
+	// headline key from them with the same macro the Go evaluation runs.
+	inputJSON, err := json.Marshal(i)
+	if err != nil {
+		return err
+	}
+	var headline string
+	if err := tx.QueryRow(ctx, `with raw_inputs as (select $1::text as case_id,h."HeadlineRHR" as h_rhr,h."HeadlineHRV" as h_hrv,
+          h."HeadlineSleep" as h_sleep,h."HeadlineAwake" as h_awake
+          from jsonb_to_record($2::jsonb) as h("HeadlineRHR" float8[],"HeadlineHRV" float8[],"HeadlineSleep" float8[],"HeadlineAwake" float8))
+          select headline from (`+dbtmetrics.ReadinessHeadlineV4SQL("raw_inputs")+`) hl`, id, json.RawMessage(inputJSON)).Scan(&headline); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `insert into readiness_score_inputs(case_id,profile,target_date,reader,hrv_snapshot_id,rhr,sleep,
           rhr_present,sleep_present,low_sleep_quality,hrv_provisional,hrv_samples,headline,illness)
-          values ($1,current_user,$2::date,$11,$1,$3,$4,$5,$6,$7,$8,$9,'',$10)`,
-		id, i.Date, i.RHR, i.Sleep, i.RHRPresent, i.SleepPresent, i.LowQuality, i.Provisional, i.Samples, i.Illness, packet.Reader)
+          values ($1,current_user,$2::date,$11,$1,$3,$4,$5,$6,$7,$8,$9,$12,$10)`,
+		id, i.Date, i.RHR, i.Sleep, i.RHRPresent, i.SleepPresent, i.LowQuality, i.Provisional, i.Samples, i.Illness, packet.Reader, headline)
 	if err != nil {
 		return err
 	}
@@ -126,12 +140,22 @@ func (s *DB) VerifyLocalReadinessDecision(ctx context.Context, packet LocalReadi
 	}
 	var got health.ReadinessProjection
 	var band string
-	err = tx.QueryRow(ctx, "select raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),band from "+s.profileGraphRelation("semantic_readiness_score_v1")+" where profile=current_user and case_id=$1", id).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
+	err = tx.QueryRow(ctx, "select coalesce(raw_score,0),coalesce(display_score,0),coalesce(confidence,''),coalesce(cap_reason,''),coalesce(band,'') from "+s.profileGraphRelation("semantic_readiness_score_v1")+" where profile=current_user and case_id=$1", id).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
 	if err != nil {
 		return err
 	}
-	if got != packet.Result || (packet.Reader == "history" && band != health.ReadinessBand(packet.Result.RawScore)) {
+	if got.RawScore != packet.Result.RawScore || got.DisplayScore != packet.Result.DisplayScore ||
+		got.Confidence != packet.Result.Confidence || got.CapReason != packet.Result.CapReason || (packet.Reader == "history" && band != expectedBand(packet.Result)) {
 		return errors.New("replayed Readiness differs from captured result")
 	}
 	return tx.Rollback(ctx)
+}
+
+// expectedBand is the band of a captured history result; a day without a score
+// (formula 4) has none.
+func expectedBand(p health.ReadinessProjection) string {
+	if !p.HasScore() {
+		return ""
+	}
+	return health.ReadinessBand(p.RawScore)
 }

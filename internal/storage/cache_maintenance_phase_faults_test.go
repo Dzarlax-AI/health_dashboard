@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1399,7 +1400,7 @@ func TestLiveReadinessReadFallsBackOnLookupRollback(t *testing.T) {
 		t.Fatalf("scores %v, want %v", got, want)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Fatalf("score %d = %v, want local %v", i, got[i], want[i])
 		}
 	}

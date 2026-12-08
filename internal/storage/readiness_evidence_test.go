@@ -75,11 +75,14 @@ func TestBuildReadinessEvidence_SleepQualityRequiresDeepAndAwake(t *testing.T) {
 	}
 }
 
-func TestBuildReadinessEvidence_InfersFilteredZeroAwakeForCompleteStagedNight(t *testing.T) {
+// Stages that do not add up to the total leave the awake time unobserved. (When
+// they do add up, the missing awake row is a recorded zero; see
+// TestReadinessV4UnknownAwakeIsNotImputed.)
+func TestBuildReadinessEvidence_KeepsMissingAwakeUnknownForUnexplainedStagedNight(t *testing.T) {
 	sleep := 7.5
 	deep := 1.0
 	rem := 1.5
-	core := 5.0
+	core := 4.0
 	latest := dailyScoreRow{
 		date: "2026-06-04",
 		slp:  &sleep,
@@ -89,17 +92,11 @@ func TestBuildReadinessEvidence_InfersFilteredZeroAwakeForCompleteStagedNight(t 
 	}
 
 	e := buildReadinessEvidence("2026-06-04", latest, nil)
-	if !e.SleepAwake.Present || e.SleepAwake.Value == nil {
-		t.Fatalf("awake evidence = %+v, want inferred measured zero", e.SleepAwake)
+	if e.SleepAwake.Present || e.SleepAwake.Value != nil {
+		t.Fatalf("awake evidence = %+v, want unknown (never imputed as zero)", e.SleepAwake)
 	}
-	if *e.SleepAwake.Value != 0 {
-		t.Fatalf("awake value = %v, want 0", *e.SleepAwake.Value)
-	}
-	if e.SleepAwake.SourceDate != "2026-06-04" {
-		t.Fatalf("awake source date = %q, want same-night date", e.SleepAwake.SourceDate)
-	}
-	if !e.SleepQuality.Present {
-		t.Fatalf("sleep quality = %+v, want complete staged evidence", e.SleepQuality)
+	if e.SleepQuality.Present || e.SleepQuality.Confidence == health.ReadinessConfidenceLow {
+		t.Fatalf("sleep quality = %+v, want missing stage details, never low", e.SleepQuality)
 	}
 }
 

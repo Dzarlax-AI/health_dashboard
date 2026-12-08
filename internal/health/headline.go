@@ -117,6 +117,10 @@ func applyReadinessResponseCap(resp *BriefingResponse, maxScore int, confidence,
 	if resp == nil {
 		return
 	}
+	// A day without a score has nothing to cap and must not gain a band or a 0.
+	if resp.ReadinessCapReason == ReadinessStatusNoComponents || resp.ReadinessCapReason == ReadinessStatusInsufficientComponents {
+		return
+	}
 	if resp.ReadinessRawScore == 0 {
 		resp.ReadinessRawScore = resp.ReadinessScore
 	}

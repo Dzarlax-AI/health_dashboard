@@ -463,9 +463,13 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			return fmt.Errorf("readiness history returned %d scores for %d dates", len(scores), len(inputs))
 		}
 		dates := make([]string, len(inputs))
-		values := make([]int32, len(inputs))
+		values := make([]*int32, len(inputs))
 		for i, p := range scores {
-			dates[i], values[i] = inputs[i].Date, int32(p.RawScore)
+			dates[i] = inputs[i].Date
+			if p.HasScore() {
+				v := int32(p.RawScore)
+				values[i] = &v
+			}
 		}
 		if _, err := s.pool.Exec(ctx, `
 			UPDATE daily_scores d SET readiness = u.v, score_version = $3
