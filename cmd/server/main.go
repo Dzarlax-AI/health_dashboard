@@ -1412,7 +1412,7 @@ func runDailyQualityScan(db *storage.DB, schema string, defaults storage.NotifyC
 		log.Printf("[%s] daily quality scan: next run at %s", schema, next.Format("2006-01-02 15:04 MST"))
 		time.Sleep(time.Until(next))
 
-		flagged, err := db.MarkSuspectPoints(7, 3)
+		flagged, err := db.MarkSuspectPoints(storage.SuspectSweepDays, storage.SuspectSigma)
 		if err != nil {
 			log.Printf("[%s] daily quality scan: %v", schema, err)
 		} else {
