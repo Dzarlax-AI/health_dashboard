@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -625,6 +626,54 @@ func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, 
 		}
 	}
 	return nil
+}
+
+// StaleSleepBalanceResult counts one ReconcileStaleSleepDurationBalances run.
+type StaleSleepBalanceResult struct {
+	Stale      int // distinct wake dates whose snapshot has another algorithm version
+	Reconciled int
+	Failed     int
+}
+
+// ReconcileStaleSleepDurationBalances rewrites, once, every snapshot row whose
+// algorithm_version differs from the current one. It only upgrades existing
+// rows (no new dates) through the ordinary per-date reconcile, each in its own
+// short transaction. A failing date is logged and skipped; the rewrite sets the
+// current version, so a reconciled row is never selected again, while a failed
+// one is retried on the next startup. Stops when ctx is cancelled.
+func (s *DB) ReconcileStaleSleepDurationBalances(ctx context.Context, now time.Time) (StaleSleepBalanceResult, error) {
+	var res StaleSleepBalanceResult
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT wake_date FROM sleep_duration_balance_snapshot
+		WHERE algorithm_version IS DISTINCT FROM $1 ORDER BY wake_date`, SleepDurationBalanceAlgorithmVersion)
+	if err != nil {
+		return res, err
+	}
+	var dates []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			return res, err
+		}
+		dates = append(dates, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return res, err
+	}
+	res.Stale = len(dates)
+	for _, d := range dates {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		if _, err := s.ReconcileSleepDurationBalance(ctx, d, now); err != nil {
+			res.Failed++
+			log.Printf("[QUALITY] stale sleep balance reconcile %s: %v", d, err)
+			continue
+		}
+		res.Reconciled++
+	}
+	return res, nil
 }
 
 // SleepDurationBalanceSnapshot is the persisted, client-safe representation.
