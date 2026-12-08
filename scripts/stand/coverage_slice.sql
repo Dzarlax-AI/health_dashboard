@@ -65,9 +65,13 @@ night_gaps AS (
     FROM live_nights
 ),
 day_delay AS (
-    SELECT profile, local_day, max(received_at - ts) AS delay
+    -- Night sync delay: first arrival of the night's sleep data minus the
+    -- latest sleep timestamp of that night (≈ wake). This is what decides
+    -- whether the morning report has the night.
+    SELECT profile, local_day, min(received_at) - max(ts) AS delay
     FROM pts_win
-    WHERE origin = 'live' AND ts IS NOT NULL AND received_at IS NOT NULL
+    WHERE origin = 'live' AND metric_name = 'sleep_total' AND qty > 0
+      AND ts IS NOT NULL AND received_at IS NOT NULL
     GROUP BY profile, local_day
 ),
 nsum AS (

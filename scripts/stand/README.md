@@ -25,7 +25,7 @@ Sections:
 - `sleep_nights_per_week`: complete ISO weeks inside the window. Bucket counts for `>=5`, `3-4`, `1-2`, `0` (`total` = weeks); `min`/`median`/`max` rows carry the statistic in `n`.
 - `hr_days_per_week`: same shape, counting distinct local days with `heart_rate` per week.
 - `sleep_gap_days`: gaps between consecutive nights with sleep, in days, for gaps of 2 days or more (`total` = count of those gaps). Consecutive nights (gap 1) are not reported.
-- `sync_delay_by_day`: for `origin = 'live'` rows with a parseable timestamp, per local day the MAX of `received_at - measurement timestamp`, bucketed `<6h`, `6-24h`, `1-3d`, `>3d` (`total` = days with live data). Negative values, if any, fall into `<6h`.
+- `sync_delay_by_day`: per night with live `sleep_total` data: first arrival (`min(received_at)`) minus the latest sleep timestamp of that night (≈ wake), bucketed `<6h`, `6-24h`, `1-3d`, `>3d` (`total` = days with live data). Negative values, if any, fall into `<6h`.
 - `distinct_sources`: count of distinct non-empty `source` values in the window.
 - `totals`: nights with sleep and days with heart rate in the 90-day window, and the number of complete weeks.
 
@@ -40,6 +40,6 @@ Definitions and mirrored logic:
 Caveats:
 
 - `received_at` can be overwritten on resend (`ON CONFLICT ... SET received_at`), so the sync delay is approximate: a resend makes the delay look smaller than the first arrival.
-- The per-day sync delay is the MAX over all live rows of that day, so one late metric (for example a late batch) defines the day.
+- The night delay ignores other metrics; daytime HR may sync on a different schedule.
 - Partial first and last ISO weeks are excluded from the weekly distributions. Nights and heart-rate days in `totals` cover the full window.
 - The script is only as good as the `date` text. Rows with a bad or offset-less date are skipped, not guessed.
