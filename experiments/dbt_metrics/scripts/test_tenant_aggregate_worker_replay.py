@@ -482,5 +482,21 @@ class ReplayDatabaseTest(hard.TestCase):
         self.assertEqual(worker.replay_probe(self.conn, 64), (True, False, 10))
 
 
+
+class NativePublishedVersionsTest(unittest.TestCase):
+    """Catalog reads pin one formula version per metric in a macro; a formula
+    bump must move that pin in the same release, or reads serve old results."""
+
+    def test_pinned_versions_are_the_newest_supported(self):
+        import re
+        macro = (Path(__file__).resolve().parent.parent / "macros" / "native_published_decisions.sql").read_text()
+        pinned = re.findall(r"p\.metric='([a-z_]+)' and p\.formula_version=(\d+)", macro)
+        self.assertTrue(pinned, "no pinned versions found in native_published_decisions.sql")
+        for metric, version in pinned:
+            supported = [v for m, v in worker.SUPPORTED_FORMULAS if m == metric]
+            self.assertIn(int(version), supported, f"{metric} v{version} is not a supported formula")
+            self.assertEqual(int(version), max(supported),
+                             f"{metric} is pinned to v{version}, newest supported is v{max(supported)}")
+
 if __name__ == "__main__":
     unittest.main()
