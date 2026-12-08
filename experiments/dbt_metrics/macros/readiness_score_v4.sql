@@ -75,10 +75,12 @@ with consts as (
          case when hrv_provisional then 'hrv_provisional' when hrv_samples between 1 and 3 then 'hrv_sparse' end end as evidence_reason
     from weighted
 ), evidence_cap as (
-    select *, case when evidence_reason is null then raw_score else least(raw_score,65) end as after_evidence
+    -- PostgreSQL least()/greatest() ignore NULL, so every cap step passes a missing
+    -- score through as NULL explicitly: a day without a score never gains 65 or 0.
+    select *, case when raw_score is null then null when evidence_reason is null then raw_score else least(raw_score,65) end as after_evidence
     from raw
 ), quality_cap as (
-    select *,case when reader='morning' and low_sleep_quality
+    select *,case when after_evidence is null then null when reader='morning' and low_sleep_quality
                   then least(65,greatest(0,after_evidence-10)) else after_evidence end as after_quality
     from evidence_cap
 ), reasons as (
@@ -91,7 +93,7 @@ with consts as (
       end as cap_reason
     from quality_cap
 ), result as (
-    select *,case when cap_reason='illness_suspicion_high' then least(45,after_quality)
+    select *,case when after_quality is null then null when cap_reason='illness_suspicion_high' then least(45,after_quality)
                   when cap_reason is not null then least(65,after_quality) else after_quality end as display_score
     from reasons
 )

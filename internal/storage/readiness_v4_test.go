@@ -234,3 +234,30 @@ func TestReadinessV4HistoryNullStaysNull(t *testing.T) {
 		t.Fatalf("history body %s err=%v", body, err)
 	}
 }
+
+// PostgreSQL least() ignores NULL: without explicit guards a no-score day with a
+// sparse HRV, a low-quality night or an illness flag would gain 65, 45 or 0.
+func TestReadinessV4NoScoreStaysNullThroughEveryCap(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	hrv := v4Series(52, 50, 50, 2)
+	for _, tc := range []struct {
+		name string
+		mod  func(*readinessScoreInput)
+	}{
+		{"sparse hrv", func(in *readinessScoreInput) { in.Samples = 2 }},
+		{"provisional hrv", func(in *readinessScoreInput) { in.Provisional = true }},
+		{"low quality", func(in *readinessScoreInput) { in.LowQuality = true }},
+		{"illness high", func(in *readinessScoreInput) { in.Illness = "high" }},
+		{"all caps", func(in *readinessScoreInput) { in.Samples, in.LowQuality, in.Illness = 2, true, "moderate" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := v4Input("2026-03-01", hrv, nil, nil)
+			tc.mod(&in)
+			_, _, _, display, capReason := v4Detail(t, db, "morning", in)
+			if display != nil || capReason != "" {
+				t.Fatalf("insufficient components: display=%v cap=%q, want NULL and no cap", display, capReason)
+			}
+		})
+	}
+}
