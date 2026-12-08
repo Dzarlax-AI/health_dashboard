@@ -77,8 +77,11 @@ func TestSuspectRobustRuleOrdinaryVersusArtefacts(t *testing.T) {
 		{"HRV artefact 290 ms", "heart_rate_variability", "ms", "03:30:00", 290, "suspect"},
 		{"resting HR 69", "resting_heart_rate", "count/min", "23:05:00", 69, "ok"},
 		{"SpO2 89 %", "blood_oxygen_saturation", "%", "03:10:00", 89, "ok"},
-		{"SpO2 75 %", "blood_oxygen_saturation", "%", "04:10:00", 75, "suspect"},
+		{"SpO2 80 % desaturation", "blood_oxygen_saturation", "%", "05:10:00", 80, "ok"},
+		{"SpO2 72 %", "blood_oxygen_saturation", "%", "04:10:00", 72, "suspect"},
 		{"respiratory rate 17", "respiratory_rate", "count/min", "02:20:00", 17, "ok"},
+		{"respiratory rate 21 illness rise", "respiratory_rate", "count/min", "05:20:00", 21, "ok"},
+		{"resting HR 80 illness rise", "resting_heart_rate", "count/min", "23:15:00", 80, "ok"},
 		{"respiratory rate 40", "respiratory_rate", "count/min", "04:20:00", 40, "suspect"},
 	}
 	baseline := map[string][]float64{}
@@ -237,5 +240,83 @@ func TestSuspectRuleMatchesGoTwin(t *testing.T) {
 	}
 	if got := suspectIDs(t, db); !slices.Equal(got, want) {
 		t.Fatalf("SQL flagged %d points %v, Go twin %d points %v", len(got), got, len(want), want)
+	}
+}
+
+// A date whose only readings are non-positive is not a baseline date, and a
+// NULL source keeps its own baseline apart from the empty-string source.
+func TestSuspectBaselineEdgeCasesNonPositiveDatesAndNullSource(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const metric = "heart_rate_variability"
+	var points []MetricPoint
+	add := func(source string, day int, qty float64) {
+		points = append(points, MetricPoint{MetricName: metric, Units: "ms", Source: source, Qty: qty,
+			Date: fmt.Sprintf("%s 03:00:00 +0100", suspectFixtureDay(day))})
+	}
+	// Source A: six positive baseline dates and a seventh date with only a zero.
+	for d := 0; d < 6; d++ {
+		add("A", d, 50+float64(d))
+	}
+	add("A", 6, 0)
+	add("A", 7, 500)
+	// Source B: the control, seven positive baseline dates.
+	for d := 0; d < 7; d++ {
+		add("B", d, 50+float64(d))
+	}
+	add("B", 7, 500)
+	// Empty-string source around 30 ms, the future NULL source around 100 ms.
+	for d := 0; d < 10; d++ {
+		add("", d, 30)
+		add("to-null", d, 100)
+	}
+	add("", 10, 100)
+	add("to-null", 10, 100)
+	insertSuspectFixture(t, db, points)
+	if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET source=NULL WHERE source='to-null'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ReplaySuspectPoints(suspectFixtureDay(0), suspectFixtureDay(10), SuspectSigma); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.pool.Query(ctx, `SELECT COALESCE(source,'<null>'), SUBSTRING(date,1,10), qty FROM metric_points
+		 WHERE metric_name=$1 AND quality='suspect' ORDER BY 1, 2`, metric)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var source, day string
+		var qty float64
+		if err := rows.Scan(&source, &day, &qty); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%s %s %g", source, day, qty))
+	}
+	rows.Close()
+	want := []string{
+		fmt.Sprintf(" %s 100", suspectFixtureDay(10)),
+		fmt.Sprintf("B %s 500", suspectFixtureDay(7)),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("suspect points = %q, want %q (A has six positive baseline dates; NULL source is its own baseline)", got, want)
+	}
+}
+
+// Every swept metric has a scale floor, and no retired metric is swept.
+func TestSuspectEligibleMetricsHaveFloorsAndNoneIsRetired(t *testing.T) {
+	for metric := range zScoreEligible {
+		if f, ok := suspectScaleFloor[metric]; !ok || !(f > 0) {
+			t.Errorf("%s is swept without a positive scale floor", metric)
+		}
+		if retiredSuspectMetrics[metric] {
+			t.Errorf("%s is both swept and retired", metric)
+		}
+	}
+	for metric := range suspectScaleFloor {
+		if !zScoreEligible[metric] {
+			t.Errorf("%s has a floor but is not swept", metric)
+		}
 	}
 }

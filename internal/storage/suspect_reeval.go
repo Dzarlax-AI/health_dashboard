@@ -384,6 +384,11 @@ func replaySuspectChanges(ctx context.Context, tx pgx.Tx, metric, from, to strin
 	if _, err := tx.Exec(ctx, `CREATE INDEX ON suspect_replay (SUBSTRING(date,1,10))`); err != nil {
 		return nil, err
 	}
+	// Fresh temp tables have no statistics; without them the planner picks
+	// nested loops for the per-date median/MAD and one date can take seconds.
+	if _, err := tx.Exec(ctx, `ANALYZE suspect_replay`); err != nil {
+		return nil, err
+	}
 	if _, _, err := reevaluateSuspectWindowTx(ctx, tx, "suspect_replay", metric, from, to, SuspectSigma); err != nil {
 		return nil, err
 	}

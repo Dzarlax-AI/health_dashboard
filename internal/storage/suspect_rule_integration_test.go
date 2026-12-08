@@ -97,23 +97,23 @@ func suspectRobustZ(baseline []float64, x, floor float64) float64 {
 func TestSuspectLeaveDateOutFlagsSameDayCluster(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
-	const metric, watch = "wrist_temperature", "Apple Watch"
-	history := []float64{35.0, 35.4, 34.8, 35.2, 35.1, 34.9, 35.3, 35.0}
+	const metric, watch = "heart_rate_variability", "Apple Watch"
+	history := []float64{50, 54, 48, 52, 51, 49, 53, 50}
 	var points []MetricPoint
 	for i, qty := range history {
-		points = append(points, MetricPoint{MetricName: metric, Units: "degC", Date: suspectFixtureDay(i) + " 04:00:00 +0100", Qty: qty, Source: watch})
+		points = append(points, MetricPoint{MetricName: metric, Units: "ms", Date: suspectFixtureDay(i) + " 04:00:00 +0100", Qty: qty, Source: watch})
 	}
 	cluster := suspectFixtureDay(len(history))
 	points = append(points,
-		MetricPoint{MetricName: metric, Units: "degC", Date: cluster + " 03:00:00 +0100", Qty: 38.0, Source: watch},
-		MetricPoint{MetricName: metric, Units: "degC", Date: cluster + " 04:00:00 +0100", Qty: 38.1, Source: watch},
+		MetricPoint{MetricName: metric, Units: "ms", Date: cluster + " 03:00:00 +0100", Qty: 120, Source: watch},
+		MetricPoint{MetricName: metric, Units: "ms", Date: cluster + " 04:00:00 +0100", Qty: 125, Source: watch},
 	)
 	insertSuspectFixture(t, db, points)
 
 	// The fixture is meaningful only if the pre-stage-3 rule (mean/SD with
 	// the tested date inside, 3σ) kept the cluster.
-	mean, sd := meanSD(append(append([]float64(nil), history...), 38.0, 38.1))
-	if z := math.Abs(38.0-mean) / sd; z > formerSuspectSigma {
+	mean, sd := meanSD(append(append([]float64(nil), history...), 120, 125))
+	if z := math.Abs(120-mean) / sd; z > formerSuspectSigma {
 		t.Fatalf("former baseline z = %.2f, fixture must stay under %.0f", z, formerSuspectSigma)
 	}
 

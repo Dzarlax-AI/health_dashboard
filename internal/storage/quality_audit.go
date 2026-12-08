@@ -406,10 +406,9 @@ const (
 var suspectScaleFloor = map[string]float64{
 	"heart_rate_variability":  0.05, // ×/÷ 1.28; real HRV spread is far wider, so it rarely binds
 	"resting_heart_rate":      0.08, // ×/÷ 1.49; one value a day, real day-to-day changes
-	"oxygen_saturation":       0.03, // ×/÷ 1.16; 97 % median -> suspect below ~83 %
-	"blood_oxygen_saturation": 0.03,
-	"respiratory_rate":        0.05, // ×/÷ 1.28
-	"wrist_temperature":       0.01, // ×/÷ 1.05; ~±1.8 °C, keeps fever readings ok
+	"oxygen_saturation":       0.05, // ×/÷ 1.28; 97 % median -> suspect below ~75 %, so real desaturations stay ok
+	"blood_oxygen_saturation": 0.05,
+	"respiratory_rate":        0.08, // ×/÷ 1.49; 15/min median -> suspect above ~22, so an illness rise stays ok
 }
 
 // suspectPointsSQL is the one robust outlier check shared by the nightly
@@ -443,6 +442,7 @@ func suspectPointsSQL(table, scope string) string {
 				 WHERE metric_name = $1
 				   AND quality    = 'ok'
 				   AND qty > 0
+				   AND qty < 'Infinity'::real
 				   AND SUBSTRING(date,1,10) >= $3
 				   AND SUBSTRING(date,1,10) <  $2
 			), centre AS (
@@ -451,6 +451,7 @@ func suspectPointsSQL(table, scope string) string {
 				       COUNT(DISTINCT day) AS days
 				  FROM base
 				 GROUP BY source
+				HAVING COUNT(DISTINCT day) >= $5
 			), baseline AS (
 				SELECT c.source, c.med, c.days,
 				       1.4826 * PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ABS(b.x - c.med)) AS scale
@@ -464,10 +465,12 @@ func suspectPointsSQL(table, scope string) string {
 			 WHERE mp.metric_name = $1
 			   AND mp.quality     = 'ok'
 			   AND mp.qty > 0
+			   AND mp.qty < 'Infinity'::real
 			   AND SUBSTRING(mp.date,1,10) = $2
 			   AND mp.source IS NOT DISTINCT FROM b.source
 			   AND b.days >= $5
-			   AND ABS(LN(mp.qty) - b.med) / GREATEST(b.scale, $6::float8) > $4` + scope + `
+			   AND ABS(CASE WHEN mp.qty > 0 AND mp.qty < 'Infinity'::real THEN LN(mp.qty) END - b.med)
+			       / GREATEST(b.scale, $6::float8) > $4` + scope + `
 			RETURNING mp.id, SUBSTRING(mp.date,1,10), COALESCE(mp.qty > 0, false)`
 }
 
@@ -783,7 +786,10 @@ func cacheDateSetKeys(set map[string]struct{}) []string {
 // spread is small, so a real fast change or a different scale reads as an
 // outlier, and
 // VO2 max is a sparse device estimate that steps when the algorithm or device
-// changes. Both keep the hard-impossible ranges in internal/health/quality.go.
+// changes. wrist_temperature is not eligible either: it is an interval scale
+// (a log ratio has no meaning there), and a fever night is exactly the reading
+// a relative rule would hide while the week-shift alert needs it. All three
+// keep the hard-impossible ranges in internal/health/quality.go.
 // retiredSuspectMetrics lists them so ReevaluateSuspectFlags can return their
 // old flags to ok.
 var zScoreEligible = map[string]bool{
@@ -792,13 +798,13 @@ var zScoreEligible = map[string]bool{
 	"oxygen_saturation":       true,
 	"blood_oxygen_saturation": true,
 	"respiratory_rate":        true,
-	"wrist_temperature":       true,
 }
 
 // retiredSuspectMetrics were swept before stage 3 and are no longer.
 var retiredSuspectMetrics = map[string]bool{
-	"vo2_max":   true,
-	"body_mass": true,
+	"vo2_max":           true,
+	"body_mass":         true,
+	"wrist_temperature": true,
 }
 
 // auditedMetrics is the list of metrics we run the audit over. Kept here
