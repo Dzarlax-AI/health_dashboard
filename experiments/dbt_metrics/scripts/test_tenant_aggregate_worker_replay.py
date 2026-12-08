@@ -48,11 +48,12 @@ class Clock:
 class LoopTest(hard.TestCase):
     """The replay loop with replay_decisions() and the probe replaced."""
 
-    def drive(self, backlog, probe_extra=None, build_seconds=1.0, budget=30, ceiling=64, outcomes=None):
+    def drive(self, backlog, probe_extra=None, build_seconds=1.0, budget=30, ceiling=64, outcomes=None,
+              decisions=None):
         """Runs one poll's replay over a fake backlog of `backlog` receipts and returns
-        (status, caps of each build, cycle)."""
+        (status, caps of each build, cycle, decisions)."""
         clock = Clock()
-        state = {"backlog": backlog, "builds": 0}
+        state = {"backlog": backlog, "builds": 0, "clock": clock}
         caps = []
 
         def probe(conn, cap):
@@ -68,12 +69,12 @@ class LoopTest(hard.TestCase):
                 if outcome is not None:
                     return outcome
             if state["backlog"] == 0:
-                return None
+                return worker.REPLAY_DRAINED
             state["backlog"] -= min(cap, state["backlog"])
             return "building" if state["backlog"] else "published"
 
         worker.cycle_reset()
-        decisions = worker.DecisionReplay()
+        decisions = decisions or worker.DecisionReplay()
         with mock.patch.object(worker, "replay_probe", probe), mock.patch.object(worker, "replay_decisions", replay), \
                 mock.patch.object(worker.time, "monotonic", clock):
             status = decisions.run(None, {}, "s", 4, limits(bootstrap_replay=ceiling, replay_budget=budget))
@@ -97,6 +98,25 @@ class LoopTest(hard.TestCase):
         # "building" makes the next poll start at once.
         self.assertEqual(worker.next_delay(status, 0, worker.Debounce(5, 30), 5.0), 0)
 
+    def test_a_slow_probe_counts_against_the_budget(self):
+        # 1 s builds, a 30 s budget. The second probe takes 28.5 s: after it only 0.5 s is
+        # left, less than the last build took, so the second build is not started.
+        def slow_second_probe(state):
+            if state["builds"] == 1:
+                state["clock"].now += 28.5
+            return (False, False)
+
+        status, caps, cycle, _ = self.drive(1000, probe_extra=slow_second_probe)
+        self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [64], "budget"))
+        # The same probe before the first build: the first build always runs (progress).
+        def slow_first_probe(state):
+            if state["builds"] == 0:
+                state["clock"].now += 100
+            return (False, False)
+
+        status, caps, cycle, _ = self.drive(1000, probe_extra=slow_first_probe)
+        self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [64], "budget"))
+
     def test_dirty_date_stops_the_loop_after_the_current_build(self):
         def arrives_during_second_build(state):
             return (state["builds"] >= 2, False)
@@ -105,11 +125,25 @@ class LoopTest(hard.TestCase):
         self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [64, 64], "aggregates"))
 
     def test_waiting_aggregates_get_one_build_per_poll(self):
-        # Dirty dates waiting: one steady build. A backfill waiting: one queue-sized build.
+        # Dirty dates or a backfill waiting: one steady build, never a full-cap one.
         status, caps, cycle, _ = self.drive(1000, probe_extra=lambda state: (True, False))
         self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [4], "aggregates"))
         status, caps, cycle, _ = self.drive(1000, probe_extra=lambda state: (False, True))
-        self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [64], "aggregates"))
+        self.assertEqual((status, caps, cycle["replay_stop"]), ("building", [4], "aggregates"))
+
+    def test_only_a_real_drain_resets_a_reduced_ceiling(self):
+        for outcome in (worker.REPLAY_STOPPED, worker.REPLAY_INVALIDATED):
+            with self.subTest(outcome=outcome):
+                decisions = worker.DecisionReplay()
+                decisions.ceiling = 16  # shrunk earlier; the configured maximum is 64
+                status, caps, cycle, _ = self.drive(1000, decisions=decisions,
+                                                    outcomes=lambda state, cap, o=outcome: o)
+                self.assertEqual((status, caps, cycle["replay_stop"]), (None, [16], outcome))
+                self.assertEqual(decisions.ceiling, 16)
+        decisions = worker.DecisionReplay()
+        decisions.ceiling = 16
+        status, caps, cycle, _ = self.drive(0, decisions=decisions)  # an empty eligible queue: drained
+        self.assertEqual((status, caps, cycle["replay_stop"], decisions.ceiling), (None, [4], "drained", 64))
 
     def test_a_failed_probe_means_one_steady_build(self):
         clock = Clock()
@@ -298,8 +332,9 @@ class ReplayDatabaseTest(hard.TestCase):
 
         return rebuild
 
-    def run_replay(self, limits_, build=None, policy_rev=None):
-        """One poll's replay with the real loop and SQL; dbt is the fake build."""
+    def run_replay(self, limits_, build=None, policy_rev=None, kind=None):
+        """One poll's replay with the real loop and SQL; dbt is the fake build. `kind`:
+        the aggregate kind of the poll before its replay."""
         fake = self.staging(build)
 
         def recording(config, schema, dates, attempt, target="aggregates"):
@@ -308,6 +343,8 @@ class ReplayDatabaseTest(hard.TestCase):
             self.events.append(("replay", len(self.builds[-1])))
 
         worker.cycle_reset()
+        if kind:
+            worker.CYCLE["kind"] = kind
         with mock.patch.object(worker, "build", recording), \
                 mock.patch.object(worker, "insight_policy_rev", return_value=policy_rev or self.rev), \
                 mock.patch.object(worker.time, "monotonic", self.clock), contextlib.redirect_stdout(io.StringIO()):
@@ -354,6 +391,7 @@ class ReplayDatabaseTest(hard.TestCase):
         self.assertEqual(cycle["replay_blocked"], {"unsupported_formula": 3, "decision_parity": 1})
         self.assertEqual(cycle["replay_deferred"], 3)
         self.assertEqual((cycle["replay_stop"], cycle["replay_limit"]), ("drained", 8))
+        self.assertEqual(cycle["kind"], "decision_replay")  # once, however many builds
         self.assertEqual({h: b for (_, _, h), b in self.queue().items()},
                          {"e0": "decision_parity", "rv40": "unsupported_formula", "rv41": "unsupported_formula",
                           "rv42": "unsupported_formula", "dfr0": None, "dfr1": None, "dfr2": None})
@@ -474,6 +512,68 @@ class ReplayDatabaseTest(hard.TestCase):
         status, _ = self.run_replay(limits(replay=2, bootstrap_replay=8))
         holder.rollback()
         self.assertEqual((status, self.decisions.ceiling), ("decision_retry", 8))
+
+    def test_kind_names_replay_once_after_aggregates(self):
+        self.decisions = worker.DecisionReplay()
+        self.receipts("energy_bank", 4, 12, "e")
+        status, cycle = self.run_replay(limits(replay=4, bootstrap_replay=4), kind="dirty_aggregate")
+        self.assertEqual((status, cycle["replay_builds"]), ("published", 3))
+        self.assertEqual(cycle["kind"], "dirty_aggregate+decision_replay")
+
+    def test_blocked_and_deferred_without_eligible_receipts_reports_deferred(self):
+        """No eligible receipt: some are blocked now (unsupported), others stay deferred
+        for another policy revision. The deferred count is still measured."""
+        self.decisions = worker.DecisionReplay()
+        self.receipts("readiness", 4, 2, "rv4")         # unsupported: blocked in this poll
+        self.receipts("insight_day", 3, 3, "dfr")        # of another policy revision: deferred
+        for n in range(3):
+            self.sql("update hdbt_decision_inputs set inputs=jsonb_set(inputs,'{policy_rev}',%s) where input_hash=%s",
+                     (json.dumps("f" * 64), f"dfr{n}"))
+        status, cycle = self.run_replay(limits(replay=4, bootstrap_replay=8))
+        self.assertIsNone(status)
+        self.assertEqual(self.builds, [])
+        self.assertEqual(cycle["replay_blocked"], {"unsupported_formula": 2})
+        self.assertEqual(cycle["replay_deferred"], 3)
+        self.assertEqual((cycle["replay_stop"], cycle["replay_builds"]), ("drained", 0))
+        line = json.loads(worker.cycle_line("idle", 0))
+        self.assertEqual((line["replay_deferred"], line["replay_blocked"]), (3, {"unsupported_formula": 2}))
+
+    def reduced_then(self, change):
+        """A replay whose build is followed by `change` (before publication), with a
+        ceiling shrunk earlier to 4 of the configured 8."""
+        self.decisions = worker.DecisionReplay()
+        self.decisions.ceiling = 4
+        self.receipts("energy_bank", 4, 12, "e")
+        real = self.fake_build()
+
+        def build(config, schema, dates, attempt, target="aggregates"):
+            real(config, schema, dates, attempt, target)
+            change()
+
+        self.addCleanup(worker.STOP.clear)
+        status, cycle = self.run_replay(limits(replay=2, bootstrap_replay=8), build)
+        return status, cycle
+
+    def test_an_epoch_change_before_publication_keeps_a_reduced_ceiling(self):
+        def reenroll():
+            conn = self.connect()
+            conn.cursor().execute("update hdbt_state set enrollment_epoch=enrollment_epoch+1")
+            conn.commit()
+
+        status, cycle = self.reduced_then(reenroll)
+        self.assertIsNone(status)
+        self.assertEqual((cycle["replay_stop"], cycle["replay_builds"]), ("invalidated", 1))
+        self.assertEqual(self.decisions.ceiling, 4)  # not reset: nothing drained
+        self.assertEqual(self.results(), set())
+        self.assertEqual(len(self.queue()), 12)
+
+    def test_a_stop_before_publication_keeps_a_reduced_ceiling(self):
+        status, cycle = self.reduced_then(worker.STOP.set)
+        self.assertIsNone(status)
+        self.assertEqual((cycle["replay_stop"], cycle["replay_builds"]), ("stopped", 1))
+        self.assertEqual(self.decisions.ceiling, 4)
+        self.assertEqual(self.results(), set())
+        self.assertEqual(len(self.queue()), 12)
 
     def test_probe_counts_and_bounds(self):
         self.receipts("energy_bank", 4, 10, "e")
