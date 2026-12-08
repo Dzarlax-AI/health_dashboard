@@ -90,6 +90,19 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				return err
 			}
 		}
+	} else if state.TargetIdentity == "" && state.CompletedIdentity == CacheMaintenanceIdentity() {
+		// Certified identity without trusted per-phase components (completed by
+		// a binary that predates them): record them so the next bump can be
+		// selective. Writes nothing when they are already there.
+		if err := s.recordIdleCacheMaintenancePhases(ctx); err != nil {
+			return err
+		}
+	}
+	if state.TargetIdentity != "" {
+		// A resumed cursor must not sit in a phase the stored selection skips.
+		if state, err = s.alignCacheMaintenanceSelection(ctx); err != nil {
+			return err
+		}
 	}
 	if state.TargetIdentity != "" {
 		finishRefresh := s.BeginDashboardRefresh()
@@ -208,12 +221,21 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			// The tenant-local date comes from the runner's already validated
 			// location, not from another settings read that could fall back to UTC.
 			today := maintenanceNow().In(loc).Format(isoDate)
-			state, err = s.withCacheMaintenanceTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState) error {
+			state, err = s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState, phases *cachePhasesDoc) error {
 				wasAggregates := st.Phase == CacheMaintenancePhaseAggregates
-				if err := advanceCacheMaintenanceState(st, next); err != nil {
+				// Absorption assumes the whole correction path is recomputed after
+				// the aggregate phase. A selective run recomputes only part of it
+				// (and never starts at aggregates), so every dirty entry stays
+				// durable for the ordinary dirty-date repair.
+				selective := phases.selectionHonoured(*st)
+				if err := advanceCacheMaintenancePhasesState(st, phases, next); err != nil {
 					return err
 				}
 				if wasAggregates && st.Phase != CacheMaintenancePhaseAggregates {
+					if selective {
+						log.Printf("cache maintenance: dirty-date absorption disabled (selective run)")
+						return nil
+					}
 					// Every aggregate unit is done and the gate is still held.
 					// Absorption and the phase transition commit together: a failed
 					// absorption leaves the cursor in the aggregate phase and the
@@ -330,10 +352,11 @@ func (s *DB) narrowClampedMaintenanceRange(ctx context.Context, state CacheMaint
 // date to walk. The cursor, phase and range go with it (a cursor without a
 // target is invalid); dirty obligations and the completed identity stay.
 func (s *DB) settleObsoleteMaintenanceTarget(ctx context.Context) (CacheMaintenanceState, error) {
-	return s.withCacheMaintenanceTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState) error {
+	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, st *CacheMaintenanceState, phases *cachePhasesDoc) error {
 		if st.TargetIdentity == "" || st.TargetIdentity == CacheMaintenanceIdentity() {
 			return nil
 		}
+		phases.Selective = nil
 		st.TargetIdentity = ""
 		st.Phase = ""
 		st.FromDate, st.NextDate, st.EndDate = "", "", ""

@@ -231,7 +231,9 @@ run_once() {
         SELECT metric,decision_key,input_hash FROM hdbt_decision_inputs
         WHERE metric IN ('energy_bank','readiness','today_decision','insight_day') ON CONFLICT DO NOTHING" ;;
     score)   go_leg=1
-      tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'" ;;
+      tenant_sql "UPDATE settings SET value=jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"')::text WHERE key='_cache_maintenance_v1'"
+      # Per-phase identity (U5): a score-formula bump changes only the derived component. No-op on a build without the key.
+      tenant_sql "UPDATE settings SET value=jsonb_set(jsonb_set(value::jsonb,'{completed_identity}','\"$IDENTITY_PREV\"'),'{components,derived}','\"bench-previous-score\"')::text WHERE key='_cache_maintenance_phases_v1'" ;;
     policy)  worker_leg=1
       # The policy revision is a hash of the insight_policy block of metric_presentation.yml. Bump it in a copy of the
       # dbt project, run the worker from that copy. (Go reads the embedded catalog; the today-producer is not driven here.)
@@ -323,8 +325,12 @@ s["probe_before"], s["probe_after"] = before, after
 checks = []
 phase_lines = [p for p in phases if p["line"] == "phase"]
 boot_dates = sum(c["dates"] for c in cycles if "bootstrap" in c["kind"])
-if workload in ("initial", "full", "score"):
+if workload in ("initial", "full"):
     checks.append(("go: all 8 phases logged", len(phase_lines) == 8))
+if workload == "score":
+    # Per-phase identity: only the phases that depend on the score formula run when the journal has trusted components.
+    checks.append(("go: phases logged", len(phase_lines) in (1, 8)))
+if workload in ("initial", "full", "score"):
     checks.append(("go: run line result=ok", any(p["line"] == "run" and p["result"] == "ok" for p in phases)))
 if workload == "replay":
     checks.append((f"worker: receipts replayed ({sum(c['receipts'] for c in cycles)})", sum(c["receipts"] for c in cycles) > 0))
