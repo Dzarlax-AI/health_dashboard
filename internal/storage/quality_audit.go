@@ -185,8 +185,8 @@ func (s *DB) MarkSuspectPoints(days int, sigma float64) (map[string]int, error) 
 // as long as they arrive within the window of a later run. Corrections that
 // arrive later than that need cmd/suspect_reeval (ReevaluateSuspectFlags).
 //
-// It returns the newly flagged points per metric. `sigma` defaults to 3 if
-// non-positive. `days` defaults to 7.
+// It returns the newly flagged points per metric. `sigma` is the robust z
+// threshold and defaults to SuspectSigma if non-positive. `days` defaults to 7.
 func (s *DB) MarkSuspectPointsAsOf(runDate string, days int, sigma float64) (map[string]int, error) {
 	if days <= 0 {
 		days = SuspectSweepDays
@@ -382,57 +382,92 @@ func (s *DB) recordSuspectRowsTx(ctx context.Context, tx pgx.Tx, state CacheMain
 // SuspectSweepDays and SuspectSigma are the parameters of the nightly
 // suspect sweep. The ingest-time check uses the same window and threshold, so
 // it flags only what the next nightly sweep would flag.
+// SuspectSigma is a robust z threshold: the distance of ln(qty) from the
+// baseline median in units of the robust spread (1.4826 x MAD of ln(qty),
+// floored per metric by suspectScaleFloor).
 // SuspectBaselineDays is the trailing baseline window before a point's own
 // date. SuspectMinBaselineDates is the fewest distinct dates with ok points
 // of the same source that a baseline needs before it may flag anything, so a
 // new device is not judged against two or three of its own first values.
 const (
 	SuspectSweepDays        = 7
-	SuspectSigma            = 3.0
+	SuspectSigma            = 5.0
 	SuspectBaselineDays     = 30
 	SuspectMinBaselineDates = 7
 )
 
-// suspectPointsSQL is the one >sigma check shared by the nightly sweep, the
-// ingest-time check and the re-evaluation replay. For metric $1 it flags the
-// ok points of table (alias mp) on the local date $2 whose deviation from
-// their own baseline exceeds $4 standard deviations. The baseline is
-// leave-date-out and per source: ok points with a quantity, of the same
-// metric and the same source, on the local dates $3 .. $2-1 (the
-// SuspectBaselineDays before the point's date). Excluding the whole date, not
-// only the point, keeps the verdict independent of the order in which
-// same-day points arrive and stops a same-day cluster of outliers from
-// widening its own baseline. A baseline needs at least $5 distinct dates with
-// a quantity and a positive SD. scope may narrow the flagged rows with
-// further parameters from $6 on. It returns each flagged row's id, local
-// date and whether its quantity was positive.
+// suspectScaleFloor is the smallest robust spread, in ln units (roughly a
+// relative deviation: 0.05 = 5 %), a baseline may have. It keeps a narrow or
+// quantised baseline (SpO2 readings of 96-98 %, one resting HR value a day)
+// from flagging ordinary readings: with SuspectSigma = 5 a point needs to be
+// at least exp(5 x floor) times the median (or that fraction of it) to be
+// suspect. Values were chosen on the owner's full history (see
+// docs/CALCULATION_UPDATES.md, stage 3 rule fix).
+var suspectScaleFloor = map[string]float64{
+	"heart_rate_variability":  0.05, // ×/÷ 1.28; real HRV spread is far wider, so it rarely binds
+	"resting_heart_rate":      0.08, // ×/÷ 1.49; one value a day, real day-to-day changes
+	"oxygen_saturation":       0.03, // ×/÷ 1.16; 97 % median -> suspect below ~83 %
+	"blood_oxygen_saturation": 0.03,
+	"respiratory_rate":        0.05, // ×/÷ 1.28
+	"wrist_temperature":       0.01, // ×/÷ 1.05; ~±1.8 °C, keeps fever readings ok
+}
+
+// suspectPointsSQL is the one robust outlier check shared by the nightly
+// sweep, the ingest-time check and the re-evaluation replay. For metric $1 it
+// flags the ok points of table (alias mp) with a positive quantity on the
+// local date $2 whose robust z exceeds $4:
+//
+//	|ln(qty) - median| / GREATEST(1.4826 * MAD, $6) > $4
+//
+// where median and MAD (median absolute deviation from that median) are taken
+// over ln(qty) of the individual baseline points. The log scale makes the
+// right-skewed HRV distribution symmetric and turns the floor $6
+// (suspectScaleFloor) into a relative spread; median and MAD are not moved by
+// the outliers they are meant to find, so normal night readings in the upper
+// tail stay ok. The baseline is leave-date-out and per source: ok points with
+// a positive quantity, of the same metric and the same source, on the local
+// dates $3 .. $2-1 (the SuspectBaselineDays before the point's date).
+// Excluding the whole date, not only the point, keeps the verdict independent
+// of the order in which same-day points arrive and stops a same-day cluster of
+// outliers from shifting its own baseline. A baseline needs at least $5
+// distinct dates. scope may narrow the flagged rows with further parameters
+// from $7 on. It returns each flagged row's id, local date and whether its
+// quantity was positive.
 func suspectPointsSQL(table, scope string) string {
 	return `
-			WITH baseline AS (
+			WITH base AS (
 				SELECT source,
-				       AVG(qty)    AS mean,
-				       STDDEV(qty) AS sd,
-				       COUNT(DISTINCT SUBSTRING(date,1,10)) AS days
+				       SUBSTRING(date,1,10) AS day,
+				       LN(qty)              AS x
 				  FROM ` + table + `
 				 WHERE metric_name = $1
 				   AND quality    = 'ok'
-				   AND qty IS NOT NULL
+				   AND qty > 0
 				   AND SUBSTRING(date,1,10) >= $3
 				   AND SUBSTRING(date,1,10) <  $2
+			), centre AS (
+				SELECT source,
+				       PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY x) AS med,
+				       COUNT(DISTINCT day) AS days
+				  FROM base
 				 GROUP BY source
+			), baseline AS (
+				SELECT c.source, c.med, c.days,
+				       1.4826 * PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY ABS(b.x - c.med)) AS scale
+				  FROM base b
+				  JOIN centre c ON b.source IS NOT DISTINCT FROM c.source
+				 GROUP BY c.source, c.med, c.days
 			)
 			UPDATE ` + table + ` mp
 			   SET quality = 'suspect'
 			  FROM baseline b
 			 WHERE mp.metric_name = $1
 			   AND mp.quality     = 'ok'
-			   AND mp.qty IS NOT NULL
+			   AND mp.qty > 0
 			   AND SUBSTRING(mp.date,1,10) = $2
 			   AND mp.source IS NOT DISTINCT FROM b.source
 			   AND b.days >= $5
-			   AND b.sd IS NOT NULL
-			   AND b.sd > 0
-			   AND ABS(mp.qty - b.mean) / b.sd > $4` + scope + `
+			   AND ABS(LN(mp.qty) - b.med) / GREATEST(b.scale, $6::float8) > $4` + scope + `
 			RETURNING mp.id, SUBSTRING(mp.date,1,10), COALESCE(mp.qty > 0, false)`
 }
 
@@ -470,6 +505,10 @@ func suspectCandidateDates(ctx context.Context, tx pgx.Tx, table, metric, from, 
 // markSuspectDatesTx applies suspectPointsSQL to dates in ascending order and
 // returns the points it flagged.
 func markSuspectDatesTx(ctx context.Context, tx pgx.Tx, table, metric string, dates []string, sigma float64, scope string, scopeArgs ...any) ([]suspectRow, error) {
+	floor, ok := suspectScaleFloor[metric]
+	if !ok || !(floor > 0) {
+		return nil, fmt.Errorf("suspect check %s: no scale floor", metric)
+	}
 	ordered := append([]string(nil), dates...)
 	sort.Strings(ordered)
 	var all []suspectRow
@@ -478,7 +517,7 @@ func markSuspectDatesTx(ctx context.Context, tx pgx.Tx, table, metric string, da
 		if err != nil {
 			return nil, fmt.Errorf("suspect date %q: %w", day, err)
 		}
-		args := append([]any{metric, day, from, sigma, SuspectMinBaselineDates}, scopeArgs...)
+		args := append([]any{metric, day, from, sigma, SuspectMinBaselineDates, floor}, scopeArgs...)
 		rows, err := tx.Query(ctx, suspectPointsSQL(table, scope), args...)
 		if err != nil {
 			return nil, err
@@ -629,7 +668,7 @@ func markIngestedSuspectTx(ctx context.Context, tx pgx.Tx, recordID int64, point
 		// later dates whose baseline this record changes are re-evaluated by
 		// the next nightly sweep.
 		flagged, err := markSuspectDatesTx(ctx, tx, "metric_points", metric, dates, SuspectSigma, `
-			   AND mp.health_record_id = $6`, recordID)
+			   AND mp.health_record_id = $7`, recordID)
 		if err != nil {
 			return dailyPointRepairs{}, fmt.Errorf("ingest suspect check %s: %w", metric, err)
 		}
@@ -732,15 +771,17 @@ func cacheDateSetKeys(set map[string]struct{}) []string {
 	return keys
 }
 
-// zScoreEligible lists metrics where a 3σ z-score sweep is meaningful. These
+// zScoreEligible lists metrics where the robust outlier sweep is meaningful
+// (each needs a suspectScaleFloor). These
 // are autonomic and physiological signals with a stable personal distribution.
 // Behavioural metrics (steps, calories) have legitimately bimodal distributions
-// (rest day vs active day) that confuse z-score — they belong in a different
+// (rest day vs active day) that confuse a z-score — they belong in a different
 // quality check.
 //
 // body_mass and vo2_max are deliberately not eligible (stage 3, D-4). Neither
 // is a nightly autonomic signal: weight is a few readings a week whose 30-day
-// SD is small, so a real fast change or a different scale reads as > 3σ, and
+// spread is small, so a real fast change or a different scale reads as an
+// outlier, and
 // VO2 max is a sparse device estimate that steps when the algorithm or device
 // changes. Both keep the hard-impossible ranges in internal/health/quality.go.
 // retiredSuspectMetrics lists them so ReevaluateSuspectFlags can return their

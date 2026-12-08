@@ -60,6 +60,37 @@ func meanSD(values []float64) (float64, float64) {
 	return mean, math.Sqrt(ss / float64(len(values)-1))
 }
 
+// formerSuspectSigma is the threshold of the rules before the stage 3 fix
+// (mean/SD of the points, > 3σ); fixtures use it to show what changed.
+const formerSuspectSigma = 3.0
+
+// percentileCont50 is PERCENTILE_CONT(0.5) of values.
+func percentileCont50(values []float64) float64 {
+	s := append([]float64(nil), values...)
+	slices.Sort(s)
+	n := len(s)
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	lo, hi := s[n/2-1], s[n/2]
+	return lo + (hi-lo)*0.5
+}
+
+// suspectRobustZ is the Go twin of suspectPointsSQL's test statistic:
+// |ln(x) - median| / max(1.4826 * MAD, floor) over ln of the baseline values.
+func suspectRobustZ(baseline []float64, x, floor float64) float64 {
+	logs := make([]float64, len(baseline))
+	for i, v := range baseline {
+		logs[i] = math.Log(v)
+	}
+	med := percentileCont50(logs)
+	dev := make([]float64, len(logs))
+	for i, v := range logs {
+		dev[i] = math.Abs(v - med)
+	}
+	return math.Abs(math.Log(x)-med) / math.Max(1.4826*percentileCont50(dev), floor)
+}
+
 // Two outliers on the same date widened the old baseline, which included the
 // tested points themselves, enough to hide both. The leave-date-out baseline
 // flags both and leaves the ordinary points ok.
@@ -79,10 +110,11 @@ func TestSuspectLeaveDateOutFlagsSameDayCluster(t *testing.T) {
 	)
 	insertSuspectFixture(t, db, points)
 
-	// The fixture is meaningful only if the former rule kept the cluster.
+	// The fixture is meaningful only if the pre-stage-3 rule (mean/SD with
+	// the tested date inside, 3σ) kept the cluster.
 	mean, sd := meanSD(append(append([]float64(nil), history...), 38.0, 38.1))
-	if z := math.Abs(38.0-mean) / sd; z > SuspectSigma {
-		t.Fatalf("former baseline z = %.2f, fixture must stay under %.0f", z, SuspectSigma)
+	if z := math.Abs(38.0-mean) / sd; z > formerSuspectSigma {
+		t.Fatalf("former baseline z = %.2f, fixture must stay under %.0f", z, formerSuspectSigma)
 	}
 
 	flagged, err := db.MarkSuspectPointsAsOf(cluster, SuspectSweepDays, SuspectSigma)
@@ -131,14 +163,13 @@ func TestSuspectBaselineIsPerSource(t *testing.T) {
 	at := day + " 03:00:00 +0100"
 	points = append(points,
 		MetricPoint{MetricName: metric, Units: "ms", Date: at, Qty: 36, Source: watch},
-		MetricPoint{MetricName: metric, Units: "ms", Date: at, Qty: 75, Source: ring},
+		MetricPoint{MetricName: metric, Units: "ms", Date: at, Qty: 110, Source: ring},
 		MetricPoint{MetricName: metric, Units: "ms", Date: day + " 05:00:00 +0100", Qty: 90, Source: fresh},
 	)
 	insertSuspectFixture(t, db, points)
 
-	mean, sd := meanSD(mixed)
-	if z := math.Abs(75-mean) / sd; z > SuspectSigma {
-		t.Fatalf("mixed-source z = %.2f, fixture must stay under %.0f", z, SuspectSigma)
+	if z := suspectRobustZ(mixed, 110, suspectScaleFloor[metric]); z > SuspectSigma {
+		t.Fatalf("mixed-source robust z = %.2f, fixture must stay under %.0f", z, SuspectSigma)
 	}
 
 	if _, err := db.MarkSuspectPointsAsOf(day, SuspectSweepDays, SuspectSigma); err != nil {
@@ -181,7 +212,7 @@ func TestSuspectSequentialNightlyRunsEqualReplay(t *testing.T) {
 				// Outliers of mixed size, some on consecutive dates, so a
 				// flag on one date changes the next date's baseline.
 				if rng.Float64() < 0.04 {
-					qty = base + 6 + rng.Float64()*10
+					qty = base * (1.4 + rng.Float64()*0.4)
 				}
 				points = append(points, MetricPoint{MetricName: metric, Units: "count/min",
 					Date: fmt.Sprintf("%s 0%d:00:00 +0100", suspectFixtureDay(d), h+2), Qty: math.Round(qty*10) / 10, Source: source})
@@ -431,16 +462,17 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
-// A point that arrives late for an earlier date changes the baseline of later
+// Points that arrive late for earlier dates change the baseline of later
 // dates; the next nightly run re-evaluates its window in both directions and
-// converges to the replay of the final data.
+// converges to the replay of the final data. Median and MAD hardly move for a
+// single late point, so the late data is a delayed batch of a whole week.
 func TestSuspectNightlySweepConvergesAfterLateArrival(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
 	const metric, watch = "resting_heart_rate", "Apple Watch"
 	var points []MetricPoint
-	for d, qty := range []float64{59, 60, 61, 59, 60, 61, 60, 70} {
+	for d, qty := range []float64{59, 60, 61, 59, 60, 61, 60, 95} {
 		points = append(points, MetricPoint{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(d) + " 04:00:00 +0100", Qty: qty, Source: watch})
 	}
 	insertSuspectFixture(t, db, points)
@@ -450,21 +482,26 @@ func TestSuspectNightlySweepConvergesAfterLateArrival(t *testing.T) {
 		t.Fatal(err)
 	}
 	if q := suspectQuality(t, db, metric, late, watch); q != "suspect" {
-		t.Fatalf("70 against 59–61 = %q, want suspect", q)
+		t.Fatalf("95 against 59–61 = %q, want suspect", q)
 	}
 
-	// A late 80 on day one widens day eight's baseline.
+	// A delayed batch of two readings a day around 88 on days one to seven
+	// moves day eight's baseline median to 88.
+	var batch []MetricPoint
+	for d := 0; d < 7; d++ {
+		for _, clock := range []string{"05:00:00", "06:00:00"} {
+			batch = append(batch, MetricPoint{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(d) + " " + clock + " +0100", Qty: 87 + float64(d%3), Source: watch})
+		}
+	}
 	id := insertTestRawRecord(t, db, "late-arrival")
-	if _, _, err := db.InsertAcceptedPointsWithDates(id, []MetricPoint{
-		{MetricName: metric, Units: "count/min", Date: suspectFixtureDay(0) + " 05:00:00 +0100", Qty: 80, Source: watch},
-	}, nil); err != nil {
+	if _, _, err := db.InsertAcceptedPointsWithDates(id, batch, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.MarkSuspectPointsAsOf(suspectFixtureDay(8), SuspectSweepDays, SuspectSigma); err != nil {
 		t.Fatal(err)
 	}
 	if q := suspectQuality(t, db, metric, late, watch); q != "ok" {
-		t.Fatalf("after the late 80 and the next nightly run, 70 = %q, want ok", q)
+		t.Fatalf("after the late batch and the next nightly run, 95 = %q, want ok", q)
 	}
 	sequential := suspectIDs(t, db)
 
