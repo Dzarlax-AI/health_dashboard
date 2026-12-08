@@ -29,9 +29,21 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 		log.Printf("[LATEST_VALUES] readiness: %v", err)
 	} else {
 		for i := len(points) - 1; i >= 0; i-- {
-			if !points[i].NoScore && points[i].Score > 0 && points[i].Date != "" {
+			if !points[i].NoScore && points[i].Date != "" {
 				resp.ReadinessLatest = &health.DatedValue{Value: float64(points[i].Score), Date: points[i].Date}
 				break
+			}
+		}
+		if resp.ReadinessLatest == nil {
+			// No scored day in the served window: the newest stored score of
+			// any age, with its own date (never a 0 or an average).
+			var date string
+			var score float64
+			err := s.pool.QueryRow(ctx, `select date, readiness::float8 from daily_scores where readiness is not null order by date desc limit 1`).Scan(&date, &score)
+			if err == nil {
+				resp.ReadinessLatest = &health.DatedValue{Value: score, Date: date}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				log.Printf("[LATEST_VALUES] readiness fallback: %v", err)
 			}
 		}
 	}

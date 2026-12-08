@@ -428,8 +428,14 @@ func (s *DB) attachReadinessExplanation(ctx context.Context, resp *health.Briefi
 		omit("build_failed", err)
 		return
 	}
+	// A day without a score carries its status as the briefing cap reason
+	// (formula 4); the explanation keeps it in Status and has no cap.
+	wantCap := e.CapReason
+	if e.Status == health.ExplanationStatusNoComponents || e.Status == health.ExplanationStatusInsufficientComponents {
+		wantCap = e.Status
+	}
 	if e.RawScore != resp.ReadinessRawScore || e.Displayed != resp.ReadinessDisplayScore ||
-		e.Confidence != resp.ReadinessConfidence || e.CapReason != resp.ReadinessCapReason {
+		e.Confidence != resp.ReadinessConfidence || wantCap != resp.ReadinessCapReason {
 		omit("displayed_readiness_mismatch", nil)
 		return
 	}

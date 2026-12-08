@@ -329,13 +329,17 @@ else:
             "RHRPresent": False, "SleepPresent": False, "LowQuality": False,
             "Provisional": False, "Samples": samples, "Illness": ""}})
         result = json.dumps(dict(RawScore=score, DisplayScore=score, Confidence="", CapReason=""))
+        if version == 4:
+            # Formula 4: no component gives no score (never a neutral 70).
+            result = json.dumps(dict(RawScore=None, DisplayScore=None, Confidence="", CapReason="",
+                                     Status="no_components", PresentWeight=0, Components=[]))
         sql(f"""insert into hdbt_decision_inputs
             select 'readiness','history/2026-01-18',
               encode(sha256(convert_to(jsonb_build_array({version},p)::text,'UTF8')),'hex'),
               now(),{version},p,'{result}'::jsonb from (select '{payload}'::jsonb p) inputs""")
 
     receipt(0, 70)
-    receipt(1, 70, version=4)
+    receipt(1, None, version=4)
     require_status("published", extra={"HEALTH_DBT_BATCH_DAYS": "16"})
     require_status("idle")
     receipt(2, 71)

@@ -189,6 +189,24 @@ describe("health detail latest value", () => {
     expect(model.heroDay).toMatch(/Aug/);
   });
 
+  it("shows no readiness, not 0, when today has no score and none came before", () => {
+    const base = resources();
+    const model = buildHealthDetailModel(
+      resources({
+        briefing: {
+          ...base.briefing,
+          today: "2026-08-06",
+          readiness_today: 0,
+          readiness_serving: { status: "missing", confidence: "final", reason: "insufficient_components" },
+          readiness_latest: undefined,
+        } as unknown as HealthDetailResources["briefing"],
+      }),
+      healthSectionConfigs.recovery,
+      "en",
+    );
+    expect(model.heroValue).toBe("—");
+  });
+
   it("prints the activity point's own day, not the briefing date", () => {
     const model = buildHealthDetailModel(
       resources({

@@ -90,7 +90,13 @@ export function buildHealthDetailModel(
     latestReadiness !== undefined &&
     Number.isFinite(latestReadiness.value) &&
     (servingStatus === "missing" || servingStatus === "stale" || !Number.isFinite(resources.briefing.readiness_today));
-  const recoveryScore = useLatestReadiness ? latestReadiness.value : resources.briefing.readiness_today;
+  // A missing serving state has no score for the day (readiness formula 4):
+  // its readiness_today is a default 0 and is never shown.
+  const recoveryScore = useLatestReadiness
+    ? latestReadiness.value
+    : servingStatus === "missing"
+      ? undefined
+      : resources.briefing.readiness_today;
   const heroDate =
     config.key === "recovery"
       ? useLatestReadiness ? latestReadiness.date : undefined

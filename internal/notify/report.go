@@ -1251,7 +1251,7 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 
 	// Readiness — current 7-day trend (today's score is morning-based and stale by evening).
 	score, label := b.ReadinessScore, b.ReadinessLabel
-	if b.Verdict != nil && b.ReadinessToday > 0 {
+	if b.Verdict != nil && b.ReadinessToday > 0 && !b.ReadinessNoScore() {
 		// Same capture as the verdict: the number the morning report named.
 		score, label = b.ReadinessToday, b.ReadinessTodayLabel
 	}
@@ -1264,9 +1264,12 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 	} else if l != nil {
 		readinessDated = datedSuffix(lang, l.Date, today)
 	}
-	emoji := readinessEmoji(score)
-	fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
-		emoji, tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
+	// Formula 4: no score today and none in the history gives no readiness
+	// line, never a 0.
+	if !b.ReadinessNoScore() || readinessDated != "" {
+		fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
+			readinessEmoji(score), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
+	}
 	if b.Verdict != nil && b.Verdict.Reason != "" {
 		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
 	}

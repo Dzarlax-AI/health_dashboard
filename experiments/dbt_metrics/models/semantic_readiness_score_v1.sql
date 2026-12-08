@@ -15,7 +15,10 @@ with {% if not native %}captures as (
 select score.*, score.reader <> 'morning' or exists (
     select from {{ source('readiness_captures','readiness_score_inputs') }} c
     where c.profile=score.profile and c.case_id=score.case_id and c.headline is not null
-) as has_final_context from ({{ readiness_score_v1('captures') }}) as score
+) as has_final_context from (
+    -- Captures come from the live Go reader, which writes formula 4.
+    select {{ readiness_v3_columns() }} from ({{ readiness_score_v4('captures') }}) as v4_capture
+) as score
 
 {% endif %}
 {% if native or var('decision_journal_replay', false) %}

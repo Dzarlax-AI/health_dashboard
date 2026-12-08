@@ -117,8 +117,11 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	if b.IllnessSuspicion != nil && b.IllnessSuspicion.Confidence != "" {
 		in.IllnessConfidence = b.IllnessSuspicion.Confidence
 	}
-	readiness := b.ReadinessToday
-	in.Readiness = &readiness
+	if !b.ReadinessNoScore() {
+		// Formula 4: a day without a score has no readiness observation.
+		readiness := b.ReadinessToday
+		in.Readiness = &readiness
+	}
 	if b.EnergyBank != nil {
 		in.Energy = &insight.Energy{EOD: b.EnergyBank.MorningLevel, Capacity: b.EnergyBank.Capacity}
 	}

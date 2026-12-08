@@ -96,6 +96,29 @@ const (
 	ReadinessStatusInsufficientComponents = "insufficient_components"
 )
 
+// ReadinessNoScore reports whether the briefing day has no readiness score
+// (formula 4: fewer than two components). Its integer score fields are then
+// zero by default and must never be shown or used as a measured 0.
+func (b *BriefingResponse) ReadinessNoScore() bool {
+	if b == nil {
+		return false
+	}
+	noScore := func(reason string) bool {
+		return reason == ReadinessStatusNoComponents || reason == ReadinessStatusInsufficientComponents
+	}
+	return noScore(b.ReadinessCapReason) || (b.ReadinessServing != nil && noScore(b.ReadinessServing.Reason))
+}
+
+// DecisionReadiness is the readiness the daily decision boundary reads. A day
+// without a score is unknown, not low: it keeps the mode the former neutral
+// score (70) produced, so missing data never makes the decision stricter.
+func DecisionReadiness(b *BriefingResponse) int {
+	if b.ReadinessNoScore() {
+		return 70
+	}
+	return b.ReadinessToday
+}
+
 // HasScore reports whether the projection carries a readiness score.
 func (p ReadinessProjection) HasScore() bool {
 	return p.Status != ReadinessStatusNoComponents && p.Status != ReadinessStatusInsufficientComponents
