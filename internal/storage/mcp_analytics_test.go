@@ -1,6 +1,6 @@
 package storage
 
-// Parity for the MCP analytics macros (experiments/dbt_metrics/macros/mcp_*_v1.sql).
+// Parity for the MCP analytics macros (experiments/dbt_metrics/macros/mcp_*.sql).
 // The oracle functions below are the Go arithmetic the MCP tools used before
 // dbt took it over. Each case must produce byte-identical JSON from both paths.
 // Opt-in: HEALTH_DB_TESTS=1 and READINESS_TEST_DSN (or libpq env vars).
@@ -64,43 +64,48 @@ func mcpRandomDaily(seed int64, start time.Time, n int) []DataPoint {
 // --- compare_periods oracle (old Go arithmetic) ---
 
 type oraclePeriod struct {
-	From       string  `json:"from"`
-	To         string  `json:"to"`
-	Value      float64 `json:"value"`
-	Min        float64 `json:"min"`
-	Max        float64 `json:"max"`
-	DataPoints int     `json:"data_points"`
+	From         string   `json:"from"`
+	To           string   `json:"to"`
+	Value        *float64 `json:"value"`
+	Min          *float64 `json:"min"`
+	Max          *float64 `json:"max"`
+	AvgPerDay    *float64 `json:"avg_per_day_with_data"`
+	DataPoints   int      `json:"data_points"`
+	DaysWithData int      `json:"days_with_data"`
 }
 
-func oraclePeriodStats(points []DataPoint, isSum bool) (value, lo, hi float64) {
+// oraclePeriodStats: an empty period has no value (nil), never 0.
+func oraclePeriodStats(points []DataPoint, isSum bool) (value, lo, hi, avg *float64) {
 	if len(points) == 0 {
-		return 0, 0, 0
+		return nil, nil, nil, nil
 	}
 	sum := 0.0
-	lo, hi = points[0].Qty, points[0].Qty
+	l, h := points[0].Qty, points[0].Qty
 	for _, p := range points {
 		sum += p.Qty
-		if p.Qty < lo {
-			lo = p.Qty
+		if p.Qty < l {
+			l = p.Qty
 		}
-		if p.Qty > hi {
-			hi = p.Qty
+		if p.Qty > h {
+			h = p.Qty
 		}
 	}
+	m := sum / float64(len(points))
+	v := m
 	if isSum {
-		return sum, lo, hi
+		v = sum
 	}
-	return sum / float64(len(points)), lo, hi
+	return &v, &l, &h, &m
 }
 
 func oracleCompare(aPts, bPts []DataPoint, isSum bool) (any, *float64) {
-	av, alo, ahi := oraclePeriodStats(aPts, isSum)
-	bv, blo, bhi := oraclePeriodStats(bPts, isSum)
-	a := oraclePeriod{From: "a0", To: "a1", Value: av, Min: alo, Max: ahi, DataPoints: len(aPts)}
-	b := oraclePeriod{From: "b0", To: "b1", Value: bv, Min: blo, Max: bhi, DataPoints: len(bPts)}
+	av, alo, ahi, aavg := oraclePeriodStats(aPts, isSum)
+	bv, blo, bhi, bavg := oraclePeriodStats(bPts, isSum)
+	a := oraclePeriod{From: "a0", To: "a1", Value: av, Min: alo, Max: ahi, AvgPerDay: aavg, DataPoints: len(aPts), DaysWithData: len(aPts)}
+	b := oraclePeriod{From: "b0", To: "b1", Value: bv, Min: blo, Max: bhi, AvgPerDay: bavg, DataPoints: len(bPts), DaysWithData: len(bPts)}
 	var changePct *float64
-	if av != 0 {
-		pct := (bv - av) / av * 100
+	if av != nil && bv != nil && *av != 0 {
+		pct := (*bv - *av) / *av * 100
 		changePct = &pct
 	}
 	return map[string]any{"period_a": a, "period_b": b, "change_pct": changePct}, changePct
@@ -229,6 +234,8 @@ func TestMCPPeriodCompareMatchesGoOracle(t *testing.T) {
 		{"empty-b", mcpDaily(start, 4, 5), nil},
 		{"both-empty", nil, nil},
 		{"single-point", mcpDaily(start, 4.2), mcpDaily(start.AddDate(0, 0, 1), 5.1)},
+		{"measured-zero-both", mcpDaily(start, 0, 0), mcpDaily(start, 0)},
+		{"measured-zero-b", mcpDaily(start, 4, 6), mcpDaily(start, 0, 0, 0)},
 		{"zero-a-null-change", mcpDaily(start, 0, 0), mcpDaily(start, 3)},
 		{"random", mcpRandomDaily(11, start, 40), mcpRandomDaily(12, start.AddDate(0, 0, 40), 31)},
 	}
@@ -241,8 +248,8 @@ func TestMCPPeriodCompareMatchesGoOracle(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				gotA := oraclePeriod{From: "a0", To: "a1", Value: pa.Value, Min: pa.Min, Max: pa.Max, DataPoints: pa.DataPoints}
-				gotB := oraclePeriod{From: "b0", To: "b1", Value: pb.Value, Min: pb.Min, Max: pb.Max, DataPoints: pb.DataPoints}
+				gotA := oraclePeriod{From: "a0", To: "a1", Value: pa.Value, Min: pa.Min, Max: pa.Max, AvgPerDay: pa.AvgPerDay, DataPoints: pa.DataPoints, DaysWithData: pa.DaysWithData}
+				gotB := oraclePeriod{From: "b0", To: "b1", Value: pb.Value, Min: pb.Min, Max: pb.Max, AvgPerDay: pb.AvgPerDay, DataPoints: pb.DataPoints, DaysWithData: pb.DaysWithData}
 				want, _ := oracleCompare(tc.a, tc.b, isSum)
 				wantMap := want.(map[string]any)
 				got := map[string]any{"period_a": gotA, "period_b": gotB, "change_pct": changePct}

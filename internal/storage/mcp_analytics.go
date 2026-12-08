@@ -39,16 +39,20 @@ func mcpPayload(rows []mcpPointRow) (string, error) {
 }
 
 // MCPPeriodValues is one period of a comparison: Value is the total for a SUM
-// metric and the mean for an AVG metric, 0 for an empty period.
+// metric and the mean for an AVG metric. Value, Min, Max and AvgPerDay are nil
+// for an empty period (no data is not zero); a measured zero stays 0.
+// AvgPerDay is the total divided by days with data, not calendar days.
 type MCPPeriodValues struct {
-	Value      float64
-	Min        float64
-	Max        float64
-	DataPoints int
+	Value        *float64
+	Min          *float64
+	Max          *float64
+	AvgPerDay    *float64
+	DataPoints   int
+	DaysWithData int
 }
 
 // MCPPeriodCompare computes both periods and change_pct in dbt. ChangePct is
-// nil when period A's value is 0.
+// nil when either period is empty or period A's value is 0.
 func (s *DB) MCPPeriodCompare(ctx context.Context, isSum bool, a, b []DataPoint) (MCPPeriodValues, MCPPeriodValues, *float64, error) {
 	payload, err := mcpPayload(append(mcpPointRows("a", a), mcpPointRows("b", b)...))
 	if err != nil {
@@ -57,8 +61,8 @@ func (s *DB) MCPPeriodCompare(ctx context.Context, isSum bool, a, b []DataPoint)
 	var pa, pb MCPPeriodValues
 	var changePct *float64
 	err = s.pool.QueryRow(ctx, dbtmetrics.MCPPeriodCompareSQL(isSum), payload).Scan(
-		&pa.DataPoints, &pa.Value, &pa.Min, &pa.Max,
-		&pb.DataPoints, &pb.Value, &pb.Min, &pb.Max,
+		&pa.DataPoints, &pa.Value, &pa.Min, &pa.Max, &pa.DaysWithData, &pa.AvgPerDay,
+		&pb.DataPoints, &pb.Value, &pb.Min, &pb.Max, &pb.DaysWithData, &pb.AvgPerDay,
 		&changePct,
 	)
 	if err != nil {
