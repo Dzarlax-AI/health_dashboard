@@ -80,6 +80,14 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	if blocked.Source != insight.SourceFallback {
 		t.Fatalf("blocked receipt must not be served: %+v", blocked)
 	}
+	// An unenrolled worker cannot publish: the receipt is still captured, but
+	// nothing waits for its result.
+	exec(`update hdbt_state set shadow_enabled=false`)
+	before := count()
+	unenrolled, err := unit.InsightDay(ctx, briefing(30))
+	if err != nil || unenrolled.Writable || unenrolled.DesiredHash == "" || count() != before+1 {
+		t.Fatalf("unenrolled profile must capture without awaiting: %+v receipts=%d err=%v", unenrolled, count(), err)
+	}
 }
 
 func TestInsightDayDeliveredStandsInWithItsOwnHash(t *testing.T) {

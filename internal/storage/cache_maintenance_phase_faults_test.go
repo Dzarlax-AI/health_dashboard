@@ -671,11 +671,20 @@ func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
 		if _, err := db.pool.Exec(context.Background(), `ALTER TABLE hdbt_decision_inputs RENAME TO hdbt_decision_inputs_hidden`); err != nil {
 			t.Fatal(err)
 		}
-		return func() {
+		restored := false
+		restore := func() {
+			if restored {
+				return
+			}
+			restored = true
 			if _, err := db.pool.Exec(context.Background(), `ALTER TABLE hdbt_decision_inputs_hidden RENAME TO hdbt_decision_inputs`); err != nil {
-				t.Fatal(err)
+				t.Error(err)
 			}
 		}
+		// A failure before the explicit restore (t.Fatal in the run) still
+		// renames the journal back before the shared fixture is released.
+		t.Cleanup(restore)
+		return restore
 	}
 	var want map[string][]string
 	func() {
