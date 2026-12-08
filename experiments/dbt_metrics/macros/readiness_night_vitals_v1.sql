@@ -12,9 +12,18 @@
     points    raw metric_points: metric_name, date, qty, units, source, quality, origin. Heart
               rate and the five sleep_* stage metrics are read here; stage rows are intervals
               (start = the stored instant, length = qty hours).
-    hrv       semantic_hrv_observation_v1: source, qty, time_kind, start_at, end_at,
-              analytic_status. Only analytic_status = 'eligible' is used, so the HRV rules
-              (quality, unit, sdnn, time precision, conflicting duplicates) are not repeated here.
+    hrv       semantic_hrv_observation_v1 (on hrv_receipt_points_v1): source, qty, unit, time_kind, start_at,
+              end_at, analytic_status, channel, live_contract_receipt, min_qty, max_qty, ordinal.
+              An observation counts when analytic_status = 'eligible' (quality, unit, sdnn, time
+              precision, conflicting duplicates are decided there, not repeated here) or when it is a
+              live observation whose only defect is the missing method: analytic_status =
+              'unknown_method', channel = 'live_unattributed', unit 'ms', time_kind timestamp or
+              interval, a receipt of the live JSON metrics contract (live_contract_receipt), the
+              copies of its instant agree (min_qty = max_qty) and it is the first copy (ordinal = 1).
+              The only HealthKit HRV type is SDNN and the live contract maps only its identifier to
+              heart_rate_variability, so such a sample is SDNN. An explicit other method stays out
+              (status other_method). This assumption is local to formula 5: the observation model
+              and every other consumer keep treating the method as unknown.
     epochs    source_epochs: epoch_id, kind, start_date, end_date, confirmed.
 
   Every comparison of times is by instant (UTC), never by the date text or the local clock.
@@ -71,7 +80,7 @@ with recursive night as (
     select ((min(span_start) at time zone 'UTC')::date - 1)::text as lo_day,
            ((max(span_end) at time zone 'UTC')::date + 1)::text as hi_day
     from night_seg
-), stage_pt as (
+), stage_pt as materialized (
     select p.source, substring(p.metric_name from 7) as stage, t.s_at,
            t.s_at + (p.qty::text::numeric * 3600) * interval '1 second' as e_at
     from {{ points }} p
@@ -142,37 +151,57 @@ with recursive night as (
     from win w
     cross join lateral generate_series(0, ceil(extract(epoch from w.hi - w.lo) / 3600)::int - 1) k
     group by w.wake_date
-), hr_in as (
-    select c.wake_date, c.source, c.at, c.qty, c.units
+), hr_raw as materialized (
+    -- Every ok heart rate reading of the span, parsed once and packed per UTC day: the window join below
+    -- then pairs a handful of day rows with a handful of window days instead of range-joining every reading
+    -- with every window.
+    select utc_day,
+           array_agg(source order by at, source, qty, units) as sources, array_agg(at order by at, source, qty, units) as ats,
+           array_agg(qty order by at, source, qty, units) as qtys, array_agg(units order by at, source, qty, units) as unitss
     from (
-        select w.wake_date, w.w, coalesce(p.source, '') as source, p.qty::float8 as qty, p.units,
-               ({{ step_instant('p.date') }}) at time zone 'UTC' as at
-        from win w
-        join {{ points }} p
-          on p.metric_name = 'heart_rate'
-         and substring(p.date, 1, 10) between ((w.lo at time zone 'UTC')::date - 1)::text
-                                          and ((w.hi at time zone 'UTC')::date + 1)::text
-        where p.quality = 'ok' and p.qty is not null
-    ) c
-    where c.at is not null and c.w @> c.at
+        select coalesce(p.source, '') as source, p.qty::float8 as qty, p.units, t.at, (t.at at time zone 'UTC')::date as utc_day
+        from {{ points }} p
+        cross join bounds b
+        cross join lateral (select ({{ step_instant('p.date') }}) at time zone 'UTC' as at) t
+        where p.metric_name = 'heart_rate' and substring(p.date, 1, 10) between b.lo_day and b.hi_day
+          and p.quality = 'ok' and p.qty is not null and t.at is not null
+    ) r
+    group by utc_day
+), win_day as materialized (
+    -- UTC days each window touches.
+    select w.wake_date, d::date as utc_day
+    from win w
+    cross join lateral generate_series((w.lo at time zone 'UTC')::date, (w.hi at time zone 'UTC')::date, interval '1 day') d
+), hr_in as (
+    select w.wake_date, w.lo, r.source, r.at, r.qty, r.units
+    from win_day d
+    join hr_raw g on g.utc_day = d.utc_day
+    join win w on w.wake_date = d.wake_date
+    cross join lateral unnest(g.sources, g.ats, g.qtys, g.unitss) as r(source, at, qty, units)
+    where r.at >= w.lo and r.at < w.hi and w.w @> r.at
 ), hr_point as (
     -- One reading per device and instant; two different values at one instant drop both.
-    select wake_date, source, at, min(qty) as qty
+    select wake_date, lo, source, at, min(qty) as qty
     from hr_in
-    group by wake_date, source, at
+    group by wake_date, lo, source, at
     having count(distinct qty::text || '/' || coalesce(units, '')) = 1
 ), hr_dev as (
     select p.wake_date, p.source, count(*) as n,
-           count(distinct floor(extract(epoch from p.at - w.lo) / 3600)) as hours_hit
+           count(distinct floor(extract(epoch from p.at - p.lo) / 3600)) as hours_hit
     from hr_point p
-    join win w on w.wake_date = p.wake_date
     group by p.wake_date, p.source
+), hrv_ok as materialized (
+    select o.source, o.qty, o.time_kind, o.start_at, o.end_at
+    from {{ hrv }} o
+    where o.analytic_status = 'eligible'
+       or (o.analytic_status = 'unknown_method' and o.channel = 'live_unattributed' and o.unit = 'ms'
+           and o.live_contract_receipt and o.time_kind in ('timestamp', 'interval')
+           and o.min_qty = o.max_qty and o.ordinal = 1)
 ), hrv_in as (
     select w.wake_date, o.source, o.start_at, o.end_at, o.qty::float8 as qty
     from win w
-    join {{ hrv }} o
-      on o.analytic_status = 'eligible'
-     and o.start_at >= w.lo - interval '1 day' and o.start_at < w.hi
+    join hrv_ok o
+      on o.start_at >= w.lo - interval '1 day' and o.start_at < w.hi
      and ((o.time_kind = 'timestamp' and w.w @> o.start_at)
           or (o.time_kind = 'interval' and w.w @> tstzrange(o.start_at, o.end_at, '[)')))
 ), hrv_dev as (
@@ -188,30 +217,29 @@ with recursive night as (
                 when s.source ~* '(\mring|oura|ringconn|ultrahuman)' then 3
                 else 2 end as rk
     from (select source from hr_dev union select source from hrv_dev) s
-), hr_pick as (
-    select distinct on (d.wake_date) d.wake_date, d.source, d.n, d.hours_hit
+), hr_pick as materialized (
+    select distinct on (d.wake_date) d.wake_date, d.source, d.n, d.hours_hit, w.wjson
     from hr_dev d
     join win w on w.wake_date = d.wake_date
     join slots s on s.wake_date = d.wake_date
     join src_rank r on r.source = d.source
     where w.hours >= 3 and d.n >= 24 and d.hours_hit * 3 >= s.total * 2
     order by d.wake_date, r.rk, d.n desc, d.source
-), hr_val as (
+), hr_val as materialized (
     select k.wake_date, k.source, k.n, k.hours_hit,
            percentile_cont(0.5) within group (order by p.qty) as value,
-           encode(sha256(convert_to(jsonb_build_array(w.wjson, k.source,
+           encode(sha256(convert_to(jsonb_build_array(k.wjson, k.source,
                jsonb_agg(jsonb_build_array(extract(epoch from p.at), p.qty) order by p.at))::text, 'UTF8')), 'hex') as points_version
     from hr_pick k
     join hr_point p on p.wake_date = k.wake_date and p.source = k.source
-    join win w on w.wake_date = k.wake_date
-    group by k.wake_date, k.source, k.n, k.hours_hit, w.wjson
-), hrv_pick as (
+    group by k.wake_date, k.source, k.n, k.hours_hit, k.wjson
+), hrv_pick as materialized (
     select distinct on (d.wake_date) d.wake_date, d.source, d.n, d.hours_hit
     from hrv_dev d
     join src_rank r on r.source = d.source
     where d.n >= 3
     order by d.wake_date, r.rk, d.n desc, d.source
-), hrv_val as (
+), hrv_val as materialized (
     select k.wake_date, k.source, k.n, k.hours_hit,
            percentile_cont(0.5) within group (order by p.qty) as value,
            encode(sha256(convert_to(jsonb_build_array(w.wjson, k.source,

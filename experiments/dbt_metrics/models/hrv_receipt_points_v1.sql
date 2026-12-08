@@ -22,7 +22,7 @@ with selected as (
     cross join lateral jsonb_array_elements(case when jsonb_typeof(m->'data')='array' then m->'data' end) samples(x)
     where m->>'name'='heart_rate_variability'
 ), evidence as (
-    select p.*,r.automation_aggregation,
+    select p.*,r.automation_aggregation,r.content_type as receipt_content_type,
            (p.origin='apple_health_xml' and p.import_run_id is not null and
             r.content_type='apple-health-import; catalog=1' and r.xml_run='import_run_id='||p.import_run_id::text) as catalog_xml,
            case when count(m.x) over identity=1 and m.units=p.units
@@ -61,5 +61,6 @@ with selected as (
 select date,coalesce(source,'') as source,qty,quality,coalesce(units,'') as unit,method,
        case when catalog_xml then 'catalog_xml_sdnn' when method<>'unknown' then 'explicit_live_receipt' when origin='apple_health_xml' then 'apple_health_xml'
             else 'live_unattributed' end as channel,time_kind,recorded_at as start_at,
-       case when time_kind='interval' then recorded_end end as end_at
+       case when time_kind='interval' then recorded_end end as end_at,
+       coalesce(receipt_content_type='application/json; metrics-contract=2',false) as live_contract_receipt
 from classified

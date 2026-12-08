@@ -77,9 +77,11 @@ class Fx:
         self.pts.append(('heart_rate', txt(t, off), v, 'count/min', src, quality, 'live'))
         self.hr_log.setdefault(case, []).append((src, t, v, quality))
 
-    def hrv(self, case, src, t, v, inc, kind='timestamp', end=None, method='sdnn', quality='ok', off=0):
+    def hrv(self, case, src, t, v, inc, kind='timestamp', end=None, method='sdnn', quality='ok', off=0,
+            channel='sample', contract=False, status_reason=None):
+        # contract=True: the observation comes from a receipt of the live JSON metrics contract.
         d = txt(t, off)
-        self.hrv_rows.append((d, src, v, quality, 'ms', method, 'sample', kind, t, end if kind == 'interval' else None))
+        self.hrv_rows.append((d, src, v, quality, 'ms', method, channel, kind, t, end if kind == 'interval' else None, contract))
         self.hrv_log.setdefault(case, []).append((src, v, inc))
 
     def case(self, name, wd, win=None, hr_src=None, hrv_src=None, **extra):
@@ -237,7 +239,7 @@ def build():
         f.hrv(nm, 'Apple Watch', T(d, h), v, True)
         if dup:
             d_ = txt(T(d, h), 120)
-            f.hrv_rows.append((d_, 'Apple Watch', v, 'ok', 'ms', 'sdnn', 'sample', 'timestamp', T(d, h), None))
+            f.hrv_rows.append((d_, 'Apple Watch', v, 'ok', 'ms', 'sdnn', 'sample', 'timestamp', T(d, h), None, False))
     f.case(nm, d, [(s, e)], 'Apple Watch', 'Apple Watch', hr_n=96, hrv_n=3, hrv_quality='limited')
 
     # conflicting values at one instant: both points are dropped
@@ -289,6 +291,22 @@ def build():
             f.case(nm, d, [(s, e)], 'Apple Watch', None, hrv_value=None, hrv_n=None, hrv_reason='insufficient_hrv')
         else:
             f.case(nm, d, [(s, e)], 'Apple Watch', 'Apple Watch')
+
+    # Production-shaped live HRV: no method, no identifier (method unknown, channel live_unattributed) of the
+    # live JSON metrics contract counts as SDNN; explicit rmssd, a receipt of another contract, a conflicting
+    # duplicate instant and a bad quality stay out.
+    d = wd(); nm = 'hrv_unattributed_live_counts_as_sdnn'
+    s, e = T(d, '22:30', -1), T(d, '06:30')
+    f.night(d); f.ep(d, nm, s, e)
+    f.hr(nm, 'Alexey Ultra', s, e, 5)
+    for i, (h, v) in enumerate((('23:30', 40), ('00:30', 42), ('01:30', 44), ('02:30', 46))):
+        f.hrv(nm, 'Alexey Ultra', T(d, h, -1 if i == 0 else 0), v, True, method='unknown', channel='live_unattributed', contract=True, off=60)
+    f.hrv(nm, 'Alexey Ultra', T(d, '03:30'), 99, False, method='rmssd', channel='explicit_live_receipt', contract=True)
+    f.hrv(nm, 'Alexey Ultra', T(d, '03:40'), 99, False, method='unknown', channel='live_unattributed', contract=False)
+    f.hrv(nm, 'Alexey Ultra', T(d, '03:50'), 99, False, method='unknown', channel='live_unattributed', contract=True, quality='suspect')
+    for v in (60, 80):   # one instant, two renderings, two values: both dropped
+        f.hrv(nm, 'Alexey Ultra', T(d, '04:00'), v, False, method='unknown', channel='live_unattributed', contract=True, off=0 if v == 60 else 60)
+    f.case(nm, d, [(s, e)], 'Alexey Ultra', 'Alexey Ultra', hr_n=96, hrv_n=4, hrv_cohort='Alexey Ultra | e2 | sdnn')
 
     # short nights: 2.5 h has no heart-rate value (HRV rule is n >= 3 only), exactly 3 h has one
     for nm, a, b, reason in (('night_2h30_short', '02:00', '04:30', 'short_night'), ('night_exactly_3h', '03:00', '06:00', None)):
@@ -361,7 +379,8 @@ create table source_data.metric_points(metric_name text not null, date text not 
   source text, quality text not null default 'ok', origin text not null default 'live');
 create table source_data.source_epochs(epoch_id text primary key, kind text not null, start_date text not null, end_date text, confirmed boolean not null);
 create table source_data.hrv_point(date text not null, source text not null, qty real, quality text not null, unit text not null,
-  method text not null, channel text not null, time_kind text not null, start_at timestamptz, end_at timestamptz);
+  method text not null, channel text not null, time_kind text not null, start_at timestamptz, end_at timestamptz,
+  live_contract_receipt boolean not null default false);
 create table source_data.readiness_night_vitals_expected(case_name text primary key, wake_date text not null, expected jsonb not null);
 insert into source_data.source_epochs values ('initial','source_epoch','2014-01-01','2026-01-31',true),
   ('e2','source_epoch','2026-02-15',null,true);
@@ -374,8 +393,8 @@ insert into source_data.source_epochs values ('initial','source_epoch','2014-01-
     ins("insert into source_data.metric_points(metric_name,date,qty,units,source,quality,origin) values ",
         [f"({q(m)},{q(d)},{v},{q(u)},{q(s)},{q(ql)},{q(o)})" for m, d, v, u, s, ql, o in f.pts])
     ins("insert into source_data.hrv_point values ",
-        [f"({q(d)},{q(s)},{v},{q(ql)},{q(u)},{q(m)},{q(c)},{q(k)},{q(st.isoformat())},{q(en.isoformat() if en else None)})"
-         for d, s, v, ql, u, m, c, k, st, en in f.hrv_rows])
+        [f"({q(d)},{q(s)},{v},{q(ql)},{q(u)},{q(m)},{q(c)},{q(k)},{q(st.isoformat())},{q(en.isoformat() if en else None)},{'true' if lc else 'false'})"
+         for d, s, v, ql, u, m, c, k, st, en, lc in f.hrv_rows])
     ins("insert into source_data.readiness_night_vitals_expected values ",
         [f"({q(n)},{q(w)},{q(json.dumps(e))}::jsonb)" for n, w, e in f.expect])
     return '\n'.join(out)
@@ -409,7 +428,7 @@ def main():
         prof.mkdir(exist_ok=True)
         shutil.copy(PILOT / 'profiles.yml.example', prof / 'profiles.yml')
         common = ['--project-dir', str(PILOT), '--profiles-dir', str(prof), '--target-path', str(base / 'target'),
-                  '--log-path', str(base / 'logs'), '--vars', '{sleep_duration_reference: true, semantic_shadow: true, semantic_timezone: Europe/Belgrade, readiness_night_vitals_cases: true}']
+                  '--log-path', str(base / 'logs'), '--vars', '{sleep_duration_reference: true, semantic_shadow: true, hrv_point_live_contract: true, semantic_timezone: Europe/Belgrade, readiness_night_vitals_cases: true}']
         for step in (['run', '--select', '+readiness_night_vitals_v1'],
                      ['test', '--select', 'readiness_night_vitals_v1', 'readiness_night_vitals_cases']):
             r = subprocess.run([a.dbt, *step, *common], env=env, capture_output=True, text=True)
@@ -443,7 +462,7 @@ def main():
         base_row = got[night1]
         psql(f"insert into source_data.metric_points(metric_name,date,qty,units,source) values "
              f"('heart_rate','{night1} 12:00:00 +0000',99,'count/min','Apple Watch'),('heart_rate','{night1} 15:00:00 +0000',99,'count/min','Apple Watch');"
-             f"insert into source_data.hrv_point values ('{night1} 12:00:00 +0000','Apple Watch',200,'ok','ms','sdnn','sample','timestamp','{night1} 12:00:00+00',null)", db)
+             f"insert into source_data.hrv_point values ('{night1} 12:00:00 +0000','Apple Watch',200,'ok','ms','sdnn','sample','timestamp','{night1} 12:00:00+00',null,false)", db)
         after = rows()[night1]
         keys = [k for k in base_row if k.startswith(('hr_', 'hrv_')) or k in ('window_start', 'window_end', 'window_hours')]
         same = all(base_row[k] == after[k] for k in keys)
