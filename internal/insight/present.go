@@ -270,10 +270,11 @@ func (r renderer) rangeText(key string, lo, hi float64, absolute bool) string {
 
 func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 	policy := r.c.InsightPolicy
-	adverse := map[string]string{}
+	adverse, good := map[string]string{}, map[string]string{}
 	if policy != nil {
 		for _, t := range policy.Monitor {
 			adverse[t.Key] = t.Adverse
+			good[t.Key] = t.Good
 		}
 	}
 	tiles := make([]health.InsightMonitorTile, 0, len(res.Monitor))
@@ -282,7 +283,10 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			Key: t.Key, Label: r.tileLabel(t.Key), Value: t.Value, Unit: r.unit(t.Key),
 			UsualLow: t.UsualLow, UsualHigh: t.UsualHigh, State: t.State,
 			StateLabel: r.text("monitor.state." + t.State), AsOf: t.AsOf, ExplanationKey: t.ExplanationKey,
-			Adverse: t.State != "usual" && t.State != "insufficient" && t.State == adverse[t.Key],
+			Adverse: deviates(t.State) && t.State == adverse[t.Key],
+			// The good direction gets the good colour; a metric without one
+			// (a target band) stays neutral.
+			Favorable: deviates(t.State) && good[t.Key] != "" && t.State == good[t.Key],
 		}
 		if t.Value != nil {
 			tile.ValueText = r.valueText(t.Key, *t.Value)
@@ -312,6 +316,10 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 	}
 	return tiles
 }
+
+// deviates reports a tile state outside the usual range (above or below). A
+// partial, usual or insufficient tile is never coloured.
+func deviates(state string) bool { return state == "above" || state == "below" }
 
 // nightTile reports the monitor measures that come from the night's sleep.
 func nightTile(key string) bool {

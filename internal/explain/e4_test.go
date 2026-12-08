@@ -189,6 +189,45 @@ func TestVitalSummaryDirection(t *testing.T) {
 	}
 }
 
+// A value of the current day is still refined (the monitor tile says "partial
+// day so far"): the explanation shows it without the usual-level verdict or the
+// comparison sentence; the effect on the recovery score stays as the readiness
+// explanation has it.
+func TestVitalPartialDayHasNoVerdict(t *testing.T) {
+	for _, lang := range langs {
+		texts := NewTexts(nil, lang)
+		full := PresentVital(KeyRestingHR, withRHR(t), nil, lang)
+		v := PresentVitalPartialDay(KeyRestingHR, withRHR(t), nil, lang)
+		if v.Value.Text != full.Value.Text || v.Value.Text == "—" || v.Value.Band != "" {
+			t.Fatalf("%s: value %+v, want the number %q without a band", lang, v.Value, full.Value.Text)
+		}
+		want := texts.Get("presentation.phrase.partial_day")
+		if want == "" || want == "presentation.phrase.partial_day" {
+			t.Fatalf("%s: partial_day phrase missing", lang)
+		}
+		if got := v.Blocks[0]; got.Text != want || got.Tone != ToneInfo || got.Action != "" {
+			t.Errorf("%s: partial summary %+v", lang, got)
+		}
+		contributions := 0
+		for _, b := range v.Blocks {
+			for _, state := range []string{"higher", "lower", "usual"} {
+				if so := texts.Get("presentation.so_what.resting_heart_rate." + state); so != "" && strings.Contains(b.Text, so) {
+					t.Errorf("%s: verdict sentence %q in a partial day", lang, b.Text)
+				}
+			}
+			if b.Type == BlockText && b.Level == LevelFactors {
+				t.Errorf("%s: comparison sentence in a partial day: %q", lang, b.Text)
+			}
+			if b.Type == BlockContributions {
+				contributions++
+			}
+		}
+		if contributions != 1 {
+			t.Errorf("%s: the readiness effect stays as it is, got %d contribution blocks", lang, contributions)
+		}
+	}
+}
+
 func TestSleepScoreNamesWeakestPartOnlyWhenNotGood(t *testing.T) {
 	texts := NewTexts(nil, "en")
 	weak := texts.Get("sleepscore.weak_continuity")

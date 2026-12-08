@@ -6,22 +6,39 @@
 -- the tile day. Usual range: median -/+ max(z * sd, min_delta).
 -- Order of the reasons for "insufficient": no_value_today, few_samples,
 -- zero_spread, implausible.
+--
+-- insight_day/4, keys with partial_today: the receipt day's own value is
+-- partial (Apple Health refines it during the day; the receipt is always taken
+-- on its own day). Such a key has two rows per age: the shown row (tile day
+-- d - age; with a value on the receipt day itself the state is "partial") and
+-- the judged row of the last complete day (tile day d - age - 1) that the
+-- findings read. Every other tile, and every tile of /1 to /3, has one row that
+-- is both shown and judged. lag is the tile day's distance from the receipt
+-- day; the statistics depend on it only.
 with tiles as (
-    select r.input_hash, r.d, r.policy, a.age, r.d - a.age as ref_day,
+    select r.input_hash, r.d, r.policy, a.age, b.shown, b.judged, a.age + b.shift as lag,
+           r.d - a.age - b.shift as ref_day, sp.split,
            m.cfg, m.ord::int as ord, m.cfg->>'key' as key
     from {{ ref('insight_receipts_v1') }} r
     cross join (values (0), (1)) a(age)
     cross join lateral jsonb_array_elements(r.policy->'monitor') with ordinality m(cfg, ord)
+    cross join lateral (select r.formula_version >= 4 and (m.cfg->>'partial_today')::boolean is true as split) sp
+    cross join lateral (
+        select * from (values (true, not sp.split, 0), (false, true, 1)) v(shown, judged, shift)
+        where v.shift = 0 or sp.split
+    ) b
+), lags as (
+    select distinct input_hash, lag, ref_day, key, (policy->>'window_days')::int as window_days from tiles
 ), samples as (
-    select t.input_hash, t.age, t.key, s.value
-    from tiles t
+    select t.input_hash, t.lag as age, t.key, s.value
+    from lags t
     join {{ ref('insight_series_v1') }} s
       on s.input_hash = t.input_hash and s.key = t.key and s.usable
-     and s.day between t.ref_day - (t.policy->>'window_days')::int and t.ref_day - 1
+     and s.day between t.ref_day - t.window_days and t.ref_day - 1
 ), stats as (
     {{ insight_baseline_stats() }}
 ), observed as (
-    select t.input_hash, t.d, t.age, t.ref_day, t.ord, t.key, t.cfg,
+    select t.input_hash, t.d, t.age, t.shown, t.judged, t.lag, t.split, t.ref_day, t.ord, t.key, t.cfg,
            (t.cfg->>'min_delta')::float8 as min_delta,
            (t.cfg->>'max_jump')::float8 as max_jump,
            (t.cfg->>'deviation')::boolean is true as deviation,
@@ -31,7 +48,7 @@ with tiles as (
            coalesce(st.sample_count, 0) as n, st.median, st.sd,
            v0.value as v, v1.value as v_prev, lastv.value as last_value, lastv.day as last_day
     from tiles t
-    left join stats st on st.input_hash = t.input_hash and st.age = t.age and st.key = t.key
+    left join stats st on st.input_hash = t.input_hash and st.age = t.lag and st.key = t.key
     left join {{ ref('insight_series_v1') }} v0
       on v0.input_hash = t.input_hash and v0.key = t.key and v0.day = t.ref_day and v0.usable
     left join {{ ref('insight_series_v1') }} v1
@@ -51,6 +68,7 @@ with tiles as (
 ), stated as (
     select j.*,
            case when j.v is null then 'insufficient'
+                when j.split and j.lag = 0 then 'partial'
                 when j.n < j.min_samples then 'insufficient'
                 when j.sd is null or j.sd = 0 then 'insufficient'
                 when j.implausible then 'insufficient'
@@ -58,12 +76,13 @@ with tiles as (
                 when j.v < j.median - j.spread then 'below'
                 else 'usual' end as state,
            case when j.v is null then 'no_value_today'
+                when j.split and j.lag = 0 then 'partial_day'
                 when j.n < j.min_samples then 'few_samples'
                 when j.sd is null or j.sd = 0 then 'zero_spread'
                 when j.implausible then 'implausible' end as state_reason
     from judged j
 )
-select input_hash, age, ord, key,
+select input_hash, age, shown, judged, ord, key,
        cfg->>'domain' as domain, cfg->>'category' as category,
        (cfg->>'signal')::boolean is true as signal,
        cfg->>'adverse' as adverse_dir, cfg->>'unit' as unit,
@@ -71,14 +90,20 @@ select input_hash, age, ord, key,
        state, state_reason,
        ((state = 'above' and cfg->>'adverse' = 'above') or (state = 'below' and cfg->>'adverse' = 'below')) as adverse,
        v, median, sd, n as sample_count, spread, deviation,
-       case when state in ('usual', 'above', 'below') then median - spread end as usual_low,
-       case when state in ('usual', 'above', 'below') then median + spread end as usual_high,
+       -- a partial value is not judged, but the usual range it is shown against
+       -- exists whenever a state could be (enough samples with a spread)
+       case when state in ('usual', 'above', 'below')
+              or (state = 'partial' and n >= min_samples and sd > 0) then median - spread end as usual_low,
+       case when state in ('usual', 'above', 'below')
+              or (state = 'partial' and n >= min_samples and sd > 0) then median + spread end as usual_high,
        -- Tile value: the day's value (a deviation from the median for
        -- temperature); the last known value when today has none; nothing for an
        -- implausible jump. A deviation has no value until a baseline exists:
        -- an absolute reading in a "degrees from usual" field would mislead, and so
        -- would a deviation from fewer than min_samples days.
-       case when state_reason = 'implausible' then null
+       -- (a partial value is always shown: it is the day so far, not a verdict)
+       case when state = 'partial' then case when deviation then v - median else v end
+            when state_reason = 'implausible' then null
             when deviation and (median is null or n < min_samples) then null
             when v is not null then case when deviation then v - median else v end
             else case when deviation then last_value - median else last_value end end as shown_value,

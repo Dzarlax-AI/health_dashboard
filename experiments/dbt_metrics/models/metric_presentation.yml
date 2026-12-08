@@ -45,6 +45,10 @@ models:
               en: "Updating with the latest data."
               ru: "Обновляем по свежим данным."
               sr: "Osvežavamo najnovijim podacima."
+            partial_day:
+              en: "The day is not over yet, so today's value is not compared with your usual."
+              ru: "День ещё не закончился, поэтому сегодняшнее значение пока не сравниваем с обычным."
+              sr: "Dan još nije gotov, pa današnju vrednost još ne poredimo sa uobičajenom."
 
           actions:
             keep_intensity:
@@ -151,6 +155,7 @@ models:
             monitor.state.above: {en: "above usual", ru: "выше обычного", sr: "iznad uobičajenog"}
             monitor.state.below: {en: "below usual", ru: "ниже обычного", sr: "ispod uobičajenog"}
             monitor.state.insufficient: {en: "not enough data", ru: "мало данных", sr: "malo podataka"}
+            monitor.state.partial: {en: "partial day so far", ru: "за неполный день", sr: "za nepotpun dan"}
             monitor.state.waiting_night: {en: "waiting for last night's data", ru: "ждём данные за ночь", sr: "čekamo podatke za noć"}
             monitor.state.as_of: {en: "data for {date}", ru: "данные за {date}", sr: "podaci za {date}"}
             monitor.state.not_yet_today: {en: "no measurement today yet", ru: "сегодня ещё не измерено", sr: "danas još nije izmereno"}
@@ -176,15 +181,21 @@ models:
             z: 1.5
             min_samples: 14
             sleep_min_nights: 7
-            # Tile order is the output order. adverse: the direction that gets a
-            # colour. category: kinds of signal counted by the illness rule (none
-            # for sleep). signal: may produce a single-metric finding.
+            # Tile order is the output order. adverse: the direction that gets the
+            # warning colour. good: the favourable direction (the entry's
+            # good_direction; none for a target band), which gets the good colour.
+            # category: kinds of signal counted by the illness rule (none for
+            # sleep). signal: may produce a single-metric finding.
+            # partial_today (insight_day/4): Apple Health refines the day's value
+            # during the day, so a value of the receipt day itself is partial: the
+            # tile shows it with state "partial" and no verdict, and the findings
+            # use the last complete day instead.
             monitor:
-              - {key: resting_hr, domain: recovery, adverse: above, category: autonomic, signal: true, min_delta: 2, max_jump: 12, unit: bpm, decimals: 1, explanation_key: resting_hr}
-              - {key: hrv, domain: recovery, adverse: below, category: autonomic, signal: true, min_delta: 4, max_jump: 30, unit: ms, decimals: 1, explanation_key: hrv}
+              - {key: resting_hr, domain: recovery, adverse: above, good: below, partial_today: true, category: autonomic, signal: true, min_delta: 2, max_jump: 12, unit: bpm, decimals: 1, explanation_key: resting_hr}
+              - {key: hrv, domain: recovery, adverse: below, good: above, partial_today: true, category: autonomic, signal: true, min_delta: 4, max_jump: 30, unit: ms, decimals: 1, explanation_key: hrv}
               - {key: respiratory_rate, domain: recovery, adverse: above, category: respiratory, signal: true, min_delta: 0.5, max_jump: 4, unit: br/min, decimals: 1}
               - {key: wrist_temp, domain: recovery, adverse: above, category: temperature, signal: true, min_delta: 0.2, max_jump: 1.5, unit: degC, decimals: 2}
-              - {key: spo2, domain: recovery, adverse: below, category: oxygen, signal: true, min_delta: 1, max_jump: 5, unit: percent, decimals: 1}
+              - {key: spo2, domain: recovery, adverse: below, good: above, category: oxygen, signal: true, min_delta: 1, max_jump: 5, unit: percent, decimals: 1}
               - {key: sleep_duration, domain: sleep, adverse: below, signal: false, min_delta: 0.5, unit: h, decimals: 2, explanation_key: sleep_duration}
             # A single-metric finding needs the adverse state today and yesterday.
             signal: {severity: 40, z_weight: 5, z_bonus_cap: 20, action: easy_day}

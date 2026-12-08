@@ -895,7 +895,9 @@ a.today-insights__domain:hover {
   line-height: var(--leading-normal);
 }
 
-/* Only an adverse deviation is coloured; other deviations stay neutral. */
+/* A deviation in the bad direction is warn, in the good direction good (the
+   server's favorable flag); usual, insufficient, partial tiles and metrics
+   without a good direction stay neutral. */
 .monitor-tile[data-adverse="true"] {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
 }
@@ -906,6 +908,18 @@ a.today-insights__domain:hover {
 
 .monitor-tile[data-adverse="true"] .monitor-tile__state {
   color: var(--warn);
+}
+
+.monitor-tile[data-favorable="true"] {
+  border-color: color-mix(in srgb, var(--good) 45%, var(--border));
+}
+
+.monitor-tile[data-favorable="true"] .monitor-tile__marker {
+  background: var(--good);
+}
+
+.monitor-tile[data-favorable="true"] .monitor-tile__state {
+  color: var(--good);
 }
 
 .monitor-tile[data-state="insufficient"] .monitor-tile__value,

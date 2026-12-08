@@ -10,12 +10,12 @@ import (
 
 // PublishedTypicalWake is the typical wake time of the profile for the day of
 // now (in loc), in minutes after local midnight, taken from the published
-// insight_day/2 or /3 result (field typical_wake_min, calculated by dbt from the
+// insight_day/2, /3 or /4 result (field typical_wake_min, calculated by dbt from the
 // receipt's wake_times; Go computes no median).
 //
-// Which result. The newest published /2 or /3 result of today's decision key. Until
+// Which result. The newest published /2, /3 or /4 result of today's decision key. Until
 // today's receipt has a published result (it is queued once the morning's
-// briefing exists), the newest published /2 or /3 result of yesterday's key stands
+// briefing exists), the newest published /2, /3 or /4 result of yesterday's key stands
 // in: its 14-day median differs from today's by at most one day of data. Within
 // a day the receipt with the latest capture time wins. A result that is blocked,
 // a /1 result (no typical_wake_min), a result without the field (fewer than
@@ -37,7 +37,7 @@ func (s *DB) PublishedTypicalWake(ctx context.Context, now time.Time, loc *time.
 			SELECT (r.result->>'typical_wake_min')::float8
 			  FROM hdbt_decision_results r
 			  JOIN hdbt_decision_inputs i USING (metric,decision_key,input_hash)
-			 WHERE r.metric='insight_day' AND r.formula_version IN (2,3) AND r.decision_key = ANY($1)
+			 WHERE r.metric='insight_day' AND r.formula_version IN (2,3,4) AND r.decision_key = ANY($1)
 			   AND r.result->>'schema'='insight_day/'||r.formula_version
 			   AND jsonb_typeof(r.result->'typical_wake_min')='number'
 			   AND `+decisionPublishedReadPredicate+`

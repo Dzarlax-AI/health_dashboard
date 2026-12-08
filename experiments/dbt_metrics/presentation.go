@@ -128,9 +128,15 @@ type PresentationEntry struct {
 
 // InsightMonitorTile is the policy of one monitor tile of insight_day/1.
 type InsightMonitorTile struct {
-	Key            string  `yaml:"key"`
-	Domain         string  `yaml:"domain"`
-	Adverse        string  `yaml:"adverse"`
+	Key     string `yaml:"key"`
+	Domain  string `yaml:"domain"`
+	Adverse string `yaml:"adverse"`
+	// Good is the favourable direction (above or below); empty for a metric
+	// whose good_direction is a target band or neutral.
+	Good string `yaml:"good"`
+	// PartialToday marks a value that Apple Health refines during the day:
+	// from insight_day/4 the receipt day's own value is partial.
+	PartialToday   bool    `yaml:"partial_today"`
 	Category       string  `yaml:"category"`
 	Signal         bool    `yaml:"signal"`
 	MinDelta       float64 `yaml:"min_delta"`

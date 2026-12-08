@@ -240,14 +240,14 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	if hash(1) != legacy || hash(1) == hash(2) {
 		t.Fatalf("hash must keep the /1 identity and differ by version: %s %s %s", legacy, hash(1), hash(2))
 	}
-	for v := 1; v <= 4; v++ {
+	for v := 1; v <= 5; v++ {
 		h := hash(v)
 		exec(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
  values ('insight_day','2026-01-01',$1,now(),$2,'{}','{"authority":"dbt"}')`, h, v)
 		exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
  values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"`+withPresentation(v)+`}`)
 	}
-	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: false} {
+	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: true, 5: false} {
 		res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(v))
 		if err != nil || (res != nil) != want || (want && res.Version != v) {
 			t.Fatalf("version %d: result %+v err %v, want found=%v", v, res, err, want)
@@ -265,9 +265,9 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	}
 }
 
-// A published insight_day/3 result carries the sleep need dbt computed and the
-// presentation block; the reader hands them over unchanged and the evening
-// fields follow from them.
+// A published insight_day/3 or later result (the backend writes /4) carries the
+// sleep need dbt computed and the presentation block; the reader hands them over
+// unchanged and the evening fields follow from them.
 func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -293,7 +293,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := `{"schema":"insight_day/3","policy_rev":"p","verdict":{"state":"ready","mode":"moderate"},
+	fixture := `{"schema":"` + insight.SchemaFor(insight.WriteFormulaVersion) + `","policy_rev":"p","verdict":{"state":"ready","mode":"moderate"},
  "findings":[],"lines":[],"monitor":[],"domains":[],"omitted":[],"all_usual":true,"evening":null,
  "sleep_need":{"hours":7.5,"basis":"usual","n":14,"window":{"from":"2026-11-20","to":"2026-12-04"}},
  "typical_wake_min":420,
@@ -305,7 +305,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 
 	exact, err := unit.InsightDay(ctx, b)
 	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {
-		t.Fatalf("published /3 result must read exact: %+v %v", exact, err)
+		t.Fatalf("published result must read exact: %+v %v", exact, err)
 	}
 	need := exact.Result.SleepNeed
 	if need == nil || need.Hours == nil || *need.Hours != 7.5 || need.Basis != "usual" || need.N != 14 ||
@@ -316,7 +316,7 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
 		t.Fatalf("evening fields must follow the published result: %+v", exact.Inputs)
 	}
 	p := exact.Result.Presentation
-	if p == nil || exact.Result.Version != 3 || p.Night.BedtimeMin == nil || *p.Night.BedtimeMin != 1365 || p.Night.DefaultWakeMin != 420 || p.Preliminary.Mode == nil || *p.Preliminary.Mode != "moderate" ||
+	if p == nil || exact.Result.Version != insight.WriteFormulaVersion || p.Night.BedtimeMin == nil || *p.Night.BedtimeMin != 1365 || p.Night.DefaultWakeMin != 420 || p.Preliminary.Mode == nil || *p.Preliminary.Mode != "moderate" ||
 		p.Update.Facts[insight.FactReadiness] == nil || *p.Update.Facts[insight.FactReadiness] != 65 || p.DayParts.DayUntilHour != 19 {
 		t.Fatalf("presentation block must read as published: %+v", p)
 	}

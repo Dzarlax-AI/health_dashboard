@@ -207,6 +207,7 @@ function MonitorTileView({
       data-monitor-key={tile.key}
       data-state={tile.state}
       data-adverse={tile.adverse ? "true" : undefined}
+      data-favorable={tile.favorable && !tile.adverse ? "true" : undefined}
       data-open={open ? "true" : undefined}
     >
       <div className="monitor-tile__head">
