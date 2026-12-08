@@ -92,7 +92,13 @@ func (s *DB) evaluateDailyDecision(ctx context.Context, b *health.BriefingRespon
 		if err != nil {
 			return nil, err
 		}
-		args = append(args, date, headline, inputs, observed, ScoreVersion)
+		// The receipt carries the readiness input of its formula: night series for formula 5,
+		// the day series for a briefing built without the night window.
+		formula := legacyReadinessFormula
+		if b.RawMetrics != nil && b.RawMetrics.NightWindow {
+			formula = ScoreVersion
+		}
+		args = append(args, date, headline, inputs, observed, formula)
 		if usePublished {
 			args = append(args, mode, domain)
 		}

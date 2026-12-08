@@ -1,0 +1,202 @@
+package storage
+
+import (
+	"context"
+	"sort"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
+)
+
+// Readiness formula 5 reads night values: one median heart rate and one median HRV per wake date,
+// computed by the readiness_night_vitals_v1 macro (plan 2026-12-08-readiness-v5-night-window.md,
+// 3.1-3.4). Go only runs the macro over the live tables in one pass per request and assembles
+// the receipt series; no number of the night is computed here.
+
+// readinessNightWindowDays is the receipt series length: the night of D and the 29 before it.
+const readinessNightWindowDays = 30
+
+// readinessNightLatestReachDays bounds the display-only "latest night" search into the past.
+const readinessNightLatestReachDays = 400
+
+type readinessNightChannel struct {
+	Value                         float64
+	N                             int
+	HoursHit                      int
+	Source, Epoch, Method, Points string
+}
+
+type readinessNightRow struct {
+	Date       string
+	Reason     string
+	HR, HRV    *readinessNightChannel
+	HRVQuality string
+}
+
+var readinessNightsSQL = `select wake_date, coalesce(night_reason,''),
+	hr_value, hr_n, hr_hours_hit, hr_source, hr_epoch, hr_method, hr_points_version,
+	hrv_value, hrv_n, hrv_hours_hit, hrv_source, hrv_epoch, hrv_method, hrv_points_version, coalesce(hrv_quality,'')
+	from (` + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v`
+
+// readinessNights computes the nights with wake dates from..to (inclusive) in one pass. Dates
+// without a completed night are absent from the map.
+func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*readinessNightRow, error) {
+	rows, err := s.pool.Query(ctx, readinessNightsSQL, from, to, subtractDays(from, 3), addDaysText(to, 2))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*readinessNightRow{}
+	for rows.Next() {
+		var r readinessNightRow
+		var hrV, hrvV *float64
+		var hrN, hrHit, hrvN, hrvHit *int64
+		var hrSrc, hrEpoch, hrMethod, hrPts, hrvSrc, hrvEpoch, hrvMethod, hrvPts *string
+		if err := rows.Scan(&r.Date, &r.Reason, &hrV, &hrN, &hrHit, &hrSrc, &hrEpoch, &hrMethod, &hrPts,
+			&hrvV, &hrvN, &hrvHit, &hrvSrc, &hrvEpoch, &hrvMethod, &hrvPts, &r.HRVQuality); err != nil {
+			return nil, err
+		}
+		str := func(p *string) string {
+			if p == nil {
+				return ""
+			}
+			return *p
+		}
+		num := func(p *int64) int {
+			if p == nil {
+				return 0
+			}
+			return int(*p)
+		}
+		if hrV != nil {
+			r.HR = &readinessNightChannel{Value: *hrV, N: num(hrN), HoursHit: num(hrHit), Source: str(hrSrc), Epoch: str(hrEpoch), Method: str(hrMethod), Points: str(hrPts)}
+		}
+		if hrvV != nil {
+			r.HRV = &readinessNightChannel{Value: *hrvV, N: num(hrvN), HoursHit: num(hrvHit), Source: str(hrvSrc), Epoch: str(hrvEpoch), Method: str(hrvMethod), Points: str(hrvPts)}
+		}
+		out[r.Date] = &r
+	}
+	return out, rows.Err()
+}
+
+func addDaysText(date string, n int) string { return subtractDays(date, -n) }
+
+func (c *readinessNightChannel) value(date string) health.NightValue {
+	return health.NightValue{Date: date, Value: c.Value, N: c.N, CoverageH: float64(c.HoursHit),
+		Device: c.Source, Epoch: c.Epoch, Method: c.Method, PointsVersion: c.Points}
+}
+
+func (c *readinessNightChannel) sameCohort(o *readinessNightChannel) bool {
+	return c != nil && o != nil && c.Source == o.Source && c.Epoch == o.Epoch && c.Method == o.Method
+}
+
+// nightChannelSeries is the receipt series of one channel for date: the nights D..D-29 of the cohort of
+// the night of D, newest first. Without a night of D the channel is absent (empty).
+func nightChannelSeries(nights map[string]*readinessNightRow, date string, pick func(*readinessNightRow) *readinessNightChannel) []health.NightValue {
+	out := []health.NightValue{}
+	today := nights[date]
+	if today == nil || pick(today) == nil {
+		return out
+	}
+	anchor := pick(today)
+	for i := 0; i < readinessNightWindowDays; i++ {
+		d := subtractDays(date, i)
+		if r := nights[d]; r != nil {
+			if c := pick(r); c != nil && anchor.sameCohort(c) {
+				out = append(out, c.value(d))
+			}
+		}
+	}
+	return out
+}
+
+func pickNightHR(r *readinessNightRow) *readinessNightChannel  { return r.HR }
+func pickNightHRV(r *readinessNightRow) *readinessNightChannel { return r.HRV }
+
+// nightInputFor fills the formula 5 fields of an input for its date.
+func nightInputFor(in readinessScoreInput, nights map[string]*readinessNightRow) readinessScoreInput {
+	in.NightMode = true
+	in.NightHR = nightChannelSeries(nights, in.Date, pickNightHR)
+	in.NightHRV = nightChannelSeries(nights, in.Date, pickNightHRV)
+	if r := nights[in.Date]; r != nil && r.HRV != nil {
+		in.NightHRVQuality = r.HRVQuality
+	}
+	return in
+}
+
+func latestFrom(nights map[string]*readinessNightRow, asOf string, pick func(*readinessNightRow) *readinessNightChannel) *health.LatestNight {
+	dates := make([]string, 0, len(nights))
+	for d, r := range nights {
+		if d <= asOf && pick(r) != nil {
+			dates = append(dates, d)
+		}
+	}
+	if len(dates) == 0 {
+		return nil
+	}
+	sort.Strings(dates)
+	d := dates[len(dates)-1]
+	c := pick(nights[d])
+	return &health.LatestNight{Value: c.Value, Date: d, N: c.N, Source: c.Source}
+}
+
+// LatestNightComponents returns the newest eligible night heart rate and HRV not later than asOf, with
+// their wake dates (display only, never a 0 or an average). A channel with no eligible night within
+// readinessNightLatestReachDays is nil. The bound makes historical reads as-of: no night after asOf is seen.
+func (s *DB) LatestNightComponents(ctx context.Context, asOf string) (hr, hrv *health.LatestNight, err error) {
+	return s.latestNightComponents(ctx, asOf, nil, "")
+}
+
+// latestNightComponents reuses already loaded nights (the range loadedFrom..asOf, may be empty) before
+// searching further back.
+func (s *DB) latestNightComponents(ctx context.Context, asOf string, loaded map[string]*readinessNightRow, loadedFrom string) (hr, hrv *health.LatestNight, err error) {
+	hr, hrv = latestFrom(loaded, asOf, pickNightHR), latestFrom(loaded, asOf, pickNightHRV)
+	cursor := asOf
+	if loadedFrom != "" {
+		cursor = subtractDays(loadedFrom, 1)
+	}
+	floor := subtractDays(asOf, readinessNightLatestReachDays)
+	for hr == nil || hrv == nil {
+		var newest *string
+		if err := s.pool.QueryRow(ctx, `select max(wake_date) from completed_night_sleep where wake_date <= $1 and wake_date >= $2`, cursor, floor).Scan(&newest); err != nil {
+			return nil, nil, err
+		}
+		if newest == nil {
+			break
+		}
+		from := subtractDays(*newest, 59)
+		chunk, err := s.readinessNights(ctx, from, *newest)
+		if err != nil {
+			return nil, nil, err
+		}
+		if hr == nil {
+			hr = latestFrom(chunk, asOf, pickNightHR)
+		}
+		if hrv == nil {
+			hrv = latestFrom(chunk, asOf, pickNightHRV)
+		}
+		cursor = subtractDays(from, 1)
+	}
+	return hr, hrv, nil
+}
+
+// attachNightVitals turns data into a night-window input of formula 5: the nights D-29..D, their cohort
+// series, the HRV quality and the display-only latest nights. It leaves the day series untouched.
+// readinessNightWindowDisabled keeps the formula 4 day-average inputs on the morning readers. It exists for
+// the fixtures that pin formula 4 behaviour (day averages, legacy HRV repair markers); production never sets it.
+var readinessNightWindowDisabled bool
+
+func (s *DB) attachNightVitals(ctx context.Context, data *health.RawMetrics) error {
+	if readinessNightWindowDisabled {
+		return nil
+	}
+	from := subtractDays(data.LastDate, readinessNightWindowDays-1)
+	nights, err := s.readinessNights(ctx, from, data.LastDate)
+	if err != nil {
+		return err
+	}
+	in := nightInputFor(readinessScoreInput{Date: data.LastDate}, nights)
+	data.NightWindow, data.NightHR, data.NightHRV, data.NightHRVQuality = true, in.NightHR, in.NightHRV, in.NightHRVQuality
+	data.LatestNightHR, data.LatestNightHRV, err = s.latestNightComponents(ctx, data.LastDate, nights, from)
+	return err
+}

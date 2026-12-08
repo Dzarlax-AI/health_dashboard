@@ -113,6 +113,42 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
+	// Formula 5 scores night vitals (never day averages): a night per day for the baseline window, a heart rate
+	// point every 5 minutes and four SDNN points per night.
+	const days = `WITH days AS (SELECT d::date AS day, ($1::date - d::date) AS back FROM generate_series($1::date - 30, $1::date, interval '1 day') d)`
+	for _, q := range []string{
+		days + ` INSERT INTO completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
+			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
+			SELECT day::text,7.5,'synthetic','synthetic','n'||day,'complete','plausible','provisional','ineligible',now(),'v1',
+			((day-1)::text||' 12:00:00+00')::timestamptz,(day::text||' 12:00:00+00')::timestamptz FROM days WHERE back > 7
+			ON CONFLICT DO NOTHING`,
+		days + ` INSERT INTO completed_sleep_episode(episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+			SELECT 'ep'||day,day::text,((day-1)::text||' 23:00:00+00')::timestamptz,(day::text||' 06:00:00+00')::timestamptz,
+			'synthetic','synthetic','h','g','complete','plausible',now() FROM days`,
+		days + `, rec AS (INSERT INTO health_records(automation_name,content_type,payload) VALUES('synthetic','application/json','{}') RETURNING id)
+			INSERT INTO metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+			SELECT 'heart_rate', to_char(ts,'YYYY-MM-DD HH24:MI:SS')||' +0000','synthetic','count/min',
+			52 + ((extract(epoch from ts)::bigint / 300) % 7) - 3 + (k.back % 3), 'live','ok', rec.id
+			FROM days k CROSS JOIN rec
+			CROSS JOIN LATERAL generate_series((k.day-1)::timestamp + time '23:05', k.day::timestamp + time '05:55', interval '5 minutes') ts`,
+		days + `, s AS (SELECT to_char(k.day::timestamp + (h || ' hours')::interval, 'YYYY-MM-DD HH24:MI:SS')||' +0000' AS date,
+				(50 + (k.back % 3) + (floor(h::numeric)::int % 3))::real AS qty
+			FROM days k CROSS JOIN unnest(array['0.5','2','3.5','5']) h),
+			rec AS (INSERT INTO health_records(automation_name,content_type,payload)
+			SELECT 'synthetic','application/json', jsonb_build_object('data',jsonb_build_object('metrics',jsonb_build_array(
+				jsonb_build_object('name','heart_rate_variability','units','ms','data',
+				(SELECT jsonb_agg(jsonb_build_object('date',s.date,'source','synthetic','qty',s.qty,'method','sdnn')) FROM s)))))::text
+			RETURNING id)
+			INSERT INTO metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+			SELECT 'heart_rate_variability', s.date,'synthetic','ms',s.qty,'live','ok', rec.id FROM s CROSS JOIN rec`,
+	} {
+		if _, err := pool.Exec(ctx, q, today); err != nil {
+			t.Fatalf("seed night vitals: %v", err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil { // the night macro needs planner statistics on fresh tables
+		t.Fatal(err)
+	}
 	briefing, err := db.GetHealthBriefing("en")
 	if err != nil {
 		t.Fatal(err)

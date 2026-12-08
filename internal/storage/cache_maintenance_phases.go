@@ -419,13 +419,25 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		return fmt.Errorf("derived maintenance span %s..%s is reversed", from, to)
 	}
 	window := readinessHistoryWindowDays
-	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, fromT.AddDate(0, 0, -(window+1)).Format(isoDate), to)
+	readFrom := fromT.AddDate(0, 0, -(window + 1)).Format(isoDate)
+	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, readFrom, to)
 	if err != nil {
 		return err
 	}
-	has := make(map[string]bool, len(hrvMap)+len(rhrMap)+len(sleepMap))
-	for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
-		for d := range m {
+	// Night heart rate and HRV (formula 5): every night of the span and the 31 days before it, in one pass.
+	var nights map[string]*readinessNightRow
+	has := make(map[string]bool, len(sleepMap))
+	if readinessNightWindowDisabled {
+		for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
+			for d := range m {
+				has[d] = true
+			}
+		}
+	} else {
+		if nights, err = s.readinessNights(ctx, readFrom, to); err != nil {
+			return err
+		}
+		for _, d := range readinessNightDataDates(sleepMap, nights, "", to) {
 			has[d] = true
 		}
 	}
@@ -433,10 +445,11 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 	var gaps []string
 	for d := from; d <= to; {
 		if has[d] {
-			inputs = append(inputs, readinessScoreInput{Date: d,
-				HRV:   calendarAlignedValues(hrvMap, d, window),
-				RHR:   calendarAlignedValues(rhrMap, d, window),
-				Sleep: calendarAlignedValues(sleepMap, d, window)})
+			if readinessNightWindowDisabled {
+				inputs = append(inputs, legacyReadinessHistoryInputs([]string{d}, hrvMap, rhrMap, sleepMap)...)
+			} else {
+				inputs = append(inputs, readinessHistoryInputs([]string{d}, sleepMap, nights)...)
+			}
 		} else {
 			// Only a predecessor inside the per-date read window (d-31..d-1)
 			// could have made the per-date call do anything.
@@ -512,7 +525,7 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		if err != nil {
 			return nil, err
 		}
-		if published, err = s.publishedReadinessScoresByDate(ctx, "history", payload); err != nil {
+		if published, err = s.publishedReadinessScoresByDate(ctx, "history", payload, readinessFormula(inputs)); err != nil {
 			return nil, err
 		}
 	}

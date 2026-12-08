@@ -183,6 +183,11 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 		if !changed {
 			continue
 		}
+		// A replaced night changes the night window of its wake date (readiness formula 5): the
+		// refresh that follows the ingest must rebuild that date and the dates that read it.
+		if !slices.Contains(dates, coverage.WakeDate) {
+			dates = append(dates, coverage.WakeDate)
+		}
 		through, err := db.LatestSleepPeriodCoverageDate(context.Background())
 		if err != nil || through == "" {
 			if err != nil {

@@ -101,6 +101,11 @@ func (s *DB) VerifyLocalReadinessDecision(ctx context.Context, packet LocalReadi
 	if !matches {
 		return errors.New("Readiness capture belongs to another profile")
 	}
+	if packet.Input.NightMode {
+		// Formula 5: the night series are recomputed from the profile's points and the captured
+		// receipt is scored again by the worker's evaluation of the same macro text.
+		return s.verifyNightLocalReadiness(ctx, packet)
+	}
 	id := rand.Text()
 	_, err = tx.Exec(ctx, `insert into readiness_hrv_snapshot_inputs(snapshot_id,profile,target_date,reader,reader_path,snapshot_state,
              observed_date,raw_ms,cached_ms,repair_pending,cache_row_eligible,evidence_present)
@@ -158,4 +163,51 @@ func expectedBand(p health.ReadinessProjection) string {
 		return ""
 	}
 	return health.ReadinessBand(p.RawScore)
+}
+
+// verifyNightLocalReadiness replays a formula 5 capture. It recomputes the night series of the captured date
+// from the profile graph's points and episodes and requires the receipt's series to be identical, then scores
+// the receipt again with readiness_score_v5 (the macro of the worker model and the semantic reader) and
+// requires the captured result.
+func (s *DB) verifyNightLocalReadiness(ctx context.Context, packet LocalReadinessDecision) error {
+	in := packet.Input
+	nights, err := s.readinessNights(ctx, subtractDays(in.Date, readinessNightWindowDays-1), in.Date)
+	if err != nil {
+		return err
+	}
+	again := nightInputFor(readinessScoreInput{Date: in.Date}, nights)
+	for _, c := range []struct {
+		name      string
+		got, want []health.NightValue
+	}{{"NightHR", again.NightHR, in.NightHR}, {"NightHRV", again.NightHRV, in.NightHRV}} {
+		got, _ := json.Marshal(c.got)
+		want, _ := json.Marshal(c.want)
+		if string(got) != string(want) {
+			return errors.New("replayed " + c.name + " differs from the captured night series")
+		}
+	}
+	if again.NightHRVQuality != in.NightHRVQuality {
+		return errors.New("replayed night HRV quality differs from the captured one")
+	}
+	payload, err := json.Marshal([]readinessScoreInput{in})
+	if err != nil {
+		return err
+	}
+	var got health.ReadinessProjection
+	var band *string
+	err = s.pool.QueryRow(ctx, readinessScoresV5SQL+` select coalesce(raw_score,0),coalesce(display_score,0),coalesce(confidence,''),coalesce(cap_reason,''),band from scores`,
+		json.RawMessage(payload), packet.Reader).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
+	if err != nil {
+		return err
+	}
+	bandText := ""
+	if band != nil {
+		bandText = *band
+	}
+	if got.RawScore != packet.Result.RawScore || got.DisplayScore != packet.Result.DisplayScore ||
+		got.Confidence != packet.Result.Confidence || got.CapReason != packet.Result.CapReason ||
+		(packet.Reader == "history" && bandText != expectedBand(packet.Result)) {
+		return errors.New("replayed Readiness differs from captured result")
+	}
+	return nil
 }

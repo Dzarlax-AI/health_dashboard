@@ -102,12 +102,55 @@ func (s *DB) readReadinessBaselineStates(ctx context.Context, totals [3]int, spr
 	return states, nil
 }
 
+const readinessBaselineV2From = `(select * from jsonb_to_recordset($1::jsonb) as x(pos int, key text, baseline_n int, min_n int, spread float8))`
+
+type baselineStateRowV2 struct {
+	Pos       int      `json:"pos"`
+	Key       string   `json:"key"`
+	BaselineN int      `json:"baseline_n"`
+	MinN      int      `json:"min_n"`
+	Spread    *float64 `json:"spread"`
+}
+
+// readReadinessBaselineStatesV2 classifies the baselines of formula 5 by calendar window with
+// readiness_baseline_state_v2: baselineN counts the baseline window (nights dated D-29..D-7 of the
+// cohort for hrv and rhr, 7 nights at least; the positional sleep series, 2 at least).
+func (s *DB) readReadinessBaselineStatesV2(ctx context.Context, baselineN [3]int, spreads [3]*float64) ([]readinessBaselineState, error) {
+	keys := [3]string{"hrv", "rhr", "sleep"}
+	minN := [3]int{7, 7, 2}
+	rows := make([]baselineStateRowV2, 3)
+	for i := range keys {
+		rows[i] = baselineStateRowV2{i, keys[i], baselineN[i], minN[i], spreads[i]}
+	}
+	payload, err := json.Marshal(rows)
+	if err != nil {
+		return nil, err
+	}
+	var out string
+	if err := s.pool.QueryRow(ctx, dbtmetrics.ReadinessBaselineStateV2SQL(readinessBaselineV2From), json.RawMessage(payload)).Scan(&out); err != nil {
+		return nil, err
+	}
+	var states []readinessBaselineState
+	if err := json.Unmarshal([]byte(out), &states); err != nil {
+		return nil, err
+	}
+	if len(states) != len(keys) {
+		return nil, fmt.Errorf("baseline states: %d of %d", len(states), len(keys))
+	}
+	return states, nil
+}
+
 // readReadinessExplanationDecisions fills the movers to show and the baseline
 // states of calc from their macros.
 func (s *DB) readReadinessExplanationDecisions(ctx context.Context, in readinessScoreInput, r readinessMacroRow, calc *readinessExplanationCalc) error {
 	var err error
 	calc.TopMoversVsPreviousDay, calc.TopMoversVsBaseline, err = s.readReadinessTopMovers(ctx, calc.MoversVsPreviousDay, calc.MoversVsBaseline)
 	if err != nil {
+		return err
+	}
+	if in.NightMode {
+		calc.BaselineStates, err = s.readReadinessBaselineStatesV2(ctx,
+			[3]int{int(r.HRVBaselineN), int(r.RHRBaselineN), int(r.SleepBaselineN)}, [3]*float64{r.HRVBaseSD, r.RHRSD, r.SleepSD})
 		return err
 	}
 	calc.BaselineStates, err = s.readReadinessBaselineStates(ctx,

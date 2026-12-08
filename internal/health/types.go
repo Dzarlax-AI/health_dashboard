@@ -76,6 +76,42 @@ type RawMetrics struct {
 	// readiness. It prevents compressed metric slices from shifting a prior
 	// day's value into today's acute slot when today's data is missing.
 	ReadinessEvidence *ReadinessEvidenceInput
+
+	// Readiness formula 5 night series (plan 2026-12-08-readiness-v5-night-window.md).
+	// NightWindow marks RawMetrics built by a night-window reader: the readiness
+	// input then carries NightHR/NightHRV (newest first, one value per night, one
+	// cohort, at most the 30 calendar days D-29..D) instead of the HRV/RHR day
+	// series. None of these fields is serialised.
+	NightWindow     bool         `json:"-"`
+	NightHR         []NightValue `json:"-"`
+	NightHRV        []NightValue `json:"-"`
+	NightHRVQuality string       `json:"-"`
+	// LatestNightHR / LatestNightHRV are the display-only "latest eligible night"
+	// values (any age, any cohort, never later than LastDate); nil when no night
+	// ever qualified. They never enter the score.
+	LatestNightHR  *LatestNight `json:"-"`
+	LatestNightHRV *LatestNight `json:"-"`
+}
+
+// NightValue is one night of a readiness formula 5 channel: the median of the eligible points of the
+// night window, keyed by the wake date. The receipt of formula 5 carries these objects.
+type NightValue struct {
+	Date          string  `json:"date"` // wake date YYYY-MM-DD
+	Value         float64 `json:"value"`
+	N             int     `json:"n"`
+	CoverageH     float64 `json:"coverage_h"`
+	Device        string  `json:"device"`
+	Epoch         string  `json:"epoch"`
+	Method        string  `json:"method"`
+	PointsVersion string  `json:"points_version"`
+}
+
+// LatestNight is the newest eligible night of a channel with its date (display only).
+type LatestNight struct {
+	Value  float64
+	Date   string // wake date
+	N      int
+	Source string // device (source name)
 }
 
 // DailyHealthMetrics contains all AI-facing daily values for one calendar

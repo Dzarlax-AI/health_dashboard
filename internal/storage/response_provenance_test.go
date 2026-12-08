@@ -13,6 +13,7 @@ import (
 // publication answered it, and "go" when the flag is off or the publication
 // does not match the live inputs.
 func TestResponseProvenanceFollowsPublishedDecisions(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
@@ -240,6 +241,7 @@ func TestBriefingReadinessProvenanceFinalJSON(t *testing.T) {
 // A sleep-rollout briefing must omit readiness_provenance even though the shared
 // builder would report a published readiness projection for the same day.
 func TestRolloutBriefingOmitsReadinessProvenance(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()

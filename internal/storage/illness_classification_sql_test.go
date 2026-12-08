@@ -145,6 +145,7 @@ func TestIllnessClassificationShadow(t *testing.T) {
 }
 
 func TestIllnessClassificationReaders(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()

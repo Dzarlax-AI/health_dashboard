@@ -16,6 +16,7 @@ import (
 // arrive after the morning decision. Keep a copy of the actual morning input
 // before mutating the synthetic database, so the test cannot backdate it.
 func TestReadinessHRVReaderInputs(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()

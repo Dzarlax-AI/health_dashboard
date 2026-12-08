@@ -158,6 +158,7 @@ func isolatedFullHRVRepairDB(t *testing.T) (*DB, func()) {
 }
 
 func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx, cancel := queryCtx()
@@ -289,6 +290,7 @@ func TestHRVRepairCrashRetryWeightsAndHistoricalParity(t *testing.T) {
 }
 
 func TestHRVDelayedPointWithoutWithdrawalKeepsExistingHour(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	date := "2026-10-25"
@@ -529,6 +531,7 @@ func assertHRVWithdrawalReadsInvalidated(t *testing.T, db *DB, date string) {
 }
 
 func TestHRVWithdrawalFailedRefreshKeepsCachedReadersInvalidated(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx, cancel := queryCtx()

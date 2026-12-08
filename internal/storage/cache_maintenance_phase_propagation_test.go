@@ -144,7 +144,7 @@ func TestPublicationMalformedYieldsToSavepointFailure(t *testing.T) {
 			rollbackErr: func(int) error { return errors.New("conn closed") },
 		}
 		unit := scriptedUnit(t, db, x)
-		_, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload)
+		_, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload, legacyReadinessFormula)
 		if err == nil || !errors.Is(err, errPublicationSavepointFailed) {
 			t.Fatalf("want a fatal savepoint failure, got %v", err)
 		}
@@ -163,7 +163,7 @@ func TestPublicationMalformedYieldsToSavepointFailure(t *testing.T) {
 			},
 		}
 		unit := scriptedUnit(t, db, x)
-		_, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload)
+		_, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload, legacyReadinessFormula)
 		if err == nil || !errors.Is(err, errPublicationSavepointFailed) {
 			t.Fatalf("want a fatal savepoint failure, got %v", err)
 		}
@@ -174,7 +174,7 @@ func TestPublicationMalformedYieldsToSavepointFailure(t *testing.T) {
 	t.Run("clean malformed still falls back", func(t *testing.T) {
 		x := &scriptedSavepointTx{queryErr: func(int) error { return &pgconn.PgError{Code: "22P02"} }}
 		unit := scriptedUnit(t, db, x)
-		hits, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload)
+		hits, err := unit.publishedReadinessScoresByDate(context.Background(), "history", payload, legacyReadinessFormula)
 		if err != nil || len(hits) != 0 {
 			t.Fatalf("a cleanly rolled-back malformed lookup answers no result: %v %v", hits, err)
 		}
