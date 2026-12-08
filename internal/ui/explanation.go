@@ -137,6 +137,15 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			jsonResponse(w, explain.PresentSleepScore(briefing.Date, briefing.SleepQuality, explain.DefaultCatalog, lang))
 			return
 		}
-		jsonResponse(w, explain.PresentEnergy(health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents), explain.DefaultCatalog, lang))
+		e := health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents)
+		if slices.Contains(e.Flags, "missing_sleep_input") && h != nil {
+			// A held day shows the last value together with the date it comes from.
+			if db := h.tenantDB(r); db != nil {
+				if d, err := db.EnergyHeldValueDate(r.Context(), briefing.Date); err == nil {
+					e.ValueDate = d
+				}
+			}
+		}
+		jsonResponse(w, explain.PresentEnergy(e, explain.DefaultCatalog, lang))
 	}
 }

@@ -688,10 +688,10 @@ def worker_scenarios(sql, require_status, worker_source, other_revision=None):
     sql(f"""with fixtures(metric,key,version,inputs,result) as (values
         ('readiness','history/2026-03-01',3,'{readiness_payload}'::jsonb,
             '{{"RawScore":70,"DisplayScore":70,"Confidence":"","CapReason":""}}'::jsonb),
-        ('energy_bank','2026-03-01',4,'{{"run":{{"target_day":"2026-03-01","formula_version":4,"alpha":1,"factor":1,
+        ('energy_bank','2026-03-01',5,'{{"run":{{"target_day":"2026-03-01","formula_version":5,"alpha":1,"factor":1,
             "stress_enabled":false,"beta":0,"snapshot_kind":"live"}},"days":[]}}'::jsonb,
-            '{{"Bank":50,"Display":50,"State":"stale","Flags":["imputed_sleep","imputed_activity"],
-             "FormulaVersion":4,"AlphaUsed":1,"TodayDrain":0,"TodayRestore":0,"Components":null}}'::jsonb),
+            '{{"Bank":50,"Display":50,"State":"stale","Flags":["missing_sleep_input","imputed_activity"],
+             "FormulaVersion":5,"AlphaUsed":1,"TodayDrain":0,"TodayRestore":0,"Components":null}}'::jsonb),
         ('today_decision','2026-03-01',1,'{{"readiness":75,"headline":"stress","illness":"","sleep":"",
             "guidance_action":null,"bank_action":null}}'::jsonb,
             '{{"mode":"active_recovery","evidence_domains":["recovery"],"signal_keys":["stress"]}}'::jsonb))

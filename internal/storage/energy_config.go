@@ -105,7 +105,12 @@ func DefaultEnergyConfig() EnergyConfig {
 		// sleep_total as a structural zero (hourly rows with
 		// sleep_awake = 0 are filtered by qty > 0), so a clean night is
 		// no longer imputed. Applies forward only; history is not recomputed.
-		FormulaVersion: 4,
+		// Version 5 (science audit): the duration term is min(1, total/need) with
+		// need = the manual sleep goal effective that day else 7 h; awake time
+		// that was not recorded drops the efficiency factor instead of being a
+		// structural zero; a night with no sleep input holds the bank (flag
+		// missing_sleep_input) instead of being imputed. Forward only.
+		FormulaVersion: 5,
 	}
 }
 

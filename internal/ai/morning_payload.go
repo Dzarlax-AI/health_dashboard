@@ -101,6 +101,7 @@ var dailySleepHourKeys = map[string]string{
 var pendingEnergyFlags = map[string]bool{
 	"data_accruing": true, "stale_stress": true, "calibration_warmup": true,
 	"imputed_sleep": true, "imputed_activity": true, "imputed_stress": true,
+	"missing_sleep_input": true, "efficiency_unknown": true, "duration_only": true,
 }
 
 // normalizeMorningPayload removes raw floats, debug provenance notes and

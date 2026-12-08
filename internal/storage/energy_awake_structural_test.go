@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-// A missing sleep_awake is a structural zero (hourly sleep_awake=0 rows are
-// filtered by qty>0) only when the staged hours account for sleep_total within
-// 2%: the Recovery Stability rule ok_awake_structural_zero. Otherwise the night
-// is imputed exactly as before formula v4.
-func TestEnergyBankSQLMissingAwakeStructuralZero(t *testing.T) {
+// Formula 5: awake time that was not recorded is unknown, not a structural
+// zero. The efficiency factor is dropped for that night and the flag
+// efficiency_unknown says so; a recorded 0 stays a recorded 0. A night with no
+// total holds the bank (missing_sleep_input) instead of being imputed.
+func TestEnergyBankSQLUnknownAwakeAndMissingNight(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := context.Background()
@@ -21,57 +21,59 @@ func TestEnergyBankSQLMissingAwakeStructuralZero(t *testing.T) {
 			SleepCore: core, SleepAwake: awake, ActiveKcal: fp(500)}
 	}
 	// Today's night is the case under test; earlier nights are clean.
-	run := func(today dailyInputs) BankResult {
+	run := func(asOf string, today dailyInputs) BankResult {
 		t.Helper()
 		m := map[string]dailyInputs{}
 		for i := 0; i < energyWindowDays; i++ {
-			m[subtractDays(date, energyWindowDays-1-i)] = night(8, 1.4, 1.8, fp(4.8), fp(0.3))
+			m[subtractDays(asOf, energyWindowDays-1-i)] = night(8, 1.4, 1.8, fp(4.8), fp(0.3))
 		}
-		m[date] = today
-		res, _, err := db.evaluateEnergyBankSQL(ctx, date, cfg, m, false)
+		m[asOf] = today
+		res, _, err := db.evaluateEnergyBankSQL(ctx, asOf, cfg, m, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
 	}
-	imputed := func(r BankResult) bool { return slices.Contains(r.Flags, "imputed_sleep") }
+	has := func(r BankResult, flag string) bool { return slices.Contains(r.Flags, flag) }
 
-	// (a) stages (1.4+1.8+4.8=8.0) sum to total: awake nil == awake 0.
-	nilAwake := run(night(8, 1.4, 1.8, fp(4.8), nil))
-	zeroAwake := run(night(8, 1.4, 1.8, fp(4.8), fp(0)))
-	if imputed(nilAwake) || nilAwake.State != "fresh" {
-		t.Fatalf("clean staged night without awake: flags=%v state=%s, want not imputed", nilAwake.Flags, nilAwake.State)
+	// (a) awake nil == awake 0 numerically (efficiency factor 1 either way), but
+	// only the unrecorded one is flagged and reports that efficiency was not used.
+	nilAwake := run(date, night(8, 1.4, 1.8, fp(4.8), nil))
+	zeroAwake := run(date, night(8, 1.4, 1.8, fp(4.8), fp(0)))
+	if !has(nilAwake, "efficiency_unknown") || has(nilAwake, "missing_sleep_input") || nilAwake.State != "fresh" {
+		t.Fatalf("unrecorded awake: flags=%v state=%s", nilAwake.Flags, nilAwake.State)
 	}
-	if nilAwake.Bank != zeroAwake.Bank || !slices.Equal(nilAwake.Flags, zeroAwake.Flags) {
-		t.Fatalf("missing awake must equal awake=0: %d %v vs %d %v", nilAwake.Bank, nilAwake.Flags, zeroAwake.Bank, zeroAwake.Flags)
+	if len(zeroAwake.Flags) != 0 || zeroAwake.Components["efficiency_used"] != 1 || nilAwake.Components["efficiency_used"] != 0 {
+		t.Fatalf("recorded zero awake: flags=%v efficiency_used=%v/%v", zeroAwake.Flags, zeroAwake.Components["efficiency_used"], nilAwake.Components["efficiency_used"])
 	}
-	// 7.9/8 is 1.25% off: still within the 2% tolerance.
-	if imputed(run(night(8, 1.4, 1.8, fp(4.7), nil))) {
-		t.Fatal("stages within 2% of total must be a structural zero")
+	if nilAwake.Bank != zeroAwake.Bank {
+		t.Fatalf("dropping the efficiency factor equals awake=0: %d vs %d", nilAwake.Bank, zeroAwake.Bank)
 	}
-	// (b) stages off by more than 2% (7.5/8 is 6.25% off): awake stays unknown.
-	if !imputed(run(night(8, 1.4, 1.8, fp(4.3), nil))) {
-		t.Fatal("stages off by >2% with no awake must stay imputed")
+	// Stages that do not add up no longer matter: unrecorded awake is simply unknown.
+	if off := run(date, night(8, 1.4, 1.8, fp(4.3), nil)); !has(off, "efficiency_unknown") || has(off, "missing_sleep_input") {
+		t.Fatalf("stages off by >2%% with no awake: flags=%v", off.Flags)
 	}
-	// (c) coarse-only night (no stages at all): imputed.
-	if !imputed(run(dailyInputs{SleepTotal: fp(8), ActiveKcal: fp(500)})) {
-		t.Fatal("coarse-only night must stay imputed")
+	// A reported awake value is used as before.
+	if r := run(date, night(8, 1.4, 1.8, fp(1), fp(2))); len(r.Flags) != 0 || r.Components["efficiency_used"] != 1 || r.Bank >= zeroAwake.Bank {
+		t.Fatalf("recorded awake: bank=%d flags=%v", r.Bank, r.Flags)
 	}
-	// Missing deep/rem remains a genuine gap even if core fills the total.
-	if !imputed(run(dailyInputs{SleepTotal: fp(8), SleepCore: fp(8), ActiveKcal: fp(500)})) {
-		t.Fatal("night without deep/rem must stay imputed")
+
+	// (b) no total at all: the bank holds. Same history, one day earlier, is the held value.
+	held := run(date, dailyInputs{ActiveKcal: fp(500)})
+	before := run(subtractDays(date, 1), night(8, 1.4, 1.8, fp(4.8), fp(0.3)))
+	if !has(held, "missing_sleep_input") || has(held, "imputed_sleep") || held.TodayRestore != 0 || held.TodayDrain != 0 {
+		t.Fatalf("missing night: %+v", held)
 	}
-	// A reported awake value is unchanged by the staging check.
-	if imputed(run(night(8, 1.4, 1.8, fp(1), fp(0.3)))) {
-		t.Fatal("a reported awake value must not be imputed")
+	if _, ok := held.Components["sleep_quality"]; !ok && held.Components != nil && held.Components["sleep_need_h"] != 0 {
+		t.Fatalf("a held night carries no sleep components: %v", held.Components)
+	}
+	if d := held.Bank - before.Bank; d < -1 || d > 1 {
+		t.Fatalf("held bank %d must equal the previous bank %d", held.Bank, before.Bank)
 	}
 }
 
-// The structural-zero rule at its edges (the former table of the Go helper
-// energyAwakeHours, now checked on the macro): a night is measured, not
-// imputed, exactly when awake is reported or the stages account for the total
-// within 2%.
-func TestEnergyBankSQLStructuralZeroEdges(t *testing.T) {
+// Which nights count as measured under formula 5, by their flag.
+func TestEnergyBankSQLSleepInputFlags(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := context.Background()
@@ -80,14 +82,13 @@ func TestEnergyBankSQLStructuralZeroEdges(t *testing.T) {
 	cases := []struct {
 		name string
 		in   dailyInputs
-		ok   bool
+		flag string // "" = complete
 	}{
-		{"staged equals total", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepCore: fp(4.8)}, true},
-		{"edge 2%", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.8)}, true},
-		{"off by 3%", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.7)}, false},
-		{"no stages", dailyInputs{SleepTotal: fp(8)}, false},
-		{"reported awake", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepAwake: fp(0.4)}, true},
-		{"no total", dailyInputs{SleepDeep: fp(1)}, false},
+		{"complete", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepAwake: fp(0.4)}, ""},
+		{"awake unrecorded", dailyInputs{SleepTotal: fp(8), SleepDeep: fp(1.4), SleepRem: fp(1.8), SleepCore: fp(4.8)}, "efficiency_unknown"},
+		{"awake unrecorded, stages 3% off", dailyInputs{SleepTotal: fp(10), SleepDeep: fp(2), SleepRem: fp(2), SleepCore: fp(5.7)}, "efficiency_unknown"},
+		{"no total", dailyInputs{SleepDeep: fp(1)}, "missing_sleep_input"},
+		{"zero total", dailyInputs{SleepTotal: fp(0)}, "missing_sleep_input"},
 	}
 	for _, c := range cases {
 		m := map[string]dailyInputs{}
@@ -100,8 +101,50 @@ func TestEnergyBankSQLStructuralZeroEdges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if measured := !slices.Contains(res.Flags, "imputed_sleep"); measured != c.ok {
-			t.Errorf("%s: measured=%v want %v (flags %v)", c.name, measured, c.ok, res.Flags)
+		want := []string(nil)
+		if c.flag != "" {
+			want = []string{c.flag}
 		}
+		if !slices.Equal(res.Flags, want) {
+			t.Errorf("%s: flags %v want %v", c.name, res.Flags, want)
+		}
+	}
+}
+
+// The day's sleep need is the latest sleep-goal archive row effective on or
+// before that day, else the 7 h default, and travels in the packet.
+func TestEnergyBankSQLSleepNeedFromGoalArchive(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := context.Background()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO sleep_goal(effective_date,goal_hours,version,created_at,updated_at)
+		VALUES ('2026-03-10',8,'t',now(),now()),('2026-03-18',6,'t',now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultEnergyConfig()
+	need := func(date string) (float64, float64) {
+		m := map[string]dailyInputs{}
+		for i := 0; i < energyWindowDays; i++ {
+			m[subtractDays(date, energyWindowDays-1-i)] = dailyInputs{SleepTotal: fp(6), SleepDeep: fp(1.2), SleepRem: fp(1.5), SleepAwake: fp(0.3), ActiveKcal: fp(500)}
+		}
+		res, _, err := db.evaluateEnergyBankSQL(ctx, date, cfg, m, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Components["sleep_need_h"], res.Components["sleep_quality"]
+	}
+	for date, want := range map[string]float64{"2026-03-09": 7, "2026-03-10": 8, "2026-03-17": 8, "2026-03-18": 6, "2026-03-25": 6} {
+		if got, sq := need(date); got != want {
+			t.Errorf("%s: sleep_need_h %v want %v (sq %v)", date, got, want, sq)
+		}
+	}
+	// The daily_scores reader path carries the same needs.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores(date,sleep_total,sleep_deep,sleep_rem,sleep_awake,calories)
+		SELECT ('2026-03-12'::date-i)::text,6,1.2,1.5,0.3,500 FROM generate_series(0,20) i`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.ComputeBankForDate(ctx, "UTC", "2026-03-12")
+	if err != nil || res.Components["sleep_need_h"] != 8 || res.FormulaVersion != 5 {
+		t.Fatalf("daily_scores path: %+v, %v", res, err)
 	}
 }

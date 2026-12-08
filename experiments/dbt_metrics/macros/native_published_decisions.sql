@@ -11,7 +11,7 @@ with receipts as (
       {% if model == 'semantic_readiness_score_v1' %}
       and p.metric='readiness' and p.formula_version=3
       {% elif model == 'semantic_energy_bank_v3' %}
-      and p.metric='energy_bank' and p.formula_version=4
+      and p.metric='energy_bank' and p.formula_version=5
       {% elif model == 'daily_decision_boundary_v1' %}
       and p.metric='today_decision' and p.formula_version=1
       {% else %}

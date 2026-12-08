@@ -16,7 +16,8 @@ import (
 //
 // Inputs filter:
 //   - snapshots dated within the 180-day lookback
-//   - exclude rows flagged 'imputed_sleep' or 'imputed_activity' — these
+//   - exclude rows flagged 'imputed_sleep', 'missing_sleep_input' (a held
+//     night, not a measurement) or 'imputed_activity' — these
 //     contain trailing-average substitutions, not real measurements,
 //     and would bias the percentiles toward the mean
 //   - exclude 'bootstrap_tail' rows from the early iteration warmup

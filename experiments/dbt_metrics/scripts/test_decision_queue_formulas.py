@@ -158,14 +158,15 @@ class QueueTest(unittest.TestCase):
         self.receipt("insight_day", 4, "2026-01-01", "i3")
         self.receipt("readiness", 3, "2026-01-01", "r3")
         self.receipt("readiness", 9, "2026-01-01", "r9")
-        self.receipt("energy_bank", 4, "2026-01-01", "e4")
+        self.receipt("energy_bank", 5, "2026-01-01", "e5")
+        self.receipt("energy_bank", 4, "2026-01-01", "e4-old")  # formula 5 replaced 4: old receipts are not recomputed
         self.receipt("today_decision", 1, "2026-01-01", "t1")
         self.assertEqual(self.replay(), "published")
-        self.assertEqual(self.results(), {"i1", "i2", "r3", "e4", "t1"})
+        self.assertEqual(self.results(), {"i1", "i2", "r3", "e5", "t1"})
         queue = self.queue()
         self.assertEqual({h: b for (_, _, h), b in queue.items()},
-                         {"i3": "unsupported_formula", "r9": "unsupported_formula"})
-        self.assertEqual(self.builds, [["e4", "i1", "i2", "r3", "t1"]])  # unsupported receipts never reach dbt
+                         {"i3": "unsupported_formula", "r9": "unsupported_formula", "e4-old": "unsupported_formula"})
+        self.assertEqual(self.builds, [["e5", "i1", "i2", "r3", "t1"]])  # unsupported receipts never reach dbt
         self.assertEqual(self.replay(), "drained")  # nothing left to compute
 
     def test_unsupported_backlog_does_not_take_batch_slots(self):
@@ -178,7 +179,7 @@ class QueueTest(unittest.TestCase):
 
     def test_batch_is_taken_per_group_before_limit(self):
         for n in range(3):
-            self.receipt("energy_bank", 4, f"2026-01-0{n + 1}", f"e{n}")
+            self.receipt("energy_bank", 5, f"2026-01-0{n + 1}", f"e{n}")
         for n in range(3):
             self.receipt("readiness", 3, f"2026-01-0{n + 1}", f"r{n}")
         self.receipt("insight_day", 1, "2026-01-01", "i0")
@@ -191,12 +192,12 @@ class QueueTest(unittest.TestCase):
     def test_busy_group_cannot_starve_another_with_fewer_slots_than_groups(self):
         # batch 1, energy_bank keeps receiving receipts: the older readiness
         # head wins once the energy heads ahead of it are done.
-        self.receipt("energy_bank", 4, "2026-01-01", "e0")
-        self.receipt("energy_bank", 4, "2026-01-02", "e1")
+        self.receipt("energy_bank", 5, "2026-01-01", "e0")
+        self.receipt("energy_bank", 5, "2026-01-02", "e1")
         self.receipt("readiness", 3, "2026-01-01", "r0")
         for n in range(3):
             self.replay(batch=1)
-            self.receipt("energy_bank", 4, f"2026-02-0{n + 1}", f"new{n}")
+            self.receipt("energy_bank", 5, f"2026-02-0{n + 1}", f"new{n}")
         self.assertEqual([b[0] for b in self.builds], ["e0", "e1", "r0"])
 
     def test_supported_pair_blocked_as_unsupported_by_an_older_release_is_queued_again(self):
