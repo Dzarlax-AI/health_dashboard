@@ -253,7 +253,7 @@ SELECT format('SELECT %L AS table_name, count(*) AS n FROM %I.%I', t, :'schema',
 \\gexec
 SQL
   cat >"$WORK/registry_query.sql" <<'SQL'
-SELECT format('INSERT INTO health_registry.users (username, schema_name, api_key, password_hash, is_admin, created_at) VALUES (%L, %L, %L, %L, %L, %L) ON CONFLICT DO NOTHING;', username, schema_name, 'stand-' || md5(random()::text), 'stand-disabled-no-login', is_admin, created_at) FROM health_registry.users WHERE schema_name = :'schema';
+SELECT format('INSERT INTO health_registry.users (username, schema_name, api_key, password_hash, is_admin, created_at, tenant_id, db_role, db_credential_version, db_isolation_ready, provisioning_state, schema_contract_version, schema_contract_checksum) VALUES (%L, %L, %L, %L, %L, %L, %L, %L, %L, %L, %L, %L, %L) ON CONFLICT DO NOTHING;', username, schema_name, 'stand-' || md5(random()::text), 'stand-disabled-no-login', is_admin, created_at, tenant_id, db_role, db_credential_version, db_isolation_ready, provisioning_state, schema_contract_version, schema_contract_checksum) FROM health_registry.users WHERE schema_name = :'schema';
 SQL
 }
 
