@@ -7,6 +7,8 @@
 --    is dropped for that night (the other multiplicative factors stay, nothing is
 --    imputed) and the row carries the flag `efficiency_unknown`. A recorded 0
 --    stays a recorded 0;
+--  * a coarse night (total known, no deep or rem) uses the duration factor alone
+--    (sleep_input_status 'duration_only');
 --  * a night without usable sleep input is not imputed from a 7-day average or a
 --    median and does not count as a zero-quality night: that step holds the bank
 --    (no restore, no drain applied), and the target day carries the flag
@@ -25,8 +27,10 @@ with recursive calendar as (
                 * coalesce(d.sleep_total/(d.sleep_total+d.awake), 1.0)
                 * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
                                      - greatest(0.0,0.20-d.rem/d.sleep_total))
+                when d.sleep_total > 0 then least(1.0, d.sleep_total/need.hours)
            end as sq,
            d.sleep_total > 0 and d.deep is not null and d.rem is not null and d.awake is null as efficiency_unknown,
+           d.sleep_total > 0 and (d.deep is null or d.rem is null) as duration_only,
            need.hours as sleep_need_h,
            case when d.active_kcal >= 0 then
                 case when d.active_kcal > 0 and d.active_kcal < 'Infinity'::float8
@@ -87,7 +91,7 @@ with recursive calendar as (
     from result
 )
 select profile,capture_id,target_day,snapshot_kind,state,flags,formula_version,
-       case when sq is null then 'missing' when efficiency_unknown then 'efficiency_unknown' else 'complete' end as sleep_input_status,
+       case when sq is null then 'missing' when duration_only then 'duration_only' when efficiency_unknown then 'efficiency_unknown' else 'complete' end as sleep_input_status,
        alpha*factor as alpha_used,bank as unrounded_bank,signed_bank,
        greatest(0,signed_bank) as display_bank,
        case when state<>'stale' then greatest(0,signed_bank) end as visible_bank,
@@ -98,7 +102,7 @@ select profile,capture_id,target_day,snapshot_kind,state,flags,formula_version,
        case when state<>'stale' then jsonb_strip_nulls(jsonb_build_object(
            'sleep_quality', effective_sq, 'drain',effective_drain,'sleep_total_h',sleep_total,
            'sleep_need_h', case when sq is not null then sleep_need_h end,
-           'efficiency_used', case when sq is not null then not efficiency_unknown end,
+           'efficiency_used', case when sq is not null then not (efficiency_unknown or duration_only) end,
            'active_kcal',active_kcal,'sustained_hr_load_z',hr_load)) end as components,
        case when snapshot_kind='retrospective_eod' and state='stale' then null
             when snapshot_kind='retrospective_eod' then array_append(flags,'backfilled')

@@ -14,6 +14,7 @@ with scenarios(capture_id, sleep_total, deep, rem, awake, core, sleep_need, miss
       ('seven_default_need',   7.0, 1.4, 1.6, 0.4,  3.6, null,         null,      1.0*7.0/7.4,                'complete',           array[]::text[]),
       ('awake_absent',         6.0, 1.2, 1.5, null, 3.3, null,         null,      6.0/7.0,                    'efficiency_unknown', array['efficiency_unknown']),
       ('awake_recorded_zero',  6.0, 1.2, 1.5, 0.0,  3.3, null,         null,      6.0/7.0,                    'complete',           array[]::text[]),
+      ('coarse_duration_only', 6.0, null, null, 0.3,  null, null,     null,      6.0/7.0,                    'duration_only',      array[]::text[]),
       ('missing_target',       null, null, null, null, null, null,     20,        null::float8,               'missing',            array['missing_sleep_input']),
       ('missing_mid_history',  8.0, 1.5, 1.8, 0.5,  4.2, null,         12,        8.0/8.5,                    'complete',           array[]::text[])
 ), runs as (
