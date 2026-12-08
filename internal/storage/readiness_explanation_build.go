@@ -41,7 +41,8 @@ const readinessExplainResultSQL = ` select target_date,status,raw_score,display_
 // illness: $4 is the final illness confidence, merged with the evidence illness
 // exactly as the decision replay does (high over moderate over the evidence
 // value). The headline is not an argument: formula 4 derives it from the
-// headline inputs of the receipt, as the briefing's headline_v1 does.
+// headline inputs of the receipt, as the briefing's headline_v1 does (formula 5: headline_v2 over the
+// night series and the sleep inputs of the receipt).
 func explainWithFinalIllness(scoresSQL string) string {
 	const from = `"Illness" as illness,`
 	const to = `case when 'high' in ("Illness",$4::text) then 'high' when 'moderate' in ("Illness",$4::text) then 'moderate'

@@ -50,7 +50,8 @@ func readinessFormula(inputs []readinessScoreInput) int {
 }
 
 // nightReceipt is the effective object of formula 5: Date, NightHR, NightHRV, NightHRVQuality, Sleep,
-// SleepPresent, LowQuality, Illness and the raw inputs of headline_v1 (still v4 until the headline moves).
+// SleepPresent, LowQuality, Illness and the raw inputs of headline_v2 that are not already in the receipt: the
+// calendar-aligned sleep series and the awake hours (heart rate and HRV are NightHR and NightHRV).
 type nightReceipt struct {
 	Date            string
 	NightHR         []health.NightValue
@@ -60,8 +61,6 @@ type nightReceipt struct {
 	SleepPresent    bool
 	LowQuality      bool
 	Illness         string
-	HeadlineRHR     []*float64 `json:",omitempty"`
-	HeadlineHRV     []*float64 `json:",omitempty"`
 	HeadlineSleep   []*float64 `json:",omitempty"`
 	HeadlineAwake   *float64   `json:",omitempty"`
 }
@@ -74,7 +73,7 @@ func (i readinessScoreInput) MarshalJSON() ([]byte, error) {
 	}
 	r := nightReceipt{Date: i.Date, NightHR: i.NightHR, NightHRV: i.NightHRV, NightHRVQuality: i.NightHRVQuality,
 		Sleep: i.Sleep, SleepPresent: i.SleepPresent, LowQuality: i.LowQuality, Illness: i.Illness,
-		HeadlineRHR: i.HeadlineRHR, HeadlineHRV: i.HeadlineHRV, HeadlineSleep: i.HeadlineSleep, HeadlineAwake: i.HeadlineAwake}
+		HeadlineSleep: i.HeadlineSleep, HeadlineAwake: i.HeadlineAwake}
 	if r.NightHR == nil {
 		r.NightHR = []health.NightValue{}
 	}
@@ -126,8 +125,8 @@ captures as (select *, weighted_z as hrv_weighted_z, component_weight as hrv_wei
 scores as (` + dbtmetrics.ReadinessScoreV4SQL("captures") + `)
 `
 
-// readinessScoresV5SQL is the Go evaluator of readiness formula 5: headline_v1 on the receipt's
-// headline inputs, then readiness_score_v5 on the night series. The columns are those of the
+// readinessScoresV5SQL is the Go evaluator of readiness formula 5: headline_v2 on the receipt's night series
+// and headline inputs, then readiness_score_v5 on the night series. The columns are those of the
 // formula 5 receipt; the macro text is the one the worker model and the semantic reader compile.
 var readinessScoresV5SQL = `with raw_inputs as (
 	select "Date" as target_date, "Date" as case_id, ''::text as profile, $2::text as reader,
@@ -135,13 +134,13 @@ var readinessScoresV5SQL = `with raw_inputs as (
 	"Sleep" as sleep, "SleepPresent" as sleep_present,
 	"LowQuality" as low_sleep_quality,
 	"Illness" as illness,
-	"HeadlineRHR" as h_rhr, "HeadlineHRV" as h_hrv, "HeadlineSleep" as h_sleep, "HeadlineAwake" as h_awake,
+	"HeadlineSleep" as h_sleep, "HeadlineAwake" as h_awake,
 	true as captured
 	from jsonb_to_recordset($1::jsonb) as i("Date" text, "NightHR" jsonb, "NightHRV" jsonb, "NightHRVQuality" text,
 		"Sleep" float8[], "SleepPresent" bool, "LowQuality" bool, "Illness" text,
-		"HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8)
+		"HeadlineSleep" float8[], "HeadlineAwake" float8)
 ), headlines as (
-	` + dbtmetrics.ReadinessHeadlineV4SQL("raw_inputs") + `
+	` + dbtmetrics.ReadinessHeadlineV5SQL("raw_inputs") + `
 ), inputs as (
 	select r.case_id, r.profile, r.target_date, r.reader, r.night_hr, r.night_hrv, r.night_hrv_quality, r.sleep,
 	       r.sleep_present, r.low_sleep_quality, r.illness, h.headline, r.captured
@@ -377,6 +376,8 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 		// their presence flags and the provisional/samples fields are not part of the receipt.
 		i.NightMode, i.NightHR, i.NightHRV, i.NightHRVQuality = true, d.NightHR, d.NightHRV, d.NightHRVQuality
 		i.HRV, i.RHR, i.HRVPresent, i.RHRPresent, i.Provisional, i.Samples = nil, nil, false, false, false, 0
+		// headline_v2 reads the night series and the sleep series; the day heart rate and HRV are not inputs.
+		i.HeadlineRHR, i.HeadlineHRV = nil, nil
 	}
 	return i
 }

@@ -17,6 +17,9 @@ var readinessScoreV5Macro string
 //go:embed macros/readiness_headline_v4.sql
 var readinessHeadlineV4Macro string
 
+//go:embed macros/readiness_headline_v5.sql
+var readinessHeadlineV5Macro string
+
 //go:embed macros/readiness_night_vitals_v1.sql
 var readinessNightVitalsMacro string
 
@@ -49,6 +52,14 @@ func ReadinessScoreV5SQL(captures string) string {
 func ReadinessHeadlineV4SQL(inputs string) string {
 	body := macroBody(readinessHeadlineV4Macro)
 	body = strings.ReplaceAll(body, "{{ headline_v1('h_in') }}", HeadlineSQL("h_in"))
+	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
+}
+
+// ReadinessHeadlineV5SQL decides the headline key of every row of inputs (case_id, target_date, night_hr,
+// night_hrv, h_sleep, h_awake) with headline_v2, the headline of readiness formula 5.
+func ReadinessHeadlineV5SQL(inputs string) string {
+	body := macroBody(readinessHeadlineV5Macro)
+	body = strings.ReplaceAll(body, "{{ headline_v2('h_in') }}", HeadlineV2SQL("h_in"))
 	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
 }
 

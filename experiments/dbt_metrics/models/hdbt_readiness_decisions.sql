@@ -1,9 +1,9 @@
 {{ config(enabled=var('hdbt_decision_worker', false), materialized='table', alias='hdbt_w_readiness') }}
 -- Readiness receipts of formula 3 (readiness_score_v1), formula 4 (readiness_score_v4) and
 -- formula 5 (readiness_score_v5) are evaluated side by side; each result is published under
--- its own formula_version. Formula 4 and 5 receipts carry the raw inputs of headline_v1: the
--- headline cap is decided here by the same macro the Go evaluator runs. Formula 5 receipts
--- carry the night series NightHR / NightHRV instead of the HRV / RHR day arrays.
+-- its own formula_version. Formula 4 receipts carry the raw inputs of headline_v1, formula 5 receipts the
+-- night series NightHR / NightHRV (instead of the HRV / RHR day arrays) plus HeadlineSleep / HeadlineAwake,
+-- the inputs of headline_v2: the headline cap is decided here by the same macro the Go evaluator runs.
 with receipts as (
     select j.decision_key, j.input_hash, j.formula_version, j.inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs j
@@ -60,7 +60,7 @@ with receipts as (
 ), raw_inputs5 as (
     select * from parsed where formula_version=5
 ), headlines5 as (
-    {{ readiness_headline_v4('raw_inputs5') }}
+    {{ readiness_headline_v5('raw_inputs5') }}
 ), inputs5 as (
     select r.case_id, r.profile, r.target_date, r.reader, r.night_hr, r.night_hrv, r.night_hrv_quality, r.sleep,
            r.sleep_present, r.low_sleep_quality, r.illness, h.headline, r.captured

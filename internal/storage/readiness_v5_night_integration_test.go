@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -121,6 +122,102 @@ func receiptKeys(t *testing.T, in readinessScoreInput) map[string]json.RawMessag
 	return keys
 }
 
+// receiptHeadline decides the headline of a formula 5 receipt with the macro the worker model and the
+// Go evaluation run (readiness_headline_v5 over headline_v2).
+func receiptHeadline(t *testing.T, db *DB, in readinessScoreInput) string {
+	t.Helper()
+	payload, err := json.Marshal([]readinessScoreInput{in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	err = db.pool.QueryRow(t.Context(), `with raw_inputs as (
+		select "Date" as case_id,"Date" as target_date,"NightHR" as night_hr,"NightHRV" as night_hrv,
+		       "HeadlineSleep" as h_sleep,"HeadlineAwake" as h_awake
+		from jsonb_to_recordset($1::jsonb) as i("Date" text,"NightHR" jsonb,"NightHRV" jsonb,"HeadlineSleep" float8[],"HeadlineAwake" float8))
+		select headline from (`+dbtmetrics.ReadinessHeadlineV5SQL("raw_inputs")+`) h`, json.RawMessage(payload)).Scan(&key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// assertHeadlinePaths requires one headline across the warm and cold morning reads, the receipt, the
+// briefing the today decision is built from and its captured receipt. It returns the key.
+func assertHeadlinePaths(t *testing.T, db *DB, warm, cold *health.RawMetrics) string {
+	t.Helper()
+	ctx := t.Context()
+	ls := health.GetStrings("en")
+	hw, err := db.headlineSQL(ctx, *warm, ls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc, err := db.headlineSQL(ctx, *cold, ls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(hw, hc) {
+		t.Fatalf("warm and cold headline differ: %+v vs %+v", hw, hc)
+	}
+	key := ""
+	if hw != nil {
+		key = hw.Key
+	}
+	in := morningReadinessInput(warm)
+	if got := receiptHeadline(t, db, in); got != key {
+		t.Fatalf("receipt headline %q, live headline %q", got, key)
+	}
+	if got := receiptHeadline(t, db, morningReadinessInput(cold)); got != key {
+		t.Fatalf("cold receipt headline %q, live headline %q", got, key)
+	}
+	keys := receiptKeys(t, in)
+	for _, k := range []string{"HeadlineSleep"} {
+		if _, ok := keys[k]; !ok {
+			t.Fatalf("formula 5 receipt lacks %s: %v", k, keys)
+		}
+	}
+	for _, k := range []string{"HeadlineRHR", "HeadlineHRV"} {
+		if _, ok := keys[k]; ok {
+			t.Fatalf("formula 5 receipt carries %s: the headline reads the night series", k)
+		}
+	}
+	projection, err := db.morningReadinessProjection(ctx, warm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := db.computeBriefingSQL(ctx, warm, "en", &projection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	briefingKey := ""
+	if resp.Headline != nil {
+		briefingKey = resp.Headline.Key
+	}
+	if briefingKey != key {
+		t.Fatalf("briefing headline %q, live headline %q", briefingKey, key)
+	}
+	resp.RawMetrics = warm
+	packet, _, err := todayBriefingCapture(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captured struct {
+		Headline  string
+		Effective json.RawMessage
+	}
+	if err := json.Unmarshal(packet, &captured); err != nil || captured.Headline != key {
+		t.Fatalf("captured headline %q, live %q (%v)", captured.Headline, key, err)
+	}
+	var effective readinessScoreInput
+	if err := json.Unmarshal(captured.Effective, &effective); err != nil || !effective.NightMode {
+		t.Fatalf("captured receipt is not formula 5: %v", err)
+	}
+	if got := receiptHeadline(t, db, effective); got != key {
+		t.Fatalf("captured receipt decides %q, live headline %q", got, key)
+	}
+	return key
+}
+
 // One sparse fixture, every reader: the night series, the receipt, the score and the explanation counts
 // are the same through the warm and the cold morning read, the history reader, the local replay and the
 // published decision.
@@ -181,6 +278,16 @@ func TestReadinessV5SparseFixtureSameResultOnEveryPath(t *testing.T) {
 	after, _ := json.Marshal(morningReadinessInput(again))
 	if string(before) != string(after) {
 		t.Fatalf("a daytime point changed the receipt (I1):\n%s\n%s", before, after)
+	}
+	// The headline reads the night series: the same key on every path, and daytime points and day
+	// averages (a resting heart rate or HRV day average of the date) never move it.
+	headlineBefore := assertHeadlinePaths(t, db, again, cold)
+	if _, err := db.pool.Exec(ctx, `insert into daily_scores(date,rhr_avg,hrv_avg) values($1,99,5)
+		on conflict(date) do update set rhr_avg=99,hrv_avg=5`, v5Last); err != nil {
+		t.Fatal(err)
+	}
+	if headlineAfter := assertHeadlinePaths(t, db, db.rawMetricsFromDailyScoresAt(v5Last, true), db.rawMetricsFromPoints(v5Last)); headlineAfter != headlineBefore {
+		t.Fatalf("a day average moved the headline: %q -> %q", headlineBefore, headlineAfter)
 	}
 
 	inWarm, inCold := morningReadinessInput(warm), morningReadinessInput(cold)
@@ -576,4 +683,81 @@ func withLegacyReadinessInputs() func() {
 	old := readinessNightWindowDisabled
 	readinessNightWindowDisabled = true
 	return func() { readinessNightWindowDisabled = old }
+}
+
+// A headline that fires caps the formula 5 score at 65 through the same macro on every path: a night heart
+// rate far under the usual after a 6 h sleep scores above 65 and is capped by the sleep_debt headline; the
+// history reader never applies the headline; a stress headline needs two signals (the night heart rate over
+// the usual and the short sleep). The HRV points are not edited: the night HRV is read from its receipt.
+func TestReadinessV5HeadlineCapsOnEveryPath(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	seedV5Fixture(t, db, v5Last, 45, 6)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("%v\n%s", err, q)
+		}
+	}
+	// Night of v5Last: heart rate 6 bpm lower; sleep 6.0 h.
+	exec(`update metric_points set qty=qty-6 where metric_name='heart_rate'
+		and date >= (($1::date-1)::text||' 23:00:00') and date <= ($1||' 06:00:00 +0000')`, v5Last)
+	exec(`update metric_points set qty=6.0 where metric_name='sleep_total' and substring(date,1,10)=$1`, v5Last)
+	exec(`update daily_scores set sleep_total=6.0 where date=$1`, v5Last)
+
+	warm := db.rawMetricsFromDailyScoresAt(v5Last, true)
+	cold := db.rawMetricsFromPoints(v5Last)
+	if warm == nil || cold == nil || len(warm.NightHR) == 0 || len(warm.NightHRV) == 0 {
+		t.Fatalf("readers: warm=%v cold=%v", warm != nil, cold != nil)
+	}
+	if key := assertHeadlinePaths(t, db, warm, cold); key != "sleep_debt" {
+		t.Fatalf("headline %q, want sleep_debt (sleep %v)", key, warm.Sleep)
+	}
+	for name, d := range map[string]*health.RawMetrics{"warm": warm, "cold": cold} {
+		scores, err := db.readReadinessScores(ctx, "morning", []readinessScoreInput{morningReadinessInput(d)})
+		if err != nil || len(scores) != 1 {
+			t.Fatalf("%s score: %v %v", name, scores, err)
+		}
+		p := scores[0]
+		if p.RawScore <= 65 || p.DisplayScore != 65 || p.CapReason != "sleep_debt_headline" || p.Confidence != health.ReadinessConfidenceProvisional {
+			t.Fatalf("%s: the sleep_debt headline must cap the score at 65: %+v", name, p)
+		}
+		// Local replay: the night series are recomputed and the receipt is scored again with the same headline.
+		packet := LocalReadinessDecision{FormulaVersion: ScoreVersion, Reader: "morning", Input: morningReadinessInput(d), Result: p}
+		if err := db.verifyNightLocalReadiness(ctx, packet); err != nil {
+			t.Fatalf("%s local replay: %v", name, err)
+		}
+		// The replay of a receipt whose headline inputs were removed cannot keep the cap.
+		stripped := packet
+		stripped.Input.HeadlineSleep, stripped.Input.HeadlineAwake = nil, nil
+		if err := db.verifyNightLocalReadiness(ctx, stripped); err == nil {
+			t.Fatalf("%s: a receipt without headline inputs must not replay the capped result", name)
+		}
+	}
+	// The history reader of the same date has no headline and no cap.
+	nights := v5Nights(t, db, v5Last)
+	_, _, sleepMap, err := db.readinessSourceMaps(ctx, subtractDays(v5Last, 31), v5Last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hist := readinessHistoryInputs([]string{v5Last}, sleepMap, nights)[0]
+	if _, ok := receiptKeys(t, hist)["HeadlineSleep"]; ok {
+		t.Fatal("a history receipt carries no headline inputs")
+	}
+	if got := receiptHeadline(t, db, hist); got != "" {
+		t.Fatalf("history receipt headline %q", got)
+	}
+	scores, err := db.readReadinessScores(ctx, "history", []readinessScoreInput{hist})
+	if err != nil || scores[0].CapReason != "" || scores[0].DisplayScore != scores[0].RawScore {
+		t.Fatalf("history score: %+v %v", scores, err)
+	}
+
+	// Stress: the night heart rate 8 bpm over the usual (+14 on the edited night) and the 6 h sleep.
+	exec(`update metric_points set qty=qty+14 where metric_name='heart_rate'
+		and date >= (($1::date-1)::text||' 23:00:00') and date <= ($1||' 06:00:00 +0000')`, v5Last)
+	warm, cold = db.rawMetricsFromDailyScoresAt(v5Last, true), db.rawMetricsFromPoints(v5Last)
+	if key := assertHeadlinePaths(t, db, warm, cold); key != "stress" {
+		t.Fatalf("headline %q, want stress (night HR %v)", key, warm.NightHR[0].Value)
+	}
 }

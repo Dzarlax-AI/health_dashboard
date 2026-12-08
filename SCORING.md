@@ -414,6 +414,15 @@ that deviates most from personal baseline. Mapping:
 
 Direction sets `severity = positive` for HRV↑ / RHR↓ / sleep↑.
 
+### Headline of readiness formula 5 (`headline_v2`)
+
+Formula 5 receipts use the dbt macro `headline_v2` (`experiments/dbt_metrics/macros/headline_v2.sql`, key per receipt through `readiness_headline_v5`); `headline_v1` stays for formulas 3 and 4. The decision logic and every threshold above are unchanged. The inputs differ:
+
+- Heart rate and HRV are the **night values** of the receipt (`NightHR`, `NightHRV`), not day averages; the heart rate signal is labelled `night_heart_rate` (was `resting_heart_rate`). A daytime measurement never moves the headline.
+- A night channel needs the night dated D and at least **7** baseline nights, dated D-29..D-7, of the cohort (device + epoch + method) of the night of D; `headline_v1` accepted 2. A night of another cohort never enters the baseline. No present-days minimum applies to a night channel.
+- A missing night of D, a short baseline or a cohort change give no delta for the channel: it fires no stress signal and is no deviation candidate. Missing data never produces `stress`, `sleep_debt` or a cap.
+- Sleep keeps the calendar-aligned day series of `headline_v1` (`HeadlineSleep`, 9 days with data in total and 2 baseline days) and the awake hours (`HeadlineAwake`).
+
 ### Headline payload
 
 Every headline carries `metrics: HeadlineMetricDelta[]` with concrete numbers
