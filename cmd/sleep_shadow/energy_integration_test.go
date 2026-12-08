@@ -397,8 +397,17 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 			(SELECT ($1::date-i)::text FROM unnest(ARRAY[1,3,5,7,9,11,12,13]) AS g(i))`, today)
 		occupied := at(today, "09:20")
 		now = occupied
-		coarse := func(revision int) string {
-			return packet("yesterday", revision, 0, tz, nightStart, []float64{7}, []string{"asleep_unspecified"}, false)
+		// A coarse total now counts by duration alone, so a night is only missing
+		// when it has no sleep columns at all. Yesterday's are cleared (it is the
+		// eighth gap) and an unrelated night inside the window triggers the
+		// recompute; yesterday's real stages then arrive late.
+		dayBefore := at(yesterday, "00:30").AddDate(0, 0, -1).Format(time.RFC3339)
+		touch := func(revision int) string {
+			return packet("older", revision, 0, tz, dayBefore, []float64{5, 1, 1}, staged, true)
+		}
+		clearYesterday := func() {
+			exec(`DELETE FROM sleep_shadow.daily WHERE profile=$1 AND wake_date=$2::text::date`, profile, yesterday)
+			exec(`UPDATE daily_scores SET sleep_total=NULL,sleep_deep=NULL,sleep_rem=NULL,sleep_awake=NULL WHERE date=$1::text`, yesterday)
 		}
 		readBriefing := func() health.BriefingResponse {
 			t.Helper()
@@ -427,7 +436,8 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 				FROM sleep_shadow.energy_current s WHERE profile=$1 AND tenant_schema=$2`, profile, schema)
 		}
 
-		post(profile, coarse(1), "applied", http.StatusOK)
+		clearYesterday()
+		post(profile, touch(1), "applied", http.StatusOK)
 		if got := readBriefing(); got.EnergyBankStatus != "stale" || got.EnergyBank != nil || got.EnergyBankCurrent != nil {
 			t.Fatalf("expected unavailable current bank: %+v status=%q current=%v", got.EnergyBank, got.EnergyBankStatus, got.EnergyBankCurrent)
 		}
@@ -459,7 +469,8 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 		occupied = at(today, "09:25")
 		saved = archived()
 		now = at(today, "09:28")
-		post(profile, coarse(4), "applied", http.StatusOK)
+		clearYesterday()
+		post(profile, touch(2), "applied", http.StatusOK)
 		if got := readBriefing(); got.EnergyBankStatus != "stale" || got.EnergyBankCurrent != nil || got.EnergyBank != nil ||
 			archived() != saved || slices.Contains(readBucket(occupied).flags, "energy_stale") || digest(true) != observed {
 			t.Fatal("reverse transition failed or rewrote the historical observation")

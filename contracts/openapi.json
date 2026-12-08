@@ -2094,6 +2094,9 @@
               "stress": {
                 "type": "integer"
               },
+              "value_date": {
+                "type": "string"
+              },
               "verdict_label": {
                 "type": "string"
               },

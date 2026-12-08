@@ -1519,6 +1519,7 @@ export interface components {
                 morning_level?: number;
                 strain: number;
                 stress: number;
+                value_date?: string;
                 verdict_label?: string;
                 verdict_reason: string;
                 verdict_severity?: string;

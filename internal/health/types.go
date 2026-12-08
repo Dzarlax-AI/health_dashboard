@@ -535,6 +535,10 @@ type EnergyBank struct {
 	// (e.g. imputed_* or future server-only flags) so clients can
 	// detect "no localization yet" without rendering a missing tile.
 	FlagDetails []FlagDetail `json:"flag_details,omitempty"`
+	// ValueDate is the ISO date the number comes from. Set only while today's
+	// bank is held (flag missing_sleep_input): then Current is the last
+	// non-held value and clients show it "as of" this date. Absent otherwise.
+	ValueDate string `json:"value_date,omitempty"`
 	// ExplanationKey is "energy" when GET /api/explanations/energy can explain
 	// this bank. Set by the transport handler, never stored.
 	ExplanationKey string `json:"explanation_key,omitempty"`

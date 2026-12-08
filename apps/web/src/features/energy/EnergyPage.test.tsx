@@ -186,3 +186,20 @@ it("shows the latest reserve with its day when today's bank is stale", async () 
   expect(screen.getByTestId("energy-reserve").textContent).toBe("57");
   expect(screen.queryByText("Недостаточно данных")).not.toBeInTheDocument();
 });
+
+it("dates a held bank with the day its value comes from", async () => {
+  window.history.replaceState({}, "", "/energy?lang=ru");
+  const fixture = fixtureResources("ru", "normal");
+  vi.mocked(getHealthBriefing).mockResolvedValue({
+    ...fixture.briefing,
+    date: "2026-12-08",
+    today: "2026-12-08",
+    energy_bank: { ...fixture.briefing.energy_bank!, current: 64, value_date: "2026-12-06" },
+  });
+  vi.mocked(getTodayInsights).mockResolvedValue(fixture.todayInsights!);
+  vi.mocked(getSession).mockResolvedValue({ is_admin: false });
+  vi.mocked(getEnergyHistory).mockResolvedValue(fixture.energyHistory!);
+  render(<EnergyPage />);
+  expect(await screen.findByText(/· 6 дек/)).toBeVisible();
+  expect(screen.getByTestId("energy-reserve").textContent).toBe("64");
+});
