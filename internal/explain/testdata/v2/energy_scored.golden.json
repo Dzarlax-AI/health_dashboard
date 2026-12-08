@@ -51,7 +51,7 @@
             "tone": "positive"
           },
           {
-            "label": "Used up by activity and stress",
+            "label": "Used up by activity",
             "text": "-20",
             "value": -20,
             "tone": "negative"
@@ -171,7 +171,7 @@
             "tone": "positive"
           },
           {
-            "label": "Потрачено на активность и стресс",
+            "label": "Потрачено на активность",
             "text": "-20",
             "value": -20,
             "tone": "negative"
@@ -291,7 +291,7 @@
             "tone": "positive"
           },
           {
-            "label": "Potrošeno na aktivnost i stres",
+            "label": "Potrošeno na aktivnost",
             "text": "-20",
             "value": -20,
             "tone": "negative"

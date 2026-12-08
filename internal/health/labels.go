@@ -56,7 +56,7 @@ const (
 // Unknown keys (future server-only flags, imputed_*) return "" so
 // clients fall back to their default rendering instead of inheriting
 // an arbitrary severity. Mappings:
-//   - illness_signature             → critical (rest is medically advised)
+//   - illness_signature             → critical (rest advised; not a medical recommendation)
 //   - recovery_debt                 → warning  (yesterday's load caught up)
 //   - parasympathetic_rebound       → info     (recovery-phase pattern)
 //   - acute_stress / sustained_load → neutral  (noted, no action needed)

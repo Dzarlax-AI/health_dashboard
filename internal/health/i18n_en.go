@@ -210,7 +210,7 @@ var en = LangStrings{
 
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Temperature, breathing and HRV together suggest your body may be fighting something. Rest today and watch how you feel.",
-	"energy_reason_recovery_debt":               "Yesterday's load showed up overnight: HRV is lower and resting heart rate higher than usual. Keep today light.",
+	"energy_reason_recovery_debt":               "Overnight HRV was lower and resting heart rate higher than usual. Possible causes include training, alcohol, late meals or early illness. Keep today light.",
 	"energy_reason_rebound_addon":               "Your pulse was up, but HRV is above your usual — that's a sign of recovery, not stress.",
 	"energy_reason_illness_suspicion_moderate":  "Your body shows signs you may be getting sick, so stick to light activity today.",
 	"energy_reason_illness_suspicion_high":      "Several signs look like you may be getting sick, so rest today.",
@@ -226,7 +226,7 @@ var en = LangStrings{
 	"stress_flags_aria":                         "Strain signals",
 	"stress_flag_illness_signature_label":       "Illness signs",
 	"stress_flag_illness_signature_desc":        "Temperature, breathing and HRV changed the way they do when you get sick. Rest and watch how you feel.",
-	"stress_flag_recovery_debt_label":           "Tired from yesterday",
+	"stress_flag_recovery_debt_label":           "Weaker overnight recovery",
 	"stress_flag_recovery_debt_desc":            "Your body didn't fully recover overnight: HRV is lower and resting heart rate higher than usual. Keep today light.",
 	"stress_flag_parasympathetic_rebound_label": "Bouncing back",
 	"stress_flag_parasympathetic_rebound_desc":  "Your pulse is up, but HRV is above your usual — your body is recovering, not stressed. Nothing to do.",
