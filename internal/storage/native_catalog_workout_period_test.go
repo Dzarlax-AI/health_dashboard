@@ -9,9 +9,6 @@ func checkNativeWorkoutPeriod(t *testing.T, db *DB) {
 	t.Helper()
 	ctx := t.Context()
 	date := time.Date(2022, 2, 10, 0, 0, 0, 0, time.UTC)
-	if err := db.SaveSettings(map[string]string{SettingDecisionCapture: "true"}); err != nil {
-		t.Fatal(err)
-	}
 	run := func(want int) {
 		t.Helper()
 		result, err := db.WorkoutStats(date, date.Add(24*time.Hour), "period-probe")

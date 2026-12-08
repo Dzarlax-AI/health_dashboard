@@ -31,8 +31,7 @@ Workload `worker` bumps only `hdbt_state.formula_id` (the worker leg of `full` w
 1. `initdb`/`pg_ctl` a cluster in the scratch dir on a free port; bootstrap the fixed
    `health_admin`/`health_registry` identities (`tenant_isolation --mode bootstrap-db-identities`).
 2. `scripts/bench/driver provision`: an isolated tenant through `tenants.AdminProvisioner` (UUID-derived login,
-   schema ownership, ACLs, `__tenant_identity` marker), enrolled in the worker (`hdbt_state.shadow_enabled`),
-   with `dbt_decision_capture_v1` and `dbt_decision_result_reads_v1` on. The DSN file is mode 0400.
+   schema ownership, ACLs, `__tenant_identity` marker), enrolled in the worker (`hdbt_state.shadow_enabled`). The DSN file is mode 0400.
 3. Corpus: `seed_bench_tenant --dry-run --xml-out ... --days N --density prod`, imported by
    `driver import` through the real `storage.ImportSession`.
 4. Initial build (first maintenance run plus worker bootstrap). It is timed too and is the pre-bump state. The

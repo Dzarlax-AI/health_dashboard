@@ -117,9 +117,7 @@ func provision(ctx context.Context, username, schema, tz, dsnOut string) error {
 		return err
 	}
 	if err := db.SaveSettings(map[string]string{
-		"timezone":                         tz,
-		storage.SettingDecisionCapture:     "true",
-		storage.SettingDecisionResultReads: "true",
+		"timezone": tz,
 	}); err != nil {
 		return err
 	}

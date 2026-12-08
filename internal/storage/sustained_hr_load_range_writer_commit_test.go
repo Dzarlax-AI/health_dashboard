@@ -93,7 +93,6 @@ func TestSustainedRangeWriterCommitOutcomes(t *testing.T) {
 	loc := time.UTC
 	const from, to = "2024-03-01", "2024-03-12"
 	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
-	enableCapture(t, db)
 	resetSustainedOutputs(t, db)
 	perDateSustainedRange(t, ctx, db, from, to, loc)
 	want, wantReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
@@ -140,7 +139,6 @@ func TestSustainedRangeWriterFailedSavepointDoesNotReplay(t *testing.T) {
 	loc := time.UTC
 	const from, to = "2024-03-01", "2024-03-12"
 	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
-	enableCapture(t, db)
 	resetSustainedOutputs(t, db)
 	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
 
@@ -291,7 +289,6 @@ func TestSustainedRangeWriterRejectsHookSwitchedConnection(t *testing.T) {
 	loc := time.UTC
 	const from, to = "2024-03-01", "2024-03-05"
 	seedSustainedParityFixture(t, db, loc, from, to, 5, 20)
-	enableCapture(t, db)
 	resetSustainedOutputs(t, db)
 	before, beforeReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
 

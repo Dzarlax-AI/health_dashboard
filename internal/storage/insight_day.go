@@ -352,7 +352,7 @@ func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs
 		return "", false, queuedAt, err
 	}
 	// A failed probe is an error; "disabled" is only a confirmed false.
-	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL, SettingDecisionCapture).Scan(&enabled); err != nil {
+	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled); err != nil {
 		return hash, false, queuedAt, fmt.Errorf("insight capture probe: %w", err)
 	}
 	if !enabled {

@@ -14,7 +14,6 @@ func checkNativeChipReceipts(t *testing.T, db *DB) {
 			t.Fatal(err)
 		}
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value='true'", SettingDecisionCapture)
 	day := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	value := 22.
 	w := chipTargetWindow{subScore: "passive_efficiency", date: day.Format(isoDate), days: []chipTargetDay{{"2026-09-02", &value, true, "ok"}}}

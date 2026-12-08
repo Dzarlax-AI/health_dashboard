@@ -88,8 +88,7 @@ func TestInstalledNativeProductReads(t *testing.T) {
 		}
 		t.Log(result)
 	}
-	exec(`insert into settings(key,value) values('dbt_decision_capture_v1','true');
-	with record as (insert into health_records(payload) values('{}') returning id)
+	exec(`with record as (insert into health_records(payload) values('{}') returning id)
 	insert into metric_points(health_record_id,metric_name,date,qty,source,quality,received_at)
 	select id,'sleep_core','2026-10-22 01:00:00 +0000',5,'Apple Watch','ok','2026-10-22 06:05 UTC' from record`)
 	start := time.Date(2026, 10, 22, 7, 0, 0, 0, time.UTC)

@@ -14,7 +14,6 @@ func checkNativeBalanceAndBaseline(t *testing.T, db *DB) {
 			t.Fatal(err)
 		}
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value='true'", SettingDecisionCapture)
 	exec("delete from settings where key='timezone'")
 	t.Setenv("REPORT_TZ", "Europe/Belgrade")
 	exec(`insert into sleep_goal values('2028-01-01',8,'test',now(),now());

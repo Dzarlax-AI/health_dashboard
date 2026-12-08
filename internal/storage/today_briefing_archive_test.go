@@ -33,9 +33,6 @@ func TestLocalTodayArchiveParity(t *testing.T) {
 	if err = db.pool.QueryRow(ctx, "select exists(select from local_today_archive_marker where disposable)").Scan(&marked); err != nil || !marked {
 		t.Fatal("missing local rehearsal marker")
 	}
-	if _, err = db.pool.Exec(ctx, "insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	b, err := db.GetHealthBriefing("en")
 	if err != nil {
 		t.Fatalf("briefing: %v", err)

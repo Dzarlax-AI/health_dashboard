@@ -94,7 +94,6 @@ func seedPhaseChunkFixture(t *testing.T, db *DB, from, to string) *time.Location
 		}
 	}
 	flushPhaseFixture(t, db, receipt, &names, &units, &dates, &qtys, &sources, &qualities)
-	enableCapture(t, db)
 	db.EnsureEnergySnapshotsTable()
 	return loc
 }

@@ -186,13 +186,12 @@ func TestSustainedRangeWriterMatchesPerDate(t *testing.T) {
 	seedSustainedParityFixture(t, db, loc, from, to, 3, 12)
 	padFrom, padTo := "2023-12-20", "2025-01-10" // spans both fixture edges
 
-	for _, capture := range []bool{false, true} {
-		t.Run(fmt.Sprintf("capture=%v", capture), func(t *testing.T) {
-			if _, err := db.pool.Exec(ctx, `DELETE FROM settings WHERE key IN ($1,'energy.z_threshold')`, SettingDecisionCapture); err != nil {
+	for _, tuned := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tuned_threshold=%v", tuned), func(t *testing.T) {
+			if _, err := db.pool.Exec(ctx, `DELETE FROM settings WHERE key='energy.z_threshold'`); err != nil {
 				t.Fatal(err)
 			}
-			if capture {
-				enableCapture(t, db)
+			if tuned {
 				if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ('energy.z_threshold','0.35')`); err != nil {
 					t.Fatal(err)
 				}
@@ -232,7 +231,7 @@ func TestSustainedRangeWriterMatchesPerDate(t *testing.T) {
 			if changed < 150 || gated < 10 || loaded < 10 {
 				t.Fatalf("fixture too weak: changed=%d null=%d measured=%d", changed, gated, loaded)
 			}
-			if capture && len(wantReceipts) < 500 {
+			if tuned && len(wantReceipts) < 500 {
 				t.Fatalf("fixture produced %d receipts", len(wantReceipts))
 			}
 
@@ -305,7 +304,6 @@ func TestSustainedRangeWriterFallsBackOnConfirmedRollback(t *testing.T) {
 	loc, _ := time.LoadLocation("Europe/Belgrade")
 	const from, to = "2024-03-01", "2024-04-20"
 	seedSustainedParityFixture(t, db, loc, from, to, 3, 60)
-	enableCapture(t, db)
 
 	resetSustainedOutputs(t, db)
 	perDateSustainedRange(t, ctx, db, from, to, loc)
@@ -414,7 +412,6 @@ func TestSustainedRangeWriterTodayAccruing(t *testing.T) {
 	from := today.AddDate(0, 0, -50).Format(isoDate)
 	to := today.AddDate(0, 0, 1).Format(isoDate)
 	seedSustainedParityFixture(t, db, loc, from, today.Format(isoDate), 5, 20)
-	enableCapture(t, db)
 	resetSustainedOutputs(t, db)
 	perDateSustainedRange(t, ctx, db, from, to, loc)
 	want, wantReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
@@ -447,7 +444,6 @@ func TestSustainedRangeWriterWarmupBaseline(t *testing.T) {
 		AND SUBSTRING(date,1,10)='2024-01-01' AND SUBSTRING(date,12,2) >= '06'`); err != nil {
 		t.Fatal(err)
 	}
-	enableCapture(t, db)
 	resetSustainedOutputs(t, db)
 	perDateSustainedRange(t, ctx, db, "2023-12-30", "2024-01-14", loc)
 	want, wantReceipts := baselineSnapshot(t, db), sustainedReceipts(t, db)
@@ -578,7 +574,6 @@ func TestSustainedRangeWriterSQLSize(t *testing.T) {
 	// 2022-01-01..2024-12-31: room for a true 1024-date chunk after the 30-day
 	// lookback (2022-02-01 + 1023 days = 2024-11-20).
 	seedSustainedParityFixture(t, db, loc, "2022-01-01", "2024-12-31", 10, 5)
-	enableCapture(t, db)
 	analyzeFixtureTables(t, ctx, db)
 	first := time.Date(2022, 2, 1, 0, 0, 0, 0, time.UTC)
 	for _, chunk := range []int{128, 1024} {

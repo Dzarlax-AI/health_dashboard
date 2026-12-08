@@ -111,7 +111,6 @@ func TestNativeCatalogDBTView(t *testing.T) {
         ('today_briefing','2026-01-01','current',3,now(),'{"raw":{"ReadinessEvidence":{"HRV":{"present":false}}}}','{}')`)
 	check("readiness_component.value", "missing")
 	check("readiness_component.present", "available")
-	execSQL("insert into settings(key,value) values($1,'true') on conflict(key) do update set value='true'", SettingDecisionResultReads)
 	execSQL(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,formula_version,captured_at,inputs,result) values
         ('today_decision','2026-01-01','decision',1,now(),'{}','{"mode":"recover","signal_keys":null}')`)
 	check("today_decision.mode", "no_row")

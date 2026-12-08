@@ -656,7 +656,7 @@ func (x *abortingTx) Query(ctx context.Context, sql string, a ...any) (pgx.Rows,
 	return x.Tx.Query(ctx, sql, a...)
 }
 
-// With decision capture off, derived scoring runs directly in the outer
+// With decision capture unavailable (journal relation absent), derived scoring runs directly in the outer
 // transaction. A 40001 there aborts it: the error must reach the runner (ladder
 // step-down), not be swallowed by the per-date receipt fallback (25P02).
 func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
@@ -664,9 +664,17 @@ func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
 		t.Skip("multi-month fixture")
 	}
 	const from, to = "2024-01-01", "2024-03-31"
-	setCapture := func(t *testing.T, db *DB) {
-		if _, err := db.pool.Exec(context.Background(), `UPDATE settings SET value='false' WHERE key=$1`, SettingDecisionCapture); err != nil {
+	// hideJournal makes capture structurally unavailable; the returned func
+	// restores the relation (the schema is shared by later tests, and
+	// phaseOutputs reads the journal).
+	hideJournal := func(t *testing.T, db *DB) func() {
+		if _, err := db.pool.Exec(context.Background(), `ALTER TABLE hdbt_decision_inputs RENAME TO hdbt_decision_inputs_hidden`); err != nil {
 			t.Fatal(err)
+		}
+		return func() {
+			if _, err := db.pool.Exec(context.Background(), `ALTER TABLE hdbt_decision_inputs_hidden RENAME TO hdbt_decision_inputs`); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	var want map[string][]string
@@ -674,15 +682,16 @@ func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
 		db, cleanup := testDB(t)
 		defer cleanup()
 		seedPhaseChunkFixture(t, db, from, to)
-		setCapture(t, db)
+		restore := hideJournal(t, db)
 		runFullMaintenance(t, db)
+		restore()
 		want = phaseOutputs(t, db)
 	}()
 
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedPhaseChunkFixture(t, db, from, to)
-	setCapture(t, db)
+	restore := hideJournal(t, db)
 	lastPhase := ""
 	var hitPhase string
 	maintenanceUnitObserver = func(phase, from, to string) { lastPhase = phase }
@@ -694,6 +703,7 @@ func TestMaintenanceDerivedAbortedTransactionReachesRunner(t *testing.T) {
 	defer cancel()
 	err := db.RunCacheMaintenance(ctx, "Europe/Belgrade", func([]string) error { return nil })
 	db.pool = orig
+	restore()
 	if err != nil {
 		t.Fatalf("the runner should have stepped down and finished: %v", err)
 	}
@@ -1000,9 +1010,6 @@ func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
 		if _, err := db.pool.Exec(ctx, `UPDATE daily_scores SET readiness = NULL, score_version = NULL WHERE date >= '2024-01-01'`); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionResultReads); err != nil {
-			t.Fatal(err)
-		}
 		defer cfg.apply()()
 		if err := db.RepairHistoricalDependencies(ctx, []string{"2024-02-01"}, "Europe/Belgrade", today); err != nil {
 			t.Fatal(err)
@@ -1300,9 +1307,9 @@ func TestMaintenanceDecisionJournalReleaseFailureIsFatal(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedPhaseChunkFixture(t, db, from, to)
-	var capture string
-	if err := db.pool.QueryRow(context.Background(), `select value from settings where key=$1`, SettingDecisionCapture).Scan(&capture); err != nil || capture != "true" {
-		t.Fatalf("strict capture must be on: %q %v", capture, err)
+	var capture bool
+	if err := db.pool.QueryRow(context.Background(), decisionCaptureProbeSQL).Scan(&capture); err != nil || !capture {
+		t.Fatalf("strict capture must be available: %v %v", capture, err)
 	}
 	var spans []observedUnit
 	lastPhase := ""

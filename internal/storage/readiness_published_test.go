@@ -36,15 +36,14 @@ func TestReadinessPublicationMatchesExactInputAndCompleteRange(t *testing.T) {
 			t.Fatalf("published lookup found=%v scores=%v", found, results)
 		}
 	}
-	exec("update hdbt_state set shadow_enabled=true")
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture)
+	exec("update hdbt_state set shadow_enabled=false")
 	scores, err := unit.readReadinessScores(ctx, "history", inputs)
 	if err != nil || len(scores) != 2 {
 		t.Fatalf("initial capture %v: %v", scores, err)
 	}
 	exec("insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness'")
-	lookup(inputs, false)
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionResultReads)
+	lookup(inputs, false) // the worker is not enrolled
+	exec("update hdbt_state set shadow_enabled=true")
 	lookup(inputs, true)
 	inputs[1].Sleep = []float64{5}
 	lookup(inputs, false)

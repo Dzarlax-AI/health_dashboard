@@ -44,9 +44,6 @@ func TestNativeArchiveRetrospectiveDecisionReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal("no eligible archive date")
 	}
-	if _, err = tx.Exec(ctx, "insert into settings(key,value) values($1,'true'),($2,'false') on conflict(key) do update set value=excluded.value", SettingDecisionCapture, SettingDecisionResultReads); err != nil {
-		t.Fatal("initialize local capture")
-	}
 	if _, err = unit.computeReadinessHistoryAt(ctx, 1, day); err != nil {
 		t.Fatal("history replay")
 	}

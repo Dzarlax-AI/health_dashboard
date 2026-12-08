@@ -99,9 +99,6 @@ func TestDecisionCaptureMatchesStoredLoad(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, SettingDecisionCapture); err != nil {
-		t.Fatal(err)
-	}
 	const measured, gated = "2026-02-05", "2026-02-06"
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{measured}, 60, 8) // z=0: measured zero
 	for _, d := range []string{measured, gated} {

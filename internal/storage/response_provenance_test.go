@@ -40,7 +40,6 @@ func TestResponseProvenanceFollowsPublishedDecisions(t *testing.T) {
 
 	// Readiness history and the morning briefing projection share one receipt set.
 	exec("update hdbt_state set shadow_enabled=true")
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture)
 	history, source, err := unit.computeReadinessHistoryAtSource(ctx, 1, date)
 	if err != nil || len(history) != 1 || source != ProvenanceGo {
 		t.Fatalf("history before receipts: pts=%v source=%q err=%v", history, source, err)
@@ -50,11 +49,11 @@ func TestResponseProvenanceFollowsPublishedDecisions(t *testing.T) {
 		t.Fatalf("morning before receipts: source=%q err=%v", source, err)
 	}
 	exec("insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness'")
-	exec("insert into settings(key,value) values($1,'false') on conflict(key) do update set value=excluded.value", SettingDecisionResultReads)
+	exec("update hdbt_state set shadow_enabled=false")
 	if _, source, err = unit.computeReadinessHistoryAtSource(ctx, 1, date); err != nil || source != ProvenanceGo {
-		t.Fatalf("history with reads disabled: source=%q err=%v", source, err)
+		t.Fatalf("history with the worker not enrolled: source=%q err=%v", source, err)
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionResultReads)
+	exec("update hdbt_state set shadow_enabled=true")
 	published, source, err := unit.computeReadinessHistoryAtSource(ctx, 1, date)
 	if err != nil || source != ProvenanceDBT || len(published) != 1 || published[0].Score != history[0].Score {
 		t.Fatalf("history with published receipts: pts=%v source=%q err=%v", published, source, err)
@@ -183,12 +182,10 @@ func TestReadinessHistoryTwoDateProvenance(t *testing.T) {
 		}
 	}
 	exec("update hdbt_state set shadow_enabled=true")
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionCapture)
 	base, source, err := unit.computeReadinessHistoryAtSource(ctx, 2, date)
 	if err != nil || len(base) != 2 || base[0].Date != "2026-03-30" || base[1].Date != date || source != ProvenanceGo {
 		t.Fatalf("baseline: pts=%v source=%q err=%v", base, source, err)
 	}
-	exec("insert into settings(key,value) values($1,'true') on conflict(key) do update set value=excluded.value", SettingDecisionResultReads)
 	exec("insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness' and decision_key='history/2026-03-30'")
 	one, source, err := unit.computeReadinessHistoryAtSource(ctx, 2, date)
 	if err != nil || source != ProvenanceGo || !sameReadinessScores(one, base) {
@@ -265,7 +262,7 @@ func TestRolloutBriefingOmitsReadinessProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveSettings(map[string]string{SleepRolloutModeSetting: "prepare", SleepGoProjectionSetting: string(raw), SettingDecisionCapture: "true"}); err != nil {
+	if err := db.SaveSettings(map[string]string{SleepRolloutModeSetting: "prepare", SleepGoProjectionSetting: string(raw)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, "update hdbt_state set shadow_enabled=true"); err != nil {
@@ -279,9 +276,6 @@ func TestRolloutBriefingOmitsReadinessProvenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, "insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SaveSettings(map[string]string{SettingDecisionResultReads: "true"}); err != nil {
 		t.Fatal(err)
 	}
 	published, err := plain.GetHealthBriefing("en")
