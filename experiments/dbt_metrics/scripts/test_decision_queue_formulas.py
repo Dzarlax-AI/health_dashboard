@@ -166,7 +166,7 @@ class QueueTest(unittest.TestCase):
         self.assertEqual({h: b for (_, _, h), b in queue.items()},
                          {"i3": "unsupported_formula", "r9": "unsupported_formula"})
         self.assertEqual(self.builds, [["e4", "i1", "i2", "r3", "t1"]])  # unsupported receipts never reach dbt
-        self.assertEqual(self.replay(), None)  # nothing left to compute
+        self.assertEqual(self.replay(), "drained")  # nothing left to compute
 
     def test_unsupported_backlog_does_not_take_batch_slots(self):
         for n in range(5):
@@ -207,7 +207,7 @@ class QueueTest(unittest.TestCase):
         # another reason is never cleared
         self.receipt("readiness", 3, "2026-01-01", "r3")
         self.sql("update hdbt_decision_queue set blocked_reason='decision_parity' where input_hash='r3'")
-        self.assertIsNone(self.replay())
+        self.assertEqual(self.replay(), "drained")
         self.assertEqual(self.queue(), {("readiness", "2026-01-01", "r3"): "decision_parity"})
 
     def test_integrity_check_is_per_version(self):

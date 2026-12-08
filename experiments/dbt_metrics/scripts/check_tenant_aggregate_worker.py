@@ -387,7 +387,9 @@ else:
         )
 
     # Hold decision publication while a new immutable receipt arrives. The
-    # first publication must be atomic and the later receipt must stay pending.
+    # first publication must be atomic and must not include the later receipt;
+    # the same poll then replays that receipt in a second build of its own (no
+    # aggregate work waits and the replay budget is not spent).
     sql("""create function fixture_pause_decision() returns trigger language plpgsql as $$begin
         perform pg_advisory_xact_lock(9301,2);
         while not pg_try_advisory_xact_lock(9301,1) loop perform pg_sleep(0.05); end loop;
@@ -406,16 +408,21 @@ else:
             encode(sha256(convert_to(jsonb_build_array(version,inputs)::text,'UTF8')),'hex'),
             now(),version,inputs,result from fixtures""")
     with model_gate():
-        pending = worker(wait=False, extra={"HEALTH_DBT_BATCH_DAYS": "16"})
+        # A budget far above two builds: the second build must not depend on dbt's speed here.
+        pending = worker(wait=False, extra={"HEALTH_DBT_BATCH_DAYS": "16", "HEALTH_DBT_REPLAY_BUDGET_SECONDS": "600"})
         wait_at_model_gate()
         receipt(4, 70)
         assert sql("select count(*) from hdbt_decision_results") == "2"
-    assert status(pending) == ("building", 0)
+    stdout, _ = pending.communicate(timeout=120)
+    lines = [json.loads(line) for line in stdout.strip().splitlines() if line.startswith("{")]
+    assert (lines[-1]["status"], pending.returncode) == ("published", 0), lines[-1]
+    cycle = next(line for line in lines if line.get("event") == "cycle")
+    # Build 1: the two receipts selected before the gate; build 2: the late one.
+    assert (cycle["replay_builds"], cycle["receipts"], cycle["replay_published"], cycle["replay_stop"]) == (
+        2, 3, 3, "drained"), cycle
     sql("drop trigger fixture_pause_decision on hdbt_decision_results; drop function fixture_pause_decision()")
-    assert sql("select count(*) from hdbt_decision_results") == "4"
-    assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, 0, 0, 50, 50]"
-    require_status("published", extra={"HEALTH_DBT_BATCH_DAYS": "16"})
     assert sql("select count(*) from hdbt_decision_results") == "5"
+    assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, 0, 0, 50, 50]"
     require_status("idle")
     # insight_day/1: dbt is the only calculator. Publication from the receipt
     # alone, repeat, A -> B -> A, a policy-only change, the three domain states,

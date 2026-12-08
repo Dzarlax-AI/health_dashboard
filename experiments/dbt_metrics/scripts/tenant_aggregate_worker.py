@@ -180,8 +180,8 @@ def cancel_on_shutdown(read_fd):
 
 
 # Per-cycle timing, reported as one extra JSON line ("event": "cycle") before the
-# status line. It only observes, except two keys capture() leaves for once():
-# `backfill_pending` and `bootstrap_limit` (the batch was sized by the planner).
+# status line. It only observes, except the keys capture() leaves for once():
+# `backfill_pending`, `dirty_flood` and `bootstrap_limit` (the batch was sized by the planner).
 CYCLE = {}
 
 
@@ -189,7 +189,9 @@ def cycle_reset():
     CYCLE.clear()
     CYCLE.update(started=time.monotonic(), kind="none", dates=0, receipts=0, stale=0, dbt_builds=0,
                  dbt_seconds=0.0, dbt_aggregate_seconds=0.0, dbt_decision_seconds=0.0, parse="n/a",
-                 decision_seconds=0.0, decision_results="", batch_limit=0, replay_limit=0)
+                 decision_seconds=0.0, decision_results="", batch_limit=0, replay_limit=0, dirty_flood=False,
+                 replay_builds=0, replay_published=0, replay_blocked={}, replay_deferred=0, replay_requeued=0,
+                 replay_stop="")
 
 
 def cycle_note_build(target, seconds, parse):
@@ -203,7 +205,8 @@ def cycle_note_build(target, seconds, parse):
 
 def cycle_line(result, failures, backlog=None):
     """The cycle line for the finished poll, or None when the worker did no work."""
-    if not CYCLE or CYCLE.get("kind") == "none" and not CYCLE.get("receipts") and not CYCLE.get("dbt_builds"):
+    if not CYCLE or (CYCLE.get("kind") == "none" and not CYCLE.get("receipts") and not CYCLE.get("dbt_builds")
+                     and not CYCLE.get("replay_blocked") and not CYCLE.get("replay_requeued")):
         return None
     line = {"event": "cycle", "result": result, "kind": CYCLE["kind"], "dates": CYCLE["dates"],
             "receipts": CYCLE["receipts"], "stale": CYCLE["stale"], "dbt_builds": CYCLE["dbt_builds"],
@@ -211,6 +214,13 @@ def cycle_line(result, failures, backlog=None):
             "dbt_decision_seconds": CYCLE["dbt_decision_seconds"], "parse": CYCLE["parse"],
             "decision_seconds": CYCLE["decision_seconds"],
             "batch_limit": CYCLE["batch_limit"], "replay_limit": CYCLE["replay_limit"],
+            "dirty_flood": bool(CYCLE.get("dirty_flood")),
+            # Replay outcomes, counts only: builds, matched and published receipts, blocked
+            # ones per reason, unsupported ones queued again, deferred ones (another insight
+            # policy revision; latest count), and why the poll's replay stopped.
+            "replay_builds": CYCLE.get("replay_builds", 0), "replay_published": CYCLE.get("replay_published", 0),
+            "replay_blocked": CYCLE.get("replay_blocked") or {}, "replay_deferred": CYCLE.get("replay_deferred", 0),
+            "replay_requeued": CYCLE.get("replay_requeued", 0), "replay_stop": CYCLE.get("replay_stop", ""),
             "total_seconds": round(time.monotonic() - CYCLE["started"], 3), "failures": failures}
     return json.dumps(line)
 
@@ -766,7 +776,15 @@ def debounce_from_environment():
 # change) has nothing waiting on it but its own completion, so it takes larger
 # batches; the size adapts downwards (see BootstrapPlanner).
 DEFAULT_BOOTSTRAP_BATCH = 64
-DEFAULT_BOOTSTRAP_REPLAY = 128
+DEFAULT_BOOTSTRAP_REPLAY = 256
+# Decision replay of a receipt backlog: builds repeat inside one poll until this
+# many seconds have passed (see DecisionReplay). Dirty aggregate dates are checked
+# before every replay build, so they wait at most one build, not one budget.
+DEFAULT_REPLAY_BUDGET = 30
+# More dirty dates than this at once (an import, a dedup, a fresh enrollment of a
+# just-imported profile) is a flood: its batches take the bootstrap size. A normal
+# sync dirties a few dates and keeps the steady batch.
+DEFAULT_DIRTY_FLOOD = 64
 DEFAULT_BOOTSTRAP_FLOOR = 4
 DEFAULT_THREADS = 1
 BUILD_DEADLINE_SECONDS = 1800
@@ -790,29 +808,37 @@ def bounded_int(name, default, low, high, category="configuration"):
 
 
 class Limits:
-    """Per-poll limits. `steady` and `replay` are the steady-state caps (dirty
-    aggregate dates, decision receipts); `bootstrap` and `bootstrap_replay` apply
-    only while an inventory backfill or a deep receipt backlog is the only work
-    and no dirty date is waiting."""
+    """Per-poll limits. `steady` is the dirty-date batch; `bootstrap` (adaptive, see
+    BootstrapPlanner) applies to an inventory backfill without dirty dates and to a
+    dirty flood (more than `dirty_flood` dirty dates). Replay builds take between
+    `replay` and `bootstrap_replay` receipts, by backlog depth (see DecisionReplay),
+    and repeat within one poll for at most `replay_budget` seconds."""
 
-    def __init__(self, steady, replay, bootstrap, bootstrap_replay, floor, stale_shrink, threads):
+    def __init__(self, steady, replay, bootstrap, bootstrap_replay, floor, stale_shrink, threads,
+                 replay_budget=DEFAULT_REPLAY_BUDGET, dirty_flood=DEFAULT_DIRTY_FLOOD):
         self.steady, self.replay = steady, replay
         self.bootstrap, self.bootstrap_replay = bootstrap, bootstrap_replay
         self.floor, self.stale_shrink, self.threads = floor, stale_shrink, threads
+        self.replay_budget, self.dirty_flood = replay_budget, dirty_flood
 
 
 def limits_from_environment():
     steady = bounded_int("HEALTH_DBT_BATCH_DAYS", 16, 1, 366, "batch_size")
     bootstrap = bounded_int("HEALTH_DBT_BOOTSTRAP_BATCH_DAYS", DEFAULT_BOOTSTRAP_BATCH, 1, 366)
     replay = bounded_int("HEALTH_DBT_REPLAY_BATCH", 16, 1, 366)
-    bootstrap_replay = bounded_int("HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", DEFAULT_BOOTSTRAP_REPLAY, 1, 366)
+    # Receipts, not dates: a replay build is bounded by the replay budget, not by a year.
+    bootstrap_replay = bounded_int("HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH", DEFAULT_BOOTSTRAP_REPLAY, 1, 4096)
     floor = bounded_int("HEALTH_DBT_BOOTSTRAP_MIN_BATCH_DAYS", min(DEFAULT_BOOTSTRAP_FLOOR, bootstrap), 1, 366)
     if floor > bootstrap:
         raise WorkerError("configuration")
     return Limits(
-        steady, replay, bootstrap, bootstrap_replay, floor,
+        # The largest replay build is never below the steady one (a rehearsal that sets
+        # HEALTH_DBT_BOOTSTRAP_REPLAY_BATCH=1 keeps the steady replay cap, as before).
+        steady, replay, bootstrap, max(replay, bootstrap_replay), floor,
         bounded_int("HEALTH_DBT_BOOTSTRAP_STALE_SHRINK", 2, 1, 20),
         dbt_threads(),
+        bounded_int("HEALTH_DBT_REPLAY_BUDGET_SECONDS", DEFAULT_REPLAY_BUDGET, 1, 600),
+        bounded_int("HEALTH_DBT_DIRTY_FLOOD_DAYS", DEFAULT_DIRTY_FLOOD, 1, 9999),
     )
 
 
@@ -1034,7 +1060,7 @@ def date_window(days, radius):
     )
 
 
-def capture(cur, batch, attempt, bootstrap_batch=None):
+def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
     cur.execute("set transaction isolation level repeatable read")
     generation = watermark(cur)
     cur.execute("""select shadow_enabled,initialized,formula_id,enrollment_epoch,ready,source_generation
@@ -1049,13 +1075,25 @@ def capture(cur, batch, attempt, bootstrap_batch=None):
     if not initialized or formula != FORMULA:
         initialize(cur)
     # Dirty dates always win and keep the steady batch: a sync must not wait behind a
-    # large bootstrap batch. The bootstrap size applies only to a poll that has the
-    # inventory backfill and no dirty date.
-    cur.execute("select exists(select from hdbt_backfill), exists(select from hdbt_dirty)")
-    backfill_pending, dirty_pending = cur.fetchone()
+    # large bootstrap batch. The bootstrap size applies to a poll that has the
+    # inventory backfill and no dirty date, and to a dirty flood: more than `flood`
+    # dirty dates at once (an import or a dedup). A flood changes only the batch
+    # size, never which dates are taken or in which order; a sync that lands in a
+    # flood waits behind it either way and is reached sooner with larger batches.
+    # A flood stays under the planner even after it has shrunk to the steady batch or
+    # below, so a flood batch that keeps hitting a size limit keeps shrinking to the
+    # floor instead of retrying the same dates.
+    depth_limit = (flood or 0) + 1
+    cur.execute("select exists(select from hdbt_backfill), (select count(*) from"
+                " (select 1 from hdbt_dirty limit %s) d)", (depth_limit,))
+    backfill_pending, dirty_depth = cur.fetchone()
+    dirty_pending = dirty_depth > 0
+    flooded = flood is not None and dirty_depth > flood
     CYCLE["backfill_pending"] = backfill_pending
+    CYCLE["dirty_flood"] = flooded
     limit = batch
-    if bootstrap_batch is not None and backfill_pending and not dirty_pending:
+    if bootstrap_batch is not None and (
+            (backfill_pending and not dirty_pending) or flooded):
         limit = bootstrap_batch
         CYCLE["bootstrap_limit"] = True
     CYCLE["batch_limit"] = limit
@@ -1446,17 +1484,40 @@ def publish(cur, generation, epoch, dates):
     return "published" if ready else "building"
 
 
+# Outcomes of replay_decisions() that publish nothing. DecisionReplay maps them to
+# no worker status (the poll keeps its aggregate status), but tells them apart: only
+# a drained queue returns the replay cap to its configured maximum.
+REPLAY_DRAINED = "drained"          # no eligible receipt is queued for this worker
+REPLAY_STOPPED = "stopped"          # the stop arrived after dbt, before publication
+REPLAY_INVALIDATED = "invalidated"  # not enrolled, or the enrollment epoch changed before publication
+REPLAY_QUIET = (REPLAY_DRAINED, REPLAY_STOPPED, REPLAY_INVALIDATED)
+
+
+def deferred_receipts(cur, rev):
+    """Queued insight_day receipts of another policy revision: neither computed nor
+    blocked here, they wait for a worker of their own revision."""
+    cur.execute(f"""select count(*) from hdbt_decision_queue q join hdbt_decision_inputs j using(metric,decision_key,input_hash)
+        where q.blocked_reason is null and q.metric='insight_day'
+          and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})
+          and j.inputs->>'policy_rev' is distinct from %s""", (rev,))
+    return cur.fetchone()[0]
+
+
 def replay_decisions(conn, config, schema, batch):
+    """One replay build of at most `batch` receipts. Returns "published" (the eligible
+    queue is empty after publication), "building" (more is queued), or one of
+    REPLAY_QUIET when nothing was published."""
     # Decisions are immutable receipts. A late sync can append a new revision of
     # an old date after the aggregate watermark has already been acknowledged.
     # Select missing identities independently so every revision can be replayed.
     attempt = str(uuid.uuid4())
     CYCLE.setdefault("receipts", 0)
+    deferred = None
     with conn, conn.cursor() as cur:
         cur.execute("select enrollment_epoch from hdbt_state where singleton and shadow_enabled")
         state = cur.fetchone()
         if not state:
-            return
+            return REPLAY_INVALIDATED
         epoch = state[0]
         # A queued receipt of a formula version this release does not compute
         # is blocked at once (it must not occupy the batch), and one blocked
@@ -1465,10 +1526,12 @@ def replay_decisions(conn, config, schema, batch):
             from hdbt_decision_inputs j
             where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
               and q.blocked_reason is null and (j.metric,j.formula_version) not in ({SUPPORTED_PAIRS_SQL})""")
+        unsupported = max(cur.rowcount, 0)
         cur.execute(f"""update hdbt_decision_queue q set blocked_reason=null
             from hdbt_decision_inputs j
             where (j.metric,j.decision_key,j.input_hash)=(q.metric,q.decision_key,q.input_hash)
               and q.blocked_reason='{UNSUPPORTED_FORMULA}' and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})""")
+        requeued = max(cur.rowcount, 0)
         # An insight_day receipt of another policy revision is neither computed
         # nor blocked: it stays queued for a worker of its own revision (a
         # backend-first rollout writes the new revision before the workers
@@ -1491,28 +1554,39 @@ def replay_decisions(conn, config, schema, batch):
             order by k.rn,k.captured_at,g.metric,g.version,k.decision_key,k.input_hash limit %s""",
             (insight_policy_rev(), batch, batch))
         keys = cur.fetchall()
-        if not keys:
-            return
-        replay_started = time.monotonic()
-        CYCLE["receipts"] = CYCLE.get("receipts", 0) + len(keys)
-        if CYCLE.get("kind", "none") == "none":
-            CYCLE["kind"] = "decision_replay"
-        elif CYCLE["kind"] != "decision_replay":
-            CYCLE["kind"] += "+decision_replay"
-        cur.execute("""insert into hdbt_work_lease values(true,%s::uuid)
-            on conflict(singleton) do update set attempt=excluded.attempt""", (attempt,))
-        cur.execute("truncate hdbt_i_decisions")
-        cur.executemany("insert into hdbt_i_decisions(metric,decision_key,input_hash) values(%s,%s,%s)", keys)
+        if keys:
+            cur.execute("""insert into hdbt_work_lease values(true,%s::uuid)
+                on conflict(singleton) do update set attempt=excluded.attempt""", (attempt,))
+            cur.execute("truncate hdbt_i_decisions")
+            cur.executemany("insert into hdbt_i_decisions(metric,decision_key,input_hash) values(%s,%s,%s)", keys)
+        else:
+            # Nothing to build, but receipts of another revision may still wait.
+            deferred = deferred_receipts(cur, insight_policy_rev())
+    # Counted once the transaction has committed (a rollback undoes the marks).
+    replay_note(blocked={UNSUPPORTED_FORMULA: unsupported} if unsupported else {}, requeued=requeued,
+                deferred=deferred)
+    if not keys:
+        return REPLAY_DRAINED
+    replay_started = time.monotonic()
+    CYCLE["replay_builds"] = CYCLE.get("replay_builds", 0) + 1
+    CYCLE["receipts"] = CYCLE.get("receipts", 0) + len(keys)
+    # The kind names each kind of work once; replay_builds carries the count.
+    if CYCLE.get("kind", "none") == "none":
+        CYCLE["kind"] = "decision_replay"
+    elif "decision_replay" not in CYCLE["kind"].split("+"):
+        CYCLE["kind"] += "+decision_replay"
     build(config, schema, [], attempt, target="decisions")
     if STOP.is_set():
-        return
+        return REPLAY_STOPPED
     with conn, conn.cursor() as cur:
         cur.execute("""select enrollment_epoch=%s and shadow_enabled from hdbt_state
                        where singleton for update""", (epoch,))
         if not cur.fetchone()[0]:
-            return
+            return REPLAY_INVALIDATED
         # Each receipt is classified separately. Unknown staged identities make
         # the entire selected batch suspect; never publish an unexplained row.
+        # The final select only counts the outcome per reason for the cycle line
+        # (null = matched, published below); the update runs exactly once either way.
         cur.execute("""with staged as (
                 {STAGED}
             ), unexpected as (
@@ -1537,9 +1611,12 @@ def replay_decisions(conn, config, schema, batch):
                 left join staged s using(metric,decision_key,input_hash)
                 left join hdbt_decision_results r using(metric,decision_key,input_hash)
                 group by i.metric,i.decision_key,i.input_hash
-            ) update hdbt_decision_queue q set blocked_reason=c.reason from classified c
+            ), marked as (
+              update hdbt_decision_queue q set blocked_reason=c.reason from classified c
               where (q.metric,q.decision_key,q.input_hash)=(c.metric,c.decision_key,c.input_hash)
-                and c.reason is not null""".replace("{STAGED}", STAGED_SQL).replace("{INTEGRITY}", INSIGHT_INTEGRITY_ALL))
+                and c.reason is not null returning 1
+            ) select reason,count(*) from classified group by reason""".replace("{STAGED}", STAGED_SQL).replace("{INTEGRITY}", INSIGHT_INTEGRITY_ALL))
+        outcomes = dict(cur.fetchall())
         cur.execute("""insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
             select s.metric,s.decision_key,s.input_hash,s.formula_version,s.result from (
               {STAGED}
@@ -1551,59 +1628,149 @@ def replay_decisions(conn, config, schema, batch):
               and q.blocked_reason is null""")
         # Receipts of another policy revision wait for their own worker; they
         # are not this worker's unfinished work.
+        rev = insight_policy_rev()
         cur.execute(f"""select exists(select from hdbt_decision_queue q
             join hdbt_decision_inputs j using(metric,decision_key,input_hash)
             where q.blocked_reason is null and (j.metric,j.formula_version) in ({SUPPORTED_PAIRS_SQL})
-            and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s))""", (insight_policy_rev(),))
+            and not (q.metric='insight_day' and j.inputs->>'policy_rev' is distinct from %s))""", (rev,))
+        pending = cur.fetchone()[0]
+        deferred = deferred_receipts(cur, rev)
         CYCLE["decision_seconds"] = round(CYCLE.get("decision_seconds", 0.0) + time.monotonic() - replay_started, 3)
-        return "building" if cur.fetchone()[0] else "published"
+    replay_note(published=outcomes.pop(None, 0), blocked=outcomes, deferred=deferred)
+    return "building" if pending else "published"
+
+
+def replay_note(published=0, blocked=None, requeued=0, deferred=None):
+    """Replay outcomes for the cycle line, counts only: matched and published receipts,
+    blocked ones per reason, unsupported ones queued again, and the receipts deferred
+    for another insight policy revision (a snapshot: the latest count, not a sum)."""
+    CYCLE["replay_published"] = CYCLE.get("replay_published", 0) + published
+    total = dict(CYCLE.get("replay_blocked") or {})
+    for reason, count in (blocked or {}).items():
+        total[reason] = total.get(reason, 0) + count
+    CYCLE["replay_blocked"] = total
+    CYCLE["replay_requeued"] = CYCLE.get("replay_requeued", 0) + requeued
+    if deferred is not None:
+        CYCLE["replay_deferred"] = deferred
 
 
 class DecisionReplay:
+    """Decision replay for one poll, with its own limits (never the aggregate batch).
+
+    Each replay build takes between `limits.replay` and the current ceiling (at most
+    `limits.bootstrap_replay`) receipts, by the depth of the receipt backlog. While no
+    aggregate work waits, builds repeat within the poll until the backlog drains, the
+    time budget `limits.replay_budget` is spent (the next build is not started if the
+    last one would not fit in what is left, checked again right before every build, after
+    its probe), or a dirty date or an inventory backfill appears: they are checked before
+    every build, so aggregates wait at most one replay build. While aggregates wait, one
+    build of the steady size runs per poll. The first build of a poll always runs.
+
+    The ceiling only shrinks, by halving the failed size down to the steady size, after
+    a confirmed size failure of a build above the steady size (dbt's own results name
+    a statement timeout or a resource limit, or the build deadline passed, in both cases
+    with verified cleanup; or a batch-sized statement on the control connection ran out
+    of a resource). Lock timeouts, a stop, connection loss, configuration, authorization,
+    integrity and unverified cleanup never shrink it. It returns to the configured
+    maximum only when the backlog drains (a publication that leaves nothing eligible, or
+    an empty eligible queue); a stop or an enrollment change before publication ends the
+    poll's replay and keeps it. Any failure waits 10 s before the next replay;
+    aggregation keeps its own schedule.
+    """
+
     def __init__(self):
         self.retry_after = 0.0
-        self.large_failed = False
+        self.ceiling = None
 
-    def run(self, conn, config, schema, batch, bootstrap_batch=None):
-        """Replay up to `batch` receipts, or up to `bootstrap_batch` for a catch-up
-        poll (None when the caller has no catch-up). A failed large replay returns to
-        the steady cap until the worker restarts."""
+    def run(self, conn, config, schema, steady, limits=None):
+        """Replay for this poll. Without limits: one build of `steady` receipts. Returns
+        the worker status of the replay: "building", "published", "decision_retry",
+        "stopped" (a stop during the probe, before any build) or None (nothing published:
+        the poll keeps its own status)."""
         if time.monotonic() < self.retry_after:
             return None
-        large = bootstrap_batch is not None and bootstrap_batch > batch and not self.large_failed
-        cap = bootstrap_batch if large else batch
-        CYCLE["replay_limit"] = cap
+        if limits is None:
+            return self.status(self.build(conn, config, schema, steady, steady))
+        if self.ceiling is None:
+            self.ceiling = limits.bootstrap_replay
+        deadline = time.monotonic() + limits.replay_budget
+        status, builds, last = None, 0, 0.0
+        CYCLE["replay_stop"] = ""
+        while True:
+            probe = replay_probe(conn, self.ceiling)
+            if STOP.is_set():
+                CYCLE["replay_stop"] = "stopped"
+                return "stopped" if builds == 0 else status  # no replay transaction after a stop
+            dirty, backfill, backlog = probe if probe else (True, False, 0)
+            if builds and (dirty or backfill):
+                CYCLE["replay_stop"] = "aggregates"  # the next poll builds them first
+                return status
+            # Checked after the probe, right before the build: a slow probe counts too.
+            if builds and time.monotonic() + last > deadline:
+                CYCLE["replay_stop"] = "budget"
+                return status
+            # Waiting aggregate work (dirty dates or the inventory backfill) gets one
+            # steady build, so the aggregates are not held up by a large one.
+            cap = steady if dirty or backfill else max(steady, min(self.ceiling, backlog))
+            started = time.monotonic()
+            outcome = self.build(conn, config, schema, cap, steady)
+            last = time.monotonic() - started
+            builds += 1
+            if outcome in ("published", REPLAY_DRAINED):
+                CYCLE["replay_stop"] = "drained"
+                self.ceiling = limits.bootstrap_replay  # the backlog drained: back to the configured maximum
+                return self.status(outcome)
+            if outcome != "building":
+                # A stop or an enrollment change before publication, a failure, or an
+                # unknown outcome: the poll's replay ends and the ceiling stays.
+                CYCLE["replay_stop"] = outcome or "unknown"
+                return self.status(outcome)
+            status = outcome
+            if dirty or backfill:
+                CYCLE["replay_stop"] = "aggregates"
+                return status
+            if STOP.is_set():
+                CYCLE["replay_stop"] = "stopped"
+                return status
+            if time.monotonic() + last > deadline:
+                CYCLE["replay_stop"] = "budget"
+                return status
+
+    @staticmethod
+    def status(outcome):
+        """The worker status of one replay outcome: none when nothing was published."""
+        return None if outcome in REPLAY_QUIET else outcome
+
+    def build(self, conn, config, schema, cap, steady):
+        CYCLE["replay_limit"] = max(CYCLE.get("replay_limit") or 0, cap)
         try:
             return replay_decisions(conn, config, schema, cap)
         except Exception as error:
             if STOP.is_set() or (isinstance(error, WorkerError) and str(error) == SURVIVED):
                 raise
-            if large:
-                self.large_failed = True
-                print(json.dumps({"event": "replay_cap_reset", "from": cap, "to": batch}), flush=True)
+            # replay_decisions' own `with conn` blocks have rolled back by now.
+            reason = getattr(error, "size_failure", None) or database_size_failure(error)
+            if reason and cap > steady and self.ceiling is not None:
+                smaller = max(steady, cap // 2)
+                if smaller < self.ceiling:
+                    print(json.dumps({"event": "replay_cap_shrunk", "from": cap, "to": smaller,
+                                      "reason": reason}), flush=True)
+                    self.ceiling = smaller
             # The decision cooldown never delays the aggregate loop.
             self.retry_after = time.monotonic() + 10
             return "decision_retry"
 
 
-def catch_up_replay_cap(conn, steady, planner):
-    """The larger replay cap while the worker is catching up (an inventory bootstrap or
-    a receipt backlog deeper than the steady replay cap) and no dirty date waits, else None.
-    A database error here only means "use the steady cap": replay reports its own.
-    A cancel on shutdown propagates."""
-    if planner is None or planner.limits.bootstrap_replay <= steady:
-        return None
+def replay_probe(conn, ceiling):
+    """(dirty dates pending, backfill pending, receipt backlog up to ceiling+1), read
+    before every replay build. A database error here returns None, which means "one
+    steady build": replay reports its own errors. A cancel on shutdown propagates."""
     try:
         with conn, conn.cursor() as cur:
-            cur.execute("select exists(select from hdbt_dirty)")
-            if cur.fetchone()[0]:
-                return None
-            cur.execute("select exists(select from hdbt_backfill)")
-            if cur.fetchone()[0]:
-                return planner.limits.bootstrap_replay
-            cur.execute("select count(*) from (select 1 from hdbt_decision_queue where blocked_reason is null"
-                        " limit %s) q", (steady + 1,))
-            return planner.limits.bootstrap_replay if cur.fetchone()[0] > steady else None
+            cur.execute("""select exists(select from hdbt_dirty), exists(select from hdbt_backfill),
+                (select count(*) from (select 1 from hdbt_decision_queue where blocked_reason is null
+                 limit %s) q)""", (ceiling + 1,))
+            return cur.fetchone()
     except psycopg2.Error:
         if STOP.is_set():
             raise  # the shutdown cancel, not a probe failure: start no replay
@@ -1625,12 +1792,10 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         return planner is not None and bool(CYCLE.get("bootstrap_limit"))
 
     def replay():
-        # Replay has its own steady cap (the aggregate batch only applies without limits).
-        cap = planner.limits.replay if planner is not None else batch
-        catch_up = catch_up_replay_cap(conn, cap, planner)
-        if STOP.is_set():
-            return "stopped"  # the stop arrived during the probe: start no replay transaction
-        return decisions.run(conn, config, schema, cap, catch_up)
+        # Replay has its own limits (the aggregate batch only applies without limits).
+        if planner is None:
+            return decisions.run(conn, config, schema, batch)
+        return decisions.run(conn, config, schema, planner.limits.replay, planner.limits)
 
     conn = psycopg2.connect(
         **config,
@@ -1668,12 +1833,13 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
         try:
             with conn, conn.cursor() as cur:
                 attempt = str(uuid.uuid4())
-                candidate = capture(cur, batch, attempt, planner.size if planner else None)
+                candidate = capture(cur, batch, attempt, planner.size if planner else None,
+                                    planner.limits.dirty_flood if planner else None)
         except psycopg2.Error as error:
             size_reason = database_size_failure(error)  # `with conn` has rolled back
             raise
-        if planner is not None and CYCLE.get("backfill_pending") is False:
-            planner.reset()  # the inventory is drained: the next bootstrap starts from the configured size
+        if planner is not None and CYCLE.get("backfill_pending") is False and not CYCLE.get("dirty_flood"):
+            planner.reset()  # inventory and flood drained: the next bootstrap starts from the configured size
         if isinstance(candidate, str):
             if candidate in ("idle", "waiting_journal"):
                 decision_status = replay()
