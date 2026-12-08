@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -134,7 +135,8 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 		// No separate baseline version exists: it follows the aggregate contract.
 		CacheMaintenancePhaseBaseline: componentHash("baseline\naggregates=" + v.Aggregates),
 		// Auxiliary v2 (gated sustained days store NULL) is the sustained version.
-		CacheMaintenancePhaseSustained: componentHash(fmt.Sprintf("sustained\nauxiliary=%d", v.Auxiliary)),
+		// The Energy z-threshold feeds the sustained load (sustained_hr_load.go:278).
+		CacheMaintenancePhaseSustained: componentHash(fmt.Sprintf("sustained\nauxiliary=%d\nz_threshold=%g", v.Auxiliary, v.SustainedZ)),
 		CacheMaintenancePhaseRecovery:  componentHash(fmt.Sprintf("recovery\n%d:%d", v.Recovery[0], v.Recovery[1])),
 		CacheMaintenancePhasePassive:   componentHash(fmt.Sprintf("passive\n%d:%d", v.Passive[0], v.Passive[1])),
 		CacheMaintenancePhaseAcute:     componentHash(fmt.Sprintf("acute\n%d:%d", v.Acute[0], v.Acute[1])),
@@ -146,9 +148,39 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 
 // cachePhasesSelective is the persisted selection of one interrupted or running
 // selective run. It is honoured only for the v1 target it names.
+//
+// The seal (SealedGeneration, SealedDirty) fingerprints the v1 row's writers:
+// every journal write of this binary refreshes it in its own transaction, so a
+// mismatch on resume means another binary (a rolled-back release) wrote to v1
+// and may have rewritten dates the cursor already passed. A dirty entry
+// acknowledged by such a binary leaves Generation alone, hence the digest of
+// the dirty map next to it.
 type cachePhasesSelective struct {
-	TargetIdentity string   `json:"target_identity"`
-	Phases         []string `json:"phases"`
+	TargetIdentity   string   `json:"target_identity"`
+	Phases           []string `json:"phases"`
+	SealedGeneration uint64   `json:"sealed_generation"`
+	SealedDirty      string   `json:"sealed_dirty"`
+}
+
+func cacheDirtyDigest(st CacheMaintenanceState) string {
+	dates := make([]string, 0, len(st.Dirty))
+	for d := range st.Dirty {
+		dates = append(dates, d)
+	}
+	sort.Strings(dates)
+	h := sha256.New()
+	for _, d := range dates {
+		fmt.Fprintf(h, "%s=%d\n", d, st.Dirty[d])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (sel *cachePhasesSelective) sealedAt(st CacheMaintenanceState) bool {
+	return sel.SealedGeneration == st.Generation && sel.SealedDirty == cacheDirtyDigest(st)
+}
+
+func (sel *cachePhasesSelective) seal(st CacheMaintenanceState) {
+	sel.SealedGeneration, sel.SealedDirty = st.Generation, cacheDirtyDigest(st)
 }
 
 // cachePhasesDoc is the value of _cache_maintenance_phases_v1.
@@ -282,7 +314,8 @@ func selectCachePhases(stored, current map[string]string) []string {
 func beginCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, fromDate, toDate string) error {
 	identity := versions.identity()
 	if state.TargetIdentity == identity {
-		return nil // resume: the stored selection (if any) stays as it is
+		_, err := reconcileCacheSelection(state, phases, versions)
+		return err
 	}
 	if state.TargetIdentity == "" && state.CompletedIdentity == identity {
 		return nil
@@ -298,8 +331,61 @@ func beginCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cach
 	if len(selected) > 0 && len(selected) < len(cacheMaintenancePhaseOrder) {
 		state.Phase = selected[0]
 		phases.Selective = &cachePhasesSelective{TargetIdentity: identity, Phases: selected}
+		phases.Selective.seal(*state)
 	}
 	return nil
+}
+
+// selectionUsable reports whether the saved selection may still be trusted for
+// the state's cursor. All of these must hold, otherwise phases it skipped could
+// be certified without having been recomputed:
+//
+//	(a) the components are still those of the identity v1 certifies (the base
+//	    the selection was computed from);
+//	(b) the selection equals the closure of the base-vs-current component diff,
+//	    recomputed now;
+//	(c) the cursor phase is selected or complete;
+//	(d) the seal matches: no other binary wrote the v1 row since.
+func selectionUsable(st CacheMaintenanceState, d cachePhasesDoc, versions cacheMaintenanceVersions) bool {
+	sel := d.Selective
+	if sel == nil || sel.TargetIdentity != st.TargetIdentity || !d.trusted(st) {
+		return false
+	}
+	if !reflect.DeepEqual(sel.Phases, selectCachePhases(d.Components, versions.components())) {
+		return false
+	}
+	if st.Phase != CacheMaintenancePhaseComplete && !d.phaseSelected(st, st.Phase) {
+		return false
+	}
+	return sel.sealedAt(st)
+}
+
+// reconcileCacheSelection validates a saved selection against the journal.
+// A selection naming another target is stale and ignored (the cursor then
+// belongs to a full run). A selection that fails selectionUsable restarts a
+// full run from aggregates at FromDate. Otherwise the cursor moves past
+// unselected phases. It reports whether it restarted.
+func reconcileCacheSelection(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions) (bool, error) {
+	if state.TargetIdentity == "" || phases.Selective == nil {
+		return false, nil
+	}
+	if phases.Selective.TargetIdentity != state.TargetIdentity {
+		phases.Selective = nil
+		return false, nil
+	}
+	if !selectionUsable(*state, *phases, versions) {
+		phases.Selective = nil
+		state.Phase = CacheMaintenancePhaseAggregates
+		state.NextDate = state.FromDate
+		if state.ForegroundDates == nil {
+			state.ForegroundDates = make(map[string]bool)
+		}
+		for date := range state.Dirty {
+			state.ForegroundDates[date] = true
+		}
+		return true, nil
+	}
+	return false, skipUnselectedCachePhases(state, phases)
 }
 
 // skipUnselectedCachePhases moves the cursor past phases the persisted
@@ -316,16 +402,28 @@ func skipUnselectedCachePhases(state *CacheMaintenanceState, phases *cachePhases
 	return nil
 }
 
-func advanceCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, nextDate string) error {
+// advanceCacheMaintenancePhasesState advances the cursor. A selection that is
+// no longer usable restarts the full run instead (the cursor does not advance).
+func advanceCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions, nextDate string) error {
+	restarted, err := reconcileCacheSelection(state, phases, versions)
+	if err != nil || restarted {
+		return err
+	}
 	if err := advanceCacheMaintenanceState(state, nextDate); err != nil {
 		return err
 	}
 	return skipUnselectedCachePhases(state, phases)
 }
 
+var errCacheSelectionInvalidated = errors.New("cache maintenance selection was invalidated by another writer; the next run restarts every phase")
+
 // finishCacheMaintenancePhasesState completes v1 and, in the same transaction,
-// records the components of the identity just certified.
+// records the components of the identity just certified. A selective run whose
+// selection is no longer usable is not certified.
 func finishCacheMaintenancePhasesState(state *CacheMaintenanceState, phases *cachePhasesDoc, versions cacheMaintenanceVersions) error {
+	if phases.Selective != nil && phases.Selective.TargetIdentity == state.TargetIdentity && !selectionUsable(*state, *phases, versions) {
+		return errCacheSelectionInvalidated
+	}
 	target := state.TargetIdentity
 	if err := finishCacheMaintenanceState(state); err != nil {
 		return err
@@ -377,8 +475,12 @@ func (s *DB) withCacheMaintenancePhasesTx(ctx context.Context, update cachePhase
 		return CacheMaintenanceState{}, err
 	}
 	beforePhases := cloneCachePhasesDoc(phases)
+	consistent := phases.Selective != nil && phases.Selective.sealedAt(state)
 	if err := update(tx, &state, &phases); err != nil {
 		return CacheMaintenanceState{}, err
+	}
+	if consistent && phases.Selective != nil && phases.Selective.TargetIdentity == beforePhases.Selective.TargetIdentity {
+		phases.Selective.seal(state) // this binary's own transition keeps the seal
 	}
 	afterState, err := encodeCacheMaintenanceState(state)
 	if err != nil {
@@ -390,21 +492,57 @@ func (s *DB) withCacheMaintenancePhasesTx(ctx context.Context, update cachePhase
 		}
 	}
 	if !reflect.DeepEqual(beforePhases, phases) || (!stored && !reflect.DeepEqual(phases, emptyCachePhasesDoc())) {
-		raw, err := encodeCachePhasesDoc(phases)
-		if err != nil {
+		if err := saveCachePhasesDoc(ctx, tx, phases); err != nil {
 			return CacheMaintenanceState{}, err
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW()::TEXT)
-			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
-			cacheMaintenancePhasesSettingKey, raw); err != nil {
-			return CacheMaintenanceState{}, fmt.Errorf("save cache maintenance phases: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return CacheMaintenanceState{}, fmt.Errorf("commit cache maintenance transaction: %w", err)
 	}
 	return cloneCacheMaintenanceState(state), nil
+}
+
+func saveCachePhasesDoc(ctx context.Context, tx pgx.Tx, doc cachePhasesDoc) error {
+	raw, err := encodeCachePhasesDoc(doc)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, NOW()::TEXT)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+		cacheMaintenancePhasesSettingKey, raw); err != nil {
+		return fmt.Errorf("save cache maintenance phases: %w", err)
+	}
+	return nil
+}
+
+// refreshSelectionSeal is called by saveCacheMaintenanceRow, the only writer of
+// the v1 row, before it overwrites it. If a selective run is active and the
+// stored row is still the one the seal describes, the write is this binary's
+// own (a sync's dirty mark, an acknowledgement, a foreground marker) and the
+// seal moves to the new row in the same transaction. A row that no longer
+// matches the seal was written by someone else: the seal stays stale.
+func refreshSelectionSeal(ctx context.Context, tx pgx.Tx, next CacheMaintenanceState) error {
+	var oldRaw string
+	var phasesRaw *string
+	err := tx.QueryRow(ctx, `SELECT v.value, p.value FROM settings v LEFT JOIN settings p ON p.key = $2 WHERE v.key = $1`,
+		cacheMaintenanceSettingKey, cacheMaintenancePhasesSettingKey).Scan(&oldRaw, &phasesRaw)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && phasesRaw == nil) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read cache maintenance seal: %w", err)
+	}
+	doc, ok := decodeCachePhasesDoc(*phasesRaw)
+	if !ok || doc.Selective == nil {
+		return nil
+	}
+	old, err := decodeCacheMaintenanceState(oldRaw)
+	if err != nil || !doc.Selective.sealedAt(old) || doc.Selective.sealedAt(next) {
+		return nil
+	}
+	doc.Selective.seal(next)
+	return saveCachePhasesDoc(ctx, tx, doc)
 }
 
 func cloneCachePhasesDoc(d cachePhasesDoc) cachePhasesDoc {
@@ -449,9 +587,12 @@ func (s *DB) recordIdleCacheMaintenancePhases(ctx context.Context) error {
 	return err
 }
 
-// alignCacheMaintenanceSelection moves a resumed cursor past unselected phases.
+// alignCacheMaintenanceSelection validates a resumed selection (restarting the full
+// run when it is no longer usable) and moves the cursor past unselected phases.
 func (s *DB) alignCacheMaintenanceSelection(ctx context.Context) (CacheMaintenanceState, error) {
+	versions := currentCacheMaintenanceVersions()
 	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
-		return skipUnselectedCachePhases(state, phases)
+		_, err := reconcileCacheSelection(state, phases, versions)
+		return err
 	})
 }

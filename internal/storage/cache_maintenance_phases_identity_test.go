@@ -34,19 +34,23 @@ var singleVersionBumps = []struct {
 	name string
 	bump func(*cacheMaintenanceVersions)
 	want []string
+	// componentOnly marks a version that only the sustained component hashes: the
+	// identity text (frozen) does not move, so no run starts for it alone.
+	componentOnly bool
 }{
-	{"aggregates", func(v *cacheMaintenanceVersions) { v.Aggregates += "+" }, allCachePhases},
-	{"score", func(v *cacheMaintenanceVersions) { v.Score++ }, []string{"derived"}},
-	{"auxiliary", func(v *cacheMaintenanceVersions) { v.Auxiliary++ }, []string{"sustained", "derived"}},
-	{"energy", func(v *cacheMaintenanceVersions) { v.Energy++ }, []string{"derived"}},
-	{"recovery formula", func(v *cacheMaintenanceVersions) { v.Recovery[0]++ }, []string{"recovery", "chronic"}},
-	{"recovery feature", func(v *cacheMaintenanceVersions) { v.Recovery[1]++ }, []string{"recovery", "chronic"}},
-	{"passive formula", func(v *cacheMaintenanceVersions) { v.Passive[0]++ }, []string{"passive"}},
-	{"passive feature", func(v *cacheMaintenanceVersions) { v.Passive[1]++ }, []string{"passive"}},
-	{"acute formula", func(v *cacheMaintenanceVersions) { v.Acute[0]++ }, []string{"acute", "chronic"}},
-	{"acute feature", func(v *cacheMaintenanceVersions) { v.Acute[1]++ }, []string{"acute", "chronic"}},
-	{"chronic formula", func(v *cacheMaintenanceVersions) { v.Chronic[0]++ }, []string{"chronic"}},
-	{"chronic feature", func(v *cacheMaintenanceVersions) { v.Chronic[1]++ }, []string{"chronic"}},
+	{"aggregates", func(v *cacheMaintenanceVersions) { v.Aggregates += "+" }, allCachePhases, false},
+	{"score", func(v *cacheMaintenanceVersions) { v.Score++ }, []string{"derived"}, false},
+	{"auxiliary", func(v *cacheMaintenanceVersions) { v.Auxiliary++ }, []string{"sustained", "derived"}, false},
+	{"energy", func(v *cacheMaintenanceVersions) { v.Energy++ }, []string{"derived"}, false},
+	{"recovery formula", func(v *cacheMaintenanceVersions) { v.Recovery[0]++ }, []string{"recovery", "chronic"}, false},
+	{"recovery feature", func(v *cacheMaintenanceVersions) { v.Recovery[1]++ }, []string{"recovery", "chronic"}, false},
+	{"passive formula", func(v *cacheMaintenanceVersions) { v.Passive[0]++ }, []string{"passive"}, false},
+	{"passive feature", func(v *cacheMaintenanceVersions) { v.Passive[1]++ }, []string{"passive"}, false},
+	{"acute formula", func(v *cacheMaintenanceVersions) { v.Acute[0]++ }, []string{"acute", "chronic"}, false},
+	{"acute feature", func(v *cacheMaintenanceVersions) { v.Acute[1]++ }, []string{"acute", "chronic"}, false},
+	{"chronic formula", func(v *cacheMaintenanceVersions) { v.Chronic[0]++ }, []string{"chronic"}, false},
+	{"chronic feature", func(v *cacheMaintenanceVersions) { v.Chronic[1]++ }, []string{"chronic"}, false},
+	{"energy z threshold", func(v *cacheMaintenanceVersions) { v.SustainedZ += 0.25 }, []string{"sustained", "derived"}, true},
 }
 
 func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
@@ -142,8 +146,8 @@ func TestCachePhaseComponentsFollowTheirOwnVersions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bumped := base
 			tc.bump(&bumped)
-			if bumped.identity() == base.identity() {
-				t.Fatal("identity did not change")
+			if changed := bumped.identity() != base.identity(); changed == tc.componentOnly {
+				t.Fatalf("identity changed = %v, componentOnly = %v", changed, tc.componentOnly)
 			}
 			got := selectCachePhases(base.components(), bumped.components())
 			if want := orderedPhases(tc.want); !reflect.DeepEqual(got, want) {
@@ -279,7 +283,10 @@ func TestSelectionIsHonouredOnlyForItsOwnTarget(t *testing.T) {
 		t.Fatalf("own selection: %q %q", st.Phase, st.NextDate)
 	}
 	// Advancing past the last selected phase completes the run directly.
-	if err := advanceCacheMaintenancePhasesState(&st, &doc, ""); err != nil {
+	if err := advanceCacheMaintenanceState(&st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := skipUnselectedCachePhases(&st, &doc); err != nil {
 		t.Fatal(err)
 	}
 	if st.Phase != CacheMaintenancePhaseComplete || st.NextDate != "" {
@@ -568,8 +575,10 @@ func TestJournalOrdinarySyncDuringSelectiveRunKeepsProgress(t *testing.T) {
 		after.Generation != state.Generation+1 || after.Dirty["2024-01-15"] != after.Generation {
 		t.Fatalf("sync disturbed the cursor: %#v", after)
 	}
-	if selAfter, _ := readPhasesDoc(t, db); !reflect.DeepEqual(selBefore, selAfter) {
-		t.Fatalf("sync changed the selection: %#v -> %#v", selBefore, selAfter)
+	selAfter, _ := readPhasesDoc(t, db)
+	if selAfter.Selective == nil || selBefore.Selective.TargetIdentity != selAfter.Selective.TargetIdentity ||
+		!reflect.DeepEqual(selBefore.Selective.Phases, selAfter.Selective.Phases) || !selAfter.Selective.sealedAt(after) {
+		t.Fatalf("sync changed the selection or left the seal stale: %#v -> %#v", selBefore, selAfter)
 	}
 	// The run continues through recovery and chronic only, the dirty date is
 	// repaired by the ordinary path and then the run finishes.
@@ -772,57 +781,301 @@ func TestJournalV1RowKeepsItsExactSchema(t *testing.T) {
 
 // ---- data level: selective vs full recompute --------------------------------
 
+// startSelective completes a run, then begins a selective one for a recovery
+// bump and moves its cursor into chronic.
+func startSelectiveAtChronic(t testing.TB, ctx context.Context, db *DB) CacheMaintenanceState {
+	t.Helper()
+	completeAt(t, ctx, db)
+	t.Cleanup(withVersionBump(t, func(v *cacheMaintenanceVersions) { v.Recovery[0]++ }))
+	state, err := db.BeginCacheMaintenance(ctx, jFrom, jTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "recovery" {
+		t.Fatalf("not selective: %q", state.Phase)
+	}
+	if state, err = db.AdvanceCacheMaintenance(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "chronic" {
+		t.Fatalf("cursor at %q, want chronic", state.Phase)
+	}
+	return state
+}
+
+// A saved selection that no longer matches what the diff demands must not be
+// resumed: the phase it leaves out would be certified without being recomputed.
+func TestJournalResumeRejectsSelectionThatWouldSkipAPhase(t *testing.T) {
+	ctx := context.Background()
+	for name, mutate := range map[string]func(*cachePhasesDoc){
+		"sidecar lists only recovery": func(d *cachePhasesDoc) { d.Selective.Phases = []string{"recovery"} },
+		"cursor phase not selected":   func(d *cachePhasesDoc) { d.Selective.Phases = []string{"derived"} },
+		"base components moved on":    func(d *cachePhasesDoc) { d.Components["derived"] = "sha256:elsewhere" },
+		"base identity moved on":      func(d *cachePhasesDoc) { d.CompletedIdentity = "sha256:elsewhere" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			startSelectiveAtChronic(t, ctx, db)
+			doc, _ := readPhasesDoc(t, db)
+			mutate(&doc)
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenancePhasesSettingKey, string(raw)); err != nil {
+				t.Fatal(err)
+			}
+			state, err := db.alignCacheMaintenanceSelection(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Phase != "aggregates" || state.NextDate != jFrom {
+				t.Fatalf("resume did not restart from aggregates: %q %q", state.Phase, state.NextDate)
+			}
+			if got, _ := readPhasesDoc(t, db); got.Selective != nil {
+				t.Fatalf("selection survived: %#v", got.Selective)
+			}
+			// The full run that follows walks every phase.
+			var seen []string
+			for state.Phase != CacheMaintenancePhaseComplete {
+				seen = append(seen, state.Phase)
+				if state, err = db.AdvanceCacheMaintenance(ctx, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !reflect.DeepEqual(seen, allCachePhases) {
+				t.Fatalf("walked %v", seen)
+			}
+		})
+	}
+}
+
+// Finishing a run whose selection was invalidated must not certify it.
+func TestJournalFinishRefusesAnInvalidatedSelection(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	state := startSelectiveAtChronic(t, ctx, db)
+	var err error
+	for state.Phase != CacheMaintenancePhaseComplete {
+		if state, err = db.AdvanceCacheMaintenance(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacyWrite(t, ctx, db, func(j *legacyJournal) { j.Generation++; j.Dirty = map[string]uint64{"2024-01-03": j.Generation} })
+	if _, err := db.FinishCacheMaintenance(ctx); !errors.Is(err, errCacheSelectionInvalidated) {
+		t.Fatalf("finish = %v, want invalidated", err)
+	}
+	if j, certified := oldBinaryReads(t, readJournalRaw(t, db)); certified || j.CompletedIdentity == CacheMaintenanceIdentity() {
+		t.Fatal("an invalidated selective run was certified")
+	}
+}
+
+// legacyWrite is a write by a binary that does not know the phases key: strict
+// decode of the v1 row, change, encode, store.
+func legacyWrite(t testing.TB, ctx context.Context, db *DB, change func(*legacyJournal)) {
+	t.Helper()
+	j, _ := oldBinaryReads(t, readJournalRaw(t, db))
+	change(&j)
+	out, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenanceSettingKey, string(out)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJournalLegacyWriterBreaksTheSeal(t *testing.T) {
+	ctx := context.Background()
+	for name, steps := range map[string]func(t *testing.T, db *DB){
+		"legacy marks a date dirty": func(t *testing.T, db *DB) {
+			legacyWrite(t, ctx, db, func(j *legacyJournal) {
+				j.Generation++
+				j.Dirty = map[string]uint64{"2024-01-04": j.Generation}
+				j.ForegroundDates = map[string]bool{"2024-01-04": true}
+			})
+		},
+		"legacy marks and clears (generation moves)": func(t *testing.T, db *DB) {
+			legacyWrite(t, ctx, db, func(j *legacyJournal) { j.Generation += 2 })
+		},
+		"legacy acknowledges an entry the new binary marked (generation unchanged)": func(t *testing.T, db *DB) {
+			if err := db.MarkCacheDirty(ctx, []string{"2024-01-04"}); err != nil { // new binary: seal follows
+				t.Fatal(err)
+			}
+			if st, _ := db.LoadCacheMaintenance(ctx); st.Dirty["2024-01-04"] == 0 {
+				t.Fatal("no dirty entry")
+			}
+			legacyWrite(t, ctx, db, func(j *legacyJournal) { j.Dirty = map[string]uint64{} })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, cleanup := testDB(t)
+			defer cleanup()
+			startSelectiveAtChronic(t, ctx, db)
+			steps(t, db)
+			state, err := db.alignCacheMaintenanceSelection(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.Phase != "aggregates" || state.NextDate != jFrom {
+				t.Fatalf("foreign write did not restart the run: %q %q", state.Phase, state.NextDate)
+			}
+		})
+	}
+}
+
+// Every write of the new binary keeps the seal, whichever writer it is.
+func TestJournalNewBinaryWritersKeepTheSeal(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	startSelectiveAtChronic(t, ctx, db)
+	sealed := func(step string) {
+		t.Helper()
+		st, err := db.LoadCacheMaintenance(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, _ := readPhasesDoc(t, db)
+		if doc.Selective == nil || !doc.Selective.sealedAt(st) {
+			t.Fatalf("%s left the seal stale: %#v vs generation %d", step, doc.Selective, st.Generation)
+		}
+	}
+	if err := db.MarkCacheDirty(ctx, []string{"2024-01-04"}); err != nil {
+		t.Fatal(err)
+	}
+	sealed("MarkCacheDirty")
+	captured, err := db.CaptureCacheDirty(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteCacheDirty(ctx, captured); err != nil {
+		t.Fatal(err)
+	}
+	sealed("CompleteCacheDirty")
+	if err := db.MarkCacheDirty(ctx, []string{"2024-01-05", "2024-01-06"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AdvanceCacheMaintenance(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	sealed("AdvanceCacheMaintenance")
+	st, _ := db.LoadCacheMaintenance(ctx)
+	if st.Phase != CacheMaintenancePhaseComplete {
+		t.Fatalf("advance after chronic left %q (selection restarted?)", st.Phase)
+	}
+}
+
 const (
 	fxFrom = "2024-05-01"
 	fxTo   = "2024-08-20"
 	fxTZ   = "Europe/Belgrade"
 )
 
+// fxCorrection is the real source correction both arms of the oracle receive:
+// these days' HRV readings are rewritten.
+var fxCorrection = []string{"2024-07-02", "2024-07-03", "2024-07-04"}
+
 type phaseFixture struct {
-	db        *DB
-	baseRaw   string
-	phasesRaw string
-	baseOut   map[string][]string
+	db      *DB
+	tables  map[string]string // table -> insertable column list
+	baseOut map[string][]string
 }
 
-// newPhaseFixture seeds a few months of inputs, runs the real maintenance
-// once, and keeps the resulting journal rows and outputs as the common start.
+// newPhaseFixture seeds a few months of inputs, runs the real maintenance once,
+// and snapshots EVERY table of the schema (sources, caches, journal rows) so
+// each arm starts from an independent, identical copy of the pre-bump state.
 func newPhaseFixture(t *testing.T) (*phaseFixture, func()) {
 	t.Helper()
 	db, cleanup := testDB(t)
 	seedPhaseChunkFixture(t, db, fxFrom, fxTo)
 	runFullMaintenance(t, db)
-	f := &phaseFixture{db: db}
-	f.baseRaw = readJournalRaw(t, db)
-	if err := db.pool.QueryRow(context.Background(), `SELECT value FROM settings WHERE key=$1`, cacheMaintenancePhasesSettingKey).Scan(&f.phasesRaw); err != nil {
-		t.Fatalf("the completed run wrote no phases document: %v", err)
+	f := &phaseFixture{db: db, tables: map[string]string{}}
+	ctx := context.Background()
+	rows, err := db.pool.Query(ctx, `
+		SELECT c.table_name, string_agg(quote_ident(c.column_name), ',' ORDER BY c.ordinal_position)
+		  FROM information_schema.columns c
+		  JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+		 WHERE c.table_schema = current_schema() AND c.table_name NOT LIKE '\_snap\_%'
+		   AND c.is_generated = 'NEVER' AND (c.is_identity = 'NO' OR c.identity_generation = 'BY DEFAULT')
+		 GROUP BY c.table_name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name, cols string
+		if err := rows.Scan(&name, &cols); err != nil {
+			t.Fatal(err)
+		}
+		f.tables[name] = cols
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for name := range f.tables {
+		if _, err := db.pool.Exec(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %[1]s; CREATE TABLE %[1]s AS TABLE %[2]s`, pgx.Identifier{"_snap_" + name}.Sanitize(), pgx.Identifier{name}.Sanitize())); err != nil {
+			t.Fatalf("snapshot %s: %v", name, err)
+		}
 	}
 	f.baseOut = phaseOutputs(t, db)
 	return f, cleanup
 }
 
-// reset puts the journal back to the completed base state (documents untouched
-// when trusted=true, key removed otherwise) and the outputs to the base outputs
-// by rerunning nothing: every arm leaves the outputs equal to the base ones
-// unless a test tampered with them, and tamperers restore through a full run.
-func (f *phaseFixture) reset(t *testing.T, trusted bool) {
+// restore returns every table to the snapshot (triggers off), then drops the
+// phases document when the arm must start untrusted.
+func (f *phaseFixture) restore(t *testing.T, trusted bool) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := f.db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenanceSettingKey, f.baseRaw); err != nil {
+	tx, err := f.db.pool.Begin(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if trusted {
-		if _, err := f.db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenancePhasesSettingKey, f.phasesRaw); err != nil {
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name := range f.tables {
+		names = append(names, pgx.Identifier{name}.Sanitize())
+	}
+	if _, err := tx.Exec(ctx, `TRUNCATE `+strings.Join(names, ",")+` CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	for name, cols := range f.tables {
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM %s`, pgx.Identifier{name}.Sanitize(), cols, cols, pgx.Identifier{"_snap_" + name}.Sanitize())); err != nil {
+			t.Fatalf("restore %s: %v", name, err)
+		}
+	}
+	if !trusted {
+		if _, err := tx.Exec(ctx, `DELETE FROM settings WHERE key=$1`, cacheMaintenancePhasesSettingKey); err != nil {
 			t.Fatal(err)
 		}
-	} else if _, err := f.db.pool.Exec(ctx, `DELETE FROM settings WHERE key=$1`, cacheMaintenancePhasesSettingKey); err != nil {
+	}
+	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// observePhases runs the maintenance and returns the phases whose units ran.
-// midRun, when set, is called once after the first unit committed (outside its
-// transaction, so the call may write the journal).
+// sourceCorrection rewrites the corrected days' HRV readings and marks them dirty,
+// as an import or a late sync does.
+func (f *phaseFixture) sourceCorrection() {
+	ctx := context.Background()
+	if _, err := f.db.pool.Exec(ctx, `UPDATE metric_points SET qty = qty * 1.35 WHERE metric_name = 'heart_rate_variability' AND SUBSTRING(date,1,10) = ANY($1::text[])`, fxCorrection); err != nil {
+		panic(err)
+	}
+	if err := f.db.MarkCacheDirty(ctx, fxCorrection); err != nil {
+		panic(err)
+	}
+}
+
+// run runs the maintenance and returns the phases whose units ran (the dirty-date
+// repair is excluded). midRun, when set, is called once after the first unit
+// committed, outside its transaction. The finish callback does what the ingest
+// coordinator does for corrected dates: refresh their aggregates, repair the
+// causal suffix, acknowledge.
 func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
@@ -840,7 +1093,6 @@ func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 	}
 	maintenanceAggregateBeforeLock = func(_, _ string) { seen["aggregates"] = true }
 	fired := false
-	// Read right after the first unit commits, outside its transaction.
 	maintenanceNow = func() time.Time {
 		if !fired && midRun != nil {
 			fired = true
@@ -861,6 +1113,9 @@ func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 		sort.Strings(dates)
 		repairing = true
 		defer func() { repairing = false }()
+		if err := f.db.UpsertRecentCache(dates, true); err != nil {
+			return err
+		}
 		if err := f.db.RepairHistoricalDependencies(ctx, dates, fxTZ, today); err != nil {
 			return err
 		}
@@ -878,27 +1133,40 @@ func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 	return out
 }
 
-// TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump compares, for
-// every one-version bump with a correction arriving between phases, the final
-// cache contents of the selective run with those of a full recompute, and
-// checks that only the intended phases ran.
+func changedRows(before, after []string) int {
+	b := map[string]bool{}
+	for _, r := range before {
+		b[r] = true
+	}
+	n := 0
+	for _, r := range after {
+		if !b[r] {
+			n++
+		}
+	}
+	return n
+}
+
+// TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump runs, for every
+// one-version bump, two independent arms from identical copies of the pre-bump
+// state (every table restored): a full recompute and the selective run. Both
+// receive the same real source correction mid-run. The correction must change
+// outputs against the pre-bump state, the arms must end equal, and only the
+// intended phases may have run.
 func TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multi-month fixture")
 	}
 	f, cleanup := newPhaseFixture(t)
 	defer cleanup()
-	ctx := context.Background()
 	for _, tc := range singleVersionBumps {
+		if tc.componentOnly {
+			continue
+		}
 		t.Run(tc.name, func(t *testing.T) {
 			defer withVersionBump(t, tc.bump)()
-			correction := func() {
-				if err := f.db.MarkCacheDirty(ctx, []string{"2024-07-03"}); err != nil {
-					t.Error(err)
-				}
-			}
-			f.reset(t, false)
-			if seen := f.run(t, correction); !reflect.DeepEqual(seen, allCachePhases) {
+			f.restore(t, false)
+			if seen := f.run(t, f.sourceCorrection); !reflect.DeepEqual(seen, allCachePhases) {
 				t.Fatalf("full arm ran %v", seen)
 			}
 			want := phaseOutputs(t, f.db)
@@ -907,8 +1175,11 @@ func TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump(t *testing.T)
 					t.Fatalf("fixture too weak: %s is empty", tbl)
 				}
 			}
-			f.reset(t, true)
-			seen := f.run(t, correction)
+			if n := changedRows(f.baseOut["daily_scores"], want["daily_scores"]); n == 0 {
+				t.Fatal("the source correction changed no daily_scores row: the oracle is vacuous")
+			}
+			f.restore(t, true)
+			seen := f.run(t, f.sourceCorrection)
 			if exp := orderedPhases(tc.want); !reflect.DeepEqual(seen, exp) {
 				t.Fatalf("selective arm ran %v, want %v", seen, exp)
 			}
@@ -921,6 +1192,124 @@ func TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump(t *testing.T)
 				t.Fatalf("phases after the run: %#v", doc)
 			}
 		})
+	}
+}
+
+// The legacy-writer ordering the seal exists for. A score bump has rewritten
+// some dates and the cursor moved past them; the old binary accepts a
+// correction for an already-processed date (marks it dirty, repairs it with the
+// old code, clears it) before its startup job changes the target; the new
+// binary returns. It must restart the full run, and that date ends with new-code
+// values.
+func TestSelectiveRunRestartsAfterALegacyWriterRepairedAProcessedDate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	f, cleanup := newPhaseFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	defer withVersionBump(t, scoreBump)()
+	f.restore(t, true)
+	const date = "2024-06-03"
+	state, err := f.db.BeginCacheMaintenance(ctx, state0From(t, f), state0To(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "derived" {
+		t.Fatalf("not selective: %q", state.Phase)
+	}
+	// The new binary rewrote the first part; the cursor is past `date`.
+	if state, err = f.db.AdvanceCacheMaintenance(ctx, "2024-06-20"); err != nil {
+		t.Fatal(err)
+	}
+	// The old binary: marks the date dirty, repairs it with the old code (values
+	// the new code would not write), clears the entry; the target is untouched.
+	legacyWrite(t, ctx, f.db, func(j *legacyJournal) {
+		j.Generation++
+		j.Dirty = map[string]uint64{date: j.Generation}
+		j.ForegroundDates = map[string]bool{date: true}
+	})
+	if _, err := f.db.pool.Exec(ctx, `UPDATE daily_scores SET readiness = 3, score_version = 2 WHERE date = $1`, date); err != nil {
+		t.Fatal(err)
+	}
+	legacyWrite(t, ctx, f.db, func(j *legacyJournal) { j.Dirty = map[string]uint64{} })
+	var base string
+	if err := f.db.pool.QueryRow(ctx, `SELECT readiness::text || '/' || score_version::text FROM _snap_daily_scores WHERE date = $1`, date).Scan(&base); err != nil {
+		t.Fatal(err)
+	}
+	// The new binary returns.
+	seen := f.run(t, nil)
+	if !reflect.DeepEqual(seen, allCachePhases) {
+		t.Fatalf("returning binary ran %v, want a full restart", seen)
+	}
+	var got string
+	if err := f.db.pool.QueryRow(ctx, `SELECT readiness::text || '/' || score_version::text FROM daily_scores WHERE date = $1`, date).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != base {
+		t.Fatalf("%s holds %s, want the new-code value %s", date, got, base)
+	}
+}
+
+func state0From(t *testing.T, f *phaseFixture) string {
+	t.Helper()
+	from, _, empty, err := f.db.CacheMaintenanceDateRange(context.Background())
+	if err != nil || empty {
+		t.Fatalf("date range: %v %v", err, empty)
+	}
+	return from
+}
+
+func state0To(t *testing.T, f *phaseFixture) string {
+	t.Helper()
+	_, to, _, err := f.db.CacheMaintenanceDateRange(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+// A resumed selection whose sidecar lost a phase must not leave that phase
+// stale: chronic is rewritten.
+func TestSelectiveRunResumeWithATruncatedSidecarRewritesChronic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	f, cleanup := newPhaseFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	defer withVersionBump(t, func(v *cacheMaintenanceVersions) { v.Recovery[0]++ })()
+	f.restore(t, true)
+	state, err := f.db.BeginCacheMaintenance(ctx, state0From(t, f), state0To(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Phase != "recovery" {
+		t.Fatalf("not selective: %q", state.Phase)
+	}
+	if state, err = f.db.AdvanceCacheMaintenance(ctx, ""); err != nil || state.Phase != "chronic" {
+		t.Fatalf("cursor %q %v", state.Phase, err)
+	}
+	doc, _ := readPhasesDoc(t, f.db)
+	doc.Selective.Phases = []string{"recovery"}
+	raw, _ := json.Marshal(doc)
+	if _, err := f.db.pool.Exec(ctx, `UPDATE settings SET value=$2 WHERE key=$1`, cacheMaintenancePhasesSettingKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.pool.Exec(ctx, `UPDATE target_snapshots SET formula_version = 777 WHERE sub_score = $1`, SubScoreChronicLoad); err != nil {
+		t.Fatal(err)
+	}
+	var tampered int
+	if err := f.db.pool.QueryRow(ctx, `SELECT count(*) FROM target_snapshots WHERE formula_version = 777`).Scan(&tampered); err != nil || tampered == 0 {
+		t.Fatalf("nothing to tamper: %d %v", tampered, err)
+	}
+	seen := f.run(t, nil)
+	if !reflect.DeepEqual(seen, allCachePhases) {
+		t.Fatalf("ran %v, want a full restart", seen)
+	}
+	var left int
+	if err := f.db.pool.QueryRow(ctx, `SELECT count(*) FROM target_snapshots WHERE formula_version = 777`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d chronic rows were not rewritten (%v)", left, err)
 	}
 }
 
@@ -976,7 +1365,7 @@ func TestSelectiveRunWritesOnlyItsPhases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer withVersionBump(t, tc.bump)()
-			f.reset(t, true)
+			f.restore(t, true)
 			tamper()
 			before := map[string]int{}
 			for k, q := range untouched {
@@ -1010,9 +1399,6 @@ func TestSelectiveRunWritesOnlyItsPhases(t *testing.T) {
 					t.Errorf("%s: tampered rows %d -> %d, a skipped phase wrote", k, before[k], got)
 				}
 			}
-			// Leave the base outputs behind for the next case: a full run restores them.
-			f.reset(t, false)
-			f.run(t, nil)
 		})
 	}
 }

@@ -79,6 +79,10 @@ func cacheMaintenanceIdentityFor(auxiliary int) string {
 // about what a version is.
 type cacheMaintenanceVersions struct {
 	Aggregates string
+	// SustainedZ is the Energy z-threshold the sustained load reads. It is not
+	// part of the identity text (that stays byte-identical); only the sustained
+	// component hashes it.
+	SustainedZ float64
 	Score      int
 	Auxiliary  int
 	Energy     int
@@ -95,6 +99,7 @@ var cacheMaintenanceVersionsHook func(*cacheMaintenanceVersions)
 func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 	v := cacheMaintenanceVersions{
 		Aggregates: AggregateContractChecksum(),
+		SustainedZ: DefaultEnergyConfig().ZThreshold,
 		Score:      ScoreVersion,
 		Auxiliary:  AuxiliaryCacheVersion,
 		Energy:     DefaultEnergyConfig().FormulaVersion,
@@ -276,6 +281,10 @@ func lockCacheMaintenanceRow(ctx context.Context, tx pgx.Tx) (CacheMaintenanceSt
 func saveCacheMaintenanceRow(ctx context.Context, tx pgx.Tx, state CacheMaintenanceState) error {
 	raw, err := encodeCacheMaintenanceState(state)
 	if err != nil {
+		return err
+	}
+	// Every write of this binary keeps an active selective run's seal current.
+	if err := refreshSelectionSeal(ctx, tx, state); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE settings SET value = $2, updated_at = NOW()::TEXT WHERE key = $1`, cacheMaintenanceSettingKey, raw); err != nil {
@@ -512,13 +521,14 @@ func (s *DB) CompleteCacheDirty(ctx context.Context, captured map[string]uint64)
 // AdvanceCacheMaintenance advances the inclusive range cursor. An empty next
 // date or a date after EndDate moves the journal to the next durable phase.
 func (s *DB) AdvanceCacheMaintenance(ctx context.Context, nextDate string) (CacheMaintenanceState, error) {
+	versions := currentCacheMaintenanceVersions()
 	if nextDate != "" {
 		if err := validateCacheDate(nextDate); err != nil {
 			return CacheMaintenanceState{}, err
 		}
 	}
 	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
-		return advanceCacheMaintenancePhasesState(state, phases, nextDate)
+		return advanceCacheMaintenancePhasesState(state, phases, versions, nextDate)
 	})
 }
 

@@ -221,6 +221,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			// The tenant-local date comes from the runner's already validated
 			// location, not from another settings read that could fall back to UTC.
 			today := maintenanceNow().In(loc).Format(isoDate)
+			versions := currentCacheMaintenanceVersions()
 			state, err = s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, st *CacheMaintenanceState, phases *cachePhasesDoc) error {
 				wasAggregates := st.Phase == CacheMaintenancePhaseAggregates
 				// Absorption assumes the whole correction path is recomputed after
@@ -228,7 +229,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 				// (and never starts at aggregates), so every dirty entry stays
 				// durable for the ordinary dirty-date repair.
 				selective := phases.selectionHonoured(*st)
-				if err := advanceCacheMaintenancePhasesState(st, phases, next); err != nil {
+				if err := advanceCacheMaintenancePhasesState(st, phases, versions, next); err != nil {
 					return err
 				}
 				if wasAggregates && st.Phase != CacheMaintenancePhaseAggregates {

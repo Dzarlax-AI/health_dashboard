@@ -17,7 +17,7 @@ scripts/bench/full-recompute.sh --from-dump ~/health.dump --dump-schema health -
 Options: `--days N` (30..4000, default 3500), `--from-dump FILE` (custom-format
 `pg_dump` of a profile schema; `--dump-schema` names that schema, default
 `health`; only `metric_points`, `health_records` and `workouts` are restored,
-the caches are rebuilt by the bench), `--workload full,score,policy`,
+the caches are rebuilt by the bench), `--workload full,score,scorefull,policy`,
 `--runs K` (repeats per workload, each from the same snapshot), `--scratch DIR`
 (default: a new temp dir; with `--keep` the PostgreSQL data and the snapshot
 survive, so a later call with the same `--scratch` skips corpus load and the
@@ -45,7 +45,8 @@ Workload `worker` bumps only `hdbt_state.formula_id` (the worker leg of `full` w
 | workload | bump | work expected today |
 |---|---|---|
 | `full` | journal `completed_identity` set to a stale value; `hdbt_state.formula_id` set to a stale value | all eight Go phases over all dates plus worker FORMULA bootstrap (inventory + batches) plus decision replay |
-| `score` | journal only | until U5 (per-phase identity) any identity change runs all eight Go phases, so this equals the Go leg of `full`; the worker leg is idle |
+| `score` | journal `completed_identity` and the per-phase key (`_cache_maintenance_phases_v1`: base identity and a stale `derived` component) | a score-formula bump with trusted per-phase components: only the `derived` Go phase (asserted exactly); the worker leg is idle |
+| `scorefull` | journal `completed_identity`, per-phase key removed | the legacy case (a journal without trusted components): all eight Go phases, as before U5; the worker leg is idle |
 | `policy` | a copy of `experiments/dbt_metrics` whose `metric_presentation.yml` has a changed `insight_policy.z`; the worker runs from the copy | no Go work; no aggregate bootstrap. The "today producer" (Go, through the briefing path) is not driven by the bench |
 
 Changing the journal/state rows is exactly what a code bump looks like to the runner (`BeginCacheMaintenance`
