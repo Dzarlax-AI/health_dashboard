@@ -54,6 +54,18 @@ assert_test_lanes() {
 	tests_run=$((tests_run + 1))
 }
 
+assert_web_visual() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$test_lane_classifier" | sed -n 's/^web_visual=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected web_visual=$expected, got web_visual=$actual"
+
+	tests_run=$((tests_run + 1))
+}
+
 assert_dbt_worker() {
 	name=$1
 	input=$2
@@ -194,6 +206,39 @@ assert_test_lanes "unknown root file" 'Makefile
 assert_test_lanes "nested markdown" 'experiments/dbt_metrics/README.md
 ' true false
 assert_test_lanes "empty input" '' true true
+
+assert_web_visual "gauge component" 'apps/web/src/components/ReadinessRing.tsx
+' true
+assert_web_visual "styles" 'apps/web/src/styles/tokens.css
+' true
+assert_web_visual "visited page" 'apps/web/src/features/sleep/SleepPage.tsx
+' true
+assert_web_visual "i18n" 'apps/web/src/i18n/index.ts
+' true
+assert_web_visual "playwright config" 'apps/web/playwright.config.ts
+' true
+assert_web_visual "lockfile" 'pnpm-lock.yaml
+' true
+assert_web_visual "workflow" '.github/workflows/ci.yml
+' true
+assert_web_visual "makefile" 'Makefile
+' true
+assert_web_visual "unit tests and generated types" 'apps/web/src/features/sleep/SleepPage.test.tsx
+apps/web/src/features/health-detail/model.test.ts
+apps/web/src/api/generated/schema.ts
+' false
+assert_web_visual "unvisited pages" 'apps/web/src/features/settings/SettingsPage.tsx
+apps/web/src/features/inbox/InboxPage.tsx
+' false
+assert_web_visual "backend contract and scripts" 'contracts/openapi.json
+internal/ui/handler.go
+scripts/classify-test-lanes.sh
+experiments/dbt_metrics/macros/x.sql
+' false
+assert_web_visual "mixed" 'apps/web/src/api/generated/schema.ts
+apps/web/src/features/dashboard/model.ts
+' true
+assert_web_visual "empty input" '' true
 
 # A rename across the skip allowlist must still report the guarded source path.
 rename_repo=$(mktemp -d)
