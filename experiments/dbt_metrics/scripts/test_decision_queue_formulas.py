@@ -392,8 +392,10 @@ class QueueTest(unittest.TestCase):
         self.receipt("insight_day", 4, "2026-01-03", "i3-new")
         self.assertEqual({h for _, _, h in self.queue()}, {"i1", "r3", "e4", "i3-new"})
         self.assertEqual(self.replay(), "published")
-        self.assertEqual(self.results() - {"e4-done"}, {"i1", "r3", "e4"})
-        self.assertEqual(self.queue(), {("insight_day", "2026-01-03", "i3-new"): "unsupported_formula"})
+        # energy_bank formula 5 replaced 4: the queued v4 receipt stays queued as unsupported, it is not recomputed.
+        self.assertEqual(self.results() - {"e4-done"}, {"i1", "r3"})
+        self.assertEqual(self.queue(), {("insight_day", "2026-01-03", "i3-new"): "unsupported_formula",
+                                        ("energy_bank", "2026-01-01", "e4"): "unsupported_formula"})
 
     def test_backfill_queues_only_the_previous_pairs(self):
         self.sql("alter table hdbt_decision_inputs disable trigger hdbt_enqueue_decision")

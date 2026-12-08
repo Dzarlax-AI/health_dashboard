@@ -422,7 +422,7 @@ else:
         2, 3, 3, "drained"), cycle
     sql("drop trigger fixture_pause_decision on hdbt_decision_results; drop function fixture_pause_decision()")
     assert sql("select count(*) from hdbt_decision_results") == "5"
-    assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, 0, 0, 50, 50]"
+    assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, null, 0, 50, 50]"  # formula 5: no sleep input = unknown quality (NULL), bank held
     require_status("idle")
     # insight_day/1: dbt is the only calculator. Publication from the receipt
     # alone, repeat, A -> B -> A, a policy-only change, the three domain states,
