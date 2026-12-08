@@ -14,6 +14,9 @@ var readinessScoreV4Macro string
 //go:embed macros/readiness_headline_v4.sql
 var readinessHeadlineV4Macro string
 
+//go:embed macros/readiness_night_vitals_v1.sql
+var readinessNightVitalsMacro string
+
 //go:embed macros/readiness_hrv_math_v1.sql
 var readinessHRVMathMacro string
 
@@ -54,4 +57,13 @@ var readinessEffectiveEligibilityMacro string
 // ReadinessEffectiveEligibilitySQL projects the immutable ordered score inputs.
 func ReadinessEffectiveEligibilitySQL(inputs string) string {
 	return strings.ReplaceAll(macroBody(readinessEffectiveEligibilityMacro), "{{ inputs }}", inputs)
+}
+
+// ReadinessNightVitalsSQL computes the night window, night heart rate and night HRV of
+// readiness formula 5 for every wake date of nights in one pass. The relations follow the
+// column contract documented at the top of macros/readiness_night_vitals_v1.sql.
+func ReadinessNightVitalsSQL(nights, episodes, points, hrv, epochs string) string {
+	body := macroBody(readinessNightVitalsMacro)
+	return strings.NewReplacer("{{ nights }}", nights, "{{ episodes }}", episodes, "{{ points }}", points,
+		"{{ hrv }}", hrv, "{{ epochs }}", epochs, "{{ step_instant('p.date') }}", StepInstantSQL("p.date")).Replace(body)
 }

@@ -1,0 +1,26 @@
+version: 2
+models:
+  - name: readiness_night_vitals_v1
+    description: >-
+      One row per canonical wake date: the night window (anchor episode plus segments within 60 minutes,
+      stage attribution per segment, elapsed-time hour slots) and the night heart rate (median of ok
+      heart_rate points, device chosen per channel) and night HRV (median of eligible SDNN points, n >= 3).
+      A null value comes with an explicit reason. Cohort = source name + profile epoch + method.
+    columns:
+      - name: wake_date
+        data_tests: [not_null, unique]
+      - name: night_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [night_not_eligible, no_complete_episode, ambiguous_segment, segment_cap_conflict, partial_stage_attribution]
+      - name: hr_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [night_not_eligible, no_complete_episode, ambiguous_segment, segment_cap_conflict, partial_stage_attribution, short_night, insufficient_hr]
+      - name: hrv_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [night_not_eligible, no_complete_episode, ambiguous_segment, segment_cap_conflict, partial_stage_attribution, insufficient_hrv]
