@@ -34,6 +34,14 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 		($1,'heart_rate_variability','ms','2026-03-31 08:00:00 +0000',70,'ring','ok'),
 		($1,'heart_rate_variability','ms','2026-03-31 09:00:00 +0000',999,'watch','invalid'),
 		($1,'resting_heart_rate','bpm','2026-03-31 07:00:00 +0000',55,'watch','ok')`, id)
+	// Formula 4 needs two components to score. A flat resting heart rate and a flat
+	// sleep series (z = 0, no penalty) are the second and third components, so the
+	// score still follows the selected HRV: 70 + 15*0.4*z/1.0.
+	exec(`INSERT INTO metric_points (health_record_id,metric_name,units,date,qty,source,quality)
+		SELECT $1,m.name,m.units,('2026-03-31'::date-d)::text || ' 07:00:00 +0000',m.qty,'watch','ok'
+		FROM generate_series(1,10) d CROSS JOIN (VALUES ('resting_heart_rate','bpm',55.0),('sleep_total','hr',7.5)) m(name,units,qty)`, id)
+	exec(`INSERT INTO metric_points (health_record_id,metric_name,units,date,qty,source,quality)
+		VALUES ($1,'sleep_total','hr','2026-03-31 07:00:00 +0000',7.5,'watch','ok')`, id)
 	exec(`INSERT INTO daily_scores (date,hrv_avg)
 		SELECT ('2026-03-31'::date-d)::text,40+d FROM generate_series(0,10) d WHERE d <> 4`)
 	readMorning := func() *health.RawMetrics {
@@ -108,7 +116,7 @@ func TestReadinessHRVReaderInputs(t *testing.T) {
 		t.Fatalf("morning input %v, evidence %+v", morning.HRV, morning.ReadinessEvidence.HRV)
 	}
 	history := []float64{60, 51, 52, 53, 55, 56, 57, 58, 59, 60}
-	verifyHistory(history, 51)
+	verifyHistory(history, 62)
 	compareModel("morning", morning.HRV, true)
 	compareModel("history", history, true)
 	exec(`UPDATE metric_points SET qty=40 WHERE metric_name='heart_rate_variability' AND source='ring'`)

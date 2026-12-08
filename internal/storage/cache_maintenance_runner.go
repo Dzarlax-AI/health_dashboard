@@ -489,7 +489,7 @@ func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string
 		if p.Date != date {
 			continue
 		}
-		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, p.Score, ScoreVersion); err != nil {
+		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
 			return err
 		}
 	}

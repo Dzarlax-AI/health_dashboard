@@ -1624,12 +1624,13 @@ export interface components {
                 sample_count?: number;
                 value?: number;
             }[] | null;
+            readiness_components_present?: string[] | null;
             readiness_confidence?: string;
             readiness_display_score: number;
             readiness_explanation?: {
                 as_of: string;
                 /** @enum {string} */
-                band: "optimal" | "fair" | "low";
+                band?: "optimal" | "fair" | "low";
                 baseline: {
                     caps: {
                         effect: number;
@@ -1664,6 +1665,8 @@ export interface components {
                     weight_effective: number;
                     weight_nominal: number;
                     z: number;
+                    z_clipped?: number;
+                    z_raw?: number;
                     z_terms: {
                         coefficient: number;
                         key: string;
@@ -1707,6 +1710,7 @@ export interface components {
                     /** @enum {string} */
                     note?: "absent_today" | "absent_before";
                 }[] | null;
+                present_weight?: number;
                 previous_day: {
                     caps: {
                         effect: number;
@@ -1729,7 +1733,7 @@ export interface components {
                 reader: "morning" | "history";
                 source_generation?: string;
                 /** @enum {string} */
-                status: "calculated" | "neutral_no_components";
+                status: "calculated" | "neutral_no_components" | "no_components" | "insufficient_components";
                 steps: {
                     caps: {
                         after: number;
@@ -1772,6 +1776,7 @@ export interface components {
                 value: number;
             };
             /** @enum {string} */
+            readiness_present_weight?: number;
             readiness_provenance?: "go" | "dbt";
             readiness_raw_score: number;
             readiness_score: number;
@@ -1786,6 +1791,7 @@ export interface components {
                     value?: number;
                 }[] | null;
                 /** @enum {string} */
+                components_present?: string[] | null;
                 confidence: "final" | "provisional" | "low";
                 reason?: string;
                 /** @enum {string} */

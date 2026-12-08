@@ -110,6 +110,8 @@ func readinessCapReasonRank(reason string) int {
 		return 4
 	case "illness_suspicion_moderate":
 		return 3
+	case "no_components", "insufficient_components":
+		return 3
 	case "missing_same_day_evidence", "hrv_provisional", "hrv_sparse", "rhr_missing_overnight_hr_available":
 		return 2
 	case "sleep_quality_low", "stress_headline", "sleep_debt_headline":
@@ -133,7 +135,8 @@ func readinessServingState(confidence, reason string, components []ReadinessComp
 	status := ReadinessServingFresh
 	if len(components) == 0 && reason == "" {
 		status = ReadinessServingMissing
-	} else if hasComponentFreshness(components, ReadinessFreshnessMissing) || reason == "missing_same_day_evidence" {
+	} else if hasComponentFreshness(components, ReadinessFreshnessMissing) || reason == "missing_same_day_evidence" ||
+		reason == ReadinessStatusNoComponents || reason == ReadinessStatusInsufficientComponents {
 		status = ReadinessServingMissing
 	} else if hasComponentFreshness(components, ReadinessFreshnessStale) {
 		status = ReadinessServingStale

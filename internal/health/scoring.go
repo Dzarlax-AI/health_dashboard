@@ -77,10 +77,28 @@ func RenderReadinessBriefing(d RawMetrics, lang string, projection *ReadinessPro
 	return resp
 }
 
-// ReadinessProjection is the score after dated evidence limits and before the headline pass.
+// ReadinessProjection is the score after dated evidence limits and the headline
+// cap (formula 4). Status is the macro status: empty or "calculated" is a score,
+// "no_components" and "insufficient_components" mean no score (the integer fields
+// are then zero and must never be served). PresentWeight and ComponentsPresent
+// are information about the components that produced a z.
 type ReadinessProjection struct {
 	RawScore, DisplayScore int
 	Confidence, CapReason  string
+	Status                 string
+	PresentWeight          float64
+	ComponentsPresent      []string
+}
+
+// Readiness statuses without a score.
+const (
+	ReadinessStatusNoComponents           = "no_components"
+	ReadinessStatusInsufficientComponents = "insufficient_components"
+)
+
+// HasScore reports whether the projection carries a readiness score.
+func (p ReadinessProjection) HasScore() bool {
+	return p.Status != ReadinessStatusNoComponents && p.Status != ReadinessStatusInsufficientComponents
 }
 
 func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *ReadinessProjection, quality *SleepQualityBreakdown, headline *HeadlineSignal) *BriefingResponse {
@@ -98,11 +116,14 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 		Serving                *ReadinessServingState
 	}{RawScore: projection.RawScore, DisplayScore: projection.DisplayScore,
 		Confidence: projection.Confidence, CapReason: projection.CapReason, Components: components}
+	if !projection.HasScore() {
+		return noScoreBriefing(d, projection, components, quality, headline, ls)
+	}
 	readiness.Serving = readinessServingState(readiness.Confidence, readiness.CapReason, readiness.Components)
 	score := readiness.DisplayScore
 	band := ReadinessBand(score)
 	label, tip := readinessLabelTip(score, ls)
-	return &BriefingResponse{
+	resp := &BriefingResponse{
 		Date:                  d.LastDate,
 		Headline:              headline,
 		ReadinessScore:        score,
@@ -122,6 +143,33 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 		ReadinessTodayLabel:   label,
 		SleepQuality:          quality,
 	}
+	setReadinessInfo(resp, projection)
+	return resp
+}
+
+// noScoreBriefing is the briefing of a day whose components do not make a score
+// (formula 4: fewer than two of HRV, RHR and sleep produced a z). It carries no
+// score, band or label: clients show the latest dated score instead. The serving
+// state is "missing" with the status as its reason.
+func noScoreBriefing(d RawMetrics, p *ReadinessProjection, components []ReadinessComponentSummary, quality *SleepQualityBreakdown, headline *HeadlineSignal, ls LangStrings) *BriefingResponse {
+	resp := &BriefingResponse{
+		Date: d.LastDate, Headline: headline, ReadinessCapReason: p.Status,
+		ReadinessComponents: components, RecoverySource: ReadinessRecoverySourceLegacyAlias,
+		SleepQuality: quality,
+	}
+	setReadinessInfo(resp, p)
+	resp.ReadinessServing = readinessServingState(ReadinessConfidenceFinal, p.Status, components)
+	return resp
+}
+
+// setReadinessInfo copies the optional component information of a projection.
+func setReadinessInfo(resp *BriefingResponse, p *ReadinessProjection) {
+	if p == nil || (len(p.ComponentsPresent) == 0 && p.PresentWeight == 0) {
+		return
+	}
+	weight := p.PresentWeight
+	resp.ReadinessComponentsPresent = append([]string{}, p.ComponentsPresent...)
+	resp.ReadinessPresentWeight = &weight
 }
 
 func overallStatus(sections []BriefingSection) string {

@@ -39,15 +39,7 @@ func buildReadinessEvidence(date string, latest dailyScoreRow, fresh *dayRow) *h
 		awake, awakeDate = pick(fresh.awake, latest.awake)
 		resp, respDate = pick(fresh.resp, latest.resp)
 	}
-	// Zero-valued sleep_awake rows are intentionally filtered by the
-	// aggregation path. When the same night still has total + all asleep
-	// stages, the missing awake row represents a measured zero rather than
-	// incomplete evidence.
-	if awake == nil && slp != nil && deep != nil && rem != nil && core != nil {
-		zeroAwake := 0.0
-		awake = &zeroAwake
-		awakeDate = date
-	}
+	// A missing awake value is unknown. It is never imputed as a measured zero (readiness/4).
 	evidence.HRV = readinessComponent("heart_rate_variability", date, hrvDate, hrv, sampleCount(fresh, "hrv"), "")
 	if evidence.HRV.Present {
 		if evidence.HRV.SampleCount >= health.MinSleepWindowHRVSamplesForFullConfidence {

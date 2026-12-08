@@ -556,6 +556,11 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 }
 
 func renderReadiness(sb *strings.Builder, b *health.BriefingResponse, lang string) {
+	// Formula 4: a day without a score shows no readiness line (never 0).
+	if b.ReadinessServing != nil && (b.ReadinessServing.Reason == health.ReadinessStatusNoComponents ||
+		b.ReadinessServing.Reason == health.ReadinessStatusInsufficientComponents) {
+		return
+	}
 	today := b.ReadinessToday
 	trend := b.ReadinessScore
 	collapsed := abs(today-trend) <= 2

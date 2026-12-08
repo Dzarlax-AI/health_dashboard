@@ -12,9 +12,11 @@ import (
 
 // LocalShadowReadiness is the readout served by the private sleep shadow command.
 type LocalShadowReadiness struct {
-	Date         string                        `json:"date"`
-	RawScore     int                           `json:"readiness_raw_score"`
-	Score        int                           `json:"readiness_score"`
+	Date     string `json:"date"`
+	RawScore int    `json:"readiness_raw_score"`
+	Score    int    `json:"readiness_score"`
+	// NoScore marks a day without a score (formula 4); Score is then 0 and must not be shown.
+	NoScore      bool                          `json:"readiness_no_score,omitempty"`
 	Band         string                        `json:"readiness_band"`
 	Serving      *health.ReadinessServingState `json:"readiness_serving"`
 	Sleep        *LocalShadowSleep             `json:"sleep"`
@@ -121,7 +123,7 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	}
 	health.ApplyIllnessSafetyCap(resp, health.GetStrings("en"))
 	return &LocalShadowReadiness{
-		Date: date, RawScore: resp.ReadinessRawScore, Score: resp.ReadinessDisplayScore,
+		Date: date, RawScore: resp.ReadinessRawScore, Score: resp.ReadinessDisplayScore, NoScore: !projection.HasScore(),
 		Band: resp.ReadinessBand, Serving: resp.ReadinessServing,
 		Sleep: blocks[date], SleepQuality: resp.SleepQuality,
 	}, nil

@@ -22,7 +22,7 @@ var sourceGenerationRE = regexp.MustCompile(SourceGenerationPattern)
 // VerifyReadinessExplanation). All fields are additive and the object is optional
 // on BriefingResponse.
 type ReadinessExplanation struct {
-	Status         string `json:"status" jsonschema:"enum=calculated,enum=neutral_no_components"`
+	Status         string `json:"status" jsonschema:"enum=calculated,enum=neutral_no_components,enum=no_components,enum=insufficient_components"`
 	Date           string `json:"date"`
 	Reader         string `json:"reader" jsonschema:"enum=morning,enum=history"`
 	AsOf           string `json:"as_of"`
@@ -30,15 +30,22 @@ type ReadinessExplanation struct {
 	// SourceGeneration is the journal generation captured together with THIS
 	// decision by its producer, as a decimal uint64 string. Absent until the
 	// producer records it. Never derived from hdbt_state.
-	SourceGeneration    *string                `json:"source_generation,omitempty"`
-	InputHash           string                 `json:"input_hash"`
-	Inputs              []ExplanationInput     `json:"inputs"`
-	Baselines           []ExplanationBaseline  `json:"baselines"`
-	Components          []ExplanationComponent `json:"components"`
-	Steps               ExplanationSteps       `json:"steps"`
-	RawScore            int                    `json:"raw_score"`
-	Displayed           int                    `json:"displayed"`
-	Band                string                 `json:"band" jsonschema:"enum=optimal,enum=fair,enum=low"`
+	SourceGeneration *string                `json:"source_generation,omitempty"`
+	InputHash        string                 `json:"input_hash"`
+	Inputs           []ExplanationInput     `json:"inputs"`
+	Baselines        []ExplanationBaseline  `json:"baselines"`
+	Components       []ExplanationComponent `json:"components"`
+	Steps            ExplanationSteps       `json:"steps"`
+	// RawScore, Displayed and Band are meaningful only when Status is calculated
+	// (or neutral_no_components): for no_components / insufficient_components
+	// (formula 4) there is no score, the integers are 0 and Band is absent.
+	RawScore  int    `json:"raw_score"`
+	Displayed int    `json:"displayed"`
+	Band      string `json:"band,omitempty" jsonschema:"enum=optimal,enum=fair,enum=low"`
+	// ComponentsPresent and PresentWeight describe the components that produced a z
+	// (formula 4). A score needs at least two of hrv, rhr and sleep.
+	ComponentsPresent   []string               `json:"components_present,omitempty"`
+	PresentWeight       *float64               `json:"present_weight,omitempty"`
 	Confidence          string                 `json:"confidence,omitempty" jsonschema:"enum=final,enum=provisional,enum=low"`
 	CapReason           string                 `json:"cap_reason,omitempty"`
 	PreviousDay         *ExplanationComparison `json:"previous_day" jsonschema:"nullable"`
@@ -73,7 +80,7 @@ type ExplanationBaseline struct {
 }
 
 type ExplanationZTerm struct {
-	Key         string  `json:"key"` // today_vs_baseline | recent7_vs_baseline | duration_penalty | variability_penalty
+	Key         string  `json:"key"` // today_vs_baseline | recent7_vs_baseline | clip_adjustment | duration_penalty | variability_penalty
 	Z           float64 `json:"z"`
 	Coefficient float64 `json:"coefficient"`
 }
@@ -86,6 +93,11 @@ type ExplanationComponent struct {
 	WeightEffective float64            `json:"weight_effective"`
 	Contribution    float64            `json:"contribution"`
 	Points          float64            `json:"points"`
+	// ZRaw and ZClipped are the sleep z part before and after the clamp to
+	// [-2.5, +1.0] (formula 4); the duration and variability penalties are added
+	// after it. Present only on the sleep component.
+	ZRaw     *float64 `json:"z_raw,omitempty"`
+	ZClipped *float64 `json:"z_clipped,omitempty"`
 }
 
 type ExplanationCap struct {
@@ -146,6 +158,9 @@ type ExplanationLimitation struct {
 const (
 	ExplanationStatusCalculated = "calculated"
 	ExplanationStatusNeutral    = "neutral_no_components"
+	// Formula 4: too few components for a score.
+	ExplanationStatusNoComponents           = "no_components"
+	ExplanationStatusInsufficientComponents = "insufficient_components"
 
 	ExplanationCapStageEvidence     = "evidence"
 	ExplanationCapStageSleepQuality = "sleep_quality"
@@ -253,6 +268,19 @@ func VerifyReadinessExplanation(e ReadinessExplanation) error {
 	s := e.Steps
 	var pre float64
 	switch e.Status {
+	case ExplanationStatusNoComponents, ExplanationStatusInsufficientComponents:
+		// No score: nothing to reconstruct. A score, a band or a cap would be a defect.
+		if len(s.Caps) != 0 || e.Displayed != 0 || e.RawScore != 0 || e.Band != "" {
+			return fmt.Errorf("%s carries a score, a band or a cap", e.Status)
+		}
+		want := 0
+		if e.Status == ExplanationStatusInsufficientComponents {
+			want = 1
+		}
+		if len(e.Components) != want {
+			return fmt.Errorf("%s with %d components", e.Status, len(e.Components))
+		}
+		return nil
 	case ExplanationStatusNeutral:
 		if len(e.Components) != 0 || s.Denominator != 0 {
 			return fmt.Errorf("neutral_no_components requires no components and denominator 0")

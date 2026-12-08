@@ -1,34 +1,69 @@
 {{ config(enabled=var('hdbt_decision_worker', false), materialized='table', alias='hdbt_w_readiness') }}
+-- Readiness receipts of formula 3 (readiness_score_v1) and formula 4 (readiness_score_v4)
+-- are evaluated side by side; each result is published under its own formula_version.
+-- Formula 4 receipts carry the raw inputs of headline_v1: the headline cap is decided here
+-- by the same macro the Go evaluator runs.
 with receipts as (
     select j.decision_key, j.input_hash, j.formula_version, j.inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs j
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using(metric,decision_key,input_hash)
-    where j.metric='readiness' and j.formula_version=3
-), inputs as (
-    select j.input_hash as case_id, current_user::text as profile,
+    where j.metric='readiness' and j.formula_version in (3,4)
+), parsed as (
+    select j.input_hash as case_id, j.formula_version, current_user::text as profile,
            i."Date" as target_date, j.inputs->>'reader' as reader,
            i."HRV" as hrv, i."RHR" as rhr, i."Sleep" as sleep,
            i."HRVPresent" as hrv_present, i."RHRPresent" as rhr_present, i."SleepPresent" as sleep_present,
            i."LowQuality" as low_sleep_quality, i."Provisional" as hrv_provisional,
-           i."Samples" as hrv_samples, i."Illness" as illness, ''::text as headline, true as captured
+           i."Samples" as hrv_samples, i."Illness" as illness,
+           i."HeadlineRHR" as h_rhr, i."HeadlineHRV" as h_hrv, i."HeadlineSleep" as h_sleep, i."HeadlineAwake" as h_awake,
+           true as captured
     from receipts j
     cross join lateral jsonb_to_record(j.inputs->'effective') as i(
         "Date" text, "HRV" float8[], "RHR" float8[], "Sleep" float8[],
         "HRVPresent" boolean, "RHRPresent" boolean, "SleepPresent" boolean,
-        "LowQuality" boolean, "Provisional" boolean, "Samples" int, "Illness" text)
+        "LowQuality" boolean, "Provisional" boolean, "Samples" int, "Illness" text,
+        "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8)
     where j.decision_key=(j.inputs->>'reader')||'/'||i."Date"
-), eligibility as (
-    {{ readiness_effective_eligibility_v1('inputs') }}
-), hrv_scores as (
-    {{ readiness_hrv_math_v1('eligibility') }}
-), captures as (
+), inputs3 as (
+    select case_id, profile, target_date, reader, hrv, rhr, sleep, hrv_present, rhr_present, sleep_present,
+           low_sleep_quality, hrv_provisional, hrv_samples, illness, ''::text as headline, captured
+    from parsed where formula_version=3
+), eligibility3 as (
+    {{ readiness_effective_eligibility_v1('inputs3') }}
+), hrv_scores3 as (
+    {{ readiness_hrv_math_v1('eligibility3') }}
+), captures3 as (
     select *, weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason
-    from hrv_scores
-), scores as (
-    {{ readiness_score_v1('captures') }}
+    from hrv_scores3
+), scores3 as (
+    {{ readiness_score_v1('captures3') }}
+), raw_inputs4 as (
+    select * from parsed where formula_version=4
+), headlines4 as (
+    {{ readiness_headline_v4('raw_inputs4') }}
+), inputs4 as (
+    select r.case_id, r.profile, r.target_date, r.reader, r.hrv, r.rhr, r.sleep, r.hrv_present, r.rhr_present,
+           r.sleep_present, r.low_sleep_quality, r.hrv_provisional, r.hrv_samples, r.illness, h.headline, r.captured
+    from raw_inputs4 r join headlines4 h using (case_id)
+), eligibility4 as (
+    {{ readiness_effective_eligibility_v1('inputs4') }}
+), hrv_scores4 as (
+    {{ readiness_hrv_math_v1('eligibility4') }}
+), captures4 as (
+    select *, weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason
+    from hrv_scores4
+), scores4 as (
+    {{ readiness_score_v4('captures4') }}
 )
 select 'readiness'::text as metric, reader||'/'||target_date as decision_key,
        case_id as input_hash, 3 as formula_version,
        jsonb_build_object('RawScore',raw_score,'DisplayScore',display_score,
                           'Confidence',coalesce(confidence,''),'CapReason',coalesce(cap_reason,'')) as result
-from scores
+from scores3
+union all
+select 'readiness'::text, reader||'/'||target_date, case_id, 4,
+       jsonb_build_object('RawScore',raw_score,'DisplayScore',display_score,
+                          'Confidence',coalesce(confidence,''),'CapReason',coalesce(cap_reason,''),
+                          'Status',status,'PresentWeight',present_weight,
+                          'Components',to_jsonb(coalesce(components_present,'{}'::text[])))
+from scores4

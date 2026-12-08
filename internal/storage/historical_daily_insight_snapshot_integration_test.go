@@ -150,6 +150,12 @@ func TestHistoricalDailyInsightSnapshotRetainsSameDayHRVSampleConfidence(t *test
 		VALUES ('2026-09-01', 53, 58, 7)`); err != nil {
 		t.Fatalf("seed historical score: %v", err)
 	}
+	// Readiness needs at least two components, each against a baseline of earlier days.
+	if _, err := db.pool.Exec(ctx, `
+		INSERT INTO daily_scores (date, hrv_avg, rhr_avg, sleep_total)
+		SELECT ('2026-09-01'::date - g)::text, 50 + (g % 3), 58 + (g % 2), 7 + (g % 3) * 0.25 FROM generate_series(1,30) g`); err != nil {
+		t.Fatalf("seed historical baseline: %v", err)
+	}
 
 	snapshot, err := db.BuildHistoricalDailyInsightSnapshot(ctx, "2026-09-01", "en")
 	if err != nil {

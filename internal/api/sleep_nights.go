@@ -244,11 +244,13 @@ type ReadinessChange struct {
 }
 
 // NewReadinessChange returns nil unless the window has at least two points.
+// Dates without a score are skipped.
 func NewReadinessChange(points []health.ReadinessPoint) *ReadinessChange {
-	if len(points) < 2 {
+	scored := health.ScoredReadinessPoints(points)
+	if len(scored) < 2 {
 		return nil
 	}
-	first, last := points[0], points[len(points)-1]
+	first, last := scored[0], scored[len(scored)-1]
 	return &ReadinessChange{
 		FromDate: first.Date, ToDate: last.Date,
 		FromScore: first.Score, ToScore: last.Score, Delta: last.Score - first.Score,

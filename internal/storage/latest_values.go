@@ -5,8 +5,8 @@ import (
 	"errors"
 	"log"
 
-	"health-receiver/internal/health"
 	"github.com/jackc/pgx/v5"
+	"health-receiver/internal/health"
 )
 
 // AttachLatestValues fills the briefing's "latest known value with its day"
@@ -29,7 +29,7 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 		log.Printf("[LATEST_VALUES] readiness: %v", err)
 	} else {
 		for i := len(points) - 1; i >= 0; i-- {
-			if points[i].Score > 0 && points[i].Date != "" {
+			if !points[i].NoScore && points[i].Score > 0 && points[i].Date != "" {
 				resp.ReadinessLatest = &health.DatedValue{Value: float64(points[i].Score), Date: points[i].Date}
 				break
 			}

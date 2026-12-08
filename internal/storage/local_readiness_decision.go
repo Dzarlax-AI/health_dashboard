@@ -126,11 +126,12 @@ func (s *DB) VerifyLocalReadinessDecision(ctx context.Context, packet LocalReadi
 	}
 	var got health.ReadinessProjection
 	var band string
-	err = tx.QueryRow(ctx, "select raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),band from "+s.profileGraphRelation("semantic_readiness_score_v1")+" where profile=current_user and case_id=$1", id).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
+	err = tx.QueryRow(ctx, "select coalesce(raw_score,0),coalesce(display_score,0),coalesce(confidence,''),coalesce(cap_reason,''),band from "+s.profileGraphRelation("semantic_readiness_score_v1")+" where profile=current_user and case_id=$1", id).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
 	if err != nil {
 		return err
 	}
-	if got != packet.Result || (packet.Reader == "history" && band != health.ReadinessBand(packet.Result.RawScore)) {
+	if got.RawScore != packet.Result.RawScore || got.DisplayScore != packet.Result.DisplayScore ||
+		got.Confidence != packet.Result.Confidence || got.CapReason != packet.Result.CapReason || (packet.Reader == "history" && band != health.ReadinessBand(packet.Result.RawScore)) {
 		return errors.New("replayed Readiness differs from captured result")
 	}
 	return tx.Rollback(ctx)

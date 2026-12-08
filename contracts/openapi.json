@@ -2543,6 +2543,15 @@
               "null"
             ]
           },
+          "readiness_components_present": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "readiness_confidence": {
             "type": "string"
           },
@@ -2728,6 +2737,12 @@
                     "z": {
                       "type": "number"
                     },
+                    "z_clipped": {
+                      "type": "number"
+                    },
+                    "z_raw": {
+                      "type": "number"
+                    },
                     "z_terms": {
                       "items": {
                         "additionalProperties": false,
@@ -2765,6 +2780,15 @@
                     "points"
                   ],
                   "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "components_present": {
+                "items": {
+                  "type": "string"
                 },
                 "type": [
                   "array",
@@ -2943,6 +2967,9 @@
                   "null"
                 ]
               },
+              "present_weight": {
+                "type": "number"
+              },
               "previous_day": {
                 "oneOf": [
                   {
@@ -3043,7 +3070,9 @@
               "status": {
                 "enum": [
                   "calculated",
-                  "neutral_no_components"
+                  "neutral_no_components",
+                  "no_components",
+                  "insufficient_components"
                 ],
                 "type": "string"
               },
@@ -3224,7 +3253,6 @@
               "steps",
               "raw_score",
               "displayed",
-              "band",
               "previous_day",
               "baseline",
               "movers_vs_previous_day",
@@ -3254,6 +3282,9 @@
               "date"
             ],
             "type": "object"
+          },
+          "readiness_present_weight": {
+            "type": "number"
           },
           "readiness_provenance": {
             "enum": [

@@ -91,6 +91,14 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	if _, err := pool.Exec(ctx, `INSERT INTO daily_scores(date,sleep_total,hrv_avg,steps) VALUES($1,6.8,55,10)`, today); err != nil {
 		t.Fatal(err)
 	}
+	// Readiness needs at least two components, each against its own baseline.
+	if _, err := pool.Exec(ctx, `INSERT INTO daily_scores(date,sleep_total,hrv_avg,rhr_avg,steps)
+		SELECT ($1::date - g)::text, 7.5, 50 + (g % 3), 55 + (g % 2), 8000 FROM generate_series(1,30) g`, today); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE daily_scores SET rhr_avg=55 WHERE date=$1`, today); err != nil {
+		t.Fatal(err)
+	}
 	night := health.CompletedNightSleep{WakeDate: today, DurationHours: 6.8, Source: "synthetic", SourceEpoch: "synthetic", InputHash: "night-1", AlgorithmVersion: "v1", CaptureCompleteness: health.NightCaptureComplete, DurationAssessment: health.NightDurationPlausible, FinalizationState: health.NightFinalProvisional, ClaimEligibility: health.NightClaimIneligible, ObservedAt: now}
 	if err := db.SaveCompletedNightSleep(ctx, night, nil); err != nil {
 		t.Fatal(err)

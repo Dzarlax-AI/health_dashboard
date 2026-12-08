@@ -904,7 +904,18 @@ func (s *DB) GetReadinessHistoryContext(ctx context.Context, outputDays int) ([]
 // "go" for the served sleep path, "dbt" when published decisions answered the
 // computed history, and "" when a cached Go-side history answered (its origin is
 // not recorded with the cache).
+//
+// Dates without a score (formula 4: fewer than two components) are not served.
 func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
+	pts, source, err := s.readinessHistoryWithNoScore(ctx, outputDays)
+	if err != nil || pts == nil {
+		return pts, source, err
+	}
+	return health.ScoredReadinessPoints(pts), source, nil
+}
+
+// readinessHistoryWithNoScore is the history including the dates without a score.
+func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
 	outputDays = ReadinessHistoryDays(outputDays)
 	// Active histories use the live formula for each date. Bound the time
 	// spent on that snapshot and reserve the tenant pool for sync and reads.
@@ -959,7 +970,10 @@ func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays i
 // sparkline path. See issue #83 item #4.
 func fillReadinessBands(pts []health.ReadinessPoint) {
 	for i := range pts {
-		pts[i].Band = health.ReadinessBand(pts[i].Score)
+		pts[i].Band = ""
+		if !pts[i].NoScore {
+			pts[i].Band = health.ReadinessBand(pts[i].Score)
+		}
 	}
 }
 
@@ -1103,7 +1117,7 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 	}
 	out := make([]health.ReadinessPoint, 0, len(inputs))
 	for i, p := range scores {
-		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore})
+		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore, NoScore: !p.HasScore()})
 	}
 	return out, source, nil
 }
