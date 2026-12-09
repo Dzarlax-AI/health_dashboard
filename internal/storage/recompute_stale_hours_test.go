@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -296,5 +297,186 @@ func TestWaitForIdleWhileHealthy(t *testing.T) {
 	defer cancel()
 	if err := c.WaitForIdleWhileHealthy(ctx, db); !errors.Is(err, ErrTodayDerivedStateFailing) {
 		t.Fatalf("failing pass: %v, want ErrTodayDerivedStateFailing", err)
+	}
+}
+
+// Codex round 1, findings 2 and 3: a catch-up date must end exactly as the
+// Today coordinator's live cache stage would leave it. The oracle reruns the
+// live writer and the per-date baseline/sustained chain on the same dates
+// afterwards: nothing may change, and a heart-rate-only night keeps its
+// overnight baseline.
+func TestCatchUpMatchesLiveCacheStage(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	savedMin := maintenanceCatchUpMinDates
+	maintenanceCatchUpMinDates = 1
+	defer func() { maintenanceCatchUpMinDates = savedMin }()
+
+	today, err := time.Parse(isoDate, db.Today())
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := today.AddDate(0, 0, -40).Format(isoDate)
+	archiveDay := today.AddDate(0, 0, -10).Format(isoDate)
+	sleepDay := today.AddDate(0, 0, -9).Format(isoDate)
+	hrDay := today.AddDate(0, 0, -8).Format(isoDate)
+	rec, err := db.InsertRaw(Record{AutomationName: "catch-up-live", ContentType: "application/json; metrics-contract=2", Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert := func(metric, unit, date, source string, qty float64) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,$2,$3,$4,$5,$6)`,
+			rec, metric, unit, date, qty, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("active_energy", "kcal", from+" 10:05:00 +0000", "Apple Watch", 1)
+	insert("__healthkit_archive_sample:step_count", "count", archiveDay+" 10:05:00 +0000", "Apple Watch", 700)
+	insert("__healthkit_archive_sample:step_count", "count", archiveDay+" 11:05:00 +0000", "Apple Watch", 300)
+	insert("sleep_custom_phase", "hr", sleepDay+" 01:10:00 +0000", "Apple Watch", 0.5)
+	insert("sleep_custom_phase", "hr", sleepDay+" 01:40:00 +0000", "Apple Watch", 0.25)
+	for m := 0; m < 180; m += 5 {
+		insert("heart_rate", "count/min", fmt.Sprintf("%s %02d:%02d:00 +0000", hrDay, 3+m/60, m%60), "Apple Watch", float64(50+m%7))
+	}
+	dirty := []string{archiveDay, sleepDay, hrDay}
+	if err := db.MarkCacheDirty(ctx, dirty); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.BeginCacheMaintenance(ctx, from, db.Today()); err != nil {
+		t.Fatal(err)
+	}
+	finish := func([]string) error {
+		captured, err := db.CaptureCacheDirty(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if len(captured) != 0 {
+			t.Errorf("finish inherited %v; catch-up should have absorbed every date", captured)
+		}
+		return db.CompleteCacheDirty(ctx, captured)
+	}
+	if err := db.RunCacheMaintenance(ctx, "UTC", finish); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	snapshot := func() string {
+		t.Helper()
+		var out string
+		if err := db.pool.QueryRow(ctx, `SELECT coalesce(string_agg(r, '|' ORDER BY r), '') FROM (
+			SELECT concat_ws(',', metric_name, hour, source, round(avg_val::numeric,6), round(min_val::numeric,6), round(max_val::numeric,6), sample_count) r
+			  FROM hourly_metrics WHERE SUBSTRING(hour,1,10) = ANY($1)
+			UNION ALL
+			SELECT concat_ws(',', date, steps, calories, sleep_total, sleep_core, round(baseline_hr_overnight::numeric,6), sustained_hr_load) FROM daily_scores WHERE date = ANY($1)) x`, dirty).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	after := snapshot()
+	var baseline *float64
+	if err := db.pool.QueryRow(ctx, `SELECT baseline_hr_overnight FROM daily_scores WHERE date=$1`, hrDay).Scan(&baseline); err != nil {
+		t.Fatalf("heart-rate-only day has no daily row after catch-up: %v", err)
+	}
+	if baseline == nil {
+		t.Fatal("heart-rate-only day lost its overnight baseline")
+	}
+	if err := db.UpsertRecentCache(dirty, false); err != nil {
+		t.Fatal(err)
+	}
+	if live := snapshot(); live != after {
+		t.Fatalf("catch-up differs from the live cache stage:\ncatch-up: %s\nlive:     %s", after, live)
+	}
+}
+
+// Codex round 1, finding 1 (pre-existing on main): invalidating a range after
+// an import of unrelated metrics must not erase a legacy step hour that is the
+// last record of its steps, nor the daily steps it carries, and the recompute
+// keeps both.
+func TestInvalidateDateRangeKeepsLegacyStepHours(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const day = "2024-05-14"
+	rec := insertTestRawRecord(t, db, "invalidate-steps")
+	if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,'active_energy','kcal',$2,40,'Apple Watch')`, rec, day+" 10:05:00 +0200"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics (metric_name, hour, source, avg_val, min_val, max_val, sample_count) VALUES ('step_count', $1, 'Apple Watch', 1234, 1234, 1234, 1)`, day+" 09:00"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, steps, calories) VALUES ($1, 1234, 40)`, day); err != nil {
+		t.Fatal(err)
+	}
+	read := func(stage string) {
+		t.Helper()
+		var hours int
+		var steps *float64
+		if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM hourly_metrics WHERE metric_name='step_count' AND SUBSTRING(hour,1,10)=$1),
+			(SELECT steps FROM daily_scores WHERE date=$1)`, day).Scan(&hours, &steps); err != nil {
+			t.Fatal(err)
+		}
+		if hours != 1 || steps == nil || *steps != 1234 {
+			t.Fatalf("%s: step hours=%d steps=%v, want the legacy hour and 1234", stage, hours, steps)
+		}
+	}
+	db.InvalidateDateRangeAggregates(day, day)
+	read("after invalidation")
+	var activeHours int
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM hourly_metrics WHERE metric_name='active_energy'`).Scan(&activeHours); err != nil {
+		t.Fatal(err)
+	}
+	if activeHours != 0 {
+		t.Fatalf("non-step hours were not invalidated: %d", activeHours)
+	}
+	if err := db.runCacheTransaction(ctx, func(unit *DB) error {
+		return unit.rebuildHistoricalAggregateRange(ctx, day, day, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read("after recompute")
+}
+
+// Codex round 1, finding 4: once a scored day loses its last HRV, resting HR
+// and sleep inputs, the derived phase clears its old score in both writer
+// shapes. A row that never had a score is left alone.
+func TestDerivedPhaseClearsWithdrawnReadiness(t *testing.T) {
+	for _, rangeWriter := range []bool{true, false} {
+		name := "per-date"
+		if rangeWriter {
+			name = "range"
+		}
+		t.Run(name, func(t *testing.T) {
+			saved := maintenanceDerivedRange
+			maintenanceDerivedRange = rangeWriter
+			defer func() { maintenanceDerivedRange = saved }()
+			db, cleanup := testDB(t)
+			defer cleanup()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			const day, quiet = "2024-05-14", "2024-05-13"
+			if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, readiness, score_version, energy_capacity) VALUES ($1, 70, 4, 77), ($2, NULL, 4, NULL)`, day, quiet); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.rebuildMaintenanceDependenciesRange(ctx, quiet, day, "UTC"); err != nil {
+				t.Fatal(err)
+			}
+			var readiness, version, capacity *int
+			if err := db.pool.QueryRow(ctx, `SELECT readiness, score_version, energy_capacity FROM daily_scores WHERE date=$1`, day).Scan(&readiness, &version, &capacity); err != nil {
+				t.Fatal(err)
+			}
+			if readiness != nil || version != nil {
+				t.Fatalf("withdrawn score survived: readiness=%v version=%v", readiness, version)
+			}
+			if capacity == nil || *capacity != 77 {
+				t.Fatalf("energy snapshot changed: %v", capacity)
+			}
+			if err := db.pool.QueryRow(ctx, `SELECT score_version FROM daily_scores WHERE date=$1`, quiet).Scan(&version); err != nil {
+				t.Fatal(err)
+			}
+			if version == nil || *version != 4 {
+				t.Fatalf("unscored row was rewritten: score_version=%v", version)
+			}
+		})
 	}
 }

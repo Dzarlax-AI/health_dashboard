@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"log"
 	"sort"
 	"time"
@@ -14,10 +13,8 @@ import (
 var maintenanceCatchUpMinDates = 64
 
 // maintenanceCatchUpChunkDates is the number of dirty dates one catch-up unit
-// (one gate hold, one transaction) rebuilds.
+// (one UpsertRecentCache call, one gate hold) rebuilds.
 var maintenanceCatchUpChunkDates = 32
-
-var errCatchUpTargetChanged = errors.New("cache maintenance target changed during catch-up")
 
 // catchUpDirtyAggregates runs before the aggregate phase of a full recompute.
 //
@@ -29,15 +26,18 @@ var errCatchUpTargetChanged = errors.New("cache maintenance target changed durin
 //
 // When at least maintenanceCatchUpMinDates such dates lie where absorption can
 // clear them (inside the run's range, the date minus 17 days not before its
-// start, and the run reaching tenant-local today), this rebuilds their
-// aggregates with the historical writer in bounded units, the same writer the
-// aggregate phase uses for every other date, and records each rebuilt
-// generation as applied by this process. The existing absorption at the end of
-// the aggregate phase then clears exactly those generations, and the later
-// phases of the same run recompute their dependants. A date mutated again
-// carries a newer generation and stays dirty, as does a date with a repair
-// marker the unit did not consume. A failed unit is rolled back and ends the
-// catch-up: its dates simply stay with the coordinator, as before.
+// start, and the run reaching tenant-local today), this runs the coordinator's
+// own cache stage on them in bounded units: UpsertRecentCache, the live hourly
+// and daily writer followed by the per-date overnight baseline and sustained
+// load, without the readiness pass (the derived phase of this run recomputes
+// it). The live writer, not the historical one, is deliberate: the two differ
+// for some inputs (archive step samples, unlisted sleep_ metrics, a date
+// without a daily row), and a protected date must end exactly as the
+// coordinator would leave it. UpsertRecentCache records the generations it
+// captured, so the existing absorption at the end of the aggregate phase
+// clears exactly those, and the later phases recompute their dependants. A
+// date mutated again carries a newer generation and stays dirty. A failed unit
+// ends the catch-up: its dates simply stay with the coordinator, as before.
 func (s *DB) catchUpDirtyAggregates(ctx context.Context, loc *time.Location) error {
 	state, err := s.LoadCacheMaintenance(ctx)
 	if err != nil {
@@ -66,72 +66,23 @@ func (s *DB) catchUpDirtyAggregates(ctx context.Context, loc *time.Location) err
 		return nil
 	}
 	sort.Strings(candidates)
-	log.Printf("cache maintenance catch-up: rebuilding %d dirty dates in the aggregate phase", len(candidates))
+	log.Printf("cache maintenance catch-up: rebuilding %d dirty dates with the live cache stage", len(candidates))
 	started := time.Now()
-	done := 0
 	for start := 0; start < len(candidates); start += maintenanceCatchUpChunkDates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		end := min(start+maintenanceCatchUpChunkDates, len(candidates))
-		chunk := candidates[start:end]
-		rebuilt, err := s.catchUpDirtyUnit(ctx, state.TargetIdentity, chunk)
-		if err != nil {
+		if err := s.UpsertRecentCache(candidates[start:end], false); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			log.Printf("cache maintenance catch-up: stopped after %d/%d dates (%v); the rest stays with the Today coordinator", done, len(candidates), err)
+			log.Printf("cache maintenance catch-up: stopped after %d/%d dates (%v); the rest stays with the Today coordinator", start, len(candidates), err)
 			return nil
 		}
-		done += rebuilt
 		if end == len(candidates) || (start/maintenanceCatchUpChunkDates)%32 == 31 {
-			log.Printf("cache maintenance catch-up: %d/%d dates in %s", done, len(candidates), time.Since(started).Round(time.Millisecond))
+			log.Printf("cache maintenance catch-up: %d/%d dates in %s", end, len(candidates), time.Since(started).Round(time.Millisecond))
 		}
 	}
 	return nil
-}
-
-// catchUpDirtyUnit rebuilds one chunk under the gate and records the
-// generations it rebuilt once the transaction has committed.
-func (s *DB) catchUpDirtyUnit(ctx context.Context, target string, chunk []string) (int, error) {
-	if err := s.cacheMu.LockBackground(ctx); err != nil {
-		return 0, err
-	}
-	defer s.cacheMu.Unlock()
-	unitCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	unitCtx = markMaintenanceUnit(unitCtx)
-	generations := make(map[string]uint64, len(chunk))
-	err := s.runCacheTransaction(unitCtx, func(unit *DB) error {
-		// The generation is read under the journal row lock, which a source
-		// mutation must take to commit its dirty marker: the rebuild below
-		// reads every mutation up to exactly this generation.
-		locked, err := lockCacheMaintenanceRow(unitCtx, unit.pool.(*cacheTransaction))
-		if err != nil {
-			return err
-		}
-		if locked.TargetIdentity != target || locked.Phase != CacheMaintenancePhaseAggregates {
-			return errCatchUpTargetChanged
-		}
-		eligible := make([]string, 0, len(chunk))
-		for _, date := range chunk {
-			generation := locked.Dirty[date]
-			if generation == 0 || s.cacheAppliedGenerations[date] == generation {
-				continue
-			}
-			generations[date] = generation
-			eligible = append(eligible, date)
-		}
-		if len(eligible) == 0 {
-			return nil
-		}
-		return unit.rebuildHistoricalAggregateDates(unitCtx, eligible, eligible[0], eligible[len(eligible)-1])
-	})
-	if err != nil {
-		return 0, err
-	}
-	if s.cacheAppliedGenerations == nil {
-		s.cacheAppliedGenerations = make(map[string]uint64)
-	}
-	for date, generation := range generations {
-		s.cacheAppliedGenerations[date] = generation
-	}
-	return len(generations), nil
 }

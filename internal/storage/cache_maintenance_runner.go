@@ -492,11 +492,18 @@ func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string
 	if err != nil {
 		return err
 	}
+	scored := false
 	for _, p := range points {
 		if p.Date != date {
 			continue
 		}
+		scored = true
 		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
+			return err
+		}
+	}
+	if !scored { // no readiness input of its own left (clearWithdrawnReadiness)
+		if err := s.clearWithdrawnReadiness(ctx, []string{date}); err != nil {
 			return err
 		}
 	}

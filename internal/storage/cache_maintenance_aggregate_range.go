@@ -81,14 +81,7 @@ func (s *DB) rebuildHistoricalAggregateRange(ctx context.Context, first, last st
 	if len(eligible) == 0 {
 		return nil
 	}
-	return s.rebuildHistoricalAggregateDates(ctx, eligible, first, last)
-}
 
-// rebuildHistoricalAggregateDates writes the historical aggregates of exactly
-// the eligible dates (ascending, not necessarily contiguous). The caller holds
-// cacheMu and the journal row lock in its maintenance transaction; first and
-// last only label errors.
-func (s *DB) rebuildHistoricalAggregateDates(ctx context.Context, eligible []string, first, last string) error {
 	repair, err := s.prepareHRVRepairRange(ctx, eligible)
 	if err != nil {
 		return err

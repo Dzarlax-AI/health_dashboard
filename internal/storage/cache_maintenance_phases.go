@@ -430,8 +430,11 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		}
 	}
 	var inputs []readinessScoreInput
-	var gaps []string
+	var gaps, unscored []string
 	for d := from; d <= to; {
+		if !has[d] {
+			unscored = append(unscored, d)
+		}
 		if has[d] {
 			inputs = append(inputs, readinessScoreInput{Date: d,
 				HRV:   calendarAlignedValues(hrvMap, d, window),
@@ -477,6 +480,11 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			 WHERE d.date = u.dt`, dates, values, ScoreVersion); err != nil {
 			return err
 		}
+	}
+	// A date without any readiness input of its own is never scored; a score
+	// left from inputs that are gone is cleared (see clearWithdrawnReadiness).
+	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
+		return err
 	}
 	sort.Strings(gaps)
 	for _, d := range gaps {
@@ -568,4 +576,18 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		next++
 	}
 	return out, nil
+}
+
+// clearWithdrawnReadiness clears the readiness score of dates that no longer
+// have any readiness input (HRV, resting HR or sleep point) of their own. No
+// writer scores such a date, so a stored score can only come from inputs that
+// were deleted since; a clean rebuild has none. Rows without a score are left
+// untouched.
+func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness = NULL, score_version = NULL
+		 WHERE date = ANY($1::text[]) AND readiness IS NOT NULL`, dates)
+	return err
 }

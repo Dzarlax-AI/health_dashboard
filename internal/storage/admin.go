@@ -309,7 +309,10 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 // recomputes from metric_points: the aggregate metric columns (aggregate
 // phase), readiness and its version (derived phase), the overnight baseline
 // (baseline phase) and the sustained HR load with its stress flags (sustained
-// phase). The legacy Energy columns are not among them. They hold the legacy
+// phase). Daily steps are not cleared either: they follow the step hours,
+// which invalidation keeps (a legacy step hour can be the last record of its
+// steps), and the recompute rebuilds them from the surviving hours. The legacy
+// Energy columns are not among them. They hold the legacy
 // EnergyBank as the day's last briefing computed it ("today so far" inputs at
 // that moment); the inputs are not retained (the energy_legacy decision
 // receipts start in 2026-06 and cover only some days), and the writer is
@@ -317,7 +320,7 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 // therefore lost, so callers clear columns and never delete daily rows.
 var rebuildableDailyColumns = []string{
 	"hrv_avg", "rhr_avg", "sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_awake", "sleep_unspecified",
-	"steps", "calories", "exercise_min", "spo2_avg", "vo2_avg", "resp_avg",
+	"calories", "exercise_min", "spo2_avg", "vo2_avg", "resp_avg",
 	"readiness", "score_version", "baseline_hr_overnight", "sustained_hr_load", "stress_flags",
 }
 
@@ -330,8 +333,8 @@ var clearRebuildableDailyColumnsSQL = func() string {
 	return "UPDATE daily_scores SET " + strings.Join(sets, ", ")
 }()
 
-// InvalidateDateRangeAggregates deletes the hourly rows and clears the
-// recomputable daily columns for [from, to] (inclusive, YYYY-MM-DD) so that the
+// InvalidateDateRangeAggregates deletes the non-step hourly rows and clears
+// the recomputable daily columns for [from, to] (inclusive, YYYY-MM-DD) so that the
 // next backfill recomputes them from metric_points. Daily rows are kept so the
 // legacy Energy snapshots on them survive.
 func (s *DB) InvalidateDateRangeAggregates(from, to string) {
@@ -361,7 +364,10 @@ func (s *DB) InvalidateDateRangeAggregates(from, to string) {
 		return
 	}
 	if _, err := tx.Exec(ctx,
-		"DELETE FROM hourly_metrics WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2", from, to,
+		// step_count hours stay: a legacy step hour can be the last record of
+		// its measurements, and the recompute replaces or withdraws it through
+		// the step evidence rules (docs/CALCULATION_UPDATES.md).
+		"DELETE FROM hourly_metrics WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2 AND metric_name <> 'step_count'", from, to,
 	); err != nil {
 		log.Printf("invalidate hourly_metrics [%s,%s]: %v", from, to, err)
 		return
