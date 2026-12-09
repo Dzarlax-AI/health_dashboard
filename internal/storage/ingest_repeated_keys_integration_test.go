@@ -118,14 +118,7 @@ func TestCollapsedUpsertsMatchPerPointUpserts(t *testing.T) {
 			t.Fatalf("no repeats collapsed: %d of %d", len(collapsed), len(perPoint))
 		}
 		want := upsertSnapshot(t, ctx, db, func(tx pgx.Tx) error {
-			// The former path: the full statement, once per incoming point.
-			for _, p := range perPoint {
-				pointOrdering, archiveKey := pointUpsertParams(p, ordering)
-				if _, err := tx.Exec(ctx, upsertMetricPointSQL, current, p.MetricName, p.Units, p.Date, p.Qty, p.Source, pointOrdering, archiveKey); err != nil {
-					return err
-				}
-			}
-			return nil
+			return perPointUpserts(ctx, tx, current, perPoint, ordering)
 		})
 		got := upsertSnapshot(t, ctx, db, func(tx pgx.Tx) error {
 			return upsertPointsTx(ctx, tx, current, collapsed, ordering)
@@ -189,6 +182,131 @@ func TestIngestTimeoutScalesWithPointsAndIsCapped(t *testing.T) {
 	} {
 		if got := ingestTimeout(tc.points); got != tc.want {
 			t.Errorf("ingestTimeout(%d) = %s, want %s", tc.points, got, tc.want)
+		}
+	}
+}
+
+// perPointUpserts is the former path: the full statement, once per point.
+func perPointUpserts(ctx context.Context, tx pgx.Tx, recordID int64, points []MetricPoint, ordering ingestPointOrdering) error {
+	for _, p := range points {
+		p = normalizeStoredMetricPoint(p)
+		pointOrdering, archiveKey := pointUpsertParams(p, ordering)
+		if _, err := tx.Exec(ctx, upsertMetricPointSQL, recordID, p.MetricName, p.Units, p.Date, p.Qty, p.Source, pointOrdering, archiveKey); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestEffectiveUpsertPointsKeepsArchiveAndOutOfRangeRepeats(t *testing.T) {
+	points := []MetricPoint{
+		{MetricName: "step_count", Units: "count", Date: "2020-08-22 09:00:00 +0100", Qty: 1, Source: "iPhone"},
+		{MetricName: "step_count", Units: "count", Date: "2020-08-22 10:00:00 +0200", Qty: 2, Source: "iPhone"},
+		{MetricName: "step_count", Units: "count", Date: "2020-08-22 09:00:00 +0100", Qty: 3, Source: "iPhone"},
+		{MetricName: "zz_unknown_metric", Units: "x", Date: "2020-08-22 10:00:00 +0000", Qty: 1e100, Source: "iPhone"},
+		{MetricName: "zz_unknown_metric", Units: "x", Date: "2020-08-22 10:00:00 +0000", Qty: 7, Source: "iPhone"},
+		{MetricName: "heart_rate", Units: "count/min", Date: "2020-08-22 10:01:00 +0200", Qty: 60, Source: "Watch"},
+		{MetricName: "heart_rate", Units: "count/min", Date: "2020-08-22 10:01:00 +0200", Qty: 61, Source: "Watch"},
+	}
+	got := effectiveUpsertPoints(points)
+	var want []MetricPoint
+	for _, p := range points[:5] {
+		want = append(want, normalizeStoredMetricPoint(p))
+	}
+	want = append(want, normalizeStoredMetricPoint(points[6]))
+	if !slices.Equal(got, want) {
+		t.Fatalf("effective upserts:\n got %+v\nwant %+v", got, want)
+	}
+	for _, qty := range []float64{0, 1, -1, 3.4e38, -3.4e38, 1.2e-38} {
+		if !fitsPostgresReal(qty) {
+			t.Errorf("fitsPostgresReal(%g) = false", qty)
+		}
+	}
+}
+
+// Two renderings of one instant (A, B) with XML archive rows and an archive
+// sample that is equivalent to A's archive row but stored under B. A legacy
+// receipt older than the archive skips every live update, yet each repeat
+// still runs the archived CTE: the first A refreshes the sample at B, B then
+// overwrites it with its own value, and only the final A finds no equivalent
+// sample left and creates one at A. Collapsing A would drop that row.
+func TestArchiveSampleRepeatsMatchPerPointUpserts(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	var legacy, xml int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO health_records (content_type, payload, processing_kind, received_at)
+		VALUES ('application/json', '{}', 'all', now() - interval '30 days') RETURNING id`).Scan(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.pool.QueryRow(ctx, `INSERT INTO health_records (content_type, payload, processing_kind, received_at)
+		VALUES ('application/json', '{}', 'all', now() - interval '20 days') RETURNING id`).Scan(&xml); err != nil {
+		t.Fatal(err)
+	}
+	const a, b = "2020-08-22 09:00:00 +0100", "2020-08-22 10:00:00 +0200"
+	for _, row := range []struct {
+		metric, date string
+		qty          float64
+		snapshot     string
+	}{
+		{"step_count", a, 300, "20 days"},
+		{"step_count", b, 400, "15 days"},
+		{archiveSamplePrefix + "step_count", b, 300, "25 days"},
+	} {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points
+			(health_record_id, metric_name, units, date, qty, source, origin, source_snapshot_at, received_at)
+			VALUES ($1,$2,'count',$3,$4,'iPhone','apple_health_xml',now() - $5::interval,now() - $5::interval)`,
+			xml, row.metric, row.date, row.qty, row.snapshot); err != nil {
+			t.Fatal(err)
+		}
+	}
+	points := []MetricPoint{
+		{MetricName: "step_count", Units: "count", Date: a, Qty: 1, Source: "iPhone"},
+		{MetricName: "step_count", Units: "count", Date: b, Qty: 2, Source: "iPhone"},
+		{MetricName: "step_count", Units: "count", Date: a, Qty: 3, Source: "iPhone"},
+	}
+	for _, ordering := range []ingestPointOrdering{ordinaryPointOrdering, deferredPointOrdering} {
+		want := upsertSnapshot(t, ctx, db, func(tx pgx.Tx) error {
+			return perPointUpserts(ctx, tx, legacy, points, ordering)
+		})
+		got := upsertSnapshot(t, ctx, db, func(tx pgx.Tx) error {
+			return upsertPointsTx(ctx, tx, legacy, effectiveUpsertPoints(points), ordering)
+		})
+		if !slices.Equal(got, want) {
+			t.Fatalf("ordering %d: archive repeats differ\n got:\n%s\nwant:\n%s", ordering, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}
+
+// A quantity outside REAL range fails the receipt on the per-point path; a
+// collapsed later repeat must not commit instead.
+func TestOutOfRangeRepeatStillFailsUpserts(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	var record int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO health_records (content_type, payload, processing_kind)
+		VALUES ('application/json; metrics-contract=2', '{}', 'history') RETURNING id`).Scan(&record); err != nil {
+		t.Fatal(err)
+	}
+	points := []MetricPoint{
+		{MetricName: "zz_unknown_metric", Units: "x", Date: "2020-08-22 10:00:00 +0000", Qty: 1e100, Source: "iPhone"},
+		{MetricName: "zz_unknown_metric", Units: "x", Date: "2020-08-22 10:00:00 +0000", Qty: 7, Source: "iPhone"},
+	}
+	for name, run := range map[string]func(pgx.Tx) error{
+		"per_point": func(tx pgx.Tx) error { return perPointUpserts(ctx, tx, record, points, ordinaryPointOrdering) },
+		"collapsed": func(tx pgx.Tx) error {
+			return upsertPointsTx(ctx, tx, record, effectiveUpsertPoints(points), ordinaryPointOrdering)
+		},
+	} {
+		tx, err := db.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = run(tx)
+		_ = tx.Rollback(ctx)
+		if err == nil {
+			t.Errorf("%s: upserts of an out-of-range quantity succeeded, want the REAL conversion error", name)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -832,34 +833,57 @@ func pointUpsertParams(p MetricPoint, ordering ingestPointOrdering) (int, string
 // key dozens of times (HealthKit samples at second resolution, stored at
 // minute resolution), and every repeat cost a full upsert round.
 //
-// Collapsing is exact outside sleep_%: for those metrics the ON CONFLICT
-// branch of upsertMetricPointSQL writes excluded.qty/units unconditionally,
-// and its WHERE verdict depends only on the stored row, the receipt and the
-// per-key ordering and archive parameters, never on the incoming quantity.
-// So the first repeat either is blocked (and so is every later one: the row
-// did not change) or relabels the row as this receipt's live value, after
-// which every later repeat passes and overwrites qty and units. The final row
-// therefore carries the last repeat's qty and units, exactly as one upsert of
-// the last repeat. received_at and source_snapshot_at are NOW() or the
-// receipt time, the same for every repeat in one transaction. The archived
-// CTE copies the stored archive row, not the incoming value, and finds no
-// archive row once the key is live. The surviving upsert keeps the position
-// of the key's first occurrence, so new rows are created in the same order.
+// Collapsing applies only to keys whose every repeat is on the live statement
+// (no archive-sample key) with a quantity PostgreSQL REAL can hold. For those
+// keys outside sleep_% the ON CONFLICT branch of upsertMetricPointSQL writes
+// excluded.qty/units unconditionally, and its WHERE verdict depends only on
+// the stored row, the receipt and the per-key ordering parameter, never on the
+// incoming quantity. So the first repeat either is blocked (and so is every
+// later one: the row did not change) or relabels the row as this receipt's
+// live value, after which every later repeat passes and overwrites qty and
+// units. The final row therefore carries the last repeat's qty and units,
+// exactly as one upsert of the last repeat. received_at and source_snapshot_at
+// are NOW() or the receipt time, the same for every repeat in one transaction.
+// The surviving upsert keeps the position of the key's first occurrence, so
+// new rows are created in the same order. Fewer upserts consume fewer
+// metric_points_id_seq values, so new rows get other (smaller) ids than
+// before; nothing depends on id values, only on their order, which is kept.
 //
-// sleep_% keys (as SQL LIKE matches them) keep every repeat: their qty guards
-// compare the incoming value with the value the previous repeat left behind.
+// Every repeat stays, in its original position, for:
+//   - sleep_% keys (as SQL LIKE matches them): their qty guards compare the
+//     incoming value with the value the previous repeat left behind;
+//   - keys with an archive-sample key: each repeat runs the archived CTE, which
+//     can create an archive sample even when the live update is blocked, and
+//     with equivalent renderings of one instant the repeats interleave;
+//   - keys with any quantity outside REAL range (or non-finite): the per-point
+//     path fails the whole receipt on it, and collapsing must not turn that
+//     failure into a committed write of a later repeat.
 func effectiveUpsertPoints(points []MetricPoint) []MetricPoint {
 	type key struct{ metric, date, source string }
-	out := make([]MetricPoint, 0, len(points))
-	at := make(map[key]int, len(points))
-	for _, p := range points {
+	normalized := make([]MetricPoint, len(points))
+	perPoint := make(map[key]bool)
+	for i, p := range points {
 		p = normalizeStoredMetricPoint(p)
+		normalized[i] = p
+		k := key{p.MetricName, p.Date, p.Source}
+		if perPoint[k] {
+			continue
+		}
+		_, archiveKey := pointUpsertParams(p, ordinaryPointOrdering)
 		// SQL LIKE 'sleep_%': "sleep" and at least one more character.
-		if len(p.MetricName) > len("sleep") && strings.HasPrefix(p.MetricName, "sleep") {
+		sleep := len(p.MetricName) > len("sleep") && strings.HasPrefix(p.MetricName, "sleep")
+		if sleep || archiveKey != "" || !fitsPostgresReal(p.Qty) {
+			perPoint[k] = true
+		}
+	}
+	out := make([]MetricPoint, 0, len(normalized))
+	at := make(map[key]int, len(normalized))
+	for _, p := range normalized {
+		k := key{p.MetricName, p.Date, p.Source}
+		if perPoint[k] {
 			out = append(out, p)
 			continue
 		}
-		k := key{p.MetricName, p.Date, p.Source}
 		if i, ok := at[k]; ok {
 			out[i] = p
 			continue
@@ -868,6 +892,17 @@ func effectiveUpsertPoints(points []MetricPoint) []MetricPoint {
 		out = append(out, p)
 	}
 	return out
+}
+
+// fitsPostgresReal reports whether a quantity converts to REAL without an
+// overflow or underflow error. Values in the subnormal range are treated as
+// not fitting (conservative: such a key simply keeps every repeat).
+func fitsPostgresReal(qty float64) bool {
+	if math.IsNaN(qty) || math.IsInf(qty, 0) {
+		return false
+	}
+	abs := math.Abs(qty)
+	return abs == 0 || (abs <= math.MaxFloat32 && abs >= 0x1p-126)
 }
 
 func cacheDatesFromPoints(points []MetricPoint) []string {
