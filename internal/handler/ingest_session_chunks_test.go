@@ -225,3 +225,109 @@ func TestFilterPointsByKindKeepsHistoryReceiptsWhole(t *testing.T) {
 		t.Fatalf("history receipt filtered: %v", got)
 	}
 }
+
+// X-Sync-Session-Total is a recount (posted plus queued chunks): the latest
+// positive value wins, so a total that shrinks when empty chunks are skipped
+// closes the session on the last real chunk. A constant total and a chunk
+// without the header keep the established behaviour.
+func TestSyncSessionUsesLatestPositiveTotal(t *testing.T) {
+	part := func(id string, chunk, total int) syncPart {
+		return syncPart{ID: id, Total: total, Chunk: chunk, HasChunk: true, History: true}
+	}
+	notFlushed := func(t *testing.T, rec *flushRecorder) {
+		t.Helper()
+		if r, hi := rec.counts(); r+hi != 0 {
+			t.Fatalf("session closed early: regular=%v history=%v", rec.regular, rec.history)
+		}
+	}
+	db := &storage.DB{}
+
+	t.Run("shrinking", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, time.Hour)
+		h.finalizeChunk(part("shrink", 0, 5), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("shrink", 1, 4), db, []string{"2022-03-02"}, false)
+		notFlushed(t, rec)
+		// Two queued chunks turned out empty: chunk 2 is the last real one.
+		h.finalizeChunk(part("shrink", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+		if _, hi := rec.counts(); hi != 1 || len(rec.history[0]) != 3 {
+			t.Fatalf("history=%v", rec.history)
+		}
+	})
+
+	t.Run("constant", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, time.Hour)
+		h.finalizeChunk(part("const", 0, 3), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("const", 1, 3), db, []string{"2022-03-02"}, false)
+		notFlushed(t, rec)
+		h.finalizeChunk(part("const", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+		if _, hi := rec.counts(); hi != 1 {
+			t.Fatalf("history=%v", rec.history)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, time.Hour)
+		h.finalizeChunk(part("missing", 0, 3), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("missing", 1, 0), db, []string{"2022-03-02"}, false) // header absent
+		notFlushed(t, rec)
+		h.finalizeChunk(part("missing", 2, 0), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+		if _, hi := rec.counts(); hi != 1 {
+			t.Fatalf("history=%v", rec.history)
+		}
+
+		// A session that never receives a total closes only on its timeout.
+		rec2 := &flushRecorder{}
+		h2 := newChunkHandler(rec2, 50*time.Millisecond)
+		h2.finalizeChunk(part("none", 0, 0), db, []string{"2022-03-01"}, false)
+		notFlushed(t, rec2)
+		waitFlush(t, rec2)
+	})
+}
+
+// Codex round 2, finding 4: the app replays a chunk's exact bytes, old total
+// included. A total from an already-counted chunk number is ignored, and the
+// accepted total survives a session that is reopened after its timeout.
+func TestSyncSessionIgnoresTotalFromReplayedChunk(t *testing.T) {
+	part := func(id string, chunk, total int) syncPart {
+		return syncPart{ID: id, Total: total, Chunk: chunk, HasChunk: true, History: true}
+	}
+	db := &storage.DB{}
+
+	t.Run("open", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, time.Hour)
+		h.finalizeChunk(part("replay", 0, 2), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("replay", 1, 3), db, []string{"2022-03-02"}, false)
+		h.finalizeChunk(part("replay", 0, 2), db, []string{"2022-03-01"}, false) // replayed bytes
+		if r, hi := rec.counts(); r+hi != 0 {
+			t.Fatalf("replayed chunk closed the session with chunk 2 outstanding: %v", rec.history)
+		}
+		h.finalizeChunk(part("replay", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+		if _, hi := rec.counts(); hi != 1 || len(rec.history[0]) != 3 {
+			t.Fatalf("history=%v", rec.history)
+		}
+	})
+
+	t.Run("reopened", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, 50*time.Millisecond)
+		h.finalizeChunk(part("reopen", 0, 2), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("reopen", 1, 3), db, []string{"2022-03-02"}, false)
+		waitFlush(t, rec) // timeout flush; chunks {0,1} and total 3 remembered
+		h.finalizeChunk(part("reopen", 0, 2), db, []string{"2022-03-01"}, false)
+		select {
+		case <-rec.done:
+			t.Fatal("replayed chunk closed the reopened session with chunk 2 outstanding")
+		case <-time.After(20 * time.Millisecond):
+		}
+		h.finalizeChunk(part("reopen", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+	})
+}

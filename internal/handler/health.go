@@ -27,7 +27,9 @@ import (
 // Sync session protocol (iOS chunked re-sync):
 //
 //	X-Sync-Session:        <uuid>   — same on every chunk in the batch
-//	X-Sync-Session-Total:  <N>      — total chunks the client will send
+//	X-Sync-Session-Total:  <N>      — chunks posted plus still queued; the
+//	                                  latest positive value in the session wins
+//	                                  (it can shrink when empty chunks are skipped)
 //	X-Sync-Chunk:          <n>      — optional chunk number (0..N-1 or 1..N)
 //	X-Sync-Kind:           history  — optional deep-history upload marker
 //
@@ -113,6 +115,7 @@ func (s *syncSession) received() int { return s.unnumbered + len(s.chunks) }
 type closedSession struct {
 	chunks     map[int]struct{}
 	unnumbered int
+	total      int // the accepted X-Sync-Session-Total
 	at         time.Time
 }
 
@@ -774,7 +777,7 @@ func (h *Handler) rememberClosedLocked(key syncSessionKey, session *syncSession)
 		}
 		delete(h.closed, oldestKey)
 	}
-	h.closed[key] = closedSession{chunks: session.chunks, unnumbered: session.unnumbered, at: now}
+	h.closed[key] = closedSession{chunks: session.chunks, unnumbered: session.unnumbered, total: session.total, at: now}
 }
 
 // finishSyncChunk unites ordinary and already aggregated mixed parts. Only
@@ -807,6 +810,7 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 				session.chunks[chunk] = struct{}{}
 			}
 			session.unnumbered = closed.unnumbered
+			session.total = closed.total
 			delete(h.closed, key)
 		}
 		h.timersWG.Add(1)
@@ -828,7 +832,17 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 		})
 		h.sessions[key] = session
 	}
-	if session.total <= 0 && part.Total > 0 {
+	// The latest positive total wins: the client recounts the chunks posted
+	// plus those still queued, and the count shrinks when empty chunks are
+	// discovered late. A constant total (older clients) behaves as before; a
+	// chunk without the header keeps the total already known. A chunk number
+	// already counted is a replay of the same bytes, old total included, so
+	// its total is ignored.
+	replayed := false
+	if part.HasChunk {
+		_, replayed = session.chunks[part.Chunk]
+	}
+	if part.Total > 0 && !replayed {
 		session.total = part.Total
 	}
 	// Routing is per date: an ordinary chunk makes only the dates it actually

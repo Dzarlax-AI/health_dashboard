@@ -117,6 +117,13 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return fmt.Errorf("read timezone setting: %w", err)
 	}
+	if state.TargetIdentity != "" && state.Phase == CacheMaintenancePhaseAggregates && !options.noAbsorb {
+		// A large dirty journal joins this run's aggregate phase instead of
+		// waiting for the Today coordinator (cache_maintenance_catchup.go).
+		if err := s.catchUpDirtyAggregates(ctx, loc); err != nil {
+			return err
+		}
+	}
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 	var timer *maintenanceTimer  // phase/run timing log lines; nil without a target
 	if state.TargetIdentity != "" {
@@ -485,11 +492,18 @@ func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string
 	if err != nil {
 		return err
 	}
+	scored := false
 	for _, p := range points {
 		if p.Date != date {
 			continue
 		}
+		scored = true
 		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
+			return err
+		}
+	}
+	if !scored { // no readiness input of its own left (clearWithdrawnReadiness)
+		if err := s.clearWithdrawnReadiness(ctx, []string{date}); err != nil {
 			return err
 		}
 	}

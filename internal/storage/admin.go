@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -304,8 +305,38 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 	log.Printf("removed %d Auto Export points for %s … %s", removed, from, to)
 }
 
-// InvalidateDateRangeAggregates deletes all pre-aggregated rows for [from, to]
-// (inclusive, YYYY-MM-DD) so that the next backfill recomputes them from metric_points.
+// rebuildableDailyColumns are the daily_scores columns the cache pipeline
+// recomputes from metric_points: the aggregate metric columns (aggregate
+// phase), readiness and its version (derived phase), the overnight baseline
+// (baseline phase) and the sustained HR load with its stress flags (sustained
+// phase). Daily steps are not cleared either: they follow the step hours,
+// which invalidation keeps (a legacy step hour can be the last record of its
+// steps), and the recompute rebuilds them from the surviving hours. The legacy
+// Energy columns are not among them. They hold the legacy
+// EnergyBank as the day's last briefing computed it ("today so far" inputs at
+// that moment); the inputs are not retained (the energy_legacy decision
+// receipts start in 2026-06 and cover only some days), and the writer is
+// deliberately live-only (SaveEnergyBankSnapshot). A cleared Energy column is
+// therefore lost, so callers clear columns and never delete daily rows.
+var rebuildableDailyColumns = []string{
+	"hrv_avg", "rhr_avg", "sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_awake", "sleep_unspecified",
+	"calories", "exercise_min", "spo2_avg", "vo2_avg", "resp_avg",
+	"readiness", "score_version", "baseline_hr_overnight", "sustained_hr_load", "stress_flags",
+}
+
+var clearRebuildableDailyColumnsSQL = func() string {
+	sets := make([]string, 0, len(rebuildableDailyColumns)+1)
+	for _, col := range rebuildableDailyColumns {
+		sets = append(sets, col+" = NULL")
+	}
+	sets = append(sets, "computed_at = NOW()::TEXT")
+	return "UPDATE daily_scores SET " + strings.Join(sets, ", ")
+}()
+
+// InvalidateDateRangeAggregates deletes the non-step hourly rows and clears
+// the recomputable daily columns for [from, to] (inclusive, YYYY-MM-DD) so that the
+// next backfill recomputes them from metric_points. Daily rows are kept so the
+// legacy Energy snapshots on them survive.
 func (s *DB) InvalidateDateRangeAggregates(from, to string) {
 	ctx, cancel := queryCtx()
 	defer cancel()
@@ -333,12 +364,19 @@ func (s *DB) InvalidateDateRangeAggregates(from, to string) {
 		return
 	}
 	if _, err := tx.Exec(ctx,
-		"DELETE FROM hourly_metrics WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2", from, to,
+		// step_count hours stay: a legacy step hour can be the last record of
+		// its measurements, and the recompute replaces or withdraws it through
+		// the step evidence rules (docs/CALCULATION_UPDATES.md).
+		"DELETE FROM hourly_metrics WHERE SUBSTRING(hour,1,10) >= $1 AND SUBSTRING(hour,1,10) <= $2 AND metric_name <> 'step_count'", from, to,
 	); err != nil {
 		log.Printf("invalidate hourly_metrics [%s,%s]: %v", from, to, err)
 		return
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM daily_scores WHERE date >= $1 AND date <= $2", from, to); err != nil {
+	// Clear every recomputable column but keep the rows: the legacy Energy
+	// columns (energy_capacity, energy_eod_current, energy_drain,
+	// energy_verdict) are observed end-of-day snapshots of that day's
+	// briefing, and no recompute can rebuild them (see rebuildableDailyColumns).
+	if _, err := tx.Exec(ctx, clearRebuildableDailyColumnsSQL+" WHERE date >= $1 AND date <= $2", from, to); err != nil {
 		log.Printf("invalidate daily_scores [%s,%s]: %v", from, to, err)
 		return
 	}

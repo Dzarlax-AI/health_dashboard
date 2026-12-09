@@ -698,6 +698,12 @@ func (q *startupBackfillQueue) next() (startupBackfillTask, bool) {
 	return task, true
 }
 
+// startupDependentStagesWait bounds how long the startup worker waits for the
+// Today coordinator to drain the dirty journal. The worker is installation-wide,
+// so other tenants wait meanwhile; a healthy pass over thousands of history
+// dates takes several minutes.
+const startupDependentStagesWait = 20 * time.Minute
+
 func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, schema string,
 	notifyDefaults storage.NotifyConfig, refreshToday func([]string, bool), coordinator *storage.TodayDerivedStateCoordinator) {
 	var run func()
@@ -706,9 +712,12 @@ func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, sch
 			// The runner passes no dates: this only wakes the coordinator, which
 			// captures the durable dirty journal itself.
 			refreshToday(dates, len(dates) == 0)
-			waitCtx, cancel := context.WithTimeout(queue.ctx, 30*time.Second)
+			// A large dirty journal (a history upload) makes this pass take
+			// minutes. Wait while it progresses without failing; a failed pass
+			// returns at once and the run is retried a minute later.
+			waitCtx, cancel := context.WithTimeout(queue.ctx, startupDependentStagesWait)
 			defer cancel()
-			return coordinator.WaitForIdle(waitCtx, db)
+			return coordinator.WaitForIdleWhileHealthy(waitCtx, db)
 		})
 		if err != nil {
 			log.Printf("[%s] startup cache maintenance: incomplete: %v", schema, err)

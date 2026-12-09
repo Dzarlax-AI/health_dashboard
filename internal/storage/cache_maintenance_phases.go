@@ -430,8 +430,11 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		}
 	}
 	var inputs []readinessScoreInput
-	var gaps []string
+	var gaps, unscored []string
 	for d := from; d <= to; {
+		if !has[d] {
+			unscored = append(unscored, d)
+		}
 		if has[d] {
 			inputs = append(inputs, readinessScoreInput{Date: d,
 				HRV:   calendarAlignedValues(hrvMap, d, window),
@@ -477,6 +480,11 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			 WHERE d.date = u.dt`, dates, values, ScoreVersion); err != nil {
 			return err
 		}
+	}
+	// A date without any readiness input of its own is never scored; a score
+	// left from inputs that are gone is cleared (see clearWithdrawnReadiness).
+	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
+		return err
 	}
 	sort.Strings(gaps)
 	for _, d := range gaps {
@@ -569,3 +577,34 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 	}
 	return out, nil
 }
+
+// clearWithdrawnReadiness clears the readiness score of dates that no longer
+// have any readiness input (HRV, resting HR or sleep point) of their own. No
+// writer scores such a date, so a stored score can only come from inputs that
+// were deleted since; a clean rebuild has none. Rows without a score are left
+// untouched.
+func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	if clearWithdrawnReadinessHook != nil {
+		clearWithdrawnReadinessHook()
+	}
+	// The statement re-checks the inputs itself, with the predicate
+	// readinessSourceMaps reads them by: an input committed after the caller's
+	// read (an ingest, and a score saved for it by the readiness request path)
+	// keeps the score. Every input commit also marks its date dirty, so a
+	// write racing this very statement is rescored by the next pass.
+	_, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
+		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
+		   AND NOT EXISTS (
+		       SELECT 1 FROM metric_points p
+		        WHERE SUBSTRING(p.date,1,10) = d.date
+		          AND p.metric_name IN ('heart_rate_variability', 'resting_heart_rate', 'sleep_total')
+		          AND p.qty > 0 AND p.quality = 'ok')`, dates)
+	return err
+}
+
+// clearWithdrawnReadinessHook, when set by a test, runs after the inputs were
+// read and before the clearing statement.
+var clearWithdrawnReadinessHook func()

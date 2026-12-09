@@ -107,6 +107,9 @@ func (s *DB) rebuildHistoricalAggregateDate(ctx context.Context, date string) er
 	if err := s.clearWithdrawnStepHours(ctx, "AND substring(date,1,10)=$1", date); err != nil {
 		return err
 	}
+	if err := s.deleteOrphanHourlyRows(ctx, []string{date}); err != nil {
+		return err
+	}
 	metrics, err := s.listMetricNamesContext(ctx, date)
 	if err != nil {
 		return fmt.Errorf("list metrics for %s: %w", date, err)
@@ -127,6 +130,9 @@ func (s *DB) rebuildHistoricalAggregateDate(ctx context.Context, date string) er
 	}
 	if err := s.rebuildHistoricalDailySleepBlock(ctx, date); err != nil {
 		return fmt.Errorf("daily sleep block for %s: %w", date, err)
+	}
+	if err := s.clearSleepBlockWithoutHours(ctx, []string{date}); err != nil {
+		return err
 	}
 
 	if err := MarkMetricCatalogHoursChangedTx(ctx, s.pool); err != nil {
@@ -239,7 +245,10 @@ func (s *DB) rebuildHistoricalDailyMetric(ctx context.Context, date, col, metric
 	var value float64
 	err := s.pool.QueryRow(ctx, query, metric, date).Scan(&resultDate, &value)
 	if err == pgx.ErrNoRows {
-		return nil
+		// No input rows left: clear a value whose sources are gone (see
+		// cache_maintenance_orphans.go). The row and its other columns stay.
+		_, err = s.pool.Exec(ctx, `UPDATE daily_scores SET `+col+` = NULL, computed_at = NOW()::TEXT WHERE date = $1 AND `+col+` IS NOT NULL`, date)
+		return err
 	}
 	if err != nil {
 		return err
