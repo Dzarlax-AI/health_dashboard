@@ -161,7 +161,7 @@ func ValidateRelayInternalAddr(raw string) (netip.AddrPort, error) {
 		return netip.AddrPort{}, fmt.Errorf("APNS_RELAY_INTERNAL_ADDR must be IP:port: %w", err)
 	}
 	ip := ap.Addr().Unmap()
-	if ip.Zone() != "" || !ip.IsPrivate() || ap.Port() == 0 {
+	if ip.Zone() != "" || !ip.IsPrivate() || ip == ec2MetadataIPv6 || ap.Port() == 0 {
 		return netip.AddrPort{}, errors.New("APNS_RELAY_INTERNAL_ADDR must be a private IP with a port")
 	}
 	return netip.AddrPortFrom(ip, ap.Port()), nil
@@ -203,6 +203,9 @@ func pinnedRelayDial(expected string, pinned netip.AddrPort) func(context.Contex
 }
 
 var sharedIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+
+// ec2MetadataIPv6 is a unique-local address, so IsPrivate accepts it.
+var ec2MetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
 
 func isPublicRelayIP(ip netip.Addr) bool {
 	ip = ip.Unmap()

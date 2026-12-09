@@ -19,7 +19,7 @@ func TestValidateRelayInternalAddr(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "10.88.0.114", "push.dzarlax.dev:443", "8.8.8.8:443", "127.0.0.1:443", "[::1]:443",
-		"169.254.169.254:80", "0.0.0.0:443", "100.64.0.1:443", "[fe80::1%eth0]:443", "10.0.0.1:0", "https://10.0.0.1:443"} {
+		"169.254.169.254:80", "0.0.0.0:443", "100.64.0.1:443", "[fe80::1%eth0]:443", "[fd00:ec2::254]:80", "10.0.0.1:0", "https://10.0.0.1:443"} {
 		if _, err := ValidateRelayInternalAddr(bad); err == nil {
 			t.Errorf("ValidateRelayInternalAddr(%q) accepted", bad)
 		}
