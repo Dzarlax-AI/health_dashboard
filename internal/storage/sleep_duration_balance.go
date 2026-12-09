@@ -181,10 +181,17 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 			                 THEN sleep_period_coverage.observed_at ELSE excluded.observed_at END,
 			input_hash=excluded.input_hash,
 			ingest_record_id=excluded.ingest_record_id
-		WHERE $9::bigint IS NULL OR
-		  (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
+		WHERE $9::bigint IS NULL OR (
+		  -- A history receipt only fills or replaces a history-or-absent
+		  -- period: it never replaces a version written by an ordinary
+		  -- receipt (or a direct write), whatever the receipt order. A
+		  -- delayed or duplicated history retry therefore cannot undo a
+		  -- live correction.
+		  NOT (COALESCE((SELECT processing_kind FROM health_records WHERE id=$9),'') = 'history'
+		       AND COALESCE((SELECT processing_kind FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),'') <> 'history')
+		  AND (COALESCE((SELECT received_at FROM health_records WHERE id=sleep_period_coverage.ingest_record_id),
 		            sleep_period_coverage.observed_at), COALESCE(sleep_period_coverage.ingest_record_id,0))
-		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9)`,
+		  <= (COALESCE((SELECT received_at FROM health_records WHERE id=$9),excluded.observed_at),$9))`,
 		coverage.WakeDate, coverage.SourceEpoch, coverage.CaptureCompleteness, coverage.CoverageGeneration,
 		coverage.CoveredIntervalStart, coverage.CoveredIntervalEnd, coverage.ObservedAt, coverage.InputHash, recordID,
 	)
@@ -285,58 +292,153 @@ func (s *DB) ReconcileSleepDurationBalance(ctx context.Context, wakeDate string,
 	return s.reconcileSleepDurationBalance(ctx, wakeDate, now, true)
 }
 
+// sleepBalanceSaveAttempts bounds the recomputations of one snapshot whose
+// inputs keep changing while it is being computed.
+const sleepBalanceSaveAttempts = 3
+
+// sleepBalanceBeforeSaveHook lets tests pause a computed snapshot before its
+// fenced save. It is nil in production.
+var sleepBalanceBeforeSaveHook func(wakeDate string)
+
+// SetSleepBalanceBeforeSaveHookForTest installs the pause hook and returns a
+// restore function.
+func SetSleepBalanceBeforeSaveHookForTest(hook func(wakeDate string)) func() {
+	previous := sleepBalanceBeforeSaveHook
+	sleepBalanceBeforeSaveHook = hook
+	return func() { sleepBalanceBeforeSaveHook = previous }
+}
+
+type sleepBalanceComputation struct {
+	result   health.SleepDurationBalance
+	goals    []health.SleepGoal
+	coverage []health.SleepBalanceCoverage
+	episodes []health.CompletedSleepEpisode
+	loc      *time.Location
+	// generation is the period-change generation of the balance journal in
+	// the same snapshot as the inputs.
+	generation uint64
+}
+
+// reconcileSleepDurationBalance computes a snapshot on one repeatable-read
+// transaction and saves it in a second, fenced transaction. The save locks
+// the balance journal row, which every period write also locks before it
+// commits, and saves only when no period changed since the inputs were read.
+// Otherwise it recomputes. Without the fence a reader could save a snapshot
+// computed from a period that a correction replaced and a drain already
+// handled, leaving a stale snapshot behind a cleared obligation.
 func (s *DB) reconcileSleepDurationBalance(ctx context.Context, wakeDate string, now time.Time, persist bool) (health.SleepDurationBalance, error) {
 	if _, nested := s.pool.(*cacheTransaction); nested {
 		return s.reconcileSleepDurationBalanceInUnit(ctx, wakeDate, now, persist)
 	}
+	for attempt := 1; ; attempt++ {
+		computed, err := s.computeSleepDurationBalance(ctx, wakeDate, persist)
+		if err != nil || !persist {
+			return computed.result, err
+		}
+		if sleepBalanceBeforeSaveHook != nil {
+			sleepBalanceBeforeSaveHook(wakeDate)
+		}
+		saved, err := s.saveSleepDurationBalanceIfCurrent(ctx, computed, now)
+		if err != nil {
+			return health.SleepDurationBalance{}, err
+		}
+		if saved {
+			return computed.result, nil
+		}
+		if attempt == sleepBalanceSaveAttempts {
+			return health.SleepDurationBalance{}, fmt.Errorf("sleep balance %s: periods kept changing during %d computations", wakeDate, attempt)
+		}
+	}
+}
+
+func (s *DB) computeSleepDurationBalance(ctx context.Context, wakeDate string, persist bool) (sleepBalanceComputation, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
 	if err != nil {
-		return health.SleepDurationBalance{}, err
+		return sleepBalanceComputation{}, err
 	}
 	defer tx.Rollback(ctx)
 	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, profileGraphSchema: s.profileGraphSchema}
-	result, err := unit.reconcileSleepDurationBalanceInUnit(ctx, wakeDate, now, persist)
+	var generation uint64
+	if persist {
+		if generation, err = readSleepBalanceGeneration(ctx, tx); err != nil {
+			return sleepBalanceComputation{}, err
+		}
+	}
+	computed, err := unit.computeSleepDurationBalanceInUnit(ctx, wakeDate)
 	if err != nil {
-		return health.SleepDurationBalance{}, err
+		return sleepBalanceComputation{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return health.SleepDurationBalance{}, err
-	}
-	return result, nil
+	computed.generation = generation
+	return computed, tx.Commit(ctx)
 }
 
-// reconcileSleepDurationBalanceInUnit reads all inputs and writes the derived
-// snapshot on one repeatable-read transaction, so a late period replacement
-// cannot produce a snapshot assembled from mixed input generations.
+func (s *DB) saveSleepDurationBalanceIfCurrent(ctx context.Context, computed sleepBalanceComputation, now time.Time) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	state, err := lockSleepBalanceDirty(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	if state.Generation != computed.generation {
+		return false, nil
+	}
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}, profileGraphSchema: s.profileGraphSchema}
+	if err := unit.saveSleepDurationBalanceSnapshot(ctx, computed.result, computed.goals, computed.coverage, computed.episodes, computed.loc, now); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// reconcileSleepDurationBalanceInUnit computes and saves inside the caller's
+// cache transaction (read committed). It first locks the balance journal
+// row, so no period write commits between its reads and its save.
 func (s *DB) reconcileSleepDurationBalanceInUnit(ctx context.Context, wakeDate string, now time.Time, persist bool) (health.SleepDurationBalance, error) {
-	loc := s.reportTZLocation()
-	endDay, err := time.ParseInLocation("2006-01-02", wakeDate, loc)
-	if err != nil {
-		return health.SleepDurationBalance{}, fmt.Errorf("invalid balance wake date: %w", err)
+	if persist {
+		if unit, ok := s.pool.(*cacheTransaction); ok {
+			if _, err := lockSleepBalanceDirty(ctx, unit); err != nil {
+				return health.SleepDurationBalance{}, err
+			}
+		}
 	}
-	windowStart := endDay.AddDate(0, 0, -(health.SleepDurationBalanceWindowDays - 1)).Format("2006-01-02")
-	goals, err := s.listSleepGoals(ctx, wakeDate)
-	if err != nil {
-		return health.SleepDurationBalance{}, err
-	}
-	coverage, err := s.listSleepPeriodCoverage(ctx, windowStart, wakeDate)
-	if err != nil {
-		return health.SleepDurationBalance{}, err
-	}
-	episodes, err := s.listCompletedSleepEpisodes(ctx, windowStart, wakeDate, loc)
-	if err != nil {
-		return health.SleepDurationBalance{}, err
-	}
-	result, err := calculateSleepDurationBalanceSQL(ctx, s, wakeDate, goals, coverage, episodes, loc)
+	computed, err := s.computeSleepDurationBalanceInUnit(ctx, wakeDate)
 	if err != nil {
 		return health.SleepDurationBalance{}, err
 	}
 	if persist {
-		if err := s.saveSleepDurationBalanceSnapshot(ctx, result, goals, coverage, episodes, loc, now); err != nil {
+		if err := s.saveSleepDurationBalanceSnapshot(ctx, computed.result, computed.goals, computed.coverage, computed.episodes, computed.loc, now); err != nil {
 			return health.SleepDurationBalance{}, err
 		}
 	}
-	return result, nil
+	return computed.result, nil
+}
+
+func (s *DB) computeSleepDurationBalanceInUnit(ctx context.Context, wakeDate string) (sleepBalanceComputation, error) {
+	loc := s.reportTZLocation()
+	endDay, err := time.ParseInLocation("2006-01-02", wakeDate, loc)
+	if err != nil {
+		return sleepBalanceComputation{}, fmt.Errorf("invalid balance wake date: %w", err)
+	}
+	windowStart := endDay.AddDate(0, 0, -(health.SleepDurationBalanceWindowDays - 1)).Format("2006-01-02")
+	goals, err := s.listSleepGoals(ctx, wakeDate)
+	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	coverage, err := s.listSleepPeriodCoverage(ctx, windowStart, wakeDate)
+	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	episodes, err := s.listCompletedSleepEpisodes(ctx, windowStart, wakeDate, loc)
+	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	result, err := calculateSleepDurationBalanceSQL(ctx, s, wakeDate, goals, coverage, episodes, loc)
+	if err != nil {
+		return sleepBalanceComputation{}, err
+	}
+	return sleepBalanceComputation{result: result, goals: goals, coverage: coverage, episodes: episodes, loc: loc}, nil
 }
 
 func calculateSleepDurationBalanceSQL(ctx context.Context, db *DB, wakeDate string, goals []health.SleepGoal, coverage []health.SleepBalanceCoverage, episodes []health.CompletedSleepEpisode, loc *time.Location) (health.SleepDurationBalance, error) {

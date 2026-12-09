@@ -57,6 +57,25 @@ func lockSleepBalanceDirty(ctx context.Context, tx pgx.Tx) (sleepBalanceDirtySta
 	return state, nil
 }
 
+// readSleepBalanceGeneration reads the period-change generation without a
+// lock, in the caller's snapshot. A missing journal is generation 0, the
+// value lockSleepBalanceDirty initializes it with.
+func readSleepBalanceGeneration(ctx context.Context, tx pgx.Tx) (uint64, error) {
+	var raw string
+	err := tx.QueryRow(ctx, `SELECT value FROM settings WHERE key = $1`, sleepBalanceDirtySettingKey).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var state sleepBalanceDirtyState
+	if err := json.Unmarshal([]byte(raw), &state); err != nil || state.Version != sleepBalanceDirtyVersion {
+		return 0, fmt.Errorf("decode sleep balance journal: %v", err)
+	}
+	return state.Generation, nil
+}
+
 func saveSleepBalanceDirty(ctx context.Context, tx pgx.Tx, state sleepBalanceDirtyState) error {
 	raw, err := json.Marshal(state)
 	if err != nil {

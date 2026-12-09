@@ -950,27 +950,27 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	part.History = history
 	var id int64
 	handled := false
-	retry := false
+	retry, stored := false, false
 	if history && part.ID != "" && part.HasChunk {
-		// A chunk resent after a lost response keeps its original receipt,
-		// so a correction that arrived in between stays newer than it.
+		// A chunk resent after a lost response keeps its original receipt;
+		// lookup and insert are atomic per identity, so overlapping identical
+		// POSTs share one receipt. Precedence over live corrections does not
+		// depend on it: history never replaces an ordinary receipt's period
+		// or night.
 		identity := storage.HistoryReceiptIdentity(part.ID, part.Chunk, body)
-		rec.SessionID = identity
-		original, found, err := db.FindHistoryReceipt(r.Context(), identity)
+		id, retry, err = db.InsertHistoryReceipt(r.Context(), rec, identity)
 		if err != nil {
-			log.Printf("find history receipt: %v", err)
+			log.Printf("insert history receipt: %v", err)
 			http.Error(w, "failed to save record", http.StatusInternalServerError)
 			return
 		}
-		if found {
-			id, retry = original, true
-		}
+		stored = true
 	}
 	if !history {
 		// History uploads never use the sleep candidate intake.
 		id, handled = h.acceptSleepCandidateBatch(w, r, db, rec, body)
 	}
-	if !handled && !retry {
+	if !handled && !stored {
 		id, err = db.InsertRaw(rec)
 		if err != nil {
 			log.Printf("insert raw: %v", err)
