@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Result is the published insight_day result (versions 1, 2 and 3 decode alike) (design section 5). Numbers are
+// Result is the published insight_day result (versions 1 to 4 decode alike) (design section 5). Numbers are
 // numbers; texts are chosen from keys at presentation time.
 type Result struct {
 	Schema    string          `json:"schema"`
@@ -108,13 +108,15 @@ type ResultEvening struct {
 }
 
 // WriteFormulaVersion is the insight_day formula version the backend writes
-// (V30b: /3, dbt also decides the verdict presentation rules).
-const WriteFormulaVersion = 3
+// (/4: the /3 result, except that the receipt day's own resting heart rate and
+// HRV are partial: tile state "partial", and the findings read the last
+// complete day).
+const WriteFormulaVersion = 4
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
 // the decoder accept side by side (the backend writes only WriteFormulaVersion;
 // /1 and /2 stay readable for delivered revisions and for a rollback).
-var ReadableFormulaVersions = []int{1, 2, 3}
+var ReadableFormulaVersions = []int{1, 2, 3, 4}
 
 // SchemaFor is the result schema string of a formula version.
 func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }

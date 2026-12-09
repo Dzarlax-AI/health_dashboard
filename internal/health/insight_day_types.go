@@ -83,13 +83,19 @@ type InsightMonitorTile struct {
 	UsualLow  *float64 `json:"usual_low,omitempty"`
 	UsualHigh *float64 `json:"usual_high,omitempty"`
 	RangeText string   `json:"range_text,omitempty"`
-	State     string   `json:"state" jsonschema:"enum=usual,enum=above,enum=below,enum=insufficient"`
+	// State partial (insight_day/4): the value is the receipt day's own
+	// resting heart rate or HRV, which Apple Health still refines during the
+	// day; it is shown without a verdict and is neither adverse nor favorable.
+	State string `json:"state" jsonschema:"enum=usual,enum=above,enum=below,enum=insufficient,enum=partial"`
 	// StateLabel is the localized status word ("as usual", "above usual").
 	StateLabel string `json:"state_label"`
-	// Adverse marks the direction that gets the accent colour. Only an adverse
-	// deviation is coloured.
-	Adverse bool   `json:"adverse,omitempty"`
-	AsOf    string `json:"as_of,omitempty"`
+	// Adverse marks a deviation in the bad direction (warning colour).
+	Adverse bool `json:"adverse,omitempty"`
+	// Favorable marks a deviation in the good direction (good colour) of a
+	// metric with a good direction. Within usual, insufficient, partial and
+	// metrics without a good direction it is false (neutral).
+	Favorable bool   `json:"favorable,omitempty"`
+	AsOf      string `json:"as_of,omitempty"`
 	// Note says how the value was taken ("overnight" for breathing and SpO2).
 	Note           string `json:"note,omitempty"`
 	ExplanationKey string `json:"explanation_key,omitempty"`

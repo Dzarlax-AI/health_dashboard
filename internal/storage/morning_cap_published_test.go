@@ -106,6 +106,8 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 	// A /3 result carries the same field: the newest capture of /2 or /3 wins.
 	publish(today, 3, "465", 0)
 	expect("/3 result is read", 465, true)
+	publish(today, 4, "470", -1)
+	expect("/4 result is read", 470, true)
 
 	// Today wins over yesterday; yesterday stands in when today has none.
 	clear()

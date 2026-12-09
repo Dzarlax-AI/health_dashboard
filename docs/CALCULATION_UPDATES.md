@@ -2,6 +2,47 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Метка `suspect`: медиана и MAD по логарифму вместо среднего и 3σ (исправление этапа 3; без смены версий)
+
+Правило этапа 3 на всей истории помечало обычные показания: 5–6 % точек HRV, около 5 % пульса покоя, около 1 % SpO2 и 1,6 % частоты дыхания. Причина — сама статистика, а не состав базы (база и раньше состояла из отдельных точек того же источника). HRV скошена вправо и ночью выше, поэтому среднее + 3σ лежит около 99-го перцентиля точек, и верхний хвост обычных ночей за него выходит. Отмеченные точки выпадают из баз следующих дат, хвост срезается, SD сужается, и при пересчёте по порядку меток становится всё больше. У редких метрик (пульс покоя — одно значение в день) и целочисленных (SpO2) SD узкое, и 3σ — это несколько ударов или процентных пунктов.
+
+Новое правило в `suspectPointsSQL` (одно для ночного прохода, приёма и `cmd/suspect_reeval`):
+
+`|ln(qty) − медиана| / max(1,4826 · MAD, пол метрики) > 5` (`SuspectSigma = 5`),
+
+где медиана и MAD (медиана абсолютных отклонений от медианы) считаются по `ln(qty)` отдельных точек базы. База прежняя: точки `quality='ok'` той же метрики и того же источника (NULL-источник — отдельная база) за 30 локальных дат до даты точки, не меньше 7 разных дат с положительным количеством, даты по возрастанию; учитываются только конечные `qty > 0`. Логарифм делает распределение HRV симметричным, а пол превращает в относительный разброс: точка помечается, только если она больше медианы в `exp(5 · пол)` раз или меньше во столько же. Пол (`suspectScaleFloor`, в единицах ln) выбран так, чтобы клинически значимые настоящие показания не прятались:
+
+| метрика | пол | граница при типичной медиане |
+|---|---|---|
+| HRV | 0,05 | ×/÷ 1,28 (настоящий разброс HRV шире, пол почти не действует) |
+| пульс покоя | 0,08 | ×/÷ 1,49: при медиане 55 и узкой базе 82 остаётся `ok`, 83 помечается |
+| SpO2 | 0,05 | ×/÷ 1,28: при узкой базе с медианой 97 % граница 75,5 % — 75 % помечается, 76 % остаётся `ok` |
+| частота дыхания | 0,08 | ×/÷ 1,49: при медиане 15/мин 22 остаётся `ok`, 23 помечается |
+
+`wrist_temperature` больше не проверяется (как `body_mass` и `vo2_max`): это шкала интервалов, логарифм отношения на ней не имеет смысла, а ночь с лихорадкой — именно то показание, которое относительное правило спрятало бы, тогда как недельный сдвиг температуры нужен для предупреждения. Её прежние метки `suspect` пересмотр возвращает в `ok`; жёсткие пределы невозможных значений остаются.
+
+Разделение по времени суток проверено и не нужно: после логарифма и медианы/MAD оно почти не меняет HRV, а для пульса покоя добавляет ложные метки.
+
+Оценка на полной истории владельца (пересчёт всех дат по порядку, как `cmd/suspect_reeval`): помеченных точек HRV 5,9 % → 0,01 %, пульса покоя 4,7 % → 0,01 %, SpO2 1,1 % → 0, частоты дыхания 1,6 % → 0,2 %. Оставшиеся метки — значения далеко за пределами обычного для этого источника. Оффлайн-оценщик и SQL дали одинаковые наборы меток; в репозитории соответствие держит `TestSuspectRuleMatchesGoTwin` (SQL против Go-двойника), края базы — `TestSuspectBaselineEdgeCasesNonPositiveDatesAndNullSource`, обычные показания и артефакты — `TestSuspectRobustRuleOrdinaryVersusArtefacts`.
+
+Ограничение. Помеченные точки по-прежнему не входят в базы следующих дат. Медиана и MAD почти не сдвигаются от единичных выбросов, поэтому каскада на обычных данных нет. Но если уровень сменился сразу на величину больше границы (например, пульс покоя с 60 до 95 несколько дней подряд), новые значения будут помечаться, пока в базе остаётся не меньше 7 старых дат, то есть до ~24 дней. Пол подобран так, чтобы обычные изменения при болезни под это не попадали.
+
+`cmd/suspect_reeval` перед пересчётом выполняет `ANALYZE` своей временной таблицы: без статистики планировщик выбирает вложенные циклы, и одна дата может считаться секунды.
+
+Не менялось: окно 7 дней, 30 дат базы, ≥ 7 дат, порядок и сходимость ночных запусков, проверка при приёме только добавляет метки, `ScoreVersion`, версии формул dbt, `SCHEMA_VERSION`. Уже стоящие метки по новому правилу пересматривает `cmd/suspect_reeval` (отдельное «да» владельца); без него ночной проход пересчитывает только последние 7 дней.
+
+## Метка `suspect`: база без своей даты, по источнику, воспроизводимый порядок (этап 3, D-4; без смены версий)
+
+`suspectPointsSQL` (`internal/storage/quality_audit.go`) — одна проверка для ночного прохода, проверки при приёме и пересмотра. Точка метрики получает `suspect`, если отстоит от своей базы больше чем на 3σ (порог и статистика заменены медианой/MAD по логарифму — см. раздел выше). База теперь — точки `quality='ok'` с количеством (`qty IS NOT NULL`) той же метрики и **того же источника** за 30 локальных дат **до даты точки**. Сама точка и её соседи по дате в базу не входят, поэтому пара выбросов одной ночи больше не расширяет себе SD, а показания кольца не сравниваются с часами. Базе нужно не меньше 7 разных дат и SD > 0 (`SuspectMinBaselineDates`): новый прибор не судится по первым двум-трём значениям. Раньше база была общей для всех источников, включала проверяемые 7 дней и отсчитывалась от `NOW()`.
+
+Порядок. Ночной проход за номинальную дату R (`MarkSuspectPointsAsOf`) пересчитывает всё окно R−7 … R заново: метки `suspect` в окне возвращаются в `ok`, затем даты проверяются по возрастанию, так что точка может перейти и в `suspect`, и обратно в `ok` (`impossible` не трогается). Вердикт даты зависит только от её точек и состояния более ранних дат, поэтому последовательные ночные запуски дают ровно то же, что один прогон `ReplaySuspectPoints` по тому же диапазону, в том числе когда данные приходят с опозданием в пределах окна следующего запуска (тесты `TestSuspectSequentialNightlyRunsEqualReplay`, `TestSuspectNightlySweepConvergesAfterLateArrival`). Поправки, пришедшие позже окна в 7 дней, требуют `cmd/suspect_reeval`. Проверка при приёме только добавляет метки; более поздние даты пересматривает следующий ночной проход. Следующий запуск считается как 03:00 местного времени следующего календарного дня, а не +24 ч (`nextQualityScanRun`, тест на обе смены DST для Europe/Belgrade).
+
+`body_mass` и `vo2_max` больше не проверяются (сводка аудита, `verification-code.md`, «Пропущенное», п. 4): вес — несколько замеров в неделю с малым 30-дневным SD, поэтому настоящее быстрое изменение или другие весы выглядят как > 3σ; VO2 max — редкая оценка прибора, которая скачет при смене алгоритма или прибора. Для обеих остаются жёсткие пределы невозможных значений. Это самый осторожный вариант; правило ждёт подтверждения владельца.
+
+Пересмотр уже стоящих меток — миграция данных, отдельное «да» (план §8): `cmd/suspect_reeval` по умолчанию только показывает, что изменится; Пробный прогон считает план без блокировок. `--apply` и `--revert` держат на всё время команды advisory-блокировку журнала (вторая команда на тот же журнал сразу получает отказ). `--apply --journal-table T` резервирует уникальный id запуска в `T_runs` (статус `applying` → `applied`) и идёт по календарным месяцам: в каждой транзакции берёт блокировку журнала кэша, заново считает вердикты месяца по зафиксированным данным (месяц и 30 дней перед ним) и пишет изменение, только если у точки те же метка, `qty` и `health_record_id`, что в снимке расчёта; счётчики попадают в отчёт после фиксации месяца; ключи, количество и квитанция пишутся в `T`, даты помечаются грязными, а кэш метрики за эти даты (часовой, минутный, столбцы `daily_scores`) очищается так же, как после ночного прохода. `--revert <run-id>` (неизвестный id — ошибка; прерванный запуск в статусе `applying` откатывается) возвращает метку только точкам, которые с тех пор не менялись; остальные показываются как конфликт или удалённые и остаются в журнале. Без запуска команды история не меняется.
+
+Что не менялось: среднее/SD (переход на медиану/MAD и отказ от исключения необычных точек из чтений — остальная часть D-4, этап 5), порог 3σ, окно 7 дней, `ScoreVersion`, версии формул dbt, `SCHEMA_VERSION` и dbt-воркер. Новые метки с завтрашнего прохода ставятся по новому правилу; меток станет меньше там, где источников несколько, и больше там, где выбросы шли парами в одну ночь.
+
 ## Нижняя граница ночи 3,0 ч вместо 3 ч и 3,95 ч (recovery_stability formula 3 → 4)
 
 Одна граница правдоподобной ночи `internal/sleepbounds.PlausibleMinHours = 3.0` (Go) и макрос `sleep_plausible_min_hours()` (dbt, `macros/sleep_plausible_min_hours.sql`, подставляется в Go через `macroBody`). Ею пользуются четыре места: `completed_night_duration_assessment_v1` (ночь «plausible» при 3,0–14 ч), `PlausibleNightDuration` в `completed_night_sleep.go`, `sleep_balance_period_v1` (выброс при сумме < 3,0 ч) и `recovery_sleep_assessment_v1` вместе с `sleepTotalMinHours` в `recovery_stability.go` (раньше 3,95 ч).
@@ -115,6 +156,18 @@ The backend writes `insight_day/2` receipts. Go no longer calculates the sleep n
 - **Behaviour change (D8).** The bedtime used to be computed in Go from receipt fields before the result existed. Now `SleepNeedH` and `TypicalWakeMin` that the presenter reads are filled only from the published result (a `/1` result keeps feeding them from its evening block). Until the result is published (seconds to minutes after capture, or with capture off) there is no bedtime line. `internal/insight/present.go` is unchanged.
 - **Parity.** `internal/storage/insight_sleep_need_parity_test.go` keeps the Go implementation as the oracle and compares it with the macros on fixtures (source change on day D, 6 and 7 usable nights, goal priority, even counts, upper-middle wake time, window edges, DST, random cases) and compares the rendered night hint. `experiments/dbt_metrics/scripts/test_insight_day.py` replays every `/1` case as a `/2` receipt and requires the `/1` result plus the two new fields.
 - **Rollback.** Release V30-1 (writes `/1`, reads both versions).
+
+## insight_day/4: partial day for resting heart rate and HRV, favorable tile colour (no contract bump)
+
+Apple Health refines the day's resting heart rate and HRV during the day (2026-12-08: 53 in the morning, 57 at 17:05, final daily values usually 64-68), and a receipt is always captured on its own day. The backend writes `insight_day/4` receipts (same inputs as `/3`; the hash covers the version); `worker_insight_decisions_v4` gives the `/3` result except for the partial day:
+
+- A tile of a key with `partial_today` in `insight_policy.monitor` (`resting_hr`, `hrv`) whose value is the receipt day's own has state `partial` (`state_reason` `partial_day`): the value is shown (never "—"), with the usual range when one exists, label "partial day so far" / «за неполный день» / "za nepotpun dan" (`monitor.state.partial`), no verdict, not adverse, not favorable. For the domain state it is neither a deviation nor insufficient. Without a value today the tile shows the latest earlier value with its day, as before.
+- Findings never read a partial value. `insight_monitor_v1` adds, for those keys, judged rows of the last complete day (tile day minus one); `insight_candidates_v1` reads only judged rows, so a single-metric signal, recovery strain and the illness rule use yesterday and the day before. The trend finding leaves the receipt day's value of those keys out of its series. Other keys and complete days are unchanged; `/1` to `/3` results are byte for byte the same (`test_insight_day.py` replays them).
+- The verdict's `pulse` check (any resting heart rate or HRV today, else `stale_watch`) is about data presence and still counts a partial value.
+
+Tile colour (presentation, all versions): `InsightMonitorTile.favorable` (optional) is true for a deviation in the metric's good direction (`good` in `insight_policy.monitor`, from the catalog `good_direction`: resting heart rate below, HRV and SpO₂ above); breathing, wrist temperature and sleep (target band) never get it. The web tile is green for favorable and warn for adverse; usual, insufficient and partial stay neutral. The resting heart rate and HRV explanation of the current day (`explain.PresentVitalPartialDay`) shows the value without the usual-level sentence and the comparison; the readiness contribution block is unchanged.
+
+`SchemaContractVersion` and `SCHEMA_VERSION` stay 30. The worker supports `/1` to `/4`; the backend reads all four and writes `/4`. The policy revision changes (`good`, `partial_today` in the monitor policy), so the backend and the five tenant dbt workers are deployed together; rollback follows the `/3` steps below with `/3` in place of `/2`.
 
 ## insight_day/3: verdict rules decided by dbt (V30b, no contract bump)
 

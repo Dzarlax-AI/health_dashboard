@@ -257,6 +257,74 @@ func TestMonitorTileWithoutTodayValueShowsTheLatestDay(t *testing.T) {
 	}
 }
 
+// Colour of a tile: the bad direction is adverse (warning), the good direction
+// favorable (good colour), and a metric without a good direction (a target band:
+// breathing, wrist temperature, sleep) stays neutral, as do usual, insufficient
+// and partial tiles.
+func TestMonitorTileFavorableAndAdverse(t *testing.T) {
+	res := syntheticResult()
+	res.Monitor = []ResultTile{
+		{Key: "resting_hr", Value: f64(50), State: "below"},       // lower is better
+		{Key: "hrv", Value: f64(70), State: "above"},              // higher is better
+		{Key: "spo2", Value: f64(93), State: "below"},             // adverse
+		{Key: "respiratory_rate", Value: f64(12), State: "below"}, // target band
+		{Key: "wrist_temp", Value: f64(36.5), State: "above"},     // adverse, never favorable
+		{Key: "sleep_duration", Value: f64(9.5), State: "above"},  // target band
+	}
+	want := map[string][2]bool{ // adverse, favorable
+		"resting_hr": {false, true}, "hrv": {false, true}, "spo2": {true, false},
+		"respiratory_rate": {false, false}, "wrist_temp": {true, false}, "sleep_duration": {false, false},
+	}
+	check := func(name string, v *View, want map[string][2]bool) {
+		t.Helper()
+		for _, tile := range v.Monitor {
+			if got := [2]bool{tile.Adverse, tile.Favorable}; got != want[tile.Key] {
+				t.Errorf("%s %s: adverse/favorable %v, want %v", name, tile.Key, got, want[tile.Key])
+			}
+		}
+	}
+	check("deviations", renderLang(t, "en", SourceExact, res), want)
+	// the bad direction of resting heart rate and HRV is adverse, not favorable
+	res.Monitor[0].State, res.Monitor[1].State = "above", "below"
+	check("bad direction", renderLang(t, "en", SourceExact, res), map[string][2]bool{
+		"resting_hr": {true, false}, "hrv": {true, false}, "spo2": {true, false},
+		"respiratory_rate": {false, false}, "wrist_temp": {true, false}, "sleep_duration": {false, false},
+	})
+	for _, state := range []string{"usual", "insufficient", "partial"} {
+		for i := range res.Monitor {
+			res.Monitor[i].State = state
+		}
+		check(state, renderLang(t, "en", SourceExact, res), map[string][2]bool{})
+	}
+}
+
+// A partial tile (insight_day/4: today's resting heart rate or HRV, still refined
+// during the day) keeps its number and usual range, says "partial day so far"
+// and carries no colour.
+func TestMonitorPartialTileShowsTheNumberWithoutVerdict(t *testing.T) {
+	res := syntheticResult()
+	res.Schema, res.Version = "insight_day/4", 4
+	res.Monitor = []ResultTile{
+		{Key: "resting_hr", Value: f64(57), UsualLow: f64(64), UsualHigh: f64(70), State: "partial", StateReason: "partial_day", AsOf: "2026-12-06"},
+		{Key: "hrv", Value: f64(47), State: "partial", StateReason: "partial_day", AsOf: "2026-12-06"},
+	}
+	labels := map[string]string{"en": "partial day so far", "ru": "за неполный день", "sr": "za nepotpun dan"}
+	for lang, label := range labels {
+		v := renderLang(t, lang, SourceExact, res)
+		for _, tile := range v.Monitor {
+			if tile.State != "partial" || tile.StateLabel != label || tile.Value == nil || tile.ValueText == "" {
+				t.Fatalf("%s %s: partial tile %+v", lang, tile.Key, tile)
+			}
+			if tile.Adverse || tile.Favorable {
+				t.Fatalf("%s %s: a partial tile is not coloured: %+v", lang, tile.Key, tile)
+			}
+		}
+		if rhr := v.Monitor[0]; rhr.RangeText == "" || rhr.UsualLow == nil {
+			t.Fatalf("%s: the usual range stays for context: %+v", lang, rhr)
+		}
+	}
+}
+
 func TestShortDate(t *testing.T) {
 	for _, c := range []struct{ lang, want string }{{"ru", "6 дек"}, {"en", "Dec 6"}, {"sr", "6. dec"}, {"de", "Dec 6"}} {
 		if got := ShortDate(c.lang, "2026-12-06"); got != c.want {

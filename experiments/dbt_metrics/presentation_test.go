@@ -26,7 +26,7 @@ var (
 	presentationConcepts = []string{
 		"readiness", "energy", "sleep_score", "strain", "stress", "sleep_unspecified",
 	}
-	presentationPhrases = []string{"insufficient", "all_usual", "neutral", "no_data", "updating"}
+	presentationPhrases = []string{"insufficient", "all_usual", "neutral", "no_data", "updating", "partial_day"}
 	presentationActions = []string{"keep_intensity", "walk_15", "earlier_bedtime", "rest_day", "none"}
 
 	// Same values as the ColorToken enum in internal/api/sleep_detail.go.
@@ -479,6 +479,34 @@ func TestInsightPolicyIsConsistent(t *testing.T) {
 	want := []string{"resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2", "sleep_duration"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("monitor tiles %v, want %v", keys, want)
+	}
+	// good follows the catalog's good_direction of the tile's metric: the
+	// opposite of adverse for lower/higher_better, none for a target band.
+	entryOf := map[string]string{
+		"resting_hr": "resting_heart_rate", "hrv": "heart_rate_variability", "respiratory_rate": "respiratory_rate",
+		"wrist_temp": "wrist_temperature", "spo2": "blood_oxygen_saturation", "sleep_duration": "sleep_total",
+	}
+	var partial []string
+	for _, tile := range policy.Monitor {
+		wantGood := ""
+		switch Presentation().Entries[entryOf[tile.Key]].GoodDirection {
+		case "lower_better":
+			wantGood = "below"
+		case "higher_better":
+			wantGood = "above"
+		}
+		if tile.Good != wantGood {
+			t.Errorf("%s: good %q, want %q from good_direction", tile.Key, tile.Good, wantGood)
+		}
+		if tile.Good != "" && tile.Good == tile.Adverse {
+			t.Errorf("%s: good and adverse are the same direction", tile.Key)
+		}
+		if tile.PartialToday {
+			partial = append(partial, tile.Key)
+		}
+	}
+	if !slices.Equal(partial, []string{"resting_hr", "hrv"}) {
+		t.Errorf("partial_today tiles %v, want resting_hr and hrv", partial)
 	}
 	raw, err := os.ReadFile("scripts/tenant_aggregate_worker.py")
 	if err != nil {

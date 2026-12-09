@@ -5,12 +5,19 @@
 -- the week shifts of breathing and wrist temperature (the former Go alerts:
 -- policy week_shift).
 -- Steps and energy produce no findings in v1. Novelty and ranking come later.
+-- insight_day/4: a partial value (partial_today keys on the receipt day) never
+-- feeds a finding. The tiles here are the judged rows (for those keys the last
+-- complete day, see insight_monitor_v1) and the series leave that value out.
 with receipts as (
     select * from {{ ref('insight_receipts_v1') }}
 ), tiles as (
-    select * from {{ ref('insight_monitor_v1') }}
+    select * from {{ ref('insight_monitor_v1') }} where judged
 ), series as (
-    select * from {{ ref('insight_series_v1') }}
+    select s.* from {{ ref('insight_series_v1') }} s
+    join receipts r using (input_hash)
+    where not (r.formula_version >= 4 and s.day = r.d
+               and exists (select from jsonb_array_elements(r.policy->'monitor') m
+                           where m->>'key' = s.key and (m->>'partial_today')::boolean is true))
 ), adverse_categories as (
     select input_hash, age, count(distinct category) as n, array_agg(distinct category order by category) as cats,
            array_agg(key order by ord) as keys

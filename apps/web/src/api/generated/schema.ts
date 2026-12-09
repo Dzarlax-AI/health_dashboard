@@ -3223,13 +3223,14 @@ export interface components {
                 adverse?: boolean;
                 as_of?: string;
                 explanation_key?: string;
+                favorable?: boolean;
                 /** @enum {string} */
                 key: "resting_hr" | "hrv" | "respiratory_rate" | "wrist_temp" | "spo2" | "sleep_duration";
                 label: string;
                 note?: string;
                 range_text?: string;
                 /** @enum {string} */
-                state: "usual" | "above" | "below" | "insufficient";
+                state: "usual" | "above" | "below" | "insufficient" | "partial";
                 state_label: string;
                 unit?: string;
                 usual_high?: number;

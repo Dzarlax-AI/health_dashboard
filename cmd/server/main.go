@@ -1389,10 +1389,27 @@ func runCompletedNightSleepCoordinator(ctx context.Context, db *storage.DB, sche
 	}
 }
 
+// qualityScanHour is the tenant-local hour of the nightly quality scan.
+const qualityScanHour = 3
+
+// nextQualityScanRun is the next 03:00 tenant-local after now: today's if it
+// is still ahead, otherwise 03:00 on the next calendar day. It is built with
+// time.Date in loc rather than by adding 24h, so a 23h or 25h DST day keeps
+// the run at 03:00 local.
+func nextQualityScanRun(now time.Time, loc *time.Location) time.Time {
+	local := now.In(loc)
+	next := time.Date(local.Year(), local.Month(), local.Day(), qualityScanHour, 0, 0, 0, loc)
+	if !next.After(local) {
+		next = time.Date(local.Year(), local.Month(), local.Day()+1, qualityScanHour, 0, 0, 0, loc)
+	}
+	return next
+}
+
 // runDailyQualityScan ticks once per day at 03:00 (REPORT_TZ or system local)
-// and calls MarkSuspectPoints to flag z-score outliers in the last 7 days of
-// autonomic metrics. Cheap (~one query per metric) and idempotent — re-running
-// only flips quality='ok' rows whose deviation exceeds 3σ.
+// and calls MarkSuspectPointsAsOf for that night's nominal date, which
+// re-evaluates the last 7 days of autonomic metrics in both directions. Cheap
+// (one query per metric and date) and idempotent: re-running the same night
+// over unchanged data changes nothing.
 func runDailyQualityScan(db *storage.DB, schema string, defaults storage.NotifyConfig, refreshToday func([]string)) {
 	for {
 		// Resolve tz per iteration so per-tenant settings.timezone overrides
@@ -1404,15 +1421,13 @@ func runDailyQualityScan(db *storage.DB, schema string, defaults storage.NotifyC
 				loc = l
 			}
 		}
-		now := time.Now().In(loc)
-		next := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, loc)
-		if !next.After(now) {
-			next = next.Add(24 * time.Hour)
-		}
+		next := nextQualityScanRun(time.Now(), loc)
 		log.Printf("[%s] daily quality scan: next run at %s", schema, next.Format("2006-01-02 15:04 MST"))
 		time.Sleep(time.Until(next))
 
-		flagged, err := db.MarkSuspectPoints(storage.SuspectSweepDays, storage.SuspectSigma)
+		// The run's nominal date, not the wall clock after waking, so a late
+		// wake-up still evaluates the same dates as an on-time run.
+		flagged, err := db.MarkSuspectPointsAsOf(next.Format(time.DateOnly), storage.SuspectSweepDays, storage.SuspectSigma)
 		if err != nil {
 			log.Printf("[%s] daily quality scan: %v", schema, err)
 		} else {
@@ -1427,7 +1442,7 @@ func runDailyQualityScan(db *storage.DB, schema string, defaults storage.NotifyC
 			}
 		}
 
-		now = time.Now().In(loc)
+		now := time.Now().In(loc)
 		today := now.Format("2006-01-02")
 		if refreshToday != nil {
 			refreshToday([]string{today})

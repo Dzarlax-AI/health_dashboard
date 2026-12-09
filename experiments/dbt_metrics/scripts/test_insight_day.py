@@ -11,6 +11,11 @@ Also builds worker_insight_decisions_v3 (insight_day/3): every /1 case is replay
 as a /3 receipt and must give the /2 result plus the "presentation" block; extra
 cases pin the preliminary cap, the bedtime and the update facts of that block.
 
+Also builds worker_insight_decisions_v4 (insight_day/4): the replayed /3 cases
+again as /4 receipts must give the /3 result except for the partial day (the
+receipt day's own resting heart rate and HRV); extra cases pin the partial tile
+and that findings read the last complete day.
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -37,7 +42,8 @@ SCHEMA = "insight_rules"
 DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/postgres")
 
 
-MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3"]
+MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3",
+          "worker_insight_decisions_v4"]
 
 
 def run_dbt(directory):
@@ -273,6 +279,119 @@ def check_v3_rules(hashes, published3):
     return failures
 
 
+PARTIAL_KEYS = ("resting_hr", "hrv")
+
+
+def check_v4(all_cases, v3_hashes, v4_hashes, published3, published4):
+    """A /4 receipt of the same facts gives the /3 result, except that the receipt
+    day's own resting heart rate and HRV are partial: shown with their value, no
+    state, and the findings read the last complete day instead (so the findings,
+    domains and verdict reason may differ only when such a value exists)."""
+    failures = []
+    for name, inputs, _ in all_cases:
+        if name not in v3_hashes or name not in v4_hashes:
+            continue
+        try:
+            r3, r4 = dict(published3[v3_hashes[name]]), dict(published4[v4_hashes[name]])
+            assert r4["schema"] == "insight_day/4", r4["schema"]
+            series = inputs.get("series") if isinstance(inputs.get("series"), dict) else {}
+            today = inputs.get("date")
+            partial = {k for k in PARTIAL_KEYS
+                       if isinstance(series.get(k), list) and any(isinstance(p, list) and p and p[0] == today for p in series[k])}
+            t3 = {t["key"]: t for t in r3["monitor"]}
+            for t in r4["monitor"]:
+                if t["key"] in partial and t3[t["key"]]["as_of"] == today:
+                    assert t["state"] == "partial" and t["state_reason"] == "partial_day", t
+                    assert t["value"] is not None and t["as_of"] == today, t
+                else:
+                    assert t == t3[t["key"]], (t, t3[t["key"]])
+            if not any(t["state"] == "partial" for t in r4["monitor"]):
+                assert r4 == {**r3, "schema": "insight_day/4"}, (r3, r4)
+        except Exception as error:
+            failures.append(f"/4 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def v4_rule_cases():
+    """name -> (receipt, check of the /4 result). Resting heart rate is 56 +- 1
+    (usual 54-58), HRV 45 +- 2 (usual 41-49)."""
+    def base(tag, **kw):
+        inputs = cases.v2_receipt(cases.receipt(policy_rev=cases.POLICY_REV, **kw))
+        inputs["shown"] = [{"date": cases.day_text(20), "finding_key": "v4-" + tag, "direction": "x", "kind": "signal"}]
+        return inputs
+
+    def partial_good(r):
+        # owner's case 2026-12-08: a morning resting heart rate well below usual
+        for key, value in (("resting_hr", 50.0), ("hrv", 60.0)):
+            t = cases.tile(r, key)
+            assert t["state"] == "partial" and t["state_reason"] == "partial_day", t
+            assert t["value"] == value and t["as_of"] == cases.day_text(0), t
+            assert t["usual_low"] is not None and t["usual_high"] is not None, t
+        assert r["findings"] == [] and r["lines"] == [] and r["omitted"] == [], r["findings"]
+        # a partial value is neither a deviation nor missing data for the domain
+        assert cases.domain(r, "recovery") == {"key": "recovery", "state": "usual"}, r["domains"]
+        assert r["verdict"]["reason_key"] == "verdict.reason.all_usual", r["verdict"]
+
+    def partial_adverse_only(r):
+        # today (partial) and yesterday above usual: /3 found a two-day signal; /4
+        # judges yesterday and the day before, which was usual
+        assert cases.tile(r, "resting_hr")["state"] == "partial"
+        assert r["findings"] == [] and r["lines"] == [] and r["omitted"] == [], r["findings"]
+
+    def complete_adverse(r):
+        # the two complete days before today were above usual: the finding stands on
+        # them even though today's partial value is usual, and quotes yesterday's value
+        t = cases.tile(r, "resting_hr")
+        assert t["state"] == "partial" and t["value"] == 56.0, t
+        f = cases.finding(r, "resting_hr_above")
+        assert f["values"]["value"] == 66.0 and f["metrics"] == ["resting_hr"], f
+        assert r["verdict"]["reason_finding_id"] == "resting_hr_above", r["verdict"]
+        assert cases.domain(r, "recovery") == {"key": "recovery", "state": "shown", "finding_key": "resting_hr_above"}
+
+    def no_value_today(r):
+        # no value for today yet: the latest complete value with its day, as before
+        t = cases.tile(r, "resting_hr")
+        assert t["state"] == "insufficient" and t["state_reason"] == "no_value_today", t
+        assert t["value"] == 66.0 and t["as_of"] == cases.day_text(1), t
+
+    def other_key_same_day(r):
+        # breathing is not partial: today's and yesterday's values still make the finding
+        assert cases.tile(r, "respiratory_rate")["state"] == "above"
+        assert cases.tile(r, "resting_hr")["state"] == "partial"
+        assert "respiratory_rate_above" in cases.keys(r), cases.keys(r)
+        assert not any(k.startswith(("resting_hr", "hrv")) for k in cases.keys(r)), cases.keys(r)
+
+    return {
+        "partial_good": (base("a", over={"resting_hr": {0: 50.0}, "hrv": {0: 60.0}}), partial_good),
+        "partial_adverse_only": (base("b", over={"resting_hr": {0: 66.0, 1: 66.0}}), partial_adverse_only),
+        "complete_adverse": (base("c", over={"resting_hr": {0: 56.0, 1: 66.0, 2: 66.0}}), complete_adverse),
+        "no_value_today": (base("d", over={"resting_hr": {1: 66.0}}, omit={"resting_hr": (0,)}), no_value_today),
+        "other_key_same_day": (base("e", over={"respiratory_rate": {0: 17.0, 1: 17.0}}), other_key_same_day),
+    }
+
+
+def insert_v4_rule_cases(cur):
+    hashes = {}
+    for name, (inputs, _) in v4_rule_cases().items():
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 4))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=4 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
+        hashes[name] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v4_rules(hashes, published4):
+    failures = []
+    for name, (_, check) in v4_rule_cases().items():
+        try:
+            r = published4[hashes[name]]
+            assert r["schema"] == "insight_day/4", r["schema"]
+            check(r)
+        except Exception as error:
+            failures.append(f"/4 rule {name}: {type(error).__name__}: {error}")
+    return failures
+
+
 def rule_receipt(history=None, goal=None, anchor="watch", wake_minutes=None, tag=""):
     inputs = cases.v2_receipt(cases.receipt(mode="moderate" if not tag else "moderate", policy_rev=cases.POLICY_REV))
     for k in ("sleep_goal_h", "wake_times"):
@@ -409,6 +528,17 @@ def main():
         if row:
             v3_hashes[name] = row[0]
     v3_rule_hashes = insert_v3_rule_cases(cur)
+    v4_hashes = {}
+    for name in v3_hashes:  # the same third of the cases as /3
+        inputs = next(i for n, i, _ in all_cases if n == name)
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 4))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=4 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v4_hashes[name] = row[0]
+    v4_rule_hashes = insert_v4_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
@@ -419,6 +549,8 @@ def main():
     published2 = {h: r for h, r in cur.fetchall()}
     cur.execute("select input_hash, result from hdbt_w_insight_v3")
     published3 = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v4")
+    published4 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -432,6 +564,8 @@ def main():
     failures += check_v2_rules(rule_hashes, published2)
     failures += check_v3(all_cases, v2_inputs, v3_hashes, published2, published3)
     failures += check_v3_rules(v3_rule_hashes, published3)
+    failures += check_v4(all_cases, v3_hashes, v4_hashes, published3, published4)
+    failures += check_v4_rules(v4_rule_hashes, published4)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(
