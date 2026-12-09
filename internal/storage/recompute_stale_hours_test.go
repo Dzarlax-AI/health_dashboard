@@ -480,3 +480,166 @@ func TestDerivedPhaseClearsWithdrawnReadiness(t *testing.T) {
 		})
 	}
 }
+
+// catchUpFixture prepares a full recompute whose dirty dates are all taken by
+// the catch-up (threshold 1, one date per unit).
+func catchUpFixture(t *testing.T) (db *DB, ctx context.Context, rec int64, today time.Time, insert func(metric, unit, date string, qty float64), done func()) {
+	t.Helper()
+	db, cleanup := testDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	savedMin, savedChunk := maintenanceCatchUpMinDates, maintenanceCatchUpChunkDates
+	maintenanceCatchUpMinDates, maintenanceCatchUpChunkDates = 1, 1
+	var err error
+	today, err = time.Parse(isoDate, db.Today())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err = db.InsertRaw(Record{AutomationName: "catch-up", ContentType: "application/json; metrics-contract=2", Payload: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert = func(metric, unit, date string, qty float64) {
+		t.Helper()
+		if _, err := db.pool.Exec(context.Background(), `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,$2,$3,$4,$5,'Apple Watch')`,
+			rec, metric, unit, date, qty); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("active_energy", "kcal", today.AddDate(0, 0, -40).Format(isoDate)+" 10:05:00 +0000", 1)
+	return db, ctx, rec, today, insert, func() {
+		maintenanceCatchUpMinDates, maintenanceCatchUpChunkDates = savedMin, savedChunk
+		catchUpAfterChunkHook = nil
+		cancel()
+		cleanup()
+	}
+}
+
+func runCatchUpRecompute(t *testing.T, db *DB, ctx context.Context, today time.Time) map[string]uint64 {
+	t.Helper()
+	if _, err := db.BeginCacheMaintenance(ctx, today.AddDate(0, 0, -40).Format(isoDate), db.Today()); err != nil {
+		t.Fatal(err)
+	}
+	var atFinish map[string]uint64
+	finish := func([]string) error {
+		// Stands in for the coordinator: what it inherits is reported.
+		captured, err := db.CaptureCacheDirty(ctx, nil)
+		if err != nil {
+			return err
+		}
+		atFinish = captured
+		return db.CompleteCacheDirty(ctx, captured)
+	}
+	if err := db.RunCacheMaintenance(ctx, "UTC", finish); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	return atFinish
+}
+
+// Codex round 2, finding 1: a catch-up date whose last point in an hour was
+// deleted must not keep that hour, or its share of the daily value.
+func TestCatchUpDropsHoursWithoutPoints(t *testing.T) {
+	db, ctx, _, today, insert, done := catchUpFixture(t)
+	defer done()
+	day := today.AddDate(0, 0, -10).Format(isoDate)
+	insert("active_energy", "kcal", day+" 10:05:00 +0000", 40)
+	insert("active_energy", "kcal", day+" 11:05:00 +0000", 60)
+	if err := db.UpsertRecentCache([]string{day}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM metric_points WHERE metric_name='active_energy' AND date=$1`, day+" 11:05:00 +0000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkCacheDirty(ctx, []string{day}); err != nil {
+		t.Fatal(err)
+	}
+	if atFinish := runCatchUpRecompute(t, db, ctx, today); len(atFinish) != 0 {
+		t.Fatalf("catch-up left %v dirty", atFinish)
+	}
+	var hours int
+	var calories *float64
+	if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM hourly_metrics WHERE metric_name='active_energy' AND SUBSTRING(hour,1,10)=$1),
+		(SELECT calories FROM daily_scores WHERE date=$1)`, day).Scan(&hours, &calories); err != nil {
+		t.Fatal(err)
+	}
+	if hours != 1 || calories == nil || *calories != 40 {
+		t.Fatalf("hours=%d calories=%v, want the one surviving hour and 40", hours, calories)
+	}
+}
+
+// Codex round 2, finding 2: dates mutated between catch-up units, one already
+// rebuilt and one still queued, end either rebuilt with the new point or still
+// dirty, never clean with stale values.
+func TestCatchUpMutationBetweenUnits(t *testing.T) {
+	db, ctx, _, today, insert, done := catchUpFixture(t)
+	defer done()
+	early := today.AddDate(0, 0, -11).Format(isoDate)
+	late := today.AddDate(0, 0, -10).Format(isoDate)
+	insert("active_energy", "kcal", early+" 10:05:00 +0000", 40)
+	insert("active_energy", "kcal", late+" 10:05:00 +0000", 40)
+	if err := db.MarkCacheDirty(ctx, []string{early, late}); err != nil {
+		t.Fatal(err)
+	}
+	catchUpAfterChunkHook = func(done int) {
+		if done != 1 {
+			return
+		}
+		for _, d := range []string{early, late} {
+			insert("active_energy", "kcal", d+" 12:05:00 +0000", 5)
+		}
+		if err := db.MarkCacheDirty(context.Background(), []string{early, late}); err != nil {
+			t.Errorf("mutate: %v", err)
+		}
+	}
+	atFinish := runCatchUpRecompute(t, db, ctx, today)
+	for _, d := range []string{early, late} {
+		var calories *float64
+		if err := db.pool.QueryRow(ctx, `SELECT calories FROM daily_scores WHERE date=$1`, d).Scan(&calories); err != nil {
+			t.Fatal(err)
+		}
+		if atFinish[d] == 0 && (calories == nil || *calories != 45) {
+			t.Fatalf("%s is clean with calories=%v, want 45 or still dirty (finish=%v)", d, calories, atFinish)
+		}
+	}
+}
+
+// Codex round 2, finding 3: an input committed after the derived writer read
+// its inputs, together with a fresh score, must not be erased by the clear.
+func TestClearWithdrawnReadinessKeepsConcurrentScore(t *testing.T) {
+	for _, rangeWriter := range []bool{true, false} {
+		name := "per-date"
+		if rangeWriter {
+			name = "range"
+		}
+		t.Run(name, func(t *testing.T) {
+			saved := maintenanceDerivedRange
+			maintenanceDerivedRange = rangeWriter
+			defer func() { maintenanceDerivedRange = saved; clearWithdrawnReadinessHook = nil }()
+			db, cleanup := testDB(t)
+			defer cleanup()
+			ctx := context.Background()
+			const day = "2024-05-14"
+			rec := insertTestRawRecord(t, db, "concurrent-score")
+			if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date) VALUES ($1)`, day); err != nil {
+				t.Fatal(err)
+			}
+			clearWithdrawnReadinessHook = func() {
+				if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,'heart_rate_variability','ms',$2,55,'Apple Watch')`, rec, day+" 07:00:00 +0000"); err != nil {
+					t.Error(err)
+				}
+				if _, err := db.pool.Exec(ctx, `UPDATE daily_scores SET readiness=80, score_version=$2 WHERE date=$1`, day, ScoreVersion); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := db.rebuildMaintenanceDependenciesRange(ctx, day, day, "UTC"); err != nil {
+				t.Fatal(err)
+			}
+			var readiness *int
+			if err := db.pool.QueryRow(ctx, `SELECT readiness FROM daily_scores WHERE date=$1`, day).Scan(&readiness); err != nil {
+				t.Fatal(err)
+			}
+			if readiness == nil || *readiness != 80 {
+				t.Fatalf("concurrent score erased: %v", readiness)
+			}
+		})
+	}
+}

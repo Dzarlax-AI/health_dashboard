@@ -289,3 +289,45 @@ func TestSyncSessionUsesLatestPositiveTotal(t *testing.T) {
 		waitFlush(t, rec2)
 	})
 }
+
+// Codex round 2, finding 4: the app replays a chunk's exact bytes, old total
+// included. A total from an already-counted chunk number is ignored, and the
+// accepted total survives a session that is reopened after its timeout.
+func TestSyncSessionIgnoresTotalFromReplayedChunk(t *testing.T) {
+	part := func(id string, chunk, total int) syncPart {
+		return syncPart{ID: id, Total: total, Chunk: chunk, HasChunk: true, History: true}
+	}
+	db := &storage.DB{}
+
+	t.Run("open", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, time.Hour)
+		h.finalizeChunk(part("replay", 0, 2), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("replay", 1, 3), db, []string{"2022-03-02"}, false)
+		h.finalizeChunk(part("replay", 0, 2), db, []string{"2022-03-01"}, false) // replayed bytes
+		if r, hi := rec.counts(); r+hi != 0 {
+			t.Fatalf("replayed chunk closed the session with chunk 2 outstanding: %v", rec.history)
+		}
+		h.finalizeChunk(part("replay", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+		if _, hi := rec.counts(); hi != 1 || len(rec.history[0]) != 3 {
+			t.Fatalf("history=%v", rec.history)
+		}
+	})
+
+	t.Run("reopened", func(t *testing.T) {
+		rec := &flushRecorder{}
+		h := newChunkHandler(rec, 50*time.Millisecond)
+		h.finalizeChunk(part("reopen", 0, 2), db, []string{"2022-03-01"}, false)
+		h.finalizeChunk(part("reopen", 1, 3), db, []string{"2022-03-02"}, false)
+		waitFlush(t, rec) // timeout flush; chunks {0,1} and total 3 remembered
+		h.finalizeChunk(part("reopen", 0, 2), db, []string{"2022-03-01"}, false)
+		select {
+		case <-rec.done:
+			t.Fatal("replayed chunk closed the reopened session with chunk 2 outstanding")
+		case <-time.After(20 * time.Millisecond):
+		}
+		h.finalizeChunk(part("reopen", 2, 3), db, []string{"2022-03-03"}, false)
+		waitFlush(t, rec)
+	})
+}

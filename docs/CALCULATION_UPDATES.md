@@ -351,7 +351,7 @@ clears a daily metric column whose rebuild query returns no row, and clears the
 daily sleep block of a date without any sleep hourly row
 (`cache_maintenance_orphans.go`). `step_count` hours stay: a legacy step hour can
 be the last record of its measurements, so a bulk deletion of step points must
-withdraw those hours itself. The derived phase (both writer shapes) clears the
+withdraw those hours itself. A dirty date the full recompute catches up (a large dirty journal) is written by the live writer plus the same cleanup, in one transaction. The derived phase (both writer shapes) clears the
 readiness score of a date that has no HRV, resting HR or sleep input of its own
 left; no writer scores such a date. `daily_scores` rows are never deleted by
 cache invalidation: the legacy Energy columns (`energy_capacity`,

@@ -115,6 +115,7 @@ func (s *syncSession) received() int { return s.unnumbered + len(s.chunks) }
 type closedSession struct {
 	chunks     map[int]struct{}
 	unnumbered int
+	total      int // the accepted X-Sync-Session-Total
 	at         time.Time
 }
 
@@ -776,7 +777,7 @@ func (h *Handler) rememberClosedLocked(key syncSessionKey, session *syncSession)
 		}
 		delete(h.closed, oldestKey)
 	}
-	h.closed[key] = closedSession{chunks: session.chunks, unnumbered: session.unnumbered, at: now}
+	h.closed[key] = closedSession{chunks: session.chunks, unnumbered: session.unnumbered, total: session.total, at: now}
 }
 
 // finishSyncChunk unites ordinary and already aggregated mixed parts. Only
@@ -809,6 +810,7 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 				session.chunks[chunk] = struct{}{}
 			}
 			session.unnumbered = closed.unnumbered
+			session.total = closed.total
 			delete(h.closed, key)
 		}
 		h.timersWG.Add(1)
@@ -833,8 +835,14 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 	// The latest positive total wins: the client recounts the chunks posted
 	// plus those still queued, and the count shrinks when empty chunks are
 	// discovered late. A constant total (older clients) behaves as before; a
-	// chunk without the header keeps the total already known.
-	if part.Total > 0 {
+	// chunk without the header keeps the total already known. A chunk number
+	// already counted is a replay of the same bytes, old total included, so
+	// its total is ignored.
+	replayed := false
+	if part.HasChunk {
+		_, replayed = session.chunks[part.Chunk]
+	}
+	if part.Total > 0 && !replayed {
 		session.total = part.Total
 	}
 	// Routing is per date: an ordinary chunk makes only the dates it actually

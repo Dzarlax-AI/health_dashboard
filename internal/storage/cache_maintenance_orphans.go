@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // The historical aggregate rebuild upserts hourly and daily rows from the
@@ -68,6 +69,36 @@ func (s *DB) clearSleepBlockWithoutHours(ctx context.Context, dates []string) er
 		          AND h.metric_name IN (`+sqlStringList(sleepMetricNames)+`))`, dates)
 	if err != nil {
 		return fmt.Errorf("clear daily sleep without hours: %w", err)
+	}
+	return nil
+}
+
+// clearDailyMetricsWithoutInputs nulls each non-sleep daily metric column of
+// the dates in dates whose historical daily query returns no row, i.e. whose
+// inputs are gone. It never writes a value: the live writer, which keeps
+// the previous value when its fresh value is missing, stays the writer of
+// record for the columns that still have inputs (catch-up, see
+// cache_maintenance_catchup.go).
+func (s *DB) clearDailyMetricsWithoutInputs(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	for _, spec := range dailyMetricSpecs {
+		if isSleepMetric(spec.metric) {
+			continue
+		}
+		if !allowedDailyMetricColumn(spec.column) {
+			return fmt.Errorf("unsupported daily metric column %q", spec.column)
+		}
+		query := historicalDailyMetricSQL(spec.metric, "AND "+aggHourScope)
+		if !strings.Contains(query, "ANY($2::text[])") {
+			return fmt.Errorf("daily %s query is not bounded by the date set", spec.metric)
+		}
+		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET `+spec.column+` = NULL, computed_at = NOW()::TEXT
+			 WHERE d.date = ANY($2::text[]) AND d.`+spec.column+` IS NOT NULL
+			   AND NOT EXISTS (SELECT 1 FROM (`+query+`) t(day, val) WHERE t.day = d.date)`, spec.metric, dates); err != nil {
+			return fmt.Errorf("clear daily %s without inputs: %w", spec.column, err)
+		}
 	}
 	return nil
 }
