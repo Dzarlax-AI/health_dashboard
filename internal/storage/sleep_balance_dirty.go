@@ -180,11 +180,24 @@ func (s *DB) ReconcileDirtySleepBalances(ctx context.Context, now time.Time) (in
 	for date := range captured {
 		changed = append(changed, date)
 	}
+	// The balance is computed on the tenant zone; a failed zone read keeps
+	// the obligation instead of writing snapshots on a fallback zone.
+	if _, err := s.reportTZLocationStrict(ctx); err != nil {
+		return 0, err
+	}
 	through, err := s.LatestSleepPeriodCoverageDate(ctx)
 	if err != nil {
 		return 0, err
 	}
 	dates := SleepBalanceOutputWindows(changed, strings.TrimSpace(through))
+	// A snapshot already saved inside [D, D+13] after the latest covered
+	// period (for example today's, saved by a reader) reads the changed
+	// period too; recompute it so no stale snapshot outlives the obligation.
+	saved, err := s.savedSleepBalanceDates(ctx, SleepBalanceOutputWindows(changed, "9999-12-31"))
+	if err != nil {
+		return 0, err
+	}
+	dates = mergeSortedDates(dates, saved)
 	for _, date := range dates {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -199,16 +212,56 @@ func (s *DB) ReconcileDirtySleepBalances(ctx context.Context, now time.Time) (in
 	return len(dates), nil
 }
 
+func (s *DB) savedSleepBalanceDates(ctx context.Context, candidates []string) ([]string, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT wake_date FROM sleep_duration_balance_snapshot WHERE wake_date = ANY($1) ORDER BY wake_date`, candidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var date string
+		if err := rows.Scan(&date); err != nil {
+			return nil, err
+		}
+		out = append(out, date)
+	}
+	return out, rows.Err()
+}
+
+func mergeSortedDates(a, b []string) []string {
+	set := make(map[string]struct{}, len(a)+len(b))
+	for _, date := range a {
+		set[date] = struct{}{}
+	}
+	for _, date := range b {
+		set[date] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for date := range set {
+		out = append(out, date)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ValidateSleepPeriodSnapshots runs the deterministic checks that the period
 // write applies, without writing, and returns the rejection of each rejected
 // wake date. It lets the ingest response report a rejected package at once.
 // Implausible (pre-cutoff) dates are skipped by the writer and are therefore
-// not rejections here.
-func (s *DB) ValidateSleepPeriodSnapshots(coverage []SleepPeriodCoverageCommitment, episodes map[string][]CompletedSleepEpisodeCommitment) map[string]error {
+// not rejections here. A failed timezone read returns an error and no
+// verdict: the validation cannot run, which is not a rejection.
+func (s *DB) ValidateSleepPeriodSnapshots(ctx context.Context, coverage []SleepPeriodCoverageCommitment, episodes map[string][]CompletedSleepEpisodeCommitment) (map[string]error, error) {
 	if len(coverage) == 0 {
-		return nil
+		return nil, nil
 	}
-	loc := s.reportTZLocation()
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rejected := map[string]error{}
 	for _, period := range coverage {
 		if IsBeforeEarliestPlausibleHealthDate(period.WakeDate) {
@@ -222,5 +275,5 @@ func (s *DB) ValidateSleepPeriodSnapshots(coverage []SleepPeriodCoverageCommitme
 			rejected[period.WakeDate] = fmt.Errorf("%w: %v", ErrInvalidSleepPeriodSnapshot, err)
 		}
 	}
-	return rejected
+	return rejected, nil
 }

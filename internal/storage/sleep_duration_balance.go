@@ -132,7 +132,13 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 	if skipImplausibleSleepDate("applySleepPeriodSnapshot", coverage.WakeDate) {
 		return false, nil
 	}
-	if err := validateSleepPeriodCoverageCommitment(coverage, s.reportTZLocation()); err != nil {
+	// A failed timezone read is transient: the caller keeps the receipt
+	// pending instead of rejecting a valid period against the wrong zone.
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := validateSleepPeriodCoverageCommitment(coverage, loc); err != nil {
 		return false, fmt.Errorf("%w: %v", ErrInvalidSleepPeriodSnapshot, err)
 	}
 	if err := validateCompletedSleepEpisodeCommitments(coverage, episodes); err != nil {

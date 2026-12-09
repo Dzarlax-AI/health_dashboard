@@ -151,6 +151,7 @@ func sleepState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) string {
 		`SELECT wake_date||'|'||state||'|'||input_hash||'|'||COALESCE(balance_hours::text,'null')||'|'||measured_periods::text||'|'||periods::text FROM sleep_duration_balance_snapshot ORDER BY wake_date`,
 		`SELECT metric_name||'|'||date||'|'||source||'|'||qty::text FROM metric_points ORDER BY metric_name,date,source`,
 		`SELECT hour||'|'||metric_name||'|'||source||'|'||avg_val::text||'|'||max_val::text||'|'||sample_count::text FROM hourly_metrics ORDER BY hour,metric_name,source`,
+		`SELECT date||'|'||COALESCE(sleep_total::text,'null')||'|'||COALESCE(steps::text,'null') FROM daily_scores ORDER BY date`,
 	} {
 		rows, err := pool.Query(ctx, query)
 		if err != nil {
@@ -170,17 +171,82 @@ func sleepState(t *testing.T, ctx context.Context, pool *pgxpool.Pool) string {
 	return b.String()
 }
 
-// cleanRebuild ingests each final package once, in order, on a fresh schema
-// with a fault-free handler.
+// cleanRebuild is the independent reference of a scenario. It does not run
+// the handler's incremental pipeline or the balance journal: on a fresh
+// schema it stores the final packages directly through the storage writers
+// (points, night commitments and the direct period writer), rebuilds every
+// aggregate date in one pass, and computes every balance snapshot from the
+// first final period through the latest coverage from the final periods.
 func cleanRebuild(t *testing.T, packages []string) string {
 	t.Helper()
 	ctx, db, pool := historyFixture(t, "history_clean")
-	h := newHistoryHandler(&historyCalls{})
+	var pointDates, wakes []string
 	for _, body := range packages {
+		parsed, err := parseMetricPayload([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
 		id := insertReceipt(t, db, body, historyProcessingKind)
-		h.processRecordJob(db, id, []byte(body), historyProcessingKind, syncPart{}, false)()
+		_, dates, err := db.InsertAcceptedPointsWithDates(id, parsed.Points, parsed.NightSleepCoverage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pointDates = append(pointDates, dates...)
+		for _, period := range parsed.SleepPeriodCoverage {
+			if _, err := db.ApplySleepPeriodSnapshot(ctx, period, parsed.CompletedSleepEpisodes[period.WakeDate]); err != nil {
+				t.Fatal(err)
+			}
+			wakes = append(wakes, period.WakeDate)
+		}
+	}
+	if err := db.RefreshChangedCache(ctx, uniqueSorted(pointDates)); err != nil {
+		t.Fatal(err)
+	}
+	if len(wakes) != 0 {
+		through, err := db.LatestSleepPeriodCoverageDate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for date := uniqueSorted(wakes)[0]; date <= through; date = addDays(date, 1) {
+			if _, err := db.ReconcileSleepDurationBalance(ctx, date, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	return sleepState(t, ctx, pool)
+}
+
+func uniqueSorted(dates []string) []string {
+	set := map[string]bool{}
+	for _, date := range dates {
+		set[date] = true
+	}
+	return sortedKeys(set)
+}
+
+// drainCacheJournal does what the coordinator's cache stage does with the
+// durable cache-dirty journal: rebuild every dirty date and complete the
+// captured generations. History dates reach the coordinator not-ready, so a
+// scenario must drain the journal before it is compared with the reference.
+func drainCacheJournal(t *testing.T, ctx context.Context, db *storage.DB) {
+	t.Helper()
+	captured, err := db.CaptureCacheDirty(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dates := make([]string, 0, len(captured))
+	for date := range captured {
+		dates = append(dates, date)
+	}
+	if err := db.RefreshChangedCache(ctx, uniqueSorted(dates)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteCacheDirty(ctx, captured); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := db.CaptureCacheDirty(ctx, nil); err != nil || len(left) != 0 {
+		t.Fatalf("cache journal not drained: %v (%v)", left, err)
+	}
 }
 
 func pendingAndJournal(t *testing.T, ctx context.Context, db *storage.DB) *storage.IngestReceiptStatus {
@@ -371,6 +437,7 @@ func TestSleepPeriodWriteFailureLeavesReceiptPending(t *testing.T) {
 	if counters := pendingAndJournal(t, ctx, db); counters.Pending != 0 || counters.PendingSleepPeriod != 0 || counters.SleepBalanceDirtyDates != 0 {
 		t.Fatalf("admin counters after replay = %+v", counters)
 	}
+	drainCacheJournal(t, ctx, db)
 	if got, want := sleepState(t, ctx, pool), cleanRebuild(t, []string{body}); got != want {
 		t.Fatalf("state after replay differs from clean rebuild:\n got:\n%s\nwant:\n%s", got, want)
 	}
@@ -545,7 +612,20 @@ func TestHistoryUploadScenarioEqualsCleanRebuild(t *testing.T) {
 	}
 	regular := `{"data":{"metrics":[{"name":"step_count","units":"count","grain":"hour_sum","data":[{"date":"2026-12-08 10:00:00 +0000","source":"Watch","qty":500}]}]}}`
 	calls := &historyCalls{}
+	var inlineMu sync.Mutex
+	var inlineHistory []string
+	inline := func(db *storage.DB, dates []string, scores bool) error {
+		inlineMu.Lock()
+		for _, date := range dates {
+			if date < "2026-01-01" {
+				inlineHistory = append(inlineHistory, date)
+			}
+		}
+		inlineMu.Unlock()
+		return db.UpsertRecentCache(dates, scores)
+	}
 	h := newHistoryHandler(calls)
+	h.refreshCache = inline
 	h.sessionWait = 150 * time.Millisecond
 	part := func(chunk int) syncPart {
 		return syncPart{ID: "session-1", Total: chunks, Chunk: chunk, HasChunk: true}
@@ -597,6 +677,7 @@ func TestHistoryUploadScenarioEqualsCleanRebuild(t *testing.T) {
 	id4 := insertReceipt(t, db, packages[4], historyProcessingKind)
 	_ = id4
 	restarted := newHistoryHandler(calls)
+	restarted.refreshCache = inline
 	restarted.sessionWait = 150 * time.Millisecond
 	run(restarted, 5)
 	if _, err := pool.Exec(ctx, `UPDATE health_records SET received_at=NOW()-interval '1 hour' WHERE processing_status='pending'`); err != nil {
@@ -636,6 +717,15 @@ func TestHistoryUploadScenarioEqualsCleanRebuild(t *testing.T) {
 	if regularCalls != 1 {
 		t.Fatalf("regular sync notifications = %d, want 1", regularCalls)
 	}
+	// History dates (sessions, the unbatched replay) never took the inline
+	// aggregate and readiness-suffix refresh; they wait in the durable cache
+	// journal for the coordinator, emulated here, under its repair limit.
+	inlineMu.Lock()
+	if len(inlineHistory) != 0 {
+		t.Errorf("history dates refreshed inline: %v", inlineHistory)
+	}
+	inlineMu.Unlock()
+	drainCacheJournal(t, ctx, db)
 	want := cleanRebuild(t, append(append([]string(nil), packages...), regular))
 	if got := sleepState(t, ctx, pool); got != want {
 		t.Fatalf("scenario differs from clean rebuild:\n got:\n%s\nwant:\n%s", got, want)

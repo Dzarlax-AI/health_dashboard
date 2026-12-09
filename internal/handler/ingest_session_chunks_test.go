@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,9 +126,10 @@ func TestSyncSessionResumesAfterTimeout(t *testing.T) {
 	}
 }
 
-// A session is history only while every chunk carries the marker; an
-// unbatched regular sync in the middle is refreshed and notified at once on
-// the regular (notifying) path.
+// Routing is per date: an unbatched regular sync in the middle is refreshed
+// and notified at once on the regular (notifying) path; inside a mixed
+// session only the dates an unmarked chunk contributed go to the regular
+// path, and the history chunks' dates stay on the history path.
 func TestSyncSessionHistoryRouting(t *testing.T) {
 	rec := &flushRecorder{}
 	h := newChunkHandler(rec, time.Hour)
@@ -142,8 +144,52 @@ func TestSyncSessionHistoryRouting(t *testing.T) {
 	h.finalizeChunk(mixed, db, []string{"2022-03-02"}, false)
 	h.finalizeChunk(historyPart(2), db, []string{"2022-03-03"}, false)
 	waitFlush(t, rec)
-	if r, hi := rec.counts(); r != 2 || hi != 0 {
-		t.Fatalf("a session with an unmarked chunk must notify as regular: regular=%v history=%v", rec.regular, rec.history)
+	waitFlush(t, rec)
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.regular) != 2 || strings.Join(rec.regular[1], ",") != "2022-03-02" ||
+		len(rec.history) != 1 || strings.Join(rec.history[0], ",") != "2022-03-01,2022-03-03" {
+		t.Fatalf("mixed session: regular=%v history=%v", rec.regular, rec.history)
+	}
+}
+
+// Codex A3 round 1 (warning 5): an unmarked chunk that contributed no dates
+// (for example an empty regular sync carrying the session headers) must not
+// move the history chunks' dates onto the notifying path.
+func TestSyncSessionEmptyUnmarkedChunkKeepsHistoryRouting(t *testing.T) {
+	rec := &flushRecorder{}
+	h := newChunkHandler(rec, time.Hour)
+	db := &storage.DB{}
+	h.finalizeChunk(syncPart{ID: "s", Total: 3, Chunk: 0, HasChunk: true}, db, nil, true) // unmarked, no dates
+	h.finalizeChunk(historyPart(1), db, []string{"2022-03-01"}, false)
+	h.finalizeChunk(historyPart(2), db, []string{"2022-03-02"}, false)
+	waitFlush(t, rec)
+	if r, hi := rec.counts(); r != 0 || hi != 1 {
+		t.Fatalf("regular=%v history=%v", rec.regular, rec.history)
+	}
+}
+
+// History dates never take the inline aggregate refresh: they reach the
+// coordinator not-ready, so its historical repair limit bounds the work.
+func TestHistoryDatesSkipInlineRefresh(t *testing.T) {
+	rec := &flushRecorder{}
+	h := newChunkHandler(rec, time.Hour)
+	var refreshes int
+	h.refreshCache = func(*storage.DB, []string, bool) error { refreshes++; return nil }
+	var readyFlags []bool
+	h.onHistoryData = func(_ *storage.DB, _ []string, ready bool) {
+		readyFlags = append(readyFlags, ready)
+		rec.done <- struct{}{}
+	}
+	db := &storage.DB{}
+	h.finalizeChunk(syncPart{History: true}, db, []string{"2022-03-01"}, true) // unbatched (replay)
+	h.finalizeChunk(historyPart(0), db, []string{"2022-03-02"}, true)
+	h.finalizeChunk(historyPart(1), db, []string{"2022-03-03"}, true)
+	h.finalizeChunk(historyPart(2), db, []string{"2022-03-04"}, true)
+	waitFlush(t, rec)
+	waitFlush(t, rec)
+	if refreshes != 0 || len(readyFlags) != 2 || readyFlags[0] || readyFlags[1] {
+		t.Fatalf("refreshes=%d ready=%v", refreshes, readyFlags)
 	}
 }
 

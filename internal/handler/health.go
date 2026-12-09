@@ -99,7 +99,7 @@ type syncSession struct {
 	total              int
 	unnumbered         int              // processed POSTs without X-Sync-Chunk
 	chunks             map[int]struct{} // distinct X-Sync-Chunk numbers processed
-	history            bool             // every chunk so far carried the history marker
+	regular            map[string]bool  // dates contributed by an ordinary (unmarked) chunk
 	dates              map[string]bool  // true when an ordinary chunk still needs a refresh
 	cachedDates        map[string]bool
 	pendingScores      map[string]bool
@@ -628,8 +628,26 @@ func (h *Handler) flushDates(db *storage.DB, dates []string, recomputeReadiness,
 	if len(dates) == 0 {
 		return
 	}
+	if history {
+		h.notifyHistoryDates(db, dates)
+		return
+	}
 	ready := h.refreshIngestDates(db, dates, recomputeReadiness)
-	h.notifyData(db, dates, ready, history)
+	h.notifyData(db, dates, ready, false)
+}
+
+// notifyHistoryDates hands history dates to the downstream refresh without
+// the inline aggregate and readiness-suffix refresh. The point writes already
+// marked the dates dirty in the durable cache journal; ready=false makes the
+// coordinator rebuild them, and its historical repair limit (one pass with
+// dates older than 30 days per ten minutes) then bounds the expensive work.
+// A replay of many pending history receipts therefore never recomputes the
+// readiness suffix once per receipt under the cache lock.
+func (h *Handler) notifyHistoryDates(db *storage.DB, dates []string) {
+	if len(dates) == 0 {
+		return
+	}
+	h.notifyData(db, dates, false, true)
 }
 
 // notifyData hands affected dates to the downstream refresh. History
@@ -667,8 +685,15 @@ func (h *Handler) refreshIngestDates(db *storage.DB, dates []string, recomputeRe
 
 func (h *Handler) flushSyncSession(session *syncSession) {
 	dates := make([]string, 0, len(session.dates))
+	var historyDates []string
 	var dirty, overlap []string
 	for date, needsRefresh := range session.dates {
+		if !session.regular[date] {
+			// Only history chunks touched this date: no inline refresh and
+			// never the notifying (report, check-in, push) path.
+			historyDates = append(historyDates, date)
+			continue
+		}
 		dates = append(dates, date)
 		if needsRefresh {
 			dirty = append(dirty, date)
@@ -707,8 +732,10 @@ func (h *Handler) flushSyncSession(session *syncSession) {
 		}
 	}
 	h.drainSleepBalances(session.db)
+	slices.Sort(historyDates)
+	h.notifyHistoryDates(session.db, historyDates)
 	if len(dates) > 0 {
-		h.notifyData(session.db, dates, ready, session.history)
+		h.notifyData(session.db, dates, ready, false)
 	}
 }
 
@@ -772,7 +799,7 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 	if !ok {
 		session = &syncSession{db: db, total: part.Total, dates: make(map[string]bool),
 			cachedDates: make(map[string]bool), pendingScores: make(map[string]bool),
-			chunks: make(map[int]struct{}), history: part.History}
+			chunks: make(map[int]struct{}), regular: make(map[string]bool)}
 		// A session resumed after a timeout (or a resent final chunk after
 		// completion) continues from the chunks already counted.
 		if closed, found := h.closed[key]; found {
@@ -804,15 +831,19 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 	if session.total <= 0 && part.Total > 0 {
 		session.total = part.Total
 	}
-	session.history = session.history && part.History
+	// Routing is per date: an ordinary chunk makes only the dates it actually
+	// contributed eligible for the notifying path. An ordinary chunk without
+	// dates changes nothing, so history dates never reach it by association.
+	regular := !part.History
 	for _, date := range dates {
 		session.dates[date] = session.dates[date] || !cached
 		session.cachedDates[date] = session.cachedDates[date] || cached
+		session.regular[date] = session.regular[date] || regular
 		// An aggregate generation alone never proves that the score was
 		// computed after the ordinary score-bearing chunk.
-		session.pendingScores[date] = session.pendingScores[date] || (!cached && scoreAffected)
+		session.pendingScores[date] = session.pendingScores[date] || (regular && !cached && scoreAffected)
 	}
-	session.scoreMetricChanged = session.scoreMetricChanged || (!cached && scoreAffected)
+	session.scoreMetricChanged = session.scoreMetricChanged || (regular && !cached && scoreAffected)
 	if part.HasChunk {
 		session.chunks[part.Chunk] = struct{}{}
 	} else {
@@ -915,13 +946,31 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		ProcessingKind:        kind,
 	}
 
+	part := syncPartFromRequest(r)
+	part.History = history
 	var id int64
 	handled := false
+	retry := false
+	if history && part.ID != "" && part.HasChunk {
+		// A chunk resent after a lost response keeps its original receipt,
+		// so a correction that arrived in between stays newer than it.
+		identity := storage.HistoryReceiptIdentity(part.ID, part.Chunk, body)
+		rec.SessionID = identity
+		original, found, err := db.FindHistoryReceipt(r.Context(), identity)
+		if err != nil {
+			log.Printf("find history receipt: %v", err)
+			http.Error(w, "failed to save record", http.StatusInternalServerError)
+			return
+		}
+		if found {
+			id, retry = original, true
+		}
+	}
 	if !history {
 		// History uploads never use the sleep candidate intake.
 		id, handled = h.acceptSleepCandidateBatch(w, r, db, rec, body)
 	}
-	if !handled {
+	if !handled && !retry {
 		id, err = db.InsertRaw(rec)
 		if err != nil {
 			log.Printf("insert raw: %v", err)
@@ -948,7 +997,10 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		return // The durable mixed-batch worker owns processing and retry.
 	}
 
-	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, syncPartFromRequest(r), false))
+	// A retried chunk is reprocessed as a replay of its original receipt: the
+	// point and period writers then never let it replace newer values. An
+	// original still queued or running already owns the work.
+	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, part, retry))
 }
 
 // isHistorySyncRequest reports the deep-history marker. Unknown values are
@@ -1013,7 +1065,14 @@ func previewSleepPackage(db *storage.DB, body []byte) *sleepPackageResult {
 	if db == nil {
 		return result
 	}
-	rejected := db.ValidateSleepPeriodSnapshots(coverage, episodes)
+	rejected, err := db.ValidateSleepPeriodSnapshots(context.Background(), coverage, episodes)
+	if err != nil {
+		// The zone-dependent check could not run (transient read failure).
+		// That is not a rejection: the worker retries the receipt.
+		log.Printf("preview sleep package: %v", err)
+		result.Status = "pending"
+		return result
+	}
 	if len(rejected) == 0 {
 		return result
 	}
