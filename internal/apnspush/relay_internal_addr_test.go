@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -70,18 +71,9 @@ func TestPinnedRelayDialsOnlyPinnedAddrAndVerifiesHost(t *testing.T) {
 	}
 	tr := client.Client.Transport.(*http.Transport)
 	pinnedDial := tr.DialContext
-	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		// Run the real pinned check, then redirect 10.0.0.1 to the loopback test server.
-		conn, err := pinnedDial(ctx, network, address)
-		if conn != nil {
-			conn.Close()
-		}
-		if err != nil && strings.Contains(err.Error(), "refused: only") {
-			return nil, err
-		}
-		var d net.Dialer
-		return d.DialContext(ctx, network, srv.Listener.Addr().String())
-	}
+	// Same pinned dialer, but pinned to the loopback test server (the validator
+	// rejects loopback, so build it directly).
+	tr.DialContext = pinnedRelayDial("example.com:"+port, netip.MustParseAddrPort(srv.Listener.Addr().String()))
 	tr.TLSClientConfig = &tls.Config{RootCAs: pool}
 
 	resp, err := client.Client.Get(client.RelayURL + "/")
