@@ -485,13 +485,17 @@ func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string
 	if err != nil {
 		return err
 	}
+	// A date the current formula does not score (no point for it) is written
+	// as no score, so a score from an older formula never survives a rebuild.
+	var readiness any
 	for _, p := range points {
-		if p.Date != date {
-			continue
+		if p.Date == date {
+			readiness = readinessColumn(p)
 		}
-		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
-			return err
-		}
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3
+		 WHERE date=$1 AND (readiness IS DISTINCT FROM $2::int OR score_version IS DISTINCT FROM $3)`, date, readiness, ScoreVersion); err != nil {
+		return err
 	}
 
 	if date >= s.Today() {

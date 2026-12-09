@@ -3,9 +3,11 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -774,5 +776,43 @@ func TestReadinessV5HeadlineCapsOnEveryPath(t *testing.T) {
 	warm, cold = db.rawMetricsFromDailyScoresAt(v5Last, true), db.rawMetricsFromPoints(v5Last)
 	if key := assertHeadlinePaths(t, db, warm, cold); key != "stress" {
 		t.Fatalf("headline %q, want stress (night HR %v)", key, warm.NightHR[0].Value)
+	}
+}
+
+// A score of an older formula on a date the current formula cannot score
+// (no night and no sleep, only a day value) is cleared by both rebuild paths,
+// and every date of the span ends up on the current score version.
+func TestReadinessV5RebuildClearsOlderFormulaScores(t *testing.T) {
+	for _, path := range []string{"range", "per-date"} {
+		t.Run(path, func(t *testing.T) {
+			db, done := testDB(t)
+			defer done()
+			ctx := t.Context()
+			seedV5Fixture(t, db, v5Last, 40, 0)
+			stale := subtractDays(v5Last, 60)
+			if _, err := db.pool.Exec(ctx, `insert into daily_scores (date, hrv_avg, rhr_avg, readiness, score_version)
+				values ($1, 45, 58, 53, 4) on conflict (date) do update set hrv_avg=45, rhr_avg=58, readiness=53, score_version=4`, stale); err != nil {
+				t.Fatal(err)
+			}
+			from := subtractDays(v5Last, 61)
+			if path == "range" {
+				rebuildReadinessRange(t, db, from, v5Last)
+			} else {
+				for d := from; d <= v5Last; d, _ = addDay(d) {
+					if err := db.rebuildMaintenanceDependencies(ctx, d, "UTC"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			cols := readinessColumns(t, db)
+			if got := cols[stale]; got != fmt.Sprintf("NULL/%d", ScoreVersion) {
+				t.Fatalf("stale date %s = %s, want NULL/%d", stale, got, ScoreVersion)
+			}
+			for d, v := range cols {
+				if d >= from && d <= v5Last && !strings.HasSuffix(v, fmt.Sprintf("/%d", ScoreVersion)) {
+					t.Fatalf("date %s = %s, not on score version %d", d, v, ScoreVersion)
+				}
+			}
+		})
 	}
 }

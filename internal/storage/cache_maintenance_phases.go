@@ -491,6 +491,20 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			return err
 		}
 	}
+	// Every other date of the span gets no score under the current version,
+	// so scores of older formulas (for example a date with day HRV or resting
+	// HR but no night and no sleep) never survive the rebuild. Matches the
+	// per-date path in rebuildMaintenanceDependencies.
+	scored := make([]string, len(inputs))
+	for i := range inputs {
+		scored[i] = inputs[i].Date
+	}
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE daily_scores d SET readiness = NULL, score_version = $4
+		 WHERE d.date >= $1 AND d.date <= $2 AND d.date <> ALL($3::text[])
+		   AND (d.readiness IS NOT NULL OR d.score_version IS DISTINCT FROM $4)`, from, to, scored, ScoreVersion); err != nil {
+		return err
+	}
 	sort.Strings(gaps)
 	for _, d := range gaps {
 		if _, err := s.computeReadinessHistoryAt(ctx, 1, d); err != nil {
