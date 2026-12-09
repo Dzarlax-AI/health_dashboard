@@ -1820,12 +1820,16 @@ class ControlConnection:
             connect_timeout=5,
             application_name="health-dbt-worker",
             options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=10min",
-            # A peer that vanished while the session sat idle is noticed by the next
-            # poll's liveness check instead of after the OS default of two hours.
+            # A peer that vanished while the session sat idle must not hold the worker:
+            # keepalives notice it between polls, and tcp_user_timeout bounds a write
+            # (the liveness check, DISCARD ALL, any statement) that is never acknowledged,
+            # instead of the kernel's retransmission limit of about 15 minutes. It does
+            # not limit a long statement: the server's kernel acknowledges the request.
             keepalives=1,
             keepalives_idle=30,
             keepalives_interval=10,
             keepalives_count=3,
+            tcp_user_timeout=30000,
         )
         self.config = dict(config)
         return self.conn
@@ -1878,6 +1882,8 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             return decisions.run(conn, config, schema, batch)
         return decisions.run(conn, config, schema, planner.limits.replay, planner.limits)
 
+    if STOP.is_set():
+        return "stopped"  # a stop during the wait between polls opens no session
     keep = control is not None
     control = control if keep else ControlConnection()
     conn = control.open(config)
@@ -1989,11 +1995,16 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 pass
         raise
     finally:
-        active_connection = None
-        if failed or not keep:
-            control.discard()  # an error (or a one-shot run) never leaves a session behind
+        if failed or not keep or STOP.is_set():
+            # An error, a one-shot run or a stop never leaves a session behind (and a
+            # stop never waits on a DISCARD ALL round trip).
+            active_connection = None
+            control.discard()
         else:
-            control.release()
+            try:
+                control.release()  # still the active connection: a stop now cancels it
+            finally:
+                active_connection = None
 
 
 stop_requested_at = None

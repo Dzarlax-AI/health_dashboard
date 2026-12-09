@@ -1139,6 +1139,35 @@ class ControlConnectionTest(TestCase):
         self.assertEqual(len(sessions), 2)
         sessions[0].close.assert_called_once()
 
+    def test_a_stop_discards_instead_of_resetting(self):
+        control = worker.ControlConnection()
+        self.addCleanup(worker.STOP.clear)
+        session = fake_session()
+
+        def stopping(*args, **kwargs):
+            worker.request_stop()  # SIGTERM lands during the poll, which still returns normally
+            return "idle"
+
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=session) as opened, \
+                mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", stopping):
+            self.assertEqual(worker.once("s", "t", {"user": "u"}, 1, decisions, control=control), "idle")
+            executed = [c.args[0] for c in session.cursor.return_value.__enter__.return_value.execute.call_args_list]
+            self.assertNotIn("discard all", executed)
+            session.close.assert_called_once()
+            self.assertIsNone(control.conn)
+            # A stop during the wait between polls opens no session at all.
+            self.assertEqual(worker.once("s", "t", {"user": "u"}, 1, decisions, control=control), "stopped")
+            self.assertEqual(opened.call_count, 1)
+
+    def test_the_session_bounds_unacknowledged_writes(self):
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=fake_session()) as connect:
+            worker.ControlConnection().open({"user": "u"})
+        options = connect.call_args.kwargs
+        self.assertEqual((options["keepalives"], options["tcp_user_timeout"]), (1, 30000))
+        self.assertEqual(options["application_name"], "health-dbt-worker")
+
     def test_without_a_control_connection_each_poll_closes_its_own(self):
         results, opened, sessions = self.polls(["idle", "idle"], None)
         self.assertEqual((results, opened), (["idle", "idle"], 2))
