@@ -193,3 +193,115 @@ func TestHistoryUploadTriggersNoNotifications(t *testing.T) {
 		t.Fatalf("refreshes = %d, want 2", refreshes.Load())
 	}
 }
+
+// Workout receipts have no downstream refresh: /health/workouts stores the
+// receipt and the workout rows and calls neither the post-ingest refresh nor
+// the morning trigger, with or without X-Sync-Kind: history. A history
+// workout upload therefore needs no marker, and this pins that no
+// notification path is ever attached to it. The same harness observes the
+// report, Inbox and APNs actions of an ordinary /health sync as a control.
+func TestWorkoutUploadTriggersNoNotifications(t *testing.T) {
+	t.Setenv("APNS_PUSH_ENABLED", "")
+	db, pool, schema, cleanup := setupServerInboxTestDB(t, "srv_workout_notify")
+	defer cleanup()
+	ctx := context.Background()
+	tz := noonEtcZone(t)
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().In(loc).Format("2006-01-02")
+	yesterday := time.Now().In(loc).AddDate(0, 0, -1).Format("2006-01-02")
+	if err := db.SaveSettings(map[string]string{
+		"timezone":                     tz,
+		"report_lang":                  "en",
+		"report_morning_weekday":       "5",
+		"report_morning_weekend":       "5",
+		storage.SettingAPNSPushEnabled: "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.UpsertPushDevice(ctx, storage.UpsertPushDeviceInput{
+		DeviceID:             [16]byte{9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 7},
+		APNsToken:            strings.Repeat("c", 64),
+		APNsEnv:              storage.PushEnvProduction,
+		BundleID:             apnspush.DefaultTopic,
+		Locale:               "en",
+		InboxContractVersion: storage.InboxContractV2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	key := "report:morning:" + yesterday
+	if _, _, err := db.PublishMorningReportToInbox(ctx, &storage.ReportHistory{DeliveryKey: &key, Kind: "morning",
+		LocalDate: yesterday, Timezone: tz, Language: "en", PlainBody: "Yesterday"}, false); err != nil {
+		t.Fatal(err)
+	}
+	before := readNotificationState(t, ctx, pool)
+	if morningReportDoneForLifecycle(db, today) {
+		t.Fatal("fixture: today's report must be unsent")
+	}
+
+	mgr := tenants.New(nil, "")
+	if err := mgr.SetLegacyMode(db, "workout-test-key", ""); err != nil {
+		t.Fatal(err)
+	}
+	transport := &noopAPNsTransport{}
+	var sendMu sync.Mutex
+	trigger := makeMorningTrigger(ctx, db, &sendMu, &tenants.Manager{}, nil, schema, storage.NotifyConfig{MorningCapHour: 6}, transport)
+	var refreshes, reports atomic.Int32
+	reportDone := make(chan struct{}, 4)
+	ingest := newIngestHandler(mgr, func(*storage.DB) (func([]string, bool), func()) {
+		return func([]string, bool) { refreshes.Add(1) }, func() {
+			reports.Add(1)
+			trigger()
+			reportDone <- struct{}{}
+		}
+	}, health.HRZones{})
+	mux := http.NewServeMux()
+	ingest.Register(mux)
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_ = ingest.Shutdown(shutdownCtx)
+	}()
+	post := func(path, body string, headers map[string]string) {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("X-API-Key", "workout-test-key")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || (path == "/health/workouts" && !strings.Contains(w.Body.String(), `"ingested":1`)) {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+	}
+	workout := func(id string, at time.Time) string {
+		stamp := func(v time.Time) string { return v.Format("2006-01-02 15:04:05 -0700") }
+		return `{"data":{"workouts":[{"id":"` + id + `","name":"Running","start":"` + stamp(at) + `","end":"` +
+			stamp(at.Add(30*time.Minute)) + `","duration":1800}]}}`
+	}
+	post("/health/workouts", workout("w-history", time.Date(2022, 3, 1, 8, 0, 0, 0, loc)),
+		map[string]string{"X-Sync-Kind": "history", "X-Sync-Session": "w", "X-Sync-Session-Total": "1", "X-Sync-Chunk": "0"})
+	post("/health/workouts", workout("w-plain", time.Date(2022, 3, 2, 8, 0, 0, 0, loc)), nil)
+	post("/health/workouts", workout("w-today", time.Now().In(loc).Add(-2*time.Hour)), nil)
+	time.Sleep(300 * time.Millisecond) // a wrongly dispatched report would run now
+	after := readNotificationState(t, ctx, pool)
+	if refreshes.Load() != 0 || reports.Load() != 0 || transport.calls.Load() != 0 || after != before {
+		t.Fatalf("workout upload triggered downstream work: refreshes=%d reports=%d transport=%d before=%+v after=%+v",
+			refreshes.Load(), reports.Load(), transport.calls.Load(), before, after)
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM workouts WHERE external_id IN ('w-history','w-plain','w-today')`).Scan(&stored); err != nil || stored != 3 {
+		t.Fatalf("stored workouts = %d (%v)", stored, err)
+	}
+
+	// Control: an ordinary /health sync in the same harness does run the trigger.
+	post("/health", `{"data":{"metrics":[{"name":"step_count","units":"count","grain":"hour_sum","data":[{"date":"`+time.Now().In(loc).Format("2006-01-02")+` 09:00:00 `+time.Now().In(loc).Format("-0700")+`","source":"Watch","qty":300}]}]}}`,
+		map[string]string{metriccontract.Header: "2"})
+	select {
+	case <-reportDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("control sync did not run the morning trigger")
+	}
+}
