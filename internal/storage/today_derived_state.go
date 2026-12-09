@@ -87,6 +87,10 @@ type todayDerivedTenant struct {
 	after    func() error
 	schema   string
 
+	// failures counts the failure cooldowns this tenant's worker entered, so a
+	// waiter can tell a long healthy pass from a pass that is being retried.
+	failures uint64
+
 	// Historical repair rate limit state.
 	lastHistorical time.Time
 	deferred       map[string]bool // historical dates held back; true = cache-dirty
@@ -207,7 +211,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 		if err != nil {
 			c.requeue(tenant, batch, false)
 			logTodayDerivedStage(tenant.id, pass, "journal", passStarted, len(batch.dates), err)
-			if !c.wait(ctx, c.failureCooldown) {
+			if !c.coolDown(ctx, tenant) {
 				c.finishWorker(tenant)
 				return
 			}
@@ -236,7 +240,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 			empty, emptyErr := db.settleEmptyCacheDirty(ctx, captured)
 			if emptyErr != nil {
 				c.requeue(tenant, batch, false)
-				if !c.wait(ctx, c.failureCooldown) {
+				if !c.coolDown(ctx, tenant) {
 					c.finishWorker(tenant)
 					return
 				}
@@ -266,7 +270,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 				if retryTodayDerivedStateError(err) {
 					c.requeue(tenant, batch, false)
 					logTodayDerivedPass(tenant.id, pass, passStarted, "failed")
-					if !c.wait(ctx, c.failureCooldown) {
+					if !c.coolDown(ctx, tenant) {
 						c.finishWorker(tenant)
 						return
 					}
@@ -314,7 +318,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 				if retryTodayDerivedStateError(err) {
 					c.requeue(tenant, batch, true)
 					logTodayDerivedPass(tenant.id, pass, passStarted, "failed")
-					if !c.wait(ctx, c.failureCooldown) {
+					if !c.coolDown(ctx, tenant) {
 						c.finishWorker(tenant)
 						return
 					}
@@ -354,7 +358,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 		if !ok {
 			c.requeue(tenant, batch, true)
 			logTodayDerivedPass(tenant.id, pass, passStarted, "failed")
-			if !c.wait(ctx, c.failureCooldown) {
+			if !c.coolDown(ctx, tenant) {
 				c.finishWorker(tenant)
 				return
 			}
@@ -371,7 +375,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 			if err != nil {
 				c.requeue(tenant, batch, true)
 				logTodayDerivedPass(tenant.id, pass, passStarted, "failed")
-				if !c.wait(ctx, c.failureCooldown) {
+				if !c.coolDown(ctx, tenant) {
 					c.finishWorker(tenant)
 					return
 				}
@@ -386,7 +390,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 			if err != nil {
 				c.requeue(tenant, batch, true)
 				logTodayDerivedStage(tenant.id, pass, "journal_complete", passStarted, len(captured), err)
-				if !c.wait(ctx, c.failureCooldown) {
+				if !c.coolDown(ctx, tenant) {
 					c.finishWorker(tenant)
 					return
 				}
@@ -568,6 +572,52 @@ func (c *TodayDerivedStateCoordinator) repeatIfPending(tenant *todayDerivedTenan
 	}
 	tenant.running = false
 	return false
+}
+
+// coolDown records a failed pass and waits the failure cooldown.
+func (c *TodayDerivedStateCoordinator) coolDown(ctx context.Context, tenant *todayDerivedTenant) bool {
+	tenant.mu.Lock()
+	tenant.failures++
+	tenant.mu.Unlock()
+	return c.wait(ctx, c.failureCooldown)
+}
+
+// ErrTodayDerivedStateFailing reports that a waited-for pass failed and the
+// worker entered its failure cooldown.
+var ErrTodayDerivedStateFailing = errors.New("today derived state pass failed; retrying after cooldown")
+
+// WaitForIdleWhileHealthy is WaitForIdle for a caller that can afford a long
+// pass (the startup recovery after a large history upload): it keeps waiting
+// while the worker runs without failing, and returns
+// ErrTodayDerivedStateFailing as soon as a pass fails instead of waiting
+// through retries. ctx still bounds the whole wait.
+func (c *TodayDerivedStateCoordinator) WaitForIdleWhileHealthy(ctx context.Context, db *DB) error {
+	if c == nil {
+		return errors.New("today coordinator unavailable")
+	}
+	tenant := c.tenantFor(db)
+	tenant.mu.Lock()
+	start := tenant.failures
+	tenant.mu.Unlock()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		tenant.mu.Lock()
+		idle := !tenant.running && !tenant.pendingAny
+		failed := tenant.failures != start
+		tenant.mu.Unlock()
+		if failed {
+			return ErrTodayDerivedStateFailing
+		}
+		if idle {
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (c *TodayDerivedStateCoordinator) wait(ctx context.Context, delay time.Duration) bool {

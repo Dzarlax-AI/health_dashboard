@@ -117,6 +117,13 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 	if err != nil {
 		return fmt.Errorf("read timezone setting: %w", err)
 	}
+	if state.TargetIdentity != "" && state.Phase == CacheMaintenancePhaseAggregates && !options.noAbsorb {
+		// A large dirty journal joins this run's aggregate phase instead of
+		// waiting for the Today coordinator (cache_maintenance_catchup.go).
+		if err := s.catchUpDirtyAggregates(ctx, loc); err != nil {
+			return err
+		}
+	}
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 	var timer *maintenanceTimer  // phase/run timing log lines; nil without a target
 	if state.TargetIdentity != "" {

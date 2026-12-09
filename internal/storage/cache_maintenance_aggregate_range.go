@@ -81,12 +81,22 @@ func (s *DB) rebuildHistoricalAggregateRange(ctx context.Context, first, last st
 	if len(eligible) == 0 {
 		return nil
 	}
+	return s.rebuildHistoricalAggregateDates(ctx, eligible, first, last)
+}
 
+// rebuildHistoricalAggregateDates writes the historical aggregates of exactly
+// the eligible dates (ascending, not necessarily contiguous). The caller holds
+// cacheMu and the journal row lock in its maintenance transaction; first and
+// last only label errors.
+func (s *DB) rebuildHistoricalAggregateDates(ctx context.Context, eligible []string, first, last string) error {
 	repair, err := s.prepareHRVRepairRange(ctx, eligible)
 	if err != nil {
 		return err
 	}
 	if err := s.clearWithdrawnStepHours(ctx, "AND substring(date,1,10)=ANY($1::text[])", eligible); err != nil {
+		return err
+	}
+	if err := s.deleteOrphanHourlyRows(ctx, eligible); err != nil {
 		return err
 	}
 	metrics, metricDates, err := s.listMetricDatesRange(ctx, eligible)
@@ -112,6 +122,9 @@ func (s *DB) rebuildHistoricalAggregateRange(ctx context.Context, first, last st
 	}
 	if err := s.rebuildHistoricalDailySleepBlockRange(ctx, eligible); err != nil {
 		return fmt.Errorf("daily sleep block for %s..%s: %w", first, last, err)
+	}
+	if err := s.clearSleepBlockWithoutHours(ctx, eligible); err != nil {
+		return err
 	}
 	if err := MarkMetricCatalogHoursChangedTx(ctx, s.pool); err != nil {
 		return err
@@ -203,7 +216,8 @@ func (s *DB) acknowledgeHRVRepairRange(ctx context.Context, marked []string) err
 }
 
 // rebuildHistoricalDailyMetricRange upserts the column for every date of the
-// set that has input rows; a date without any leaves the stored value alone.
+// set that has input rows and clears it on a date without any, so a value whose
+// source rows are gone does not survive the rebuild. The row itself stays.
 func (s *DB) rebuildHistoricalDailyMetricRange(ctx context.Context, dates []string, col, metric string) error {
 	if !allowedDailyMetricColumn(col) {
 		return fmt.Errorf("unsupported daily metric column %q", col)
@@ -212,9 +226,15 @@ func (s *DB) rebuildHistoricalDailyMetricRange(ctx context.Context, dates []stri
 	if !strings.Contains(query, "ANY($2::text[])") {
 		return fmt.Errorf("daily %s query is not bounded by the date set", metric)
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO daily_scores (date, `+col+`, computed_at)
-		SELECT t.day, t.val, NOW()::TEXT FROM (`+query+`) t(day, val)
-		ON CONFLICT(date) DO UPDATE SET `+col+` = excluded.`+col+`, computed_at = excluded.computed_at`, metric, dates)
+	_, err := s.pool.Exec(ctx, `WITH fresh AS (SELECT t.day, t.val FROM (`+query+`) t(day, val)),
+		written AS (
+			INSERT INTO daily_scores (date, `+col+`, computed_at)
+			SELECT day, val, NOW()::TEXT FROM fresh
+			ON CONFLICT(date) DO UPDATE SET `+col+` = excluded.`+col+`, computed_at = excluded.computed_at
+			RETURNING date)
+		UPDATE daily_scores d SET `+col+` = NULL, computed_at = NOW()::TEXT
+		 WHERE d.date = ANY($2::text[]) AND d.`+col+` IS NOT NULL
+		   AND NOT EXISTS (SELECT 1 FROM fresh f WHERE f.day = d.date)`, metric, dates)
 	return err
 }
 

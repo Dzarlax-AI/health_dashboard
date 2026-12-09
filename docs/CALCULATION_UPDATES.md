@@ -344,6 +344,19 @@ coarse replacement can clear prior stage values. Ordinary nullable daily
 fields use COALESCE. Non-sleep hourly upserts can retain an old row when all
 points become invalid; a clean rebuild has no previous row to retain.
 
+Deleted points are different from invalid ones. Within the dates it rebuilds,
+the historical aggregate writer (full recompute, both unit shapes) deletes every
+non-step hourly cell (metric, wall hour, source) that has no stored point left,
+clears a daily metric column whose rebuild query returns no row, and clears the
+daily sleep block of a date without any sleep hourly row
+(`cache_maintenance_orphans.go`). `step_count` hours stay: a legacy step hour can
+be the last record of its measurements, so a bulk deletion of step points must
+withdraw those hours itself. `daily_scores` rows are never deleted by cache
+invalidation: the legacy Energy columns (`energy_capacity`,
+`energy_eod_current`, `energy_drain`, `energy_verdict`) are end-of-day
+snapshots of that day's live briefing and cannot be recomputed, so
+`InvalidateDateRangeAggregates` clears only the recomputable columns.
+
 These are explicit existing contracts. Correcting or unifying them is a
 formula/behavior change, not a routine SQL cleanup.
 

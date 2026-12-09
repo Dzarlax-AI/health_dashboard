@@ -1,0 +1,73 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+)
+
+// The historical aggregate rebuild upserts hourly and daily rows from the
+// points that still exist. Without the statements below, an hour whose points
+// were deleted (an XML import dropped, a receipt removed by hand) kept its old
+// hourly row, and the daily column it fed kept its old value, through every
+// later full recompute.
+//
+// Within the dates a unit rebuilds, the rebuild therefore removes:
+//   - every non-step hourly row whose (metric, wall hour, source) cell has no
+//     stored point at all (any quality, any quantity). Cells with a point keep
+//     the established upsert rule, and quality withdrawals keep their own path;
+//   - each daily metric column whose rebuild query returns no row for the date;
+//   - the daily sleep block of a date that has no sleep hourly row left.
+//
+// step_count hours are deliberately kept: a legacy step hour can be the last
+// record of its measurements and is only replaced or withdrawn through the
+// step evidence rules (docs/CALCULATION_UPDATES.md "Legacy hourly keys"). A
+// bulk deletion of step points must withdraw their hours explicitly.
+//
+// Rows of daily_scores are never deleted: the legacy Energy columns on them
+// are observed snapshots that no recompute can rebuild.
+
+// orphanHourlyRowsSQL deletes non-step hourly cells without any stored point,
+// on the dates in $1. step_count is excluded (see above).
+const orphanHourlyRowsSQL = `
+	DELETE FROM hourly_metrics h
+	 WHERE SUBSTRING(h.hour,1,10) = ANY($1::text[])
+	   AND h.metric_name <> 'step_count'
+	   AND NOT EXISTS (
+	       SELECT 1 FROM metric_points p
+	        WHERE p.metric_name = h.metric_name
+	          AND SUBSTRING(p.date,1,13) = SUBSTRING(h.hour,1,13)
+	          AND COALESCE(p.source,'') = COALESCE(h.source,''))`
+
+func (s *DB) deleteOrphanHourlyRows(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, orphanHourlyRowsSQL, dates); err != nil {
+		return fmt.Errorf("delete hourly rows without points: %w", err)
+	}
+	return nil
+}
+
+// clearSleepBlockWithoutHours nulls the daily sleep columns of the dates in
+// dates that have no sleep hourly row left. A date with sleep hours keeps the
+// legacy selection, including its retained block for an incomplete pick.
+func (s *DB) clearSleepBlockWithoutHours(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE daily_scores d
+		   SET sleep_total=NULL, sleep_deep=NULL, sleep_rem=NULL, sleep_core=NULL,
+		       sleep_awake=NULL, sleep_unspecified=NULL, computed_at=NOW()::TEXT
+		 WHERE d.date = ANY($1::text[])
+		   AND (d.sleep_total IS NOT NULL OR d.sleep_deep IS NOT NULL OR d.sleep_rem IS NOT NULL
+		        OR d.sleep_core IS NOT NULL OR d.sleep_awake IS NOT NULL OR d.sleep_unspecified IS NOT NULL)
+		   AND NOT EXISTS (
+		       SELECT 1 FROM hourly_metrics h
+		        WHERE SUBSTRING(h.hour,1,10) = d.date
+		          AND h.metric_name IN (`+sqlStringList(sleepMetricNames)+`))`, dates)
+	if err != nil {
+		return fmt.Errorf("clear daily sleep without hours: %w", err)
+	}
+	return nil
+}
