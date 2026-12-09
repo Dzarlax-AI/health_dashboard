@@ -89,7 +89,7 @@ func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, c
 	entries := nightIngestEntries(nightPoints, coverage, loc)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	ctx, cancel := longCtx()
+	ctx, cancel := ingestCtx(len(points))
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
