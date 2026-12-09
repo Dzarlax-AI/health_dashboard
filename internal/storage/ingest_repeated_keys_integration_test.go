@@ -310,3 +310,26 @@ func TestOutOfRangeRepeatStillFailsUpserts(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectiveUpsertPointsKeepsArchiveTargetAndInvalidUnitRepeats(t *testing.T) {
+	points := []MetricPoint{
+		{MetricName: archiveSamplePrefix + "step_count", Units: "count", Date: "2026-01-01 01:00:00 +0000", Qty: 1, Source: "Watch"},
+		{MetricName: "step_count", Units: "count", Date: "2026-01-01 01:00:00 +0000", Qty: 50, Source: "Watch"},
+		{MetricName: archiveSamplePrefix + "step_count", Units: "count", Date: "2026-01-01 01:00:00 +0000", Qty: 2, Source: "Watch"},
+		{MetricName: "heart_rate", Units: "bpm\x00", Date: "2026-01-01 10:05:00 +0000", Qty: 70, Source: "Watch"},
+		{MetricName: "heart_rate", Units: "bpm", Date: "2026-01-01 10:05:00 +0000", Qty: 72, Source: "Watch"},
+		{MetricName: "heart_rate", Units: "\xff", Date: "2026-01-01 10:06:00 +0000", Qty: 70, Source: "Watch"},
+		{MetricName: "heart_rate", Units: "bpm", Date: "2026-01-01 10:06:00 +0000", Qty: 72, Source: "Watch"},
+	}
+	got := effectiveUpsertPoints(points)
+	want := make([]MetricPoint, 0, len(points))
+	for _, p := range points {
+		want = append(want, normalizeStoredMetricPoint(p))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("effective upserts:\n got %+v\nwant %+v", got, want)
+	}
+	if validPostgresText("a\x00") || validPostgresText("\xff") || !validPostgresText("count/min") {
+		t.Fatal("validPostgresText bounds")
+	}
+}

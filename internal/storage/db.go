@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -872,7 +873,12 @@ func effectiveUpsertPoints(points []MetricPoint) []MetricPoint {
 		_, archiveKey := pointUpsertParams(p, ordinaryPointOrdering)
 		// SQL LIKE 'sleep_%': "sleep" and at least one more character.
 		sleep := len(p.MetricName) > len("sleep") && strings.HasPrefix(p.MetricName, "sleep")
-		if sleep || archiveKey != "" || !fitsPostgresReal(p.Qty) {
+		// An archive-sample key is also written by another point's archived
+		// CTE, so moving its last repeat forward would reorder it against that
+		// write. Units are not part of the key: an earlier repeat whose units
+		// PostgreSQL rejects must still fail the receipt, not be overwritten.
+		archiveTarget := strings.HasPrefix(p.MetricName, archiveSamplePrefix)
+		if sleep || archiveKey != "" || archiveTarget || !fitsPostgresReal(p.Qty) || !validPostgresText(p.Units) {
 			perPoint[k] = true
 		}
 	}
@@ -892,6 +898,12 @@ func effectiveUpsertPoints(points []MetricPoint) []MetricPoint {
 		out = append(out, p)
 	}
 	return out
+}
+
+// validPostgresText reports whether s can be stored in a UTF8 TEXT column:
+// valid UTF-8 and no NUL byte.
+func validPostgresText(s string) bool {
+	return utf8.ValidString(s) && strings.IndexByte(s, 0) < 0
 }
 
 // fitsPostgresReal reports whether a quantity converts to REAL without an
