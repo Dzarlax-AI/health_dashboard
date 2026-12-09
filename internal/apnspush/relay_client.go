@@ -125,14 +125,7 @@ func NewRelayClient(rawURL, topic string, allowInsecureLocal bool) (*RelayClient
 	}
 	var transport http.RoundTripper
 	if !allowInsecureLocal {
-		tr := &http.Transport{
-			DialContext:         dialPublicRelay,
-			ForceAttemptHTTP2:   true,
-			MaxIdleConns:        10,
-			IdleConnTimeout:     90 * time.Second,
-			TLSHandshakeTimeout: 10 * time.Second,
-		}
-		transport = tr
+		transport = newRelayTransport(dialPublicRelay)
 	}
 	return &RelayClient{
 		RelayURL: origin,
@@ -147,7 +140,72 @@ func NewRelayClient(rawURL, topic string, allowInsecureLocal bool) (*RelayClient
 	}, nil
 }
 
+// newRelayTransport builds the relay HTTP transport. Proxy is left nil on
+// purpose: relay requests never go through an environment proxy.
+func newRelayTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	return &http.Transport{
+		DialContext:         dial,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        10,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+}
+
+// ValidateRelayInternalAddr validates APNS_RELAY_INTERNAL_ADDR: an IP:port on
+// a private network (RFC 1918 / IPv6 ULA). Loopback, link-local, unspecified,
+// public and hostname values are rejected.
+func ValidateRelayInternalAddr(raw string) (netip.AddrPort, error) {
+	ap, err := netip.ParseAddrPort(strings.TrimSpace(raw))
+	if err != nil {
+		return netip.AddrPort{}, fmt.Errorf("APNS_RELAY_INTERNAL_ADDR must be IP:port: %w", err)
+	}
+	ip := ap.Addr().Unmap()
+	if ip.Zone() != "" || !ip.IsPrivate() || ip == ec2MetadataIPv6 || ap.Port() == 0 {
+		return netip.AddrPort{}, errors.New("APNS_RELAY_INTERNAL_ADDR must be a private IP with a port")
+	}
+	return netip.AddrPortFrom(ip, ap.Port()), nil
+}
+
+// PinRelayInternalAddr makes the client reach the relay only at the given
+// private address, without DNS. The URL host still drives TLS SNI and
+// certificate verification, and a dial for any other host:port is refused.
+func (c *RelayClient) PinRelayInternalAddr(raw string) error {
+	pinned, err := ValidateRelayInternalAddr(raw)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(c.RelayURL)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
+		return errors.New("APNS_RELAY_INTERNAL_ADDR requires an https APNS_RELAY_URL")
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	expected := net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	c.Client.Transport = newRelayTransport(pinnedRelayDial(expected, pinned))
+	return nil
+}
+
+func pinnedRelayDial(expected string, pinned netip.AddrPort) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		if net.JoinHostPort(strings.ToLower(host), port) != expected {
+			return nil, fmt.Errorf("APNs relay dial to %q refused: only %q is pinned", address, expected)
+		}
+		var dialer net.Dialer
+		return dialer.DialContext(ctx, network, pinned.String())
+	}
+}
+
 var sharedIPv4 = netip.MustParsePrefix("100.64.0.0/10")
+
+// ec2MetadataIPv6 is a unique-local address, so IsPrivate accepts it.
+var ec2MetadataIPv6 = netip.MustParseAddr("fd00:ec2::254")
 
 func isPublicRelayIP(ip netip.Addr) bool {
 	ip = ip.Unmap()
@@ -362,6 +420,11 @@ func LoadTransportFromEnv() (*TransportConfig, error) {
 	client, err := NewRelayClient(relayURL, topic, false)
 	if err != nil {
 		return nil, err
+	}
+	if internal := strings.TrimSpace(os.Getenv("APNS_RELAY_INTERNAL_ADDR")); internal != "" {
+		if err := client.PinRelayInternalAddr(internal); err != nil {
+			return nil, err
+		}
 	}
 	return RelayTransportConfig(client), nil
 }
