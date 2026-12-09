@@ -133,14 +133,14 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 		return false, nil
 	}
 	if err := validateSleepPeriodCoverageCommitment(coverage, s.reportTZLocation()); err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %v", ErrInvalidSleepPeriodSnapshot, err)
 	}
 	if err := validateCompletedSleepEpisodeCommitments(coverage, episodes); err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %v", ErrInvalidSleepPeriodSnapshot, err)
 	}
 	inputHash, err := sleepPeriodSnapshotInputHash(coverage, episodes)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %v", ErrInvalidSleepPeriodSnapshot, err)
 	}
 	coverage.InputHash = inputHash
 	tx, err := s.pool.Begin(ctx)
@@ -204,10 +204,34 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 			return false, err
 		}
 	}
+	// The balance obligation commits with the period: a crash after this
+	// commit leaves the journal entry for the next drain to recompute.
+	if err := markSleepBalanceDirtyTx(ctx, tx, coverage.WakeDate); err != nil {
+		return false, err
+	}
+	if sleepPeriodCommitHook != nil {
+		if err := sleepPeriodCommitHook(coverage.WakeDate); err != nil {
+			return false, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// sleepPeriodCommitHook lets tests fail a period write just before its commit.
+// It is nil in production.
+var sleepPeriodCommitHook func(wakeDate string) error
+
+// SetSleepPeriodCommitHookForTest installs a hook that runs inside the period
+// transaction before commit; a returned error rolls the period back. Tests in
+// other packages use it to simulate a transient write failure. It returns a
+// restore function.
+func SetSleepPeriodCommitHookForTest(hook func(wakeDate string) error) func() {
+	previous := sleepPeriodCommitHook
+	sleepPeriodCommitHook = hook
+	return func() { sleepPeriodCommitHook = previous }
 }
 
 func (s *DB) SaveSleepGoal(ctx context.Context, goal health.SleepGoal, now time.Time) error {
@@ -601,9 +625,12 @@ func sleepDurationBalanceInputHash(loc *time.Location, goals []health.SleepGoal,
 	return fmt.Sprintf("%x", sha256.Sum256(payload)), nil
 }
 
-// ReconcileSleepDurationBalancesAfter recalculates every potentially affected
-// fourteen-day window after one period or goal correction. It deliberately
-// stops at throughDate supplied by the caller; no fabricated future state.
+// ReconcileSleepDurationBalancesAfter recalculates every date from fromDate
+// through throughDate (a full suffix, e.g. for a goal correction, which
+// applies to every later period). Period corrections use
+// ReconcileDirtySleepBalances, which only recomputes the affected [D, D+13]
+// output windows. It deliberately stops at
+// throughDate supplied by the caller; no fabricated future state.
 func (s *DB) ReconcileSleepDurationBalancesAfter(ctx context.Context, fromDate, throughDate string, now time.Time) error {
 	loc := s.reportTZLocation()
 	start, err := time.ParseInLocation("2006-01-02", fromDate, loc)

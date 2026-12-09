@@ -135,7 +135,7 @@ func (h *Handler) ProcessSleepCandidateMetrics(ctx context.Context, db *storage.
 		return h.refreshCache(unit, dates, scores)
 	})
 	if err == nil && processed && valid {
-		h.finishSyncChunk(session, db, dates, scores, true)
+		h.finishCandidateChunk(session, db, dates, scores)
 	}
 	return processed, err
 }
