@@ -79,6 +79,46 @@ The iOS request client sends `Accept: application/json`, refuses to follow an
 authentication redirect silently, and decodes server errors separately from
 JSON responses.
 
+### Native ingestion: sync sessions and history uploads
+
+`POST /health` accepts these optional request headers. All are additive;
+a client that sends none of them behaves as before.
+
+| Header | Meaning |
+|---|---|
+| `X-Sync-Session` | Same value on every chunk of one chunked upload. Derived caches refresh once for the union of the session's dates. |
+| `X-Sync-Session-Total` | Number of chunks in the session. |
+| `X-Sync-Chunk` | Chunk number (a non-negative integer, unique in the session; pieces of a chunk split after a 413 reuse it). With it, the server counts distinct chunk numbers: a chunk resent after a lost response does not complete the session early, and a session resumed after a pause keeps its count. Without it, every processed POST counts, as before. A history chunk resent with the same session, number and body returns its original receipt `id` (also when the copies overlap). A history upload never overrides a sleep period or night stored by an ordinary sync, whatever the order of arrival; it only fills absent nights or replaces its own earlier history versions. |
+| `X-Sync-Kind: history` | Marks a deep-history upload. The receipt is processed exactly like an ordinary upload with the same metrics contract, so the stored values and their grain are identical. History uploads never publish a report, Inbox item or push and never start a check-in; an ordinary sync that follows still does. History uploads do not use the sleep candidate extension. Other values are ignored. |
+
+The session is only a hint for batching work. The server keeps durable
+journals of dirty dates and of sleep balance recomputations, so a lost
+chunk, a restart or a session that never completes cannot leave derived
+data incomplete.
+
+The JSON response keeps `status` and `id` and may add optional fields:
+
+- `sync_kind`: `"history"` when the receipt was stored with the history
+  marker. A server without history support omits it.
+- `sleep_package`: present when the upload carries `sleep_period_coverage`
+  or `completed_sleep_episodes`.
+  - `status` is `accepted` (every period passed validation), `partial`,
+    `rejected`, or `pending` (validation could not run because of a
+    transient server error; the server retries the receipt itself, and this
+    is never a rejection).
+  - `dates` lists the wake dates of the package.
+  - `rejected_dates` and `reason` describe the rejection.
+
+  A rejection is deterministic: resending the same chunk returns the same
+  result, so a history job should finish as incomplete with the rejected
+  dates. `accepted` means valid. If a durable write then fails transiently,
+  the server retries it itself.
+
+The minimal history sleep package is accepted as is. It contains
+`night_sleep_total` with its `night_sleep_coverage`, and
+`sleep_period_coverage` and `completed_sleep_episodes` for the same dates.
+It has no stage points or summaries.
+
 ### Combined step totals in metrics contract v2
 
 For `step_count`, the combined hour and day series select one device per

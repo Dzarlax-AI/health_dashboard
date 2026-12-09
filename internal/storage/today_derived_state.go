@@ -13,6 +13,15 @@ import (
 const (
 	todayDerivedDebounce     = 2 * time.Second
 	todayDerivedFailureDelay = 60 * time.Second
+
+	// HistoricalRepairCutoffDays separates recent dirty dates, repaired on
+	// the next pass, from historical ones whose repair passes are rate
+	// limited (deep history upload, plan D9).
+	HistoricalRepairCutoffDays = 30
+	// DefaultHistoricalRepairInterval is K of plan D9: a pass that includes a
+	// dirty date older than HistoricalRepairCutoffDays starts at most once
+	// per interval per tenant.
+	DefaultHistoricalRepairInterval = 10 * time.Minute
 )
 
 func retryTodayDerivedStateError(err error) bool {
@@ -39,6 +48,22 @@ type TodayDerivedStateCoordinator struct {
 	refreshEnergy   func(context.Context, *DB, string, string) bool
 	repeatDelay     time.Duration
 	failureCooldown time.Duration
+
+	// historicalInterval rate-limits passes started by historical dirty
+	// dates; zero disables the limit (every pass takes every date).
+	historicalInterval time.Duration
+}
+
+// SetHistoricalRepairInterval enables the historical repair rate limit. A
+// pass that would include a dirty date older than HistoricalRepairCutoffDays
+// (tenant-local) runs at once if no such pass ran within interval; otherwise
+// those dates are deferred, untouched in the durable journal, until the
+// interval has elapsed, while recent dates keep being repaired at once.
+// Call it before the first trigger.
+func (c *TodayDerivedStateCoordinator) SetHistoricalRepairInterval(interval time.Duration) {
+	if c != nil {
+		c.historicalInterval = interval
+	}
 }
 
 type todayDerivedStateBatch struct {
@@ -61,6 +86,11 @@ type todayDerivedTenant struct {
 	timezone func() string
 	after    func() error
 	schema   string
+
+	// Historical repair rate limit state.
+	lastHistorical time.Time
+	deferred       map[string]bool // historical dates held back; true = cache-dirty
+	deferTimer     *time.Timer
 }
 
 // NewTodayDerivedStateCoordinator creates a process-wide coordinator. It is
@@ -184,6 +214,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 			first = true
 			continue
 		}
+		deferredNow := c.deferHistorical(tenant, batch.dates, captured, timezone)
 		settleSentinel := func(err error) (bool, error) {
 			if !errors.Is(err, ErrNoHourlyMetricData) || db.pool == nil {
 				return false, err
@@ -201,7 +232,7 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 		cacheComplete := len(cacheDates) == 0
 		// A startup finish(nil) on a genuinely empty store has no dependent
 		// insight to generate. Publish the empty dashboard and finish cleanly.
-		if cacheComplete && len(batch.dates) == 0 && db.pool != nil {
+		if cacheComplete && len(batch.dates) == 0 && db.pool != nil && !deferredNow {
 			empty, emptyErr := db.settleEmptyCacheDirty(ctx, captured)
 			if emptyErr != nil {
 				c.requeue(tenant, batch, false)
@@ -371,6 +402,76 @@ func (c *TodayDerivedStateCoordinator) run(ctx context.Context, db *DB, tenant *
 	}
 }
 
+// deferHistorical applies the historical repair rate limit to one pass. It
+// removes held-back historical dates from the batch and from the captured
+// journal generations (so the pass does not complete them) and arms a timer
+// that requeues them when the interval has elapsed. It reports whether it
+// held anything back.
+func (c *TodayDerivedStateCoordinator) deferHistorical(tenant *todayDerivedTenant, dates map[string]bool, captured map[string]uint64, timezone func() string) bool {
+	if c.historicalInterval <= 0 || len(dates) == 0 {
+		return false
+	}
+	loc := time.UTC
+	if timezone != nil {
+		if tz := timezone(); tz != "" {
+			if l, err := time.LoadLocation(tz); err == nil {
+				loc = l
+			}
+		}
+	}
+	now := time.Now()
+	cutoff := now.In(loc).AddDate(0, 0, -HistoricalRepairCutoffDays).Format(isoDate)
+	var old []string
+	for date := range dates {
+		if date < cutoff {
+			old = append(old, date)
+		}
+	}
+	if len(old) == 0 {
+		return false
+	}
+	tenant.mu.Lock()
+	defer tenant.mu.Unlock()
+	if tenant.lastHistorical.IsZero() || now.Sub(tenant.lastHistorical) >= c.historicalInterval {
+		tenant.lastHistorical = now
+		return false
+	}
+	if tenant.deferred == nil {
+		tenant.deferred = make(map[string]bool)
+	}
+	for _, date := range old {
+		tenant.deferred[date] = tenant.deferred[date] || dates[date]
+		delete(dates, date)
+		delete(captured, date)
+	}
+	if tenant.deferTimer == nil {
+		wait := c.historicalInterval - now.Sub(tenant.lastHistorical)
+		tenant.deferTimer = time.AfterFunc(wait, func() { c.releaseDeferred(tenant) })
+	}
+	log.Printf("today derived state tenant=%d historical repair deferred dates=%d", tenant.id, len(old))
+	return true
+}
+
+// releaseDeferred moves held-back historical dates into the pending batch
+// and starts a worker when none is running.
+func (c *TodayDerivedStateCoordinator) releaseDeferred(tenant *todayDerivedTenant) {
+	tenant.mu.Lock()
+	defer tenant.mu.Unlock()
+	tenant.deferTimer = nil
+	if len(tenant.deferred) == 0 {
+		return
+	}
+	for date, dirty := range tenant.deferred {
+		tenant.pendingDates[date] = tenant.pendingDates[date] || dirty
+	}
+	tenant.deferred = nil
+	tenant.pendingAny = true
+	if !tenant.running && tenant.ctx != nil && tenant.ctx.Err() == nil {
+		tenant.running = true
+		go c.run(tenant.ctx, tenant.db, tenant)
+	}
+}
+
 // Capture all durable dirty dates, including mutations whose in-memory signal
 // was lost on a restart. CacheReady is valid only for the exact generation
 // successfully aggregated by this process, never for a newer correction.
@@ -401,6 +502,8 @@ func (c *TodayDerivedStateCoordinator) WaitForIdle(ctx context.Context, db *DB) 
 	defer ticker.Stop()
 	for {
 		tenant.mu.Lock()
+		// Historical dates held back by the rate limit are not pending work:
+		// they stay in the durable journal and a timer requeues them.
 		idle := !tenant.running && !tenant.pendingAny
 		tenant.mu.Unlock()
 		if idle {

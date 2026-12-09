@@ -28,16 +28,48 @@ import (
 //
 //	X-Sync-Session:        <uuid>   — same on every chunk in the batch
 //	X-Sync-Session-Total:  <N>      — total chunks the client will send
+//	X-Sync-Chunk:          <n>      — optional chunk number (0..N-1 or 1..N)
+//	X-Sync-Kind:           history  — optional deep-history upload marker
 //
 // Server holds back UpsertRecentCache + onNewData until N chunks land (or the
 // session ages out), then runs them ONCE for the union of affected dates.
-// Posts WITHOUT these headers behave as before — per-POST cache rebuild —
-// keeping the regular incremental syncNow() snappy.
+// With X-Sync-Chunk the session counts distinct chunk numbers, so a chunk
+// resent after a lost ACK cannot close the session early; without it every
+// processed POST counts, as before. Posts WITHOUT the session headers behave
+// as before — per-POST cache rebuild — keeping the regular incremental
+// syncNow() snappy. The session is only a rebuild hint: completeness is held
+// by the durable dirty journals, never by the in-memory session.
+//
+// X-Sync-Kind: history stores the receipt with processing_kind "history"
+// (never in content_type, from which the metric grain is derived). Its
+// processing is identical to an ordinary /health upload, except that its
+// post-ingest refresh never runs the opportunistic morning report, check-in
+// or APNs delivery path (onHistoryData instead of onNewData).
 const (
 	hdrSyncSession      = "X-Sync-Session"
 	hdrSyncSessionTotal = "X-Sync-Session-Total"
+	hdrSyncChunk        = "X-Sync-Chunk"
+	hdrSyncKind         = "X-Sync-Kind"
 	sessionTimeout      = 90 * time.Second
+
+	// syncKindHistory is the X-Sync-Kind value of a deep-history upload and
+	// the processing_kind stored on its receipt.
+	syncKindHistory       = "history"
+	historyProcessingKind = "history"
+
+	// closedSessionRetention bounds how long a flushed session's chunk set is
+	// remembered, so a session resumed after a pause or a resent final chunk
+	// keeps counting distinct chunks instead of starting from zero.
+	closedSessionRetention = 24 * time.Hour
+	maxClosedSessions      = 1024
+
+	// Receipt error prefixes (health_records.processing_error) counted by
+	// the admin status.
+	sleepPeriodWriteFailedPrefix = "sleep_period_write_failed"
+	sleepPackageRejectedPrefix   = "sleep_package_rejected"
 )
+
+func isHistoryKind(kind string) bool { return kind == historyProcessingKind }
 
 // jobQueueSize bounds the queued InsertPoints backlog of one tenant. Each
 // tenant has its own serial lane, so a tenant holds at most one ingest job
@@ -65,12 +97,32 @@ type syncSessionKey struct {
 type syncSession struct {
 	db                 *storage.DB
 	total              int
-	received           int
-	dates              map[string]bool // true when an ordinary chunk still needs a refresh
+	unnumbered         int              // processed POSTs without X-Sync-Chunk
+	chunks             map[int]struct{} // distinct X-Sync-Chunk numbers processed
+	regular            map[string]bool  // dates contributed by an ordinary (unmarked) chunk
+	dates              map[string]bool  // true when an ordinary chunk still needs a refresh
 	cachedDates        map[string]bool
 	pendingScores      map[string]bool
 	scoreMetricChanged bool
 	timer              *time.Timer
+}
+
+func (s *syncSession) received() int { return s.unnumbered + len(s.chunks) }
+
+// closedSession remembers the chunks of a flushed session.
+type closedSession struct {
+	chunks     map[int]struct{}
+	unnumbered int
+	at         time.Time
+}
+
+// syncPart describes one processed chunk for session accounting.
+type syncPart struct {
+	ID       string
+	Total    int
+	Chunk    int
+	HasChunk bool
+	History  bool
 }
 
 // scoreRelevantMetrics lists metrics that feed into the readiness formula.
@@ -97,12 +149,19 @@ func affectsReadiness(points []storage.MetricPoint) bool {
 }
 
 type Handler struct {
-	mgr                   *tenants.Manager
-	onNewData             func(db *storage.DB, dates []string, cacheReady bool) // reports whether inline cache refresh succeeded
-	refreshCache          func(*storage.DB, []string, bool) error
-	sleepCandidateBatches bool
-	sleepCandidatePrepare bool
-	sleepRolloutWake      func() // optional; non-blocking signal after a durable sleep batch commit
+	mgr       *tenants.Manager
+	onNewData func(db *storage.DB, dates []string, cacheReady bool) // reports whether inline cache refresh succeeded
+	// onHistoryData is the post-ingest refresh for history receipts. It must
+	// not trigger reports, check-ins or push delivery. When nil, history
+	// receipts use onNewData (test harnesses only).
+	onHistoryData func(db *storage.DB, dates []string, cacheReady bool)
+	refreshCache  func(*storage.DB, []string, bool) error
+	// reconcileSleepBalances drains the durable sleep balance journal. Nil
+	// disables it (unit tests with a pool-less DB).
+	reconcileSleepBalances func(*storage.DB) error
+	sleepCandidateBatches  bool
+	sleepCandidatePrepare  bool
+	sleepRolloutWake       func() // optional; non-blocking signal after a durable sleep batch commit
 
 	hrZones health.HRZones // optional; zero value disables HR-zone computation on /health/workouts
 
@@ -122,6 +181,7 @@ type Handler struct {
 
 	sessMu      sync.Mutex
 	sessions    map[syncSessionKey]*syncSession
+	closed      map[syncSessionKey]closedSession
 	sessionWait time.Duration
 }
 
@@ -129,9 +189,13 @@ type Handler struct {
 // HR-zone columns NULL on workout ingest; configure via HEALTH_HR_ZONES_BPM.
 func New(mgr *tenants.Manager, onNewData func(db *storage.DB, dates []string, cacheReady bool), zones health.HRZones) *Handler {
 	h := &Handler{
-		mgr:            mgr,
-		onNewData:      onNewData,
-		refreshCache:   (*storage.DB).UpsertRecentCache,
+		mgr:          mgr,
+		onNewData:    onNewData,
+		refreshCache: (*storage.DB).UpsertRecentCache,
+		reconcileSleepBalances: func(db *storage.DB) error {
+			_, err := db.ReconcileDirtySleepBalances(context.Background(), time.Now())
+			return err
+		},
 		hrZones:        zones,
 		lanes:          make(map[*storage.DB]*ingestLane),
 		laneSem:        make(chan struct{}, maxIngestConcurrency),
@@ -142,6 +206,27 @@ func New(mgr *tenants.Manager, onNewData func(db *storage.DB, dates []string, ca
 	}
 	return h
 }
+
+// SetHistoryRefresh registers the post-ingest refresh used for history
+// receipts. Production wiring passes a refresh that never runs the morning
+// trigger. Call it before serving requests.
+func (h *Handler) SetHistoryRefresh(fn func(db *storage.DB, dates []string, cacheReady bool)) {
+	h.onHistoryData = fn
+}
+
+// sleepPeriodPendingError reports that the points of a record are durable
+// but at least one sleep period write failed transiently: the record stays
+// pending and the replay re-applies it. Callers still refresh the points.
+type sleepPeriodPendingError struct {
+	dates []string
+	err   error
+}
+
+func (e *sleepPeriodPendingError) Error() string {
+	return fmt.Sprintf("%s dates=%s: %v", sleepPeriodWriteFailedPrefix, strings.Join(e.dates, ","), e.err)
+}
+
+func (e *sleepPeriodPendingError) Unwrap() error { return e.err }
 
 func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, kind string, replay bool) (result []storage.MetricPoint, dates []string, resultErr error) {
 	started := time.Now()
@@ -167,36 +252,69 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 	for _, coverageErr := range parsed.NightSleepCoverageErr {
 		log.Printf("record %d: ignore invalid night sleep coverage: %v", id, coverageErr)
 	}
+	rejected := map[string]bool{}
+	var rejectReasons []string
 	for _, coverageErr := range parsed.SleepPeriodCoverageErr {
-		log.Printf("record %d: ignore invalid sleep period coverage: %v", id, coverageErr)
+		log.Printf("record %d: reject sleep period package: %v", id, coverageErr)
+		rejectReasons = append(rejectReasons, coverageErr.Error())
+		for _, date := range parsed.RejectedSleepDates {
+			rejected[date] = true
+		}
 	}
 	// Balance periods are independent from the legacy nightly aggregate. The
 	// storage operation replaces a period atomically, so a late correction
-	// cannot leave an old nap mixed with a new night. Failures remain best-effort
-	// derived-state failures and never turn an accepted upload into a rejection.
+	// cannot leave an old nap mixed with a new night. A deterministic
+	// rejection is recorded on the receipt with its dates; a transient write
+	// failure leaves the receipt pending for the replay. The balance
+	// recomputation is a durable journal entry committed with each period
+	// and drained after the chunk (or session), never here.
+	var failed []string
+	var failure error
 	for _, coverage := range parsed.SleepPeriodCoverage {
-		changed, err := db.ApplyIngestSleepPeriodSnapshot(context.Background(), id, coverage, parsed.CompletedSleepEpisodes[coverage.WakeDate])
-		if err != nil {
-			log.Printf("record %d: apply sleep period snapshot: %v", id, err)
-			continue
-		}
-		if !changed {
-			continue
-		}
-		through, err := db.LatestSleepPeriodCoverageDate(context.Background())
-		if err != nil || through == "" {
-			if err != nil {
-				log.Printf("record %d: find latest sleep period coverage: %v", id, err)
+		if _, err := db.ApplyIngestSleepPeriodSnapshot(context.Background(), id, coverage, parsed.CompletedSleepEpisodes[coverage.WakeDate]); err != nil {
+			if errors.Is(err, storage.ErrInvalidSleepPeriodSnapshot) {
+				log.Printf("record %d: reject sleep period %s: %v", id, coverage.WakeDate, err)
+				rejected[coverage.WakeDate] = true
+				rejectReasons = append(rejectReasons, err.Error())
+				continue
 			}
-			continue
-		}
-		if err := db.ReconcileSleepDurationBalancesAfter(context.Background(), coverage.WakeDate, through, time.Now()); err != nil {
-			log.Printf("record %d: reconcile sleep duration balances: %v", id, err)
+			log.Printf("record %d: apply sleep period snapshot %s: %v", id, coverage.WakeDate, err)
+			failed = append(failed, coverage.WakeDate)
+			failure = err
 		}
 	}
-	err = db.SetHealthRecordProcessing(id, "complete", nil)
+	if len(failed) != 0 {
+		pending := &sleepPeriodPendingError{dates: failed, err: failure}
+		if err := db.SetHealthRecordProcessing(id, "pending", pending); err != nil {
+			log.Printf("record %d: keep receipt pending: %v", id, err)
+		}
+		return points, dates, pending
+	}
+	var statusErr error
+	if len(rejected) != 0 || len(rejectReasons) != 0 {
+		// A package whose dates are all malformed is still a recorded
+		// rejection (with an empty date list), never a silent success.
+		statusErr = fmt.Errorf("%s dates=%s: %s", sleepPackageRejectedPrefix, strings.Join(sortedKeys(rejected), ","), firstReason(rejectReasons))
+	}
+	err = db.SetHealthRecordProcessing(id, "complete", statusErr)
 	points, err = acceptedPointsAfterStatusUpdate(id, points, err)
 	return points, dates, err
+}
+
+func sortedKeys(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for key := range set {
+		out = append(out, key)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func firstReason(reasons []string) string {
+	if len(reasons) == 0 {
+		return "invalid sleep period package"
+	}
+	return reasons[0]
 }
 
 // acceptedPointsAfterStatusUpdate preserves the successful ingest result when
@@ -210,6 +328,8 @@ func acceptedPointsAfterStatusUpdate(id int64, points []storage.MetricPoint, sta
 	return points, nil
 }
 
+// filterPointsByKind applies the endpoint filter of a receipt. "all",
+// "history" and "sleep_candidates" keep every point.
 func filterPointsByKind(all []storage.MetricPoint, kind string) []storage.MetricPoint {
 	if kind != "sum" && kind != "avg" {
 		return all
@@ -339,15 +459,17 @@ func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func(
 
 // processRecordJob is the shared worker body for an accepted record: process,
 // then hand the dates to the normal post-ingest refresh path.
-func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind, sessionID string, sessionTotal int, replay bool) func() {
+func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind string, part syncPart, replay bool) func() {
+	part.History = isHistoryKind(kind)
 	return func() {
 		points, dates, err := h.processAcceptedRecord(db, id, body, kind, replay)
-		if err != nil {
+		var pending *sleepPeriodPendingError
+		if err != nil && !errors.As(err, &pending) {
 			log.Printf("record %d: process accepted payload: %v", id, err)
 			return
 		}
 		log.Printf("record %d: saved %d points (kind %s)", id, len(points), kind)
-		h.finalizeChunk(sessionID, sessionTotal, db, dates, affectsReadiness(points))
+		h.finalizeChunk(part, db, dates, affectsReadiness(points))
 	}
 }
 
@@ -436,6 +558,9 @@ func (h *Handler) replayPending(ctx context.Context, db *storage.DB) int {
 		grace = pendingReplayGrace
 	}
 	cutoff := time.Now().Add(-grace)
+	// A crash after a period commit leaves its balance obligation in the
+	// durable journal; every replay pass drains it first.
+	h.drainSleepBalances(db)
 	var afterID int64
 	queued := 0
 	for ctx.Err() == nil && !h.closing.Load() {
@@ -449,7 +574,7 @@ func (h *Handler) replayPending(ctx context.Context, db *storage.DB) int {
 			afterID = record.ID
 			wg.Add(1)
 			if !h.enqueueRecord(db, record.ID, wg.Done,
-				h.processRecordJob(db, record.ID, []byte(record.Payload), record.ProcessingKind, "", 0, true)) {
+				h.processRecordJob(db, record.ID, []byte(record.Payload), record.ProcessingKind, syncPart{}, true)) {
 				wg.Done() // already queued or running
 				continue
 			}
@@ -499,13 +624,52 @@ func (h *Handler) waitForIngestJobs(ctx context.Context) error {
 	}
 }
 
-func (h *Handler) flushDates(db *storage.DB, dates []string, recomputeReadiness bool) {
+func (h *Handler) flushDates(db *storage.DB, dates []string, recomputeReadiness, history bool) {
 	if len(dates) == 0 {
 		return
 	}
+	if history {
+		h.notifyHistoryDates(db, dates)
+		return
+	}
 	ready := h.refreshIngestDates(db, dates, recomputeReadiness)
+	h.notifyData(db, dates, ready, false)
+}
+
+// notifyHistoryDates hands history dates to the downstream refresh without
+// the inline aggregate and readiness-suffix refresh. The point writes already
+// marked the dates dirty in the durable cache journal; ready=false makes the
+// coordinator rebuild them, and its historical repair limit (one pass with
+// dates older than 30 days per ten minutes) then bounds the expensive work.
+// A replay of many pending history receipts therefore never recomputes the
+// readiness suffix once per receipt under the cache lock.
+func (h *Handler) notifyHistoryDates(db *storage.DB, dates []string) {
+	if len(dates) == 0 {
+		return
+	}
+	h.notifyData(db, dates, false, true)
+}
+
+// notifyData hands affected dates to the downstream refresh. History
+// receipts use onHistoryData, which never triggers notifications.
+func (h *Handler) notifyData(db *storage.DB, dates []string, ready, history bool) {
+	if history && h.onHistoryData != nil {
+		h.onHistoryData(db, dates, ready)
+		return
+	}
 	if h.onNewData != nil {
 		h.onNewData(db, dates, ready)
+	}
+}
+
+// drainSleepBalances recomputes the sleep balance windows owed by committed
+// periods. A failure keeps the durable journal for the next drain.
+func (h *Handler) drainSleepBalances(db *storage.DB) {
+	if h.reconcileSleepBalances == nil || db == nil {
+		return
+	}
+	if err := h.reconcileSleepBalances(db); err != nil {
+		log.Printf("ingest: sleep balance recomputation deferred: %v", err)
 	}
 }
 
@@ -521,8 +685,15 @@ func (h *Handler) refreshIngestDates(db *storage.DB, dates []string, recomputeRe
 
 func (h *Handler) flushSyncSession(session *syncSession) {
 	dates := make([]string, 0, len(session.dates))
+	var historyDates []string
 	var dirty, overlap []string
 	for date, needsRefresh := range session.dates {
+		if !session.regular[date] {
+			// Only history chunks touched this date: no inline refresh and
+			// never the notifying (report, check-in, push) path.
+			historyDates = append(historyDates, date)
+			continue
+		}
 		dates = append(dates, date)
 		if needsRefresh {
 			dirty = append(dirty, date)
@@ -560,26 +731,64 @@ func (h *Handler) flushSyncSession(session *syncSession) {
 			ready = false
 		}
 	}
-	if len(dates) > 0 && h.onNewData != nil {
-		h.onNewData(session.db, dates, ready)
+	h.drainSleepBalances(session.db)
+	slices.Sort(historyDates)
+	h.notifyHistoryDates(session.db, historyDates)
+	if len(dates) > 0 {
+		h.notifyData(session.db, dates, ready, false)
 	}
 }
 
 // finalizeChunk tracks ordinary chunks whose cache writes are deferred.
-func (h *Handler) finalizeChunk(sessionID string, total int, db *storage.DB, dates []string, scoreAffected bool) {
-	h.finishSyncChunk(storage.IngestSyncSession{ID: sessionID, Total: total}, db, dates, scoreAffected, false)
+func (h *Handler) finalizeChunk(part syncPart, db *storage.DB, dates []string, scoreAffected bool) {
+	h.finishSyncChunk(part, db, dates, scoreAffected, false)
+}
+
+// finishCandidateChunk is finishSyncChunk for the mixed candidate intake,
+// whose receipts never carry a chunk number or the history marker.
+func (h *Handler) finishCandidateChunk(session storage.IngestSyncSession, db *storage.DB, dates []string, scoreAffected bool) {
+	h.finishSyncChunk(syncPart{ID: session.ID, Total: session.Total}, db, dates, scoreAffected, true)
+}
+
+// rememberClosedLocked keeps a flushed session's chunk set (sessMu held).
+func (h *Handler) rememberClosedLocked(key syncSessionKey, session *syncSession) {
+	if session.total <= 0 {
+		return
+	}
+	if h.closed == nil {
+		h.closed = make(map[syncSessionKey]closedSession)
+	}
+	now := time.Now()
+	for k, c := range h.closed {
+		if now.Sub(c.at) > closedSessionRetention {
+			delete(h.closed, k)
+		}
+	}
+	if len(h.closed) >= maxClosedSessions {
+		var oldestKey syncSessionKey
+		var oldest time.Time
+		for k, c := range h.closed {
+			if oldest.IsZero() || c.at.Before(oldest) {
+				oldestKey, oldest = k, c.at
+			}
+		}
+		delete(h.closed, oldestKey)
+	}
+	h.closed[key] = closedSession{chunks: session.chunks, unnumbered: session.unnumbered, at: now}
 }
 
 // finishSyncChunk unites ordinary and already aggregated mixed parts. Only
 // the completed session (or its existing timeout) notifies downstream readers.
-func (h *Handler) finishSyncChunk(part storage.IngestSyncSession, db *storage.DB, dates []string, scoreAffected, cached bool) {
+func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string, scoreAffected, cached bool) {
 	if part.ID == "" && !cached {
-		h.flushDates(db, dates, scoreAffected)
+		h.drainSleepBalances(db)
+		h.flushDates(db, dates, scoreAffected, part.History)
 		return
 	}
 	if part.ID == "" {
-		if len(dates) > 0 && h.onNewData != nil {
-			h.onNewData(db, dates, true)
+		h.drainSleepBalances(db)
+		if len(dates) > 0 {
+			h.notifyData(db, dates, true, part.History)
 		}
 		return
 	}
@@ -589,7 +798,17 @@ func (h *Handler) finishSyncChunk(part storage.IngestSyncSession, db *storage.DB
 	session, ok := h.sessions[key]
 	if !ok {
 		session = &syncSession{db: db, total: part.Total, dates: make(map[string]bool),
-			cachedDates: make(map[string]bool), pendingScores: make(map[string]bool)}
+			cachedDates: make(map[string]bool), pendingScores: make(map[string]bool),
+			chunks: make(map[int]struct{}), regular: make(map[string]bool)}
+		// A session resumed after a timeout (or a resent final chunk after
+		// completion) continues from the chunks already counted.
+		if closed, found := h.closed[key]; found {
+			for chunk := range closed.chunks {
+				session.chunks[chunk] = struct{}{}
+			}
+			session.unnumbered = closed.unnumbered
+			delete(h.closed, key)
+		}
 		h.timersWG.Add(1)
 		wait := h.sessionWait
 		if wait <= 0 {
@@ -603,26 +822,40 @@ func (h *Handler) finishSyncChunk(part storage.IngestSyncSession, db *storage.DB
 				return
 			}
 			delete(h.sessions, key)
+			h.rememberClosedLocked(key, session)
 			h.sessMu.Unlock()
 			h.enqueue(session.db, func() { h.flushSyncSession(session) })
 		})
 		h.sessions[key] = session
 	}
+	if session.total <= 0 && part.Total > 0 {
+		session.total = part.Total
+	}
+	// Routing is per date: an ordinary chunk makes only the dates it actually
+	// contributed eligible for the notifying path. An ordinary chunk without
+	// dates changes nothing, so history dates never reach it by association.
+	regular := !part.History
 	for _, date := range dates {
 		session.dates[date] = session.dates[date] || !cached
 		session.cachedDates[date] = session.cachedDates[date] || cached
+		session.regular[date] = session.regular[date] || regular
 		// An aggregate generation alone never proves that the score was
 		// computed after the ordinary score-bearing chunk.
-		session.pendingScores[date] = session.pendingScores[date] || (!cached && scoreAffected)
+		session.pendingScores[date] = session.pendingScores[date] || (regular && !cached && scoreAffected)
 	}
-	session.scoreMetricChanged = session.scoreMetricChanged || (!cached && scoreAffected)
-	session.received++
-	complete := session.total > 0 && session.received >= session.total
+	session.scoreMetricChanged = session.scoreMetricChanged || (regular && !cached && scoreAffected)
+	if part.HasChunk {
+		session.chunks[part.Chunk] = struct{}{}
+	} else {
+		session.unnumbered++
+	}
+	complete := session.total > 0 && session.received() >= session.total
 	if complete {
 		if session.timer.Stop() {
 			h.timersWG.Done()
 		}
 		delete(h.sessions, key)
+		h.rememberClosedLocked(key, session)
 	}
 	h.sessMu.Unlock()
 
@@ -694,6 +927,13 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 	}
 
 	db := ctxdb.FromContext(r.Context())
+	history := isHistorySyncRequest(r)
+	kind := "all"
+	if history {
+		// The marker never touches content_type: the metric grain of every
+		// point is derived from content_type alone.
+		kind = historyProcessingKind
+	}
 	rec := storage.Record{
 		AutomationName:        r.Header.Get("automation-name"),
 		AutomationID:          r.Header.Get("automation-id"),
@@ -703,11 +943,34 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		ContentType:           metricContentType(r, version),
 		Payload:               string(body),
 		PendingProcessing:     true,
-		ProcessingKind:        "all",
+		ProcessingKind:        kind,
 	}
 
-	id, handled := h.acceptSleepCandidateBatch(w, r, db, rec, body)
-	if !handled {
+	part := syncPartFromRequest(r)
+	part.History = history
+	var id int64
+	handled := false
+	retry, stored := false, false
+	if history && part.ID != "" && part.HasChunk {
+		// A chunk resent after a lost response keeps its original receipt;
+		// lookup and insert are atomic per identity, so overlapping identical
+		// POSTs share one receipt. Precedence over live corrections does not
+		// depend on it: history never replaces an ordinary receipt's period
+		// or night.
+		identity := storage.HistoryReceiptIdentity(part.ID, part.Chunk, body)
+		id, retry, err = db.InsertHistoryReceipt(r.Context(), rec, identity)
+		if err != nil {
+			log.Printf("insert history receipt: %v", err)
+			http.Error(w, "failed to save record", http.StatusInternalServerError)
+			return
+		}
+		stored = true
+	}
+	if !history {
+		// History uploads never use the sleep candidate intake.
+		id, handled = h.acceptSleepCandidateBatch(w, r, db, rec, body)
+	}
+	if !handled && !stored {
 		id, err = db.InsertRaw(rec)
 		if err != nil {
 			log.Printf("insert raw: %v", err)
@@ -719,16 +982,129 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		return // The extension wrote an error response.
 	}
 
+	response := map[string]any{"status": "ok", "id": id}
+	if !handled {
+		if history {
+			response["sync_kind"] = syncKindHistory
+		}
+		if result := previewSleepPackage(db, body); result != nil {
+			response["sleep_package"] = result
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"status": "ok", "id": id})
+	json.NewEncoder(w).Encode(response)
 	if handled {
 		return // The durable mixed-batch worker owns processing and retry.
 	}
 
-	sessionID := r.Header.Get(hdrSyncSession)
-	sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
+	// A retried chunk is reprocessed as a replay of its original receipt: the
+	// point and period writers then never let it replace newer values. An
+	// original still queued or running already owns the work.
+	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, part, retry))
+}
 
-	h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, "all", sessionID, sessionTotal, false))
+// isHistorySyncRequest reports the deep-history marker. Unknown values are
+// ordinary uploads, so an older or newer client never fails on it.
+func isHistorySyncRequest(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get(hdrSyncKind)), syncKindHistory)
+}
+
+// syncPartFromRequest reads the optional session headers. A missing or
+// malformed X-Sync-Chunk keeps the established per-POST counting.
+func syncPartFromRequest(r *http.Request) syncPart {
+	part := syncPart{ID: r.Header.Get(hdrSyncSession)}
+	part.Total, _ = strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
+	if part.Total < 0 {
+		part.Total = 0
+	}
+	if raw := strings.TrimSpace(r.Header.Get(hdrSyncChunk)); raw != "" {
+		if chunk, err := strconv.Atoi(raw); err == nil && chunk >= 0 {
+			part.Chunk, part.HasChunk = chunk, true
+		}
+	}
+	return part
+}
+
+// sleepPackageResult is the optional ingest response field describing the
+// sleep balance package of the upload. Status "accepted" means every period
+// is valid (the durable write is retried by the server if it fails
+// transiently); "rejected" means the whole package was dropped; "partial"
+// means some periods were rejected. Rejected dates are recorded on the
+// receipt too, so a resent chunk receives the same answer.
+type sleepPackageResult struct {
+	Status        string   `json:"status"`
+	Dates         []string `json:"dates"`
+	RejectedDates []string `json:"rejected_dates,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+}
+
+// previewSleepPackage runs the same deterministic validation as the worker
+// on the sleep part of the upload only. It returns nil when the upload has no
+// sleep period package.
+func previewSleepPackage(db *storage.DB, body []byte) *sleepPackageResult {
+	var p struct {
+		Data struct {
+			SleepPeriodCoverage    []sleepPeriodCoveragePayload   `json:"sleep_period_coverage"`
+			CompletedSleepEpisodes []completedSleepEpisodePayload `json:"completed_sleep_episodes"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &p) != nil || (len(p.Data.SleepPeriodCoverage) == 0 && len(p.Data.CompletedSleepEpisodes) == 0) {
+		return nil
+	}
+	all := rawSleepPackageDates(p.Data.SleepPeriodCoverage, p.Data.CompletedSleepEpisodes)
+	result := &sleepPackageResult{Status: "accepted", Dates: all}
+	coverage, err := parseSleepPeriodCoverage(p.Data.SleepPeriodCoverage)
+	var episodes map[string][]storage.CompletedSleepEpisodeCommitment
+	if err == nil {
+		episodes, err = parseCompletedSleepEpisodes(p.Data.CompletedSleepEpisodes, coverage)
+	}
+	if err != nil {
+		result.Status, result.RejectedDates, result.Reason = "rejected", all, err.Error()
+		return result
+	}
+	if db == nil {
+		return result
+	}
+	rejected, err := db.ValidateSleepPeriodSnapshots(context.Background(), coverage, episodes)
+	if err != nil {
+		// The zone-dependent check could not run (transient read failure).
+		// That is not a rejection: the worker retries the receipt.
+		log.Printf("preview sleep package: %v", err)
+		result.Status = "pending"
+		return result
+	}
+	if len(rejected) == 0 {
+		return result
+	}
+	set := make(map[string]bool, len(rejected))
+	for date := range rejected {
+		set[date] = true
+	}
+	result.RejectedDates = sortedKeys(set)
+	result.Reason = rejected[result.RejectedDates[0]].Error()
+	result.Status = "partial"
+	if len(rejected) == len(coverage) {
+		result.Status = "rejected"
+	}
+	return result
+}
+
+// rawSleepPackageDates lists the well-formed wake dates named by a package,
+// for the rejection record of a package the parser dropped as a whole.
+func rawSleepPackageDates(periods []sleepPeriodCoveragePayload, episodes []completedSleepEpisodePayload) []string {
+	set := map[string]bool{}
+	add := func(date string) {
+		if parsed, err := time.Parse("2006-01-02", date); err == nil && parsed.Format("2006-01-02") == date {
+			set[date] = true
+		}
+	}
+	for _, period := range periods {
+		add(period.WakeDate)
+	}
+	for _, episode := range episodes {
+		add(episode.WakeDate)
+	}
+	return sortedKeys(set)
 }
 
 func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
@@ -783,10 +1159,7 @@ func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"status": "ok", "id": id, "filter": kind})
 
-		sessionID := r.Header.Get(hdrSyncSession)
-		sessionTotal, _ := strconv.Atoi(r.Header.Get(hdrSyncSessionTotal))
-
-		h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, sessionID, sessionTotal, false))
+		h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, body, kind, syncPartFromRequest(r), false))
 	}
 }
 
@@ -846,6 +1219,9 @@ type completedSleepEpisodePayload struct {
 }
 
 type parsedMetricPayload struct {
+	// RejectedSleepDates names the wake dates of a sleep period package the
+	// parser dropped as a whole (set together with SleepPeriodCoverageErr).
+	RejectedSleepDates     []string
 	Points                 []storage.MetricPoint
 	NightSleepCoverage     []storage.NightSleepCoverageCommitment
 	NightSleepCoverageErr  []error
@@ -906,8 +1282,13 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 			periodCoverageErrs = append(periodCoverageErrs, episodesErr)
 		}
 	}
+	var rejectedDates []string
+	if len(periodCoverageErrs) != 0 {
+		rejectedDates = rawSleepPackageDates(p.Data.SleepPeriodCoverage, p.Data.CompletedSleepEpisodes)
+	}
 	return parsedMetricPayload{
-		Points: points, NightSleepCoverage: validCoverage, NightSleepCoverageErr: coverageErrs,
+		RejectedSleepDates: rejectedDates,
+		Points:             points, NightSleepCoverage: validCoverage, NightSleepCoverageErr: coverageErrs,
 		SleepPeriodCoverage: periodCoverage, SleepPeriodCoverageErr: periodCoverageErrs,
 		CompletedSleepEpisodes: episodes,
 	}, nil

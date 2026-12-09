@@ -320,6 +320,14 @@ func applyNightIngestEntry(ctx context.Context, tx pgx.Tx, entry nightIngestEntr
 	if version.Active == fingerprint || (full && version.FullSeen[fingerprint]) {
 		return false, "", nil
 	}
+	// A history receipt never replaces a night whose active version came
+	// from an ordinary receipt, whatever the receipt order (plan O7 A3).
+	if version.RecordID != 0 {
+		historyOverLive, err := historyReceiptOverOrdinary(ctx, tx, id, version.RecordID)
+		if err != nil || historyOverLive {
+			return false, "", err
+		}
+	}
 	olderReceipt := received.Before(version.ReceivedAt) || (received.Equal(version.ReceivedAt) && id <= version.RecordID)
 	if olderReceipt && !(full && prior.capture == health.NightCapturePartial) {
 		if full {
@@ -394,4 +402,13 @@ func persistNightIngestVersions(ctx context.Context, tx pgx.Tx, date string, ver
 		SET diagnostics = COALESCE(NULLIF(diagnostics,'null'::jsonb),'{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)
 		WHERE wake_date=$1`, date, nightIngestDiagnosticsKey, json.RawMessage(body))
 	return err
+}
+
+// historyReceiptOverOrdinary reports whether receipt id carries the history
+// marker while the receipt that wrote the current version does not.
+func historyReceiptOverOrdinary(ctx context.Context, tx pgx.Tx, id, currentID int64) (bool, error) {
+	var blocked bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT processing_kind FROM health_records WHERE id=$1),'') = 'history'
+		AND COALESCE((SELECT processing_kind FROM health_records WHERE id=$2),'') <> 'history'`, id, currentID).Scan(&blocked)
+	return blocked, err
 }

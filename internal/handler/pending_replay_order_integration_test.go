@@ -30,7 +30,7 @@ func TestPendingReplayProcessesRecordRefusedByFullLane(t *testing.T) {
 	for i := 0; i < jobQueueSize; i++ {
 		h.enqueue(db, func() {})
 	}
-	if h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, []byte(replayPayload), "all", "", 0, false)) {
+	if h.enqueueRecord(db, id, nil, h.processRecordJob(db, id, []byte(replayPayload), "all", syncPart{}, false)) {
 		t.Fatal("record queued on a full lane")
 	}
 	close(release)

@@ -600,6 +600,30 @@
             ],
             "type": "object"
           },
+          "ingest_receipts": {
+            "additionalProperties": false,
+            "properties": {
+              "pending": {
+                "type": "integer"
+              },
+              "pending_sleep_period": {
+                "type": "integer"
+              },
+              "sleep_balance_dirty_dates": {
+                "type": "integer"
+              },
+              "sleep_package_rejected": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pending",
+              "pending_sleep_period",
+              "sleep_package_rejected",
+              "sleep_balance_dirty_dates"
+            ],
+            "type": "object"
+          },
           "last_sync": {
             "type": "string"
           },

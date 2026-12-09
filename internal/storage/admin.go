@@ -28,6 +28,43 @@ type CacheStatus struct {
 	DailyScores  TableStat `json:"daily_scores"`
 
 	RedesignStorage RedesignStorageStatus `json:"redesign_storage"`
+
+	// IngestReceipts counts accepted uploads whose processing is not clean.
+	// Optional: omitted when the counters cannot be read.
+	IngestReceipts *IngestReceiptStatus `json:"ingest_receipts,omitempty"`
+}
+
+// IngestReceiptStatus is the admin view of receipt processing (plan O7 A3).
+type IngestReceiptStatus struct {
+	// Pending receipts still wait for (re)processing by the replay.
+	Pending int `json:"pending"`
+	// PendingSleepPeriod are pending because a sleep period write failed;
+	// the replay re-applies them.
+	PendingSleepPeriod int `json:"pending_sleep_period"`
+	// SleepPackageRejected receipts carried a sleep period package that was
+	// rejected deterministically; processing_error names the dates.
+	SleepPackageRejected int `json:"sleep_package_rejected"`
+	// SleepBalanceDirtyDates changed periods still owe a balance recompute.
+	SleepBalanceDirtyDates int `json:"sleep_balance_dirty_dates"`
+}
+
+// GetIngestReceiptStatus reads the receipt processing counters.
+func (s *DB) GetIngestReceiptStatus(ctx context.Context) (*IngestReceiptStatus, error) {
+	var status IngestReceiptStatus
+	if err := s.pool.QueryRow(ctx, `SELECT
+		COUNT(*) FILTER (WHERE processing_status='pending'),
+		COUNT(*) FILTER (WHERE processing_status='pending' AND processing_error LIKE 'sleep_period_write_failed%'),
+		COUNT(*) FILTER (WHERE processing_error LIKE 'sleep_package_rejected%')
+		FROM health_records WHERE processing_status='pending' OR processing_error IS NOT NULL`).
+		Scan(&status.Pending, &status.PendingSleepPeriod, &status.SleepPackageRejected); err != nil {
+		return nil, err
+	}
+	dirty, err := s.PendingSleepBalanceDirtyDates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	status.SleepBalanceDirtyDates = dirty
+	return &status, nil
 }
 
 // RedesignStorageStatus surfaces the readiness-redesign schema health to
@@ -373,6 +410,12 @@ func (s *DB) GetCacheStatus() (*CacheStatus, error) {
 		`SELECT MAX(received_at) FROM health_records`,
 	).Scan(&cs.LastSync); err != nil {
 		log.Printf("GetCacheStatus last sync: %v", err)
+	}
+
+	if receipts, err := s.GetIngestReceiptStatus(ctx); err != nil {
+		log.Printf("GetCacheStatus ingest receipts: %v", err)
+	} else {
+		cs.IngestReceipts = receipts
 	}
 
 	if err := s.VerifyReadinessRedesignSchema(); err != nil {
