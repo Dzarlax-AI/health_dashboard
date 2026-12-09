@@ -72,7 +72,12 @@ def swift_ingress_source(ingress):
         "    static let categoryEvents: [CategoryEventDef] = [",
     ]
     for identifier, row in ingress["categories"].items():
-        if row["mode"] in {"count", "duration_minutes"}:
+        if row["mode"] == "stand_hour" and row.get("live_grain"):
+            # Live stand hours send one event per stood hour (qty 1); the XML importer counts the same samples.
+            line = (f"        .init(identifierRaw: {swift_string(identifier)}, name: {swift_string(row['key'])}, kind: .value, "
+                    f"unit: {swift_string(row['unit'])}, values: [{swift_ordinals(row['values'])}]")
+            result.append(line + "),")
+        elif row["mode"] in {"count", "duration_minutes"}:
             kind = "count" if row["mode"] == "count" else "durationMinutes"
             result.append(f"        .init(identifierRaw: {swift_string(identifier)}, name: {swift_string(row['key'])}, kind: .{kind}),")
         elif row["mode"] == "value":
@@ -226,6 +231,11 @@ def validate_category(key, row, units):
     mode = row["mode"]
     if row.get("live_grain", "event_start") != "event_start":
         raise ValueError(f"unsupported category grain: {key}")
+    if mode == "stand_hour" and row.get("live_grain"):
+        # Live stand hours: only a stood sample (raw 0) is sent, as qty 1, like the XML "Stood" value.
+        values = row.get("values") or {}
+        if {raw: ordinal for raw, ordinal in values.items() if raw.isdigit()} != {"0": "1"}:
+            raise ValueError(f"live stand hours must map only raw 0 (stood) to 1: {key}")
     if mode == "value":
         values = row.get("values") or {}
         ordinals = set()

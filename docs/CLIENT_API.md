@@ -91,6 +91,12 @@ a client that sends none of them behaves as before.
 | `X-Sync-Chunk` | Chunk number (a non-negative integer, unique in the session; pieces of a chunk split after a 413 reuse it). With it, the server counts distinct chunk numbers: a chunk resent after a lost response does not complete the session early, and a session resumed after a pause keeps its count. Without it, every processed POST counts, as before. A history chunk resent with the same session, number and body returns its original receipt `id` (also when the copies overlap). A history upload never overrides a sleep period or night stored by an ordinary sync, whatever the order of arrival; it only fills absent nights or replaces its own earlier history versions. |
 | `X-Sync-Kind: history` | Marks a deep-history upload. The receipt is processed exactly like an ordinary upload with the same metrics contract, so the stored values and their grain are identical. History uploads never publish a report, Inbox item or push and never start a check-in; an ordinary sync that follows still does. History uploads do not use the sleep candidate extension. Other values are ignored. |
 
+`POST /health/workouts` takes none of these headers: it stores the receipt and
+upserts each workout by its external `id`, so a resent workout is idempotent.
+It starts no report, Inbox item, push, check-in or derived-data refresh, so a
+history workout upload needs no `X-Sync-*` header and any sent is ignored.
+Workouts are read from the stored rows on demand.
+
 The session is only a hint for batching work. The server keeps durable
 journals of dirty dates and of sleep balance recomputations, so a lost
 chunk, a restart or a session that never completes cannot leave derived
