@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -85,6 +88,30 @@ func queryCtx() (context.Context, context.CancelFunc) {
 // longCtx returns a context with a 5-minute timeout for heavy operations (backfill, aggregation).
 func longCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 5*time.Minute)
+}
+
+// ingestCtx bounds one point-ingest transaction. A dense history record (a
+// day of second-resolution heart rate, ~100k points) can need more than the
+// 5-minute longCtx; a timeout leaves the record pending and the replay would
+// retry it forever while blocking the tenant's serial ingest lane. The budget
+// grows with the point count and is capped at 30 minutes.
+func ingestCtx(points int) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), ingestTimeout(points))
+}
+
+func ingestTimeout(points int) time.Duration {
+	const (
+		base     = 5 * time.Minute
+		perPoint = 5 * time.Millisecond
+		ceiling  = 30 * time.Minute
+	)
+	if points <= 0 {
+		return base
+	}
+	if extra := time.Duration(points) * perPoint; extra < ceiling-base {
+		return base + extra
+	}
+	return ceiling
 }
 
 // NeedsForceBackfill returns true when hourly_metrics is empty, meaning
@@ -556,7 +583,7 @@ func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPo
 	}
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	ctx, cancel := longCtx()
+	ctx, cancel := ingestCtx(len(points))
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -668,7 +695,14 @@ var upsertMetricPointSQL = `WITH archived AS (
 		WHERE COALESCE(metric_points.source_snapshot_at, '-infinity')
 		      < COALESCE(excluded.source_snapshot_at, '-infinity')
 	)
-	INSERT INTO metric_points
+` + upsertLiveMetricPointSQL
+
+// upsertLiveMetricPointSQL is upsertMetricPointSQL without the archived CTE.
+// Without an archive-sample key ($8 empty) the CTE inserts nothing and the
+// "$8 not empty" branch below is false, so the result is identical; leaving the CTE
+// out saves most of the per-statement planning, which the simple protocol pays
+// on every point.
+var upsertLiveMetricPointSQL = `	INSERT INTO metric_points
 		(health_record_id, metric_name, units, date, qty, source, origin, import_run_id, source_snapshot_at)
 		VALUES ($1, $2, $3, $4, $5, $6, 'live', NULL,
 			CASE WHEN $7 IN (1,3) THEN COALESCE((SELECT received_at FROM health_records WHERE id=$1), NOW()) ELSE NOW() END)
@@ -742,25 +776,29 @@ func insertPointsTx(ctx context.Context, tx pgx.Tx, recordID int64, points []Met
 	if err != nil {
 		return fmt.Errorf("read previous step values: %w", err)
 	}
+	if err := upsertPointsTx(ctx, tx, recordID, effectiveUpsertPoints(points), ordering); err != nil {
+		return err
+	}
+	return repairLiveStepReplacements(ctx, tx, recordID, previous)
+}
+
+// upsertPointsTx runs upsertMetricPointSQL for normalized points, in order.
+func upsertPointsTx(ctx context.Context, tx pgx.Tx, recordID int64, upserts []MetricPoint, ordering ingestPointOrdering) error {
 	const chunkSize = 500
-	for i := 0; i < len(points); i += chunkSize {
+	for i := 0; i < len(upserts); i += chunkSize {
 		end := i + chunkSize
-		if end > len(points) {
-			end = len(points)
+		if end > len(upserts) {
+			end = len(upserts)
 		}
-		chunk := points[i:end]
+		chunk := upserts[i:end]
 		batch := &pgx.Batch{}
 		for _, p := range chunk {
-			p = normalizeStoredMetricPoint(p)
-			pointOrdering := ordering
-			if ordering == ordinaryPointOrdering && (usesMetricCompatibility(p.MetricName) || usesCurrentHourlyMetric(p.MetricName)) {
-				pointOrdering = deferredPointOrdering
+			pointOrdering, archiveKey := pointUpsertParams(p, ordering)
+			query := upsertMetricPointSQL
+			if archiveKey == "" {
+				query = upsertLiveMetricPointSQL
 			}
-			archiveKey := ""
-			if slices.Contains(overlappingArchiveSampleMetrics, p.MetricName) && len(p.Date) >= 19 && p.Date[14:19] == "00:00" {
-				archiveKey = archiveSamplePrefix + p.MetricName
-			}
-			batch.Queue(upsertMetricPointSQL, recordID, p.MetricName, p.Units, p.Date, p.Qty, p.Source, int(pointOrdering), archiveKey)
+			batch.Queue(query, recordID, p.MetricName, p.Units, p.Date, p.Qty, p.Source, pointOrdering, archiveKey)
 		}
 		br := tx.SendBatch(ctx, batch)
 		for _, p := range chunk {
@@ -774,7 +812,109 @@ func insertPointsTx(ctx context.Context, tx pgx.Tx, recordID int64, points []Met
 		}
 	}
 
-	return repairLiveStepReplacements(ctx, tx, recordID, previous)
+	return nil
+}
+
+// pointUpsertParams returns the receipt-ordering ($7) and archive-sample key
+// ($8) arguments of upsertMetricPointSQL for one normalized point.
+func pointUpsertParams(p MetricPoint, ordering ingestPointOrdering) (int, string) {
+	pointOrdering := ordering
+	if ordering == ordinaryPointOrdering && (usesMetricCompatibility(p.MetricName) || usesCurrentHourlyMetric(p.MetricName)) {
+		pointOrdering = deferredPointOrdering
+	}
+	archiveKey := ""
+	if slices.Contains(overlappingArchiveSampleMetrics, p.MetricName) && len(p.Date) >= 19 && p.Date[14:19] == "00:00" {
+		archiveKey = archiveSamplePrefix + p.MetricName
+	}
+	return int(pointOrdering), archiveKey
+}
+
+// effectiveUpsertPoints returns the normalized points to upsert, with repeated
+// stored keys collapsed. A dense history day repeats one (metric, date, source)
+// key dozens of times (HealthKit samples at second resolution, stored at
+// minute resolution), and every repeat cost a full upsert round.
+//
+// Collapsing applies only to keys whose every repeat is on the live statement
+// (no archive-sample key) with a quantity PostgreSQL REAL can hold. For those
+// keys outside sleep_% the ON CONFLICT branch of upsertMetricPointSQL writes
+// excluded.qty/units unconditionally, and its WHERE verdict depends only on
+// the stored row, the receipt and the per-key ordering parameter, never on the
+// incoming quantity. So the first repeat either is blocked (and so is every
+// later one: the row did not change) or relabels the row as this receipt's
+// live value, after which every later repeat passes and overwrites qty and
+// units. The final row therefore carries the last repeat's qty and units,
+// exactly as one upsert of the last repeat. received_at and source_snapshot_at
+// are NOW() or the receipt time, the same for every repeat in one transaction.
+// The surviving upsert keeps the position of the key's first occurrence, so
+// new rows are created in the same order. Fewer upserts consume fewer
+// metric_points_id_seq values, so new rows get other (smaller) ids than
+// before; nothing depends on id values, only on their order, which is kept.
+//
+// Every repeat stays, in its original position, for:
+//   - sleep_% keys (as SQL LIKE matches them): their qty guards compare the
+//     incoming value with the value the previous repeat left behind;
+//   - keys with an archive-sample key: each repeat runs the archived CTE, which
+//     can create an archive sample even when the live update is blocked, and
+//     with equivalent renderings of one instant the repeats interleave;
+//   - keys with any quantity outside REAL range (or non-finite): the per-point
+//     path fails the whole receipt on it, and collapsing must not turn that
+//     failure into a committed write of a later repeat.
+func effectiveUpsertPoints(points []MetricPoint) []MetricPoint {
+	type key struct{ metric, date, source string }
+	normalized := make([]MetricPoint, len(points))
+	perPoint := make(map[key]bool)
+	for i, p := range points {
+		p = normalizeStoredMetricPoint(p)
+		normalized[i] = p
+		k := key{p.MetricName, p.Date, p.Source}
+		if perPoint[k] {
+			continue
+		}
+		_, archiveKey := pointUpsertParams(p, ordinaryPointOrdering)
+		// SQL LIKE 'sleep_%': "sleep" and at least one more character.
+		sleep := len(p.MetricName) > len("sleep") && strings.HasPrefix(p.MetricName, "sleep")
+		// An archive-sample key is also written by another point's archived
+		// CTE, so moving its last repeat forward would reorder it against that
+		// write. Units are not part of the key: an earlier repeat whose units
+		// PostgreSQL rejects must still fail the receipt, not be overwritten.
+		archiveTarget := strings.HasPrefix(p.MetricName, archiveSamplePrefix)
+		if sleep || archiveKey != "" || archiveTarget || !fitsPostgresReal(p.Qty) || !validPostgresText(p.Units) {
+			perPoint[k] = true
+		}
+	}
+	out := make([]MetricPoint, 0, len(normalized))
+	at := make(map[key]int, len(normalized))
+	for _, p := range normalized {
+		k := key{p.MetricName, p.Date, p.Source}
+		if perPoint[k] {
+			out = append(out, p)
+			continue
+		}
+		if i, ok := at[k]; ok {
+			out[i] = p
+			continue
+		}
+		at[k] = len(out)
+		out = append(out, p)
+	}
+	return out
+}
+
+// validPostgresText reports whether s can be stored in a UTF8 TEXT column:
+// valid UTF-8 and no NUL byte.
+func validPostgresText(s string) bool {
+	return utf8.ValidString(s) && strings.IndexByte(s, 0) < 0
+}
+
+// fitsPostgresReal reports whether a quantity converts to REAL without an
+// overflow or underflow error. Values in the subnormal range are treated as
+// not fitting (conservative: such a key simply keeps every repeat).
+func fitsPostgresReal(qty float64) bool {
+	if math.IsNaN(qty) || math.IsInf(qty, 0) {
+		return false
+	}
+	abs := math.Abs(qty)
+	return abs == 0 || (abs <= math.MaxFloat32 && abs >= 0x1p-126)
 }
 
 func cacheDatesFromPoints(points []MetricPoint) []string {
