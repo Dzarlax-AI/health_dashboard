@@ -81,11 +81,52 @@ func repairOracle(t *testing.T) map[string][]string {
 	return repairOracleOut
 }
 
-// overlapProbe counts concurrently running repair units; each unit lingers a
-// moment so units of different lanes overlap when they can.
+// overlapProbe counts concurrently running repair units. With need > 0 the
+// first need units to arrive wait for each other (a one-shot barrier), so a
+// parallel run is proven to overlap without relying on timing; a run that
+// cannot overlap passes the barrier after barrierTimeout and fails the
+// assertion instead of hanging. need = 0 never blocks (sequential checks).
 type overlapProbe struct {
+	need        int
 	mu          sync.Mutex
 	active, max int
+	arrived     int
+	open        chan struct{}
+}
+
+const barrierTimeout = 30 * time.Second
+
+// hangGuard only stops a broken run from hanging the suite; a correct run
+// never reaches it.
+const hangGuard = 5 * time.Minute
+
+func (p *overlapProbe) barrier(ctx context.Context) error {
+	if p.need <= 0 {
+		return nil
+	}
+	p.mu.Lock()
+	if p.open == nil {
+		p.open = make(chan struct{})
+	}
+	open := p.open
+	select {
+	case <-open: // already passed: never block again
+		p.mu.Unlock()
+		return nil
+	default:
+	}
+	p.arrived++
+	if p.arrived >= p.need {
+		close(open)
+	}
+	p.mu.Unlock()
+	select {
+	case <-open:
+	case <-time.After(barrierTimeout):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
 }
 
 func (p *overlapProbe) hook(extra func(ctx context.Context, phase string) error) func(context.Context, string, string, string) error {
@@ -97,15 +138,13 @@ func (p *overlapProbe) hook(extra func(ctx context.Context, phase string) error)
 		}
 		p.mu.Unlock()
 		defer func() { p.mu.Lock(); p.active--; p.mu.Unlock() }()
+		if err := p.barrier(ctx); err != nil {
+			return err
+		}
 		if extra != nil {
 			if err := extra(ctx, phase); err != nil {
 				return err
 			}
-		}
-		select {
-		case <-time.After(15 * time.Millisecond):
-		case <-ctx.Done():
-			return ctx.Err()
 		}
 		return nil
 	}
@@ -123,7 +162,7 @@ func TestRepairHistoricalDependenciesParallelMatchesSequential(t *testing.T) {
 		t.Skip("multi-month fixture")
 	}
 	want := repairOracle(t)
-	probe := &overlapProbe{}
+	probe := &overlapProbe{need: 2}
 	got, err := repairArm(t, 3, func(*DB) func() { return installRepairHook(probe.hook(nil)) }, nil)
 	if err != nil {
 		t.Fatalf("parallel repair: %v", err)
@@ -142,16 +181,25 @@ func TestRepairHistoricalDependenciesLaneErrorCancelsOthersAndRerunMatches(t *te
 	boom := errors.New("injected lane failure")
 	var mu sync.Mutex
 	blocked := 0
+	siblingBlocked := make(chan struct{})
+	var blockedOnce sync.Once
 	probe := &overlapProbe{}
 	hook := probe.hook(func(ctx context.Context, phase string) error {
 		switch phase {
 		case "acute":
-			time.Sleep(60 * time.Millisecond) // let other lanes get into a unit first
+			// Fail only once another lane is inside a blocking unit.
+			select {
+			case <-siblingBlocked:
+			case <-time.After(barrierTimeout):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 			return boom
 		case "sustained", "passive":
 			mu.Lock()
 			blocked++
 			mu.Unlock()
+			blockedOnce.Do(func() { close(siblingBlocked) })
 			<-ctx.Done() // only the cancellation by the failing lane frees it
 			return ctx.Err()
 		}
@@ -221,6 +269,9 @@ func TestRepairHistoricalDependenciesTakenPermitRunsSequentially(t *testing.T) {
 }
 
 func TestRepairParallelPermits(t *testing.T) {
+	saved := envRepairParallelism
+	envRepairParallelism = 0 // the default must not depend on the host's HEALTH_REPAIR_PARALLELISM
+	defer func() { envRepairParallelism = saved }()
 	var db DB
 	if db.repairLanes() != DefaultRepairParallelism {
 		t.Fatalf("default lanes = %d", db.repairLanes())
@@ -235,6 +286,7 @@ func TestRepairParallelPermits(t *testing.T) {
 		t.Fatal("expected a parallel permit")
 	}
 	var other DB
+	other.SetRepairParallelism(3)
 	if other.tryParallelRepair() != nil {
 		t.Fatal("a second tenant must not run in parallel at the same time")
 	}
@@ -254,7 +306,7 @@ func TestRepairHistoricalDependenciesHonoursParallelismBound(t *testing.T) {
 		t.Skip("multi-month fixture")
 	}
 	want := repairOracle(t)
-	probe := &overlapProbe{}
+	probe := &overlapProbe{need: 2}
 	got, err := repairArm(t, 2, func(*DB) func() { return installRepairHook(probe.hook(nil)) }, nil)
 	if err != nil {
 		t.Fatalf("parallel repair: %v", err)
@@ -272,32 +324,41 @@ func TestRepairHistoricalDependenciesReturnsFirstLaneError(t *testing.T) {
 	boom := errors.New("injected acute failure")
 	later := errors.New("passive failure after acute")
 	probe := &overlapProbe{}
-	acuteStarted := make(chan struct{})
-	var startOnce sync.Once
+	passiveIn := make(chan struct{})
+	acuteFailed := make(chan struct{})
+	var passiveOnce, acuteOnce sync.Once
 	hook := probe.hook(func(ctx context.Context, phase string) error {
 		switch phase {
 		case "acute":
-			startOnce.Do(func() { close(acuteStarted) })
-			time.Sleep(60 * time.Millisecond)
+			// Fail while passive is inside its unit.
+			select {
+			case <-passiveIn:
+			case <-time.After(hangGuard):
+			}
+			acuteOnce.Do(func() { close(acuteFailed) })
 			return boom
 		case "recovery":
-			time.Sleep(400 * time.Millisecond) // a slow rollback that ignores cancellation
+			// A sibling of acute that finishes late, as a slow rollback would:
+			// it returns only after acute has failed, ignoring cancellation.
+			select {
+			case <-acuteFailed:
+			case <-time.After(hangGuard):
+			}
 		case "passive":
+			passiveOnce.Do(func() { close(passiveIn) })
+			// Return a different error only after the run was cancelled: the
+			// recorder must keep acute's error, which came first.
 			select {
-			case <-acuteStarted:
 			case <-ctx.Done():
-				return ctx.Err()
+			case <-time.After(hangGuard):
 			}
-			select {
-			case <-time.After(150 * time.Millisecond):
-				return later // only reachable if acute's failure did not cancel at once
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+			return later
 		}
 		return nil
 	})
-	_, err := repairArm(t, 3, func(*DB) func() { return installRepairHook(hook) }, nil)
+	// Four slots: recovery, acute and passive each hold one while they wait
+	// for each other, and lane A keeps the fourth.
+	_, err := repairArm(t, 4, func(*DB) func() { return installRepairHook(hook) }, nil)
 	if !errors.Is(err, boom) {
 		t.Fatalf("error = %v, want the first (acute) failure", err)
 	}
