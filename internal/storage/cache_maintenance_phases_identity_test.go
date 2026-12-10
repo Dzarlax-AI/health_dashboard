@@ -1165,40 +1165,44 @@ func TestSelectiveRunMatchesFullRecomputeForEverySingleVersionBump(t *testing.T)
 	}
 	f, cleanup := newPhaseFixture(t)
 	defer cleanup()
-	for _, tc := range singleVersionBumps {
-		if tc.componentOnly {
-			continue
-		}
-		t.Run(tc.name, func(t *testing.T) {
-			defer withVersionBump(t, tc.bump)()
-			f.restore(t, false)
-			if seen := f.run(t, f.sourceCorrection); !reflect.DeepEqual(seen, allCachePhases) {
-				t.Fatalf("full arm ran %v", seen)
+	for _, lanes := range []int{1, 3} {
+		f.db.SetRepairParallelism(lanes)
+		for _, tc := range singleVersionBumps {
+			if tc.componentOnly {
+				continue
 			}
-			want := phaseOutputs(t, f.db)
-			for _, tbl := range []string{"daily_scores", "target_snapshots", "energy_snapshots"} {
-				if len(want[tbl]) == 0 {
-					t.Fatalf("fixture too weak: %s is empty", tbl)
+			t.Run(fmt.Sprintf("lanes%d/%s", lanes, tc.name), func(t *testing.T) {
+				defer withVersionBump(t, tc.bump)()
+				f.restore(t, false)
+				if seen := f.run(t, f.sourceCorrection); !reflect.DeepEqual(seen, allCachePhases) {
+					t.Fatalf("full arm ran %v", seen)
 				}
-			}
-			if n := changedRows(f.baseOut["daily_scores"], want["daily_scores"]); n == 0 {
-				t.Fatal("the source correction changed no daily_scores row: the oracle is vacuous")
-			}
-			f.restore(t, true)
-			seen := f.run(t, f.sourceCorrection)
-			if exp := orderedPhases(tc.want); !reflect.DeepEqual(seen, exp) {
-				t.Fatalf("selective arm ran %v, want %v", seen, exp)
-			}
-			comparePhaseOutputs(t, tc.name, want, phaseOutputs(t, f.db))
-			j, certified := oldBinaryReads(t, readJournalRaw(t, f.db))
-			if !certified || len(j.Dirty) != 0 {
-				t.Fatalf("not certified or dirty left: %#v", j)
-			}
-			if doc, _ := readPhasesDoc(t, f.db); doc.Selective != nil || doc.CompletedIdentity != CacheMaintenanceIdentity() {
-				t.Fatalf("phases after the run: %#v", doc)
-			}
-		})
+				want := phaseOutputs(t, f.db)
+				for _, tbl := range []string{"daily_scores", "target_snapshots", "energy_snapshots"} {
+					if len(want[tbl]) == 0 {
+						t.Fatalf("fixture too weak: %s is empty", tbl)
+					}
+				}
+				if n := changedRows(f.baseOut["daily_scores"], want["daily_scores"]); n == 0 {
+					t.Fatal("the source correction changed no daily_scores row: the oracle is vacuous")
+				}
+				f.restore(t, true)
+				seen := f.run(t, f.sourceCorrection)
+				if exp := orderedPhases(tc.want); !reflect.DeepEqual(seen, exp) {
+					t.Fatalf("selective arm ran %v, want %v", seen, exp)
+				}
+				comparePhaseOutputs(t, tc.name, want, phaseOutputs(t, f.db))
+				j, certified := oldBinaryReads(t, readJournalRaw(t, f.db))
+				if !certified || len(j.Dirty) != 0 {
+					t.Fatalf("not certified or dirty left: %#v", j)
+				}
+				if doc, _ := readPhasesDoc(t, f.db); doc.Selective != nil || doc.CompletedIdentity != CacheMaintenanceIdentity() {
+					t.Fatalf("phases after the run: %#v", doc)
+				}
+			})
+		}
 	}
+	f.db.SetRepairParallelism(1)
 }
 
 // The legacy-writer ordering the seal exists for. A score bump has rewritten

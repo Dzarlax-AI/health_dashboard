@@ -85,6 +85,10 @@ func testDB(t *testing.T) (*DB, func()) {
 	}()
 	db := getSharedFullDB(t)
 	resetFullTestDB(t, db)
+	// Sequential by default: many maintenance fault tests target a phase through
+	// shared "current phase" state. Tests of the parallel lanes set their lane
+	// count explicitly (repairArm, maintenanceArm, ...).
+	db.SetRepairParallelism(1)
 
 	cleanup := func() {
 		sharedFullDBMu.Unlock()
