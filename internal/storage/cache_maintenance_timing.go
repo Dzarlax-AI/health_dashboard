@@ -2,6 +2,7 @@ package storage
 
 import (
 	"log"
+	"sync"
 	"time"
 )
 
@@ -45,6 +46,33 @@ type maintenanceTimer struct {
 	units      int
 	phRetries  int
 	phMaxHold  time.Duration
+
+	// shared is set by lane() on a parent timer and its lane timers: it
+	// serializes log lines and the merge of a lane's totals into the parent.
+	shared *sync.Mutex
+}
+
+// enableLanes must be called once, before any goroutine calls lane.
+func (t *maintenanceTimer) enableLanes() { t.shared = &sync.Mutex{} }
+
+// lane returns a timer for one concurrently running phase loop. It logs
+// through the same sink with the same line format; the caller must finish it
+// with t.merge(lane) once the lane has stopped. A timer is not safe for
+// concurrent use, so every goroutine gets its own lane.
+func (t *maintenanceTimer) lane() *maintenanceTimer {
+	return &maintenanceTimer{kind: t.kind, now: t.now, logf: t.logf, identity: t.identity, started: t.started, shared: t.shared}
+}
+
+// merge logs the lane's open phase and adds its totals to the run line.
+func (t *maintenanceTimer) merge(lane *maintenanceTimer) {
+	lane.flush()
+	t.shared.Lock()
+	defer t.shared.Unlock()
+	t.phases += lane.phases
+	t.retries += lane.retries
+	if lane.maxHold > t.maxHold {
+		t.maxHold = lane.maxHold
+	}
 }
 
 func newMaintenanceTimer(identity string) *maintenanceTimer {
@@ -84,8 +112,14 @@ func (t *maintenanceTimer) flush() {
 	if t.phase == "" {
 		return
 	}
+	if t.shared != nil {
+		t.shared.Lock()
+	}
 	t.logf("%s_phase phase=%s dates=%d units=%d seconds=%.3f retries=%d longest_gate_hold_ms=%d",
 		t.prefix(), t.phase, t.dates, t.units, t.phaseEnd.Sub(t.phaseStart).Seconds(), t.phRetries, t.phMaxHold.Milliseconds())
+	if t.shared != nil {
+		t.shared.Unlock()
+	}
 	t.phases++
 	t.retries += t.phRetries
 	if t.phMaxHold > t.maxHold {

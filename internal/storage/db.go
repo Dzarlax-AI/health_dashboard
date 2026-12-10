@@ -32,6 +32,12 @@ type DB struct {
 	pool                    storagePool
 	cacheMu                 CachePriorityLock // serializes cache writes and lets queued foreground work run first
 
+	// repairParallelism is the lane count of RepairHistoricalDependencies
+	// (0: DefaultRepairParallelism, 1: sequential). parallelRunPermit is the
+	// tenant-wide permit of a parallel run; a taken permit means sequential.
+	repairParallelism int
+	parallelRunPermit atomic.Bool
+
 	// maintenanceUnit is set on a maintenance unit's DB (one transaction owned by
 	// the runner). Event base rates then see only the 90 days before each date,
 	// as a single-date call that loads prior labels for [date-90, date-1] does,
