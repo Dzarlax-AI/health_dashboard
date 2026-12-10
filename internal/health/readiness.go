@@ -171,7 +171,8 @@ func readinessComponentsAccruing(components []ReadinessComponentSummary) bool {
 		if c.Confidence == ReadinessConfidenceProvisional {
 			return true
 		}
-		if c.Metric == "heart_rate_variability" && c.SampleCount > 0 && c.SampleCount < MinSleepWindowHRVSamplesForFullConfidence {
+		// A night HRV (formula 5) needs three samples, which is a normal night value, not a thin one.
+		if c.Metric == "heart_rate_variability" && c.Window != ReadinessWindowNight && c.SampleCount > 0 && c.SampleCount < MinSleepWindowHRVSamplesForFullConfidence {
 			return true
 		}
 	}

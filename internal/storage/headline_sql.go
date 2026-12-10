@@ -24,15 +24,38 @@ var headlineQuery = "with inputs as (select ''::text as profile,0 as capture,$1:
 	"select coalesce(key,''),coalesce(severity,''),coalesce(metrics,'[]'::jsonb),coalesce(deviation,''),steps from (" +
 	dbtmetrics.HeadlineSQL("inputs") + ") h"
 
+// headlineNightQuery is headlineQuery for readiness formula 5: headline_v2 on the night series.
+var headlineNightQuery = "with inputs as (select ''::text as profile,0 as capture,$1::text as target_date,$2::jsonb as night_hr,$3::jsonb as night_hrv,$4::float8[] as sleep,$5::float8 as awake) " +
+	"select coalesce(key,''),coalesce(severity,''),coalesce(metrics,'[]'::jsonb),coalesce(deviation,''),steps from (" +
+	dbtmetrics.HeadlineV2SQL("inputs") + ") h"
+
+type headlineQuerier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
 // headlineVerdictSQL evaluates headline_v1 on the series the Go headline
 // reads. An empty Key means no headline.
-func headlineVerdictSQL(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, series health.HeadlineSeries) (headlineVerdict, error) {
+func headlineVerdictSQL(ctx context.Context, q headlineQuerier, series health.HeadlineSeries) (headlineVerdict, error) {
+	return scanHeadlineVerdict(q.QueryRow(ctx, headlineQuery, series.RHR, series.HRV, series.Sleep, series.Awake))
+}
+
+// headlineNightVerdictSQL evaluates headline_v2, the headline of readiness formula 5, on the night series.
+func headlineNightVerdictSQL(ctx context.Context, q headlineQuerier, series health.HeadlineNightSeries) (headlineVerdict, error) {
+	hr, err := json.Marshal(series.NightHR)
+	if err != nil {
+		return headlineVerdict{}, err
+	}
+	hrv, err := json.Marshal(series.NightHRV)
+	if err != nil {
+		return headlineVerdict{}, err
+	}
+	return scanHeadlineVerdict(q.QueryRow(ctx, headlineNightQuery, series.Date, json.RawMessage(hr), json.RawMessage(hrv), series.Sleep, series.Awake))
+}
+
+func scanHeadlineVerdict(row pgx.Row) (headlineVerdict, error) {
 	var v headlineVerdict
 	var metrics []byte
-	err := q.QueryRow(ctx, headlineQuery, series.RHR, series.HRV, series.Sleep, series.Awake).
-		Scan(&v.Key, &v.Severity, &metrics, &v.Deviation, &v.Steps)
+	err := row.Scan(&v.Key, &v.Severity, &metrics, &v.Deviation, &v.Steps)
 	if err != nil {
 		return v, err
 	}
@@ -42,10 +65,17 @@ func headlineVerdictSQL(ctx context.Context, q interface {
 	return v, nil
 }
 
-// headlineSQL is the live headline: headline_v1 on the calendar-aligned series
-// of d, localised from ls. A nil result means no headline.
+// headlineSQL is the live headline, localised from ls: headline_v2 on the night series of d when d is a
+// night-window input (readiness formula 5), headline_v1 on the calendar-aligned day series otherwise.
+// A nil result means no headline.
 func (s *DB) headlineSQL(ctx context.Context, d health.RawMetrics, ls health.LangStrings) (*health.HeadlineSignal, error) {
-	v, err := headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(d))
+	var v headlineVerdict
+	var err error
+	if d.NightWindow {
+		v, err = headlineNightVerdictSQL(ctx, s.pool, health.HeadlineNightInputs(d))
+	} else {
+		v, err = headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(d))
+	}
 	if err != nil || v.Key == "" {
 		return nil, err
 	}

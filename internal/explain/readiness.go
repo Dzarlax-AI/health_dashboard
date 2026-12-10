@@ -1,7 +1,10 @@
 package explain
 
 import (
+	"strings"
+
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 )
 
 const (
@@ -32,9 +35,14 @@ func ptr(v float64) *float64 { return &v }
 // every number shown is an existing field of e, only formatted.
 func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) ExplanationView {
 	t := NewTexts(cat, lang)
+	// Formula 5 reads the night of the date: heart rate in sleep and HRV in sleep, not the day values.
+	night := e.FormulaVersion >= 5
 	whole := func(v int) string { return t.Int(v) }
 	pts := func(v float64) string { return t.Num(v, 1, true) }
 	compLabel := func(k string) string {
+		if night && (k == "hrv" || k == "rhr") {
+			return t.Get("readiness.comp_" + k + "_night")
+		}
 		if name := t.presentationName(readinessCatalogIDs[k]); name != "" {
 			return name
 		}
@@ -57,7 +65,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 		// Formula 4: no score. Say so, name the components that did count, and stop.
 		view.Title = t.Get("readiness.title_no_score")
 		view.Value = ExplanationValue{Text: "\u2013"}
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelSummary, Text: t.Get("readiness.no_signals")})
+		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelSummary, Text: t.Get(nightKey(night, "readiness.no_signals"))})
 		var items []ExplanationItem
 		for _, c := range e.Components {
 			items = append(items, ExplanationItem{Label: compLabel(c.Key), Text: pts(c.Points), Value: ptr(c.Points), Tone: toneOf(c.Points)})
@@ -67,7 +75,7 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 				Type: BlockContributions, Level: LevelFactors, Title: t.Get("readiness.components"), Scale: readinessBarScale, Items: items,
 			})
 		}
-		view.Blocks = append(view.Blocks, scaleNote(t.Get("readiness.scale_note")))
+		view.Blocks = append(view.Blocks, scaleNote(t.Get(nightKey(night, "readiness.scale_note"))))
 		return view
 	}
 
@@ -133,14 +141,22 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 					ExplanationKey: readinessComponentExplanation[k],
 				})
 			} else if reason, ok := missing[k]; ok {
-				items = append(items, ExplanationItem{
-					Label: compLabel(k), Text: t.Lookup("readiness.reason", reason, "readiness.reason_generic"), Tone: ToneNeutral,
-				})
+				item := ExplanationItem{Label: compLabel(k), Text: missingReasonText(t, night, k, reason), Tone: ToneNeutral}
+				if night {
+					item.Detail = latestNightText(t, lang, k, e)
+				}
+				items = append(items, item)
 			}
 		}
 		if len(items) > 0 {
+			title := t.Get("readiness.components")
+			if night && e.ComponentsBasis == health.ReadinessBasisPartial && e.ComponentsUsed != nil && e.ComponentsTotal != nil {
+				// "по 2 из 3": the score is renormalised over the components present; nothing is deducted.
+				title += " — " + t.Fill("readiness.basis_partial", map[string]string{
+					"used": whole(*e.ComponentsUsed), "total": whole(*e.ComponentsTotal)})
+			}
 			view.Blocks = append(view.Blocks, ExplanationBlock{
-				Type: BlockContributions, Level: LevelFactors, Title: t.Get("readiness.components"), Scale: readinessBarScale, Items: items,
+				Type: BlockContributions, Level: LevelFactors, Title: title, Scale: readinessBarScale, Items: items,
 			})
 		}
 	}
@@ -212,9 +228,16 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 				text = t.Fill("readiness.baseline_zero_spread", vals)
 			}
 		}
-		facts = append(facts, ExplanationItem{
+		item := ExplanationItem{
 			Label: t.Fill("readiness.baseline_label", map[string]string{"c": compLabel(b.Key)}), Text: text,
-		})
+		}
+		if night && t.Has("readiness.window_"+b.Window) {
+			item.Detail = t.Get("readiness.window_" + b.Window)
+		}
+		facts = append(facts, item)
+	}
+	if night {
+		facts = append(facts, nightInputFacts(t, lang, e, compLabel)...)
 	}
 	if e.Status != health.ExplanationStatusNeutral {
 		for _, k := range keys {
@@ -238,8 +261,76 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 	if len(facts) > 0 {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockFacts, Level: LevelDetails, Items: facts})
 	}
-	view.Blocks = append(view.Blocks, scaleNote(t.Get("readiness.scale_note")))
+	view.Blocks = append(view.Blocks, scaleNote(t.Get(nightKey(night, "readiness.scale_note"))))
 	return view
+}
+
+// nightKey is the formula 5 variant of a text key.
+func nightKey(night bool, key string) string {
+	if night {
+		return key + "_night"
+	}
+	return key
+}
+
+// missingReasonText says why a component is not in the score. A missing night or a baseline that is
+// still gathering nights is stated as a plain fact; it carries no warning.
+func missingReasonText(t Texts, night bool, key, reason string) string {
+	if night && reason == "insufficient_observations" && (key == "hrv" || key == "rhr") {
+		return t.Get("readiness.reason_night_baseline")
+	}
+	return t.Lookup("readiness.reason", reason, "readiness.reason_generic")
+}
+
+// latestNightText is the newest night of a missing channel with its date ("heart rate in sleep on 6 Dec:
+// 52 bpm"). It reads only the latest_night_* fields, as of the explained date, and is empty without them.
+func latestNightText(t Texts, lang, key string, e health.ReadinessExplanation) string {
+	latest, unit, textKey := e.LatestNightHR, "vital.unit_bpm", "readiness.latest_night_hr"
+	if key == "hrv" {
+		latest, unit, textKey = e.LatestNightHRV, "vital.unit_ms", "readiness.latest_night_hrv"
+	}
+	if (key != "hrv" && key != "rhr") || latest == nil || latest.NightDate == "" || latest.NightDate == e.Date {
+		return ""
+	}
+	date := insight.ShortDate(lang, latest.NightDate)
+	if date == "" {
+		return ""
+	}
+	return t.Fill(textKey, map[string]string{"date": date, "value": t.Num(latest.Value, 0, false) + " " + t.Get(unit)})
+}
+
+// nightInputFacts lists the night inputs of formula 5 with their window, night date, sample count and
+// device. It is level 3 detail.
+func nightInputFacts(t Texts, lang string, e health.ReadinessExplanation, compLabel func(string) string) []ExplanationItem {
+	var out []ExplanationItem
+	for _, in := range e.Inputs {
+		key, unitKey := "", "vital.unit_bpm"
+		switch in.Key {
+		case "hrv_current_ms", "hrv_recent7_mean_ms":
+			key, unitKey = "hrv", "vital.unit_ms"
+		case "rhr_today", "rhr_recent7_mean":
+			key = "rhr"
+		}
+		if key == "" || in.Value == nil || !t.Has("readiness.window_"+in.Window) {
+			continue
+		}
+		var detail []string
+		if in.NightDate != "" {
+			if d := insight.ShortDate(lang, in.NightDate); d != "" {
+				detail = append(detail, d)
+			}
+		}
+		detail = append(detail, t.Fill("readiness.input_n", map[string]string{"n": t.Int(in.N)}))
+		if in.Source != "" {
+			detail = append(detail, in.Source)
+		}
+		out = append(out, ExplanationItem{
+			Label:  t.Fill("readiness.input_label", map[string]string{"c": compLabel(key), "w": t.Get("readiness.window_" + in.Window)}),
+			Text:   t.Num(*in.Value, 0, false) + " " + t.Get(unitKey),
+			Detail: strings.Join(detail, ", "),
+		})
+	}
+	return out
 }
 
 func contains(list []string, v string) bool {

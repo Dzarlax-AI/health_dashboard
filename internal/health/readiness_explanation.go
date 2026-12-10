@@ -58,6 +58,17 @@ type ReadinessExplanation struct {
 	TopMoversVsPreviousDay []ExplanationMover      `json:"top_movers_vs_previous_day,omitempty"`
 	TopMoversVsBaseline    []ExplanationMover      `json:"top_movers_vs_baseline,omitempty"`
 	Limitations            []ExplanationLimitation `json:"limitations"`
+	// Formula 5 (night window), all optional and outside the reconstruction. ComponentsUsed of
+	// ComponentsTotal components made the score; ComponentsBasis is "full" (3 of 3) or "partial"
+	// (2 of 3: a renormalised score, never a penalty). BaselineWarming names the night channels
+	// (hrv, rhr) whose night value exists but whose baseline still needs nights. LatestNightHR and
+	// LatestNightHRV are the newest eligible nights as of Date, for display only.
+	ComponentsUsed  *int              `json:"components_used,omitempty"`
+	ComponentsTotal *int              `json:"components_total,omitempty"`
+	ComponentsBasis string            `json:"components_basis,omitempty" jsonschema:"enum=full,enum=partial"`
+	BaselineWarming []string          `json:"baseline_warming,omitempty"`
+	LatestNightHR   *LatestNightValue `json:"latest_night_hr,omitempty"`
+	LatestNightHRV  *LatestNightValue `json:"latest_night_hrv,omitempty"`
 }
 
 type ExplanationInput struct {
@@ -68,6 +79,9 @@ type ExplanationInput struct {
 	Window  string   `json:"window"`
 	Quality string   `json:"quality,omitempty"`
 	N       int      `json:"n"`
+	// Formula 5 night inputs: the wake date of the night and the hours of the night window with points.
+	NightDate string   `json:"night_date,omitempty"`
+	CoverageH *float64 `json:"coverage_h,omitempty"`
 }
 
 type ExplanationBaseline struct {

@@ -154,6 +154,12 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	// Journal before the period rows, as ordinary ingestion locks: a replaced night changes the
+	// night window of its wake date (readiness formula 5), so the date is marked dirty in this commit.
+	cacheState, err := lockCacheMaintenanceRow(ctx, tx)
+	if err != nil {
+		return false, err
+	}
 
 	var existingHash string
 	err = tx.QueryRow(ctx, `SELECT input_hash FROM sleep_period_coverage WHERE wake_date=$1 FOR UPDATE`, coverage.WakeDate).Scan(&existingHash)
@@ -201,6 +207,28 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 	if tag.RowsAffected() == 0 || existingHash == coverage.InputHash {
 		return false, tx.Commit(ctx)
 	}
+	// Old and new episodes of the night: the wake dates of both windows (and the coverage date) are dirty;
+	// the causal repair from the dirty date to today covers every later date that reads the night.
+	dirty := []string{coverage.WakeDate}
+	oldDates, err := tx.Query(ctx, `SELECT DISTINCT wake_date FROM completed_sleep_episode WHERE wake_date=$1`, coverage.WakeDate)
+	if err != nil {
+		return false, err
+	}
+	for oldDates.Next() {
+		var d string
+		if err := oldDates.Scan(&d); err != nil {
+			oldDates.Close()
+			return false, err
+		}
+		dirty = append(dirty, d)
+	}
+	oldDates.Close()
+	if err := oldDates.Err(); err != nil {
+		return false, err
+	}
+	for _, episode := range episodes {
+		dirty = append(dirty, episode.WakeDate)
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM completed_sleep_episode WHERE wake_date=$1`, coverage.WakeDate); err != nil {
 		return false, err
 	}
@@ -216,6 +244,9 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 		); err != nil {
 			return false, err
 		}
+	}
+	if err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, cacheState, dirty, nil); err != nil {
+		return false, err
 	}
 	// The balance obligation commits with the period: a crash after this
 	// commit leaves the journal entry for the next drain to recompute.

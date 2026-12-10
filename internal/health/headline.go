@@ -29,8 +29,12 @@ func formatStressDetail(signals []HeadlineMetricDelta, ls LangStrings) string {
 	parts := make([]string, 0, len(signals))
 	for _, s := range signals {
 		switch s.Metric {
-		case "resting_heart_rate":
-			parts = append(parts, fmt.Sprintf(ls["headline_part_rhr"],
+		case "resting_heart_rate", "night_heart_rate":
+			key := "headline_part_rhr"
+			if s.Metric == "night_heart_rate" && ls["headline_part_night_hr"] != "" {
+				key = "headline_part_night_hr"
+			}
+			parts = append(parts, fmt.Sprintf(ls[key],
 				math.Round(s.Value), math.Round(s.DeltaAbs)))
 		case "heart_rate_variability":
 			parts = append(parts, fmt.Sprintf(ls["headline_part_hrv"], math.Round(s.Value)))
@@ -92,10 +96,14 @@ func applyCoherencePass(resp *BriefingResponse, ls LangStrings) {
 	switch resp.Headline.Key {
 	case "stress":
 		// Downgrade good Recovery to fair, with note explaining why.
+		summaryKey := "rec_summary_fair_stress"
+		if usesNightReadiness(resp) && ls[summaryKey+"_night"] != "" {
+			summaryKey += "_night" // formula 5 reads the heart rate in sleep, not the resting heart rate
+		}
 		for i := range resp.Sections {
 			if resp.Sections[i].Key == "recovery" && resp.Sections[i].Status == "good" {
 				resp.Sections[i].Status = "fair"
-				resp.Sections[i].Summary = ls["rec_summary_fair_stress"]
+				resp.Sections[i].Summary = ls[summaryKey]
 			}
 		}
 		// Cap readiness label at "fair" — per Meeusen 2013 / Plews 2014,

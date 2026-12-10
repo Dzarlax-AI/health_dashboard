@@ -27,8 +27,8 @@ const readinessExplainResultSQL = ` select target_date,status,raw_score,display_
 	hrv_skip_reason,rhr_skip_reason,sleep_skip_reason,
 	numerator,denominator,evidence_reason,after_evidence,after_quality,low_sleep_quality,
 	rhr_z,sleep_z,
-	rhr_n,rhr_today,rhr_recent,rhr_base,rhr_sd,
-	sleep_n,sleep_today,sleep_recent,sleep_base,sleep_sd,sleep_recent_sd,
+	coalesce(rhr_n,0),rhr_today,rhr_recent,rhr_base,rhr_sd,
+	coalesce(sleep_n,0),sleep_today,sleep_recent,sleep_base,sleep_sd,sleep_recent_sd,
 	sleep_duration_penalty::float8,sleep_variability_penalty::float8,
 	hrv_current_ms,hrv_recent7_mean_ms,hrv_baseline_mean_ms,hrv_baseline_sd_ms,hrv_z_today,hrv_z_trend,
 	sleep_z_raw,sleep_z_clipped,present_weight,coalesce(components_present,'{}'),
@@ -41,16 +41,36 @@ const readinessExplainResultSQL = ` select target_date,status,raw_score,display_
 // illness: $4 is the final illness confidence, merged with the evidence illness
 // exactly as the decision replay does (high over moderate over the evidence
 // value). The headline is not an argument: formula 4 derives it from the
-// headline inputs of the receipt, as the briefing's headline_v1 does.
-var readinessExplainScoresSQL = func() string {
+// headline inputs of the receipt, as the briefing's headline_v1 does (formula 5: headline_v2 over the
+// night series and the sleep inputs of the receipt).
+func explainWithFinalIllness(scoresSQL string) string {
 	const from = `"Illness" as illness,`
 	const to = `case when 'high' in ("Illness",$4::text) then 'high' when 'moderate' in ("Illness",$4::text) then 'moderate'
 		else "Illness" end as illness,`
-	if strings.Count(readinessScoresSQL, from) != 1 {
-		panic("readinessScoresSQL no longer has the illness projection the explanation builder rewrites")
+	if strings.Count(scoresSQL, from) != 1 {
+		panic("the readiness evaluator no longer has the illness projection the explanation builder rewrites")
 	}
-	return strings.Replace(readinessScoresSQL, from, to, 1)
-}()
+	return strings.Replace(scoresSQL, from, to, 1)
+}
+
+var readinessExplainScoresSQL = explainWithFinalIllness(readinessScoresSQL)
+var readinessExplainScoresV5SQL = explainWithFinalIllness(readinessScoresV5SQL)
+
+// The extra columns of readiness_score_v5 the explanation of formula 5 reads: calendar baseline and recent
+// counts and the night facts. They follow the shared columns of readinessExplainResultSQL.
+const readinessExplainTail = "\n\tfrom scores order by target_date"
+const readinessExplainResultV5Extra = ",\n\tcoalesce(rhr_baseline_n,0),coalesce(hrv_baseline_n,0),coalesce(sleep_baseline_n,0)," +
+	"coalesce(rhr_recent_n,0),coalesce(hrv_recent_n,0),coalesce(hrv_n,0),coalesce(rhr_night_n,0),coalesce(hrv_night_n,0),hrv_quality" + readinessExplainTail
+
+func readinessExplainQuerySQL(inputs []readinessScoreInput) string {
+	if readinessFormula(inputs) == legacyReadinessFormula {
+		return readinessExplainScoresSQL + readinessExplainResultSQL
+	}
+	if !strings.HasSuffix(readinessExplainResultSQL, readinessExplainTail) {
+		panic("readinessExplainResultSQL tail changed")
+	}
+	return readinessExplainScoresV5SQL + strings.TrimSuffix(readinessExplainResultSQL, readinessExplainTail) + readinessExplainResultV5Extra
+}
 
 // readinessMacroRow is one readiness_score_v1 output row with the additive
 // explanation columns. Nullable columns are pointers.
@@ -100,6 +120,12 @@ type readinessMacroRow struct {
 	PresentWeight           *float64 `json:"present_weight"`
 	ComponentsPresent       []string `json:"components_present"`
 	InputHash               *string  `json:"input_hash"`
+
+	// Formula 5 only: calendar window counts and night facts (zero otherwise).
+	RHRBaselineN, HRVBaselineN, SleepBaselineN int64   `json:"-"`
+	RHRRecentN, HRVRecentN, HRVN               int64   `json:"-"`
+	RHRNightN, HRVNightN                       int64   `json:"-"`
+	HRVQuality                                 *string `json:"-"`
 }
 
 // readinessExplanationCalc is the output of readiness_explanation_v1: every
@@ -170,7 +196,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, readinessExplainScoresSQL+readinessExplainResultSQL, json.RawMessage(payload), reader, ScoreVersion, finalIllness)
+	rows, err := s.pool.Query(ctx, readinessExplainQuerySQL(inputs), json.RawMessage(payload), reader, readinessFormula(inputs), finalIllness)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +204,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 	out := make([]readinessMacroRow, 0, len(inputs))
 	for rows.Next() {
 		var r readinessMacroRow
-		if err := rows.Scan(&r.Date, &r.Status, &r.Raw, &r.Display, &r.Band, &r.Confidence, &r.CapReason,
+		dest := []any{&r.Date, &r.Status, &r.Raw, &r.Display, &r.Band, &r.Confidence, &r.CapReason,
 			&r.HRVContribution, &r.RHRContribution, &r.SleepContribution,
 			&r.HRVSkip, &r.RHRSkip, &r.SleepSkip,
 			&r.Numerator, &r.Denominator, &r.EvidenceReason, &r.AfterEvidence, &r.AfterQuality, &r.LowSleepQuality,
@@ -188,7 +214,12 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 			&r.SleepDurationPenalty, &r.SleepVariabilityPenalty,
 			&r.HRVCurrent, &r.HRVRecent7, &r.HRVBaseMean, &r.HRVBaseSD, &r.HRVZToday, &r.HRVZTrend,
 			&r.SleepZRaw, &r.SleepZClipped, &r.PresentWeight, &r.ComponentsPresent,
-			&r.InputHash); err != nil {
+			&r.InputHash}
+		if readinessFormula(inputs) != legacyReadinessFormula {
+			dest = append(dest, &r.RHRBaselineN, &r.HRVBaselineN, &r.SleepBaselineN, &r.RHRRecentN, &r.HRVRecentN,
+				&r.HRVN, &r.RHRNightN, &r.HRVNightN, &r.HRVQuality)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		if len(out) >= len(inputs) || r.Date != inputs[len(out)].Date {
@@ -207,11 +238,15 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 
 // explanationBaselines copies the baseline center and spread; the state and
 // the observation count come from readiness_baseline_state_v1 (calc).
-func explanationBaselines(r readinessMacroRow, states []readinessBaselineState) []health.ExplanationBaseline {
+func explanationBaselines(r readinessMacroRow, states []readinessBaselineState, nightMode bool) []health.ExplanationBaseline {
 	centers := map[string][2]*float64{"hrv": {r.HRVBaseMean, r.HRVBaseSD}, "rhr": {r.RHRBase, r.RHRSD}, "sleep": {r.SleepBase, r.SleepSD}}
 	out := make([]health.ExplanationBaseline, 0, len(states))
 	for _, st := range states {
-		b := health.ExplanationBaseline{Key: st.Key, Window: "days_8_30", State: st.State, N: st.N}
+		window := "days_8_30"
+		if nightMode && st.Key != "sleep" {
+			window = "nights_8_30" // calendar window D-29..D-7 of the nights of one cohort
+		}
+		b := health.ExplanationBaseline{Key: st.Key, Window: window, State: st.State, N: st.N}
 		if st.State != "insufficient_observations" {
 			b.Center, b.Spread = centers[st.Key][0], centers[st.Key][1]
 		}
@@ -221,6 +256,9 @@ func explanationBaselines(r readinessMacroRow, states []readinessBaselineState) 
 }
 
 func explanationInputs(in readinessScoreInput, r readinessMacroRow) []health.ExplanationInput {
+	if in.NightMode {
+		return nightExplanationInputs(in, r)
+	}
 	inputs := []health.ExplanationInput{}
 	value := func(v *float64) *float64 {
 		if v == nil {
@@ -253,6 +291,61 @@ func explanationInputs(in readinessScoreInput, r readinessMacroRow) []health.Exp
 			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1},
 			health.ExplanationInput{Key: "sleep_recent7_mean_h", Value: value(r.SleepRecent), Unit: "h", Window: "7d", N: recentN(int(r.SleepN))},
 			health.ExplanationInput{Key: "sleep_recent7_sd_h", Value: value(r.SleepRecentSD), Unit: "h", Window: "7d", N: recentN(int(r.SleepN))})
+	}
+	if r.LowSleepQuality != nil && *r.LowSleepQuality {
+		one := 1.0
+		inputs = append(inputs, health.ExplanationInput{Key: "sleep_quality_low", Value: &one, Unit: "bool", Window: "same_day", N: 1})
+	}
+	return inputs
+}
+
+// nightExplanationInputs are the inputs of formula 5: the night values with their window ("night" is the
+// night of the date, "7n" the nights D-6..D), the night count n and the device; the counts are the real
+// calendar counts, never a total minus 7.
+func nightExplanationInputs(in readinessScoreInput, r readinessMacroRow) []health.ExplanationInput {
+	inputs := []health.ExplanationInput{}
+	value := func(v *float64) *float64 {
+		if v == nil {
+			return nil
+		}
+		c := *v
+		return &c
+	}
+	today := func(series []health.NightValue) health.NightValue {
+		if len(series) > 0 && series[0].Date == in.Date {
+			return series[0]
+		}
+		return health.NightValue{}
+	}
+	// night fills the night facts of an input of the night of the date; a recent-nights input has none.
+	night := func(in health.ExplanationInput, n health.NightValue) health.ExplanationInput {
+		if n.Date == "" {
+			return in
+		}
+		cov := n.CoverageH
+		in.Source, in.NightDate, in.CoverageH = n.Device, n.Date, &cov
+		return in
+	}
+	if r.HRVContribution != nil {
+		quality := "ok"
+		if in.NightHRVQuality == "limited" {
+			quality = "limited"
+		}
+		inputs = append(inputs,
+			night(health.ExplanationInput{Key: "hrv_current_ms", Value: value(r.HRVCurrent), Unit: "ms", Window: "night", Quality: quality, N: int(r.HRVNightN)}, today(in.NightHRV)),
+			health.ExplanationInput{Key: "hrv_recent7_mean_ms", Value: value(r.HRVRecent7), Unit: "ms", Window: "7n", N: int(r.HRVRecentN)})
+	}
+	if r.RHRContribution != nil {
+		inputs = append(inputs,
+			night(health.ExplanationInput{Key: "rhr_today", Value: value(r.RHRToday), Unit: "bpm", Window: "night", N: int(r.RHRNightN)}, today(in.NightHR)),
+			health.ExplanationInput{Key: "rhr_recent7_mean", Value: value(r.RHRRecent), Unit: "bpm", Window: "7n", N: int(r.RHRRecentN)})
+	}
+	if r.SleepContribution != nil {
+		recentN := min(int(r.SleepN), 7)
+		inputs = append(inputs,
+			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1},
+			health.ExplanationInput{Key: "sleep_recent7_mean_h", Value: value(r.SleepRecent), Unit: "h", Window: "7d", N: recentN},
+			health.ExplanationInput{Key: "sleep_recent7_sd_h", Value: value(r.SleepRecentSD), Unit: "h", Window: "7d", N: recentN})
 	}
 	if r.LowSleepQuality != nil && *r.LowSleepQuality {
 		one := 1.0
@@ -305,10 +398,10 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 		band = *r.Band
 	}
 	e := &health.ReadinessExplanation{
-		Status: r.Status, Date: r.Date, Reader: "morning", AsOf: asOf, FormulaVersion: ScoreVersion,
+		Status: r.Status, Date: r.Date, Reader: "morning", AsOf: asOf, FormulaVersion: readinessFormula([]readinessScoreInput{in}),
 		InputHash:  *r.InputHash,
 		Inputs:     explanationInputs(in, r),
-		Baselines:  explanationBaselines(r, calc.BaselineStates),
+		Baselines:  explanationBaselines(r, calc.BaselineStates, in.NightMode),
 		Components: calc.Components,
 		RawScore:   deref(r.Raw), Displayed: deref(r.Display), Band: band, Confidence: r.Confidence, CapReason: r.CapReason,
 		Limitations:       []health.ExplanationLimitation{},
@@ -317,6 +410,20 @@ func buildReadinessExplanation(in readinessScoreInput, r readinessMacroRow, asOf
 	e.Steps = health.ExplanationSteps{Intercept: calc.Intercept, Scale: calc.Scale, Numerator: *r.Numerator, Denominator: *r.Denominator,
 		PreClip: calc.PreClip, Clip: calc.Clip, Clipped: calc.Clipped, Rounded: calc.Rounded, Caps: calc.Caps}
 	e.PreviousDay, e.Baseline = calc.PreviousDay, calc.Baseline
+	if in.NightMode {
+		// Formula 5 optional fields: the basis of the score, the channels still gathering baseline
+		// nights, and the newest eligible nights (display only, as of the date).
+		e.ComponentsUsed, e.ComponentsTotal, e.ComponentsBasis = health.NightBasis(len(r.ComponentsPresent), 3, !noScore)
+		for _, c := range []struct {
+			key  string
+			skip *string
+		}{{"hrv", r.HRVSkip}, {"rhr", r.RHRSkip}} {
+			if c.skip != nil && *c.skip == "insufficient_observations" {
+				e.BaselineWarming = append(e.BaselineWarming, c.key)
+			}
+		}
+		e.LatestNightHR, e.LatestNightHRV = in.LatestNightHR.Transport(), in.LatestNightHRV.Transport()
+	}
 	if noScore {
 		// Nothing to compare: there is no score today, so no comparison and no movers.
 		e.PreviousDay, e.Baseline, e.Steps.Caps = nil, nil, nil
@@ -359,25 +466,52 @@ func (s *DB) readinessExplanationEnabled() bool {
 // readinessHistoryDecisions evaluates the history reader for every date of
 // [from, through] that has source data, with the input assembly of the
 // readiness history chart.
-func (s *DB) readinessHistoryDecisions(ctx context.Context, from, through string) ([]readinessMacroRow, error) {
-	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, subtractDays(from, readinessHistoryWindowDays), through)
+func (s *DB) readinessHistoryDecisions(ctx context.Context, from, through string, nightMode bool) ([]readinessMacroRow, error) {
+	if !nightMode {
+		hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, subtractDays(from, readinessHistoryWindowDays), through)
+		if err != nil {
+			return nil, err
+		}
+		dateSet := map[string]bool{}
+		for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
+			for d := range m {
+				if d >= from && d <= through {
+					dateSet[d] = true
+				}
+			}
+		}
+		dates := make([]string, 0, len(dateSet))
+		for d := range dateSet {
+			dates = append(dates, d)
+		}
+		sort.Strings(dates)
+		return s.readReadinessMacroRows(ctx, "history", legacyReadinessHistoryInputs(dates, hrvMap, rhrMap, sleepMap), "", "")
+	}
+	// Formula 5: sleep day series plus the night series, read once for the whole range.
+	readFrom := subtractDays(from, readinessHistoryWindowDays)
+	_, _, sleepMap, err := s.readinessSourceMaps(ctx, readFrom, through)
 	if err != nil {
 		return nil, err
 	}
-	dateSet := map[string]bool{}
-	for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
-		for d := range m {
-			if d >= from && d <= through {
-				dateSet[d] = true
-			}
-		}
+	nights, err := s.readinessNights(ctx, readFrom, through)
+	if err != nil {
+		return nil, err
 	}
-	dates := make([]string, 0, len(dateSet))
-	for d := range dateSet {
-		dates = append(dates, d)
+	dates := readinessNightDataDates(sleepMap, nights, from, through)
+	return s.readReadinessMacroRows(ctx, "history", readinessHistoryInputs(dates, sleepMap, nights), "", "")
+}
+
+// legacyReadinessHistoryInputs is the day-series (formula 4) assembly kept for captured receipts and tests.
+func legacyReadinessHistoryInputs(dates []string, hrvMap, rhrMap, sleepMap map[string]float64) []readinessScoreInput {
+	window := readinessHistoryWindowDays
+	inputs := make([]readinessScoreInput, 0, len(dates))
+	for _, d := range dates {
+		inputs = append(inputs, readinessScoreInput{Date: d,
+			HRV:   calendarAlignedValues(hrvMap, d, window),
+			RHR:   calendarAlignedValues(rhrMap, d, window),
+			Sleep: calendarAlignedValues(sleepMap, d, window)})
 	}
-	sort.Strings(dates)
-	return s.readReadinessMacroRows(ctx, "history", readinessHistoryInputs(dates, hrvMap, rhrMap, sleepMap), "", "")
+	return inputs
 }
 
 // buildMorningReadinessExplanation evaluates the macro for the morning input
@@ -389,7 +523,7 @@ func (s *DB) buildMorningReadinessExplanation(ctx context.Context, in readinessS
 		return nil, err
 	}
 	from, through := subtractDays(in.Date, 30), subtractDays(in.Date, 1)
-	history, err := s.readinessHistoryDecisions(ctx, from, through)
+	history, err := s.readinessHistoryDecisions(ctx, from, through, in.NightMode)
 	if err != nil {
 		return nil, err
 	}

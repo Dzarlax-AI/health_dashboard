@@ -94,7 +94,9 @@ func (s *DB) RecomputeReadinessSince(fromDate string) error {
 // Bump this constant whenever the scoring logic changes —
 // rows with an older version will be ignored by the cache
 // and recomputed on the next request or backfill run.
-const ScoreVersion = 4
+//
+// 5: readiness on night-window heart rate and HRV (docs/ai-plans/2026-12-08-readiness-v5-night-window.md).
+const ScoreVersion = 5
 
 // HasStaleScores returns true if daily_scores contains rows with an outdated
 // score_version. This means the scoring formula changed since the last backfill

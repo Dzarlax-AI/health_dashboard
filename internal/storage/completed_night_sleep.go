@@ -161,10 +161,33 @@ func (s *DB) ReconcileCompletedNightSleep(ctx context.Context, wakeDate string, 
 	if err = lockNightSleepIngest(ctx, tx); err != nil {
 		return err
 	}
+	before, err := completedNightFingerprint(ctx, tx, wakeDate)
+	if err != nil {
+		return err
+	}
 	if err = reconcileCompletedNightSleep(ctx, tx, wakeDate, now, loc); err != nil {
 		return err
 	}
+	after, err := completedNightFingerprint(ctx, tx, wakeDate)
+	if err != nil {
+		return err
+	}
+	if before != after {
+		// The owner, completeness or plausibility of the night changed: its night window (readiness
+		// formula 5) and every later date that reads it are stale. Dirty in the same commit.
+		if err = s.markCacheDirtyWithHRVRepairsTx(ctx, tx, []string{wakeDate}, nil); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+
+// completedNightFingerprint identifies what the night window of a wake date depends on in its night row.
+func completedNightFingerprint(ctx context.Context, tx pgx.Tx, wakeDate string) (string, error) {
+	var fingerprint string
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT source||'|'||source_epoch||'|'||capture_completeness||'|'||duration_assessment||'|'||input_hash
+		FROM completed_night_sleep WHERE wake_date=$1),'')`, wakeDate).Scan(&fingerprint)
+	return fingerprint, err
 }
 
 type nightCandidate struct {

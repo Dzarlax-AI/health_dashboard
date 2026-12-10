@@ -54,6 +54,7 @@ SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("readiness", 4): "hdbt_w_readiness",
+    ("readiness", 5): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
     ("insight_day", 2): "hdbt_w_insight_v2",

@@ -131,6 +131,7 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 	var components []ReadinessComponentSummary
 	if e := d.ReadinessEvidence; e != nil {
 		components = readinessComponentSummaries(*e)
+		decorateNightComponents(components, d)
 	}
 	readiness := struct {
 		RawScore, DisplayScore int
@@ -140,7 +141,9 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 	}{RawScore: projection.RawScore, DisplayScore: projection.DisplayScore,
 		Confidence: projection.Confidence, CapReason: projection.CapReason, Components: components}
 	if !projection.HasScore() {
-		return noScoreBriefing(d, projection, components, quality, headline, ls)
+		resp := noScoreBriefing(d, projection, components, quality, headline, ls)
+		setNightReadinessInfo(resp, d, projection)
+		return resp
 	}
 	readiness.Serving = readinessServingState(readiness.Confidence, readiness.CapReason, readiness.Components)
 	score := readiness.DisplayScore
@@ -167,6 +170,7 @@ func readinessBriefingWithQuality(d RawMetrics, ls LangStrings, projection *Read
 		SleepQuality:          quality,
 	}
 	setReadinessInfo(resp, projection)
+	setNightReadinessInfo(resp, d, projection)
 	return resp
 }
 

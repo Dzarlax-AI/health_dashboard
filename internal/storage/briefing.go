@@ -138,12 +138,19 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 	// can't latch onto a prior day's nap. Slice filters qty>0 → its
 	// index 0 is the latest day someone napped, not necessarily today.
 	d.NapToday = s.metricPointDailyPoint("nap_total", lastDate)
-	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, all[0], freshToday)
+	// Formula 5: heart rate and HRV are night values; the evidence reads the night of lastDate.
+	if err := s.attachNightVitals(ctx, d); err != nil {
+		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
+		return nil
+	}
+	latestEvidence, freshEvidence := nightEvidenceRows(d, all[0], freshToday)
+	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, latestEvidence, freshEvidence)
 	if err != nil {
 		log.Printf("readiness evidence (date=%s): %v", lastDate, err)
 		return nil
 	}
 	d.ReadinessEvidence = evidence
+	health.MarkNightEvidence(d)
 
 	return d
 }
@@ -361,13 +368,45 @@ func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
 		StepsWithDates:   firstDated(series["steps"], 7),
 		HRVWithDates:     firstDated(series["hrv"], 7),
 	}
-	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, dailyScoreRow{date: lastDate}, s.freshDayFromRaw(lastDate))
+	if err := s.attachNightVitals(ctx, out); err != nil {
+		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
+		return nil
+	}
+	latestEvidence, freshEvidence := nightEvidenceRows(out, dailyScoreRow{date: lastDate}, s.freshDayFromRaw(lastDate))
+	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, latestEvidence, freshEvidence)
 	if err != nil {
 		log.Printf("readiness evidence (date=%s): %v", lastDate, err)
 		return nil
 	}
 	out.ReadinessEvidence = evidence
+	health.MarkNightEvidence(out)
 	return out
+}
+
+// nightEvidenceRows replaces the HRV and heart-rate evidence inputs by the night of d.LastDate (formula 5):
+// present = the night is eligible, sample_count = the night's n, source_date = the wake date. A missing
+// night is a missing component; the day averages never stand in for it. Sleep and the rest are unchanged.
+func nightEvidenceRows(d *health.RawMetrics, latest dailyScoreRow, fresh *dayRow) (dailyScoreRow, *dayRow) {
+	if !d.NightWindow {
+		return latest, fresh
+	}
+	var hrv, rhr *float64
+	var hrvN, rhrN int
+	if len(d.NightHRV) > 0 && d.NightHRV[0].Date == d.LastDate {
+		v := d.NightHRV[0].Value
+		hrv, hrvN = &v, d.NightHRV[0].N
+	}
+	if len(d.NightHR) > 0 && d.NightHR[0].Date == d.LastDate {
+		v := d.NightHR[0].Value
+		rhr, rhrN = &v, d.NightHR[0].N
+	}
+	latest.hrv, latest.rhr = hrv, rhr
+	f := dayRow{}
+	if fresh != nil {
+		f = *fresh
+	}
+	f.hrv, f.rhr, f.hrvN, f.rhrN = hrv, rhr, hrvN, rhrN
+	return latest, &f
 }
 
 func dailyMetricQuantityPredicate(metric string) string {
@@ -1083,34 +1122,41 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 	total := outputDays + window
 	fromDate := subtractDays(lastDate, total)
 
+	// The sleep series is a day series; heart rate and HRV are night values of formula 5,
+	// read for the whole range in one pass.
 	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, fromDate, lastDate)
 	if err != nil {
 		return nil, "", err
 	}
-
-	// Build a sorted list of all days we have any data for.
-	dateSet := make(map[string]bool)
-	for d := range hrvMap {
-		dateSet[d] = true
+	var inputs []readinessScoreInput
+	if readinessNightWindowDisabled {
+		set := map[string]bool{}
+		for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
+			for d := range m {
+				set[d] = true
+			}
+		}
+		allDates := make([]string, 0, len(set))
+		for d := range set {
+			allDates = append(allDates, d)
+		}
+		sort.Strings(allDates)
+		if len(allDates) > outputDays {
+			allDates = allDates[len(allDates)-outputDays:]
+		}
+		inputs = legacyReadinessHistoryInputs(allDates, hrvMap, rhrMap, sleepMap)
+	} else {
+		nights, err := s.readinessNights(ctx, fromDate, lastDate)
+		if err != nil {
+			return nil, "", err
+		}
+		// Build a sorted list of all days we have any data for, then score the last outputDays of them.
+		allDates := readinessNightDataDates(sleepMap, nights, "", lastDate)
+		if len(allDates) > outputDays {
+			allDates = allDates[len(allDates)-outputDays:]
+		}
+		inputs = readinessHistoryInputs(allDates, sleepMap, nights)
 	}
-	for d := range rhrMap {
-		dateSet[d] = true
-	}
-	for d := range sleepMap {
-		dateSet[d] = true
-	}
-	allDates := make([]string, 0, len(dateSet))
-	for d := range dateSet {
-		allDates = append(allDates, d)
-	}
-	sort.Strings(allDates)
-
-	// For each output day (last outputDays dates) compute score using 30-day window.
-	if len(allDates) > outputDays {
-		allDates = allDates[len(allDates)-outputDays:]
-	}
-
-	inputs := readinessHistoryInputs(allDates, hrvMap, rhrMap, sleepMap)
 	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
 	if err != nil {
 		return nil, "", err
@@ -1122,17 +1168,37 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 	return out, source, nil
 }
 
-// readinessHistoryInputs assembles the history-reader input of every date from
-// the per-day source maps. It is the single assembly shared by the readiness
-// history chart and the readiness explanation comparisons.
-func readinessHistoryInputs(dates []string, hrvMap, rhrMap, sleepMap map[string]float64) []readinessScoreInput {
+// readinessNightDataDates lists, ascending, the dates in [from, through] (an empty from is open) that
+// have a sleep value or a night heart rate or HRV: the days a history score is computed for.
+func readinessNightDataDates(sleepMap map[string]float64, nights map[string]*readinessNightRow, from, through string) []string {
+	set := map[string]bool{}
+	for d := range sleepMap {
+		set[d] = true
+	}
+	for d, n := range nights {
+		if n.HR != nil || n.HRV != nil {
+			set[d] = true
+		}
+	}
+	dates := make([]string, 0, len(set))
+	for d := range set {
+		if d >= from && d <= through {
+			dates = append(dates, d)
+		}
+	}
+	sort.Strings(dates)
+	return dates
+}
+
+// readinessHistoryInputs assembles the history-reader input (formula 5) of every date: the
+// calendar-aligned sleep series and the night series of heart rate and HRV. It is the single
+// assembly shared by the readiness history chart, cache maintenance and the explanation comparisons.
+func readinessHistoryInputs(dates []string, sleepMap map[string]float64, nights map[string]*readinessNightRow) []readinessScoreInput {
 	window := readinessHistoryWindowDays
 	inputs := make([]readinessScoreInput, 0, len(dates))
 	for _, d := range dates {
-		inputs = append(inputs, readinessScoreInput{Date: d,
-			HRV:   calendarAlignedValues(hrvMap, d, window),
-			RHR:   calendarAlignedValues(rhrMap, d, window),
-			Sleep: calendarAlignedValues(sleepMap, d, window)})
+		inputs = append(inputs, nightInputFor(readinessScoreInput{Date: d,
+			Sleep: calendarAlignedValues(sleepMap, d, window)}, nights))
 	}
 	return inputs
 }

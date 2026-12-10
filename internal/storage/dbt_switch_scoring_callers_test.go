@@ -106,6 +106,9 @@ func TestLiveBriefingServesMacroHeadlineAndGuidance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, cleanup := testDB(t)
 			defer cleanup()
+			// The golden headline is headline_v1 on day averages; headline_v2 on night series is
+			// covered by headline_v2_test.go and readiness_v5_night_integration_test.go.
+			defer withLegacyReadinessInputs()()
 			ctx := context.Background()
 			const day = "2026-08-12"
 			if _, err := db.pool.Exec(ctx, `insert into daily_scores(date,hrv_avg,rhr_avg,sleep_total,sleep_deep,sleep_rem,sleep_awake,sleep_core,steps,calories)

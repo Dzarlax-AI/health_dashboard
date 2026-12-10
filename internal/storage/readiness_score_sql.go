@@ -26,6 +26,80 @@ type readinessScoreInput struct {
 	// morning reader carries them; the receipt hash covers them.
 	HeadlineRHR, HeadlineHRV, HeadlineSleep []*float64 `json:",omitempty"`
 	HeadlineAwake                           *float64   `json:",omitempty"`
+
+	// Formula 5 (night window). NightMode selects the formula 5 receipt: the
+	// effective object then carries NightHR/NightHRV (one cohort, newest first,
+	// at most 30 calendar days D-29..D) and NightHRVQuality instead of the
+	// HRV/RHR day arrays and their presence, provisional and samples fields.
+	NightMode       bool                `json:"-"`
+	NightHR         []health.NightValue `json:",omitempty"`
+	NightHRV        []health.NightValue `json:",omitempty"`
+	NightHRVQuality string              `json:",omitempty"`
+	// LatestNightHR / LatestNightHRV are display-only (the explanation shows them when a night is
+	// missing); they are not part of the receipt.
+	LatestNightHR, LatestNightHRV *health.LatestNight `json:"-"`
+}
+
+// legacyReadinessFormula is the formula of the day-series input (HRV/RHR arrays) the Go
+// evaluator still computes for captured receipts and unit tests; ScoreVersion is the night formula.
+const legacyReadinessFormula = 4
+
+// readinessFormula is the formula version the inputs of one batch are evaluated and published under.
+func readinessFormula(inputs []readinessScoreInput) int {
+	if len(inputs) > 0 && inputs[0].NightMode {
+		return ScoreVersion
+	}
+	return legacyReadinessFormula
+}
+
+// nightReceipt is the effective object of formula 5: Date, NightHR, NightHRV, NightHRVQuality, Sleep,
+// SleepPresent, LowQuality, Illness and the raw inputs of headline_v2 that are not already in the receipt: the
+// calendar-aligned sleep series and the awake hours (heart rate and HRV are NightHR and NightHRV).
+type nightReceipt struct {
+	Date            string
+	NightHR         []health.NightValue
+	NightHRV        []health.NightValue
+	NightHRVQuality string
+	Sleep           []float64
+	SleepPresent    bool
+	LowQuality      bool
+	Illness         string
+	HeadlineSleep   []*float64 `json:",omitempty"`
+	HeadlineAwake   *float64   `json:",omitempty"`
+}
+
+// MarshalJSON writes the formula 5 receipt for night inputs and the unchanged formula 4 shape otherwise.
+func (i readinessScoreInput) MarshalJSON() ([]byte, error) {
+	if !i.NightMode {
+		type legacy readinessScoreInput
+		return json.Marshal(legacy(i))
+	}
+	r := nightReceipt{Date: i.Date, NightHR: i.NightHR, NightHRV: i.NightHRV, NightHRVQuality: i.NightHRVQuality,
+		Sleep: i.Sleep, SleepPresent: i.SleepPresent, LowQuality: i.LowQuality, Illness: i.Illness,
+		HeadlineSleep: i.HeadlineSleep, HeadlineAwake: i.HeadlineAwake}
+	if r.NightHR == nil {
+		r.NightHR = []health.NightValue{}
+	}
+	if r.NightHRV == nil {
+		r.NightHRV = []health.NightValue{}
+	}
+	return json.Marshal(r)
+}
+
+// UnmarshalJSON reads both shapes; a NightHR key marks formula 5.
+func (i *readinessScoreInput) UnmarshalJSON(b []byte) error {
+	type legacy readinessScoreInput
+	var l legacy
+	if err := json.Unmarshal(b, &l); err != nil {
+		return err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return err
+	}
+	*i = readinessScoreInput(l)
+	_, i.NightMode = keys["NightHR"]
+	return nil
 }
 
 // readinessScoresSQL is the Go evaluator of readiness formula 4: headline_v1 on
@@ -53,6 +127,36 @@ var readinessScoresSQL = `with raw_inputs as (
 captures as (select *, weighted_z as hrv_weighted_z, component_weight as hrv_weight, skip_reason as hrv_reason from hrv_scores),
 scores as (` + dbtmetrics.ReadinessScoreV4SQL("captures") + `)
 `
+
+// readinessScoresV5SQL is the Go evaluator of readiness formula 5: headline_v2 on the receipt's night series
+// and headline inputs, then readiness_score_v5 on the night series. The columns are those of the
+// formula 5 receipt; the macro text is the one the worker model and the semantic reader compile.
+var readinessScoresV5SQL = `with raw_inputs as (
+	select "Date" as target_date, "Date" as case_id, ''::text as profile, $2::text as reader,
+	"NightHR" as night_hr, "NightHRV" as night_hrv, "NightHRVQuality" as night_hrv_quality,
+	"Sleep" as sleep, "SleepPresent" as sleep_present,
+	"LowQuality" as low_sleep_quality,
+	"Illness" as illness,
+	"HeadlineSleep" as h_sleep, "HeadlineAwake" as h_awake,
+	true as captured
+	from jsonb_to_recordset($1::jsonb) as i("Date" text, "NightHR" jsonb, "NightHRV" jsonb, "NightHRVQuality" text,
+		"Sleep" float8[], "SleepPresent" bool, "LowQuality" bool, "Illness" text,
+		"HeadlineSleep" float8[], "HeadlineAwake" float8)
+), headlines as (
+	` + dbtmetrics.ReadinessHeadlineV5SQL("raw_inputs") + `
+), inputs as (
+	select r.case_id, r.profile, r.target_date, r.reader, r.night_hr, r.night_hrv, r.night_hrv_quality, r.sleep,
+	       r.sleep_present, r.low_sleep_quality, r.illness, h.headline, r.captured
+	from raw_inputs r join headlines h using (case_id)
+), scores as (` + dbtmetrics.ReadinessScoreV5SQL("inputs") + `)
+`
+
+func readinessScoresSQLFor(inputs []readinessScoreInput) string {
+	if readinessFormula(inputs) == legacyReadinessFormula {
+		return readinessScoresSQL
+	}
+	return readinessScoresV5SQL
+}
 
 const readinessResultSQL = ` select target_date,raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),
 	status,present_weight,coalesce(components_present,'{}') from scores order by target_date`
@@ -127,7 +231,7 @@ func (s *DB) readReadinessScoresSourceMode(ctx context.Context, reader string, i
 		return nil, "", err
 	}
 	if s.profileGraphSchema == "" {
-		published, ok, err := s.publishedReadinessScores(ctx, reader, payload, len(inputs))
+		published, ok, err := s.publishedReadinessScores(ctx, reader, payload, len(inputs), readinessFormula(inputs))
 		if err != nil {
 			return nil, "", err
 		}
@@ -189,7 +293,7 @@ func publicationMalformed(err error) bool {
 
 // A history request uses one snapshot for the entire batch. An absent receipt,
 // including a late input revision, keeps the ordinary evaluator on the same request.
-func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payload []byte, count int) ([]health.ReadinessProjection, bool, error) {
+func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payload []byte, count, formula int) ([]health.ReadinessProjection, bool, error) {
 	const query = `select (r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
         r.result->>'Confidence',r.result->>'CapReason',r.result->>'Status',(r.result->>'PresentWeight')::float8,
         array(select jsonb_array_elements_text(coalesce(r.result->'Components','[]'::jsonb))) from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
@@ -199,7 +303,7 @@ func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payloa
               jsonb_build_object('reader',$2::text,'effective',e.input))::text,'UTF8')),'hex')
         where ` + decisionPublishedReadPredicate + ` order by e.ord`
 	scores, found, err := withPublishedDecision(ctx, s, func(db *DB) ([]health.ReadinessProjection, bool, error) {
-		rows, err := db.pool.Query(ctx, query, json.RawMessage(payload), reader, ScoreVersion)
+		rows, err := db.pool.Query(ctx, query, json.RawMessage(payload), reader, formula)
 		if err != nil {
 			return nil, false, err
 		}
@@ -221,11 +325,11 @@ func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payloa
 }
 
 func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs []readinessScoreInput, payload []byte, journal bool) ([]health.ReadinessProjection, error) {
-	query := readinessScoresSQL
+	query := readinessScoresSQLFor(inputs)
 	args := []any{json.RawMessage(payload), reader}
 	if journal {
 		query += readinessDecisionPackets + decisionJournalInsertSQL
-		args = append(args, ScoreVersion)
+		args = append(args, readinessFormula(inputs))
 	}
 	rows, err := s.pool.Query(ctx, query+readinessResultSQL, args...)
 	if err != nil {
@@ -270,6 +374,15 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 		i.Samples = e.HRV.SampleCount
 		i.Illness = e.IllnessConfidence
 	}
+	if d.NightWindow {
+		// Formula 5: night series instead of the day series. The HRV/RHR day arrays,
+		// their presence flags and the provisional/samples fields are not part of the receipt.
+		i.NightMode, i.NightHR, i.NightHRV, i.NightHRVQuality = true, d.NightHR, d.NightHRV, d.NightHRVQuality
+		i.LatestNightHR, i.LatestNightHRV = d.LatestNightHR, d.LatestNightHRV
+		i.HRV, i.RHR, i.HRVPresent, i.RHRPresent, i.Provisional, i.Samples = nil, nil, false, false, false, 0
+		// headline_v2 reads the night series and the sleep series; the day heart rate and HRV are not inputs.
+		i.HeadlineRHR, i.HeadlineHRV = nil, nil
+	}
 	return i
 }
 
@@ -298,7 +411,7 @@ func (s *DB) morningReadinessProjectionSource(ctx context.Context, d *health.Raw
 // owns the transaction can release the gate and retry smaller instead of going
 // on under a deadline that is already spent; this holds for the single-date
 // lookups too.
-func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
+func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, payload []byte, formula int) (map[string]health.ReadinessProjection, error) {
 	// Only an explicit cast/decode failure may fall back to per-date lookups;
 	// every other error (a missing privilege, a rollback, a deadline, a broken
 	// savepoint) goes to the caller.
@@ -308,7 +421,7 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 	propagate := func(err error) bool {
 		return propagateUnitError(ctx, err, s.inMaintenanceUnit()) || !publicationMalformed(err)
 	}
-	hits, err := s.publishedReadinessBatch(ctx, reader, payload)
+	hits, err := s.publishedReadinessBatch(ctx, reader, payload, formula)
 	if err == nil {
 		return hits, nil
 	}
@@ -321,7 +434,7 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 		return out, nil
 	}
 	for _, item := range items {
-		one, err := s.publishedReadinessBatch(ctx, reader, append(append([]byte{'['}, item...), ']'))
+		one, err := s.publishedReadinessBatch(ctx, reader, append(append([]byte{'['}, item...), ']'), formula)
 		if err != nil {
 			if propagate(err) {
 				return nil, err
@@ -335,7 +448,7 @@ func (s *DB) publishedReadinessScoresByDate(ctx context.Context, reader string, 
 	return out, nil
 }
 
-func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload []byte) (map[string]health.ReadinessProjection, error) {
+func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload []byte, formula int) (map[string]health.ReadinessProjection, error) {
 	const query = `select e.input->>'Date',(r.result->>'RawScore')::int,(r.result->>'DisplayScore')::int,
         r.result->>'Confidence',r.result->>'CapReason',r.result->>'Status',(r.result->>'PresentWeight')::float8,
         array(select jsonb_array_elements_text(coalesce(r.result->'Components','[]'::jsonb))) from jsonb_array_elements($1::jsonb) with ordinality e(input,ord)
@@ -345,7 +458,7 @@ func (s *DB) publishedReadinessBatch(ctx context.Context, reader string, payload
               jsonb_build_object('reader',$2::text,'effective',e.input))::text,'UTF8')),'hex')
         where ` + decisionPublishedReadPredicate + ` order by e.ord`
 	hits, _, err := withPublishedDecision(ctx, s, func(db *DB) (map[string]health.ReadinessProjection, bool, error) {
-		rows, err := db.pool.Query(ctx, query, json.RawMessage(payload), reader, ScoreVersion)
+		rows, err := db.pool.Query(ctx, query, json.RawMessage(payload), reader, formula)
 		if err != nil {
 			return nil, false, err
 		}

@@ -1,0 +1,174 @@
+{
+  "status": "calculated",
+  "date": "2026-12-09",
+  "reader": "morning",
+  "as_of": "2026-12-09T07:30:00+01:00",
+  "formula_version": 5,
+  "source_generation": "1301",
+  "input_hash": "fixture-v5",
+  "inputs": [
+    {
+      "key": "rhr_today",
+      "value": 52,
+      "unit": "bpm",
+      "source": "Apple Watch",
+      "window": "night",
+      "n": 96,
+      "night_date": "2026-12-09",
+      "coverage_h": 7.2
+    },
+    {
+      "key": "rhr_recent7_mean",
+      "value": 53,
+      "unit": "bpm",
+      "window": "7n",
+      "n": 7
+    },
+    {
+      "key": "sleep_today_h",
+      "value": 7.4,
+      "unit": "h",
+      "window": "same_day",
+      "n": 1
+    },
+    {
+      "key": "sleep_recent7_mean_h",
+      "value": 7.1,
+      "unit": "h",
+      "window": "7d",
+      "n": 7
+    },
+    {
+      "key": "sleep_recent7_sd_h",
+      "value": 0.5,
+      "unit": "h",
+      "window": "7d",
+      "n": 7
+    }
+  ],
+  "baselines": [
+    {
+      "key": "hrv",
+      "center": 48,
+      "spread": 4,
+      "n": 21,
+      "window": "nights_8_30",
+      "state": "valid"
+    },
+    {
+      "key": "rhr",
+      "center": 55,
+      "spread": 3,
+      "n": 22,
+      "window": "nights_8_30",
+      "state": "valid"
+    },
+    {
+      "key": "sleep",
+      "center": 7.0,
+      "spread": 0.6,
+      "n": 23,
+      "window": "days_8_30",
+      "state": "valid"
+    }
+  ],
+  "components": [
+    {
+      "key": "rhr",
+      "z": 0.6,
+      "z_terms": [
+        {
+          "key": "today_vs_baseline",
+          "z": 0.6,
+          "coefficient": 0.6
+        },
+        {
+          "key": "recent7_vs_baseline",
+          "z": 0.6,
+          "coefficient": 0.4
+        }
+      ],
+      "weight_nominal": 0.25,
+      "weight_effective": 0.4166666666666667,
+      "contribution": 0.15,
+      "points": 3.75
+    },
+    {
+      "key": "sleep",
+      "z": 0.5,
+      "z_terms": [
+        {
+          "key": "today_vs_baseline",
+          "z": 0.5,
+          "coefficient": 0.6
+        },
+        {
+          "key": "recent7_vs_baseline",
+          "z": 0.5,
+          "coefficient": 0.4
+        }
+      ],
+      "weight_nominal": 0.35,
+      "weight_effective": 0.5833333333333334,
+      "contribution": 0.175,
+      "points": 4.375,
+      "z_raw": 0.5,
+      "z_clipped": 0.5
+    }
+  ],
+  "steps": {
+    "intercept": 70,
+    "scale": 15,
+    "numerator": 0.32499999999999996,
+    "denominator": 0.6,
+    "pre_clip": 78.125,
+    "clip": [
+      0,
+      100
+    ],
+    "clipped": 78.125,
+    "rounded": 78,
+    "caps": []
+  },
+  "raw_score": 78,
+  "displayed": 78,
+  "band": "fair",
+  "confidence": "final",
+  "previous_day": null,
+  "baseline": null,
+  "movers_vs_previous_day": [],
+  "movers_vs_baseline": [],
+  "components_present": [
+    "rhr",
+    "sleep"
+  ],
+  "present_weight": 0.6,
+  "limitations": [
+    {
+      "code": "previous_day_unavailable"
+    },
+    {
+      "code": "baseline_unavailable"
+    },
+    {
+      "code": "component_unavailable",
+      "component": "hrv",
+      "reason": "missing_night_value"
+    }
+  ],
+  "components_used": 2,
+  "components_total": 3,
+  "components_basis": "partial",
+  "latest_night_hr": {
+    "value": 52,
+    "night_date": "2026-12-09",
+    "n": 96,
+    "source": "Apple Watch"
+  },
+  "latest_night_hrv": {
+    "value": 49,
+    "night_date": "2026-12-07",
+    "n": 5,
+    "source": "Apple Watch"
+  }
+}

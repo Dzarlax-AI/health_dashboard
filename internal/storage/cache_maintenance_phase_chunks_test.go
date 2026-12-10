@@ -94,6 +94,13 @@ func seedPhaseChunkFixture(t *testing.T, db *DB, from, to string) *time.Location
 		}
 	}
 	flushPhaseFixture(t, db, receipt, &names, &units, &dates, &qtys, &sources, &qualities)
+	// Formula 5 scores night vitals only: Apple Watch nights follow the baseline fixture's own onset and wake
+	// (so its stage points cover the episode), the same gaps and the same source epochs.
+	seedNightVitals(t, db, from, to,
+		`(day not between '2024-02-10' and '2024-02-16') and (day not between '2024-08-05' and '2024-09-10') and (i % 17) <> 0 and (i % 13) <> 0`,
+		`(case when day <= '2024-06-30' then '`+InitialSourceEpoch+`' else 'source_2024_h2' end)`,
+		`(((day-1)::text||' 23:00:00')::timestamp + (i % 3) * interval '30 minutes') at time zone 'Europe/Belgrade'`,
+		`((day::text||' 05:30:00')::timestamp + (i % 6) * interval '30 minutes') at time zone 'Europe/Belgrade'`)
 	db.EnsureEnergySnapshotsTable()
 	return loc
 }
@@ -242,7 +249,9 @@ func TestMaintenancePhaseChunksMatchPerDate(t *testing.T) {
 			readiness++
 		}
 	}
-	if readiness < 200 {
+	// Formula 5 scores only nights with vitals and a calendar baseline; the baseline fixture's own stage
+	// points mark many of the seeded nights partial, so far fewer dates score than under formula 4.
+	if readiness < 100 {
 		t.Fatalf("fixture too weak: %d readiness rows", readiness)
 	}
 	for _, chunk := range []int{1, 7, 32} {

@@ -2845,12 +2845,16 @@ func readinessComponentNarrativeFact(resp *BriefingResponse, domains []DailyInsi
 	metric, unit, id := "", "", ""
 	switch component.Metric {
 	case "heart_rate_variability":
-		if component.SampleCount < MinSleepWindowHRVSamplesForFullConfidence {
+		if component.SampleCount < MinSleepWindowHRVSamplesForFullConfidence && component.Window != ReadinessWindowNight {
 			return DailyInsightNarrativeFact{}, false
 		}
 		metric, unit, id = "HRV", "ms", "readiness_hrv_current"
 	case "resting_heart_rate":
 		metric, unit, id = "resting heart rate", "bpm", "readiness_rhr_current"
+		if component.Window == ReadinessWindowNight {
+			// Formula 5 reads the heart rate of the night, not the resting heart rate of the day.
+			metric = "heart rate in sleep"
+		}
 	default:
 		return DailyInsightNarrativeFact{}, false
 	}
@@ -3093,17 +3097,23 @@ func localizedNarrativeRecoveryMetric(locale, metric string) string {
 		}
 		return metric
 	}
-	if metric != "resting heart rate" {
-		return metric
+	switch metric {
+	case "resting heart rate":
+		switch normalizeDailyInsightLocale(locale) {
+		case "ru":
+			return "пульса в покое"
+		case "sr":
+			return "pulsa u mirovanju"
+		}
+	case "heart rate in sleep":
+		switch normalizeDailyInsightLocale(locale) {
+		case "ru":
+			return "пульса во сне"
+		case "sr":
+			return "pulsa u snu"
+		}
 	}
-	switch normalizeDailyInsightLocale(locale) {
-	case "ru":
-		return "пульса в покое"
-	case "sr":
-		return "pulsa u mirovanju"
-	default:
-		return metric
-	}
+	return metric
 }
 
 func localizedNarrativeRecoverySampleCount(locale string, samples int) string {

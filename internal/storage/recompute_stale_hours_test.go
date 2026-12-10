@@ -623,7 +623,7 @@ func TestClearWithdrawnReadinessKeepsConcurrentScore(t *testing.T) {
 				t.Fatal(err)
 			}
 			clearWithdrawnReadinessHook = func() {
-				if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,'heart_rate_variability','ms',$2,55,'Apple Watch')`, rec, day+" 07:00:00 +0000"); err != nil {
+				if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,'sleep_total','hr',$2,7.2,'Apple Watch')`, rec, day+" 07:00:00 +0000"); err != nil {
 					t.Error(err)
 				}
 				if _, err := db.pool.Exec(ctx, `UPDATE daily_scores SET readiness=80, score_version=$2 WHERE date=$1`, day, ScoreVersion); err != nil {
@@ -641,5 +641,34 @@ func TestClearWithdrawnReadinessKeepsConcurrentScore(t *testing.T) {
 				t.Fatalf("concurrent score erased: %v", readiness)
 			}
 		})
+	}
+}
+
+// Formula 5 does not score from day HRV or resting HR, so a current-formula
+// score on a date with only those (its night was withdrawn) is cleared.
+func TestClearWithdrawnReadinessDropsScoreWithoutNight(t *testing.T) {
+	if readinessNightWindowDisabled {
+		t.Skip("formula 4")
+	}
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const day = "2024-05-15"
+	rec := insertTestRawRecord(t, db, "day-only")
+	if _, err := db.pool.Exec(ctx, `INSERT INTO metric_points (health_record_id, metric_name, units, date, qty, source) VALUES ($1,'heart_rate_variability','ms',$2,55,'Apple Watch')`, rec, day+" 07:00:00 +0000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, readiness, score_version) VALUES ($1, 70, $2)`, day, ScoreVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.clearWithdrawnReadiness(ctx, []string{day}); err != nil {
+		t.Fatal(err)
+	}
+	var readiness *int
+	if err := db.pool.QueryRow(ctx, `SELECT readiness FROM daily_scores WHERE date=$1`, day).Scan(&readiness); err != nil {
+		t.Fatal(err)
+	}
+	if readiness != nil {
+		t.Fatalf("score kept without a night: %v", *readiness)
 	}
 }

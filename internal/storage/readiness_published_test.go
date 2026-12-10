@@ -6,6 +6,7 @@ import (
 )
 
 func TestReadinessPublicationMatchesExactInputAndCompleteRange(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
@@ -28,7 +29,7 @@ func TestReadinessPublicationMatchesExactInputAndCompleteRange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		results, found, lookupErr := unit.publishedReadinessScores(ctx, "history", b, len(inputs))
+		results, found, lookupErr := unit.publishedReadinessScores(ctx, "history", b, len(inputs), readinessFormula(inputs))
 		if lookupErr != nil {
 			t.Fatal(lookupErr)
 		}

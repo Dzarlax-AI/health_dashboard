@@ -2440,6 +2440,52 @@
               "null"
             ]
           },
+          "latest_night_hr": {
+            "additionalProperties": false,
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "night_date": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "night_date",
+              "n"
+            ],
+            "type": "object"
+          },
+          "latest_night_hrv": {
+            "additionalProperties": false,
+            "properties": {
+              "n": {
+                "type": "integer"
+              },
+              "night_date": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "night_date",
+              "n"
+            ],
+            "type": "object"
+          },
           "metric_cards": {
             "items": {
               "additionalProperties": false,
@@ -2526,6 +2572,15 @@
             ],
             "type": "string"
           },
+          "readiness_baseline_warming": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "readiness_cap_reason": {
             "type": "string"
           },
@@ -2534,6 +2589,12 @@
               "additionalProperties": false,
               "properties": {
                 "confidence": {
+                  "type": "string"
+                },
+                "coverage_h": {
+                  "type": "number"
+                },
+                "device": {
                   "type": "string"
                 },
                 "freshness": {
@@ -2545,14 +2606,27 @@
                 "missing_reason": {
                   "type": "string"
                 },
+                "night_date": {
+                  "type": "string"
+                },
                 "present": {
                   "type": "boolean"
+                },
+                "quality": {
+                  "enum": [
+                    "final",
+                    "limited"
+                  ],
+                  "type": "string"
                 },
                 "sample_count": {
                   "type": "integer"
                 },
                 "value": {
                   "type": "number"
+                },
+                "window": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -2567,6 +2641,13 @@
               "null"
             ]
           },
+          "readiness_components_basis": {
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "type": "string"
+          },
           "readiness_components_present": {
             "items": {
               "type": "string"
@@ -2575,6 +2656,12 @@
               "array",
               "null"
             ]
+          },
+          "readiness_components_total": {
+            "type": "integer"
+          },
+          "readiness_components_used": {
+            "type": "integer"
           },
           "readiness_confidence": {
             "type": "string"
@@ -2677,6 +2764,15 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "baseline_warming": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "baselines": {
@@ -2810,6 +2906,13 @@
                   "null"
                 ]
               },
+              "components_basis": {
+                "enum": [
+                  "full",
+                  "partial"
+                ],
+                "type": "string"
+              },
               "components_present": {
                 "items": {
                   "type": "string"
@@ -2818,6 +2921,12 @@
                   "array",
                   "null"
                 ]
+              },
+              "components_total": {
+                "type": "integer"
+              },
+              "components_used": {
+                "type": "integer"
               },
               "confidence": {
                 "enum": [
@@ -2843,11 +2952,17 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
+                    "coverage_h": {
+                      "type": "number"
+                    },
                     "key": {
                       "type": "string"
                     },
                     "n": {
                       "type": "integer"
+                    },
+                    "night_date": {
+                      "type": "string"
                     },
                     "quality": {
                       "type": "string"
@@ -2885,6 +3000,52 @@
                   "array",
                   "null"
                 ]
+              },
+              "latest_night_hr": {
+                "additionalProperties": false,
+                "properties": {
+                  "n": {
+                    "type": "integer"
+                  },
+                  "night_date": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "value",
+                  "night_date",
+                  "n"
+                ],
+                "type": "object"
+              },
+              "latest_night_hrv": {
+                "additionalProperties": false,
+                "properties": {
+                  "n": {
+                    "type": "integer"
+                  },
+                  "night_date": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "value",
+                  "night_date",
+                  "n"
+                ],
+                "type": "object"
               },
               "limitations": {
                 "items": {
@@ -3333,6 +3494,12 @@
                     "confidence": {
                       "type": "string"
                     },
+                    "coverage_h": {
+                      "type": "number"
+                    },
+                    "device": {
+                      "type": "string"
+                    },
                     "freshness": {
                       "type": "string"
                     },
@@ -3342,14 +3509,27 @@
                     "missing_reason": {
                       "type": "string"
                     },
+                    "night_date": {
+                      "type": "string"
+                    },
                     "present": {
                       "type": "boolean"
+                    },
+                    "quality": {
+                      "enum": [
+                        "final",
+                        "limited"
+                      ],
+                      "type": "string"
                     },
                     "sample_count": {
                       "type": "integer"
                     },
                     "value": {
                       "type": "number"
+                    },
+                    "window": {
+                      "type": "string"
                     }
                   },
                   "required": [

@@ -275,17 +275,24 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 	var failed []string
 	var failure error
 	for _, coverage := range parsed.SleepPeriodCoverage {
-		if _, err := db.ApplyIngestSleepPeriodSnapshot(context.Background(), id, coverage, parsed.CompletedSleepEpisodes[coverage.WakeDate]); err != nil {
-			if errors.Is(err, storage.ErrInvalidSleepPeriodSnapshot) {
-				log.Printf("record %d: reject sleep period %s: %v", id, coverage.WakeDate, err)
-				rejected[coverage.WakeDate] = true
-				rejectReasons = append(rejectReasons, err.Error())
-				continue
+		changed, err := db.ApplyIngestSleepPeriodSnapshot(context.Background(), id, coverage, parsed.CompletedSleepEpisodes[coverage.WakeDate])
+		if err == nil {
+			// A replaced night changes the night window of its wake date (readiness formula 5): the
+			// refresh that follows the ingest must rebuild that date and the dates that read it.
+			if changed && !slices.Contains(dates, coverage.WakeDate) {
+				dates = append(dates, coverage.WakeDate)
 			}
-			log.Printf("record %d: apply sleep period snapshot %s: %v", id, coverage.WakeDate, err)
-			failed = append(failed, coverage.WakeDate)
-			failure = err
+			continue
 		}
+		if errors.Is(err, storage.ErrInvalidSleepPeriodSnapshot) {
+			log.Printf("record %d: reject sleep period %s: %v", id, coverage.WakeDate, err)
+			rejected[coverage.WakeDate] = true
+			rejectReasons = append(rejectReasons, err.Error())
+			continue
+		}
+		log.Printf("record %d: apply sleep period snapshot %s: %v", id, coverage.WakeDate, err)
+		failed = append(failed, coverage.WakeDate)
+		failure = err
 	}
 	if len(failed) != 0 {
 		pending := &sleepPeriodPendingError{dates: failed, err: failure}

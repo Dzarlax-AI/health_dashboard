@@ -362,7 +362,7 @@ class ReplayDatabaseTest(hard.TestCase):
         other = "f" * 64
         self.receipts("energy_bank", 5, 6, "e")
         self.receipts("readiness", 3, 5, "r")
-        self.receipts("readiness", 5, 3, "rv4")          # a formula bump this release cannot compute
+        self.receipts("readiness", 9, 3, "rv4")          # a formula bump this release cannot compute
         self.receipts("insight_day", 1, 2, "i1")
         self.receipts("insight_day", 3, 2, "i3")
         self.receipts("insight_day", 3, 3, "dfr", day=2)  # of another policy revision
@@ -524,7 +524,7 @@ class ReplayDatabaseTest(hard.TestCase):
         """No eligible receipt: some are blocked now (unsupported), others stay deferred
         for another policy revision. The deferred count is still measured."""
         self.decisions = worker.DecisionReplay()
-        self.receipts("readiness", 5, 2, "rv4")         # unsupported: blocked in this poll
+        self.receipts("readiness", 9, 2, "rv4")         # unsupported: blocked in this poll
         self.receipts("insight_day", 3, 3, "dfr")        # of another policy revision: deferred
         for n in range(3):
             self.sql("update hdbt_decision_inputs set inputs=jsonb_set(inputs,'{policy_rev}',%s) where input_hash=%s",

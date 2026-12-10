@@ -9,6 +9,7 @@ import (
 )
 
 func TestEnergyMissingRHRBriefing(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()

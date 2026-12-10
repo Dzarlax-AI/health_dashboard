@@ -76,7 +76,69 @@ type RawMetrics struct {
 	// readiness. It prevents compressed metric slices from shifting a prior
 	// day's value into today's acute slot when today's data is missing.
 	ReadinessEvidence *ReadinessEvidenceInput
+
+	// Readiness formula 5 night series (plan 2026-12-08-readiness-v5-night-window.md).
+	// NightWindow marks RawMetrics built by a night-window reader: the readiness
+	// input then carries NightHR/NightHRV (newest first, one value per night, one
+	// cohort, at most the 30 calendar days D-29..D) instead of the HRV/RHR day
+	// series. None of these fields is serialised.
+	NightWindow     bool         `json:"-"`
+	NightHR         []NightValue `json:"-"`
+	NightHRV        []NightValue `json:"-"`
+	NightHRVQuality string       `json:"-"`
+	// LatestNightHR / LatestNightHRV are the display-only "latest eligible night"
+	// values (any age, any cohort, never later than LastDate); nil when no night
+	// ever qualified. They never enter the score.
+	LatestNightHR  *LatestNight `json:"-"`
+	LatestNightHRV *LatestNight `json:"-"`
 }
+
+// NightValue is one night of a readiness formula 5 channel: the median of the eligible points of the
+// night window, keyed by the wake date. The receipt of formula 5 carries these objects.
+type NightValue struct {
+	Date          string  `json:"date"` // wake date YYYY-MM-DD
+	Value         float64 `json:"value"`
+	N             int     `json:"n"`
+	CoverageH     float64 `json:"coverage_h"`
+	Device        string  `json:"device"`
+	Epoch         string  `json:"epoch"`
+	Method        string  `json:"method"`
+	PointsVersion string  `json:"points_version"`
+}
+
+// LatestNight is the newest eligible night of a channel with its date (display only).
+type LatestNight struct {
+	Value  float64
+	Date   string // wake date
+	N      int
+	Source string // device (source name)
+}
+
+// LatestNightValue is the transport form of LatestNight: the newest eligible night of a channel with
+// its wake date, for display only. It never enters the score and is omitted when no night qualified
+// (never a 0 or an average).
+type LatestNightValue struct {
+	Value     float64 `json:"value"`
+	NightDate string  `json:"night_date"` // wake date YYYY-MM-DD
+	N         int     `json:"n"`
+	Source    string  `json:"source,omitempty"`
+}
+
+// Transport returns the wire form of the latest night, nil when there is none.
+func (l *LatestNight) Transport() *LatestNightValue {
+	if l == nil {
+		return nil
+	}
+	return &LatestNightValue{Value: l.Value, NightDate: l.Date, N: l.N, Source: l.Source}
+}
+
+// Readiness component bases of formula 5: a score over all three components is full, over two partial.
+const (
+	ReadinessBasisFull    = "full"
+	ReadinessBasisPartial = "partial"
+	// ReadinessWindowNight marks a component computed from the night window (formula 5).
+	ReadinessWindowNight = "night"
+)
 
 // DailyHealthMetrics contains all AI-facing daily values for one calendar
 // date. Pointer fields distinguish a missing measurement from a measured
@@ -679,6 +741,18 @@ type BriefingResponse struct {
 	// summed nominal weight. Informational: a score needs at least two components.
 	ReadinessComponentsPresent []string `json:"readiness_components_present,omitempty"`
 	ReadinessPresentWeight     *float64 `json:"readiness_present_weight,omitempty"`
+	// Formula 5 (night window), all optional. ReadinessComponentsUsed of ReadinessComponentsTotal
+	// components made the score; ReadinessComponentsBasis is "full" (3 of 3) or "partial" (2 of 3,
+	// the label "по 2 из 3"). A partial basis is a renormalised score, never a penalty.
+	// ReadinessBaselineWarming names the night channels (hrv, rhr) that have last night's value but
+	// whose personal baseline still needs nights. LatestNightHR / LatestNightHRV are the newest eligible
+	// night values with their wake date, as of the briefing day, for display only.
+	ReadinessComponentsUsed  *int              `json:"readiness_components_used,omitempty"`
+	ReadinessComponentsTotal *int              `json:"readiness_components_total,omitempty"`
+	ReadinessComponentsBasis string            `json:"readiness_components_basis,omitempty" jsonschema:"enum=full,enum=partial"`
+	ReadinessBaselineWarming []string          `json:"readiness_baseline_warming,omitempty"`
+	LatestNightHR            *LatestNightValue `json:"latest_night_hr,omitempty"`
+	LatestNightHRV           *LatestNightValue `json:"latest_night_hrv,omitempty"`
 	// ReadinessServing is the canonical serving/freshness contract for
 	// dashboards, MCP clients, and future confidence UI. The older
 	// top-level readiness_confidence/readiness_cap_reason/components fields
@@ -805,6 +879,8 @@ type ReadinessComponentEvidence struct {
 	SampleCount   int      `json:"sample_count,omitempty"`
 	Confidence    string   `json:"confidence,omitempty"`
 	MissingReason string   `json:"missing_reason,omitempty"`
+	// Window is "night" for a formula 5 night value; in-process only, never captured.
+	Window string `json:"-"`
 }
 
 type ReadinessComponentSummary struct {
@@ -815,6 +891,15 @@ type ReadinessComponentSummary struct {
 	SampleCount   int      `json:"sample_count,omitempty"`
 	Value         *float64 `json:"value,omitempty"`
 	MissingReason string   `json:"missing_reason,omitempty"`
+	// Formula 5 (night window), optional: Window is "night"; NightDate the wake date of the night the
+	// value comes from; CoverageH the hours of the night window with points; Device the source name;
+	// Quality "final" (4 or more samples) or "limited" (3) for HRV. Quality is a machine field and is
+	// not meant for a warning: 3 samples are a normal night value.
+	Window    string   `json:"window,omitempty"`
+	NightDate string   `json:"night_date,omitempty"`
+	CoverageH *float64 `json:"coverage_h,omitempty"`
+	Device    string   `json:"device,omitempty"`
+	Quality   string   `json:"quality,omitempty" jsonschema:"enum=final,enum=limited"`
 }
 
 type ReadinessServingState struct {

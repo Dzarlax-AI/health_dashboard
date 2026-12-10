@@ -419,27 +419,37 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		return fmt.Errorf("derived maintenance span %s..%s is reversed", from, to)
 	}
 	window := readinessHistoryWindowDays
-	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, fromT.AddDate(0, 0, -(window+1)).Format(isoDate), to)
+	readFrom := fromT.AddDate(0, 0, -(window + 1)).Format(isoDate)
+	hrvMap, rhrMap, sleepMap, err := s.readinessSourceMaps(ctx, readFrom, to)
 	if err != nil {
 		return err
 	}
-	has := make(map[string]bool, len(hrvMap)+len(rhrMap)+len(sleepMap))
-	for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
-		for d := range m {
+	// Night heart rate and HRV (formula 5): every night of the span and the 31 days before it, in one pass.
+	var nights map[string]*readinessNightRow
+	has := make(map[string]bool, len(sleepMap))
+	if readinessNightWindowDisabled {
+		for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
+			for d := range m {
+				has[d] = true
+			}
+		}
+	} else {
+		if nights, err = s.readinessNights(ctx, readFrom, to); err != nil {
+			return err
+		}
+		for _, d := range readinessNightDataDates(sleepMap, nights, "", to) {
 			has[d] = true
 		}
 	}
 	var inputs []readinessScoreInput
 	var gaps, unscored []string
 	for d := from; d <= to; {
-		if !has[d] {
-			unscored = append(unscored, d)
-		}
 		if has[d] {
-			inputs = append(inputs, readinessScoreInput{Date: d,
-				HRV:   calendarAlignedValues(hrvMap, d, window),
-				RHR:   calendarAlignedValues(rhrMap, d, window),
-				Sleep: calendarAlignedValues(sleepMap, d, window)})
+			if readinessNightWindowDisabled {
+				inputs = append(inputs, legacyReadinessHistoryInputs([]string{d}, hrvMap, rhrMap, sleepMap)...)
+			} else {
+				inputs = append(inputs, readinessHistoryInputs([]string{d}, sleepMap, nights)...)
+			}
 		} else {
 			// Only a predecessor inside the per-date read window (d-31..d-1)
 			// could have made the per-date call do anything.
@@ -481,8 +491,22 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			return err
 		}
 	}
-	// A date without any readiness input of its own is never scored; a score
-	// left from inputs that are gone is cleared (see clearWithdrawnReadiness).
+	// A date the current formula did not score (no input of its own, or under
+	// formula 5 no night window) keeps no score: see clearWithdrawnReadiness.
+	scored := make(map[string]bool, len(inputs))
+	for i := range inputs {
+		scored[inputs[i].Date] = true
+	}
+	for d := from; d <= to; {
+		if !scored[d] {
+			unscored = append(unscored, d)
+		}
+		next, err := addDay(d)
+		if err != nil {
+			return err
+		}
+		d = next
+	}
 	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
 		return err
 	}
@@ -520,7 +544,7 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 		if err != nil {
 			return nil, err
 		}
-		if published, err = s.publishedReadinessScoresByDate(ctx, "history", payload); err != nil {
+		if published, err = s.publishedReadinessScoresByDate(ctx, "history", payload, readinessFormula(inputs)); err != nil {
 			return nil, err
 		}
 	}
@@ -595,14 +619,32 @@ func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error 
 	// read (an ingest, and a score saved for it by the readiness request path)
 	// keeps the score. Every input commit also marks its date dirty, so a
 	// write racing this very statement is rescored by the next pass.
-	_, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
-		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
-		   AND NOT EXISTS (
+	// A score of an older formula never survives (formula 5 does not score a
+	// date with day HRV or resting HR but no night). A current-formula score is
+	// kept while an input exists: it was saved after this pass read its inputs.
+	// The inputs re-checked are the current formula's: formula 5 scores from a
+	// sleep point or a completed night, formula 4 from day HRV, resting HR or sleep.
+	_, err := s.pool.Exec(ctx, clearWithdrawnReadinessSQL(readinessNightWindowDisabled), dates, ScoreVersion)
+	return err
+}
+
+func clearWithdrawnReadinessSQL(formula4 bool) string {
+	inputs := `NOT EXISTS (
+		       SELECT 1 FROM metric_points p
+		        WHERE SUBSTRING(p.date,1,10) = d.date
+		          AND p.metric_name = 'sleep_total'
+		          AND p.qty > 0 AND p.quality = 'ok')
+		   AND NOT EXISTS (SELECT 1 FROM completed_night_sleep n WHERE n.wake_date = d.date)`
+	if formula4 {
+		inputs = `NOT EXISTS (
 		       SELECT 1 FROM metric_points p
 		        WHERE SUBSTRING(p.date,1,10) = d.date
 		          AND p.metric_name IN ('heart_rate_variability', 'resting_heart_rate', 'sleep_total')
-		          AND p.qty > 0 AND p.quality = 'ok')`, dates)
-	return err
+		          AND p.qty > 0 AND p.quality = 'ok')`
+	}
+	return `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
+		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
+		   AND (d.score_version IS DISTINCT FROM $2 OR (` + inputs + `))`
 }
 
 // clearWithdrawnReadinessHook, when set by a test, runs after the inputs were

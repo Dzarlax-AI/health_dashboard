@@ -82,6 +82,7 @@ func TestHistoricalDailyInsightMetricWindowsExcludeFutureDates(t *testing.T) {
 }
 
 func TestHistoricalDailyInsightSnapshotKeepsOtherCandidatesWhenB0TablesAreAbsent(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
@@ -131,6 +132,7 @@ func TestHistoricalDailyInsightSnapshotKeepsOtherCandidatesWhenB0TablesAreAbsent
 }
 
 func TestHistoricalDailyInsightSnapshotRetainsSameDayHRVSampleConfidence(t *testing.T) {
+	defer withLegacyReadinessInputs()()
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
