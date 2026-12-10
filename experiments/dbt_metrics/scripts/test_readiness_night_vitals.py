@@ -47,8 +47,8 @@ class Fx:
         self.hr_log = {}   # case -> list of (source, t, qty, quality)
         self.hrv_log = {}  # case -> list of (source, qty, included)
 
-    def night(self, wd, owner='AutoSleep', complete='complete', plausible='plausible'):
-        self.nights.append((wd, owner, complete, plausible))
+    def night(self, wd, owner='AutoSleep', complete='complete', plausible='plausible', cover=None):
+        self.nights.append((wd, owner, complete, plausible, cover))
 
     def ep(self, wd, eid, start, end, owner='AutoSleep', state='complete'):
         self.eps.append((wd, eid, start, end, owner, state))
@@ -355,10 +355,50 @@ def build():
         f.case(nm, d, [(s, e)], 'Apple Watch', 'Apple Watch', hr_epoch=ep_, hrv_epoch=ep_,
                hr_cohort=f'Apple Watch | {ep_} | median')
 
+    # provisional night: the partial night row before the noon commitment, no episodes yet; the episodes
+    # come from the owner's stage intervals inside the covered interval (gap > 30 min splits a session)
+    wd()   # leave a day free: the previous case writes heart rate until 23:59 of its date
+    d = wd(); nm = 'provisional_partial_night_from_stages'
+    s, e = T(d, '22:30', -1), T(d, '06:30')
+    f.night(d, complete='partial', cover=(T(d, '10:00', -1), T(d, '10:00')))
+    f.stages('AutoSleep', s, std_plan())
+    f.stage('AutoSleep', 'core', T(d, '08:00', -1), 1)     # before the covered interval: ignored
+    win = [(s, T(d, '05:30')), (T(d, '05:45'), e)]
+    f.hr(nm, 'Apple Watch', T(d, '20:00', -1), T(d, '09:00'), 5, inside(win))
+    for h, v in (('23:30', 34), ('00:30', 36), ('02:30', 40)):
+        f.hrv(nm, 'Apple Watch', T(d, h, -1 if h > '12:00' else 0), v, True)
+    f.hrv(nm, 'Apple Watch', T(d, '05:35'), 90, False)    # inside the awake interval
+    f.case(nm, d, win, 'Apple Watch', 'Apple Watch', night_reason=None, window_basis='staged', n_segments=1,
+           anchor_episode_id='provisional:1', hrv_n=3, hrv_quality='limited')
+
+    # a provisional night whose stages have a 45-minute hole is two sessions joined by the 60-minute rule
+    d = wd(); nm = 'provisional_two_sessions_joined'
+    a0, a1, b0, b1 = T(d, '22:30', -1), T(d, '02:30'), T(d, '03:15'), T(d, '06:30')
+    f.night(d, complete='partial', cover=(T(d, '10:00', -1), T(d, '10:00')))
+    f.stage('AutoSleep', 'core', a0, 4); f.stage('AutoSleep', 'core', b0, 3.25)
+    f.hr(nm, 'Apple Watch', a0, b1, 5)
+    f.case(nm, d, [(a0, a1), (b0, b1)], 'Apple Watch', None, night_reason=None, n_segments=2, window_basis='staged')
+
+    # stored episodes win over the stage points of a partial night
+    d = wd(); nm = 'partial_night_with_stored_episode'
+    s, e = T(d, '22:30', -1), T(d, '06:30')
+    f.night(d, complete='partial', cover=(T(d, '10:00', -1), T(d, '10:00'))); f.ep(d, nm, s, e)
+    f.stage('AutoSleep', 'core', s, 8)
+    f.hr(nm, 'Apple Watch', s, e, 5)
+    f.case(nm, d, [(s, e)], 'Apple Watch', None, night_reason=None, n_segments=1, anchor_episode_id=nm)
+
+    # no covered interval: no provisional episodes
+    d = wd(); nm = 'partial_night_without_cover'
+    f.night(d, complete='partial'); f.stages('AutoSleep', T(d, '22:30', -1), std_plan())
+    f.case(nm, d, None, night_reason='no_complete_episode', n_segments=0)
+
+    # a complete night without episodes stays without a value (history is not rebuilt from stages)
+    d = wd(); nm = 'complete_night_without_episodes'
+    f.night(d, cover=(T(d, '10:00', -1), T(d, '10:00'))); f.stages('AutoSleep', T(d, '22:30', -1), std_plan())
+    f.hr(nm, 'Apple Watch', T(d, '22:30', -1), T(d, '06:30'), 5)
+    f.case(nm, d, None, night_reason='no_complete_episode', n_segments=0)
+
     # ineligible nights
-    d = wd(); nm = 'night_partial_capture'
-    f.night(d, complete='partial'); f.ep(d, nm, T(d, '22:30', -1), T(d, '06:30'))
-    f.case(nm, d, None, night_reason='night_not_eligible', hr_reason='night_not_eligible', hrv_reason='night_not_eligible')
     d = wd(); nm = 'night_implausible'
     f.night(d, plausible='implausible'); f.ep(d, nm, T(d, '22:30', -1), T(d, '06:30'))
     f.case(nm, d, None, night_reason='night_not_eligible')
@@ -372,7 +412,8 @@ def ddl(f):
     out = ["""
 create schema source_data;
 create table source_data.completed_night_sleep(wake_date text primary key, duration_hours double precision not null default 8,
-  source text not null, source_epoch text not null, capture_completeness text not null, duration_assessment text not null);
+  source text not null, source_epoch text not null, capture_completeness text not null, duration_assessment text not null,
+  covered_interval_start timestamptz, covered_interval_end timestamptz);
 create table source_data.completed_sleep_episode(episode_id text not null, wake_date text not null, source text not null,
   source_epoch text not null, start_at timestamptz not null, end_at timestamptz not null, capture_state text not null);
 create table source_data.metric_points(metric_name text not null, date text not null, qty real, units text,
@@ -386,8 +427,9 @@ insert into source_data.source_epochs values ('initial','source_epoch','2014-01-
   ('e2','source_epoch','2026-02-15',null,true);
 """]
     ins = lambda sql, rows: out.append(sql + ',\n'.join(rows) + ';')
-    ins("insert into source_data.completed_night_sleep(wake_date,source,source_epoch,capture_completeness,duration_assessment) values ",
-        [f"({q(w)},{q(o)},'oe',{q(c)},{q(p)})" for w, o, c, p in f.nights])
+    ins("insert into source_data.completed_night_sleep(wake_date,source,source_epoch,capture_completeness,duration_assessment,covered_interval_start,covered_interval_end) values ",
+        [f"({q(w)},{q(o)},'oe',{q(c)},{q(p)},{q(cv[0].isoformat() if cv else None)},{q(cv[1].isoformat() if cv else None)})"
+         for w, o, c, p, cv in f.nights])
     ins("insert into source_data.completed_sleep_episode values ",
         [f"({q(i)},{q(w)},{q(o)},'oe',{q(s.isoformat())},{q(e.isoformat())},{q(st)})" for w, i, s, e, o, st in f.eps])
     ins("insert into source_data.metric_points(metric_name,date,qty,units,source,quality,origin) values ",

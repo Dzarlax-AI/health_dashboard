@@ -6,7 +6,9 @@
 
   Inputs (relations; columns used):
     nights    completed_night_sleep: wake_date, source, source_epoch, capture_completeness,
-              duration_assessment. The row names the sleep owner (source + epoch).
+              duration_assessment, covered_interval_start, covered_interval_end. The row names the
+              sleep owner (source + epoch). A plausible complete or partial night is eligible; a
+              partial night without stored episodes is provisional (episodes from its stage points).
     episodes  completed_sleep_episode: episode_id, wake_date, source, source_epoch,
               start_at, end_at, capture_state.
     points    raw metric_points: metric_name, date, qty, units, source, quality, origin. Heart
@@ -36,17 +38,55 @@
 */
 with recursive night as (
     select n.wake_date, n.source as owner_source, n.source_epoch as owner_epoch,
-           (n.capture_completeness = 'complete' and n.duration_assessment = 'plausible') as eligible,
+           (n.capture_completeness in ('complete', 'partial') and n.duration_assessment = 'plausible') as eligible,
+           (n.capture_completeness = 'partial') as provisional,
+           n.covered_interval_start, n.covered_interval_end,
            coalesce((select e.epoch_id from {{ epochs }} e
                      where e.kind = 'source_epoch' and e.confirmed
                        and e.start_date <= n.wake_date and (e.end_date is null or e.end_date >= n.wake_date)
                      order by e.start_date desc limit 1), 'unknown') as profile_epoch
     from {{ nights }} n
-), ep as (
+), stored_ep as (
     select e.wake_date, e.episode_id, e.start_at, e.end_at
     from {{ episodes }} e
     join night n on n.wake_date = e.wake_date and n.owner_source = e.source and n.owner_epoch = e.source_epoch
     where n.eligible and e.capture_state = 'complete' and e.end_at > e.start_at
+), prov_pt as (
+    -- Provisional night: the morning before the noon commitment has the partial night row but no
+    -- episodes yet. Its episodes are built from the owner's stage intervals inside the covered
+    -- interval, split where nothing is recorded for more than 30 minutes (the native session rule).
+    -- The value is recomputed when the complete night and its episodes arrive.
+    select n.wake_date, t.s_at, t.s_at + (p.qty::text::numeric * 3600) * interval '1 second' as e_at
+    from night n
+    join {{ points }} p on p.source = n.owner_source
+    cross join lateral (select ({{ step_instant('p.date') }}) at time zone 'UTC' as s_at) t
+    where n.eligible and n.provisional
+      and n.covered_interval_start is not null and n.covered_interval_end > n.covered_interval_start
+      and not exists (select 1 from stored_ep x where x.wake_date = n.wake_date)
+      and p.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core', 'sleep_unspecified', 'sleep_awake')
+      and substring(p.date, 1, 10) between ((n.covered_interval_start at time zone 'UTC')::date - 1)::text
+                                       and ((n.covered_interval_end at time zone 'UTC')::date + 1)::text
+      and p.quality = 'ok' and p.qty > 0 and p.qty < 24
+      and lower(p.units) in ('h', 'hr', 'hrs', 'hour', 'hours')
+      and not (coalesce(p.origin, 'live') <> 'apple_health_xml' and substring(p.date, 12, 8) = '00:00:00')
+      and t.s_at is not null
+      and t.s_at >= n.covered_interval_start and t.s_at < n.covered_interval_end
+), prov_gap as (
+    select wake_date, s_at, e_at,
+           max(e_at) over (partition by wake_date order by s_at, e_at
+                           rows between unbounded preceding and 1 preceding) as prior_end
+    from prov_pt
+), prov_session as (
+    select wake_date, s_at, e_at,
+           sum(case when prior_end is null or s_at > prior_end + interval '30 minutes' then 1 else 0 end)
+               over (partition by wake_date order by s_at, e_at rows unbounded preceding) as session
+    from prov_gap
+), ep as (
+    select wake_date, episode_id, start_at, end_at from stored_ep
+    union all
+    select wake_date, 'provisional:' || session, min(s_at), max(e_at)
+    from prov_session
+    group by wake_date, session
 ), anchor as (
     select distinct on (wake_date) wake_date, episode_id
     from ep
