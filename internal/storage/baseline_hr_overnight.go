@@ -73,14 +73,17 @@ func (s *DB) ComputeOvernightHRBaselineContext(ctx context.Context, date string,
 	// median is acceptable for the ~60–100 samples in a 3h window —
 	// individual-source skew is small relative to natural beat-to-beat
 	// variation, and quality='ok' already strips suspect/impossible
-	// outliers.
+	// outliers. The SUBSTRING day range is implied by the text range and only
+	// keeps the plan bounded without planner statistics (see
+	// baselineMedianRangeSQL).
 	err = s.pool.QueryRow(ctx, `
 		SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY qty)
 		  FROM metric_points
 		 WHERE metric_name = 'heart_rate'
 		   AND quality = 'ok'
 		   AND date >= $1
-		   AND date <  $2`, startStr, endStr).Scan(&got)
+		   AND date <  $2
+		   AND SUBSTRING(date, 1, 10) BETWEEN SUBSTRING($1, 1, 10) AND SUBSTRING($2, 1, 10)`, startStr, endStr).Scan(&got)
 	if err != nil {
 		log.Printf("ComputeOvernightHRBaseline %s: %v", date, err)
 		return 0, imputed, false, err

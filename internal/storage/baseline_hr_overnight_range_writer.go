@@ -37,6 +37,15 @@ var baselineMaintenanceChunkDates = 128
 // does. The aggregate has no GROUP BY, so every window yields exactly one row
 // (NULL when it holds no quality='ok' sample). Bounds are text and compared
 // with the stored text dates exactly as the per-date query does.
+//
+// The SUBSTRING day range is implied by the text range (a string at or above lo
+// has a day prefix at or above lo's, one below hi a prefix at or below hi's), so
+// it never changes the result. It keeps the plan bounded without planner
+// statistics: right after a bulk import metric_points has none, and the planner
+// then picked the partial index idx_points_quality_metric on metric_name alone
+// and read every heart_rate point for each window (a 128-date unit held cacheMu
+// for 109 s on a 3 500-day corpus). With the day range that index is a narrow
+// range scan too. Keep it in step with ComputeOvernightHRBaselineContext.
 const baselineMedianRangeSQL = `
 	SELECT w.n, m.median
 	  FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS w(lo, hi, n)
@@ -47,6 +56,7 @@ const baselineMedianRangeSQL = `
 	                  AND p.quality = 'ok'
 	                  AND p.date >= w.lo
 	                  AND p.date <  w.hi
+	                  AND SUBSTRING(p.date, 1, 10) BETWEEN SUBSTRING(w.lo, 1, 10) AND SUBSTRING(w.hi, 1, 10)
 	               OFFSET 0) s) m
 	 ORDER BY w.n`
 
