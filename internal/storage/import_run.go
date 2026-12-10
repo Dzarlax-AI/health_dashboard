@@ -289,7 +289,37 @@ func (s *ImportSession) Commit() (ImportCounters, error) {
 		s.markFailedAndCleanup(err.Error())
 		return s.counters, err
 	}
+	counters, err := s.commitPromote()
+	if err != nil {
+		return counters, err
+	}
+	s.db.analyzeAfterBulkImport()
+	return counters, nil
+}
 
+// importAnalyzeTimeout bounds the post-import ANALYZE. It samples a fixed
+// number of rows, so it takes seconds even on a multi-million-row table.
+const importAnalyzeTimeout = 5 * time.Minute
+
+// analyzeAfterBulkImport refreshes planner statistics of metric_points after a
+// committed import, outside cacheMu (ANALYZE takes a lock that does not block
+// reads or writes). A first import fills an empty table faster than
+// autovacuum reacts, and the maintenance run that follows plans its raw-point
+// queries against no statistics. Best effort: a failure is logged and the
+// import result stands.
+func (s *DB) analyzeAfterBulkImport() {
+	ctx, cancel := context.WithTimeout(context.Background(), importAnalyzeTimeout)
+	defer cancel()
+	start := time.Now()
+	if _, err := s.pool.Exec(ctx, `ANALYZE metric_points`); err != nil {
+		log.Printf("import: analyze metric_points: %v", err)
+		return
+	}
+	log.Printf("import: analyze metric_points seconds=%.1f", time.Since(start).Seconds())
+}
+
+// commitPromote is the locked promote transaction of Commit.
+func (s *ImportSession) commitPromote() (ImportCounters, error) {
 	s.db.cacheMu.Lock()
 	defer s.db.cacheMu.Unlock()
 
