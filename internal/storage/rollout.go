@@ -62,10 +62,13 @@ type RolloutAudit struct {
 }
 
 type RolloutTransition struct {
-	Node          RolloutNode        `json:"node"`
-	Tenant        uuid.UUID          `json:"tenant"`
-	From          RolloutMode        `json:"from"`
-	To            RolloutMode        `json:"to"`
+	Node   RolloutNode `json:"node"`
+	Tenant uuid.UUID   `json:"tenant"`
+	From   RolloutMode `json:"from"`
+	To     RolloutMode `json:"to"`
+	// Kind is empty for a mode switch; RolloutOrdinaryReadsKind marks the
+	// return to ordinary reads, which keeps the mode.
+	Kind          string             `json:"kind,omitempty"`
 	WindowFrom    string             `json:"window_from"`
 	WindowThrough string             `json:"window_through"`
 	Evidence      string             `json:"evidence"`

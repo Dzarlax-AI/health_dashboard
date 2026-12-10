@@ -364,6 +364,13 @@ func (s *DB) readinessHistoryDecisions(ctx context.Context, from, through string
 	if err != nil {
 		return nil, err
 	}
+	if s.comparisonSleep != nil {
+		// Under a sleep rollout the comparisons take each date's sleep from the
+		// path that answers it (served, projection or legacy), as the chart does.
+		if err := s.overlayServedSleep(ctx, *s.comparisonSleep, sleepMap, subtractDays(from, readinessHistoryWindowDays), through); err != nil {
+			return nil, err
+		}
+	}
 	dateSet := map[string]bool{}
 	for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
 		for d := range m {
