@@ -63,8 +63,8 @@ path	method	access	kind	openapi	path_clients
 /api/settings/energy-backfill/summary	GET	profile	api	yes	react
 /api/sleep/balance	GET	profile	api	yes	react
 /api/sleep/comparison	GET	profile	api	yes	react,ios
-/api/sleep/goal	GET	profile	api	yes	react
-/api/sleep/goal	PUT	profile	api	yes	react
+/api/sleep/goal	GET	profile	api	yes	react,ios
+/api/sleep/goal	PUT	profile	api	yes	react,ios
 /api/sleep/nights	GET	profile	api	yes	react,ios
 /api/today-insights	GET	profile	api	yes	react,ios
 /health	GET	ingest-key	protocol	-	ios

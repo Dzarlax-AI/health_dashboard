@@ -3,9 +3,13 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ComputeOvernightHRBaseline returns the median heart rate over the last
@@ -146,6 +150,50 @@ func (s *DB) reportTZLocationContext(ctx context.Context) *time.Location {
 		return time.UTC
 	}
 	return loc
+}
+
+// timezoneLookupFailureForTest makes reportTZLocationStrict fail as if the
+// settings read had a transient database error. It is nil in production.
+var timezoneLookupFailureForTest error
+
+// SetTimezoneLookupFailureForTest installs a transient failure of the strict
+// tenant timezone lookup and returns a restore function.
+func SetTimezoneLookupFailureForTest(err error) func() {
+	previous := timezoneLookupFailureForTest
+	timezoneLookupFailureForTest = err
+	return func() { timezoneLookupFailureForTest = previous }
+}
+
+// reportTZLocationStrict resolves the tenant timezone like reportTZLocation
+// but returns a database error instead of silently falling back to REPORT_TZ
+// or UTC. Deterministic validation that depends on the zone (the noon-to-noon
+// sleep period window) must use it, so a transient read failure is retried
+// rather than recorded as a permanent rejection. An unknown zone name is a
+// configuration value, not a transient error, and keeps the UTC fallback.
+func (s *DB) reportTZLocationStrict(ctx context.Context) (*time.Location, error) {
+	if timezoneLookupFailureForTest != nil {
+		return nil, timezoneLookupFailureForTest
+	}
+	tz := os.Getenv("REPORT_TZ")
+	var val *string
+	err := s.pool.QueryRow(ctx, `SELECT value FROM settings WHERE key = 'timezone'`).Scan(&val)
+	switch {
+	case err == nil:
+		if val != nil && *val != "" {
+			tz = *val
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		return nil, fmt.Errorf("read tenant timezone: %w", err)
+	}
+	if tz == "" {
+		return time.UTC, nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || loc == nil {
+		return time.UTC, nil
+	}
+	return loc, nil
 }
 
 func (s *DB) reportTZLocation() *time.Location {

@@ -442,7 +442,7 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 		}
 	}
 	var inputs []readinessScoreInput
-	var gaps []string
+	var gaps, unscored []string
 	for d := from; d <= to; {
 		if has[d] {
 			if readinessNightWindowDisabled {
@@ -491,18 +491,23 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 			return err
 		}
 	}
-	// Every other date of the span gets no score under the current version,
-	// so scores of older formulas (for example a date with day HRV or resting
-	// HR but no night and no sleep) never survive the rebuild. Matches the
-	// per-date path in rebuildMaintenanceDependencies.
-	scored := make([]string, len(inputs))
+	// A date the current formula did not score (no input of its own, or under
+	// formula 5 no night window) keeps no score: see clearWithdrawnReadiness.
+	scored := make(map[string]bool, len(inputs))
 	for i := range inputs {
-		scored[i] = inputs[i].Date
+		scored[inputs[i].Date] = true
 	}
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE daily_scores d SET readiness = NULL, score_version = $4
-		 WHERE d.date >= $1 AND d.date <= $2 AND d.date <> ALL($3::text[])
-		   AND (d.readiness IS NOT NULL OR d.score_version IS DISTINCT FROM $4)`, from, to, scored, ScoreVersion); err != nil {
+	for d := from; d <= to; {
+		if !scored[d] {
+			unscored = append(unscored, d)
+		}
+		next, err := addDay(d)
+		if err != nil {
+			return err
+		}
+		d = next
+	}
+	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
 		return err
 	}
 	sort.Strings(gaps)
@@ -596,3 +601,37 @@ func (s *DB) scoreHistoryInputs(ctx context.Context, inputs []readinessScoreInpu
 	}
 	return out, nil
 }
+
+// clearWithdrawnReadiness clears the readiness score of dates that no longer
+// have any readiness input (HRV, resting HR or sleep point) of their own. No
+// writer scores such a date, so a stored score can only come from inputs that
+// were deleted since; a clean rebuild has none. Rows without a score are left
+// untouched.
+func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error {
+	if len(dates) == 0 {
+		return nil
+	}
+	if clearWithdrawnReadinessHook != nil {
+		clearWithdrawnReadinessHook()
+	}
+	// The statement re-checks the inputs itself, with the predicate
+	// readinessSourceMaps reads them by: an input committed after the caller's
+	// read (an ingest, and a score saved for it by the readiness request path)
+	// keeps the score. Every input commit also marks its date dirty, so a
+	// write racing this very statement is rescored by the next pass.
+	// A score of an older formula never survives (formula 5 does not score a
+	// date with day HRV or resting HR but no night). A current-formula score is
+	// kept while an input exists: it was saved after this pass read its inputs.
+	_, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
+		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
+		   AND (d.score_version IS DISTINCT FROM $2 OR NOT EXISTS (
+		       SELECT 1 FROM metric_points p
+		        WHERE SUBSTRING(p.date,1,10) = d.date
+		          AND p.metric_name IN ('heart_rate_variability', 'resting_heart_rate', 'sleep_total')
+		          AND p.qty > 0 AND p.quality = 'ok'))`, dates, ScoreVersion)
+	return err
+}
+
+// clearWithdrawnReadinessHook, when set by a test, runs after the inputs were
+// read and before the clearing statement.
+var clearWithdrawnReadinessHook func()

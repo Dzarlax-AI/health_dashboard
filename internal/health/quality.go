@@ -67,6 +67,7 @@ var qualityRanges = map[string]qualityRange{
 	"menstrual_flow":                                 {Min: 0, Max: 3},
 	"menstrual_cycle_start":                          {Min: 0, Max: 1},
 	"intermenstrual_bleeding":                        {Min: 0, Max: 1},
+	"apple_stand_hour":                               {Min: 0, Max: 1},
 	"ovulation_test_result":                          {Min: 0, Max: 2},
 	"mood_valence":                                   {Min: -1, Max: 1},
 	"mood_valence_daily":                             {Min: -1, Max: 1},

@@ -34,7 +34,14 @@ func TestNapHourCorrection(t *testing.T) {
 					count(*) filter(where source='Ring' and avg_val=0.25),
 					count(*) filter(where source='Legacy' and avg_val=1)
 					from hourly_metrics where metric_name='nap_total' and hour='2026-04-06 13:00'`).Scan(&count, &total, &ring, &legacy)
-				if err != nil || count != watchCount || total != watchTotal || ring != 1 || legacy != 1 {
+				// A cell without any stored point (the Legacy row) survives the
+				// live upsert; the historical rebuild deletes it
+				// (cache_maintenance_orphans.go).
+				wantLegacy := 1
+				if path == "history" {
+					wantLegacy = 0
+				}
+				if err != nil || count != watchCount || total != watchTotal || ring != 1 || legacy != wantLegacy {
 					t.Fatalf("watch=(%d,%v) ring=%d legacy=%d err=%v", count, total, ring, legacy, err)
 				}
 			}

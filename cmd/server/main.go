@@ -322,7 +322,7 @@ func main() {
 	// Today one causal refresh chain instead of racing cache, Energy, and AI
 	// workers independently.
 	energyV2 := storage.NewEnergyV2Orchestrator()
-	todayDerived := storage.NewTodayDerivedStateCoordinator(energyV2)
+	todayDerived := newTodayDerivedStateCoordinator(energyV2)
 	startupBackfills := newStartupBackfillQueue(ctx, 5*time.Second)
 
 	for _, u := range users {
@@ -348,7 +348,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	onNewData := func(db *storage.DB, dates []string, cacheReady bool) {
+	resolveIngest := func(db *storage.DB) (func([]string, bool), func()) {
 		// The tenant schema is encoded in the DB pool's search_path.
 		// We rely on the manager to find the right backfill scheduler.
 		for schema, tdb := range mgr.AllDBs() {
@@ -359,13 +359,13 @@ func main() {
 						refresh = func(dates []string, _ bool) { backfill(dates) }
 					}
 				}
-				dispatchIngestRefresh(dates, cacheReady, refresh, mgr.MorningTriggerFor(schema))
-				break
+				return refresh, mgr.MorningTriggerFor(schema)
 			}
 		}
+		return nil, nil
 	}
 
-	ingestHandler := handler.New(mgr, onNewData, hrZones)
+	ingestHandler := newIngestHandler(mgr, resolveIngest, hrZones)
 	drainIngest := registerHealthIngest(ctx, mux, mgr, ingestHandler, os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1")
 
 	uiHandler := ui.New(mgr, reg, trustFwdAuth)
@@ -439,17 +439,13 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 	var morningSendMu, checkinSendMu sync.Mutex
 	maybeFireMorningReport := makeMorningTrigger(ctx, db, &morningSendMu, mgr, reg, schema, notifyDefaults, apnsTransport)
 	energyV2 := storage.NewEnergyV2Orchestrator()
-	todayDerived := storage.NewTodayDerivedStateCoordinator(energyV2)
+	todayDerived := newTodayDerivedStateCoordinator(energyV2)
 	refreshDatesFn := makeTodayDerivedStateRefresh(ctx, db, schema, notifyDefaults, todayDerived, func() storage.AIConfig {
 		return db.GetAIConfig(aiDefaults)
 	})
 	backfillDatesFn := func(dates []string) { refreshDatesFn(dates, false) }
 	startupBackfills := newStartupBackfillQueue(ctx, 5*time.Second)
 	enqueueStartupCacheRefresh(startupBackfills, db, schema, notifyDefaults, refreshDatesFn, todayDerived)
-	onNewData := func(_ *storage.DB, dates []string, cacheReady bool) {
-		dispatchIngestRefresh(dates, cacheReady, refreshDatesFn, maybeFireMorningReport)
-	}
-
 	backfillFn := makeBackfillFn(db, backfillDatesFn)
 
 	mgr.RegisterCallbacks(schema, tenants.TenantCallbacks{
@@ -475,7 +471,9 @@ func runSingleTenant(ctx context.Context, addr, baseURL string, trustFwdAuth boo
 	defer stopCatalogs()
 
 	mux := http.NewServeMux()
-	ingestHandler := handler.New(mgr, onNewData, hrZones)
+	ingestHandler := newIngestHandler(mgr, func(*storage.DB) (func([]string, bool), func()) {
+		return refreshDatesFn, maybeFireMorningReport
+	}, hrZones)
 	drainIngest := registerHealthIngest(ctx, mux, mgr, ingestHandler, os.Getenv("HEALTH_SLEEP_V2_ENABLED") == "1")
 	legacyUI := ui.New(mgr, reg, trustFwdAuth)
 	legacyUI.SetTrustedForwardAuthNetworkList(trustedFwdAuthNets)
@@ -700,6 +698,12 @@ func (q *startupBackfillQueue) next() (startupBackfillTask, bool) {
 	return task, true
 }
 
+// startupDependentStagesWait bounds how long the startup worker waits for the
+// Today coordinator to drain the dirty journal. The worker is installation-wide,
+// so other tenants wait meanwhile; a healthy pass over thousands of history
+// dates takes several minutes.
+const startupDependentStagesWait = 20 * time.Minute
+
 func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, schema string,
 	notifyDefaults storage.NotifyConfig, refreshToday func([]string, bool), coordinator *storage.TodayDerivedStateCoordinator) {
 	var run func()
@@ -708,9 +712,12 @@ func enqueueStartupCacheRefresh(queue *startupBackfillQueue, db *storage.DB, sch
 			// The runner passes no dates: this only wakes the coordinator, which
 			// captures the durable dirty journal itself.
 			refreshToday(dates, len(dates) == 0)
-			waitCtx, cancel := context.WithTimeout(queue.ctx, 30*time.Second)
+			// A large dirty journal (a history upload) makes this pass take
+			// minutes. Wait while it progresses without failing; a failed pass
+			// returns at once and the run is retried a minute later.
+			waitCtx, cancel := context.WithTimeout(queue.ctx, startupDependentStagesWait)
 			defer cancel()
-			return coordinator.WaitForIdle(waitCtx, db)
+			return coordinator.WaitForIdleWhileHealthy(waitCtx, db)
 		})
 		if err != nil {
 			log.Printf("[%s] startup cache maintenance: incomplete: %v", schema, err)
@@ -903,6 +910,35 @@ func tenantTZOrUTC(db *storage.DB, defaults storage.NotifyConfig, schema string)
 		log.Printf("[ENERGY_V2] schema=%s timezone unset (no settings.timezone, no REPORT_TZ env) — falling back to UTC", schema)
 	}
 	return "UTC"
+}
+
+// newIngestHandler wires the ingest handler's post-ingest callbacks. resolve
+// returns the tenant's derived-state refresh and its opportunistic morning
+// trigger. Ordinary receipts run both; history receipts (X-Sync-Kind:
+// history) run only the refresh, so a deep history upload never publishes a
+// report, starts a check-in or processes APNs deliveries (plan §3.6).
+func newIngestHandler(mgr *tenants.Manager, resolve func(*storage.DB) (func([]string, bool), func()), zones health.HRZones) *handler.Handler {
+	dispatch := func(history bool) func(*storage.DB, []string, bool) {
+		return func(db *storage.DB, dates []string, cacheReady bool) {
+			refresh, report := resolve(db)
+			if history {
+				report = nil
+			}
+			dispatchIngestRefresh(dates, cacheReady, refresh, report)
+		}
+	}
+	ingest := handler.New(mgr, dispatch(false), zones)
+	ingest.SetHistoryRefresh(dispatch(true))
+	return ingest
+}
+
+// newTodayDerivedStateCoordinator is the production coordinator: passes that
+// include dirty dates older than 30 days start at most once per
+// DefaultHistoricalRepairInterval (plan D9), recent dates are repaired at once.
+func newTodayDerivedStateCoordinator(energy *storage.EnergyV2Orchestrator) *storage.TodayDerivedStateCoordinator {
+	coordinator := storage.NewTodayDerivedStateCoordinator(energy)
+	coordinator.SetHistoricalRepairInterval(storage.DefaultHistoricalRepairInterval)
+	return coordinator
 }
 
 // dispatchIngestRefresh schedules recovery even when the inline cache failed.

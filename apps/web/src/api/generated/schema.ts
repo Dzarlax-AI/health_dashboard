@@ -1150,6 +1150,12 @@ export interface components {
                 oldest?: string;
                 rows: number;
             };
+            ingest_receipts?: {
+                pending: number;
+                pending_sleep_period: number;
+                sleep_balance_dirty_dates: number;
+                sleep_package_rejected: number;
+            };
             last_sync?: string;
             minute_cache: {
                 metrics?: number;

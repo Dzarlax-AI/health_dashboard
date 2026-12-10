@@ -781,7 +781,7 @@ func TestReadinessV5HeadlineCapsOnEveryPath(t *testing.T) {
 
 // A score of an older formula on a date the current formula cannot score
 // (no night and no sleep, only a day value) is cleared by both rebuild paths,
-// and every date of the span ends up on the current score version.
+// and no date of the span keeps an older score version.
 func TestReadinessV5RebuildClearsOlderFormulaScores(t *testing.T) {
 	for _, path := range []string{"range", "per-date"} {
 		t.Run(path, func(t *testing.T) {
@@ -805,11 +805,13 @@ func TestReadinessV5RebuildClearsOlderFormulaScores(t *testing.T) {
 				}
 			}
 			cols := readinessColumns(t, db)
-			if got := cols[stale]; got != fmt.Sprintf("NULL/%d", ScoreVersion) {
-				t.Fatalf("stale date %s = %s, want NULL/%d", stale, got, ScoreVersion)
+			// A cleared score keeps no version (clearWithdrawnReadiness), so no
+			// older version is left to flag the span as stale.
+			if got := cols[stale]; got != "NULL/NULL" {
+				t.Fatalf("stale date %s = %s, want NULL/NULL", stale, got)
 			}
 			for d, v := range cols {
-				if d >= from && d <= v5Last && !strings.HasSuffix(v, fmt.Sprintf("/%d", ScoreVersion)) {
+				if d >= from && d <= v5Last && v != "NULL/NULL" && !strings.HasSuffix(v, fmt.Sprintf("/%d", ScoreVersion)) {
 					t.Fatalf("date %s = %s, not on score version %d", d, v, ScoreVersion)
 				}
 			}

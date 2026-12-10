@@ -36,7 +36,7 @@ func TestFlushDatesReportsCacheOutcome(t *testing.T) {
 					calls = append(calls, "notify")
 				},
 			}
-			h.flushDates(db, dates, true)
+			h.flushDates(db, dates, true, false)
 			if !reflect.DeepEqual(calls, []string{"cache", "notify"}) {
 				t.Fatalf("order: %v", calls)
 			}
@@ -80,14 +80,14 @@ func TestSessionFinalizationRefreshesUnionOnce(t *testing.T) {
 				}
 			}()
 			if mode == "unbatched" {
-				h.finalizeChunk("", 0, db, []string{"2026-09-29", "2026-09-30"}, true)
+				h.finalizeChunk(syncPart{}, db, []string{"2026-09-29", "2026-09-30"}, true)
 			} else {
 				total := 3
 				if mode == "complete" {
 					total = 2
 				}
-				h.finalizeChunk("synthetic-session", total, db, []string{"2026-09-29"}, false)
-				h.finalizeChunk("synthetic-session", total, db, []string{"2026-09-29", "2026-09-30"}, true)
+				h.finalizeChunk(syncPart{ID: "synthetic-session", Total: total}, db, []string{"2026-09-29"}, false)
+				h.finalizeChunk(syncPart{ID: "synthetic-session", Total: total}, db, []string{"2026-09-29", "2026-09-30"}, true)
 				if mode == "shutdown" {
 					if err := h.Shutdown(ctx); err != nil {
 						t.Fatal(err)
