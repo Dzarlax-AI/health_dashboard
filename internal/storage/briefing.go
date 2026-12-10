@@ -1019,14 +1019,23 @@ func fillReadinessBands(pts []health.ReadinessPoint) {
 // computeReadinessHistory is the raw sliding-window computation (no caching).
 // For each output day D it uses HRV/RHR/sleep data from D-29..D
 // (most-recent-first) and evaluates the shared dbt score for all dates in one query.
+// computeReadinessHistory is the background recompute (correction repair, score backfill). A repair
+// that reaches years back runs the night macro over the whole range, which takes about a minute on a
+// long history, so it gets the long deadline; the request path keeps the 30-second one.
 func (s *DB) computeReadinessHistory(outputDays int) ([]health.ReadinessPoint, error) {
-	pts, _, err := s.computeReadinessHistorySource(outputDays)
+	ctx, cancel := longCtx()
+	defer cancel()
+	pts, _, err := s.computeReadinessHistoryWithin(ctx, outputDays)
 	return pts, err
 }
 
 func (s *DB) computeReadinessHistorySource(outputDays int) ([]health.ReadinessPoint, string, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.computeReadinessHistoryWithin(ctx, outputDays)
+}
+
+func (s *DB) computeReadinessHistoryWithin(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
 
 	// Determine the latest date from data (not server time) to avoid TZ mismatch.
 	var lastDate *string
