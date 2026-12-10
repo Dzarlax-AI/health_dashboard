@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 )
@@ -24,11 +26,24 @@ var repairUnitHook func(ctx context.Context, phase, from, to string) error
 // before the DB is shared.
 func (s *DB) SetRepairParallelism(n int) { s.repairParallelism = n }
 
-func (s *DB) repairLanes() int {
-	if s.repairParallelism < 1 {
-		return DefaultRepairParallelism
+// envRepairParallelism is HEALTH_REPAIR_PARALLELISM (1 = sequential), the
+// operator switch that needs no rebuild; 0 when unset or invalid.
+var envRepairParallelism = func() int {
+	n, err := strconv.Atoi(os.Getenv("HEALTH_REPAIR_PARALLELISM"))
+	if err != nil || n < 1 {
+		return 0
 	}
-	return s.repairParallelism
+	return n
+}()
+
+func (s *DB) repairLanes() int {
+	if s.repairParallelism >= 1 {
+		return s.repairParallelism
+	}
+	if envRepairParallelism >= 1 {
+		return envRepairParallelism
+	}
+	return DefaultRepairParallelism
 }
 
 // tryAcquireParallelRunPermit takes the tenant-wide parallel run permit
