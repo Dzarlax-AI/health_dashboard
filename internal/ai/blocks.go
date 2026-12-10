@@ -192,12 +192,12 @@ func GenerateInsightBundle(ctx context.Context, provider Provider, cfg ProviderC
 		}
 	}
 	candidates := map[string]string{
-		BlockSynthesis:      firstNonEmptyInsight(evidence.VerdictReason, evidence.VerdictLabel, evidence.Action),
+		BlockSynthesis:      serverSynthesis(evidence),
 		BlockSleep:          sleepText,
 		BlockYesterday:      activityText,
 		BlockRecovery:       recoveryText,
 		BlockEnergy:         envelope.Energy,
-		BlockRecommendation: firstNonEmptyInsight(evidence.Action, evidence.VerdictReason),
+		BlockRecommendation: serverRecommendation(evidence),
 	}
 	result := InsightBundleResult{
 		GenerationResult: generated,
@@ -282,6 +282,23 @@ func selectedPreliminaryExplanation(id string, options []health.MorningInsightOp
 		}
 	}
 	return ""
+}
+
+// serverSynthesis and serverRecommendation are the two bundle fields the
+// server authors from the day's verdict; the provider never writes them.
+func serverSynthesis(evidence health.MorningInsightEvidence) string {
+	return firstNonEmptyInsight(evidence.VerdictReason, evidence.VerdictLabel, evidence.Action)
+}
+
+func serverRecommendation(evidence health.MorningInsightEvidence) string {
+	return firstNonEmptyInsight(evidence.Action, evidence.VerdictReason)
+}
+
+// BundleHasServerFields reports whether the evidence carries the verdict text
+// the server needs for SYNTHESIS and RECOMMENDATION. Without it every bundle
+// fails validation, so callers must not spend a provider call.
+func BundleHasServerFields(evidence health.MorningInsightEvidence) bool {
+	return serverSynthesis(evidence) != "" && serverRecommendation(evidence) != ""
 }
 
 func firstNonEmptyInsight(values ...string) string {

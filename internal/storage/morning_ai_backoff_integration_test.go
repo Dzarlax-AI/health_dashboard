@@ -36,6 +36,7 @@ func TestMorningFailureBackoffAppliesOnlyToExactEvidence(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
+	db.morningEvidenceHook = withSyntheticVerdict
 	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}
@@ -83,5 +84,39 @@ func TestMorningFailureBackoffAppliesOnlyToExactEvidence(t *testing.T) {
 	db.EnsureTodayAIInsightContext(ctx, cfg, "en")
 	if p.calls.Load() != 2 || !failedCurrent() {
 		t.Fatalf("changed evidence did not get its own attempt/backoff: calls=%d", p.calls.Load())
+	}
+}
+
+// withSyntheticVerdict gives minimal fixtures the day's verdict text, without
+// which the orchestrator never calls the provider.
+func withSyntheticVerdict(e *health.MorningInsightEvidence) {
+	e.VerdictReason, e.Action = "Synthetic verdict reason.", "Synthetic action."
+}
+
+func TestMorningInsightWithoutVerdictSkipsProvider(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	today := time.Now().UTC().Format("2006-01-02")
+	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source,avg_val,sample_count,min_val,max_val) VALUES('step_count',$1,'synthetic',10,1,10,10)`, today+" 08"); err != nil {
+		t.Fatal(err)
+	}
+	db.morningEvidenceHook = func(e *health.MorningInsightEvidence) { e.Verdict, e.VerdictLabel, e.VerdictReason, e.Action = "", "", "", "" }
+	p := &failingMorningEvidenceProvider{id: fmt.Sprintf("morning-no-verdict-test-%d", failingMorningProviderSequence.Add(1))}
+	ai.RegisterProvider(p)
+	cfg := AIConfig{Provider: p.id, Providers: map[string]AIProviderSettings{p.id: {APIKey: "synthetic-only"}}}
+	db.EnsureTodayAIInsightContext(ctx, cfg, "en")
+	if p.calls.Load() != 0 {
+		t.Fatalf("provider called without a verdict: %d", p.calls.Load())
+	}
+	b, err := db.GetHealthBriefing("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, failed, err := db.MorningReportAIState(ctx, cfg, "en", today, b); err != nil || !failed {
+		t.Fatalf("report must fall back at once: failed=%v err=%v", failed, err)
 	}
 }
