@@ -303,7 +303,7 @@ const importAnalyzeTimeout = 5 * time.Minute
 
 // analyzeAfterBulkImport refreshes planner statistics of metric_points after a
 // committed import, outside cacheMu (ANALYZE takes a lock that does not block
-// reads or writes). A first import fills an empty table faster than
+// reads or writes; its lock wait is bounded). A first import fills an empty table faster than
 // autovacuum reacts, and the maintenance run that follows plans its raw-point
 // queries against no statistics. Best effort: a failure is logged and the
 // import result stands.
@@ -311,11 +311,31 @@ func (s *DB) analyzeAfterBulkImport() {
 	ctx, cancel := context.WithTimeout(context.Background(), importAnalyzeTimeout)
 	defer cancel()
 	start := time.Now()
-	if _, err := s.pool.Exec(ctx, `ANALYZE metric_points`); err != nil {
+	if err := s.analyzeMetricPoints(ctx); err != nil {
 		log.Printf("import: analyze metric_points: %v", err)
 		return
 	}
 	log.Printf("import: analyze metric_points seconds=%.1f", time.Since(start).Seconds())
+}
+
+// importAnalyzeLockTimeout bounds the wait for a conflicting lock (another
+// ANALYZE, a VACUUM or DDL on metric_points); the import does not wait for one,
+// it skips the refresh and autovacuum catches up.
+const importAnalyzeLockTimeout = "5s"
+
+func (s *DB) analyzeMetricPoints(ctx context.Context) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+importAnalyzeLockTimeout+`'`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `ANALYZE metric_points`); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // commitPromote is the locked promote transaction of Commit.
