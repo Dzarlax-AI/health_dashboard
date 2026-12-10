@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"net/http"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1272,20 +1273,8 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 	var points []storage.MetricPoint
 	for _, m := range p.Data.Metrics {
 		for _, raw := range m.Data {
-			points = append(points, filterImpossible(extractPoints(m.Name, m.Units, raw))...)
+			points = append(points, extractPoints(m.Name, m.Units, raw)...)
 		}
-	}
-	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
-	validCoverage := make([]storage.NightSleepCoverageCommitment, 0, len(coverage))
-	for _, commitment := range coverage {
-		if !containsCommittedNightPoint(points, commitment) {
-			coverageErrs = append(coverageErrs, fmt.Errorf("night sleep coverage does not bind to an exact night_sleep_total point"))
-			continue
-		}
-		// Keep only independently valid metadata. Raw metrics remain the
-		// accepted record's durable payload even if this optional derived
-		// attestation is malformed or does not bind exactly.
-		validCoverage = append(validCoverage, commitment)
 	}
 	periodCoverage, periodErr := parseSleepPeriodCoverage(p.Data.SleepPeriodCoverage)
 	periodCoverageErrs := make([]error, 0, 1)
@@ -1303,6 +1292,22 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 			periodCoverageErrs = append(periodCoverageErrs, episodesErr)
 		}
 	}
+	// A night total larger than the time its own source's episodes cover
+	// double-counts overlapping samples (Zepp Life writes repeated layers). The
+	// episodes are intervals and cannot double-count, so they bound the total.
+	points = filterImpossible(capNightTotalsByEpisodes(points, episodes))
+	coverage, coverageErrs := parseNightSleepCoverage(p.Data.NightSleepCoverage)
+	validCoverage := make([]storage.NightSleepCoverageCommitment, 0, len(coverage))
+	for _, commitment := range coverage {
+		if !containsCommittedNightPoint(points, commitment) {
+			coverageErrs = append(coverageErrs, fmt.Errorf("night sleep coverage does not bind to an exact night_sleep_total point"))
+			continue
+		}
+		// Keep only independently valid metadata. Raw metrics remain the
+		// accepted record's durable payload even if this optional derived
+		// attestation is malformed or does not bind exactly.
+		validCoverage = append(validCoverage, commitment)
+	}
 	var rejectedDates []string
 	if len(periodCoverageErrs) != 0 {
 		rejectedDates = rawSleepPackageDates(p.Data.SleepPeriodCoverage, p.Data.CompletedSleepEpisodes)
@@ -1313,6 +1318,50 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 		SleepPeriodCoverage: periodCoverage, SleepPeriodCoverageErr: periodCoverageErrs,
 		CompletedSleepEpisodes: episodes,
 	}, nil
+}
+
+// capNightTotalsByEpisodes lowers a night_sleep_total point to the union of
+// the same source's completed episodes for its wake date when the point is
+// larger. A total at or below the union (awake time inside an episode) and a
+// night without episodes from that source are kept as sent.
+func capNightTotalsByEpisodes(points []storage.MetricPoint, episodes map[string][]storage.CompletedSleepEpisodeCommitment) []storage.MetricPoint {
+	if len(episodes) == 0 {
+		return points
+	}
+	for i := range points {
+		pt := &points[i]
+		if pt.MetricName != "night_sleep_total" || len(pt.Date) < 10 {
+			continue
+		}
+		var spans [][2]time.Time
+		for _, e := range episodes[pt.Date[:10]] {
+			if e.Source == pt.Source && e.End.After(e.Start) {
+				spans = append(spans, [2]time.Time{e.Start, e.End})
+			}
+		}
+		if len(spans) == 0 {
+			continue
+		}
+		sort.Slice(spans, func(a, b int) bool { return spans[a][0].Before(spans[b][0]) })
+		var covered time.Duration
+		cur := spans[0]
+		for _, sp := range spans[1:] {
+			if !sp[0].After(cur[1]) {
+				if sp[1].After(cur[1]) {
+					cur[1] = sp[1]
+				}
+				continue
+			}
+			covered += cur[1].Sub(cur[0])
+			cur = sp
+		}
+		covered += cur[1].Sub(cur[0])
+		if hours := covered.Hours(); pt.Qty > hours {
+			log.Printf("[QUALITY] cap night_sleep_total %.2f→%.2f h (source=%q date=%q): episodes cover less", pt.Qty, hours, pt.Source, pt.Date)
+			pt.Qty = hours
+		}
+	}
+	return points
 }
 
 func parseNightSleepCoverage(raw []nightSleepCoveragePayload) ([]storage.NightSleepCoverageCommitment, []error) {
