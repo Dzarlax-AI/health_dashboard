@@ -622,14 +622,29 @@ func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error 
 	// A score of an older formula never survives (formula 5 does not score a
 	// date with day HRV or resting HR but no night). A current-formula score is
 	// kept while an input exists: it was saved after this pass read its inputs.
-	_, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
-		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
-		   AND (d.score_version IS DISTINCT FROM $2 OR NOT EXISTS (
+	// The inputs re-checked are the current formula's: formula 5 scores from a
+	// sleep point or a completed night, formula 4 from day HRV, resting HR or sleep.
+	_, err := s.pool.Exec(ctx, clearWithdrawnReadinessSQL(readinessNightWindowDisabled), dates, ScoreVersion)
+	return err
+}
+
+func clearWithdrawnReadinessSQL(formula4 bool) string {
+	inputs := `NOT EXISTS (
+		       SELECT 1 FROM metric_points p
+		        WHERE SUBSTRING(p.date,1,10) = d.date
+		          AND p.metric_name = 'sleep_total'
+		          AND p.qty > 0 AND p.quality = 'ok')
+		   AND NOT EXISTS (SELECT 1 FROM completed_night_sleep n WHERE n.wake_date = d.date)`
+	if formula4 {
+		inputs = `NOT EXISTS (
 		       SELECT 1 FROM metric_points p
 		        WHERE SUBSTRING(p.date,1,10) = d.date
 		          AND p.metric_name IN ('heart_rate_variability', 'resting_heart_rate', 'sleep_total')
-		          AND p.qty > 0 AND p.quality = 'ok'))`, dates, ScoreVersion)
-	return err
+		          AND p.qty > 0 AND p.quality = 'ok')`
+	}
+	return `UPDATE daily_scores d SET readiness = NULL, score_version = NULL
+		 WHERE d.date = ANY($1::text[]) AND d.readiness IS NOT NULL
+		   AND (d.score_version IS DISTINCT FROM $2 OR (` + inputs + `))`
 }
 
 // clearWithdrawnReadinessHook, when set by a test, runs after the inputs were
