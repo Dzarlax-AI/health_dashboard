@@ -137,6 +137,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 		}()
 	}
 	for state.NextDate != "" {
+		if ran, next, err := s.runParallelMaintenanceLanes(ctx, state, tz, loc, timer); err != nil {
+			return err
+		} else if ran {
+			state = next
+			continue
+		}
 		date := state.NextDate
 		unitStart := time.Now()
 		if err := s.cacheMu.LockBackground(ctx); err != nil {
@@ -561,7 +567,19 @@ type repairRun struct {
 	loc      *time.Location
 	lock     func(context.Context) error // acquires cacheMu in background mode
 	unlock   func()                      // releases what lock acquired
+	kind     string                      // log and error prefix; "" = "repair"
+	selected func(phase string) bool     // nil = every phase runs
 }
+
+func (r *repairRun) label() string {
+	if r.kind == "" {
+		return "repair"
+	}
+	return r.kind
+}
+
+// runs reports whether phase is part of this run.
+func (r *repairRun) runs(phase string) bool { return r.selected == nil || r.selected(phase) }
 
 // runPhase runs every unit of phase over the window: unit sizing, per-phase
 // rollback ladder, timeout and error wrapping are the same on every path.
@@ -597,12 +615,12 @@ func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenan
 		cancel()
 		if err != nil {
 			if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
-				log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
+				log.Printf("%s %s %s..%s rolled back (%v); retrying in units of %d dates", r.label(), phase, date, last, err, smaller)
 				timer.unit(phase, 0, unitStart, hold, true)
 				ladder.stepDown(phase, smaller, last)
 				continue
 			}
-			return fmt.Errorf("repair %s %s: %w", phase, date, err)
+			return fmt.Errorf("%s %s %s: %w", r.label(), phase, date, err)
 		}
 		timer.unit(phase, daysBetween(date, last), unitStart, hold, false)
 		date, err = addDay(last)

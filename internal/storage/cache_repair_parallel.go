@@ -117,6 +117,9 @@ func (r *repairRun) runLanes(ctx context.Context, timer *maintenanceTimer) error
 			if ctx.Err() != nil {
 				return false
 			}
+			if !r.runs(p) {
+				continue
+			}
 			if err := r.runPhase(ctx, p, lane); err != nil {
 				fail(err)
 				return false
