@@ -531,46 +531,83 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 	timer := newRepairTimer(from, to)
 	result := "error"
 	defer func() { timer.finish(result) }()
-	for _, phase := range []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"} {
-		var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
-		for date := from; date <= to; {
-			unitStart := time.Now()
-			if err := s.cacheMu.LockBackground(ctx); err != nil {
-				return err
-			}
-			held := time.Now()
-			last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, ladder.capFor(phase, date))
-			if err != nil {
-				s.cacheMu.Unlock()
-				return err
-			}
-			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
-			unitCtx = markMaintenanceUnit(unitCtx)
-			var hold time.Duration
-			err = func() error {
-				defer func() { hold = time.Since(held); s.cacheMu.Unlock() }()
-				return s.runCacheTransaction(unitCtx, func(unit *DB) error {
-					return unit.runMaintenanceUnit(unitCtx, phase, date, last, tz, loc, from, to)
-				})
-			}()
-			retryable := err != nil && maintenanceRetryable(ctx, unitCtx, err)
-			cancel()
-			if err != nil {
-				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
-					log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
-					timer.unit(phase, 0, unitStart, hold, true)
-					ladder.stepDown(phase, smaller, last)
-					continue
-				}
-				return fmt.Errorf("repair %s %s: %w", phase, date, err)
-			}
-			timer.unit(phase, daysBetween(date, last), unitStart, hold, false)
-			date, err = addDay(last)
-			if err != nil {
-				return err
-			}
+	run := &repairRun{s: s, from: from, to: to, tz: tz, loc: loc}
+	if release := s.tryParallelRepair(); release != nil {
+		defer release()
+		if err := run.runLanes(ctx, timer); err != nil {
+			return err
+		}
+		result = "ok"
+		return nil
+	}
+	run.lock = s.cacheMu.LockBackground
+	for _, phase := range repairPhaseOrder {
+		if err := run.runPhase(ctx, phase, timer); err != nil {
+			return err
 		}
 	}
 	result = "ok"
+	return nil
+}
+
+// repairPhaseOrder is the sequential (parallelism 1) order.
+var repairPhaseOrder = []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"}
+
+// repairRun is one RepairHistoricalDependencies window.
+type repairRun struct {
+	s        *DB
+	from, to string
+	tz       string
+	loc      *time.Location
+	lock     func(context.Context) error // acquires cacheMu in background mode
+}
+
+// runPhase runs every unit of phase over the window: unit sizing, per-phase
+// rollback ladder, timeout and error wrapping are the same on every path.
+func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenanceTimer) error {
+	s, from, to := r.s, r.from, r.to
+	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
+	for date := from; date <= to; {
+		unitStart := time.Now()
+		if err := r.lock(ctx); err != nil {
+			return err
+		}
+		held := time.Now()
+		last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, ladder.capFor(phase, date))
+		if err != nil {
+			s.cacheMu.Unlock()
+			return err
+		}
+		unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
+		unitCtx = markMaintenanceUnit(unitCtx)
+		var hold time.Duration
+		err = func() error {
+			defer func() { hold = time.Since(held); s.cacheMu.Unlock() }()
+			return s.runCacheTransaction(unitCtx, func(unit *DB) error {
+				if repairUnitHook != nil {
+					if err := repairUnitHook(unitCtx, phase, date, last); err != nil {
+						return err
+					}
+				}
+				return unit.runMaintenanceUnit(unitCtx, phase, date, last, r.tz, r.loc, from, to)
+			})
+		}()
+		retryable := err != nil && maintenanceRetryable(ctx, unitCtx, err)
+		cancel()
+		if err != nil {
+			if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
+				log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
+				timer.unit(phase, 0, unitStart, hold, true)
+				ladder.stepDown(phase, smaller, last)
+				continue
+			}
+			return fmt.Errorf("repair %s %s: %w", phase, date, err)
+		}
+		timer.unit(phase, daysBetween(date, last), unitStart, hold, false)
+		date, err = addDay(last)
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }
