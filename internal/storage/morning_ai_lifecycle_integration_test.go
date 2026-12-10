@@ -44,6 +44,7 @@ func TestMorningAsyncProviderStallKeepsCheckinPersistenceAvailable(t *testing.T)
 	ai.RegisterProvider(stalledMorningProvider)
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
+	db.morningEvidenceHook = withSyntheticVerdict
 	if err := db.SaveSettings(map[string]string{"timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}

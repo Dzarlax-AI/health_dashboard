@@ -310,3 +310,17 @@ func TestCompleteRecordedSleepDoesNotOfferCalendarWaitingExplanation(t *testing.
 		t.Fatalf("current recorded-night analysis rejected: %v %+v", err, got)
 	}
 }
+
+func TestBundleHasServerFieldsMatchesValidation(t *testing.T) {
+	if BundleHasServerFields(health.MorningInsightEvidence{}) {
+		t.Fatal("evidence without a verdict reports server fields")
+	}
+	if BundleHasServerFields(health.MorningInsightEvidence{VerdictLabel: "Moderate"}) {
+		t.Fatal("a label alone gives no RECOMMENDATION")
+	}
+	for _, e := range []health.MorningInsightEvidence{{VerdictReason: "Recovery is good."}, {Action: "Take an easy walk."}} {
+		if !BundleHasServerFields(e) {
+			t.Fatalf("evidence %#v lacks server fields", e)
+		}
+	}
+}

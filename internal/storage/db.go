@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"health-receiver/internal/health"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -58,6 +60,10 @@ type DB struct {
 	// cache instead of hitting the provider again — avoids per-minute pollers
 	// hammering the API during a sustained upstream outage.
 	aiRegenLastFailAt sync.Map
+
+	// morningEvidenceHook, when set by a test, adjusts every morning insight
+	// evidence packet (generation and hash alike). Always nil in production.
+	morningEvidenceHook func(*health.MorningInsightEvidence)
 
 	// dailyInsightInFlight holds one overall-only coordinator per date/lang.
 	// The hash is intentionally excluded: a changed snapshot replaces pending

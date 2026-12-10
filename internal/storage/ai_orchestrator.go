@@ -102,6 +102,16 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 		return s.GetAIInsightCombined(today, lang)
 	}
 
+	if !ai.BundleHasServerFields(evidence) {
+		// No verdict for today (for example no recent sync): the server-authored
+		// fields would be empty and the whole bundle would be rejected. Record a
+		// failure so the report falls back at once, without a provider call.
+		retry := time.Now().Add(aiRegenFailBackoff)
+		status.State, status.ReasonCode, status.RetryAfter = DailyInsightStateFailed, "no_verdict", &retry
+		record()
+		s.recordMorningAIFailure(failureKey)
+		return s.GetAIInsightCombined(today, lang)
+	}
 	attemptedAt := time.Now()
 	status.State, status.ReasonCode, status.LastAttemptAt = DailyInsightStateGenerating, "provider_started", &attemptedAt
 	record()

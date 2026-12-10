@@ -124,6 +124,9 @@ func (s *DB) morningInsightEvidence(ctx context.Context, briefing *health.Briefi
 		}
 		evidence.Sections = append(sections, recovery)
 	}
+	if s.morningEvidenceHook != nil {
+		s.morningEvidenceHook(&evidence)
+	}
 	health.NormalizeMorningInsightEvidence(&evidence, lang)
 	return evidence, nil
 }
