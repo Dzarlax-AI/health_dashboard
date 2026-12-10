@@ -528,12 +528,17 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 	if err != nil {
 		return err
 	}
+	timer := newRepairTimer(from, to)
+	result := "error"
+	defer func() { timer.finish(result) }()
 	for _, phase := range []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"} {
 		var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
 		for date := from; date <= to; {
+			unitStart := time.Now()
 			if err := s.cacheMu.LockBackground(ctx); err != nil {
 				return err
 			}
+			held := time.Now()
 			last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, ladder.capFor(phase, date))
 			if err != nil {
 				s.cacheMu.Unlock()
@@ -541,8 +546,9 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			unitCtx = markMaintenanceUnit(unitCtx)
+			var hold time.Duration
 			err = func() error {
-				defer s.cacheMu.Unlock()
+				defer func() { hold = time.Since(held); s.cacheMu.Unlock() }()
 				return s.runCacheTransaction(unitCtx, func(unit *DB) error {
 					return unit.runMaintenanceUnit(unitCtx, phase, date, last, tz, loc, from, to)
 				})
@@ -552,17 +558,19 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 			if err != nil {
 				if smaller := maintenanceSmallerSpan(daysBetween(date, last)); retryable && smaller > 0 {
 					log.Printf("repair %s %s..%s rolled back (%v); retrying in units of %d dates", phase, date, last, err, smaller)
+					timer.unit(phase, 0, unitStart, hold, true)
 					ladder.stepDown(phase, smaller, last)
 					continue
 				}
 				return fmt.Errorf("repair %s %s: %w", phase, date, err)
 			}
+			timer.unit(phase, daysBetween(date, last), unitStart, hold, false)
 			date, err = addDay(last)
 			if err != nil {
 				return err
 			}
 		}
 	}
-
+	result = "ok"
 	return nil
 }
