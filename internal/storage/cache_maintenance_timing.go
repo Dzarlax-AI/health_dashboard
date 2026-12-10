@@ -25,7 +25,11 @@ var maintenanceLogf = log.Printf
 // Run line:
 //
 //	cache_maintenance_run identity=<id> result=<ok|error> seconds=<s> phases=<n> retries=<n> longest_gate_hold_ms=<ms>
+//
+// The historical repair path (RepairHistoricalDependencies) logs the same two
+// lines with the prefix historical_repair and identity=<from>..<to>.
 type maintenanceTimer struct {
+	kind     string // log line prefix
 	now      func() time.Time
 	logf     func(string, ...any)
 	identity string
@@ -44,8 +48,14 @@ type maintenanceTimer struct {
 }
 
 func newMaintenanceTimer(identity string) *maintenanceTimer {
-	t := &maintenanceTimer{now: time.Now, logf: maintenanceLogf, identity: identity}
+	t := &maintenanceTimer{kind: "cache_maintenance", now: time.Now, logf: maintenanceLogf, identity: identity}
 	t.started = t.now()
+	return t
+}
+
+func newRepairTimer(from, to string) *maintenanceTimer {
+	t := newMaintenanceTimer(from + ".." + to)
+	t.kind = "historical_repair"
 	return t
 }
 
@@ -74,8 +84,8 @@ func (t *maintenanceTimer) flush() {
 	if t.phase == "" {
 		return
 	}
-	t.logf("cache_maintenance_phase phase=%s dates=%d units=%d seconds=%.3f retries=%d longest_gate_hold_ms=%d",
-		t.phase, t.dates, t.units, t.phaseEnd.Sub(t.phaseStart).Seconds(), t.phRetries, t.phMaxHold.Milliseconds())
+	t.logf("%s_phase phase=%s dates=%d units=%d seconds=%.3f retries=%d longest_gate_hold_ms=%d",
+		t.prefix(), t.phase, t.dates, t.units, t.phaseEnd.Sub(t.phaseStart).Seconds(), t.phRetries, t.phMaxHold.Milliseconds())
 	t.phases++
 	t.retries += t.phRetries
 	if t.phMaxHold > t.maxHold {
@@ -87,6 +97,13 @@ func (t *maintenanceTimer) flush() {
 // finish logs the run line (after the last phase line).
 func (t *maintenanceTimer) finish(result string) {
 	t.flush()
-	t.logf("cache_maintenance_run identity=%s result=%s seconds=%.3f phases=%d retries=%d longest_gate_hold_ms=%d",
-		t.identity, result, t.now().Sub(t.started).Seconds(), t.phases, t.retries, t.maxHold.Milliseconds())
+	t.logf("%s_run identity=%s result=%s seconds=%.3f phases=%d retries=%d longest_gate_hold_ms=%d",
+		t.prefix(), t.identity, result, t.now().Sub(t.started).Seconds(), t.phases, t.retries, t.maxHold.Milliseconds())
+}
+
+func (t *maintenanceTimer) prefix() string {
+	if t.kind == "" {
+		return "cache_maintenance"
+	}
+	return t.kind
 }
