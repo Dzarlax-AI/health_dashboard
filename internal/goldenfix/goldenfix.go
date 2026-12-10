@@ -16,7 +16,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"testing"
 )
@@ -25,9 +24,28 @@ import (
 const Tolerance = 1e-9
 
 // Dir is the fixture directory shared by the experiments and the packages.
+// HEALTH_GOLDEN_DIR overrides it; otherwise it is found from the module root,
+// the nearest directory above the working directory that holds go.mod. It
+// does not use the source path of this file, so builds with -trimpath work.
 func Dir() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "experiments", "dbt_metrics", "fixtures", "golden")
+	if dir := os.Getenv("HEALTH_GOLDEN_DIR"); dir != "" {
+		return dir
+	}
+	rel := filepath.Join("experiments", "dbt_metrics", "fixtures", "golden")
+	wd, err := os.Getwd()
+	if err != nil {
+		return rel
+	}
+	for dir := wd; ; {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return filepath.Join(dir, rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return rel
+		}
+		dir = parent
+	}
 }
 
 // Normalize converts any value to its JSON tree with floats rounded to 1e-9.
