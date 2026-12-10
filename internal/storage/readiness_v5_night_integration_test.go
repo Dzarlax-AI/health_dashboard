@@ -818,3 +818,44 @@ func TestReadinessV5RebuildClearsOlderFormulaScores(t *testing.T) {
 		})
 	}
 }
+
+// The morning before the noon commitment: the night row is partial and has no episodes yet. The night
+// values come from the owner's stage points, so the morning score has all three components.
+func TestReadinessV5ProvisionalNightBeforeNoonCommitment(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+
+	seedV5Fixture(t, db, v5Last, 40, 0)
+	for _, q := range []string{
+		`delete from completed_sleep_episode where wake_date = '` + v5Last + `'`,
+		`update completed_night_sleep set capture_completeness = 'partial', finalization_state = 'provisional',
+			claim_eligibility = 'ineligible' where wake_date = '` + v5Last + `'`,
+		`with rec as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select m, d, 'Apple Watch', 'hr', q, 'live', 'ok', rec.id from rec cross join (values
+			('sleep_core', '2036-03-19 23:00:00 +0000', 3.0::real), ('sleep_deep', '2036-03-20 02:00:00 +0000', 1.0),
+			('sleep_core', '2036-03-20 03:00:00 +0000', 3.0)) v(m, d, q)`,
+	} {
+		if _, err := db.pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%v\n%s", err, q)
+		}
+	}
+	d := db.rawMetricsFromDailyScoresAt(v5Last, true)
+	if d == nil || len(d.NightHR) == 0 || d.NightHR[0].Date != v5Last || len(d.NightHRV) == 0 || d.NightHRV[0].Date != v5Last {
+		t.Fatalf("the provisional night has night values: %+v", d)
+	}
+	got, err := db.readReadinessScores(ctx, "morning", []readinessScoreInput{morningReadinessInput(d)})
+	if err != nil || len(got) != 1 || !slices.Contains(got[0].ComponentsPresent, "hrv") || !slices.Contains(got[0].ComponentsPresent, "rhr") {
+		t.Fatalf("morning components of the provisional night: %+v %v", got, err)
+	}
+
+	// Without stage points the partial night still has no value.
+	if _, err := db.pool.Exec(ctx, `delete from metric_points where metric_name in ('sleep_core','sleep_deep')`); err != nil {
+		t.Fatal(err)
+	}
+	d = db.rawMetricsFromDailyScoresAt(v5Last, true)
+	if d == nil || (len(d.NightHR) > 0 && d.NightHR[0].Date == v5Last) {
+		t.Fatalf("a partial night without stages has no night value: %+v", d)
+	}
+}
