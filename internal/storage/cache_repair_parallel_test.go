@@ -249,25 +249,56 @@ func TestRepairParallelPermits(t *testing.T) {
 	r()
 }
 
-func TestRunCancelOnFirstErrorJoinsAllLanes(t *testing.T) {
-	boom := errors.New("boom")
-	var mu sync.Mutex
-	finished := 0
-	slow := func(ctx context.Context) error {
-		<-ctx.Done()
-		time.Sleep(20 * time.Millisecond)
-		mu.Lock()
-		finished++
-		mu.Unlock()
-		return ctx.Err()
+func TestRepairHistoricalDependenciesHonoursParallelismBound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
 	}
-	err := runCancelOnFirstError(context.Background(), slow, slow, func(context.Context) error { return boom })
+	want := repairOracle(t)
+	probe := &overlapProbe{}
+	got, err := repairArm(t, 2, func(*DB) func() { return installRepairHook(probe.hook(nil)) }, nil)
+	if err != nil {
+		t.Fatalf("parallel repair: %v", err)
+	}
+	if m := probe.maxActive(); m != 2 {
+		t.Fatalf("max concurrent units = %d, want exactly the bound 2", m)
+	}
+	comparePhaseOutputs(t, "parallelism 2", want, got)
+}
+
+func TestRepairHistoricalDependenciesReturnsFirstLaneError(t *testing.T) {
+	if testing.Short() {
+		t.Skip("multi-month fixture")
+	}
+	boom := errors.New("injected acute failure")
+	later := errors.New("passive failure after acute")
+	probe := &overlapProbe{}
+	acuteStarted := make(chan struct{})
+	var startOnce sync.Once
+	hook := probe.hook(func(ctx context.Context, phase string) error {
+		switch phase {
+		case "acute":
+			startOnce.Do(func() { close(acuteStarted) })
+			time.Sleep(60 * time.Millisecond)
+			return boom
+		case "recovery":
+			time.Sleep(400 * time.Millisecond) // a slow rollback that ignores cancellation
+		case "passive":
+			select {
+			case <-acuteStarted:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			select {
+			case <-time.After(150 * time.Millisecond):
+				return later // only reachable if acute's failure did not cancel at once
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	})
+	_, err := repairArm(t, 3, func(*DB) func() { return installRepairHook(hook) }, nil)
 	if !errors.Is(err, boom) {
-		t.Fatalf("err = %v, want the first error", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if finished != 2 {
-		t.Fatalf("returned before all lanes were joined (%d finished)", finished)
+		t.Fatalf("error = %v, want the first (acute) failure", err)
 	}
 }

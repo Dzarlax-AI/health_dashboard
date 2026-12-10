@@ -75,57 +75,78 @@ func (s *DB) tryParallelRepair() func() {
 
 // runLanes runs the phases as the three independent lanes of
 // cacheMaintenancePhaseConsumers: A = baseline -> sustained -> derived,
-// B = (recovery || acute) -> chronic, C = passive. The first error cancels the
-// other lanes; every goroutine is joined before it returns, and the first
-// (root-cause) error is the result.
+// B = (recovery || acute) -> chronic, C = passive. One run-wide recorder keeps
+// the first error and cancels every lane at once; all goroutines are joined
+// before it returns. At most repairLanes() units hold a slot (and so a
+// transaction) at a time; a lane waiting for its prerequisites holds none.
 func (r *repairRun) runLanes(ctx context.Context, timer *maintenanceTimer) error {
 	timer.enableLanes()
-	group := new(int) // one comparable token per run: lock group key
-	r.lock = func(c context.Context) error { return r.s.cacheMu.LockBackgroundGroup(c, group) }
-	seq := func(phases ...string) func(context.Context) error {
-		return func(c context.Context) error {
-			lane := timer.lane()
-			defer timer.merge(lane)
-			for _, p := range phases {
-				if err := r.runPhase(c, p, lane); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-	}
-	return runCancelOnFirstError(ctx,
-		seq("baseline", "sustained", "derived"),
-		func(c context.Context) error {
-			// Chronic reads Recovery's and Acute's output over the whole window.
-			if err := runCancelOnFirstError(c, seq("recovery"), seq("acute")); err != nil {
-				return err
-			}
-			return seq("chronic")(c)
-		},
-		seq("passive"),
-	)
-}
-
-// runCancelOnFirstError runs fns concurrently with a shared cancelable
-// context, waits for all of them and returns the first error reported.
-func runCancelOnFirstError(ctx context.Context, fns ...func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
-		wg    sync.WaitGroup
 		once  sync.Once
 		first error
 	)
-	for _, fn := range fns {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := fn(ctx); err != nil {
-				once.Do(func() { first = err; cancel() })
-			}
-		}()
+	fail := func(err error) {
+		once.Do(func() { first = err; cancel() })
 	}
+	group := new(int) // one comparable token per run: lock group key
+	slots := make(chan struct{}, r.s.repairLanes())
+	r.lock = func(c context.Context) error {
+		select {
+		case slots <- struct{}{}:
+		case <-c.Done():
+			return c.Err()
+		}
+		if err := r.s.cacheMu.LockBackgroundGroup(c, group); err != nil {
+			<-slots
+			return err
+		}
+		return nil
+	}
+	r.unlock = func() {
+		r.s.cacheMu.Unlock()
+		<-slots
+	}
+	// seq runs phases in order and reports its error to the recorder before
+	// returning, so no join delays the cancellation of the other lanes.
+	seq := func(phases ...string) bool {
+		lane := timer.lane()
+		defer timer.merge(lane)
+		for _, p := range phases {
+			if ctx.Err() != nil {
+				return false
+			}
+			if err := r.runPhase(ctx, p, lane); err != nil {
+				fail(err)
+				return false
+			}
+		}
+		return true
+	}
+	var wg sync.WaitGroup
+	goLane := func(fn func()) {
+		wg.Add(1)
+		go func() { defer wg.Done(); fn() }()
+	}
+	goLane(func() { seq("baseline", "sustained", "derived") })
+	goLane(func() {
+		// Chronic reads Recovery's and Acute's output over the whole window.
+		var inner sync.WaitGroup
+		var okRecovery, okAcute bool
+		inner.Add(2)
+		go func() { defer inner.Done(); okRecovery = seq("recovery") }()
+		go func() { defer inner.Done(); okAcute = seq("acute") }()
+		inner.Wait()
+		if okRecovery && okAcute {
+			seq("chronic")
+		}
+	})
+	goLane(func() { seq("passive") })
 	wg.Wait()
+	if first == nil && ctx.Err() != nil {
+		// The parent context ended without a lane error.
+		return ctx.Err()
+	}
 	return first
 }

@@ -540,7 +540,7 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 		result = "ok"
 		return nil
 	}
-	run.lock = s.cacheMu.LockBackground
+	run.lock, run.unlock = s.cacheMu.LockBackground, s.cacheMu.Unlock
 	for _, phase := range repairPhaseOrder {
 		if err := run.runPhase(ctx, phase, timer); err != nil {
 			return err
@@ -560,6 +560,7 @@ type repairRun struct {
 	tz       string
 	loc      *time.Location
 	lock     func(context.Context) error // acquires cacheMu in background mode
+	unlock   func()                      // releases what lock acquired
 }
 
 // runPhase runs every unit of phase over the window: unit sizing, per-phase
@@ -575,14 +576,14 @@ func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenan
 		held := time.Now()
 		last, unitTimeout, err := maintenanceUnitEndCapped(phase, date, to, ladder.capFor(phase, date))
 		if err != nil {
-			s.cacheMu.Unlock()
+			r.unlock()
 			return err
 		}
 		unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 		unitCtx = markMaintenanceUnit(unitCtx)
 		var hold time.Duration
 		err = func() error {
-			defer func() { hold = time.Since(held); s.cacheMu.Unlock() }()
+			defer func() { hold = time.Since(held); r.unlock() }()
 			return s.runCacheTransaction(unitCtx, func(unit *DB) error {
 				if repairUnitHook != nil {
 					if err := repairUnitHook(unitCtx, phase, date, last); err != nil {
