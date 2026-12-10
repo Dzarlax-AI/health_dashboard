@@ -1780,7 +1780,89 @@ def replay_probe(conn, ceiling):
         return None
 
 
-def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None, planner=None):
+class ControlConnection:
+    """The daemon's control connection, kept open across polls.
+
+    Opening a session per poll cost an authentication and a backend fork every idle
+    poll (about 12 a minute per tenant at the 5 s default). The session is reused
+    only after a poll that finished without an error, and only after DISCARD ALL has
+    reset it: the tenant advisory lock is released between polls (as a closed session
+    did), and session settings such as search_path return to their connect-time
+    values, so every poll starts from the same state as a fresh session. A poll that
+    raised discards the session; the next one connects again. Before reuse a
+    round trip checks that the idle session is still alive, so a session the server
+    dropped while idle costs a reconnect, not a failed poll.
+    """
+
+    def __init__(self):
+        self.conn = None
+        self.config = None
+
+    @staticmethod
+    def idle(conn):
+        return not conn.closed and conn.info.transaction_status == psycopg2.extensions.TRANSACTION_STATUS_IDLE
+
+    def open(self, config):
+        conn = self.conn
+        if conn is not None:
+            try:
+                # configuration() rereads the DSN file every poll: a changed one gets a new session.
+                if config != self.config or not self.idle(conn):
+                    raise psycopg2.InterfaceError("control connection not reusable")
+                with conn.cursor() as cur:
+                    cur.execute("select 1")
+                conn.rollback()
+                return conn
+            except psycopg2.Error:
+                self.discard()
+        self.conn = psycopg2.connect(
+            **config,
+            connect_timeout=5,
+            application_name="health-dbt-worker",
+            options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=10min",
+            # A peer that vanished while the session sat idle must not hold the worker:
+            # keepalives notice it between polls, and tcp_user_timeout bounds a write
+            # (the liveness check, DISCARD ALL, any statement) that is never acknowledged,
+            # instead of the kernel's retransmission limit of about 15 minutes. It does
+            # not limit a long statement: the server's kernel acknowledges the request.
+            keepalives=1,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=3,
+            tcp_user_timeout=30000,
+        )
+        self.config = dict(config)
+        return self.conn
+
+    def release(self):
+        """Reset the session for the next poll, or discard it if that fails."""
+        conn = self.conn
+        if conn is None:
+            return
+        try:
+            if not self.idle(conn):
+                raise psycopg2.InterfaceError("control connection not reusable")
+            conn.autocommit = True
+            try:
+                with conn.cursor() as cur:
+                    # Releases the advisory lock, drops session settings and plans.
+                    cur.execute("discard all")
+            finally:
+                conn.autocommit = False
+        except psycopg2.Error:
+            self.discard()
+
+    def discard(self):
+        conn, self.conn, self.config = self.conn, None, None
+        if conn is not None:
+            with contextlib.suppress(Exception):
+                conn.close()
+
+
+def once(schema, tenant, config, batch, decisions, install_native_catalog=False, debounce=None, planner=None,
+         control=None):
+    """One poll. `control` keeps the daemon's connection between polls; without it the
+    poll opens its own and closes it at the end."""
     global active_connection
     authorized = False
     cycle_reset()
@@ -1800,13 +1882,13 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             return decisions.run(conn, config, schema, batch)
         return decisions.run(conn, config, schema, planner.limits.replay, planner.limits)
 
-    conn = psycopg2.connect(
-        **config,
-        connect_timeout=5,
-        application_name="health-dbt-worker",
-        options="-c search_path=pg_catalog -c lock_timeout=5s -c statement_timeout=10min",
-    )
+    if STOP.is_set():
+        return "stopped"  # a stop during the wait between polls opens no session
+    keep = control is not None
+    control = control if keep else ControlConnection()
+    conn = control.open(config)
     active_connection = conn
+    failed = False
     try:
         if STOP.is_set():
             return "stopped"
@@ -1881,7 +1963,10 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
             if result == "published" and decision_status:
                 return decision_status
         return result
-    except Exception as error:
+    except BaseException as error:
+        failed = True
+        if not isinstance(error, Exception):
+            raise
         category = str(error) if isinstance(error, WorkerError) else "database_error"
         # A confirmed size failure of a bootstrap-sized batch: dbt's own results name it
         # (an unverified cleanup raises SURVIVED instead), or a batch-sized capture or
@@ -1910,8 +1995,16 @@ def once(schema, tenant, config, batch, decisions, install_native_catalog=False,
                 pass
         raise
     finally:
-        active_connection = None
-        conn.close()
+        if failed or not keep or STOP.is_set():
+            # An error, a one-shot run or a stop never leaves a session behind (and a
+            # stop never waits on a DISCARD ALL round trip).
+            active_connection = None
+            control.discard()
+        else:
+            try:
+                control.release()  # still the active connection: a stop now cancels it
+            finally:
+                active_connection = None
 
 
 stop_requested_at = None
@@ -1965,7 +2058,6 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: request_stop())
     threading.Thread(target=cancel_on_shutdown, args=(read_fd,), daemon=True).start()
     child_subreaper()  # Linux: every dbt descendant stays the worker's until reaped
-    failures = 0
     decisions = DecisionReplay()
     try:
         # One-shot runs and the installer never wait for a quiet window.
@@ -1976,10 +2068,21 @@ def main():
     except WorkerError as error:
         print(json.dumps({"status": str(error), "consecutive_failures": 1}), flush=True)
         return 1
+    # One-shot runs keep the per-run connection; the daemon reuses its own.
+    control = None if args.once or args.install_native_catalog else ControlConnection()
+    try:
+        return poll_loop(args, decisions, debounce, idle, planner, control)
+    finally:
+        if control is not None:
+            control.discard()
+
+
+def poll_loop(args, decisions, debounce, idle, planner, control):
+    failures = 0
     while not STOP.is_set():
         try:
             result = once(*configuration(), decisions, install_native_catalog=args.install_native_catalog,
-                          debounce=debounce, planner=planner)
+                          debounce=debounce, planner=planner, control=control)
             failures = 0
         except Exception as error:
             if STOP.is_set():

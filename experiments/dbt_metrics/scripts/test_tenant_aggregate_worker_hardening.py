@@ -1052,6 +1052,220 @@ class QuarantineStopTest(TestCase):
         self.assertEqual(worker.bounded(time.monotonic() + 1, lambda: "fresh", key=("reap", "a")), (True, "fresh"))
 
 
+def fake_session():
+    """A MagicMock connection that looks open and idle, as a reusable session does."""
+    conn = mock.MagicMock()
+    conn.closed = 0
+    conn.info.transaction_status = psycopg2.extensions.TRANSACTION_STATUS_IDLE
+    return conn
+
+
+class ControlConnectionTest(TestCase):
+    """The daemon keeps one control session across polls and reconnects only after errors."""
+
+    def polls(self, captures, control, config=None, sessions=None):
+        sessions = sessions if sessions is not None else []
+
+        def connect(**kwargs):
+            sessions.append(fake_session())
+            return sessions[-1]
+
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        results = []
+        with mock.patch.object(worker.psycopg2, "connect", create=True, side_effect=connect) as opened, \
+                mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", side_effect=captures), \
+                contextlib.redirect_stdout(io.StringIO()):
+            for _ in captures:
+                try:
+                    results.append(worker.once("s", "t", config or {"user": "u"}, 1, decisions, control=control))
+                except Exception as error:
+                    results.append(type(error).__name__)
+        return results, opened.call_count, sessions
+
+    def test_idle_polls_share_one_session(self):
+        control = worker.ControlConnection()
+        results, opened, sessions = self.polls(["idle"] * 4, control)
+        self.assertEqual((results, opened), (["idle"] * 4, 1))
+        session = sessions[0]
+        session.close.assert_not_called()
+        # Every poll ends with DISCARD ALL in autocommit (advisory lock and settings reset).
+        executed = [c.args[0] for c in session.cursor.return_value.__enter__.return_value.execute.call_args_list]
+        self.assertEqual(executed.count("discard all"), 4)
+        self.assertEqual(executed.count("select 1"), 3)  # a liveness check before each reuse
+        control.discard()
+        session.close.assert_called_once()
+
+    def test_a_failed_poll_discards_the_session(self):
+        control = worker.ControlConnection()
+        results, opened, sessions = self.polls(
+            ["idle", psycopg2.OperationalError("server closed the connection"), "idle"], control)
+        self.assertEqual(results, ["idle", "OperationalError", "idle"])
+        self.assertEqual(opened, 2)
+        sessions[0].close.assert_called_once()
+        sessions[1].close.assert_not_called()
+
+    def test_a_worker_error_discards_the_session_too(self):
+        control = worker.ControlConnection()
+        _, opened, sessions = self.polls([worker.WorkerError("journal_regressed"), "idle"], control)
+        self.assertEqual(opened, 2)
+        sessions[0].close.assert_called_once()
+
+    def test_a_session_dropped_while_idle_is_replaced_without_a_failed_poll(self):
+        control = worker.ControlConnection()
+        sessions = []
+        self.polls(["idle"], control, sessions=sessions)
+        cursor = sessions[0].cursor.return_value.__enter__.return_value
+        cursor.execute.side_effect = psycopg2.OperationalError("terminating connection")
+        results, opened, _ = self.polls(["idle"], control, sessions=sessions)
+        self.assertEqual((results, opened), (["idle"], 1))
+        self.assertEqual(len(sessions), 2)
+        sessions[0].close.assert_called_once()
+
+    def test_a_session_left_in_a_transaction_is_not_reused(self):
+        control = worker.ControlConnection()
+        sessions = []
+        self.polls(["idle"], control, sessions=sessions)
+        sessions[0].info.transaction_status = psycopg2.extensions.TRANSACTION_STATUS_INERROR
+        self.polls(["idle"], control, sessions=sessions)
+        self.assertEqual(len(sessions), 2)
+        sessions[0].close.assert_called_once()
+
+    def test_a_changed_dsn_gets_a_new_session(self):
+        control = worker.ControlConnection()
+        sessions = []
+        self.polls(["idle"], control, config={"user": "u", "password": "a"}, sessions=sessions)
+        self.polls(["idle"], control, config={"user": "u", "password": "b"}, sessions=sessions)
+        self.assertEqual(len(sessions), 2)
+        sessions[0].close.assert_called_once()
+
+    def test_a_stop_discards_instead_of_resetting(self):
+        control = worker.ControlConnection()
+        self.addCleanup(worker.STOP.clear)
+        session = fake_session()
+
+        def stopping(*args, **kwargs):
+            worker.request_stop()  # SIGTERM lands during the poll, which still returns normally
+            return "idle"
+
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=session) as opened, \
+                mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", stopping):
+            self.assertEqual(worker.once("s", "t", {"user": "u"}, 1, decisions, control=control), "idle")
+            executed = [c.args[0] for c in session.cursor.return_value.__enter__.return_value.execute.call_args_list]
+            self.assertNotIn("discard all", executed)
+            session.close.assert_called_once()
+            self.assertIsNone(control.conn)
+            # A stop during the wait between polls opens no session at all.
+            self.assertEqual(worker.once("s", "t", {"user": "u"}, 1, decisions, control=control), "stopped")
+            self.assertEqual(opened.call_count, 1)
+
+    def test_the_session_bounds_unacknowledged_writes(self):
+        with mock.patch.object(worker.psycopg2, "connect", create=True, return_value=fake_session()) as connect:
+            worker.ControlConnection().open({"user": "u"})
+        options = connect.call_args.kwargs
+        self.assertEqual((options["keepalives"], options["tcp_user_timeout"]), (1, 30000))
+        self.assertEqual(options["application_name"], "health-dbt-worker")
+
+    def test_without_a_control_connection_each_poll_closes_its_own(self):
+        results, opened, sessions = self.polls(["idle", "idle"], None)
+        self.assertEqual((results, opened), (["idle", "idle"], 2))
+        for session in sessions:
+            session.close.assert_called_once()
+
+    def test_main_reuses_one_control_connection_and_closes_it_on_exit(self):
+        seen = []
+
+        def fake_once(*args, control=None, **kwargs):
+            seen.append(control)
+            if len(seen) == 3:
+                worker.STOP.set()
+            return "idle"
+
+        saved = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        threads = set(threading.enumerate())
+        try:
+            with mock.patch.dict(os.environ, {"HEALTH_DBT_WORKER_ENABLED": "true"}), \
+                    mock.patch.object(worker, "once", fake_once), \
+                    mock.patch.object(worker, "configuration", return_value=("s", "t", {}, 1)), \
+                    mock.patch.object(worker.ControlConnection, "discard") as discard, \
+                    mock.patch.object(sys, "argv", ["worker"]), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(worker.main(), 0)
+        finally:
+            settle_threads(threads)
+            worker.STOP.clear()
+            signal.set_wakeup_fd(-1)
+            signal.signal(signal.SIGTERM, saved[0])
+            signal.signal(signal.SIGINT, saved[1])
+        self.assertEqual(len(seen), 3)
+        self.assertIsInstance(seen[0], worker.ControlConnection)
+        self.assertTrue(all(c is seen[0] for c in seen))
+        discard.assert_called_once()
+
+
+@needs_pg
+class ControlConnectionDatabaseTest(TestCase):
+    """Against a real server: one backend across polls, nothing carried from poll to poll."""
+
+    def setUp(self):
+        super().setUp()
+        self.tenant = Tenant()
+        self.addCleanup(self.tenant.drop)
+
+    def admin(self, sql, *params):
+        with psycopg2.connect(**self.tenant.admin) as conn, conn.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+
+    def lock_holders(self):
+        return self.admin("select count(*) from pg_locks where locktype='advisory' and pid in"
+                          " (select pid from pg_stat_activity where usename=%s)", self.tenant.user)[0][0]
+
+    def test_polls_share_a_backend_and_release_the_lock_and_settings(self):
+        control = worker.ControlConnection()
+        self.addCleanup(control.discard)
+        seen = []
+
+        def capture(cur, batch, attempt, bootstrap_batch=None, flood=None):
+            # Each poll must start like a fresh session: connect-time search_path and timeouts.
+            cur.execute("select pg_backend_pid(), current_setting('search_path'), current_setting('lock_timeout'),"
+                        " current_setting('statement_timeout'), current_setting('transaction_isolation')")
+            seen.append(cur.fetchone())
+            cur.execute("set search_path to pg_catalog,public")  # session-level, like authorize()
+            cur.execute("set session statement_timeout='1s'")
+            return "idle"
+
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        with mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", capture):
+            for _ in range(3):
+                self.assertEqual(worker.once("s", "t", self.tenant.config, 1, decisions, control=control), "idle")
+                self.assertEqual(self.lock_holders(), 0)  # the tenant lock never outlives a poll
+                self.assertEqual(self.tenant.count("health-dbt-worker"), 1)
+        self.assertEqual(len({row[0] for row in seen}), 1)
+        self.assertEqual({row[1:] for row in seen}, {("pg_catalog", "5s", "10min", "read committed")})
+
+        # A session the server ends while idle is replaced at the next poll, which succeeds.
+        self.admin("select pg_terminate_backend(pid) from pg_stat_activity where usename=%s"
+                   " and application_name='health-dbt-worker'", self.tenant.user)
+        with mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", capture):
+            self.assertEqual(worker.once("s", "t", self.tenant.config, 1, decisions, control=control), "idle")
+        self.assertNotEqual(seen[-1][0], seen[0][0])
+        control.discard()
+        self.assertEqual(self.tenant.count("health-dbt-worker"), 0)
+
+    def test_a_second_worker_still_gets_the_lock_between_polls(self):
+        control = worker.ControlConnection()
+        self.addCleanup(control.discard)
+        decisions = mock.Mock()
+        decisions.run.return_value = None
+        with mock.patch.object(worker, "authorize"), mock.patch.object(worker, "capture", return_value="idle"):
+            self.assertEqual(worker.once("s", "t", self.tenant.config, 1, decisions, control=control), "idle")
+            # The daemon is idle between polls: a one-shot run (the installer) gets the lock.
+            self.assertEqual(worker.once("s", "t", self.tenant.config, 1, decisions), "idle")
+
+
 @needs_pg
 class DatabaseTest(TestCase):
     def setUp(self):
