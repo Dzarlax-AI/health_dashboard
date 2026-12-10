@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1091,7 +1092,10 @@ func (f *phaseFixture) run(t *testing.T, midRun func()) []string {
 	}()
 	repairing := false // the dirty-date repair runs every phase by design: not part of the selection
 	f.units = map[string][][2]string{}
+	var obsMu sync.Mutex // parallel lanes call the observer from several goroutines
 	maintenanceUnitObserver = func(phase, from, to string) {
+		obsMu.Lock()
+		defer obsMu.Unlock()
 		if !repairing {
 			seen[phase] = true
 			f.units[phase] = append(f.units[phase], [2]string{from, to})
