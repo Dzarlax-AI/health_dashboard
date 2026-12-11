@@ -746,6 +746,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			if !slices.Contains(snap.Flags, "backfilled") || currentEnergy != nil || len(data.RHR) == 0 {
 				d, derr := s.energySnapshotDisplay(snap)
 				if derr != nil {
+					endSnapshot()
 					return nil, derr
 				}
 				display := *d.Display
@@ -756,6 +757,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			// from the energy_display_v1 macro (no Go arithmetic here).
 			d, derr := s.energySnapshotDisplay(snap)
 			if derr != nil {
+				endSnapshot()
 				return nil, derr
 			}
 			resp.EnergyBank.Current = *d.Display

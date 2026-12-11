@@ -1546,13 +1546,19 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	// from /api/ai-briefing separately and update their UI when it arrives,
 	// instead of waiting on this endpoint.
 	resp, err := h.readBriefing(ctx, db, schema, lang, false)
+	if err == nil {
+		h.kickBriefingAI(ctx, db, schema, lang, resp)
+	}
+	writeHealthBriefing(w, resp, err, timings, started)
+}
+
+func writeHealthBriefing(w http.ResponseWriter, resp *health.BriefingResponse, err error, timings *storage.StageTimings, started time.Time) {
+	w.Header().Set("Server-Timing", timings.ServerTimingHeader(time.Since(started)))
 	if err != nil {
 		logBriefingTimings(timings, started, "error")
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.kickBriefingAI(ctx, db, schema, lang, resp)
-	w.Header().Set("Server-Timing", timings.ServerTimingHeader(time.Since(started)))
 	logBriefingTimings(timings, started, "ok")
 	jsonResponse(w, resp)
 }

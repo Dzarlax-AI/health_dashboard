@@ -111,11 +111,13 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	flags := s.stressFlagsForDate(ctx, date)
 	end = timings.Track("illness_prior_days")
 	if err := ctx.Err(); err != nil {
+		end()
 		return in, err
 	}
 	for i := 1; i < illnessObjectiveLookbackDays; i++ {
 		rows = append(rows, s.illnessChannelRows(ctx, subtractDays(date, i), false, false, loc, nights)...)
 		if err := ctx.Err(); err != nil {
+			end()
 			return in, err
 		}
 	}
