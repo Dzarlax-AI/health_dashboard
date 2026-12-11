@@ -6610,10 +6610,7 @@
                         ],
                         "type": "object"
                       },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
+                      "type": "array"
                     }
                   },
                   "type": "object"
@@ -6650,10 +6647,7 @@
                         ],
                         "type": "object"
                       },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
+                      "type": "array"
                     },
                     "series": {
                       "items": {
@@ -6672,10 +6666,7 @@
                         ],
                         "type": "object"
                       },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
+                      "type": "array"
                     },
                     "unit": {
                       "type": "string"
@@ -6731,10 +6722,7 @@
                         ],
                         "type": "object"
                       },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -6808,10 +6796,7 @@
                         ],
                         "type": "object"
                       },
-                      "type": [
-                        "array",
-                        "null"
-                      ]
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -6826,10 +6811,7 @@
               ],
               "type": "object"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "date": {
             "type": "string"
@@ -6901,10 +6883,7 @@
                       ],
                       "type": "object"
                     },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
+                    "type": "array"
                   }
                 },
                 "type": "object"
@@ -6941,10 +6920,7 @@
                       ],
                       "type": "object"
                     },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
+                    "type": "array"
                   },
                   "series": {
                     "items": {
@@ -6963,10 +6939,7 @@
                       ],
                       "type": "object"
                     },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
+                    "type": "array"
                   },
                   "unit": {
                     "type": "string"
@@ -7022,10 +6995,7 @@
                       ],
                       "type": "object"
                     },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
+                    "type": "array"
                   }
                 },
                 "required": [
@@ -7099,10 +7069,7 @@
                       ],
                       "type": "object"
                     },
-                    "type": [
-                      "array",
-                      "null"
-                    ]
+                    "type": "array"
                   }
                 },
                 "required": [

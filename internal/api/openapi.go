@@ -88,7 +88,12 @@ func GenerateOpenAPI() ([]byte, error) {
 		}
 		schemas[name] = schema
 	}
-	for _, schema := range schemas {
+	for name, schema := range schemas {
+		// Screen arrays are never null: an empty blocks or points array has
+		// its own meaning (no data yet, empty period).
+		if name == "ScreenView" {
+			continue
+		}
 		allowNullableArrays(schema)
 	}
 

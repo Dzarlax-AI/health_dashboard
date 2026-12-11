@@ -348,6 +348,15 @@ Client state rules:
 - a stored copy shown offline always shows its observation date.
 
 `503` means a source read failed; the server never sends a partial 200.
+
+`/api/screens/{key}` and `ScreenView` are in the protected baseline
+`contracts/openapi.compat.json` from their first release, so the v1 shape is
+frozen by `make contract-check`. Screen arrays are never `null`: an empty
+`blocks` or chart `points` array has its own meaning. The server validates
+every view before sending it (`ScreenView.Validate`): a view with data has a
+`date`, a preliminary block comes with `labels.preliminary`, actions name a
+known explanation key and a calendar date, chart dates are unique and values
+are finite and non-negative.
 Until the Sleep composer is deployed every key answers `enabled: false`.
 
 This route is the mobile presentation of the canonical Sleep operations. The

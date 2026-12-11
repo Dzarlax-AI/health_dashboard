@@ -4,6 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"time"
+
+	"health-receiver/internal/explain"
 )
 
 // Screen configuration contract (plan docs/ai-plans/2026-12-11-server-driven-blocks.md).
@@ -56,6 +60,9 @@ const (
 	ScreenStageUnspecified = "unspecified"
 	ScreenStageAwake       = "awake"
 )
+
+// ScreenInsightSlots are the Today Insights slots a v1 client can embed.
+var ScreenInsightSlots = []string{"sleep", "recovery", "energy"}
 
 // ScreenContractNote is published as the OpenAPI description of the operation.
 const ScreenContractNote = "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. " +
@@ -240,7 +247,9 @@ func (v ScreenView) Validate() error {
 		seen[v.Hero.ID] = true
 	}
 	hasData := v.Hero != nil
+	preliminary := v.Hero != nil && v.Hero.preliminary()
 	for i, b := range v.Blocks {
+		preliminary = preliminary || b.preliminary()
 		if err := b.Validate(); err != nil {
 			errs = append(errs, fmt.Errorf("block %d (%s): %w", i, b.ID, err))
 		}
@@ -255,7 +264,36 @@ func (v ScreenView) Validate() error {
 	if !hasData && len(v.Blocks) > 0 {
 		errs = append(errs, errors.New("an insight slot needs at least one data block"))
 	}
+	if hasData && !isDate(v.Date) {
+		errs = append(errs, errors.New("a screen with data needs its observation date"))
+	}
+	if preliminary && (v.Labels == nil || v.Labels.Preliminary == "") {
+		errs = append(errs, errors.New("a preliminary block needs labels.preliminary"))
+	}
 	return errors.Join(errs...)
+}
+
+func (b ScreenBlock) preliminary() bool {
+	if b.State == ScreenStatePreliminary {
+		return true
+	}
+	if b.ValueCards != nil {
+		for _, item := range b.ValueCards.Items {
+			if item.State == ScreenStatePreliminary {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isDate(value string) bool {
+	date, err := time.Parse(time.DateOnly, value)
+	return err == nil && date.Format(time.DateOnly) == value
+}
+
+func validAmount(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
 }
 
 // Validate checks the common fields and the payload of one block.
@@ -272,10 +310,13 @@ func (b ScreenBlock) Validate() error {
 	if payloads != 1 {
 		return fmt.Errorf("want exactly one payload, got %d", payloads)
 	}
+	if b.AsOf != "" && !isDate(b.AsOf) {
+		return errors.New("as_of must be YYYY-MM-DD")
+	}
 	if b.Action != nil {
 		a := b.Action
-		if a.Kind != ScreenActionOpenExplanation || a.Key == "" || a.Date == "" || a.Label == "" {
-			return errors.New("action must be a complete open_explanation")
+		if a.Kind != ScreenActionOpenExplanation || !slices.Contains(explain.Keys, a.Key) || !isDate(a.Date) || a.Label == "" {
+			return errors.New("action must be an open_explanation with a known key, a YYYY-MM-DD date and a label")
 		}
 	}
 	switch b.Type {
@@ -303,7 +344,7 @@ func (b ScreenBlock) Validate() error {
 			return errors.New("breakdown needs segments or a note")
 		}
 		for _, s := range d.Segments {
-			if s.Stage == "" || s.Label == "" || s.ValueText == "" || math.IsNaN(s.Value) || s.Value < 0 {
+			if s.Stage == "" || s.Label == "" || s.ValueText == "" || !validAmount(s.Value) {
 				return errors.New("breakdown segment needs stage, label, value_text and a non-negative value")
 			}
 		}
@@ -320,9 +361,19 @@ func (b ScreenBlock) Validate() error {
 				return errors.New("chart series needs stage and label")
 			}
 		}
+		dates := map[string]bool{}
 		for _, p := range c.Points {
-			if p.Date == "" || p.Values == nil {
-				return errors.New("chart point needs date and values")
+			if !isDate(p.Date) || p.Values == nil {
+				return errors.New("chart point needs a YYYY-MM-DD date and values")
+			}
+			if dates[p.Date] {
+				return fmt.Errorf("chart point date %s repeats", p.Date)
+			}
+			dates[p.Date] = true
+			for _, value := range p.Values {
+				if !validAmount(value) {
+					return errors.New("chart values must be finite and non-negative")
+				}
 			}
 		}
 	case ScreenBlockList:
@@ -336,8 +387,8 @@ func (b ScreenBlock) Validate() error {
 			}
 		}
 	case ScreenBlockInsightSlot:
-		if b.InsightSlot == nil || b.InsightSlot.Slot == "" {
-			return errors.New("insight_slot needs a slot")
+		if b.InsightSlot == nil || !slices.Contains(ScreenInsightSlots, b.InsightSlot.Slot) {
+			return errors.New("insight_slot needs a v1 slot (sleep, recovery, energy)")
 		}
 	default:
 		return fmt.Errorf("type %q is not in catalog v1", b.Type)

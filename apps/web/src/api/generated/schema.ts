@@ -2619,7 +2619,7 @@ export interface components {
                         stage: string;
                         value: number;
                         value_text: string;
-                    }[] | null;
+                    }[];
                 };
                 chart_stacked?: {
                     accessibility_label?: string;
@@ -2630,11 +2630,11 @@ export interface components {
                         values: {
                             [key: string]: number;
                         };
-                    }[] | null;
+                    }[];
                     series: {
                         label: string;
                         stage: string;
-                    }[] | null;
+                    }[];
                     unit: string;
                 };
                 id: string;
@@ -2648,7 +2648,7 @@ export interface components {
                         subtitle?: string;
                         title: string;
                         value_text?: string;
-                    }[] | null;
+                    }[];
                 };
                 ring?: {
                     accessibility_label?: string;
@@ -2668,9 +2668,9 @@ export interface components {
                         subtitle?: string;
                         title: string;
                         value_text: string;
-                    }[] | null;
+                    }[];
                 };
-            }[] | null;
+            }[];
             date?: string;
             enabled: boolean;
             generated_at?: string;
@@ -2689,7 +2689,7 @@ export interface components {
                         stage: string;
                         value: number;
                         value_text: string;
-                    }[] | null;
+                    }[];
                 };
                 chart_stacked?: {
                     accessibility_label?: string;
@@ -2700,11 +2700,11 @@ export interface components {
                         values: {
                             [key: string]: number;
                         };
-                    }[] | null;
+                    }[];
                     series: {
                         label: string;
                         stage: string;
-                    }[] | null;
+                    }[];
                     unit: string;
                 };
                 id: string;
@@ -2718,7 +2718,7 @@ export interface components {
                         subtitle?: string;
                         title: string;
                         value_text?: string;
-                    }[] | null;
+                    }[];
                 };
                 ring?: {
                     accessibility_label?: string;
@@ -2738,7 +2738,7 @@ export interface components {
                         subtitle?: string;
                         title: string;
                         value_text: string;
-                    }[] | null;
+                    }[];
                 };
             };
             key: string;

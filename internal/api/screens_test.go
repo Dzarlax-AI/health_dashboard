@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,12 +105,83 @@ func TestScreenValidateRules(t *testing.T) {
 			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
 		}
 	}
-	ok := ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{slot, note}}
+	inf := math.Inf(1)
+	dated := func(v ScreenView) ScreenView { v.Date = "2026-12-11"; return v }
+	chart := func(points ...ScreenStackedPoint) ScreenView {
+		return dated(ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "c", Type: ScreenBlockChartStacked, ChartStacked: &ScreenChartStacked{
+			Unit: ScreenUnitHours, Series: []ScreenChartSeries{{Stage: "deep", Label: "Deep"}}, Points: points}}}})
+	}
+	pre := ring
+	pre.State = ScreenStatePreliminary
+	more := []struct {
+		name string
+		view ScreenView
+		want string
+	}{
+		{"no date", ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{}}, "observation date"},
+		{"bad date", ScreenView{Key: "sleep", Enabled: true, Date: "2026-13-01", Hero: &ring, Blocks: []ScreenBlock{}}, "observation date"},
+		{"preliminary without label", dated(ScreenView{Key: "sleep", Enabled: true, Hero: &pre, Blocks: []ScreenBlock{}}), "labels.preliminary"},
+		{"unknown slot", dated(ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{{ID: "i", Type: ScreenBlockInsightSlot, InsightSlot: &ScreenInsightSlot{Slot: "mood"}}}}), "v1 slot"},
+		{"unknown explanation", dated(ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "r", Type: ScreenBlockRing, Ring: ring.Ring, Action: &ScreenAction{Kind: ScreenActionOpenExplanation, Key: "nope", Date: "2026-12-11", Label: "Why"}}}}), "known key"},
+		{"bad action date", dated(ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "r", Type: ScreenBlockRing, Ring: ring.Ring, Action: &ScreenAction{Kind: ScreenActionOpenExplanation, Key: "sleep_duration", Date: "11.12.2026", Label: "Why"}}}}), "YYYY-MM-DD"},
+		{"duplicate chart date", chart(ScreenStackedPoint{Date: "2026-12-10", Values: map[string]float64{"deep": 1}}, ScreenStackedPoint{Date: "2026-12-10", Values: map[string]float64{"deep": 1}}), "repeats"},
+		{"bad chart date", chart(ScreenStackedPoint{Date: "2026-02-30", Values: map[string]float64{"deep": 1}}), "YYYY-MM-DD"},
+		{"negative chart value", chart(ScreenStackedPoint{Date: "2026-12-10", Values: map[string]float64{"deep": -1}}), "non-negative"},
+		{"infinite chart value", chart(ScreenStackedPoint{Date: "2026-12-10", Values: map[string]float64{"deep": inf}}), "finite"},
+		{"infinite segment", dated(ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "s", Type: ScreenBlockBreakdown, Breakdown: &ScreenBreakdown{Segments: []ScreenSegment{{Stage: "deep", Label: "Deep", Value: inf, ValueText: "x"}}}}}}), "non-negative"},
+	}
+	for _, c := range more {
+		err := c.view.Validate()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+	if err := chart([]ScreenStackedPoint{}...).Validate(); err != nil {
+		t.Errorf("empty chart period rejected: %v", err)
+	}
+	ok := dated(ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{slot, note}})
 	if err := ok.Validate(); err != nil {
 		t.Errorf("valid view rejected: %v", err)
 	}
 	empty := ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{}}
 	if err := empty.Validate(); err != nil {
 		t.Errorf("empty view rejected: %v", err)
+	}
+}
+
+// The screen contract is part of the protected baseline: dropping a required
+// field of the published v1 shape is reported as a breaking change.
+func TestScreenContractIsFrozenInCompatBaseline(t *testing.T) {
+	root := repositoryRoot(t)
+	baseline, err := os.ReadFile(filepath.Join(root, "contracts", "openapi.compat.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.ReadFile(filepath.Join(root, "contracts", "openapi.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(current, &doc); err != nil {
+		t.Fatal(err)
+	}
+	screen := doc["components"].(map[string]any)["schemas"].(map[string]any)["ScreenView"].(map[string]any)
+	if _, ok := screen["properties"].(map[string]any)["blocks"]; !ok {
+		t.Fatal("ScreenView has no blocks property")
+	}
+	delete(screen["properties"].(map[string]any), "enabled")
+	var required []any
+	for _, name := range screen["required"].([]any) {
+		if name != "enabled" {
+			required = append(required, name)
+		}
+	}
+	screen["required"] = required
+	broken, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CompatibleResponseContract(baseline, broken); err == nil {
+		t.Fatal("removing ScreenView.enabled passed the compatibility check")
 	}
 }
