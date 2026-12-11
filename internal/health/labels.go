@@ -34,6 +34,11 @@ func EnrichLabels(resp *BriefingResponse, ls LangStrings) {
 		resp.EnergyBank.VerdictLabel = BuildVerdictLabel(resp.EnergyBank.ActionVerdict, ls)
 		resp.EnergyBank.VerdictSeverity = VerdictSeverity(resp.EnergyBank.ActionVerdict)
 		resp.EnergyBank.FlagDetails = BuildFlagDetails(resp.EnergyBank.Flags, ls)
+		resp.EnergyBank.Availability, resp.EnergyBank.AvailabilityReason = EnergyAvailability(resp.EnergyBank.Flags)
+		resp.EnergyBank.AvailabilityLabel = ""
+		if resp.EnergyBank.Availability == "preliminary" {
+			resp.EnergyBank.AvailabilityLabel = ls["energy_availability_preliminary"]
+		}
 	}
 }
 

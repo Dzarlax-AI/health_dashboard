@@ -673,10 +673,11 @@ func scanSustainedStats(rows pgx.Rows, k int, journal, today bool) ([]sustainedS
 
 // sustainedRangeAwakeBaselines runs PersonalBaselineContext(hr_awake, 30) for
 // the covered dates. hrAwakeBaselineSQL builds hourly values from the 5-minute
-// buckets of the prior 30 awake windows grouped over all windows together; the
-// batched form builds the buckets once per window and merges them per date
-// (MIN of minima and MAX of clocks compose exactly), so overlapping windows
-// still merge as in the per-date statement.
+// buckets of the prior 30 awake windows grouped over all windows together, one
+// row per point id; the batched form builds the bucket medians once per window
+// for hours only one window reaches, and rebuilds the hours that several windows
+// reach from their distinct points (a median does not compose across windows),
+// so overlapping windows still merge as in the per-date statement.
 func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*sustainedRangeDate, windows []sustainedAwakeWindow, loc *time.Location) error {
 	var idx []int32
 	var los, his []string
@@ -700,22 +701,28 @@ func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*susta
 	WITH wins AS (
 	    SELECT w.idx, w.lo, w.hi FROM unnest($1::int[], $2::text[], $3::text[]) AS w(idx, lo, hi)
 	), ts_samples AS (
-	    SELECT w.idx, p.date::timestamptz AS ts, p.qty, p.date AS clock
+	    SELECT w.idx, p.id, p.date::timestamptz AS ts, p.qty, p.date AS clock
 	      FROM wins w
 	      CROSS JOIN LATERAL (
-	        SELECT p.date, p.qty FROM metric_points p
+	        SELECT p.id, p.date, p.qty FROM metric_points p
 	         WHERE p.metric_name = 'heart_rate'
 	           AND p.date >= w.lo AND p.date < w.hi
 	           AND p.quality = 'ok'
 	           AND pg_input_is_valid(p.date, 'timestamp with time zone')
 	        OFFSET 0) p
-	), five_min AS (
-	    SELECT idx, date_trunc('hour', ts) AS hour_bucket,
-	           date_trunc('hour', ts)
-	               + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
-	           MIN(qty) AS bucket_min,
+	), minute_cells AS (
+	    SELECT idx, date_trunc('minute', ts) AS minute,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
 	           MAX(clock COLLATE "C") AS clock
 	      FROM ts_samples
+	     GROUP BY 1, 2
+	), five_min AS (
+	    SELECT idx, date_trunc('hour', minute) AS hour_bucket,
+	           date_trunc('hour', minute)
+	               + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM minute_cells
 	     GROUP BY 1, 2, 3
 	), cases AS (
 	    SELECT c.n, c.u FROM unnest($4::int[], $5::int[]) AS c(n, u)
@@ -724,7 +731,7 @@ func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*susta
 	    SELECT hour_bucket FROM five_min GROUP BY hour_bucket HAVING COUNT(DISTINCT idx) > 1
 	), single_hourly AS (
 	    SELECT c.n, h.value, h.clock
-	      FROM (SELECT idx, percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS value,
+	      FROM (SELECT idx, percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS value,
 	                   MAX(clock COLLATE "C") AS clock
 	              FROM five_min
 	             WHERE hour_bucket NOT IN (SELECT hour_bucket FROM multi)
@@ -732,18 +739,31 @@ func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*susta
 	            HAVING COUNT(*) >= ` + strconv.Itoa(MinBucketsPerHour) + `) h
 	      CROSS JOIN LATERAL generate_series(h.idx + 1, h.idx + ` + lookback + `) AS g(u)
 	      JOIN cases c ON c.u = g.u
-	), merged AS (
-	    SELECT c.n, f.hour_bucket, f.bucket5, MIN(f.bucket_min) AS bucket_min,
-	           MAX(f.clock COLLATE "C") AS clock
-	      FROM five_min f
-	      CROSS JOIN LATERAL generate_series(f.idx + 1, f.idx + ` + lookback + `) AS g(u)
+	), merged_points AS (
+	    -- one row per (case, point): a point that two reaching windows both cover counts once
+	    SELECT DISTINCT c.n, s.id, s.ts, s.qty, s.clock
+	      FROM ts_samples s
+	      CROSS JOIN LATERAL generate_series(s.idx + 1, s.idx + ` + lookback + `) AS g(u)
 	      JOIN cases c ON c.u = g.u
-	     WHERE f.hour_bucket IN (SELECT hour_bucket FROM multi)
-	     GROUP BY c.n, f.hour_bucket, f.bucket5
+	     WHERE date_trunc('hour', s.ts) IN (SELECT hour_bucket FROM multi)
+	), merged_minutes AS (
+	    SELECT n, date_trunc('minute', ts) AS minute,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM merged_points
+	     GROUP BY 1, 2
+	), merged AS (
+	    SELECT n, date_trunc('hour', minute) AS hour_bucket,
+	           date_trunc('hour', minute)
+	               + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM merged_minutes
+	     GROUP BY 1, 2, 3
 	), hourly AS (
 	    SELECT n, value, clock FROM single_hourly
 	    UNION ALL
-	    SELECT n, percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS value,
+	    SELECT n, percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS value,
 	           MAX(clock COLLATE "C") AS clock
 	      FROM merged
 	     GROUP BY n, hour_bucket
@@ -818,18 +838,24 @@ func (db *DB) sustainedRangeSeries(ctx context.Context, dates []*sustainedRangeD
 		           AND p.date >= w.lo
 		           AND p.date <  w.hi
 		        OFFSET 0) p
+		), minute_cells AS (
+		    SELECT n, date_trunc('minute', ts) AS minute,
+		        percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
+		        COUNT(*) AS minute_samples
+		      FROM ts_samples
+		     GROUP BY 1, 2
 		), five_min AS (
 		    SELECT n,
-		        date_trunc('hour', ts) AS hour_bucket,
-		        date_trunc('hour', ts)
-		            + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
-		        MIN(qty) AS bucket_min,
-		        COUNT(*) AS bucket_samples
-		      FROM ts_samples
+		        date_trunc('hour', minute) AS hour_bucket,
+		        date_trunc('hour', minute)
+		            + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+		        percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+		        SUM(minute_samples) AS bucket_samples
+		      FROM minute_cells
 		     GROUP BY 1, 2, 3
 		)
 		SELECT n, hour_bucket,
-		    percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS median_min,
+		    percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS hour_value,
 		    COUNT(*) AS buckets_5min,
 		    SUM(bucket_samples)::INT AS sample_count
 		  FROM five_min

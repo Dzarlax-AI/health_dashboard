@@ -19,6 +19,19 @@
 --    median and does not count as a zero-quality night: that step holds the bank
 --    (no restore, no drain applied), and the target day carries the flag
 --    `missing_sleep_input` so readers show the last value with its date.
+-- Formula revision 6 (science audit stage 6; revisions 5 and older replay unchanged):
+--  * D-16: the sleep-stage structure factor (deep < 15 %, REM < 20 %) is gone; stage
+--    estimates of a wrist device are too noisy to penalise a night. sq = duration x efficiency;
+--  * D-23: the drain coefficient is normalised to the person's usual active kcal. The run's
+--    `factor` already carries it (energy_alpha_factor_v1, computed when the run is built and
+--    recorded with its inputs usual_kcal / usual_kcal_days in the receipt);
+--  * load #8 / rule 7: an unknown active kcal is not replaced by an average drain. On the target
+--    day nothing is spent yet as far as the data shows: drain 0, flag `activity_pending`; an
+--    earlier day without activity data also drains 0. Such a day is not a coverage gap (only a
+--    missing night is). Missing hours or days of activity can only leave the bank higher;
+--  * rule 7: scattered gaps no longer make the bank stale (only 5 trailing missing days do);
+--  * D-14: the step exposes `morning_capacity` (the bank after the night, before the day's
+--    drain) in `components`; the verdict and its bands use it. NULL on a held night.
 -- Each capture freezes the effective daily
 -- inputs and coefficient settings of one computation. Later corrections have
 -- their own capture and cannot rewrite an observed intraday bucket.
@@ -31,8 +44,9 @@ with recursive calendar as (
            case when usable.ok and d.deep is not null and d.rem is not null then
                 least(1.0, d.sleep_total/need.hours)
                 * coalesce(d.sleep_total/(d.sleep_total+d.awake_eff), 1.0)
-                * greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
-                                     - greatest(0.0,0.20-d.rem/d.sleep_total))
+                * case when c.formula_version >= 6 then 1.0
+                       else greatest(0.5, 1.0 - greatest(0.0,0.15-d.deep/d.sleep_total)
+                                          - greatest(0.0,0.20-d.rem/d.sleep_total)) end
                 when usable.ok then least(1.0, d.sleep_total/need.hours)
            end as sq,
            usable.ok and d.deep is not null and d.rem is not null and d.awake_eff is null as efficiency_unknown,
@@ -69,8 +83,13 @@ with recursive calendar as (
 ), filled as (
     -- effective_sq stays NULL for a night without usable sleep input: no average
     -- or median stands in for it. The activity fallback is unchanged.
+    -- Revision 6: an unknown drain is never imputed from earlier days. On the target day it is
+    -- pending (0); on an earlier day (watch off, phone not synced) it is 0 too, so a missing day of
+    -- activity can only leave the carried bank higher, never lower it after midnight.
     select d.*, d.sq as effective_sq,
-           coalesce(d.drain,h.drain_fallback,0) as effective_drain
+           case when d.formula_version >= 6 and d.drain is null then 0.0
+                else coalesce(d.drain,h.drain_fallback,0) end as effective_drain,
+           d.formula_version >= 6 and d.drain is null as activity_pending
     from raw d
     cross join lateral (
         select case when count(p.drain) filter(where p.i >= d.i-7) >= 3
@@ -79,30 +98,35 @@ with recursive calendar as (
         from raw p where p.profile=d.profile and p.capture_id=d.capture_id and p.i<d.i
     ) h
     where d.i>=7
-), steps(profile, capture_id, i, bank, restore, incoming, before_clamp) as (
-    select profile,capture_id,6,50::float8,0::float8,50::float8,50::float8 from {{ runs }}
+), steps(profile, capture_id, i, bank, restore, incoming, before_clamp, morning) as (
+    select profile,capture_id,6,50::float8,0::float8,50::float8,50::float8,null::float8 from {{ runs }}
     union all
     select b.profile,b.capture_id,d.i,
            case when d.effective_sq is null then b.bank
                 else greatest(-50.0,least(100.0,x.capacity-d.effective_drain)) end,
            case when d.effective_sq is null then 0::float8 else x.capacity-b.bank end,
            b.bank,
-           case when d.effective_sq is null then b.bank else x.capacity-d.effective_drain end
+           case when d.effective_sq is null then b.bank else x.capacity-d.effective_drain end,
+           case when d.effective_sq is null then null::float8 else x.capacity end
     from steps b inner join filled d on b.profile=d.profile and b.capture_id=d.capture_id and d.i=b.i+1
     cross join lateral (select b.bank+(100.0-b.bank)*coalesce(d.effective_sq,0.0) as capacity) x
 ), coverage as (
     select profile,capture_id,
-           count(*) filter(where sq is null or drain is null) as gap_count,
-           20-coalesce(max(i) filter(where sq is not null and drain is not null),6) as trailing_gaps
+           count(*) filter(where sq is null or (drain is null and not activity_pending)) as gap_count,
+           20-coalesce(max(i) filter(where sq is not null and (drain is not null or activity_pending)),6) as trailing_gaps
     from filled group by profile,capture_id
 ), result as (
-    select d.*,b.bank,b.restore,b.incoming,b.before_clamp,
-           case when g.trailing_gaps>=5 or g.gap_count>7 then 'stale'
+    select d.*,b.bank,b.restore,b.incoming,b.before_clamp,b.morning,
+           -- Revision 6: only five missing days at the end make the bank stale. A held night is
+           -- not an imputation and the bank's memory is about one day, so scattered gaps (a
+           -- watch taken off every other night) no longer hide a bank whose last night is measured.
+           case when g.trailing_gaps>=5 or (g.gap_count>7 and d.formula_version<6) then 'stale'
                 when g.gap_count>=2 then 'estimated' else 'fresh' end as state,
            array_remove(array[case when d.sq is null then 'missing_sleep_input' end,
                               case when d.efficiency_unknown then 'efficiency_unknown' end,
                               case when d.duration_only then 'duration_only' end,
-                              case when d.drain is null then 'imputed_activity' end],null)
+                              case when d.activity_pending then 'activity_pending'
+                                   when d.drain is null then 'imputed_activity' end],null)
                || coalesce(d.stress_flags,'{}'::text[]) as flags
     from filled d join steps b using (profile,capture_id,i)
     join coverage g using (profile,capture_id) where i=20
@@ -124,7 +148,8 @@ select profile,capture_id,target_day,snapshot_kind,state,flags,formula_version,
            'sleep_quality', effective_sq, 'drain',effective_drain,'sleep_total_h',sleep_total,
            'sleep_need_h', case when sq is not null then sleep_need_h end,
            'efficiency_used', case when sq is not null then not (efficiency_unknown or duration_only) end,
-           'active_kcal',active_kcal,'sustained_hr_load_z',hr_load)) end as components,
+           'active_kcal',active_kcal,'sustained_hr_load_z',hr_load,
+           'morning_capacity', case when formula_version >= 6 then morning end)) end as components,
        case when snapshot_kind='retrospective_eod' and state='stale' then null
             when snapshot_kind='retrospective_eod' then array_append(flags,'backfilled')
             when state='stale' then array_append(flags,'energy_stale')

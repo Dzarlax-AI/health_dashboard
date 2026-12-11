@@ -19,7 +19,7 @@ import (
 type BaselineChannel string
 
 const (
-	// ChannelHRAwake — per-hour medians of 5-minute HR minima for the
+	// ChannelHRAwake — per-hour medians of 5-minute HR bucket medians for the
 	// covered hours inside each prior day's own awake_window over the
 	// rolling 30-day window. This is the same estimator and the same
 	// window resolver (WakeTimeForDate + resolveAwakeBounds) as the
@@ -292,7 +292,7 @@ func percentileSorted(sorted []float64, p float64) float64 {
 // timestamp (for the §4.1 14-day staleness check).
 //
 // Per-channel SQL:
-//   - hr_awake: per-hour median of 5-minute HR minima for covered
+//   - hr_awake: per-hour median of 5-minute HR bucket medians for covered
 //     hours (≥ MinBucketsPerHour buckets) inside each day's awake
 //     window — the same estimator as the §4.4 hour_hr series.
 //   - hr_overnight: daily_scores.baseline_hr_overnight column (one
@@ -426,7 +426,8 @@ func (s *DB) baselineSource(ctx context.Context, channel BaselineChannel, from, 
 }
 
 // hrAwakeBaselineSQL mirrors HourlyHRSeriesForAwakeWindow's per-hour
-// estimator: 5-minute minima, their median per hour, and the
+// estimator: minute medians, their median per 5-minute bucket, the bucket
+// values' median per hour, and the
 // MinBucketsPerHour coverage rule that decides whether an hour is scored.
 // Each sample's clock is its raw point date so staleness keeps using
 // point timestamps.
@@ -436,32 +437,38 @@ func (s *DB) baselineSource(ctx context.Context, channel BaselineChannel, from, 
 // planner still picks the inner path: on analyzed data it is an index range
 // probe on (metric_name, date) with both window bounds in the index
 // condition, which is where the speedup comes from.
-// Overlapping windows can yield a point twice, which is harmless: the
-// five_min stage keeps only MIN/MAX per bucket and counts buckets, so the
-// output equals the EXISTS semi-join it replaces under the same collation.
+// Overlapping windows can yield a point twice; ts_samples keeps one row per
+// point id, so a bucket median counts each sample once and the output equals
+// the EXISTS semi-join it replaces under the same collation.
 var hrAwakeBaselineSQL = `
 	WITH windows AS (
 	    SELECT lo, hi FROM unnest($1::text[], $2::text[]) AS w(lo, hi)
 	), ts_samples AS (
-	    SELECT p.date::timestamptz AS ts, p.qty, p.date AS clock
+	    SELECT DISTINCT ON (p.id) p.date::timestamptz AS ts, p.qty, p.date AS clock
 	      FROM windows w
 	      CROSS JOIN LATERAL (
-	        SELECT p.date, p.qty FROM metric_points p
+	        SELECT p.id, p.date, p.qty FROM metric_points p
 	         WHERE p.metric_name = 'heart_rate'
 	           AND p.date >= w.lo AND p.date < w.hi
 	           AND p.quality = 'ok'
 	           AND pg_input_is_valid(p.date, 'timestamp with time zone')
 	        OFFSET 0) p
-	), five_min AS (
-	    SELECT date_trunc('hour', ts) AS hour_bucket,
-	           date_trunc('hour', ts)
-	               + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
-	           MIN(qty) AS bucket_min,
+	), minute_cells AS (
+	    SELECT date_trunc('minute', ts) AS minute,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
 	           MAX(clock COLLATE "C") AS clock
 	      FROM ts_samples
+	     GROUP BY 1
+	), five_min AS (
+	    SELECT date_trunc('hour', minute) AS hour_bucket,
+	           date_trunc('hour', minute)
+	               + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM minute_cells
 	     GROUP BY 1, 2
 	)
-	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS value,
+	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS value,
 	       MAX(clock COLLATE "C") AS clock
 	  FROM five_min
 	 GROUP BY hour_bucket

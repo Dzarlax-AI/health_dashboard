@@ -252,7 +252,7 @@ func (s *DB) holdEnergyFromPublished(ctx context.Context, resp *health.BriefingR
 		if strict {
 			return true, fmt.Errorf("energy verdict bands through %s: %w", date, err)
 		}
-		bands = health.DefaultV2VerdictBands()
+		bands = s.defaultVerdictBands()
 	}
 	return true, s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
 }

@@ -769,11 +769,11 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 			// defaults is degraded but not wrong; failing the whole
 			// /api/dashboard call would be worse UX.
 			bandsCtx, cancelBands := queryCtx()
-			bands, bandsErr := s.ComputeUserVerdictBands(bandsCtx)
+			bands, bandsErr := s.ComputeUserVerdictBandsThrough(bandsCtx, *lastDate)
 			cancelBands()
 			if bandsErr != nil {
 				log.Printf("[ENERGY_V2] compute verdict bands (date=%s): %v — falling back to defaults", *lastDate, bandsErr)
-				bands = health.DefaultV2VerdictBands()
+				bands = s.defaultVerdictBands()
 			}
 			snapshotBands = &bands
 		}

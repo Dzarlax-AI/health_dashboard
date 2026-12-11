@@ -13,7 +13,9 @@ import (
 )
 
 // legacyHRAwakeBaselineSQL is the EXISTS semi-join that hrAwakeBaselineSQL
-// replaced. It is kept here only to prove output identity.
+// replaced, on the current estimator (5-minute bucket medians, science audit
+// 4.D). The semi-join reads each point once, so it also pins the per-point
+// deduplication of overlapping windows. Kept here only to prove output identity.
 var legacyHRAwakeBaselineSQL = `
 	WITH windows AS (
 	    SELECT lo, hi FROM unnest($1::text[], $2::text[]) AS w(lo, hi)
@@ -26,16 +28,22 @@ var legacyHRAwakeBaselineSQL = `
 	       AND p.date <  (SELECT max(hi) FROM windows)
 	       AND EXISTS (SELECT FROM windows w WHERE p.date >= w.lo AND p.date < w.hi)
 	       AND pg_input_is_valid(p.date, 'timestamp with time zone')
-	), five_min AS (
-	    SELECT date_trunc('hour', ts) AS hour_bucket,
-	           date_trunc('hour', ts)
-	               + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
-	           MIN(qty) AS bucket_min,
+	), minute_cells AS (
+	    SELECT date_trunc('minute', ts) AS minute,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
 	           MAX(clock COLLATE "C") AS clock
 	      FROM ts_samples
+	     GROUP BY 1
+	), five_min AS (
+	    SELECT date_trunc('hour', minute) AS hour_bucket,
+	           date_trunc('hour', minute)
+	               + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+	           percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+	           MAX(clock COLLATE "C") AS clock
+	      FROM minute_cells
 	     GROUP BY 1, 2
 	)
-	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS value,
+	SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS value,
 	       MAX(clock COLLATE "C") AS clock
 	  FROM five_min
 	 GROUP BY hour_bucket
@@ -117,7 +125,7 @@ func TestHRAwakeBaselineLateralMatchesSemiJoin(t *testing.T) {
 	}
 
 	// 2026-04-05 carries only two special hours. 10:00 has three buckets
-	// whose minima are all NULL (a scored hour with a NULL median). 12:00 has
+	// whose medians are all NULL (a scored hour with a NULL median). 12:00 has
 	// MinBucketsPerHour-1 distinct buckets, each sampled twice and covered by
 	// duplicate windows, so it must stay unscored in both queries.
 	for _, sparse := range []struct {

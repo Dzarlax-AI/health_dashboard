@@ -13,8 +13,8 @@ import (
 // todayChannelMedian returns the median of `channel`'s samples for the
 // observation window of `date` (channelTodayWindow: the local calendar
 // day, or for HRV the night ending on `date`, noon D−1 .. noon D). Reuses
-// fetchBaselineSamples so the per-channel SQL shapes (per-hour 5-minute
-// minima for hr_awake, daily_scores.baseline_hr_overnight for
+// fetchBaselineSamples so the per-channel SQL shapes (per-hour medians of 5-minute
+// bucket medians for hr_awake, daily_scores.baseline_hr_overnight for
 // hr_overnight, metric_points.qty + overnight-hour filter for hrv, etc.)
 // stay in one place and can't drift between the baseline window read and
 // the "today" read.

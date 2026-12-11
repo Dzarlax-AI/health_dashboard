@@ -110,7 +110,12 @@ func DefaultEnergyConfig() EnergyConfig {
 		// that was not recorded drops the efficiency factor instead of being a
 		// structural zero; a night with no sleep input holds the bank (flag
 		// missing_sleep_input) instead of being imputed. Forward only.
-		FormulaVersion: 5,
+		// Version 6 (science audit stage 6): no sleep-stage structure factor (D-16);
+		// the default drain factor is normalised to the median active kcal of
+		// D-56..D-1, 500 / median clamped to [0.4, 2.0] from 14 measured days (D-23);
+		// the target day's unknown kcal is pending (drain 0, activity_pending), not a
+		// full-day average (load #8); the step reports morning_capacity (D-14).
+		FormulaVersion: 6,
 	}
 }
 

@@ -23,18 +23,39 @@ type localShadowCurrentEnergy struct {
 // profile and tenant date. Previously recorded snapshots remain historical.
 func (s *DB) GetLocalShadowEnergyBriefing(ctx context.Context, schema, profile, lang string, now time.Time) (*health.BriefingResponse, error) {
 	date := now.In(s.reportTZLocation()).Format(isoDate)
+	current, err := s.readLocalShadowCurrentEnergy(ctx, schema, profile, date)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return s.GetHealthBriefing(lang)
+	}
+	return s.getHealthBriefing(lang, current, nil)
+}
+
+// readLocalShadowCurrentEnergy reads the current projection of the date; nil when there is none.
+// The audit trail carries morning_capacity, the verdict basis of formula 2 (as on the snapshot
+// path); a missing or malformed trail only drops the optional detail.
+func (s *DB) readLocalShadowCurrentEnergy(ctx context.Context, schema, profile, date string) (*localShadowCurrentEnergy, error) {
 	current := localShadowCurrentEnergy{date: date}
-	err := s.pool.QueryRow(ctx, `SELECT state,bank,drain_delta,restore_delta,formula_version,flags
+	var components []byte
+	err := s.pool.QueryRow(ctx, `SELECT state,bank,drain_delta,restore_delta,formula_version,flags,components
 		FROM sleep_shadow.energy_current WHERE profile=$1 AND tenant_schema=$2 AND local_date=$3::text::date`,
 		profile, schema, date).Scan(&current.state, &current.Bank, &current.DrainDelta, &current.RestoreDelta,
-		&current.FormulaVersion, &current.Flags)
+		&current.FormulaVersion, &current.Flags, &components)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return s.GetHealthBriefing(lang)
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.getHealthBriefing(lang, &current, nil)
+	if len(components) > 0 {
+		var parsed EnergyComponents
+		if json.Unmarshal(components, &parsed) == nil {
+			current.Components = parsed
+		}
+	}
+	return &current, nil
 }
 
 // RefreshLocalShadowEnergy publishes the current result, repairs synthetic
@@ -187,14 +208,22 @@ func writeLocalShadowCurrentEnergy(ctx context.Context, tx pgx.Tx, schema, profi
 	if flags == nil {
 		flags = []string{}
 	}
+	var components json.RawMessage
+	if res.Components != nil {
+		raw, err := json.Marshal(res.Components)
+		if err != nil {
+			return err
+		}
+		components = raw
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO sleep_shadow.energy_current
-		(profile,tenant_schema,local_date,state,bank,drain_delta,restore_delta,formula_version,flags,calculated_at,sleep_generations)
-		VALUES ($1,$2,$3::text::date,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+		(profile,tenant_schema,local_date,state,bank,drain_delta,restore_delta,formula_version,flags,calculated_at,sleep_generations,components)
+		VALUES ($1,$2,$3::text::date,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb)
 		ON CONFLICT (profile,tenant_schema) DO UPDATE SET
 			local_date=EXCLUDED.local_date,state=EXCLUDED.state,bank=EXCLUDED.bank,
 			drain_delta=EXCLUDED.drain_delta,restore_delta=EXCLUDED.restore_delta,
 			formula_version=EXCLUDED.formula_version,flags=EXCLUDED.flags,calculated_at=EXCLUDED.calculated_at,
-			sleep_generations=EXCLUDED.sleep_generations`,
-		profile, schema, date, res.State, res.Bank, res.TodayDrain, res.TodayRestore, res.FormulaVersion, flags, now, generations)
+			sleep_generations=EXCLUDED.sleep_generations,components=EXCLUDED.components`,
+		profile, schema, date, res.State, res.Bank, res.TodayDrain, res.TodayRestore, res.FormulaVersion, flags, now, generations, components)
 	return err
 }

@@ -97,10 +97,11 @@ func seedBaselinePoints(t *testing.T, db *DB, points []baselinePoint) {
 }
 
 // A bimodal synthetic day: ~50 bpm while asleep, an awake base with a
-// one-sample postural spike in every 5-minute bucket. The awake baseline must
-// equal the distribution of the awake-hour 5-minute-minimum medians: sleep
-// hours and spikes must not move median or MAD.
-func TestHRAwakeBaselineUsesAwakeWindowAndFiveMinuteMinima(t *testing.T) {
+// one-sample postural spike in every 5-minute bucket (two base samples, one
+// spike). The awake baseline must equal the distribution of the awake-hour
+// medians of 5-minute bucket medians: sleep hours and spikes must not move
+// median or MAD.
+func TestHRAwakeBaselineUsesAwakeWindowAndFiveMinuteBucketMedians(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
@@ -129,11 +130,12 @@ func TestHRAwakeBaselineUsesAwakeWindowAndFiveMinuteMinima(t *testing.T) {
 				at := time.Date(day.Year(), day.Month(), day.Day(), h, bucket*5+1, 0, 0, loc)
 				points = append(points,
 					baselinePoint{"heart_rate", at.Format(baselineTestLayout), low},
-					baselinePoint{"heart_rate", at.Add(2 * time.Minute).Format(baselineTestLayout), high})
+					baselinePoint{"heart_rate", at.Add(2 * time.Minute).Format(baselineTestLayout), high},
+					baselinePoint{"heart_rate", at.Add(3 * time.Minute).Format(baselineTestLayout), low})
 			}
 			avg := 50.0
 			if !asleep {
-				avg = b + 20
+				avg = b + 40.0/3
 			}
 			hourly = append(hourly, baselinePoint{at: day.Add(time.Duration(h)*time.Hour).Format("2006-01-02 15") + ":00", qty: avg})
 			if !asleep && i < 0 {
