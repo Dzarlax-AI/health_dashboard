@@ -392,8 +392,8 @@ func (s *DB) dispatchSustained(ctx context.Context, from, to string, loc *time.L
 // Receipts. Each scored date journals (history/<date>, input hash) exactly as the
 // per-date call did. A date without data also journaled its predecessor when one
 // lay within 31 days, scored over a window clipped at d-31; to keep receipts
-// identical those dates still go through the original per-date call, which is
-// rare (a calendar day with none of the three metrics).
+// identical those dates build the same clipped input from the span's single read
+// (readinessHistoryInputsWithin) and are scored one by one.
 func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, tz string) error {
 	fromT, err := time.Parse(isoDate, from)
 	if err != nil {
@@ -510,9 +510,14 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
 		return err
 	}
+	// Gap receipts are built from the series already read for the span (one read per range, science audit
+	// stage 5), clipped to the window d-31..d the per-date call read, so their inputs and hashes are unchanged.
+	// Each gap is still scored on its own: two gaps after the same date journal that date with different
+	// clipped windows under the same case id.
 	sort.Strings(gaps)
 	for _, d := range gaps {
-		if _, err := s.computeReadinessHistoryAt(ctx, 1, d); err != nil {
+		inputs := readinessHistoryInputsWithin(1, subtractDays(d, window+1), d, hrvMap, rhrMap, sleepMap, nights)
+		if _, _, err := s.readReadinessScoresSource(ctx, "history", inputs); err != nil {
 			return err
 		}
 	}

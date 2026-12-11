@@ -1148,7 +1148,39 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 	if err != nil {
 		return nil, "", err
 	}
-	var inputs []readinessScoreInput
+	var nights map[string]*readinessNightRow
+	if !readinessNightWindowDisabled {
+		if nights, err = s.readinessNights(ctx, fromDate, lastDate); err != nil {
+			return nil, "", err
+		}
+	}
+	inputs := readinessHistoryInputsWithin(outputDays, fromDate, lastDate, hrvMap, rhrMap, sleepMap, nights)
+	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
+	if err != nil {
+		return nil, "", err
+	}
+	out := make([]health.ReadinessPoint, 0, len(inputs))
+	for i, p := range scores {
+		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore, NoScore: !p.HasScore()})
+	}
+	return out, source, nil
+}
+
+// readinessHistoryInputsWithin builds the history inputs of the last outputDays data dates up to lastDate from
+// series read over [fromDate, lastDate]. The maps may cover a wider range (one read for a whole maintenance
+// span): entries outside [fromDate, lastDate] are ignored, so the inputs equal those of a read of exactly that
+// range (the night of a wake date does not depend on the range it was read in).
+func readinessHistoryInputsWithin(outputDays int, fromDate, lastDate string, hrvMap, rhrMap, sleepMap map[string]float64, nights map[string]*readinessNightRow) []readinessScoreInput {
+	clip := func(m map[string]float64) map[string]float64 {
+		out := make(map[string]float64, len(m))
+		for d, v := range m {
+			if d >= fromDate && d <= lastDate {
+				out[d] = v
+			}
+		}
+		return out
+	}
+	hrvMap, rhrMap, sleepMap = clip(hrvMap), clip(rhrMap), clip(sleepMap)
 	if readinessNightWindowDisabled {
 		set := map[string]bool{}
 		for _, m := range []map[string]float64{hrvMap, rhrMap, sleepMap} {
@@ -1164,28 +1196,20 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 		if len(allDates) > outputDays {
 			allDates = allDates[len(allDates)-outputDays:]
 		}
-		inputs = legacyReadinessHistoryInputs(allDates, hrvMap, rhrMap, sleepMap)
-	} else {
-		nights, err := s.readinessNights(ctx, fromDate, lastDate)
-		if err != nil {
-			return nil, "", err
+		return legacyReadinessHistoryInputs(allDates, hrvMap, rhrMap, sleepMap)
+	}
+	clipped := make(map[string]*readinessNightRow, len(nights))
+	for d, n := range nights {
+		if d >= fromDate && d <= lastDate {
+			clipped[d] = n
 		}
-		// Build a sorted list of all days we have any data for, then score the last outputDays of them.
-		allDates := readinessNightDataDates(sleepMap, nights, "", lastDate)
-		if len(allDates) > outputDays {
-			allDates = allDates[len(allDates)-outputDays:]
-		}
-		inputs = readinessHistoryInputs(allDates, sleepMap, nights)
 	}
-	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
-	if err != nil {
-		return nil, "", err
+	// Build a sorted list of all days we have any data for, then score the last outputDays of them.
+	allDates := readinessNightDataDates(sleepMap, clipped, "", lastDate)
+	if len(allDates) > outputDays {
+		allDates = allDates[len(allDates)-outputDays:]
 	}
-	out := make([]health.ReadinessPoint, 0, len(inputs))
-	for i, p := range scores {
-		out = append(out, health.ReadinessPoint{Date: inputs[i].Date, Score: p.RawScore, NoScore: !p.HasScore()})
-	}
-	return out, source, nil
+	return readinessHistoryInputs(allDates, sleepMap, clipped)
 }
 
 // readinessNightDataDates lists, ascending, the dates in [from, through] (an empty from is open) that
