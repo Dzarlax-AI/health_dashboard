@@ -195,16 +195,15 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 	return sectionPageFromBriefing(key, lang, br)
 }
 
-// ReadSectionPage is buildSectionPage for server-driven screens: the briefing
-// is the read-only one (no background readiness save), and a failed briefing
-// read is returned instead of swallowed, so a screen never publishes a section
+// ReadSectionPage is buildSectionPage for server-driven screens: the same
+// briefing with the same effects, and a failed briefing read is returned instead of swallowed, so a screen never publishes a section
 // whose details silently vanished. A briefing that exists but has no entry for
 // the section is not an error: the section simply has no details.
 func ReadSectionPage(key, lang string, db *storage.DB) (SectionPageData, error) {
 	if _, ok := sectionMeta[key]; !ok {
 		return SectionPageData{}, fmt.Errorf("unknown section %q", key)
 	}
-	br, err := db.GetHealthBriefingReadOnly(lang)
+	br, err := db.GetHealthBriefingForScreen(lang)
 	if err != nil {
 		return SectionPageData{}, fmt.Errorf("section %s: briefing: %w", key, err)
 	}

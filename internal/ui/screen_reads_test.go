@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/tenants"
@@ -159,102 +159,110 @@ func canonicalBody(t *testing.T, body []byte) string {
 	return canonicalJSON(t, v)
 }
 
-// P6: every shared read-only read writes no row and starts no background save
-// on a cold cache with a fallback insight revision; the released routes still
-// have their effects and answer with the same values.
-func TestScreenReadsAreSideEffectFree(t *testing.T) {
-	f := screenReadsFixture(t)
+// journalSet is what the decision journal and the insight receipts hold: one
+// line per captured input of every metric.
+func (f screenReadsFixtureEnv) journalSet(t *testing.T) []string {
+	t.Helper()
+	rows, err := f.admin.Query(t.Context(), `SELECT metric || '/' || formula_version || '/' || decision_key || '/' || input_hash FROM hdbt_decision_inputs ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func (f screenReadsFixtureEnv) savedReadiness(t *testing.T) string {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		var n int
+		if err := f.admin.QueryRow(t.Context(), `SELECT count(*) FROM daily_scores WHERE readiness IS NOT NULL`).Scan(&n); err == nil && n > 0 {
+			time.Sleep(time.Second) // the save writes every date
+			var all string
+			if err := f.admin.QueryRow(t.Context(), `SELECT string_agg(date || '=' || readiness, ',' ORDER BY date) FROM daily_scores WHERE readiness IS NOT NULL`).Scan(&all); err != nil {
+				t.Fatal(err)
+			}
+			return all
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the readiness save never happened")
+	return ""
+}
+
+// The screen path has the effects of the released routes: on the same data, the
+// screen reads leave the same decision-journal inputs (readiness, today_briefing,
+// today_decision, ... and the insight_day receipt of a fallback revision) and the
+// same saved readiness scores as the three routes do, and return the same values.
+func TestScreenReadsHaveTheEffectsOfTheRoutes(t *testing.T) {
+	routes, screen := screenReadsFixture(t), screenReadsFixture(t)
 	ctx := t.Context()
 	now := time.Now()
 	to := now.UTC().Format(time.DateOnly)
 	from := now.UTC().AddDate(0, 0, -6).Format(time.DateOnly)
 
-	before, startsBefore := f.fingerprint(t), storage.ReadinessSaveStarts()
-	briefing, err := f.h.BriefingReadOnly(ctx, f.db, f.schema, "en")
+	routeBriefing := routes.get(t, "/api/health-briefing?lang=en")
+	routeToday := routes.get(t, "/api/today-insights?lang=en")
+	routeReadiness := routes.get(t, "/api/readiness-history?days=30")
+	routeQuantity := routes.get(t, "/api/metrics/data?metric=step_count&bucket=day&view=quantity&from="+from+"&to="+to)
+
+	briefing, err := screen.h.ScreenBriefing(ctx, screen.db, screen.schema, "en")
 	if err != nil || briefing == nil || briefing.DailyDecision == nil {
 		t.Fatalf("briefing: %+v, %v", briefing, err)
 	}
-	today, err := f.h.TodayInsightsReadOnly(ctx, f.db, f.schema, "en", now)
+	today, err := screen.h.ScreenTodayInsights(ctx, screen.db, screen.schema, "en", now)
 	if err != nil || today.DailyInsightSnapshot == nil || today.Verdict == nil || today.Verdict.Revision.Source != "fallback" {
 		t.Fatalf("today insight: %+v, %v", today, err)
 	}
-	readiness, err := ReadinessResponseReadOnly(ctx, f.db, 30)
+	readiness, err := ScreenReadinessResponse(ctx, screen.db, 30)
 	if err != nil || len(readiness.Points) == 0 {
 		t.Fatalf("readiness: %+v, %v", readiness, err)
 	}
-	quantities, err := MetricDayQuantities(ctx, f.db, "step_count", from, to, "")
-	if err != nil || quantities.Bucket != "day" || quantities.Agg != "SUM" || quantities.From != from || quantities.To != to {
+	quantities, err := MetricDayQuantities(ctx, screen.db, "step_count", from, to, "")
+	if err != nil || quantities.Bucket != "day" || quantities.Agg != "SUM" {
 		t.Fatalf("quantities: %+v, %v", quantities, err)
 	}
-	var sections = map[string]SectionPageData{}
-	for _, key := range []string{"recovery", "sleep", "activity", "cardio"} {
-		page, err := ReadSectionPage(key, "en", f.db)
-		if err != nil {
-			t.Fatalf("section %s: %v", key, err)
-		}
-		sections[key] = page
-	}
-	published, err := f.db.ResolvePublishedEnergyReadOnly(ctx, briefing, "en")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if briefing.EnergyBank != nil && (published == nil || published.Value != briefing.EnergyBank.Current) {
-		t.Fatalf("a bank that is not held resolves to itself: %+v vs %+v", published, briefing.EnergyBank)
-	}
-	from14, to14 := f.db.EnergyHistoryWindowFor(ctx, 14)
-	if _, err := f.db.EnergyHistoryCalendar(ctx, from14, to14); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(500 * time.Millisecond) // a stray background save would land here
 
-	if got := storage.ReadinessSaveStarts() - startsBefore; got != 0 {
-		t.Fatalf("screen reads started %d background readiness saves", got)
-	}
-	if changed := changedTables(before, f.fingerprint(t)); len(changed) != 0 {
-		t.Fatalf("screen reads wrote to %v", changed)
-	}
-
-	// The released routes answer with the same values.
-	var routeBriefing health.BriefingResponse
-	if err := json.Unmarshal(f.get(t, "/api/health-briefing?lang=en"), &routeBriefing); err != nil {
+	// Same values.
+	var routeBriefingValue health.BriefingResponse
+	if err := json.Unmarshal(routeBriefing, &routeBriefingValue); err != nil {
 		t.Fatal(err)
 	}
-	if canonicalJSON(t, routeBriefing) != canonicalJSON(t, briefing) {
-		t.Fatalf("briefing differs from the route:\n%s\n%s", canonicalJSON(t, routeBriefing), canonicalJSON(t, briefing))
+	if canonicalJSON(t, routeBriefingValue) != canonicalJSON(t, briefing) {
+		t.Fatalf("briefing differs from the route:\n%s\n%s", canonicalJSON(t, routeBriefingValue), canonicalJSON(t, briefing))
 	}
-	routeToday := canonicalBody(t, f.get(t, "/api/today-insights?lang=en"))
-	if want := canonicalBody(t, []byte(canonicalJSON(t, today))); routeToday != want {
-		t.Fatalf("today insight differs from the route:\n%s\n%s", routeToday, want)
-	}
-	if got := canonicalBody(t, f.get(t, "/api/readiness-history?days=30")); got != canonicalBody(t, []byte(canonicalJSON(t, readiness))) {
-		t.Fatalf("readiness differs from the route:\n%s\n%s", got, canonicalJSON(t, readiness))
-	}
-	if got := canonicalBody(t, f.get(t, "/api/metrics/data?metric=step_count&bucket=day&view=quantity&from="+from+"&to="+to)); got != canonicalBody(t, []byte(canonicalJSON(t, quantities))) {
-		t.Fatalf("quantities differ from the route:\n%s\n%s", got, canonicalJSON(t, quantities))
-	}
-	for key, page := range sections {
-		var route clientapi.SectionResponse
-		if err := json.Unmarshal(f.get(t, "/api/section/"+key+"?lang=en"), &route); err != nil {
-			t.Fatal(err)
-		}
-		if route.Summary != page.Summary || len(route.Details) != len(page.Details) {
-			t.Fatalf("section %s differs from the route: %+v vs %+v", key, route, page)
+	for name, pair := range map[string][2]string{
+		"today-insights":    {canonicalBody(t, routeToday), canonicalBody(t, []byte(canonicalJSON(t, today)))},
+		"readiness-history": {canonicalBody(t, routeReadiness), canonicalBody(t, []byte(canonicalJSON(t, readiness)))},
+		"quantities":        {canonicalBody(t, routeQuantity), canonicalBody(t, []byte(canonicalJSON(t, quantities)))},
+	} {
+		if pair[0] != pair[1] {
+			t.Fatalf("%s differs from the route:\n%s\n%s", name, pair[0], pair[1])
 		}
 	}
 
-	// The released routes keep their effects: a fallback revision queues its
-	// insight receipt (that is what starts generation), a cold readiness cache
-	// starts the background save, and the briefing journals its decisions.
-	var receipts, journals int
-	if err := f.admin.QueryRow(ctx, `SELECT count(*) FROM hdbt_decision_inputs WHERE metric='insight_day'`).Scan(&receipts); err != nil || receipts == 0 {
-		t.Fatalf("the released today-insights route must queue the insight_day receipt: %d, %v", receipts, err)
+	// Same effects.
+	want, got := routes.journalSet(t), screen.journalSet(t)
+	if len(want) == 0 || !slices.Contains(metricsOf(want), "insight_day") || !slices.Contains(metricsOf(want), "today_briefing") {
+		t.Fatalf("the routes must journal their decisions and queue the insight_day receipt: %v", want)
 	}
-	if err := f.admin.QueryRow(ctx, `SELECT count(*) FROM hdbt_decision_inputs WHERE metric IN ('readiness','today_briefing','today_decision')`).Scan(&journals); err != nil || journals == 0 {
-		t.Fatalf("the released briefing must journal its decisions: %d, %v", journals, err)
+	if !slices.Equal(want, got) {
+		t.Fatalf("decision journal differs:\nroutes %v\nscreen %v", want, got)
 	}
-	if storage.ReadinessSaveStarts()-startsBefore == 0 {
-		t.Fatal("the released readiness-history route must start its background save")
+	if routes.savedReadiness(t) != screen.savedReadiness(t) {
+		t.Fatal("the saved readiness scores differ")
 	}
+}
+
+func metricsOf(journal []string) []string {
+	var metrics []string
+	for _, line := range journal {
+		metrics = append(metrics, strings.SplitN(line, "/", 2)[0])
+	}
+	return metrics
 }
 
 // A required read that fails is an error for a screen, while the released
@@ -267,6 +275,23 @@ func TestReadSectionPageReportsBriefingError(t *testing.T) {
 	}
 	if _, err := ReadSectionPage("nope", "en", f.db); err == nil {
 		t.Fatal("an unknown section must be an error")
+	}
+	// The newest observed day cannot be read: the route says "no data yet", the
+	// screen path fails.
+	if _, err := f.admin.Exec(ctx, `ALTER TABLE hourly_metrics RENAME TO hourly_metrics_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSectionPage("recovery", "en", f.db); err == nil {
+		t.Fatal("a failed read of the newest day must be an error")
+	}
+	if page := f.h.buildSectionPage("recovery", "en", f.db); page.SectionKey != "recovery" || len(page.Details) != 0 {
+		t.Fatalf("the released page keeps answering without details: %+v", page)
+	}
+	if _, err := f.h.ScreenBriefing(ctx, f.db, f.schema, "en"); err == nil {
+		t.Fatal("the screen briefing must fail on a failed read of the newest day")
+	}
+	if _, err := f.admin.Exec(ctx, `ALTER TABLE hourly_metrics_gone RENAME TO hourly_metrics`); err != nil {
+		t.Fatal(err)
 	}
 	for _, rename := range []string{
 		`ALTER TABLE daily_scores RENAME TO daily_scores_gone`,
@@ -282,6 +307,31 @@ func TestReadSectionPageReportsBriefingError(t *testing.T) {
 	released := f.h.buildSectionPage("recovery", "en", f.db)
 	if released.SectionKey != "recovery" || released.Summary != "" || len(released.Details) != 0 {
 		t.Fatalf("the released page keeps swallowing the error: %+v", released)
+	}
+}
+
+// A failed read of the insight revision is an error on the screen path, while
+// the route keeps its fallback verdict.
+func TestScreenPathReportsInsightRevisionError(t *testing.T) {
+	f := screenReadsFixture(t)
+	ctx := t.Context()
+	// The insight_day receipt cannot be stored; every other journal row can.
+	for _, ddl := range []string{
+		`CREATE FUNCTION refuse_insight_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+			IF NEW.metric = 'insight_day' THEN RAISE EXCEPTION 'insight receipt refused'; END IF; RETURN NEW; END $$`,
+		`CREATE TRIGGER refuse_insight_receipt BEFORE INSERT ON hdbt_decision_inputs FOR EACH ROW EXECUTE FUNCTION refuse_insight_receipt()`,
+	} {
+		if _, err := f.admin.Exec(ctx, ddl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.get(t, "/api/health-briefing?lang=en")
+	f.get(t, "/api/today-insights?lang=en")
+	if _, err := f.h.ScreenBriefing(ctx, f.db, f.schema, "en"); err == nil {
+		t.Fatal("the screen briefing must report a failed insight revision read")
+	}
+	if _, err := f.h.ScreenTodayInsights(ctx, f.db, f.schema, "en", time.Now()); err == nil {
+		t.Fatal("the screen today insight must report a failed insight revision read")
 	}
 }
 

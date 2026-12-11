@@ -1337,9 +1337,7 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-	// The released route keeps its effects: a cold cache starts the background
-	// readiness save.
-	resp, err := readReadinessResponse(r.Context(), h.tenantDB(r), days, false)
+	resp, err := readReadinessResponse(r.Context(), h.tenantDB(r), days)
 	var summaryErr *readinessSummaryError
 	switch {
 	case errors.As(err, &summaryErr):
@@ -1535,22 +1533,19 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	lang := supportedLang(r.URL.Query().Get("lang"))
 	db := h.tenantDB(r)
 	schema := h.tenantSchema(r)
-	resp, err := db.GetHealthBriefing(lang)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	// Briefing returns immediately. AIInsight is read from cache only — never
 	// blocks on the AI provider. If empty, kick off async regen so the next poll on
 	// /api/ai-briefing returns content. Clients should fetch the AI narrative
 	// from /api/ai-briefing separately and update their UI when it arrives,
 	// instead of waiting on this endpoint.
-	if resp != nil {
-		h.finishBriefing(r.Context(), db, schema, resp, lang)
-		if resp.AIInsight == "" {
-			aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
-			db.EnsureTodayAIInsightAsync(db.GetAIConfig(aiDefaults), lang)
-		}
+	resp, err := h.readBriefing(r.Context(), db, schema, lang, false)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if resp != nil && resp.AIInsight == "" {
+		aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
+		db.EnsureTodayAIInsightAsync(db.GetAIConfig(aiDefaults), lang)
 	}
 	jsonResponse(w, resp)
 }
@@ -1560,13 +1555,19 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 // clients (the decision id stays), and the optional verdict field carries the
 // whole structure. Readiness and mode are left as captured. The alerts of the
 // briefing are the week-shift findings of the same revision.
-func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schema string, b *health.BriefingResponse, lang string) {
+//
+// With strict (the screen path) a failed revision read is returned; otherwise it
+// is logged and the briefing keeps its own verdict.
+func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schema string, b *health.BriefingResponse, lang string, strict bool) error {
 	if b == nil || b.DailyDecision == nil || b.Date != db.TodayContext(ctx) {
-		return
+		return nil
 	}
 	now := time.Now()
 	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
 	if err != nil {
+		if strict {
+			return fmt.Errorf("insight_day: %w", err)
+		}
 		log.Printf("health briefing: insight_day: %v", err)
 	}
 	if view != nil {
@@ -1574,18 +1575,19 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		b.Alerts = view.Alerts()
 	}
 	if view == nil || view.Verdict == nil {
-		return
+		return nil
 	}
 	b.Verdict = view.Verdict
 	if view.Verdict.State != "ready" {
 		// A status (waiting for sleep, no measurements, watch silent, updating)
 		// never replaces the released clients' recommendation.
-		return
+		return nil
 	}
 	d := *b.DailyDecision
 	d.Label = view.Verdict.Title
 	d.Reason = view.Verdict.Reason
 	b.DailyDecision = &d
+	return nil
 }
 
 // todayInsights serves the Today screen from one insight_day revision. The

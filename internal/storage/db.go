@@ -22,13 +22,6 @@ import (
 type DB struct {
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.
 
-	// readOnlyReads marks the handle ReadOnlyView returns: its reads journal no
-	// decision receipts, queue no insight receipts and start no background
-	// saves. readOnlyOf is the handle it was made from; it keeps the
-	// per-tenant limits (sleepReadinessHistoryMu) shared with the original.
-	readOnlyReads bool
-	readOnlyOf    *DB
-
 	// Protected by cacheMu; durable dirty generations remain authoritative
 	// after a restart. This map identifies successful inline work in this process.
 	cacheAppliedGenerations map[string]uint64

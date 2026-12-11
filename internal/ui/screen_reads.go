@@ -17,19 +17,22 @@ import (
 
 // Shared reads for server-driven screens.
 //
-// Each function returns the value the released route serves, without the
-// effects the route keeps at its own entry point: no readiness-score save, no
-// AI regeneration, no insight receipt, no held-energy write. The released
-// handlers call the same code, so a screen and the old route cannot drift.
+// The released routes and the screens call the same functions, so both paths
+// have the same effects (decision-journal capture, the insight_day receipt, the
+// readiness save): dbt publishes results per captured input hash, and a read
+// without capture would silently fall back to Go. The two paths differ in one
+// way only: a route degrades where a read fails (a logged fallback, an empty
+// answer), while the screen path (strict) returns the error, so a screen never
+// publishes a partial answer over a good one.
 
 // finishBriefing is the post-processing the briefing route applies to the raw
 // briefing: sleep comparison, explanation keys, the published energy value of a
 // held bank, the sleep tile, the verdict of the insight_day revision and the
 // cached AI insight. It starts no AI work; the route decides what to do when
-// AIInsight stays empty. The effects follow the handle: on db.ReadOnlyView() the
-// insight revision is resolved without recording its receipt and the held-energy
-// guidance without journaling.
-func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string) {
+// AIInsight stays empty. With strict (the screen path) a failed read of the held
+// energy value or of the insight revision is returned; the route logs it and
+// keeps the unadjusted bank or the fallback verdict.
+func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string, strict bool) error {
 	today := db.TodayContext(ctx)
 	resp.SleepDurationComparison = db.GetSleepDurationComparison(ctx, today)
 	if resp.SleepDurationComparison != nil {
@@ -38,7 +41,11 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	if resp.EnergyBank != nil {
 		resp.EnergyBank.ExplanationKey = explain.KeyEnergy
 		// A held bank shows the value published for its value_date.
-		if err := db.ApplyHeldEnergyValue(ctx, resp, lang); err != nil {
+		if strict {
+			if err := db.ApplyPublishedEnergyStrict(ctx, resp, lang); err != nil {
+				return fmt.Errorf("held energy value (date=%s): %w", resp.Date, err)
+			}
+		} else if err := db.ApplyHeldEnergyValue(ctx, resp, lang); err != nil {
 			log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
 		}
 	}
@@ -46,23 +53,41 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 		resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 	}
 	resp.SleepTile = h.sleepTile(ctx, db, resp)
-	h.applyInsightVerdict(ctx, db, schema, resp, lang)
+	if err := h.applyInsightVerdict(ctx, db, schema, resp, lang, strict); err != nil {
+		return err
+	}
 	resp.AIInsight = db.GetAIInsightCombined(today, lang)
+	return nil
 }
 
-// BriefingReadOnly is the briefing exactly as /api/health-briefing serves it,
-// without the effects of that route: the cold-cache readiness save, the insight
-// receipt and the AI regeneration. The AI insight is the cached text only.
-func (h *Handler) BriefingReadOnly(ctx context.Context, db *storage.DB, schema, lang string) (*health.BriefingResponse, error) {
-	db = db.ReadOnlyView()
-	resp, err := db.GetHealthBriefing(lang)
+// readBriefing is the briefing the route serves, before the route decides about
+// AI generation: the briefing and its post-processing. With strict (the screen
+// path) every failed read is an error.
+func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang string, strict bool) (*health.BriefingResponse, error) {
+	var resp *health.BriefingResponse
+	var err error
+	if strict {
+		resp, err = db.GetHealthBriefingForScreen(lang)
+	} else {
+		resp, err = db.GetHealthBriefing(lang)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if resp != nil {
-		h.finishBriefing(ctx, db, schema, resp, lang)
+		if err := h.finishBriefing(ctx, db, schema, resp, lang, strict); err != nil {
+			return nil, err
+		}
 	}
 	return resp, nil
+}
+
+// ScreenBriefing is the briefing of /api/health-briefing for a screen: the same
+// reads with the same effects as the route (the route's AI regeneration kick
+// excepted: AIInsight is the cached text only), and an error where the route
+// would fall back.
+func (h *Handler) ScreenBriefing(ctx context.Context, db *storage.DB, schema, lang string) (*health.BriefingResponse, error) {
+	return h.readBriefing(ctx, db, schema, lang, true)
 }
 
 // todayInsightsError is a failed Today read with the status the route serves.
@@ -73,14 +98,11 @@ type todayInsightsError struct {
 
 func (e *todayInsightsError) Error() string { return e.Msg }
 
-// buildTodayInsights is the body of /api/today-insights. With readOnly the
-// snapshot and the view are the same, but no receipt is written for the
-// revision. The released route passes false: a fallback revision queues its
-// receipt there on purpose, because the receipt is what starts generation.
-func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, readOnly bool) (clientapi.TodayInsightsResponse, error) {
-	if readOnly {
-		db = db.ReadOnlyView()
-	}
+// buildTodayInsights is the body of /api/today-insights, shared by the route and
+// the screen path: a fallback revision queues its insight_day receipt in both,
+// because the receipt is what starts generation. With strict a failed revision
+// read is returned; the route logs it and answers from the fallback.
+func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool) (clientapi.TodayInsightsResponse, error) {
 	snapshot, briefing, err := db.BuildTodayInsight(ctx, lang, now)
 	if snapshot == nil || briefing == nil {
 		if err != nil {
@@ -99,12 +121,15 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
 	v, rev, viewErr := db.InsightDayView(ctx, briefing, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
 	if viewErr != nil {
+		if strict {
+			return clientapi.TodayInsightsResponse{}, fmt.Errorf("today insights: insight_day: %w", viewErr)
+		}
 		log.Printf("today insights: insight_day: %v", viewErr)
 	}
 	if v != nil && v.Verdict != nil {
 		fresh = rev.Fresh()
 		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = v.Verdict, v.Monitor, v.Findings, v.Lines, v.Evening
-		if !readOnly && rev != nil && rev.Source == insight.SourceFallback {
+		if rev != nil && rev.Source == insight.SourceFallback {
 			if err := db.EnsureInsightReceipt(ctx, briefing); err != nil {
 				log.Printf("today insights: queue insight_day receipt: %v", err)
 			}
@@ -123,10 +148,10 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	return resp, nil
 }
 
-// TodayInsightsReadOnly is the /api/today-insights response without the receipt
-// the route queues for a fallback revision. A failure is a *todayInsightsError
-// carrying the status the route would answer.
-func (h *Handler) TodayInsightsReadOnly(ctx context.Context, db *storage.DB, schema, lang string, now time.Time) (clientapi.TodayInsightsResponse, error) {
+// ScreenTodayInsights is the /api/today-insights response for a screen, with
+// the route's effects. A failure is a *todayInsightsError carrying the status the
+// route would answer, or a plain error for a failed revision read.
+func (h *Handler) ScreenTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time) (clientapi.TodayInsightsResponse, error) {
 	return h.buildTodayInsights(ctx, db, schema, lang, now, true)
 }
 
@@ -137,12 +162,9 @@ type readinessSummaryError struct{ error }
 func (e *readinessSummaryError) Unwrap() error { return e.error }
 
 // readReadinessResponse is the body of /api/readiness-history: the scored
-// points, their provenance and the change over the window. With readOnly a cold
-// cache does not start the background readiness save.
-func readReadinessResponse(ctx context.Context, db *storage.DB, days int, readOnly bool) (clientapi.ReadinessHistoryResponse, error) {
-	if readOnly {
-		db = db.ReadOnlyView()
-	}
+// points, their provenance and the change over the window. The route and the
+// screen path share it, background save included.
+func readReadinessResponse(ctx context.Context, db *storage.DB, days int) (clientapi.ReadinessHistoryResponse, error) {
 	pts, provenance, err := db.GetReadinessHistoryWithProvenance(ctx, days)
 	if err != nil {
 		return clientapi.ReadinessHistoryResponse{}, err
@@ -166,11 +188,11 @@ func readReadinessResponse(ctx context.Context, db *storage.DB, days int, readOn
 	return clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance, Change: change}, nil
 }
 
-// ReadinessResponseReadOnly is the /api/readiness-history response (points,
-// provenance and ReadinessChange) for the last days days, without the
-// background save a cold cache starts on the route.
-func ReadinessResponseReadOnly(ctx context.Context, db *storage.DB, days int) (clientapi.ReadinessHistoryResponse, error) {
-	return readReadinessResponse(ctx, db, days, true)
+// ScreenReadinessResponse is the /api/readiness-history response (points,
+// provenance and ReadinessChange) for the last days days, with the route's
+// effects.
+func ScreenReadinessResponse(ctx context.Context, db *storage.DB, days int) (clientapi.ReadinessHistoryResponse, error) {
+	return readReadinessResponse(ctx, db, days)
 }
 
 // resolveQuantityAggregation is the aggregation of a view=quantity request: the
@@ -227,5 +249,5 @@ func MetricDayQuantities(ctx context.Context, db *storage.DB, metric, from, to, 
 	if !ok {
 		return clientapi.MetricQuantityResponse{}, fmt.Errorf("%w: agg %q", ErrMetricDayQuantitiesInput, agg)
 	}
-	return readMetricQuantities(ctx, db.ReadOnlyView(), metric, from, to, "day", resolved, false)
+	return readMetricQuantities(ctx, db, metric, from, to, "day", resolved, false)
 }

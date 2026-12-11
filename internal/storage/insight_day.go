@@ -364,30 +364,6 @@ func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash
 	return s.recordInsightReceiptVersion(ctx, in, insight.WriteFormulaVersion)
 }
 
-// peekInsightReceipt is recordInsightReceipt without the insert: the exact hash
-// of the inputs, whether capture is on, and the capture time of the receipt when
-// one already exists (zero otherwise).
-func (s *DB) peekInsightReceipt(ctx context.Context, in *insight.Inputs) (hash string, enabled bool, queuedAt time.Time, err error) {
-	raw, err := in.Canonical()
-	if err != nil {
-		return "", false, queuedAt, err
-	}
-	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), insight.WriteFormulaVersion).Scan(&hash); err != nil {
-		return "", false, queuedAt, err
-	}
-	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled); err != nil {
-		return hash, false, queuedAt, fmt.Errorf("insight capture probe: %w", err)
-	}
-	if !enabled {
-		return hash, false, queuedAt, nil
-	}
-	err = s.pool.QueryRow(ctx, `SELECT captured_at FROM hdbt_decision_inputs WHERE metric='insight_day' AND decision_key=$1 AND input_hash=$2`, in.Date, hash).Scan(&queuedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return hash, true, time.Time{}, nil
-	}
-	return hash, true, queuedAt, err
-}
-
 // recordInsightReceiptVersion is recordInsightReceipt for an explicit formula
 // version (the /1 end-to-end check writes a /1 receipt).
 func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs, version int) (hash string, enabled bool, queuedAt time.Time, err error) {
@@ -484,19 +460,6 @@ func (s *DB) deliveredInsight(ctx context.Context, date string) (*InsightDeliver
 // published the revision of today's morning delivery; without a delivery the
 // fallback, which carries only the briefing's verdict and readiness.
 func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*InsightDayRevision, error) {
-	return s.insightDay(ctx, b, !s.readOnlyReads)
-}
-
-// InsightDayReadOnly is InsightDay without the receipt write: it resolves the
-// same revision (the exact result of the desired hash, the delivered one, the
-// published stand-in, else the fallback) but never inserts the receipt of the
-// capture. The only difference is QueuedAt, which stays zero while no receipt
-// exists. Screens use it so that reading never queues work.
-func (s *DB) InsightDayReadOnly(ctx context.Context, b *health.BriefingResponse) (*InsightDayRevision, error) {
-	return s.ReadOnlyView().insightDay(ctx, b, false)
-}
-
-func (s *DB) insightDay(ctx context.Context, b *health.BriefingResponse, record bool) (*InsightDayRevision, error) {
 	rev := &InsightDayRevision{Source: insight.SourceFallback}
 	if b != nil {
 		rev.Date = b.Date
@@ -509,16 +472,7 @@ func (s *DB) insightDay(ctx context.Context, b *health.BriefingResponse, record 
 		return rev, err
 	}
 	rev.Inputs, rev.PolicyRev = in, in.PolicyRev
-	var (
-		hash     string
-		enabled  bool
-		queuedAt time.Time
-	)
-	if record {
-		hash, enabled, queuedAt, err = s.recordInsightReceipt(ctx, in)
-	} else {
-		hash, enabled, queuedAt, err = s.peekInsightReceipt(ctx, in)
-	}
+	hash, enabled, queuedAt, err := s.recordInsightReceipt(ctx, in)
 	if err != nil {
 		return rev, err
 	}
@@ -609,7 +563,7 @@ func (r *InsightDayRevision) applyPublishedSleepFields() {
 // EnsureInsightReceipt queues the receipt of the briefing's day. It is a no-op
 // outside the profile's today and when decision capture is off.
 func (s *DB) EnsureInsightReceipt(ctx context.Context, b *health.BriefingResponse) error {
-	if s.profileGraphSchema != "" || s.readOnlyReads {
+	if s.profileGraphSchema != "" {
 		return nil
 	}
 	in, err := s.CollectInsightDayInputs(ctx, b)
@@ -648,17 +602,7 @@ func (s *DB) deliveredUpdateFacts(ctx context.Context, date, hash string) (map[s
 // the usual wake time (the receipt's typical wake time, else the morning report
 // time) the night, past it and before the cap the preliminary verdict.
 func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock) (*insight.View, *InsightDayRevision, error) {
-	return s.insightDayView(ctx, b, lang, now, morning, !s.readOnlyReads)
-}
-
-// InsightDayViewReadOnly is InsightDayView over InsightDayReadOnly: the same
-// view, with no receipt written for the capture.
-func (s *DB) InsightDayViewReadOnly(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock) (*insight.View, *InsightDayRevision, error) {
-	return s.ReadOnlyView().insightDayView(ctx, b, lang, now, morning, false)
-}
-
-func (s *DB) insightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock, record bool) (*insight.View, *InsightDayRevision, error) {
-	rev, err := s.insightDay(ctx, b, record)
+	rev, err := s.InsightDay(ctx, b)
 	if err != nil {
 		return nil, rev, err
 	}

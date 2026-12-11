@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -8,7 +9,6 @@ import (
 	"time"
 
 	"health-receiver/internal/health"
-	"health-receiver/internal/insight"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -94,96 +94,44 @@ func mustJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
-// P6: a read-only briefing and readiness history on a cold cache write no row
-// and start no background save, and return what the released reads return. The
-// released reads keep their effects.
-func TestReadOnlyBriefingAndReadinessWriteNothing(t *testing.T) {
+// The screen-path briefing returns what the released briefing returns, and a
+// failed read of the newest observed day is an error there while the released
+// briefing answers "No health data yet".
+func TestScreenBriefingMatchesReleasedAndFailsOnReadError(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	ctx := t.Context()
+
+	// An empty database is the empty briefing on both paths.
+	for name, read := range map[string]func(string) (*health.BriefingResponse, error){"released": db.GetHealthBriefing, "screen": db.GetHealthBriefingForScreen} {
+		b, err := read("en")
+		if err != nil || b == nil || b.Greeting != "Welcome! No health data yet." {
+			t.Fatalf("%s on an empty database: %+v, %v", name, b, err)
+		}
+	}
+
 	seedTodayBriefing(t, db)
-
-	before, startsBefore := schemaFingerprint(t, db), ReadinessSaveStarts()
-	history, provenance, err := db.GetReadinessHistoryReadOnly(t.Context(), 30)
-	if err != nil || len(history) == 0 {
-		t.Fatalf("read-only readiness history: %d points, %v", len(history), err)
+	screen, err := db.GetHealthBriefingForScreen("en")
+	if err != nil || screen == nil || screen.DailyDecision == nil {
+		t.Fatalf("screen briefing: %+v, %v", screen, err)
 	}
-	briefing, err := db.GetHealthBriefingReadOnly("en")
-	if err != nil || briefing == nil || briefing.DailyDecision == nil {
-		t.Fatalf("read-only briefing: %+v, %v", briefing, err)
-	}
-	time.Sleep(500 * time.Millisecond) // a stray background save would land here
-	if got := ReadinessSaveStarts() - startsBefore; got != 0 {
-		t.Fatalf("a read-only read started %d background readiness saves", got)
-	}
-	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
-		t.Fatalf("read-only reads wrote to %v", changed)
-	}
-
-	// The released reads give the same values and keep their effects.
-	releasedHistory, releasedProvenance, err := db.GetReadinessHistoryWithProvenance(t.Context(), 30)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mustJSON(t, history) != mustJSON(t, releasedHistory) || provenance != releasedProvenance {
-		t.Fatalf("read-only readiness history differs from the released one:\n%s\n%s", mustJSON(t, history), mustJSON(t, releasedHistory))
-	}
-	if got := ReadinessSaveStarts() - startsBefore; got != 1 {
-		t.Fatalf("the released readiness history must still start its save, started %d", got)
-	}
-	waitForReadinessSave(t, db)
 	released, err := db.GetHealthBriefing("en")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mustJSON(t, briefing) != mustJSON(t, released) {
-		t.Fatalf("read-only briefing differs from the released one:\n%s\n%s", mustJSON(t, briefing), mustJSON(t, released))
+	if mustJSON(t, screen) != mustJSON(t, released) {
+		t.Fatalf("screen briefing differs from the released one:\n%s\n%s", mustJSON(t, screen), mustJSON(t, released))
 	}
-	var receipts int
-	if err := db.pool.QueryRow(t.Context(), `SELECT count(*) FROM hdbt_decision_inputs`).Scan(&receipts); err != nil || receipts == 0 {
-		t.Fatalf("the released briefing must still journal its decisions: %d receipts, %v", receipts, err)
-	}
-}
 
-// P6: the Today insight read on a fallback revision queues no receipt; the
-// released read keeps queuing it (that receipt starts generation) and returns
-// the same view.
-func TestReadOnlyTodayInsightQueuesNoReceipt(t *testing.T) {
-	db, cleanup := testDB(t)
-	defer cleanup()
-	today := seedTodayBriefing(t, db)
-	now := time.Now()
-	morning := MorningClock{Cap: now.Add(-time.Hour)}
-
-	before, startsBefore := schemaFingerprint(t, db), ReadinessSaveStarts()
-	snapshot, briefing, err := db.BuildTodayInsightReadOnly(t.Context(), "en", now)
-	if err != nil || snapshot == nil || briefing == nil || snapshot.Date != today {
-		t.Fatalf("read-only today insight: %+v, %v", snapshot, err)
-	}
-	view, rev, err := db.InsightDayViewReadOnly(t.Context(), briefing, "en", now, morning)
-	if err != nil || view == nil || rev == nil || rev.Source != insight.SourceFallback {
-		t.Fatalf("expected a fallback revision, got %+v, %v", rev, err)
-	}
-	if err := db.ReadOnlyView().EnsureInsightReceipt(t.Context(), briefing); err != nil {
+	if _, err := db.pool.Exec(ctx, `ALTER TABLE hourly_metrics RENAME TO hourly_metrics_gone`); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if ReadinessSaveStarts() != startsBefore {
-		t.Fatal("the read-only today insight started a background readiness save")
+	defer db.pool.Exec(context.Background(), `ALTER TABLE hourly_metrics_gone RENAME TO hourly_metrics`)
+	if b, err := db.GetHealthBriefing("en"); err != nil || b == nil || b.Greeting != "Welcome! No health data yet." {
+		t.Fatalf("the released briefing keeps answering the empty briefing: %+v, %v", b, err)
 	}
-	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
-		t.Fatalf("read-only today insight wrote to %v", changed)
-	}
-
-	releasedView, releasedRev, err := db.InsightDayView(t.Context(), briefing, "en", now, morning)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mustJSON(t, view) != mustJSON(t, releasedView) || rev.Source != releasedRev.Source || rev.InputHash != releasedRev.InputHash {
-		t.Fatalf("read-only view differs from the released one:\n%s\n%s", mustJSON(t, view), mustJSON(t, releasedView))
-	}
-	var receipts int
-	if err := db.pool.QueryRow(t.Context(), `SELECT count(*) FROM hdbt_decision_inputs WHERE metric='insight_day'`).Scan(&receipts); err != nil || receipts != 1 {
-		t.Fatalf("the released read must queue the insight_day receipt: %d, %v", receipts, err)
+	if b, err := db.GetHealthBriefingForScreen("en"); err == nil {
+		t.Fatalf("the screen briefing must report a failed read, got %+v", b)
 	}
 }
 
@@ -209,9 +157,8 @@ func TestResolvePublishedEnergyHeldDay(t *testing.T) {
 			Current: 47, Capacity: 47, Flags: []string{"missing_sleep_input"}, ActionVerdict: "rest", VerdictReason: "rolling"}}
 	}
 
-	before := schemaFingerprint(t, db)
 	resp := held()
-	got, err := db.ResolvePublishedEnergyReadOnly(ctx, resp, "en")
+	got, err := db.ResolvePublishedEnergy(ctx, resp, "en")
 	if err != nil || got == nil {
 		t.Fatalf("resolve: %+v, %v", got, err)
 	}
@@ -228,9 +175,6 @@ func TestResolvePublishedEnergyHeldDay(t *testing.T) {
 	if b := resp.EnergyBank; b.Current != 47 || b.ValueDate != "" || b.ActionVerdict != "rest" || b.VerdictReason != "rolling" {
 		t.Fatalf("the resolver changed the briefing: %+v", b)
 	}
-	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
-		t.Fatalf("the resolver wrote to %v", changed)
-	}
 
 	// The released briefing applies exactly the resolved value.
 	applied := held()
@@ -246,12 +190,75 @@ func TestResolvePublishedEnergyHeldDay(t *testing.T) {
 
 	// A bank that is not held resolves to itself, dated with the briefing day.
 	plain := &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 47, Capacity: 60, DrainSoFar: 13}}
-	own, err := db.ResolvePublishedEnergyReadOnly(ctx, plain, "en")
+	own, err := db.ResolvePublishedEnergy(ctx, plain, "en")
 	if err != nil || own == nil || own.Held || own.ValueDate != "2026-12-07" || own.Value != 47 || own.Capacity != 60 || own.DrainSoFar != 13 {
 		t.Fatalf("not held: %+v, %v", own, err)
 	}
-	if none, err := db.ResolvePublishedEnergyReadOnly(ctx, &health.BriefingResponse{Date: "2026-12-07"}, "en"); err != nil || none != nil {
+	if none, err := db.ResolvePublishedEnergy(ctx, &health.BriefingResponse{Date: "2026-12-07"}, "en"); err != nil || none != nil {
 		t.Fatalf("no bank resolves to nothing: %+v, %v", none, err)
+	}
+}
+
+// The value of a held day is read from the snapshot that qualified: a valid
+// morning row is not replaced by a stale evening row of the same date.
+func TestHeldEnergyValueIgnoresStaleSnapshotOfTheSameDay(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	ins := func(ts, date string, bank int, flags string) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, `INSERT INTO energy_snapshots (ts_bucket, date, bank, drain_delta, restore_delta, formula_version, flags, components)
+			VALUES ($1, $2, $3, 10, 20, 5, $4::text[], '{}')`, ts, date, bank, flags); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins("2026-12-05 08:00+00", "2026-12-05", 64, "{}")
+	ins("2026-12-05 21:00+00", "2026-12-05", 11, "{energy_stale}")
+	ins("2026-12-07 09:00+00", "2026-12-07", 47, "{missing_sleep_input}")
+	resp := &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 47, Capacity: 47, Flags: []string{"missing_sleep_input"}}}
+	got, err := db.ResolvePublishedEnergy(ctx, resp, "en")
+	if err != nil || got == nil || !got.Held || got.ValueDate != "2026-12-05" {
+		t.Fatalf("held value: %+v, %v", got, err)
+	}
+	want, err := db.evaluateEnergyDisplay(ctx, 64, 10, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Value != *want.Display {
+		t.Fatalf("held value %d is not the valid morning snapshot's %d (the stale evening one is 11)", got.Value, *want.Display)
+	}
+}
+
+// The screen path returns a failed read of the verdict bands; the released
+// briefing falls back to the default bands.
+func TestResolvePublishedEnergyReportsVerdictBandsError(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO energy_snapshots (ts_bucket, date, bank, drain_delta, restore_delta, formula_version, flags, components)
+		VALUES ('2026-12-05 21:00+00', '2026-12-05', 64, 30, 20, 5, '{}', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveSettings(map[string]string{"energy.alpha_factor": "1.2"}); err != nil {
+		t.Fatal(err)
+	}
+	// A setting whose time cannot be read makes the band calibration cutoff fail.
+	if _, err := db.pool.Exec(ctx, `UPDATE settings SET updated_at = 'not a time' WHERE key = 'energy.alpha_factor'`); err != nil {
+		t.Fatal(err)
+	}
+	held := func() *health.BriefingResponse {
+		return &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 47, Capacity: 47, Flags: []string{"missing_sleep_input"}}}
+	}
+	if got, err := db.ResolvePublishedEnergy(ctx, held(), "en"); err == nil {
+		t.Fatalf("the screen path must report the band error, got %+v", got)
+	}
+	released := held()
+	if err := db.ApplyHeldEnergyValue(ctx, released, "en"); err != nil || released.EnergyBank.ValueDate != "2026-12-05" {
+		t.Fatalf("the released briefing keeps its fallback: %+v, %v", released.EnergyBank, err)
+	}
+	strict := held()
+	if err := db.ApplyPublishedEnergyStrict(ctx, strict, "en"); err == nil || strict.EnergyBank.ValueDate != "" {
+		t.Fatalf("the strict apply must fail and leave the bank alone: %+v, %v", strict.EnergyBank, err)
 	}
 }
 
@@ -331,5 +338,26 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	}
 	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
 		t.Fatalf("energy history reads wrote to %v", changed)
+	}
+}
+
+// A cold readiness history starts its background save with the bands already
+// filled (the goroutine used to read the slice while the caller wrote Band into
+// it: run with -race), and the persisted scores are the served ones.
+func TestColdReadinessHistorySavesServedScores(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedTodayBriefing(t, db)
+	points, _, err := db.GetReadinessHistoryWithProvenance(t.Context(), 30)
+	if err != nil || len(points) == 0 {
+		t.Fatalf("history: %d points, %v", len(points), err)
+	}
+	waitForReadinessSave(t, db)
+	time.Sleep(500 * time.Millisecond) // the save writes every date
+	for _, p := range points {
+		var stored *int
+		if err := db.pool.QueryRow(t.Context(), `SELECT readiness FROM daily_scores WHERE date = $1`, p.Date).Scan(&stored); err != nil || stored == nil || *stored != p.Score {
+			t.Fatalf("date %s: served %d, stored %v, %v", p.Date, p.Score, stored, err)
+		}
 	}
 }

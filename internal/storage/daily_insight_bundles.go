@@ -202,13 +202,6 @@ func (s *DB) BuildTodayInsightSnapshot(ctx context.Context, lang string, now tim
 	return snapshot, err
 }
 
-// BuildTodayInsightReadOnly is BuildTodayInsight on a read-only handle: the
-// same snapshot and briefing, with no readiness save, journal receipt or
-// insight receipt written.
-func (s *DB) BuildTodayInsightReadOnly(ctx context.Context, lang string, now time.Time) (*health.DailyInsightSnapshot, *health.BriefingResponse, error) {
-	return s.ReadOnlyView().BuildTodayInsight(ctx, lang, now)
-}
-
 // BuildTodayInsight is BuildTodayInsightSnapshot that also returns the final
 // briefing the snapshot was built from, so the insight_day revision of the same
 // capture can be resolved without a second briefing.
