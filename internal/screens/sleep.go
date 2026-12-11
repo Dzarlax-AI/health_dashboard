@@ -269,13 +269,14 @@ func sleepSource(tx sleepTexts, night clientapi.SleepNight) *clientapi.ScreenBlo
 		return nil
 	}
 	name := strings.TrimSpace(*night.Source)
-	icon := ""
-	switch {
-	case strings.Contains(name, "Watch"):
+	// Same rule as the built-in iOS Sleep screen (SleepView.sourceIcon).
+	icon := "watch"
+	switch lower := strings.ToLower(name); {
+	case strings.Contains(lower, "watch"), strings.Contains(lower, "ultra"):
 		icon = "watch"
-	case strings.Contains(name, "Ring"):
+	case strings.Contains(lower, "ring"):
 		icon = "ring"
-	case strings.Contains(name, "iPhone"):
+	case strings.Contains(lower, "iphone"):
 		icon = "phone"
 	}
 	return &clientapi.ScreenBlock{ID: "sleep.source", Type: clientapi.ScreenBlockList, Title: tx.text("source_title"),
