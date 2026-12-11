@@ -23,19 +23,27 @@ type readinessNightChannel struct {
 	Value                         float64
 	N                             int
 	HoursHit                      int
+	Coverage                      float64 // hours_hit / window hour slots (hr_coverage, hrv_coverage of the macro)
 	Source, Epoch, Method, Points string
 }
 
 type readinessNightRow struct {
-	Date       string
-	Reason     string
-	HR, HRV    *readinessNightChannel
-	HRVQuality string
+	Date        string
+	Reason      string
+	HR, HRV     *readinessNightChannel
+	HRVQuality  string
+	WindowHours float64 // window_hours of the macro; 0 when the night has no window
+	// Provisional: the wake date's night row is partial, i.e. not yet committed (the morning before the
+	// noon commitment; readiness_night_vitals_v1 builds such a night from stage points). Read from
+	// completed_night_sleep.capture_completeness, the same field the macro's `provisional` uses.
+	Provisional bool
 }
 
 var readinessNightsSQL = `select wake_date, coalesce(night_reason,''),
 	hr_value, hr_n, hr_hours_hit, hr_source, hr_epoch, hr_method, hr_points_version,
-	hrv_value, hrv_n, hrv_hours_hit, hrv_source, hrv_epoch, hrv_method, hrv_points_version, coalesce(hrv_quality,'')
+	hrv_value, hrv_n, hrv_hours_hit, hrv_source, hrv_epoch, hrv_method, hrv_points_version, coalesce(hrv_quality,''),
+	coalesce(window_hours, 0)::float8, hr_coverage, hrv_coverage,
+	coalesce((select bool_or(c.capture_completeness = 'partial') from completed_night_sleep c where c.wake_date = v.wake_date), false)
 	from (` + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v`
 
 // readinessNights computes the nights with wake dates from..to (inclusive) in one pass. Dates
@@ -49,11 +57,12 @@ func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*
 	out := map[string]*readinessNightRow{}
 	for rows.Next() {
 		var r readinessNightRow
-		var hrV, hrvV *float64
+		var hrV, hrvV, hrCov, hrvCov *float64
 		var hrN, hrHit, hrvN, hrvHit *int64
 		var hrSrc, hrEpoch, hrMethod, hrPts, hrvSrc, hrvEpoch, hrvMethod, hrvPts *string
 		if err := rows.Scan(&r.Date, &r.Reason, &hrV, &hrN, &hrHit, &hrSrc, &hrEpoch, &hrMethod, &hrPts,
-			&hrvV, &hrvN, &hrvHit, &hrvSrc, &hrvEpoch, &hrvMethod, &hrvPts, &r.HRVQuality); err != nil {
+			&hrvV, &hrvN, &hrvHit, &hrvSrc, &hrvEpoch, &hrvMethod, &hrvPts, &r.HRVQuality,
+			&r.WindowHours, &hrCov, &hrvCov, &r.Provisional); err != nil {
 			return nil, err
 		}
 		str := func(p *string) string {
@@ -68,11 +77,17 @@ func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*
 			}
 			return int(*p)
 		}
+		flt := func(p *float64) float64 {
+			if p == nil {
+				return 0
+			}
+			return *p
+		}
 		if hrV != nil {
-			r.HR = &readinessNightChannel{Value: *hrV, N: num(hrN), HoursHit: num(hrHit), Source: str(hrSrc), Epoch: str(hrEpoch), Method: str(hrMethod), Points: str(hrPts)}
+			r.HR = &readinessNightChannel{Value: *hrV, Coverage: flt(hrCov), N: num(hrN), HoursHit: num(hrHit), Source: str(hrSrc), Epoch: str(hrEpoch), Method: str(hrMethod), Points: str(hrPts)}
 		}
 		if hrvV != nil {
-			r.HRV = &readinessNightChannel{Value: *hrvV, N: num(hrvN), HoursHit: num(hrvHit), Source: str(hrvSrc), Epoch: str(hrvEpoch), Method: str(hrvMethod), Points: str(hrvPts)}
+			r.HRV = &readinessNightChannel{Value: *hrvV, Coverage: flt(hrvCov), N: num(hrvN), HoursHit: num(hrvHit), Source: str(hrvSrc), Epoch: str(hrvEpoch), Method: str(hrvMethod), Points: str(hrvPts)}
 		}
 		out[r.Date] = &r
 	}
