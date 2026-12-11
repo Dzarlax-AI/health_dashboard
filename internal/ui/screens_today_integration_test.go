@@ -47,14 +47,34 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if !slices.Contains(want, "insight_day") || !slices.Contains(want, "today_briefing") || !slices.Equal(want, got) {
 		t.Fatalf("decision metrics: routes %v, Today %v", want, got)
 	}
-	if _, err := screen.admin.Exec(t.Context(), `ALTER TABLE hourly_metrics RENAME TO hourly_metrics_unavailable`); err != nil {
+	failed := screenReadsFixture(t)
+	if err := failed.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeyToday): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(metricsOf(failed.journalSet(t)), "insight_day") {
+		t.Fatal("failure fixture already has an insight_day receipt")
+	}
+	// Reject only the briefing's receipt. PostgreSQL sequences advance even
+	// when the insert rolls back, so Today insights can write its own receipt.
+	if _, err := failed.admin.Exec(t.Context(), `
+		CREATE SEQUENCE insight_receipt_attempt;
+		CREATE FUNCTION reject_first_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF nextval('insight_receipt_attempt') = 1 THEN RAISE EXCEPTION 'briefing receipt refused'; END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER reject_first_receipt BEFORE INSERT ON hdbt_decision_inputs
+		FOR EACH ROW WHEN (NEW.metric = 'insight_day') EXECUTE FUNCTION reject_first_receipt()`); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, path+"2", nil)
 	req.Header.Set("X-API-Key", "screen-reads")
 	w := httptest.NewRecorder()
-	screen.mux.ServeHTTP(w, req)
+	failed.mux.ServeHTTP(w, req)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("required read failure returned %d", w.Code)
+	}
+	if !slices.Contains(metricsOf(failed.journalSet(t)), "insight_day") {
+		t.Fatal("missing insight_day receipt after briefing failure")
 	}
 }

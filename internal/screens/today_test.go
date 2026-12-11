@@ -15,7 +15,7 @@ func TestTodayComposedGolden(t *testing.T) {
 	const day = "2026-12-11"
 	in := TodayInput{Lang: "ru", GeneratedAt: now, Briefing: health.BriefingResponse{
 		Date: day, Today: day,
-		EnergyBank:  &health.EnergyBank{Current: 62, ValueDate: "2026-12-10", MorningLevel: i(77), ExplanationKey: "energy"},
+		EnergyBank:  &health.EnergyBank{Current: 62, Flags: []string{"missing_sleep_input"}, ValueDate: "2026-12-10", MorningLevel: i(77), ExplanationKey: "energy"},
 		RecoveryPct: 72, ReadinessExplanationKey: "readiness",
 		SleepTile:               &health.SleepTile{Mode: "duration", Value: 7.2, Date: "2026-12-10"},
 		SleepDurationComparison: &health.SleepDurationComparison{WakeDate: "2026-12-10", DurationMinutes: i(432), ExplanationKey: "sleep_duration"},
@@ -39,7 +39,7 @@ func TestTodayComposedGolden(t *testing.T) {
 		t.Fatalf("block order %v", ids(view))
 	}
 	ring := view.Hero.RingRow.Items[0]
-	if ring.AsOf != "2026-12-10" || ring.Action == nil || ring.Action.Date != day {
+	if ring.ValueText != "62" || ring.Fraction == nil || *ring.Fraction != 0.62 || ring.AsOf != "2026-12-10" || ring.Action == nil || ring.Action.Date != day {
 		t.Fatalf("held energy %+v", ring)
 	}
 	assertNoPlaceholders(t, view)
@@ -89,7 +89,20 @@ func TestTodayMissingAndDatedValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	rings := v.Hero.RingRow.Items
-	if rings[0].ValueText != "43" || rings[0].AsOf != older || rings[1].ValueText != "0" || rings[1].AsOf != older || rings[2].ValueText != "90" || rings[2].Action == nil || rings[2].Action.Key != "sleep_score" {
+	if rings[0].ValueText != "43" || rings[0].Fraction == nil || *rings[0].Fraction != 0.43 || rings[0].AsOf != older || rings[1].ValueText != "0" || rings[1].AsOf != older || rings[2].ValueText != "90" || rings[2].Action == nil || rings[2].Action.Key != "sleep_score" {
 		t.Fatalf("fallback rings %+v", rings)
+	}
+}
+
+func TestTodayHeldEnergyWithoutValueDate(t *testing.T) {
+	const day = "2026-12-11"
+	view := BuildToday(TodayInput{Briefing: health.BriefingResponse{
+		Date:         day,
+		EnergyBank:   &health.EnergyBank{Current: 62, Flags: []string{"missing_sleep_input"}, ExplanationKey: "energy"},
+		EnergyLatest: &health.DatedValue{Value: 43, Date: "2026-12-10"},
+	}})
+	ring := view.Hero.RingRow.Items[0]
+	if ring.ValueText != "—" || ring.Fraction != nil || ring.AsOf != "" || ring.Action == nil || ring.Action.Key != "energy" || ring.Action.Date != day {
+		t.Fatalf("held energy without published value: %+v", ring)
 	}
 }

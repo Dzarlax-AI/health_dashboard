@@ -102,7 +102,6 @@
             "title": "Пульс выше обычного",
             "subtitle": "Утреннее измерение",
             "icon": "waveform",
-            "tone": "warning",
             "navigation": {
               "kind": "open_screen",
               "label": "Пульс выше обычного",
@@ -115,7 +114,6 @@
           {
             "title": "Вариабельность растёт",
             "icon": "trend_up",
-            "tone": "positive",
             "action": {
               "kind": "open_explanation",
               "key": "hrv",

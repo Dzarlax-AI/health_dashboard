@@ -12,15 +12,12 @@ import (
 
 func (h *Handler) composeTodayScreen(ctx context.Context, db *storage.DB, schema, lang string, _ int, _ map[string]string) (clientapi.ScreenView, error) {
 	now := time.Now()
-	briefing, err := h.ScreenBriefing(ctx, db, schema, lang)
-	if err != nil {
-		return clientapi.ScreenView{}, err
+	briefing, briefingErr := h.ScreenBriefing(ctx, db, schema, lang)
+	insights, insightsErr := h.ScreenTodayInsights(ctx, db, schema, lang, now)
+	if briefing == nil && briefingErr == nil {
+		briefingErr = errors.New("today briefing unavailable")
 	}
-	if briefing == nil {
-		return clientapi.ScreenView{}, errors.New("today briefing unavailable")
-	}
-	insights, err := h.ScreenTodayInsights(ctx, db, schema, lang, now)
-	if err != nil {
+	if err := errors.Join(briefingErr, insightsErr); err != nil {
 		return clientapi.ScreenView{}, err
 	}
 	return screens.BuildToday(screens.TodayInput{Lang: lang, GeneratedAt: now, Briefing: *briefing, Insights: insights}), nil

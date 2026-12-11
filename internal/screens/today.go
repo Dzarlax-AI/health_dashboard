@@ -116,7 +116,11 @@ func todayRings(tx texts, b health.BriefingResponse, today string) []api.ScreenR
 	}
 	energy := ring("energy", "energy", "")
 	if bank := b.EnergyBank; bank != nil {
-		score(&energy, float64(bank.Current), cmp.Or(bank.ValueDate, b.Date), bank.ExplanationKey)
+		if bank.ValueDate == "" && slices.Contains(bank.Flags, "missing_sleep_input") {
+			energy.Action = todayExplanation(tx, bank.ExplanationKey, b.Date)
+		} else {
+			score(&energy, float64(bank.Current), cmp.Or(bank.ValueDate, b.Date), bank.ExplanationKey)
+		}
 		if bank.MorningLevel != nil {
 			energy.Caption += " · " + tx.fill("morning", "value", formatNumber(float64(*bank.MorningLevel), 0, tx.lang))
 		}
@@ -176,7 +180,7 @@ func todayVerdict(tx texts, v *health.InsightVerdict, evening *health.InsightEve
 }
 
 func todayFinding(tx texts, f health.InsightFinding, date string, compact bool) api.ScreenListRow {
-	row := api.ScreenListRow{Title: f.Text, Tone: "warning", Navigation: todayDestination(f.Destination.Kind, f.Destination.ID, f.Text)}
+	row := api.ScreenListRow{Title: f.Text, Navigation: todayDestination(f.Destination.Kind, f.Destination.ID, f.Text)}
 	if !compact {
 		row.Subtitle = f.Detail
 	}
@@ -185,7 +189,6 @@ func todayFinding(tx texts, f health.InsightFinding, date string, compact bool) 
 		row.Icon = "safety"
 	case f.Kind == "trend_positive":
 		row.Icon = "trend_up"
-		row.Tone = "positive"
 	case f.Kind == "multiday":
 		row.Icon = "calendar"
 	case f.Kind == "combined":
