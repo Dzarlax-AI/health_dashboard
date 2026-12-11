@@ -75,9 +75,15 @@ type InsightDayRevision struct {
 // Fresh reports whether the desired input hash is published.
 func (r *InsightDayRevision) Fresh() bool { return r != nil && r.Source == insight.SourceExact }
 
+// Reportable reports whether a report (morning, evening, delivery record) may speak from this revision:
+// only the exact or the delivered one. A published stand-in is for display in the app only.
+func (r *InsightDayRevision) Reportable() bool {
+	return r != nil && (r.Source == insight.SourceExact || r.Source == insight.SourceDelivered)
+}
+
 // Delivery builds the record for report_history.context.insight.
 func (r *InsightDayRevision) Delivery() *InsightDelivery {
-	if r == nil || (r.Source != insight.SourceExact && r.Source != insight.SourceDelivered) || r.Result == nil {
+	if !r.Reportable() || r.Result == nil {
 		return nil
 	}
 	d := &InsightDelivery{DecisionKey: r.Date, InputHash: r.InputHash, PolicyRev: r.PolicyRev, Source: r.Source,
