@@ -79,8 +79,8 @@ func ReadinessScoreV7SQL(captures string) string {
 }
 
 // ReadinessScoreV8SQL runs readiness formula 8 on the input relation supplied by the reader: formula 7 without
-// the long-sleep penalty (macros/readiness_score_v8.sql, science audit stage 7). Input and output columns as
-// ReadinessScoreV7SQL.
+// the long-sleep penalty and with today's night counted once in the sleep z (macros/readiness_score_v8.sql, science
+// audit stage 7). Input columns as ReadinessScoreV7SQL; the output adds sleep_z_today, sleep_z_trend, sleep_prior6.
 func ReadinessScoreV8SQL(captures string) string {
 	body := macroBody(readinessScoreV8Macro)
 	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",

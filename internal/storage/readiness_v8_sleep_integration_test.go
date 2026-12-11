@@ -2,6 +2,7 @@ package storage
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
 
@@ -84,5 +85,100 @@ func TestReadinessV8LongSleepIsNotPenalized(t *testing.T) {
 	short := scoreSleepRow(t, db, readinessScoresV8SQL, v8NightInput(v8SleepSeries(5.2)))
 	if short.DurationPenalty == nil || *short.DurationPenalty != -1 {
 		t.Fatalf("formula 8 at a 5.2 h week: penalty %v, want -1", short.DurationPenalty)
+	}
+}
+
+type v8SleepZRow struct {
+	ZRaw, Base, SD, Today, Prior6 *float64
+	ZToday, ZTrend                *float64
+}
+
+func scoreSleepZ(t *testing.T, db *DB, sql string, in readinessScoreInput) v8SleepZRow {
+	t.Helper()
+	payload, err := json.Marshal([]readinessScoreInput{in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := `, null::float8, null::float8, null::float8`
+	if sql == readinessScoresV8SQL {
+		extra = `, sleep_z_today, sleep_z_trend, sleep_prior6`
+	}
+	var r v8SleepZRow
+	if err := db.pool.QueryRow(t.Context(), sql+` select sleep_z_raw, sleep_base, sleep_sd, sleep_today`+extra+` from scores`,
+		json.RawMessage(payload), "morning").Scan(&r.ZRaw, &r.Base, &r.SD, &r.Today, &r.ZToday, &r.ZTrend, &r.Prior6); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// Science audit sleep #14 (d): today's night is counted once. Changing only today's night moves the formula 8 sleep
+// z by exactly 0.6*delta/sd (formula 7: (0.6 + 0.4/7)*delta/sd, today was also in the 7-night mean), and the trend
+// term is the mean of the six previous nights.
+func TestReadinessV8CountsTodaysNightOnce(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	series := func(today float64) []float64 {
+		return append([]float64{today, 7.0, 7.4, 6.9, 7.3, 7.1, 7.2}, 7.2, 7.4, 7.0, 7.3, 7.1, 7.5, 7.2, 7.4, 7.0, 7.3, 7.1, 7.2, 7.4)
+	}
+	const delta = 0.5
+	a8 := scoreSleepZ(t, db, readinessScoresV8SQL, v8NightInput(series(7.0)))
+	b8 := scoreSleepZ(t, db, readinessScoresV8SQL, v8NightInput(series(7.0+delta)))
+	a7 := scoreSleepZ(t, db, readinessScoresV7SQL, v8NightInput(series(7.0)))
+	b7 := scoreSleepZ(t, db, readinessScoresV7SQL, v8NightInput(series(7.0+delta)))
+	for _, r := range []v8SleepZRow{a8, b8, a7, b7} {
+		if r.ZRaw == nil || r.SD == nil || r.Base == nil || *r.SD < 1e-9 {
+			t.Fatalf("no sleep z: %+v", r)
+		}
+	}
+	if *a8.SD != *b8.SD || *a8.Base != *b8.Base {
+		t.Fatal("precondition: the baseline must not depend on today's night")
+	}
+	sd := *a8.SD
+	if got, want := *b8.ZRaw-*a8.ZRaw, 0.6*delta/sd; math.Abs(got-want) > 1e-9 {
+		t.Fatalf("formula 8: today's night moved z by %v, want 0.6*delta/sd = %v", got, want)
+	}
+	if got, want := *b7.ZRaw-*a7.ZRaw, (0.6+0.4/7)*delta/sd; math.Abs(got-want) > 1e-9 {
+		t.Fatalf("precondition: formula 7 counted today twice, moved z by %v, want %v", got, want)
+	}
+	prior := (7.0 + 7.4 + 6.9 + 7.3 + 7.1 + 7.2) / 6
+	if a8.Prior6 == nil || math.Abs(*a8.Prior6-prior) > 1e-9 || a8.ZTrend == nil || *a8.ZTrend != *b8.ZTrend ||
+		math.Abs(*a8.ZTrend-(prior-*a8.Base)/sd) > 1e-9 {
+		t.Fatalf("trend term: prior6 %v trend %v / %v, want the six previous nights", a8.Prior6, a8.ZTrend, b8.ZTrend)
+	}
+	if a8.ZToday == nil || math.Abs(*a8.ZRaw-(0.6**a8.ZToday+0.4**a8.ZTrend)) > 1e-9 {
+		t.Fatalf("z raw %v is not 0.6*today %v + 0.4*trend %v", *a8.ZRaw, a8.ZToday, a8.ZTrend)
+	}
+	// The explanation reads the same terms (macro rows carry them; formula 8 is the current night formula).
+	in := v8NightInput(series(7.0 + delta))
+	rows, err := db.readReadinessMacroRows(t.Context(), "morning", []readinessScoreInput{in}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rows[0]; r.SleepZToday == nil || r.SleepZTrend == nil || math.Abs(*r.SleepZTrend-*b8.ZTrend) > 1e-12 ||
+		math.Abs(*r.SleepZToday-*b8.ZToday) > 1e-12 {
+		t.Fatalf("explanation rows sleep terms %v %v, want %v %v", r.SleepZToday, r.SleepZTrend, b8.ZToday, b8.ZTrend)
+	}
+	calc, err := db.readReadinessExplanationCalc(t.Context(), rows[0], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range calc.Components {
+		if c.Key != "sleep" {
+			continue
+		}
+		found = true
+		var sum float64
+		for _, term := range c.ZTerms {
+			if term.Key == "today_vs_baseline" || term.Key == "recent7_vs_baseline" {
+				sum += term.Z * term.Coefficient
+			}
+		}
+		if math.Abs(sum-*b8.ZRaw) > 1e-9 {
+			t.Fatalf("explanation sleep terms sum to %v, score z raw %v", sum, *b8.ZRaw)
+		}
+	}
+	if !found {
+		t.Fatal("explanation has no sleep component")
 	}
 }

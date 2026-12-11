@@ -54,7 +54,7 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # insight_day/7: night keys judged against the readiness night baseline,
 # insight_day/8: stale night baseline; readiness/7: floored heart-rate spread and baseline freshness;
 # energy_bank/6: no stage factor, normalised drain, pending target-day activity, morning capacity;
-# readiness/8: formula 7 without the long-sleep penalty).
+# readiness/8: formula 7 without the long-sleep penalty, today's night counted once in the sleep z).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
     ("energy_bank", 6): "hdbt_w_energy",

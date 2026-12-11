@@ -60,7 +60,7 @@ var readinessExplainScoresV8SQL = explainWithFinalIllness(readinessScoresV8SQL)
 // counts and the night facts. They follow the shared columns of readinessExplainResultSQL.
 const readinessExplainTail = "\n\tfrom scores order by target_date"
 const readinessExplainResultV5Extra = ",\n\tcoalesce(rhr_baseline_n,0),coalesce(hrv_baseline_n,0),coalesce(sleep_baseline_n,0)," +
-	"coalesce(rhr_recent_n,0),coalesce(hrv_recent_n,0),coalesce(hrv_n,0),coalesce(rhr_night_n,0),coalesce(hrv_night_n,0),hrv_quality,rhr_z_today,rhr_z_trend" + readinessExplainTail
+	"coalesce(rhr_recent_n,0),coalesce(hrv_recent_n,0),coalesce(hrv_n,0),coalesce(rhr_night_n,0),coalesce(hrv_night_n,0),hrv_quality,rhr_z_today,rhr_z_trend,sleep_z_today,sleep_z_trend" + readinessExplainTail
 
 func readinessExplainQuerySQL(inputs []readinessScoreInput) string {
 	if readinessFormula(inputs) == legacyReadinessFormula {
@@ -130,6 +130,10 @@ type readinessMacroRow struct {
 	// them instead of recomputing (today - base) / sd, so its terms add up to rhr_z (nil for older formulas).
 	RHRZToday *float64 `json:"rhr_z_today"`
 	RHRZTrend *float64 `json:"rhr_z_trend"`
+	// Formula 8: the sleep z terms the score used (the trend term is the six previous nights, so today's night
+	// counts once). The explanation macro takes them instead of recomputing (nil for older formulas).
+	SleepZToday *float64 `json:"sleep_z_today"`
+	SleepZTrend *float64 `json:"sleep_z_trend"`
 }
 
 // readinessExplanationCalc is the output of readiness_explanation_v1: every
@@ -188,7 +192,8 @@ const readinessExplanationRowsFrom = `jsonb_to_recordset($1::jsonb) as x(
 	hrv_contribution float8, rhr_contribution float8, sleep_contribution float8,
 	hrv_z_today float8, hrv_z_trend float8, rhr_z float8, rhr_z_today float8, rhr_z_trend float8, rhr_today float8, rhr_recent float8, rhr_base float8, rhr_sd float8,
 	sleep_z float8, sleep_today float8, sleep_recent float8, sleep_base float8, sleep_sd float8,
-	sleep_duration_penalty float8, sleep_variability_penalty float8, sleep_z_raw float8, sleep_z_clipped float8)`
+	sleep_duration_penalty float8, sleep_variability_penalty float8, sleep_z_raw float8, sleep_z_clipped float8,
+	sleep_z_today float8, sleep_z_trend float8)`
 
 // readReadinessMacroRows evaluates the macro in Go for the inputs, in input
 // order, without publications and without journaling.
@@ -221,7 +226,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 			&r.InputHash}
 		if readinessFormula(inputs) != legacyReadinessFormula {
 			dest = append(dest, &r.RHRBaselineN, &r.HRVBaselineN, &r.SleepBaselineN, &r.RHRRecentN, &r.HRVRecentN,
-				&r.HRVN, &r.RHRNightN, &r.HRVNightN, &r.HRVQuality, &r.RHRZToday, &r.RHRZTrend)
+				&r.HRVN, &r.RHRNightN, &r.HRVNightN, &r.HRVQuality, &r.RHRZToday, &r.RHRZTrend, &r.SleepZToday, &r.SleepZTrend)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err

@@ -164,7 +164,8 @@ var readinessScoresV6SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV
 var readinessScoresV7SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV6SQL, dbtmetrics.ReadinessScoreV7SQL)
 
 // readinessScoresV8SQL is the Go evaluator of readiness formula 8 (ScoreVersion 8): headline_v3, then
-// readiness_score_v8 (formula 7 without the long-sleep penalty, science audit stage 7).
+// readiness_score_v8 (formula 7 without the long-sleep penalty and with today's night counted once in the sleep z,
+// science audit stage 7).
 var readinessScoresV8SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV6SQL, dbtmetrics.ReadinessScoreV8SQL)
 
 func readinessScoresSQLFor(inputs []readinessScoreInput) string {

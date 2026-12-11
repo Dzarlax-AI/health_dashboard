@@ -5,6 +5,12 @@
     a. The duration penalty only lowers short sleep (7-day mean <5 h -1.5, <5.5 h -1, <6 h -0.5). Formula 7 also
        subtracted 0.5 at a 7-day mean >= 9.5 h and 1 at >= 10 h; long sleep no longer lowers the score. The
        positive sleep z stays clamped at +1.0, so long sleep cannot raise it without bound either.
+    b. Today's night is counted once (sleep #14 d). Formula 7 compared today with the baseline (0.6) and the mean of
+       positions 1..7 with the baseline (0.4), so today's night entered both terms. The trend term now uses the
+       mean of the six previous nights (positions 2..7): sleep z = 0.6*(today - base)/sd + 0.4*(prior6 - base)/sd.
+       The duration and variability penalties keep the 7-day window with today (sleep_recent, sleep_recent_sd).
+    c. Extra display columns sleep_z_today, sleep_z_trend (the two terms before the 0.6/0.4 blend) and
+       sleep_prior6 (the mean the trend term used); the explanation takes the terms instead of recomputing them.
   The headline is decided by readiness_headline_v6 (headline_v3), as in formula 7. Everything below describes
   formula 7.
 
@@ -110,7 +116,7 @@ with consts as (
          and r.method is not distinct from t.method
     group by t.case_id, t.ch, t.v, t.lv, t.n, t.coverage_h, t.device
 ), stats as (
-    select c.*, s.n as sleep_n,s.today as sleep_today,s.recent as sleep_recent,
+    select c.*, s.n as sleep_n,s.today as sleep_today,s.recent as sleep_recent,s.prior6 as sleep_prior6,
            s.baseline as sleep_base,s.sd as sleep_sd,s.recent_sd as sleep_recent_sd,s.baseline_n as sleep_baseline_n,
            case when s.recent<5 then -1.5 when s.recent<5.5 then -1
                 when s.recent<6 then -0.5 else 0 end as sleep_duration_penalty,
@@ -129,6 +135,7 @@ with consts as (
     cross join lateral (
         select count(*) as n,max(v) filter(where pos=1) as today,
                avg(v) filter(where pos<=7) as recent,stddev_pop(v) filter(where pos<=7) as recent_sd,
+               avg(v) filter(where pos between 2 and 7) as prior6,
                count(*) filter(where pos>7) as baseline_n,
                avg(v) filter(where pos>7) as baseline,stddev_pop(v) filter(where pos>7) as sd
         from unnest(c.sleep) with ordinality as a(v,pos)
@@ -154,8 +161,15 @@ with consts as (
             (hrv_ln_recent-hrv_ln_base)/greatest(hrv_ln_sd,ln(1.05::float8))
         end as hrv_z_trend_v,
         case when sleep_n>=9 and (reader='history' or sleep_present) then
+            case when sleep_sd<1e-9 then 0 else (sleep_today-sleep_base)/sleep_sd end
+        end as sleep_z_today_v,
+        case when sleep_n>=9 and (reader='history' or sleep_present) then
+            case when sleep_sd<1e-9 then 0 else (sleep_prior6-sleep_base)/sleep_sd end
+        end as sleep_z_trend_v,
+        -- Today's night enters only the today term; the trend term is the six previous nights (formula 8 b).
+        case when sleep_n>=9 and (reader='history' or sleep_present) then
             case when sleep_sd<1e-9 then 0 else
-                0.6*((sleep_today-sleep_base)/sleep_sd)+0.4*((sleep_recent-sleep_base)/sleep_sd) end
+                0.6*((sleep_today-sleep_base)/sleep_sd)+0.4*((sleep_prior6-sleep_base)/sleep_sd) end
         end as sleep_z_raw
     from stats
 ), rhr_part as (
@@ -291,6 +305,9 @@ select case_id,profile,target_date,reader,
        case when captured then rhr_z_today_v end as rhr_z_today,
        case when captured then rhr_z_trend_v end as rhr_z_trend,
        case when captured then rhr_fresh_n end as rhr_fresh_n,
-       case when captured then hrv_fresh_n end as hrv_fresh_n
+       case when captured then hrv_fresh_n end as hrv_fresh_n,
+       case when captured then sleep_z_today_v end as sleep_z_today,
+       case when captured then sleep_z_trend_v end as sleep_z_trend,
+       case when captured then sleep_prior6 end as sleep_prior6
 from result
 {% endmacro %}
