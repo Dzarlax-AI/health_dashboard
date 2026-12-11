@@ -303,6 +303,9 @@ var TrendsScreenTextKeys = []string{
 	"title", "series", "today", "latest", "history", "sections", "no_trend", "unchanged", "period", "higher_one", "higher_few", "higher_many", "lower_one", "lower_few", "lower_many",
 }
 
+// SectionScreenTextKeys lists the localized headings and ring caption.
+var SectionScreenTextKeys = []string{"overview", "how_it_works", "recovery_scale", "why"}
+
 // SleepScreenTextKeys are the texts the Sleep screen requires under
 // screens.sleep; the composer and the catalog tests share this list.
 var SleepScreenTextKeys = []string{

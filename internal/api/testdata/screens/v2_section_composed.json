@@ -1,0 +1,170 @@
+{
+  "key": "section",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Восстановление",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "section.hero",
+    "type": "ring",
+    "as_of": "2026-12-09",
+    "ring": {
+      "value_text": "78",
+      "caption": "Восстановление · из 100",
+      "fraction": 0.78
+    }
+  },
+  "blocks": [
+    {
+      "id": "section.kpis",
+      "type": "value_cards",
+      "value_cards": {
+        "items": [
+          {
+            "title": "ВСР",
+            "value_text": "47 ms",
+            "as_of": "2026-12-09",
+            "trend": "up"
+          },
+          {
+            "title": "Пульс в покое",
+            "value_text": "58 bpm",
+            "as_of": "2026-12-11",
+            "trend": "flat"
+          }
+        ]
+      }
+    },
+    {
+      "id": "section.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "recovery"
+      }
+    },
+    {
+      "id": "section.overview",
+      "type": "text",
+      "text": {
+        "title": "Обзор",
+        "paragraphs": [
+          "Пульс в покое в привычном диапазоне."
+        ]
+      }
+    },
+    {
+      "id": "section.chart.heart_rate_variability",
+      "type": "chart_line",
+      "title": "ВСР",
+      "as_of": "2026-12-09",
+      "chart_line": {
+        "unit": "ms",
+        "series": [
+          {
+            "id": "heart_rate_variability",
+            "label": "ВСР",
+            "color_token": "heart"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-09",
+            "values": {
+              "heart_rate_variability": 47
+            },
+            "text": "47 мс"
+          }
+        ],
+        "area": true
+      }
+    },
+    {
+      "id": "section.chart.resting_heart_rate",
+      "type": "chart_line",
+      "title": "Пульс в покое",
+      "as_of": "2026-12-11",
+      "chart_line": {
+        "unit": "bpm",
+        "series": [
+          {
+            "id": "resting_heart_rate",
+            "label": "Пульс в покое",
+            "color_token": "heart"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-09",
+            "values": {
+              "resting_heart_rate": 61
+            },
+            "text": "61 уд/мин"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "resting_heart_rate": 58
+            },
+            "text": "58 уд/мин"
+          }
+        ],
+        "area": true
+      }
+    },
+    {
+      "id": "section.chart.readiness",
+      "type": "chart_line",
+      "title": "Восстановление",
+      "as_of": "2026-12-09",
+      "chart_line": {
+        "unit": "score",
+        "series": [
+          {
+            "id": "readiness",
+            "label": "Восстановление",
+            "color_token": "readiness"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-09",
+            "values": {
+              "readiness": 78
+            },
+            "text": "78"
+          }
+        ],
+        "area": true,
+        "axis": {
+          "min": 0,
+          "max": 100
+        }
+      }
+    },
+    {
+      "id": "section.explains",
+      "type": "text",
+      "text": {
+        "title": "Как это работает",
+        "paragraphs": [
+          "Пульс в покое\nСравниваем с обычным уровнем."
+        ]
+      }
+    }
+  ],
+  "catalog": 2,
+  "params": {
+    "days": "7",
+    "section": "recovery"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      30,
+      90
+    ],
+    "selected": 7
+  }
+}

@@ -1495,6 +1495,14 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 	lang := langFromRequest(r)
 	data := h.buildSectionPage(key, lang, h.tenantDB(r))
 
+	out := sectionResponse(data)
+	if key == "activity" {
+		out.ActivityVsUsual = h.activityVsUsual(r.Context(), h.tenantDB(r))
+	}
+	jsonResponse(w, out)
+}
+
+func sectionResponse(data SectionPageData) clientapi.SectionResponse {
 	out := clientapi.SectionResponse{
 		Key:      data.SectionKey,
 		Title:    data.SectionTitle,
@@ -1520,10 +1528,7 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 			Title: e.Title, Body: e.Body,
 		})
 	}
-	if key == "activity" {
-		out.ActivityVsUsual = h.activityVsUsual(r.Context(), h.tenantDB(r))
-	}
-	jsonResponse(w, out)
+	return out
 }
 
 // supportedLang clamps untrusted query input to the en/ru/sr whitelist.
