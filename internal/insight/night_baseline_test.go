@@ -1,8 +1,8 @@
 package insight
 
 import (
-	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -189,8 +189,56 @@ func TestNightBaselineFixtureIsCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read fixture (regenerate with UPDATE_INSIGHT_NIGHT_FIXTURE=1): %v", err)
 	}
-	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is stale: regenerate with UPDATE_INSIGHT_NIGHT_FIXTURE=1 go test ./internal/insight/", nightFixturePath)
+	// Compared as JSON values with a relative tolerance, not byte for byte: the last bits of a
+	// float differ between architectures (arm64 fuses multiply-add), and the fixture is generated
+	// on one machine and checked on another.
+	var gotV, wantV any
+	if err := json.Unmarshal(got, &gotV); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(want, &wantV); err != nil {
+		t.Fatal(err)
+	}
+	if path, ok := fixtureEqual(gotV, wantV, "$"); !ok {
+		t.Fatalf("%s is stale at %s: regenerate with UPDATE_INSIGHT_NIGHT_FIXTURE=1 go test ./internal/insight/", nightFixturePath, path)
+	}
+}
+
+func fixtureEqual(a, b any, path string) (string, bool) {
+	switch av := a.(type) {
+	case float64:
+		bv, ok := b.(float64)
+		if !ok {
+			return path, false
+		}
+		if av == bv || math.Abs(av-bv) <= 1e-9*math.Max(1, math.Max(math.Abs(av), math.Abs(bv))) {
+			return "", true
+		}
+		return path, false
+	case map[string]any:
+		bv, ok := b.(map[string]any)
+		if !ok || len(av) != len(bv) {
+			return path, false
+		}
+		for k, x := range av {
+			if p, ok := fixtureEqual(x, bv[k], path+"."+k); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	case []any:
+		bv, ok := b.([]any)
+		if !ok || len(av) != len(bv) {
+			return path, false
+		}
+		for i := range av {
+			if p, ok := fixtureEqual(av[i], bv[i], fmt.Sprintf("%s[%d]", path, i)); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	default:
+		return path, a == b
 	}
 }
 
