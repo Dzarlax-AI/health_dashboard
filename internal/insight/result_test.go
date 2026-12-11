@@ -13,7 +13,7 @@ const completePresentation = `{"day_parts":{"morning_until_hour":12,"day_until_h
  "update":{"rules":[],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":65}}}`
 
 func TestParseResultAcceptsReadableFormulaVersions(t *testing.T) {
-	for _, v := range []int{1, 2, 3, 4, 5, 6} {
+	for _, v := range []int{1, 2, 3, 4, 5, 6, 7} {
 		body := `{"schema":"` + SchemaFor(v) + `","policy_rev":"p"`
 		if v >= 3 {
 			body += `,"presentation":` + completePresentation
@@ -23,13 +23,13 @@ func TestParseResultAcceptsReadableFormulaVersions(t *testing.T) {
 			t.Fatalf("version %d: %+v %v", v, r, err)
 		}
 	}
-	for _, schema := range []string{"insight_day/0", "insight_day/7", "insight_day", "readiness/1", ""} {
+	for _, schema := range []string{"insight_day/0", "insight_day/8", "insight_day", "readiness/1", ""} {
 		if _, err := ParseResult([]byte(`{"schema":"` + schema + `"}`)); err == nil {
 			t.Fatalf("schema %q must be rejected", schema)
 		}
 	}
-	if WriteFormulaVersion != 6 {
-		t.Fatalf("the night-jump release writes insight_day/6, got %d", WriteFormulaVersion)
+	if WriteFormulaVersion != 7 {
+		t.Fatalf("the night-baseline release writes insight_day/7, got %d", WriteFormulaVersion)
 	}
 	// /4 and /5 carry the presentation block like /3: without it the result is unpublished
 	if _, err := ParseResult([]byte(`{"schema":"insight_day/4","policy_rev":"p"}`)); !errors.Is(err, ErrIncompletePresentation) {

@@ -157,6 +157,12 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		}
 	}
 
+	// insight_day/7 (science audit, stage 5): the monitor judges resting_hr and hrv against the readiness
+	// night baseline of the tile day (health.BuildNightBaseline over the same night series), not against
+	// its own median/MAD of the receipt series. The baseline is snapshotted here so the result stays a pure
+	// function of the receipt and the monitor cannot drift from readiness.
+	in.NightBaselines = insight.NightBaselines(day, nightSeries.Baseline)
+
 	// Watch freshness is separate evidence: a daily value today keeps the watch from reading as silent
 	// when the night had too little coverage for a night series point.
 	var dayRHR, dayHRV *float64

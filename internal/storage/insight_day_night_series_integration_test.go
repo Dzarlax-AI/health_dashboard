@@ -124,3 +124,36 @@ func TestInsightDayNoNightTodayLeavesNoPoint(t *testing.T) {
 		}
 	}
 }
+
+// insight_day/7: the receipt carries, for resting_hr and hrv and the tile days D, D-1 and D-2, exactly the
+// readiness night baseline (NightSeries.Baseline, health.BuildNightBaseline) of that wake date, reduced to
+// readiness's mean/SD estimator.
+func TestInsightDayReceiptCarriesReadinessNightBaseline(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	today := db.TodayContext(ctx)
+	seedV5Fixture(t, db, today, 40, 0)
+	in, _, today := collectNightInputs(t, db)
+	// the readiness series over the readiness lookback (not the receipt window) gives the same baseline
+	ref, err := db.NightSeriesContext(ctx, subtractDays(today, nightSeriesLookbackDays), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, channel := range insight.NightBaselineKeys {
+		days := in.NightBaselines[key]
+		if len(days) != insight.NightBaselineDays {
+			t.Fatalf("%s: %d baseline days", key, len(days))
+		}
+		for age := 0; age < insight.NightBaselineDays; age++ {
+			date := subtractDays(today, age)
+			got, want := days[date], insight.NightBaselineFrom(ref.Baseline(date, channel))
+			if got.Reason != "" || got.Center == nil || got.Spread == nil || got.N < 7 {
+				t.Fatalf("%s %s: unusable baseline %+v", key, date, got)
+			}
+			if got.N != want.N || *got.Center != *want.Center || *got.Spread != *want.Spread || got.Cohort != want.Cohort || got.Scale != want.Scale {
+				t.Fatalf("%s %s: receipt baseline %+v, readiness baseline %+v", key, date, got, want)
+			}
+		}
+	}
+}

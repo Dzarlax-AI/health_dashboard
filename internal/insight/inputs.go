@@ -110,6 +110,11 @@ type Inputs struct {
 	SleepHistory []SleepNight `json:"sleep_history,omitempty"`
 	WakeTimes    []WakeTime   `json:"wake_times,omitempty"`
 	Shown        []Shown      `json:"shown"`
+
+	// NightBaselines (insight_day/7) is the readiness night baseline of resting_hr and hrv for the receipt
+	// day and the two days before it: key -> tile date -> baseline (see NightBaseline). The monitor judges
+	// those tiles against it instead of the median/MAD of the receipt series. Earlier formulas ignore it.
+	NightBaselines map[string]map[string]NightBaseline `json:"night_baselines,omitempty"`
 }
 
 // Canonical sorts every list so equal facts give equal JSON, and returns the
