@@ -52,9 +52,11 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2,
 # insight_day/3: V30b, insight_day/4: partial day, insight_day/5: night series, insight_day/6: no max_jump on night keys,
 # insight_day/7: night keys judged against the readiness night baseline,
-# insight_day/8: stale night baseline; readiness/7: floored heart-rate spread and baseline freshness).
+# insight_day/8: stale night baseline; readiness/7: floored heart-rate spread and baseline freshness;
+# energy_bank/6: no stage factor, normalised drain, pending target-day activity, morning capacity).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
+    ("energy_bank", 6): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("readiness", 4): "hdbt_w_readiness",
     ("readiness", 5): "hdbt_w_readiness",

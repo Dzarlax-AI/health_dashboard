@@ -123,7 +123,7 @@ func (s *DB) ApplyHeldEnergyValue(ctx context.Context, resp *health.BriefingResp
 	b.RestoreDelta, b.SnapshotComponents = &restore, snap.Components
 	bands, err := s.ComputeUserVerdictBandsThrough(ctx, date)
 	if err != nil {
-		bands = health.DefaultV2VerdictBands()
+		bands = s.defaultVerdictBands()
 	}
 	return s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
 }

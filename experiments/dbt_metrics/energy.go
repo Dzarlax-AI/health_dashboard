@@ -54,3 +54,56 @@ func EnergyLegacyFormula1SQL(inputs string) string {
 	body := macroBody(energyLegacyF1SQLMacro)
 	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
 }
+
+//go:embed macros/energy_alpha_factor_v1.sql
+var energyAlphaFactorMacro string
+
+// EnergyAlphaFactorSQL returns one row (usual_kcal, usual_kcal_days, factor): the drain factor of
+// the run (formula revision 6: normalised to the 28th smallest measured active kcal of D-56..D-1,
+// so missing days never raise it; see the macro). daily is a
+// caller-owned relation with text `date` and `calories`; targetDay, formulaVersion and factor are
+// caller-owned SQL expressions, never request text.
+func EnergyAlphaFactorSQL(daily, targetDay, formulaVersion, factor string) string {
+	body := macroBody(energyAlphaFactorMacro)
+	return strings.NewReplacer("{{ daily }}", daily, "{{ target_day }}", targetDay,
+		"{{ formula_version }}", formulaVersion, "{{ factor }}", factor).Replace(body)
+}
+
+//go:embed macros/energy_verdict_bands_v2.sql
+var energyBandV2Macro string
+
+//go:embed macros/energy_calibrated_bands_v2.sql
+var energyCalibrationV2Macro string
+
+// EnergyVerdictBandsV2SQL returns the formula 2 calibration CTEs (morning capacity) following a
+// decisions CTE. history must carry day, ts_bucket, computed_at, formula_version, bank,
+// drain_delta, components and flags.
+func EnergyVerdictBandsV2SQL(history string) string {
+	body := macroBody(energyBandV2Macro)
+	return strings.NewReplacer("{{ history }}", history, "{{ energy_calibrated_bands_v2() }}", macroBody(energyCalibrationV2Macro)).Replace(body)
+}
+
+// EnergyCalibratedBandsV2SQL returns the formula 2 percentile CTEs following decisions and samples CTEs.
+func EnergyCalibratedBandsV2SQL() string {
+	return macroBody(energyCalibrationV2Macro)
+}
+
+//go:embed macros/energy_guidance_v2.sql
+var energyGuidanceV2SQLMacro string
+
+// EnergyGuidanceV2SQL evaluates the formula 2 verdict (morning capacity) on a caller-owned relation.
+func EnergyGuidanceV2SQL(bands string) string {
+	body := macroBody(energyGuidanceV2SQLMacro)
+	return strings.ReplaceAll(body, "{{ bands }}", bands)
+}
+
+//go:embed macros/energy_legacy_v1_f3.sql
+var energyLegacyF3SQLMacro string
+
+// EnergyLegacyFormula3SQL evaluates the formula 3 daily fallback (availability from the night
+// basis, verdict on the morning capacity, no push_hard) on a caller-owned relation with the
+// formula 2 input schema.
+func EnergyLegacyFormula3SQL(inputs string) string {
+	body := macroBody(energyLegacyF3SQLMacro)
+	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
+}

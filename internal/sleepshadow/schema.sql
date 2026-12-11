@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS sleep_shadow.energy_current (
 );
 -- Previously published current rows are reconciled once on the next enable.
 ALTER TABLE sleep_shadow.energy_current ADD COLUMN IF NOT EXISTS sleep_generations jsonb;
+-- The solver's audit trail of the current result (Energy revision 6 carries morning_capacity, the
+-- basis of verdict formula 2). NULL for rows written before it existed: the next refresh fills it.
+ALTER TABLE sleep_shadow.energy_current ADD COLUMN IF NOT EXISTS components jsonb;
 
 CREATE TABLE IF NOT EXISTS sleep_shadow.rebuild_checkpoint (
     profile text NOT NULL REFERENCES sleep_shadow.profile,

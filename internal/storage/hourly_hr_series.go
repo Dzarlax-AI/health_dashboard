@@ -9,11 +9,18 @@ import (
 // HourlyHRStat is one row of the per-hour HR series that feeds v2.2
 // `sustained_hr_load` (STRESS_MEASUREMENT.md §4.4).
 //
-//   - Median5minMinHR: median of per-5-minute minima within the hour.
-//     Per the spec, taking 5-min minima first kills postural-noise
-//     spikes (a Watch sample at 95 bpm during a stand-up doesn't drag
-//     the hour's "resting tone"); the median over those minima is
-//     robust to the remaining few-bpm jitter.
+//   - Median5minMinHR: the hour estimate, the median of per-5-minute
+//     bucket values within the hour, a bucket being the median of its
+//     per-minute medians (the field keeps its historical
+//     name; until AuxiliaryCacheVersion 6 it was the median of 5-minute
+//     minima). The minimum of a bucket depends on how many samples the
+//     bucket holds (the minimum of five 1/min samples sits below a single
+//     1/5min sample), so the old estimate fell as the sampling rate rose.
+//     A bucket median is a consistent estimate of the bucket's level at
+//     any density, and the median over buckets weights every covered
+//     5 minutes equally, so a dense workout stretch does not outweigh
+//     sparse hours; both medians still reject a single postural spike.
+//     The reference implementation is hourEstimate (tests).
 //   - SampleCount: raw HR samples in the hour after `quality='ok'`
 //     filter.
 //   - Buckets5Min: distinct 5-min buckets with at least one sample.
@@ -30,7 +37,7 @@ type HourlyHRStat struct {
 }
 
 // MinBucketsPerHour is the per-hour density threshold below which the
-// median-of-5-min-minima is statistically unreliable. 3 of 12 possible
+// median of 5-min bucket medians is statistically unreliable. 3 of 12 possible
 // buckets = at least 15 minutes of HR coverage in the hour, enough for
 // a stable median. Bumping this tightens what counts as "real" hours
 // for the §4.4 sustained-load integral.
@@ -82,9 +89,9 @@ func (s *DB) HourlyHRSeriesForAwakeWindowContext(ctx context.Context, date strin
 
 	// Two-stage bucketing:
 	//   1. Each row → 5-min bucket id = date_trunc('hour') + floor(min/5)*5
-	//      GROUP BY (hour_bucket, bucket5) → MIN(qty) per 5-min slice,
-	//      and a per-bucket sample count.
-	//   2. GROUP BY hour_bucket → percentile_cont over per-bucket minima
+	//      GROUP BY (hour_bucket, bucket5) → median of the per-minute sample
+	//      medians per 5-min slice, and a per-bucket sample count.
+	//   2. GROUP BY hour_bucket → percentile_cont over the bucket medians
 	//      for Median5minMinHR; COUNT(distinct bucket5) for Buckets5Min;
 	//      SUM(samples) for total SampleCount.
 	//
@@ -92,33 +99,7 @@ func (s *DB) HourlyHRSeriesForAwakeWindowContext(ctx context.Context, date strin
 	// HH:MM:SS ±TZ" — Apple Health convention). Postgres handles the
 	// offset correctly; date_trunc('hour') then operates in UTC, but
 	// we re-attach loc when scanning into Go.
-	rows, err := s.pool.Query(ctx, `
-		WITH ts_samples AS (
-		    SELECT date::timestamptz AS ts, qty
-		      FROM metric_points
-		     WHERE metric_name = 'heart_rate'
-		       AND quality = 'ok'
-		       AND date >= $1
-		       AND date <  $2
-		),
-		five_min AS (
-		    SELECT
-		        date_trunc('hour', ts) AS hour_bucket,
-		        date_trunc('hour', ts)
-		            + (FLOOR(EXTRACT(MINUTE FROM ts) / 5) * INTERVAL '5 minutes') AS bucket5,
-		        MIN(qty) AS bucket_min,
-		        COUNT(*) AS bucket_samples
-		      FROM ts_samples
-		     GROUP BY 1, 2
-		)
-		SELECT
-		    hour_bucket,
-		    percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_min) AS median_min,
-		    COUNT(*) AS buckets_5min,
-		    SUM(bucket_samples)::INT AS sample_count
-		  FROM five_min
-		 GROUP BY hour_bucket
-		 ORDER BY hour_bucket`, startStr, endStr)
+	rows, err := s.pool.Query(ctx, hourlyHRSeriesSQL, startStr, endStr)
 	if err != nil {
 		log.Printf("HourlyHRSeriesForAwakeWindow %s: %v", date, err)
 		return nil, false, err
@@ -178,3 +159,43 @@ func emitHourSlots(start, end time.Time, loc *time.Location) []time.Time {
 	}
 	return out
 }
+
+// hourlyHRSeriesSQL is the per-hour estimator of one awake window [$1, $2):
+// minute cell = median of the minute's samples, 5-minute bucket = median of its
+// minute cells, hour = median of the bucket values; plus the number of covered
+// buckets and the sample count. The minute cells keep a dense burst (many
+// samples in one minute) from outweighing the other minutes of its bucket.
+const hourlyHRSeriesSQL = `
+		WITH ts_samples AS (
+		    SELECT date::timestamptz AS ts, qty
+		      FROM metric_points
+		     WHERE metric_name = 'heart_rate'
+		       AND quality = 'ok'
+		       AND date >= $1
+		       AND date <  $2
+		),
+		minute_cells AS (
+		    SELECT date_trunc('minute', ts) AS minute,
+		        percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS minute_value,
+		        COUNT(*) AS minute_samples
+		      FROM ts_samples
+		     GROUP BY 1
+		),
+		five_min AS (
+		    SELECT
+		        date_trunc('hour', minute) AS hour_bucket,
+		        date_trunc('hour', minute)
+		            + (FLOOR(EXTRACT(MINUTE FROM minute) / 5) * INTERVAL '5 minutes') AS bucket5,
+		        percentile_cont(0.5) WITHIN GROUP (ORDER BY minute_value) AS bucket_value,
+		        SUM(minute_samples) AS bucket_samples
+		      FROM minute_cells
+		     GROUP BY 1, 2
+		)
+		SELECT
+		    hour_bucket,
+		    percentile_cont(0.5) WITHIN GROUP (ORDER BY bucket_value) AS hour_value,
+		    COUNT(*) AS buckets_5min,
+		    SUM(bucket_samples)::INT AS sample_count
+		  FROM five_min
+		 GROUP BY hour_bucket
+		 ORDER BY hour_bucket`

@@ -628,6 +628,16 @@ type EnergyBank struct {
 	// bank is held (flag missing_sleep_input): then Current is the last
 	// non-held value and clients show it "as of" this date. Absent otherwise.
 	ValueDate string `json:"value_date,omitempty"`
+	// Availability is "final" when the morning basis of the day (the night) has arrived and the
+	// day's data is arriving, "preliminary" otherwise (EnergyAvailability). A preliminary bank is
+	// still shown with its date; missing hours never lower it. Optional on the wire.
+	Availability string `json:"availability,omitempty"`
+	// AvailabilityReason says why the bank is preliminary: night_pending (no night yet; the value
+	// is the last measured one, see ValueDate) or activity_pending (no activity data of the day
+	// has arrived; the remaining bank is the morning capacity). Empty when final.
+	AvailabilityReason string `json:"availability_reason,omitempty"`
+	// AvailabilityLabel is the localized quiet label of a preliminary bank («предварительно»).
+	AvailabilityLabel string `json:"availability_label,omitempty"`
 	// ExplanationKey is "energy" when GET /api/explanations/energy can explain
 	// this bank. Set by the transport handler, never stored.
 	ExplanationKey string `json:"explanation_key,omitempty"`
@@ -675,6 +685,9 @@ type VerdictBands struct {
 	UsedDays              int    `json:"used_days"`               // distinct eligible dates used for returned non-default bands
 	LatestFormulaDays     int    `json:"latest_formula_days"`     // distinct eligible dates for current formula
 	CompatibleFormulaDays int    `json:"compatible_formula_days"` // distinct eligible dates after compatibility whitelist
+	// Formula is the bands formula: 2 calibrates on morning capacity (Energy revision 6) and pairs
+	// with energy_guidance_v2; 0 or 1 is the end-of-day bank scale of energy_guidance_v1.
+	Formula int `json:"-"`
 }
 
 // Level is the energy_display_v1 band (critical|low|medium|good) of the bank,

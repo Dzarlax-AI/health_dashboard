@@ -201,10 +201,11 @@ var en = LangStrings{
 	"trend_vs_7d":           "vs 7d",
 	"trend_vs_30d":          "vs 30d",
 
-	"energy_verdict_push_hard":       "Push hard",
-	"energy_verdict_moderate":        "Moderate day",
-	"energy_verdict_active_recovery": "Active recovery only",
-	"energy_verdict_rest":            "Rest day",
+	"energy_verdict_push_hard":        "Push hard",
+	"energy_availability_preliminary": "preliminary",
+	"energy_verdict_moderate":         "Moderate day",
+	"energy_verdict_active_recovery":  "Active recovery only",
+	"energy_verdict_rest":             "Rest day",
 
 	"energy_reason_full_capacity": "Recovery looks good and you have enough energy for a harder session. If you feel tired, a normal pace is fine too.",
 	"energy_reason_optimal":       "Your energy is solid and there are no signs of stress — a normal workout is fine.",

@@ -153,12 +153,15 @@ func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.Bri
 	if display.Band != nil {
 		resp.EnergyBank.DisplayBand = *display.Band
 	}
+	// The verdict basis (morning capacity) comes from the same snapshot.
+	resp.EnergyBank.MorningLevel = display.MorningLevel
+	resp.EnergyBank.SnapshotComponents = snapshot.Components
 	resp.EnergyBank.Components = nil
 	resp.EnergyBank.Flags = snapshot.Flags
 
 	bands, bandsErr := s.ComputeUserVerdictBandsThrough(ctx, date)
 	if bandsErr != nil {
-		bands = health.DefaultV2VerdictBands()
+		bands = s.defaultVerdictBands()
 	}
 	return s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
 }

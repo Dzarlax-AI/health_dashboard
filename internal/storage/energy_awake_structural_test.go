@@ -150,7 +150,7 @@ func TestEnergyBankSQLSleepNeedFromGoalArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := db.ComputeBankForDate(ctx, "UTC", "2026-03-12")
-	if err != nil || res.Components["sleep_need_h"] != 8 || res.FormulaVersion != 5 {
+	if err != nil || res.Components["sleep_need_h"] != 8 || res.FormulaVersion != DefaultEnergyConfig().FormulaVersion {
 		t.Fatalf("daily_scores path: %+v, %v", res, err)
 	}
 }

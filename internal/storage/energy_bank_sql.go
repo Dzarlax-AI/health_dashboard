@@ -9,11 +9,21 @@ import (
 
 // One profile and one dated run are already fixed by the authenticated DB and
 // the caller. Apply the same solver that dbt uses for a set of captured runs.
-const energyRunSQL = `with energy_run as (
+//
+// Formula revision 6 normalises the drain factor to the usual active kcal of D-56..D-1
+// (energy_alpha_factor_v1). The run records usual_kcal and usual_kcal_days next to the
+// resulting factor; older revisions leave both NULL and the packet strips NULLs, so their
+// receipts keep their byte-identical inputs.
+var energyRunSQL = `with energy_factor as (` +
+	dbtmetrics.EnergyAlphaFactorSQL("daily_scores", "$1::text::date", "$2::int", "$4::float8") + `
+), energy_run as (
 	select ''::text as profile, ''::text as capture_id, $1::text::date as target_day,
 	       'current'::text as snapshot_kind, $2::int as formula_version,
-	       $3::float8 as alpha, $4::float8 as factor,
-	       $5::bool as stress_enabled, $6::float8 as beta
+	       $3::float8 as alpha, f.factor,
+	       $5::bool as stress_enabled, $6::float8 as beta,
+	       case when $2::int >= 6 then f.usual_kcal end as usual_kcal,
+	       case when $2::int >= 6 then f.usual_kcal_days end as usual_kcal_days
+	from energy_factor f
 ), energy_days as (`
 
 // Use the text representation that the original pgx daily_scores reader exposed
@@ -39,7 +49,7 @@ const energySelectedDaysSQL = `select ''::text as profile, ''::text as capture_i
 	from unnest($7::float8[], $8::float8[], $9::float8[], $10::float8[], $11::float8[], $12::float8[], $14::float8[], $15::float8[])
 	with ordinality as r(sleep_total,deep,rem,awake,active_kcal,hr_load,core,sleep_need,i)`
 
-const energyPacketSQL = `jsonb_build_object('run',(select to_jsonb(er)-'profile'-'capture_id' from energy_run er),
+const energyPacketSQL = `jsonb_build_object('run',(select jsonb_strip_nulls(to_jsonb(er)-'profile'-'capture_id') from energy_run er),
     'days',(select coalesce(jsonb_agg(to_jsonb(d)-'profile'-'capture_id' order by day),'[]'::jsonb) from energy_days d))`
 
 var energySolverCTE = `), energy_result as (` + dbtmetrics.EnergyBankSQL("energy_run", "energy_days") + `)
@@ -132,7 +142,7 @@ func (s *DB) evaluateEnergyBankSQL(ctx context.Context, date string, cfg EnergyC
 	var packet json.RawMessage
 	capture, _ := ctx.Value(localEnergyCaptureKey{}).(*LocalEnergyDecision)
 	if capture != nil && s.profileGraphSchema != "" {
-		query += `, jsonb_build_object('run',(select to_jsonb(r)-'profile'-'capture_id' from energy_run r),
+		query += `, jsonb_build_object('run',(select jsonb_strip_nulls(to_jsonb(r)-'profile'-'capture_id') from energy_run r),
             'days',(select coalesce(jsonb_agg(to_jsonb(d)-'profile'-'capture_id' order by day),'[]'::jsonb) from energy_days d),
             'database',current_database(),'role',current_user,'source_schema',current_schema(),
             'captured_at',statement_timestamp())`
