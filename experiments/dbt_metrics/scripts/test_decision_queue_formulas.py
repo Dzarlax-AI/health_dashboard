@@ -156,7 +156,7 @@ class QueueTest(unittest.TestCase):
     def test_mixed_queue_publishes_supported_and_blocks_unsupported(self):
         self.receipt("insight_day", 1, "2026-01-01", "i1")
         self.receipt("insight_day", 2, "2026-01-01", "i2")
-        self.receipt("insight_day", 5, "2026-01-01", "i3")
+        self.receipt("insight_day", 6, "2026-01-01", "i3")
         self.receipt("readiness", 3, "2026-01-01", "r3")
         self.receipt("readiness", 4, "2026-01-01", "r4")
         self.receipt("readiness", 5, "2026-01-01", "r5")
@@ -178,7 +178,7 @@ class QueueTest(unittest.TestCase):
 
     def test_unsupported_backlog_does_not_take_batch_slots(self):
         for n in range(5):
-            self.receipt("insight_day", 5, f"2026-01-0{n + 1}", f"u{n}")
+            self.receipt("insight_day", 6, f"2026-01-0{n + 1}", f"u{n}")
         self.receipt("readiness", 3, "2026-02-01", "r3")
         self.assertEqual(self.replay(batch=1), "published")
         self.assertEqual(self.results(), {"r3"})
@@ -269,10 +269,10 @@ class QueueTest(unittest.TestCase):
         other = "d" * 64
         self.receipt("insight_day", 1, "2026-01-01", "v1", self.rev)
         self.receipt("insight_day", 2, "2026-01-01", "v2", self.rev)
-        self.receipt("insight_day", 5, "2026-01-01", "v3", self.rev)
+        self.receipt("insight_day", 6, "2026-01-01", "v3", self.rev)
         self.receipt("insight_day", 1, "2026-01-02", "v1b", other)
         self.receipt("insight_day", 2, "2026-01-02", "v2b", other)
-        self.receipt("insight_day", 5, "2026-01-02", "v3b", other)
+        self.receipt("insight_day", 6, "2026-01-02", "v3b", other)
         self.assertEqual(self.replay(), "published")
         self.assertEqual(self.results(), {"v1", "v2"})
         self.assertEqual(self.queue(), {("insight_day", "2026-01-01", "v3"): "unsupported_formula",
@@ -286,7 +286,7 @@ class QueueTest(unittest.TestCase):
     def test_insight_day_2_is_supported_and_publishes_next_to_1(self):
         self.assertEqual(self.worker.SUPPORTED_FORMULAS[("insight_day", 2)], "hdbt_w_insight_v2")
         self.assertIn("worker_insight_decisions_v2", self.worker.DECISION_MODELS)
-        self.assertEqual(set(self.worker.INSIGHT_INTEGRITY), {1, 2, 3, 4})
+        self.assertEqual(set(self.worker.INSIGHT_INTEGRITY), {1, 2, 3, 4, 5})
 
     def test_insight_day_3_is_supported_and_needs_its_presentation_block(self):
         self.assertEqual(self.worker.SUPPORTED_FORMULAS[("insight_day", 3)], "hdbt_w_insight_v3")
@@ -427,7 +427,7 @@ class QueueTest(unittest.TestCase):
         # the new trigger takes the next versions but still no archive receipts
         self.receipt("wake_segments", 2, "2026-01-03", "wake-new")
         self.receipt("personal_baseline", 1, "2026-01-03", "baseline-new")
-        self.receipt("insight_day", 5, "2026-01-03", "i3-new")
+        self.receipt("insight_day", 6, "2026-01-03", "i3-new")
         self.assertEqual({h for _, _, h in self.queue()}, {"i1", "r3", "e4", "i3-new"})
         self.assertEqual(self.replay(), "published")
         # energy_bank formula 5 replaced 4: the queued v4 receipt stays queued as unsupported, it is not recomputed.
