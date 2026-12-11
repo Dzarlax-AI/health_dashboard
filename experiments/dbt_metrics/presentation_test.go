@@ -37,6 +37,8 @@ var (
 	// Placeholders of the insight_texts block.
 	insightPlaceholders = []string{"{name}", "{date}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
 		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
+	// Placeholders of the screens block.
+	screenPlaceholders = []string{"{delta}", "{value}", "{caption}", "{date}"}
 	// Verbs of advice are allowed only in the verdict and the action texts (one
 	// action per screen); doctor words only in the illness card (design 7).
 	adviceWords = []string{"ляг", "выбери", "сделай", "отдохни", "go to bed", "choose", "take it easy", "idi ranije", "izaberi"}
@@ -53,6 +55,8 @@ const (
 	maxSoWhatWords   = 20
 	maxActionWords   = 15
 	maxPhraseWords   = 20
+	// Screen texts are labels and one-line notes.
+	maxScreenTextWords = 20
 )
 
 type presentationText struct {
@@ -93,6 +97,11 @@ func allPresentationTexts(c *PresentationCatalog) []presentationText {
 	for _, key := range slices.Sorted(mapKeys(c.InsightTexts)) {
 		// Insight texts are templates with their own placeholder set.
 		out = append(out, localizedTexts("insight_texts."+key, c.InsightTexts[key], insightTextWords(key), true)...)
+	}
+	for _, screen := range slices.Sorted(mapKeys(c.Screens)) {
+		for _, key := range slices.Sorted(mapKeys(c.Screens[screen])) {
+			out = append(out, localizedTexts("screens."+screen+"."+key, c.Screens[screen][key], maxScreenTextWords, true)...)
+		}
 	}
 	for _, id := range c.IDs() {
 		e := c.Entries[id]
@@ -305,6 +314,13 @@ func lintPresentation(c *PresentationCatalog) []string {
 				add("%s placeholders differ between languages: %s has %q, %s has %q",
 					path, texts[0].lang, reference, t.lang, set)
 			}
+			if t.template && strings.HasPrefix(path, "screens.") {
+				for _, found := range placeholderPattern.FindAllString(t.text, -1) {
+					if !slices.Contains(screenPlaceholders, found) {
+						add("%s (%s) uses unknown placeholder %s", path, t.lang, found)
+					}
+				}
+			}
 			if !t.template && set != "" {
 				add("%s (%s) has placeholders but is not a template", path, t.lang)
 			}
@@ -314,7 +330,7 @@ func lintPresentation(c *PresentationCatalog) []string {
 						add("%s (%s) uses unknown placeholder %s", path, t.lang, found)
 					}
 				}
-			} else if t.template {
+			} else if t.template && !strings.HasPrefix(path, "screens.") {
 				for _, found := range placeholderPattern.FindAllString(t.text, -1) {
 					if !slices.Contains(templatePlaceholders, found) {
 						add("%s (%s) uses unknown placeholder %s", path, t.lang, found)
@@ -624,5 +640,54 @@ func TestInsightPolicyRevisionVector(t *testing.T) {
 	}
 	if rev := InsightPolicyRevision(); len(rev) != 64 {
 		t.Errorf("InsightPolicyRevision() = %q", rev)
+	}
+}
+
+func TestMetricPresentationScreenSleepTexts(t *testing.T) {
+	c := Presentation()
+	allowed := screenPlaceholders
+	sleep := c.Screens["sleep"]
+	for _, key := range SleepScreenTextKeys {
+		l, ok := sleep[key]
+		if !ok {
+			t.Errorf("screens.sleep.%s is missing", key)
+			continue
+		}
+		for lang, text := range map[string]string{"en": l.EN, "ru": l.RU, "sr": l.SR} {
+			if strings.TrimSpace(text) == "" {
+				t.Errorf("screens.sleep.%s is empty in %s", key, lang)
+			}
+			for _, found := range placeholderPattern.FindAllString(text, -1) {
+				if !slices.Contains(allowed, found) {
+					t.Errorf("screens.sleep.%s (%s) uses unknown placeholder %s", key, lang, found)
+				}
+			}
+		}
+		if placeholderSet(l.EN) != placeholderSet(l.RU) || placeholderSet(l.EN) != placeholderSet(l.SR) {
+			t.Errorf("screens.sleep.%s placeholders differ between languages", key)
+		}
+	}
+	for key := range sleep {
+		if !slices.Contains(SleepScreenTextKeys, key) {
+			t.Errorf("screens.sleep.%s is not in SleepScreenTextKeys", key)
+		}
+	}
+}
+
+func TestMetricPresentationScreenTextFallback(t *testing.T) {
+	c := &PresentationCatalog{Screens: map[string]map[string]Localized{
+		"sleep": {"title": {EN: "Sleep"}},
+	}}
+	if got, ok := c.ScreenText("sleep", "title", "ru"); !ok || got != "Sleep" {
+		t.Errorf("ScreenText fallback = %q, %v; want English", got, ok)
+	}
+	if _, ok := c.ScreenText("sleep", "nope", "en"); ok {
+		t.Error("missing key reported as present")
+	}
+	if _, ok := c.ScreenText("nope", "title", "en"); ok {
+		t.Error("missing screen reported as present")
+	}
+	if got, ok := Presentation().ScreenText("sleep", "title", "ru"); !ok || got != "Сон" {
+		t.Errorf("catalog ru title = %q, %v", got, ok)
 	}
 }
