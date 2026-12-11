@@ -19,11 +19,11 @@
       "label": "Почему так"
     },
     "ring": {
-      "value_text": "6 ч 58 мин",
-      "caption": "на 42 мин меньше обычного",
-      "fraction": 0.91,
+      "value_text": "7 ч 30 мин",
+      "caption": "на 10 мин меньше обычного",
+      "fraction": 0.98,
       "tone": "neutral",
-      "accessibility_label": "Сон 6 ч 58 мин, на 42 мин меньше обычного"
+      "accessibility_label": "Сон 7 ч 30 мин, на 10 мин меньше обычного"
     }
   },
   "blocks": [
@@ -59,6 +59,20 @@
       "title": "Структура сна",
       "as_of": "2026-12-11",
       "breakdown": {
+        "segments": [
+          {
+            "stage": "unspecified",
+            "label": "Без фазы",
+            "value": 450,
+            "value_text": "7 ч 30 мин"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование",
+            "value": 24,
+            "value_text": "24 мин"
+          }
+        ],
         "note": "Стадии не измерялись: источник записывает только сон без фазы."
       }
     },
@@ -70,20 +84,8 @@
         "unit": "hours",
         "series": [
           {
-            "stage": "deep",
-            "label": "Глубокий"
-          },
-          {
-            "stage": "core",
-            "label": "Основной"
-          },
-          {
-            "stage": "rem",
-            "label": "Быстрый"
-          },
-          {
             "stage": "unspecified",
-            "label": "Сон без фазы"
+            "label": "Без фазы"
           },
           {
             "stage": "awake",
@@ -92,14 +94,22 @@
         ],
         "points": [
           {
+            "date": "2026-12-10",
+            "values": {
+              "unspecified": 7.2
+            },
+            "text": "7 ч 12 мин"
+          },
+          {
             "date": "2026-12-11",
             "values": {
-              "unspecified": 6.97
+              "awake": 0.4,
+              "unspecified": 7.5
             },
-            "text": "6 ч 58 мин"
+            "text": "7 ч 30 мин"
           }
         ],
-        "accessibility_label": "Последняя ночь 11 декабря: 6 ч 58 мин"
+        "accessibility_label": "Ночь 11 декабря: 7 ч 30 мин"
       }
     },
     {
