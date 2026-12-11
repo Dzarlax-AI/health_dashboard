@@ -64,8 +64,8 @@ with recursive night as (
       and n.covered_interval_start is not null and n.covered_interval_end > n.covered_interval_start
       and not exists (select 1 from stored_ep x where x.wake_date = n.wake_date)
       and p.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core', 'sleep_unspecified', 'sleep_awake')
-      and substring(p.date, 1, 10) between ((n.covered_interval_start at time zone 'UTC')::date - 1)::text
-                                       and ((n.covered_interval_end at time zone 'UTC')::date + 1)::text
+      and substring(p.date, 1, 10) between to_char((n.covered_interval_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD')
+                                       and to_char((n.covered_interval_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD')
       and p.quality = 'ok' and p.qty > 0 and p.qty < 24
       and lower(p.units) in ('h', 'hr', 'hrs', 'hour', 'hours')
       and not (coalesce(p.origin, 'live') <> 'apple_health_xml' and substring(p.date, 12, 8) = '00:00:00')
@@ -118,8 +118,8 @@ with recursive night as (
     from seg
     group by wake_date
 ), bounds as (
-    select ((min(span_start) at time zone 'UTC')::date - 1)::text as lo_day,
-           ((max(span_end) at time zone 'UTC')::date + 1)::text as hi_day
+    select to_char((min(span_start) at time zone 'UTC')::date - 1, 'YYYY-MM-DD') as lo_day,
+           to_char((max(span_end) at time zone 'UTC')::date + 1, 'YYYY-MM-DD') as hi_day
     from {{ bounds_source }}
 ), stage_pt as materialized (
     select p.source, substring(p.date,1,10) as writer_day, substring(p.metric_name from 7) as stage, t.s_at,

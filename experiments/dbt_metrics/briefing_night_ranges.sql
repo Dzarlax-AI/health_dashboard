@@ -14,27 +14,27 @@ with briefing_nights as materialized (
 ), wide as materialized (
     {{ wide }}
 ), ranges as (
-    select r.*, (r.caller_from::date - 3)::text as point_from, (r.caller_to::date + 2)::text as point_to
+    select r.*, to_char(r.caller_from::date - 3, 'YYYY-MM-DD') as point_from, to_char(r.caller_to::date + 2, 'YYYY-MM-DD') as point_to
     from unnest($5::text[], $6::text[]) r(caller_from,caller_to)
 ), members as (
     select v.*, r.*, min(v.span_start) over scope as range_start, max(v.span_end) over scope as range_end,
            bool_or(coalesce(n.capture_completeness='partial' and (
-               ((n.covered_interval_start at time zone 'UTC')::date - 1)::text < r.point_from or
-               ((n.covered_interval_end at time zone 'UTC')::date + 1)::text > r.point_to), false)) over scope as provisional_edge
+               to_char((n.covered_interval_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD') < r.point_from or
+               to_char((n.covered_interval_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD') > r.point_to), false)) over scope as provisional_edge
     from ranges r join wide v on v.wake_date between r.caller_from and r.caller_to
     join briefing_nights n on n.wake_date=v.wake_date
     window scope as (partition by r.caller_from,r.caller_to)
 ), unusual_hrv_dates as materialized (
     select start_at, substring(date,1,10) as writer_day from briefing_hrv
-    where substring(date,1,10) not between ((start_at at time zone 'UTC')::date - 1)::text
-                                       and ((start_at at time zone 'UTC')::date + 1)::text
+    where substring(date,1,10) not between to_char((start_at at time zone 'UTC')::date - 1, 'YYYY-MM-DD')
+                                       and to_char((start_at at time zone 'UTC')::date + 1, 'YYYY-MM-DD')
 ), checked as materialized (
     select m.*, (caller_from <> $1 or caller_to <> $2) and (
         provisional_edge or
-        first_stage_day < greatest(point_from, ((range_start at time zone 'UTC')::date - 1)::text) or
-        last_stage_day > least(point_to, ((range_end at time zone 'UTC')::date + 1)::text) or
-        ((span_start at time zone 'UTC')::date - 1)::text < point_from or
-        ((span_end at time zone 'UTC')::date + 1)::text > point_to or
+        first_stage_day < greatest(point_from, to_char((range_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD')) or
+        last_stage_day > least(point_to, to_char((range_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD')) or
+        to_char((span_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD') < point_from or
+        to_char((span_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD') > point_to or
         exists (select from unusual_hrv_dates h where h.start_at >= m.span_start and h.start_at < m.span_end
                   and h.writer_day not between m.point_from and m.point_to)
     ) is true as needs_edge

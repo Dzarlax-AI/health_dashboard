@@ -88,7 +88,7 @@ func TestHealthBriefingNightMemoJSONParity(t *testing.T) {
 	}
 }
 
-func TestBriefingNightMemoMatchesOriginalStageBounds(t *testing.T) {
+func TestBriefingNightMemoMatchesOriginalStageBoundsUnderGermanDateStyle(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := t.Context()
@@ -108,8 +108,18 @@ func TestBriefingNightMemoMatchesOriginalStageBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Pin the memo query to this session. Direct reference reads use the fixture's default DateStyle.
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SET LOCAL DateStyle = 'German, DMY'"); err != nil {
+		t.Fatal(err)
+	}
+	germanDB := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
 	memoCtx := withBriefingNightMemo(ctx)
-	bindBriefingNightMemo(memoCtx, db, v5Last)
+	bindBriefingNightMemo(memoCtx, germanDB, v5Last)
 	for _, bounds := range [][2]string{
 		{firstIllnessDay, v5Last},
 		{subtractDays(v5Last, 29), v5Last},
@@ -123,7 +133,10 @@ func TestBriefingNightMemoMatchesOriginalStageBounds(t *testing.T) {
 		if bounds[0] == firstIllnessDay && reflect.DeepEqual(wide[firstIllnessDay], reference[firstIllnessDay]) {
 			t.Fatal("fixture did not distinguish wide from narrow stage bounds")
 		}
-		got, err := db.readinessNights(memoCtx, bounds[0], bounds[1])
+		if bounds[1] == v5Last && (reference[v5Last] == nil || reference[v5Last].HRV == nil) {
+			t.Fatal("fixture must supply HRV on the last night")
+		}
+		got, err := germanDB.readinessNights(memoCtx, bounds[0], bounds[1])
 		if err != nil {
 			t.Fatal(err)
 		}
