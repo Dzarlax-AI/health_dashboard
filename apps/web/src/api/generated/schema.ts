@@ -6474,6 +6474,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description Unknown screen key; clients show their built-in screen. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
             /** @description The backend could not load or encode the tenant response. */
             500: {
                 headers: {

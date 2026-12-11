@@ -416,6 +416,7 @@ func clientPaths() map[string]any {
 	)
 	screenOperation["description"] = ScreenContractNote
 	screenOperation["responses"].(map[string]any)["503"] = jsonErrorResponse("A source read failed; clients keep their last good screen.")
+	screenOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown screen key; clients show their built-in screen.")
 	explanationOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
 	explanationOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown key, or no explanation exists for that key and date.")
 	sleepGoalGetOperation := getOperation(
