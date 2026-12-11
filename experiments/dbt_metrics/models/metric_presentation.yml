@@ -82,10 +82,22 @@ models:
 
           # Reader texts of the server-driven screens (internal/api/screens.go),
           # keyed by screen then text key. Placeholders: {delta} {value}
-          # {caption} {date}; the same set in every language. Stage names come
+          # {caption} {date} {days}; the same set in every language. Stage names come
           # from the sleep_* entries below, not from here. The required key
-          # list is SleepScreenTextKeys in presentation.go.
+          # lists are in presentation.go.
           screens:
+            energy:
+              title: {en: "Energy", ru: "Энергия", sr: "Energija"}
+              current: {en: "Current energy", ru: "Текущая энергия", sr: "Trenutna energija"}
+              unavailable: {en: "Current energy is unavailable", ru: "Нет данных о текущей энергии", sr: "Nema podataka o trenutnoj energiji"}
+              why: {en: "Why", ru: "Почему так", sr: "Zašto je tako"}
+              morning: {en: "Morning level", ru: "Утренний уровень", sr: "Jutarnji nivo"}
+              drain: {en: "Drain so far", ru: "Расход с утра", sr: "Dosadašnja potrošnja"}
+              strain: {en: "Strain", ru: "Нагрузка", sr: "Opterećenje"}
+              stress: {en: "Stress", ru: "Стресс", sr: "Stres"}
+              history: {en: "Energy history · {days} days", ru: "История энергии · {days} дней", sr: "Istorija energije · {days} dana"}
+              history_empty: {en: "Energy history is not available yet", ru: "Истории энергии пока нет", sr: "Još nema istorije energije"}
+              details: {en: "Daily energy snapshots", ru: "Энергия по дням", sr: "Energija po danima"}
             sleep:
               title: {en: "Sleep", ru: "Сон", sr: "San"}
               hero_duration_caption: {en: "Sleep time", ru: "Время сна", sr: "Vreme sna"}

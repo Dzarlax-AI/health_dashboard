@@ -410,6 +410,7 @@ func clientPaths() map[string]any {
 		"Server-driven screen configuration: ordered blocks with server-computed values and texts",
 		[]any{
 			requiredPathEnumParameter("key", "Screen key.", ScreenKeys...),
+			plainIntegerQueryParameter("days", "Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values."),
 			langParameter(),
 			plainIntegerQueryParameter("catalog", "Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. The server never sends v2 content without catalog=2."),
 		},

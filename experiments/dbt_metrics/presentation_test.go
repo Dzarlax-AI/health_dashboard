@@ -38,7 +38,7 @@ var (
 	insightPlaceholders = []string{"{name}", "{date}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
 		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
 	// Placeholders of the screens block.
-	screenPlaceholders = []string{"{delta}", "{value}", "{caption}", "{date}"}
+	screenPlaceholders = []string{"{days}", "{delta}", "{value}", "{caption}", "{date}"}
 	// Verbs of advice are allowed only in the verdict and the action texts (one
 	// action per screen); doctor words only in the illness card (design 7).
 	adviceWords = []string{"ляг", "выбери", "сделай", "отдохни", "go to bed", "choose", "take it easy", "idi ranije", "izaberi"}
@@ -643,34 +643,38 @@ func TestInsightPolicyRevisionVector(t *testing.T) {
 	}
 }
 
-func TestMetricPresentationScreenSleepTexts(t *testing.T) {
+func TestMetricPresentationScreenTexts(t *testing.T) {
 	c := Presentation()
 	allowed := screenPlaceholders
-	sleep := c.Screens["sleep"]
-	for _, key := range SleepScreenTextKeys {
-		l, ok := sleep[key]
-		if !ok {
-			t.Errorf("screens.sleep.%s is missing", key)
-			continue
-		}
-		for lang, text := range map[string]string{"en": l.EN, "ru": l.RU, "sr": l.SR} {
-			if strings.TrimSpace(text) == "" {
-				t.Errorf("screens.sleep.%s is empty in %s", key, lang)
-			}
-			for _, found := range placeholderPattern.FindAllString(text, -1) {
-				if !slices.Contains(allowed, found) {
-					t.Errorf("screens.sleep.%s (%s) uses unknown placeholder %s", key, lang, found)
+	for screen, keys := range map[string][]string{"sleep": SleepScreenTextKeys, "energy": EnergyScreenTextKeys} {
+		t.Run(screen, func(t *testing.T) {
+			entries := c.Screens[screen]
+			for _, key := range keys {
+				l, ok := entries[key]
+				if !ok {
+					t.Errorf("screens.%s.%s is missing", screen, key)
+					continue
+				}
+				for lang, text := range map[string]string{"en": l.EN, "ru": l.RU, "sr": l.SR} {
+					if strings.TrimSpace(text) == "" {
+						t.Errorf("screens.%s.%s is empty in %s", screen, key, lang)
+					}
+					for _, found := range placeholderPattern.FindAllString(text, -1) {
+						if !slices.Contains(allowed, found) {
+							t.Errorf("screens.%s.%s (%s) uses unknown placeholder %s", screen, key, lang, found)
+						}
+					}
+				}
+				if placeholderSet(l.EN) != placeholderSet(l.RU) || placeholderSet(l.EN) != placeholderSet(l.SR) {
+					t.Errorf("screens.%s.%s placeholders differ between languages", screen, key)
 				}
 			}
-		}
-		if placeholderSet(l.EN) != placeholderSet(l.RU) || placeholderSet(l.EN) != placeholderSet(l.SR) {
-			t.Errorf("screens.sleep.%s placeholders differ between languages", key)
-		}
-	}
-	for key := range sleep {
-		if !slices.Contains(SleepScreenTextKeys, key) {
-			t.Errorf("screens.sleep.%s is not in SleepScreenTextKeys", key)
-		}
+			for key := range entries {
+				if !slices.Contains(keys, key) {
+					t.Errorf("screens.%s.%s is not in the required keys", screen, key)
+				}
+			}
+		})
 	}
 }
 

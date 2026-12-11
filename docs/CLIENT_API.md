@@ -359,7 +359,7 @@ catalog v1): a view with data has a
 `date`, a preliminary block comes with `labels.preliminary`, actions name a
 known explanation key and a calendar date, chart dates are unique and values
 are finite and non-negative.
-Until the Sleep composer is deployed every key answers `enabled: false`.
+A profile enables each screen independently via `screen_config_<key>_enabled`.
 
 This route is the mobile presentation of the canonical Sleep operations. The
 rules (night and source selection, the comparison with the personal norm and
@@ -384,6 +384,8 @@ v2 content (types, fields, navigation, slots) to a request without
 and a screen that needs v2 answers `enabled: false` to a v1 client. Unknown
 query parameters are ignored and an invalid value falls back to its default;
 the route never answers 400 for them.
+
+The `energy` screen requires catalog 2. Its `days` parameter selects a 7-, 14-, or 30-day calendar window ending today in the profile timezone (default 14). The hero carries the published value and its observation date, including held values. The history chart omits missing days and leaves the series key absent for a stored NULL.
 
 **New `ScreenView` fields** (all optional): `catalog`, `params` (string to
 string, the normalized parameters), `range` (`{param, options[], selected}`, a

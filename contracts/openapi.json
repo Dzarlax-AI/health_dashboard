@@ -16992,9 +16992,19 @@
             "required": true,
             "schema": {
               "enum": [
-                "sleep"
+                "sleep",
+                "energy"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "integer"
             }
           },
           {
