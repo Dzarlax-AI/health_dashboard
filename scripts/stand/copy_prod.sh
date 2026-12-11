@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # copy_prod.sh - copy ONE tenant schema from production into a local, disposable
-# PostgreSQL 17 cluster for an offline test stand.
+# PostgreSQL cluster of the production major version (default 18) for an offline test stand.
 #
 # Production access is READ-ONLY: pg_dump and read-only SELECT/format queries,
 # streamed over ssh into the Postgres container (`ssh ovh docker exec ...`).
@@ -25,7 +25,8 @@ SSH_HOST="${COPY_PROD_SSH_HOST:-ovh}"
 PROD_CONTAINER="${COPY_PROD_CONTAINER:-infra-postgres-1}"
 PROD_DB="aistack"
 PROD_USER="${COPY_PROD_PG_USER:-health_user}"
-PG_BIN="${COPY_PROD_PG_BIN:-/opt/homebrew/opt/postgresql@17/bin}"
+PG_MAJOR="${COPY_PROD_PG_MAJOR:-18}"  # must equal the production server major version
+PG_BIN="${COPY_PROD_PG_BIN:-/opt/homebrew/opt/postgresql@${PG_MAJOR}/bin}"
 MODE="${COPY_PROD_REMOTE:-prod}"
 SRC_SOCK="${COPY_PROD_LOCAL_SRC_SOCK:-}"
 SRC_PORT="${COPY_PROD_LOCAL_SRC_PORT:-55441}"
@@ -126,11 +127,11 @@ check_local_tools() {
   local t
   for t in initdb pg_ctl pg_dump pg_restore psql; do
     command -v "${TOOL_DIR}$t" >/dev/null 2>&1 \
-      || die "missing $t (install PostgreSQL 17: brew install postgresql@17, or set COPY_PROD_PG_BIN)"
+      || die "missing $t (install PostgreSQL $PG_MAJOR: brew install postgresql@$PG_MAJOR, or set COPY_PROD_PG_BIN)"
   done
   local ver
   ver="$("${TOOL_DIR}pg_dump" --version)"
-  [[ "$ver" == *"PostgreSQL) 17."* ]] || die "local pg_dump must be PostgreSQL 17, got: $ver"
+  [[ "$ver" == *"PostgreSQL) $PG_MAJOR."* ]] || die "local pg_dump must be PostgreSQL $PG_MAJOR, got: $ver"
 }
 
 check_out_dir() {
@@ -261,8 +262,8 @@ check_server_version() {
   local v
   v="$(awk -F, '$1 == "server_version_num" { print $2 }' "$1")"
   [[ -n "$v" ]] || die "could not read the server version from $1"
-  (( v >= 170000 && v < 180000 )) \
-    || die "source server is PostgreSQL $v; this script expects PostgreSQL 17"
+  (( v / 10000 == PG_MAJOR )) \
+    || die "source server is PostgreSQL $v; this run expects PostgreSQL $PG_MAJOR (set COPY_PROD_PG_MAJOR)"
 }
 
 print_plan() {
