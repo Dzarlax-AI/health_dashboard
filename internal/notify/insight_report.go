@@ -148,9 +148,10 @@ func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bo
 	return now.Sub(first.(time.Time)) < insightPendingWait
 }
 
-// known reports whether a real revision (exact or delivered) backs the text.
+// known reports whether a real revision (exact or delivered) backs the text. A published stand-in is
+// display only: a report waits for the exact revision instead.
 func (r reportInsight) known() bool {
-	return r.rev != nil && r.rev.Source != insight.SourceFallback && r.view != nil
+	return r.rev != nil && (r.rev.Source == insight.SourceExact || r.rev.Source == insight.SourceDelivered) && r.view != nil
 }
 
 // morningClock is the morning cap and the morning report time of the day of

@@ -4066,6 +4066,7 @@
                     "enum": [
                       "exact",
                       "delivered",
+                      "published",
                       "fallback"
                     ],
                     "type": "string"
@@ -9628,6 +9629,7 @@
                     "enum": [
                       "exact",
                       "delivered",
+                      "published",
                       "fallback"
                     ],
                     "type": "string"

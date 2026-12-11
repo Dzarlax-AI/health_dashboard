@@ -61,10 +61,11 @@ type InsightAction struct {
 
 // InsightRevisionInfo says which revision a response is built from. Source is
 // exact (the desired input hash is published), delivered (the revision of the
-// morning delivery stands in while the desired one is calculated) or fallback
-// (verdict and readiness of the briefing only, no findings).
+// morning delivery stands in while the desired one is calculated), published (with no delivery yet, the
+// latest published revision of the day stands in, for display only) or fallback (verdict and readiness of
+// the briefing only, no findings).
 type InsightRevisionInfo struct {
-	Source    string `json:"source" jsonschema:"enum=exact,enum=delivered,enum=fallback"`
+	Source    string `json:"source" jsonschema:"enum=exact,enum=delivered,enum=published,enum=fallback"`
 	InputHash string `json:"input_hash,omitempty"`
 	PolicyRev string `json:"policy_rev,omitempty"`
 }
