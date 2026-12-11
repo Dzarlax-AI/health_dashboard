@@ -118,7 +118,7 @@ const ScreenContractNote = "Returns one screen: an optional hero block (rendered
 	"Published block types are frozen: new optional fields may be added, a different meaning gets a new type. " +
 	"state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; " +
 	"unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; " +
-	"icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt or walk; " +
+	"icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; " +
 	"action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. " +
 	"enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen."
 
@@ -223,7 +223,7 @@ type ScreenValueCards struct {
 type ScreenValueCard struct {
 	Title     string `json:"title"`
 	ValueText string `json:"value_text"`
-	// Icon is a client icon key (moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk). Unknown keys show no icon.
+	// Icon is a client icon key (moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar, stack). Unknown keys show no icon.
 	Icon     string `json:"icon,omitempty"`
 	Subtitle string `json:"subtitle,omitempty"`
 	AsOf     string `json:"as_of,omitempty"`
