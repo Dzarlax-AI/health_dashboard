@@ -17,3 +17,17 @@ into its test bundle and decodes every file.
 
 Do not edit a published fixture to change meaning: a changed meaning is a new
 block type (plan §4.4).
+
+## Catalog v2 (`?catalog=2`)
+
+- `v2_*.json` — responses the server may send to a client that asked for
+  catalog 2. Each decodes with unknown fields disallowed, passes
+  `ValidateCatalog(2)`, is stored canonically and fails `Validate()`
+  (catalog v1). `v2_catalog_all` has one valid block of each new type and
+  every additive field; `v2_today_ring_row_hero` is a full Today-like response
+  with a `ring_row` hero.
+- `client_v2_*.json` — adversarial: unknown v2-like types and fields, a
+  navigation of an unknown kind, an incomplete navigation, a tile without a
+  title, a ring row with four items, empty paragraphs, reversed bands and
+  duplicate ids. `Validate()` and `ValidateCatalog(2)` must both reject them;
+  clients skip the bad parts and render the rest.

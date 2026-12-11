@@ -27,6 +27,15 @@ const ScreenKeySleep = "sleep"
 // ScreenKeys lists every screen key the operation serves.
 var ScreenKeys = []string{ScreenKeySleep}
 
+// Screen catalog versions. A client asks for catalog 2 with ?catalog=2; without
+// it the server only composes blocks of catalog v1. A value above
+// ScreenCatalogMax is treated as ScreenCatalogMax.
+const (
+	ScreenCatalogV1  = 1
+	ScreenCatalogV2  = 2
+	ScreenCatalogMax = ScreenCatalogV2
+)
+
 // Block types of catalog v1.
 const (
 	ScreenBlockRing         = "ring"
@@ -35,6 +44,18 @@ const (
 	ScreenBlockChartStacked = "chart_stacked"
 	ScreenBlockList         = "list"
 	ScreenBlockInsightSlot  = "insight_slot"
+)
+
+// Block types added by catalog v2. Servers send them only to clients that
+// asked for catalog 2.
+const (
+	ScreenBlockRingRow   = "ring_row"
+	ScreenBlockChartLine = "chart_line"
+	ScreenBlockChartBar  = "chart_bar"
+	ScreenBlockText      = "text"
+	ScreenBlockStat      = "stat"
+	ScreenBlockCallout   = "callout"
+	ScreenBlockTileGrid  = "tile_grid"
 )
 
 // Block states. Unknown states mean ready.
@@ -46,10 +67,27 @@ const (
 // Action kinds. v1 has only open_explanation; clients ignore other kinds.
 const ScreenActionOpenExplanation = "open_explanation"
 
+// Navigation kinds of catalog v2. Clients drop navigations of other kinds.
+const (
+	ScreenNavigationOpenScreen = "open_screen"
+	ScreenNavigationOpenMetric = "open_metric"
+)
+
 // Chart units for axis tick labels. Unknown units render plain numbers.
+// Catalog v1 charts use hours and minutes; v2 documents the rest.
 const (
 	ScreenUnitHours   = "hours"
 	ScreenUnitMinutes = "minutes"
+	ScreenUnitPercent = "percent"
+	ScreenUnitScore   = "score"
+	ScreenUnitBPM     = "bpm"
+	ScreenUnitMS      = "ms"
+	ScreenUnitCount   = "count"
+	ScreenUnitKcal    = "kcal"
+	ScreenUnitSteps   = "steps"
+	ScreenUnitKm      = "km"
+	ScreenUnitCelsius = "celsius"
+	ScreenUnitNumber  = "number"
 )
 
 // Sleep stage identifiers used by breakdown segments and chart series.
@@ -64,16 +102,25 @@ const (
 // ScreenInsightSlots are the Today Insights slots a v1 client can embed.
 var ScreenInsightSlots = []string{"sleep", "recovery", "energy"}
 
+// ScreenInsightSlotToday is the Today slot, available from catalog v2.
+const ScreenInsightSlotToday = "today"
+
 // ScreenContractNote is published as the OpenAPI description of the operation.
 const ScreenContractNote = "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. " +
 	"Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. " +
+	"Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, " +
+	"the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/trend/action on list rows and value cards, the insight slot today, " +
+	"and the view fields catalog, params, range and refresh_after_seconds. The server never sends catalog v2 content to a request without catalog=2. " +
 	"Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. " +
+	"A navigation that is incomplete or of an unknown kind is dropped; the block stays. " +
 	"A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. " +
 	"Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. " +
 	"Published block types are frozen: new optional fields may be added, a different meaning gets a new type. " +
-	"state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; unit is hours or minutes; stage is deep, core, rem, unspecified or awake; " +
+	"state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; " +
+	"unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; " +
+	"icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt or walk; " +
 	"action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. " +
-	"enabled=false means the screen configuration is off for this profile: clients drop any stored copy and show their built-in screen."
+	"enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen."
 
 // ScreenView is the response of GET /api/screens/{key}.
 type ScreenView struct {
@@ -91,6 +138,22 @@ type ScreenView struct {
 	Hero *ScreenBlock `json:"hero,omitempty"`
 	// Blocks are rendered top to bottom. Always present; empty when there is no data.
 	Blocks []ScreenBlock `json:"blocks"`
+	// Catalog is the catalog version the server used. Present only when the request asked for catalog 2 or more.
+	Catalog int `json:"catalog,omitempty"`
+	// Params echoes the normalized screen parameters. Present only with catalog 2 or more.
+	Params map[string]string `json:"params,omitempty"`
+	// Range describes the period switch the client draws under the hero.
+	Range *ScreenRange `json:"range,omitempty"`
+	// RefreshAfterSeconds hints when to request the screen again, for example while an AI slot is being prepared.
+	RefreshAfterSeconds int `json:"refresh_after_seconds,omitempty"`
+}
+
+// ScreenRange is a period switch: the client requests the screen again with
+// Param set to one of Options.
+type ScreenRange struct {
+	Param    string `json:"param"`
+	Options  []int  `json:"options"`
+	Selected int    `json:"selected"`
 }
 
 // ScreenLabels are shared server-localized labels of the screen.
@@ -103,7 +166,7 @@ type ScreenLabels struct {
 type ScreenBlock struct {
 	// ID is stable across responses, for example "sleep.hero".
 	ID string `json:"id"`
-	// Type is one of ring, value_cards, breakdown, chart_stacked, list, insight_slot. Skip unknown types.
+	// Type is one of ring, value_cards, breakdown, chart_stacked, list, insight_slot (v1) or ring_row, chart_line, chart_bar, text, stat, callout, tile_grid (v2). Skip unknown types.
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
 	// AsOf is the tenant-local date of the block's value (YYYY-MM-DD).
@@ -111,6 +174,8 @@ type ScreenBlock struct {
 	// State is ready (default) or preliminary.
 	State  string        `json:"state,omitempty"`
 	Action *ScreenAction `json:"action,omitempty"`
+	// Navigation (catalog v2) opens another screen or a metric when the block is tapped.
+	Navigation *ScreenNavigation `json:"navigation,omitempty"`
 
 	Ring         *ScreenRing         `json:"ring,omitempty"`
 	ValueCards   *ScreenValueCards   `json:"value_cards,omitempty"`
@@ -118,6 +183,15 @@ type ScreenBlock struct {
 	ChartStacked *ScreenChartStacked `json:"chart_stacked,omitempty"`
 	List         *ScreenList         `json:"list,omitempty"`
 	InsightSlot  *ScreenInsightSlot  `json:"insight_slot,omitempty"`
+
+	// Payloads of catalog v2.
+	RingRow   *ScreenRingRow   `json:"ring_row,omitempty"`
+	ChartLine *ScreenChartLine `json:"chart_line,omitempty"`
+	ChartBar  *ScreenChartBar  `json:"chart_bar,omitempty"`
+	Text      *ScreenText      `json:"text,omitempty"`
+	Stat      *ScreenStat      `json:"stat,omitempty"`
+	Callout   *ScreenCallout   `json:"callout,omitempty"`
+	TileGrid  *ScreenTileGrid  `json:"tile_grid,omitempty"`
 }
 
 // ScreenAction is a tap target. Clients render an explicit control labelled Label.
@@ -149,11 +223,16 @@ type ScreenValueCards struct {
 type ScreenValueCard struct {
 	Title     string `json:"title"`
 	ValueText string `json:"value_text"`
-	// Icon is a client icon key (moon, wake, gauge, watch, ring, phone). Unknown keys show no icon.
+	// Icon is a client icon key (moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk). Unknown keys show no icon.
 	Icon     string `json:"icon,omitempty"`
 	Subtitle string `json:"subtitle,omitempty"`
 	AsOf     string `json:"as_of,omitempty"`
 	State    string `json:"state,omitempty"`
+	// Tone, Trend, Navigation and Action are catalog v2 additions. Trend is up, down or flat.
+	Tone       string            `json:"tone,omitempty"`
+	Trend      string            `json:"trend,omitempty"`
+	Navigation *ScreenNavigation `json:"navigation,omitempty"`
+	Action     *ScreenAction     `json:"action,omitempty"`
 }
 
 // ScreenBreakdown splits one value into parts, for example one night into stages.
@@ -210,17 +289,33 @@ type ScreenListRow struct {
 	Subtitle  string `json:"subtitle,omitempty"`
 	Icon      string `json:"icon,omitempty"`
 	AsOf      string `json:"as_of,omitempty"`
+	// Tone, Navigation and Action are catalog v2 additions.
+	Tone       string            `json:"tone,omitempty"`
+	Navigation *ScreenNavigation `json:"navigation,omitempty"`
+	Action     *ScreenAction     `json:"action,omitempty"`
 }
 
 // ScreenInsightSlot embeds the client's existing Today Insights section for a slot.
 type ScreenInsightSlot struct {
-	// Slot is sleep, recovery or energy.
+	// Slot is sleep, recovery or energy; today from catalog v2.
 	Slot string `json:"slot"`
 }
 
-// Validate reports whether the server may send the view. The server never
-// emits a block a v1 client would have to skip.
-func (v ScreenView) Validate() error {
+// Validate reports whether the server may send the view to a client of
+// catalog v1. The server never emits a block a v1 client would have to skip,
+// nor any catalog v2 content.
+func (v ScreenView) Validate() error { return v.ValidateCatalog(ScreenCatalogV1) }
+
+// ValidateCatalog reports whether the server may send the view to a client
+// that asked for the given catalog (1 for an absent catalog parameter).
+func (v ScreenView) ValidateCatalog(catalog int) error {
+	if catalog < ScreenCatalogV1 {
+		catalog = ScreenCatalogV1
+	}
+	if catalog > ScreenCatalogMax {
+		catalog = ScreenCatalogMax
+	}
+	v2 := catalog >= ScreenCatalogV2
 	var errs []error
 	if v.Key == "" {
 		errs = append(errs, errors.New("key is empty"))
@@ -228,17 +323,27 @@ func (v ScreenView) Validate() error {
 	if v.Blocks == nil {
 		errs = append(errs, errors.New("blocks must be present"))
 	}
+	if !v2 && (v.Catalog != 0 || v.Params != nil || v.Range != nil || v.RefreshAfterSeconds != 0) {
+		errs = append(errs, errors.New("catalog, params, range and refresh_after_seconds need catalog 2"))
+	}
 	if !v.Enabled {
 		if v.Hero != nil || len(v.Blocks) > 0 {
 			errs = append(errs, errors.New("a disabled screen carries no blocks"))
 		}
 		return errors.Join(errs...)
 	}
+	if v2 {
+		errs = append(errs, v.validateViewFieldsV2(catalog)...)
+	}
 	if v.Hero != nil {
-		if v.Hero.Type != ScreenBlockRing {
-			errs = append(errs, fmt.Errorf("hero: type %q, want ring", v.Hero.Type))
+		if v.Hero.Type != ScreenBlockRing && !(v2 && v.Hero.Type == ScreenBlockRingRow) {
+			want := "ring"
+			if v2 {
+				want = "ring or ring_row"
+			}
+			errs = append(errs, fmt.Errorf("hero: type %q, want %s", v.Hero.Type, want))
 		}
-		if err := v.Hero.Validate(); err != nil {
+		if err := v.Hero.ValidateCatalog(catalog); err != nil {
 			errs = append(errs, fmt.Errorf("hero: %w", err))
 		}
 	}
@@ -250,7 +355,7 @@ func (v ScreenView) Validate() error {
 	preliminary := v.Hero != nil && v.Hero.preliminary()
 	for i, b := range v.Blocks {
 		preliminary = preliminary || b.preliminary()
-		if err := b.Validate(); err != nil {
+		if err := b.ValidateCatalog(catalog); err != nil {
 			errs = append(errs, fmt.Errorf("block %d (%s): %w", i, b.ID, err))
 		}
 		if seen[b.ID] {
@@ -296,13 +401,31 @@ func validAmount(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
 }
 
-// Validate checks the common fields and the payload of one block.
-func (b ScreenBlock) Validate() error {
+func finite(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
+
+// validateAction checks an open_explanation action.
+func validateAction(a *ScreenAction) error {
+	if a.Kind != ScreenActionOpenExplanation || !slices.Contains(explain.Keys, a.Key) || !isDate(a.Date) || a.Label == "" {
+		return errors.New("action must be an open_explanation with a known key, a YYYY-MM-DD date and a label")
+	}
+	return nil
+}
+
+// Validate checks the common fields and the payload of one block for a client of catalog v1.
+func (b ScreenBlock) Validate() error { return b.ValidateCatalog(ScreenCatalogV1) }
+
+// ValidateCatalog checks the common fields and the payload of one block for
+// a client that asked for the given catalog.
+func (b ScreenBlock) ValidateCatalog(catalog int) error {
+	v2 := catalog >= ScreenCatalogV2
 	if b.ID == "" {
 		return errors.New("id is empty")
 	}
 	payloads := 0
-	for _, set := range []bool{b.Ring != nil, b.ValueCards != nil, b.Breakdown != nil, b.ChartStacked != nil, b.List != nil, b.InsightSlot != nil} {
+	for _, set := range []bool{b.Ring != nil, b.ValueCards != nil, b.Breakdown != nil, b.ChartStacked != nil, b.List != nil, b.InsightSlot != nil,
+		b.RingRow != nil, b.ChartLine != nil, b.ChartBar != nil, b.Text != nil, b.Stat != nil, b.Callout != nil, b.TileGrid != nil} {
 		if set {
 			payloads++
 		}
@@ -314,9 +437,16 @@ func (b ScreenBlock) Validate() error {
 		return errors.New("as_of must be YYYY-MM-DD")
 	}
 	if b.Action != nil {
-		a := b.Action
-		if a.Kind != ScreenActionOpenExplanation || !slices.Contains(explain.Keys, a.Key) || !isDate(a.Date) || a.Label == "" {
-			return errors.New("action must be an open_explanation with a known key, a YYYY-MM-DD date and a label")
+		if err := validateAction(b.Action); err != nil {
+			return err
+		}
+	}
+	if b.Navigation != nil {
+		if !v2 {
+			return errors.New("navigation needs catalog 2")
+		}
+		if err := b.Navigation.validate(); err != nil {
+			return err
 		}
 	}
 	switch b.Type {
@@ -336,6 +466,14 @@ func (b ScreenBlock) Validate() error {
 		for _, item := range c.Items {
 			if item.Title == "" || item.ValueText == "" {
 				return errors.New("value card needs title and value_text")
+			}
+			if item.Tone != "" || item.Trend != "" || item.Navigation != nil || item.Action != nil {
+				if !v2 {
+					return errors.New("value card tone, trend, navigation and action need catalog 2")
+				}
+				if err := validateItemExtras(item.Navigation, item.Action); err != nil {
+					return fmt.Errorf("value card %q: %w", item.Title, err)
+				}
 			}
 		}
 	case ScreenBlockBreakdown:
@@ -385,13 +523,33 @@ func (b ScreenBlock) Validate() error {
 			if row.Title == "" {
 				return errors.New("list row needs a title")
 			}
+			if row.Tone != "" || row.Navigation != nil || row.Action != nil {
+				if !v2 {
+					return errors.New("list row tone, navigation and action need catalog 2")
+				}
+				if err := validateItemExtras(row.Navigation, row.Action); err != nil {
+					return fmt.Errorf("list row %q: %w", row.Title, err)
+				}
+			}
 		}
 	case ScreenBlockInsightSlot:
-		if b.InsightSlot == nil || !slices.Contains(ScreenInsightSlots, b.InsightSlot.Slot) {
+		slot := ""
+		if b.InsightSlot != nil {
+			slot = b.InsightSlot.Slot
+		}
+		if !slices.Contains(ScreenInsightSlots, slot) && !(v2 && slot == ScreenInsightSlotToday) {
+			if v2 {
+				return errors.New("insight_slot needs a known slot (sleep, recovery, energy, today)")
+			}
 			return errors.New("insight_slot needs a v1 slot (sleep, recovery, energy)")
 		}
+	case ScreenBlockRingRow, ScreenBlockChartLine, ScreenBlockChartBar, ScreenBlockText, ScreenBlockStat, ScreenBlockCallout, ScreenBlockTileGrid:
+		if !v2 {
+			return fmt.Errorf("type %q needs catalog 2", b.Type)
+		}
+		return b.validateV2()
 	default:
-		return fmt.Errorf("type %q is not in catalog v1", b.Type)
+		return fmt.Errorf("type %q is not in the catalog", b.Type)
 	}
 	return nil
 }

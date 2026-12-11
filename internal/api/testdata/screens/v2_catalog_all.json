@@ -1,0 +1,374 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Каталог v2",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
+  "hero": {
+    "id": "all.hero",
+    "type": "ring_row",
+    "as_of": "2026-12-11",
+    "ring_row": {
+      "items": [
+        {
+          "id": "readiness",
+          "title": "Готовность",
+          "value_text": "82",
+          "fraction": 0.82,
+          "caption": "хорошо",
+          "tone": "positive",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Открыть восстановление",
+            "screen": "recovery",
+            "params": {
+              "days": "30"
+            }
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "readiness",
+            "date": "2026-12-11",
+            "label": "Почему так"
+          }
+        },
+        {
+          "id": "sleep",
+          "title": "Сон",
+          "value_text": "6 ч 58 мин",
+          "fraction": 0.91,
+          "tone": "neutral",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Открыть сон",
+            "screen": "sleep"
+          }
+        },
+        {
+          "id": "energy",
+          "title": "Энергия",
+          "value_text": "64"
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "all.callout",
+      "type": "callout",
+      "callout": {
+        "title": "Лучше не нагружаться",
+        "body": "Сон был короче обычного.",
+        "badge": {
+          "text": "внимание",
+          "tone": "warning"
+        },
+        "lines": [
+          "Пульс покоя выше нормы",
+          "ВСР ниже нормы"
+        ],
+        "tone": "warning",
+        "note": "по данным за ночь",
+        "navigation": {
+          "kind": "open_screen",
+          "label": "Подробнее",
+          "screen": "recovery"
+        },
+        "action": {
+          "kind": "open_explanation",
+          "key": "readiness",
+          "date": "2026-12-11",
+          "label": "Почему так"
+        }
+      }
+    },
+    {
+      "id": "all.stat",
+      "type": "stat",
+      "navigation": {
+        "kind": "open_metric",
+        "label": "Пульс покоя",
+        "metric": "resting_hr"
+      },
+      "stat": {
+        "value_text": "54 уд/мин",
+        "label": "Пульс покоя",
+        "caption": "на 2 уд/мин выше обычного",
+        "badge": {
+          "text": "выше",
+          "tone": "warning"
+        },
+        "as_of": "2026-12-11"
+      }
+    },
+    {
+      "id": "all.text",
+      "type": "text",
+      "text": {
+        "title": "Как это работает",
+        "paragraphs": [
+          "Первый абзац.",
+          "Второй абзац."
+        ]
+      }
+    },
+    {
+      "id": "all.line",
+      "type": "chart_line",
+      "title": "ВСР",
+      "chart_line": {
+        "unit": "ms",
+        "series": [
+          {
+            "id": "hrv",
+            "label": "ВСР",
+            "color_token": "hrv"
+          },
+          {
+            "id": "avg",
+            "label": "Среднее"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-09",
+            "values": {
+              "avg": 50,
+              "hrv": 48
+            },
+            "text": "48 мс"
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "avg": 50
+            }
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "avg": 50,
+              "hrv": 52.5
+            },
+            "text": "52,5 мс"
+          }
+        ],
+        "area": true,
+        "axis": {
+          "min": 30,
+          "max": 80
+        },
+        "band": {
+          "low": 42,
+          "high": 62
+        },
+        "caption": "Последние 3 дня",
+        "accessibility_label": "ВСР за 3 дня"
+      }
+    },
+    {
+      "id": "all.bar",
+      "type": "chart_bar",
+      "title": "Энергия",
+      "chart_bar": {
+        "unit": "kcal",
+        "series": [
+          {
+            "id": "active",
+            "label": "Активные",
+            "color_token": "energy"
+          },
+          {
+            "id": "rest",
+            "label": "Покой"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-10",
+            "values": {
+              "active": 520,
+              "rest": 1650
+            }
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "active": 480,
+              "rest": 1640
+            },
+            "text": "2 120 ккал"
+          }
+        ],
+        "stacked": true,
+        "axis": {
+          "min": 0
+        },
+        "caption": "Два дня"
+      }
+    },
+    {
+      "id": "all.tiles",
+      "type": "tile_grid",
+      "title": "Монитор",
+      "tile_grid": {
+        "tiles": [
+          {
+            "id": "resting_hr",
+            "title": "Пульс покоя",
+            "value_text": "54 уд/мин",
+            "icon": "heart",
+            "state_text": "выше нормы",
+            "tone": "warning",
+            "range": {
+              "low": 48,
+              "high": 56,
+              "value": 54
+            },
+            "range_text": "норма 48–56",
+            "note": "ночью",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Пульс покоя",
+              "metric": "resting_hr",
+              "monitor": {
+                "key": "resting_hr",
+                "title": "Пульс покоя",
+                "value_text": "54 уд/мин",
+                "state_text": "выше нормы",
+                "range_text": "норма 48–56",
+                "as_of": "2026-12-11",
+                "explanation_key": "resting_hr",
+                "explanation_date": "2026-12-11",
+                "band": {
+                  "low": 48,
+                  "high": 56
+                }
+              }
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "resting_hr",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          },
+          {
+            "id": "wrist_temperature",
+            "title": "Температура запястья",
+            "value_text": "+0,3 °C",
+            "icon": "thermometer",
+            "state_text": "в норме",
+            "range": {
+              "low": -0.5,
+              "high": 0.5,
+              "value": 0.3
+            },
+            "range_text": "норма от −0,5 до +0,5 °C",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Температура запястья",
+              "metric": "wrist_temperature",
+              "monitor": {
+                "key": "wrist_temperature",
+                "title": "Температура запястья",
+                "value_text": "+0,3 °C",
+                "state_text": "в норме",
+                "range_text": "норма от −0,5 до +0,5 °C"
+              }
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "readiness",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "all.list",
+      "type": "list",
+      "list": {
+        "rows": [
+          {
+            "title": "Apple Watch",
+            "value_text": "основной",
+            "icon": "watch",
+            "tone": "info",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Источники",
+              "screen": "sleep"
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "sleep_duration",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "all.cards",
+      "type": "value_cards",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Эффективность сна",
+            "value_text": "91%",
+            "icon": "gauge",
+            "tone": "positive",
+            "trend": "up",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Эффективность",
+              "metric": "sleep_efficiency"
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "sleep_score",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          },
+          {
+            "title": "Бодрствование",
+            "value_text": "24 мин",
+            "trend": "flat"
+          }
+        ]
+      }
+    },
+    {
+      "id": "all.slot",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "today"
+      }
+    }
+  ],
+  "catalog": 2,
+  "params": {
+    "days": "30"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      30,
+      90
+    ],
+    "selected": 30
+  },
+  "refresh_after_seconds": 60
+}

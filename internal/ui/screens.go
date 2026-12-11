@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -22,39 +24,87 @@ const (
 	screenChartDays = 90
 )
 
+// screenSpec describes one screen of the registry.
+type screenSpec struct {
+	// flag is the profile setting that turns the screen on ("true").
+	flag string
+	// minCatalog is the lowest catalog a client must ask for; below it the
+	// screen answers enabled=false.
+	minCatalog int
+	// params normalizes the raw query: unknown names are dropped, invalid
+	// values fall back to the default. It never fails. Nil means no params.
+	params func(url.Values) map[string]string
+	// compose builds the screen. catalog is already clamped to the server maximum.
+	compose func(h *Handler, ctx context.Context, db *storage.DB, schema, lang string, catalog int, params map[string]string) (clientapi.ScreenView, error)
+}
+
+func screenFlag(key string) string { return "screen_config_" + key + "_enabled" }
+
+// screenRegistry maps every key of clientapi.ScreenKeys to its spec. Later
+// screens register here and in clientapi.ScreenKeys.
+var screenRegistry = map[string]screenSpec{
+	clientapi.ScreenKeySleep: {
+		flag:       screenSleepSetting,
+		minCatalog: clientapi.ScreenCatalogV1,
+		compose: func(h *Handler, ctx context.Context, db *storage.DB, schema, lang string, _ int, _ map[string]string) (clientapi.ScreenView, error) {
+			return h.composeSleepScreen(ctx, db, schema, lang)
+		},
+	},
+}
+
+// screenCatalog reads the catalog query: absent, invalid or below 2 means v1,
+// a larger value than the server maximum is the maximum.
+func screenCatalog(q url.Values) int {
+	n, err := strconv.Atoi(q.Get("catalog"))
+	if err != nil || n < clientapi.ScreenCatalogV2 {
+		return clientapi.ScreenCatalogV1
+	}
+	return min(n, clientapi.ScreenCatalogMax)
+}
+
 // screen serves GET /api/screens/{key}. A screen whose profile setting is not
 // "true" answers enabled=false, which tells clients to show their built-in
-// screen and drop any stored copy.
+// screen and drop any stored copy. The same holds for a client whose catalog
+// is below the screen's minimum.
 func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
-	if !slices.Contains(clientapi.ScreenKeys, key) {
+	spec, ok := screenRegistry[key]
+	if !ok || !slices.Contains(clientapi.ScreenKeys, key) {
 		jsonError(w, "unknown screen key", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
+	disabled := clientapi.ScreenView{Key: key, Enabled: false, Blocks: []clientapi.ScreenBlock{}}
+	failure := fmt.Sprintf("could not build the %s screen", key)
 	db := h.tenantDB(r)
 	if db == nil {
-		jsonResponse(w, clientapi.ScreenView{Key: key, Enabled: false, Blocks: []clientapi.ScreenBlock{}})
+		jsonResponse(w, disabled)
 		return
+	}
+	query := r.URL.Query()
+	catalog := screenCatalog(query)
+	var params map[string]string
+	if spec.params != nil {
+		params = spec.params(query)
 	}
 	// enabled=false makes clients drop their stored screen, so a failed
 	// flag read must not look like "off".
-	flag, err := db.GetSettingStrictContext(r.Context(), screenSleepSetting)
+	flag, err := db.GetSettingStrictContext(r.Context(), spec.flag)
 	if err != nil {
-		log.Printf("screens: sleep: read flag: %v", err)
-		jsonError(w, "could not build the sleep screen", http.StatusServiceUnavailable)
+		log.Printf("screens: %s: read flag: %v", key, err)
+		jsonError(w, failure, http.StatusServiceUnavailable)
 		return
 	}
-	if flag != "true" {
-		jsonResponse(w, clientapi.ScreenView{Key: key, Enabled: false, Blocks: []clientapi.ScreenBlock{}})
+	if flag != "true" || catalog < spec.minCatalog {
+		jsonResponse(w, disabled)
 		return
 	}
-	lang := r.URL.Query().Get("lang")
+	lang := query.Get("lang")
 	if lang != "en" && lang != "ru" && lang != "sr" {
 		stored, err := db.GetSettingStrictContext(r.Context(), "report_lang")
 		if err != nil {
-			log.Printf("screens: sleep: read language: %v", err)
-			jsonError(w, "could not build the sleep screen", http.StatusServiceUnavailable)
+			log.Printf("screens: %s: read language: %v", key, err)
+			jsonError(w, failure, http.StatusServiceUnavailable)
 			return
 		}
 		if stored == "" {
@@ -62,15 +112,21 @@ func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 		}
 		lang = explain.ClampLang(stored)
 	}
-	view, err := h.composeSleepScreen(r.Context(), db, h.tenantSchema(r), lang)
+	view, err := spec.compose(h, r.Context(), db, h.tenantSchema(r), lang, catalog, params)
 	if err != nil {
-		log.Printf("screens: sleep: %v", err)
-		jsonError(w, "could not build the sleep screen", http.StatusServiceUnavailable)
+		log.Printf("screens: %s: %v", key, err)
+		jsonError(w, failure, http.StatusServiceUnavailable)
 		return
 	}
-	if err := view.Validate(); err != nil {
-		log.Printf("screens: sleep view is invalid: %v", err)
-		jsonError(w, "could not build the sleep screen", http.StatusInternalServerError)
+	if catalog >= clientapi.ScreenCatalogV2 {
+		view.Catalog = catalog
+		if len(params) > 0 {
+			view.Params = params
+		}
+	}
+	if err := view.ValidateCatalog(catalog); err != nil {
+		log.Printf("screens: %s view is invalid: %v", key, err)
+		jsonError(w, failure, http.StatusInternalServerError)
 		return
 	}
 	jsonResponse(w, view)

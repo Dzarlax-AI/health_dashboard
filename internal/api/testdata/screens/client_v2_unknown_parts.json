@@ -1,0 +1,51 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Каталог v2, незнакомое",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "u.hero",
+    "type": "ring_row",
+    "ring_row": {
+      "items": [
+        {"id": "a", "title": "Сон", "value_text": "7 ч", "future_field": 1,
+         "navigation": {"kind": "open_url", "label": "Сайт", "url": "https://example.invalid"}}
+      ],
+      "future_layout": "carousel"
+    }
+  },
+  "blocks": [
+    {
+      "id": "u.future",
+      "type": "heatmap_v3",
+      "heatmap_v3": {"cells": [1, 2, 3]}
+    },
+    {
+      "id": "u.stat",
+      "type": "stat",
+      "stat": {"value_text": "54", "label": "Пульс", "badge": {"text": "выше", "tone": "alarming"}, "sparkline": [1, 2]},
+      "navigation": {"kind": "open_screen", "label": "Открыть", "screen": "recovery", "transition": "zoom"}
+    },
+    {
+      "id": "u.line",
+      "type": "chart_line",
+      "chart_line": {
+        "unit": "furlongs",
+        "series": [{"id": "x", "label": "X", "color_token": "chartreuse", "dash": "dotted"}],
+        "points": [{"date": "2026-12-11", "values": {"x": 1}}],
+        "log_scale": true
+      }
+    },
+    {
+      "id": "u.slot",
+      "type": "insight_slot",
+      "insight_slot": {"slot": "mood"}
+    }
+  ],
+  "catalog": 7,
+  "range": {"param": "days", "options": [7, 30], "selected": 90},
+  "refresh_after_seconds": -5,
+  "future_view_field": true
+}

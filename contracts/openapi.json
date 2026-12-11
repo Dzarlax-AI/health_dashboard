@@ -6615,6 +6615,354 @@
                   },
                   "type": "object"
                 },
+                "callout": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "key",
+                        "date",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "badge": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "body": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "navigation": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "metric": {
+                          "type": "string"
+                        },
+                        "monitor": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "as_of": {
+                              "type": "string"
+                            },
+                            "band": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "high": {
+                                  "type": "number"
+                                },
+                                "low": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "low",
+                                "high"
+                              ],
+                              "type": "object"
+                            },
+                            "explanation_date": {
+                              "type": "string"
+                            },
+                            "explanation_key": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "range_text": {
+                              "type": "string"
+                            },
+                            "state_text": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "value_text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "type": "object"
+                        },
+                        "params": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "screen": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "type": "object"
+                },
+                "chart_bar": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility_label": {
+                      "type": "string"
+                    },
+                    "area": {
+                      "type": "boolean"
+                    },
+                    "axis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "band": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "high": {
+                          "type": "number"
+                        },
+                        "low": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "low",
+                        "high"
+                      ],
+                      "type": "object"
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "compact": {
+                      "type": "boolean"
+                    },
+                    "points": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "date": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "additionalProperties": {
+                              "type": "number"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "series": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "color_token": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "stacked": {
+                      "type": "boolean"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "series",
+                    "points"
+                  ],
+                  "type": "object"
+                },
+                "chart_line": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility_label": {
+                      "type": "string"
+                    },
+                    "area": {
+                      "type": "boolean"
+                    },
+                    "axis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "max": {
+                          "type": "number"
+                        },
+                        "min": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "band": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "high": {
+                          "type": "number"
+                        },
+                        "low": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "low",
+                        "high"
+                      ],
+                      "type": "object"
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "compact": {
+                      "type": "boolean"
+                    },
+                    "points": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "date": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "additionalProperties": {
+                              "type": "number"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "series": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "color_token": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "series",
+                    "points"
+                  ],
+                  "type": "object"
+                },
                 "chart_stacked": {
                   "additionalProperties": false,
                   "properties": {
@@ -6701,16 +7049,120 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "key",
+                              "date",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
                           "as_of": {
                             "type": "string"
                           },
                           "icon": {
                             "type": "string"
                           },
+                          "navigation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "as_of": {
+                                    "type": "string"
+                                  },
+                                  "band": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "high": {
+                                        "type": "number"
+                                      },
+                                      "low": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "high"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "explanation_date": {
+                                    "type": "string"
+                                  },
+                                  "explanation_key": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "range_text": {
+                                    "type": "string"
+                                  },
+                                  "state_text": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "value_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key"
+                                ],
+                                "type": "object"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "screen": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
                           "subtitle": {
                             "type": "string"
                           },
                           "title": {
+                            "type": "string"
+                          },
+                          "tone": {
                             "type": "string"
                           },
                           "value_text": {
@@ -6727,6 +7179,83 @@
                   },
                   "required": [
                     "rows"
+                  ],
+                  "type": "object"
+                },
+                "navigation": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "metric": {
+                      "type": "string"
+                    },
+                    "monitor": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "as_of": {
+                          "type": "string"
+                        },
+                        "band": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "high": {
+                              "type": "number"
+                            },
+                            "low": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "low",
+                            "high"
+                          ],
+                          "type": "object"
+                        },
+                        "explanation_date": {
+                          "type": "string"
+                        },
+                        "explanation_key": {
+                          "type": "string"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "range_text": {
+                          "type": "string"
+                        },
+                        "state_text": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key"
+                      ],
+                      "type": "object"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "screen": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "label"
                   ],
                   "type": "object"
                 },
@@ -6755,8 +7284,379 @@
                   ],
                   "type": "object"
                 },
+                "ring_row": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "key",
+                              "date",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "as_of": {
+                            "type": "string"
+                          },
+                          "caption": {
+                            "type": "string"
+                          },
+                          "fraction": {
+                            "type": "number"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "navigation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "as_of": {
+                                    "type": "string"
+                                  },
+                                  "band": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "high": {
+                                        "type": "number"
+                                      },
+                                      "low": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "high"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "explanation_date": {
+                                    "type": "string"
+                                  },
+                                  "explanation_key": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "range_text": {
+                                    "type": "string"
+                                  },
+                                  "state_text": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "value_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key"
+                                ],
+                                "type": "object"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "screen": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "tone": {
+                            "type": "string"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "value_text"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                },
+                "stat": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "as_of": {
+                      "type": "string"
+                    },
+                    "badge": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "value_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value_text",
+                    "label"
+                  ],
+                  "type": "object"
+                },
                 "state": {
                   "type": "string"
+                },
+                "text": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "paragraphs": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "paragraphs"
+                  ],
+                  "type": "object"
+                },
+                "tile_grid": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "tiles": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "key",
+                              "date",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "as_of": {
+                            "type": "string"
+                          },
+                          "icon": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "navigation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "as_of": {
+                                    "type": "string"
+                                  },
+                                  "band": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "high": {
+                                        "type": "number"
+                                      },
+                                      "low": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "high"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "explanation_date": {
+                                    "type": "string"
+                                  },
+                                  "explanation_key": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "range_text": {
+                                    "type": "string"
+                                  },
+                                  "state_text": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "value_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key"
+                                ],
+                                "type": "object"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "screen": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
+                          "note": {
+                            "type": "string"
+                          },
+                          "range": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "high": {
+                                "type": "number"
+                              },
+                              "low": {
+                                "type": "number"
+                              },
+                              "value": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "low",
+                              "high",
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          "range_text": {
+                            "type": "string"
+                          },
+                          "state_text": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "tone": {
+                            "type": "string"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "value_text"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "tiles"
+                  ],
+                  "type": "object"
                 },
                 "title": {
                   "type": "string"
@@ -6771,11 +7671,112 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "action": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "date": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "key",
+                              "date",
+                              "label"
+                            ],
+                            "type": "object"
+                          },
                           "as_of": {
                             "type": "string"
                           },
                           "icon": {
                             "type": "string"
+                          },
+                          "navigation": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "metric": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "as_of": {
+                                    "type": "string"
+                                  },
+                                  "band": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "high": {
+                                        "type": "number"
+                                      },
+                                      "low": {
+                                        "type": "number"
+                                      }
+                                    },
+                                    "required": [
+                                      "low",
+                                      "high"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "explanation_date": {
+                                    "type": "string"
+                                  },
+                                  "explanation_key": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "range_text": {
+                                    "type": "string"
+                                  },
+                                  "state_text": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "value_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key"
+                                ],
+                                "type": "object"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "screen": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "label"
+                            ],
+                            "type": "object"
                           },
                           "state": {
                             "type": "string"
@@ -6784,6 +7785,12 @@
                             "type": "string"
                           },
                           "title": {
+                            "type": "string"
+                          },
+                          "tone": {
+                            "type": "string"
+                          },
+                          "trend": {
                             "type": "string"
                           },
                           "value_text": {
@@ -6812,6 +7819,9 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "catalog": {
+            "type": "integer"
           },
           "date": {
             "type": "string"
@@ -6886,6 +7896,354 @@
                     "type": "array"
                   }
                 },
+                "type": "object"
+              },
+              "callout": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "date": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "key",
+                      "date",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "badge": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "tone": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "navigation": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "metric": {
+                        "type": "string"
+                      },
+                      "monitor": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "as_of": {
+                            "type": "string"
+                          },
+                          "band": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "high": {
+                                "type": "number"
+                              },
+                              "low": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "low",
+                              "high"
+                            ],
+                            "type": "object"
+                          },
+                          "explanation_date": {
+                            "type": "string"
+                          },
+                          "explanation_key": {
+                            "type": "string"
+                          },
+                          "key": {
+                            "type": "string"
+                          },
+                          "range_text": {
+                            "type": "string"
+                          },
+                          "state_text": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key"
+                        ],
+                        "type": "object"
+                      },
+                      "params": {
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      "screen": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "type": "object"
+              },
+              "chart_bar": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessibility_label": {
+                    "type": "string"
+                  },
+                  "area": {
+                    "type": "boolean"
+                  },
+                  "axis": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max": {
+                        "type": "number"
+                      },
+                      "min": {
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "band": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "high": {
+                        "type": "number"
+                      },
+                      "low": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "low",
+                      "high"
+                    ],
+                    "type": "object"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "compact": {
+                    "type": "boolean"
+                  },
+                  "points": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "values"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "series": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "color_token": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "stacked": {
+                    "type": "boolean"
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "series",
+                  "points"
+                ],
+                "type": "object"
+              },
+              "chart_line": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessibility_label": {
+                    "type": "string"
+                  },
+                  "area": {
+                    "type": "boolean"
+                  },
+                  "axis": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max": {
+                        "type": "number"
+                      },
+                      "min": {
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "band": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "high": {
+                        "type": "number"
+                      },
+                      "low": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "low",
+                      "high"
+                    ],
+                    "type": "object"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "compact": {
+                    "type": "boolean"
+                  },
+                  "points": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "values"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "series": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "color_token": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "series",
+                  "points"
+                ],
                 "type": "object"
               },
               "chart_stacked": {
@@ -6974,16 +8332,120 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "date": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "key",
+                            "date",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
                         "as_of": {
                           "type": "string"
                         },
                         "icon": {
                           "type": "string"
                         },
+                        "navigation": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "metric": {
+                              "type": "string"
+                            },
+                            "monitor": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "as_of": {
+                                  "type": "string"
+                                },
+                                "band": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "low": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "high"
+                                  ],
+                                  "type": "object"
+                                },
+                                "explanation_date": {
+                                  "type": "string"
+                                },
+                                "explanation_key": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "range_text": {
+                                  "type": "string"
+                                },
+                                "state_text": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "value_text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key"
+                              ],
+                              "type": "object"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "screen": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
                         "subtitle": {
                           "type": "string"
                         },
                         "title": {
+                          "type": "string"
+                        },
+                        "tone": {
                           "type": "string"
                         },
                         "value_text": {
@@ -7000,6 +8462,83 @@
                 },
                 "required": [
                   "rows"
+                ],
+                "type": "object"
+              },
+              "navigation": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "metric": {
+                    "type": "string"
+                  },
+                  "monitor": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "as_of": {
+                        "type": "string"
+                      },
+                      "band": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "high": {
+                            "type": "number"
+                          },
+                          "low": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "low",
+                          "high"
+                        ],
+                        "type": "object"
+                      },
+                      "explanation_date": {
+                        "type": "string"
+                      },
+                      "explanation_key": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "range_text": {
+                        "type": "string"
+                      },
+                      "state_text": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "value_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "type": "object"
+                  },
+                  "params": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "screen": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "label"
                 ],
                 "type": "object"
               },
@@ -7028,8 +8567,379 @@
                 ],
                 "type": "object"
               },
+              "ring_row": {
+                "additionalProperties": false,
+                "properties": {
+                  "items": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "date": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "key",
+                            "date",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "as_of": {
+                          "type": "string"
+                        },
+                        "caption": {
+                          "type": "string"
+                        },
+                        "fraction": {
+                          "type": "number"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "navigation": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "metric": {
+                              "type": "string"
+                            },
+                            "monitor": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "as_of": {
+                                  "type": "string"
+                                },
+                                "band": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "low": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "high"
+                                  ],
+                                  "type": "object"
+                                },
+                                "explanation_date": {
+                                  "type": "string"
+                                },
+                                "explanation_key": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "range_text": {
+                                  "type": "string"
+                                },
+                                "state_text": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "value_text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key"
+                              ],
+                              "type": "object"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "screen": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "type": "string"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "value_text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "type": "object"
+              },
+              "stat": {
+                "additionalProperties": false,
+                "properties": {
+                  "as_of": {
+                    "type": "string"
+                  },
+                  "badge": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "tone": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value_text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value_text",
+                  "label"
+                ],
+                "type": "object"
+              },
               "state": {
                 "type": "string"
+              },
+              "text": {
+                "additionalProperties": false,
+                "properties": {
+                  "paragraphs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "paragraphs"
+                ],
+                "type": "object"
+              },
+              "tile_grid": {
+                "additionalProperties": false,
+                "properties": {
+                  "tiles": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "date": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "key",
+                            "date",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "as_of": {
+                          "type": "string"
+                        },
+                        "icon": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "navigation": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "metric": {
+                              "type": "string"
+                            },
+                            "monitor": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "as_of": {
+                                  "type": "string"
+                                },
+                                "band": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "low": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "high"
+                                  ],
+                                  "type": "object"
+                                },
+                                "explanation_date": {
+                                  "type": "string"
+                                },
+                                "explanation_key": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "range_text": {
+                                  "type": "string"
+                                },
+                                "state_text": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "value_text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key"
+                              ],
+                              "type": "object"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "screen": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "range": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "high": {
+                              "type": "number"
+                            },
+                            "low": {
+                              "type": "number"
+                            },
+                            "value": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "low",
+                            "high",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "range_text": {
+                          "type": "string"
+                        },
+                        "state_text": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "type": "string"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "value_text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "tiles"
+                ],
+                "type": "object"
               },
               "title": {
                 "type": "string"
@@ -7044,11 +8954,112 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "action": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "date": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "key",
+                            "date",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
                         "as_of": {
                           "type": "string"
                         },
                         "icon": {
                           "type": "string"
+                        },
+                        "navigation": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "metric": {
+                              "type": "string"
+                            },
+                            "monitor": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "as_of": {
+                                  "type": "string"
+                                },
+                                "band": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "high": {
+                                      "type": "number"
+                                    },
+                                    "low": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "low",
+                                    "high"
+                                  ],
+                                  "type": "object"
+                                },
+                                "explanation_date": {
+                                  "type": "string"
+                                },
+                                "explanation_key": {
+                                  "type": "string"
+                                },
+                                "key": {
+                                  "type": "string"
+                                },
+                                "range_text": {
+                                  "type": "string"
+                                },
+                                "state_text": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "value_text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "key"
+                              ],
+                              "type": "object"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "screen": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "label"
+                          ],
+                          "type": "object"
                         },
                         "state": {
                           "type": "string"
@@ -7057,6 +9068,12 @@
                           "type": "string"
                         },
                         "title": {
+                          "type": "string"
+                        },
+                        "tone": {
+                          "type": "string"
+                        },
+                        "trend": {
                           "type": "string"
                         },
                         "value_text": {
@@ -7098,6 +9115,38 @@
           },
           "lang": {
             "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "range": {
+            "additionalProperties": false,
+            "properties": {
+              "options": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "param": {
+                "type": "string"
+              },
+              "selected": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "param",
+              "options",
+              "selected"
+            ],
+            "type": "object"
+          },
+          "refresh_after_seconds": {
+            "type": "integer"
           },
           "title": {
             "type": "string"
@@ -14924,7 +16973,7 @@
     },
     "/api/screens/{key}": {
       "get": {
-        "description": "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; unit is hours or minutes; stage is deep, core, rem, unspecified or awake; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile: clients drop any stored copy and show their built-in screen.",
+        "description": "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/trend/action on list rows and value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. The server never sends catalog v2 content to a request without catalog=2. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt or walk; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.",
         "operationId": "getScreen",
         "parameters": [
           {
@@ -14952,6 +17001,15 @@
                 "sr"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. The response echoes the catalog used when it is 2 or more; the server never sends v2 content without catalog=2.",
+            "in": "query",
+            "name": "catalog",
+            "required": false,
+            "schema": {
+              "type": "integer"
             }
           }
         ],
