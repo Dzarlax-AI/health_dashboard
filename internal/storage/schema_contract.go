@@ -20,7 +20,10 @@ import (
 // SchemaContractVersion is bumped whenever the declared tenant schema
 // contract changes. Existing tenants are not current until both the permanent
 // marker and registry metadata carry this version and checksum.
-const SchemaContractVersion = 30
+//
+// v31: the sleep_duration_reference_v1 view takes the median of the eligible nights (rule
+// sleep_duration_reference_v2, science audit stage 7, sleep #27); the migration replaces the view in place.
+const SchemaContractVersion = 31
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally

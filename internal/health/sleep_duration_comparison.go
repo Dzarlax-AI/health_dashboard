@@ -6,7 +6,10 @@ import (
 )
 
 const (
-	SleepComparisonRuleVersion  = "sleep_duration_reference_v1"
+	// SleepComparisonRuleVersion names the reference rule. v2 (science audit stage 7, sleep #27): the reference is
+	// the median of the eligible nights, not their mean (v1). The tenant view keeps its contract name
+	// sleep_duration_reference_v1.
+	SleepComparisonRuleVersion  = "sleep_duration_reference_v2"
 	SleepComparisonAvailable    = "available"
 	SleepComparisonNoNight      = "no_night"
 	SleepComparisonIneligible   = "ineligible_night"

@@ -97,7 +97,7 @@ func TestEnvelopeRequiresExactlyOneMatchingVariant(t *testing.T) {
 func TestSleepDurationComparisonJSONSnapshotUnchanged(t *testing.T) {
 	c := sleepComparisons()["available"]
 	got, _ := json.Marshal(c)
-	const want = `{"wake_date":"2026-11-20","status":"available","duration_minutes":420,"source":"watch","preferred_sleep_source":"watch","source_selection_reason":"preferred","capture":"complete","assessment":"plausible","finalization":"final","window_start":"2026-10-21","window_end_exclusive":"2026-11-20","eligible_nights":12,"reference_minutes":420,"delta_minutes":0,"rule_version":"sleep_duration_reference_v1","observed_at":"2026-11-20T07:00:00Z","fact_version":"v1"}`
+	const want = `{"wake_date":"2026-11-20","status":"available","duration_minutes":420,"source":"watch","preferred_sleep_source":"watch","source_selection_reason":"preferred","capture":"complete","assessment":"plausible","finalization":"final","window_start":"2026-10-21","window_end_exclusive":"2026-11-20","eligible_nights":12,"reference_minutes":420,"delta_minutes":0,"rule_version":"sleep_duration_reference_v2","observed_at":"2026-11-20T07:00:00Z","fact_version":"v1"}`
 	if string(got) != want {
 		t.Fatalf("sleep comparison JSON changed:\n%s", got)
 	}
