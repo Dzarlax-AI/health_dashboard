@@ -69,7 +69,7 @@ func TestReadinessV6HRVZIsOnTheLnScale(t *testing.T) {
 		for _, v := range base {
 			ss += (v - m) * (v - m)
 		}
-		sd := math.Sqrt(ss / float64(len(base)))
+		sd := math.Max(math.Sqrt(ss/float64(len(base))), math.Log1p(0.05))
 		return (math.Log(hrv[0]) - m) / sd, (mean(recent) - m) / sd
 	}
 	series := map[int]float64{0: 41, 1: 46, 2: 48, 3: 44, 5: 47, 6: 45, 7: 40, 8: 44, 9: 38, 11: 42, 12: 41, 13: 45,
@@ -98,13 +98,14 @@ func TestReadinessV6HRVZIsOnTheLnScale(t *testing.T) {
 		t.Fatalf("six baseline nights with a logarithm must give no z, got %v %v", a, b)
 	}
 
-	// A constant baseline has no spread: z = 0 (no spread floor in formula 6).
+	// A constant baseline has no spread: the ln floor ln(1.05) is the denominator (same as the shared night baseline).
 	flat := map[int]float64{0: 50}
 	for k := 7; k <= 20; k++ {
 		flat[k] = 40
 	}
-	if a, b, _ := run(flat); a == nil || b == nil || *a != 0 || *b != 0 {
-		t.Fatalf("flat baseline: got %v %v, want 0 0", a, b)
+	floored := math.Log(50.0/40.0) / math.Log1p(0.05)
+	if a, b, _ := run(flat); a == nil || b == nil || math.Abs(*a-floored) > 1e-9 || math.Abs(*b-floored) > 1e-9 {
+		t.Fatalf("flat baseline: got %v %v, want %v %v", a, b, floored, floored)
 	}
 
 	// Skew of the unit: the same relative rise gives the same z whatever the level (scale-free on ln).
