@@ -92,7 +92,9 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	if err := s.applyLocalShadowSleep(ctx, data, blocks); err != nil {
 		return nil, err
 	}
+	endScore := StageTimingsFrom(ctx).Track("readiness_history_score")
 	projection, err := s.morningReadinessProjection(ctx, data)
+	endScore()
 	if err != nil {
 		return nil, err
 	}

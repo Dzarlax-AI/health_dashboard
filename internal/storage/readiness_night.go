@@ -3,7 +3,9 @@ package storage
 import (
 	"context"
 	"sort"
+	"sync"
 
+	"github.com/jackc/pgx/v5"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
@@ -39,16 +41,83 @@ type readinessNightRow struct {
 	Provisional bool
 }
 
-var readinessNightsSQL = `select wake_date, coalesce(night_reason,''),
+const nightColumns = `v.wake_date, coalesce(night_reason,''),
 	hr_value, hr_n, hr_hours_hit, hr_source, hr_epoch, hr_method, hr_points_version,
 	hrv_value, hrv_n, hrv_hours_hit, hrv_source, hrv_epoch, hrv_method, hrv_points_version, coalesce(hrv_quality,''),
 	coalesce(window_hours, 0)::float8, hr_coverage, hrv_coverage,
-	coalesce((select bool_or(c.capture_completeness = 'partial') from completed_night_sleep c where c.wake_date = v.wake_date), false)
-	from (` + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v`
+	coalesce((select bool_or(c.capture_completeness = 'partial') from completed_night_sleep c where c.wake_date = v.wake_date), false)`
+
+var readinessNightsSQL = "select " + nightColumns + " from (" + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + ") v"
+var briefingNightsSQL = dbtmetrics.BriefingNightVitalsSQL(nightColumns)
+
+type nightRange struct{ from, to string }
+type briefingNightMemoKey struct{}
+type briefingNightMemo struct {
+	db      *DB
+	wide    nightRange
+	ranges  []nightRange
+	once    sync.Once
+	results map[nightRange]map[string]*readinessNightRow
+	err     error
+}
+
+func withBriefingNightMemo(ctx context.Context) context.Context {
+	return context.WithValue(ctx, briefingNightMemoKey{}, &briefingNightMemo{})
+}
+
+func bindBriefingNightMemo(ctx context.Context, db *DB, date string) {
+	memo, _ := ctx.Value(briefingNightMemoKey{}).(*briefingNightMemo)
+	if memo == nil {
+		return
+	}
+	memo.db = db
+	memo.wide = nightRange{subtractDays(date, DefaultReadinessHistoryDays+readinessHistoryWindowDays), date}
+	memo.ranges = []nightRange{
+		memo.wide,
+		{memo.wide.from, subtractDays(date, 1)},
+		{subtractDays(date, readinessNightWindowDays-1), date},
+		{subtractDays(date, illnessNightSeriesLookbackDays), date},
+	}
+}
+
+func (m *briefingNightMemo) load(ctx context.Context) error {
+	from, to := make([]string, len(m.ranges)), make([]string, len(m.ranges))
+	m.results = make(map[nightRange]map[string]*readinessNightRow, len(m.ranges))
+	for i, window := range m.ranges {
+		from[i], to[i] = window.from, window.to
+		m.results[window] = make(map[string]*readinessNightRow)
+	}
+	rows, err := m.db.pool.Query(ctx, briefingNightsSQL, m.wide.from, m.wide.to,
+		subtractDays(m.wide.from, 3), addDaysText(m.wide.to, 2), from, to)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var window nightRange
+		row, err := scanReadinessNight(rows, &window.from, &window.to)
+		if err != nil {
+			return err
+		}
+		m.results[window][row.Date] = row
+	}
+	return rows.Err()
+}
 
 // readinessNights computes the nights with wake dates from..to (inclusive) in one pass. Dates
 // without a completed night are absent from the map.
 func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*readinessNightRow, error) {
+	if memo, _ := ctx.Value(briefingNightMemoKey{}).(*briefingNightMemo); memo != nil && memo.db == s {
+		for _, window := range memo.ranges {
+			if window.from == from && window.to == to {
+				memo.once.Do(func() { memo.err = memo.load(ctx) })
+				if memo.err != nil {
+					return nil, memo.err
+				}
+				return memo.results[window], nil
+			}
+		}
+	}
 	rows, err := s.pool.Query(ctx, readinessNightsSQL, from, to, subtractDays(from, 3), addDaysText(to, 2))
 	if err != nil {
 		return nil, err
@@ -56,42 +125,50 @@ func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*
 	defer rows.Close()
 	out := map[string]*readinessNightRow{}
 	for rows.Next() {
-		var r readinessNightRow
-		var hrV, hrvV, hrCov, hrvCov *float64
-		var hrN, hrHit, hrvN, hrvHit *int64
-		var hrSrc, hrEpoch, hrMethod, hrPts, hrvSrc, hrvEpoch, hrvMethod, hrvPts *string
-		if err := rows.Scan(&r.Date, &r.Reason, &hrV, &hrN, &hrHit, &hrSrc, &hrEpoch, &hrMethod, &hrPts,
-			&hrvV, &hrvN, &hrvHit, &hrvSrc, &hrvEpoch, &hrvMethod, &hrvPts, &r.HRVQuality,
-			&r.WindowHours, &hrCov, &hrvCov, &r.Provisional); err != nil {
+		row, err := scanReadinessNight(rows)
+		if err != nil {
 			return nil, err
 		}
-		str := func(p *string) string {
-			if p == nil {
-				return ""
-			}
-			return *p
-		}
-		num := func(p *int64) int {
-			if p == nil {
-				return 0
-			}
-			return int(*p)
-		}
-		flt := func(p *float64) float64 {
-			if p == nil {
-				return 0
-			}
-			return *p
-		}
-		if hrV != nil {
-			r.HR = &readinessNightChannel{Value: *hrV, Coverage: flt(hrCov), N: num(hrN), HoursHit: num(hrHit), Source: str(hrSrc), Epoch: str(hrEpoch), Method: str(hrMethod), Points: str(hrPts)}
-		}
-		if hrvV != nil {
-			r.HRV = &readinessNightChannel{Value: *hrvV, Coverage: flt(hrvCov), N: num(hrvN), HoursHit: num(hrvHit), Source: str(hrvSrc), Epoch: str(hrvEpoch), Method: str(hrvMethod), Points: str(hrvPts)}
-		}
-		out[r.Date] = &r
+		out[row.Date] = row
 	}
 	return out, rows.Err()
+}
+
+func scanReadinessNight(rows pgx.Rows, prefix ...any) (*readinessNightRow, error) {
+	var r readinessNightRow
+	var hrV, hrvV, hrCov, hrvCov *float64
+	var hrN, hrHit, hrvN, hrvHit *int64
+	var hrSrc, hrEpoch, hrMethod, hrPts, hrvSrc, hrvEpoch, hrvMethod, hrvPts *string
+	if err := rows.Scan(append(prefix, &r.Date, &r.Reason, &hrV, &hrN, &hrHit, &hrSrc, &hrEpoch, &hrMethod, &hrPts,
+		&hrvV, &hrvN, &hrvHit, &hrvSrc, &hrvEpoch, &hrvMethod, &hrvPts, &r.HRVQuality,
+		&r.WindowHours, &hrCov, &hrvCov, &r.Provisional)...); err != nil {
+		return nil, err
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	num := func(p *int64) int {
+		if p == nil {
+			return 0
+		}
+		return int(*p)
+	}
+	flt := func(p *float64) float64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	if hrV != nil {
+		r.HR = &readinessNightChannel{Value: *hrV, Coverage: flt(hrCov), N: num(hrN), HoursHit: num(hrHit), Source: str(hrSrc), Epoch: str(hrEpoch), Method: str(hrMethod), Points: str(hrPts)}
+	}
+	if hrvV != nil {
+		r.HRV = &readinessNightChannel{Value: *hrvV, Coverage: flt(hrvCov), N: num(hrvN), HoursHit: num(hrvHit), Source: str(hrvSrc), Epoch: str(hrvEpoch), Method: str(hrvMethod), Points: str(hrvPts)}
+	}
+	return &r, nil
 }
 
 func addDaysText(date string, n int) string { return subtractDays(date, -n) }

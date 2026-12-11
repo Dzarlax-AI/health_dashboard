@@ -12,23 +12,35 @@ with selected as (
 ), receipts as (
     select h.id,h.automation_aggregation,h.content_type,
            case when h.content_type='apple-health-import; catalog=1' then h.payload end as xml_run,
-           case when pg_input_is_valid(h.payload,'jsonb') then h.payload::jsonb end as body
+           case when ids.has_live_point and h.payload collate "C" ~ '"(method|identifier|start_at|end_at)"|u[0-9a-fA-F]{4}'
+                then h.payload end as candidate_payload
     from {{ source('source_data','health_records') }} h
-    where h.id in (select health_record_id from selected)
-), members as (
-    select r.id,m->>'units' as units,x->>'date' as date,coalesce(x->>'source','') as source,x
-    from receipts r cross join lateral jsonb_array_elements(
-        case when jsonb_typeof(r.body#>'{data,metrics}')='array' then r.body#>'{data,metrics}' end) metrics(m)
+    join (select health_record_id, bool_or(origin='live') as has_live_point
+          from selected group by health_record_id) ids on ids.health_record_id=h.id
+), members as materialized (
+    select r.id,m->>'units' as units,x->>'date' as date,coalesce(x->>'source','') as source,
+           x->'qty' as qty,
+           json_object('method' value x->'method', 'identifier' value x->'identifier',
+                       'start_at' value x->'start_at', 'end_at' value x->'end_at'
+                       absent on null returning jsonb) as sample
+    from receipts r
+    cross join lateral (
+        select case when pg_input_is_valid(r.candidate_payload,'jsonb')
+                    then r.candidate_payload::jsonb #> '{data,metrics}' end as metric_array
+        offset 0
+    ) payload
+    cross join lateral jsonb_array_elements(
+        case when jsonb_typeof(payload.metric_array)='array' then payload.metric_array end) metrics(m)
     cross join lateral jsonb_array_elements(case when jsonb_typeof(m->'data')='array' then m->'data' end) samples(x)
     where m->>'name'='heart_rate_variability'
 ), evidence as (
     select p.*,r.automation_aggregation,r.content_type as receipt_content_type,
            (p.origin='apple_health_xml' and p.import_run_id is not null and
             r.content_type='apple-health-import; catalog=1' and r.xml_run='import_run_id='||p.import_run_id::text) as catalog_xml,
-           case when count(m.x) over identity=1 and m.units=p.units
-                and jsonb_typeof(m.x->'qty')='number'
-                and case when pg_input_is_valid(m.x->>'qty','real') then (m.x->>'qty')::real end=p.qty
-                then m.x end as sample,
+           case when count(m.id) over identity=1 and m.units=p.units
+                and jsonb_typeof(m.qty)='number'
+                and case when pg_input_is_valid(m.qty::text,'real') then m.qty::text::real end=p.qty
+                then m.sample end as sample,
            row_number() over identity as ordinal
     from selected p left join receipts r on p.health_record_id=r.id
     left join members m on p.origin='live' and (m.id,m.date,m.source)=(r.id,p.date,p.source)

@@ -17,7 +17,10 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	if resp == nil {
 		return
 	}
+	timings := StageTimingsFrom(ctx)
+	endSettings := timings.Track("latest_values_settings")
 	resp.Today = s.Today()
+	endSettings()
 
 	// Readiness: a served score belongs to the newest data day (resp.Date).
 	// Without one (missing or stale), the newest scored day of the history
@@ -39,8 +42,10 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 			// any age, with its own date (never a 0 or an average).
 			var date string
 			var score float64
+			endStored := timings.Track("latest_values_stored_score")
 			err := s.pool.QueryRow(ctx, `select date, readiness::float8 from daily_scores
 				where readiness is not null and score_version = $1 order by date desc limit 1`, ScoreVersion).Scan(&date, &score)
+			endStored()
 			if err == nil {
 				resp.ReadinessLatest = &health.DatedValue{Value: score, Date: date}
 			} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -57,7 +62,10 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	case resp.EnergyBankCurrent != nil && resp.Date != "":
 		resp.EnergyLatest = &health.DatedValue{Value: float64(clampPercent(*resp.EnergyBankCurrent)), Date: resp.Date}
 	default:
-		if latest, err := s.latestEnergyValue(ctx); err != nil {
+		endEnergy := timings.Track("latest_values_energy")
+		latest, err := s.latestEnergyValue(ctx)
+		endEnergy()
+		if err != nil {
 			log.Printf("[LATEST_VALUES] energy: %v", err)
 		} else {
 			resp.EnergyLatest = latest
