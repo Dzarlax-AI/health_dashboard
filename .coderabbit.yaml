@@ -1,0 +1,36 @@
+# CodeRabbit: focus on correctness in risky areas, skip noise.
+# Merge policy (owner, 2026-12-11): wait for CodeRabbit only on risky PRs
+# (SQL/dbt, formulas, migrations, auth, tenant isolation). Low-risk PRs
+# merge on green CI; late findings go to a follow-up PR.
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: false
+  poem: false
+  review_status: false
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: false
+  path_filters:
+    - "!docs/**"
+    - "!**/*.md"
+    - "!scripts/stand/**"
+    - "!experiments/dbt_metrics/fixtures/golden/**"
+    - "!**/testdata/**"
+    - "!apps/web/src/api/generated/**"
+    - "!contracts/openapi*.json"
+    - "!go.sum"
+    - "!apps/web/pnpm-lock.yaml"
+    - "!pnpm-lock.yaml"
+  path_instructions:
+    - path: "experiments/dbt_metrics/**"
+      instructions: "Check SQL correctness, formula versioning (old receipts must replay), NULL handling and tenant schema ownership. Skip style."
+    - path: "internal/storage/**"
+      instructions: "Check SQL correctness, transactions/locking, tenant isolation and migration safety. Skip style."
+    - path: "internal/{ui,mcpserver,tenants}/**"
+      instructions: "Check auth, tenant isolation and data exposure. Skip style."
+chat:
+  auto_reply: true
