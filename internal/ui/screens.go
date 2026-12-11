@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -32,13 +33,34 @@ func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	db := h.tenantDB(r)
-	if db == nil || db.GetSetting(screenSleepSetting, "") != "true" {
+	if db == nil {
+		jsonResponse(w, clientapi.ScreenView{Key: key, Enabled: false, Blocks: []clientapi.ScreenBlock{}})
+		return
+	}
+	// enabled=false makes clients drop their stored screen, so a failed
+	// flag read must not look like "off".
+	flag, err := db.GetSettingStrictContext(r.Context(), screenSleepSetting)
+	if err != nil {
+		log.Printf("screens: sleep: read flag: %v", err)
+		jsonError(w, "could not build the sleep screen", http.StatusServiceUnavailable)
+		return
+	}
+	if flag != "true" {
 		jsonResponse(w, clientapi.ScreenView{Key: key, Enabled: false, Blocks: []clientapi.ScreenBlock{}})
 		return
 	}
 	lang := r.URL.Query().Get("lang")
 	if lang != "en" && lang != "ru" && lang != "sr" {
-		lang = explain.ClampLang(db.GetSetting("report_lang", explain.DefaultLang))
+		stored, err := db.GetSettingStrictContext(r.Context(), "report_lang")
+		if err != nil {
+			log.Printf("screens: sleep: read language: %v", err)
+			jsonError(w, "could not build the sleep screen", http.StatusServiceUnavailable)
+			return
+		}
+		if stored == "" {
+			stored = explain.DefaultLang
+		}
+		lang = explain.ClampLang(stored)
 	}
 	view, err := h.composeSleepScreen(r.Context(), db, h.tenantSchema(r), lang)
 	if err != nil {
@@ -105,8 +127,31 @@ func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema
 		}
 		latest = nightOn(clientapi.NewSleepNightsResponse(wake, wake, single).Nights, wake)
 	}
+	if latest == nil {
+		// The raw night has arrived but its aggregate is not readable yet:
+		// show the newest readable night of the range, with its own
+		// comparison, rather than an empty screen.
+		latest = newestNight(nights)
+		if latest == nil {
+			return clientapi.ScreenView{}, fmt.Errorf("newest night %s is not readable yet", wake)
+		}
+		if comparison, err = db.SleepDurationComparisonContext(ctx, latest.Date); err != nil {
+			return clientapi.ScreenView{}, err
+		}
+	}
 	input.Latest, input.Comparison, input.Nights = latest, comparison, nights
 	return screens.BuildSleep(input), nil
+}
+
+func newestNight(nights []clientapi.SleepNight) *clientapi.SleepNight {
+	var newest *clientapi.SleepNight
+	for k := range nights {
+		if newest == nil || nights[k].Date > newest.Date {
+			n := nights[k]
+			newest = &n
+		}
+	}
+	return newest
 }
 
 func nightOn(nights []clientapi.SleepNight, date string) *clientapi.SleepNight {

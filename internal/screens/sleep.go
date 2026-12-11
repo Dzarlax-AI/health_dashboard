@@ -231,7 +231,7 @@ func sleepStagesChart(tx sleepTexts, nights []clientapi.SleepNight) *clientapi.S
 		values := map[string]float64{}
 		for _, stage := range stageOrder {
 			if h := stageHours(n, stage); h != nil {
-				values[stage] = math.Round(*h*100) / 100
+				values[stage] = *h // the canonical hours, unrounded
 				present[stage] = true
 			}
 		}
