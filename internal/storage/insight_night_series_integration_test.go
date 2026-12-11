@@ -1,6 +1,9 @@
 package storage
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestNightWindowMetricPointsUsesTheMainSleepEpisode(t *testing.T) {
 	db, done := testDB(t)
@@ -119,7 +122,89 @@ func TestNightWindowObservedAcceptsProvisionalCompletePlausibleNights(t *testing
 		t.Fatalf("strict (claim-eligible) reader must not see provisional nights: %+v %v", strict, err)
 	}
 	observed, err := unit.NightWindowObservedMetricPoints(ctx, "2032-03-01", "2032-03-03", InsightNightRespiratoryRate)
-	if err != nil || len(observed) != 1 || observed[0].WakeDate != "2032-03-01" || observed[0].Value != 15 {
-		t.Fatalf("only the complete plausible provisional night is observed: %+v %v", observed, err)
+	if err != nil || len(observed) != 2 || observed[0].WakeDate != "2032-03-01" || observed[0].Value != 15 || observed[1].WakeDate != "2032-03-02" || observed[1].Value != 16 {
+		t.Fatalf("plausible complete and partial provisional nights are observed, the implausible one is not: %+v %v", observed, err)
+	}
+}
+
+func TestNightWindowObservedBuildsProvisionalEpisodeFromStagePoints(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	// 04-02: partial plausible, no episodes. Stage points form a short session 21:00-21:30
+	// and the main session 23:00-06:00 (gap > 30 min between them).
+	// 04-03: partial implausible. 04-04: partial plausible with a stored complete episode
+	// narrower than its stage points (the stored window must win).
+	if _, err := tx.Exec(ctx, `
+		delete from completed_sleep_episode where wake_date in ('2032-04-02','2032-04-03','2032-04-04');
+		delete from completed_night_sleep where wake_date in ('2032-04-02','2032-04-03','2032-04-04');
+		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
+			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
+		values ('2032-04-02',7,'watch','e','h1','partial','plausible','provisional','ineligible',now(),'v1','2032-04-01 12:00:00+00','2032-04-02 12:00:00+00'),
+		       ('2032-04-03',2,'watch','e','h2','partial','implausible','provisional','ineligible',now(),'v1','2032-04-02 12:00:00+00','2032-04-03 12:00:00+00'),
+		       ('2032-04-04',7,'watch','e','h3','partial','plausible','provisional','ineligible',now(),'v1','2032-04-03 12:00:00+00','2032-04-04 12:00:00+00');
+		insert into completed_sleep_episode(episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+		values ('s4','2032-04-04','2032-04-04 01:00:00+00','2032-04-04 03:00:00+00','watch','e','h','g','complete','plausible',now());
+		with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select p.*, r.id from receipt r cross join (values
+			('sleep_core','2032-04-01 21:00:00 +0000','watch','hr',0.5,'live','ok'),
+			('sleep_core','2032-04-01 23:00:00 +0000','watch','hr',3,'live','ok'),
+			('sleep_deep','2032-04-02 02:00:00 +0000','watch','hr',2,'live','ok'),
+			('sleep_rem','2032-04-02 04:00:00 +0000','watch','hr',2,'live','ok'),
+			('sleep_core','2032-04-02 23:00:00 +0000','watch','hr',3,'live','ok'),
+			('sleep_core','2032-04-03 23:00:00 +0000','watch','hr',3,'live','ok'),
+			('sleep_core','2032-04-03 23:00:00 +0000','other','hr',3,'live','ok'),
+			('respiratory_rate','2032-04-01 21:10:00 +0000','watch','br',11,'live','ok'),
+			('respiratory_rate','2032-04-02 00:30:00 +0000','watch','br',14,'live','ok'),
+			('respiratory_rate','2032-04-02 05:00:00 +0000','watch','br',15,'live','ok'),
+			('respiratory_rate','2032-04-02 10:00:00 +0000','watch','br',20,'live','ok'),
+			('blood_oxygen_saturation','2032-04-02 03:00:00 +0000','watch','%',96,'live','ok'),
+			('blood_oxygen_saturation','2032-04-02 14:00:00 +0000','watch','%',90,'live','ok'),
+			('respiratory_rate','2032-04-03 02:00:00 +0000','watch','br',17,'live','ok'),
+			('respiratory_rate','2032-04-04 00:30:00 +0000','watch','br',12,'live','ok'),
+			('respiratory_rate','2032-04-04 02:00:00 +0000','watch','br',13,'live','ok'),
+			('wrist_temperature','2032-04-01 23:30:00 +0000','watch','degC',35.5,'live','ok'),
+			('wrist_temperature','2032-04-02 13:00:00 +0000','watch','degC',36.9,'live','ok'),
+			('wrist_temperature','2032-04-03 03:00:00 +0000','watch','degC',35.8,'live','ok')
+		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
+		t.Fatal(err)
+	}
+	pts, err := unit.NightWindowObservedMetricPoints(ctx, "2032-04-02", "2032-04-04",
+		InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]float64{}
+	for _, p := range pts {
+		got[p.WakeDate+"/"+p.Metric] = append(got[p.WakeDate+"/"+p.Metric], p.Value)
+	}
+	want := map[string][]float64{
+		// Main session 23:00-06:00 (04-01 21:00-21:30 is a separate shorter session).
+		"2032-04-02/respiratory_rate":        {14, 15},
+		"2032-04-02/blood_oxygen_saturation": {96},
+		// Covered interval 04-01 12:00 - 04-02 12:00 only.
+		"2032-04-02/wrist_temperature": {35.5},
+		// Stored episode 01:00-03:00 wins over the stage points.
+		"2032-04-04/respiratory_rate": {13},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("points = %+v", got)
+	}
+	for k, w := range want {
+		if fmt.Sprint(got[k]) != fmt.Sprint(w) {
+			t.Fatalf("%s = %v, want %v (all %+v)", k, got[k], w, got)
+		}
+	}
+	strict, err := unit.NightWindowMetricPoints(ctx, "2032-04-02", "2032-04-04",
+		InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)
+	if err != nil || len(strict) != 0 {
+		t.Fatalf("claim-eligible path must still reject partial nights: %+v %v", strict, err)
 	}
 }
