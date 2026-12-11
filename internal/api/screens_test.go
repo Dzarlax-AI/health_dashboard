@@ -150,8 +150,55 @@ func TestScreenValidateRules(t *testing.T) {
 }
 
 // The screen contract is part of the protected baseline: dropping a required
-// field of the published v1 shape is reported as a breaking change.
+// field or widening a type (an array made nullable) is a breaking change,
+// while a new optional field stays compatible.
 func TestScreenContractIsFrozenInCompatBaseline(t *testing.T) {
+	mutate := func(t *testing.T, change func(screen map[string]any)) error {
+		t.Helper()
+		root := repositoryRoot(t)
+		baseline, err := os.ReadFile(filepath.Join(root, "contracts", "openapi.compat.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := os.ReadFile(filepath.Join(root, "contracts", "openapi.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(current, &doc); err != nil {
+			t.Fatal(err)
+		}
+		change(doc["components"].(map[string]any)["schemas"].(map[string]any)["ScreenView"].(map[string]any))
+		changed, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return CompatibleResponseContract(baseline, changed)
+	}
+	props := func(schema map[string]any) map[string]any { return schema["properties"].(map[string]any) }
+	if err := mutate(t, func(screen map[string]any) {
+		props(screen)["blocks"].(map[string]any)["type"] = []any{"array", "null"}
+	}); err == nil {
+		t.Error("nullable blocks passed the compatibility check")
+	}
+	if err := mutate(t, func(screen map[string]any) {
+		block := props(screen)["blocks"].(map[string]any)["items"].(map[string]any)
+		chart := props(block)["chart_stacked"].(map[string]any)
+		props(chart)["points"].(map[string]any)["type"] = []any{"array", "null"}
+	}); err == nil {
+		t.Error("nullable chart points passed the compatibility check")
+	}
+	if err := mutate(t, func(screen map[string]any) {
+		props(screen)["future_optional"] = map[string]any{"type": "string"}
+	}); err != nil {
+		t.Errorf("a new optional field was rejected: %v", err)
+	}
+	if err := mutate(t, func(map[string]any) {}); err != nil {
+		t.Errorf("the unchanged contract was rejected: %v", err)
+	}
+}
+
+func TestScreenContractRequiredFieldIsFrozen(t *testing.T) {
 	root := repositoryRoot(t)
 	baseline, err := os.ReadFile(filepath.Join(root, "contracts", "openapi.compat.json"))
 	if err != nil {
