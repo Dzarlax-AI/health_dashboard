@@ -127,7 +127,11 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 			add(*b)
 		}
 	}
-	if b := sleepStagesChart(tx, in.Nights); b != nil {
+	skip := ""
+	if !sameDevice {
+		skip = date // the night's point would show the other device
+	}
+	if b := sleepStagesChart(tx, in.Nights, skip); b != nil {
 		add(*b)
 	}
 	if sameDevice {
@@ -240,14 +244,14 @@ func sleepStructure(tx sleepTexts, night clientapi.SleepNight, state string) *cl
 		AsOf: night.Date, State: state, Breakdown: &clientapi.ScreenBreakdown{Segments: segments, Note: note}}
 }
 
-func sleepStagesChart(tx sleepTexts, nights []clientapi.SleepNight) *clientapi.ScreenBlock {
+func sleepStagesChart(tx sleepTexts, nights []clientapi.SleepNight, skipDate string) *clientapi.ScreenBlock {
 	sorted := append([]clientapi.SleepNight(nil), nights...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
 	var points []clientapi.ScreenStackedPoint
 	present := map[string]bool{}
 	seen := map[string]bool{}
 	for _, n := range sorted {
-		if seen[n.Date] {
+		if seen[n.Date] || n.Date == skipDate {
 			continue
 		}
 		seen[n.Date] = true

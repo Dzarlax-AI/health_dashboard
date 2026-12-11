@@ -265,7 +265,12 @@ func TestOneDevicePerNight(t *testing.T) {
 	c := comparison(450, 480)
 	c.Source = "Apple Watch Ultra"
 	v := build(t, SleepInput{Latest: &n, Comparison: c, Nights: []clientapi.SleepNight{n}})
+	older := night("2026-12-10")
+	v = build(t, SleepInput{Latest: &n, Comparison: c, Nights: []clientapi.SleepNight{older, n}})
 	got := strings.Join(ids(v), ",")
+	if pts := v.Blocks[1].ChartStacked.Points; len(pts) != 1 || pts[0].Date != "2026-12-10" {
+		t.Fatalf("the mismatched night stays out of the chart: %+v", pts)
+	}
 	if got != "sleep.insight,sleep.stages_chart" || v.Hero == nil || v.Hero.Ring.ValueText != "7 ч 30 мин" {
 		t.Fatalf("mismatched device: blocks %s hero %+v", got, v.Hero.Ring)
 	}
