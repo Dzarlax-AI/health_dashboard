@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
-
-	"health-receiver/internal/health"
 )
 
 // Stand-only exports for scripts/stand/stage4_compare. Read-only wrappers over unexported readers; the
