@@ -94,13 +94,13 @@ models:
               delta_usual: {en: "about as usual", ru: "примерно как обычно", sr: "otprilike kao obično"}
               hero_accessibility: {en: "Sleep {value}, {caption}", ru: "Сон {value}, {caption}", sr: "San {value}, {caption}"}
               why: {en: "Why", ru: "Почему так", sr: "Zašto je tako"}
-              preliminary: {en: "preliminary", ru: "предварительно", sr: "okvirno"}
+              preliminary: {en: "preliminary", ru: "предварительно", sr: "preliminarno"}
               efficiency: {en: "Sleep efficiency", ru: "Эффективность сна", sr: "Efikasnost sna"}
               awake: {en: "Awake", ru: "Бодрствование", sr: "Budnost"}
               structure_title: {en: "Sleep structure", ru: "Структура сна", sr: "Struktura sna"}
               stages_not_measured: {en: "Stages were not measured: the source records only unspecified sleep.", ru: "Стадии не измерялись: источник записывает только сон без фазы.", sr: "Faze nisu merene: izvor beleži samo san bez faze."}
               stages_chart_title: {en: "Stages by night", ru: "Стадии по ночам", sr: "Faze po noćima"}
-              stages_chart_accessibility: {en: "Last night {date}: {value}", ru: "Прошлая ночь {date}: {value}", sr: "Prošla noć {date}: {value}"}
+              stages_chart_accessibility: {en: "Night of {date}: {value}", ru: "Ночь {date}: {value}", sr: "Noć {date}: {value}"}
               source_title: {en: "Source", ru: "Источник", sr: "Izvor"}
 
           # Reader texts of insight_day/1 (design section 7). The dbt result
