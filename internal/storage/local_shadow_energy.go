@@ -28,7 +28,7 @@ func (s *DB) GetLocalShadowEnergyBriefing(ctx context.Context, schema, profile, 
 		return nil, err
 	}
 	if current == nil {
-		return s.GetHealthBriefing(lang)
+		return s.GetHealthBriefingContext(ctx, lang)
 	}
 	return s.getHealthBriefing(lang, current, nil)
 }

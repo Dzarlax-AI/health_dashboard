@@ -21,7 +21,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		lang := req.GetString("lang", "en")
 		db := ctxdb.FromContext(ctx)
-		briefing, err := db.GetHealthBriefing(lang)
+		briefing, err := db.GetHealthBriefingContext(ctx, lang)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}

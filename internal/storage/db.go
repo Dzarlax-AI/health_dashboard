@@ -20,6 +20,7 @@ import (
 )
 
 type DB struct {
+	briefingFlights    briefingFlights
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.
 
 	// Protected by cacheMu; durable dirty generations remain authoritative

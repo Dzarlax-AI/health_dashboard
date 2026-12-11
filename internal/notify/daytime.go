@@ -132,7 +132,7 @@ func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL s
 	// insight_day revision as the app and the morning report (mode and id are
 	// the briefing's own, so rule evaluation is unchanged).
 	maybeFireDaytime(ctx, db, cfg, baseURL, now, func() (*health.BriefingResponse, error) {
-		b, err := db.GetHealthBriefing(cfg.Lang)
+		b, err := db.GetHealthBriefingContext(ctx, cfg.Lang)
 		if err == nil && b != nil && b.Date == now.In(cfg.location()).Format("2006-01-02") {
 			ins := resolveReportInsight(ctx, db, cfg, b, now, true)
 			if holdDaytime(db, b.Date, ins, now) {

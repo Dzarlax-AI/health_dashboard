@@ -93,7 +93,7 @@ func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang
 	var resp *health.BriefingResponse
 	var err error
 	if strict {
-		resp, err = db.GetHealthBriefingForScreen(lang)
+		resp, err = db.GetHealthBriefingForScreenContext(ctx, lang)
 	} else {
 		resp, err = db.GetHealthBriefingContext(ctx, lang)
 	}

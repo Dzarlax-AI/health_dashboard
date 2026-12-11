@@ -578,23 +578,23 @@ func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
 	return s.GetHealthBriefingContext(context.Background(), lang)
 }
 
-// GetHealthBriefingContext is GetHealthBriefing with a request context. The
-// context carries the request's timings and night series; the reads keep
-// their own timeouts and are not cancelled with it.
+// GetHealthBriefingContext lets the caller stop waiting for a pool read.
 func (s *DB) GetHealthBriefingContext(parent context.Context, lang string) (*health.BriefingResponse, error) {
-	return s.healthBriefingWithLatest(parent, lang, false)
+	return s.fullBriefing(parent, lang, false)
 }
 
-func (s *DB) healthBriefingWithLatest(parent context.Context, lang string, strict bool) (*health.BriefingResponse, error) {
-	parent = withBriefingNightMemo(parent)
-	briefing, err := s.healthBriefingWithoutLatestOpts(parent, lang, strict)
-	if err == nil && briefing != nil {
-		defer StageTimingsFrom(parent).Track("latest_values")()
-		ctx, cancel := queryCtxFrom(parent)
-		defer cancel()
-		s.AttachLatestValues(ctx, briefing)
-	}
-	return briefing, err
+func (s *DB) fullBriefing(ctx context.Context, lang string, strict bool) (*health.BriefingResponse, error) {
+	return s.readBriefingFlight(ctx, lang, strict, func(parent context.Context) (*health.BriefingResponse, error) {
+		parent = withBriefingNightMemo(parent)
+		briefing, err := s.healthBriefingWithoutLatestOpts(parent, lang, strict)
+		if err == nil && briefing != nil {
+			defer StageTimingsFrom(parent).Track("latest_values")()
+			ctx, cancel := queryCtxFrom(parent)
+			defer cancel()
+			s.AttachLatestValues(ctx, briefing)
+		}
+		return briefing, err
+	})
 }
 
 func (s *DB) healthBriefingWithoutLatest(parent context.Context, lang string) (*health.BriefingResponse, error) {

@@ -36,7 +36,7 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 
 	switch key {
 	case explain.KeyReadiness, explain.KeyRestingHR, explain.KeyHRV, explain.KeyEnergy, explain.KeySleepScore, explain.KeySectionSleep, explain.KeySectionRecovery:
-		briefing, err := db.GetHealthBriefing(lang)
+		briefing, err := db.GetHealthBriefingContext(r.Context(), lang)
 		if err != nil {
 			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
 			return
@@ -54,7 +54,7 @@ func (h *Handler) explanation(w http.ResponseWriter, r *http.Request) {
 		env := comparison.Envelope()
 		jsonResponse(w, explain.PresentSleepDuration(env.Date, env.RuleVersion, *env.SleepDuration, explain.DefaultCatalog, lang))
 	case explain.KeySleepNeed:
-		briefing, err := db.GetHealthBriefing(lang)
+		briefing, err := db.GetHealthBriefingContext(r.Context(), lang)
 		if err != nil {
 			jsonError(w, "failed to load "+key, http.StatusInternalServerError)
 			return
