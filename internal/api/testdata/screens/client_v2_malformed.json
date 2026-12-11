@@ -1,0 +1,57 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Каталог v2, сломанное",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "m.hero",
+    "type": "ring_row",
+    "ring_row": {
+      "items": [
+        {"id": "a", "title": "A", "value_text": "1"},
+        {"id": "b", "title": "B", "value_text": "2"},
+        {"id": "c", "title": "C", "value_text": "3"},
+        {"id": "d", "title": "D", "value_text": "4"}
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "m.tiles",
+      "type": "tile_grid",
+      "tile_grid": {"tiles": [{"id": "t1", "value_text": "54"}, {"id": "t1", "title": "Дубль", "value_text": "55"}]}
+    },
+    {
+      "id": "m.nav",
+      "type": "callout",
+      "callout": {"title": "Вердикт", "navigation": {"kind": "open_screen", "label": "Открыть"}}
+    },
+    {
+      "id": "m.text",
+      "type": "text",
+      "text": {"paragraphs": ["", "  "]}
+    },
+    {
+      "id": "m.fraction",
+      "type": "ring",
+      "ring": {"value_text": "1", "caption": "x", "fraction": 1.5}
+    },
+    {
+      "id": "m.band",
+      "type": "chart_bar",
+      "chart_bar": {
+        "unit": "kcal",
+        "series": [{"id": "a", "label": "A"}],
+        "points": [{"date": "2026-12-11", "values": {"a": 1}}],
+        "band": {"low": 9, "high": 1}
+      }
+    },
+    {
+      "id": "m.band",
+      "type": "stat",
+      "stat": {"label": "Без значения"}
+    }
+  ]
+}

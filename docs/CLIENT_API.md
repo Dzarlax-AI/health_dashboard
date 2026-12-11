@@ -326,7 +326,8 @@ v1 has six block types (`ring`, `value_cards`, `breakdown`, `chart_stacked`,
 `list`, `insight_slot`) and one action (`open_explanation`, shown as an
 explicit control labelled `action.label`).
 
-Evolution follows `/api/explanations/{key}` and has no version negotiation:
+Evolution follows `/api/explanations/{key}`. The only negotiation is the
+catalog version (see "Screen catalog v2" below):
 
 - clients skip unknown block types and blocks whose required payload fields
   are missing, keep the order of the rest, and ignore unknown fields;
@@ -353,7 +354,8 @@ Client state rules:
 `contracts/openapi.compat.json` from their first release, so the v1 shape is
 frozen by `make contract-check`. Screen arrays are never `null`: an empty
 `blocks` or chart `points` array has its own meaning. The server validates
-every view before sending it (`ScreenView.Validate`): a view with data has a
+every view before sending it (`ScreenView.ValidateCatalog`; `Validate` is
+catalog v1): a view with data has a
 `date`, a preliminary block comes with `labels.preliminary`, actions name a
 known explanation key and a calendar date, chart dates are unique and values
 are finite and non-negative.
@@ -365,3 +367,87 @@ its caption) live in shared domain functions that `/api/sleep/*` use too. The
 React Sleep page keeps its own components on `/api/sleep/*`, because it offers
 night history, all-time ranges, the sleep balance and the goal editor that the
 screen does not describe.
+
+### Screen catalog v2
+
+Plan: `docs/ai-plans/2026-12-11-server-driven-screens-all.md`. Types and
+rules: `internal/api/screens.go` (v1 types) and `internal/api/screens_v2.go`
+(v2 types). Golden responses: `testdata/screens/v2_*.json`; adversarial
+client fixtures: `testdata/screens/client_v2_*.json`.
+
+**Negotiation.** `GET /api/screens/{key}?catalog=N`. Absent, invalid or `1`
+means catalog v1; `2` or more means v2, and a value above the server maximum
+is treated as the maximum. The response echoes `catalog` (and the normalized
+`params`) only when the request asked for 2 or more. **The server never sends
+v2 content (types, fields, navigation, slots) to a request without
+`catalog=2`**: a v1 response is byte-identical to the one before v2 existed,
+and a screen that needs v2 answers `enabled: false` to a v1 client. Unknown
+query parameters are ignored and an invalid value falls back to its default;
+the route never answers 400 for them.
+
+**New `ScreenView` fields** (all optional): `catalog`, `params` (string to
+string, the normalized parameters), `range` (`{param, options[], selected}`, a
+period switch: request again with `param=<option>`) and
+`refresh_after_seconds` (a hint for when to request again; clients bound it to
+30..900 s).
+
+**Navigation.** A new optional `navigation` field on blocks, `list` rows,
+`value_cards` items, `ring_row` items, `callout` and `tile_grid` tiles. It is
+a separate type, `ScreenNavigation`, because the published `ScreenAction`
+(`kind`, `key`, `date`, `label`, all required) stays `open_explanation` only.
+An element may carry both: tap runs `navigation`, the "?" control runs
+`action`.
+
+- `kind: open_screen` with `screen`, optional `params` and `label`;
+- `kind: open_metric` with `metric`, `label` and an optional `monitor`
+  (`key` required; `title`, `value_text`, `state_text`, `range_text`, `as_of`,
+  `explanation_key`, `explanation_date`, `band {low, high}` optional). `band`
+  is in the chart's units and is left out when the tile geometry differs from
+  the chart (wrist temperature: the detail header shows `range_text`).
+
+`open_screen` targets are a closed table (`ScreenNavigationTargets`),
+independent of which screens the server serves: `sleep` and `today` (no
+params), `trends` (`days` 7/30/90), `energy` (`days` 7/14/30) and `section`
+(required `section` cardio/activity/recovery/sleep, `days` 7/30/90). A monitor
+`key` is one of `resting_hr`, `hrv`, `respiratory_rate`, `wrist_temp`, `spo2`
+and its `metric` is exactly `resting_heart_rate`, `heart_rate_variability`,
+`respiratory_rate`, `wrist_temperature`, `blood_oxygen_saturation`
+respectively; `wrist_temp` never carries `band`. When `range` is present,
+`range.param` is `days` and `params.days` equals `range.selected`.
+
+A navigation of an unknown kind or without its required fields is dropped;
+the element stays.
+
+**New block types** (payload field named like the type):
+
+| type | required | optional |
+|---|---|---|
+| `ring_row` (also allowed as `hero`) | `items[]` 1-3 with `id`, `title`, `value_text` | per item `fraction` 0..1, `caption`, `tone`, `as_of`, `navigation`, `action` |
+| `chart_line` | `unit`, `series[]` (`id`, `label`), `points[]` (`date`, `values{id: number}`) | series `color_token`; `area`, `axis{min,max}`, `band{low,high}`, point `text`, `caption`, `accessibility_label`, `compact` |
+| `chart_bar` | as `chart_line` | as `chart_line` plus `stacked` |
+| `text` | `paragraphs[]` (non-empty strings) | `title` |
+| `stat` | `value_text`, `label` | `caption`, `badge{text, tone}`, `as_of` |
+| `callout` | `title` | `body`, `badge{text, tone}`, `lines[]`, `tone`, `note`, `navigation`, `action` |
+| `tile_grid` | `tiles[]` >= 1 with `id`, `title`, `value_text` | per tile `icon`, `state_text`, `tone`, `range{low, high, value}`, `range_text`, `note`, `as_of`, `navigation`, `action` |
+
+Existing types gain optional fields only: `list` rows `tone`, `navigation`,
+`action`; `value_cards` items `tone`, `trend` (`up`, `down`, `flat`),
+`navigation`, `action`. The insight slot `today` joins `sleep`, `recovery`,
+`energy`.
+
+**Open strings.** `unit`: `hours`, `minutes`, `percent`, `score`, `bpm`, `ms`,
+`count`, `kcal`, `steps`, `km`, `celsius`, `number` (unknown: plain number).
+`icon`: `moon`, `wake`, `gauge`, `watch`, `ring`, `phone`, `heart`,
+`activity`, `leaf`, `energy`, `thermometer`, `lungs`, `bolt`, `walk`, `waveform`, `drop`, `bed`, `safety`, `trend_up`, `calendar`, `stack` (unknown:
+no icon). `color_token` is a design-system token key (unknown: neutral); hex
+colors are never sent. Chart dates and values: a missing series key is a gap,
+never zero; values are finite (negative values are allowed, unlike v1
+`chart_stacked`).
+
+**Server guard.** `ScreenView.ValidateCatalog(n)` runs on every response. For
+v1 it keeps exactly the old rules and rejects any v2 type or field. For v2 it
+also rejects: unknown navigation kinds or missing navigation fields, empty
+paragraphs, `band` with low above high, `fraction` outside 0..1, a `ring_row`
+with other than 1-3 items, and duplicate ids (blocks, ring items, tiles, chart
+series). Clients still skip bad parts defensively
+(`client_v2_unknown_parts.json`, `client_v2_malformed.json`).

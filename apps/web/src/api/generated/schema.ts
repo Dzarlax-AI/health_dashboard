@@ -795,7 +795,7 @@ export interface paths {
         };
         /**
          * Server-driven screen configuration: ordered blocks with server-computed values and texts
-         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; unit is hours or minutes; stage is deep, core, rem, unspecified or awake; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile: clients drop any stored copy and show their built-in screen.
+         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. The server never sends catalog v2 content to a request without catalog=2. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.
          */
         get: operations["getScreen"];
         put?: never;
@@ -2621,6 +2621,101 @@ export interface components {
                         value_text: string;
                     }[];
                 };
+                callout?: {
+                    action?: {
+                        date: string;
+                        key: string;
+                        kind: string;
+                        label: string;
+                    };
+                    badge?: {
+                        text: string;
+                        tone?: string;
+                    };
+                    body?: string;
+                    lines?: string[];
+                    navigation?: {
+                        kind: string;
+                        label: string;
+                        metric?: string;
+                        monitor?: {
+                            as_of?: string;
+                            band?: {
+                                high: number;
+                                low: number;
+                            };
+                            explanation_date?: string;
+                            explanation_key?: string;
+                            key: string;
+                            range_text?: string;
+                            state_text?: string;
+                            title?: string;
+                            value_text?: string;
+                        };
+                        params?: {
+                            [key: string]: string;
+                        };
+                        screen?: string;
+                    };
+                    note?: string;
+                    title: string;
+                    tone?: string;
+                };
+                chart_bar?: {
+                    accessibility_label?: string;
+                    area?: boolean;
+                    axis?: {
+                        max?: number;
+                        min?: number;
+                    };
+                    band?: {
+                        high: number;
+                        low: number;
+                    };
+                    caption?: string;
+                    compact?: boolean;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        color_token?: string;
+                        id: string;
+                        label: string;
+                    }[];
+                    stacked?: boolean;
+                    unit: string;
+                };
+                chart_line?: {
+                    accessibility_label?: string;
+                    area?: boolean;
+                    axis?: {
+                        max?: number;
+                        min?: number;
+                    };
+                    band?: {
+                        high: number;
+                        low: number;
+                    };
+                    caption?: string;
+                    compact?: boolean;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        color_token?: string;
+                        id: string;
+                        label: string;
+                    }[];
+                    unit: string;
+                };
                 chart_stacked?: {
                     accessibility_label?: string;
                     caption?: string;
@@ -2643,12 +2738,65 @@ export interface components {
                 };
                 list?: {
                     rows: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
                         as_of?: string;
                         icon?: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
                         subtitle?: string;
                         title: string;
+                        tone?: string;
                         value_text?: string;
                     }[];
+                };
+                navigation?: {
+                    kind: string;
+                    label: string;
+                    metric?: string;
+                    monitor?: {
+                        as_of?: string;
+                        band?: {
+                            high: number;
+                            low: number;
+                        };
+                        explanation_date?: string;
+                        explanation_key?: string;
+                        key: string;
+                        range_text?: string;
+                        state_text?: string;
+                        title?: string;
+                        value_text?: string;
+                    };
+                    params?: {
+                        [key: string]: string;
+                    };
+                    screen?: string;
                 };
                 ring?: {
                     accessibility_label?: string;
@@ -2657,20 +2805,153 @@ export interface components {
                     tone?: string;
                     value_text: string;
                 };
+                ring_row?: {
+                    items: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
+                        as_of?: string;
+                        caption?: string;
+                        fraction?: number;
+                        id: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        title: string;
+                        tone?: string;
+                        value_text: string;
+                    }[];
+                };
+                stat?: {
+                    as_of?: string;
+                    badge?: {
+                        text: string;
+                        tone?: string;
+                    };
+                    caption?: string;
+                    label: string;
+                    value_text: string;
+                };
                 state?: string;
+                text?: {
+                    paragraphs: string[];
+                    title?: string;
+                };
+                tile_grid?: {
+                    tiles: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
+                        as_of?: string;
+                        icon?: string;
+                        id: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        note?: string;
+                        range?: {
+                            high: number;
+                            low: number;
+                            value: number;
+                        };
+                        range_text?: string;
+                        state_text?: string;
+                        title: string;
+                        tone?: string;
+                        value_text: string;
+                    }[];
+                };
                 title?: string;
                 type: string;
                 value_cards?: {
                     items: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
                         as_of?: string;
                         icon?: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
                         state?: string;
                         subtitle?: string;
                         title: string;
+                        tone?: string;
+                        trend?: string;
                         value_text: string;
                     }[];
                 };
             }[];
+            catalog?: number;
             date?: string;
             enabled: boolean;
             generated_at?: string;
@@ -2691,6 +2972,101 @@ export interface components {
                         value_text: string;
                     }[];
                 };
+                callout?: {
+                    action?: {
+                        date: string;
+                        key: string;
+                        kind: string;
+                        label: string;
+                    };
+                    badge?: {
+                        text: string;
+                        tone?: string;
+                    };
+                    body?: string;
+                    lines?: string[];
+                    navigation?: {
+                        kind: string;
+                        label: string;
+                        metric?: string;
+                        monitor?: {
+                            as_of?: string;
+                            band?: {
+                                high: number;
+                                low: number;
+                            };
+                            explanation_date?: string;
+                            explanation_key?: string;
+                            key: string;
+                            range_text?: string;
+                            state_text?: string;
+                            title?: string;
+                            value_text?: string;
+                        };
+                        params?: {
+                            [key: string]: string;
+                        };
+                        screen?: string;
+                    };
+                    note?: string;
+                    title: string;
+                    tone?: string;
+                };
+                chart_bar?: {
+                    accessibility_label?: string;
+                    area?: boolean;
+                    axis?: {
+                        max?: number;
+                        min?: number;
+                    };
+                    band?: {
+                        high: number;
+                        low: number;
+                    };
+                    caption?: string;
+                    compact?: boolean;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        color_token?: string;
+                        id: string;
+                        label: string;
+                    }[];
+                    stacked?: boolean;
+                    unit: string;
+                };
+                chart_line?: {
+                    accessibility_label?: string;
+                    area?: boolean;
+                    axis?: {
+                        max?: number;
+                        min?: number;
+                    };
+                    band?: {
+                        high: number;
+                        low: number;
+                    };
+                    caption?: string;
+                    compact?: boolean;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        color_token?: string;
+                        id: string;
+                        label: string;
+                    }[];
+                    unit: string;
+                };
                 chart_stacked?: {
                     accessibility_label?: string;
                     caption?: string;
@@ -2713,12 +3089,65 @@ export interface components {
                 };
                 list?: {
                     rows: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
                         as_of?: string;
                         icon?: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
                         subtitle?: string;
                         title: string;
+                        tone?: string;
                         value_text?: string;
                     }[];
+                };
+                navigation?: {
+                    kind: string;
+                    label: string;
+                    metric?: string;
+                    monitor?: {
+                        as_of?: string;
+                        band?: {
+                            high: number;
+                            low: number;
+                        };
+                        explanation_date?: string;
+                        explanation_key?: string;
+                        key: string;
+                        range_text?: string;
+                        state_text?: string;
+                        title?: string;
+                        value_text?: string;
+                    };
+                    params?: {
+                        [key: string]: string;
+                    };
+                    screen?: string;
                 };
                 ring?: {
                     accessibility_label?: string;
@@ -2727,16 +3156,148 @@ export interface components {
                     tone?: string;
                     value_text: string;
                 };
+                ring_row?: {
+                    items: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
+                        as_of?: string;
+                        caption?: string;
+                        fraction?: number;
+                        id: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        title: string;
+                        tone?: string;
+                        value_text: string;
+                    }[];
+                };
+                stat?: {
+                    as_of?: string;
+                    badge?: {
+                        text: string;
+                        tone?: string;
+                    };
+                    caption?: string;
+                    label: string;
+                    value_text: string;
+                };
                 state?: string;
+                text?: {
+                    paragraphs: string[];
+                    title?: string;
+                };
+                tile_grid?: {
+                    tiles: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
+                        as_of?: string;
+                        icon?: string;
+                        id: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        note?: string;
+                        range?: {
+                            high: number;
+                            low: number;
+                            value: number;
+                        };
+                        range_text?: string;
+                        state_text?: string;
+                        title: string;
+                        tone?: string;
+                        value_text: string;
+                    }[];
+                };
                 title?: string;
                 type: string;
                 value_cards?: {
                     items: {
+                        action?: {
+                            date: string;
+                            key: string;
+                            kind: string;
+                            label: string;
+                        };
                         as_of?: string;
                         icon?: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
                         state?: string;
                         subtitle?: string;
                         title: string;
+                        tone?: string;
+                        trend?: string;
                         value_text: string;
                     }[];
                 };
@@ -2746,6 +3307,15 @@ export interface components {
                 preliminary?: string;
             };
             lang?: string;
+            params?: {
+                [key: string]: string;
+            };
+            range?: {
+                options: number[];
+                param: string;
+                selected: number;
+            };
+            refresh_after_seconds?: number;
             title?: string;
         };
         SectionResponse: {
@@ -6444,6 +7014,8 @@ export interface operations {
             query?: {
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
+                /** @description Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. The server never sends v2 content without catalog=2. */
+                catalog?: number;
             };
             header?: never;
             path: {
