@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -47,17 +48,46 @@ func (db *DB) legacyBankMacro(t *testing.T, c legacyBankGoldenCase) *legacyBankG
 	t.Helper()
 	var e health.EnergyBank
 	var reason string
-	var rhrBase float64
+	var hrvZ, rhrBase *float64
+	// The golden pins the verdict arithmetic; the z inputs are the former day-series z (days 8.. of the
+	// daily arrays), now computed here because the macro takes them as inputs (stage 4.C).
+	hz, _ := legacyDayZ(c.HRV)
+	rz, rb := legacyDayZ(c.RHR)
 	err := db.pool.QueryRow(context.Background(), legacyBankSQL+" "+legacyBankSelectSQL,
-		c.Readiness, c.HeadlineKey, c.Sleep, c.HRV, c.RHR, c.Steps, c.StepsUsual, c.Kcal, c.KcalUsual).Scan(
-		&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &e.HRVZRaw, &rhrBase, &e.ActionVerdict, &reason)
+		c.Readiness, c.HeadlineKey, c.Sleep, c.HRV, c.RHR, c.Steps, c.StepsUsual, c.Kcal, c.KcalUsual, hz, rz, rb).Scan(
+		&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &hrvZ, &rhrBase, &e.ActionVerdict, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		t.Fatalf("%s: %v", c.Name, err)
 	}
+	if hrvZ != nil {
+		e.HRVZRaw = *hrvZ
+	}
 	return &legacyBankGolden{e.Capacity, e.Current, e.DrainSoFar, e.Strain, e.Stress, e.HRVZRaw, e.ActionVerdict, reason}
+}
+
+// legacyDayZ is the former day-series z: arr[0] against the mean and population SD of arr[7:]; 0 when the SD
+// is below 1e-9, and 0 for both when there are no samples (the former macro's coalesce).
+func legacyDayZ(arr []float64) (z float64, mean float64) {
+	if len(arr) <= 7 {
+		return 0, 0
+	}
+	base := arr[7:]
+	for _, v := range base {
+		mean += v
+	}
+	mean /= float64(len(base))
+	ss := 0.0
+	for _, v := range base {
+		ss += (v - mean) * (v - mean)
+	}
+	sd := math.Sqrt(ss / float64(len(base)))
+	if sd < 1e-9 {
+		return 0, mean
+	}
+	return (arr[0] - mean) / sd, mean
 }
 
 func TestEnergyLegacyMacroMatchesGolden(t *testing.T) {

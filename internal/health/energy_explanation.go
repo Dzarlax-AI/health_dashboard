@@ -63,8 +63,10 @@ func NewEnergyExplanation(date string, bank *EnergyBank, restore *int, component
 	e.Band = bank.Level()
 	e.ActionVerdict, e.VerdictReason = bank.ActionVerdict, bank.VerdictReason
 	e.Flags = slices.Clone(bank.Flags)
-	z := bank.HRVZRaw
-	e.HRVZ = &z
+	if !bank.HRVZAbsent {
+		z := bank.HRVZRaw
+		e.HRVZ = &z
+	}
 	pick := func(key string) *float64 {
 		if v, ok := components[key]; ok {
 			return &v

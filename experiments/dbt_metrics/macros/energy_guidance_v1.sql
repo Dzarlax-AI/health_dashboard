@@ -1,4 +1,6 @@
 {% macro energy_guidance_v1(bands) %}
+-- hrv_z is the night-series HRV z (NULL when the night or its baseline is absent): a NULL never satisfies a
+-- comparison below, so the bank thresholds alone decide. The limited-quality cap (S4-8) is applied by the caller.
 with basic as (
   select *,case when hrv_z<=-1 or display_bank<=trunc(thresholds[1]) then 'rest'
               when hrv_z<=-0.5 or display_bank<=trunc(thresholds[2]) then 'active_recovery'
