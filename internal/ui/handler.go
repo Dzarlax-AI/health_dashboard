@@ -1750,6 +1750,9 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	if date == today && aiCfg.Enabled() {
 		bundleStale = combined != "" && freshForDecision && db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)
 		if combined == "" || !freshForDecision || bundleStale {
+			if r.Context().Err() != nil {
+				return
+			}
 			db.EnsureTodayAIInsightAsync(aiCfg, lang)
 		}
 	}

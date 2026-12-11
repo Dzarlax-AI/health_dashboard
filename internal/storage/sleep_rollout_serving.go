@@ -387,7 +387,7 @@ func (s *DB) refreshRolloutEnergyObservation(ctx context.Context, tz string, clo
 		if err != nil {
 			return result, true, err
 		}
-		return result, true, tx.Commit(ctx)
+		return result, true, s.commitBriefingWrite(ctx, tx)
 	}
 	if projection != nil {
 		blocks, _, err := unit.loadReaderSleepWindow(ctx, date, SleepRolloutPublication{goProjection: projection})
@@ -404,7 +404,7 @@ func (s *DB) refreshRolloutEnergyObservation(ctx context.Context, tz string, clo
 					return result, true, err
 				}
 			}
-			return result, true, tx.Commit(ctx)
+			return result, true, s.commitBriefingWrite(ctx, tx)
 		}
 		return BankResult{}, false, nil
 	}
@@ -417,7 +417,7 @@ func (s *DB) refreshRolloutEnergyObservation(ctx context.Context, tz string, clo
 			return result, true, err
 		}
 	}
-	return result, true, tx.Commit(ctx)
+	return result, true, s.commitBriefingWrite(ctx, tx)
 }
 
 // servedSleepEnergyHistory projects synthetic end-of-day history from the
