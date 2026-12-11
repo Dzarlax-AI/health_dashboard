@@ -32,7 +32,10 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // v5: stress formula 4 stores sustained_hr_load per scored hour on a 15-hour scale (science audit 5), and
 // the illness evidence the readiness history embeds uses date baselines (illness_channels_v2) and a
 // personal load threshold (illness_hr_load_v2): the stored loads, flags and history receipts recompute.
-const AuxiliaryCacheVersion = 5
+// v6: the hour heart-rate estimate is the median of 5-minute bucket medians instead of 5-minute minima
+// (science audit 4.D, independent of the sampling rate), in the live series, the hr_awake baseline and both
+// range writers: the stored sustained_hr_load, stress flags and the history receipts that embed them recompute.
+const AuxiliaryCacheVersion = 6
 
 const cacheMaintenanceJournalVersion = 1
 
