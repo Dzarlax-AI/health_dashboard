@@ -109,7 +109,7 @@ const ScreenInsightSlotToday = "today"
 const ScreenContractNote = "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. " +
 	"Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. " +
 	"Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, " +
-	"the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/trend/action on list rows and value cards, the insight slot today, " +
+	"the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, " +
 	"and the view fields catalog, params, range and refresh_after_seconds. The server never sends catalog v2 content to a request without catalog=2. " +
 	"Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. " +
 	"A navigation that is incomplete or of an unknown kind is dropped; the block stays. " +
