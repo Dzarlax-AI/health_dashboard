@@ -20,5 +20,7 @@ func macroBody(macro string) string {
 		strconv.FormatFloat(sleepbounds.PlausibleMinHours, 'f', 1, 64))
 	// The hrv_drop threshold of stress formula 3 (the macro default).
 	body = strings.ReplaceAll(body, "{{ hrv_drop_threshold }}", "2.0")
+	// The load scale of stress formula 4 (the macro default: a 15-hour day).
+	body = strings.ReplaceAll(body, "{{ load_hours }}", "15.0")
 	return strings.TrimSpace(body)
 }

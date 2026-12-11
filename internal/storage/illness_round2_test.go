@@ -181,8 +181,8 @@ func TestStressReceiptV2NotSuppressedByV1(t *testing.T) {
 	}
 	var v1, v2 int
 	var v2Load *float64
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE formula_version=1), count(*) FILTER (WHERE formula_version=3),
-		max((result->>'load')::float8) FILTER (WHERE formula_version=3)
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE formula_version=1), count(*) FILTER (WHERE formula_version=4),
+		max((result->>'load')::float8) FILTER (WHERE formula_version=4)
 		FROM hdbt_decision_inputs WHERE metric='stress_signals' AND decision_key=$1`, day).Scan(&v1, &v2, &v2Load); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestStressReceiptFractionalLoadReplaysAtRealPrecision(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69.5, 8)
+	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 68.9, 8)
 	ensureDailyRow(t, db, loadDay)
 	setZThreshold(t, db, "0.5")
 	if _, err := db.UpsertSustainedHRLoadForDate(loadDay, time.UTC); err != nil {
@@ -205,12 +205,15 @@ func TestStressReceiptFractionalLoadReplaysAtRealPrecision(t *testing.T) {
 	}
 	var captured, replayRaw, replayV2 float64
 	err := db.pool.QueryRow(ctx, `WITH j AS (SELECT inputs,result FROM hdbt_decision_inputs
-		WHERE metric='stress_signals' AND decision_key=$1 AND formula_version=3),
+		WHERE metric='stress_signals' AND decision_key=$1 AND formula_version=4),
 	i AS (SELECT array(SELECT z::float8 FROM j, jsonb_array_elements_text(j.inputs->'hour_z') WITH ORDINALITY h(z,n) ORDER BY n) AS hour_z,
 	        (j.inputs->>'z_threshold')::float8 AS threshold FROM j)
+	-- Stress formula 4: the sum over the scored (finite) hours times 15 / their number.
 	SELECT (j.result->>'load')::float8,
-	       (SELECT sum(z-i.threshold) FROM unnest(i.hour_z) z WHERE z>i.threshold AND z<'Infinity'::float8),
-	       (SELECT sum(z-i.threshold) FROM unnest(i.hour_z) z WHERE z>i.threshold AND z<'Infinity'::float8)::real::text::float8
+	       (SELECT sum(z-i.threshold) FROM unnest(i.hour_z) z WHERE z>i.threshold AND z<'Infinity'::float8)
+	         * (15.0::float8 / (SELECT count(*) FROM unnest(i.hour_z) z WHERE z>'-Infinity'::float8 AND z<'Infinity'::float8)),
+	       ((SELECT sum(z-i.threshold) FROM unnest(i.hour_z) z WHERE z>i.threshold AND z<'Infinity'::float8)
+	         * (15.0::float8 / (SELECT count(*) FROM unnest(i.hour_z) z WHERE z>'-Infinity'::float8 AND z<'Infinity'::float8)))::real::text::float8
 	FROM j, i`, loadDay).Scan(&captured, &replayRaw, &replayV2)
 	if err != nil {
 		t.Fatal(err)

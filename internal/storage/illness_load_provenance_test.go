@@ -29,39 +29,71 @@ func seedLoadRow(t *testing.T, db *DB, day string) {
 	}
 }
 
-// A fully covered day with a known reference-scale load (8 hours at z=3,
-// threshold 0.5 -> 20 z-hours) is ok and carries that load.
+// seedLoadHistory stores a measured load of 1.0 on the n dates before day: the history the personal
+// illness load thresholds (illness_hr_load_v2) need.
+func seedLoadHistory(t *testing.T, db *DB, day string, n int) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `INSERT INTO daily_scores (date, sustained_hr_load)
+		SELECT to_char($1::date - g, 'YYYY-MM-DD'), 1.0 FROM generate_series(1, $2) g
+		ON CONFLICT (date) DO UPDATE SET sustained_hr_load = 1.0`, day, n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A fully covered day with a known reference-scale load (8 scored hours at z=3,
+// threshold 0.5 -> 20 z-hours over 8 hours, 37.5 on the 15-hour scale of stress
+// formula 4) is ok and carries that load.
 func TestIllnessLoadReferenceScaleOnCoveredDay(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69, 8)
 	seedLoadRow(t, db, loadDay)
+	seedLoadHistory(t, db, loadDay, 20)
 	got := db.sustainedHRLoadEvidence(loadDay)
-	if got.Status != "ok" || math.Abs(got.Value-20) > 1e-6 || got.Unit != "z-hours" {
-		t.Fatalf("evidence = %+v, want ok 20 z-hours", got)
+	if got.Status != "ok" || math.Abs(got.Value-37.5) > 1e-6 || got.Unit != "z-hours" {
+		t.Fatalf("evidence = %+v, want ok 37.5 z-hours", got)
+	}
+	// History of loads 1.0: the personal thresholds stay at their floors.
+	if got.LoadMildThreshold == nil || *got.LoadMildThreshold != 1.5 || got.LoadStrongThreshold == nil || *got.LoadStrongThreshold != 2.0 {
+		t.Fatalf("thresholds %v / %v, want floors 1.5 / 2.0", got.LoadMildThreshold, got.LoadStrongThreshold)
+	}
+}
+
+// Fewer than 20 measured dates of history: no personal threshold, the load is warming up (no signal), not
+// judged against the fixed numbers (rule 7: a thinner history never adds a signal).
+func TestIllnessLoadShortHistoryIsWarmup(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69, 8)
+	seedLoadRow(t, db, loadDay)
+	seedLoadHistory(t, db, loadDay, 19)
+	if got := db.sustainedHRLoadEvidence(loadDay); got.Status != "warmup" || got.Value != 0 {
+		t.Fatalf("evidence = %+v, want warmup", got)
 	}
 }
 
 // Provenance: the day is written while the tenant threshold is 1.5, then the
-// setting is restored to 0.5. The stored number (12) must not be mistaken for
-// a reference-scale load; the reader must see the real reference load (20).
+// setting is restored to 0.5. The stored number (12 z-hours over 8 hours, 22.5 on the
+// 15-hour scale) must not be mistaken for a reference-scale load; the reader must see the
+// real reference load (37.5).
 func TestIllnessLoadIgnoresCurrentThresholdAsProvenance(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69, 8)
 	ensureDailyRow(t, db, loadDay)
+	seedLoadHistory(t, db, loadDay, 20)
 	setZThreshold(t, db, "1.5")
 	if _, err := db.UpsertSustainedHRLoadForDate(loadDay, time.UTC); err != nil {
 		t.Fatal(err)
 	}
 	var stored float64
-	if err := db.pool.QueryRow(context.Background(), `SELECT sustained_hr_load FROM daily_scores WHERE date=$1`, loadDay).Scan(&stored); err != nil || math.Abs(stored-12) > 1e-6 {
-		t.Fatalf("stored load = %v (%v), want 12", stored, err)
+	if err := db.pool.QueryRow(context.Background(), `SELECT sustained_hr_load FROM daily_scores WHERE date=$1`, loadDay).Scan(&stored); err != nil || math.Abs(stored-22.5) > 1e-6 {
+		t.Fatalf("stored load = %v (%v), want 22.5", stored, err)
 	}
 	setZThreshold(t, db, "0.5")
 	got := db.sustainedHRLoadEvidence(loadDay)
-	if got.Status != "ok" || math.Abs(got.Value-20) > 1e-6 {
-		t.Fatalf("evidence = %+v, want reference load 20 regardless of the stored 12", got)
+	if got.Status != "ok" || math.Abs(got.Value-37.5) > 1e-6 {
+		t.Fatalf("evidence = %+v, want reference load 37.5 regardless of the stored 22.5", got)
 	}
 }
 
@@ -145,7 +177,10 @@ func TestStressMacroLoadNullForEmptySeries(t *testing.T) {
 		"nil series":   {nil, true, 0},
 		"empty series": {[]float64{}, true, 0},
 		"measured 0":   {[]float64{0.1, 0.2}, false, 0},
-		"measured":     {[]float64{3, 3}, false, 5},
+		// stress formula 4: (2.5 + 2.5) / 2 scored hours * 15
+		"measured": {[]float64{3, 3}, false, 37.5},
+		// a NaN hour is not scored: the same mean excess over one hour
+		"gap": {[]float64{3, math.NaN()}, false, 37.5},
 	} {
 		var load *float64
 		var flags []string
@@ -184,11 +219,12 @@ func TestSleepDisruptionFreshness(t *testing.T) {
 }
 
 // Same sparse history through both readers: nothing newer than 15 days.
+// 15 dates in the 30-day window (above the 14-date minimum of daily_median_mad), newest 15 days old: stale, not warmup.
 func TestSleepFreshnessBothReaders(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	for i, d := range daysRange("2026-01-10", 8) {
+	for i, d := range daysRange("2026-01-07", 15) {
 		if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, sleep_total) VALUES ($1,$2)`, d, 6.0+float64(i%4)); err != nil {
 			t.Fatal(err)
 		}

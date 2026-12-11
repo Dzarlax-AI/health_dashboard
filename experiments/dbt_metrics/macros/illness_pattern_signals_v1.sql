@@ -32,7 +32,8 @@ with cluster_in as (
     from {{ inputs }} d
     where jsonb_typeof(d.doc->'rhr') = 'object' and coalesce(nullif(d.doc->'rhr'->>'status', ''), 'ok') = 'ok'
       and jsonb_typeof(d.doc->'load') = 'object' and coalesce(nullif(d.doc->'load'->>'status', ''), 'ok') = 'ok'
-      and (d.doc->'load'->>'value')::float8 >= 2.0 and d.doc->'load'->>'activity_context' = 'normal'
+      and (d.doc->'load'->>'value')::float8 >= coalesce((d.doc->'load'->>'strong_threshold')::float8, 2.0)
+      and d.doc->'load'->>'activity_context' = 'normal'
 ), prodrome_signal as (
     select profile, capture, 90 as ord, 0 as sub,
            jsonb_build_object('metric', 'autonomic_prodrome', 'kind', 'autonomic_pattern', 'role', 'context',

@@ -500,6 +500,9 @@ type MetricEvidenceInput struct {
 	Method          string
 	Status          string // ok | missing | warmup | stale; only ok may classify (never as normal)
 	ActivityContext string // normal | high | unknown; used by sustained_hr_load
+	// Personal load thresholds of sustained_hr_load (illness_hr_load_v2); nil: the fixed 1.5 / 2.0.
+	LoadMildThreshold   *float64
+	LoadStrongThreshold *float64
 }
 
 type SpO2ClusterEvidence struct {

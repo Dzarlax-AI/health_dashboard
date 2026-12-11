@@ -1179,7 +1179,7 @@ func sustainedWriteSQL(receipts bool) string {
 	)`
 	if receipts {
 		query += `, decision_packets as (
-			select 'stress_signals'::text metric,saved.date decision_key,3 formula_version,
+			select 'stress_signals'::text metric,saved.date decision_key,4 formula_version,
 			jsonb_build_object('hour_z',i.hour_z,'z_threshold',i.threshold,
 			 'temp',i.tmp,'resp',i.rsp,'drop',i.drp,'rhr',i.rhr,'day_hr',i.day_hr) || case when i.starts is null then '{}'::jsonb
 			    else jsonb_build_object('stress_hours',(select jsonb_agg(jsonb_build_object(

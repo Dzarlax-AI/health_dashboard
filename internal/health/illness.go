@@ -15,7 +15,8 @@ const (
 )
 
 // Sustained HR load is NOT a z-score. It is the daily sum of (hour z minus
-// threshold) over awake hours above the energy z-threshold (z-hours), so it
+// threshold) over awake hours above the energy z-threshold (z-hours); since stress
+// formula 4 that sum is divided by the scored hours and scaled to a 15-hour day. It
 // has its own scale and its own illness thresholds, independent of the
 // physiological z-thresholds used for RHR/HRV/respiration/temperature. The
 // numbers were validated against the default energy z-threshold (see
@@ -23,7 +24,9 @@ const (
 // built at IllnessLoadReferenceZThreshold regardless of the tenant's
 // energy.z_threshold setting. The mild/strong thresholds are applied by the
 // dbt macros illness_metric_signals_v1 and illness_hr_load_v1; the constants
-// here document them for the reference tests.
+// here document them for the reference tests. Since science audit stage 5 the live
+// path (illness_hr_load_v2) uses personal thresholds max(p90, 1.5) and max(p95, 2.0)
+// of the person's recent measured loads, so these values are floors.
 const (
 	IllnessLoadMild                = 1.5
 	IllnessLoadStrong              = 2.0
@@ -132,6 +135,9 @@ type IllnessMetricDoc struct {
 	Method          string   `json:"method"`
 	Status          string   `json:"status"`
 	ActivityContext string   `json:"activity_context"`
+	// Personal load thresholds (sustained_hr_load only, illness_hr_load_v2); absent: the fixed 1.5 / 2.0.
+	MildThreshold   *float64 `json:"mild_threshold,omitempty"`
+	StrongThreshold *float64 `json:"strong_threshold,omitempty"`
 }
 
 type IllnessClusterDoc struct {
@@ -174,7 +180,8 @@ func metricDocOf(in *MetricEvidenceInput) *IllnessMetricDoc {
 		return nil
 	}
 	return &IllnessMetricDoc{Metric: in.Metric, Value: illnessFinite(in.Value), Baseline: illnessFinite(in.Baseline),
-		ZScore: illnessFinite(in.ZScore), Unit: in.Unit, Method: in.Method, Status: in.Status, ActivityContext: in.ActivityContext}
+		ZScore: illnessFinite(in.ZScore), Unit: in.Unit, Method: in.Method, Status: in.Status, ActivityContext: in.ActivityContext,
+		MildThreshold: in.LoadMildThreshold, StrongThreshold: in.LoadStrongThreshold}
 }
 
 func (in IllnessEvidenceInput) SignalsDoc() IllnessSignalsDoc {
