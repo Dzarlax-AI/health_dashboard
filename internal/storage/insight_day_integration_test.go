@@ -240,14 +240,14 @@ func TestInsightDayHashCoversFormulaVersionAndReaderAcceptsBoth(t *testing.T) {
 	if hash(1) != legacy || hash(1) == hash(2) {
 		t.Fatalf("hash must keep the /1 identity and differ by version: %s %s %s", legacy, hash(1), hash(2))
 	}
-	for v := 1; v <= 5; v++ {
+	for v := 1; v <= 6; v++ {
 		h := hash(v)
 		exec(`insert into hdbt_decision_inputs(metric,decision_key,input_hash,captured_at,formula_version,inputs,result)
  values ('insight_day','2026-01-01',$1,now(),$2,'{}','{"authority":"dbt"}')`, h, v)
 		exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
  values ('insight_day','2026-01-01',$1,$2,$3::jsonb)`, h, v, `{"schema":"insight_day/`+string(rune('0'+v))+`","policy_rev":"p"`+withPresentation(v)+`}`)
 	}
-	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: true, 5: false} {
+	for v, want := range map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true, 6: false} {
 		res, _, err := unit.readInsightResult(ctx, "2026-01-01", hash(v))
 		if err != nil || (res != nil) != want || (want && res.Version != v) {
 			t.Fatalf("version %d: result %+v err %v, want found=%v", v, res, err, want)

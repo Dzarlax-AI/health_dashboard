@@ -1,6 +1,6 @@
 {{ config(enabled=var('hdbt_decision_worker', false), materialized='ephemeral') }}
 
--- insight_day receipts (formula versions 1 to 4) selected for this worker
+-- insight_day receipts (formula versions 1 to 5) selected for this worker
 -- pass, with the policy of this build. A receipt whose date is not a valid
 -- date, or differs from the decision key, produces no result: the worker
 -- blocks it as missing_stage. The usual wake time (wake_n) and the sleep need
@@ -11,7 +11,7 @@ with base as (
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs j
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using (metric, decision_key, input_hash)
     cross join {{ ref('semantic_metric_presentation_v1') }} p
-    where j.metric = 'insight_day' and j.formula_version in (1, 2, 3, 4)
+    where j.metric = 'insight_day' and j.formula_version in (1, 2, 3, 4, 5)
     {%- if var('insight_only_version', none) %}
       -- a build of one decision model (the rule tests) takes only the receipts of its version
       and j.formula_version = {{ var('insight_only_version') | int }}

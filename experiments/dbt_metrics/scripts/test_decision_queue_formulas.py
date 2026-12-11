@@ -62,7 +62,7 @@ class QueueTest(unittest.TestCase):
                 enrollment_epoch bigint);
             insert into hdbt_state values (true, true, 1);
             create table hdbt_work_lease(singleton boolean primary key, attempt uuid)""")
-        for table in ("energy", "readiness", "today", "insight", "insight_v2", "insight_v3", "insight_v4"):
+        for table in ("energy", "readiness", "today", "insight", "insight_v2", "insight_v3", "insight_v4", "insight_v5"):
             self.cur.execute(f"""create table hdbt_w_{table}(metric text, decision_key text, input_hash text,
                 formula_version integer, result jsonb)""")
         self.conn.commit()
@@ -118,7 +118,7 @@ class QueueTest(unittest.TestCase):
                     from hdbt_i_decisions i join hdbt_decision_inputs j using(metric,decision_key,input_hash)
                     where j.metric=%s""", (metric,))
             monitor = json.dumps([{"key": k} for k in MONITOR_KEYS])
-            for table, version in (("insight", 1), ("insight_v2", 2), ("insight_v3", 3), ("insight_v4", 4)):
+            for table, version in (("insight", 1), ("insight_v2", 2), ("insight_v3", 3), ("insight_v4", 4), ("insight_v5", 5)):
                 cur.execute(f"""insert into hdbt_w_{table} select j.metric,j.decision_key,j.input_hash,j.formula_version,
                         jsonb_build_object('schema','insight_day/'||j.formula_version,'findings','[]'::jsonb,
                           'verdict',jsonb_build_object('mode',coalesce(j.inputs->>'mode','unknown'),'readiness_echo','null'::jsonb),
@@ -136,7 +136,7 @@ class QueueTest(unittest.TestCase):
         with mock.patch.object(worker, "build", self.fake_build()), \
                 mock.patch.object(worker, "insight_policy_rev", return_value=policy_rev or self.rev):
             self.cur.execute("truncate hdbt_w_energy, hdbt_w_readiness, hdbt_w_today, hdbt_w_insight, hdbt_w_insight_v2,"
-                             " hdbt_w_insight_v3, hdbt_w_insight_v4")
+                             " hdbt_w_insight_v3, hdbt_w_insight_v4, hdbt_w_insight_v5")
             self.conn.commit()
             return worker.replay_decisions(self.conn, {}, self.schema, batch)
 
@@ -356,6 +356,12 @@ class QueueTest(unittest.TestCase):
         schemas = {h: s for h, s in self.sql("select input_hash, result->>'schema' from hdbt_decision_results")}
         self.assertEqual(schemas, {"d3": "insight_day/3", "d4": "insight_day/4"})
         self.assertEqual(self.queue(), {("insight_day", "2026-01-02", "d4-broken"): "presentation"})
+
+    def test_insight_day_5_is_supported_and_needs_its_presentation_block(self):
+        self.assertEqual(self.worker.SUPPORTED_FORMULAS[("insight_day", 5)], "hdbt_w_insight_v5")
+        self.assertIn("worker_insight_decisions_v5", self.worker.DECISION_MODELS)
+        self.assertIn("'insight_day/5'", self.worker.INSIGHT_INTEGRITY[5])
+        self.assertIn("'presentation'", self.worker.INSIGHT_INTEGRITY[5])
 
     def test_mixed_insight_day_1_and_2_batch_publishes_both_with_their_own_schema(self):
         for n in range(3):
