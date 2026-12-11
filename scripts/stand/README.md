@@ -52,3 +52,8 @@ Caveats:
 ## Result of the first prod run (2026-12-08)
 
 `sync_delay_by_day` came out as `>3d` for 95–97 % of nights in every profile. That is an artefact, not real behaviour: the iOS app re-sends recent days and `ON CONFLICT ... SET received_at` moves `received_at` forward, so `min(received_at)` on `metric_points` is the last resend, not the first arrival. Sync delay must be measured from immutable `health_records.received_at` (see `docs/science-audit/stand-protocol.md` §2); the coverage sections (nights, HR days, gaps, sources) are unaffected.
+
+## night_scale (night HRV z scale, stage 4.E)
+
+`go run ./scripts/stand/night_scale --dsn "host=<socket dir> port=<port> user=postgres dbname=aistack" --schema health --from <first year>-01-01` compares linear SDNN against ln(SDNN) for the night HRV z on the chronological last third of usable dates (skew, tail rates, calibration error) and reports how often the spread floors bind for HR and HRV.
+Prints aggregates only (no values, no dates); needs a local copy of a tenant schema (see COPY.md), never production.
