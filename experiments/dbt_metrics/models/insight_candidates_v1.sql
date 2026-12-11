@@ -8,6 +8,8 @@
 -- insight_day/4: a partial value (partial_today keys on the receipt day) never
 -- feeds a finding. The tiles here are the judged rows (for those keys the last
 -- complete day, see insight_monitor_v1) and the series leave that value out.
+-- insight_day/5: only while the receipt lists the key as provisional (the night
+-- of the day is not committed yet); a committed night is read like any value.
 with receipts as (
     select * from {{ ref('insight_receipts_v1') }}
 ), tiles as (
@@ -17,7 +19,10 @@ with receipts as (
     join receipts r using (input_hash)
     where not (r.formula_version >= 4 and s.day = r.d
                and exists (select from jsonb_array_elements(r.policy->'monitor') m
-                           where m->>'key' = s.key and (m->>'partial_today')::boolean is true))
+                           where m->>'key' = s.key and (m->>'partial_today')::boolean is true
+                             and (r.formula_version = 4
+                                  or coalesce(jsonb_typeof(r.inputs->'provisional') = 'array'
+                                              and (r.inputs->'provisional') ? s.key, false))))
 ), adverse_categories as (
     select input_hash, age, count(distinct category) as n, array_agg(distinct category order by category) as cats,
            array_agg(key order by ord) as keys

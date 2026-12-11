@@ -288,6 +288,11 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			// (a target band) stays neutral.
 			Favorable: deviates(t.State) && good[t.Key] != "" && t.State == good[t.Key],
 		}
+		if t.State == "partial" && t.StateReason == "provisional_night" {
+			// insight_day/5: the night of the day is not committed yet. The state stays "partial"
+			// (the wire contract has no new state); the label says "preliminary".
+			tile.StateLabel = r.text("monitor.state.provisional")
+		}
 		if t.Value != nil {
 			tile.ValueText = r.valueText(t.Key, *t.Value)
 		}
@@ -324,7 +329,7 @@ func deviates(state string) bool { return state == "above" || state == "below" }
 // nightTile reports the monitor measures that come from the night's sleep.
 func nightTile(key string) bool {
 	switch key {
-	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp":
+	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp", "resting_hr", "hrv":
 		return true
 	}
 	return false

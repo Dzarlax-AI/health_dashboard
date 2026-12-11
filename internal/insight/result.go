@@ -111,12 +111,17 @@ type ResultEvening struct {
 // (/4: the /3 result, except that the receipt day's own resting heart rate and
 // HRV are partial: tile state "partial", and the findings read the last
 // complete day).
-const WriteFormulaVersion = 4
+// /5: the /4 result, except that the resting heart rate and HRV series are the
+// night values of the wake dates (science audit stage 4): the receipt day's
+// value is the night of the day, a preliminary one (tile state "partial",
+// state_reason "provisional_night") before the noon commitment, and a night
+// that is not there leaves the latest night value with its date.
+const WriteFormulaVersion = 5
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
 // the decoder accept side by side (the backend writes only WriteFormulaVersion;
 // /1 and /2 stay readable for delivered revisions and for a rollback).
-var ReadableFormulaVersions = []int{1, 2, 3, 4}
+var ReadableFormulaVersions = []int{1, 2, 3, 4, 5}
 
 // SchemaFor is the result schema string of a formula version.
 func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }

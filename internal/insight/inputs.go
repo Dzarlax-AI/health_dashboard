@@ -88,10 +88,14 @@ type Inputs struct {
 	Energy            *Energy            `json:"energy"`
 	Series            map[string][]Point `json:"series"`
 	NightPoints       map[string][]Point `json:"night_points"`
-	SleepNights       []string           `json:"sleep_nights"`
-	TypicalWakeMin    *int               `json:"typical_wake_min"`
-	SleepNeedH        *float64           `json:"sleep_need_h"`
-	SleepNeedBasis    string             `json:"sleep_need_basis,omitempty"`
+	// Provisional (insight_day/5) lists the series keys whose value of the receipt day is a night not
+	// yet committed (the morning before the noon commitment): the tile shows it as preliminary and the
+	// findings read the last complete night.
+	Provisional    []string `json:"provisional,omitempty"`
+	SleepNights    []string `json:"sleep_nights"`
+	TypicalWakeMin *int     `json:"typical_wake_min"`
+	SleepNeedH     *float64 `json:"sleep_need_h"`
+	SleepNeedBasis string   `json:"sleep_need_basis,omitempty"`
 	// insight_day/2 raw inputs of the sleep need and the typical wake time.
 	// SleepGoalH is the effective goal setting (an input, not a calculation).
 	// SleepAnchor is the night of the day, else the latest night, even without
@@ -117,6 +121,7 @@ func (in *Inputs) Canonical() ([]byte, error) {
 		}
 	}
 	sort.Strings(in.SleepNights)
+	sort.Strings(in.Provisional)
 	sort.SliceStable(in.SleepHistory, func(i, j int) bool { return in.SleepHistory[i].Date < in.SleepHistory[j].Date })
 	sort.SliceStable(in.WakeTimes, func(i, j int) bool { return in.WakeTimes[i].Date < in.WakeTimes[j].Date })
 	sort.SliceStable(in.Shown, func(i, j int) bool {

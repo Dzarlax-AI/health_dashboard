@@ -126,29 +126,27 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		in.Energy = &insight.Energy{EOD: b.EnergyBank.MorningLevel, Capacity: b.EnergyBank.Capacity}
 	}
 
-	// Resting heart rate and HRV: daily means of the aggregate cache (points
-	// with quality <> 'ok' are already left out when the hours are built).
-	rows, err := s.pool.Query(ctx, `SELECT date, rhr_avg, hrv_avg FROM daily_scores WHERE date >= $1 AND date <= $2 ORDER BY date`, from, b.Date)
+	// Resting heart rate and HRV (insight_day/5, science audit S4-1): the night series of the readiness
+	// formula 5, one value per wake date (night heart rate median, night SDNN median), loaded once for
+	// the whole window. A night that is absent or ambiguous is an absent point: no daily fallback
+	// (S4-6). The keys stay resting_hr and hrv. The night of the receipt day before the noon commitment
+	// is provisional and the receipt says so (S4-5).
+	nightSeries, err := s.NightSeriesContext(ctx, from, b.Date)
 	if err != nil {
-		return nil, fmt.Errorf("insight series: %w", err)
+		return nil, fmt.Errorf("insight night series: %w", err)
 	}
-	for rows.Next() {
-		var date string
-		var rhr, hrv *float64
-		if err := rows.Scan(&date, &rhr, &hrv); err != nil {
-			rows.Close()
-			return nil, err
+	for _, ch := range []struct{ key, channel string }{{"resting_hr", health.NightChannelHR}, {"hrv", health.NightChannelHRV}} {
+		for d := day.AddDate(0, 0, -(insightDayWindowDays - 1)); !d.After(day); d = d.AddDate(0, 0, 1) {
+			date := d.Format(time.DateOnly)
+			o := nightSeries.Observation(date, ch.channel)
+			if o == nil || o.Value <= 0 {
+				continue
+			}
+			in.Series[ch.key] = append(in.Series[ch.key], insight.Point{Date: date, Value: o.Value})
+			if date == b.Date && o.Provisional {
+				in.Provisional = append(in.Provisional, ch.key)
+			}
 		}
-		if rhr != nil && *rhr > 0 {
-			in.Series["resting_hr"] = append(in.Series["resting_hr"], insight.Point{Date: date, Value: *rhr})
-		}
-		if hrv != nil && *hrv > 0 {
-			in.Series["hrv"] = append(in.Series["hrv"], insight.Point{Date: date, Value: *hrv})
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
