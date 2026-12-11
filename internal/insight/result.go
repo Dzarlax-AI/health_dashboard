@@ -116,12 +116,16 @@ type ResultEvening struct {
 // value is the night of the day, a preliminary one (tile state "partial",
 // state_reason "provisional_night") before the noon commitment, and a night
 // that is not there leaves the latest night value with its date.
-const WriteFormulaVersion = 5
+//
+// /6: the /5 result, except that the "implausible" rule (max_jump) no longer applies to the night
+// keys resting_hr and hrv: a night value is a median over a whole night, and a genuine first-night
+// rise is the signal to show. Other keys keep max_jump.
+const WriteFormulaVersion = 6
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
 // the decoder accept side by side (the backend writes only WriteFormulaVersion;
 // /1 and /2 stay readable for delivered revisions and for a rollback).
-var ReadableFormulaVersions = []int{1, 2, 3, 4, 5}
+var ReadableFormulaVersions = []int{1, 2, 3, 4, 5, 6}
 
 // SchemaFor is the result schema string of a formula version.
 func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }

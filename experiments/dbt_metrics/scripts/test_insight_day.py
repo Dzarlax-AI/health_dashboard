@@ -22,6 +22,10 @@ is committed, nothing is partial); with inputs.provisional the listed keys are p
 state_reason "provisional_night" (the /4 behaviour); extra cases pin both and the latest night
 with its date when today has none.
 
+Also builds worker_insight_decisions_v6 (insight_day/6): the /5 result, except that the
+"implausible" rule (max_jump) does not apply to the night keys resting_hr and hrv. A /5 receipt of
+the same night-HR jump is still implausible (replay); respiratory rate keeps max_jump in /6.
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -49,7 +53,7 @@ DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/
 
 
 MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3",
-          "worker_insight_decisions_v4", "worker_insight_decisions_v5"]
+          "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6"]
 
 
 def run_dbt(directory):
@@ -488,6 +492,92 @@ def check_v5_rules(hashes, published5):
     return failures
 
 
+def v6_jump_receipt(tag, over):
+    receipt = cases.v2_receipt(cases.receipt(over=over))
+    receipt["shown"] = [{"date": cases.day_text(1), "finding_key": f"v6-{tag}", "direction": "x", "kind": "signal"}]
+    return receipt
+
+
+def v6_rule_cases():
+    """(name, formula) -> (receipt, check). The night rise of +17 bpm over a stable baseline
+    (base 56) is the signal to show in /6 and still implausible when /5 is replayed."""
+    def rhr_shown(r):
+        t = cases.tile(r, "resting_hr")
+        assert t["state"] == "above" and t["state_reason"] is None and t["value"] == 73.0, t
+        assert t["as_of"] == cases.day_text(0), t
+
+    def rhr_hidden(r):
+        t = cases.tile(r, "resting_hr")
+        assert t["state"] == "insufficient" and t["state_reason"] == "implausible" and t["value"] is None, t
+
+    def hrv_shown(r):
+        t = cases.tile(r, "hrv")
+        assert t["state"] == "below" and t["state_reason"] is None and t["value"] == 8.0, t
+
+    def resp_hidden(r):
+        t = cases.tile(r, "respiratory_rate")
+        assert t["state"] == "insufficient" and t["state_reason"] == "implausible" and t["value"] is None, t
+
+    def hrv_two(r, finding):
+        # yesterday's night is judged in /6: two nights below usual make the finding; /5 hid yesterday
+        assert ("hrv_below" in cases.keys(r)) is finding, cases.keys(r)
+
+    out = {}
+    rhr = {"resting_hr": {0: 73.0}}
+    out[("rhr_night_jump", 6)] = (v6_jump_receipt("rhr", rhr), rhr_shown)
+    out[("rhr_night_jump", 5)] = (v6_jump_receipt("rhr", rhr), rhr_hidden)
+    hrv = {"hrv": {0: 8.0}}
+    out[("hrv_night_drop", 6)] = (v6_jump_receipt("hrv", hrv), hrv_shown)
+    hrv2 = {"hrv": {0: 8.0, 1: 8.0}}
+    out[("hrv_two_night_drop", 6)] = (v6_jump_receipt("hrv2", hrv2), lambda r: hrv_two(r, True))
+    out[("hrv_two_night_drop", 5)] = (v6_jump_receipt("hrv2", hrv2), lambda r: hrv_two(r, False))
+    resp = {"respiratory_rate": {0: 21.0}}
+    out[("resp_jump", 6)] = (v6_jump_receipt("resp", resp), resp_hidden)
+    return out
+
+
+def insert_v6_rule_cases(cur):
+    hashes = {}
+    for (name, version), (inputs, _) in v6_rule_cases().items():
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), version))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=%s and inputs->'shown'->0->>'finding_key'=%s",
+                    (version, inputs["shown"][0]["finding_key"]))
+        hashes[(name, version)] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v6(all_cases, v5_hashes, v6_hashes, published5, published6):
+    """A /6 receipt of the same facts gives the /5 result, except where a night key's tile was
+    implausible in /5 (the /6 rule cases pin those)."""
+    failures = []
+    for name, _, _ in all_cases:
+        if name not in v5_hashes or name not in v6_hashes:
+            continue
+        try:
+            r5, r6 = dict(published5[v5_hashes[name]]), dict(published6[v6_hashes[name]])
+            assert r6["schema"] == "insight_day/6", r6["schema"]
+            if any(t["state_reason"] == "implausible" and t["key"] in ("resting_hr", "hrv") for t in r5["monitor"]):
+                continue
+            if name == "jump_confirmed_next_day_not_a_signal_yet":
+                continue  # yesterday's night-key jump is judged in /6, so the two-night finding appears (rule case)
+            assert r6 == {**r5, "schema": "insight_day/6"}, (r5, r6)
+        except Exception as error:
+            failures.append(f"/6 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def check_v6_rules(hashes, published5, published6):
+    failures = []
+    for (name, version), (_, check) in v6_rule_cases().items():
+        try:
+            r = (published5 if version == 5 else published6)[hashes[(name, version)]]
+            assert r["schema"] == f"insight_day/{version}", r["schema"]
+            check(r)
+        except Exception as error:
+            failures.append(f"/{version} rule {name}: {type(error).__name__}: {error}")
+    return failures
+
+
 def rule_receipt(history=None, goal=None, anchor="watch", wake_minutes=None, tag=""):
     inputs = cases.v2_receipt(cases.receipt(mode="moderate" if not tag else "moderate", policy_rev=cases.POLICY_REV))
     for k in ("sleep_goal_h", "wake_times"):
@@ -646,6 +736,17 @@ def main():
         if row:
             v5_hashes[name] = row[0]
     v5_rule_hashes = insert_v5_rule_cases(cur)
+    v6_hashes = {}
+    for name in v3_hashes:
+        inputs = next(i for n, i, _ in all_cases if n == name)
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 6))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=6 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v6_hashes[name] = row[0]
+    v6_rule_hashes = insert_v6_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
@@ -660,6 +761,8 @@ def main():
     published4 = {h: r for h, r in cur.fetchall()}
     cur.execute("select input_hash, result from hdbt_w_insight_v5")
     published5 = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v6")
+    published6 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -677,6 +780,8 @@ def main():
     failures += check_v4_rules(v4_rule_hashes, published4)
     failures += check_v5(all_cases, v3_hashes, v5_hashes, published3, published5)
     failures += check_v5_rules(v5_rule_hashes, published5)
+    failures += check_v6(all_cases, v5_hashes, v6_hashes, published5, published6)
+    failures += check_v6_rules(v6_rule_hashes, published5, published6)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(
