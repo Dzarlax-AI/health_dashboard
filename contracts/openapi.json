@@ -17000,7 +17000,7 @@
             }
           },
           {
-            "description": "Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values.",
+            "description": "History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days.",
             "in": "query",
             "name": "days",
             "required": false,
@@ -17021,15 +17021,6 @@
                 "sr"
               ],
               "type": "string"
-            }
-          },
-          {
-            "description": "Trends history period in days: 7, 30 (default), or 90. An unsupported value uses the default.",
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "type": "integer"
             }
           },
           {

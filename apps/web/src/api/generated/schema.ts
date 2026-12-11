@@ -7015,7 +7015,7 @@ export interface operations {
     getScreen: {
         parameters: {
             query?: {
-                /** @description Trends history period in days: 7, 30 (default), or 90. An unsupported value uses the default. */
+                /** @description History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days. */
                 days?: number;
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
