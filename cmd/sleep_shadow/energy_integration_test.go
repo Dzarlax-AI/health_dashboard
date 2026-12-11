@@ -27,7 +27,9 @@ func TestLocalEnergyBankAfterSleepSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveSettings(map[string]string{"timezone": tz}); err != nil {
+	// The expected banks are revision 5 numbers: this test covers the sleep transfer, not the
+	// formula, so it pins Energy revision 5 (revision 6 is covered in internal/storage).
+	if err := db.SaveSettings(map[string]string{"timezone": tz, "energy.formula_version": "5"}); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) {
