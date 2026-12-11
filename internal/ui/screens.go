@@ -85,15 +85,31 @@ func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}
-	if wake == "" {
-		return screens.BuildSleep(input), nil
-	}
 	today := tenantLocalToday(h, db, schema)
 	to, err := time.Parse(time.DateOnly, today)
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}
 	from := to.AddDate(0, 0, -(screenChartDays - 1)).Format(time.DateOnly)
+	if wake == "" {
+		// No total sleep yet; the range may still hold nights with other
+		// sleep values (an import with awake intervals only).
+		series, err := readSleepNightSeries(ctx, db, from, today, false)
+		if err != nil {
+			return clientapi.ScreenView{}, err
+		}
+		nights := clientapi.NewSleepNightsResponse(from, today, series).Nights
+		latest := newestNight(nights)
+		if latest == nil {
+			return screens.BuildSleep(input), nil
+		}
+		comparison, err := db.SleepDurationComparisonContext(ctx, latest.Date)
+		if err != nil {
+			return clientapi.ScreenView{}, err
+		}
+		input.Latest, input.Comparison, input.Nights = latest, comparison, nights
+		return screens.BuildSleep(input), nil
+	}
 
 	var (
 		wg                       sync.WaitGroup
@@ -126,6 +142,10 @@ func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema
 			return clientapi.ScreenView{}, err
 		}
 		latest = nightOn(clientapi.NewSleepNightsResponse(wake, wake, single).Nights, wake)
+		if latest != nil && from <= wake && wake <= today {
+			// It became readable after the range read: chart it too.
+			nights = append(nights, *latest)
+		}
 	}
 	if latest == nil {
 		// The raw night has arrived but its aggregate is not readable yet:
