@@ -98,6 +98,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	// feeds both the evidence signal and the 4-day pattern.
 	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays, loc)
 	loadRows := s.illnessLoadRows(ctx, date, loads, autonomicPatternWindowDays)
+	s.attachIllnessLoadHistory(ctx, date, loadRows)
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
 	if err := ctx.Err(); err != nil {
 		return in, err
@@ -147,6 +148,9 @@ type illnessChannelRow struct {
 	ChMethod     *string   `json:"ch_method"` // nil: personal_baseline_mad
 	ChReason     *string   `json:"ch_reason"` // why an absent night channel is absent (cohort_warming: status warmup)
 	ChZ          *float64  `json:"ch_z"`      // night z_today of the shared baseline; nil: (today - median) / mad
+	ChNight      bool      `json:"ch_night"`  // the channel is the night series (ChZ, ChDates = baseline nights)
+	ChVals       []float64 `json:"ch_vals"`   // date medians of the channel before the day (illness_channels_v2)
+	ChDates      []string  `json:"ch_dates"`  // the date of each ChVals value, or the baseline nights of a night row
 	DailyPresent bool      `json:"daily_present"`
 	DailyValue   *float64  `json:"daily_value"`
 	DailySource  string    `json:"daily_source"`
@@ -167,13 +171,13 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 		}
 	}
 	suffix := func(v string) *string { return &v }
-	resp := s.channelRawRow(ctx, date, ChannelResp, "resp", "respiratory_rate", "br/min", loc)
+	resp := s.channelDateRow(ctx, date, ChannelResp, "resp", "respiratory_rate", "br/min", loc)
 	s.addDailyRaw(ctx, &resp, date, "respiratory_rate", "resp_avg")
 	resp.DailySuffix = suffix("resp_avg")
 	add(resp)
 	add(nightChannelRow(nights, date, health.NightChannelHR, "rhr", "resting_heart_rate", "bpm"))
 	add(nightChannelRow(nights, date, health.NightChannelHRV, "hrv", "heart_rate_variability", "ms"))
-	add(s.channelRawRow(ctx, date, ChannelTemp, "temp", "wrist_temperature", "degC", loc))
+	add(s.channelDateRow(ctx, date, ChannelTemp, "temp", "wrist_temperature", "degC", loc))
 	spo2 := illnessChannelRow{Day: date, Key: "spo2", Metric: "blood_oxygen_saturation", Unit: "%"}
 	s.addDailyRaw(ctx, &spo2, date, "blood_oxygen_saturation", "spo2_avg")
 	add(spo2)
@@ -192,7 +196,7 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 // fallback (S4-6).
 func nightChannelRow(nights *NightSeries, date, channel, key, metric, unit string) illnessChannelRow {
 	method := illnessNightMethod
-	row := illnessChannelRow{Day: date, Key: key, Metric: metric, Unit: unit, ChPresent: true, ChMethod: &method}
+	row := illnessChannelRow{Day: date, Key: key, Metric: metric, Unit: unit, ChPresent: true, ChMethod: &method, ChNight: true}
 	absent := func(reason string) illnessChannelRow {
 		row.ChReason = &reason
 		method := illnessNightMethod + ":" + reason
@@ -218,36 +222,41 @@ func nightChannelRow(nights *NightSeries, date, channel, key, metric, unit strin
 	}
 	// The z comes from the shared baseline (ZToday), whatever scale it works on (HRV is on ln, heart rate
 	// linear); the displayed baseline is the cohort median in the unit of the value.
-	level, ok := nightCohortMedian(nights, date, channel, obs.Cohort())
+	level, dates, ok := nightCohortMedian(nights, date, channel, obs.Cohort())
 	if !ok || !isFiniteFloat(*z) {
 		return absent(health.NightBaselineNoObservation)
 	}
 	row.ChOK, row.ChState = true, "ready"
 	row.ChMedian, row.ChMADSD, row.ChToday, row.ChZ = level, bl.MAD, obs.Value, z
+	// The baseline nights feed the freshness rule of illness_channels_v2.
+	row.ChDates = dates
 	return row
 }
 
 // nightCohortMedian is the median, in the unit of the observations, of the channel's nights D-29..D-7 in
-// the given cohort (the nights the baseline is built from).
-func nightCohortMedian(nights *NightSeries, date, channel, cohort string) (float64, bool) {
+// the given cohort (the nights the baseline is built from), and their dates in ascending order.
+func nightCohortMedian(nights *NightSeries, date, channel, cohort string) (float64, []string, bool) {
 	var vals []float64
+	var dates []string
 	for d, row := range nights.nights {
 		if d > subtractDays(date, 7) || d < subtractDays(date, 29) {
 			continue
 		}
-		if o := row.observation(d, channel); o != nil && o.Cohort() == cohort {
+		if o := row.observation(d, channel); o != nil && o.Cohort() == cohort && o.Value > 0 {
 			vals = append(vals, o.Value)
+			dates = append(dates, d)
 		}
 	}
 	if len(vals) == 0 {
-		return 0, false
+		return 0, nil, false
 	}
+	sort.Strings(dates)
 	sort.Float64s(vals)
 	n := len(vals)
 	if n%2 == 1 {
-		return vals[n/2], true
+		return vals[n/2], dates, true
 	}
-	return (vals[n/2-1] + vals[n/2]) / 2, true
+	return (vals[n/2-1] + vals[n/2]) / 2, dates, true
 }
 
 // nightHRTooShort reports a provisional pulse night whose hour coverage is under illnessNightMinCoverage:
@@ -257,27 +266,44 @@ func nightHRTooShort(o *NightObservation) bool {
 	return o != nil && o.Provisional && o.Coverage < illnessNightMinCoverage
 }
 
-// channelRawRow reads the personal baseline and today's median of one channel.
-// A missing baseline or reading leaves ChOK false.
-func (s *DB) channelRawRow(ctx context.Context, date string, channel BaselineChannel, key, metric, unit string, loc *time.Location) illnessChannelRow {
+// illnessChannelWindowDays is the window of the date medians a channel baseline is built from.
+const illnessChannelWindowDays = 30
+
+// channelDateRow reads the channel facts of illness_channels_v2: today's median and the median of each
+// local date of the 30 days before (positive, finite, quality ok points; one value per date). The macro
+// builds the baseline over those dates. No reading today leaves ChOK false; the dates still say whether the
+// channel is warming up.
+func (s *DB) channelDateRow(ctx context.Context, date string, channel BaselineChannel, key, metric, unit string, loc *time.Location) illnessChannelRow {
 	row := illnessChannelRow{Day: date, Key: key, Metric: metric, Unit: unit, ChPresent: true}
-	bl, ok, err := s.PersonalBaselineContext(ctx, date, channel, 30, loc)
-	if err != nil || !ok {
+	d, err := time.ParseInLocation("2006-01-02", date, loc)
+	if err != nil {
 		return row
+	}
+	from, until := channelBaselineWindow(channel, d, illnessChannelWindowDays, loc)
+	source, fromKey, untilKey := baselineSampleSource(channel, from, until, loc)
+	if source == "" {
+		return row
+	}
+	rows, err := s.pool.Query(ctx, `select substring(p.date, 1, 10), percentile_cont(0.5) within group (order by p.qty)::float8
+		from (`+source+`) as p(qty, date)
+		where p.qty > 0 and p.qty < 'Infinity'::float8
+		group by 1 order by 1`, fromKey, untilKey)
+	if err != nil {
+		return row
+	}
+	samples, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dailyBaselineRow])
+	if err != nil {
+		return row
+	}
+	for _, r := range samples {
+		row.ChDates = append(row.ChDates, r.Date)
+		row.ChVals = append(row.ChVals, r.Value)
 	}
 	today, todayOK, err := s.todayChannelMedianContext(ctx, date, channel, loc)
-	if err != nil || !todayOK {
+	if err != nil || !todayOK || !isFiniteFloat(today) || today <= 0 {
 		return row
 	}
-	if !isFiniteFloat(bl.Median) || !isFiniteFloat(today) {
-		return row
-	}
-	row.ChOK, row.ChState, row.ChAgeNs = true, string(bl.State), int64(bl.NewestAge)
-	mad := bl.MADSD
-	if !isFiniteFloat(mad) {
-		mad = 0 // an unusable spread reads as missing, as before
-	}
-	row.ChMedian, row.ChMADSD, row.ChN, row.ChToday = bl.Median, mad, bl.SampleCount, today
+	row.ChOK, row.ChToday = true, today
 	return row
 }
 
@@ -316,6 +342,9 @@ type illnessLoadRow struct {
 	StepsBase float64  `json:"steps_base"`
 	Cal       *float64 `json:"cal"`
 	CalBase   float64  `json:"cal_base"`
+	// LoadHist is the measured load history of the illnessLoadHistoryDays dates before the row's own date
+	// (attachIllnessLoadHistory): illness_hr_load_v2 derives the row's personal thresholds from it.
+	LoadHist []float64 `json:"load_hist"`
 }
 
 func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]illnessLoad, days int) []illnessLoadRow {
@@ -335,17 +364,32 @@ func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]
 			if v, ok := s.dailyScoreValue(ctx, d, "calories"); ok {
 				row.Cal = &v
 			}
-			// A non-finite base never matched the old `base > 0` guard.
-			if b := s.chronicAvgContext(ctx, d, "steps"); isFiniteFloat(b) {
-				row.StepsBase = b
-			}
-			if b := s.chronicAvgContext(ctx, d, "calories"); isFiniteFloat(b) {
-				row.CalBase = b
-			}
+			row.StepsBase = s.illnessActivityBase(ctx, d, "steps")
+			row.CalBase = s.illnessActivityBase(ctx, d, "calories")
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// illnessActivityBase is the 28-day activity mean before day over finite positive values only: a stored
+// NaN or Infinity is a gap, not a value that poisons the whole base. Since illness_hr_load_v2 a day is
+// 'normal' only when both steps and calories have a valid base, so a single bad row must not turn every
+// later day 'unknown'. 0 when there is no valid value (the macro reads that as no comparison).
+// chronicAvgContext is left unchanged: it feeds the versioned Energy Bank ACWR.
+func (s *DB) illnessActivityBase(ctx context.Context, day, col string) float64 {
+	if col != "steps" && col != "calories" {
+		return 0
+	}
+	var v *float64
+	err := s.pool.QueryRow(ctx, `SELECT AVG(`+col+`) FROM daily_scores
+		WHERE SUBSTRING(date, 1, 10) >= $1 AND SUBSTRING(date, 1, 10) <= $2
+		  AND `+col+` > 0 AND `+col+` < 'Infinity'`,
+		subtractDays(day, 28), subtractDays(day, 1)).Scan(&v)
+	if err != nil || v == nil || !isFiniteFloat(*v) {
+		return 0
+	}
+	return *v
 }
 
 // illnessEvidenceResult is the macro output for the evaluated day.
@@ -360,16 +404,17 @@ type illnessEvidenceResult struct {
 // illnessChannelColumns is the jsonb_to_recordset column list of illnessChannelRow.
 const illnessChannelColumns = `day text, key text, metric text, unit text,
 	ch_present bool, ch_ok bool, ch_state text, ch_age_ns bigint, ch_median float8, ch_mad_sd float8, ch_n int, ch_today float8, ch_method text, ch_reason text, ch_z float8,
+	ch_night bool, ch_vals float8[], ch_dates text[],
 	daily_present bool, daily_value float8, daily_source text, daily_vals float8[], daily_dates text[], daily_suffix text`
 
 var illnessEvidenceSQL = `with raw as (
 	select * from jsonb_to_recordset($1::jsonb) as r(` + illnessChannelColumns + `)
-), channels as (` + "\n" + dbtmetrics.IllnessChannelsSQL("raw") + `
+), channels as (` + "\n" + dbtmetrics.IllnessChannelsV2SQL("raw") + `
 ), pattern as (` + "\n" + dbtmetrics.IllnessPatternDaysSQL("channels") + `
 ), load_raw as (
 	select * from jsonb_to_recordset($2::jsonb) as r(day text, load_state text, load_value float8,
-		steps float8, steps_base float8, cal float8, cal_base float8)
-), loads as (` + "\n" + dbtmetrics.IllnessHRLoadSQL("load_raw") + `
+		steps float8, steps_base float8, cal float8, cal_base float8, load_hist float8[])
+), loads as (` + "\n" + dbtmetrics.IllnessHRLoadV2SQL("load_raw") + `
 ), flag_in as (
 	select $3::text as day, $4::text[] as flags,
 		(select status from channels where day = $3 and key = 'temp' and estimator = 'channel') as temp_status,
@@ -426,14 +471,17 @@ func (s *DB) evaluateIllnessEvidence(ctx context.Context, date string, channels 
 	}
 	if loadEvidenceJSON != nil {
 		var l struct {
-			Status          string  `json:"status"`
-			Value           float64 `json:"value"`
-			ActivityContext string  `json:"activity_context"`
+			Status          string   `json:"status"`
+			Value           float64  `json:"value"`
+			ActivityContext string   `json:"activity_context"`
+			Mild            *float64 `json:"mild_threshold"`
+			Strong          *float64 `json:"strong_threshold"`
 		}
 		if err := json.Unmarshal(loadEvidenceJSON, &l); err != nil {
 			return illnessEvidenceResult{}, err
 		}
 		out.load = illnessLoadEvidence(l.Status, l.Value, l.ActivityContext)
+		out.load.LoadMildThreshold, out.load.LoadStrongThreshold = l.Mild, l.Strong
 	}
 	return out, nil
 }
@@ -442,6 +490,9 @@ func (s *DB) evaluateIllnessEvidence(ctx context.Context, date string, channels 
 // carry no value.
 func illnessLoadEvidence(status string, value float64, activityContext string) *health.MetricEvidenceInput {
 	switch status {
+	case "warmup":
+		// Too few measured days for a personal threshold (illness_hr_load_v2): no signal, no value.
+		return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "warmup", ActivityContext: "unknown"}
 	case "stale":
 		return &health.MetricEvidenceInput{Metric: "sustained_hr_load", Method: "sustained_hr_load_z", Status: "stale", ActivityContext: "unknown"}
 	case "ok":
@@ -466,7 +517,7 @@ func (s *DB) dailyScoreMetricEvidenceDetached(date, metric, column, unit string)
 	s.addDailyRaw(ctx, &row, date, metric, column)
 	out, err := s.evaluateIllnessEvidenceKey(ctx, date, row)
 	if err != nil {
-		return &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "daily_scores_mean_std", Status: "missing"}
+		return &health.MetricEvidenceInput{Metric: metric, Unit: unit, Method: "daily_median_mad", Status: "missing"}
 	}
 	return out
 }
@@ -483,7 +534,9 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	loads := map[string]illnessLoad{date: s.illnessLoadForDate(ctx, date, s.reportTZLocationContext(ctx))}
-	out, err := s.evaluateIllnessEvidence(ctx, date, nil, s.illnessLoadRows(ctx, date, loads, 1), nil)
+	rows := s.illnessLoadRows(ctx, date, loads, 1)
+	s.attachIllnessLoadHistory(ctx, date, rows)
+	out, err := s.evaluateIllnessEvidence(ctx, date, nil, rows, nil)
 	if err != nil || out.load == nil {
 		return illnessLoadEvidence("missing", 0, "")
 	}
@@ -514,6 +567,56 @@ type illnessLoad struct {
 }
 
 const autonomicPatternWindowDays = 4
+
+// illnessLoadHistoryDays is the window of the personal load thresholds (illness_hr_load_v2).
+const illnessLoadHistoryDays = 60
+
+// attachIllnessLoadHistory sets on each load row the measured sustained_hr_load of the
+// illnessLoadHistoryDays dates before that row's date: stored loads that are not NULL (a gated day stores
+// NULL since cache v2) and not flagged stale or accruing, read once for the whole window. They are on the
+// reference scale only when energy.z_threshold is the reference threshold; otherwise every history is
+// empty and the load channel is warming (no personal threshold, no signal). Residual risk: a day stored
+// before a threshold change or before the formula 4 recompute keeps its old scale until it is rewritten.
+func (s *DB) attachIllnessLoadHistory(ctx context.Context, date string, rows []illnessLoadRow) {
+	for i := range rows {
+		rows[i].LoadHist = []float64{}
+	}
+	threshold, err := s.energyZThresholdContext(ctx)
+	if err != nil || threshold != health.IllnessLoadReferenceZThreshold || len(rows) == 0 {
+		return
+	}
+	earliest := date
+	for _, r := range rows {
+		if r.Day < earliest {
+			earliest = r.Day
+		}
+	}
+	type dated struct {
+		Date  string
+		Value float64
+	}
+	q, err := s.pool.Query(ctx, `select date::text, sustained_hr_load::float8
+		from daily_scores
+		where date >= $1 and date < $2 and sustained_hr_load is not null
+		  and sustained_hr_load >= 0 and sustained_hr_load < 'Infinity'::real
+		  and not (coalesce(stress_flags, '{}') && array['stale_stress','data_accruing']::text[])
+		order by date`, subtractDays(earliest, illnessLoadHistoryDays), date)
+	if err != nil {
+		return
+	}
+	hist, err := pgx.CollectRows(q, pgx.RowToStructByPos[dated])
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		from := subtractDays(rows[i].Day, illnessLoadHistoryDays)
+		for _, h := range hist {
+			if h.Date >= from && h.Date < rows[i].Day {
+				rows[i].LoadHist = append(rows[i].LoadHist, h.Value)
+			}
+		}
+	}
+}
 
 // illnessLoadWindow resolves the loads for date and the days before it once.
 func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int, loc *time.Location) map[string]illnessLoad {

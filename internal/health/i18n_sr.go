@@ -26,7 +26,7 @@ var sr = LangStrings{
 	"dashboard_guidance_summary_rest":                   "Danas stavi oporavak na prvo mesto.",
 	"dashboard_guidance_reason_readiness_pending":       "Podaci o oporavku još stižu, pa je danas bolje uobičajeno opterećenje bez teškog treninga.",
 	"dashboard_guidance_reason_readiness_capped":        "Oporavak je ograničen: {cap}. Zato je danas bolje uobičajeno opterećenje bez teškog treninga.",
-	"dashboard_guidance_cap_stress_headline":            "visok stres",
+	"dashboard_guidance_cap_stress_headline":            "telo pod opterećenjem",
 	"dashboard_guidance_cap_sleep_debt_headline":        "nakupljen nedostatak sna",
 	"dashboard_guidance_cap_illness_suspicion_high":     "znaci moguće bolesti",
 	"dashboard_guidance_cap_illness_suspicion_moderate": "nagoveštaj moguće bolesti",

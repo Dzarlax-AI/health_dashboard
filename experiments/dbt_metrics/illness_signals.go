@@ -8,6 +8,12 @@ import (
 //go:embed macros/illness_channels_v1.sql
 var illnessChannelsMacro string
 
+//go:embed macros/illness_channels_v2.sql
+var illnessChannelsV2Macro string
+
+//go:embed macros/illness_hr_load_v2.sql
+var illnessHRLoadV2Macro string
+
 //go:embed macros/illness_pattern_days_v1.sql
 var illnessPatternDaysMacro string
 
@@ -41,6 +47,11 @@ func withInputs(macro, inputs string) string {
 // the better status, then the larger sample.
 func IllnessChannelsSQL(inputs string) string { return withInputs(illnessChannelsMacro, inputs) }
 
+// IllnessChannelsV2SQL is the live estimator stage (science audit stage 5): baselines counted in dates,
+// median/MAD for both estimators with per-channel spread floors, a freshness rule and the channel (night
+// series) first. inputs has the v1 columns plus ch_night, ch_vals and ch_dates; the output columns are v1's.
+func IllnessChannelsV2SQL(inputs string) string { return withInputs(illnessChannelsV2Macro, inputs) }
+
 // IllnessPatternDaysSQL counts the days on which a primary respiratory/oxygen
 // signal and an autonomic/temperature support signal were both present. inputs
 // is the IllnessChannelsSQL output for the evaluated day and the days before it.
@@ -50,6 +61,11 @@ func IllnessPatternDaysSQL(inputs string) string { return withInputs(illnessPatt
 // load and counts the strong, normal-activity load days. inputs has day,
 // load_state (ok|stale|missing), load_value, steps, steps_base, cal, cal_base.
 func IllnessHRLoadSQL(inputs string) string { return withInputs(illnessHRLoadMacro, inputs) }
+
+// IllnessHRLoadV2SQL is the live load stage: personal thresholds max(p90, 1.5) / max(p95, 2.0) of load_hist
+// (float8[], the measured loads before the evaluated date); with fewer than 14 dates an ok load is warmup.
+// Output: the v1 columns plus mild_threshold and strong_threshold.
+func IllnessHRLoadV2SQL(inputs string) string { return withInputs(illnessHRLoadV2Macro, inputs) }
 
 // IllnessStressFlagsSQL drops the illness_signature flag unless the temperature,
 // respiration and HRV channel baselines are all fresh. inputs has day, flags,

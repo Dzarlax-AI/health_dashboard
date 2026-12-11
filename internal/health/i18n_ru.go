@@ -28,7 +28,7 @@ var ru = LangStrings{
 	"dashboard_guidance_summary_rest":                   "Сегодня поставь восстановление на первое место.",
 	"dashboard_guidance_reason_readiness_pending":       "Данные о восстановлении ещё приходят, поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
 	"dashboard_guidance_reason_readiness_capped":        "Восстановление ограничено: {cap}. Поэтому сегодня лучше обычная нагрузка без тяжёлой тренировки.",
-	"dashboard_guidance_cap_stress_headline":            "высокий стресс",
+	"dashboard_guidance_cap_stress_headline":            "организм под нагрузкой",
 	"dashboard_guidance_cap_sleep_debt_headline":        "накопленный недосып",
 	"dashboard_guidance_cap_illness_suspicion_high":     "признаки возможной болезни",
 	"dashboard_guidance_cap_illness_suspicion_moderate": "намёк на возможную болезнь",
