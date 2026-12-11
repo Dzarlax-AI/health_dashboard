@@ -120,7 +120,7 @@ def check_build(lab, sql, graph, role):
     # The worker smoke suite builds the tenant-specific journal adapters.
     expected -= {"worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions",
                  "worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3",
-                 "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6", "worker_insight_decisions_v7", "semantic_metric_presentation_v1"}
+                 "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6", "worker_insight_decisions_v7", "worker_insight_decisions_v8", "semantic_metric_presentation_v1"}
     expected -= {f.stem for f in (PILOT / "models").rglob("insight_*.sql")}
     # Native source adapters are compiled by the tenant installation smoke test.
     expected -= {"recorded_feature_decision_v1", "native_feature_replay_v1", "native_night_calendar_v1", "native_sleep_interval_v1",

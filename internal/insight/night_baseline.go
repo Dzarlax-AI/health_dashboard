@@ -20,7 +20,9 @@ type NightBaseline struct {
 	Center    *float64 `json:"center"`    // nil unless the baseline is usable (Reason == "")
 	Spread    *float64 `json:"spread"`    // floored SD, nil unless usable
 	Cohort    string   `json:"cohort,omitempty"`
-	Reason    string   `json:"reason,omitempty"` // "", "no_observation" or "cohort_warming"
+	Reason    string   `json:"reason,omitempty"` // "", "no_observation", "cohort_warming" or (insight_day/8) "stale"
+	// Fresh (insight_day/8) is the number of baseline nights dated D-20..D-7 (health.NightBaseline.Fresh).
+	Fresh int `json:"fresh"`
 }
 
 // NightBaselineKeys maps the monitor keys judged against the night baseline (insight_day/7) to their
@@ -35,16 +37,22 @@ const NightBaselineDays = 3
 // NightBaselineFrom converts a shared night baseline into the receipt form. Center and Spread keep full
 // precision (Go's shortest float encoding is deterministic, so the hash is stable): rounding the ln center
 // would move the ms bounds off min_delta and could flip a value that sits exactly on a bound.
+//
+// insight_day/8 (science audit stage 5): the reason is health.NightBaseline.Usability, so a baseline whose
+// nights are mostly older than two weeks is "stale": dbt then shows the value with its date and draws no
+// verdict from it ("insufficient" with state_reason "stale"), exactly as readiness formula 7 leaves the
+// channel out of the score. Center and Spread are given only for a usable baseline.
 func NightBaselineFrom(b health.NightBaseline) NightBaseline {
-	out := NightBaseline{Scale: b.Scale, Estimator: health.NightEstimatorMeanSD, N: b.N, Cohort: b.Cohort, Reason: b.Reason}
-	if b.Reason == "" {
+	reason := b.Usability()
+	out := NightBaseline{Scale: b.Scale, Estimator: health.NightEstimatorMeanSD, N: b.N, Cohort: b.Cohort, Reason: reason, Fresh: b.Fresh}
+	if reason == "" {
 		center, spread := b.Mean, b.SD
 		out.Center, out.Spread = &center, &spread
 	}
 	return out
 }
 
-// NightBaselines builds the night_baselines block of an insight_day/7 receipt for the receipt day day:
+// NightBaselines builds the night_baselines block of an insight_day/7 and /8 receipt for the receipt day day:
 // key -> tile date -> baseline, for the keys of NightBaselineKeys and the NightBaselineDays tile days.
 // baseline returns the shared baseline of a channel for a wake date (storage.NightSeries.Baseline).
 func NightBaselines(day time.Time, baseline func(date, channel string) health.NightBaseline) map[string]map[string]NightBaseline {

@@ -123,12 +123,17 @@ type ResultEvening struct {
 //
 // /7: the /6 result, except that the monitor judges resting_hr and hrv against the readiness night
 // baseline of the tile day (inputs.night_baselines, health.BuildNightBaseline), HRV on the ln scale.
-const WriteFormulaVersion = 7
+//
+// /8: the /7 result, except that a night baseline with fewer than 3 nights dated D-20..D-7 is "stale"
+// (science audit stage 5, freshness): the tile keeps its value and date, state "insufficient" with
+// state_reason "stale", no verdict. The baseline also skips a value <= 0 and counts one night per date.
+// Readiness formula 7 applies the same freshness rule.
+const WriteFormulaVersion = 8
 
 // ReadableFormulaVersions are the insight_day formula versions the readers and
 // the decoder accept side by side (the backend writes only WriteFormulaVersion;
 // /1 and /2 stay readable for delivered revisions and for a rollback).
-var ReadableFormulaVersions = []int{1, 2, 3, 4, 5, 6, 7}
+var ReadableFormulaVersions = []int{1, 2, 3, 4, 5, 6, 7, 8}
 
 // SchemaFor is the result schema string of a formula version.
 func SchemaFor(version int) string { return fmt.Sprintf("insight_day/%d", version) }

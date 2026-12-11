@@ -187,7 +187,7 @@ func runHeadlineV2(t *testing.T, c headlineV2Case) headlineVerdict {
 	if in.NightHRV == nil {
 		in.NightHRV = []health.NightValue{}
 	}
-	v, err := headlineNightVerdictSQL(context.Background(), db.pool, in)
+	v, err := headlineNightVerdictWith(context.Background(), db.pool, headlineNightV2Query, in)
 	if err != nil {
 		t.Fatalf("%s: %v", c.name, err)
 	}
@@ -320,7 +320,7 @@ func TestHeadlineV2MatchesGolden(t *testing.T) {
 		if in.NightHRV == nil {
 			in.NightHRV = []health.NightValue{}
 		}
-		v, err := headlineNightVerdictSQL(context.Background(), db.pool, in)
+		v, err := headlineNightVerdictWith(context.Background(), db.pool, headlineNightV2Query, in)
 		if err != nil {
 			t.Fatalf("%s: %v", g.Name, err)
 		}

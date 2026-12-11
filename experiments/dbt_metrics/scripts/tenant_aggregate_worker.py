@@ -41,7 +41,7 @@ WORK = (
 )
 DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions",
                    "worker_insight_decisions_v2", "worker_insight_decisions_v3", "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6",
-                   "worker_insight_decisions_v7"]
+                   "worker_insight_decisions_v7", "worker_insight_decisions_v8"]
 # The (metric, formula_version) pairs this release computes, each with the
 # relation its dbt model stages results in. This constant, not any row in the
 # database, decides which formula versions run: the queue trigger accepts every
@@ -51,13 +51,15 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # (listed in DECISION_MODELS, filtering `formula_version = N`) and, for
 # insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2,
 # insight_day/3: V30b, insight_day/4: partial day, insight_day/5: night series, insight_day/6: no max_jump on night keys,
-# insight_day/7: night keys judged against the readiness night baseline).
+# insight_day/7: night keys judged against the readiness night baseline,
+# insight_day/8: stale night baseline; readiness/7: floored heart-rate spread and baseline freshness).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("readiness", 4): "hdbt_w_readiness",
     ("readiness", 5): "hdbt_w_readiness",
     ("readiness", 6): "hdbt_w_readiness",
+    ("readiness", 7): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
     ("insight_day", 2): "hdbt_w_insight_v2",
@@ -66,6 +68,7 @@ SUPPORTED_FORMULAS = {
     ("insight_day", 5): "hdbt_w_insight_v5",
     ("insight_day", 6): "hdbt_w_insight_v6",
     ("insight_day", 7): "hdbt_w_insight_v7",
+    ("insight_day", 8): "hdbt_w_insight_v8",
 }
 UNSUPPORTED_FORMULA = "unsupported_formula"
 SUPPORTED_PAIRS_SQL = ",".join(f"('{metric}',{version})" for metric, version in SUPPORTED_FORMULAS)
@@ -168,7 +171,7 @@ INSIGHT_INTEGRITY = {
     version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
     for metric, version in SUPPORTED_FORMULAS if metric == "insight_day"
 }
-for _version in (3, 4, 5, 6, 7):  # /4 to /7 carry the same presentation block as /3
+for _version in (3, 4, 5, 6, 7, 8):  # /4 to /8 carry the same presentation block as /3
     INSIGHT_INTEGRITY[_version] = INSIGHT_INTEGRITY[_version].removesuffix("end") + INSIGHT_INTEGRITY_V3_EXTRA.lstrip("\n")
 INSIGHT_INTEGRITY_ALL = "case j.formula_version " + " ".join(
     f"when {version} then ({sql})" for version, sql in INSIGHT_INTEGRITY.items()) + " end"

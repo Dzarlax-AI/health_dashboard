@@ -17,6 +17,12 @@ var readinessScoreV5Macro string
 //go:embed macros/readiness_score_v6.sql
 var readinessScoreV6Macro string
 
+//go:embed macros/readiness_score_v7.sql
+var readinessScoreV7Macro string
+
+//go:embed macros/readiness_headline_v6.sql
+var readinessHeadlineV6Macro string
+
 //go:embed macros/readiness_headline_v4.sql
 var readinessHeadlineV4Macro string
 
@@ -57,6 +63,24 @@ func ReadinessScoreV6SQL(captures string) string {
 	body := macroBody(readinessScoreV6Macro)
 	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
 		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessScoreV7SQL runs readiness formula 7 on the input relation supplied by the reader: formula 6 with the
+// heart-rate spread floor of the shared night baseline, baseline freshness and value > 0 on both channels
+// (macros/readiness_score_v7.sql). Input columns as ReadinessScoreV5SQL; the output adds rhr_z_today,
+// rhr_z_trend, rhr_fresh_n and hrv_fresh_n.
+func ReadinessScoreV7SQL(captures string) string {
+	body := macroBody(readinessScoreV7Macro)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessHeadlineV6SQL decides the headline key of every row of inputs (columns of ReadinessHeadlineV5SQL)
+// with headline_v3, the headline of readiness formula 7.
+func ReadinessHeadlineV6SQL(inputs string) string {
+	body := macroBody(readinessHeadlineV6Macro)
+	body = strings.ReplaceAll(body, "{{ headline_v3('h_in') }}", HeadlineV3SQL("h_in"))
+	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
 }
 
 // ReadinessHeadlineV4SQL decides the headline key of every row of inputs
