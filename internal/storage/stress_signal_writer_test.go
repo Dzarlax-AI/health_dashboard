@@ -59,13 +59,16 @@ func TestStressSignalWriterShadow(t *testing.T) {
 			t.Fatalf("load %v flags %v; want %v, %v", stored, got, load, flags)
 		}
 	}
-	check(12, "acute_stress", "sustained_load", "illness_signature", "recovery_debt")
+	// Stress formula 4: 12 z-hours over 8 scored hours on the 15-hour scale.
+	check(22.5, "acute_stress", "sustained_load", "illness_signature", "recovery_debt")
 	// Two low-coverage hours break the four-hour runs while all eight clock
 	// hours still count toward the awake-window gate.
 	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2) in ('11','15') and substring(date,15,2)<>'00'`)
-	check(9, "acute_stress", "illness_signature", "recovery_debt")
+	// 9 z-hours over the 6 hours still scored: the same mean excess, so the same load (the sum of
+	// formula 3 fell from 12 to 9 only because fewer hours were covered).
+	check(22.5, "acute_stress", "illness_signature", "recovery_debt")
 	setNight(t, db, day, 66, 65)
-	check(9, "acute_stress", "parasympathetic_rebound")
+	check(22.5, "acute_stress", "parasympathetic_rebound")
 	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2)='08'`)
 	setNight(t, db, day, 66, 40)
 	check(-1, "stale_stress", "illness_signature", "recovery_debt")

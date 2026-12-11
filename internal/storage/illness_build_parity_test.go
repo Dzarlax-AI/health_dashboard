@@ -244,7 +244,11 @@ func TestIllnessEvidenceSurvivesNonFiniteActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !metricNear(got.SustainedHRLoad, want.SustainedHRLoad) || got.SustainedHRLoad.Status != "ok" ||
+	// The reference load (20 z-hours over 8 scored hours) is 37.5 on the 15-hour scale of stress formula 4.
+	scaled := *want.SustainedHRLoad
+	scaled.Value = want.SustainedHRLoad.Value * 15 / 8
+	scaled.LoadMildThreshold, scaled.LoadStrongThreshold = got.SustainedHRLoad.LoadMildThreshold, got.SustainedHRLoad.LoadStrongThreshold
+	if !metricNear(got.SustainedHRLoad, &scaled) || got.SustainedHRLoad.Status != "ok" ||
 		got.AutonomicPatternDays != want.AutonomicPatternDays || got.AutonomicPatternDays == 0 {
 		t.Fatalf("macro %s\nreference %s", dumpIllness(got), dumpIllness(want))
 	}

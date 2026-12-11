@@ -239,13 +239,18 @@ func TestIllnessChannelMacroNightReasons(t *testing.T) {
 	method := illnessNightMethod
 	absent := func(key, reason string) illnessChannelRow {
 		m, r := method+":"+reason, reason
-		return illnessChannelRow{Day: "2026-02-14", Key: key, Metric: key, Unit: "u", ChPresent: true, ChMethod: &m, ChReason: &r}
+		return illnessChannelRow{Day: "2026-02-14", Key: key, Metric: key, Unit: "u", ChPresent: true, ChMethod: &m, ChReason: &r, ChNight: true}
 	}
+	z := -3.0
 	ok := illnessChannelRow{Day: "2026-02-14", Key: "hrv", Metric: "hrv", Unit: "ms", ChPresent: true, ChMethod: &method,
-		ChOK: true, ChState: "ready", ChMedian: 40, ChMADSD: 2, ChN: 20, ChToday: 34}
+		ChOK: true, ChState: "ready", ChMedian: 40, ChMADSD: 2, ChN: 20, ChToday: 34, ChZ: &z, ChNight: true,
+		ChDates: []string{"2026-01-20", "2026-01-31", "2026-02-01", "2026-02-05", "2026-02-07"}}
+	// Freshness (illness_channels_v2): a baseline whose nights all lie more than 14 days back is stale.
+	stale := ok
+	stale.Key, stale.ChDates = "rhr2", []string{"2026-01-16", "2026-01-20", "2026-01-25", "2026-01-28", "2026-01-30"}
 	// A daily estimator on the same key would have been preferred or compared before; night rows carry none.
 	out, err := db.evaluateIllnessEvidence(t.Context(), "2026-02-14",
-		[]illnessChannelRow{absent("rhr", "no_observation"), absent("temp", "cohort_warming"), ok}, nil, nil)
+		[]illnessChannelRow{absent("rhr", "no_observation"), absent("temp", "cohort_warming"), ok, stale}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,5 +262,8 @@ func TestIllnessChannelMacroNightReasons(t *testing.T) {
 	}
 	if got := out.picked["hrv"]; got == nil || got.Status != "ok" || got.Method != method || got.ZScore != -3 || got.Value != 34 || got.Baseline != 40 {
 		t.Fatalf("hrv %+v", got)
+	}
+	if got := out.picked["rhr2"]; got == nil || got.Status != "stale" || got.Method != method+":stale" || got.Value != 34 {
+		t.Fatalf("stale baseline %+v", got)
 	}
 }

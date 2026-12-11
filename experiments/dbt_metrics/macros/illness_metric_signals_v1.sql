@@ -20,7 +20,10 @@ with specs(ord, slot, spec_metric, role, category, direction, mild_z, strong_z, 
            (e.j->>'value')::float8 as value, (e.j->>'baseline')::float8 as baseline,
            (e.j->>'z_score')::float8 as z, nullif(e.j->>'unit', '') as unit,
            nullif(e.j->>'method', '') as method, coalesce(nullif(e.j->>'status', ''), 'ok') as status,
-           nullif(e.j->>'activity_context', '') as ctx
+           nullif(e.j->>'activity_context', '') as ctx,
+           -- personal load thresholds (illness_hr_load_v2); a document without them keeps 1.5 / 2.0
+           coalesce((e.j->>'mild_threshold')::float8, 1.5) as load_mild,
+           coalesce((e.j->>'strong_threshold')::float8, 2.0) as load_strong
     from {{ inputs }} d
     cross join specs s
     cross join lateral (select d.doc->s.slot as j) e
@@ -28,7 +31,7 @@ with specs(ord, slot, spec_metric, role, category, direction, mild_z, strong_z, 
 ), measured as (
     select *, value - baseline as delta,
            case when slot = 'load' then
-                    case when value >= 2.0 then 'strong' when value >= 1.5 then 'mild' end
+                    case when value >= load_strong then 'strong' when value >= load_mild then 'mild' end
                 when slot = 'spo2' then
                     case when z <= -2.0 or baseline - value >= 1.0 then 'strong'
                          when z <= -1.5 or baseline - value >= 0.7 then 'mild' end

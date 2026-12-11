@@ -366,7 +366,7 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
 		if capture && res.signalInputs != nil {
 			i := res.signalInputs
 			query = `with saved as (` + update + ` returning date, sustained_hr_load), decision_packets as (
-				select 'stress_signals'::text metric,date decision_key,3 formula_version,
+				select 'stress_signals'::text metric,date decision_key,4 formula_version,
 				jsonb_build_object('hour_z',$4::float8[],'z_threshold',$5::float8,
 				 'temp',$6::float8,'resp',$7::float8,'drop',$8::float8,'rhr',$9::float8,'day_hr',$10::float8) || case when $11::timestamptz[] is null then '{}'::jsonb
                     else jsonb_build_object('stress_hours',(select jsonb_agg(jsonb_build_object(

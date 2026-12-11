@@ -29,7 +29,10 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // v4: the stress flags (rhr_shift, hrv_drop inputs) read the night series (science audit 4.A), so the
 // stored stress_flags and sustained_hr_load recompute. The same release raises the hrv_drop flag threshold to
 // 2.0 (stress formula 3); v4 is unreleased, so no further bump is needed.
-const AuxiliaryCacheVersion = 4
+// v5: stress formula 4 stores sustained_hr_load per scored hour on a 15-hour scale (science audit 5), and
+// the illness evidence the readiness history embeds uses date baselines (illness_channels_v2) and a
+// personal load threshold (illness_hr_load_v2): the stored loads, flags and history receipts recompute.
+const AuxiliaryCacheVersion = 5
 
 const cacheMaintenanceJournalVersion = 1
 
