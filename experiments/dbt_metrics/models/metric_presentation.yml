@@ -98,6 +98,22 @@ models:
               history: {en: "Energy history · {days} days", ru: "История энергии · {days} дней", sr: "Istorija energije · {days} dana"}
               history_empty: {en: "Energy history is not available yet", ru: "Истории энергии пока нет", sr: "Još nema istorije energije"}
               details: {en: "Daily energy snapshots", ru: "Энергия по дням", sr: "Energija po danima"}
+            trends:
+              title: {en: "Trends", ru: "Тренды", sr: "Trendovi"}
+              series: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
+              today: {en: "Today’s recovery", ru: "Восстановление сегодня", sr: "Današnji oporavak"}
+              latest: {en: "Latest value", ru: "Последнее значение", sr: "Poslednja vrednost"}
+              history: {en: "Recovery history", ru: "История восстановления", sr: "Istorija oporavka"}
+              sections: {en: "Explore your data", ru: "Подробнее о показателях", sr: "Istraži svoje podatke"}
+              no_trend: {en: "No trend yet", ru: "Тренда пока нет", sr: "Još nema trenda"}
+              unchanged: {en: "Unchanged from the start of this range", ru: "Без изменений относительно начала периода", sr: "Bez promene u odnosu na početak perioda"}
+              period: {en: "Last {value} days", ru: "Последние {value} дней", sr: "Poslednjih {value} dana"}
+              higher_one: {en: "{delta} point higher than the start of this range", ru: "На {delta} пункт выше, чем в начале периода", sr: "Za {delta} poen više nego na početku perioda"}
+              higher_few: {en: "{delta} points higher than the start of this range", ru: "На {delta} пункта выше, чем в начале периода", sr: "Za {delta} poena više nego na početku perioda"}
+              higher_many: {en: "{delta} points higher than the start of this range", ru: "На {delta} пунктов выше, чем в начале периода", sr: "Za {delta} poena više nego na početku perioda"}
+              lower_one: {en: "{delta} point lower than the start of this range", ru: "На {delta} пункт ниже, чем в начале периода", sr: "Za {delta} poen niže nego na početku perioda"}
+              lower_few: {en: "{delta} points lower than the start of this range", ru: "На {delta} пункта ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
+              lower_many: {en: "{delta} points lower than the start of this range", ru: "На {delta} пунктов ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
             sleep:
               title: {en: "Sleep", ru: "Сон", sr: "San"}
               hero_duration_caption: {en: "Sleep time", ru: "Время сна", sr: "Vreme sna"}

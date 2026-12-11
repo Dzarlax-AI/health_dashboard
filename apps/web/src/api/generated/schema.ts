@@ -7015,7 +7015,7 @@ export interface operations {
     getScreen: {
         parameters: {
             query?: {
-                /** @description Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values. */
+                /** @description Trends history period in days: 7, 30 (default), or 90. An unsupported value uses the default. */
                 days?: number;
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
@@ -7025,7 +7025,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep" | "energy";
+                key: "sleep" | "energy" | "trends";
             };
             cookie?: never;
         };

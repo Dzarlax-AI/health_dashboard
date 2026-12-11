@@ -16993,7 +16993,8 @@
             "schema": {
               "enum": [
                 "sleep",
-                "energy"
+                "energy",
+                "trends"
               ],
               "type": "string"
             }
@@ -17020,6 +17021,15 @@
                 "sr"
               ],
               "type": "string"
+            }
+          },
+          {
+            "description": "Trends history period in days: 7, 30 (default), or 90. An unsupported value uses the default.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "integer"
             }
           },
           {

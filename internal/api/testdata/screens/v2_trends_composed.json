@@ -1,0 +1,123 @@
+{
+  "key": "trends",
+  "enabled": true,
+  "lang": "en",
+  "title": "Trends",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "blocks": [
+    {
+      "id": "trends.readiness",
+      "type": "stat",
+      "stat": {
+        "value_text": "78",
+        "label": "Today’s recovery",
+        "caption": "8 points higher than the start of this range",
+        "badge": {
+          "text": "Good",
+          "tone": "positive"
+        },
+        "as_of": "2026-12-11"
+      }
+    },
+    {
+      "id": "trends.history",
+      "type": "chart_line",
+      "title": "Recovery history",
+      "chart_line": {
+        "unit": "score",
+        "series": [
+          {
+            "id": "readiness",
+            "label": "Recovery",
+            "color_token": "readiness"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-06",
+            "values": {
+              "readiness": 70
+            },
+            "text": "70"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "readiness": 78
+            },
+            "text": "78"
+          }
+        ],
+        "area": true,
+        "axis": {
+          "min": 0,
+          "max": 100
+        },
+        "caption": "Last 7 days",
+        "accessibility_label": "Recovery history"
+      }
+    },
+    {
+      "id": "trends.sections",
+      "type": "list",
+      "title": "Explore your data",
+      "list": {
+        "rows": [
+          {
+            "title": "Cardio",
+            "subtitle": "RHR · HRV · VO2 · respiratory",
+            "icon": "heart",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Cardio",
+              "screen": "section",
+              "params": {
+                "section": "cardio"
+              }
+            }
+          },
+          {
+            "title": "Activity",
+            "subtitle": "Steps · energy · exercise · distance",
+            "icon": "activity",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Activity",
+              "screen": "section",
+              "params": {
+                "section": "activity"
+              }
+            }
+          },
+          {
+            "title": "Recovery",
+            "subtitle": "Sleep summary · HRV CV · wrist temp",
+            "icon": "leaf",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Recovery",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "catalog": 2,
+  "params": {
+    "days": "7"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      30,
+      90
+    ],
+    "selected": 7
+  }
+}
