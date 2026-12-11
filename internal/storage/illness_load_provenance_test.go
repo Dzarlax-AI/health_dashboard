@@ -219,11 +219,12 @@ func TestSleepDisruptionFreshness(t *testing.T) {
 }
 
 // Same sparse history through both readers: nothing newer than 15 days.
+// 15 dates in the 30-day window (above the 14-date minimum of daily_median_mad), newest 15 days old: stale, not warmup.
 func TestSleepFreshnessBothReaders(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := context.Background()
-	for i, d := range daysRange("2026-01-10", 8) {
+	for i, d := range daysRange("2026-01-07", 15) {
 		if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores (date, sleep_total) VALUES ($1,$2)`, d, 6.0+float64(i%4)); err != nil {
 			t.Fatal(err)
 		}
