@@ -34,7 +34,11 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 // rawMetricsFromDailyScoresAtErr is rawMetricsFromDailyScoresAt with the read error returned: a nil
 // result with a nil error is a cold cache, a non-nil error is a failed read.
 func (s *DB) rawMetricsFromDailyScoresAtErr(lastDate string, includeFreshLatest bool) (*health.RawMetrics, error) {
-	ctx, cancel := queryCtx()
+	return s.rawMetricsFromDailyScoresContext(context.Background(), lastDate, includeFreshLatest)
+}
+
+func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate string, includeFreshLatest bool) (*health.RawMetrics, error) {
+	ctx, cancel := queryCtxFrom(parent)
 	defer cancel()
 	// A committed withdrawal may precede the cache rebuild. During that
 	// interval the raw reader can still supply any surviving HRV samples.
@@ -277,7 +281,11 @@ func (s *DB) metricPointDailySums(metric, lastDate string, days int) []health.Da
 // rawMetricsFromPoints reads raw metric time-series from metric_points using
 // per-metric queries. This is the fallback path when daily_scores cache is cold.
 func (s *DB) rawMetricsFromPoints(lastDate string) *health.RawMetrics {
-	ctx, cancel := queryCtx()
+	return s.rawMetricsFromPointsContext(context.Background(), lastDate)
+}
+
+func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string) *health.RawMetrics {
+	ctx, cancel := queryCtxFrom(parent)
 	defer cancel()
 
 	getDailyWithDates := func(metric string, days int, agg string) []health.DatedSample {
@@ -571,13 +579,18 @@ func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
 }
 
 // GetHealthBriefingContext is GetHealthBriefing with a request context. The
-// context only carries request-scoped values (StageTimings); the reads keep
+// context carries the request's timings and night series; the reads keep
 // their own timeouts and are not cancelled with it.
 func (s *DB) GetHealthBriefingContext(parent context.Context, lang string) (*health.BriefingResponse, error) {
-	briefing, err := s.healthBriefingWithoutLatest(parent, lang)
+	return s.healthBriefingWithLatest(parent, lang, false)
+}
+
+func (s *DB) healthBriefingWithLatest(parent context.Context, lang string, strict bool) (*health.BriefingResponse, error) {
+	parent = withBriefingNightMemo(parent)
+	briefing, err := s.healthBriefingWithoutLatestOpts(parent, lang, strict)
 	if err == nil && briefing != nil {
 		defer StageTimingsFrom(parent).Track("latest_values")()
-		ctx, cancel := queryCtx()
+		ctx, cancel := queryCtxFrom(parent)
 		defer cancel()
 		s.AttachLatestValues(ctx, briefing)
 	}
@@ -605,9 +618,8 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 // error, so a screen never publishes an empty briefing over a failed read.
 func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep, strict bool) (*health.BriefingResponse, error) {
 	timings := StageTimingsFrom(parent)
-	ctx, cancel := queryCtx()
+	ctx, cancel := queryCtxFrom(parent)
 	defer cancel()
-	ctx = WithStageTimings(ctx, timings)
 	// Bound the briefing to the newest observed day in the aggregate caches.
 	var lastDate *string
 	if currentEnergy != nil {
@@ -630,6 +642,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// the illness lane reads the check-in and the illness evidence, which
 	// depend only on the briefing date and the rollout sleep night.
 	date := *lastDate
+	bindBriefingNightMemo(ctx, s, date)
 	aux := startReadLane(s, func() (briefingAuxReads, error) {
 		return s.briefingAuxReads(timings, date, sleep == nil), nil
 	})
@@ -642,9 +655,9 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// Try reading 30-day metric history from daily_scores (1 query).
 	// Fall back to per-metric queries against metric_points if cache is cold.
 	endWindow := timings.Track("daily_window")
-	data := s.rawMetricsFromDailyScores(*lastDate)
+	data, _ := s.rawMetricsFromDailyScoresContext(ctx, date, true)
 	if data == nil {
-		data = s.rawMetricsFromPoints(*lastDate)
+		data = s.rawMetricsFromPointsContext(ctx, date)
 	}
 	endWindow()
 	if data == nil {
@@ -1084,6 +1097,7 @@ func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays i
 
 // readinessHistoryWithNoScore is the history including the dates without a score.
 func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
+	timings := StageTimingsFrom(ctx)
 	outputDays = ReadinessHistoryDays(outputDays)
 	// Active histories use the live formula for each date. Bound the time
 	// spent on that snapshot and reserve the tenant pool for sync and reads.
@@ -1096,15 +1110,18 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 			s.sleepReadinessHistoryMu.Unlock()
 		}
 	}()
+	endRollout := timings.Track("readiness_history_rollout")
 	handled, err := s.withActiveSleepRollout(activeCtx, func(unit *DB, publication SleepRolloutPublication) error {
 		held = s.sleepReadinessHistoryMu.TryLock()
 		if !held {
 			return ErrReadinessHistoryBusy
 		}
+		defer timings.Track("readiness_history_rebuild")()
 		var readErr error
 		out, readErr = unit.servedSleepReadinessHistory(activeCtx, publication, outputDays)
 		return readErr
 	})
+	endRollout()
 	if err != nil {
 		return nil, "", err
 	}
@@ -1114,12 +1131,17 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
+	endCache := timings.Track("readiness_history_cache")
 	cached, err := s.readinessFromCache(outputDays)
-	if err == nil && s.isCacheRecent(cached) {
+	recent := err == nil && s.isCacheRecent(cached)
+	endCache()
+	if recent {
 		fillReadinessBands(cached)
 		return cached, "", nil
 	}
-	pts, source, err := s.computeReadinessHistorySource(outputDays)
+	endRebuild := timings.Track("readiness_history_rebuild")
+	pts, source, err := s.computeReadinessHistorySource(ctx, outputDays)
+	endRebuild()
 	if err != nil {
 		return nil, "", err
 	}
@@ -1160,8 +1182,8 @@ func (s *DB) computeReadinessHistory(outputDays int) ([]health.ReadinessPoint, e
 	return pts, err
 }
 
-func (s *DB) computeReadinessHistorySource(outputDays int) ([]health.ReadinessPoint, string, error) {
-	ctx, cancel := queryCtx()
+func (s *DB) computeReadinessHistorySource(parent context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
+	ctx, cancel := queryCtxFrom(parent)
 	defer cancel()
 	return s.computeReadinessHistoryWithin(ctx, outputDays)
 }
@@ -1275,7 +1297,9 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 		}
 	}
 	inputs := readinessHistoryInputsWithin(outputDays, fromDate, lastDate, hrvMap, rhrMap, sleepMap, nights)
+	endScore := StageTimingsFrom(ctx).Track("readiness_history_score")
 	scores, source, err := s.readReadinessScoresSource(ctx, "history", inputs)
+	endScore()
 	if err != nil {
 		return nil, "", err
 	}

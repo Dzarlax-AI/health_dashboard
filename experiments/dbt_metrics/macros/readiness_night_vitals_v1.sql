@@ -1,4 +1,4 @@
-{% macro readiness_night_vitals_v1(nights, episodes, points, hrv, epochs) %}
+{% macro readiness_night_vitals_v1(nights, episodes, points, hrv, epochs, extra_columns='', bounds_source='night_seg') %}
 /*
   Night window, night heart rate and night HRV of readiness formula 5
   (docs/ai-plans/2026-12-08-readiness-v5-night-window.md, 3.1-3.4). One row per
@@ -64,8 +64,8 @@ with recursive night as (
       and n.covered_interval_start is not null and n.covered_interval_end > n.covered_interval_start
       and not exists (select 1 from stored_ep x where x.wake_date = n.wake_date)
       and p.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core', 'sleep_unspecified', 'sleep_awake')
-      and substring(p.date, 1, 10) between ((n.covered_interval_start at time zone 'UTC')::date - 1)::text
-                                       and ((n.covered_interval_end at time zone 'UTC')::date + 1)::text
+      and substring(p.date, 1, 10) between to_char((n.covered_interval_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD')
+                                       and to_char((n.covered_interval_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD')
       and p.quality = 'ok' and p.qty > 0 and p.qty < 24
       and lower(p.units) in ('h', 'hr', 'hrs', 'hour', 'hours')
       and not (coalesce(p.origin, 'live') <> 'apple_health_xml' and substring(p.date, 12, 8) = '00:00:00')
@@ -118,11 +118,11 @@ with recursive night as (
     from seg
     group by wake_date
 ), bounds as (
-    select ((min(span_start) at time zone 'UTC')::date - 1)::text as lo_day,
-           ((max(span_end) at time zone 'UTC')::date + 1)::text as hi_day
-    from night_seg
+    select to_char((min(span_start) at time zone 'UTC')::date - 1, 'YYYY-MM-DD') as lo_day,
+           to_char((max(span_end) at time zone 'UTC')::date + 1, 'YYYY-MM-DD') as hi_day
+    from {{ bounds_source }}
 ), stage_pt as materialized (
-    select p.source, substring(p.metric_name from 7) as stage, t.s_at,
+    select p.source, substring(p.date,1,10) as writer_day, substring(p.metric_name from 7) as stage, t.s_at,
            t.s_at + (p.qty::text::numeric * 3600) * interval '1 second' as e_at
     from {{ points }} p
     cross join bounds b
@@ -135,12 +135,13 @@ with recursive night as (
       and not (coalesce(p.origin, 'live') <> 'apple_health_xml' and substring(p.date, 12, 8) = '00:00:00')
       and t.s_at is not null
 ), stage_n as (
-    select ns.wake_date, s.stage, tstzrange(s.s_at, s.e_at, '[)') as r
+    select ns.wake_date, s.stage, s.writer_day, tstzrange(s.s_at, s.e_at, '[)') as r
     from night n
     join night_seg ns on ns.wake_date = n.wake_date
     join stage_pt s on s.source = n.owner_source and tstzrange(s.s_at, s.e_at, '[)') && ns.cover
 ), stage_agg as (
     select wake_date,
+           min(writer_day) as first_stage_day, max(writer_day) as last_stage_day,
            bool_or(stage in ('deep', 'rem', 'core', 'awake')) as detailed,
            range_agg(r) as all_cover,
            coalesce(range_agg(r) filter (where stage in ('deep', 'rem', 'core', 'unspecified')), '{}'::tstzmultirange) as asleep_cover,
@@ -157,7 +158,7 @@ with recursive night as (
     left join stage_agg a on a.wake_date = s.wake_date
 ), night_state as (
     select n.wake_date, n.owner_source, n.owner_epoch, n.profile_epoch, n.eligible,
-           ns.n_seg, ns.span_start, ns.span_end,
+           ns.n_seg, ns.span_start, ns.span_end, a.first_stage_day, a.last_stage_day,
            (select episode_id from anchor a where a.wake_date = n.wake_date) as anchor_episode_id,
            coalesce(a.detailed, false) as staged,
            coalesce((select bool_or(not x.attributed) from seg_attr x where x.wake_date = n.wake_date), false) as any_unattributed,
@@ -193,39 +194,28 @@ with recursive night as (
     cross join lateral generate_series(0, ceil(extract(epoch from w.hi - w.lo) / 3600)::int - 1) k
     group by w.wake_date
 ), hr_raw as materialized (
-    -- Every ok heart rate reading of the span, parsed once and packed per UTC day: the window join below
-    -- then pairs a handful of day rows with a handful of window days instead of range-joining every reading
-    -- with every window.
-    select utc_day,
-           array_agg(source order by at, source, qty, units) as sources, array_agg(at order by at, source, qty, units) as ats,
-           array_agg(qty order by at, source, qty, units) as qtys, array_agg(units order by at, source, qty, units) as unitss
-    from (
-        select coalesce(p.source, '') as source, p.qty::float8 as qty, p.units, t.at, (t.at at time zone 'UTC')::date as utc_day
-        from {{ points }} p
-        cross join bounds b
-        cross join lateral (select ({{ step_instant('p.date') }}) at time zone 'UTC' as at) t
-        where p.metric_name = 'heart_rate' and substring(p.date, 1, 10) between b.lo_day and b.hi_day
-          and p.quality = 'ok' and p.qty is not null and t.at is not null
-    ) r
-    group by utc_day
+    select coalesce(p.source, '') as source, p.qty::float8 as qty, p.units,
+           ({{ step_instant('p.date') }}) at time zone 'UTC' as at
+    from {{ points }} p
+    cross join bounds b
+    where p.metric_name = 'heart_rate' and substring(p.date, 1, 10) between b.lo_day and b.hi_day
+      and p.quality = 'ok' and p.qty is not null
 ), win_day as materialized (
     -- UTC days each window touches.
-    select w.wake_date, d::date as utc_day
+    select w.wake_date, w.w, w.lo, w.hi, d::date as utc_day
     from win w
     cross join lateral generate_series((w.lo at time zone 'UTC')::date, (w.hi at time zone 'UTC')::date, interval '1 day') d
 ), hr_in as (
-    select w.wake_date, w.lo, r.source, r.at, r.qty, r.units
+    select d.wake_date, d.lo, r.source, r.at, r.qty, r.qty::text || '/' || coalesce(r.units, '') as reading
     from win_day d
-    join hr_raw g on g.utc_day = d.utc_day
-    join win w on w.wake_date = d.wake_date
-    cross join lateral unnest(g.sources, g.ats, g.qtys, g.unitss) as r(source, at, qty, units)
-    where r.at >= w.lo and r.at < w.hi and w.w @> r.at
+    join hr_raw r on (r.at at time zone 'UTC')::date = d.utc_day
+    where r.at >= d.lo and r.at < d.hi and d.w @> r.at
 ), hr_point as (
     -- One reading per device and instant; two different values at one instant drop both.
     select wake_date, lo, source, at, min(qty) as qty
     from hr_in
     group by wake_date, lo, source, at
-    having count(distinct qty::text || '/' || coalesce(units, '')) = 1
+    having min(reading) = max(reading)
 ), hr_dev as (
     select p.wake_date, p.source, count(*) as n,
            count(distinct floor(extract(epoch from p.at - p.lo) / 3600)) as hours_hit
@@ -291,7 +281,7 @@ with recursive night as (
     join win w on w.wake_date = k.wake_date
     group by k.wake_date, k.source, k.n, k.hours_hit, w.wjson
 )
-select f.wake_date, f.owner_source, f.owner_epoch, f.profile_epoch,
+select f.wake_date, {{ extra_columns }} f.owner_source, f.owner_epoch, f.profile_epoch,
        f.anchor_episode_id, coalesce(f.n_seg, 0) as n_segments,
        case when f.night_reason is not null then null when f.staged then 'staged' else 'whole_episode' end as window_basis,
        case when f.night_reason is null then w.lo end as window_start,

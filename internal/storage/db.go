@@ -94,7 +94,11 @@ func (s *DB) BeginDashboardRefresh() func() {
 
 // queryCtx returns a context with a 30-second timeout for regular queries.
 func queryCtx() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 30*time.Second)
+	return queryCtxFrom(context.Background())
+}
+
+func queryCtxFrom(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 }
 
 // longCtx returns a context with a 5-minute timeout for heavy operations (backfill, aggregation).

@@ -138,7 +138,12 @@ func ReadinessEffectiveEligibilitySQL(inputs string) string {
 // readiness formula 5 for every wake date of nights in one pass. The relations follow the
 // column contract documented at the top of macros/readiness_night_vitals_v1.sql.
 func ReadinessNightVitalsSQL(nights, episodes, points, hrv, epochs string) string {
+	return readinessNightVitalsSQL(nights, episodes, points, hrv, epochs, "", "night_seg")
+}
+
+func readinessNightVitalsSQL(nights, episodes, points, hrv, epochs, extraColumns, boundsSource string) string {
 	body := macroBody(readinessNightVitalsMacro)
 	return strings.NewReplacer("{{ nights }}", nights, "{{ episodes }}", episodes, "{{ points }}", points,
-		"{{ hrv }}", hrv, "{{ epochs }}", epochs, "{{ step_instant('p.date') }}", StepInstantSQL("p.date")).Replace(body)
+		"{{ hrv }}", hrv, "{{ epochs }}", epochs, "{{ extra_columns }}", extraColumns, "{{ bounds_source }}", boundsSource,
+		"{{ step_instant('p.date') }}", StepInstantSQL("p.date")).Replace(body)
 }
