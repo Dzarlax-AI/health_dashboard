@@ -61,6 +61,7 @@ func GenerateOpenAPI() ([]byte, error) {
 		"PushDeviceRegisterRequest":       PushDeviceRegisterRequest{},
 		"PushDeviceRegisterResponse":      PushDeviceRegisterResponse{},
 		"SectionResponse":                 SectionResponse{},
+		"ScreenView":                      ScreenView{},
 		"SessionResponse":                 SessionResponse{},
 		"NotificationSettingsResponse":    NotificationSettingsResponse{},
 		"NotificationSettingsRequest":     NotificationSettingsRequest{},
@@ -87,7 +88,12 @@ func GenerateOpenAPI() ([]byte, error) {
 		}
 		schemas[name] = schema
 	}
-	for _, schema := range schemas {
+	for name, schema := range schemas {
+		// Screen arrays are never null: an empty blocks or points array has
+		// its own meaning (no data yet, empty period).
+		if name == "ScreenView" {
+			continue
+		}
 		allowNullableArrays(schema)
 	}
 
@@ -399,6 +405,18 @@ func clientPaths() map[string]any {
 		jsonResponseRef("ExplanationView"),
 	)
 	explanationOperation["description"] = explain.ContractNote
+	screenOperation := getOperation(
+		"getScreen",
+		"Server-driven screen configuration: ordered blocks with server-computed values and texts",
+		[]any{
+			requiredPathEnumParameter("key", "Screen key.", ScreenKeys...),
+			langParameter(),
+		},
+		jsonResponseRef("ScreenView"),
+	)
+	screenOperation["description"] = ScreenContractNote
+	screenOperation["responses"].(map[string]any)["503"] = jsonErrorResponse("A source read failed; clients keep their last good screen.")
+	screenOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown screen key; clients show their built-in screen.")
 	explanationOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
 	explanationOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown key, or no explanation exists for that key and date.")
 	sleepGoalGetOperation := getOperation(
@@ -521,8 +539,9 @@ func clientPaths() map[string]any {
 			"get": derivedMetricsOperation,
 		},
 		"/api/explanations/{key}": map[string]any{"get": explanationOperation},
-		"/api/sleep/comparison": map[string]any{"get": sleepComparisonOperation},
-		"/api/sleep/nights":     map[string]any{"get": sleepNightsOperation},
+		"/api/screens/{key}":      map[string]any{"get": screenOperation},
+		"/api/sleep/comparison":   map[string]any{"get": sleepComparisonOperation},
+		"/api/sleep/nights":       map[string]any{"get": sleepNightsOperation},
 		"/api/sleep/balance": map[string]any{
 			"get": sleepBalanceOperation,
 		},
@@ -1151,9 +1170,51 @@ func CompatibleResponseContract(baseline, current []byte) error {
 		if err := compatibleSchema("components.schemas."+name, oldSchemas[name], newSchema); err != nil {
 			return err
 		}
+		if _, exact := exactTypeSchemas[name]; exact {
+			if err := sameTypes("components.schemas."+name, oldSchemas[name], newSchema); err != nil {
+				return err
+			}
+		}
 	}
 	if err := compatibleOperations(oldDoc, newDoc); err != nil {
 		return err
+	}
+	return nil
+}
+
+// exactTypeSchemas are response schemas whose existing fields must keep their
+// exact type sets. A screen client decodes them strictly, so even widening a
+// field (for example making an array nullable) would break it.
+var exactTypeSchemas = map[string]struct{}{"ScreenView": {}}
+
+// sameTypes requires every baseline schema node to keep exactly its type set.
+// New properties may still be added.
+func sameTypes(path string, oldValue, newValue any) error {
+	oldSchema, oldOK := oldValue.(map[string]any)
+	newSchema, newOK := newValue.(map[string]any)
+	if !oldOK || !newOK {
+		return nil
+	}
+	oldTypes, newTypes := valueSet(oldSchema["type"]), valueSet(newSchema["type"])
+	if !reflect.DeepEqual(oldTypes, newTypes) {
+		return fmt.Errorf("%s.type changed from %v to %v", path, oldSchema["type"], newSchema["type"])
+	}
+	for _, key := range []string{"items", "additionalProperties"} {
+		if err := sameTypes(path+"."+key, oldSchema[key], newSchema[key]); err != nil {
+			return err
+		}
+	}
+	oldProperties, _ := oldSchema["properties"].(map[string]any)
+	newProperties, _ := newSchema["properties"].(map[string]any)
+	names := make([]string, 0, len(oldProperties))
+	for name := range oldProperties {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if err := sameTypes(path+".properties."+name, oldProperties[name], newProperties[name]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

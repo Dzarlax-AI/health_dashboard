@@ -53,6 +53,7 @@ path	method	access	kind	openapi	path_clients
 /api/readiness-history	GET	profile	api	yes	react,ios
 /api/reports/history	GET	profile	api	yes	
 /api/reports/history/{id}	GET	profile	api	yes	
+/api/screens/{key}	GET	profile	api	yes	
 /api/section/{key}	GET	profile	api	yes	react,ios
 /api/sections	GET	profile	api	yes	ios
 /api/session	GET	profile	api	yes	react

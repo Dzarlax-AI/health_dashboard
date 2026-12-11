@@ -1,0 +1,190 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сон",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
+  "hero": {
+    "id": "sleep.hero",
+    "type": "ring",
+    "as_of": "2026-12-11",
+    "action": {
+      "kind": "open_url",
+      "url": "https://example.invalid",
+      "label": "Подробнее"
+    },
+    "ring": {
+      "value_text": "6 ч 58 мин",
+      "caption": "на 42 мин меньше обычного",
+      "fraction": 0.91,
+      "tone": "neutral",
+      "accessibility_label": "Сон 6 ч 58 мин, на 42 мин меньше обычного",
+      "future_scale": "0-120"
+    }
+  },
+  "blocks": [
+    {
+      "id": "sleep.cards",
+      "type": "value_cards",
+      "as_of": "2026-12-11",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Эффективность сна",
+            "value_text": "91%",
+            "icon": "sparkles_future"
+          },
+          {
+            "title": "Бодрствование",
+            "value_text": "24 мин",
+            "icon": "wake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sleep.trend",
+      "type": "chart_series",
+      "title": "Длительность",
+      "chart_series": {
+        "unit": "hours",
+        "points": [
+          {
+            "date": "2026-12-11",
+            "value": 6.97
+          }
+        ]
+      }
+    },
+    {
+      "id": "sleep.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "sleep"
+      }
+    },
+    {
+      "id": "sleep.structure",
+      "type": "breakdown",
+      "title": "Структура сна",
+      "as_of": "2026-12-11",
+      "breakdown": {
+        "segments": [
+          {
+            "stage": "deep",
+            "label": "Глубокий",
+            "value": 72,
+            "value_text": "1 ч 12 мин"
+          },
+          {
+            "stage": "core",
+            "label": "Основной",
+            "value": 246,
+            "value_text": "4 ч 06 мин"
+          },
+          {
+            "stage": "rem",
+            "label": "Быстрый",
+            "value": 100,
+            "value_text": "1 ч 40 мин"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование",
+            "value": 24,
+            "value_text": "24 мин"
+          }
+        ]
+      },
+      "state": "tentative_future"
+    },
+    {
+      "id": "sleep.stages_chart",
+      "type": "chart_stacked",
+      "title": "Стадии по ночам",
+      "chart_stacked": {
+        "unit": "fortnights",
+        "series": [
+          {
+            "stage": "deep",
+            "label": "Глубокий"
+          },
+          {
+            "stage": "core",
+            "label": "Основной"
+          },
+          {
+            "stage": "rem",
+            "label": "Быстрый"
+          },
+          {
+            "stage": "unspecified",
+            "label": "Сон без фазы"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование"
+          },
+          {
+            "stage": "light_future",
+            "label": "Лёгкий"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-09",
+            "values": {
+              "deep": 1.0,
+              "core": 4.2,
+              "rem": 1.6,
+              "awake": 0.3
+            },
+            "text": "6 ч 48 мин"
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "deep": 1.1,
+              "core": 4.0,
+              "rem": 2.4,
+              "awake": 0.2
+            },
+            "text": "7 ч 31 мин"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "deep": 1.2,
+              "core": 4.1,
+              "rem": 1.67,
+              "awake": 0.4
+            },
+            "text": "6 ч 58 мин"
+          }
+        ],
+        "accessibility_label": "Последняя ночь 11 декабря: 6 ч 58 мин"
+      }
+    },
+    {
+      "id": "sleep.source",
+      "type": "list",
+      "title": "Источник",
+      "as_of": "2026-12-11",
+      "list": {
+        "rows": [
+          {
+            "title": "Apple Watch Ultra",
+            "icon": "watch"
+          }
+        ]
+      }
+    }
+  ],
+  "future_field": {
+    "x": 1
+  }
+}

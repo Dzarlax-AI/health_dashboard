@@ -786,6 +786,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/screens/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-driven screen configuration: ordered blocks with server-computed values and texts
+         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; unit is hours or minutes; stage is deep, core, rem, unspecified or awake; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile: clients drop any stored copy and show their built-in screen.
+         */
+        get: operations["getScreen"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/section/{key}": {
         parameters: {
             query?: never;
@@ -2582,6 +2602,151 @@ export interface components {
                 status: string;
             }[] | null;
             next_cursor?: string;
+        };
+        ScreenView: {
+            blocks: {
+                action?: {
+                    date: string;
+                    key: string;
+                    kind: string;
+                    label: string;
+                };
+                as_of?: string;
+                breakdown?: {
+                    note?: string;
+                    segments?: {
+                        label: string;
+                        stage: string;
+                        value: number;
+                        value_text: string;
+                    }[];
+                };
+                chart_stacked?: {
+                    accessibility_label?: string;
+                    caption?: string;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        label: string;
+                        stage: string;
+                    }[];
+                    unit: string;
+                };
+                id: string;
+                insight_slot?: {
+                    slot: string;
+                };
+                list?: {
+                    rows: {
+                        as_of?: string;
+                        icon?: string;
+                        subtitle?: string;
+                        title: string;
+                        value_text?: string;
+                    }[];
+                };
+                ring?: {
+                    accessibility_label?: string;
+                    caption: string;
+                    fraction?: number;
+                    tone?: string;
+                    value_text: string;
+                };
+                state?: string;
+                title?: string;
+                type: string;
+                value_cards?: {
+                    items: {
+                        as_of?: string;
+                        icon?: string;
+                        state?: string;
+                        subtitle?: string;
+                        title: string;
+                        value_text: string;
+                    }[];
+                };
+            }[];
+            date?: string;
+            enabled: boolean;
+            generated_at?: string;
+            hero?: {
+                action?: {
+                    date: string;
+                    key: string;
+                    kind: string;
+                    label: string;
+                };
+                as_of?: string;
+                breakdown?: {
+                    note?: string;
+                    segments?: {
+                        label: string;
+                        stage: string;
+                        value: number;
+                        value_text: string;
+                    }[];
+                };
+                chart_stacked?: {
+                    accessibility_label?: string;
+                    caption?: string;
+                    points: {
+                        date: string;
+                        text?: string;
+                        values: {
+                            [key: string]: number;
+                        };
+                    }[];
+                    series: {
+                        label: string;
+                        stage: string;
+                    }[];
+                    unit: string;
+                };
+                id: string;
+                insight_slot?: {
+                    slot: string;
+                };
+                list?: {
+                    rows: {
+                        as_of?: string;
+                        icon?: string;
+                        subtitle?: string;
+                        title: string;
+                        value_text?: string;
+                    }[];
+                };
+                ring?: {
+                    accessibility_label?: string;
+                    caption: string;
+                    fraction?: number;
+                    tone?: string;
+                    value_text: string;
+                };
+                state?: string;
+                title?: string;
+                type: string;
+                value_cards?: {
+                    items: {
+                        as_of?: string;
+                        icon?: string;
+                        state?: string;
+                        subtitle?: string;
+                        title: string;
+                        value_text: string;
+                    }[];
+                };
+            };
+            key: string;
+            labels?: {
+                preliminary?: string;
+            };
+            lang?: string;
+            title?: string;
         };
         SectionResponse: {
             activity_vs_usual?: {
@@ -6270,6 +6435,74 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+        };
+    };
+    getScreen: {
+        parameters: {
+            query?: {
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                lang?: "en" | "ru" | "sr";
+            };
+            header?: never;
+            path: {
+                /** @description Screen key. */
+                key: "sleep";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenView"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Unknown screen key; clients show their built-in screen. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description A source read failed; clients keep their last good screen. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
                 };
             };
         };
