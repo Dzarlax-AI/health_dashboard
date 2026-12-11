@@ -1521,6 +1521,7 @@ export interface components {
                     severity?: string;
                 }[] | null;
                 flags?: string[] | null;
+                hrv_z_absent?: boolean;
                 hrv_z_raw: number;
                 morning_level?: number;
                 strain: number;

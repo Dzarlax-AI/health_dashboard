@@ -581,9 +581,9 @@ type EnergyBank struct {
 	// drove this verdict" auditable instead of recomputing it from raw
 	// HRV in every caller.
 	HRVZRaw float64 `json:"hrv_z_raw"`
-	// HRVZAbsent is true when there is no night HRV z (no night, or its baseline is still warming); HRVZRaw is
-	// then 0 on the wire only, and the verdict ignores the HRV gate. Not part of the API.
-	HRVZAbsent bool `json:"-"`
+	// HRVZAbsent is true when there is no night HRV z (no night, or its baseline is still warming). HRVZRaw is
+	// then 0 and must not be read as "normal"; the verdict ignores the HRV gate. Optional on the wire.
+	HRVZAbsent bool `json:"hrv_z_absent,omitempty"`
 	// RestoreDelta and SnapshotComponents come from the same energy result
 	// that supplied Current, Capacity and DrainSoFar (the stored snapshot or
 	// the rollout bank). They are not part of the API; the "Why?" explanation
