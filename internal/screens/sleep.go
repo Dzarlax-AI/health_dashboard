@@ -113,18 +113,27 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 		view.Blocks = append(view.Blocks, b)
 		hasData = true
 	}
-	if b := sleepCards(tx, night, state); b != nil {
-		add(*b)
+	// One device per night: when the hero's canonical night comes from
+	// another source than the per-night values, those values are left out.
+	sameDevice := !heroDeviceDiffers(in.Comparison, night)
+	if sameDevice {
+		if b := sleepCards(tx, night, state); b != nil {
+			add(*b)
+		}
 	}
 	insightAt := len(view.Blocks)
-	if b := sleepStructure(tx, night, state); b != nil {
-		add(*b)
+	if sameDevice {
+		if b := sleepStructure(tx, night, state); b != nil {
+			add(*b)
+		}
 	}
 	if b := sleepStagesChart(tx, in.Nights); b != nil {
 		add(*b)
 	}
-	if b := sleepSource(tx, night); b != nil {
-		add(*b)
+	if sameDevice {
+		if b := sleepSource(tx, night); b != nil {
+			add(*b)
+		}
 	}
 	if hasData {
 		slot := clientapi.ScreenBlock{ID: "sleep.insight", Type: clientapi.ScreenBlockInsightSlot,
@@ -132,6 +141,15 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 		view.Blocks = slices.Insert(view.Blocks, insightAt, slot)
 	}
 	return view
+}
+
+// heroDeviceDiffers reports whether the hero shows the comparison's canonical
+// duration from a named source other than the night's selected source.
+func heroDeviceDiffers(c *health.SleepDurationComparison, night clientapi.SleepNight) bool {
+	if c == nil || c.DurationMinutes == nil || *c.DurationMinutes <= 0 || c.Source == "" || night.Source == nil {
+		return false
+	}
+	return strings.TrimSpace(c.Source) != strings.TrimSpace(*night.Source)
 }
 
 func sleepHero(tx sleepTexts, in SleepInput, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
@@ -161,6 +179,11 @@ func sleepHero(tx sleepTexts, in SleepInput, night clientapi.SleepNight, state s
 		}
 		fraction := math.Round(math.Min(math.Max(float64(duration)/float64(reference), 0), 1)*100) / 100
 		ring.Fraction = &fraction
+	case c != nil && c.DurationMinutes != nil && *c.DurationMinutes > 0:
+		// No reference (insufficient history, ineligible night): still the
+		// canonical duration the explanation shows, without an arc.
+		ring.ValueText = formatDuration(*c.DurationMinutes, tx.lang)
+		ring.Caption = tx.text("hero_duration_caption")
 	case night.AsleepHours != nil:
 		ring.ValueText = formatDuration(hoursToMinutes(*night.AsleepHours), tx.lang)
 		ring.Caption = tx.text("hero_duration_caption")

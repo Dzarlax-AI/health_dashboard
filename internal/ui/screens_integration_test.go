@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/ctxdb"
@@ -26,14 +27,18 @@ func TestSleepScreenComposesFromTheSameReadsAsSleepNights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Nights relative to today keep the test inside the 90-day chart range.
+	today := time.Now()
+	older := today.AddDate(0, 0, -3).Format(time.DateOnly)
+	newest := today.AddDate(0, 0, -1).Format(time.DateOnly)
 	var points []storage.MetricPoint
 	add := func(source, date string, values map[string]float64) {
 		for metric, qty := range values {
 			points = append(points, storage.MetricPoint{MetricName: metric, Units: "hr", Date: date + " 07:00:00 +0000", Qty: qty, Source: source})
 		}
 	}
-	add("Apple Watch Ultra", "2026-10-04", map[string]float64{"sleep_total": 7.5, "sleep_deep": 1.5, "sleep_rem": 1.5, "sleep_core": 4.5, "sleep_awake": 0.5})
-	add("RingConn", "2026-10-06", map[string]float64{"sleep_total": 6.5, "sleep_unspecified": 6.5})
+	add("Apple Watch Ultra", older, map[string]float64{"sleep_total": 7.5, "sleep_deep": 1.5, "sleep_rem": 1.5, "sleep_core": 4.5, "sleep_awake": 0.5})
+	add("RingConn", newest, map[string]float64{"sleep_total": 6.5, "sleep_unspecified": 6.5})
 	if err := db.InsertPoints(id, points); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +78,7 @@ func TestSleepScreenComposesFromTheSameReadsAsSleepNights(t *testing.T) {
 	if err := view.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if !view.Enabled || view.Date != "2026-10-06" || view.Lang != "ru" {
+	if !view.Enabled || view.Date != newest || view.Lang != "ru" {
 		t.Fatalf("view: %+v", view)
 	}
 	if view.Hero == nil || view.Hero.Ring.ValueText != "6 ч 30 мин" || view.Hero.Ring.Caption != "Время сна" ||
@@ -93,7 +98,7 @@ func TestSleepScreenComposesFromTheSameReadsAsSleepNights(t *testing.T) {
 	}
 
 	var nights clientapi.SleepNightsResponse
-	get(handler.sleepNights, "/api/sleep/nights?from=2026-10-01&to=2026-10-06", &nights)
+	get(handler.sleepNights, "/api/sleep/nights?from="+older+"&to="+newest, &nights)
 	chart, ok := byID["sleep.stages_chart"]
 	if !ok {
 		t.Fatal("no stages chart")

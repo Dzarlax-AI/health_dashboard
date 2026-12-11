@@ -249,3 +249,29 @@ func TestLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestHeroWithoutReferenceShowsCanonicalDuration(t *testing.T) {
+	n := night("2026-12-11")
+	c := &health.SleepDurationComparison{Status: health.SleepComparisonInsufficient, DurationMinutes: i(402), Source: "Apple Watch Ultra"}
+	v := build(t, SleepInput{Latest: &n, Comparison: c})
+	if v.Hero.Ring.ValueText != "6 ч 42 мин" || v.Hero.Ring.Fraction != nil || v.Hero.Action == nil {
+		t.Fatalf("hero: %+v %+v", v.Hero, v.Hero.Ring)
+	}
+}
+
+func TestOneDevicePerNight(t *testing.T) {
+	n := night("2026-12-11")
+	n.Source = s("RingConn")
+	c := comparison(450, 480)
+	c.Source = "Apple Watch Ultra"
+	v := build(t, SleepInput{Latest: &n, Comparison: c, Nights: []clientapi.SleepNight{n}})
+	got := strings.Join(ids(v), ",")
+	if got != "sleep.insight,sleep.stages_chart" || v.Hero == nil || v.Hero.Ring.ValueText != "7 ч 30 мин" {
+		t.Fatalf("mismatched device: blocks %s hero %+v", got, v.Hero.Ring)
+	}
+	c.Source = "RingConn"
+	v = build(t, SleepInput{Latest: &n, Comparison: c, Nights: []clientapi.SleepNight{n}})
+	if got := strings.Join(ids(v), ","); got != "sleep.cards,sleep.insight,sleep.structure,sleep.stages_chart,sleep.source" {
+		t.Fatalf("same device: %s", got)
+	}
+}
