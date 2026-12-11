@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"health-receiver/internal/explain"
+	"health-receiver/internal/storage"
 )
 
 // Catalog v2 of the screen contract. Everything here is additive: published v1
@@ -187,6 +189,60 @@ type ScreenTileRange struct {
 	Value float64 `json:"value"`
 }
 
+// ScreenNavigationTarget is one open_screen destination of the navigation
+// contract: its parameters and their allowed values. It is independent of
+// which screen keys the server serves today.
+type ScreenNavigationTarget struct {
+	// Params maps each allowed parameter name to its allowed values.
+	Params map[string][]string
+	// Required lists the parameters that must be present.
+	Required []string
+}
+
+// ScreenNavigationTargets is the closed table of open_screen destinations.
+var ScreenNavigationTargets = map[string]ScreenNavigationTarget{
+	"sleep":  {},
+	"today":  {},
+	"trends": {Params: map[string][]string{"days": {"7", "30", "90"}}},
+	"energy": {Params: map[string][]string{"days": {"7", "14", "30"}}},
+	"section": {
+		Params:   map[string][]string{"section": {"cardio", "activity", "recovery", "sleep"}, "days": {"7", "30", "90"}},
+		Required: []string{"section"},
+	},
+}
+
+// ScreenMonitorMetrics maps a monitor series key to the metric its
+// open_metric navigation opens (the iOS TodayMonitorChart mapping).
+var ScreenMonitorMetrics = map[string]string{
+	"resting_hr":       "resting_heart_rate",
+	"hrv":              "heart_rate_variability",
+	"respiratory_rate": "respiratory_rate",
+	"wrist_temp":       "wrist_temperature",
+	"spo2":             "blood_oxygen_saturation",
+}
+
+func validateNavigationTarget(screen string, params map[string]string) error {
+	target, ok := ScreenNavigationTargets[screen]
+	if !ok {
+		return fmt.Errorf("navigation screen %q is unknown", screen)
+	}
+	for name, value := range params {
+		allowed, ok := target.Params[name]
+		if !ok {
+			return fmt.Errorf("navigation to %s has no param %q", screen, name)
+		}
+		if !slices.Contains(allowed, value) {
+			return fmt.Errorf("navigation to %s: param %s=%q is not allowed", screen, name, value)
+		}
+	}
+	for _, name := range target.Required {
+		if params[name] == "" {
+			return fmt.Errorf("navigation to %s needs param %q", screen, name)
+		}
+	}
+	return nil
+}
+
 func (v ScreenView) validateViewFieldsV2(catalog int) []error {
 	var errs []error
 	if v.Catalog != catalog {
@@ -199,6 +255,11 @@ func (v ScreenView) validateViewFieldsV2(catalog int) []error {
 		}
 	}
 	if r := v.Range; r != nil {
+		if r.Param != "days" {
+			errs = append(errs, errors.New(`range.param must be "days"`))
+		} else if v.Params["days"] != strconv.Itoa(r.Selected) {
+			errs = append(errs, errors.New("range needs params.days equal to the selected option"))
+		}
 		if r.Param == "" || len(r.Options) == 0 || !slices.Contains(r.Options, r.Selected) {
 			errs = append(errs, errors.New("range needs a param, options and a selected option among them"))
 		}
@@ -239,10 +300,8 @@ func (n *ScreenNavigation) validate() error {
 		if n.Metric != "" || n.Monitor != nil {
 			return errors.New("open_screen navigation carries no metric or monitor")
 		}
-		for key, value := range n.Params {
-			if key == "" || value == "" {
-				return errors.New("navigation params carry no empty keys or values")
-			}
+		if err := validateNavigationTarget(n.Screen, n.Params); err != nil {
+			return err
 		}
 	case ScreenNavigationOpenMetric:
 		if n.Metric == "" {
@@ -252,8 +311,14 @@ func (n *ScreenNavigation) validate() error {
 			return errors.New("open_metric navigation carries no screen or params")
 		}
 		if m := n.Monitor; m != nil {
-			if m.Key == "" {
-				return errors.New("monitor needs a key")
+			if !storage.IsMonitorSeriesKey(m.Key) {
+				return fmt.Errorf("monitor key %q is not a monitor series key", m.Key)
+			}
+			if want := ScreenMonitorMetrics[m.Key]; n.Metric != want {
+				return fmt.Errorf("monitor %s opens metric %q, not %q", m.Key, want, n.Metric)
+			}
+			if m.Key == "wrist_temp" && m.Band != nil {
+				return errors.New("wrist_temp monitor carries no band")
 			}
 			if m.AsOf != "" && !isDate(m.AsOf) {
 				return errors.New("monitor as_of must be YYYY-MM-DD")

@@ -25,9 +25,9 @@
           "navigation": {
             "kind": "open_screen",
             "label": "Открыть восстановление",
-            "screen": "recovery",
+            "screen": "section",
             "params": {
-              "days": "30"
+              "section": "recovery"
             }
           },
           "action": {
@@ -77,7 +77,10 @@
         "navigation": {
           "kind": "open_screen",
           "label": "Подробнее",
-          "screen": "recovery"
+          "screen": "section",
+          "params": {
+            "section": "recovery"
+          }
         },
         "action": {
           "kind": "open_explanation",
@@ -93,7 +96,7 @@
       "navigation": {
         "kind": "open_metric",
         "label": "Пульс покоя",
-        "metric": "resting_hr"
+        "metric": "resting_heart_rate"
       },
       "stat": {
         "value_text": "54 уд/мин",
@@ -236,7 +239,7 @@
             "navigation": {
               "kind": "open_metric",
               "label": "Пульс покоя",
-              "metric": "resting_hr",
+              "metric": "resting_heart_rate",
               "monitor": {
                 "key": "resting_hr",
                 "title": "Пульс покоя",
@@ -260,7 +263,7 @@
             }
           },
           {
-            "id": "wrist_temperature",
+            "id": "wrist_temp",
             "title": "Температура запястья",
             "value_text": "+0,3 °C",
             "icon": "thermometer",
@@ -276,7 +279,7 @@
               "label": "Температура запястья",
               "metric": "wrist_temperature",
               "monitor": {
-                "key": "wrist_temperature",
+                "key": "wrist_temp",
                 "title": "Температура запястья",
                 "value_text": "+0,3 °C",
                 "state_text": "в норме",

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"health-receiver/internal/storage"
 )
 
 func decodeScreenFixture(t *testing.T, file string, strict bool) (ScreenView, []byte) {
@@ -106,7 +108,28 @@ func TestScreenV2ValidateRules(t *testing.T) {
 		{"open_metric without metric", "v2_catalog_all.json", func(v *ScreenView) { block(*v, "all.stat").Navigation.Metric = "" }, "metric"},
 		{"monitor without key", "v2_catalog_all.json", func(v *ScreenView) {
 			block(*v, "all.tiles").TileGrid.Tiles[1].Navigation.Monitor.Key = ""
-		}, "monitor needs a key"},
+		}, "not a monitor series key"},
+		{"unknown navigation screen", "v2_catalog_all.json", func(v *ScreenView) {
+			block(*v, "all.callout").Callout.Navigation.Screen = "recovery"
+			block(*v, "all.callout").Callout.Navigation.Params = nil
+		}, "unknown"},
+		{"unknown navigation param", "v2_catalog_all.json", func(v *ScreenView) {
+			block(*v, "all.callout").Callout.Navigation.Params["flavor"] = "x"
+		}, "no param"},
+		{"navigation value out of set", "v2_catalog_all.json", func(v *ScreenView) {
+			block(*v, "all.callout").Callout.Navigation.Params["section"] = "mind"
+		}, "not allowed"},
+		{"section without section param", "v2_catalog_all.json", func(v *ScreenView) { block(*v, "all.callout").Callout.Navigation.Params = nil }, "needs param"},
+		{"sleep with params", "v2_catalog_all.json", func(v *ScreenView) { v.Hero.RingRow.Items[1].Navigation.Params = map[string]string{"days": "7"} }, "no param"},
+		{"monitor wrong metric", "v2_catalog_all.json", func(v *ScreenView) {
+			block(*v, "all.tiles").TileGrid.Tiles[0].Navigation.Metric = "resting_hr"
+		}, "opens metric"},
+		{"wrist_temp with band", "v2_catalog_all.json", func(v *ScreenView) {
+			block(*v, "all.tiles").TileGrid.Tiles[1].Navigation.Monitor.Band = &ScreenBand{Low: 1, High: 2}
+		}, "no band"},
+		{"range param not days", "v2_catalog_all.json", func(v *ScreenView) { v.Range.Param = "weeks" }, `"days"`},
+		{"range without params.days", "v2_catalog_all.json", func(v *ScreenView) { v.Params = nil }, "params.days"},
+		{"range params.days differs", "v2_catalog_all.json", func(v *ScreenView) { v.Params["days"] = "7" }, "params.days"},
 		{"monitor band reversed", "v2_catalog_all.json", func(v *ScreenView) {
 			block(*v, "all.tiles").TileGrid.Tiles[0].Navigation.Monitor.Band.Low = 99
 		}, "band"},
@@ -206,5 +229,27 @@ func TestScreenV1RejectsV2Content(t *testing.T) {
 	v.Catalog = 2
 	if err := v.ValidateCatalog(2); err != nil {
 		t.Errorf("v1 blocks for a v2 client: %v", err)
+	}
+}
+
+func TestNavigationContractTables(t *testing.T) {
+	for key := range ScreenMonitorMetrics {
+		if !storage.IsMonitorSeriesKey(key) {
+			t.Errorf("%s is not a storage monitor series key", key)
+		}
+	}
+	for _, key := range []string{"resting_hr", "hrv", "respiratory_rate", "wrist_temp", "spo2"} {
+		if ScreenMonitorMetrics[key] == "" {
+			t.Errorf("no metric for monitor key %s", key)
+		}
+	}
+	if err := validateNavigationTarget("section", map[string]string{"section": "recovery", "days": "90"}); err != nil {
+		t.Error(err)
+	}
+	if err := validateNavigationTarget("energy", map[string]string{"days": "14"}); err != nil {
+		t.Error(err)
+	}
+	if err := validateNavigationTarget("trends", map[string]string{"days": "14"}); err == nil {
+		t.Error("trends days=14 accepted")
 	}
 }

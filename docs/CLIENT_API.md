@@ -405,6 +405,16 @@ An element may carry both: tap runs `navigation`, the "?" control runs
   is in the chart's units and is left out when the tile geometry differs from
   the chart (wrist temperature: the detail header shows `range_text`).
 
+`open_screen` targets are a closed table (`ScreenNavigationTargets`),
+independent of which screens the server serves: `sleep` and `today` (no
+params), `trends` (`days` 7/30/90), `energy` (`days` 7/14/30) and `section`
+(required `section` cardio/activity/recovery/sleep, `days` 7/30/90). A monitor
+`key` is one of `resting_hr`, `hrv`, `respiratory_rate`, `wrist_temp`, `spo2`
+and its `metric` is exactly `resting_heart_rate`, `heart_rate_variability`,
+`respiratory_rate`, `wrist_temperature`, `blood_oxygen_saturation`
+respectively; `wrist_temp` never carries `band`. When `range` is present,
+`range.param` is `days` and `params.days` equals `range.selected`.
+
 A navigation of an unknown kind or without its required fields is dropped;
 the element stays.
 
