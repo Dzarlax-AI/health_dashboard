@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 
@@ -260,7 +261,7 @@ func TestIllnessChannelMacroNightReasons(t *testing.T) {
 	if got := out.picked["temp"]; got == nil || got.Status != "warmup" || got.Method != method+":cohort_warming" {
 		t.Fatalf("warming %+v", got)
 	}
-	if got := out.picked["hrv"]; got == nil || got.Status != "ok" || got.Method != method || got.ZScore != -3 || got.Value != 34 || got.Baseline != 40 {
+	if got := out.picked["hrv"]; got == nil || got.Status != "ok" || got.Method != method || math.Abs(got.ZScore+3/s5Pred(20)) > 1e-12 || got.Value != 34 || got.Baseline != 40 {
 		t.Fatalf("hrv %+v", got)
 	}
 	if got := out.picked["rhr2"]; got == nil || got.Status != "stale" || got.Method != method+":stale" || got.Value != 34 {

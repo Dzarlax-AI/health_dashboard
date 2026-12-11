@@ -59,14 +59,14 @@ func TestIllnessLoadReferenceScaleOnCoveredDay(t *testing.T) {
 	}
 }
 
-// Fewer than 14 measured dates of history: no personal threshold, the load is warming up (no signal), not
+// Fewer than 20 measured dates of history: no personal threshold, the load is warming up (no signal), not
 // judged against the fixed numbers (rule 7: a thinner history never adds a signal).
 func TestIllnessLoadShortHistoryIsWarmup(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), []string{loadDay}, 69, 8)
 	seedLoadRow(t, db, loadDay)
-	seedLoadHistory(t, db, loadDay, 13)
+	seedLoadHistory(t, db, loadDay, 19)
 	if got := db.sustainedHRLoadEvidence(loadDay); got.Status != "warmup" || got.Value != 0 {
 		t.Fatalf("evidence = %+v, want warmup", got)
 	}

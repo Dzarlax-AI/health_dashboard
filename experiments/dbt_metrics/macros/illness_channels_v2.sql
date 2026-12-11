@@ -14,8 +14,9 @@
     4. The channel estimator (night series for pulse and HRV, the date medians of the channel for
        respiration and temperature) has priority: picked is the channel when its status is 'ok', the daily
        estimator only when the channel is not usable and the daily one is.
-  Night rows (ch_night) keep the z of the shared night baseline (ch_z, floors of health.BuildNightBaseline);
-  their ch_dates are the baseline nights and only feed the freshness rule.
+  Night rows (ch_night) take the z of the shared night baseline (ch_z, floors of health.BuildNightBaseline)
+  divided by the same prediction-spread factor for ch_n nights; their ch_dates are the baseline nights and
+  only feed the freshness rule.
 */
 with params as (
     -- The constants of version 2, in one place.
@@ -70,7 +71,8 @@ with params as (
     select i.day, i.key, i.metric, i.unit, 'channel'::text as estimator,
            case when i.ch_ok then i.ch_today else 0 end as value,
            case when i.ch_ok then i.ch_median else 0 end as baseline,
-           case when usable.ok then i.ch_z else 0 end as z_score,
+           -- the shared night z over the same prediction spread as the dated estimators (ch_n nights)
+           case when usable.ok then i.ch_z / (sqrt(1 + pi() / (2 * i.ch_n)) * i.ch_n / (i.ch_n - 0.8)) else 0 end as z_score,
            case when not usable.ok then case when i.ch_reason = 'cohort_warming' then 'warmup' else 'missing' end
                 when coalesce(nf.fresh, 0) < p.fresh_min then 'stale'
                 else 'ok' end as status,
@@ -80,8 +82,8 @@ with params as (
     from {{ inputs }} i
     cross join params p
     left join night_fresh nf on nf.day = i.day and nf.key = i.key
-    cross join lateral (select coalesce(i.ch_ok and i.ch_z > '-Infinity'::float8 and i.ch_z < 'Infinity'::float8,
-                                        false) as ok) usable
+    cross join lateral (select coalesce(i.ch_ok and i.ch_z > '-Infinity'::float8 and i.ch_z < 'Infinity'::float8
+                                        and i.ch_n >= p.channel_min, false) as ok) usable
     where i.ch_present and coalesce(i.ch_night, false)
 ), dated as (
     select i.day, i.key, i.metric, i.unit, e.src as estimator, cur.value, s.n, s.fresh, s.median, s.sd,

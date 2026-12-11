@@ -262,8 +262,8 @@ func TestIllnessV2LoadPersonalThresholds(t *testing.T) {
 	if status != "ok" || mild == nil || strong == nil || *mild <= 3.5 || *strong <= *mild {
 		t.Fatalf("high history: %s %v %v", status, mild, strong)
 	}
-	if st, _, _ := eval(3, high[:13]); st != "warmup" {
-		t.Fatalf("13 dates must warm up, got %s", st)
+	if st, _, _ := eval(3, high[:19]); st != "warmup" {
+		t.Fatalf("19 dates must warm up (type 6 q95 needs 20), got %s", st)
 	}
 	low := make([]float64, 40)
 	for i := range low {

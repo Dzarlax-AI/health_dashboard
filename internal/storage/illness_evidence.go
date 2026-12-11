@@ -98,10 +98,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	// feeds both the evidence signal and the 4-day pattern.
 	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays, loc)
 	loadRows := s.illnessLoadRows(ctx, date, loads, autonomicPatternWindowDays)
-	hist := s.illnessLoadHistory(ctx, date)
-	for i := range loadRows {
-		loadRows[i].LoadHist = hist
-	}
+	s.attachIllnessLoadHistory(ctx, date, loadRows)
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
 	if err := ctx.Err(); err != nil {
 		return in, err
@@ -345,8 +342,8 @@ type illnessLoadRow struct {
 	StepsBase float64  `json:"steps_base"`
 	Cal       *float64 `json:"cal"`
 	CalBase   float64  `json:"cal_base"`
-	// LoadHist is the measured load history before the evaluated date (illnessLoadHistory), the same on
-	// every row: illness_hr_load_v2 derives the personal thresholds from it.
+	// LoadHist is the measured load history of the illnessLoadHistoryDays dates before the row's own date
+	// (attachIllnessLoadHistory): illness_hr_load_v2 derives the row's personal thresholds from it.
 	LoadHist []float64 `json:"load_hist"`
 }
 
@@ -367,17 +364,32 @@ func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]
 			if v, ok := s.dailyScoreValue(ctx, d, "calories"); ok {
 				row.Cal = &v
 			}
-			// A non-finite base never matched the old `base > 0` guard.
-			if b := s.chronicAvgContext(ctx, d, "steps"); isFiniteFloat(b) {
-				row.StepsBase = b
-			}
-			if b := s.chronicAvgContext(ctx, d, "calories"); isFiniteFloat(b) {
-				row.CalBase = b
-			}
+			row.StepsBase = s.illnessActivityBase(ctx, d, "steps")
+			row.CalBase = s.illnessActivityBase(ctx, d, "calories")
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// illnessActivityBase is the 28-day activity mean before day over finite positive values only: a stored
+// NaN or Infinity is a gap, not a value that poisons the whole base. Since illness_hr_load_v2 a day is
+// 'normal' only when both steps and calories have a valid base, so a single bad row must not turn every
+// later day 'unknown'. 0 when there is no valid value (the macro reads that as no comparison).
+// chronicAvgContext is left unchanged: it feeds the versioned Energy Bank ACWR.
+func (s *DB) illnessActivityBase(ctx context.Context, day, col string) float64 {
+	if col != "steps" && col != "calories" {
+		return 0
+	}
+	var v *float64
+	err := s.pool.QueryRow(ctx, `SELECT AVG(`+col+`) FROM daily_scores
+		WHERE SUBSTRING(date, 1, 10) >= $1 AND SUBSTRING(date, 1, 10) <= $2
+		  AND `+col+` > 0 AND `+col+` < 'Infinity'`,
+		subtractDays(day, 28), subtractDays(day, 1)).Scan(&v)
+	if err != nil || v == nil || !isFiniteFloat(*v) {
+		return 0
+	}
+	return *v
 }
 
 // illnessEvidenceResult is the macro output for the evaluated day.
@@ -523,10 +535,7 @@ func (s *DB) sustainedHRLoadEvidence(date string) *health.MetricEvidenceInput {
 	defer cancel()
 	loads := map[string]illnessLoad{date: s.illnessLoadForDate(ctx, date, s.reportTZLocationContext(ctx))}
 	rows := s.illnessLoadRows(ctx, date, loads, 1)
-	hist := s.illnessLoadHistory(ctx, date)
-	for i := range rows {
-		rows[i].LoadHist = hist
-	}
+	s.attachIllnessLoadHistory(ctx, date, rows)
 	out, err := s.evaluateIllnessEvidence(ctx, date, nil, rows, nil)
 	if err != nil || out.load == nil {
 		return illnessLoadEvidence("missing", 0, "")
@@ -562,26 +571,51 @@ const autonomicPatternWindowDays = 4
 // illnessLoadHistoryDays is the window of the personal load thresholds (illness_hr_load_v2).
 const illnessLoadHistoryDays = 60
 
-// illnessLoadHistory is the measured sustained_hr_load of the illnessLoadHistoryDays dates before date:
-// stored loads that are not NULL (a gated day stores NULL since cache v2) and not flagged stale or
-// accruing. They are on the reference scale only when energy.z_threshold is the reference threshold;
-// otherwise the history is empty and the load channel is warming (no personal threshold, no signal).
-func (s *DB) illnessLoadHistory(ctx context.Context, date string) []float64 {
-	threshold, err := s.energyZThresholdContext(ctx)
-	if err != nil || threshold != health.IllnessLoadReferenceZThreshold {
-		return []float64{}
+// attachIllnessLoadHistory sets on each load row the measured sustained_hr_load of the
+// illnessLoadHistoryDays dates before that row's date: stored loads that are not NULL (a gated day stores
+// NULL since cache v2) and not flagged stale or accruing, read once for the whole window. They are on the
+// reference scale only when energy.z_threshold is the reference threshold; otherwise every history is
+// empty and the load channel is warming (no personal threshold, no signal). Residual risk: a day stored
+// before a threshold change or before the formula 4 recompute keeps its old scale until it is rewritten.
+func (s *DB) attachIllnessLoadHistory(ctx context.Context, date string, rows []illnessLoadRow) {
+	for i := range rows {
+		rows[i].LoadHist = []float64{}
 	}
-	var hist []float64
-	err = s.pool.QueryRow(ctx, `select coalesce(array_agg(sustained_hr_load::float8 order by date), '{}')
+	threshold, err := s.energyZThresholdContext(ctx)
+	if err != nil || threshold != health.IllnessLoadReferenceZThreshold || len(rows) == 0 {
+		return
+	}
+	earliest := date
+	for _, r := range rows {
+		if r.Day < earliest {
+			earliest = r.Day
+		}
+	}
+	type dated struct {
+		Date  string
+		Value float64
+	}
+	q, err := s.pool.Query(ctx, `select date::text, sustained_hr_load::float8
 		from daily_scores
 		where date >= $1 and date < $2 and sustained_hr_load is not null
 		  and sustained_hr_load >= 0 and sustained_hr_load < 'Infinity'::real
-		  and not (coalesce(stress_flags, '{}') && array['stale_stress','data_accruing']::text[])`,
-		subtractDays(date, illnessLoadHistoryDays), date).Scan(&hist)
+		  and not (coalesce(stress_flags, '{}') && array['stale_stress','data_accruing']::text[])
+		order by date`, subtractDays(earliest, illnessLoadHistoryDays), date)
 	if err != nil {
-		return []float64{}
+		return
 	}
-	return hist
+	hist, err := pgx.CollectRows(q, pgx.RowToStructByPos[dated])
+	if err != nil {
+		return
+	}
+	for i := range rows {
+		from := subtractDays(rows[i].Day, illnessLoadHistoryDays)
+		for _, h := range hist {
+			if h.Date >= from && h.Date < rows[i].Day {
+				rows[i].LoadHist = append(rows[i].LoadHist, h.Value)
+			}
+		}
+	}
 }
 
 // illnessLoadWindow resolves the loads for date and the days before it once.
