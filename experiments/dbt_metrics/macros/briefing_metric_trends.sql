@@ -6,7 +6,12 @@ with means as (
 ), scaled as (
   select *,coalesce((current_value-baseline7)/nullif(baseline7,0)*100*10,0) as x7,
     coalesce((current_value-baseline30)/nullif(baseline30,0)*100*10,0) as x30,
-    case when metric='resting_heart_rate' then -1 else 1 end as direction from means
+    -- direction = the catalog good_direction of the card metric (metric_presentation.yml): higher_better 1,
+    -- lower_better -1, target band or neutral 0 (status always neutral: a rise is not better or worse).
+    -- Science audit stage 7 (baselines F26): before, every metric but resting heart rate counted a rise as positive.
+    -- TestBriefingTrendDirectionsFollowCatalog keeps this list equal to the catalog.
+    case metric when 'step_count' then 1 when 'heart_rate_variability' then 1 when 'resting_heart_rate' then -1
+         else 0 end as direction from means
 ), changes as (
   select *, sign(x7)*(floor(abs(x7))+(abs(x7)-floor(abs(x7))>=0.5)::int)/10 as pct7,
     sign(x30)*(floor(abs(x30))+(abs(x30)-floor(abs(x30))>=0.5)::int)/10 as pct30

@@ -150,13 +150,13 @@ func (s *DB) MCPWeeklySummary(ctx context.Context, isSum bool, points []DataPoin
 	return out, rows.Err()
 }
 
-// MCPRecord is the best and worst day of a series. Ties resolve to the
-// earliest day in the input order.
+// MCPRecord is the highest and lowest day of a series. Ties resolve to the
+// earliest day in the input order. Whether high is good depends on the metric.
 type MCPRecord struct {
-	BestValue  float64
-	BestDate   string
-	WorstValue float64
-	WorstDate  string
+	MaxValue float64
+	MaxDate  string
+	MinValue float64
+	MinDate  string
 }
 
 // MCPPersonalRecord returns the record for a non-empty series. ok is false
@@ -167,7 +167,7 @@ func (s *DB) MCPPersonalRecord(ctx context.Context, points []DataPoint) (rec MCP
 		return MCPRecord{}, false, fmt.Errorf("record payload: %w", err)
 	}
 	err = s.pool.QueryRow(ctx, dbtmetrics.MCPPersonalRecordsSQL(), payload).Scan(
-		&rec.BestValue, &rec.BestDate, &rec.WorstValue, &rec.WorstDate,
+		&rec.MaxValue, &rec.MaxDate, &rec.MinValue, &rec.MinDate,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MCPRecord{}, false, nil

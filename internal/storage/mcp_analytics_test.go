@@ -201,22 +201,22 @@ func oracleWeekly(points []DataPoint, isSum bool) []oracleWeek {
 // --- get_personal_records oracle ---
 
 type oracleRecord struct {
-	BestValue  float64 `json:"best_value"`
-	BestDate   string  `json:"best_date"`
-	WorstValue float64 `json:"worst_value"`
-	WorstDate  string  `json:"worst_date"`
+	MaxValue float64 `json:"max_value"`
+	MaxDate  string  `json:"max_date"`
+	MinValue float64 `json:"min_value"`
+	MinDate  string  `json:"min_date"`
 }
 
 func oracleRecords(points []DataPoint) oracleRecord {
-	rec := oracleRecord{BestValue: points[0].Qty, WorstValue: points[0].Qty, BestDate: points[0].Date, WorstDate: points[0].Date}
+	rec := oracleRecord{MaxValue: points[0].Qty, MinValue: points[0].Qty, MaxDate: points[0].Date, MinDate: points[0].Date}
 	for _, p := range points[1:] {
-		if p.Qty > rec.BestValue {
-			rec.BestValue = p.Qty
-			rec.BestDate = p.Date
+		if p.Qty > rec.MaxValue {
+			rec.MaxValue = p.Qty
+			rec.MaxDate = p.Date
 		}
-		if p.Qty < rec.WorstValue {
-			rec.WorstValue = p.Qty
-			rec.WorstDate = p.Date
+		if p.Qty < rec.MinValue {
+			rec.MinValue = p.Qty
+			rec.MinDate = p.Date
 		}
 	}
 	return rec
@@ -433,7 +433,7 @@ func TestMCPPersonalRecordMatchesGoOracle(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatalf("ok=%v err=%v", ok, err)
 			}
-			got := oracleRecord{BestValue: rec.BestValue, BestDate: rec.BestDate, WorstValue: rec.WorstValue, WorstDate: rec.WorstDate}
+			got := oracleRecord{MaxValue: rec.MaxValue, MaxDate: rec.MaxDate, MinValue: rec.MinValue, MinDate: rec.MinDate}
 			if mcpMustJSON(t, got) != mcpMustJSON(t, oracleRecords(tc.points)) {
 				t.Fatalf("records differ: want %+v got %+v", oracleRecords(tc.points), got)
 			}

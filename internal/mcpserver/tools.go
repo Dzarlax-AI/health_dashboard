@@ -9,6 +9,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/storage"
 )
@@ -267,7 +268,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("get_personal_records",
-		mcp.WithDescription("Best (max) and worst (min) daily values ever recorded for each metric, with the date they occurred. SUM metrics show best/worst daily totals (with multi-device dedup); AVG metrics show best/worst daily averages."),
+		mcp.WithDescription("Highest (max_value) and lowest (min_value) daily values ever recorded for each metric, with the date they occurred. A high value is not better for every metric: good_direction (higher_better, lower_better, target_band, neutral) says how to read them. best_*/worst_* are kept only for higher_better metrics, where best is the maximum. SUM metrics show daily totals (with multi-device dedup); AVG metrics show daily averages."),
 		mcp.WithString("metric", mcp.Description("Filter to a single metric. If omitted, returns records for all metrics.")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metric := storage.CanonicalMetricName(req.GetString("metric", ""))
@@ -279,14 +280,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		type record struct {
-			Metric     string  `json:"metric"`
-			BestValue  float64 `json:"best_value"`
-			BestDate   string  `json:"best_date"`
-			WorstValue float64 `json:"worst_value"`
-			WorstDate  string  `json:"worst_date"`
-		}
-		var records []record
+		var records []personalRecord
 
 		for _, m := range metrics {
 			if metric != "" && m.Name != metric {
@@ -305,7 +299,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			if derr != nil || len(points) == 0 {
 				continue
 			}
-			// dbt picks the best and worst day; ties go to the earliest day.
+			// dbt picks the highest and lowest day; ties go to the earliest day.
 			rec, ok, err := db.MCPPersonalRecord(ctx, points)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
@@ -313,10 +307,7 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 			if !ok {
 				continue
 			}
-			records = append(records, record{
-				Metric: m.Name, BestValue: rec.BestValue, BestDate: rec.BestDate,
-				WorstValue: rec.WorstValue, WorstDate: rec.WorstDate,
-			})
+			records = append(records, newPersonalRecord(m.Name, rec))
 		}
 		return jsonResult(records)
 	})
@@ -383,6 +374,34 @@ func buildPeriodCompare(metric, agg, aFrom, aTo, bFrom, bTo string, aVals, bVals
 		default:
 			out["change_reason"] = "period A value is 0, percent change is undefined"
 		}
+	}
+	return out
+}
+
+// personalRecord is one metric of get_personal_records. max/min are neutral; best/worst (best = max) are set only
+// for a metric whose catalog good_direction is higher_better (science audit stage 7, baselines F26): for resting
+// heart rate, breathing, weight or sleep a higher value is not better.
+type personalRecord struct {
+	Metric        string   `json:"metric"`
+	MaxValue      float64  `json:"max_value"`
+	MaxDate       string   `json:"max_date"`
+	MinValue      float64  `json:"min_value"`
+	MinDate       string   `json:"min_date"`
+	GoodDirection string   `json:"good_direction,omitempty"`
+	BestValue     *float64 `json:"best_value,omitempty"`
+	BestDate      string   `json:"best_date,omitempty"`
+	WorstValue    *float64 `json:"worst_value,omitempty"`
+	WorstDate     string   `json:"worst_date,omitempty"`
+}
+
+func newPersonalRecord(metric string, rec storage.MCPRecord) personalRecord {
+	out := personalRecord{Metric: metric, MaxValue: rec.MaxValue, MaxDate: rec.MaxDate, MinValue: rec.MinValue, MinDate: rec.MinDate}
+	if entry, ok := dbtmetrics.Presentation().Resolve(metric); ok {
+		out.GoodDirection = entry.GoodDirection
+	}
+	if out.GoodDirection == "higher_better" {
+		hi, lo := rec.MaxValue, rec.MinValue
+		out.BestValue, out.BestDate, out.WorstValue, out.WorstDate = &hi, rec.MaxDate, &lo, rec.MinDate
 	}
 	return out
 }
