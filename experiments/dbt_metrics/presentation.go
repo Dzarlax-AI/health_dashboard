@@ -307,6 +307,9 @@ var SleepScreenTextKeys = []string{
 	"stages_chart_accessibility", "source_title",
 }
 
+// EnergyScreenTextKeys are the required reader texts under screens.energy.
+var EnergyScreenTextKeys = []string{"title", "current", "unavailable", "why", "morning", "drain", "strain", "stress", "history", "history_empty", "details"}
+
 // ScreenText returns the text of a screen in lang (English when lang has no
 // text), and false when the screen or key is not in the catalog.
 func (c *PresentationCatalog) ScreenText(screen, key, lang string) (string, bool) {

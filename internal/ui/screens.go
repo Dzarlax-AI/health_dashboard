@@ -43,6 +43,10 @@ func screenFlag(key string) string { return "screen_config_" + key + "_enabled" 
 // screenRegistry maps every key of clientapi.ScreenKeys to its spec. Later
 // screens register here and in clientapi.ScreenKeys.
 var screenRegistry = map[string]screenSpec{
+	clientapi.ScreenKeyEnergy: {
+		flag: screenFlag(clientapi.ScreenKeyEnergy), minCatalog: clientapi.ScreenCatalogV2,
+		params: energyScreenParams, compose: (*Handler).composeEnergyScreen,
+	},
 	clientapi.ScreenKeySleep: {
 		flag:       screenSleepSetting,
 		minCatalog: clientapi.ScreenCatalogV1,

@@ -7015,6 +7015,8 @@ export interface operations {
     getScreen: {
         parameters: {
             query?: {
+                /** @description Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values. */
+                days?: number;
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
                 /** @description Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. The server never sends v2 content without catalog=2. */
@@ -7023,7 +7025,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep";
+                key: "sleep" | "energy";
             };
             cookie?: never;
         };
