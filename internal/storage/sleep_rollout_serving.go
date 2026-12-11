@@ -26,6 +26,12 @@ func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.Briefin
 
 // sleepRolloutBriefingTraced also returns the trace of the snapshot that answered.
 func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
+	return s.sleepRolloutBriefingOpts(lang, legacyOnly, false)
+}
+
+// sleepRolloutBriefingOpts is sleepRolloutBriefingTraced; strict makes a failed
+// read of the newest observed day an error instead of "no health data yet".
+func (s *DB) sleepRolloutBriefingOpts(lang string, legacyOnly, strict bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var response *health.BriefingResponse
@@ -38,7 +44,7 @@ func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.B
 			return err
 		}
 		if date == "" {
-			response, err = unit.getHealthBriefing(lang, nil, nil)
+			response, err = unit.getHealthBriefingOpts(lang, nil, nil, strict)
 			return err
 		}
 		var overlay *rolloutBriefingSleep
@@ -52,7 +58,7 @@ func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.B
 				overlay = &rolloutBriefingSleep{blocks: blocks, baseline: baseline}
 			}
 			if publication.goProjection != nil && !hasProjectedEnergyInput(date, blocks) {
-				response, err = unit.getHealthBriefing(lang, nil, overlay)
+				response, err = unit.getHealthBriefingOpts(lang, nil, overlay, strict)
 				return err
 			}
 			bank, err = unit.computeServedSleepBank(ctx, date, blocks, unit.GetEnergyConfig())

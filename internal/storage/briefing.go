@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -576,13 +577,25 @@ func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
 }
 
 func (s *DB) healthBriefingWithoutLatest(lang string) (*health.BriefingResponse, error) {
-	if briefing, handled, err := s.sleepRolloutBriefing(lang, false); handled || err != nil {
+	return s.healthBriefingWithoutLatestOpts(lang, false)
+}
+
+func (s *DB) healthBriefingWithoutLatestOpts(lang string, strict bool) (*health.BriefingResponse, error) {
+	if briefing, handled, _, err := s.sleepRolloutBriefingOpts(lang, false, strict); handled || err != nil {
 		return briefing, err
 	}
-	return s.getHealthBriefing(lang, nil, nil)
+	return s.getHealthBriefingOpts(lang, nil, nil, strict)
 }
 
 func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep) (*health.BriefingResponse, error) {
+	return s.getHealthBriefingOpts(lang, currentEnergy, sleep, false)
+}
+
+// getHealthBriefingOpts is getHealthBriefing. The released routes answer "No
+// health data yet" for any failure to read the newest observed day; strict (the
+// screen path) does so only when there is no such day, and returns every other
+// error, so a screen never publishes an empty briefing over a failed read.
+func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep, strict bool) (*health.BriefingResponse, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	// Bound the briefing to the newest observed day in the aggregate caches.
@@ -590,6 +603,9 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if currentEnergy != nil {
 		lastDate = &currentEnergy.date
 	} else if err := s.pool.QueryRow(ctx, latestBriefingDateSQL).Scan(&lastDate); err != nil || lastDate == nil {
+		if strict && err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("latest briefing date: %w", err)
+		}
 		return &health.BriefingResponse{Greeting: "Welcome! No health data yet."}, nil
 	}
 
@@ -1005,10 +1021,12 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	if err != nil {
 		return nil, "", err
 	}
+	// Fill the bands first: the save goroutine reads pts while this goroutine
+	// would otherwise still be writing the Band field of the same slice.
+	fillReadinessBands(pts)
 	if s.profileGraphSchema == "" {
 		go s.saveReadinessScores(pts)
 	}
-	fillReadinessBands(pts)
 	return pts, source, nil
 }
 

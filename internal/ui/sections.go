@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"fmt"
+
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
 
@@ -181,8 +184,35 @@ func sectionCharts(key, lang string) []SectionChart {
 	return charts
 }
 
-// buildSectionPage creates a SectionPageData for the given section key.
+// buildSectionPage creates a SectionPageData for the given section key. A
+// briefing that cannot be read leaves the details and summary empty (the
+// released pages and /api/section/{key} behaviour); ReadSectionPage reports it.
 func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPageData {
+	br, err := db.GetHealthBriefing(lang)
+	if err != nil {
+		br = nil
+	}
+	return sectionPageFromBriefing(key, lang, br)
+}
+
+// ReadSectionPage is buildSectionPage for server-driven screens: the same
+// briefing with the same effects, and a failed briefing read is returned instead of swallowed, so a screen never publishes a section
+// whose details silently vanished. A briefing that exists but has no entry for
+// the section is not an error: the section simply has no details.
+func ReadSectionPage(key, lang string, db *storage.DB) (SectionPageData, error) {
+	if _, ok := sectionMeta[key]; !ok {
+		return SectionPageData{}, fmt.Errorf("unknown section %q", key)
+	}
+	br, err := db.GetHealthBriefingForScreen(lang)
+	if err != nil {
+		return SectionPageData{}, fmt.Errorf("section %s: briefing: %w", key, err)
+	}
+	return sectionPageFromBriefing(key, lang, br), nil
+}
+
+// sectionPageFromBriefing assembles the page from the static section metadata
+// and the section the briefing carries for key (br may be nil).
+func sectionPageFromBriefing(key, lang string, br *health.BriefingResponse) SectionPageData {
 	meta := sectionMeta[key]
 	charts := sectionCharts(key, lang)
 
@@ -210,7 +240,7 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 	// Get section details from briefing
 	var summary string
 	var details []SectionDetail
-	if br, err := db.GetHealthBriefing(lang); err == nil && br != nil {
+	if br != nil {
 		for _, s := range br.Sections {
 			if s.Key == key {
 				summary = s.Summary
