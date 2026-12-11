@@ -18,13 +18,33 @@ import (
 const sleepComparisonSetting = "sleep_duration_comparison_enabled"
 
 // GetSleepDurationComparison returns nil when the tenant's pilot is disabled.
-// The canonical night and dbt reference are read in a single statement.
+// A database failure is folded into a fact with status unavailable; callers
+// that need the error use SleepDurationComparisonContext.
 func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *health.SleepDurationComparison {
+	fact, err := s.SleepDurationComparisonContext(ctx, wakeDate)
+	if err != nil {
+		date, perr := health.ParseSleepComparisonDate(wakeDate)
+		if perr != nil {
+			return &health.SleepDurationComparison{
+				WakeDate: wakeDate, Status: health.SleepComparisonUnavailable, RuleVersion: health.SleepComparisonRuleVersion,
+			}
+		}
+		unavailable := health.NewSleepDurationComparison(date)
+		return &unavailable
+	}
+	return fact
+}
+
+// SleepDurationComparisonContext returns (nil, nil) when the tenant's pilot is
+// disabled. The canonical night and dbt reference are read in a single
+// statement. A failed settings or fact read is returned as an error; an
+// invalid wakeDate still yields an unavailable fact without an error.
+func (s *DB) SleepDurationComparisonContext(ctx context.Context, wakeDate string) (*health.SleepDurationComparison, error) {
 	date, err := health.ParseSleepComparisonDate(wakeDate)
 	if err != nil {
 		return &health.SleepDurationComparison{
 			WakeDate: wakeDate, Status: health.SleepComparisonUnavailable, RuleVersion: health.SleepComparisonRuleVersion,
-		}
+		}, nil
 	}
 	fact := health.NewSleepDurationComparison(date)
 
@@ -34,10 +54,10 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 	if err := s.pool.QueryRow(readCtx, `select exists (
 		select 1 from settings where key=$1 and value='true'
 	)`, sleepComparisonSetting).Scan(&enabled); err != nil {
-		return &fact
+		return nil, fmt.Errorf("read sleep comparison setting: %w", err)
 	}
 	if !enabled {
-		return nil
+		return nil, nil
 	}
 
 	var n health.CompletedNightSleep
@@ -62,8 +82,7 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 	if errors.Is(err, pgx.ErrNoRows) {
 		fact.Status = health.SleepComparisonNoNight
 	} else if err != nil {
-		unavailable := health.NewSleepDurationComparison(date)
-		return &unavailable
+		return nil, fmt.Errorf("read sleep duration comparison: %w", err)
 	} else {
 		observed := n.ObservedAt.UTC()
 		fact.ObservedAt = &observed
@@ -71,7 +90,7 @@ func (s *DB) GetSleepDurationComparison(ctx context.Context, wakeDate string) *h
 	payload, _ := json.Marshal([]any{fact, n.SourceEpoch, n.AlgorithmVersion, n.InputHash, n.ClaimEligibility, historyVersion})
 	hash := sha256.Sum256(payload)
 	fact.FactVersion = hex.EncodeToString(hash[:])
-	return &fact
+	return &fact, nil
 }
 
 var sleepComparisonQuery = `

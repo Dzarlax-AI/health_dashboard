@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -8,7 +9,6 @@ import (
 
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/metriccontract"
-	"health-receiver/internal/storage"
 )
 
 // maxSleepNightsDays bounds one request; the per-metric day reads are the same
@@ -46,7 +46,7 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 	if latest {
 		// latest=1 returns only the newest night that has sleep data,
 		// whatever its age; from, to and days are ignored.
-		_, newest, err := db.MetricDateRangeForContract("sleep_total", legacyContract)
+		newest, err := latestSleepNightDate(r.Context(), db, legacyContract)
 		if err != nil {
 			jsonError(w, "could not read sleep metrics", http.StatusInternalServerError)
 			return
@@ -75,46 +75,16 @@ func (h *Handler) sleepNights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	legacy := legacyContract
-	read := func(metric string) ([]storage.DataPoint, bool) {
-		agg := "AVG"
-		if !legacy {
-			agg = storage.CurrentMetricAggregation(metric, "")
-		}
-		points, err := db.MetricDataForContractContext(r.Context(), metric, from, to+" 23:59:59", "day", agg, legacy)
-		if err != nil {
+	series, err := readSleepNightSeries(r.Context(), db, from, to, legacyContract)
+	if err != nil {
+		switch {
+		case errors.Is(err, errSleepSourcesRead):
+			jsonError(w, "could not read sleep sources", http.StatusInternalServerError)
+		case errors.Is(err, errSleepAssessFailed):
+			jsonError(w, "could not assess sleep nights", http.StatusInternalServerError)
+		default:
 			jsonError(w, "could not read sleep metrics", http.StatusInternalServerError)
-			return nil, false
 		}
-		return points, true
-	}
-	var series clientapi.SleepNightMetricSeries
-	for _, target := range []struct {
-		metric string
-		dst    *[]storage.DataPoint
-	}{
-		{"sleep_total", &series.Total},
-		{"sleep_deep", &series.Deep},
-		{"sleep_rem", &series.REM},
-		{"sleep_core", &series.Core},
-		{"sleep_unspecified", &series.Unspecified},
-		{"sleep_awake", &series.Awake},
-	} {
-		points, ok := read(target.metric)
-		if !ok {
-			return
-		}
-		*target.dst = points
-	}
-	sources, err := db.SleepNightSources(r.Context(), from, to+" 23:59:59")
-	if err != nil {
-		jsonError(w, "could not read sleep sources", http.StatusInternalServerError)
-		return
-	}
-	series.Sources = sources
-	series.Assessments, err = db.AssessSleepNights(r.Context(), clientapi.SleepNightRows(series))
-	if err != nil {
-		jsonError(w, "could not assess sleep nights", http.StatusInternalServerError)
 		return
 	}
 	jsonResponse(w, clientapi.NewSleepNightsResponse(from, to, series))
