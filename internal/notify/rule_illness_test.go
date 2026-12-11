@@ -282,3 +282,34 @@ func TestIllnessWaitsForNoonCommitment(t *testing.T) {
 		t.Fatal("card not published after the commitment")
 	}
 }
+
+// A published revision still based on a provisional night (late sync after the noon commitment) neither
+// publishes the card nor advances the calm-day counter.
+func TestIllnessSkipsProvisionalNight(t *testing.T) {
+	rev := illnessRevision(illnessFinding("autonomic", "respiratory"))
+	rev.Inputs = &insight.Inputs{Provisional: []string{"hrv"}}
+	sig := illnessFromRevision(rev)
+	if !sig.Known || !sig.Present || !sig.Provisional {
+		t.Fatalf("provisional flag lost: %+v", sig)
+	}
+	rev.Inputs = &insight.Inputs{Provisional: []string{"sleep"}}
+	if illnessFromRevision(rev).Provisional {
+		t.Fatal("other series must not mark the signal provisional")
+	}
+
+	h := daytimeScenario(newDaytimeScenario(t))
+	date := h.now.Format("2006-01-02")
+	b := &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "p"}}
+	fire := func(present bool) bool {
+		return maybeFireIllnessSignal(h.ctx, h.db, h.cfg, "", h.now, func() (*health.BriefingResponse, error) { return b, nil },
+			func(context.Context, *health.BriefingResponse) (illnessSignal, error) {
+				return illnessSignal{Known: true, Present: present, Provisional: true}, nil
+			})
+	}
+	if fire(true) {
+		t.Fatal("card published on a provisional night")
+	}
+	if fire(false); h.db.GetSetting(illnessCalmKey, "") != "" {
+		t.Fatalf("calm day counted on a provisional night: %q", h.db.GetSetting(illnessCalmKey, ""))
+	}
+}

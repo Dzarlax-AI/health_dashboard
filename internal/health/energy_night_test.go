@@ -75,3 +75,38 @@ func TestEnergyNightVitalsLimitedHRVIsCapped(t *testing.T) {
 		t.Fatalf("final night capped: %+v", v)
 	}
 }
+
+// A limited night with z between the cap and -1 (here -0.9) is also lifted to the cap, not only z <= -1;
+// a z above the cap and a final night stay as they are.
+func TestEnergyNightVitalsLimitedHRVCapBelowMinusOne(t *testing.T) {
+	zOf := func(val float64) float64 {
+		hrv, _ := energyNightFixture(val, "limited", 55)
+		return *BuildNightBaseline(NightChannelHRV, "2026-12-10", hrv).ZToday(NightEstimatorMeanSD)
+	}
+	// z is linear in ln(value) (HRV is on the ln scale): solve for z = -0.9.
+	a, b := zOf(40), zOf(60)
+	solve := func(z float64) float64 {
+		return math.Exp(math.Log(40) + (z-a)*(math.Log(60)-math.Log(40))/(b-a))
+	}
+	val := solve(-0.9)
+	if z := zOf(val); math.Abs(z+0.9) > 1e-9 {
+		t.Fatalf("fixture z %v, want -0.9", z)
+	}
+	hrv, hr := energyNightFixture(val, "limited", 55)
+	v := BuildEnergyNightVitals(&hrv[0], BuildNightBaseline(NightChannelHRV, "2026-12-10", hrv), &hr[0], BuildNightBaseline(NightChannelHR, "2026-12-10", hr))
+	if v.HRVZ == nil || *v.HRVZ != EnergyLimitedHRVZCap || !v.HRVCapped {
+		t.Fatalf("z -0.9 must become %v: %+v", EnergyLimitedHRVZCap, v)
+	}
+	// no heart-rate night at all: still capped
+	v = BuildEnergyNightVitals(&hrv[0], BuildNightBaseline(NightChannelHRV, "2026-12-10", hrv), nil, NightBaseline{})
+	if v.HRVZ == nil || *v.HRVZ != EnergyLimitedHRVZCap {
+		t.Fatalf("absent heart rate must not lift the cap: %+v", v)
+	}
+	// z -0.5 is above the cap: unchanged
+	val2 := solve(-0.5)
+	hrv, hr = energyNightFixture(val2, "limited", 55)
+	v = BuildEnergyNightVitals(&hrv[0], BuildNightBaseline(NightChannelHRV, "2026-12-10", hrv), &hr[0], BuildNightBaseline(NightChannelHR, "2026-12-10", hr))
+	if v.HRVCapped || v.HRVZ == nil || math.Abs(*v.HRVZ+0.5) > 1e-9 {
+		t.Fatalf("z above the cap must stay: %+v", v)
+	}
+}

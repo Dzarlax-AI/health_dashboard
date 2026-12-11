@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/goldenfix"
 	"health-receiver/internal/health"
 )
@@ -157,5 +158,46 @@ func TestEnergyLegacyMacroMatchesGolden(t *testing.T) {
 	for _, lang := range []string{"en", "ru", "sr"} {
 		reason := energyReasonText(health.GetStrings(lang), b.ReasonKey, b.HRVZRaw, b.Stress, b.Strain)
 		assertReasonAvoids(t, lang, reason, []string{"hrv", "вср", "вариабельн", "varijabiln", "activit", "активност", "aktivnost"})
+	}
+}
+
+// Formula 1 receipts keep their own evaluator (energy_legacy_v1_f1: baselines computed from the daily arrays,
+// the capture schema of fixtures/energy_capture.sql). It must reproduce the same pinned results as before
+// stage 4.C, from the raw arrays alone.
+func TestEnergyLegacyFormula1MacroMatchesGolden(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	var golden struct{ Cases []legacyBankGoldenCase }
+	goldenfix.Read(t, "energy_legacy_cases.json.gz", &golden)
+	if len(golden.Cases) < 300 {
+		t.Fatalf("fixture holds %d cases", len(golden.Cases))
+	}
+	query := `with selected as (select ''::text as profile, ''::text as capture_id,
+	$1::integer as readiness,$2::text as headline,$3::float8[] as sleep,$4::float8[] as hrv,$5::float8[] as rhr,
+	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal),
+legacy as (` + dbtmetrics.EnergyLegacyFormula1SQL("selected") + `)
+` + legacyBankSelectSQL
+	for _, c := range golden.Cases {
+		var e health.EnergyBank
+		var reason string
+		var hrvZ, rhrBase *float64
+		err := db.pool.QueryRow(context.Background(), query,
+			c.Readiness, c.HeadlineKey, c.Sleep, c.HRV, c.RHR, c.Steps, c.StepsUsual, c.Kcal, c.KcalUsual).Scan(
+			&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &hrvZ, &rhrBase, &e.ActionVerdict, &reason)
+		var got *legacyBankGolden
+		if err == nil {
+			if hrvZ != nil {
+				e.HRVZRaw = *hrvZ
+			}
+			got = &legacyBankGolden{e.Capacity, e.Current, e.DrainSoFar, e.Strain, e.Stress, e.HRVZRaw, e.ActionVerdict, reason}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if (got == nil) != (c.Want == nil) {
+			t.Fatalf("%s: formula 1 bank %+v, golden %+v", c.Name, got, c.Want)
+		}
+		if d := goldenfix.Diff(got, c.Want); d != "" {
+			t.Fatalf("%s: formula 1 macro differs from golden: %s", c.Name, d)
+		}
 	}
 }

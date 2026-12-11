@@ -8,7 +8,8 @@
     hrv_z_trend = (mean ln recent - mean ln baseline) / sd_pop ln baseline
   over the same cohort and calendar windows; a night value <= 0 has no logarithm and is left out of the ln
   statistics (a night of D with value <= 0 gives no HRV z); the channel still needs MIN_BASELINE_NIGHTS
-  baseline nights with a logarithm. sd < 1e-9 gives z = 0 as before; there is no spread floor (audit stage 5).
+  baseline nights with a logarithm. The ln spread has the floor ln(1.05) (same as the shared night baseline,
+  internal/health/night_baseline.go): the denominator is greatest(sd_ln, ln(1.05)), so a flat baseline no longer gives z = 0.
   The ms outputs (hrv_current_ms, hrv_recent7_mean_ms, hrv_baseline_mean_ms, hrv_baseline_sd_ms) stay linear
   and are display-only. Heart rate stays linear. The blend 0.6 / 0.4, the weight 0.40 and every other rule
   are those of formula 5. readiness_score_v5 stays byte-identical for the formula 5 receipts.
@@ -113,12 +114,10 @@ with consts as (
                 -0.6*((rhr_today-rhr_base)/rhr_sd)-0.4*((rhr_recent-rhr_base)/rhr_sd) end
         end as rhr_z,
         case when hrv_ln_today is not null and hrv_baseline_ln_n >= (select min_baseline_nights from consts) then
-            case when hrv_ln_sd<1e-9 then 0::float8
-                 else (hrv_ln_today-hrv_ln_base)/hrv_ln_sd end
+            (hrv_ln_today-hrv_ln_base)/greatest(hrv_ln_sd,ln(1.05::float8))
         end as hrv_z_today_v,
         case when hrv_ln_today is not null and hrv_baseline_ln_n >= (select min_baseline_nights from consts) then
-            case when hrv_ln_sd<1e-9 then 0::float8
-                 else (hrv_ln_recent-hrv_ln_base)/hrv_ln_sd end
+            (hrv_ln_recent-hrv_ln_base)/greatest(hrv_ln_sd,ln(1.05::float8))
         end as hrv_z_trend_v,
         case when sleep_n>=9 and (reader='history' or sleep_present) then
             case when sleep_sd<1e-9 then 0 else

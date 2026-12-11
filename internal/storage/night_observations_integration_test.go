@@ -105,3 +105,39 @@ func TestNightSeriesProvisionalFlag(t *testing.T) {
 		t.Fatalf("provisional flag: today=%+v prev=%+v", today, prev)
 	}
 }
+
+// With a flat HRV baseline the ln spread floor binds, and formula 6 and the shared baseline agree.
+func TestNightSeriesFlooredHRVZMatchesReadinessV6(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	seedV5Fixture(t, db, v5Last, 45, 0)
+	series, err := db.NightSeriesContext(ctx, subtractDays(v5Last, 32), v5Last)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Flatten every night except the last: the baseline has no spread, today stays as seeded.
+	for d, row := range series.nights {
+		if row.HRV != nil && d != v5Last {
+			row.HRV.Value = 40
+		}
+	}
+	hrvB := series.Baseline(v5Last, health.NightChannelHRV)
+	if hrvB.Reason != "" || math.Abs(hrvB.SD-math.Log1p(health.NightSpreadFloorHRVFraction)) > 1e-12 {
+		t.Fatalf("expected the ln spread floor to bind, got %+v", hrvB)
+	}
+	in := nightInputFor(readinessScoreInput{Date: v5Last}, series.nights)
+	payload, err := json.Marshal([]readinessScoreInput{in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hrvZ *float64
+	if err := db.pool.QueryRow(ctx, readinessScoresV6SQL+` select hrv_z_today from scores`,
+		json.RawMessage(payload), "morning").Scan(&hrvZ); err != nil {
+		t.Fatal(err)
+	}
+	z := hrvB.ZToday(health.NightEstimatorMeanSD)
+	if hrvZ == nil || z == nil || math.Abs(*z-*hrvZ) > 1e-9 || math.Abs(*hrvZ) < 1e-6 {
+		t.Fatalf("floored hrv z: shared %v, formula 6 %v", z, hrvZ)
+	}
+}

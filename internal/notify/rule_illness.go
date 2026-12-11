@@ -43,6 +43,10 @@ type illnessSignal struct {
 	Present bool
 	// InMorning says today's delivered morning report already carried the finding.
 	InMorning bool
+	// Provisional says the night of today behind resting_hr or hrv is still provisional in the receipt
+	// (insight_day/5 inputs.provisional: a late sync can leave it so after the noon commitment). The
+	// finding may rest on it, so the rule neither publishes nor counts a calm day.
+	Provisional bool
 }
 
 // illnessFromRevision reads the illness finding of an exact revision.
@@ -51,6 +55,13 @@ func illnessFromRevision(rev *storage.InsightDayRevision) illnessSignal {
 		return illnessSignal{}
 	}
 	sig := illnessSignal{Known: true}
+	if rev.Inputs != nil {
+		for _, k := range rev.Inputs.Provisional {
+			if k == "resting_hr" || k == "hrv" {
+				sig.Provisional = true
+			}
+		}
+	}
 	for _, f := range rev.Result.Findings {
 		if f.FindingKey != illnessFindingKey || !f.Safety || f.Kind != "combined" {
 			continue
@@ -108,6 +119,9 @@ func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, bas
 	if err != nil || !sig.Known {
 		// An unpublished revision is not proof that the episode ended.
 		return false
+	}
+	if sig.Provisional {
+		return false // the judged night is not committed yet (late sync): wait for the next tick
 	}
 	active, err := db.ActiveProactiveEpisode(ctx, daytimeIllnessRule)
 	if err != nil {
