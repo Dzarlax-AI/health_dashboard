@@ -14985,6 +14985,25 @@
             },
             "description": "Authentication required."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unknown screen key; clients show their built-in screen."
+          },
           "500": {
             "content": {
               "text/plain": {
