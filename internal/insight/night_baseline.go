@@ -1,7 +1,6 @@
 package insight
 
 import (
-	"math"
 	"time"
 
 	"health-receiver/internal/health"
@@ -33,12 +32,13 @@ var NightBaselineKeys = map[string]string{"resting_hr": health.NightChannelHR, "
 // row of yesterday while the receipt day's night is provisional).
 const NightBaselineDays = 3
 
-// NightBaselineFrom converts a shared night baseline into the receipt form. Center and Spread are
-// rounded to 6 decimals so the receipt, and its hash, stay readable and stable.
+// NightBaselineFrom converts a shared night baseline into the receipt form. Center and Spread keep full
+// precision (Go's shortest float encoding is deterministic, so the hash is stable): rounding the ln center
+// would move the ms bounds off min_delta and could flip a value that sits exactly on a bound.
 func NightBaselineFrom(b health.NightBaseline) NightBaseline {
 	out := NightBaseline{Scale: b.Scale, Estimator: health.NightEstimatorMeanSD, N: b.N, Cohort: b.Cohort, Reason: b.Reason}
 	if b.Reason == "" {
-		center, spread := round6(b.Mean), round6(b.SD)
+		center, spread := b.Mean, b.SD
 		out.Center, out.Spread = &center, &spread
 	}
 	return out
@@ -59,5 +59,3 @@ func NightBaselines(day time.Time, baseline func(date, channel string) health.Ni
 	}
 	return out
 }
-
-func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }

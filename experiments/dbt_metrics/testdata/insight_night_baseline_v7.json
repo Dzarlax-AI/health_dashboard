@@ -373,24 +373,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -399,7 +399,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -415,7 +415,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
@@ -816,24 +816,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -842,7 +842,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -858,7 +858,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
@@ -1260,24 +1260,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -1286,7 +1286,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -1302,7 +1302,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
@@ -1704,24 +1704,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -1730,7 +1730,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -1746,7 +1746,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
@@ -2147,24 +2147,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -2173,7 +2173,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -2189,7 +2189,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
@@ -2590,24 +2590,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -3033,24 +3033,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688879,
-     "spread": 0.04879,
+     "center": 3.6888794541139354,
+     "spread": 0.04879016416943201,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -3476,16 +3476,16 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
@@ -3503,7 +3503,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -3925,24 +3925,24 @@
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.686562,
-     "spread": 0.099406,
+     "center": 3.686562071183137,
+     "spread": 0.09940643139862342,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-14": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.684232,
-     "spread": 0.096639,
+     "center": 3.684232321351219,
+     "spread": 0.09663865783967204,
      "cohort": "watch | 1 | sdnn"
     },
     "2026-06-15": {
      "scale": "ln",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 3.688333,
-     "spread": 0.094729,
+     "center": 3.6883327856760557,
+     "spread": 0.09472913812002953,
      "cohort": "watch | 1 | sdnn"
     }
    },
@@ -3951,7 +3951,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.026087,
+     "center": 55.02608695652174,
      "spread": 1,
      "cohort": "watch | 1 | "
     },
@@ -3967,7 +3967,7 @@
      "scale": "linear",
      "estimator": "mean_sd",
      "n": 23,
-     "center": 55.03913,
+     "center": 55.039130434782614,
      "spread": 1,
      "cohort": "watch | 1 | "
     }
