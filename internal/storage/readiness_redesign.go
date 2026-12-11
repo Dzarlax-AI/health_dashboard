@@ -437,7 +437,7 @@ func (s *DB) SaveTargetSnapshot(t TargetSnapshot) error {
 		coverage = json.RawMessage(t.DataCoverage)
 	}
 
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO target_snapshots
 			(date, sub_score, target_kind, target_value, eligible, eligibility_reason,
 			 data_coverage, source_epoch, formula_version, computed_at)
@@ -606,7 +606,7 @@ func (s *DB) SaveNaiveBaseline(b NaiveBaseline) error {
 
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO naive_baselines
 			(date, sub_score, target_kind, baseline_kind, predicted_value,
 			 reason, source_epoch, formula_version, computed_at)
@@ -915,7 +915,7 @@ func (s *DB) SaveChipCalibration(c ChipCalibration) error {
 
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO chip_calibrations
 			(sub_score, target_kind, source_epoch, status, method,
 			 cutoff, p80, base_rate, calibration_window_days,
@@ -1087,7 +1087,7 @@ func (s *DB) UpsertSourceEpoch(e SourceEpoch) error {
 
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO source_epochs
 			(epoch_id, start_date, end_date, kind, description, detected_by, confirmed, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())

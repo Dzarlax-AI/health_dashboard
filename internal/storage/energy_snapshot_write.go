@@ -108,7 +108,7 @@ func (s *DB) writeEnergySnapshotRows(ctx context.Context, loc *time.Location, ts
 			computed_at     = NOW()
 		` + energySnapshotProvenanceGuard
 	}
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := s.execBriefingWrite(ctx, `
 		INSERT INTO energy_snapshots (
 			ts_bucket, date, bank, drain_delta, restore_delta,
 			formula_version, components, flags, computed_at

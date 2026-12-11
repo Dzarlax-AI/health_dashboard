@@ -1100,7 +1100,7 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 					aiErr := error(nil)
 					if ncfg.AIConfig.Enabled() {
 						var briefing *health.BriefingResponse
-						briefing, aiErr = db.GetHealthBriefing(cfg.Lang)
+						briefing, aiErr = db.GetHealthBriefingContext(ctx, cfg.Lang)
 						if aiErr == nil {
 							_, blocks, generationFailed, stateErr := db.MorningReportAIState(ctx, ncfg.AIConfig, cfg.Lang, today, briefing)
 							if stateErr != nil {

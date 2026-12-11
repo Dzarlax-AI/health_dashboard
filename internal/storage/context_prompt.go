@@ -269,7 +269,7 @@ func (s *DB) PruneContextPromptInteractions(now time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
@@ -684,6 +684,7 @@ func (s *DB) reserveContextPrompt(reason, detectorVersion, signalDate, promptLoc
 		}
 		return nil, false, err
 	}
+	s.briefingEpoch.Add(1)
 	if err := json.Unmarshal(allowedRaw, &row.AllowedCategories); err != nil {
 		return nil, false, err
 	}

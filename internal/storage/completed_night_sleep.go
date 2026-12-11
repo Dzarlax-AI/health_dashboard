@@ -85,7 +85,11 @@ func (s *DB) SaveNightSleepCoverageCommitment(ctx context.Context, commitment Ni
 	if err := s.validateNightSleepCoverageCommitment(commitment); err != nil {
 		return err
 	}
-	return saveNightSleepCoverage(ctx, s.pool, commitment)
+	if err := saveNightSleepCoverage(ctx, s.pool, commitment); err != nil {
+		return err
+	}
+	s.briefingEpoch.Add(1)
+	return nil
 }
 
 func saveNightSleepCoverage(ctx context.Context, writer ContractCatalog, commitment NightSleepCoverageCommitment) error {
@@ -179,7 +183,7 @@ func (s *DB) ReconcileCompletedNightSleep(ctx context.Context, wakeDate string, 
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return s.commitBriefingWrite(ctx, tx)
 }
 
 // completedNightFingerprint identifies what the night window of a wake date depends on in its night row.
@@ -358,7 +362,11 @@ func nightSleepSourceRank(source string) int {
 // reopening it through the canonicalizer's state rather than silently keeping
 // an obsolete final claim.
 func (s *DB) SaveCompletedNightSleep(ctx context.Context, night health.CompletedNightSleep, diagnostics any) error {
-	return saveCompletedNightSleep(ctx, s.pool, night, diagnostics)
+	if err := saveCompletedNightSleep(ctx, s.pool, night, diagnostics); err != nil {
+		return err
+	}
+	s.briefingEpoch.Add(1)
+	return nil
 }
 
 func saveCompletedNightSleep(ctx context.Context, writer ContractCatalog, night health.CompletedNightSleep, diagnostics any) error {
@@ -474,7 +482,7 @@ func (s *DB) FinalizeCompletedNightSleep(ctx context.Context, now time.Time) err
 		   AND target.finalization_state=$4`, today, now, loc.String(), health.NightFinalProvisional); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return s.commitBriefingWrite(ctx, tx)
 }
 
 // ReconcileRecentCompletedNightSleep replays only adapter commitments in the

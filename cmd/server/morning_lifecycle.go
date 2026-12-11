@@ -205,7 +205,7 @@ func morningInsightAllows(ctx context.Context, db *storage.DB, lang string, now,
 	if !now.Before(deadline) {
 		return true
 	}
-	briefing, err := db.GetHealthBriefing(lang)
+	briefing, err := db.GetHealthBriefingContext(ctx, lang)
 	if err != nil || briefing == nil {
 		return true
 	}

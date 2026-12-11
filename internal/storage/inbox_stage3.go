@@ -516,7 +516,7 @@ func (s *DB) ensureCanonicalWakeFeedback(ctx context.Context, date string, propo
 			return uuid.Nil, DerivedMetricFeedback{}, false, err
 		}
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return uuid.Nil, DerivedMetricFeedback{}, false, err
 	}
 	return inboxID, fb, created, nil
@@ -551,7 +551,7 @@ func (s *DB) AnswerWakeFeedbackByPromptID(ctx context.Context, promptID uuid.UUI
 	if err != nil {
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -592,7 +592,7 @@ func (s *DB) AnswerWakeFeedbackByDate(ctx context.Context, date, todayInTZ, chan
 	if err != nil {
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -798,7 +798,7 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 			return uuid.Nil, nil, false, err
 		}
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return uuid.Nil, nil, false, err
 	}
 	return inboxID, row, true, nil
@@ -841,11 +841,11 @@ func (s *DB) AnswerContextPromptByInboxID(ctx context.Context, inboxID uuid.UUID
 	res, err := answerContextPromptTx(ctx, tx, inboxID, contextPromptID, channel, category, answeredAt)
 	if err != nil {
 		if errors.Is(err, ErrContextPromptExpired) {
-			_ = tx.Commit(ctx)
+			_ = s.commitBriefingWrite(ctx, tx)
 		}
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -873,11 +873,11 @@ func (s *DB) AnswerContextPromptByPromptID(ctx context.Context, promptID, channe
 	res, err := answerContextPromptTx(ctx, tx, inboxID, promptID, channel, category, answeredAt)
 	if err != nil {
 		if errors.Is(err, ErrContextPromptExpired) {
-			_ = tx.Commit(ctx)
+			_ = s.commitBriefingWrite(ctx, tx)
 		}
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil

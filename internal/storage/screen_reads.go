@@ -20,5 +20,9 @@ import (
 // is an error rather than "No health data yet". An empty database (no observed
 // day) is still the empty briefing.
 func (s *DB) GetHealthBriefingForScreen(lang string) (*health.BriefingResponse, error) {
-	return s.healthBriefingWithLatest(context.Background(), lang, true)
+	return s.GetHealthBriefingForScreenContext(context.Background(), lang)
+}
+
+func (s *DB) GetHealthBriefingForScreenContext(ctx context.Context, lang string) (*health.BriefingResponse, error) {
+	return s.fullBriefing(ctx, lang, true)
 }

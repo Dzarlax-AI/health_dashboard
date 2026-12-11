@@ -143,7 +143,7 @@ func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, c
 			return nil, nil, err
 		}
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, nil, err
 	}
 	return accepted, dates, nil

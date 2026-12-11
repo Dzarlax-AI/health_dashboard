@@ -92,7 +92,7 @@ func (s *DB) WorkoutZoneSeconds(input health.WorkoutZoneInput) ([5]int, error) {
 func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO workouts (
 			health_record_id, external_id, name, start_time, end_time, duration_sec,
 			is_indoor, location, avg_hr_bpm, max_hr_bpm, energy_kcal, intensity,

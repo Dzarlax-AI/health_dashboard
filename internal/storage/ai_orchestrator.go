@@ -64,7 +64,7 @@ func (s *DB) EnsureTodayAIInsightContext(ctx context.Context, aiCfg AIConfig, la
 		log.Println("EnsureTodayAIInsight: no raw metrics available")
 		return ""
 	}
-	briefing, err := s.GetHealthBriefing(lang)
+	briefing, err := s.GetHealthBriefingContext(ctx, lang)
 	if err != nil {
 		log.Printf("EnsureTodayAIInsight: briefing: %v", err)
 		return ""

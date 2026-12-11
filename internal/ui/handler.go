@@ -1493,7 +1493,7 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 	// /api/section/cardio agree on locale even when the lang comes from
 	// the cookie rather than the query (CodeRabbit, PR #15).
 	lang := langFromRequest(r)
-	data := h.buildSectionPage(key, lang, h.tenantDB(r))
+	data := h.buildSectionPage(r.Context(), key, lang, h.tenantDB(r))
 
 	out := sectionResponse(data)
 	if key == "activity" {
@@ -1718,7 +1718,7 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	var recommendation *storage.AIBlock
 	var todayBriefing *health.BriefingResponse
 	if date == today {
-		if briefing, err := db.GetHealthBriefing(lang); err != nil {
+		if briefing, err := db.GetHealthBriefingContext(r.Context(), lang); err != nil {
 			log.Printf("ai briefing decision: %v", err)
 		} else if briefing != nil {
 			decision = briefing.DailyDecision
@@ -1750,6 +1750,9 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 	if date == today && aiCfg.Enabled() {
 		bundleStale = combined != "" && freshForDecision && db.TodayAIBundleStale(r.Context(), aiCfg, lang, todayBriefing)
 		if combined == "" || !freshForDecision || bundleStale {
+			if r.Context().Err() != nil {
+				return
+			}
 			db.EnsureTodayAIInsightAsync(aiCfg, lang)
 		}
 	}

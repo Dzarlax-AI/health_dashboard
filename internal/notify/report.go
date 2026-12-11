@@ -295,7 +295,7 @@ func PublishEveningToInbox(ctx context.Context, db *storage.DB, cfg Config) erro
 }
 
 func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) (*storage.ReportHistory, error) {
-	briefing, err := db.GetHealthBriefing(cfg.Lang)
+	briefing, err := db.GetHealthBriefingContext(ctx, cfg.Lang)
 	if err != nil {
 		return nil, err
 	}

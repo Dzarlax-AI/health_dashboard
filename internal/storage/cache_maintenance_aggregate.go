@@ -195,7 +195,7 @@ func (s *DB) rebuildHistoricalHourlyMetricScoped(ctx context.Context, metric, po
 		"FROM_CLAUSE": pointScope,
 	})
 	if !isSleepMetric(metric) {
-		_, err := s.pool.Exec(ctx, query, metric, scopeArg)
+		_, err := s.execBriefingWrite(ctx, query, metric, scopeArg)
 		return err
 	}
 
@@ -227,7 +227,7 @@ func (s *DB) rebuildHistoricalHourlyMetricScoped(ctx context.Context, metric, po
 		return fail(fmt.Errorf("insert sleep hours: %w", err))
 	}
 	settled = true
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		if nested { // RELEASE SAVEPOINT failed: the unit's transaction state is unknown
 			return fmt.Errorf("%w: release: %w", errAggregateSavepointFailed, err)
 		}
@@ -247,7 +247,7 @@ func (s *DB) rebuildHistoricalDailyMetric(ctx context.Context, date, col, metric
 	if err == pgx.ErrNoRows {
 		// No input rows left: clear a value whose sources are gone (see
 		// cache_maintenance_orphans.go). The row and its other columns stay.
-		_, err = s.pool.Exec(ctx, `UPDATE daily_scores SET `+col+` = NULL, computed_at = NOW()::TEXT WHERE date = $1 AND `+col+` IS NOT NULL`, date)
+		_, err = s.execBriefingWrite(ctx, `UPDATE daily_scores SET `+col+` = NULL, computed_at = NOW()::TEXT WHERE date = $1 AND `+col+` IS NOT NULL`, date)
 		return err
 	}
 	if err != nil {
@@ -256,7 +256,7 @@ func (s *DB) rebuildHistoricalDailyMetric(ctx context.Context, date, col, metric
 	if resultDate != date {
 		return fmt.Errorf("bounded daily query returned unexpected date %q", resultDate)
 	}
-	_, err = s.pool.Exec(ctx, aggregateSQLWith("legacy_daily_upsert", map[string]string{"COLUMN": col}), resultDate, value)
+	_, err = s.execBriefingWrite(ctx, aggregateSQLWith("legacy_daily_upsert", map[string]string{"COLUMN": col}), resultDate, value)
 	return err
 }
 
@@ -270,6 +270,6 @@ func (s *DB) rebuildHistoricalDailySleepBlock(ctx context.Context, date string) 
 		"SLEEP_MIN_HOURS":           sqlPolicyNumber(sleepCrossValidationMinHours),
 		"SLEEP_DIVERGENCE":          sqlPolicyNumber(sleepCrossValidationDivergence),
 	})
-	_, err := s.pool.Exec(ctx, query, date)
+	_, err := s.execBriefingWrite(ctx, query, date)
 	return err
 }

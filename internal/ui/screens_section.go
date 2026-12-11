@@ -23,7 +23,7 @@ func sectionScreenParams(q url.Values) map[string]string {
 }
 
 func (h *Handler) composeSectionScreen(ctx context.Context, db *storage.DB, schema, lang string, _ int, params map[string]string) (clientapi.ScreenView, error) {
-	page, err := ReadSectionPage(params["section"], lang, db)
+	page, err := ReadSectionPage(ctx, params["section"], lang, db)
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}

@@ -209,7 +209,7 @@ func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) 
 	if now.IsZero() {
 		now = time.Now()
 	}
-	briefing, err := s.GetHealthBriefing(lang)
+	briefing, err := s.GetHealthBriefingContext(ctx, lang)
 	if err != nil {
 		return nil, nil, err
 	}

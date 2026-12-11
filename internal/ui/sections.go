@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -187,8 +188,8 @@ func sectionCharts(key, lang string) []SectionChart {
 // buildSectionPage creates a SectionPageData for the given section key. A
 // briefing that cannot be read leaves the details and summary empty (the
 // released pages and /api/section/{key} behaviour); ReadSectionPage reports it.
-func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPageData {
-	br, err := db.GetHealthBriefing(lang)
+func (h *Handler) buildSectionPage(ctx context.Context, key, lang string, db *storage.DB) SectionPageData {
+	br, err := db.GetHealthBriefingContext(ctx, lang)
 	if err != nil {
 		br = nil
 	}
@@ -199,11 +200,11 @@ func (h *Handler) buildSectionPage(key, lang string, db *storage.DB) SectionPage
 // briefing with the same effects, and a failed briefing read is returned instead of swallowed, so a screen never publishes a section
 // whose details silently vanished. A briefing that exists but has no entry for
 // the section is not an error: the section simply has no details.
-func ReadSectionPage(key, lang string, db *storage.DB) (SectionPageData, error) {
+func ReadSectionPage(ctx context.Context, key, lang string, db *storage.DB) (SectionPageData, error) {
 	if _, ok := sectionMeta[key]; !ok {
 		return SectionPageData{}, fmt.Errorf("unknown section %q", key)
 	}
-	br, err := db.GetHealthBriefingForScreen(lang)
+	br, err := db.GetHealthBriefingForScreenContext(ctx, lang)
 	if err != nil {
 		return SectionPageData{}, fmt.Errorf("section %s: briefing: %w", key, err)
 	}

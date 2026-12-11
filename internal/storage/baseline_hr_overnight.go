@@ -122,7 +122,7 @@ func (s *DB) upsertBaselineHROvernightForDateContext(ctx context.Context, date s
 	if !ok {
 		return nil
 	}
-	if _, err := s.pool.Exec(ctx, `
+	if _, err := s.execBriefingWrite(ctx, `
 		UPDATE daily_scores
 		   SET baseline_hr_overnight = $2
 		 WHERE date = $1`, date, median); err != nil {

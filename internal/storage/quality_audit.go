@@ -142,7 +142,7 @@ func (s *DB) MarkExistingImpossible() (int, error) {
 			s.cacheMu.Unlock()
 			return total, fmt.Errorf("record quality change for %s: %w", name, err)
 		}
-		if err := tx.Commit(ctx); err != nil {
+		if err := s.commitBriefingWrite(ctx, tx); err != nil {
 			s.cacheMu.Unlock()
 			return total, fmt.Errorf("commit mark impossible %s: %w", name, err)
 		}
@@ -252,7 +252,7 @@ func (s *DB) markSuspectRange(from, to string, sigma float64) (map[string]int, e
 			s.cacheMu.Unlock()
 			return out, fmt.Errorf("record quality change for %s: %w", name, err)
 		}
-		if err := tx.Commit(ctx); err != nil {
+		if err := s.commitBriefingWrite(ctx, tx); err != nil {
 			s.cacheMu.Unlock()
 			return out, fmt.Errorf("commit mark suspect %s: %w", name, err)
 		}
@@ -724,10 +724,10 @@ func (s *DB) finalizeQualityChanges(ctx context.Context, affected map[string]str
 // that lost its last contributing sample is not left with the old value. The
 // caller holds cacheMu (runtime) or runs it on a transaction-bound DB.
 func (s *DB) clearQualityChangedCaches(ctx context.Context, dates []string, affectedMetrics map[string][]string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM ai_briefing_blocks WHERE date = ANY($1)`, dates); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `DELETE FROM ai_briefing_blocks WHERE date = ANY($1)`, dates); err != nil {
 		return fmt.Errorf("invalidate AI blocks after quality change: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM energy_snapshots WHERE date = ANY($1) AND 'backfilled' = ANY(flags)`, dates); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `DELETE FROM energy_snapshots WHERE date = ANY($1) AND 'backfilled' = ANY(flags)`, dates); err != nil {
 		return fmt.Errorf("invalidate backfilled energy snapshots after quality change: %w", err)
 	}
 	dailyColumns := map[string][]string{
@@ -754,11 +754,11 @@ func (s *DB) clearQualityChangedCaches(ctx context.Context, dates []string, affe
 				return fmt.Errorf("clear hourly %s after quality change: %w", metric, err)
 			}
 		}
-		if _, err := s.pool.Exec(ctx, `DELETE FROM minute_metrics WHERE metric_name=$1 AND SUBSTRING(minute,1,10)=ANY($2)`, metric, metricDates); err != nil {
+		if _, err := s.execBriefingWrite(ctx, `DELETE FROM minute_metrics WHERE metric_name=$1 AND SUBSTRING(minute,1,10)=ANY($2)`, metric, metricDates); err != nil {
 			return fmt.Errorf("clear minute %s after quality change: %w", metric, err)
 		}
 		for _, column := range dailyColumns[metric] {
-			if _, err := s.pool.Exec(ctx, "UPDATE daily_scores SET "+column+"=NULL WHERE date = ANY($1)", metricDates); err != nil {
+			if _, err := s.execBriefingWrite(ctx, "UPDATE daily_scores SET "+column+"=NULL WHERE date = ANY($1)", metricDates); err != nil {
 				return fmt.Errorf("clear daily %s after quality change: %w", column, err)
 			}
 		}

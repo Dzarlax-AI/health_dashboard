@@ -245,7 +245,7 @@ func (s *DB) writeBaselineHROvernightChunk(ctx context.Context, dates []string, 
 		}
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		if nested {
 			// RELEASE SAVEPOINT failed: the parent may be aborted, never replay.
 			return fmt.Errorf("%w: release savepoint: %w", errBaselineCommitUnknown, err)

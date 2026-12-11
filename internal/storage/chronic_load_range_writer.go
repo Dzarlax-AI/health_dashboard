@@ -342,7 +342,7 @@ func (s *DB) writeChronicLoadChunk(
 		}
 		return 0, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		// Inside a caller's transaction Commit is RELEASE SAVEPOINT: any failure
 		// leaves the parent unusable, so it is never a confirmed rollback.
 		// A top-level COMMIT is confirmed rolled back only by the shared
@@ -563,7 +563,7 @@ func (s *DB) chronicRangeWrite(ctx context.Context, plan []*chronicRangeDate) er
 			bValue, bReason, bEpoch = append(bValue, b.Value), append(bReason, b.Reason), append(bEpoch, p.epoch)
 		}
 	}
-	tag, err := s.pool.Exec(ctx, chronicRangeTargetUpsertSQL, SubScoreChronicLoad, chronicLoadFormulaVersion,
+	tag, err := s.execBriefingWrite(ctx, chronicRangeTargetUpsertSQL, SubScoreChronicLoad, chronicLoadFormulaVersion,
 		tDate, tKind, tValue, tEligible, tReason, tCov, tEpoch)
 	if err != nil {
 		return fmt.Errorf("batch save chronic targets: %w", err)
@@ -571,7 +571,7 @@ func (s *DB) chronicRangeWrite(ctx context.Context, plan []*chronicRangeDate) er
 	if tag.RowsAffected() != int64(n) {
 		return fmt.Errorf("batch save chronic targets: wrote %d of %d", tag.RowsAffected(), n)
 	}
-	tag, err = s.pool.Exec(ctx, chronicRangeBaselineUpsertSQL, SubScoreChronicLoad, BaselineKindEventBaseRate, chronicLoadFormulaVersion,
+	tag, err = s.execBriefingWrite(ctx, chronicRangeBaselineUpsertSQL, SubScoreChronicLoad, BaselineKindEventBaseRate, chronicLoadFormulaVersion,
 		bDate, bKind, bValue, bReason, bEpoch)
 	if err != nil {
 		return fmt.Errorf("batch save chronic baselines: %w", err)
@@ -619,7 +619,7 @@ func (s *DB) chronicRangeFeatures(ctx context.Context, plan []*chronicRangeDate)
           on conflict (date,sub_score) do update set
             features=excluded.features,source_epoch=excluded.source_epoch,
             feature_version=excluded.feature_version,computed_at=now()`
-		tag, err := db.pool.Exec(ctx, query, SubScoreChronicLoad, dates, inputs, features, epochs, chronicLoadFeatureVersion)
+		tag, err := db.execBriefingWrite(ctx, query, SubScoreChronicLoad, dates, inputs, features, epochs, chronicLoadFeatureVersion)
 		if err != nil {
 			return struct{}{}, fmt.Errorf("batch save canonical feature snapshots: %w", err)
 		}

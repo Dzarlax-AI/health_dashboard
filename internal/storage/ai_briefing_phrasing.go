@@ -146,7 +146,7 @@ func (s *DB) RefreshInsightPhrasing(ctx context.Context, cfg AIConfig, lang stri
 	if _, found, err := s.PhrasingStore().Load(ctx, ai.PhrasingKey(s.Today(), lang)); err != nil || found {
 		return err
 	}
-	briefing, err := s.GetHealthBriefing(lang)
+	briefing, err := s.GetHealthBriefingContext(ctx, lang)
 	if err != nil || briefing == nil || briefing.Date != s.Today() {
 		return err
 	}

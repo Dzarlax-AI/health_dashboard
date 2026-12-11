@@ -484,7 +484,7 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 				values[i] = &v
 			}
 		}
-		if _, err := s.pool.Exec(ctx, `
+		if _, err := s.execBriefingWrite(ctx, `
 			UPDATE daily_scores d SET readiness = u.v, score_version = $3
 			  FROM unnest($1::text[], $2::int[]) AS u(dt, v)
 			 WHERE d.date = u.dt`, dates, values, ScoreVersion); err != nil {
@@ -639,7 +639,7 @@ func (s *DB) clearWithdrawnReadiness(ctx context.Context, dates []string) error 
 	// kept while an input exists: it was saved after this pass read its inputs.
 	// The inputs re-checked are the current formula's: formula 5 scores from a
 	// sleep point or a completed night, formula 4 from day HRV, resting HR or sleep.
-	_, err := s.pool.Exec(ctx, clearWithdrawnReadinessSQL(readinessNightWindowDisabled), dates, ScoreVersion)
+	_, err := s.execBriefingWrite(ctx, clearWithdrawnReadinessSQL(readinessNightWindowDisabled), dates, ScoreVersion)
 	return err
 }
 

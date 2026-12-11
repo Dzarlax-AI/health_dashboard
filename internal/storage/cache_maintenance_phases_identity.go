@@ -516,7 +516,7 @@ func (s *DB) withCacheMaintenancePhasesTx(ctx context.Context, update cachePhase
 			return CacheMaintenanceState{}, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return CacheMaintenanceState{}, fmt.Errorf("commit cache maintenance transaction: %w", err)
 	}
 	return cloneCacheMaintenanceState(state), nil

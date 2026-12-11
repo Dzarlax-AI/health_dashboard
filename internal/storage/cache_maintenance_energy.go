@@ -45,7 +45,7 @@ func historicalEnergyBucket(date string, loc *time.Location) (time.Time, error) 
 
 func (s *DB) writeHistoricalEnergyBucket(ctx context.Context, date string, ts time.Time, res BankResult) error {
 	if res.State == "stale" {
-		_, err := s.pool.Exec(ctx, `DELETE FROM energy_snapshots WHERE ts_bucket=$1 AND 'backfilled'=ANY(flags)`, ts)
+		_, err := s.execBriefingWrite(ctx, `DELETE FROM energy_snapshots WHERE ts_bucket=$1 AND 'backfilled'=ANY(flags)`, ts)
 		return err
 	}
 	// A held day (flag missing_sleep_input) keeps its row: the bank is the previous
@@ -56,7 +56,7 @@ func (s *DB) writeHistoricalEnergyBucket(ctx context.Context, date string, ts ti
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO energy_snapshots
+	_, err = s.execBriefingWrite(ctx, `INSERT INTO energy_snapshots
 		(ts_bucket,date,bank,drain_delta,restore_delta,formula_version,components,flags,computed_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
 		ON CONFLICT(ts_bucket) DO UPDATE SET date=EXCLUDED.date,bank=EXCLUDED.bank,

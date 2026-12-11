@@ -282,10 +282,10 @@ func metricsOf(journal []string) []string {
 func TestReadSectionPageReportsBriefingError(t *testing.T) {
 	f := screenReadsFixture(t)
 	ctx := t.Context()
-	if page, err := ReadSectionPage("recovery", "en", f.db); err != nil || page.SectionKey != "recovery" {
+	if page, err := ReadSectionPage(t.Context(), "recovery", "en", f.db); err != nil || page.SectionKey != "recovery" {
 		t.Fatalf("healthy read: %+v, %v", page, err)
 	}
-	if _, err := ReadSectionPage("nope", "en", f.db); err == nil {
+	if _, err := ReadSectionPage(t.Context(), "nope", "en", f.db); err == nil {
 		t.Fatal("an unknown section must be an error")
 	}
 	// The newest observed day cannot be read: the route says "no data yet", the
@@ -293,10 +293,10 @@ func TestReadSectionPageReportsBriefingError(t *testing.T) {
 	if _, err := f.admin.Exec(ctx, `ALTER TABLE hourly_metrics RENAME TO hourly_metrics_gone`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadSectionPage("recovery", "en", f.db); err == nil {
+	if _, err := ReadSectionPage(t.Context(), "recovery", "en", f.db); err == nil {
 		t.Fatal("a failed read of the newest day must be an error")
 	}
-	if page := f.h.buildSectionPage("recovery", "en", f.db); page.SectionKey != "recovery" || len(page.Details) != 0 {
+	if page := f.h.buildSectionPage(t.Context(), "recovery", "en", f.db); page.SectionKey != "recovery" || len(page.Details) != 0 {
 		t.Fatalf("the released page keeps answering without details: %+v", page)
 	}
 	if _, err := f.h.ScreenBriefing(ctx, f.db, f.schema, "en"); err == nil {
@@ -313,10 +313,10 @@ func TestReadSectionPageReportsBriefingError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ReadSectionPage("recovery", "en", f.db); err == nil {
+	if _, err := ReadSectionPage(t.Context(), "recovery", "en", f.db); err == nil {
 		t.Fatal("a failed briefing read must be an error")
 	}
-	released := f.h.buildSectionPage("recovery", "en", f.db)
+	released := f.h.buildSectionPage(t.Context(), "recovery", "en", f.db)
 	if released.SectionKey != "recovery" || released.Summary != "" || len(released.Details) != 0 {
 		t.Fatalf("the released page keeps swallowing the error: %+v", released)
 	}

@@ -35,7 +35,7 @@ func (s *DB) SaveEnergyBankSnapshot(date string, eb *health.EnergyBank) error {
 	}
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO daily_scores (date, energy_capacity, energy_eod_current, energy_drain, energy_verdict, computed_at)
 		VALUES ($1, $2, $3, $4, $5, NOW()::text)
 		ON CONFLICT(date) DO UPDATE SET

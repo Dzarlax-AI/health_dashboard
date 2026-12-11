@@ -298,7 +298,7 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 		log.Printf("remove auto-export [%s,%s]: mark cache dates dirty: %v", from, to, err)
 		return
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		log.Printf("remove auto-export [%s,%s]: commit: %v", from, to, err)
 		return
 	}
@@ -384,7 +384,7 @@ func (s *DB) InvalidateDateRangeAggregates(from, to string) {
 		log.Printf("invalidate aggregate catalog: %v", err)
 		return
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		log.Printf("invalidate aggregates [%s,%s]: commit: %v", from, to, err)
 	}
 }

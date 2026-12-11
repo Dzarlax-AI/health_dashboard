@@ -332,7 +332,7 @@ func (s *DB) withCacheMaintenanceTx(ctx context.Context, update func(pgx.Tx, *Ca
 			}
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return CacheMaintenanceState{}, fmt.Errorf("commit cache maintenance transaction: %w", err)
 	}
 	return cloneCacheMaintenanceState(state), nil
