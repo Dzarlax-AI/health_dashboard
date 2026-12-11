@@ -227,6 +227,13 @@ func TestHeldEnergyValueIgnoresStaleSnapshotOfTheSameDay(t *testing.T) {
 	if got.Value != *want.Display {
 		t.Fatalf("held value %d is not the valid morning snapshot's %d (the stale evening one is 11)", got.Value, *want.Display)
 	}
+	// The released briefing serves the same value: the morning snapshot's bank
+	// 64 (shown as want), not the stale evening one's 11. This is a deliberate
+	// bug fix on both paths.
+	released := &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 47, Capacity: 47, Flags: []string{"missing_sleep_input"}}}
+	if err := db.ApplyHeldEnergyValue(ctx, released, "en"); err != nil || released.EnergyBank.Current != *want.Display || released.EnergyBank.ValueDate != "2026-12-05" {
+		t.Fatalf("released held value: %+v, %v (want %d)", released.EnergyBank, err, *want.Display)
+	}
 }
 
 // The screen path returns a failed read of the verdict bands; the released

@@ -15,6 +15,12 @@ import (
 	"health-receiver/internal/storage"
 )
 
+// TODO (follow-up, not B1): the strict path still shows what the routes show for
+// these reads, which fall back or swallow errors: the current-snapshot lookup,
+// non-held verdict bands, AttachLatestValues, the sleep comparison, the sleep
+// tile, the AI cache read, the claim evaluation in BuildTodayInsight and the
+// InsightDay revision lookups.
+//
 // Shared reads for server-driven screens.
 //
 // The released routes and the screens call the same functions, so both paths
@@ -33,6 +39,7 @@ import (
 // energy value or of the insight revision is returned; the route logs it and
 // keeps the unadjusted bank or the fallback verdict.
 func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string, strict bool) error {
+	var firstErr error
 	today := db.TodayContext(ctx)
 	resp.SleepDurationComparison = db.GetSleepDurationComparison(ctx, today)
 	if resp.SleepDurationComparison != nil {
@@ -40,24 +47,32 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	}
 	if resp.EnergyBank != nil {
 		resp.EnergyBank.ExplanationKey = explain.KeyEnergy
-		// A held bank shows the value published for its value_date.
+		// A held bank shows the value published for its value_date. On the
+		// screen path a failure is kept and the route's own (lenient) result
+		// stands in, so the steps after it make the decisions the route makes.
+		applied := false
 		if strict {
 			if err := db.ApplyPublishedEnergyStrict(ctx, resp, lang); err != nil {
-				return fmt.Errorf("held energy value (date=%s): %w", resp.Date, err)
+				firstErr = fmt.Errorf("held energy value (date=%s): %w", resp.Date, err)
+			} else {
+				applied = true
 			}
-		} else if err := db.ApplyHeldEnergyValue(ctx, resp, lang); err != nil {
-			log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
+		}
+		if !applied {
+			if err := db.ApplyHeldEnergyValue(ctx, resp, lang); err != nil {
+				log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
+			}
 		}
 	}
 	if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 		resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 	}
 	resp.SleepTile = h.sleepTile(ctx, db, resp)
-	if err := h.applyInsightVerdict(ctx, db, schema, resp, lang, strict); err != nil {
-		return err
+	if err := h.applyInsightVerdict(ctx, db, schema, resp, lang, strict); err != nil && firstErr == nil {
+		firstErr = err
 	}
 	resp.AIInsight = db.GetAIInsightCombined(today, lang)
-	return nil
+	return firstErr
 }
 
 // readBriefing is the briefing the route serves, before the route decides about
@@ -75,9 +90,9 @@ func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang
 		return nil, err
 	}
 	if resp != nil {
-		if err := h.finishBriefing(ctx, db, schema, resp, lang, strict); err != nil {
-			return nil, err
-		}
+		// A strict failure is returned with the finished briefing, after every
+		// step the route takes has run.
+		return resp, h.finishBriefing(ctx, db, schema, resp, lang, strict)
 	}
 	return resp, nil
 }
@@ -102,10 +117,10 @@ func (h *Handler) kickBriefingAI(ctx context.Context, db *storage.DB, schema, la
 // of an empty AIInsight, and an error where the route would fall back.
 func (h *Handler) ScreenBriefing(ctx context.Context, db *storage.DB, schema, lang string) (*health.BriefingResponse, error) {
 	resp, err := h.readBriefing(ctx, db, schema, lang, true)
+	h.kickBriefingAI(ctx, db, schema, lang, resp)
 	if err != nil {
 		return nil, err
 	}
-	h.kickBriefingAI(ctx, db, schema, lang, resp)
 	return resp, nil
 }
 
@@ -138,10 +153,11 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	// keeps the factual response and reports it as not fresh.
 	fresh := false
 	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
+	var strictErr error
 	v, rev, viewErr := db.InsightDayView(ctx, briefing, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
 	if viewErr != nil {
 		if strict {
-			return clientapi.TodayInsightsResponse{}, fmt.Errorf("today insights: insight_day: %w", viewErr)
+			strictErr = fmt.Errorf("today insights: insight_day: %w", viewErr)
 		}
 		log.Printf("today insights: insight_day: %v", viewErr)
 	}
@@ -163,6 +179,10 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	if phrased := db.ReadInsightPhrasing(ctx, v, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
 		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
 		resp.Generation.State = storage.DailyInsightStateReady
+	}
+	if strictErr != nil {
+		// Every step of the route has run; the screen gets the error.
+		return clientapi.TodayInsightsResponse{}, strictErr
 	}
 	return resp, nil
 }

@@ -1565,9 +1565,10 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 	}
 	now := time.Now()
 	view, _, err := db.InsightDayView(ctx, b, lang, now, db.MorningClockAtContext(ctx, h.mgr.NotifyDefaultsFor(schema), now))
+	var strictErr error
 	if err != nil {
 		if strict {
-			return fmt.Errorf("insight_day: %w", err)
+			strictErr = fmt.Errorf("insight_day: %w", err)
 		}
 		log.Printf("health briefing: insight_day: %v", err)
 	}
@@ -1576,19 +1577,19 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		b.Alerts = view.Alerts()
 	}
 	if view == nil || view.Verdict == nil {
-		return nil
+		return strictErr
 	}
 	b.Verdict = view.Verdict
 	if view.Verdict.State != "ready" {
 		// A status (waiting for sleep, no measurements, watch silent, updating)
 		// never replaces the released clients' recommendation.
-		return nil
+		return strictErr
 	}
 	d := *b.DailyDecision
 	d.Label = view.Verdict.Title
 	d.Reason = view.Verdict.Reason
 	b.DailyDecision = &d
-	return nil
+	return strictErr
 }
 
 // todayInsights serves the Today screen from one insight_day revision. The

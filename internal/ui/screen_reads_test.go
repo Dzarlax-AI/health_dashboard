@@ -450,3 +450,55 @@ func TestEnergyHistoryRouteKeepsRowModeBytes(t *testing.T) {
 		t.Fatalf("energy-history changed:\n%s\n%s", got, want)
 	}
 }
+
+// A strict failure does not skip the route's effects: with a held bank whose
+// verdict bands cannot be read and a cold AI cache, the screen briefing returns
+// the error, after the same decision-journal inputs, insight_day receipt and AI
+// kick as the route.
+func TestScreenBriefingFinishesRouteEffectsBeforeReturningError(t *testing.T) {
+	routes, screen := screenReadsFixture(t), screenReadsFixture(t)
+	ctx := t.Context()
+	today := time.Now().UTC().Format(time.DateOnly)
+	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+	for _, f := range []screenReadsFixtureEnv{routes, screen} {
+		for _, q := range []string{
+			`INSERT INTO energy_snapshots (ts_bucket, date, bank, drain_delta, restore_delta, formula_version, flags, components)
+				VALUES ('` + yesterday + ` 21:00+00', '` + yesterday + `', 64, 30, 20, 6, '{}', '{}')`,
+			`INSERT INTO energy_snapshots (ts_bucket, date, bank, drain_delta, restore_delta, formula_version, flags, components)
+				VALUES ('` + today + ` 03:00+00', '` + today + `', 64, 0, 0, 6, '{missing_sleep_input}', '{}')`,
+		} {
+			if _, err := f.admin.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.db.SaveSettings(map[string]string{"energy.alpha_factor": "1.2"}); err != nil {
+			t.Fatal(err)
+		}
+		// The band calibration cutoff cannot be read: held-energy resolution fails.
+		if _, err := f.admin.Exec(ctx, `UPDATE settings SET updated_at = 'not a time' WHERE key = 'energy.alpha_factor'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var routeKicks, screenKicks int
+	routes.h.ensureBriefingAI = func(*storage.DB, storage.AIConfig, string) bool { routeKicks++; return false }
+	screen.h.ensureBriefingAI = func(*storage.DB, storage.AIConfig, string) bool { screenKicks++; return false }
+
+	var routed health.BriefingResponse
+	if err := json.Unmarshal(routes.get(t, "/api/health-briefing?lang=en"), &routed); err != nil {
+		t.Fatal(err)
+	}
+	if routed.EnergyBank == nil || !slices.Contains(routed.EnergyBank.Flags, "missing_sleep_input") || routed.EnergyBank.ValueDate == "" {
+		t.Fatalf("the fixture must hold today's bank and the route must serve the held value: %+v", routed.EnergyBank)
+	}
+	got, err := screen.h.ScreenBriefing(ctx, screen.db, screen.schema, "en")
+	if err == nil || got != nil || !strings.Contains(err.Error(), "held energy value") {
+		t.Fatalf("the screen briefing must return the held-energy error: %+v, %v", got, err)
+	}
+	if routeKicks != 1 || screenKicks != 1 {
+		t.Fatalf("AI kicks: route %d, screen %d", routeKicks, screenKicks)
+	}
+	want, have := routes.journalSet(t), screen.journalSet(t)
+	if !slices.Contains(metricsOf(want), "insight_day") || !slices.Equal(want, have) {
+		t.Fatalf("decision journal differs after a strict failure:\nroutes %v\nscreen %v", want, have)
+	}
+}
