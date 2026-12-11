@@ -313,3 +313,46 @@ New sleep comparisons can carry the preferred source and selection reason record
 - `GET /api/sleep/nights` accepts `days=N` (1-366, same rule) and `latest=1`, which returns only the newest night with sleep data regardless of age (`from`/`to` then equal that date; `from`, `to`, `days` are ignored). Without any of them behavior is unchanged.
 - `GET /api/energy-history?granularity=day` echoes the effective `days` row limit and `from`/`to`, the first and last date of the returned points (omitted without points). The hour mode is unchanged.
 - `GET /api/notifications/preferences` carries optional `inbox_status` (`active`) and `push_status` (`active`, `no_devices`, `disabled`, `unavailable`; omitted if the device count cannot be read). The deprecated Telegram fields are unchanged and have no status.
+
+## Server-driven screens (`GET /api/screens/{key}`)
+
+Plan: `docs/ai-plans/2026-12-11-server-driven-blocks.md`. Types and rules:
+`internal/api/screens.go`; golden responses: `internal/api/testdata/screens/`.
+
+A screen is an optional `hero` block (drawn at the top with the page header)
+plus ordered `blocks`. The server computes every value and writes every text
+in `report_lang`; numeric fields only size arcs, bars and chart marks. Catalog
+v1 has six block types (`ring`, `value_cards`, `breakdown`, `chart_stacked`,
+`list`, `insight_slot`) and one action (`open_explanation`, shown as an
+explicit control labelled `action.label`).
+
+Evolution follows `/api/explanations/{key}` and has no version negotiation:
+
+- clients skip unknown block types and blocks whose required payload fields
+  are missing, keep the order of the rest, and ignore unknown fields;
+- unknown `state`, `tone`, `unit`, `stage`, `icon` or `action.kind` values fall
+  back to the neutral default (`state` = ready; unknown action = no control);
+- a published block type is frozen: only optional fields that render
+  correctly when absent are added; a different meaning is a new type name;
+- extensible string fields carry no schema enum, so new values never fail
+  `make contract-check`.
+
+Client state rules:
+
+- a 200 with `enabled: true` and at least one renderable block replaces the
+  stored copy; an explicitly empty `blocks` without `hero` means "no data yet"
+  and also replaces it; blocks of which none renders is a failed response;
+- `enabled: false` or a 404 for the route means the screen configuration is
+  off: drop the stored copy for that screen and show the built-in screen;
+- 401/403 or an account change drop the account's stored copies;
+- a stored copy shown offline always shows its observation date.
+
+`503` means a source read failed; the server never sends a partial 200.
+Until the Sleep composer is deployed every key answers `enabled: false`.
+
+This route is the mobile presentation of the canonical Sleep operations. The
+rules (night and source selection, the comparison with the personal norm and
+its caption) live in shared domain functions that `/api/sleep/*` use too. The
+React Sleep page keeps its own components on `/api/sleep/*`, because it offers
+night history, all-time ranges, the sleep balance and the goal editor that the
+screen does not describe.

@@ -1,0 +1,115 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func screenFixtures(t *testing.T, prefix string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", "screens", prefix+"*.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no %s fixtures (%v)", prefix, err)
+	}
+	return files
+}
+
+// Every response the server may send validates and is stored canonically, so
+// the iOS copy and the Go contract cannot drift silently.
+func TestServerScreenFixturesValidate(t *testing.T) {
+	for _, file := range screenFixtures(t, "sleep_") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.DisallowUnknownFields()
+			var view ScreenView
+			if err := decoder.Decode(&view); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if err := view.Validate(); err != nil {
+				t.Fatalf("validate: %v", err)
+			}
+			var canonical bytes.Buffer
+			encoder := json.NewEncoder(&canonical)
+			encoder.SetEscapeHTML(false)
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(view); err != nil {
+				t.Fatal(err)
+			}
+			if os.Getenv("UPDATE_SCREEN_FIXTURES") == "1" {
+				if err := os.WriteFile(file, canonical.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if canonical.String() != string(raw) {
+				t.Fatalf("not canonical; rerun with UPDATE_SCREEN_FIXTURES=1 after review")
+			}
+		})
+	}
+}
+
+// Client fixtures are adversarial: the server must never be able to send them.
+func TestClientScreenFixturesAreRejectedByTheServer(t *testing.T) {
+	for _, file := range screenFixtures(t, "client_") {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var view ScreenView
+			if err := json.Unmarshal(raw, &view); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if view.Key != ScreenKeySleep || len(view.Blocks) == 0 {
+				t.Fatalf("fixture must be a sleep screen with blocks")
+			}
+			if err := view.Validate(); err == nil {
+				t.Fatal("validate accepted a client-only fixture")
+			}
+		})
+	}
+}
+
+func TestScreenValidateRules(t *testing.T) {
+	half := 0.5
+	ring := ScreenBlock{ID: "h", Type: ScreenBlockRing, Ring: &ScreenRing{ValueText: "7 h", Caption: "Sleep", Fraction: &half}}
+	slot := ScreenBlock{ID: "i", Type: ScreenBlockInsightSlot, InsightSlot: &ScreenInsightSlot{Slot: "sleep"}}
+	note := ScreenBlock{ID: "s", Type: ScreenBlockBreakdown, Breakdown: &ScreenBreakdown{Note: "Stages not measured."}}
+	over := 1.5
+	cases := []struct {
+		name string
+		view ScreenView
+		want string
+	}{
+		{"disabled with blocks", ScreenView{Key: "sleep", Blocks: []ScreenBlock{note}}, "disabled"},
+		{"missing blocks", ScreenView{Key: "sleep", Enabled: true}, "blocks must be present"},
+		{"insight alone", ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{slot}}, "data block"},
+		{"hero not ring", ScreenView{Key: "sleep", Enabled: true, Hero: &note, Blocks: []ScreenBlock{}}, "want ring"},
+		{"duplicate id", ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{{ID: "h", Type: ScreenBlockBreakdown, Breakdown: note.Breakdown}}}, "duplicate"},
+		{"fraction over one", ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "r", Type: ScreenBlockRing, Ring: &ScreenRing{ValueText: "x", Caption: "y", Fraction: &over}}}}, "fraction"},
+		{"two payloads", ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "r", Type: ScreenBlockRing, Ring: ring.Ring, InsightSlot: slot.InsightSlot}}}, "exactly one payload"},
+		{"foreign action", ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{{ID: "r", Type: ScreenBlockRing, Ring: ring.Ring, Action: &ScreenAction{Kind: "open_url", Key: "k", Date: "d", Label: "l"}}}}, "open_explanation"},
+	}
+	for _, c := range cases {
+		err := c.view.Validate()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want %q", c.name, err, c.want)
+		}
+	}
+	ok := ScreenView{Key: "sleep", Enabled: true, Hero: &ring, Blocks: []ScreenBlock{slot, note}}
+	if err := ok.Validate(); err != nil {
+		t.Errorf("valid view rejected: %v", err)
+	}
+	empty := ScreenView{Key: "sleep", Enabled: true, Blocks: []ScreenBlock{}}
+	if err := empty.Validate(); err != nil {
+		t.Errorf("empty view rejected: %v", err)
+	}
+}

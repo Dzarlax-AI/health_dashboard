@@ -61,6 +61,7 @@ func GenerateOpenAPI() ([]byte, error) {
 		"PushDeviceRegisterRequest":       PushDeviceRegisterRequest{},
 		"PushDeviceRegisterResponse":      PushDeviceRegisterResponse{},
 		"SectionResponse":                 SectionResponse{},
+		"ScreenView":                      ScreenView{},
 		"SessionResponse":                 SessionResponse{},
 		"NotificationSettingsResponse":    NotificationSettingsResponse{},
 		"NotificationSettingsRequest":     NotificationSettingsRequest{},
@@ -399,6 +400,17 @@ func clientPaths() map[string]any {
 		jsonResponseRef("ExplanationView"),
 	)
 	explanationOperation["description"] = explain.ContractNote
+	screenOperation := getOperation(
+		"getScreen",
+		"Server-driven screen configuration: ordered blocks with server-computed values and texts",
+		[]any{
+			requiredPathEnumParameter("key", "Screen key.", ScreenKeys...),
+			langParameter(),
+		},
+		jsonResponseRef("ScreenView"),
+	)
+	screenOperation["description"] = ScreenContractNote
+	screenOperation["responses"].(map[string]any)["503"] = jsonErrorResponse("A source read failed; clients keep their last good screen.")
 	explanationOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid date.")
 	explanationOperation["responses"].(map[string]any)["404"] = jsonErrorResponse("Unknown key, or no explanation exists for that key and date.")
 	sleepGoalGetOperation := getOperation(
@@ -521,8 +533,9 @@ func clientPaths() map[string]any {
 			"get": derivedMetricsOperation,
 		},
 		"/api/explanations/{key}": map[string]any{"get": explanationOperation},
-		"/api/sleep/comparison": map[string]any{"get": sleepComparisonOperation},
-		"/api/sleep/nights":     map[string]any{"get": sleepNightsOperation},
+		"/api/screens/{key}":      map[string]any{"get": screenOperation},
+		"/api/sleep/comparison":   map[string]any{"get": sleepComparisonOperation},
+		"/api/sleep/nights":       map[string]any{"get": sleepNightsOperation},
 		"/api/sleep/balance": map[string]any{
 			"get": sleepBalanceOperation,
 		},

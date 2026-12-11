@@ -1,0 +1,19 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сон",
+  "date": "2026-12-11",
+  "blocks": [
+    {
+      "id": "a",
+      "type": "hologram",
+      "hologram": {}
+    },
+    {
+      "id": "b",
+      "type": "ring",
+      "ring": {}
+    }
+  ]
+}

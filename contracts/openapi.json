@@ -6545,6 +6545,604 @@
         ],
         "type": "object"
       },
+      "ScreenView": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "key",
+                    "date",
+                    "label"
+                  ],
+                  "type": "object"
+                },
+                "as_of": {
+                  "type": "string"
+                },
+                "breakdown": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "note": {
+                      "type": "string"
+                    },
+                    "segments": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "number"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "stage",
+                          "label",
+                          "value",
+                          "value_text"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                },
+                "chart_stacked": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility_label": {
+                      "type": "string"
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "points": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "date": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "additionalProperties": {
+                              "type": "number"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "date",
+                          "values"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "series": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "stage",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unit",
+                    "series",
+                    "points"
+                  ],
+                  "type": "object"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "insight_slot": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "slot": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "slot"
+                  ],
+                  "type": "object"
+                },
+                "list": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "rows": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "as_of": {
+                            "type": "string"
+                          },
+                          "icon": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "title"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "rows"
+                  ],
+                  "type": "object"
+                },
+                "ring": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility_label": {
+                      "type": "string"
+                    },
+                    "caption": {
+                      "type": "string"
+                    },
+                    "fraction": {
+                      "type": "number"
+                    },
+                    "tone": {
+                      "type": "string"
+                    },
+                    "value_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value_text",
+                    "caption"
+                  ],
+                  "type": "object"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "value_cards": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "as_of": {
+                            "type": "string"
+                          },
+                          "icon": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "value_text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "value_text"
+                        ],
+                        "type": "object"
+                      },
+                      "type": [
+                        "array",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "hero": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "additionalProperties": false,
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "key",
+                  "date",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "as_of": {
+                "type": "string"
+              },
+              "breakdown": {
+                "additionalProperties": false,
+                "properties": {
+                  "note": {
+                    "type": "string"
+                  },
+                  "segments": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "stage": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "stage",
+                        "label",
+                        "value",
+                        "value_text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              "chart_stacked": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessibility_label": {
+                    "type": "string"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "points": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "date": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "number"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "date",
+                        "values"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "series": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "stage": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "stage",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "series",
+                  "points"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "insight_slot": {
+                "additionalProperties": false,
+                "properties": {
+                  "slot": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slot"
+                ],
+                "type": "object"
+              },
+              "list": {
+                "additionalProperties": false,
+                "properties": {
+                  "rows": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "as_of": {
+                          "type": "string"
+                        },
+                        "icon": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "rows"
+                ],
+                "type": "object"
+              },
+              "ring": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessibility_label": {
+                    "type": "string"
+                  },
+                  "caption": {
+                    "type": "string"
+                  },
+                  "fraction": {
+                    "type": "number"
+                  },
+                  "tone": {
+                    "type": "string"
+                  },
+                  "value_text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value_text",
+                  "caption"
+                ],
+                "type": "object"
+              },
+              "state": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "value_cards": {
+                "additionalProperties": false,
+                "properties": {
+                  "items": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "as_of": {
+                          "type": "string"
+                        },
+                        "icon": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "value_text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "value_text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "type": "object"
+          },
+          "key": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": false,
+            "properties": {
+              "preliminary": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "enabled",
+          "blocks"
+        ],
+        "type": "object"
+      },
       "SectionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -14355,6 +14953,102 @@
           }
         },
         "summary": "Archived report details"
+      }
+    },
+    "/api/screens/{key}": {
+      "get": {
+        "description": "Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; unit is hours or minutes; stage is deep, core, rem, unspecified or awake; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile: clients drop any stored copy and show their built-in screen.",
+        "operationId": "getScreen",
+        "parameters": [
+          {
+            "description": "Screen key.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sleep"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "ru",
+                "sr"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenView"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not load or encode the tenant response."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A source read failed; clients keep their last good screen."
+          }
+        },
+        "summary": "Server-driven screen configuration: ordered blocks with server-computed values and texts"
       }
     },
     "/api/section/{key}": {

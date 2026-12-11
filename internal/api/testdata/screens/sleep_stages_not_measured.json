@@ -1,0 +1,120 @@
+{
+  "key": "sleep",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сон",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
+  "hero": {
+    "id": "sleep.hero",
+    "type": "ring",
+    "as_of": "2026-12-11",
+    "action": {
+      "kind": "open_explanation",
+      "key": "sleep_duration",
+      "date": "2026-12-11",
+      "label": "Почему так"
+    },
+    "ring": {
+      "value_text": "6 ч 58 мин",
+      "caption": "на 42 мин меньше обычного",
+      "fraction": 0.91,
+      "tone": "neutral",
+      "accessibility_label": "Сон 6 ч 58 мин, на 42 мин меньше обычного"
+    }
+  },
+  "blocks": [
+    {
+      "id": "sleep.cards",
+      "type": "value_cards",
+      "as_of": "2026-12-11",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Эффективность сна",
+            "value_text": "91%",
+            "icon": "gauge"
+          },
+          {
+            "title": "Бодрствование",
+            "value_text": "24 мин",
+            "icon": "wake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sleep.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "sleep"
+      }
+    },
+    {
+      "id": "sleep.structure",
+      "type": "breakdown",
+      "title": "Структура сна",
+      "as_of": "2026-12-11",
+      "breakdown": {
+        "note": "Стадии не измерялись: источник записывает только сон без фазы."
+      }
+    },
+    {
+      "id": "sleep.stages_chart",
+      "type": "chart_stacked",
+      "title": "Стадии по ночам",
+      "chart_stacked": {
+        "unit": "hours",
+        "series": [
+          {
+            "stage": "deep",
+            "label": "Глубокий"
+          },
+          {
+            "stage": "core",
+            "label": "Основной"
+          },
+          {
+            "stage": "rem",
+            "label": "Быстрый"
+          },
+          {
+            "stage": "unspecified",
+            "label": "Сон без фазы"
+          },
+          {
+            "stage": "awake",
+            "label": "Бодрствование"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-11",
+            "values": {
+              "unspecified": 6.97
+            },
+            "text": "6 ч 58 мин"
+          }
+        ],
+        "accessibility_label": "Последняя ночь 11 декабря: 6 ч 58 мин"
+      }
+    },
+    {
+      "id": "sleep.source",
+      "type": "list",
+      "title": "Источник",
+      "as_of": "2026-12-11",
+      "list": {
+        "rows": [
+          {
+            "title": "RingConn",
+            "icon": "ring"
+          }
+        ]
+      }
+    }
+  ]
+}

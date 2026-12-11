@@ -156,6 +156,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/derived-metrics", h.guard(h.derivedMetrics))
 	mux.HandleFunc("GET /api/monitor-series", h.guard(h.monitorSeries))
 	mux.HandleFunc("GET /api/explanations/{key}", h.guard(h.explanation))
+	mux.HandleFunc("GET /api/screens/{key}", h.guard(h.screen))
 	mux.HandleFunc("GET /api/sleep/comparison", h.guard(h.sleepDurationComparison))
 	mux.HandleFunc("GET /api/sleep/balance", h.guard(h.sleepDurationBalance))
 	mux.HandleFunc("GET /api/sleep/nights", h.guard(h.sleepNights))

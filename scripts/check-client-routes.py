@@ -109,6 +109,8 @@ def consumer_paths(sources):
                         path += "{device_id}"
                     elif path == "/api/explanations/" and ('\\(' in line or '${' in line):
                         path += "{key}"
+                    elif path == "/api/screens/" and ('\\(' in line or '${' in line):
+                        path += "{key}"
                 found.add(path)
     return found
 
