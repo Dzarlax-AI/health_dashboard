@@ -7027,7 +7027,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep" | "energy" | "trends" | "section";
+                key: "sleep" | "energy" | "trends" | "section" | "today";
             };
             cookie?: never;
         };

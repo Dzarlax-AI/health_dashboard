@@ -1,0 +1,228 @@
+{
+  "key": "today",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сегодня",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "today.hero",
+    "type": "ring_row",
+    "as_of": "2026-12-11",
+    "ring_row": {
+      "items": [
+        {
+          "id": "energy",
+          "title": "Энергия за 10 декабря",
+          "value_text": "62",
+          "fraction": 0.62,
+          "caption": "из 100 · Утром: 77",
+          "as_of": "2026-12-10",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Энергия за 10 декабря",
+            "screen": "energy"
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "energy",
+            "date": "2026-12-11",
+            "label": "Почему так?"
+          }
+        },
+        {
+          "id": "recovery",
+          "title": "Восстановление утром",
+          "value_text": "72",
+          "fraction": 0.72,
+          "caption": "из 100",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Восстановление утром",
+            "screen": "section",
+            "params": {
+              "section": "recovery"
+            }
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "readiness",
+            "date": "2026-12-11",
+            "label": "Почему так?"
+          }
+        },
+        {
+          "id": "sleep",
+          "title": "Сон за 10 декабря",
+          "value_text": "7 ч 12 мин",
+          "caption": "Время сна",
+          "as_of": "2026-12-10",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Сон за 10 декабря",
+            "screen": "sleep"
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "sleep_duration",
+            "date": "2026-12-10",
+            "label": "Почему так?"
+          }
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "today.verdict",
+      "type": "callout",
+      "callout": {
+        "title": "Умеренная нагрузка",
+        "body": "Данные сна ещё поступают.",
+        "badge": {
+          "text": "Предварительно",
+          "tone": "info"
+        },
+        "lines": [
+          "Оценка утром",
+          "Начните день с прогулки."
+        ],
+        "tone": "neutral",
+        "note": "Время сна около 23:00."
+      }
+    },
+    {
+      "id": "today.findings",
+      "type": "list",
+      "title": "На что обратить внимание",
+      "list": {
+        "rows": [
+          {
+            "title": "Пульс выше обычного",
+            "subtitle": "Утреннее измерение",
+            "icon": "waveform",
+            "tone": "warning",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Пульс выше обычного",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          },
+          {
+            "title": "Вариабельность растёт",
+            "icon": "trend_up",
+            "tone": "positive",
+            "action": {
+              "kind": "open_explanation",
+              "key": "hrv",
+              "date": "2026-12-11",
+              "label": "Почему так?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "today.monitor",
+      "type": "tile_grid",
+      "title": "Монитор здоровья",
+      "tile_grid": {
+        "tiles": [
+          {
+            "id": "resting_hr",
+            "title": "Пульс покоя",
+            "value_text": "62 уд/мин",
+            "icon": "heart",
+            "state_text": "Выше обычного",
+            "tone": "warning",
+            "range": {
+              "low": 52,
+              "high": 58,
+              "value": 62
+            },
+            "range_text": "Обычно 52–58 уд/мин",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Пульс покоя",
+              "metric": "resting_heart_rate",
+              "monitor": {
+                "key": "resting_hr",
+                "title": "Пульс покоя",
+                "value_text": "62 уд/мин",
+                "state_text": "Выше обычного",
+                "range_text": "Обычно 52–58 уд/мин",
+                "as_of": "2026-12-11",
+                "explanation_key": "resting_hr",
+                "explanation_date": "2026-12-11",
+                "band": {
+                  "low": 52,
+                  "high": 58
+                }
+              }
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "resting_hr",
+              "date": "2026-12-11",
+              "label": "Почему так?"
+            }
+          },
+          {
+            "id": "wrist_temp",
+            "title": "Температура запястья",
+            "value_text": "0,2 °C",
+            "icon": "thermometer",
+            "state_text": "Как обычно",
+            "tone": "neutral",
+            "range": {
+              "low": -0.3,
+              "high": 0.3,
+              "value": 0.2
+            },
+            "note": "Ночью",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Температура запястья",
+              "metric": "wrist_temperature",
+              "monitor": {
+                "key": "wrist_temp",
+                "title": "Температура запястья",
+                "value_text": "0,2 °C",
+                "state_text": "Как обычно",
+                "as_of": "2026-12-11"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "today.alerts",
+      "type": "list",
+      "title": "Сигналы, за которыми стоит следить",
+      "list": {
+        "rows": [
+          {
+            "title": "Частота дыхания выше обычной.",
+            "tone": "warning"
+          }
+        ]
+      }
+    },
+    {
+      "id": "today.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "today"
+      }
+    }
+  ],
+  "catalog": 2,
+  "refresh_after_seconds": 120
+}

@@ -119,6 +119,23 @@ models:
               overview: {en: "Overview", ru: "Обзор", sr: "Pregled"}
               how_it_works: {en: "How it works", ru: "Как это работает", sr: "Kako funkcioniše"}
               recovery_scale: {en: "Recovery · of 100", ru: "Восстановление · из 100", sr: "Oporavak · od 100"}
+            today:
+              title: {en: "Today", ru: "Сегодня", sr: "Danas"}
+              energy: {en: "Energy now", ru: "Энергия сейчас", sr: "Energija sada"}
+              recovery: {en: "Recovery this morning", ru: "Восстановление утром", sr: "Oporavak jutros"}
+              sleep: {en: "Sleep last night", ru: "Сон прошлой ночью", sr: "San prošle noći"}
+              energy_dated: {en: "Energy on {date}", ru: "Энергия за {date}", sr: "Energija za {date}"}
+              recovery_dated: {en: "Recovery on {date}", ru: "Восстановление за {date}", sr: "Oporavak za {date}"}
+              sleep_dated: {en: "Sleep on {date}", ru: "Сон за {date}", sr: "San za {date}"}
+              of_100: {en: "of 100", ru: "из 100", sr: "od 100"}
+              morning: {en: "Morning: {value}", ru: "Утром: {value}", sr: "Ujutru: {value}"}
+              sleep_time: {en: "Sleep time", ru: "Время сна", sr: "Trajanje sna"}
+              why: {en: "Why?", ru: "Почему так?", sr: "Zašto?"}
+              pending: {en: "Today’s assessment is not ready yet", ru: "Оценка на сегодня пока не готова", sr: "Današnja procena još nije spremna"}
+              findings: {en: "What to look at", ru: "На что обратить внимание", sr: "Na šta obratiti pažnju"}
+              monitor: {en: "Health monitor", ru: "Монитор здоровья", sr: "Praćenje zdravlja"}
+              empty_monitor: {en: "The monitor fills in once your watch sends today’s measurements.", ru: "Здесь появятся показатели, когда часы пришлют сегодняшние измерения.", sr: "Pokazatelji će se pojaviti kada sat pošalje današnja merenja."}
+              alerts: {en: "Signals to watch", ru: "Сигналы, за которыми стоит следить", sr: "Signali koje treba pratiti"}
             sleep:
               title: {en: "Sleep", ru: "Сон", sr: "San"}
               hero_duration_caption: {en: "Sleep time", ru: "Время сна", sr: "Vreme sna"}

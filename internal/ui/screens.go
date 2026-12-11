@@ -57,6 +57,11 @@ var screenRegistry = map[string]screenSpec{
 		params:     sectionScreenParams,
 		compose:    (*Handler).composeSectionScreen,
 	},
+	clientapi.ScreenKeyToday: {
+		flag:       screenFlag(clientapi.ScreenKeyToday),
+		minCatalog: clientapi.ScreenCatalogV2,
+		compose:    (*Handler).composeTodayScreen,
+	},
 	clientapi.ScreenKeySleep: {
 		flag:       screenSleepSetting,
 		minCatalog: clientapi.ScreenCatalogV1,

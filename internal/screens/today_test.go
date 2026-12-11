@@ -1,0 +1,95 @@
+package screens
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"slices"
+	"testing"
+
+	api "health-receiver/internal/api"
+	"health-receiver/internal/health"
+)
+
+func TestTodayComposedGolden(t *testing.T) {
+	const day = "2026-12-11"
+	in := TodayInput{Lang: "ru", GeneratedAt: now, Briefing: health.BriefingResponse{
+		Date: day, Today: day,
+		EnergyBank:  &health.EnergyBank{Current: 62, ValueDate: "2026-12-10", MorningLevel: i(77), ExplanationKey: "energy"},
+		RecoveryPct: 72, ReadinessExplanationKey: "readiness",
+		SleepTile:               &health.SleepTile{Mode: "duration", Value: 7.2, Date: "2026-12-10"},
+		SleepDurationComparison: &health.SleepDurationComparison{WakeDate: "2026-12-10", DurationMinutes: i(432), ExplanationKey: "sleep_duration"},
+		Alerts:                  []health.Alert{{Severity: "warning", Text: "Частота дыхания выше обычной."}},
+	}, Insights: api.TodayInsightsResponse{
+		DailyInsightSnapshot: &health.DailyInsightSnapshot{Date: day},
+		Verdict:              &health.InsightVerdict{State: "preliminary", Title: "Умеренная нагрузка", Badge: "Предварительно", Reason: "Данные сна ещё поступают.", AssessedLabel: "Оценка утром", Action: &health.InsightAction{Text: "Начните день с прогулки."}},
+		Evening:              &health.InsightEvening{Text: "Время сна около 23:00."},
+		Findings:             []health.InsightFinding{{Text: "Пульс выше обычного", Detail: "Утреннее измерение", Kind: "signal", Destination: health.DailyInsightDestination{Kind: "section", ID: "recovery"}}},
+		Lines:                []health.InsightFinding{{Text: "Вариабельность растёт", Kind: "trend_positive", ExplanationKey: "hrv"}},
+		Monitor: []health.InsightMonitorTile{
+			{Key: "resting_hr", Label: "Пульс покоя", Value: f(62), ValueText: "62 уд/мин", UsualLow: f(52), UsualHigh: f(58), RangeText: "Обычно 52–58 уд/мин", State: "above", StateLabel: "Выше обычного", Adverse: true, AsOf: day, ExplanationKey: "resting_hr"},
+			{Key: "wrist_temp", Label: "Температура запястья", Value: f(0.2), Unit: "°C", State: "usual", StateLabel: "Как обычно", UsualLow: f(-0.3), UsualHigh: f(0.3), AsOf: day, Note: "Ночью"},
+		},
+	}}
+	view := BuildToday(in)
+	if err := view.ValidateCatalog(2); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ids(view), []string{"today.verdict", "today.findings", "today.monitor", "today.alerts", "today.insight"}) {
+		t.Fatalf("block order %v", ids(view))
+	}
+	ring := view.Hero.RingRow.Items[0]
+	if ring.AsOf != "2026-12-10" || ring.Action == nil || ring.Action.Date != day {
+		t.Fatalf("held energy %+v", ring)
+	}
+	assertNoPlaceholders(t, view)
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(view); err != nil {
+		t.Fatal(err)
+	}
+	const path = "../api/testdata/screens/v2_today_composed.json"
+	if os.Getenv("UPDATE_SCREEN_FIXTURES") == "1" {
+		if err := os.WriteFile(path, out.Bytes(), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(want, out.Bytes()) {
+		t.Fatal("Today screen differs from the composed fixture")
+	}
+}
+
+func TestTodayMissingAndDatedValues(t *testing.T) {
+	const day = "2026-12-11"
+	in := TodayInput{Lang: "sr", GeneratedAt: now, Briefing: health.BriefingResponse{Date: day, ReadinessScore: 80}}
+	v := BuildToday(in)
+	if err := v.ValidateCatalog(2); err != nil {
+		t.Fatal(err)
+	}
+	for _, ring := range v.Hero.RingRow.Items {
+		if ring.ValueText != "—" || ring.Fraction != nil || ring.AsOf != "" || ring.Action != nil {
+			t.Errorf("missing ring %+v", ring)
+		}
+	}
+	if !slices.Equal(ids(v), []string{"today.monitor", "today.insight"}) || v.Blocks[0].Text == nil {
+		t.Fatalf("empty layout %+v", v.Blocks)
+	}
+	const older = "2026-12-08"
+	in.Briefing.ReadinessLatest = &health.DatedValue{Value: 0, Date: older}
+	in.Briefing.EnergyLatest = &health.DatedValue{Value: 43, Date: older}
+	in.Briefing.SleepQuality = &health.SleepQualityBreakdown{ScorePct: i(90), Confidence: "final", ExplanationKey: "sleep_score"}
+	v = BuildToday(in)
+	if err := v.ValidateCatalog(2); err != nil {
+		t.Fatal(err)
+	}
+	rings := v.Hero.RingRow.Items
+	if rings[0].ValueText != "43" || rings[0].AsOf != older || rings[1].ValueText != "0" || rings[1].AsOf != older || rings[2].ValueText != "90" || rings[2].Action == nil || rings[2].Action.Key != "sleep_score" {
+		t.Fatalf("fallback rings %+v", rings)
+	}
+}

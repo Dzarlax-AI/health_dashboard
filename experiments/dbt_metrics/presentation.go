@@ -306,6 +306,26 @@ var TrendsScreenTextKeys = []string{
 // SectionScreenTextKeys lists the localized headings and ring caption.
 var SectionScreenTextKeys = []string{"overview", "how_it_works", "recovery_scale", "why"}
 
+// TodayScreenTextKeys lists the required reader texts under screens.today.
+var TodayScreenTextKeys = []string{
+	"title",
+	"energy",
+	"recovery",
+	"sleep",
+	"energy_dated",
+	"recovery_dated",
+	"sleep_dated",
+	"of_100",
+	"morning",
+	"sleep_time",
+	"why",
+	"pending",
+	"findings",
+	"monitor",
+	"empty_monitor",
+	"alerts",
+}
+
 // SleepScreenTextKeys are the texts the Sleep screen requires under
 // screens.sleep; the composer and the catalog tests share this list.
 var SleepScreenTextKeys = []string{

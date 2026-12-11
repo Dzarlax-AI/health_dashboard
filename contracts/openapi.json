@@ -16995,7 +16995,8 @@
                 "sleep",
                 "energy",
                 "trends",
-                "section"
+                "section",
+                "today"
               ],
               "type": "string"
             }

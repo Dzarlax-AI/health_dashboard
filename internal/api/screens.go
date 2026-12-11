@@ -27,10 +27,11 @@ const (
 	ScreenKeyEnergy  = "energy"
 	ScreenKeyTrends  = "trends"
 	ScreenKeySection = "section"
+	ScreenKeyToday   = "today"
 )
 
 // ScreenKeys lists every screen key the operation serves.
-var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection}
+var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection, ScreenKeyToday}
 
 // Screen catalog versions. A client asks for catalog 2 with ?catalog=2; without
 // it the server only composes blocks of catalog v1. A value above
