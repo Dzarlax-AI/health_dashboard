@@ -326,7 +326,7 @@ class ReplayDatabaseTest(hard.TestCase):
         def rebuild(config, schema, dates, attempt, target="aggregates"):
             conn = self.connect()
             conn.cursor().execute("truncate hdbt_w_energy, hdbt_w_readiness, hdbt_w_today, hdbt_w_insight,"
-                                  " hdbt_w_insight_v2, hdbt_w_insight_v3, hdbt_w_insight_v4, hdbt_w_insight_v5, hdbt_w_insight_v6")
+                                  " hdbt_w_insight_v2, hdbt_w_insight_v3, hdbt_w_insight_v4, hdbt_w_insight_v5, hdbt_w_insight_v6, hdbt_w_insight_v7")
             conn.commit()
             fake(config, schema, dates, attempt, target)
 
@@ -349,7 +349,7 @@ class ReplayDatabaseTest(hard.TestCase):
                 mock.patch.object(worker, "insight_policy_rev", return_value=policy_rev or self.rev), \
                 mock.patch.object(worker.time, "monotonic", self.clock), contextlib.redirect_stdout(io.StringIO()):
             self.sql("truncate hdbt_w_energy, hdbt_w_readiness, hdbt_w_today, hdbt_w_insight, hdbt_w_insight_v2,"
-                     " hdbt_w_insight_v3, hdbt_w_insight_v4, hdbt_w_insight_v5, hdbt_w_insight_v6")
+                     " hdbt_w_insight_v3, hdbt_w_insight_v4, hdbt_w_insight_v5, hdbt_w_insight_v6, hdbt_w_insight_v7")
             status = self.decisions.run(self.conn, {}, self.schema, limits_.replay, limits_)
         return status, dict(worker.CYCLE)
 
