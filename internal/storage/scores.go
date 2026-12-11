@@ -100,7 +100,9 @@ func (s *DB) RecomputeReadinessSince(fromDate string) error {
 // 7: formula 6 with the 1 bpm heart-rate spread floor of the shared night baseline (readiness and the monitor
 // get the same z), baseline freshness (>= 3 baseline nights dated D-20..D-7, else the channel is absent as
 // "stale_baseline"), value > 0 on both night channels, and headline_v3 (science audit stage 5).
-const ScoreVersion = 7
+// 8: formula 7 without the long-sleep penalty (science audit stage 7, sleep #11, hrv P10) and with today's night
+// counted once in the sleep z (trend term = six previous nights, sleep #14).
+const ScoreVersion = 8
 
 // HasStaleScores returns true if daily_scores contains rows with an outdated
 // score_version. This means the scoring formula changed since the last backfill

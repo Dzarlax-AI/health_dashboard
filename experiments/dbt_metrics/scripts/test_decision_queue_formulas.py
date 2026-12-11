@@ -162,19 +162,20 @@ class QueueTest(unittest.TestCase):
         self.receipt("readiness", 5, "2026-01-01", "r5")
         self.receipt("readiness", 6, "2026-01-01", "r6")
         self.receipt("readiness", 7, "2026-01-01", "r7")
+        self.receipt("readiness", 8, "2026-01-01", "r8")
         self.receipt("readiness", 9, "2026-01-01", "r9")
         self.receipt("energy_bank", 5, "2026-01-01", "e5")
         self.receipt("energy_bank", 4, "2026-01-01", "e4-old")  # formula 5 replaced 4: old receipts are not recomputed
         self.receipt("today_decision", 1, "2026-01-01", "t1")
         self.assertEqual(self.replay(), "published")
-        self.assertEqual(self.results(), {"i1", "i2", "r3", "r4", "r5", "r6", "r7", "e5", "t1"})
-        # A formula 3, 4, 5, 6 and 7 receipt is published under its own version, in the same queue.
+        self.assertEqual(self.results(), {"i1", "i2", "r3", "r4", "r5", "r6", "r7", "r8", "e5", "t1"})
+        # A formula 3, 4, 5, 6, 7 and 8 receipt is published under its own version, in the same queue.
         self.assertEqual(dict(self.sql("select input_hash,formula_version from hdbt_decision_results "
-                                       "where metric='readiness'")), {"r3": 3, "r4": 4, "r5": 5, "r6": 6, "r7": 7})
+                                       "where metric='readiness'")), {"r3": 3, "r4": 4, "r5": 5, "r6": 6, "r7": 7, "r8": 8})
         queue = self.queue()
         self.assertEqual({h: b for (_, _, h), b in queue.items()},
                          {"i3": "unsupported_formula", "r9": "unsupported_formula", "e4-old": "unsupported_formula"})
-        self.assertEqual(self.builds, [["e5", "i1", "i2", "r3", "r4", "r5", "r6", "r7", "t1"]])  # unsupported receipts never reach dbt
+        self.assertEqual(self.builds, [["e5", "i1", "i2", "r3", "r4", "r5", "r6", "r7", "r8", "t1"]])  # unsupported receipts never reach dbt
         self.assertEqual(self.replay(), "drained")  # nothing left to compute
 
     def test_unsupported_backlog_does_not_take_batch_slots(self):
@@ -385,6 +386,9 @@ class QueueTest(unittest.TestCase):
 
     def test_readiness_7_is_supported_in_the_readiness_relation(self):
         self.assertEqual(self.worker.SUPPORTED_FORMULAS[("readiness", 7)], "hdbt_w_readiness")
+
+    def test_readiness_8_is_supported_in_the_readiness_relation(self):
+        self.assertEqual(self.worker.SUPPORTED_FORMULAS[("readiness", 8)], "hdbt_w_readiness")
 
     def test_mixed_insight_day_1_and_2_batch_publishes_both_with_their_own_schema(self):
         for n in range(3):

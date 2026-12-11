@@ -15,7 +15,7 @@ changed as materialized (
     select wake_date from {{ nights }} n
     full join {{ this }} c using (wake_date)
     where n.wake_date is null or c.wake_date is null
-       or to_jsonb(c)->>'rule_version' is null
+       or to_jsonb(c)->>'rule_version' is distinct from 'sleep_duration_reference_v2'
        or (n.duration_hours, n.source, n.source_epoch, n.algorithm_version, n.input_hash,
            n.capture_completeness, n.duration_assessment, n.finalization_state, n.claim_eligibility, n.observed_at)
           is distinct from

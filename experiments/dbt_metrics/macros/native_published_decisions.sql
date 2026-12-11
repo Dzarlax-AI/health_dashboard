@@ -7,7 +7,7 @@ with receipts as (
     where exists(select from {{ adapter.quote(target.schema) }}.hdbt_state s
                  where s.singleton and s.shadow_enabled)
       {% if model == 'semantic_readiness_score_v1' %}
-      and p.metric='readiness' and p.formula_version=7
+      and p.metric='readiness' and p.formula_version=8
       {% elif model == 'semantic_energy_bank_v3' %}
       and p.metric='energy_bank' and p.formula_version=6
       {% elif model == 'daily_decision_boundary_v1' %}

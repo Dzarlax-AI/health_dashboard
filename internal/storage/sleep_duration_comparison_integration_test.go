@@ -94,7 +94,9 @@ func TestSleepDurationComparisonSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	revised := db.GetSleepDurationComparison(ctx, wake)
-	if *revised.DeltaMinutes != -51 || revised.FactVersion == first.FactVersion {
+	// One corrected night out of seven moves the fact (history_version) but not the median reference (rule v2):
+	// six nights of 7.5 h and one of 8.5 h keep the reference at 7.5 h (the v1 mean gave 7.64 h and -51 min).
+	if *revised.DeltaMinutes != -42 || *revised.ReferenceMinutes != 450 || revised.FactVersion == first.FactVersion {
 		t.Fatalf("historical correction did not change the fact: %+v", revised)
 	}
 	collect("Late correction")
@@ -221,4 +223,46 @@ func checkSleepReferenceContract(t *testing.T, db *DB) {
 	check(spec.MinimumNights-1, false)
 	save(spec.WindowDays, 8)
 	check(spec.MinimumNights, true)
+}
+
+// Science audit stage 7, sleep #27: the reference is the median of the eligible nights (rule
+// sleep_duration_reference_v2), so one short or partial night does not pull the usual duration down.
+func TestSleepDurationReferenceIsTheMedian(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	target := time.Date(2015, 9, 1, 0, 0, 0, 0, time.UTC)
+	wake := target.Format(time.DateOnly)
+	hours := []float64{7.5, 7.0, 8.0, 7.5, 3.0, 7.75, 7.25, 7.5} // one 3 h night among ordinary ones
+	for i, h := range hours {
+		day := target.AddDate(0, 0, -(i + 1))
+		night := health.CompletedNightSleep{
+			WakeDate: day.Format(time.DateOnly), DurationHours: h, Source: "synthetic",
+			SourceEpoch: "contract", AlgorithmVersion: "v1", InputHash: day.Format(time.DateOnly),
+			CaptureCompleteness: health.NightCaptureComplete, DurationAssessment: health.NightDurationPlausible,
+			FinalizationState: health.NightFinalFinal, ClaimEligibility: health.NightClaimEligible, ObservedAt: day,
+		}
+		if err := db.SaveCompletedNightSleep(ctx, night, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tonight := health.CompletedNightSleep{
+		WakeDate: wake, DurationHours: 7, Source: "synthetic", SourceEpoch: "contract", AlgorithmVersion: "v1", InputHash: wake,
+		CaptureCompleteness: health.NightCaptureComplete, DurationAssessment: health.NightDurationPlausible,
+		FinalizationState: health.NightFinalFinal, ClaimEligibility: health.NightClaimEligible, ObservedAt: target,
+	}
+	if err := db.SaveCompletedNightSleep(ctx, tonight, nil); err != nil {
+		t.Fatal(err)
+	}
+	var reference float64
+	var count int
+	var rule string
+	if err := db.pool.QueryRow(ctx, `SELECT reference_hours,eligible_nights,rule_version FROM sleep_duration_reference_v1
+		WHERE wake_date=$1`, wake).Scan(&reference, &count, &rule); err != nil {
+		t.Fatal(err)
+	}
+	// Sorted: 3, 7, 7.25, 7.5, 7.5, 7.5, 7.75, 8 -> median 7.5; the mean would be 7.0625.
+	if count != len(hours) || reference != 7.5 || rule != health.SleepComparisonRuleVersion {
+		t.Fatalf("reference %v over %d nights, rule %q; want the median 7.5 over %d nights, rule v2", reference, count, rule, len(hours))
+	}
 }

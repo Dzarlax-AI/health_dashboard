@@ -55,7 +55,7 @@ func MCPWeeklySummarySQL(isSum bool) string {
 	return mcpSQL(mcpWeeklySummaryMacro, "{{ points }}", mcpPointsRelation, "{{ is_sum }}", boolLiteral(isSum))
 }
 
-// MCPPersonalRecordsSQL returns the best and worst value of the series with
+// MCPPersonalRecordsSQL returns the highest and lowest value of the series with
 // the earliest date that reached each. Bind $1 is the JSON points. No rows
 // means an empty series.
 func MCPPersonalRecordsSQL() string {

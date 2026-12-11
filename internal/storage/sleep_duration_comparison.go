@@ -140,4 +140,4 @@ func (s *DB) verifySleepDurationReference(ctx context.Context) error {
 }
 
 // PostgreSQL 16 and 17 produce the same fingerprint for the checked model.
-const sleepReferenceCatalogFingerprint = "037e3dc02f3d5a6efb348e1a7efefb973c8da21522fc80ca5702235b62cebfbc"
+const sleepReferenceCatalogFingerprint = "2d552a08c94f417eeeceb129dbc2ca1deaf0b327af379af46d49193f6a5d59a7"

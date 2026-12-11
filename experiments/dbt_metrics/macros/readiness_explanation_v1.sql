@@ -25,10 +25,12 @@ with rows_in as (
              else (r.rhr_today-r.rhr_base)/r.rhr_sd end) as rhr_zt,
         coalesce(r.rhr_z_trend, case when r.rhr_recent is null or r.rhr_base is null or r.rhr_sd is null or r.rhr_sd<1e-9 then 0::float8
              else (r.rhr_recent-r.rhr_base)/r.rhr_sd end) as rhr_zr,
-        case when r.sleep_today is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8
-             else (r.sleep_today-r.sleep_base)/r.sleep_sd end as sleep_zt,
-        case when r.sleep_recent is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8
-             else (r.sleep_recent-r.sleep_base)/r.sleep_sd end as sleep_zr
+        -- sleep_z_today / sleep_z_trend: the terms formula 8 scored with (trend over the six previous nights, today's
+        -- night counted once); null for formulas 3 to 7, which keep the recomputation below.
+        coalesce(r.sleep_z_today, case when r.sleep_today is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8
+             else (r.sleep_today-r.sleep_base)/r.sleep_sd end) as sleep_zt,
+        coalesce(r.sleep_z_trend, case when r.sleep_recent is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8
+             else (r.sleep_recent-r.sleep_base)/r.sleep_sd end) as sleep_zr
     from all_rows r
 ), comps as (
     select r.src, r.target_date, k.ord, k.key, k.contribution, k.z, k.weight, k.z_terms,

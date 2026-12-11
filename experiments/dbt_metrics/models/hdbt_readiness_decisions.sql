@@ -1,7 +1,8 @@
 {{ config(enabled=var('hdbt_decision_worker', false), materialized='table', alias='hdbt_w_readiness') }}
 -- Readiness receipts of formula 3 (readiness_score_v1), formula 4 (readiness_score_v4), formula 5
 -- (readiness_score_v5), formula 6 (readiness_score_v6: formula 5 with the HRV z on the ln scale) and formula 7
--- (readiness_headline_v6 then readiness_score_v7: heart-rate spread floor and baseline freshness) are evaluated side by side; each result is published under
+-- (readiness_headline_v6 then readiness_score_v7: heart-rate spread floor and baseline freshness) and formula 8
+-- (readiness_headline_v6 then readiness_score_v8: no long-sleep penalty, today's night counted once) are evaluated side by side; each result is published under
 -- its own formula_version. Formula 4 receipts carry the raw inputs of headline_v1, formula 5 receipts the
 -- night series NightHR / NightHRV (instead of the HRV / RHR day arrays) plus HeadlineSleep / HeadlineAwake,
 -- the inputs of headline_v2: the headline cap is decided here by the same macro the Go evaluator runs.
@@ -9,7 +10,7 @@ with receipts as (
     select j.decision_key, j.input_hash, j.formula_version, j.inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs j
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using(metric,decision_key,input_hash)
-    where j.metric='readiness' and j.formula_version in (3,4,5,6,7)
+    where j.metric='readiness' and j.formula_version in (3,4,5,6,7,8)
 ), parsed as (
     select j.input_hash as case_id, j.formula_version, current_user::text as profile,
            i."Date" as target_date, j.inputs->>'reader' as reader,
@@ -90,6 +91,17 @@ with receipts as (
     from raw_inputs7 r join headlines7 h using (case_id)
 ), scores7 as (
     {{ readiness_score_v7('inputs7') }}
+), raw_inputs8 as (
+    -- Formula 8 receipts have the shape of formula 5 and the headline of formula 7; the score is readiness_score_v8.
+    select * from parsed where formula_version=8
+), headlines8 as (
+    {{ readiness_headline_v6('raw_inputs8') }}
+), inputs8 as (
+    select r.case_id, r.profile, r.target_date, r.reader, r.night_hr, r.night_hrv, r.night_hrv_quality, r.sleep,
+           r.sleep_present, r.low_sleep_quality, r.illness, h.headline, r.captured
+    from raw_inputs8 r join headlines8 h using (case_id)
+), scores8 as (
+    {{ readiness_score_v8('inputs8') }}
 )
 select 'readiness'::text as metric, reader||'/'||target_date as decision_key,
        case_id as input_hash, 3 as formula_version,
@@ -127,3 +139,11 @@ select 'readiness'::text, reader||'/'||target_date, case_id, 7,
                           'Status',status,'PresentWeight',present_weight,
                           'Components',to_jsonb(coalesce(components_present,'{}'::text[])))
 from scores7
+
+union all
+select 'readiness'::text, reader||'/'||target_date, case_id, 8,
+       jsonb_build_object('RawScore',raw_score,'DisplayScore',display_score,
+                          'Confidence',coalesce(confidence,''),'CapReason',coalesce(cap_reason,''),
+                          'Status',status,'PresentWeight',present_weight,
+                          'Components',to_jsonb(coalesce(components_present,'{}'::text[])))
+from scores8

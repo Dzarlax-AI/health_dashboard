@@ -158,16 +158,21 @@ func readinessNightScoresSQL(headline, score func(string) string) string {
 // readiness_score_v6). The backend no longer writes formula 6; tests keep it to pin the formula 6 replay.
 var readinessScoresV6SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV5SQL, dbtmetrics.ReadinessScoreV6SQL)
 
-// readinessScoresV7SQL is the Go evaluator of readiness formula 7 (ScoreVersion 7): headline_v3, then
+// readinessScoresV7SQL evaluates readiness formula 7: headline_v3, then
 // readiness_score_v7 (formula 6 with the heart-rate spread floor of the shared night baseline, baseline
 // freshness and value > 0 on both night channels).
 var readinessScoresV7SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV6SQL, dbtmetrics.ReadinessScoreV7SQL)
+
+// readinessScoresV8SQL is the Go evaluator of readiness formula 8 (ScoreVersion 8): headline_v3, then
+// readiness_score_v8 (formula 7 without the long-sleep penalty and with today's night counted once in the sleep z,
+// science audit stage 7).
+var readinessScoresV8SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV6SQL, dbtmetrics.ReadinessScoreV8SQL)
 
 func readinessScoresSQLFor(inputs []readinessScoreInput) string {
 	if readinessFormula(inputs) == legacyReadinessFormula {
 		return readinessScoresSQL
 	}
-	return readinessScoresV7SQL
+	return readinessScoresV8SQL
 }
 
 const readinessResultSQL = ` select target_date,raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),

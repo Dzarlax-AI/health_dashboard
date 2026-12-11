@@ -510,7 +510,7 @@ Available tools:
 | `get_sleep_balance` | Saved 14-period sleep-duration balance for an optional tenant-local wake date (defaults to today). Includes the manual goal and coverage state for each period; missing snapshots return `balance: null`; incomplete snapshots preserve `balance_hours: null`. Read-only and does not recalculate. |
 | `find_anomalies` | Days where a metric was statistically unusual. |
 | `get_weekly_summary` | Week-by-week aggregates for one or more metrics. |
-| `get_personal_records` | All-time best and worst values per metric. |
+| `get_personal_records` | All-time highest and lowest daily values per metric (`max_*`, `min_*`) with the catalog `good_direction`; `best_*`/`worst_*` only for higher-is-better metrics. |
 | `list_workout_types` | Discover the distinct workout activity names recorded (e.g. "Outdoor Run", "Indoor Cycling") with counts and date ranges — call before `list_workouts` / `workout_stats` to find the exact name to filter on. |
 | `list_workouts` | List Apple Health workouts (runs, rides, strength) in a date range with summary fields and time-in-HR-zone. Optional name filter. |
 | `get_workout` | One workout by its HAE UUID. |
