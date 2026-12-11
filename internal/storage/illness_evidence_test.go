@@ -2,11 +2,14 @@ package storage
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"health-receiver/internal/health"
 )
 
-func TestBuildIllnessEvidenceInput_UsesDailyRHRFallbackAndAutonomicPattern(t *testing.T) {
+func TestBuildIllnessEvidenceInput_NightPulseIsTheOnlyRHREstimator(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
@@ -45,21 +48,54 @@ func TestBuildIllnessEvidenceInput_UsesDailyRHRFallbackAndAutonomicPattern(t *te
 
 	seedAwakeHRForLoad(t, db, daysRange("2026-01-05", 28), daysRange("2026-02-02", 4), 69, 8)
 
+	// Without a night the daily Apple resting pulse (70 against 60) is not a fallback.
 	in, err := db.BuildIllnessEvidenceInput("2026-02-05", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.RHR == nil || in.RHR.Status != "ok" {
-		t.Fatalf("RHR evidence = %+v, want daily fallback ok", in.RHR)
+	if in.RHR == nil || in.RHR.Status != "missing" || in.RHR.Value != 0 || in.RHR.Method != "night_median_mad:no_observation" {
+		t.Fatalf("RHR evidence = %+v, want absent (no night), never the daily value", in.RHR)
 	}
-	if in.RHR.Method != "daily_scores_mean_std:rhr_avg" {
-		t.Fatalf("RHR method = %q, want daily_scores fallback", in.RHR.Method)
+
+	nights := daysRange("2026-01-01", 36)
+	seedNightsOn(t, db, nights...)
+	for _, n := range nights {
+		setNight(t, db, n, 60, 50)
 	}
-	if in.RHR.ZScore < 1.0 {
-		t.Fatalf("RHR z = %.2f, want >= 1.0", in.RHR.ZScore)
+	setNight(t, db, "2026-02-05", 66, 50)
+
+	in, err = db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.RHR == nil || in.RHR.Status != "ok" || in.RHR.Method != "night_median_mad" {
+		t.Fatalf("RHR evidence = %+v, want the night estimator ok", in.RHR)
+	}
+	if in.RHR.Value != 66 || in.RHR.Baseline != 60 || in.RHR.ZScore < 1.0 {
+		t.Fatalf("RHR evidence = %+v, want 66 against 60, z >= 1", in.RHR)
+	}
+	if in.HRV == nil || in.HRV.Status != "ok" || in.HRV.Method != "night_median_mad" {
+		t.Fatalf("HRV evidence = %+v", in.HRV)
 	}
 	if in.AutonomicPatternDays != 4 {
 		t.Fatalf("AutonomicPatternDays = %d, want 4", in.AutonomicPatternDays)
+	}
+}
+
+// A cohort that has not yet 7 baseline nights is absent with the reason, not silent and not a daily value.
+func TestBuildIllnessEvidenceInput_CohortWarmingIsAReason(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	nights := daysRange("2026-01-28", 9) // wake dates 01-28..02-05: baseline nights D-29..D-7 = 3
+	seedNightsOn(t, db, nights...)
+	in, err := db.BuildIllnessEvidenceInput("2026-02-05", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range map[string]*health.MetricEvidenceInput{"rhr": in.RHR, "hrv": in.HRV} {
+		if m == nil || m.Status != "warmup" || m.Method != "night_median_mad:cohort_warming" || m.Value != 0 {
+			t.Fatalf("%s = %+v, want warmup with the cohort_warming reason", name, m)
+		}
 	}
 }
 
@@ -89,7 +125,8 @@ func TestBuildIllnessEvidenceInput_DoesNotCountUnknownActivityAsProdromeDay(t *t
 	}
 }
 
-func TestBuildIllnessEvidenceInput_PreservesMetricPointsRHRProvenance(t *testing.T) {
+// Apple's daily resting pulse (daily_scores.rhr_avg, resting_heart_rate points) no longer enters illness.
+func TestBuildIllnessEvidenceInput_DailyRestingPulseDoesNotEnter(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
@@ -127,10 +164,7 @@ func TestBuildIllnessEvidenceInput_PreservesMetricPointsRHRProvenance(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.RHR == nil || in.RHR.Status != "ok" {
-		t.Fatalf("RHR evidence = %+v, want metric_points fallback ok", in.RHR)
-	}
-	if in.RHR.Method != "metric_points_current:daily_scores_mean_std:rhr_avg" {
-		t.Fatalf("RHR method = %q, want metric_points provenance preserved", in.RHR.Method)
+	if in.RHR == nil || in.RHR.Status == "ok" || in.RHR.Value != 0 || strings.Contains(in.RHR.Method, "daily") || strings.Contains(in.RHR.Method, "metric_points") {
+		t.Fatalf("RHR evidence = %+v, want no daily or metric_points estimator", in.RHR)
 	}
 }

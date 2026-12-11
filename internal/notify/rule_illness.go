@@ -26,6 +26,10 @@ const (
 	illnessCalmKey  = "daytime_illness_calm"
 	illnessCalmDays = 2
 	illnessMinCats  = 2
+	// illnessCommitHour: before the local noon commitment the night of today is provisional (readiness
+	// formula 5), and the illness finding may rest on it. The card is an irreversible message, so the
+	// rule waits for the commitment; the next tick after noon publishes it from the recomputed revision.
+	illnessCommitHour = 12
 )
 
 // illnessSignal is the server's published illness assessment of today.
@@ -93,6 +97,9 @@ func illnessSignalFromDB(db *storage.DB) func(context.Context, *health.BriefingR
 func maybeFireIllnessSignal(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error), load func(context.Context, *health.BriefingResponse) (illnessSignal, error)) bool {
 	loc := cfg.location()
 	date := now.In(loc).Format("2006-01-02")
+	if now.In(loc).Hour() < illnessCommitHour {
+		return false // provisional night: no card, no calm count; nothing is decided before the commitment
+	}
 	briefing, err := loadBriefing()
 	if err != nil || briefing == nil || briefing.Date != date {
 		return false

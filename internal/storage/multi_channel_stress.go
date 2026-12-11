@@ -7,6 +7,7 @@ import (
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
 )
 
 // todayChannelMedian returns the median of `channel`'s samples for the
@@ -88,33 +89,6 @@ func (s *DB) channelShiftContext(ctx context.Context, date string, channel Basel
 	return (today - bl.Median) / bl.MADSD, true, nil
 }
 
-// channelDrop returns `(baseline − today) / sd`, the inverted-sign
-// convention used by `hrv_drop` in §4.3 ("positive means today below
-// baseline" — the illness / fatigue direction). Inverse of
-// channelShift; kept as a separate helper so callers spell out which
-// physiological direction they care about.
-func (s *DB) channelDrop(
-	date string,
-	channel BaselineChannel,
-	loc *time.Location,
-) (float64, bool) {
-	ctx, cancel := queryCtx()
-	defer cancel()
-	v, ok, _ := s.channelDropContext(ctx, date, channel, loc)
-	return v, ok
-}
-
-func (s *DB) channelDropContext(ctx context.Context, date string, channel BaselineChannel, loc *time.Location) (float64, bool, error) {
-	v, ok, err := s.channelShiftContext(ctx, date, channel, loc)
-	if err != nil {
-		return 0, false, err
-	}
-	if !ok {
-		return 0, false, nil
-	}
-	return -v, true, nil
-}
-
 // meanFiniteHourZ returns the mean of a per-hour z-slice, skipping
 // NaN/±Inf entries. Used as the daily `hr_shift` summary in §4.2 —
 // "mean over the awake window of per-hour z-shifts" — fed into
@@ -140,19 +114,18 @@ func meanFiniteHourZ(hourZ []float64) (float64, bool) {
 // resolving each channel's own calibration and coverage. A missing HR series
 // still allows the independent overnight signals to fire.
 func (s *DB) applyStressSignals(ctx context.Context, date string, loc *time.Location, hourZ []float64, threshold float64, result *SustainedHRLoadResult) error {
-	hrvDrop, hrvOK, err := s.channelDropContext(ctx, date, ChannelHRV, loc)
+	// Pulse and HRV come from the shared night series (S4-1): z_today of the night against the baseline of
+	// the same cohort (median/MAD, the estimator these flags always used). One load per call.
+	nights, err := s.NightSeriesContext(ctx, subtractDays(date, nightSeriesLookbackDays), date)
 	if err != nil {
 		return err
 	}
+	rhrShift, rhrOK, hrvDrop, hrvOK := nightStressShifts(nights, date)
 	tempZ, tempOK, err := s.channelShiftContext(ctx, date, ChannelTemp, loc)
 	if err != nil {
 		return err
 	}
 	respZ, respOK, err := s.channelShiftContext(ctx, date, ChannelResp, loc)
-	if err != nil {
-		return err
-	}
-	rhrShift, rhrOK, err := s.channelShiftContext(ctx, date, ChannelHROvernight, loc)
 	if err != nil {
 		return err
 	}
@@ -176,6 +149,31 @@ func (s *DB) applyStressSignals(ctx context.Context, date string, loc *time.Loca
 	result.signalInputs = inputs
 	result.Flags = append(result.Flags, signals...)
 	return nil
+}
+
+// nightSeriesLookbackDays is the From offset of a NightSeries that serves the baseline of one date.
+const nightSeriesLookbackDays = 32
+
+// nightStressShifts are the rhr_shift (night pulse above its baseline) and hrv_drop (night HRV below its
+// baseline, positive = below) inputs of the stress flags for date, with availability. No night, a warming
+// cohort baseline, or a provisional pulse night under the coverage minimum (nightHRTooShort) leaves the
+// input unavailable: the flag cannot fire on it, and nothing is substituted (S4-6, S4-8).
+//
+// hrv_drop is not made stricter here for a limited HRV night (n = 3): the flag predicates in
+// briefing_stress_signals combine it with another channel (illness_signature needs temp and resp,
+// recovery_debt needs rhr), so it never fires on its own.
+func nightStressShifts(nights *NightSeries, date string) (rhr float64, rhrOK bool, hrvDrop float64, hrvOK bool) {
+	if obs := nights.Observation(date, health.NightChannelHR); obs != nil && !nightHRTooShort(obs) {
+		if z := nights.Baseline(date, health.NightChannelHR).ZToday(health.NightEstimatorMedianMAD); z != nil {
+			rhr, rhrOK = *z, true
+		}
+	}
+	if obs := nights.Observation(date, health.NightChannelHRV); obs != nil {
+		if z := nights.Baseline(date, health.NightChannelHRV).ZToday(health.NightEstimatorMedianMAD); z != nil {
+			hrvDrop, hrvOK = -*z, true
+		}
+	}
+	return
 }
 
 func availableStressShift(value float64, available bool) *float64 {
