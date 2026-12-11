@@ -593,7 +593,7 @@ Replaces the additive `capacity = bank_yesterday + restore` with a
 contraction-mapping form:
 
 ```
-> **Energy revision 6 (science audit stage 6):** no `structure_factor`, drain normalised to the median active kcal of D-56..D-1 (factor 500/median, [0.4, 2.0]), verdict formula 2 on the morning capacity without `push_hard`, bands formula 2 (p10/p30/p70, defaults 40/70/90). Details: `docs/CALCULATION_UPDATES.md`.
+> **Energy revision 6 (science audit stage 6):** no `structure_factor`, drain normalised to the usual active kcal (28th smallest measurement of D-56..D-1, factor 500/usual, [0.4, 2.0]; 0.4 with fewer than 28 measurements), verdict formula 2 on the morning capacity without `push_hard`, bands formula 2 (p10/p30/p70, defaults 40/70/90). Details: `docs/CALCULATION_UPDATES.md`.
 
 sleep_quality ∈ [0, 1] = duration_factor · efficiency_factor · structure_factor
    duration_factor   = clamp01(sleep_total_h / 8)

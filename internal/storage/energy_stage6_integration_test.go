@@ -130,9 +130,9 @@ func stage6InsertKcalHistory(t *testing.T, db *DB, date string, days int, kcal f
 	}
 }
 
-// D-23: the default factor becomes 500 / median active kcal of the latest 56 measured days within a
-// year, clamped to [0.4, 2.0], from 7 measured days; a configured non-default factor and revision 5
-// are unchanged.
+// D-23: the default factor becomes 500 / usual_kcal (the 28th smallest measured active kcal of
+// D-56..D-1; unknown, so the floor, with fewer than 28), clamped to [0.4, 2.0]; a configured
+// non-default factor and revision 5 are unchanged.
 func TestEnergyV6DrainNormalisation(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -145,13 +145,11 @@ func TestEnergyV6DrainNormalisation(t *testing.T) {
 		want    float64
 	}{
 		{56, 1000, 6, 1, 0.08 * 0.5},
-		{56, 100, 6, 1, 0.08 * 2.0},      // clamp high
-		{56, 2000, 6, 1, 0.08 * 0.4},     // clamp low
-		{7, 800, 6, 1, 0.08 * 0.625},     // 7 days are enough
-		{6, 800, 6, 1, 0.08 * 0.625},     // 6 days: may only lower the drain, so 7 -> 6 keeps it (rule 7)
-		{7, 300, 6, 1, 0.08 * 5.0 / 3.0}, // 7 days may raise it
-		{6, 300, 6, 1, 0.08},             // 6 days never raise it
-		{0, 300, 6, 1, 0.08},             // no measured day: configured factor
+		{56, 100, 6, 1, 0.08 * 2.0},   // clamp high
+		{56, 2000, 6, 1, 0.08 * 0.4},  // clamp low
+		{28, 800, 6, 1, 0.08 * 0.625}, // 28 measured days are enough
+		{27, 300, 6, 1, 0.08 * 0.4},   // fewer: usual unknown, the floor (never more drain)
+		{0, 300, 6, 1, 0.08 * 0.4},    // no measured day: the floor
 		{56, 1000, 6, 1.3, 0.08 * 1.3},
 		{56, 1000, 5, 1, 0.08},
 	}
@@ -164,26 +162,72 @@ func TestEnergyV6DrainNormalisation(t *testing.T) {
 			t.Errorf("%+v: alpha %v, want %v", c, got.AlphaUsed, c.want)
 		}
 	}
-	// Zero, negative and older-than-56-day values are not measurements.
+	// Zero values and days before D-56 are not measurements: 20 zeroed recent days leave 36 days at
+	// 1000, and older 50-kcal days do not enter the window.
 	stage6InsertKcalHistory(t, db, stage6Day, 56, 1000)
 	if _, err := db.pool.Exec(context.Background(), `UPDATE daily_scores SET calories=0 WHERE date>=($1::date-20)::text;
 		INSERT INTO daily_scores(date,calories) SELECT ($1::date-i)::text,50 FROM generate_series(57,90) i`, stage6Day); err != nil {
 		t.Fatal(err)
 	}
-	// Zeros are skipped and the window reaches back to 56 measured days (D-57..D-90 at 50 kcal enter
-	// for the 20 zeroed days, so the median is still 1000 with 36 of 56 days at 1000).
 	if got := stage6Bank(t, db, stage6Day, stage6Config(6), m); math.Abs(got.AlphaUsed-0.04) > 1e-12 {
-		t.Fatalf("zeros entered the median: alpha %v", got.AlphaUsed)
+		t.Fatalf("zeros or old days entered usual_kcal: alpha %v", got.AlphaUsed)
 	}
-	// Rule 7: thinning the kcal history (every other day, 70 % removed at random) keeps the factor of a
-	// stationary history; sparse recording reaches further back instead of dropping the normalisation.
-	for _, keep := range []string{"i%2=0", "random() < 0.3"} {
-		if _, err := db.pool.Exec(context.Background(), `DELETE FROM daily_scores;
-			INSERT INTO daily_scores(date,calories) SELECT ($1::date-i)::text,1000 FROM generate_series(1,365) i WHERE `+keep, stage6Day); err != nil {
+}
+
+// Rule 7 (CodeRabbit repro on #477): removing kcal measurements never raises the drain factor, for a
+// non-constant history and any removal order. 3 x 600 + 4 x 1000 kcal over 7 days gave median 1000
+// (factor 0.5); dropping one 1000 day gave median 800 and factor 0.625.
+func TestEnergyV6DrainFactorNeverRisesWhenMeasurementsThin(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := context.Background()
+	m := stage6Window(stage6Day, 1000)
+	factor := func() float64 {
+		t.Helper()
+		return stage6Bank(t, db, stage6Day, stage6Config(6), m).AlphaUsed
+	}
+	// The repro: a non-constant 7 -> 6 history, padded to a full window with the same mix.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores;
+		INSERT INTO daily_scores(date,calories) SELECT ($1::date-i)::text, case when i%7<3 then 600 else 1000 end
+		FROM generate_series(1,56) i`, stage6Day); err != nil {
+		t.Fatal(err)
+	}
+	prev := factor()
+	if math.Abs(prev-0.08*0.5) > 1e-12 {
+		t.Fatalf("full mixed window: alpha %v, want %v", prev, 0.08*0.5)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date=($1::date-4)::text`, stage6Day); err != nil {
+		t.Fatal(err)
+	}
+	if got := factor(); got > prev+1e-12 {
+		t.Fatalf("dropping one 1000-kcal day raised alpha %v -> %v", prev, got)
+	}
+	// Random non-constant histories thinned one measurement at a time to nothing.
+	rng := rand.New(rand.NewSource(477))
+	for seq := 0; seq < 4; seq++ {
+		days := rng.Perm(56)
+		if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores`); err != nil {
 			t.Fatal(err)
 		}
-		if got := stage6Bank(t, db, stage6Day, stage6Config(6), m); math.Abs(got.AlphaUsed-0.04) > 1e-12 {
-			t.Fatalf("thinned history (%s) changed the factor: alpha %v", keep, got.AlphaUsed)
+		for _, i := range days {
+			if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores(date,calories) VALUES (($1::date-$2::int)::text,$3)`,
+				stage6Day, i+1, 150+rng.Intn(1800)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		prev = factor()
+		for n, i := range days {
+			if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date=($1::date-$2::int)::text`, stage6Day, i+1); err != nil {
+				t.Fatal(err)
+			}
+			got := factor()
+			if got > prev+1e-12 {
+				t.Fatalf("sequence %d, removal %d: alpha rose %v -> %v", seq, n+1, prev, got)
+			}
+			prev = got
+		}
+		if math.Abs(prev-0.08*0.4) > 1e-12 {
+			t.Fatalf("empty history: alpha %v, want the floor", prev)
 		}
 	}
 }

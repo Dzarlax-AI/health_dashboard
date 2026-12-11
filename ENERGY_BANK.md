@@ -112,7 +112,7 @@ The v2.2 implementation computes `sustained_hr_load` using hourly z-shift integr
 **Not** an additive `capacity = bank_yesterday + restore_units`. Sleep refills the bank toward 100 as an asymptote — the closer to full, the smaller the dose:
 
 ```text
-> **Formula revision 6 (science audit stage 6, see `docs/CALCULATION_UPDATES.md`):** `structure_factor` is removed (sleep_quality = duration · efficiency); the default drain factor is `500 / median active kcal of D-56..D-1`, clamped to [0.4, 2.0], from 14 measured days; an unknown target-day kcal is pending (drain 0), not imputed; the verdict uses the morning capacity with bands formula 2 (p10/p30/p70, defaults 40/70/90) and issues no `push_hard`. The text below describes revisions up to 5.
+> **Formula revision 6 (science audit stage 6, see `docs/CALCULATION_UPDATES.md`):** `structure_factor` is removed (sleep_quality = duration · efficiency); the default drain factor is `500 / usual_kcal`, clamped to [0.4, 2.0], where usual_kcal is the 28th smallest measured active kcal of D-56..D-1 (the median of a full window; with fewer than 28 measurements the factor is the floor 0.4, so missing days never raise the drain); an unknown target-day kcal is pending (drain 0), not imputed; the verdict uses the morning capacity with bands formula 2 (p10/p30/p70, defaults 40/70/90) and issues no `push_hard`. The text below describes revisions up to 5.
 
 sleep_quality ∈ [0, 1] = duration_factor · efficiency_factor · structure_factor
    duration_factor   = clamp01(sleep_total_h / 8)

@@ -59,7 +59,8 @@ func EnergyLegacyFormula1SQL(inputs string) string {
 var energyAlphaFactorMacro string
 
 // EnergyAlphaFactorSQL returns one row (usual_kcal, usual_kcal_days, factor): the drain factor of
-// the run (formula revision 6: normalised to the median active kcal of D-56..D-1). daily is a
+// the run (formula revision 6: normalised to the 28th smallest measured active kcal of D-56..D-1,
+// so missing days never raise it; see the macro). daily is a
 // caller-owned relation with text `date` and `calories`; targetDay, formulaVersion and factor are
 // caller-owned SQL expressions, never request text.
 func EnergyAlphaFactorSQL(daily, targetDay, formulaVersion, factor string) string {
