@@ -2027,6 +2027,15 @@
                 ],
                 "type": "string"
               },
+              "availability": {
+                "type": "string"
+              },
+              "availability_label": {
+                "type": "string"
+              },
+              "availability_reason": {
+                "type": "string"
+              },
               "capacity": {
                 "type": "integer"
               },

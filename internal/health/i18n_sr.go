@@ -181,10 +181,11 @@ var sr = LangStrings{
 	"trend_vs_7d":           "prema 7 d",
 	"trend_vs_30d":          "prema 30 d",
 
-	"energy_verdict_push_hard":       "Može jače",
-	"energy_verdict_moderate":        "Umeren dan",
-	"energy_verdict_active_recovery": "Lagan oporavak",
-	"energy_verdict_rest":            "Dan odmora",
+	"energy_verdict_push_hard":        "Može jače",
+	"energy_availability_preliminary": "preliminarno",
+	"energy_verdict_moderate":         "Umeren dan",
+	"energy_verdict_active_recovery":  "Lagan oporavak",
+	"energy_verdict_rest":             "Dan odmora",
 
 	"energy_reason_full_capacity": "Oporavak je dobar i ima dovoljno energije za jači trening. Ako si umoran ili umorna, i uobičajen tempo je u redu.",
 	"energy_reason_optimal":       "Energije ima dovoljno i nema znakova stresa — običan trening je u redu.",

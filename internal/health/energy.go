@@ -26,3 +26,41 @@ func DefaultV2VerdictBands() VerdictBands {
 		CalibrationMode: "default",
 	}
 }
+
+// DefaultMorningVerdictBands returns the cold-start thresholds of bands formula 2 (Energy
+// revision 6): the morning-capacity scale shares the display edges (below 40 low, below 70
+// medium) and 90 for push. They match the energy_calibrated_bands_v2 macro defaults.
+func DefaultMorningVerdictBands() VerdictBands {
+	return VerdictBands{
+		Rest:            40,
+		Recovery:        70,
+		PushHard:        90,
+		Source:          "default",
+		CalibrationMode: "default",
+		Formula:         2,
+	}
+}
+
+// EnergyAvailability classifies a bank by its flags (science audit stage 6, rule 7). The morning
+// basis is the night: without it (missing_sleep_input) the bank holds the last measured value and
+// is preliminary (night_pending) and the verdict is that date's. With the night present the
+// morning verdict is final; while no activity of the day has arrived (activity_pending, revision
+// 6) the remaining bank equals the morning capacity and is preliminary too: it can only fall as
+// data arrives, never because hours are missing.
+func EnergyAvailability(flags []string) (availability, reason string) {
+	has := func(key string) bool {
+		for _, f := range flags {
+			if f == key {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("missing_sleep_input"):
+		return "preliminary", "night_pending"
+	case has("activity_pending"):
+		return "preliminary", "activity_pending"
+	}
+	return "final", ""
+}

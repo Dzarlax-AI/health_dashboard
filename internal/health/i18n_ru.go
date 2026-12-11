@@ -183,10 +183,11 @@ var ru = LangStrings{
 	"trend_vs_7d":           "к 7 дн.",
 	"trend_vs_30d":          "к 30 дн.",
 
-	"energy_verdict_push_hard":       "Можно интенсивно",
-	"energy_verdict_moderate":        "Умеренный день",
-	"energy_verdict_active_recovery": "Лёгкое восстановление",
-	"energy_verdict_rest":            "День отдыха",
+	"energy_verdict_push_hard":        "Можно интенсивно",
+	"energy_availability_preliminary": "предварительно",
+	"energy_verdict_moderate":         "Умеренный день",
+	"energy_verdict_active_recovery":  "Лёгкое восстановление",
+	"energy_verdict_rest":             "День отдыха",
 
 	"energy_reason_full_capacity": "Восстановление хорошее, и энергии хватает на тренировку посильнее. Если чувствуешь усталость, обычный темп тоже подойдёт.",
 	"energy_reason_optimal":       "Запас энергии нормальный, признаков стресса нет — обычная тренировка подойдёт.",

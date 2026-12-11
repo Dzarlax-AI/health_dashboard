@@ -43,7 +43,16 @@ type legacyBankGoldenCase struct {
 	Want        *legacyBankGolden `json:"want"`
 }
 
-// legacyBankMacro runs the same query computeBriefingSQL runs for the daily
+// legacyBankF2SQL is the formula 2 evaluator (energy_legacy_v1) with the briefing's input relation:
+// formula 2 receipts replay through it unchanged, so the golden keeps pinning it.
+var legacyBankF2SQL = `with selected as (select ''::text as profile, ''::text as capture_id,
+	$1::integer as readiness,$2::text as headline,$3::float8[] as sleep,$4::float8[] as hrv,$5::float8[] as rhr,
+	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal,
+	$10::float8 as hrv_z_in,$11::float8 as rhr_z_in,$12::float8 as rhr_base_in),
+legacy as (` + dbtmetrics.EnergyLegacySQL("selected") + `)
+`
+
+// legacyBankMacro runs the formula 2 query (the briefing's before stage 6) for the daily
 // fallback; nil means no bank.
 func (db *DB) legacyBankMacro(t *testing.T, c legacyBankGoldenCase) *legacyBankGolden {
 	t.Helper()
@@ -54,7 +63,7 @@ func (db *DB) legacyBankMacro(t *testing.T, c legacyBankGoldenCase) *legacyBankG
 	// daily arrays), now computed here because the macro takes them as inputs (stage 4.C).
 	hz, _ := legacyDayZ(c.HRV)
 	rz, rb := legacyDayZ(c.RHR)
-	err := db.pool.QueryRow(context.Background(), legacyBankSQL+" "+legacyBankSelectSQL,
+	err := db.pool.QueryRow(context.Background(), legacyBankF2SQL+" "+legacyBankSelectSQL,
 		c.Readiness, c.HeadlineKey, c.Sleep, c.HRV, c.RHR, c.Steps, c.StepsUsual, c.Kcal, c.KcalUsual, hz, rz, rb).Scan(
 		&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &hrvZ, &rhrBase, &e.ActionVerdict, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {

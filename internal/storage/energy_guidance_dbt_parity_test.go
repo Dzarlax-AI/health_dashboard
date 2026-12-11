@@ -21,14 +21,19 @@ func TestEnergyMissingRHRBriefing(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source) VALUES('step_count',$1,'fixture')`, day+" 07:00:00"); err != nil {
 		t.Fatal(err)
 	}
+	// Legacy formula 3 (science audit stage 6) needs no daily resting heart rate: the morning basis is
+	// readiness and last night, so the fallback bank is available; a snapshot overrides its numbers and
+	// a stale snapshot withholds the bank.
 	check := func(want *int, status string) {
 		t.Helper()
 		b, err := db.GetHealthBriefing("en")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b.EnergyBank != nil || b.ReadinessScore <= 0 || b.EnergyBankStatus != status || (want == nil) != (b.EnergyBankCurrent == nil) || (want != nil && *b.EnergyBankCurrent != *want) {
-			t.Fatalf("readiness=%d legacy=%+v reserve=%v status=%q, want reserve=%v status=%q", b.ReadinessScore, b.EnergyBank, b.EnergyBankCurrent, b.EnergyBankStatus, want, status)
+		withBank := status != "stale"
+		if (b.EnergyBank != nil) != withBank || b.ReadinessScore <= 0 || b.EnergyBankStatus != status ||
+			(withBank && want != nil && b.EnergyBank.Current != *want) || (withBank && b.EnergyBank.ActionVerdict == "push_hard") {
+			t.Fatalf("readiness=%d bank=%+v status=%q, want current=%v status=%q", b.ReadinessScore, b.EnergyBank, b.EnergyBankStatus, want, status)
 		}
 	}
 	check(nil, "")

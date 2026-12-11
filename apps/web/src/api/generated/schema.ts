@@ -1524,6 +1524,9 @@ export interface components {
             energy_bank?: {
                 /** @enum {string} */
                 action_verdict: "push_hard" | "moderate" | "active_recovery" | "rest";
+                availability?: string;
+                availability_label?: string;
+                availability_reason?: string;
                 capacity: number;
                 components?: {
                     name: string;

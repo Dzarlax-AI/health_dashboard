@@ -42,12 +42,18 @@ func (s *DB) ComputeUserVerdictBandsThrough(ctx context.Context, throughDate str
 	if err != nil {
 		return health.VerdictBands{}, err
 	}
+	// Energy revision 6 calibrates bands formula 2 on morning capacity (D-14); older revisions keep
+	// formula 1 and its journal receipts.
+	formula, readSQL := 1, energyBandReadSQL
+	if cfg.FormulaVersion >= 6 {
+		formula, readSQL = 2, energyBandReadV2SQL
+	}
 	return withDecisionJournal(ctx, s, func(db *DB, journal bool) (health.VerdictBands, error) {
-		var bands health.VerdictBands
-		query := energyBandReadSQL
+		bands := health.VerdictBands{Formula: formula}
+		query := readSQL
 		if journal {
 			query += `, decision_packets as (
-                select 'energy_bands'::text as metric,$1::text as decision_key,1 as formula_version,
+                select 'energy_bands'::text as metric,$1::text as decision_key,` + fmt.Sprint(formula) + ` as formula_version,
                  jsonb_build_object('through_day',d.through_day,'snapshot_formula',d.formula_version,
                    'alpha',d.alpha_effective,'beta',d.beta_effective,'stress',d.stress_enabled,'settings_changed',d.settings_changed,
                    'samples',(select coalesce(jsonb_agg(jsonb_build_object('sample',sample,'day',day,'bank',bank)
@@ -73,6 +79,17 @@ var energyBandReadSQL = `with decisions as (
 	select ''::text as profile, ''::text as capture_id, date as day, ts_bucket, computed_at,
 	       formula_version, bank, flags from energy_snapshots
 ), ` + dbtmetrics.EnergyVerdictBandsSQL("history")
+
+// energyBandReadV2SQL is bands formula 2: the history also carries drain_delta and components so
+// the macro reads each day's morning capacity.
+var energyBandReadV2SQL = `with decisions as (
+	select ''::text as profile, ''::text as capture_id, $1::text::date as through_day,
+	       $2::int as formula_version, $3::float8 as alpha_effective, $4::float8 as beta_effective,
+	       $5::bool as stress_enabled, $6::timestamptz as settings_changed
+), history as (
+	select ''::text as profile, ''::text as capture_id, date as day, ts_bucket, computed_at,
+	       formula_version, bank, drain_delta, components, flags from energy_snapshots
+), ` + dbtmetrics.EnergyVerdictBandsV2SQL("history")
 
 const energyBandSelectSQL = `
 select mode,latest_days,compatible_days,used_days,trunc(thresholds[1])::int,
@@ -105,4 +122,13 @@ func (s *DB) energyBandCalibrationCutoff(ctx context.Context, cfg EnergyConfig) 
 		return nil, err
 	}
 	return cutoff, nil
+}
+
+// defaultVerdictBands is the cold-start band set of the configured Energy revision, used when the
+// calibration read fails: morning-capacity defaults (bands formula 2) from revision 6.
+func (s *DB) defaultVerdictBands() health.VerdictBands {
+	if s.GetEnergyConfig().FormulaVersion >= 6 {
+		return health.DefaultMorningVerdictBands()
+	}
+	return health.DefaultV2VerdictBands()
 }
