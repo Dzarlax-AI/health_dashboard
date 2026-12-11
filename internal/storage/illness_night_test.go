@@ -215,11 +215,19 @@ func TestHRVDropAloneRaisesNoStressFlag(t *testing.T) {
 	}
 	var flags []string
 	if err := db.pool.QueryRow(context.Background(), dbtmetrics.BriefingStressSignalsSQL(),
-		[]float64{0, 0}, 0.5, nil, nil, 1.5, 1.0, nil).Scan(new(*float64), &flags); err != nil {
+		[]float64{0, 0}, 0.5, nil, nil, 2.5, 1.0, nil).Scan(new(*float64), &flags); err != nil {
 		t.Fatal(err)
 	}
 	if len(flags) != 1 || flags[0] != "recovery_debt" {
 		t.Fatalf("hrv_drop with rhr: %v", flags)
+	}
+	// Stress formula 3: a drop of 1.5 (a flag under formulas 1 and 2) is below the threshold of 2.0.
+	if err := db.pool.QueryRow(context.Background(), dbtmetrics.BriefingStressSignalsSQL(),
+		[]float64{0, 0}, 0.5, nil, nil, 1.5, 1.0, nil).Scan(new(*float64), &flags); err != nil {
+		t.Fatal(err)
+	}
+	if len(flags) != 0 {
+		t.Fatalf("hrv_drop 1.5 with rhr raised %v under formula 3", flags)
 	}
 }
 
