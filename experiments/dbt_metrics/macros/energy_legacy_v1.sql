@@ -1,24 +1,14 @@
 {% macro energy_legacy_v1(inputs) %}
+-- hrv_z, rhr_z and rhr_base are the night-series z of the wake date (S4-3: baseline of the nights D-29..D-7
+-- of the same cohort, mean/SD, spread floors). They are NULL when the night or its baseline is absent (S4-6):
+-- greatest() below ignores a NULL z, so an absent component adds nothing to the stress, and a NULL hrv_z
+-- never satisfies a verdict comparison, so the bank alone decides the verdict.
 with inputs as (
-  select i.*, coalesce(r.mean,0) as rhr_base, case when coalesce(cardinality(hrv),0)<9 or coalesce(cardinality(sleep),0)<9 or readiness<=0 or sleep[1]<=0 then 'unavailable'
+  select i.*, i.rhr_base_in as rhr_base, case when coalesce(cardinality(hrv),0)<9 or coalesce(cardinality(sleep),0)<9 or readiness<=0 or sleep[1]<=0 then 'unavailable'
                    when coalesce(cardinality(rhr),0)=0 then 'unavailable' else 'available' end as state,
-         case when h.sd>=1e-9 then (hrv[1]-h.mean)/h.sd else 0 end as hrv_z,
-         case when r.sd>=1e-9 then (rhr[1]-r.mean)/r.sd else 0 end as rhr_z
+         i.hrv_z_in as hrv_z,
+         i.rhr_z_in as rhr_z
   from {{ inputs }} i
-  cross join lateral (
-    with samples as materialized (
-      select x, n from unnest(i.hrv[8:]) with ordinality as u(x,n)
-    ), center as (select sum(x order by n)/nullif(count(*),0) as mean from samples)
-    select mean, (select sqrt(sum((x-mean)*(x-mean) order by n)/nullif(count(*),0))
-                  from samples) as sd from center
-  ) h
-  cross join lateral (
-    with samples as materialized (
-      select x, n from unnest(i.rhr[8:]) with ordinality as u(x,n)
-    ), center as (select sum(x order by n)/nullif(count(*),0) as mean from samples)
-    select mean, (select sqrt(sum((x-mean)*(x-mean) order by n)/nullif(count(*),0))
-                  from samples) as sd from center
-  ) r
 ), loads as (
   select *,floor(0.5+100*least(1,greatest(0,
            0.5*case when usual_steps>1 then steps/usual_steps else 0 end+

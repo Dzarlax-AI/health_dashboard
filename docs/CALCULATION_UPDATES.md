@@ -2,6 +2,17 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Флаги стресса, формула 3: порог `hrv_drop` 2,0 (этап 4 научного аудита)
+
+После этапа 4 `hrv_drop` — настоящий z (минус z ночной ВСР, шкала ln, медиана/MAD, общая база). Со старым порогом 1 `hrv_drop` срабатывал в 16 % дат, а `recovery_debt` в 8,8 % (до этапа 4 около 0,5 %). Порог 2,0 даёт `hrv_drop` 3,8 % и `recovery_debt` 2,5 % (стенд на локальной копии admin, правило задано заранее).
+
+Порог 2,0 применён ко всем членам `hrv_drop` в `briefing_stress_signals`: `illness_signature` (`temp>1 and resp>1 and hrv_drop>2`), `recovery_debt` (`hrv_drop>2 and rhr>0.5`) и симметрично `parasympathetic_rebound` (`hrv_drop<-2`). Пороги `rhr` (0,5), температуры, дыхания и `day_hr` не менялись: калибровка `rhr` — этап 5.
+
+Версии:
+- Квитанции `stress_signals` пишутся с `formula_version = 3`. Квитанции 1 и 2 остаются читаемыми и воспроизводятся со старым порогом 1,0 (макрос принимает порог параметром `hrv_drop_threshold`; `briefing_signals_v1` выбирает его по версии квитанции). Нагрузка версии 3 сравнивается с точностью REAL, как у версии 2.
+- `AuxiliaryCacheVersion` остаётся 4: версия 4 ещё не выпущена (в `main` она 3) и уже пересчитывает `stress_flags` для этапа 4.A, так что отдельная версия не нужна.
+- Golden `illness_evidence_build.json.gz` пересобран (`UPDATE_ILLNESS_GOLDEN=1`): из 1620 записей изменился только `HRV.ZScore` (756 записей, шкала ln), флаги в записях заданы заранее и не изменились.
+
 ## Утренняя ночь до полудня считается предварительной, а не «нет данных» (без смены версий)
 
 Сравнение длительности сна (`sleep_duration_comparison_fields`, им пользуются вердикт и плитка сна insight_day, экран сна) раньше требовало `capture_completeness = 'complete'` и для предварительной ночи. Приложение помечает ночь полной только после закрытия окна «полдень–полдень», поэтому до полудня вердикт каждый день писал «данных сна за ночь нет», хотя readiness формулы 5 ту же ночь уже учитывала (`readiness_night_vitals_v1`: partial + plausible = eligible, provisional). Теперь правило одно: предварительная правдоподобная ночь считается и при `partial`; финальная по-прежнему должна быть `complete` и `eligible`. Чеки insight_day меняются сами (другой список ночей), отдельная версия не нужна.
@@ -442,6 +453,14 @@ Expected effect on the owner profile (local copy, 2026-12-08, history reader, 25
 - **Score.** Weights 0.40 HRV, 0.25 night heart rate, 0.35 sleep, renormalised over the components present, at least 2. Fewer gives no score (`no_components`, `insufficient_components`). A missing component is absent, never a cap or penalty. The API says `components_used` of `components_total` and `components_basis` (`full` or `partial`); the partial label is "по 2 из 3" (en "based on 2 of 3", sr "na osnovu 2 od 3"), with no penalty wording. Kept caps: low sleep quality, illness, and the headline caps. The headline is `headline_v2` (night heart rate and HRV, at least 7 baseline nights, no delta for a missing night).
 - **API (all optional).** Briefing: `readiness_components_used`, `readiness_components_total`, `readiness_components_basis`, `readiness_baseline_warming` (channels `hrv`/`rhr` that have tonight but fewer than 7 baseline nights), `latest_night_hr`, `latest_night_hrv` (`{value, night_date, n, source}`, newest eligible night, omitted when none, display only). Each readiness component adds `window` (`night` or `7n`), `night_date`, `sample_count`, `coverage_h`, `device`, `quality`. The metric id stays `resting_heart_rate`; clients label by `window` ("Heart rate in sleep" for `night`). Explanation: `components_*`, `baseline_warming`, `latest_night_*`, per-input `night_date`, `coverage_h`; baseline window ids `nights_8_30` (heart rate, HRV) and `days_8_30` (sleep).
 - **Cache.** A late point, replaced night or source correction marks the wake date dirty in the same commit; dates that read it in the recent or baseline window are recomputed. The `ScoreVersion` bump rebuilds cached readiness.
+
+## Readiness formula 6: HRV z on the ln scale (visible change)
+
+`ScoreVersion` is 6. Formula 6 is `readiness_score_v6`: formula 5 with the HRV z computed on ln(SDNN). `hrv_z_today = (ln today − mean ln baseline) / sd_pop ln baseline` and `hrv_z_trend = (mean ln recent − mean ln baseline) / sd_pop ln baseline`, over the same cohort and calendar windows as formula 5 (D, D-6..D, D-29..D-7; at least 7 baseline nights). A night value of 0 or less has no logarithm and is left out of the ln statistics. The ln spread has the floor ln(1.05): the denominator is `greatest(sd_ln, ln 1.05)`, the same floor as the shared night baseline, so a flat baseline gives `ln(today/base)/ln 1.05` instead of 0 (the unfloored z = 0 case is gone). Resting heart rate keeps its unfloored rule (SD under 1e-9 gives 0). Heart rate stays linear in bpm, the weights, the 0.6 / 0.4 blend, `70 + 15·Z`, the points mapping and every cap are those of formula 5. The ms fields (`hrv_current_ms`, `hrv_recent7_mean_ms`, `hrv_baseline_mean_ms`, `hrv_baseline_sd_ms`) stay linear and are display values; they are no longer the exact inputs of the HRV z.
+
+Reason (stand 4.E, held-out dates, aggregate numbers only): the linear night SDNN z was right-skewed (skew 0.72, P(z > 2) = 7.6 %), the ln SDNN z is symmetric (skew 0.04, P(z > 2) = 3.8 %), so a high HRV night no longer reads as an outlier twice as often as it should. The shared night baseline (`internal/health/night_baseline.go`) already uses the same scale for HRV.
+
+Rollout: `("readiness", 6)` is added to `SUPPORTED_FORMULAS` and stages `hdbt_w_readiness`; formula 5 worker receipts stay readable (`readiness_score_v5` is unchanged and still evaluated for them). Saved local formula 5 captures are not accepted by `VerifyLocalReadinessDecision` after the bump and must be recaptured. The receipt shape is that of formula 5, so no worker schema change: `SCHEMA_VERSION` is unchanged. The worker must be rebuilt from the release image. The `ScoreVersion` bump rebuilds cached readiness; scores move on dates where the HRV z changes (the same rise in ms reads differently on the ln scale; the direction depends on the level of the baseline).
 
 ## Go twins removed (B7a)
 

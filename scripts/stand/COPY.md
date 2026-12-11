@@ -1,7 +1,7 @@
 # copy_prod.sh: local copy of one production tenant schema
 
 `scripts/stand/copy_prod.sh` copies one tenant schema (default `health`) from production
-into a disposable local PostgreSQL 17 cluster for an offline test stand. It is read-only
+into a disposable local PostgreSQL cluster of the production major version (default 18, `COPY_PROD_PG_MAJOR`) for an offline test stand. It is read-only
 on production and writes nothing to the server.
 
 **The output contains personal health data.** Keep `--out` outside the repository (the
@@ -26,7 +26,7 @@ Options:
 
 Environment overrides: `COPY_PROD_SSH_HOST` (default `ovh`), `COPY_PROD_CONTAINER`
 (default `infra-postgres-1`), `COPY_PROD_PG_BIN` (default
-`/opt/homebrew/opt/postgresql@17/bin`).
+`/opt/homebrew/opt/postgresql@<major>/bin`).
 
 ## What it does
 
@@ -54,8 +54,8 @@ Files left in `--out`: `pg/` (cluster), `pg.log`, `health_registry.dump`,
 ## Connecting and cleaning up
 
 ```bash
-/opt/homebrew/opt/postgresql@17/bin/psql -h "<out>" -p 55440 -U postgres -d aistack
-/opt/homebrew/opt/postgresql@17/bin/pg_ctl -D "<out>/pg" stop
+/opt/homebrew/opt/postgresql@18/bin/psql -h "<out>" -p 55440 -U postgres -d aistack
+/opt/homebrew/opt/postgresql@18/bin/pg_ctl -D "<out>/pg" stop
 rm -rf "<out>"        # after the stand is done
 ```
 

@@ -123,7 +123,7 @@ func (r renderer) oracleDomainTexts(in RenderInput) map[string]string {
 
 // Render builds the presentation of one revision.
 func oracleRender(in RenderInput) *View {
-	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang}
+	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang, daily: in.Result != nil && in.Result.Version >= 1 && in.Result.Version < 5}
 	part := oracleDayPart(in.Now)
 	v := &health.InsightVerdict{DayPart: part, State: "ready"}
 	if in.Decision != nil {

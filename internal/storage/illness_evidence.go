@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,19 @@ func (s *DB) BuildIllnessEvidenceInput(date string, checkin *health.SubjectiveCh
 func (s *DB) BuildIllnessEvidenceInputContext(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary) (health.IllnessEvidenceInput, error) {
 	return s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
 }
+
+// illnessNightSeriesLookbackDays: the baseline of D-2 reads the nights D-31..D-9 and the night macro
+// looks 3 days further back (NightSeriesContext), so one range from D-34 serves D, D-1 and D-2.
+const illnessNightSeriesLookbackDays = 2 + 32
+
+// illnessNightMethod is the method of the pulse and HRV evidence: the night value against the
+// median/MAD of the same-cohort nights D-29..D-7. A reason (no_observation, cohort_warming,
+// low_coverage) follows it when the channel is absent.
+const illnessNightMethod = "night_median_mad"
+
+// illnessNightMinCoverage is the lowest hour coverage of a provisional night that may feed the pulse
+// channel (S4-8): a short partial night biases the median upward.
+const illnessNightMinCoverage = 2.0 / 3.0
 
 // illnessObjectiveLookbackDays is the evaluated day plus the days before it
 // that feed the objective persistence pattern.
@@ -64,7 +78,16 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	if err := ctx.Err(); err != nil {
 		return in, err
 	}
-	rows := s.illnessChannelRows(ctx, date, true, sleep == nil, loc)
+	// One night-series load per evaluation: today, D-1 and D-2 of the pulse and HRV channels, and each
+	// date's baseline, are read from it (S4-1, S4-2). Dates before D-2-29 are outside every baseline.
+	nights, err := s.NightSeriesContext(ctx, subtractDays(date, illnessNightSeriesLookbackDays), date)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return in, ctxErr
+		}
+		return in, fmt.Errorf("illness night series: %w", err)
+	}
+	rows := s.illnessChannelRows(ctx, date, true, sleep == nil, loc, nights)
 	if sleep != nil {
 		rows = append(rows, sleep.row(date))
 	}
@@ -84,7 +107,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 		return in, err
 	}
 	for i := 1; i < illnessObjectiveLookbackDays; i++ {
-		rows = append(rows, s.illnessChannelRows(ctx, subtractDays(date, i), false, false, loc)...)
+		rows = append(rows, s.illnessChannelRows(ctx, subtractDays(date, i), false, false, loc, nights)...)
 		if err := ctx.Err(); err != nil {
 			return in, err
 		}
@@ -121,6 +144,9 @@ type illnessChannelRow struct {
 	ChMADSD      float64   `json:"ch_mad_sd"`
 	ChN          int       `json:"ch_n"`
 	ChToday      float64   `json:"ch_today"`
+	ChMethod     *string   `json:"ch_method"` // nil: personal_baseline_mad
+	ChReason     *string   `json:"ch_reason"` // why an absent night channel is absent (cohort_warming: status warmup)
+	ChZ          *float64  `json:"ch_z"`      // night z_today of the shared baseline; nil: (today - median) / mad
 	DailyPresent bool      `json:"daily_present"`
 	DailyValue   *float64  `json:"daily_value"`
 	DailySource  string    `json:"daily_source"`
@@ -130,9 +156,10 @@ type illnessChannelRow struct {
 }
 
 // illnessChannelRows reads the raw channel and daily_scores facts of one day.
-// The evaluated day also carries the daily RHR estimator and, when the caller
-// has no sleep evidence of its own, the sleep estimator.
-func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, withSleep bool, loc *time.Location) []illnessChannelRow {
+// Pulse (rhr) and HRV come from the shared night series, one estimator, today and
+// D-1/D-2 alike; the evaluated day also carries, when the caller has no sleep
+// evidence of its own, the sleep estimator.
+func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, withSleep bool, loc *time.Location, nights *NightSeries) []illnessChannelRow {
 	var rows []illnessChannelRow
 	add := func(r illnessChannelRow) {
 		if ctx.Err() == nil {
@@ -144,13 +171,8 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 	s.addDailyRaw(ctx, &resp, date, "respiratory_rate", "resp_avg")
 	resp.DailySuffix = suffix("resp_avg")
 	add(resp)
-	rhr := s.channelRawRow(ctx, date, ChannelHROvernight, "rhr", "resting_heart_rate", "bpm", loc)
-	if evaluated {
-		s.addDailyRaw(ctx, &rhr, date, "resting_heart_rate", "rhr_avg")
-		rhr.DailySuffix = suffix("rhr_avg")
-	}
-	add(rhr)
-	add(s.channelRawRow(ctx, date, ChannelHRV, "hrv", "heart_rate_variability", "ms", loc))
+	add(nightChannelRow(nights, date, health.NightChannelHR, "rhr", "resting_heart_rate", "bpm"))
+	add(nightChannelRow(nights, date, health.NightChannelHRV, "hrv", "heart_rate_variability", "ms"))
 	add(s.channelRawRow(ctx, date, ChannelTemp, "temp", "wrist_temperature", "degC", loc))
 	spo2 := illnessChannelRow{Day: date, Key: "spo2", Metric: "blood_oxygen_saturation", Unit: "%"}
 	s.addDailyRaw(ctx, &spo2, date, "blood_oxygen_saturation", "spo2_avg")
@@ -161,6 +183,78 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 		add(sleep)
 	}
 	return rows
+}
+
+// nightChannelRow is the pulse or HRV input row of illness_channels_v1 for one wake date, from the
+// night series: the observation against Baseline(date), z = (night - median) / MAD (ZToday("median_mad")).
+// A date without a night, with a still-warming cohort baseline, or (pulse) with a provisional night under
+// the coverage minimum has no usable channel; the reason is kept, the value is never 0 or a daily
+// fallback (S4-6).
+func nightChannelRow(nights *NightSeries, date, channel, key, metric, unit string) illnessChannelRow {
+	method := illnessNightMethod
+	row := illnessChannelRow{Day: date, Key: key, Metric: metric, Unit: unit, ChPresent: true, ChMethod: &method}
+	absent := func(reason string) illnessChannelRow {
+		row.ChReason = &reason
+		method := illnessNightMethod + ":" + reason
+		row.ChMethod = &method
+		return row
+	}
+	obs := nights.Observation(date, channel)
+	if obs == nil {
+		return absent(health.NightBaselineNoObservation)
+	}
+	if channel == health.NightChannelHR && nightHRTooShort(obs) {
+		return absent("low_coverage")
+	}
+	bl := nights.Baseline(date, channel)
+	row.ChN = bl.N
+	z := bl.ZToday(health.NightEstimatorMedianMAD)
+	if z == nil || !isFiniteFloat(obs.Value) || !isFiniteFloat(bl.Median) || !isFiniteFloat(bl.MAD) {
+		row.ChN = 0
+		if bl.Reason == health.NightBaselineCohortWarming {
+			return absent(health.NightBaselineCohortWarming)
+		}
+		return absent(health.NightBaselineNoObservation)
+	}
+	// The z comes from the shared baseline (ZToday), whatever scale it works on (HRV is on ln, heart rate
+	// linear); the displayed baseline is the cohort median in the unit of the value.
+	level, ok := nightCohortMedian(nights, date, channel, obs.Cohort())
+	if !ok || !isFiniteFloat(*z) {
+		return absent(health.NightBaselineNoObservation)
+	}
+	row.ChOK, row.ChState = true, "ready"
+	row.ChMedian, row.ChMADSD, row.ChToday, row.ChZ = level, bl.MAD, obs.Value, z
+	return row
+}
+
+// nightCohortMedian is the median, in the unit of the observations, of the channel's nights D-29..D-7 in
+// the given cohort (the nights the baseline is built from).
+func nightCohortMedian(nights *NightSeries, date, channel, cohort string) (float64, bool) {
+	var vals []float64
+	for d, row := range nights.nights {
+		if d > subtractDays(date, 7) || d < subtractDays(date, 29) {
+			continue
+		}
+		if o := row.observation(d, channel); o != nil && o.Cohort() == cohort {
+			vals = append(vals, o.Value)
+		}
+	}
+	if len(vals) == 0 {
+		return 0, false
+	}
+	sort.Float64s(vals)
+	n := len(vals)
+	if n%2 == 1 {
+		return vals[n/2], true
+	}
+	return (vals[n/2-1] + vals[n/2]) / 2, true
+}
+
+// nightHRTooShort reports a provisional pulse night whose hour coverage is under illnessNightMinCoverage:
+// such a night may not drive an illness evidence or the rhr_shift flag (S4-8). A committed night passed
+// the formula 5 minimum already.
+func nightHRTooShort(o *NightObservation) bool {
+	return o != nil && o.Provisional && o.Coverage < illnessNightMinCoverage
 }
 
 // channelRawRow reads the personal baseline and today's median of one channel.
@@ -265,7 +359,7 @@ type illnessEvidenceResult struct {
 
 // illnessChannelColumns is the jsonb_to_recordset column list of illnessChannelRow.
 const illnessChannelColumns = `day text, key text, metric text, unit text,
-	ch_present bool, ch_ok bool, ch_state text, ch_age_ns bigint, ch_median float8, ch_mad_sd float8, ch_n int, ch_today float8,
+	ch_present bool, ch_ok bool, ch_state text, ch_age_ns bigint, ch_median float8, ch_mad_sd float8, ch_n int, ch_today float8, ch_method text, ch_reason text, ch_z float8,
 	daily_present bool, daily_value float8, daily_source text, daily_vals float8[], daily_dates text[], daily_suffix text`
 
 var illnessEvidenceSQL = `with raw as (

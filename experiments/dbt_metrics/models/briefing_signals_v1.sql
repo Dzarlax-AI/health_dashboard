@@ -13,12 +13,14 @@ steps as (
  group by 1,2
 )
 select c.profile,c.capture,
+  -- Formula 1 and 2 receipts replay their hrv_drop terms at z 1.0, formula 3 at 2.0.
   -- v1 receipts replay with their original semantics (empty series -> 0).
-  -- v2 receipts replay NULL for an unmeasured day and compare at the REAL
+  -- v2 and v3 receipts replay NULL for an unmeasured day and compare at the REAL
   -- precision the daily_scores column stored when the receipt was captured.
   case (inputs->>'stress_formula_version')::int
        when 1 then coalesce(signals.load, 0)
        when 2 then signals.load::real::text::float8
+       when 3 then signals.load::real::text::float8
        else signals.load end as load,
   signals.acute, signals.sustained, signals.illness_signature, signals.recovery_debt, signals.rebound,
   case when inputs ? 'stress_capture_v1' then null
@@ -30,7 +32,7 @@ cross join lateral (select
           with ordinality as h(z, position) order by position) as hour_z,
     coalesce((inputs->>'z_threshold')::float8,1) as threshold,
     (inputs->>'temp')::float8 as temp, (inputs->>'resp')::float8 as resp,
-    (inputs->>'drop')::float8 as hrv_drop, (inputs->>'rhr')::float8 as rhr,
+    (inputs->>'drop')::float8 as hrv_drop, (inputs->>'stress_formula_version')::int as formula, (inputs->>'rhr')::float8 as rhr,
     (inputs->>'day_hr')::float8 as day_hr) i
-cross join lateral ({{ briefing_stress_signals() }}) signals
+cross join lateral ({{ briefing_stress_signals('(case when i.formula >= 3 then 2.0 else 1.0 end)') }}) signals
 left join paired using(profile,capture)

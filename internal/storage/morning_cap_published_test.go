@@ -108,6 +108,12 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 	expect("/3 result is read", 465, true)
 	publish(today, 4, "470", -1)
 	expect("/4 result is read", 470, true)
+	publish(today, 5, "475", -2)
+	expect("/5 result is read", 475, true)
+	// a /5 result of yesterday stands in when today has none
+	clear()
+	publish(yesterday, 5, "430", 60)
+	expect("/5 result of yesterday stands in", 430, true)
 
 	// Today wins over yesterday; yesterday stands in when today has none.
 	clear()

@@ -27,11 +27,21 @@ func TestStressSignalWriterShadow(t *testing.T) {
 	insert into metric_points(health_record_id,metric_name,date,source,qty,quality)
 	select (select min(id) from health_records),metric,('2026-03-20'::date-i)::text||' 05:00:00 +0000','A',
 	case when i=0 then today else baseline end,'ok' from generate_series(0,15)i
-	cross join (values ('heart_rate_variability',50,40),('wrist_temperature',35,36),('respiratory_rate',15,16)) m(metric,baseline,today);
+	cross join (values ('wrist_temperature',35,36),('respiratory_rate',15,16)) m(metric,baseline,today);
 	insert into metric_points(health_record_id,metric_name,date,source,qty,quality)
 	select (select min(id) from health_records),'heart_rate',to_char(timestamp '2026-03-20' + h*interval '1 hour' + m*interval '5 minutes','YYYY-MM-DD HH24:MI:SS')||' +0000','A',69,'ok'
 	from generate_series(8,15) h cross join generate_series(0,11) m;
 	insert into settings(key,value) values ('energy.z_threshold','1.5') on conflict(key) do update set value=excluded.value`)
+	// Pulse and HRV are the night series (S4-1): constant 60 bpm and 50 ms, tonight 66 bpm and 40 ms.
+	var nights []string
+	for i := 0; i <= 15; i++ {
+		nights = append(nights, subtractDays(day, i))
+	}
+	seedNightsOn(t, db, nights...)
+	for _, n := range nights {
+		setNight(t, db, n, 60, 50)
+	}
+	setNight(t, db, day, 66, 40)
 	check := func(load float64, flags ...string) {
 		t.Helper()
 		_, err := db.UpsertSustainedHRLoadForDate(day, time.UTC)
@@ -54,10 +64,10 @@ func TestStressSignalWriterShadow(t *testing.T) {
 	// hours still count toward the awake-window gate.
 	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2) in ('11','15') and substring(date,15,2)<>'00'`)
 	check(9, "acute_stress", "illness_signature", "recovery_debt")
-	exec(`update metric_points set qty=65 where metric_name='heart_rate_variability' and date like '2026-03-20%'`)
+	setNight(t, db, day, 66, 65)
 	check(9, "acute_stress", "parasympathetic_rebound")
-	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2)='08';
-	update metric_points set qty=40 where metric_name='heart_rate_variability' and date like '2026-03-20%'`)
+	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2)='08'`)
+	setNight(t, db, day, 66, 40)
 	check(-1, "stale_stress", "illness_signature", "recovery_debt")
 	exec(`update metric_points set quality='invalid' where metric_name='wrist_temperature' and date like '2026-03-20%'`)
 	check(-1, "stale_stress", "recovery_debt")

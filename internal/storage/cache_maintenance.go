@@ -26,7 +26,10 @@ const cacheMaintenanceSettingKey = "_cache_maintenance_v1"
 // readinessSourceMaps) aggregate in a deterministic qty order. REAL sums are
 // order dependent, so rounded sleep totals, and with them the readiness input
 // hashes and receipts, can differ from what unordered aggregation stored.
-const AuxiliaryCacheVersion = 3
+// v4: the stress flags (rhr_shift, hrv_drop inputs) read the night series (science audit 4.A), so the
+// stored stress_flags and sustained_hr_load recompute. The same release raises the hrv_drop flag threshold to
+// 2.0 (stress formula 3); v4 is unreleased, so no further bump is needed.
+const AuxiliaryCacheVersion = 4
 
 const cacheMaintenanceJournalVersion = 1
 

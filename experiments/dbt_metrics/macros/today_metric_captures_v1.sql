@@ -12,7 +12,7 @@ select current_user::text as profile,
     {% if family in ('weekly','trend') %}jsonb_build_object('raw',inputs->'{{ family_key }}'){% elif family == 'stress' %}inputs || jsonb_build_object('stress_capture_v1',true,'stress_formula_version',formula_version){% else %}inputs{% endif %} as inputs
 from {{ source('source_data','hdbt_decision_inputs') }}
 {% if family == 'stress' %}
-where metric='stress_signals' and formula_version in (1,2)
+where metric='stress_signals' and formula_version in (1,2,3)
   and inputs ?& array['hour_z','z_threshold','temp','resp','drop','rhr','day_hr']
 {% else %}
 where metric='today_briefing' and formula_version in (3,4)

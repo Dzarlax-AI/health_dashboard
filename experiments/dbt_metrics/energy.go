@@ -44,3 +44,13 @@ func EnergyLegacySQL(inputs string) string {
 	body := macroBody(energyLegacySQLMacro)
 	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
 }
+
+//go:embed macros/energy_legacy_v1_f1.sql
+var energyLegacyF1SQLMacro string
+
+// EnergyLegacyFormula1SQL evaluates the formula 1 model (baselines computed from the daily arrays) on a
+// caller-owned dated input relation with the capture schema of fixtures/energy_capture.sql (legacy).
+func EnergyLegacyFormula1SQL(inputs string) string {
+	body := macroBody(energyLegacyF1SQLMacro)
+	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
+}

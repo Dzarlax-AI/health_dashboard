@@ -136,8 +136,10 @@ models:
             insight.sleep_debt_3n.full: {en: "Sleep debt over 3 nights: {total}", ru: "Недосып за 3 ночи — {total}", sr: "Manjak sna za 3 noći — {total}"}
             insight.sleep_debt_3n.usual: {en: "You usually sleep {value}", ru: "Обычно спишь {value}", sr: "Obično spavaš {value}"}
             insight.sleep_debt_3n.short: {en: "Sleep is still shorter than usual.", ru: "Сон всё ещё короче обычного.", sr: "San je i dalje kraći nego obično."}
-            insight.hrv_trend_up_good.full: {en: "Your HRV is higher than your earlier usual level: {now} recently, {before} before.", ru: "ВСР выше прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "HRV je viši od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
-            insight.resting_hr_trend_up_good.full: {en: "Your resting heart rate is lower than your earlier usual level: {now} recently, {before} before.", ru: "Пульс покоя ниже прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "Puls u miru je niži od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
+            insight.hrv_trend_up_good.full: {en: "Your HRV during sleep is higher than your earlier usual level: {now} recently, {before} before.", ru: "ВСР во сне выше прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "HRV u snu je viši od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
+            insight.resting_hr_trend_up_good.full: {en: "Your heart rate during sleep is lower than your earlier usual level: {now} recently, {before} before.", ru: "Пульс во сне ниже прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "Puls u snu je niži od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
+            insight.hrv_trend_up_good.full.daily: {en: "Your HRV is higher than your earlier usual level: {now} recently, {before} before.", ru: "ВСР выше прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "HRV je viši od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
+            insight.resting_hr_trend_up_good.full.daily: {en: "Your resting heart rate is lower than your earlier usual level: {now} recently, {before} before.", ru: "Пульс покоя ниже прежнего обычного уровня: недавно {now}, раньше {before}.", sr: "Puls u miru je niži od ranijeg uobičajenog nivoa: nedavno {now}, ranije {before}."}
             insight.chronic: {en: "{name} {state} for {days} days now.", ru: "{name} {state} уже {days} дн.", sr: "{name} {state} već {days} dana."}
             insight.chronic.recovery_strain: {en: "Resting heart rate above and HRV below usual for {days} days now.", ru: "Пульс покоя выше, а ВСР ниже обычного уже {days} дн.", sr: "Puls u miru iznad, a HRV ispod uobičajenog već {days} dana."}
             insight.category.autonomic: {en: "pulse and HRV", ru: "пульс и ВСР", sr: "puls i HRV"}
@@ -145,17 +147,20 @@ models:
             insight.category.temperature: {en: "wrist temperature", ru: "температура запястья", sr: "temperatura zgloba"}
             insight.category.oxygen: {en: "blood oxygen", ru: "кислород в крови", sr: "kiseonik u krvi"}
             monitor.title: {en: "Health monitor", ru: "Монитор здоровья", sr: "Monitor zdravlja"}
-            monitor.tile.resting_hr: {en: "Resting HR", ru: "Пульс покоя", sr: "Puls u miru"}
-            monitor.tile.hrv: {en: "HRV", ru: "ВСР", sr: "HRV"}
+            monitor.tile.resting_hr: {en: "Heart rate during sleep", ru: "Пульс во сне", sr: "Puls u snu"}
+            monitor.tile.hrv: {en: "HRV during sleep", ru: "ВСР во сне", sr: "HRV u snu"}
             monitor.tile.respiratory_rate: {en: "Breathing", ru: "Дыхание", sr: "Disanje"}
             monitor.tile.wrist_temp: {en: "Wrist temperature", ru: "Температура запястья", sr: "Temperatura zgloba"}
             monitor.tile.spo2: {en: "SpO₂", ru: "SpO₂", sr: "SpO₂"}
+            monitor.tile.resting_hr.daily: {en: "Resting HR", ru: "Пульс покоя", sr: "Puls u miru"}
+            monitor.tile.hrv.daily: {en: "HRV", ru: "ВСР", sr: "HRV"}
             monitor.tile.sleep_duration: {en: "Sleep", ru: "Сон", sr: "San"}
             monitor.state.usual: {en: "as usual", ru: "как обычно", sr: "kao obično"}
             monitor.state.above: {en: "above usual", ru: "выше обычного", sr: "iznad uobičajenog"}
             monitor.state.below: {en: "below usual", ru: "ниже обычного", sr: "ispod uobičajenog"}
             monitor.state.insufficient: {en: "not enough data", ru: "мало данных", sr: "malo podataka"}
             monitor.state.partial: {en: "partial day so far", ru: "за неполный день", sr: "za nepotpun dan"}
+            monitor.state.provisional: {en: "preliminary night data", ru: "предварительные данные за ночь", sr: "preliminarni podaci za noć"}
             monitor.state.waiting_night: {en: "waiting for last night's data", ru: "ждём данные за ночь", sr: "čekamo podatke za noć"}
             monitor.state.as_of: {en: "data for {date}", ru: "данные за {date}", sr: "podaci za {date}"}
             monitor.state.not_yet_today: {en: "no measurement today yet", ru: "сегодня ещё не измерено", sr: "danas još nije izmereno"}
@@ -186,10 +191,13 @@ models:
             # good_direction; none for a target band), which gets the good colour.
             # category: kinds of signal counted by the illness rule (none for
             # sleep). signal: may produce a single-metric finding.
-            # partial_today (insight_day/4): Apple Health refines the day's value
-            # during the day, so a value of the receipt day itself is partial: the
-            # tile shows it with state "partial" and no verdict, and the findings
-            # use the last complete day instead.
+            # partial_today: the key's value of the receipt day may be preliminary.
+            # resting_hr and hrv are night values per wake date (insight_day/5):
+            # while the night of the day is not committed (the receipt lists the key
+            # in inputs.provisional) the tile shows it with state "partial", reason
+            # "provisional_night", no verdict, and the findings use the last
+            # committed night instead. (/4: the receipt day's calendar value was
+            # partial.)
             monitor:
               - {key: resting_hr, domain: recovery, adverse: above, good: below, partial_today: true, category: autonomic, signal: true, min_delta: 2, max_jump: 12, unit: bpm, decimals: 1, explanation_key: resting_hr}
               - {key: hrv, domain: recovery, adverse: below, good: above, partial_today: true, category: autonomic, signal: true, min_delta: 4, max_jump: 30, unit: ms, decimals: 1, explanation_key: hrv}

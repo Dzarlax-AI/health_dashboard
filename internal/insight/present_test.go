@@ -3,6 +3,7 @@ package insight
 import (
 	"encoding/json"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -325,6 +326,54 @@ func TestMonitorPartialTileShowsTheNumberWithoutVerdict(t *testing.T) {
 	}
 }
 
+// insight_day/5: the night of today before the noon commitment is a preliminary night. The state stays
+// "partial" (no new wire state); the label says "preliminary", the value and the range stay, no colour.
+func TestMonitorProvisionalNightTileSaysPreliminary(t *testing.T) {
+	res := syntheticResult()
+	res.Schema, res.Version = "insight_day/5", 5
+	res.Monitor = []ResultTile{
+		{Key: "resting_hr", Value: f64(57), UsualLow: f64(54), UsualHigh: f64(58), State: "partial", StateReason: "provisional_night", AsOf: "2026-12-06"},
+		{Key: "hrv", Value: f64(47), State: "partial", StateReason: "provisional_night", AsOf: "2026-12-06"},
+	}
+	labels := map[string]string{"en": "preliminary night data", "ru": "предварительные данные за ночь", "sr": "preliminarni podaci za noć"}
+	for lang, label := range labels {
+		v := renderLang(t, lang, SourceExact, res)
+		for _, tile := range v.Monitor {
+			if tile.State != "partial" || tile.StateLabel != label || tile.Value == nil || tile.Adverse || tile.Favorable {
+				t.Fatalf("%s %s: provisional tile %+v", lang, tile.Key, tile)
+			}
+		}
+	}
+}
+
+// No night today: the tile shows the latest night value with its date (rule 4), never 0.
+func TestMonitorNoNightTodayShowsLatestNightWithDate(t *testing.T) {
+	res := syntheticResult()
+	res.Schema, res.Version = "insight_day/5", 5
+	res.Monitor = []ResultTile{
+		{Key: "resting_hr", Value: f64(55), State: "insufficient", StateReason: "no_value_today", AsOf: "2026-12-05"},
+		{Key: "hrv", State: "insufficient", StateReason: "no_value_today"},
+	}
+	v := renderLang(t, "en", SourceExact, res)
+	if got := v.Monitor[0]; got.Value == nil || *got.Value != 55 || got.StateLabel != "data for Dec 5" {
+		t.Fatalf("latest night with its date: %+v", got)
+	}
+	if got := v.Monitor[1]; got.Value != nil || got.StateLabel != "waiting for last night's data" {
+		t.Fatalf("no night at all: %+v", got)
+	}
+}
+
+// Formula 4 pulse tiles are daily averages: an empty one keeps the plain "no measurement today" text.
+func TestMonitorNoValueTodayFormula4KeepsDailyLabel(t *testing.T) {
+	res := syntheticResult()
+	res.Schema, res.Version = "insight_day/4", 4
+	res.Monitor = []ResultTile{{Key: "hrv", State: "insufficient", StateReason: "no_value_today"}}
+	v := renderLang(t, "en", SourceExact, res)
+	if got := v.Monitor[0]; got.Value != nil || got.StateLabel == "waiting for last night's data" || got.StateLabel == "" {
+		t.Fatalf("formula 4 empty tile: %+v", got)
+	}
+}
+
 func TestShortDate(t *testing.T) {
 	for _, c := range []struct{ lang, want string }{{"ru", "6 дек"}, {"en", "Dec 6"}, {"sr", "6. dec"}, {"de", "Dec 6"}} {
 		if got := ShortDate(c.lang, "2026-12-06"); got != c.want {
@@ -541,5 +590,17 @@ func TestAssessedCaptionNamesTheLastRecalculation(t *testing.T) {
 	other := &Delivered{Mode: "rest", ReasonFindingID: "hrv:down"}
 	if v := render("en", other, at(11, 20)); v.AssessedLabel != "Morning assessment · 07:45" || v.UpdateLabel == "" {
 		t.Errorf("with an update: got %q / %q", v.AssessedLabel, v.UpdateLabel)
+	}
+}
+
+func TestMonitorLabelsFollowFormulaVersion(t *testing.T) {
+	for version, want := range map[int]string{4: "Resting HR", 5: "Heart rate during sleep"} {
+		res := syntheticResult()
+		res.Schema, res.Version = "insight_day/"+strconv.Itoa(version), version
+		res.Monitor = []ResultTile{{Key: "resting_hr", Value: f64(57), State: "usual", AsOf: "2026-12-06"}}
+		v := renderLang(t, "en", SourceExact, res)
+		if len(v.Monitor) != 1 || v.Monitor[0].Label != want {
+			t.Errorf("formula %d: label %+v, want %q", version, v.Monitor, want)
+		}
 	}
 }

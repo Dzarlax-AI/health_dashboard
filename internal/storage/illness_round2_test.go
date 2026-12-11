@@ -57,10 +57,11 @@ func TestStoredIllnessSignatureRequiresFreshChannelBaselines(t *testing.T) {
 			ctx := context.Background()
 			// Today's shift: HRV down, wrist temperature and respiration up.
 			if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty = CASE metric_name
-			WHEN 'heart_rate_variability' THEN 40 WHEN 'wrist_temperature' THEN 36 ELSE 16 END
-			WHERE date LIKE $1`, date+"%"); err != nil {
+			WHEN 'wrist_temperature' THEN 36 ELSE 16 END
+			WHERE date LIKE $1 AND metric_name IN ('wrist_temperature','respiratory_rate')`, date+"%"); err != nil {
 				t.Fatal(err)
 			}
+			setNight(t, db, date, 52, 30) // HRV down against the constant 40 ms baseline
 			ensureDailyRow(t, db, date)
 			res, err := db.UpsertSustainedHRLoadForDate(date, time.UTC)
 			if err != nil {
@@ -180,8 +181,8 @@ func TestStressReceiptV2NotSuppressedByV1(t *testing.T) {
 	}
 	var v1, v2 int
 	var v2Load *float64
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE formula_version=1), count(*) FILTER (WHERE formula_version=2),
-		max((result->>'load')::float8) FILTER (WHERE formula_version=2)
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE formula_version=1), count(*) FILTER (WHERE formula_version=3),
+		max((result->>'load')::float8) FILTER (WHERE formula_version=3)
 		FROM hdbt_decision_inputs WHERE metric='stress_signals' AND decision_key=$1`, day).Scan(&v1, &v2, &v2Load); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestStressReceiptFractionalLoadReplaysAtRealPrecision(t *testing.T) {
 	}
 	var captured, replayRaw, replayV2 float64
 	err := db.pool.QueryRow(ctx, `WITH j AS (SELECT inputs,result FROM hdbt_decision_inputs
-		WHERE metric='stress_signals' AND decision_key=$1 AND formula_version=2),
+		WHERE metric='stress_signals' AND decision_key=$1 AND formula_version=3),
 	i AS (SELECT array(SELECT z::float8 FROM j, jsonb_array_elements_text(j.inputs->'hour_z') WITH ORDINALITY h(z,n) ORDER BY n) AS hour_z,
 	        (j.inputs->>'z_threshold')::float8 AS threshold FROM j)
 	SELECT (j.result->>'load')::float8,

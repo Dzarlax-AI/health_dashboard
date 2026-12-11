@@ -125,10 +125,19 @@ var tileEntry = map[string]string{
 type renderer struct {
 	c    *dbtmetrics.PresentationCatalog
 	lang string
+	// daily is true for a result of formula 1..4, whose resting heart rate and HRV are daily
+	// averages: the texts that say "during sleep" have a ".daily" variant.
+	daily bool
 }
 
 func (r renderer) text(key string, vars ...string) string {
-	t, ok := r.c.InsightText(key, r.lang)
+	t, ok := "", false
+	if r.daily {
+		t, ok = r.c.InsightText(key+".daily", r.lang)
+	}
+	if !ok {
+		t, ok = r.c.InsightText(key, r.lang)
+	}
 	if !ok {
 		return ""
 	}
@@ -292,6 +301,11 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			// (a target band) stays neutral.
 			Favorable: deviates(t.State) && good[t.Key] != "" && t.State == good[t.Key],
 		}
+		if t.State == "partial" && t.StateReason == "provisional_night" {
+			// insight_day/5: the night of the day is not committed yet. The state stays "partial"
+			// (the wire contract has no new state); the label says "preliminary".
+			tile.StateLabel = r.text("monitor.state.provisional")
+		}
 		if t.Value != nil {
 			tile.ValueText = r.valueText(t.Key, *t.Value)
 		}
@@ -308,7 +322,8 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			switch day := ShortDate(r.lang, t.AsOf); {
 			case t.Value != nil && day != "":
 				tile.StateLabel = r.text("monitor.state.as_of", "date", day)
-			case nightTile(t.Key):
+			case nightTile(t.Key) && !r.daily:
+				// insight_day/5+ only: formula 1..4 pulse tiles are daily averages, not night values.
 				tile.Value, tile.ValueText = nil, ""
 				tile.StateLabel = r.text("monitor.state.waiting_night")
 			default:
@@ -328,7 +343,7 @@ func deviates(state string) bool { return state == "above" || state == "below" }
 // nightTile reports the monitor measures that come from the night's sleep.
 func nightTile(key string) bool {
 	switch key {
-	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp":
+	case "sleep_duration", "respiratory_rate", "spo2", "wrist_temp", "resting_hr", "hrv":
 		return true
 	}
 	return false
@@ -526,7 +541,7 @@ func tileDomain(key string) string {
 
 // Render builds the presentation of one revision.
 func Render(in RenderInput) *View {
-	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang}
+	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang, daily: in.Result != nil && in.Result.Version >= 1 && in.Result.Version < 5}
 	rules := in.rules()
 	dropKinds := droppedKinds(in, rules.StandIn)
 	part := rules.DayParts.At(in.Now)

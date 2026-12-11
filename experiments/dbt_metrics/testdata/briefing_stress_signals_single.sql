@@ -6,7 +6,9 @@ select signals.load, array_remove(array[
 		case when signals.rebound then 'parasympathetic_rebound' end
 	],null) from (select $1::float8[] as hour_z, $2::float8 as threshold,
 		$3::float8 as temp,$4::float8 as resp,$5::float8 as hrv_drop,
-		$6::float8 as rhr,$7::float8 as day_hr) i cross join lateral (with hours as (
+		$6::float8 as rhr,$7::float8 as day_hr) i cross join lateral (-- Stress formula 3: every hrv_drop term uses the argument threshold (default 2.0). Replays of
+-- formula 1/2 receipts pass 1.0 (briefing_signals_v1).
+with hours as (
     select position, case when z > '-Infinity'::float8 and z < 'Infinity'::float8 then z end as z
     from unnest(i.hour_z) with ordinality as h(z, position)
 ), runs as (
@@ -25,8 +27,8 @@ select case when not exists(select from hours where z is not null) then null
        exists(select from runs where z > 1 group by run_id having count(*) >= 4) as sustained,
        coalesce(i.temp > 1 and i.temp < 'Infinity'::float8
             and i.resp > 1 and i.resp < 'Infinity'::float8
-            and i.hrv_drop > 1 and i.hrv_drop < 'Infinity'::float8, false) as illness_signature,
-       coalesce(i.hrv_drop > 1 and i.hrv_drop < 'Infinity'::float8
+            and i.hrv_drop > 2.0 and i.hrv_drop < 'Infinity'::float8, false) as illness_signature,
+       coalesce(i.hrv_drop > 2.0 and i.hrv_drop < 'Infinity'::float8
             and i.rhr > 0.5 and i.rhr < 'Infinity'::float8, false) as recovery_debt,
        coalesce(i.day_hr > 1 and i.day_hr < 'Infinity'::float8
-            and i.hrv_drop < -1 and i.hrv_drop > '-Infinity'::float8, false) as rebound) signals
+            and i.hrv_drop < -(2.0) and i.hrv_drop > '-Infinity'::float8, false) as rebound) signals

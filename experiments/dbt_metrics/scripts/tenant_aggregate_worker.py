@@ -40,7 +40,7 @@ WORK = (
     "hdbt_w_points,hdbt_w_step,hdbt_w_hourly,hdbt_w_daily"
 )
 DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worker_today_decisions", "worker_insight_decisions",
-                   "worker_insight_decisions_v2", "worker_insight_decisions_v3", "worker_insight_decisions_v4"]
+                   "worker_insight_decisions_v2", "worker_insight_decisions_v3", "worker_insight_decisions_v4", "worker_insight_decisions_v5"]
 # The (metric, formula_version) pairs this release computes, each with the
 # relation its dbt model stages results in. This constant, not any row in the
 # database, decides which formula versions run: the queue trigger accepts every
@@ -49,17 +49,19 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # receipts. A new version of a formula is one entry here, its own dbt model
 # (listed in DECISION_MODELS, filtering `formula_version = N`) and, for
 # insight_day, its own entry in INSIGHT_INTEGRITY (insight_day/2: V30-2,
-# insight_day/3: V30b, insight_day/4: partial day).
+# insight_day/3: V30b, insight_day/4: partial day, insight_day/5: night series).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
     ("readiness", 3): "hdbt_w_readiness",
     ("readiness", 4): "hdbt_w_readiness",
     ("readiness", 5): "hdbt_w_readiness",
+    ("readiness", 6): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
     ("insight_day", 2): "hdbt_w_insight_v2",
     ("insight_day", 3): "hdbt_w_insight_v3",
     ("insight_day", 4): "hdbt_w_insight_v4",
+    ("insight_day", 5): "hdbt_w_insight_v5",
 }
 UNSUPPORTED_FORMULA = "unsupported_formula"
 SUPPORTED_PAIRS_SQL = ",".join(f"('{metric}',{version})" for metric, version in SUPPORTED_FORMULAS)
@@ -162,7 +164,7 @@ INSIGHT_INTEGRITY = {
     version: INSIGHT_INTEGRITY_TEMPLATE.replace("{version}", str(version))
     for metric, version in SUPPORTED_FORMULAS if metric == "insight_day"
 }
-for _version in (3, 4):  # /4 carries the same presentation block as /3
+for _version in (3, 4, 5):  # /4 and /5 carry the same presentation block as /3
     INSIGHT_INTEGRITY[_version] = INSIGHT_INTEGRITY[_version].removesuffix("end") + INSIGHT_INTEGRITY_V3_EXTRA.lstrip("\n")
 INSIGHT_INTEGRITY_ALL = "case j.formula_version " + " ".join(
     f"when {version} then ({sql})" for version, sql in INSIGHT_INTEGRITY.items()) + " end"

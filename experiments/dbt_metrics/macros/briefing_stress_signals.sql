@@ -1,4 +1,6 @@
-{% macro briefing_stress_signals() %}
+{% macro briefing_stress_signals(hrv_drop_threshold='2.0') %}
+-- Stress formula 3: every hrv_drop term uses the argument threshold (default 2.0). Replays of
+-- formula 1/2 receipts pass 1.0 (briefing_signals_v1).
 with hours as (
     select position, case when z > '-Infinity'::float8 and z < 'Infinity'::float8 then z end as z
     from unnest(i.hour_z) with ordinality as h(z, position)
@@ -18,9 +20,9 @@ select case when not exists(select from hours where z is not null) then null
        exists(select from runs where z > 1 group by run_id having count(*) >= 4) as sustained,
        coalesce(i.temp > 1 and i.temp < 'Infinity'::float8
             and i.resp > 1 and i.resp < 'Infinity'::float8
-            and i.hrv_drop > 1 and i.hrv_drop < 'Infinity'::float8, false) as illness_signature,
-       coalesce(i.hrv_drop > 1 and i.hrv_drop < 'Infinity'::float8
+            and i.hrv_drop > {{ hrv_drop_threshold }} and i.hrv_drop < 'Infinity'::float8, false) as illness_signature,
+       coalesce(i.hrv_drop > {{ hrv_drop_threshold }} and i.hrv_drop < 'Infinity'::float8
             and i.rhr > 0.5 and i.rhr < 'Infinity'::float8, false) as recovery_debt,
        coalesce(i.day_hr > 1 and i.day_hr < 'Infinity'::float8
-            and i.hrv_drop < -1 and i.hrv_drop > '-Infinity'::float8, false) as rebound
+            and i.hrv_drop < -({{ hrv_drop_threshold }}) and i.hrv_drop > '-Infinity'::float8, false) as rebound
 {% endmacro %}

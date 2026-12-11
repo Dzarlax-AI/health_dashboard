@@ -16,6 +16,12 @@ again as /4 receipts must give the /3 result except for the partial day (the
 receipt day's own resting heart rate and HRV); extra cases pin the partial tile
 and that findings read the last complete day.
 
+Also builds worker_insight_decisions_v5 (insight_day/5): resting heart rate and HRV are night
+values per wake date. A /5 receipt without inputs.provisional gives the /3 result (every night
+is committed, nothing is partial); with inputs.provisional the listed keys are partial with
+state_reason "provisional_night" (the /4 behaviour); extra cases pin both and the latest night
+with its date when today has none.
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -43,7 +49,7 @@ DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/
 
 
 MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3",
-          "worker_insight_decisions_v4"]
+          "worker_insight_decisions_v4", "worker_insight_decisions_v5"]
 
 
 def run_dbt(directory):
@@ -392,6 +398,96 @@ def check_v4_rules(hashes, published4):
     return failures
 
 
+def check_v5(all_cases, v3_hashes, v5_hashes, published3, published5):
+    """A /5 receipt of the same facts without inputs.provisional gives the /3 result: the night of
+    the day is committed, so resting heart rate and HRV are judged like any tile."""
+    failures = []
+    for name, _, _ in all_cases:
+        if name not in v3_hashes or name not in v5_hashes:
+            continue
+        try:
+            r3, r5 = dict(published3[v3_hashes[name]]), dict(published5[v5_hashes[name]])
+            assert r5["schema"] == "insight_day/5", r5["schema"]
+            assert r5 == {**r3, "schema": "insight_day/5"}, (r3, r5)
+        except Exception as error:
+            failures.append(f"/5 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def v5_rule_cases():
+    """name -> (receipt, check of the /5 result), built on the /4 cases: the same series are night
+    values now; inputs.provisional says whether the night of the day is committed."""
+    out = {}
+    for name, (inputs, check) in v4_rule_cases().items():
+        for provisional in (True, False):
+            tag = f"{name}-{'prov' if provisional else 'final'}"
+            receipt = json.loads(json.dumps(inputs))
+            receipt["shown"] = [{**receipt["shown"][0], "finding_key": "v5-" + tag}]
+            if provisional:
+                receipt["provisional"] = ["resting_hr", "hrv"]
+
+            def checked(r, check=check, provisional=provisional, name=name):
+                if provisional:
+                    # the /4 expectations with the new reason
+                    for t in r["monitor"]:
+                        if t["state_reason"] == "provisional_night":
+                            t["state_reason"] = "partial_day"
+                    check(r)
+                    return
+                for t in r["monitor"]:
+                    assert t["state"] != "partial" and t["state_reason"] != "provisional_night", t
+                if name == "partial_good":
+                    # a committed night is judged: 50 bpm is below the usual 54-58, HRV 60 above 41-49
+                    assert cases.tile(r, "resting_hr")["state"] == "below", cases.tile(r, "resting_hr")
+                    assert cases.tile(r, "hrv")["state"] == "above", cases.tile(r, "hrv")
+                    assert cases.tile(r, "resting_hr")["value"] == 50.0 and cases.tile(r, "resting_hr")["as_of"] == cases.day_text(0)
+                if name == "no_value_today":
+                    t = cases.tile(r, "resting_hr")
+                    assert t["state_reason"] == "no_value_today" and t["value"] == 66.0 and t["as_of"] == cases.day_text(1), t
+                if name == "partial_adverse_only":
+                    # two committed nights above usual make the finding
+                    assert "resting_hr_above" in cases.keys(r), cases.keys(r)
+
+            out[tag] = (receipt, checked)
+    # Insufficient overnight HR/HRV coverage: the night series is absent for today, but the watch is
+    # fresh (inputs.pulse_today). The verdict is not stale_watch; without the evidence it still is.
+    for fresh in (True, False):
+        receipt = cases.v2_receipt(cases.receipt(omit={"resting_hr": (0,), "hrv": (0,)}))
+        receipt["shown"] = [{"date": cases.day_text(1), "finding_key": f"v5-thin-night-{fresh}", "direction": "x", "kind": "signal"}]
+        if fresh:
+            receipt["pulse_today"] = True
+
+        def thin(r, fresh=fresh):
+            state = r["verdict"]["state"]
+            assert (state == "ready") if fresh else (state == "stale_watch"), r["verdict"]
+            assert cases.tile(r, "resting_hr")["state_reason"] == "no_value_today"
+
+        out[f"thin_night_pulse_{fresh}"] = (receipt, thin)
+    return out
+
+
+def insert_v5_rule_cases(cur):
+    hashes = {}
+    for name, (inputs, _) in v5_rule_cases().items():
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 5))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=5 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
+        hashes[name] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v5_rules(hashes, published5):
+    failures = []
+    for name, (_, check) in v5_rule_cases().items():
+        try:
+            r = published5[hashes[name]]
+            assert r["schema"] == "insight_day/5", r["schema"]
+            check(r)
+        except Exception as error:
+            failures.append(f"/5 rule {name}: {type(error).__name__}: {error}")
+    return failures
+
+
 def rule_receipt(history=None, goal=None, anchor="watch", wake_minutes=None, tag=""):
     inputs = cases.v2_receipt(cases.receipt(mode="moderate" if not tag else "moderate", policy_rev=cases.POLICY_REV))
     for k in ("sleep_goal_h", "wake_times"):
@@ -539,6 +635,17 @@ def main():
         if row:
             v4_hashes[name] = row[0]
     v4_rule_hashes = insert_v4_rule_cases(cur)
+    v5_hashes = {}
+    for name in v3_hashes:  # the same third of the cases as /3
+        inputs = next(i for n, i, _ in all_cases if n == name)
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 5))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=5 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v5_hashes[name] = row[0]
+    v5_rule_hashes = insert_v5_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
@@ -551,6 +658,8 @@ def main():
     published3 = {h: r for h, r in cur.fetchall()}
     cur.execute("select input_hash, result from hdbt_w_insight_v4")
     published4 = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v5")
+    published5 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -566,6 +675,8 @@ def main():
     failures += check_v3_rules(v3_rule_hashes, published3)
     failures += check_v4(all_cases, v3_hashes, v4_hashes, published3, published4)
     failures += check_v4_rules(v4_rule_hashes, published4)
+    failures += check_v5(all_cases, v3_hashes, v5_hashes, published3, published5)
+    failures += check_v5_rules(v5_rule_hashes, published5)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(

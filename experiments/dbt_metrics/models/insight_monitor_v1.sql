@@ -13,16 +13,29 @@
 -- d - age; with a value on the receipt day itself the state is "partial") and
 -- the judged row of the last complete day (tile day d - age - 1) that the
 -- findings read. Every other tile, and every tile of /1 to /3, has one row that
--- is both shown and judged. lag is the tile day's distance from the receipt
+-- is both shown and judged.
+--
+-- insight_day/5: resting_hr and hrv are night values per wake date (the night
+-- series of readiness, S4-1). The split applies only while the receipt says the
+-- key's night of the receipt day is provisional (inputs.provisional lists the
+-- key: the morning before the noon commitment, S4-5); then the shown row has
+-- state "partial" with state_reason "provisional_night" (the preliminary
+-- night). A committed night is one row, shown and judged like any other tile.
+-- A night that is not there gives the latest night value with its date. lag is the tile day's distance from the receipt
 -- day; the statistics depend on it only.
 with tiles as (
-    select r.input_hash, r.d, r.policy, a.age, b.shown, b.judged, a.age + b.shift as lag,
+    select r.input_hash, r.d, r.policy, r.formula_version, a.age, b.shown, b.judged, a.age + b.shift as lag,
            r.d - a.age - b.shift as ref_day, sp.split,
            m.cfg, m.ord::int as ord, m.cfg->>'key' as key
     from {{ ref('insight_receipts_v1') }} r
     cross join (values (0), (1)) a(age)
     cross join lateral jsonb_array_elements(r.policy->'monitor') with ordinality m(cfg, ord)
-    cross join lateral (select r.formula_version >= 4 and (m.cfg->>'partial_today')::boolean is true as split) sp
+    cross join lateral (
+        select coalesce((m.cfg->>'partial_today')::boolean is true
+                        and case when r.formula_version >= 5
+                                 then jsonb_typeof(r.inputs->'provisional') = 'array' and (r.inputs->'provisional') ? (m.cfg->>'key')
+                                 else r.formula_version = 4 end, false) as split
+    ) sp
     cross join lateral (
         select * from (values (true, not sp.split, 0), (false, true, 1)) v(shown, judged, shift)
         where v.shift = 0 or sp.split
@@ -38,7 +51,7 @@ with tiles as (
 ), stats as (
     {{ insight_baseline_stats() }}
 ), observed as (
-    select t.input_hash, t.d, t.age, t.shown, t.judged, t.lag, t.split, t.ref_day, t.ord, t.key, t.cfg,
+    select t.input_hash, t.d, t.formula_version, t.age, t.shown, t.judged, t.lag, t.split, t.ref_day, t.ord, t.key, t.cfg,
            (t.cfg->>'min_delta')::float8 as min_delta,
            (t.cfg->>'max_jump')::float8 as max_jump,
            (t.cfg->>'deviation')::boolean is true as deviation,
@@ -76,6 +89,7 @@ with tiles as (
                 when j.v < j.median - j.spread then 'below'
                 else 'usual' end as state,
            case when j.v is null then 'no_value_today'
+                when j.split and j.lag = 0 and j.formula_version >= 5 then 'provisional_night'
                 when j.split and j.lag = 0 then 'partial_day'
                 when j.n < j.min_samples then 'few_samples'
                 when j.sd is null or j.sd = 0 then 'zero_spread'

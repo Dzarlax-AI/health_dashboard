@@ -2106,6 +2106,9 @@
                   "null"
                 ]
               },
+              "hrv_z_absent": {
+                "type": "boolean"
+              },
               "hrv_z_raw": {
                 "type": "number"
               },
