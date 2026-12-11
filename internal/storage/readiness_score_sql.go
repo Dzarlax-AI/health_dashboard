@@ -128,10 +128,10 @@ captures as (select *, weighted_z as hrv_weighted_z, component_weight as hrv_wei
 scores as (` + dbtmetrics.ReadinessScoreV4SQL("captures") + `)
 `
 
-// readinessScoresV5SQL is the Go evaluator of readiness formula 5: headline_v2 on the receipt's night series
-// and headline inputs, then readiness_score_v5 on the night series. The columns are those of the
-// formula 5 receipt; the macro text is the one the worker model and the semantic reader compile.
-var readinessScoresV5SQL = `with raw_inputs as (
+// readinessScoresV6SQL is the Go evaluator of readiness formula 6 (formula 5 on the ln HRV scale): headline_v2 on the receipt's night series
+// and headline inputs, then readiness_score_v6 on the night series. The columns are those of the
+// formula 5 and 6 receipt shape; the macro text is the one the worker model and the semantic reader compile.
+var readinessScoresV6SQL = `with raw_inputs as (
 	select "Date" as target_date, "Date" as case_id, ''::text as profile, $2::text as reader,
 	"NightHR" as night_hr, "NightHRV" as night_hrv, "NightHRVQuality" as night_hrv_quality,
 	"Sleep" as sleep, "SleepPresent" as sleep_present,
@@ -148,14 +148,14 @@ var readinessScoresV5SQL = `with raw_inputs as (
 	select r.case_id, r.profile, r.target_date, r.reader, r.night_hr, r.night_hrv, r.night_hrv_quality, r.sleep,
 	       r.sleep_present, r.low_sleep_quality, r.illness, h.headline, r.captured
 	from raw_inputs r join headlines h using (case_id)
-), scores as (` + dbtmetrics.ReadinessScoreV5SQL("inputs") + `)
+), scores as (` + dbtmetrics.ReadinessScoreV6SQL("inputs") + `)
 `
 
 func readinessScoresSQLFor(inputs []readinessScoreInput) string {
 	if readinessFormula(inputs) == legacyReadinessFormula {
 		return readinessScoresSQL
 	}
-	return readinessScoresV5SQL
+	return readinessScoresV6SQL
 }
 
 const readinessResultSQL = ` select target_date,raw_score,display_score,coalesce(confidence,''),coalesce(cap_reason,''),

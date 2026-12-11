@@ -14,6 +14,9 @@ var readinessScoreV4Macro string
 //go:embed macros/readiness_score_v5.sql
 var readinessScoreV5Macro string
 
+//go:embed macros/readiness_score_v6.sql
+var readinessScoreV6Macro string
+
 //go:embed macros/readiness_headline_v4.sql
 var readinessHeadlineV4Macro string
 
@@ -43,6 +46,15 @@ func ReadinessScoreV4SQL(captures string) string {
 // at the top of macros/readiness_score_v5.sql.
 func ReadinessScoreV5SQL(captures string) string {
 	body := macroBody(readinessScoreV5Macro)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessScoreV6SQL runs readiness formula 6 on the input relation supplied by the reader. The input columns
+// and the output are those of ReadinessScoreV5SQL; the only change is the HRV z on the natural-log scale
+// (macros/readiness_score_v6.sql).
+func ReadinessScoreV6SQL(captures string) string {
+	body := macroBody(readinessScoreV6Macro)
 	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
 		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
 }

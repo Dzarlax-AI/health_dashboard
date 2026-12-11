@@ -295,7 +295,7 @@ Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 
 - **On startup**: incremental backfill (refreshes last 48h). Only force-rebuilds when caches are empty (first import). Use `cmd/backfill --force` for manual full rebuild.
 - **After `POST /health`**: inline `UpsertRecentCache()` rebuilds hourly+daily for affected dates directly from metric_points (no stale window). Today receives a cache-ready signal on success, or explicit affected dates for recovery on failure; successful ingestion does not rebuild the same aggregate cache again. Data-driven follow-ups wait 2 seconds and failed coordinator passes wait 60 seconds.
-- **ScoreVersion** constant in `scores.go` (currently 5): bump to invalidate all cached readiness scores on next run
+- **ScoreVersion** constant in `scores.go` (currently 6): bump to invalidate all cached readiness scores on next run
 - **Force rebuild**: wipes cache tables, recomputes everything from `metric_points`
 
 ## Sleep Dedup
@@ -387,11 +387,11 @@ Admin UI section "Data quality audit" on `/admin` exposes two actions: `GET /api
 
 ## Readiness Scoring
 
-Detailed in `SCORING.md`. Key parameters (live formula 5, `ScoreVersion` 5; formulas 3 and 4 stay for old receipts):
+Detailed in `SCORING.md`. Key parameters (live formula 6, `ScoreVersion` 6; formulas 3, 4 and 5 stay for old receipts):
 - **Readiness score**: `raw_score = round(clip(70 + 15·Z, 0, 100))`. `Z` = (sum of weighted component z-scores) / (sum of weights of the components present). Weights: HRV 0.40, night heart rate 0.25, sleep 0.35. Needs at least 2 components, renormalised over the present ones (label "по 2 из 3"); with fewer there is no score (`no_components` / `insufficient_components`), never a neutral 70. A missing component is absent: no cap, no penalty.
 - **Night values** (`readiness_night_vitals_v1`): heart rate and HRV are one median per night keyed by wake date, not daily averages. Night = the owner's longest complete episode plus episodes within 60 min; a gap over 3 h is a separate sleep, in between is `ambiguous_segment` (no value). Device is chosen per channel (Apple Watch, then other watches, then rings). Night heart rate needs 24 points over two thirds of the hours; night HRV needs at least 3 SDNN points (n = 3 scores normally, no HRV caps; live receipts `application/json` and `metrics-contract=2` count as SDNN). Before the noon commitment the night row is `partial` and has no episodes yet: such a plausible partial night is provisional, its episodes are the owner's stage intervals inside the covered interval (a gap over 30 min splits a session), and the value is recomputed when the complete night arrives. A complete night without episodes still has no value.
 - **Baseline**: calendar nights D-29..D-7 of the same cohort (device + epoch + method), at least 7; recent = nights D-6..D. A cohort change resets the baseline for 7 nights (`readiness_baseline_state_v2`).
-- **HRV** (0.40): `0.6·z_today + 0.4·z_recent` on night values. **Night heart rate** (0.25): `−(0.6·z_today + 0.4·z_recent)`. API metric id stays `resting_heart_rate`; clients label by `window` ("heart rate in sleep").
+- **HRV** (0.40): `0.6·z_today + 0.4·z_recent` on night values; formula 6 computes the HRV z on ln(SDNN) (formula 5: linear ms). **Night heart rate** (0.25): `−(0.6·z_today + 0.4·z_recent)`. API metric id stays `resting_heart_rate`; clients label by `window` ("heart rate in sleep").
 - **Sleep** (0.35): `z = 0.6·z_today + 0.4·z_recent`, z part clamped to [−2.5, +1.0], then the duration penalty (7-day mean <5 h −1.5; 5–5.5 h −1; 5.5–6 h −0.5; 9.5–10 h −0.5; ≥10 h −1) and the variability penalty (CV >15 % −0.25; >25 % −0.5). Positional windows, at least 9 daily values.
 - **Caps and confidence** (morning reader): low sleep quality subtracts 10 and caps at 65; illness `high` caps at 45, `moderate` at 65; headline `stress` or `sleep_debt` caps at 65 when the score is above 65. The headline is `headline_v2` (night values, at least 7 baseline nights). There is no evidence cap and no HRV cap in formula 5.
 - **Display only**: `latest_night_hr` / `latest_night_hrv` (value, date, n, source) when tonight has no value; never enter the score.

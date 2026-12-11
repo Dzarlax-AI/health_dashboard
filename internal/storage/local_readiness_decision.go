@@ -167,7 +167,7 @@ func expectedBand(p health.ReadinessProjection) string {
 
 // verifyNightLocalReadiness replays a formula 5 capture. It recomputes the night series of the captured date
 // from the profile graph's points and episodes and requires the receipt's series to be identical, then scores
-// the receipt again with readiness_score_v5 (the macro of the worker model and the semantic reader) and
+// the receipt again with readiness_score_v6 (the macro of the worker model and the semantic reader) and
 // requires the captured result.
 func (s *DB) verifyNightLocalReadiness(ctx context.Context, packet LocalReadinessDecision) error {
 	in := packet.Input
@@ -195,7 +195,7 @@ func (s *DB) verifyNightLocalReadiness(ctx context.Context, packet LocalReadines
 	}
 	var got health.ReadinessProjection
 	var band *string
-	err = s.pool.QueryRow(ctx, readinessScoresV5SQL+` select coalesce(raw_score,0),coalesce(display_score,0),coalesce(confidence,''),coalesce(cap_reason,''),band from scores`,
+	err = s.pool.QueryRow(ctx, readinessScoresV6SQL+` select coalesce(raw_score,0),coalesce(display_score,0),coalesce(confidence,''),coalesce(cap_reason,''),band from scores`,
 		json.RawMessage(payload), packet.Reader).Scan(&got.RawScore, &got.DisplayScore, &got.Confidence, &got.CapReason, &band)
 	if err != nil {
 		return err

@@ -160,19 +160,20 @@ class QueueTest(unittest.TestCase):
         self.receipt("readiness", 3, "2026-01-01", "r3")
         self.receipt("readiness", 4, "2026-01-01", "r4")
         self.receipt("readiness", 5, "2026-01-01", "r5")
+        self.receipt("readiness", 6, "2026-01-01", "r6")
         self.receipt("readiness", 9, "2026-01-01", "r9")
         self.receipt("energy_bank", 5, "2026-01-01", "e5")
         self.receipt("energy_bank", 4, "2026-01-01", "e4-old")  # formula 5 replaced 4: old receipts are not recomputed
         self.receipt("today_decision", 1, "2026-01-01", "t1")
         self.assertEqual(self.replay(), "published")
-        self.assertEqual(self.results(), {"i1", "i2", "r3", "r4", "r5", "e5", "t1"})
-        # A formula 3, 4 and 5 receipt is published under its own version, in the same queue.
+        self.assertEqual(self.results(), {"i1", "i2", "r3", "r4", "r5", "r6", "e5", "t1"})
+        # A formula 3, 4, 5 and 6 receipt is published under its own version, in the same queue.
         self.assertEqual(dict(self.sql("select input_hash,formula_version from hdbt_decision_results "
-                                       "where metric='readiness'")), {"r3": 3, "r4": 4, "r5": 5})
+                                       "where metric='readiness'")), {"r3": 3, "r4": 4, "r5": 5, "r6": 6})
         queue = self.queue()
         self.assertEqual({h: b for (_, _, h), b in queue.items()},
                          {"i3": "unsupported_formula", "r9": "unsupported_formula", "e4-old": "unsupported_formula"})
-        self.assertEqual(self.builds, [["e5", "i1", "i2", "r3", "r4", "r5", "t1"]])  # unsupported receipts never reach dbt
+        self.assertEqual(self.builds, [["e5", "i1", "i2", "r3", "r4", "r5", "r6", "t1"]])  # unsupported receipts never reach dbt
         self.assertEqual(self.replay(), "drained")  # nothing left to compute
 
     def test_unsupported_backlog_does_not_take_batch_slots(self):

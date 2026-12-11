@@ -9,14 +9,15 @@ import (
 )
 
 // NightSeriesContext (stage 4, unit 4.0): one call returns every night of the range, and the shared
-// baseline's z of the night of D equals the z formula 5 computes for the same date.
-func TestNightSeriesContextMatchesReadinessV5Z(t *testing.T) {
+// baseline's z of the night of D equals the z formula 6 computes for the same date
+// (HRV on the ln scale on both sides; heart rate linear).
+func TestNightSeriesContextMatchesReadinessV6Z(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	ctx := t.Context()
 	seedV5Fixture(t, db, v5Last, 45, 0)
 	// Spreads well above the floors: heart rate varies by wake date (0..10 bpm); HRV already varies by
-	// 2 ms steps (population sd about 2.8 ms against a floor of 5 % of about 40 ms).
+	// 2 ms steps (population sd about 2.8 ms, about 0.07 in ln units, against the ln floor of ln(1.05) = 0.049).
 	if _, err := db.pool.Exec(ctx, `update metric_points set qty = qty +
 		(((date::timestamptz at time zone 'UTC' + interval '6 hours')::date - date '2036-01-01') % 6) * 2
 		where metric_name = 'heart_rate'`); err != nil {
@@ -44,26 +45,26 @@ func TestNightSeriesContextMatchesReadinessV5Z(t *testing.T) {
 		t.Fatalf("hrv observation: %+v", o)
 	}
 
-	// Formula 5 for the same date over the same nights.
+	// Formula 6 for the same date over the same nights.
 	in := nightInputFor(readinessScoreInput{Date: v5Last}, series.nights)
 	payload, err := json.Marshal([]readinessScoreInput{in})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var hrvZ, rhrToday, rhrBase, rhrSD *float64
-	if err := db.pool.QueryRow(ctx, readinessScoresV5SQL+` select hrv_z_today, rhr_today, rhr_base, rhr_sd from scores`,
+	if err := db.pool.QueryRow(ctx, readinessScoresV6SQL+` select hrv_z_today, rhr_today, rhr_base, rhr_sd from scores`,
 		json.RawMessage(payload), "morning").Scan(&hrvZ, &rhrToday, &rhrBase, &rhrSD); err != nil {
 		t.Fatal(err)
 	}
 	if hrvZ == nil || rhrToday == nil || rhrBase == nil || rhrSD == nil {
-		t.Fatalf("formula 5 gave no z: %v %v %v %v", hrvZ, rhrToday, rhrBase, rhrSD)
+		t.Fatalf("formula 6 gave no z: %v %v %v %v", hrvZ, rhrToday, rhrBase, rhrSD)
 	}
 	hrvB := series.Baseline(v5Last, health.NightChannelHRV)
-	if hrvB.Reason != "" || hrvB.N != 23 || hrvB.SD <= 0.05*hrvB.Median {
+	if hrvB.Reason != "" || hrvB.N != 23 || hrvB.Scale != health.NightScaleLn || hrvB.SD <= math.Log1p(health.NightSpreadFloorHRVFraction) {
 		t.Fatalf("hrv baseline: %+v", hrvB)
 	}
 	if z := hrvB.ZToday(health.NightEstimatorMeanSD); z == nil || math.Abs(*z-*hrvZ) > 1e-9 {
-		t.Fatalf("hrv z %v, formula 5 %v", z, *hrvZ)
+		t.Fatalf("hrv z %v, formula 6 %v", z, *hrvZ)
 	}
 	hrB := series.Baseline(v5Last, health.NightChannelHR)
 	if hrB.Reason != "" || hrB.N != 23 || hrB.SD <= health.NightSpreadFloorHRBpm {
@@ -71,7 +72,7 @@ func TestNightSeriesContextMatchesReadinessV5Z(t *testing.T) {
 	}
 	wantHR := (*rhrToday - *rhrBase) / *rhrSD
 	if z := hrB.ZToday(health.NightEstimatorMeanSD); z == nil || math.Abs(*z-wantHR) > 1e-9 {
-		t.Fatalf("hr z %v, formula 5 %v", z, wantHR)
+		t.Fatalf("hr z %v, formula 6 %v", z, wantHR)
 	}
 }
 
