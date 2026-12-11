@@ -1,5 +1,10 @@
 # Stand scripts
 
+## hrv_method_mix.sql (read-only HRV method mix)
+
+Counts, per tenant schema (`-v schema=health_<name>`, optional `-v days=120`), the HRV observations by analytic_status / channel / method and whether each enters readiness formula 5 (`eligible`, `live_unattributed`, `other_method`, rest); counts only, no values.
+The lead runs it on production with `PGOPTIONS="-c default_transaction_read_only=on" psql "$DSN" -X -v ON_ERROR_STOP=1 -v schema=health -f scripts/stand/hrv_method_mix.sql` and checks that no `other_method` row has `entering = t` (D-6).
+
 ## coverage_slice.sql (read-only coverage slice)
 
 Measures how evenly each active profile records and syncs data over the last 90 days.
