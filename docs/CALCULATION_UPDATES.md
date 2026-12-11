@@ -2,6 +2,16 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## insight_day/6: скачок ночного пульса и ВСР больше не «неправдоподобен»
+
+Правило `implausible` монитора (`|v − медиана| > max_jump`, и вчера не за пределом) делалось для дневных средних. С insight_day/5 плитки `resting_hr` и `hrv` — ночные значения: медиана по целой ночи проверенных по качеству отсчётов, а не одно показание. Первая ночь с настоящим подъёмом (реальная ночь с ростом ночного пульса на +17 уд/мин при повышенном дыхании и температуре) — как раз тот сигнал, который надо показать, а формула 5 скрывала плитку (`insufficient` / `implausible`, значения нет). По правилу владельца «данные есть — показываем» это неверно.
+
+Версии:
+- Бэкенд пишет `insight_day/6` (`insight.WriteFormulaVersion = 6`), читает `/1`–`/6`. Модель воркера `worker_insight_decisions_v6` (relation `hdbt_w_insight_v6`), запись в `SUPPORTED_FORMULAS` и `INSIGHT_INTEGRITY` (тот же блок `presentation`, что у `/3`–`/5`). Опубликованный typical wake читает и `/6`.
+- Единственное отличие от `/5` в `insight_monitor_v1`: при `formula_version >= 6` правило `implausible` не применяется к `resting_hr` и `hrv`; они получают обычное состояние `above` / `below` / `usual` и показывают значение. Вчерашняя плитка тоже судится, поэтому двухночный подъём даёт находку. `respiratory_rate`, `wrist_temp`, `spo2` и `sleep_duration` сохраняют `max_jump`. Формулы 1–5 воспроизводятся без изменений (квитанции совпадают побайтно).
+- `insight_policy` и `policy_rev` не менялись, `SCHEMA_VERSION` и `SchemaContractVersion` тоже. Воркер надо пересобрать из образа релиза: без `/6` он блокирует такие квитанции как `unsupported_formula`.
+- `AuxiliaryCacheVersion` остаётся 4: хеш квитанции покрывает версию формулы, поэтому сегодняшняя квитанция `/6` создаётся заново и считается воркером; кэши агрегатов эта формула не читает.
+
 ## Флаги стресса, формула 3: порог `hrv_drop` 2,0 (этап 4 научного аудита)
 
 После этапа 4 `hrv_drop` — настоящий z (минус z ночной ВСР, шкала ln, медиана/MAD, общая база). Со старым порогом 1 `hrv_drop` срабатывал в 16 % дат, а `recovery_debt` в 8,8 % (до этапа 4 около 0,5 %). Порог 2,0 даёт `hrv_drop` 3,8 % и `recovery_debt` 2,5 % (стенд на локальной копии admin, правило задано заранее).
