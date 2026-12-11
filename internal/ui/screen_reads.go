@@ -82,12 +82,31 @@ func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang
 	return resp, nil
 }
 
+// kickBriefingAI starts the AI narrative when the briefing has none cached, so
+// the next read of it finds the text. The route and the screen path share it.
+func (h *Handler) kickBriefingAI(ctx context.Context, db *storage.DB, schema, lang string, resp *health.BriefingResponse) {
+	if resp == nil || resp.AIInsight != "" {
+		return
+	}
+	ensure := h.ensureBriefingAI
+	if ensure == nil {
+		ensure = func(db *storage.DB, cfg storage.AIConfig, lang string) bool {
+			return db.EnsureTodayAIInsightAsync(cfg, lang)
+		}
+	}
+	ensure(db, db.GetAIConfig(h.mgr.AIDefaultsFor(ctx, schema)), lang)
+}
+
 // ScreenBriefing is the briefing of /api/health-briefing for a screen: the same
-// reads with the same effects as the route (the route's AI regeneration kick
-// excepted: AIInsight is the cached text only), and an error where the route
-// would fall back.
+// reads with the same effects as the route, including the AI regeneration kick
+// of an empty AIInsight, and an error where the route would fall back.
 func (h *Handler) ScreenBriefing(ctx context.Context, db *storage.DB, schema, lang string) (*health.BriefingResponse, error) {
-	return h.readBriefing(ctx, db, schema, lang, true)
+	resp, err := h.readBriefing(ctx, db, schema, lang, true)
+	if err != nil {
+		return nil, err
+	}
+	h.kickBriefingAI(ctx, db, schema, lang, resp)
+	return resp, nil
 }
 
 // todayInsightsError is a failed Today read with the status the route serves.

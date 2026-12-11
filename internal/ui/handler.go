@@ -57,6 +57,10 @@ type Handler struct {
 
 	onCheckinAnswered func(db *storage.DB, schema string)
 	apnsTransport     *apnspush.TransportConfig
+
+	// ensureBriefingAI starts the AI narrative of an empty briefing; tests
+	// replace it to observe the decision.
+	ensureBriefingAI func(db *storage.DB, cfg storage.AIConfig, lang string) bool
 }
 
 func New(mgr *tenants.Manager, reg *registry.Registry, trustFwdAuth bool) *Handler {
@@ -1543,10 +1547,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if resp != nil && resp.AIInsight == "" {
-		aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
-		db.EnsureTodayAIInsightAsync(db.GetAIConfig(aiDefaults), lang)
-	}
+	h.kickBriefingAI(r.Context(), db, schema, lang, resp)
 	jsonResponse(w, resp)
 }
 

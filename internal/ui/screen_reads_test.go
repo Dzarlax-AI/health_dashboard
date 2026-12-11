@@ -199,6 +199,15 @@ func (f screenReadsFixtureEnv) savedReadiness(t *testing.T) string {
 // same saved readiness scores as the three routes do, and return the same values.
 func TestScreenReadsHaveTheEffectsOfTheRoutes(t *testing.T) {
 	routes, screen := screenReadsFixture(t), screenReadsFixture(t)
+	var routeKicks, screenKicks []string
+	routes.h.ensureBriefingAI = func(_ *storage.DB, _ storage.AIConfig, lang string) bool {
+		routeKicks = append(routeKicks, lang)
+		return false
+	}
+	screen.h.ensureBriefingAI = func(_ *storage.DB, _ storage.AIConfig, lang string) bool {
+		screenKicks = append(screenKicks, lang)
+		return false
+	}
 	ctx := t.Context()
 	now := time.Now()
 	to := now.UTC().Format(time.DateOnly)
@@ -244,7 +253,10 @@ func TestScreenReadsHaveTheEffectsOfTheRoutes(t *testing.T) {
 		}
 	}
 
-	// Same effects.
+	// Same effects: the empty cached AI insight starts generation in both.
+	if routeBriefingValue.AIInsight != "" || len(routeKicks) != 1 || !slices.Equal(routeKicks, screenKicks) {
+		t.Fatalf("AI kicks differ: routes %v, screen %v (cached %q)", routeKicks, screenKicks, routeBriefingValue.AIInsight)
+	}
 	want, got := routes.journalSet(t), screen.journalSet(t)
 	if len(want) == 0 || !slices.Contains(metricsOf(want), "insight_day") || !slices.Contains(metricsOf(want), "today_briefing") {
 		t.Fatalf("the routes must journal their decisions and queue the insight_day receipt: %v", want)
