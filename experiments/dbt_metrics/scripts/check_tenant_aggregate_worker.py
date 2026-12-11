@@ -328,13 +328,13 @@ else:
             "Date": "2026-01-18", "HRV": [], "RHR": [], "Sleep": [], "HRVPresent": False,
             "RHRPresent": False, "SleepPresent": False, "LowQuality": False,
             "Provisional": False, "Samples": samples, "Illness": ""}
-        if version == 5:
-            # Formula 5 reads the night series instead of the day arrays.
+        if version in (5, 6):
+            # Formulas 5 and 6 read the night series instead of the day arrays.
             effective.update(NightHR=[], NightHRV=[], NightHRVQuality="")
         payload = json.dumps({"reader": "history", "effective": effective})
         result = json.dumps(dict(RawScore=score, DisplayScore=score, Confidence="", CapReason=""))
-        if version in (4, 5):
-            # Formulas 4 and 5: no component gives no score (never a neutral 70).
+        if version in (4, 5, 6):
+            # Formulas 4, 5 and 6: no component gives no score (never a neutral 70).
             result = json.dumps(dict(RawScore=None, DisplayScore=None, Confidence="", CapReason="",
                                      Status="no_components", PresentWeight=0, Components=[]))
         sql(f"""insert into hdbt_decision_inputs
@@ -345,6 +345,7 @@ else:
     receipt(0, 70)
     receipt(1, None, version=4)
     receipt(5, None, version=5)
+    receipt(6, None, version=6)
     require_status("published", extra={"HEALTH_DBT_BATCH_DAYS": "16"})
     require_status("idle")
     receipt(2, 71)
@@ -421,7 +422,7 @@ else:
         pending = worker(wait=False, extra={"HEALTH_DBT_BATCH_DAYS": "16", "HEALTH_DBT_REPLAY_BUDGET_SECONDS": "600"})
         wait_at_model_gate()
         receipt(4, 70)
-        assert sql("select count(*) from hdbt_decision_results") == "4"  # two formula 3, one formula 4 and one formula 5
+        assert sql("select count(*) from hdbt_decision_results") == "5"  # two formula 3, one formula 4, one formula 5 and one formula 6
     stdout, _ = pending.communicate(timeout=120)
     lines = [json.loads(line) for line in stdout.strip().splitlines() if line.startswith("{")]
     assert (lines[-1]["status"], pending.returncode) == ("published", 0), lines[-1]
@@ -430,7 +431,7 @@ else:
     assert (cycle["replay_builds"], cycle["receipts"], cycle["replay_published"], cycle["replay_stop"]) == (
         2, 3, 3, "drained"), cycle
     sql("drop trigger fixture_pause_decision on hdbt_decision_results; drop function fixture_pause_decision()")
-    assert sql("select count(*) from hdbt_decision_results") == "7"
+    assert sql("select count(*) from hdbt_decision_results") == "8"
     assert sql("select result->'Trace' from hdbt_decision_results where metric='energy_bank'") == "[50, null, 0, 50, 50]"  # formula 5: no sleep input = unknown quality (NULL), bank held
     require_status("idle")
     # insight_day/1: dbt is the only calculator. Publication from the receipt

@@ -358,8 +358,8 @@ func TestReadinessV5SparseFixtureSameResultOnEveryPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	var formula int
-	if err := db.pool.QueryRow(ctx, `select formula_version from hdbt_decision_inputs where metric='readiness' limit 1`).Scan(&formula); err != nil || formula != 5 {
-		t.Fatalf("journaled receipt formula = %d (%v), want 5", formula, err)
+	if err := db.pool.QueryRow(ctx, `select formula_version from hdbt_decision_inputs where metric='readiness' limit 1`).Scan(&formula); err != nil || formula != ScoreVersion {
+		t.Fatalf("journaled receipt formula = %d (%v), want %d", formula, err, ScoreVersion)
 	}
 	exec("insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result) select metric,decision_key,input_hash,formula_version,result from hdbt_decision_inputs where metric='readiness'")
 	exec("update hdbt_state set shadow_enabled=true")
@@ -373,7 +373,7 @@ func TestReadinessV5SparseFixtureSameResultOnEveryPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("explanation: %v", err)
 	}
-	if e.FormulaVersion != 5 || e.InputHash == "" {
+	if e.FormulaVersion != ScoreVersion || e.InputHash == "" {
 		t.Fatalf("explanation formula/hash: %+v", e)
 	}
 	wantN := func(pick func(*readinessNightRow) *readinessNightChannel) int {
@@ -598,7 +598,7 @@ func TestReadinessV5IncrementalRepairEqualsCleanRebuild(t *testing.T) {
 				t.Fatal(err)
 			}
 			baseline := readinessColumns(t, db)
-			if baseline[v5Last] == "NULL/NULL" || baseline[v5Last][len(baseline[v5Last])-2:] != "/5" {
+			if baseline[v5Last] == "NULL/NULL" || !strings.HasSuffix(baseline[v5Last], fmt.Sprintf("/%d", ScoreVersion)) {
 				t.Fatalf("baseline score of %s: %q", v5Last, baseline[v5Last])
 			}
 
