@@ -322,7 +322,8 @@ func (r renderer) monitor(res *Result) []health.InsightMonitorTile {
 			switch day := ShortDate(r.lang, t.AsOf); {
 			case t.Value != nil && day != "":
 				tile.StateLabel = r.text("monitor.state.as_of", "date", day)
-			case nightTile(t.Key):
+			case nightTile(t.Key) && !r.daily:
+				// insight_day/5+ only: formula 1..4 pulse tiles are daily averages, not night values.
 				tile.Value, tile.ValueText = nil, ""
 				tile.StateLabel = r.text("monitor.state.waiting_night")
 			default:

@@ -132,20 +132,20 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
-	ns, err := db.NightSeriesContext(ctx, *from, *to)
+	t0, _ := time.Parse("2006-01-02", *from)
+	t1, _ := time.Parse("2006-01-02", *to)
+	// The baseline of the first requested day needs the 29 preceding days: load them, report only from..to.
+	ns, err := db.NightSeriesContext(ctx, t0.AddDate(0, 0, -29).Format("2006-01-02"), *to)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	t0, _ := time.Parse("2006-01-02", *from)
-	t1, _ := time.Parse("2006-01-02", *to)
-
 	cohortIdx := map[string]int{}
 	for _, ch := range []string{health.NightChannelHR, health.NightChannelHRV} {
 		var obs []health.NightObservation
 		var dates []time.Time
 		prov := 0
-		for d := t0; !d.After(t1); d = d.AddDate(0, 0, 1) {
+		for d := t0.AddDate(0, 0, -29); !d.After(t1); d = d.AddDate(0, 0, 1) {
 			o := ns.Observation(d.Format("2006-01-02"), ch)
 			if o == nil {
 				continue
@@ -163,6 +163,9 @@ func main() {
 		var rel [2][]float64 // unfloored SD, MAD relative to the floor
 		var bind [2]int
 		for i := range obs {
+			if dates[i].Before(t0) {
+				continue // warm-up night: baseline input only
+			}
 			c := obs[i].Cohort()
 			if _, ok := cohortIdx[c]; !ok {
 				cohortIdx[c] = len(cohortIdx) + 1

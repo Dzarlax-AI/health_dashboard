@@ -363,6 +363,17 @@ func TestMonitorNoNightTodayShowsLatestNightWithDate(t *testing.T) {
 	}
 }
 
+// Formula 4 pulse tiles are daily averages: an empty one keeps the plain "no measurement today" text.
+func TestMonitorNoValueTodayFormula4KeepsDailyLabel(t *testing.T) {
+	res := syntheticResult()
+	res.Schema, res.Version = "insight_day/4", 4
+	res.Monitor = []ResultTile{{Key: "hrv", State: "insufficient", StateReason: "no_value_today"}}
+	v := renderLang(t, "en", SourceExact, res)
+	if got := v.Monitor[0]; got.Value != nil || got.StateLabel == "waiting for last night's data" || got.StateLabel == "" {
+		t.Fatalf("formula 4 empty tile: %+v", got)
+	}
+}
+
 func TestShortDate(t *testing.T) {
 	for _, c := range []struct{ lang, want string }{{"ru", "6 дек"}, {"en", "Dec 6"}, {"sr", "6. dec"}, {"de", "Dec 6"}} {
 		if got := ShortDate(c.lang, "2026-12-06"); got != c.want {

@@ -148,13 +148,13 @@ func (s *DB) rawMetricsFromDailyScoresAtErr(lastDate string, includeFreshLatest 
 	// Formula 5: heart rate and HRV are night values; the evidence reads the night of lastDate.
 	if err := s.attachNightVitals(ctx, d); err != nil {
 		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
-		return nil, nil
+		return nil, err
 	}
 	latestEvidence, freshEvidence := nightEvidenceRows(d, all[0], freshToday)
 	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, latestEvidence, freshEvidence)
 	if err != nil {
 		log.Printf("readiness evidence (date=%s): %v", lastDate, err)
-		return nil, nil
+		return nil, err
 	}
 	d.ReadinessEvidence = evidence
 	health.MarkNightEvidence(d)
