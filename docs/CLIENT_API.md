@@ -428,7 +428,7 @@ Existing types gain optional fields only: `list` rows `tone`, `navigation`,
 **Open strings.** `unit`: `hours`, `minutes`, `percent`, `score`, `bpm`, `ms`,
 `count`, `kcal`, `steps`, `km`, `celsius`, `number` (unknown: plain number).
 `icon`: `moon`, `wake`, `gauge`, `watch`, `ring`, `phone`, `heart`,
-`activity`, `leaf`, `energy`, `thermometer`, `lungs`, `bolt`, `walk` (unknown:
+`activity`, `leaf`, `energy`, `thermometer`, `lungs`, `bolt`, `walk`, `waveform`, `drop`, `bed`, `safety`, `trend_up`, `calendar`, `stack` (unknown:
 no icon). `color_token` is a design-system token key (unknown: neutral); hex
 colors are never sent. Chart dates and values: a missing series key is a gap,
 never zero; values are finite (negative values are allowed, unlike v1
