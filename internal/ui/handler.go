@@ -23,9 +23,7 @@ import (
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/apnspush"
 	"health-receiver/internal/ctxdb"
-	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
-	"health-receiver/internal/insight"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
@@ -1257,19 +1255,12 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 
 	aggFunc := q.Get("agg")
 	if quantity {
-		effective := storage.CurrentMetricAggregation(metric, "")
-		if version == metriccontract.Legacy {
-			effective = storage.LegacyMetricQuantityAggregation(metric)
-		}
-		switch aggFunc {
-		case "", effective:
-			aggFunc = effective
-		case "MIN", "MAX":
-			// Select the actual observation extremum from each bucket.
-		default:
+		resolved, ok := resolveQuantityAggregation(metric, aggFunc, version == metriccontract.Legacy)
+		if !ok {
 			jsonError(w, "unsupported aggregation for this metric quantity", http.StatusBadRequest)
 			return
 		}
+		aggFunc = resolved
 	} else if version == metriccontract.Current {
 		aggFunc = storage.CurrentMetricAggregation(metric, aggFunc)
 	} else if aggFunc == "" {
@@ -1285,15 +1276,12 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 
 	axisMin, axisMax := metricAxisPtrs(metric)
 	if quantity {
-		points, provenance, err := db.MetricQuantitiesForContractWithProvenance(r.Context(), metric, from, to, bucket, aggFunc, version == metriccontract.Legacy)
+		out, err := readMetricQuantities(r.Context(), db, metric, from, to, bucket, aggFunc, version == metriccontract.Legacy)
 		if err != nil {
 			jsonError(w, "could not read metric quantities", http.StatusInternalServerError)
 			return
 		}
-		if points == nil {
-			points = []storage.MetricQuantityPoint{}
-		}
-		jsonResponse(w, clientapi.MetricQuantityResponse{Metric: metric, Bucket: bucket, Agg: aggFunc, Points: points, Provenance: provenance, From: from, To: to, AxisMin: axisMin, AxisMax: axisMax})
+		jsonResponse(w, out)
 		return
 	}
 	if q.Get("by_source") == "1" {
@@ -1349,33 +1337,20 @@ func (h *Handler) metricData(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
-	pts, provenance, err := h.tenantDB(r).GetReadinessHistoryWithProvenance(r.Context(), days)
-	if errors.Is(err, storage.ErrReadinessHistoryBusy) || errors.Is(err, context.DeadlineExceeded) {
-		http.Error(w, "readiness history temporarily unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	if err != nil {
+	// The released route keeps its effects: a cold cache starts the background
+	// readiness save.
+	resp, err := readReadinessResponse(r.Context(), h.tenantDB(r), days, false)
+	var summaryErr *readinessSummaryError
+	switch {
+	case errors.As(err, &summaryErr):
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	case errors.Is(err, storage.ErrReadinessHistoryBusy) || errors.Is(err, context.DeadlineExceeded):
+		http.Error(w, "readiness history temporarily unavailable", http.StatusServiceUnavailable)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		jsonResponse(w, resp)
 	}
-	if pts == nil {
-		pts = []health.ReadinessPoint{}
-	}
-	var change *clientapi.ReadinessChange
-	if len(pts) >= 2 {
-		series := make([]storage.DataPoint, 0, len(pts))
-		for _, p := range pts {
-			series = append(series, storage.DataPoint{Date: p.Date, Qty: float64(p.Score)})
-		}
-		sums, serr := h.tenantDB(r).SummarizeSeries(r.Context(), map[string][]storage.DataPoint{storage.SeriesSummaryGroupAll: series})
-		if serr != nil {
-			http.Error(w, serr.Error(), http.StatusInternalServerError)
-			return
-		}
-		all, ok := sums[storage.SeriesSummaryGroupAll]
-		change = clientapi.ReadinessChangeFromSeries(all, ok)
-	}
-	jsonResponse(w, clientapi.ReadinessHistoryResponse{Points: pts, Provenance: provenance, Change: change})
 }
 
 // energyHistory serves the EnergyBank trend chart in two modes:
@@ -1571,24 +1546,7 @@ func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
 	// from /api/ai-briefing separately and update their UI when it arrives,
 	// instead of waiting on this endpoint.
 	if resp != nil {
-		today := db.TodayContext(r.Context())
-		resp.SleepDurationComparison = db.GetSleepDurationComparison(r.Context(), today)
-		if resp.SleepDurationComparison != nil {
-			resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey
-		}
-		if resp.EnergyBank != nil {
-			resp.EnergyBank.ExplanationKey = explain.KeyEnergy
-			// A held bank shows the value published for its value_date.
-			if err := db.ApplyHeldEnergyValue(r.Context(), resp, lang); err != nil {
-				log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
-			}
-		}
-		if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
-			resp.SleepQuality.ExplanationKey = explain.KeySleepScore
-		}
-		resp.SleepTile = h.sleepTile(r.Context(), db, resp)
-		h.applyInsightVerdict(r.Context(), db, schema, resp, lang)
-		resp.AIInsight = db.GetAIInsightCombined(today, lang)
+		h.finishBriefing(r.Context(), db, schema, resp, lang)
 		if resp.AIInsight == "" {
 			aiDefaults := h.mgr.AIDefaultsFor(r.Context(), schema)
 			db.EnsureTodayAIInsightAsync(db.GetAIConfig(aiDefaults), lang)
@@ -1645,48 +1603,17 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	}
 	db := h.tenantDB(r)
 	w.Header().Set("Cache-Control", "private, no-store")
-	now := time.Now()
-	snapshot, briefing, err := db.BuildTodayInsight(r.Context(), lang, now)
-	if snapshot == nil || briefing == nil {
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+	// The released route keeps its effects: the insight_day receipt of a fallback
+	// revision is queued here, because that receipt is what starts generation.
+	resp, err := h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, time.Now(), false)
+	if err != nil {
+		var te *todayInsightsError
+		if errors.As(err, &te) {
+			http.Error(w, te.Msg, te.Status)
 		} else {
-			http.Error(w, "today insight snapshot unavailable", http.StatusServiceUnavailable)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
-	}
-	if snapshot.Date != db.TodayContext(r.Context()) {
-		// Do not relabel yesterday's latest sample as Today. The client can
-		// retain its last factual response and retry after ingestion catches up.
-		http.Error(w, "today insight data unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	// fresh is true only on a confirmed exact publication; any lookup error
-	// keeps the factual response and reports it as not fresh.
-	fresh := false
-	resp := clientapi.TodayInsightsResponse{DailyInsightSnapshot: snapshot}
-	view, rev, viewErr := db.InsightDayView(r.Context(), briefing, lang, now, db.MorningClockAtContext(r.Context(), h.mgr.NotifyDefaultsFor(h.tenantSchema(r)), now))
-	if viewErr != nil {
-		log.Printf("today insights: insight_day: %v", viewErr)
-	}
-	if view != nil && view.Verdict != nil {
-		fresh = rev.Fresh()
-		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = view.Verdict, view.Monitor, view.Findings, view.Lines, view.Evening
-		if rev != nil && rev.Source == insight.SourceFallback {
-			if err := db.EnsureInsightReceipt(r.Context(), briefing); err != nil {
-				log.Printf("today insights: queue insight_day receipt: %v", err)
-			}
-		}
-	}
-	resp.Generation = clientapi.TodayInsightsGeneration{
-		State: storage.DailyInsightStateDisabled, NarrativeMode: storage.TodayInsightsB1NarrativeModeDisabled,
-		FreshForSnapshot: fresh, Slots: disabledTodayInsightNarrativeSlots(fresh),
-	}
-	// A valid AI phrasing of this exact revision (flag off by default). No
-	// text, for any reason, leaves ai_insight out and the state disabled.
-	if phrased := db.ReadInsightPhrasing(r.Context(), view, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
-		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
-		resp.Generation.State = storage.DailyInsightStateReady
 	}
 	jsonResponse(w, resp)
 }

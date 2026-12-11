@@ -201,7 +201,7 @@ func (s *DB) EnsureTodayAIInsightAsync(aiCfg AIConfig, lang string) bool {
 
 // EnsureTodayAIInsightAsyncContext bounds scheduler generation and follows shutdown.
 func (s *DB) EnsureTodayAIInsightAsyncContext(ctx context.Context, aiCfg AIConfig, lang string) bool {
-	if !aiCfg.Enabled() {
+	if !aiCfg.Enabled() || s.readOnlyReads {
 		return false
 	}
 	key := time.Now().In(s.reportTZLocation()).Format("2006-01-02") + "|" + lang

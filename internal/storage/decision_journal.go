@@ -53,7 +53,8 @@ func withStrictDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB,
 var errDecisionJournalSavepointFailed = errors.New("decision journal savepoint failed; parent transaction must be rolled back")
 
 func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, read func(*DB, bool) (T, error)) (T, error) {
-	if s.profileGraphSchema != "" {
+	if s.profileGraphSchema != "" || s.readOnlyReads {
+		// A read-only handle never captures: the ordinary calculation answers.
 		return read(s, false)
 	}
 	var result T

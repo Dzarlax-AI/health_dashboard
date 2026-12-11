@@ -87,6 +87,80 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 	return &snap, nil
 }
 
+// PublishedEnergy is the Energy value a screen shows, with the date it belongs
+// to. For a bank that is held (flag missing_sleep_input) it is the end-of-day
+// snapshot of the last real day (ValueDate), not the rolling bank the briefing
+// computed for the briefing day. For any other bank it is the briefing's own
+// bank, dated with the briefing day.
+type PublishedEnergy struct {
+	// Held is true when the value comes from an earlier day's snapshot.
+	Held bool
+	// ValueDate is the day the number belongs to: the last real day while held,
+	// else the briefing date.
+	ValueDate  string
+	Value      int // the displayed bank, 0-100
+	Capacity   int
+	DrainSoFar int
+	// MorningLevel and FillPct are nil when the snapshot did not record them.
+	MorningLevel *int
+	FillPct      *int
+	DisplayBand  string
+	RestoreDelta *int
+	// Components is the stored audit trail of the formula inputs, nil when the
+	// result carries none.
+	Components map[string]float64
+	// ActionVerdict and VerdictReason are the guidance of this value.
+	ActionVerdict string
+	VerdictReason string
+}
+
+// ResolvePublishedEnergy reads the published Energy value of a briefing without
+// touching it. It returns nil when the briefing has no bank. The held rule is
+// the one the released briefing applies: a day without usable sleep input
+// holds the bank, and the number then belongs to the newest earlier day whose
+// snapshot is not itself held. The returned error (guidance lookup) comes with
+// a value whose guidance stays the briefing's own.
+func (s *DB) ResolvePublishedEnergy(ctx context.Context, resp *health.BriefingResponse, lang string) (*PublishedEnergy, error) {
+	if resp == nil || resp.EnergyBank == nil {
+		return nil, nil
+	}
+	work := *resp
+	bank := *resp.EnergyBank
+	work.EnergyBank = &bank
+	held, err := s.holdEnergyFromPublished(ctx, &work, lang)
+	out := &PublishedEnergy{
+		Held: held, ValueDate: resp.Date,
+		Value: bank.Current, Capacity: bank.Capacity, DrainSoFar: bank.DrainSoFar,
+		MorningLevel: bank.MorningLevel, FillPct: bank.FillPct, DisplayBand: bank.DisplayBand,
+		RestoreDelta: bank.RestoreDelta, Components: bank.SnapshotComponents,
+		ActionVerdict: bank.ActionVerdict, VerdictReason: bank.VerdictReason,
+	}
+	if held {
+		out.ValueDate = bank.ValueDate
+	}
+	return out, err
+}
+
+// ResolvePublishedEnergyReadOnly is ResolvePublishedEnergy on a read-only
+// handle: the guidance bands are read without journaling a receipt.
+func (s *DB) ResolvePublishedEnergyReadOnly(ctx context.Context, resp *health.BriefingResponse, lang string) (*PublishedEnergy, error) {
+	return s.ReadOnlyView().ResolvePublishedEnergy(ctx, resp, lang)
+}
+
+// applyTo writes a held value into the bank, field by field as the released
+// briefing always did. A value that is not held changes nothing.
+func (p *PublishedEnergy) applyTo(b *health.EnergyBank) {
+	if p == nil || !p.Held || b == nil {
+		return
+	}
+	b.ValueDate = p.ValueDate
+	b.Current, b.Capacity, b.DrainSoFar = p.Value, p.Capacity, p.DrainSoFar
+	b.MorningLevel, b.FillPct = p.MorningLevel, p.FillPct
+	b.DisplayBand = p.DisplayBand
+	b.RestoreDelta, b.SnapshotComponents = p.RestoreDelta, p.Components
+	b.ActionVerdict, b.VerdictReason = p.ActionVerdict, p.VerdictReason
+}
+
 // ApplyHeldEnergyValue makes a held Energy bank show the number published for
 // the date it is labelled with. A day without usable sleep input (flag
 // missing_sleep_input) holds the bank, but the stored bank of that day is
@@ -95,21 +169,33 @@ func (s *DB) GetLatestEnergySnapshotForDate(ctx context.Context, dateStr string)
 // the bank, capacity, drain, restore, inputs and the verdict are taken from that
 // date's latest (end-of-day) snapshot, and the day's own flags stay. No-op for a
 // bank that is not held or has no earlier real value.
+//
+// It applies ResolvePublishedEnergy, the read screens use.
 func (s *DB) ApplyHeldEnergyValue(ctx context.Context, resp *health.BriefingResponse, lang string) error {
+	published, err := s.ResolvePublishedEnergy(ctx, resp, lang)
+	if published != nil {
+		published.applyTo(resp.EnergyBank)
+	}
+	return err
+}
+
+// holdEnergyFromPublished is the held-value rule applied in place to resp's
+// bank; it reports whether the bank was held and replaced.
+func (s *DB) holdEnergyFromPublished(ctx context.Context, resp *health.BriefingResponse, lang string) (bool, error) {
 	if resp == nil || resp.EnergyBank == nil || resp.Date == "" || !slices.Contains(resp.EnergyBank.Flags, "missing_sleep_input") {
-		return nil
+		return false, nil
 	}
 	date, err := s.EnergyHeldValueDate(ctx, resp.Date)
 	if err != nil || date == "" {
-		return err
+		return false, err
 	}
 	snap, err := s.GetLatestEnergySnapshotForDate(ctx, date)
 	if err != nil || snap == nil {
-		return err
+		return false, err
 	}
 	d, err := s.energySnapshotDisplay(snap)
 	if err != nil {
-		return err
+		return false, err
 	}
 	b := resp.EnergyBank
 	b.ValueDate = date
@@ -125,5 +211,5 @@ func (s *DB) ApplyHeldEnergyValue(ctx context.Context, resp *health.BriefingResp
 	if err != nil {
 		bands = health.DefaultV2VerdictBands()
 	}
-	return s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
+	return true, s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
 }

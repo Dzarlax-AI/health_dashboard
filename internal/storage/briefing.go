@@ -973,13 +973,14 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	defer cancel()
 	var out []health.ReadinessPoint
 	held := false
+	historyMu := s.historyMutex()
 	defer func() {
 		if held {
-			s.sleepReadinessHistoryMu.Unlock()
+			historyMu.Unlock()
 		}
 	}()
 	handled, err := s.withActiveSleepRollout(activeCtx, func(unit *DB, publication SleepRolloutPublication) error {
-		held = s.sleepReadinessHistoryMu.TryLock()
+		held = historyMu.TryLock()
 		if !held {
 			return ErrReadinessHistoryBusy
 		}
@@ -1005,7 +1006,8 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 	if err != nil {
 		return nil, "", err
 	}
-	if s.profileGraphSchema == "" {
+	if s.profileGraphSchema == "" && !s.readOnlyReads {
+		readinessSaveStarts.Add(1)
 		go s.saveReadinessScores(pts)
 	}
 	fillReadinessBands(pts)
