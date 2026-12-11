@@ -29,9 +29,9 @@ func TestScreenUnknownKeyIsStandard404(t *testing.T) {
 	}
 }
 
-// Before the composer exists the sleep screen is disabled, with an empty blocks
-// array, so clients keep their built-in screen.
-func TestSleepScreenIsDisabledUntilComposed(t *testing.T) {
+// Without the profile setting screen_config_sleep_enabled=true the sleep screen
+// is disabled, with an empty blocks array, so clients keep their built-in screen.
+func TestSleepScreenIsDisabledWithoutSetting(t *testing.T) {
 	rec := serveScreen(t, "/api/screens/sleep?lang=ru")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())

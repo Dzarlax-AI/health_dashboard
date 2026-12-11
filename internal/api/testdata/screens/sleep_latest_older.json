@@ -70,11 +70,11 @@
             "stage": "core",
             "label": "Основной",
             "value": 246,
-            "value_text": "4 ч 06 мин"
+            "value_text": "4 ч 6 мин"
           },
           {
             "stage": "rem",
-            "label": "Быстрый",
+            "label": "REM",
             "value": 100,
             "value_text": "1 ч 40 мин"
           },
@@ -104,11 +104,7 @@
           },
           {
             "stage": "rem",
-            "label": "Быстрый"
-          },
-          {
-            "stage": "unspecified",
-            "label": "Сон без фазы"
+            "label": "REM"
           },
           {
             "stage": "awake",
@@ -117,7 +113,7 @@
         ],
         "points": [
           {
-            "date": "2026-12-08",
+            "date": "2026-12-09",
             "values": {
               "awake": 0.3,
               "core": 4.2,
@@ -125,9 +121,19 @@
               "rem": 1.6
             },
             "text": "6 ч 48 мин"
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "awake": 0.2,
+              "core": 4,
+              "deep": 1.1,
+              "rem": 2.4
+            },
+            "text": "7 ч 31 мин"
           }
         ],
-        "accessibility_label": "Последняя ночь 8 декабря: 6 ч 48 мин"
+        "accessibility_label": "Ночь 10 декабря: 7 ч 31 мин"
       }
     },
     {

@@ -21,7 +21,8 @@
     "ring": {
       "value_text": "6 ч 58 мин",
       "caption": "Время сна",
-      "accessibility_label": "Время сна 6 ч 58 мин"
+      "tone": "neutral",
+      "accessibility_label": "Сон 6 ч 58 мин, Время сна"
     }
   },
   "blocks": [
@@ -68,11 +69,11 @@
             "stage": "core",
             "label": "Основной",
             "value": 246,
-            "value_text": "4 ч 06 мин"
+            "value_text": "4 ч 6 мин"
           },
           {
             "stage": "rem",
-            "label": "Быстрый",
+            "label": "REM",
             "value": 100,
             "value_text": "1 ч 40 мин"
           },
@@ -102,11 +103,7 @@
           },
           {
             "stage": "rem",
-            "label": "Быстрый"
-          },
-          {
-            "stage": "unspecified",
-            "label": "Сон без фазы"
+            "label": "REM"
           },
           {
             "stage": "awake",
@@ -145,7 +142,7 @@
             "text": "6 ч 58 мин"
           }
         ],
-        "accessibility_label": "Последняя ночь 11 декабря: 6 ч 58 мин"
+        "accessibility_label": "Ночь 11 декабря: 6 ч 58 мин"
       }
     },
     {
