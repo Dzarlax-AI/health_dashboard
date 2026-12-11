@@ -42,7 +42,7 @@ func BuildEnergyNightVitals(hrvObs *NightObservation, hrvBase NightBaseline, hrO
 	if hrvObs != nil {
 		v.HRVZ = hrvBase.ZToday(NightEstimatorMeanSD)
 	}
-	if v.HRVZ != nil && hrvObs.Quality == EnergyHRVLimitedQuality && *v.HRVZ <= -1 &&
+	if v.HRVZ != nil && hrvObs.Quality == EnergyHRVLimitedQuality && *v.HRVZ < EnergyLimitedHRVZCap &&
 		(v.RHRZ == nil || *v.RHRZ < EnergyRHRAgreeZ) {
 		c := EnergyLimitedHRVZCap
 		v.HRVZ, v.HRVCapped = &c, true
