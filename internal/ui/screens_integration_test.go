@@ -1,9 +1,14 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,4 +124,94 @@ func TestSleepScreenComposesFromTheSameReadsAsSleepNights(t *testing.T) {
 			t.Errorf("%s unspecified %v, nights %v", n.Date, p.Values["unspecified"], *n.UnspecifiedHours)
 		}
 	}
+
+	// A client without catalog=2 gets exactly the v1 bytes; catalog=2 only
+	// adds the echoed catalog; a larger value is the server maximum.
+	raw := func(path string) []byte {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.SetPathValue("key", "sleep")
+		req = req.WithContext(ctxdb.WithDB(req.Context(), db, schema))
+		w := httptest.NewRecorder()
+		handler.screen(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	v1 := raw("/api/screens/sleep?lang=ru")
+	for _, path := range []string{"/api/screens/sleep?lang=ru&catalog=1", "/api/screens/sleep?lang=ru&catalog=x", "/api/screens/sleep?lang=ru&catalog=0"} {
+		got := raw(path)
+		// generated_at differs by the second at most; compare without it.
+		if stripGeneratedAt(got) != stripGeneratedAt(v1) {
+			t.Errorf("%s differs from the v1 response", path)
+		}
+	}
+	var v2 clientapi.ScreenView
+	if err := json.Unmarshal(raw("/api/screens/sleep?lang=ru&catalog=99"), &v2); err != nil {
+		t.Fatal(err)
+	}
+	if v2.Catalog != 2 || v2.Params != nil || v2.Range != nil || v2.Hero == nil || len(v2.Blocks) != len(view.Blocks) {
+		t.Fatalf("catalog 99: catalog %d params %v range %v blocks %d", v2.Catalog, v2.Params, v2.Range, len(v2.Blocks))
+	}
+	if err := v2.ValidateCatalog(2); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(v1), `"catalog"`) {
+		t.Error("the v1 response carries catalog")
+	}
+
+	// A screen that needs a newer catalog answers enabled=false below it.
+	t.Cleanup(func() {
+		delete(screenRegistry, "sleep_probe")
+		clientapi.ScreenKeys = slices.DeleteFunc(clientapi.ScreenKeys, func(k string) bool { return k == "sleep_probe" })
+	})
+	screenRegistry["sleep_probe"] = screenSpec{
+		flag: screenFlag("sleep_probe"), minCatalog: 2,
+		params: func(q url.Values) map[string]string {
+			if q.Get("days") == "30" {
+				return map[string]string{"days": "30"}
+			}
+			return map[string]string{"days": "7"}
+		},
+		compose: func(*Handler, context.Context, *storage.DB, string, string, int, map[string]string) (clientapi.ScreenView, error) {
+			return clientapi.ScreenView{Key: "sleep_probe", Enabled: true, Lang: "en", Blocks: []clientapi.ScreenBlock{}}, nil
+		},
+	}
+	clientapi.ScreenKeys = append(clientapi.ScreenKeys, "sleep_probe")
+	if err := db.SaveSettings(map[string]string{screenFlag("sleep_probe"): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	probe := func(query string) clientapi.ScreenView {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/screens/sleep_probe"+query, nil)
+		req.SetPathValue("key", "sleep_probe")
+		req = req.WithContext(ctxdb.WithDB(req.Context(), db, schema))
+		w := httptest.NewRecorder()
+		handler.screen(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("probe%s: %d %s", query, w.Code, w.Body.String())
+		}
+		var out clientapi.ScreenView
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := probe("?catalog=1"); out.Enabled {
+		t.Errorf("v1 client got a v2 screen: %+v", out)
+	}
+	if out := probe(""); out.Enabled {
+		t.Errorf("client without catalog got a v2 screen: %+v", out)
+	}
+	if out := probe("?catalog=2&days=30&junk=1"); !out.Enabled || out.Catalog != 2 || out.Params["days"] != "30" || len(out.Params) != 1 {
+		t.Errorf("v2 probe: %+v", out)
+	}
+	if out := probe("?catalog=2&days=abc"); out.Params["days"] != "7" {
+		t.Errorf("invalid param value must fall back to the default: %+v", out.Params)
+	}
 }
+
+var generatedAtField = regexp.MustCompile(`"generated_at":\s*"[^"]*"`)
+
+func stripGeneratedAt(b []byte) string { return generatedAtField.ReplaceAllString(string(b), "") }

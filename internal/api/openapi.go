@@ -411,6 +411,7 @@ func clientPaths() map[string]any {
 		[]any{
 			requiredPathEnumParameter("key", "Screen key.", ScreenKeys...),
 			langParameter(),
+			plainIntegerQueryParameter("catalog", "Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. The server never sends v2 content without catalog=2."),
 		},
 		jsonResponseRef("ScreenView"),
 	)
@@ -815,6 +816,16 @@ func requiredEnumQueryParameter(name, description string, values ...string) map[
 	schema := parameter["schema"].(map[string]any)
 	delete(schema, "default")
 	return parameter
+}
+
+func plainIntegerQueryParameter(name, description string) map[string]any {
+	return map[string]any{
+		"name":        name,
+		"in":          "query",
+		"required":    false,
+		"description": description,
+		"schema":      map[string]any{"type": "integer"},
+	}
 }
 
 func plainStringQueryParameter(name, description string) map[string]any {

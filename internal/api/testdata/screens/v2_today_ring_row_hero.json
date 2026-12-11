@@ -1,0 +1,210 @@
+{
+  "key": "today",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Сегодня",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
+  "hero": {
+    "id": "today.hero",
+    "type": "ring_row",
+    "as_of": "2026-12-11",
+    "ring_row": {
+      "items": [
+        {
+          "id": "readiness",
+          "title": "Готовность",
+          "value_text": "82",
+          "fraction": 0.82,
+          "caption": "хорошо",
+          "tone": "positive",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Открыть восстановление",
+            "screen": "section",
+            "params": {
+              "section": "recovery"
+            }
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "readiness",
+            "date": "2026-12-11",
+            "label": "Почему так"
+          }
+        },
+        {
+          "id": "sleep",
+          "title": "Сон",
+          "value_text": "7 ч 12 мин",
+          "fraction": 0.94,
+          "caption": "около нормы",
+          "tone": "neutral",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Открыть сон",
+            "screen": "sleep"
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "sleep_duration",
+            "date": "2026-12-11",
+            "label": "Почему так"
+          }
+        },
+        {
+          "id": "energy",
+          "title": "Энергия",
+          "value_text": "64",
+          "fraction": 0.64,
+          "caption": "к вечеру ниже",
+          "tone": "info",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Открыть энергию",
+            "screen": "energy"
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "energy",
+            "date": "2026-12-11",
+            "label": "Почему так"
+          }
+        }
+      ]
+    }
+  },
+  "blocks": [
+    {
+      "id": "today.verdict",
+      "type": "callout",
+      "callout": {
+        "title": "Хороший день для тренировки",
+        "body": "Восстановление в норме, сон почти как обычно.",
+        "badge": {
+          "text": "готов",
+          "tone": "positive"
+        },
+        "tone": "positive",
+        "action": {
+          "kind": "open_explanation",
+          "key": "readiness",
+          "date": "2026-12-11",
+          "label": "Почему так"
+        }
+      }
+    },
+    {
+      "id": "today.insight_ai",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "today"
+      }
+    },
+    {
+      "id": "today.highlights",
+      "type": "list",
+      "title": "Главное",
+      "list": {
+        "rows": [
+          {
+            "title": "Пульс покоя ниже обычного",
+            "value_text": "52 уд/мин",
+            "icon": "heart",
+            "tone": "positive",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Пульс покоя",
+              "metric": "resting_heart_rate"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "today.monitor",
+      "type": "tile_grid",
+      "title": "Монитор",
+      "tile_grid": {
+        "tiles": [
+          {
+            "id": "resting_hr",
+            "title": "Пульс покоя",
+            "value_text": "52 уд/мин",
+            "icon": "heart",
+            "state_text": "в норме",
+            "tone": "positive",
+            "range": {
+              "low": 48,
+              "high": 58,
+              "value": 52
+            },
+            "range_text": "норма 48–58",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Пульс покоя",
+              "metric": "resting_heart_rate",
+              "monitor": {
+                "key": "resting_hr",
+                "title": "Пульс покоя",
+                "value_text": "52 уд/мин",
+                "state_text": "в норме",
+                "range_text": "норма 48–58",
+                "as_of": "2026-12-11",
+                "explanation_key": "resting_hr",
+                "explanation_date": "2026-12-11",
+                "band": {
+                  "low": 48,
+                  "high": 58
+                }
+              }
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "resting_hr",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          },
+          {
+            "id": "hrv",
+            "title": "ВСР",
+            "value_text": "58 мс",
+            "icon": "activity",
+            "state_text": "выше нормы",
+            "tone": "positive",
+            "range": {
+              "low": 40,
+              "high": 55,
+              "value": 58
+            },
+            "range_text": "норма 40–55",
+            "as_of": "2026-12-11",
+            "action": {
+              "kind": "open_explanation",
+              "key": "hrv",
+              "date": "2026-12-11",
+              "label": "Почему так"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "today.insight_server",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "recovery"
+      }
+    }
+  ],
+  "catalog": 2,
+  "refresh_after_seconds": 120
+}

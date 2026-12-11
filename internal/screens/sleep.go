@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,25 +35,7 @@ var stageOrder = []string{
 	clientapi.ScreenStageUnspecified, clientapi.ScreenStageAwake,
 }
 
-type sleepTexts struct {
-	catalog *dbtmetrics.PresentationCatalog
-	lang    string
-}
-
-func (t sleepTexts) text(key string) string {
-	s, _ := t.catalog.ScreenText(clientapi.ScreenKeySleep, key, t.lang)
-	return s
-}
-
-func (t sleepTexts) fill(key string, args ...string) string {
-	s := t.text(key)
-	for i := 0; i+1 < len(args); i += 2 {
-		s = strings.ReplaceAll(s, "{"+args[i]+"}", args[i+1])
-	}
-	return s
-}
-
-func (t sleepTexts) stage(stage string) string {
+func (t texts) stage(stage string) string {
 	s, _ := t.catalog.ShortName("sleep_"+stage, t.lang)
 	return s
 }
@@ -87,7 +68,7 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 	if catalog == nil {
 		catalog = dbtmetrics.Presentation()
 	}
-	tx := sleepTexts{catalog: catalog, lang: lang}
+	tx := newTexts(catalog, clientapi.ScreenKeySleep, lang)
 	view := clientapi.ScreenView{
 		Key: clientapi.ScreenKeySleep, Enabled: true, Lang: lang,
 		Title:       tx.text("title"),
@@ -156,7 +137,7 @@ func heroDeviceDiffers(c *health.SleepDurationComparison, night clientapi.SleepN
 	return strings.TrimSpace(c.Source) != strings.TrimSpace(*night.Source)
 }
 
-func sleepHero(tx sleepTexts, in SleepInput, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
+func sleepHero(tx texts, in SleepInput, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
 	ring := clientapi.ScreenRing{Tone: "neutral"}
 	c := in.Comparison
 	switch {
@@ -203,7 +184,7 @@ func sleepHero(tx sleepTexts, in SleepInput, night clientapi.SleepNight, state s
 	return hero
 }
 
-func sleepCards(tx sleepTexts, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
+func sleepCards(tx texts, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
 	var items []clientapi.ScreenValueCard
 	if night.Efficiency != nil {
 		items = append(items, clientapi.ScreenValueCard{Title: tx.text("efficiency"),
@@ -220,9 +201,7 @@ func sleepCards(tx sleepTexts, night clientapi.SleepNight, state string) *client
 		ValueCards: &clientapi.ScreenValueCards{Items: items}}
 }
 
-func formatPercent(v float64) string { return strconv.Itoa(int(math.Round(v))) + "%" }
-
-func sleepStructure(tx sleepTexts, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
+func sleepStructure(tx texts, night clientapi.SleepNight, state string) *clientapi.ScreenBlock {
 	var segments []clientapi.ScreenSegment
 	for _, stage := range stageOrder {
 		h := stageHours(night, stage)
@@ -244,7 +223,7 @@ func sleepStructure(tx sleepTexts, night clientapi.SleepNight, state string) *cl
 		AsOf: night.Date, State: state, Breakdown: &clientapi.ScreenBreakdown{Segments: segments, Note: note}}
 }
 
-func sleepStagesChart(tx sleepTexts, nights []clientapi.SleepNight, skipDate string) *clientapi.ScreenBlock {
+func sleepStagesChart(tx texts, nights []clientapi.SleepNight, skipDate string) *clientapi.ScreenBlock {
 	sorted := append([]clientapi.SleepNight(nil), nights...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Date < sorted[j].Date })
 	var points []clientapi.ScreenStackedPoint
@@ -291,7 +270,7 @@ func sleepStagesChart(tx sleepTexts, nights []clientapi.SleepNight, skipDate str
 		Title: tx.text("stages_chart_title"), ChartStacked: chart}
 }
 
-func sleepSource(tx sleepTexts, night clientapi.SleepNight) *clientapi.ScreenBlock {
+func sleepSource(tx texts, night clientapi.SleepNight) *clientapi.ScreenBlock {
 	if night.Source == nil || strings.TrimSpace(*night.Source) == "" {
 		return nil
 	}

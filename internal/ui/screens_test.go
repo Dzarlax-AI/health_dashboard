@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	clientapi "health-receiver/internal/api"
@@ -48,5 +49,33 @@ func TestSleepScreenIsDisabledWithoutSetting(t *testing.T) {
 	}
 	if err := view.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestScreenCatalogQuery(t *testing.T) {
+	cases := map[string]int{
+		"": 1, "catalog=1": 1, "catalog=0": 1, "catalog=-3": 1, "catalog=x": 1, "catalog=": 1,
+		"catalog=2": 2, "catalog=3": 2, "catalog=99": 2,
+	}
+	for raw, want := range cases {
+		q, err := url.ParseQuery(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := screenCatalog(q); got != want {
+			t.Errorf("screenCatalog(%q) = %d, want %d", raw, got, want)
+		}
+	}
+}
+
+func TestScreenRegistryMatchesKeys(t *testing.T) {
+	for _, key := range clientapi.ScreenKeys {
+		spec, ok := screenRegistry[key]
+		if !ok || spec.compose == nil || spec.flag != "screen_config_"+key+"_enabled" || spec.minCatalog < 1 {
+			t.Errorf("screen %q: registry entry %+v", key, spec)
+		}
+	}
+	if len(screenRegistry) != len(clientapi.ScreenKeys) {
+		t.Errorf("registry has %d screens, ScreenKeys %d", len(screenRegistry), len(clientapi.ScreenKeys))
 	}
 }
