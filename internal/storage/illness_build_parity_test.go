@@ -80,6 +80,23 @@ func seedIllnessHistory(t *testing.T, db *DB) (first string, days int) {
 		}
 	}
 	seedAwakeHRForLoad(t, db, daysRange("2025-12-20", 25), loadDays, 69, 8)
+	// Pulse and HRV are the night series: a night per day, a gap where the channel had one, the illness
+	// episode (i 45..49) with the pulse up and the HRV down.
+	var nights, ill []string
+	for i := 0; i < 70; i++ {
+		d := start.AddDate(0, 0, i).Format(isoDate)
+		if i%9 == 8 || (i > 30 && i < 34) {
+			continue
+		}
+		nights = append(nights, d)
+		if i >= 45 && i <= 49 {
+			ill = append(ill, d)
+		}
+	}
+	seedNightsOn(t, db, nights...)
+	for _, d := range ill {
+		shiftNight(t, db, d, 9, -14)
+	}
 	return "2025-12-22", 60
 }
 

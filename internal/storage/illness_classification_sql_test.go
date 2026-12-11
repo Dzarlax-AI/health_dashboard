@@ -191,7 +191,7 @@ func TestIllnessClassificationReaders(t *testing.T) {
 	check("none")
 }
 
-func TestIllnessObjectivePatternUsesPersonalRHRForCurrentDate(t *testing.T) {
+func TestIllnessObjectivePatternUsesNightPulseForCurrentDate(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := t.Context()
@@ -206,17 +206,20 @@ func TestIllnessObjectivePatternUsesPersonalRHRForCurrentDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !metricHigh(evidence.RespiratoryRate, 1.5) || !metricHigh(evidence.RHR, 1) || evidence.ObjectivePatternDays != 0 {
-		t.Fatalf("daily RHR must not count as personal support: %+v", evidence)
+	if !metricHigh(evidence.RespiratoryRate, 1.5) || metricHigh(evidence.RHR, 1) || evidence.ObjectivePatternDays != 0 {
+		t.Fatalf("daily RHR must not count as support: %+v", evidence)
 	}
-	if _, err := db.pool.Exec(ctx, `update daily_scores set baseline_hr_overnight=rhr_avg`); err != nil {
-		t.Fatal(err)
+	nights := daysRange("2026-09-08", 31)
+	seedNightsOn(t, db, nights...)
+	for _, n := range nights {
+		setNight(t, db, n, 60, 50)
 	}
+	setNight(t, db, date, 70, 50)
 	evidence, err = db.BuildIllnessEvidenceInput(date, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if evidence.ObjectivePatternDays != 1 {
+	if !metricHigh(evidence.RHR, 1) || evidence.ObjectivePatternDays != 1 {
 		t.Fatalf("expected current-day personal RHR to support the pattern: %+v", evidence)
 	}
 }

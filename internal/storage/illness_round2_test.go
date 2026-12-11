@@ -57,10 +57,11 @@ func TestStoredIllnessSignatureRequiresFreshChannelBaselines(t *testing.T) {
 			ctx := context.Background()
 			// Today's shift: HRV down, wrist temperature and respiration up.
 			if _, err := db.pool.Exec(ctx, `UPDATE metric_points SET qty = CASE metric_name
-			WHEN 'heart_rate_variability' THEN 40 WHEN 'wrist_temperature' THEN 36 ELSE 16 END
-			WHERE date LIKE $1`, date+"%"); err != nil {
+			WHEN 'wrist_temperature' THEN 36 ELSE 16 END
+			WHERE date LIKE $1 AND metric_name IN ('wrist_temperature','respiratory_rate')`, date+"%"); err != nil {
 				t.Fatal(err)
 			}
+			setNight(t, db, date, 52, 30) // HRV down against the constant 40 ms baseline
 			ensureDailyRow(t, db, date)
 			res, err := db.UpsertSustainedHRLoadForDate(date, time.UTC)
 			if err != nil {

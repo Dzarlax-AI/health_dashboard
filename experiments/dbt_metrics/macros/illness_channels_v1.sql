@@ -16,11 +16,11 @@ with samples as (
     select i.day, i.key, i.metric, i.unit, 'channel'::text as estimator,
            case when i.ch_ok then i.ch_today else 0 end as value,
            case when i.ch_ok then i.ch_median else 0 end as baseline,
-           case when usable.ok then (i.ch_today - i.ch_median) / i.ch_mad_sd else 0 end as z_score,
-           case when not usable.ok then 'missing'
+           case when usable.ok then coalesce(i.ch_z, (i.ch_today - i.ch_median) / i.ch_mad_sd) else 0 end as z_score,
+           case when not usable.ok then case when i.ch_reason = 'cohort_warming' then 'warmup' else 'missing' end
                 when i.ch_state = 'warmup' then case when i.ch_age_ns > 1209600000000000 then 'stale' else 'warmup' end
                 else 'ok' end as status,
-           'personal_baseline_mad'::text as method,
+           coalesce(i.ch_method, 'personal_baseline_mad') as method,
            case when i.ch_ok then i.ch_n else 0 end as n
     from {{ inputs }} i
     cross join lateral (select coalesce(i.ch_ok and i.ch_mad_sd > 0 and i.ch_mad_sd < 'Infinity'::float8, false) as ok) usable

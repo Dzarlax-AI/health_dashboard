@@ -441,6 +441,9 @@ func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *ti
 	if err := db.sustainedRangeChannels(ctx, plan, loc); err != nil {
 		return nil, err
 	}
+	if err := db.sustainedRangeNights(ctx, plan); err != nil {
+		return nil, err
+	}
 	if err := db.sustainedRangeSignals(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -935,7 +938,33 @@ select n, array_agg(coalesce(hour_z,'NaN'::float8) order by position),
 	return nil
 }
 
-var sustainedShiftChannels = []BaselineChannel{ChannelHRV, ChannelTemp, ChannelResp, ChannelHROvernight}
+var sustainedShiftChannels = []BaselineChannel{ChannelTemp, ChannelResp}
+
+const (
+	sustainedNightHR  BaselineChannel = "night_hr"
+	sustainedNightHRV BaselineChannel = "night_hrv"
+)
+
+// sustainedRangeNights is nightStressShifts for every date: one night-series load for the range.
+func (db *DB) sustainedRangeNights(ctx context.Context, plan []*sustainedRangeDate) error {
+	if len(plan) == 0 {
+		return nil
+	}
+	lo, hi := plan[0].date, plan[0].date
+	for _, p := range plan {
+		lo, hi = min(lo, p.date), max(hi, p.date)
+	}
+	nights, err := db.NightSeriesContext(ctx, subtractDays(lo, nightSeriesLookbackDays), hi)
+	if err != nil {
+		return err
+	}
+	for _, p := range plan {
+		rhr, rhrOK, drop, dropOK := nightStressShifts(nights, p.date)
+		p.chans[sustainedNightHR] = sustainedChannelShift{shift: rhr, ok: rhrOK}
+		p.chans[sustainedNightHRV] = sustainedChannelShift{shift: -drop, ok: dropOK}
+	}
+	return nil
+}
 
 // sustainedRangeChannels is channelShiftContext for the HRV, temperature,
 // respiratory and overnight-HR channels of every date: baseline statistics and
@@ -1045,7 +1074,7 @@ func (db *DB) sustainedRangeSignals(ctx context.Context, plan []*sustainedRangeD
 		} else {
 			hourZ = nil
 		}
-		tc, rc, hc, oc := p.chans[ChannelTemp], p.chans[ChannelResp], p.chans[ChannelHRV], p.chans[ChannelHROvernight]
+		tc, rc, hc, oc := p.chans[ChannelTemp], p.chans[ChannelResp], p.chans[sustainedNightHRV], p.chans[sustainedNightHR]
 		dayHR, dayHROK := meanFiniteHourZ(hourZ)
 		temps[i] = availableStressShift(tc.shift, tc.ok)
 		resps[i] = availableStressShift(rc.shift, rc.ok)

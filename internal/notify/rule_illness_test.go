@@ -268,3 +268,17 @@ func TestIllnessSignalReturningResetsCalmCount(t *testing.T) {
 		t.Fatal("two calm days after the reset must close the episode")
 	}
 }
+
+// A card is an irreversible message: before the noon commitment of the night it waits, and it does not
+// count a calm day either.
+func TestIllnessWaitsForNoonCommitment(t *testing.T) {
+	h := &illnessHarness{daytimeScenario: newDaytimeScenario(t), known: true, present: true}
+	loc := h.cfg.location()
+	y, m, d := h.now.In(loc).Date()
+	if h.fire(time.Date(y, m, d, 11, 59, 0, 0, loc)) || h.cards(t) != 0 {
+		t.Fatal("card published before the noon commitment")
+	}
+	if !h.fire(time.Date(y, m, d, 12, 0, 0, 0, loc)) || h.cards(t) != 1 {
+		t.Fatal("card not published after the commitment")
+	}
+}
