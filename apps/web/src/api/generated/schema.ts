@@ -7015,7 +7015,7 @@ export interface operations {
     getScreen: {
         parameters: {
             query?: {
-                /** @description Energy history window in calendar days: 7, 14 or 30. Defaults to 14 for absent or invalid values. */
+                /** @description History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days. */
                 days?: number;
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
@@ -7025,7 +7025,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep" | "energy";
+                key: "sleep" | "energy" | "trends";
             };
             cookie?: never;
         };

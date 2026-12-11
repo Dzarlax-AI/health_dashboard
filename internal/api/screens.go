@@ -25,10 +25,11 @@ import (
 const (
 	ScreenKeySleep  = "sleep"
 	ScreenKeyEnergy = "energy"
+	ScreenKeyTrends = "trends"
 )
 
 // ScreenKeys lists every screen key the operation serves.
-var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy}
+var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends}
 
 // Screen catalog versions. A client asks for catalog 2 with ?catalog=2; without
 // it the server only composes blocks of catalog v1. A value above

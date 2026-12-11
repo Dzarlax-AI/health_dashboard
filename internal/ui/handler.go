@@ -1467,6 +1467,10 @@ var sectionCatalogue = []struct {
 
 func (h *Handler) sectionsCatalogue(w http.ResponseWriter, r *http.Request) {
 	lang := supportedLang(r.URL.Query().Get("lang"))
+	jsonResponse(w, clientapi.SectionsResponse{Sections: localizedSectionCatalogue(lang)})
+}
+
+func localizedSectionCatalogue(lang string) []clientapi.SectionCatalogueEntry {
 	out := make([]clientapi.SectionCatalogueEntry, 0, len(sectionCatalogue))
 	for _, s := range sectionCatalogue {
 		out = append(out, clientapi.SectionCatalogueEntry{
@@ -1476,7 +1480,7 @@ func (h *Handler) sectionsCatalogue(w http.ResponseWriter, r *http.Request) {
 			Icon:     s.Icon,
 		})
 	}
-	jsonResponse(w, clientapi.SectionsResponse{Sections: out})
+	return out
 }
 
 func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {

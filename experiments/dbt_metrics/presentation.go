@@ -298,6 +298,11 @@ func (c *PresentationCatalog) InsightText(key, lang string) (string, bool) {
 	return text.For(lang), true
 }
 
+// TrendsScreenTextKeys lists the required localized Trends texts.
+var TrendsScreenTextKeys = []string{
+	"title", "series", "today", "latest", "history", "sections", "no_trend", "unchanged", "period", "higher_one", "higher_few", "higher_many", "lower_one", "lower_few", "lower_many",
+}
+
 // SleepScreenTextKeys are the texts the Sleep screen requires under
 // screens.sleep; the composer and the catalog tests share this list.
 var SleepScreenTextKeys = []string{
