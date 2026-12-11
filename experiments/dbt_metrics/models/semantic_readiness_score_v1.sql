@@ -45,9 +45,9 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
               "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8,
               "NightHR" jsonb, "NightHRV" jsonb, "NightHRVQuality" text)
         where (j.metric='readiness' or (j.metric='today_briefing' and jsonb_typeof(j.inputs->'headline')='string'
-              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4,5,6,7)
+              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4,5,6,7,8)
         {% if native %}and j.metric='today_briefing' and j.inputs->>'reader'='morning'
-          and (case when j.formula_version in (5,6,7)
+          and (case when j.formula_version in (5,6,7,8)
                     then j.inputs->'effective' ?& array['Date','NightHR','NightHRV','Sleep','SleepPresent','LowQuality','Illness']
                     else j.inputs->'effective' ?& array['Date','HRV','RHR','Sleep','HRVPresent','RHRPresent','SleepPresent',
                                                         'LowQuality','Provisional','Samples','Illness'] end)
@@ -118,6 +118,18 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
         from journal7 j join headlines7 h using (case_id)
     ), v7 as (
         {{ readiness_score_v7('inputs7') }}
+    ), journal8 as (
+        select * from journal where formula_version=8
+    ), headlines8 as (
+        {{ readiness_headline_v6('journal8') }}
+    ), inputs8 as (
+        select j.case_id,j.profile,j.target_date,j.reader,j.night_hr,j.night_hrv,j.night_hrv_quality,j.sleep,
+               j.sleep_present,j.low_sleep_quality,j.illness,
+               case when j.h_sleep is not null then h.headline
+                    else coalesce(j.packet_headline,'') end as headline,j.captured
+        from journal8 j join headlines8 h using (case_id)
+    ), v8 as (
+        {{ readiness_score_v8('inputs8') }}
     )
     select * from v3
     union all
@@ -128,6 +140,8 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
     select {{ readiness_v3_columns() }} from v6
     union all
     select {{ readiness_v3_columns() }} from v7
+    union all
+    select {{ readiness_v3_columns() }} from v8
 ) journal_replay
 {% endif %}
 

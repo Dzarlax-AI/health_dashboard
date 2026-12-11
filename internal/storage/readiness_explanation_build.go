@@ -54,7 +54,7 @@ func explainWithFinalIllness(scoresSQL string) string {
 }
 
 var readinessExplainScoresSQL = explainWithFinalIllness(readinessScoresSQL)
-var readinessExplainScoresV7SQL = explainWithFinalIllness(readinessScoresV7SQL)
+var readinessExplainScoresV8SQL = explainWithFinalIllness(readinessScoresV8SQL)
 
 // The extra columns of readiness_score_v5 the explanation of formula 5 reads: calendar baseline and recent
 // counts and the night facts. They follow the shared columns of readinessExplainResultSQL.
@@ -69,7 +69,7 @@ func readinessExplainQuerySQL(inputs []readinessScoreInput) string {
 	if !strings.HasSuffix(readinessExplainResultSQL, readinessExplainTail) {
 		panic("readinessExplainResultSQL tail changed")
 	}
-	return readinessExplainScoresV7SQL + strings.TrimSuffix(readinessExplainResultSQL, readinessExplainTail) + readinessExplainResultV5Extra
+	return readinessExplainScoresV8SQL + strings.TrimSuffix(readinessExplainResultSQL, readinessExplainTail) + readinessExplainResultV5Extra
 }
 
 // readinessMacroRow is one readiness_score_v1 output row with the additive

@@ -20,6 +20,9 @@ var readinessScoreV6Macro string
 //go:embed macros/readiness_score_v7.sql
 var readinessScoreV7Macro string
 
+//go:embed macros/readiness_score_v8.sql
+var readinessScoreV8Macro string
+
 //go:embed macros/readiness_headline_v6.sql
 var readinessHeadlineV6Macro string
 
@@ -71,6 +74,15 @@ func ReadinessScoreV6SQL(captures string) string {
 // rhr_z_trend, rhr_fresh_n and hrv_fresh_n.
 func ReadinessScoreV7SQL(captures string) string {
 	body := macroBody(readinessScoreV7Macro)
+	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
+		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
+}
+
+// ReadinessScoreV8SQL runs readiness formula 8 on the input relation supplied by the reader: formula 7 without
+// the long-sleep penalty (macros/readiness_score_v8.sql, science audit stage 7). Input and output columns as
+// ReadinessScoreV7SQL.
+func ReadinessScoreV8SQL(captures string) string {
+	body := macroBody(readinessScoreV8Macro)
 	return strings.NewReplacer("{{ captures }}", captures, "{{ materialization }}", "materialized",
 		"{{ readiness_band_v1('display_score') }}", ReadinessBandSQL("display_score")).Replace(body)
 }
