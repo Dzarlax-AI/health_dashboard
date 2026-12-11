@@ -21,7 +21,13 @@
 -- key: the morning before the noon commitment, S4-5); then the shown row has
 -- state "partial" with state_reason "provisional_night" (the preliminary
 -- night). A committed night is one row, shown and judged like any other tile.
--- A night that is not there gives the latest night value with its date. lag is the tile day's distance from the receipt
+-- A night that is not there gives the latest night value with its date.
+--
+-- insight_day/6: the "implausible" rule does not apply to the night keys
+-- resting_hr and hrv. max_jump was sized for calendar-day averages; a night
+-- median is not a single reading, and a genuine first-night rise is the signal
+-- to show. Other keys keep max_jump. Formulas 1 to 5 replay unchanged.
+-- lag is the tile day's distance from the receipt
 -- day; the statistics depend on it only.
 with tiles as (
     select r.input_hash, r.d, r.policy, r.formula_version, a.age, b.shown, b.judged, a.age + b.shift as lag,
@@ -74,7 +80,9 @@ with tiles as (
 ), judged as (
     select o.*,
            greatest(o.z * o.sd, o.min_delta) as spread,
-           o.max_jump is not null and abs(o.v - o.median) > o.max_jump
+           o.max_jump is not null
+             and not (o.formula_version >= 6 and o.key in ('resting_hr', 'hrv'))
+             and abs(o.v - o.median) > o.max_jump
              and not (o.v_prev is not null and abs(o.v_prev - o.median) > o.max_jump
                       and sign(o.v_prev - o.median) = sign(o.v - o.median)) as implausible
     from observed o
