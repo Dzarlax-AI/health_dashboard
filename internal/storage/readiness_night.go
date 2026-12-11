@@ -212,6 +212,11 @@ func (s *DB) attachNightVitals(ctx context.Context, data *health.RawMetrics) err
 	}
 	in := nightInputFor(readinessScoreInput{Date: data.LastDate}, nights)
 	data.NightWindow, data.NightHR, data.NightHRV, data.NightHRVQuality = true, in.NightHR, in.NightHRV, in.NightHRVQuality
+	// Energy reads the same nights (S4-2): one load per briefing, the baseline D-29..D-7 lies inside the window.
+	ns := &NightSeries{From: from, To: data.LastDate, nights: nights}
+	en := health.BuildEnergyNightVitals(ns.Observation(data.LastDate, health.NightChannelHRV), ns.Baseline(data.LastDate, health.NightChannelHRV),
+		ns.Observation(data.LastDate, health.NightChannelHR), ns.Baseline(data.LastDate, health.NightChannelHR))
+	data.EnergyNight = &en
 	data.LatestNightHR, data.LatestNightHRV, err = s.latestNightComponents(ctx, data.LastDate, nights, from)
 	return err
 }

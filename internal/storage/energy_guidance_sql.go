@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -12,7 +13,8 @@ import (
 
 var legacyBankSQL = `with selected as (select ''::text as profile, ''::text as capture_id,
 	$1::integer as readiness,$2::text as headline,$3::float8[] as sleep,$4::float8[] as hrv,$5::float8[] as rhr,
-	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal),
+	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal,
+	$10::float8 as hrv_z_in,$11::float8 as rhr_z_in,$12::float8 as rhr_base_in),
 legacy as (` + dbtmetrics.EnergyLegacySQL("selected") + `)
 `
 
@@ -35,20 +37,25 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, sections, headline)
 	e := health.EnergyBank{}
 	var reason string
-	var rhrBase float64
+	var hrvZ, rhrBase *float64
+	var night health.EnergyNightVitals
+	if d.EnergyNight != nil {
+		night = *d.EnergyNight
+	}
 	available, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (bool, error) {
 		query := legacyBankSQL
-		args := []any{resp.ReadinessScore, headlineKey, d.Sleep, d.HRV, d.RHR, d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d}
+		args := []any{resp.ReadinessScore, headlineKey, d.Sleep, d.HRV, d.RHR, d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d,
+			night.HRVZ, night.RHRZ, night.RHRBase}
 		if journal && d.LastDate != "" {
 			query += `, decision_packets as (
-                select 'energy_legacy'::text as metric,$10::text as decision_key,1 as formula_version,
+                select 'energy_legacy'::text as metric,$13::text as decision_key,2 as formula_version,
                     to_jsonb(i)-'profile'-'capture_id' as inputs,to_jsonb(l)-'profile'-'capture_id' as result
                 from selected i cross join legacy l where l.state='available'
             )` + decisionJournalInsertSQL
 			args = append(args, d.LastDate)
 		}
 		err := db.pool.QueryRow(ctx, query+" "+legacyBankSelectSQL, args...).Scan(
-			&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &e.HRVZRaw, &rhrBase, &e.ActionVerdict, &reason)
+			&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &hrvZ, &rhrBase, &e.ActionVerdict, &reason)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
@@ -59,6 +66,11 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	}
 	if err != nil {
 		return nil, err
+	}
+	if hrvZ != nil {
+		e.HRVZRaw = *hrvZ
+	} else {
+		e.HRVZAbsent = true
 	}
 	// The legacy bank has no snapshot; its band still comes from the
 	// energy_display_v1 macro, never from Go thresholds.
@@ -74,10 +86,26 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	e.Components = []health.EnergyBankComponent{
 		{Name: "morning_capacity", Value: e.Capacity, Note: fmt.Sprintf(ls["energy_note_capacity"], health.FormatHoursLS(d.Sleep[0], ls))},
 		{Name: "activity_load", Value: e.Strain, Note: fmt.Sprintf("steps %.0f vs 28d avg %.0f, kcal %.0f vs %.0f", d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d)},
-		{Name: "autonomic_stress", Value: e.Stress, Note: fmt.Sprintf("HRV %.0fms (%+.1f SD), RHR %.0fbpm (%+.1f bpm)", d.HRV[0], e.HRVZRaw, d.RHR[0], d.RHR[0]-rhrBase)},
+		{Name: "autonomic_stress", Value: e.Stress, Note: autonomicStressNote(hrvZ, night.RHRZ)},
 	}
 	resp.EnergyBank = &e
 	return resp, nil
+}
+
+// autonomicStressNote describes the night z behind the stress component; an absent z is omitted, never
+// shown as 0.
+func autonomicStressNote(hrvZ, rhrZ *float64) string {
+	parts := []string{}
+	if hrvZ != nil {
+		parts = append(parts, fmt.Sprintf("night HRV %+.1f SD", *hrvZ))
+	}
+	if rhrZ != nil {
+		parts = append(parts, fmt.Sprintf("night HR %+.1f SD", *rhrZ))
+	}
+	if len(parts) == 0 {
+		return "night vitals unavailable"
+	}
+	return strings.Join(parts, ", ")
 }
 
 func energyReasonText(ls health.LangStrings, reason string, z float64, stress, strain int) string {
@@ -103,7 +131,11 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 		confidence, pattern = illness.Confidence, illness.Pattern
 	}
 	var rebound bool
-	err := s.pool.QueryRow(ctx, guidanceSQL, b.HRVZRaw, b.Current, []float64{float64(bands.Rest), float64(bands.Recovery), float64(bands.PushHard)}, b.Flags, confidence, pattern).Scan(&verdict, &reason, &rebound)
+	var hrvZ *float64 // nil when there is no night HRV z: the bank thresholds alone decide
+	if !b.HRVZAbsent {
+		hrvZ = &b.HRVZRaw
+	}
+	err := s.pool.QueryRow(ctx, guidanceSQL, hrvZ, b.Current, []float64{float64(bands.Rest), float64(bands.Recovery), float64(bands.PushHard)}, b.Flags, confidence, pattern).Scan(&verdict, &reason, &rebound)
 	if err != nil {
 		return err
 	}
