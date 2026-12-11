@@ -409,7 +409,7 @@ func (s *ImportSession) commitPromote() (ImportCounters, error) {
 	if err := s.deleteStageRows(ctx, tx); err != nil {
 		return s.failCommit(tx, err)
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.db.commitBriefingWrite(ctx, tx); err != nil {
 		// The outcome can be ambiguous after Commit returns an error. Leave the
 		// import_run row and staging rows as forensic data instead of marking a
 		// possibly committed transaction failed.

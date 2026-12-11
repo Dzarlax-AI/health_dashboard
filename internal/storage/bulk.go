@@ -64,5 +64,5 @@ func (s *DB) BulkInsertPoints(description string, points []MetricPoint) (int, er
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {
 		return 0, err
 	}
-	return inserted, tx.Commit(ctx)
+	return inserted, s.commitBriefingWrite(ctx, tx)
 }

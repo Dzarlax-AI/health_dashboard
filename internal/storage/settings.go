@@ -439,7 +439,7 @@ func (s *DB) SaveSettings(kv map[string]string) error {
 	if err := writeSettings(ctx, tx, kv); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return s.commitBriefingWrite(ctx, tx)
 }
 
 type AIProviderSettings struct {

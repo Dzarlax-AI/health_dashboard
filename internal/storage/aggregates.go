@@ -325,7 +325,7 @@ func (s *DB) upsertHourlyAvgForDate(date string) error {
 	ctx, cancel := longCtx()
 	defer cancel()
 	q := aggregateSQL("live_hourly_avg") + liveHourlyChangeGuard
-	if _, err := s.pool.Exec(ctx, q, date, sumMetricSlice()); err != nil {
+	if _, err := s.execBriefingWrite(ctx, q, date, sumMetricSlice()); err != nil {
 		return err
 	}
 	return nil
@@ -340,7 +340,7 @@ func (s *DB) upsertHourlySumForDate(date string) error {
 		return err
 	}
 	q := aggregateSQL("live_hourly_sum") + liveHourlyChangeGuard
-	if _, err := s.pool.Exec(ctx, q, date, sumMetricSlice()); err != nil {
+	if _, err := s.execBriefingWrite(ctx, q, date, sumMetricSlice()); err != nil {
 		return err
 	}
 	return nil
@@ -350,7 +350,7 @@ func (s *DB) upsertHourlySumForDate(date string) error {
 // source on a partial sync cannot invalidate a previous measurement.
 func (s *DB) clearWithdrawnStepHours(ctx context.Context, scope string, args ...any) error {
 	query := aggregateSQLWith("withdrawn_step_hours", map[string]string{"DATE_SCOPE": scope})
-	_, err := s.pool.Exec(ctx, query, args...)
+	_, err := s.execBriefingWrite(ctx, query, args...)
 	return err
 }
 
@@ -393,7 +393,7 @@ func (s *DB) upsertHourlySleepForDate(date string) error {
 		return fmt.Errorf("insert: %w", err)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
@@ -421,7 +421,7 @@ func (s *DB) upsertDailyForDate(date string) error {
 func (s *DB) writeDailyScores(date, query string) error {
 	ctx, cancel := longCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, query, date)
+	_, err := s.execBriefingWrite(ctx, query, date)
 	return err
 }
 
@@ -779,7 +779,7 @@ func (s *DB) buildDailyMetricCol(col, metric string, force bool) error {
 	// connection cannot run an Exec while a cursor is open.
 	upsert := aggregateSQLWith("legacy_daily_upsert", map[string]string{"COLUMN": col})
 	for _, t := range totals {
-		if _, err := s.pool.Exec(ctx, upsert, t.date, t.val); err != nil {
+		if _, err := s.execBriefingWrite(ctx, upsert, t.date, t.val); err != nil {
 			return fmt.Errorf("upsert %s: %w", t.date, err)
 		}
 	}
@@ -839,7 +839,7 @@ func (s *DB) buildDailySleepBlock(force bool) error {
 		"SLEEP_DIVERGENCE":          sqlPolicyNumber(sleepCrossValidationDivergence),
 	})
 
-	if _, err := s.pool.Exec(ctx, q, args...); err != nil {
+	if _, err := s.execBriefingWrite(ctx, q, args...); err != nil {
 		return fmt.Errorf("daily sleep block: %w", err)
 	}
 	return nil

@@ -68,7 +68,7 @@ func (s *DB) configureSleepRolloutPreparation(ctx context.Context, tenant uuid.U
 		WHERE settings.value IS DISTINCT FROM excluded.value`, sleepRolloutPreparationWindowSetting, string(raw)); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return s.commitBriefingWrite(ctx, tx)
 }
 
 func requireSleepRolloutPreparation(ctx context.Context, tx pgx.Tx) error {
@@ -123,5 +123,5 @@ func (s *DB) rebuildSleepRolloutPreparationDate(ctx context.Context, tenant uuid
 	if err := unit.prepareSleepRolloutResult(ctx, date, latest, cfg, window); err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	return true, s.commitBriefingWrite(ctx, tx)
 }

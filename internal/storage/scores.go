@@ -187,7 +187,7 @@ func (s *DB) saveReadinessScores(pts []health.ReadinessPoint) error {
 			return fmt.Errorf("save %s: %w", p.Date, err)
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
 	return nil
@@ -213,7 +213,7 @@ func (s *DB) InvalidateRecentScores(days int) {
 	cutoff := today.AddDate(0, 0, -days).Format("2006-01-02")
 	ctx, cancel := queryCtx()
 	defer cancel()
-	if _, err := s.pool.Exec(ctx,
+	if _, err := s.execBriefingWrite(ctx,
 		`UPDATE daily_scores SET readiness=NULL, score_version=NULL WHERE date >= $1`, cutoff,
 	); err != nil {
 		log.Printf("invalidate recent scores: %v", err)
@@ -235,7 +235,7 @@ func (s *DB) BackfillScores(force bool) error {
 	if force {
 		// Clear readiness columns and rebuild metric columns too
 		// (ensures consistency when scoring or aggregation logic changes).
-		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=NULL, score_version=NULL`); err != nil {
+		if _, err := s.execBriefingWrite(ctx, `UPDATE daily_scores SET readiness=NULL, score_version=NULL`); err != nil {
 			return fmt.Errorf("clear readiness cache: %w", err)
 		}
 		if err := s.BuildDailyMetrics(true); err != nil {
@@ -244,7 +244,7 @@ func (s *DB) BackfillScores(force bool) error {
 		log.Println("daily_scores fully rebuilt (readiness + metrics)")
 	} else {
 		// NULL out stale-version rows so they get recomputed.
-		if _, err := s.pool.Exec(ctx,
+		if _, err := s.execBriefingWrite(ctx,
 			`UPDATE daily_scores SET readiness=NULL, score_version=NULL WHERE score_version != $1`,
 			ScoreVersion,
 		); err != nil {

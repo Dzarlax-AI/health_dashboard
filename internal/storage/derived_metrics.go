@@ -222,7 +222,7 @@ func (s *DB) SaveDerivedMetric(metric DerivedMetric) error {
 	}
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO derived_metrics (
 			metric_name, metric_date, value_type,
 			value_numeric, value_text, value_timestamp, value_json,
@@ -376,7 +376,7 @@ func (s *DB) SaveDerivedMetricFeedbackPrompted(feedback DerivedMetricFeedback) (
 	}
 	ctx, cancel := queryCtx()
 	defer cancel()
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := s.execBriefingWrite(ctx, `
 		INSERT INTO derived_metric_feedback (
 			metric_name, metric_date, channel, proposed_value,
 			prompted_at, metadata
@@ -421,6 +421,7 @@ func (s *DB) SaveDerivedMetricFeedbackAnswer(metricName, metricDate, channel, re
 		 RETURNING response
 	`, metricName, metricDate, channel, response, corrected, answeredAt).Scan(&stored)
 	if err == nil {
+		s.briefingEpoch.Add(1)
 		return stored, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

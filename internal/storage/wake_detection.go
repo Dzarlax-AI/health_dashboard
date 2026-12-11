@@ -149,7 +149,7 @@ func (s *DB) ComputeMorningWakeStatus(localDate string, loc *time.Location, now 
 		`, DerivedMetricWakeTime, localDate, now); err != nil {
 			return MorningWakeStatus{Confidence: WakeConfidenceLow, Reason: "query_error"}, err
 		}
-		if err := tx.Commit(ctx); err != nil {
+		if err := s.commitBriefingWrite(ctx, tx); err != nil {
 			return MorningWakeStatus{Confidence: WakeConfidenceLow, Reason: "query_error"}, err
 		}
 		return MorningWakeStatus{Confidence: WakeConfidenceLow, Reason: "no_data"}, nil
@@ -175,7 +175,7 @@ func (s *DB) ComputeMorningWakeStatus(localDate string, loc *time.Location, now 
 	if err := saveWakeStatusTx(ctx, tx, localDate, status, now, candidate.IngestQuietSince); err != nil {
 		return status, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return status, err
 	}
 	return status, nil

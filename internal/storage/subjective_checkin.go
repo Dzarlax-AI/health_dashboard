@@ -220,7 +220,7 @@ func (s *DB) SaveCheckinEnabledSince(date string) error {
 func (s *DB) SaveCheckinPrompted(date, source string, promptedAt, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO subjective_checkins
 			(date, source, status, prompted_at, expires_at)
 		VALUES ($1, $2, $3, $4, $5)
@@ -276,7 +276,7 @@ func (s *DB) SaveCheckinAnswer(date, source, answer string, answeredAt time.Time
 		date, source, nextStatus, answer, answeredAt, channel); err != nil {
 		return "", err
 	}
-	return nextStatus, tx.Commit(ctx)
+	return nextStatus, s.commitBriefingWrite(ctx, tx)
 }
 
 // ExpireCheckin transitions a `prompted` row to `expired` when cap has
@@ -300,7 +300,7 @@ func (s *DB) SaveCheckinAnswer(date, source, answer string, answeredAt time.Time
 func (s *DB) ExpireCheckin(date, source string, now time.Time) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := s.execBriefingWrite(ctx, `
 		UPDATE subjective_checkins
 		   SET status = $3
 		 WHERE date = $1 AND source = $2
@@ -321,7 +321,7 @@ func (s *DB) ExpireCheckin(date, source string, now time.Time) (string, error) {
 func (s *DB) ExpireOverdueCheckins(now time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		UPDATE subjective_checkins
 		   SET status = $1
 		 WHERE source IN ($2, $3)
@@ -336,7 +336,7 @@ func (s *DB) ExpireOverdueCheckins(now time.Time) error {
 func (s *DB) ExpireCanonicalCheckin(date string, now time.Time) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := s.execBriefingWrite(ctx, `
 		UPDATE subjective_checkins
 		   SET status = $2
 		 WHERE date = $1

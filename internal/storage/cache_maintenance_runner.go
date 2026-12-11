@@ -504,7 +504,7 @@ func (s *DB) rebuildMaintenanceDependencies(ctx context.Context, date, tz string
 			continue
 		}
 		scored = true
-		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
+		if _, err := s.execBriefingWrite(ctx, `UPDATE daily_scores SET readiness=$2, score_version=$3 WHERE date=$1`, date, readinessColumn(p), ScoreVersion); err != nil {
 			return err
 		}
 	}

@@ -120,7 +120,7 @@ func (s *DB) AcceptSleepRollout(ctx context.Context, input SleepRolloutInput) (s
 	if err != nil || status != "accepted" {
 		return status, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return "", err
 	}
 	return status, nil
@@ -230,7 +230,7 @@ func (s *DB) RunSleepRolloutNext(ctx context.Context, clock func() time.Time) (b
 		if _, err := tx.Exec(ctx, `UPDATE sleep_rollout_packets SET applied_at=clock_timestamp() WHERE sequence=$1`, sequence); err != nil {
 			return false, err
 		}
-		return true, tx.Commit(ctx)
+		return true, s.commitBriefingWrite(ctx, tx)
 	}
 	key, err := json.Marshal([2]string{source, id})
 	if err != nil {
@@ -309,7 +309,7 @@ func (s *DB) RunSleepRolloutNext(ctx context.Context, clock func() time.Time) (b
 			return false, err
 		}
 	}
-	return true, tx.Commit(ctx)
+	return true, s.commitBriefingWrite(ctx, tx)
 }
 
 func (s *DB) prepareSleepRolloutResults(ctx context.Context, dates []string, generation int64, today string, window sleepRolloutWindow) error {

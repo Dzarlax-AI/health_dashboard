@@ -187,10 +187,10 @@ func (s *DB) prepareHRVRepairRange(ctx context.Context, dates []string) ([]strin
 	if len(marked) == 0 {
 		return nil, nil
 	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM hourly_metrics WHERE metric_name='heart_rate_variability' AND SUBSTRING(hour,1,10)=ANY($1::text[])`, marked); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `DELETE FROM hourly_metrics WHERE metric_name='heart_rate_variability' AND SUBSTRING(hour,1,10)=ANY($1::text[])`, marked); err != nil {
 		return nil, err
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET hrv_avg=NULL WHERE date=ANY($1::text[])`, marked); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `UPDATE daily_scores SET hrv_avg=NULL WHERE date=ANY($1::text[])`, marked); err != nil {
 		return nil, err
 	}
 	return marked, nil
@@ -204,7 +204,7 @@ func (s *DB) acknowledgeHRVRepairRange(ctx context.Context, marked []string) err
 	for i, d := range marked {
 		keys[i] = hrvRepairKeyPrefix + d
 	}
-	_, err := s.pool.Exec(ctx, `DELETE FROM settings WHERE key = ANY($1::text[])`, keys)
+	_, err := s.execBriefingWrite(ctx, `DELETE FROM settings WHERE key = ANY($1::text[])`, keys)
 	return err
 }
 
@@ -219,7 +219,7 @@ func (s *DB) rebuildHistoricalDailyMetricRange(ctx context.Context, dates []stri
 	if !strings.Contains(query, "ANY($2::text[])") {
 		return fmt.Errorf("daily %s query is not bounded by the date set", metric)
 	}
-	_, err := s.pool.Exec(ctx, `WITH fresh AS (SELECT t.day, t.val FROM (`+query+`) t(day, val)),
+	_, err := s.execBriefingWrite(ctx, `WITH fresh AS (SELECT t.day, t.val FROM (`+query+`) t(day, val)),
 		written AS (
 			INSERT INTO daily_scores (date, `+col+`, computed_at)
 			SELECT day, val, NOW()::TEXT FROM fresh
@@ -241,6 +241,6 @@ func (s *DB) rebuildHistoricalDailySleepBlockRange(ctx context.Context, dates []
 		"SLEEP_MIN_HOURS":           sqlPolicyNumber(sleepCrossValidationMinHours),
 		"SLEEP_DIVERGENCE":          sqlPolicyNumber(sleepCrossValidationDivergence),
 	})
-	_, err := s.pool.Exec(ctx, query, dates)
+	_, err := s.execBriefingWrite(ctx, query, dates)
 	return err
 }

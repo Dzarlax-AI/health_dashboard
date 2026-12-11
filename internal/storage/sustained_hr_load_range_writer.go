@@ -200,13 +200,13 @@ func (s *DB) writeSustainedHRLoadChunk(ctx context.Context, dates []string, loc 
 		// A work error above is different: ROLLBACK TO SAVEPOINT succeeded, the
 		// parent is usable, and per-date replay is allowed. A released chunk is
 		// durable only when the owner's outer COMMIT succeeds.
-		if err := tx.Commit(ctx); err != nil {
+		if err := s.commitBriefingWrite(ctx, tx); err != nil {
 			return fmt.Errorf("%w: %w", errSustainedReleaseFailed, err)
 		}
 		sustainedRangeChunksReleased.Add(1)
 		return nil
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		if commitKnownRolledBack(err) {
 			return err // the transaction is known not to have committed
 		}
@@ -294,7 +294,7 @@ func (s *DB) replaySustainedDate(ctx context.Context, date string, loc *time.Loc
 		}
 		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		if commitKnownRolledBack(err) {
 			return err
 		}

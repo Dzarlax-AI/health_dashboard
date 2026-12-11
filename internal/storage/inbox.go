@@ -448,7 +448,7 @@ func (s *DB) EnsureCanonicalCheckinPrompt(ctx context.Context, date string, prom
 			return uuid.Nil, CheckinRow{}, false, err
 		}
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return uuid.Nil, CheckinRow{}, false, err
 	}
 	return promptID, row, created, nil
@@ -497,7 +497,7 @@ func (s *DB) AnswerCheckinByPromptID(ctx context.Context, promptID uuid.UUID, to
 	if err != nil {
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -539,7 +539,7 @@ func (s *DB) AnswerCheckinByDate(ctx context.Context, date, todayInTZ, channel, 
 	if err != nil {
 		return res, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
 	return res, nil

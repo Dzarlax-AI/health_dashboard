@@ -386,7 +386,7 @@ func (s *DB) writeSustainedHRLoadRowContext(ctx context.Context, date string, re
 			}
 			params = append(args, i.hourZ, i.threshold, i.temp, i.resp, i.drop, i.rhr, i.dayHR, starts, heartRates, covered, i.baseline, i.baselineSD)
 		}
-		_, err := db.pool.Exec(ctx, query, params...)
+		_, err := db.execBriefingWrite(ctx, query, params...)
 		return false, err
 	}
 	var err error

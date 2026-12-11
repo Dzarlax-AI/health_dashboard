@@ -258,7 +258,7 @@ func (s *DB) applySleepPeriodSnapshot(ctx context.Context, recordID *int64, cove
 			return false, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -285,7 +285,7 @@ func (s *DB) SaveSleepGoal(ctx context.Context, goal health.SleepGoal, now time.
 	if now.IsZero() {
 		return fmt.Errorf("sleep goal requires an update timestamp")
 	}
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		INSERT INTO sleep_goal(effective_date,goal_hours,version,created_at,updated_at)
 		VALUES($1,$2,$3,$4,$4)
 		ON CONFLICT(effective_date) DO UPDATE SET
@@ -420,7 +420,7 @@ func (s *DB) saveSleepDurationBalanceIfCurrent(ctx context.Context, computed sle
 	if err := unit.saveSleepDurationBalanceSnapshot(ctx, computed.result, computed.goals, computed.coverage, computed.episodes, computed.loc, now); err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	return true, s.commitBriefingWrite(ctx, tx)
 }
 
 // reconcileSleepDurationBalanceInUnit computes and saves inside the caller's

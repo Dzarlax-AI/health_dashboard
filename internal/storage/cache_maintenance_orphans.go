@@ -43,7 +43,7 @@ func (s *DB) deleteOrphanHourlyRows(ctx context.Context, dates []string) error {
 	if len(dates) == 0 {
 		return nil
 	}
-	if _, err := s.pool.Exec(ctx, orphanHourlyRowsSQL, dates); err != nil {
+	if _, err := s.execBriefingWrite(ctx, orphanHourlyRowsSQL, dates); err != nil {
 		return fmt.Errorf("delete hourly rows without points: %w", err)
 	}
 	return nil
@@ -56,7 +56,7 @@ func (s *DB) clearSleepBlockWithoutHours(ctx context.Context, dates []string) er
 	if len(dates) == 0 {
 		return nil
 	}
-	_, err := s.pool.Exec(ctx, `
+	_, err := s.execBriefingWrite(ctx, `
 		UPDATE daily_scores d
 		   SET sleep_total=NULL, sleep_deep=NULL, sleep_rem=NULL, sleep_core=NULL,
 		       sleep_awake=NULL, sleep_unspecified=NULL, computed_at=NOW()::TEXT
@@ -94,7 +94,7 @@ func (s *DB) clearDailyMetricsWithoutInputs(ctx context.Context, dates []string)
 		if !strings.Contains(query, "ANY($2::text[])") {
 			return fmt.Errorf("daily %s query is not bounded by the date set", spec.metric)
 		}
-		if _, err := s.pool.Exec(ctx, `UPDATE daily_scores d SET `+spec.column+` = NULL, computed_at = NOW()::TEXT
+		if _, err := s.execBriefingWrite(ctx, `UPDATE daily_scores d SET `+spec.column+` = NULL, computed_at = NOW()::TEXT
 			 WHERE d.date = ANY($2::text[]) AND d.`+spec.column+` IS NOT NULL
 			   AND NOT EXISTS (SELECT 1 FROM (`+query+`) t(day, val) WHERE t.day = d.date)`, spec.metric, dates); err != nil {
 			return fmt.Errorf("clear daily %s without inputs: %w", spec.column, err)

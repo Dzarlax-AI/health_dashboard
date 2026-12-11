@@ -76,7 +76,7 @@ func (s *DB) SaveUserSettings(ctx context.Context, settings map[string]string) e
 	if err = writeSettings(ctx, tx, settings); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return s.commitBriefingWrite(ctx, tx)
 }
 
 func readPreferredSleepSource(ctx context.Context, q ContractCatalog) (string, error) {

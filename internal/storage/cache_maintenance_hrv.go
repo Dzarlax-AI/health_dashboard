@@ -86,17 +86,17 @@ func (s *DB) prepareHRVRepair(ctx context.Context, date string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	if _, err := s.pool.Exec(ctx, `DELETE FROM hourly_metrics WHERE metric_name='heart_rate_variability' AND SUBSTRING(hour,1,10)=$1`, date); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `DELETE FROM hourly_metrics WHERE metric_name='heart_rate_variability' AND SUBSTRING(hour,1,10)=$1`, date); err != nil {
 		return false, err
 	}
-	if _, err := s.pool.Exec(ctx, `UPDATE daily_scores SET hrv_avg=NULL WHERE date=$1`, date); err != nil {
+	if _, err := s.execBriefingWrite(ctx, `UPDATE daily_scores SET hrv_avg=NULL WHERE date=$1`, date); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
 func (s *DB) acknowledgeHRVRepair(ctx context.Context, date string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM settings WHERE key=$1`, hrvRepairKeyPrefix+date)
+	_, err := s.execBriefingWrite(ctx, `DELETE FROM settings WHERE key=$1`, hrvRepairKeyPrefix+date)
 	return err
 }
 

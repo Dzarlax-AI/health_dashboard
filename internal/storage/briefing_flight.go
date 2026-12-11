@@ -6,29 +6,59 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"sync"
 	"time"
 
-	"golang.org/x/sync/singleflight"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"health-receiver/internal/health"
 )
 
 // Each tenant DB owns its group. A replacement pool (even for the same
 // schema) cannot join a read started on an earlier handle.
-type briefingFlights struct{ singleflight.Group }
+type briefingFlights struct {
+	mu     sync.Mutex
+	active map[string]*briefingFlight
+}
 
-// Use row versions so changes to any tenant setting split a flight without
-// reading secret setting values into the key. Unrelated writes can split one
-// too. This admission read does not change the consistency of the calculation.
+type briefingFlight struct {
+	done     chan struct{}
+	response *health.BriefingResponse
+	err      error
+	shared   bool
+}
+
+// Publish invalidation only after a write becomes visible to other callers.
+func (s *DB) commitBriefingWrite(ctx context.Context, tx pgx.Tx) error {
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.briefingEpoch.Add(1)
+	return nil
+}
+
+func (s *DB) execBriefingWrite(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tag, err := s.pool.Exec(ctx, sql, args...)
+	if err == nil && tag.RowsAffected() > 0 {
+		s.briefingEpoch.Add(1)
+	}
+	return tag, err
+}
+
 func (s *DB) briefingFlightKey(parent context.Context, lang string, strict bool) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
+	epoch := s.briefingEpoch.Load()
 	const query = `SELECT COALESCE((` + latestBriefingDateSQL + `), ''),
-		COALESCE(MAX(value) FILTER (WHERE key = 'timezone'), ''),
-		md5(COALESCE(string_agg(length(key)::text || ':' || key || ':' || xmin::text, ',' ORDER BY key), ''))
-		FROM settings`
-	var observed, zone, settings string
-	if err := s.pool.QueryRow(ctx, query).Scan(&observed, &zone, &settings); err != nil {
+		COALESCE((SELECT value FROM settings WHERE key = 'timezone'), ''),
+		COALESCE((SELECT xmin::text FROM settings WHERE key = $1), ''),
+		COALESCE((SELECT xmin::text FROM settings WHERE key = $2), ''),
+		COALESCE((SELECT xmin::text FROM settings WHERE key = $3), '')`
+	// Maintenance and the sleep rollout CLI can publish outside this process.
+	// Probe just their journal and switch rows by primary key.
+	var observed, zone, maintenance, mode, publication string
+	if err := s.pool.QueryRow(ctx, query, cacheMaintenanceSettingKey, SleepRolloutModeSetting, sleepRolloutPublicationSetting).Scan(&observed, &zone, &maintenance, &mode, &publication); err != nil {
 		return "", err
 	}
 	if zone == "" {
@@ -45,7 +75,7 @@ func (s *DB) briefingFlightKey(parent context.Context, lang string, strict bool)
 			return "", err
 		}
 	}
-	return fmt.Sprintf("%q/%q/%q/%q/%q/%t/%s/%v", lang, today, observed, sleepDay, loc.String(), strict, settings, SleepRolloutFlagsFromEnv()), nil
+	return fmt.Sprintf("%q/%q/%q/%q/%q/%t/%d/%s/%s/%s/%v", lang, today, observed, sleepDay, loc.String(), strict, epoch, maintenance, mode, publication, SleepRolloutFlagsFromEnv()), nil
 }
 
 func (s *DB) readBriefingFlight(ctx context.Context, lang string, strict bool, read func(context.Context) (*health.BriefingResponse, error)) (*health.BriefingResponse, error) {
@@ -69,34 +99,51 @@ func (s *DB) readBriefingFlight(ctx context.Context, lang string, strict bool, r
 
 func (g *briefingFlights) wait(ctx context.Context, key string, read func(context.Context) (*health.BriefingResponse, error)) (*health.BriefingResponse, error) {
 	start := time.Now()
-	done := g.DoChan(key, func() (value any, err error) {
-		// DoChan runs in a new goroutine outside HTTP panic recovery.
-		defer func() {
-			if recover() != nil {
-				err = errors.New("panic during health briefing computation")
-			}
-		}()
-		return read(context.WithoutCancel(ctx))
-	})
+	g.mu.Lock()
+	f := g.active[key]
+	if f == nil {
+		if g.active == nil {
+			g.active = make(map[string]*briefingFlight)
+		}
+		f = &briefingFlight{done: make(chan struct{})}
+		g.active[key] = f
+		go g.run(context.WithoutCancel(ctx), key, f, read)
+	} else {
+		f.shared = true
+	}
+	g.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case result := <-done:
+	case <-f.done:
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if result.Shared {
+		if f.shared {
 			StageTimingsFrom(ctx).Add("coalesced", time.Since(start))
 		}
-		if result.Err != nil {
-			return nil, result.Err
+		if f.err != nil {
+			return nil, f.err
 		}
-		response := result.Val.(*health.BriefingResponse)
-		if !result.Shared || response == nil {
+		response := f.response
+		if !f.shared || response == nil {
 			return response, nil
 		}
 		return cloneBriefingValue(reflect.ValueOf(response)).Interface().(*health.BriefingResponse), nil
 	}
+}
+
+func (g *briefingFlights) run(ctx context.Context, key string, f *briefingFlight, read func(context.Context) (*health.BriefingResponse, error)) {
+	defer func() {
+		if recover() != nil {
+			f.err = errors.New("panic during health briefing computation")
+		}
+		g.mu.Lock()
+		delete(g.active, key)
+		close(f.done)
+		g.mu.Unlock()
+	}()
+	f.response, f.err = read(ctx)
 }
 
 // BriefingResponse is an acyclic tree of data structs. Copy the Go values

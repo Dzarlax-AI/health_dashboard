@@ -98,7 +98,7 @@ func (s *DB) runCacheTransaction(ctx context.Context, run func(*DB) error) error
 	if runErr != nil {
 		return runErr
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return &cacheCommitError{err: err}
 	}
 	return nil

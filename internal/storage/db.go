@@ -21,6 +21,7 @@ import (
 
 type DB struct {
 	briefingFlights    briefingFlights
+	briefingEpoch      atomic.Uint64
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.
 
 	// Protected by cacheMu; durable dirty generations remain authoritative
@@ -572,7 +573,7 @@ func (s *DB) SetHealthRecordProcessing(id int64, status string, processingErr er
 	if processingErr != nil {
 		message = processingErr.Error()
 	}
-	_, err := s.pool.Exec(ctx, `UPDATE health_records SET processing_status=$2,processing_error=NULLIF($3,''),processed_at=CASE WHEN $2='complete' THEN NOW() ELSE processed_at END WHERE id=$1`, id, status, message)
+	_, err := s.execBriefingWrite(ctx, `UPDATE health_records SET processing_status=$2,processing_error=NULLIF($3,''),processed_at=CASE WHEN $2='complete' THEN NOW() ELSE processed_at END WHERE id=$1`, id, status, message)
 	return err
 }
 
@@ -625,7 +626,7 @@ func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPo
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {
 		return nil, nil, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, nil, err
 	}
 	return points, dates, nil

@@ -127,6 +127,7 @@ func (s *DB) switchSleepRolloutRecorded(ctx context.Context, tenant uuid.UUID, f
 	if err != nil {
 		return publication, err
 	}
+	s.briefingEpoch.Add(1)
 	log.Printf("rollout transition node=%s tenant=%s from=%s to=%s window=%s..%s evidence=%s boundary=%d",
 		recorded.Node, recorded.Tenant, recorded.From, recorded.To, recorded.WindowFrom, recorded.WindowThrough,
 		recorded.Evidence, recorded.Publication.Boundary)

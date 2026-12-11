@@ -11,22 +11,55 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"health-receiver/internal/health"
 )
 
 type flightPool struct {
 	storagePool
-	date, zone, settings string
+	date, zone string
+	writeErr   error
 }
 
 type flightRow func(...any) error
 
 func (r flightRow) Scan(dst ...any) error { return r(dst...) }
 
-func (p *flightPool) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+func (p *flightPool) QueryRow(_ context.Context, query string, args ...any) pgx.Row {
 	return flightRow(func(dst ...any) error {
-		*dst[0].(*string), *dst[1].(*string), *dst[2].(*string) = p.date, p.zone, p.settings
+		// Reject any settings read without a primary-key equality predicate.
+		if strings.Count(query, "FROM settings") != 4 || strings.Count(query, "FROM settings WHERE key = ") != 4 || !reflect.DeepEqual(args, []any{cacheMaintenanceSettingKey, SleepRolloutModeSetting, sleepRolloutPublicationSetting}) {
+			return errors.New("unbounded settings read")
+		}
+		*dst[0].(*string), *dst[1].(*string) = p.date, p.zone
 		return nil
+	})
+}
+
+func (p *flightPool) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.NewCommandTag("INSERT 0 1"), p.writeErr
+}
+
+func TestCancelledBriefingWaitersDoNotAllocate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var g briefingFlights
+		release := make(chan struct{})
+		read := func(context.Context) (*health.BriefingResponse, error) { <-release; return nil, nil }
+		go g.wait(t.Context(), "same", read)
+		synctest.Wait()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		// Join the still-running flight directly. Any channel or registration
+		// allocated on this path would scale with the number of abandoned callers.
+		allocs := testing.AllocsPerRun(10000, func() {
+			if _, err := g.wait(ctx, "same", read); err != context.Canceled {
+				t.Fatal(err)
+			}
+		})
+		close(release)
+		if allocs != 0 {
+			t.Fatalf("cancelled waiters allocated %v objects per join", allocs)
+		}
 	})
 }
 
@@ -110,7 +143,18 @@ func TestBriefingFlightIdentity(t *testing.T) {
 		start(db, "en", true)
 		p.date = "2026-12-13"
 		start(db, "en", false)
-		p.settings = "updated"
+		before := db.briefingEpoch.Load()
+		p.writeErr = errors.New("write failed")
+		prompt := func() error {
+			return db.SaveCheckinPrompted(p.date, CheckinSourceInbox, time.Now(), time.Now().Add(time.Hour))
+		}
+		if prompt() == nil || db.briefingEpoch.Load() != before {
+			t.Fatal("failed check-in changed epoch")
+		}
+		p.writeErr = nil
+		if err := prompt(); err != nil || db.briefingEpoch.Load() == before {
+			t.Fatalf("successful check-in did not invalidate: %v", err)
+		}
 		start(db, "en", false)
 		p.zone = "Europe/Belgrade"
 		start(db, "en", false)

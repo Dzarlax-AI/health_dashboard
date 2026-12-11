@@ -96,7 +96,7 @@ func (s *DB) AcceptSleepRolloutBatch(ctx context.Context, batchID uuid.UUID, rec
 			return 0, err
 		}
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return 0, err
 	}
 	return id, nil
@@ -147,7 +147,7 @@ func (s *DB) ProcessSleepRolloutLegacyNext(ctx context.Context, process func(*DB
 	if err := process(unit, record); err != nil {
 		return false, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return false, err
 	}
 	// The coordinator runs on the serving DB, not the transactional unit.
