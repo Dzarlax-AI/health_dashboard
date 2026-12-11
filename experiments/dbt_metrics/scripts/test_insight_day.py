@@ -26,6 +26,13 @@ Also builds worker_insight_decisions_v6 (insight_day/6): the /5 result, except t
 "implausible" rule (max_jump) does not apply to the night keys resting_hr and hrv. A /5 receipt of
 the same night-HR jump is still implausible (replay); respiratory rate keeps max_jump in /6.
 
+Also builds worker_insight_decisions_v7 (insight_day/7): resting_hr and hrv are judged against the
+readiness night baseline the receipt carries (inputs.night_baselines). The rule cases come from the
+Go fixture testdata/insight_night_baseline_v7.json (internal/insight/night_baseline_test.go: the
+baselines health.BuildNightBaseline gives and readiness's z of the night); the published tile state
+must match the fixture and agree with the direction of readiness's z. A replayed /6 case without the
+block keeps every other tile of /6 and shows the night values as "insufficient" (few_samples).
+
 Needs a disposable PostgreSQL (set INSIGHT_TEST_DSN, default a local server on
 127.0.0.1:55434 as user postgres), psycopg2 and dbt from the locked
 environment. Builds worker_insight_decisions once for every synthetic case of
@@ -53,7 +60,8 @@ DSN = os.environ.get("INSIGHT_TEST_DSN", "postgresql://postgres@127.0.0.1:55434/
 
 
 MODELS = ["worker_insight_decisions", "worker_insight_decisions_v2", "worker_insight_decisions_v3",
-          "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6"]
+          "worker_insight_decisions_v4", "worker_insight_decisions_v5", "worker_insight_decisions_v6",
+          "worker_insight_decisions_v7"]
 
 
 def run_dbt(directory):
@@ -578,6 +586,112 @@ def check_v6_rules(hashes, published5, published6):
     return failures
 
 
+NIGHT_FIXTURE = PROJECT / "testdata" / "insight_night_baseline_v7.json"
+
+
+def v7_fixture_receipts():
+    """name -> (/7 receipt, fixture scenario)."""
+    out = {}
+    for sc in json.loads(NIGHT_FIXTURE.read_text()):
+        receipt = cases.v2_receipt(cases.receipt())
+        receipt["series"].update(sc["series"])
+        receipt["night_baselines"] = sc["night_baselines"]
+        if sc.get("provisional"):
+            receipt["provisional"] = sc["provisional"]
+        receipt["shown"] = [{"date": cases.day_text(1), "finding_key": f"v7-{sc['name']}", "direction": "x", "kind": "signal"}]
+        out[sc["name"]] = (receipt, sc)
+    return out
+
+
+def insert_v7_rule_cases(cur):
+    hashes = {}
+    for name, (inputs, _) in v7_fixture_receipts().items():
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(inputs), 7))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=7 and inputs->'shown'->0->>'finding_key'=%s",
+                    (inputs["shown"][0]["finding_key"],))
+        hashes[name] = cur.fetchone()[0]
+    return hashes
+
+
+def check_v7_policy():
+    """The fixture oracle assumes the monitor policy z 1.5 and min_delta 2 bpm / 4 ms."""
+    import yaml
+
+    doc = yaml.safe_load((PROJECT / "models" / "metric_presentation.yml").read_text())
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "insight_policy" in node:
+                found.append(node["insight_policy"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(doc)
+    policy = found[0]
+    deltas = {m["key"]: m["min_delta"] for m in policy["monitor"]}
+    assert policy["z"] == 1.5 and deltas["resting_hr"] == 2 and deltas["hrv"] == 4, (policy["z"], deltas)
+
+
+def check_v7_rules(hashes, published7):
+    failures = []
+    try:
+        check_v7_policy()
+    except Exception as error:
+        failures.append(f"/7 policy: {type(error).__name__}: {error}")
+    for name, (_, sc) in v7_fixture_receipts().items():
+        try:
+            r = published7[hashes[name]]
+            assert r["schema"] == "insight_day/7", r["schema"]
+            for key, want in sc["expect"].items():
+                t = cases.tile(r, key)
+                assert (t["state"], t["state_reason"]) == (want["state"], want["state_reason"]), (key, t, want)
+                assert t["value"] == want["value"] and t["as_of"] == want["as_of"], (key, t, want)
+                for bound in ("usual_low", "usual_high"):
+                    if want[bound] is None:
+                        assert t[bound] is None, (key, bound, t)
+                    else:
+                        assert t[bound] is not None and abs(t[bound] - want[bound]) <= 0.11, (key, bound, t, want)
+                # consistency with readiness: the monitor's direction is the sign of readiness's z
+                z = want["z_today"]
+                if t["state"] == "above":
+                    assert z is not None and z > 0, (key, t, z)
+                if t["state"] == "below":
+                    assert z is not None and z < 0, (key, t, z)
+                if t["state"] == "insufficient":
+                    assert z is None and t["value"] is not None, (key, t, z)
+            if sc.get("hrv_below_finding") is not None:
+                assert ("hrv_below" in cases.keys(r)) is sc["hrv_below_finding"], cases.keys(r)
+        except Exception as error:
+            failures.append(f"/7 rule {name}: {type(error).__name__}: {error}")
+    return failures
+
+
+def check_v7(all_cases, v6_hashes, v7_hashes, published6, published7):
+    """A /7 receipt without night_baselines: every tile other than resting_hr and hrv equals /6, and
+    those two show their value with state "insufficient" (few_samples) instead of a verdict."""
+    failures = []
+    for name, _, _ in all_cases:
+        if name not in v6_hashes or name not in v7_hashes:
+            continue
+        try:
+            r6, r7 = published6[v6_hashes[name]], published7[v7_hashes[name]]
+            assert r7["schema"] == "insight_day/7", r7["schema"]
+            for t6 in r6["monitor"]:
+                t7 = cases.tile(r7, t6["key"])
+                if t6["key"] not in ("resting_hr", "hrv"):
+                    assert t7 == t6, (t6, t7)
+                elif t6["state"] in ("usual", "above", "below"):
+                    assert (t7["state"], t7["state_reason"]) == ("insufficient", "few_samples"), t7
+                    assert t7["value"] == t6["value"] and t7["as_of"] == t6["as_of"], (t6, t7)
+                    assert t7["usual_low"] is None and t7["usual_high"] is None, t7
+        except Exception as error:
+            failures.append(f"/7 {name}: {type(error).__name__}: {error}")
+    return failures
+
+
 def rule_receipt(history=None, goal=None, anchor="watch", wake_minutes=None, tag=""):
     inputs = cases.v2_receipt(cases.receipt(mode="moderate" if not tag else "moderate", policy_rev=cases.POLICY_REV))
     for k in ("sleep_goal_h", "wake_times"):
@@ -747,6 +861,17 @@ def main():
         if row:
             v6_hashes[name] = row[0]
     v6_rule_hashes = insert_v6_rule_cases(cur)
+    v7_hashes = {}
+    for name in v3_hashes:
+        inputs = next(i for n, i, _ in all_cases if n == name)
+        v2 = cases.v2_receipt(inputs)
+        cur.execute(cases.insert_receipt_sql(cases.sql_literal(v2), 7))
+        cur.execute("select input_hash from hdbt_decision_inputs where metric='insight_day' and formula_version=7 and inputs=%s::jsonb",
+                    (json.dumps(v2),))
+        row = cur.fetchone()
+        if row:
+            v7_hashes[name] = row[0]
+    v7_rule_hashes = insert_v7_rule_cases(cur)
     cur.execute("insert into hdbt_i_decisions select metric,decision_key,input_hash from hdbt_decision_inputs")
     # receipts of the same day share the decision key; the model is keyed by hash
     with tempfile.TemporaryDirectory(prefix="insight-rules-") as tmp:
@@ -763,6 +888,8 @@ def main():
     published5 = {h: r for h, r in cur.fetchall()}
     cur.execute("select input_hash, result from hdbt_w_insight_v6")
     published6 = {h: r for h, r in cur.fetchall()}
+    cur.execute("select input_hash, result from hdbt_w_insight_v7")
+    published7 = {h: r for h, r in cur.fetchall()}
     failures = []
     for name, inputs, check in all_cases:
         h = next(h for h, ns in names.items() if name in ns)
@@ -782,6 +909,8 @@ def main():
     failures += check_v5_rules(v5_rule_hashes, published5)
     failures += check_v6(all_cases, v5_hashes, v6_hashes, published5, published6)
     failures += check_v6_rules(v6_rule_hashes, published5, published6)
+    failures += check_v7(all_cases, v6_hashes, v7_hashes, published6, published7)
+    failures += check_v7_rules(v7_rule_hashes, published7)
 
     # The grouped statistics equal personal_baseline_stats() (median, MAD * 1.4826).
     cur.execute(
