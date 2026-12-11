@@ -38,6 +38,11 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 		// The briefing stays exactly as it was; the caller decides whether to wait.
 		return reportInsight{rev: rev}
 	}
+	if !rev.Reportable() {
+		// A published stand-in is display only (the app while the worker calculates) and a fallback has
+		// no result: a report never speaks from either; the briefing stays as it was.
+		return reportInsight{rev: rev}
+	}
 	b.Verdict = view.Verdict
 	// The briefing's alerts are the week-shift findings of this revision.
 	b.Alerts = view.Alerts()
@@ -148,9 +153,10 @@ func holdDaytime(db *storage.DB, date string, r reportInsight, now time.Time) bo
 	return now.Sub(first.(time.Time)) < insightPendingWait
 }
 
-// known reports whether a real revision (exact or delivered) backs the text.
+// known reports whether a real revision (exact or delivered) backs the text. A published stand-in is
+// display only: a report waits for the exact revision instead.
 func (r reportInsight) known() bool {
-	return r.rev != nil && r.rev.Source != insight.SourceFallback && r.view != nil
+	return r.rev.Reportable() && r.view != nil
 }
 
 // morningClock is the morning cap and the morning report time of the day of

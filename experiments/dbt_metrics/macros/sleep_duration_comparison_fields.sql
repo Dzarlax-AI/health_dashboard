@@ -11,10 +11,15 @@ cross join lateral (
 ) rounded
 cross join lateral (
     select case when source is null then 'no_night'
+                -- A provisional night counts when it is plausible, also while its capture is still partial (the
+                -- morning before the noon commitment), as readiness formula 5 counts it
+                -- (readiness_night_vitals_v1: partial + plausible is eligible, provisional). A final night must
+                -- be complete and eligible.
                 when duration_minutes is null or not (
-                    capture_completeness = 'complete' and duration_assessment = 'plausible'
-                    and (finalization_state = 'provisional'
-                         or (finalization_state = 'final' and claim_eligibility = 'eligible'))
+                    duration_assessment = 'plausible'
+                    and ((finalization_state = 'provisional' and capture_completeness in ('complete', 'partial'))
+                         or (finalization_state = 'final' and capture_completeness = 'complete'
+                             and claim_eligibility = 'eligible'))
                 ) then 'ineligible_night'
                 when rounded_reference is null then 'insufficient_history'
                 else 'available' end as status

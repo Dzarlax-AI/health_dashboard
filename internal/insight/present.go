@@ -16,6 +16,10 @@ const (
 	SourceExact     = "exact"
 	SourceDelivered = "delivered"
 	SourceFallback  = "fallback"
+	// SourcePublished: the latest published revision of the same day and policy stands in for display
+	// while the desired one is calculated (no delivered revision yet). Display only: never delivered,
+	// never fresh.
+	SourcePublished = "published"
 )
 
 // Delivered describes the revision delivered in today's morning report.

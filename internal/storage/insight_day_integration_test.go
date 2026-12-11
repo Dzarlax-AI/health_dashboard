@@ -64,10 +64,14 @@ func TestInsightDayReceiptAndExactReader(t *testing.T) {
 	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {
 		t.Fatalf("published hash must read exact: %+v %v", exact, err)
 	}
-	// B has no result yet: the exact reader never returns A's result for B.
+	// B has no result yet: the exact reader never returns A's result for B; A's published result stands in
+	// for display only (source published, A's own hash), never delivered and never fresh.
 	b, _ := unit.InsightDay(ctx, briefing(40))
-	if b.DesiredHash == a.DesiredHash || b.Source != insight.SourceFallback || count() != 2 {
+	if b.DesiredHash == a.DesiredHash || b.Source != insight.SourcePublished || b.InputHash != a.DesiredHash || count() != 2 {
 		t.Fatalf("changed inputs: %+v receipts=%d", b, count())
+	}
+	if b.Fresh() || b.Delivery() != nil {
+		t.Fatalf("a published stand-in must not be fresh or delivered: %+v", b)
 	}
 	// A again: the old publication is reused, nothing is recomputed or written.
 	back, _ := unit.InsightDay(ctx, briefing(65))
