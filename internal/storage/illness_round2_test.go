@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,13 +17,18 @@ import (
 
 // countingPool counts statements and records how often the hourly stress
 // series SQL (one execution per recomputed load) ran.
+// The illness load dates are read concurrently on a pool, so the counters are
+// guarded.
 type countingPool struct {
 	storagePool
+	mu      sync.Mutex
 	queries int
 	series  int
 }
 
 func (c *countingPool) note(sql string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.queries++
 	if sql == hourlyStressSeriesSQL {
 		c.series++
@@ -378,6 +384,7 @@ func TestIllnessEvidenceBuildCancelsWhileBlockedOnLock(t *testing.T) {
 type lockAfterSettingsPool struct {
 	storagePool
 	t      *testing.T
+	mu     sync.Mutex // the load dates are read concurrently on a pool
 	tx     pgx.Tx
 	locked bool
 	// onLocked runs once the lock is held; the test starts its cancellation
@@ -392,14 +399,21 @@ type lockAfterRow struct {
 
 func (r lockAfterRow) Scan(dest ...any) error {
 	err := r.Row.Scan(dest...)
-	if !r.p.locked {
-		r.p.locked = true
+	// Claim under the mutex, but take the lock outside it: concurrent load
+	// reads must be able to finish their own statements meanwhile.
+	r.p.mu.Lock()
+	claimed := !r.p.locked
+	r.p.locked = true
+	r.p.mu.Unlock()
+	if claimed {
 		tx, berr := r.p.storagePool.Begin(context.Background())
 		if berr != nil {
 			r.p.t.Error(berr)
 			return err
 		}
+		r.p.mu.Lock()
 		r.p.tx = tx
+		r.p.mu.Unlock()
 		if _, lerr := tx.Exec(context.Background(), `LOCK TABLE settings IN ACCESS EXCLUSIVE MODE`); lerr != nil {
 			r.p.t.Error(lerr)
 		}
@@ -412,7 +426,10 @@ func (r lockAfterRow) Scan(dest ...any) error {
 
 func (p *lockAfterSettingsPool) QueryRow(ctx context.Context, sql string, a ...any) pgx.Row {
 	row := p.storagePool.QueryRow(ctx, sql, a...)
-	if !p.locked && strings.Contains(sql, "COALESCE(stress_flags") {
+	p.mu.Lock()
+	locked := p.locked
+	p.mu.Unlock()
+	if !locked && strings.Contains(sql, "COALESCE(stress_flags") {
 		return lockAfterRow{Row: row, p: p}
 	}
 	return row
