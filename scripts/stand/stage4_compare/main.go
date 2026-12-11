@@ -62,6 +62,7 @@ func main() {
 		sRHR, sDrop, sFlags, sGated                        string
 		iConf, iRHR, iHRV                                  string
 		eVerdict, eZ, eAbs, eRHRZ, eScore                  string
+		eCur, eCap, eSnap, eSnapBank                       string
 	}
 	rec_ := make(map[string]*rec, len(dates))
 	for _, d := range dates {
@@ -186,6 +187,7 @@ func main() {
 				} else if en.Ok {
 					r.eVerdict, r.eZ, r.eAbs, r.eRHRZ = en.Verdict, strconv.FormatFloat(en.HRVZ, 'g', 8, 64), strconv.FormatBool(en.HRVZAbs), f(en.RHRZ)
 					r.eScore = strconv.Itoa(en.Readines)
+					r.eCur, r.eCap, r.eSnap, r.eSnapBank = strconv.Itoa(en.Current), strconv.Itoa(en.Capacity), strconv.FormatBool(en.Snapshot), strconv.Itoa(en.SnapshotBank)
 				}
 				mu.Unlock()
 			}
@@ -197,16 +199,20 @@ func main() {
 	close(ch)
 	wg.Wait()
 
+	if b, err := db.ComputeUserVerdictBands(ctx); err == nil {
+		fmt.Fprintf(os.Stderr, "verdict bands: mode=%s rest<=%d recovery<=%d push>=%d used_days=%d\n", b.CalibrationMode, b.Rest, b.Recovery, b.PushHard, b.UsedDays)
+	}
+
 	fh, err := os.Create(*out)
 	must(err)
 	defer fh.Close()
 	w := csv.NewWriter(fh)
 	w.Write([]string{"i", "hr_obs", "hrv_obs", "hr_base_n", "hrv_base_n", "daily_rhr", "daily_hrv", "r_score", "r_band", "r_conf", "r_hrvz",
-		"s_rhr", "s_drop", "s_flags", "s_gated", "i_conf", "i_rhr", "i_hrv", "e_verdict", "e_hrvz", "e_hrvz_absent", "e_rhrz", "e_readiness"})
+		"s_rhr", "s_drop", "s_flags", "s_gated", "i_conf", "i_rhr", "i_hrv", "e_verdict", "e_hrvz", "e_hrvz_absent", "e_rhrz", "e_readiness", "e_current", "e_capacity", "e_snapshot", "e_snapshot_bank"})
 	for i, d := range dates {
 		r := rec_[d]
 		w.Write([]string{strconv.Itoa(i), r.hrObs, r.hrvObs, r.hrBase, r.hrvBase, r.dailyRHR, r.dailyHRV, r.rScore, r.rBand, r.rConf, r.rZ,
-			r.sRHR, r.sDrop, r.sFlags, r.sGated, r.iConf, r.iRHR, r.iHRV, r.eVerdict, r.eZ, r.eAbs, r.eRHRZ, r.eScore})
+			r.sRHR, r.sDrop, r.sFlags, r.sGated, r.iConf, r.iRHR, r.iHRV, r.eVerdict, r.eZ, r.eAbs, r.eRHRZ, r.eScore, r.eCur, r.eCap, r.eSnap, r.eSnapBank})
 	}
 	w.Flush()
 	must(w.Error())

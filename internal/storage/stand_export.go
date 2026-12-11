@@ -70,6 +70,10 @@ type StandEnergyRow struct {
 	RHRZ     *float64 // night heart-rate z of the Energy input; nil before stage 4 or when absent
 	Readines int
 	Ok       bool
+	// Diagnostics of the legacy bank input (v1 current = readiness - drain), before the v2 snapshot override.
+	Current, Capacity int
+	Snapshot          bool // an energy_snapshots row exists for the date
+	SnapshotBank      int
 }
 
 // StandEnergy rebuilds the briefing frame of date from the live tables and returns the Energy verdict.
@@ -101,9 +105,15 @@ func (s *DB) StandEnergy(ctx context.Context, date string) (StandEnergyRow, erro
 		Verdict string  `json:"action_verdict"`
 		Z       float64 `json:"hrv_z_raw"`
 		Absent  bool    `json:"hrv_z_absent"`
+		Current int     `json:"current"`
+		Cap     int     `json:"capacity"`
 	}
 	_ = json.Unmarshal(b, &m)
 	out.Ok, out.Verdict, out.HRVZ, out.HRVZAbs = true, m.Verdict, m.Z, m.Absent
+	out.Current, out.Capacity = m.Current, m.Cap
+	if snap, err := s.GetLatestEnergySnapshotForDate(ctx, date); err == nil && snap != nil {
+		out.Snapshot, out.SnapshotBank = true, snap.Bank
+	}
 	if f := reflect.ValueOf(data).Elem().FieldByName("EnergyNight"); f.IsValid() && !f.IsNil() {
 		if z := f.Elem().FieldByName("RHRZ"); z.IsValid() && !z.IsNil() {
 			v := z.Elem().Float()
