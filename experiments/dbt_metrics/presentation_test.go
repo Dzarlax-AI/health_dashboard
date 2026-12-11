@@ -646,7 +646,7 @@ func TestInsightPolicyRevisionVector(t *testing.T) {
 func TestMetricPresentationScreenTexts(t *testing.T) {
 	c := Presentation()
 	allowed := screenPlaceholders
-	for screen, keys := range map[string][]string{"sleep": SleepScreenTextKeys, "energy": EnergyScreenTextKeys, "trends": TrendsScreenTextKeys, "section": SectionScreenTextKeys} {
+	for screen, keys := range map[string][]string{"sleep": SleepScreenTextKeys, "energy": EnergyScreenTextKeys, "trends": TrendsScreenTextKeys, "section": SectionScreenTextKeys, "today": TodayScreenTextKeys} {
 		t.Run(screen, func(t *testing.T) {
 			entries := c.Screens[screen]
 			for _, key := range keys {
