@@ -26,31 +26,39 @@ func (s *DB) sleepRolloutBriefing(lang string, legacyOnly bool) (*health.Briefin
 
 // sleepRolloutBriefingTraced also returns the trace of the snapshot that answered.
 func (s *DB) sleepRolloutBriefingTraced(lang string, legacyOnly bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
-	return s.sleepRolloutBriefingOpts(lang, legacyOnly, false)
+	return s.sleepRolloutBriefingOpts(context.Background(), lang, legacyOnly, false)
 }
 
 // sleepRolloutBriefingOpts is sleepRolloutBriefingTraced; strict makes a failed
 // read of the newest observed day an error instead of "no health data yet".
-func (s *DB) sleepRolloutBriefingOpts(lang string, legacyOnly, strict bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
+func (s *DB) sleepRolloutBriefingOpts(parent context.Context, lang string, legacyOnly, strict bool) (*health.BriefingResponse, bool, *ServingTrace, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	var response *health.BriefingResponse
+	timings := StageTimingsFrom(parent)
+	endPublication := timings.Track("rollout_publication")
 	// Treat a rolled-back publication as a legacy current calculation. A
 	// historical five-minute observation from the pilot is still preserved.
 	handled, trace, err := s.readSleepRolloutSnapshotTraced(ctx, false, func(unit *DB, publication SleepRolloutPublication) error {
+		endPublication()
+		endPublication = func() {}
 		active := publication.goProjection != nil || (publication.Active && !legacyOnly)
+		endDate := timings.Track("rollout_date")
 		date, err := unit.latestSleepRolloutDate(ctx, active, publication.goProjection)
+		endDate()
 		if err != nil {
 			return err
 		}
 		if date == "" {
-			response, err = unit.getHealthBriefingOpts(lang, nil, nil, strict)
+			response, err = unit.getHealthBriefingOpts(parent, lang, nil, nil, strict)
 			return err
 		}
 		var overlay *rolloutBriefingSleep
 		var bank BankResult
 		if active {
+			endWindow := timings.Track("rollout_sleep_window")
 			blocks, baseline, err := unit.loadReaderSleepWindow(ctx, date, publication)
+			endWindow()
 			if err != nil {
 				return err
 			}
@@ -58,24 +66,29 @@ func (s *DB) sleepRolloutBriefingOpts(lang string, legacyOnly, strict bool) (*he
 				overlay = &rolloutBriefingSleep{blocks: blocks, baseline: baseline}
 			}
 			if publication.goProjection != nil && !hasProjectedEnergyInput(date, blocks) {
-				response, err = unit.getHealthBriefingOpts(lang, nil, overlay, strict)
+				response, err = unit.getHealthBriefingOpts(parent, lang, nil, overlay, strict)
 				return err
 			}
+			endBank := timings.Track("rollout_energy_bank")
 			bank, err = unit.computeServedSleepBank(ctx, date, blocks, unit.GetEnergyConfig())
+			endBank()
 			if err != nil {
 				return err
 			}
 		} else {
 			// A rolled-back or legacy-only date is answered by the legacy lane.
 			unit.markLegacySleepDate(date)
+			endBank := timings.Track("rollout_energy_bank")
 			bank, err = unit.ComputeBankForDate(ctx, unit.reportTZLocation().String(), date)
+			endBank()
 			if err != nil {
 				return err
 			}
 		}
-		response, err = unit.getHealthBriefing(lang, rolloutCurrentEnergy(date, bank), overlay)
+		response, err = unit.getHealthBriefingOpts(parent, lang, rolloutCurrentEnergy(date, bank), overlay, strict)
 		return err
 	})
+	endPublication()
 	if handled && response != nil {
 		// The rollout serves readiness from its own sleep path, so the published
 		// projection's origin does not describe this response.

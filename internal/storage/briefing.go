@@ -567,8 +567,16 @@ func (s *DB) chronicAvgContext(ctx context.Context, lastDate, col string) float6
 // all scoring and insight computation to the health package.
 // lang selects the output language ("en", "ru", "sr").
 func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
-	briefing, err := s.healthBriefingWithoutLatest(lang)
+	return s.GetHealthBriefingContext(context.Background(), lang)
+}
+
+// GetHealthBriefingContext is GetHealthBriefing with a request context. The
+// context only carries request-scoped values (StageTimings); the reads keep
+// their own timeouts and are not cancelled with it.
+func (s *DB) GetHealthBriefingContext(parent context.Context, lang string) (*health.BriefingResponse, error) {
+	briefing, err := s.healthBriefingWithoutLatest(parent, lang)
 	if err == nil && briefing != nil {
+		defer StageTimingsFrom(parent).Track("latest_values")()
 		ctx, cancel := queryCtx()
 		defer cancel()
 		s.AttachLatestValues(ctx, briefing)
@@ -576,45 +584,69 @@ func (s *DB) GetHealthBriefing(lang string) (*health.BriefingResponse, error) {
 	return briefing, err
 }
 
-func (s *DB) healthBriefingWithoutLatest(lang string) (*health.BriefingResponse, error) {
-	return s.healthBriefingWithoutLatestOpts(lang, false)
+func (s *DB) healthBriefingWithoutLatest(parent context.Context, lang string) (*health.BriefingResponse, error) {
+	return s.healthBriefingWithoutLatestOpts(parent, lang, false)
 }
 
-func (s *DB) healthBriefingWithoutLatestOpts(lang string, strict bool) (*health.BriefingResponse, error) {
-	if briefing, handled, _, err := s.sleepRolloutBriefingOpts(lang, false, strict); handled || err != nil {
+func (s *DB) healthBriefingWithoutLatestOpts(parent context.Context, lang string, strict bool) (*health.BriefingResponse, error) {
+	if briefing, handled, _, err := s.sleepRolloutBriefingOpts(parent, lang, false, strict); handled || err != nil {
 		return briefing, err
 	}
-	return s.getHealthBriefingOpts(lang, nil, nil, strict)
+	return s.getHealthBriefingOpts(parent, lang, nil, nil, strict)
 }
 
 func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep) (*health.BriefingResponse, error) {
-	return s.getHealthBriefingOpts(lang, currentEnergy, sleep, false)
+	return s.getHealthBriefingOpts(context.Background(), lang, currentEnergy, sleep, false)
 }
 
 // getHealthBriefingOpts is getHealthBriefing. The released routes answer "No
 // health data yet" for any failure to read the newest observed day; strict (the
 // screen path) does so only when there is no such day, and returns every other
 // error, so a screen never publishes an empty briefing over a failed read.
-func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep, strict bool) (*health.BriefingResponse, error) {
+func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep, strict bool) (*health.BriefingResponse, error) {
+	timings := StageTimingsFrom(parent)
 	ctx, cancel := queryCtx()
 	defer cancel()
+	ctx = WithStageTimings(ctx, timings)
 	// Bound the briefing to the newest observed day in the aggregate caches.
 	var lastDate *string
 	if currentEnergy != nil {
 		lastDate = &currentEnergy.date
-	} else if err := s.pool.QueryRow(ctx, latestBriefingDateSQL).Scan(&lastDate); err != nil || lastDate == nil {
+	} else {
+		endLatest := timings.Track("latest_date")
+		err := s.pool.QueryRow(ctx, latestBriefingDateSQL).Scan(&lastDate)
+		endLatest()
 		if strict && err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("latest briefing date: %w", err)
 		}
-		return &health.BriefingResponse{Greeting: "Welcome! No health data yet."}, nil
+		if err != nil || lastDate == nil {
+			return &health.BriefingResponse{Greeting: "Welcome! No health data yet."}, nil
+		}
 	}
+
+	// Independent read-only parts run next to the main reads on a pool and in
+	// their original order inside a transaction (see readLane). The aux lane
+	// reads the Energy Bank activity inputs and the sleep regularity index;
+	// the illness lane reads the check-in and the illness evidence, which
+	// depend only on the briefing date and the rollout sleep night.
+	date := *lastDate
+	aux := startReadLane(s, func() (briefingAuxReads, error) {
+		return s.briefingAuxReads(timings, date, sleep == nil), nil
+	})
+	defer aux.wait()
+	illnessLane := startReadLane(s, func() (briefingIllnessReads, error) {
+		return s.briefingIllnessReads(ctx, timings, date, sleep)
+	})
+	defer illnessLane.wait()
 
 	// Try reading 30-day metric history from daily_scores (1 query).
 	// Fall back to per-metric queries against metric_points if cache is cold.
+	endWindow := timings.Track("daily_window")
 	data := s.rawMetricsFromDailyScores(*lastDate)
 	if data == nil {
 		data = s.rawMetricsFromPoints(*lastDate)
 	}
+	endWindow()
 	if data == nil {
 		// Both loaders return nil when a required read fails (logged there); fail the request, do not panic.
 		return nil, fmt.Errorf("briefing metrics for %s unavailable", *lastDate)
@@ -627,34 +659,32 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 	}
 
 	// Supplement wrist_temperature (not in daily_scores) for anomaly detection.
+	endWrist := timings.Track("wrist_temp")
 	s.supplementWristTemp(data, *lastDate)
+	endWrist()
 
-	// Intraday partial-day sums + chronic 28-day baselines for Energy Bank.
-	// Source-deduplicated via MAX-per-hour across devices (same pattern as
-	// SumMetrics dedup documented in SCORING.md).
-	data.StepsToday = s.intradayPartialSum(*lastDate, "step_count")
-	data.ActiveEnergyToday = s.intradayPartialSum(*lastDate, "active_energy")
-	data.StepsChronic28d = s.chronicAvg(*lastDate, "steps")
-	data.ActiveEnergyChronic28d = s.chronicAvg(*lastDate, "calories")
+	// Energy Bank activity inputs and the sleep regularity index (aux lane).
+	auxReads, _ := aux.result()
+	data.StepsToday = auxReads.stepsToday
+	data.ActiveEnergyToday = auxReads.activeEnergyToday
+	data.StepsChronic28d = auxReads.stepsChronic28d
+	data.ActiveEnergyChronic28d = auxReads.activeEnergyChronic28d
 
-	// Sleep Regularity Index (Phillips & Czeisler 2017) over a 14-day rolling
-	// window of minute-level sleep state. ComputeSRI returns ok=false when
-	// the user has fewer than 7 calendar days of per-segment sleep data
-	// (HAE midnight-summary nights cannot drive this — only iOS pushes can).
-	// scoreSleep falls back to the legacy stddev display in that case.
-	if sleep == nil {
-		if sri, n, ok := s.ComputeSRI(14); ok {
-			v := sri
-			data.SleepRegularityIndex = &v
-			data.SleepRegularityNights = n
-		}
+	if sleep == nil && auxReads.sriOK {
+		v := auxReads.sri
+		data.SleepRegularityIndex = &v
+		data.SleepRegularityNights = auxReads.sriNights
 	}
 
+	endProjection := timings.Track("readiness_projection")
 	projection, projectionSource, err := s.morningReadinessProjectionSource(ctx, data)
+	endProjection()
 	if err != nil {
 		return nil, err
 	}
+	endCompute := timings.Track("compute_briefing")
 	resp, err := s.computeBriefingSQL(ctx, data, lang, &projection)
+	endCompute()
 	if err != nil {
 		return nil, err
 	}
@@ -690,6 +720,7 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 	// frame. Looking up "today" instead would split frame and override
 	// across day boundaries.
 	var snapshotBands *health.VerdictBands
+	endSnapshot := timings.Track("energy_snapshot")
 	if lastDate != nil {
 		var snap *LatestEnergySnapshot
 		var err error
@@ -715,6 +746,7 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 			if !slices.Contains(snap.Flags, "backfilled") || currentEnergy != nil || len(data.RHR) == 0 {
 				d, derr := s.energySnapshotDisplay(snap)
 				if derr != nil {
+					endSnapshot()
 					return nil, derr
 				}
 				display := *d.Display
@@ -725,6 +757,7 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 			// from the energy_display_v1 macro (no Go arithmetic here).
 			d, derr := s.energySnapshotDisplay(snap)
 			if derr != nil {
+				endSnapshot()
 				return nil, derr
 			}
 			resp.EnergyBank.Current = *d.Display
@@ -778,6 +811,7 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 			snapshotBands = &bands
 		}
 	}
+	endSnapshot()
 
 	// Persist EnergyBank EOD snapshot AFTER the v2 override and illness
 	// safety cap apply.
@@ -796,36 +830,25 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 	// becomes the EOD snapshot — once the day rolls over no further
 	// computes target this date and the row freezes. Best-effort:
 	// errors logged inside the helper.
-	// Subjective check-in (one-tap). Only populated when a
-	// row exists for the briefing date — nil otherwise. GetTodayCheckin
-	// returns (nil, nil) on no-row, so the dashboard simply doesn't
-	// render the confirmation line until the user answers.
-	if row, cerr := s.GetCanonicalTodayCheckin(*lastDate); cerr == nil && row != nil {
-		resp.SubjectiveCheckin = &health.SubjectiveCheckinSummary{
-			Status: row.Status,
-			Answer: row.Answer,
-		}
-	}
-
-	var night *illnessSleepNight
-	if sleep != nil && sleep.blocks[*lastDate] != nil {
-		night = &illnessSleepNight{Total: sleep.blocks[*lastDate].Total, Baseline: sleep.baseline}
-	}
-	illnessInput, err := s.buildIllnessEvidenceInput(ctx, *lastDate, resp.SubjectiveCheckin, night)
+	// Check-in and illness classification (illness lane).
+	illnessReads, err := illnessLane.result()
+	resp.SubjectiveCheckin = illnessReads.checkin
 	if err != nil {
 		return nil, err
 	}
-	resp.IllnessSuspicion, err = s.classifyIllness(ctx, illnessInput)
-	if err != nil {
-		return nil, err
-	}
+	resp.IllnessSuspicion = illnessReads.suspicion
 	if snapshotBands != nil {
-		if err := s.applySnapshotGuidanceSQL(ctx, resp, *snapshotBands, health.GetStrings(lang)); err != nil {
+		endGuidance := timings.Track("energy_guidance")
+		err := s.applySnapshotGuidanceSQL(ctx, resp, *snapshotBands, health.GetStrings(lang))
+		endGuidance()
+		if err != nil {
 			return nil, err
 		}
 	}
 	health.ApplyIllnessSafetyCap(resp, health.GetStrings(lang))
 	// The day's action comes from the today_guidance_v1 macro.
+	endToday := timings.Track("today_guidance")
+	defer func() { endToday() }()
 	guidance, err := s.ResolveTodayGuidance(ctx, health.GetStrings(lang), TodayGuidanceInput{
 		Energy:    resp.EnergyBank,
 		Readiness: resp.ReadinessServing,
@@ -856,6 +879,9 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 		}
 	}
 
+	endToday()
+	endToday = func() {}
+	endContext := timings.Track("context_annotations")
 	if IsContextCaveatsEnabled(s) {
 		if annotations, aerr := s.GetRecentContextAnnotationsThroughDate(*lastDate, 3); aerr == nil {
 			for _, a := range annotations {
@@ -873,6 +899,8 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 		}
 	}
 
+	endContext()
+	endSources := timings.Track("sleep_sources")
 	// Attach per-source sleep breakdown for the most recent night.
 	// Query hourly_metrics (indexed by hour) instead of metric_points.
 	if sleep != nil && sleep.blocks[*lastDate] != nil {
@@ -914,18 +942,92 @@ func (s *DB) getHealthBriefingOpts(lang string, currentEnergy *localShadowCurren
 	// tables (issue #83). Called last so labels reflect the final
 	// values — section statuses are settled by ComputeBriefing, verdict
 	// + flags by the v2 override block above.
+	endSources()
 	health.EnrichLabels(resp, health.GetStrings(lang))
 	// This is deliberately last: the daily decision is the canonical action
 	// contract for every client and must reflect the final v2 verdict, illness
 	// cap and localized labels rather than an intermediate scoring result.
+	endDecision := timings.Track("daily_decision")
 	resp.DailyDecision, err = s.liveDailyDecision(ctx, *lastDate, resp)
+	endDecision()
 	if err != nil {
 		return nil, err
 	}
 	resp.ReadinessProvenance = briefingReadinessProvenance(projectionSource, projection, resp)
+	endExplanation := timings.Track("readiness_explanation")
 	s.attachReadinessExplanation(ctx, resp, data, projectionSource)
+	endExplanation()
 
 	return resp, nil
+}
+
+// briefingAuxReads are the briefing reads that need only the briefing date.
+type briefingAuxReads struct {
+	stepsToday, activeEnergyToday           float64
+	stepsChronic28d, activeEnergyChronic28d float64
+	sri                                     float64
+	sriNights                               int
+	sriOK                                   bool
+}
+
+func (s *DB) briefingAuxReads(timings *StageTimings, date string, withSRI bool) briefingAuxReads {
+	var out briefingAuxReads
+	// Intraday partial-day sums + chronic 28-day baselines for Energy Bank.
+	// Source-deduplicated via MAX-per-hour across devices (same pattern as
+	// SumMetrics dedup documented in SCORING.md).
+	end := timings.Track("energy_load")
+	out.stepsToday = s.intradayPartialSum(date, "step_count")
+	out.activeEnergyToday = s.intradayPartialSum(date, "active_energy")
+	out.stepsChronic28d = s.chronicAvg(date, "steps")
+	out.activeEnergyChronic28d = s.chronicAvg(date, "calories")
+	end()
+	// Sleep Regularity Index (Phillips & Czeisler 2017) over a 14-day rolling
+	// window of minute-level sleep state. ComputeSRI returns ok=false when
+	// the user has fewer than 7 calendar days of per-segment sleep data
+	// (HAE midnight-summary nights cannot drive this — only iOS pushes can).
+	// scoreSleep falls back to the legacy stddev display in that case.
+	if withSRI {
+		end := timings.Track("sri")
+		out.sri, out.sriNights, out.sriOK = s.ComputeSRI(14)
+		end()
+	}
+	return out
+}
+
+// briefingIllnessReads are the check-in and the illness classification of the
+// briefing date.
+type briefingIllnessReads struct {
+	checkin   *health.SubjectiveCheckinSummary
+	suspicion *health.IllnessSuspicion
+}
+
+func (s *DB) briefingIllnessReads(ctx context.Context, timings *StageTimings, date string, sleep *rolloutBriefingSleep) (briefingIllnessReads, error) {
+	var out briefingIllnessReads
+	// Subjective check-in (one-tap). Only populated when a
+	// row exists for the briefing date — nil otherwise. GetTodayCheckin
+	// returns (nil, nil) on no-row, so the dashboard simply doesn't
+	// render the confirmation line until the user answers.
+	end := timings.Track("checkin")
+	row, cerr := s.GetCanonicalTodayCheckin(date)
+	end()
+	if cerr == nil && row != nil {
+		out.checkin = &health.SubjectiveCheckinSummary{
+			Status: row.Status,
+			Answer: row.Answer,
+		}
+	}
+	var night *illnessSleepNight
+	if sleep != nil && sleep.blocks[date] != nil {
+		night = &illnessSleepNight{Total: sleep.blocks[date].Total, Baseline: sleep.baseline}
+	}
+	end = timings.Track("illness")
+	defer end()
+	illnessInput, err := s.buildIllnessEvidenceInput(ctx, date, out.checkin, night)
+	if err != nil {
+		return out, err
+	}
+	out.suspicion, err = s.classifyIllness(ctx, illnessInput)
+	return out, err
 }
 
 // briefingReadinessProvenance names the origin of the displayed readiness

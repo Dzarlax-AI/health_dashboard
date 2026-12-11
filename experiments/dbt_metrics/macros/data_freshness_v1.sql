@@ -1,9 +1,17 @@
 {% macro data_freshness_v1(now) %}
 with seen as (
-  select m.metric_name, max(m.date) as d
-  from metric_points m
-  where m.metric_name in ('sleep_total', 'heart_rate_variability', 'resting_heart_rate', 'step_count')
-  group by m.metric_name
+  -- The newest point of each metric: one backward probe of the unique key
+  -- (metric_name, date, source) instead of aggregating the metric's whole
+  -- history. date is NOT NULL, so this is max(date); a metric without points
+  -- yields no row, as the grouped form did.
+  select n.metric_name, l.d
+  from (values ('sleep_total'), ('heart_rate_variability'), ('resting_heart_rate'), ('step_count')) n(metric_name)
+  cross join lateral (
+    select m.date as d from metric_points m
+    where m.metric_name = n.metric_name
+    order by m.date desc
+    limit 1
+  ) l
 ), stamped as (
   -- The newest text timestamp of a metric is parsed as the readers always did:
   -- "YYYY-MM-DD HH:MM:SS +hhmm" or "+hh:mm", or RFC 3339. One that does not
