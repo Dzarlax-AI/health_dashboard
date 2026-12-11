@@ -1973,7 +1973,7 @@ export interface components {
                     input_hash?: string;
                     policy_rev?: string;
                     /** @enum {string} */
-                    source: "exact" | "delivered" | "fallback";
+                    source: "exact" | "delivered" | "published" | "fallback";
                 };
                 /** @enum {string} */
                 state: "ready" | "night" | "preliminary" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";
@@ -3288,7 +3288,7 @@ export interface components {
                     input_hash?: string;
                     policy_rev?: string;
                     /** @enum {string} */
-                    source: "exact" | "delivered" | "fallback";
+                    source: "exact" | "delivered" | "published" | "fallback";
                 };
                 /** @enum {string} */
                 state: "ready" | "night" | "preliminary" | "waiting_sleep" | "stale_watch" | "no_measurements" | "updating";

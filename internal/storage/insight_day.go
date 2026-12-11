@@ -75,9 +75,15 @@ type InsightDayRevision struct {
 // Fresh reports whether the desired input hash is published.
 func (r *InsightDayRevision) Fresh() bool { return r != nil && r.Source == insight.SourceExact }
 
+// Reportable reports whether a report (morning, evening, delivery record) may speak from this revision:
+// only the exact or the delivered one. A published stand-in is for display in the app only.
+func (r *InsightDayRevision) Reportable() bool {
+	return r != nil && (r.Source == insight.SourceExact || r.Source == insight.SourceDelivered)
+}
+
 // Delivery builds the record for report_history.context.insight.
 func (r *InsightDayRevision) Delivery() *InsightDelivery {
-	if r == nil || r.Source == insight.SourceFallback || r.Result == nil {
+	if !r.Reportable() || r.Result == nil {
 		return nil
 	}
 	d := &InsightDelivery{DecisionKey: r.Date, InputHash: r.InputHash, PolicyRev: r.PolicyRev, Source: r.Source,
@@ -494,6 +500,21 @@ func (s *DB) InsightDay(ctx context.Context, b *health.BriefingResponse) (*Insig
 			return rev, err
 		}
 	}
+	if rev.Result == nil {
+		// Nothing exact or delivered yet (a sync just queued a new receipt): the latest published revision
+		// of the same day and policy stands in for display, so the monitor does not blank while the worker
+		// calculates. It is never delivered and never fresh.
+		if hash, err := s.latestPublishedInsightHash(ctx, in.Date, in.PolicyRev); err != nil {
+			log.Printf("insight day: latest published revision: %v", err)
+		} else if hash != "" {
+			if old, at, err := s.readInsightResult(ctx, in.Date, hash); err == nil && old != nil {
+				rev.Source, rev.Result, rev.CapturedAt = insight.SourcePublished, old, at
+				rev.InputHash = hash
+			} else if err != nil {
+				return rev, err
+			}
+		}
+	}
 	rev.applyPublishedSleepFields()
 	return rev, nil
 }
@@ -606,4 +627,23 @@ func (s *DB) insightWorkerEnrolled(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("insight worker enrollment: %w", err)
 	}
 	return enrolled, nil
+}
+
+// latestPublishedInsightHash is the input hash of the most recently captured published insight_day result
+// of date whose policy revision is policyRev ("" when there is none).
+func (s *DB) latestPublishedInsightHash(ctx context.Context, date, policyRev string) (string, error) {
+	hash, _, err := withPublishedDecision(ctx, s, func(db *DB) (string, bool, error) {
+		var h string
+		err := db.pool.QueryRow(ctx, `
+			SELECT r.input_hash
+			  FROM hdbt_decision_results r
+			  JOIN hdbt_decision_inputs i USING (metric,decision_key,input_hash)
+			 WHERE r.metric='insight_day' AND r.decision_key=$1 AND r.formula_version = ANY($3)
+			   AND i.inputs->>'policy_rev' = $2
+			   AND `+decisionPublishedReadPredicate+`
+			 ORDER BY i.captured_at DESC
+			 LIMIT 1`, date, policyRev, insight.ReadableFormulaVersions).Scan(&h)
+		return h, err == nil, err // no rows reads as a miss in withPublishedDecision
+	})
+	return hash, err
 }
