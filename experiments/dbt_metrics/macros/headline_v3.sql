@@ -7,7 +7,7 @@
        after a break) gives no delta: no signal, no deviation candidate, never stress or a cap (rule 7).
     b. The night heart-rate z uses the spread floor of the shared night baseline: greatest(sd, 1 bpm), so
        a very regular baseline cannot turn a small rise into a large z (readiness formula 7 does the same).
-    c. A night channel is a deviation candidate only with a night on D-1: headline_v2 skipped the day-over-day
+    c. A channel (night or sleep) is a deviation candidate only with a value on D-1: headline_v2 skipped the day-over-day
        plausibility check when D-1 was missing, so removing yesterday's night could turn a rejected jump into a
        single_deviation warning (rule 7). Without D-1 the candidate is listed as not plausible.
     d. stress needs an autonomic signal (stress §3.15): two signals of which at least one is the night heart
@@ -131,7 +131,7 @@ with src as (
            not ((metric='sleep_total' and base_avg>0 and today_v<base_avg/3)
                 or delta_pct='NaN'::float8 or abs(delta_pct)>max_vs_usual
                 or (prev_v>0 and abs((today_v-prev_v)/prev_v*100)>max_dod)
-                or (metric<>'sleep_total' and not coalesce(prev_v>0,false))) as plausible,
+                or not coalesce(prev_v>0,false)) as plausible,
            (abs(z)>=1.0 and abs(delta_abs)>=min_abs) as meaningful
     from cand c
 ), best as (

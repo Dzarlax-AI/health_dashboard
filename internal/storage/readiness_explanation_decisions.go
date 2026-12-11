@@ -150,10 +150,30 @@ func (s *DB) readReadinessExplanationDecisions(ctx context.Context, in readiness
 	}
 	if in.NightMode {
 		calc.BaselineStates, err = s.readReadinessBaselineStatesV2(ctx,
-			[3]int{int(r.HRVBaselineN), int(r.RHRBaselineN), int(r.SleepBaselineN)}, [3]*float64{r.HRVBaseSD, r.RHRSD, r.SleepSD})
+			[3]int{int(r.HRVBaselineN), int(r.RHRBaselineN), int(r.SleepBaselineN)}, [3]*float64{nightHRVSpread(r), nightRHRSpread(r), r.SleepSD})
 		return err
 	}
 	calc.BaselineStates, err = s.readReadinessBaselineStates(ctx,
 		[3]int{len(in.HRV), int(r.RHRN), int(r.SleepN)}, [3]*float64{r.HRVBaseSD, r.RHRSD, r.SleepSD})
 	return err
+}
+
+// Formula 7 night baselines judge with a floored spread (health.BuildNightBaseline): heart rate max(SD, 1 bpm),
+// HRV max(SD ln, ln 1.05). The explanation classifies and shows that effective spread, so a flat baseline is
+// valid with the floor, as in the score and the monitor, not zero_spread. HRV is shown in ms: the floor is its
+// ms equivalent at the center, center * (1.05 - 1).
+func nightRHRSpread(r readinessMacroRow) *float64 {
+	if r.RHRSD == nil {
+		return nil
+	}
+	v := max(*r.RHRSD, 1.0)
+	return &v
+}
+
+func nightHRVSpread(r readinessMacroRow) *float64 {
+	if r.HRVBaseSD == nil || r.HRVBaseMean == nil {
+		return r.HRVBaseSD
+	}
+	v := max(*r.HRVBaseSD, *r.HRVBaseMean*0.05)
+	return &v
 }

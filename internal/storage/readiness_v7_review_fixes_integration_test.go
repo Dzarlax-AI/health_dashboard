@@ -201,3 +201,65 @@ func deref(p *int) any {
 	}
 	return *p
 }
+
+// Sleep too: removing yesterday's sleep must not turn a rejected day-over-day jump into a deviation.
+func TestHeadlineV3MissingYesterdaySleepAddsNoDeviation(t *testing.T) {
+	sleep := make([]*float64, 30)
+	for i := range sleep {
+		v := 7.5 + 0.5*float64(i%2)
+		sleep[i] = &v
+	}
+	today, yesterday := 7.0, 2.5
+	sleep[0], sleep[1] = &today, &yesterday
+	in := health.HeadlineNightSeries{Date: headlineV2Date, Sleep: sleep}
+	if v := runHeadlineV3(t, in); v.Key == "single_deviation" {
+		t.Fatalf("precondition: the jump from 2.5 h must be rejected, got %v", v.Metrics)
+	}
+	thin := append([]*float64(nil), sleep...)
+	thin[1] = nil
+	in.Sleep = thin
+	if v := runHeadlineV3(t, in); v.Key == "single_deviation" || v.Key == "stress" || v.Key == "sleep_debt" {
+		t.Fatalf("missing yesterday's sleep raised %q %v", v.Key, v.Metrics)
+	}
+}
+
+// A flat heart-rate baseline: the explanation shows the floored 1 bpm spread as valid, as the score and the
+// monitor judge it, and its z term equals (today - center) / spread.
+func TestReadinessV7ExplanationFlatHeartRateBaseline(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	hr := map[int]float64{0: 57}
+	hrv := map[int]float64{0: 41}
+	for age := 1; age <= 29; age++ {
+		hr[age] = 55
+		hrv[age] = 45 + float64(age%5)
+	}
+	e, err := db.buildMorningReadinessExplanation(t.Context(), v7Input(hr, hrv), "", "none", time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range e.Baselines {
+		if b.Key != "rhr" {
+			continue
+		}
+		if b.State != "valid" || b.Spread == nil || *b.Spread != 1 || b.Center == nil || *b.Center != 55 {
+			t.Fatalf("flat heart-rate baseline shown as %+v", b)
+		}
+	}
+	for _, c := range e.Components {
+		if c.Key != "rhr" {
+			continue
+		}
+		raw, _ := json.Marshal(c)
+		var parsed struct {
+			Terms []struct {
+				Key string  `json:"key"`
+				Z   float64 `json:"z"`
+			} `json:"z_terms"`
+		}
+		_ = json.Unmarshal(raw, &parsed)
+		if len(parsed.Terms) == 0 || parsed.Terms[0].Key != "today_vs_baseline" || !closeEnough(parsed.Terms[0].Z, 2) {
+			t.Fatalf("rhr z term must be (57-55)/1 = 2: %s", raw)
+		}
+	}
+}

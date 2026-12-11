@@ -244,6 +244,10 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 // the observation count come from readiness_baseline_state_v1 (calc).
 func explanationBaselines(r readinessMacroRow, states []readinessBaselineState, nightMode bool) []health.ExplanationBaseline {
 	centers := map[string][2]*float64{"hrv": {r.HRVBaseMean, r.HRVBaseSD}, "rhr": {r.RHRBase, r.RHRSD}, "sleep": {r.SleepBase, r.SleepSD}}
+	if nightMode { // formula 7: the floored spread the score judged with (nightRHRSpread, nightHRVSpread)
+		centers["hrv"] = [2]*float64{r.HRVBaseMean, nightHRVSpread(r)}
+		centers["rhr"] = [2]*float64{r.RHRBase, nightRHRSpread(r)}
+	}
 	skips := map[string]*string{"hrv": r.HRVSkip, "rhr": r.RHRSkip, "sleep": r.SleepSkip}
 	out := make([]health.ExplanationBaseline, 0, len(states))
 	for _, st := range states {
