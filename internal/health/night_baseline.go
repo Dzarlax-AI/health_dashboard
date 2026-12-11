@@ -35,8 +35,24 @@ const (
 // a small deviation into a large z. Unit 4.E (the stand on production data) may refine both values.
 const (
 	NightSpreadFloorHRBpm       = 1.0  // heart rate, bpm, for SD and scaled MAD
-	NightSpreadFloorHRVFraction = 0.05 // HRV, fraction of the baseline median, for SD and scaled MAD
+	NightSpreadFloorHRVFraction = 0.05 // HRV: a relative spread of 5 %, i.e. ln(1.05) in ln units
 )
+
+// HRV is compared on the ln scale (stand 4.E, 2026-12-11: on held-out dates linear SDNN z was right-skewed,
+// skew 0.72 and P(z>2) 7.6 %; ln SDNN gave skew 0.04 and 3.8 %). The HRV baseline (Mean, SD, Median, MAD)
+// is therefore in ln(ms) units; heart rate stays linear in bpm.
+const (
+	NightScaleLinear = "linear"
+	NightScaleLn     = "ln"
+)
+
+// NightScale is the scale on which channel is compared.
+func NightScale(channel string) string {
+	if channel == NightChannelHRV {
+		return NightScaleLn
+	}
+	return NightScaleLinear
+}
 
 // NightObservation is the night value of one channel for a wake date, with its provenance.
 type NightObservation struct {
@@ -59,8 +75,10 @@ func (o NightObservation) Cohort() string { return o.Source + " | " + o.Epoch + 
 
 // NightBaseline is the baseline of one channel for one wake date, from the nights D-29..D-7 of the cohort
 // of the night of D. SD is the population standard deviation (as formula 5), MAD is scaled by 1.4826.
-// Both spreads are floored (see NightSpreadFloor*).
+// Both spreads are floored (see NightSpreadFloor*). Mean, SD, Median and MAD are on the channel's Scale:
+// ln(ms) for HRV, bpm for heart rate.
 type NightBaseline struct {
+	Scale  string
 	N      int
 	Mean   float64
 	SD     float64
@@ -82,17 +100,27 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 			break
 		}
 	}
-	if today == nil {
-		return NightBaseline{Reason: NightBaselineNoObservation}
+	scale := NightScale(channel)
+	if today == nil || (scale == NightScaleLn && today.Value <= 0) {
+		return NightBaseline{Scale: scale, Reason: NightBaselineNoObservation}
 	}
-	b := NightBaseline{Cohort: today.Cohort(), today: today.Value}
+	tr := func(v float64) float64 {
+		if scale == NightScaleLn {
+			return math.Log(v)
+		}
+		return v
+	}
+	b := NightBaseline{Scale: scale, Cohort: today.Cohort(), today: tr(today.Value)}
 	var vals []float64
 	for _, o := range obs {
 		age := daysBetweenISO(o.Date, date)
 		if age < nightBaselineLastDay || age > nightBaselineFirstDay || o.Cohort() != b.Cohort {
 			continue
 		}
-		vals = append(vals, o.Value)
+		if scale == NightScaleLn && o.Value <= 0 {
+			continue
+		}
+		vals = append(vals, tr(o.Value))
 	}
 	b.N = len(vals)
 	if b.N < nightBaselineMinNights {
@@ -116,14 +144,14 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 	}
 	b.MAD = medianOf(dev) * nightMADScale
 	floor := NightSpreadFloorHRBpm
-	if channel == NightChannelHRV {
-		floor = NightSpreadFloorHRVFraction * b.Median
+	if scale == NightScaleLn {
+		floor = math.Log1p(NightSpreadFloorHRVFraction)
 	}
 	b.SD, b.MAD = math.Max(b.SD, floor), math.Max(b.MAD, floor)
 	return b
 }
 
-// ZToday is the z of the night of D against the baseline: (today - mean) / SD for "mean_sd" (the estimator
+// ZToday is the z of the night of D against the baseline, on the channel's scale: (today - mean) / SD for "mean_sd" (the estimator
 // of formula 5) or (today - median) / MAD for "median_mad". It is nil when the baseline is not usable
 // (Reason != "") or the estimator is unknown. A positive z is a value above the baseline.
 func (b NightBaseline) ZToday(estimator string) *float64 {

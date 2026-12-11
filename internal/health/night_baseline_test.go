@@ -104,13 +104,13 @@ func TestNightBaselineSpreadFloors(t *testing.T) {
 	if z := hr.ZToday(NightEstimatorMeanSD); z == nil || math.Abs(*z-3) > 1e-9 {
 		t.Fatalf("hr floored z %v", z)
 	}
-	// A constant HRV series at 40 ms: floor is 5 % of the median = 2 ms.
+	// A constant HRV series at 40 ms on the ln scale: floor is ln(1.05); today 46 ms.
 	hrv := BuildNightBaseline(NightChannelHRV, nbDate, nbSeries(46, ageRange(7, 20), 40, 0))
-	want := NightSpreadFloorHRVFraction * 40
-	if math.Abs(hrv.SD-want) > 1e-9 || math.Abs(hrv.MAD-want) > 1e-9 {
-		t.Fatalf("hrv floors: sd=%v mad=%v want %v", hrv.SD, hrv.MAD, want)
+	want := math.Log1p(NightSpreadFloorHRVFraction)
+	if hrv.Scale != NightScaleLn || math.Abs(hrv.SD-want) > 1e-9 || math.Abs(hrv.MAD-want) > 1e-9 {
+		t.Fatalf("hrv floors: scale=%s sd=%v mad=%v want %v", hrv.Scale, hrv.SD, hrv.MAD, want)
 	}
-	if z := hrv.ZToday(NightEstimatorMedianMAD); z == nil || math.Abs(*z-3) > 1e-9 {
+	if z := hrv.ZToday(NightEstimatorMedianMAD); z == nil || math.Abs(*z-math.Log(46.0/40)/want) > 1e-9 {
 		t.Fatalf("hrv floored z %v", z)
 	}
 	// A spread above the floor is untouched.
