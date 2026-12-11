@@ -145,10 +145,13 @@ func TestEnergyV6DrainNormalisation(t *testing.T) {
 		want    float64
 	}{
 		{56, 1000, 6, 1, 0.08 * 0.5},
-		{56, 100, 6, 1, 0.08 * 2.0},   // clamp high
-		{56, 2000, 6, 1, 0.08 * 0.4},  // clamp low
-		{7, 800, 6, 1, 0.08 * 0.625}, // 7 days are enough
-		{6, 800, 6, 1, 0.08},         // too few days: configured factor
+		{56, 100, 6, 1, 0.08 * 2.0},      // clamp high
+		{56, 2000, 6, 1, 0.08 * 0.4},     // clamp low
+		{7, 800, 6, 1, 0.08 * 0.625},     // 7 days are enough
+		{6, 800, 6, 1, 0.08 * 0.625},     // 6 days: may only lower the drain, so 7 -> 6 keeps it (rule 7)
+		{7, 300, 6, 1, 0.08 * 5.0 / 3.0}, // 7 days may raise it
+		{6, 300, 6, 1, 0.08},             // 6 days never raise it
+		{0, 300, 6, 1, 0.08},             // no measured day: configured factor
 		{56, 1000, 6, 1.3, 0.08 * 1.3},
 		{56, 1000, 5, 1, 0.08},
 	}
@@ -331,6 +334,33 @@ func TestEnergyBandsV2MorningCapacity(t *testing.T) {
 	}
 	if b.CalibrationMode != "default_warmup" || b.Rest != 40 || b.Recovery != 70 || b.PushHard != 90 {
 		t.Fatalf("degenerate bands used: %+v", b)
+	}
+	// Rule 7: one morning dropping out of 30 (personal -> provisional) never tightens the thresholds.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM energy_snapshots`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		mc := 85
+		if i < 5 {
+			mc = 35
+		} else if i < 15 {
+			mc = 55
+		}
+		stage6InsertSnapshot(t, db, subtractDays(through, i+1), 8, mc, 0, fmt.Sprintf(`{"morning_capacity":%d}`, mc), []string{})
+	}
+	full, err := db.ComputeUserVerdictBandsThrough(ctx, through)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `DELETE FROM energy_snapshots WHERE date=$1`, subtractDays(through, 30)); err != nil {
+		t.Fatal(err)
+	}
+	thin, err := db.ComputeUserVerdictBandsThrough(ctx, through)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thin.Rest > full.Rest || thin.Recovery > full.Recovery || thin.PushHard > full.PushHard || thin.UsedDays != 29 {
+		t.Fatalf("30 -> 29 mornings tightened the bands: %+v -> %+v", full, thin)
 	}
 	// Formula 1 (Energy revision 5) is unchanged: the end-of-day bank scale.
 	if _, err := db.pool.Exec(ctx, `INSERT INTO settings(key,value) VALUES('energy.formula_version','5')`); err != nil {

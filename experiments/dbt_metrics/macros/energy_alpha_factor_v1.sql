@@ -7,11 +7,15 @@
 -- (the D-7 minimum of a base) the default factor (1.0) becomes 500 / usual_kcal clamped to
 -- [0.4, 2.0]: a usual day drains about 40 points for every profile instead of 0.08 x absolute
 -- kcal, which pinned active, heavier profiles to an empty bank. A configured non-default
--- factor is kept. With fewer than 7 measured days in a year the configured factor stays.
+-- factor is kept. With 1-6 measured days the normalisation may only lower the drain
+-- (least(1.0, ...)): losing the 7th measurement then never raises it (rule 7), e.g. a factor of
+-- 0.5 stays 0.5 at 6 days instead of jumping back to 1.0. With no measured day the factor stays.
 select u.usual_kcal, u.usual_kcal_days,
-       case when {{ formula_version }} >= 6 and {{ factor }} = 1.0 and u.usual_kcal_days >= 7
+       case when {{ formula_version }} >= 6 and {{ factor }} = 1.0 and u.usual_kcal_days >= 1
                  and u.usual_kcal > 0 and u.usual_kcal < 'Infinity'::float8
-            then least(2.0, greatest(0.4, 500.0 / u.usual_kcal))
+            then case when u.usual_kcal_days >= 7
+                      then least(2.0, greatest(0.4, 500.0 / u.usual_kcal))
+                      else least(1.0, greatest(0.4, 500.0 / u.usual_kcal)) end
             else {{ factor }} end as factor
 from (
     select percentile_cont(0.5) within group (order by k.kcal) as usual_kcal, count(*)::int as usual_kcal_days
