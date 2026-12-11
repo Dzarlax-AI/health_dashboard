@@ -14,6 +14,10 @@ with h_in as (
 ), h as (
     {{ headline_v3('h_in') }}
 )
-select i.case_id,coalesce(h.key,'') as headline
+-- Formula 7 drops the stress cap but keeps the sleep-debt cap. Stress takes precedence over sleep_debt in the
+-- headline key, so a stress day with short sleep hands the score 'sleep_debt': otherwise removing the night of
+-- D (stress gone, sleep_debt left) would add a cap that the full data did not have (rule 7).
+select i.case_id,case when h.key='stress' and coalesce((h.steps#>>'{sleep_debt,fired}')::boolean,false) then 'sleep_debt'
+                      else coalesce(h.key,'') end as headline
 from {{ inputs }} i left join h on h.profile=i.case_id
 {% endmacro %}

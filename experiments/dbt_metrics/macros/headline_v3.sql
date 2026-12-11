@@ -7,6 +7,11 @@
        after a break) gives no delta: no signal, no deviation candidate, never stress or a cap (rule 7).
     b. The night heart-rate z uses the spread floor of the shared night baseline: greatest(sd, 1 bpm), so
        a very regular baseline cannot turn a small rise into a large z (readiness formula 7 does the same).
+    c. A night channel is a deviation candidate only with a night on D-1: headline_v2 skipped the day-over-day
+       plausibility check when D-1 was missing, so removing yesterday's night could turn a rejected jump into a
+       single_deviation warning (rule 7). Without D-1 the candidate is listed as not plausible.
+    d. stress needs an autonomic signal (stress §3.15): two signals of which at least one is the night heart
+       rate or HRV. Short sleep plus a long awake time alone is no longer stress (it can still be sleep_debt).
   Everything below describes headline_v2.
   Daily headline of readiness formula 5 (stress / sleep_debt / single deviation / stable); headline_v1 stays
   untouched for formulas 3 and 4. Same decision logic and thresholds as headline_v1 with three changes
@@ -107,7 +112,7 @@ with src as (
                                                 'delta_pct',0,'z_score',0,'unit','h')
         from src where awake>0.5
 ), stress as (
-    select s.profile,s.capture,count(g.sig) as n,
+    select s.profile,s.capture,count(g.sig) as n,count(g.sig) filter (where g.ord in (1,3)) as n_autonomic,
            coalesce(jsonb_agg(g.sig order by g.ord) filter (where g.sig is not null),'[]'::jsonb) as metrics
     from src s left join signals g on g.profile=s.profile and g.capture=s.capture
     group by s.profile,s.capture
@@ -125,7 +130,8 @@ with src as (
     select c.*,
            not ((metric='sleep_total' and base_avg>0 and today_v<base_avg/3)
                 or delta_pct='NaN'::float8 or abs(delta_pct)>max_vs_usual
-                or (prev_v>0 and abs((today_v-prev_v)/prev_v*100)>max_dod)) as plausible,
+                or (prev_v>0 and abs((today_v-prev_v)/prev_v*100)>max_dod)
+                or (metric<>'sleep_total' and not coalesce(prev_v>0,false))) as plausible,
            (abs(z)>=1.0 and abs(delta_abs)>=min_abs) as meaningful
     from cand c
 ), best as (
@@ -146,7 +152,7 @@ with src as (
     select s.profile,s.capture,st.n as stress_n,st.metrics as stress_metrics,db.fired as debt_fired,db.today as debt_today,
            db.sig as debt_sig,dv.evaluated,dv.rejected,dv.candidates,b.metric as best_metric,b.z as best_z,b.dj as best_dj,
            case
-               when st.n>=2 then 'stress'
+               when st.n>=2 and st.n_autonomic>=1 then 'stress'
                when db.fired then 'sleep_debt'
                when not dv.evaluated then null
                when b.metric is null and dv.rejected then null
@@ -172,7 +178,7 @@ select profile,capture,key,
            'thresholds',jsonb_build_object('rhr_elevate_abs_bpm',5,'sleep_debt_h',6.5,'hrv_depressed_z',-1,
                                            'awake_fragmented_h',0.5,'stress_signals_required',2,
                                            'min_abs_z',1.0,'warning_abs_z',1.5,'min_present_days_sleep',9,'min_baseline_nights',7,'min_baseline_days_sleep',2,
-                                           'min_fresh_baseline_nights',3,'night_hr_sd_floor_bpm',1),
+                                           'min_fresh_baseline_nights',3,'night_hr_sd_floor_bpm',1,'stress_autonomic_signals_required',1),
            'stress',jsonb_build_object('fired',stress_n,'signals',stress_metrics),
            'sleep_debt',jsonb_build_object('today_h',debt_today,'fired',debt_fired),
            'deviation',jsonb_build_object('evaluated',evaluated,'rejected_implausible',rejected,

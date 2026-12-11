@@ -19,10 +19,12 @@ with rows_in as (
     select * from today union all select * from days
 ), zed as (
     select r.*,
-        case when r.rhr_today is null or r.rhr_base is null or r.rhr_sd is null or r.rhr_sd<1e-9 then 0::float8
-             else (r.rhr_today-r.rhr_base)/r.rhr_sd end as rhr_zt,
-        case when r.rhr_recent is null or r.rhr_base is null or r.rhr_sd is null or r.rhr_sd<1e-9 then 0::float8
-             else (r.rhr_recent-r.rhr_base)/r.rhr_sd end as rhr_zr,
+        -- rhr_z_today / rhr_z_trend: the terms formula 7 scored with (spread floored at 1 bpm); null for
+        -- formulas 3 to 6, which keep the recomputation below.
+        coalesce(r.rhr_z_today, case when r.rhr_today is null or r.rhr_base is null or r.rhr_sd is null or r.rhr_sd<1e-9 then 0::float8
+             else (r.rhr_today-r.rhr_base)/r.rhr_sd end) as rhr_zt,
+        coalesce(r.rhr_z_trend, case when r.rhr_recent is null or r.rhr_base is null or r.rhr_sd is null or r.rhr_sd<1e-9 then 0::float8
+             else (r.rhr_recent-r.rhr_base)/r.rhr_sd end) as rhr_zr,
         case when r.sleep_today is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8
              else (r.sleep_today-r.sleep_base)/r.sleep_sd end as sleep_zt,
         case when r.sleep_recent is null or r.sleep_base is null or r.sleep_sd is null or r.sleep_sd<1e-9 then 0::float8

@@ -1167,9 +1167,9 @@ func (s *DB) computeReadinessHistoryAtSource(ctx context.Context, outputDays int
 }
 
 // readinessHistoryInputsWithin builds the history inputs of the last outputDays data dates up to lastDate from
-// series read over [fromDate, lastDate]. The maps may cover a wider range (one read for a whole maintenance
-// span): entries outside [fromDate, lastDate] are ignored, so the inputs equal those of a read of exactly that
-// range (the night of a wake date does not depend on the range it was read in).
+// series read over [fromDate, lastDate]. The day maps may cover a wider range (one read for a whole maintenance
+// span): entries outside [fromDate, lastDate] are ignored. nights must be read over exactly [fromDate, lastDate]:
+// readiness_night_vitals_v1 bounds its stage rows by the read's own episodes, so a wider read can differ.
 func readinessHistoryInputsWithin(outputDays int, fromDate, lastDate string, hrvMap, rhrMap, sleepMap map[string]float64, nights map[string]*readinessNightRow) []readinessScoreInput {
 	clip := func(m map[string]float64) map[string]float64 {
 		out := make(map[string]float64, len(m))

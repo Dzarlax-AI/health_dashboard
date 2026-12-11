@@ -106,12 +106,8 @@ func applyCoherencePass(resp *BriefingResponse, ls LangStrings) {
 				resp.Sections[i].Summary = ls[summaryKey]
 			}
 		}
-		// Cap readiness label at "fair" — per Meeusen 2013 / Plews 2014,
-		// converging stress markers contradict an "Optimal" verdict even if
-		// the numeric score from any single component looks fine.
-		if resp.ReadinessScore > 65 {
-			applyReadinessResponseCap(resp, 65, ReadinessConfidenceProvisional, "stress_headline", ls)
-		}
+		// No readiness cap since formula 7 (science audit stress §3.15): the headline now needs an autonomic
+		// signal, and its 65 cap had no source; the night heart rate and HRV already weigh in the score.
 	case "sleep_debt":
 		// Sleep < 6.5h alone shouldn't push readiness over 65 (Watson 2015,
 		// Walker 2017): one good HRV/RHR night doesn't pay off slept-debt.

@@ -48,8 +48,10 @@ func TestHeadlineV3KeepsV2OnFreshBaselines(t *testing.T) {
 		if v2.Key != v3.Key || goldenfix.Diff(v2.Metrics, v3.Metrics) != "" {
 			changed++
 			t.Logf("%s: v2 %s %v, v3 %s %v", c.name, v2.Key, v2.Metrics, v3.Key, v3.Metrics)
-			// The only allowed direction: v3 never adds an alarm v2 did not have.
-			if (v3.Key == "stress" || v3.Key == "sleep_debt") && v3.Key != v2.Key {
+			// The only allowed direction: v3 never adds an alarm where v2 had none. A sleep-only stress of v2
+			// may become sleep_debt (stress §3.15: no autonomic signal), which is no worse (same 65 cap as v2).
+			alarm := func(k string) bool { return k == "stress" || k == "sleep_debt" }
+			if alarm(v3.Key) && !alarm(v2.Key) {
 				t.Errorf("%s: headline_v3 raised %s where headline_v2 gave %s", c.name, v3.Key, v2.Key)
 			}
 		}

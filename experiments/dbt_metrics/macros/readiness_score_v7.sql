@@ -14,6 +14,8 @@
        dates (one per wake date, distinct on date), as before.
     d. Extra display columns rhr_z_today, rhr_z_trend (the two parts of the heart-rate z before the 0.6/0.4
        blend and the sign), rhr_fresh_n and hrv_fresh_n.
+    e. No stress headline cap (science audit stress §3.15): headline 'stress' no longer caps the score at 65;
+       sleep_debt keeps its cap. headline_v3 also requires an autonomic signal (night HR or HRV) for stress.
   The headline is decided by readiness_headline_v6 (headline_v3: the same freshness and heart-rate floor).
   Everything below describes formula 6.
 
@@ -195,7 +197,7 @@ with consts as (
       case when illness='high' then 'illness_suspicion_high'
            when illness='moderate' then 'illness_suspicion_moderate'
            when low_sleep_quality then 'sleep_quality_low'
-           when after_quality>65 and headline in ('stress','sleep_debt') then headline||'_headline' end
+           when after_quality>65 and headline='sleep_debt' then 'sleep_debt_headline' end
       end as cap_reason
     from quality_cap
 ), result as (

@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// Readiness history gaps (science audit stage 5): the maintenance span reads the series once; a gap date's
-// receipt (its predecessor over the window clipped at d-31) is built from that read. The inputs must equal those
-// of the former per-gap read of exactly [d-31, d], so receipt hashes do not change.
+// Readiness history gaps (science audit stage 5): the maintenance span reads the day series once; a gap date's
+// receipt (its predecessor over the window clipped at d-31) is built from that read plus a night read of exactly
+// [d-31, d]. The inputs must equal those of the former per-gap read, so receipt hashes do not change.
 func TestReadinessHistoryGapInputsFromOneRead(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -30,7 +30,7 @@ func TestReadinessHistoryGapInputsFromOneRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nights, err := db.readinessNights(ctx, readFrom, to)
+	nights, err := db.readinessNights(ctx, readFrom, to) // only to find the data dates
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestReadinessHistoryGapInputsFromOneRead(t *testing.T) {
 		old := readinessHistoryInputsWithin(1, lo, d, h, r, sl, n)
 		perGapRead += time.Since(start)
 		start = time.Now()
-		got := readinessHistoryInputsWithin(1, lo, d, hrvMap, rhrMap, sleepMap, nights)
+		got := readinessHistoryInputsWithin(1, lo, d, hrvMap, rhrMap, sleepMap, n)
 		oneRead += time.Since(start)
 		a, _ := json.Marshal(old)
 		b, _ := json.Marshal(got)
@@ -76,5 +76,10 @@ func TestReadinessHistoryGapInputsFromOneRead(t *testing.T) {
 			t.Fatalf("gap %s: inputs differ\nper-gap read %s\none read     %s", d, a, b)
 		}
 	}
-	t.Logf("%d gaps: per-gap reads %v, inputs from the span's read %v", len(gaps), perGapRead, oneRead)
+	start := time.Now()
+	if err := db.rebuildMaintenanceDependenciesRange(ctx, from, to, "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("range rebuild %v", time.Since(start))
+	t.Logf("%d gaps: per-gap reads %v, inputs from the span's day series %v", len(gaps), perGapRead, oneRead)
 }
