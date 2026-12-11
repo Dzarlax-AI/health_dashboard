@@ -125,6 +125,15 @@ func TestHistoricalDailyInsightSnapshotKeepsOtherCandidatesWhenB0TablesAreAbsent
 	if _, err := db.pool.Exec(ctx, `DROP VIEW sleep_duration_reference_v1; DROP TABLE completed_night_sleep`); err != nil {
 		t.Fatalf("drop absent B0 table: %v", err)
 	}
+	// The shared full DB is reused by later tests that read the night series: restore what this test dropped.
+	defer func() {
+		if err := db.EnsureCompletedNightSleepTableContext(ctx); err != nil {
+			t.Fatalf("restore completed_night_sleep: %v", err)
+		}
+		if err := db.ensureSleepDurationReference(ctx); err != nil {
+			t.Fatalf("restore sleep_duration_reference_v1: %v", err)
+		}
+	}()
 
 	if after := recoveryClaim(); after != before {
 		t.Fatalf("recovery claim after dropping B0 = %q, want %q", after, before)

@@ -592,6 +592,10 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 	if data == nil {
 		data = s.rawMetricsFromPoints(*lastDate)
 	}
+	if data == nil {
+		// Both loaders return nil when a required read fails (logged there); fail the request, do not panic.
+		return nil, fmt.Errorf("briefing metrics for %s unavailable", *lastDate)
+	}
 
 	if sleep != nil {
 		if err := s.applyLocalShadowSleep(ctx, data, sleep.blocks); err != nil {
