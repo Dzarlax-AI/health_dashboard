@@ -91,7 +91,10 @@ type Inputs struct {
 	// Provisional (insight_day/5) lists the series keys whose value of the receipt day is a night not
 	// yet committed (the morning before the noon commitment): the tile shows it as preliminary and the
 	// findings read the last complete night.
-	Provisional    []string `json:"provisional,omitempty"`
+	Provisional []string `json:"provisional,omitempty"`
+	// PulseToday (insight_day/5) is true when today has a daily resting heart rate or HRV value: the
+	// watch is not silent even when the night series has no point for lack of overnight coverage.
+	PulseToday     bool     `json:"pulse_today,omitempty"`
 	SleepNights    []string `json:"sleep_nights"`
 	TypicalWakeMin *int     `json:"typical_wake_min"`
 	SleepNeedH     *float64 `json:"sleep_need_h"`

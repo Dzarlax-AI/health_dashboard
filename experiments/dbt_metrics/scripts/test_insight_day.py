@@ -449,6 +449,20 @@ def v5_rule_cases():
                     assert "resting_hr_above" in cases.keys(r), cases.keys(r)
 
             out[tag] = (receipt, checked)
+    # Insufficient overnight HR/HRV coverage: the night series is absent for today, but the watch is
+    # fresh (inputs.pulse_today). The verdict is not stale_watch; without the evidence it still is.
+    for fresh in (True, False):
+        receipt = cases.v2_receipt(cases.receipt(omit={"resting_hr": (0,), "hrv": (0,)}))
+        receipt["shown"] = [{"date": cases.day_text(1), "finding_key": f"v5-thin-night-{fresh}", "direction": "x", "kind": "signal"}]
+        if fresh:
+            receipt["pulse_today"] = True
+
+        def thin(r, fresh=fresh):
+            state = r["verdict"]["state"]
+            assert (state == "ready") if fresh else (state == "stale_watch"), r["verdict"]
+            assert cases.tile(r, "resting_hr")["state_reason"] == "no_value_today"
+
+        out[f"thin_night_pulse_{fresh}"] = (receipt, thin)
     return out
 
 

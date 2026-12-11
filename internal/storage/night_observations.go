@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"sort"
 
 	"health-receiver/internal/health"
 )
@@ -61,6 +62,8 @@ func (n *NightSeries) Baseline(date, channel string) NightBaseline {
 			obs = append(obs, *o)
 		}
 	}
+	// Map order must not leak into the float sums of the baseline: receipt hashes stay deterministic.
+	sort.Slice(obs, func(i, j int) bool { return obs[i].Date < obs[j].Date })
 	return health.BuildNightBaseline(channel, date, obs)
 }
 

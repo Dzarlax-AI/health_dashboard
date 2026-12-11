@@ -125,10 +125,19 @@ var tileEntry = map[string]string{
 type renderer struct {
 	c    *dbtmetrics.PresentationCatalog
 	lang string
+	// daily is true for a result of formula 1..4, whose resting heart rate and HRV are daily
+	// averages: the texts that say "during sleep" have a ".daily" variant.
+	daily bool
 }
 
 func (r renderer) text(key string, vars ...string) string {
-	t, ok := r.c.InsightText(key, r.lang)
+	t, ok := "", false
+	if r.daily {
+		t, ok = r.c.InsightText(key+".daily", r.lang)
+	}
+	if !ok {
+		t, ok = r.c.InsightText(key, r.lang)
+	}
 	if !ok {
 		return ""
 	}
@@ -531,7 +540,7 @@ func tileDomain(key string) string {
 
 // Render builds the presentation of one revision.
 func Render(in RenderInput) *View {
-	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang}
+	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang, daily: in.Result != nil && in.Result.Version >= 1 && in.Result.Version < 5}
 	rules := in.rules()
 	dropKinds := droppedKinds(in, rules.StandIn)
 	part := rules.DayParts.At(in.Now)

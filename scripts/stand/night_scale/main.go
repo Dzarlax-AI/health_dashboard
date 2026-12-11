@@ -184,11 +184,17 @@ func main() {
 			pc[1]++
 			perCohort[c] = pc
 			usable = append(usable, i)
-			b := mk(w)
 			floor := health.NightSpreadFloorHRBpm
 			if ch == health.NightChannelHRV {
-				floor = health.NightSpreadFloorHRVFraction * b.med
+				// Production measures the HRV spread on the ln scale with the floor ln(1+fraction).
+				lw := make([]float64, len(w))
+				for j, x := range w {
+					lw[j] = math.Log(x)
+				}
+				w = lw
+				floor = math.Log1p(health.NightSpreadFloorHRVFraction)
 			}
+			b := mk(w)
 			if b.sd < floor {
 				bind[0]++
 			}
@@ -219,7 +225,7 @@ func main() {
 		cut := len(usable) * 2 / 3
 		fmt.Printf("split: train=%d held-out=%d\n", cut, len(usable)-cut)
 		for _, floors := range []bool{false, true} {
-			fmt.Printf("-- HRV scale comparison, floors %v (ln floor = 0.05 in ln units)\n", map[bool]string{false: "OFF", true: "ON"}[floors])
+			fmt.Printf("-- HRV scale comparison, floors %v (ln floor = ln(1+%.2f), linear floor = %.2f x median)\n", map[bool]string{false: "OFF", true: "ON"}[floors], health.NightSpreadFloorHRVFraction, health.NightSpreadFloorHRVFraction)
 			fmt.Println("scale est        set   n      skew   P(z>2)  P(z<-2)   E")
 			results := map[string]res{}
 			for _, ln := range []bool{false, true} {
@@ -239,9 +245,9 @@ func main() {
 						b := mk(w)
 						floor := 0.0
 						if floors {
-							floor = 0.05 * b.med
+							floor = health.NightSpreadFloorHRVFraction * b.med
 							if ln {
-								floor = 0.05
+								floor = math.Log1p(health.NightSpreadFloorHRVFraction)
 							}
 						}
 						var z float64

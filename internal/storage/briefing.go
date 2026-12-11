@@ -26,6 +26,13 @@ func (s *DB) rawMetricsFromDailyScores(lastDate string) *health.RawMetrics {
 // counts can be overlaid with date-bounded points. This reconstructs the
 // selected date from retained data; it is not an as-of-time replay.
 func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest bool) *health.RawMetrics {
+	d, _ := s.rawMetricsFromDailyScoresAtErr(lastDate, includeFreshLatest)
+	return d
+}
+
+// rawMetricsFromDailyScoresAtErr is rawMetricsFromDailyScoresAt with the read error returned: a nil
+// result with a nil error is a cold cache, a non-nil error is a failed read.
+func (s *DB) rawMetricsFromDailyScoresAtErr(lastDate string, includeFreshLatest bool) (*health.RawMetrics, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	// A committed withdrawal may precede the cache rebuild. During that
@@ -42,7 +49,7 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 		LIMIT 30`, scanDailyScoreRow,
 		subtractDays(lastDate, 29), lastDate, hrvRepairKeyPrefix)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	// appendIfPositive only appends real positive values — NULL or zero days
 	// are skipped so they don't dilute averages used in scoring. Each legacy
@@ -72,7 +79,7 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 		}
 	}
 	if len(all) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	d := &health.RawMetrics{LastDate: lastDate}
@@ -141,18 +148,18 @@ func (s *DB) rawMetricsFromDailyScoresAt(lastDate string, includeFreshLatest boo
 	// Formula 5: heart rate and HRV are night values; the evidence reads the night of lastDate.
 	if err := s.attachNightVitals(ctx, d); err != nil {
 		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
-		return nil
+		return nil, nil
 	}
 	latestEvidence, freshEvidence := nightEvidenceRows(d, all[0], freshToday)
 	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, latestEvidence, freshEvidence)
 	if err != nil {
 		log.Printf("readiness evidence (date=%s): %v", lastDate, err)
-		return nil
+		return nil, nil
 	}
 	d.ReadinessEvidence = evidence
 	health.MarkNightEvidence(d)
 
-	return d
+	return d, nil
 }
 
 type dailyScoreRow struct {

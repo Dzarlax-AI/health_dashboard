@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"health-receiver/internal/storage"
@@ -38,12 +39,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "--dsn and --out are required")
 		os.Exit(2)
 	}
+	if *workers < 1 {
+		fmt.Fprintln(os.Stderr, "--workers must be greater than zero")
+		os.Exit(2)
+	}
 	ctx := context.Background()
 	db, err := storage.NewWithSchema(ctx, *dsn, *schema)
 	must(err)
 	defer db.Close()
 
-	pg, err := pgxpool.New(ctx, *dsn+" search_path="+*schema)
+	pcfg, err := pgxpool.ParseConfig(*dsn)
+	must(err)
+	pcfg.ConnConfig.RuntimeParams["search_path"] = pgx.Identifier{*schema}.Sanitize()
+	pg, err := pgxpool.NewWithConfig(ctx, pcfg)
 	must(err)
 	defer pg.Close()
 	var last string
@@ -120,6 +128,7 @@ func main() {
 			r.dailyRHR, r.dailyHRV = f(a), f(b)
 		}
 	}
+	must(rows.Err())
 	rows.Close()
 
 	// readiness

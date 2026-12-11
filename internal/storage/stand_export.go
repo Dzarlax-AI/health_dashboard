@@ -79,7 +79,10 @@ type StandEnergyRow struct {
 // StandEnergy rebuilds the briefing frame of date from the live tables and returns the Energy verdict.
 func (s *DB) StandEnergy(ctx context.Context, date string) (StandEnergyRow, error) {
 	out := StandEnergyRow{Date: date}
-	data := s.rawMetricsFromDailyScoresAt(date, true)
+	data, err := s.rawMetricsFromDailyScoresAtErr(date, true)
+	if err != nil {
+		return out, err
+	}
 	if data == nil {
 		return out, nil
 	}
@@ -111,7 +114,11 @@ func (s *DB) StandEnergy(ctx context.Context, date string) (StandEnergyRow, erro
 	_ = json.Unmarshal(b, &m)
 	out.Ok, out.Verdict, out.HRVZ, out.HRVZAbs = true, m.Verdict, m.Z, m.Absent
 	out.Current, out.Capacity = m.Current, m.Cap
-	if snap, err := s.GetLatestEnergySnapshotForDate(ctx, date); err == nil && snap != nil {
+	snap, err := s.GetLatestEnergySnapshotForDate(ctx, date)
+	if err != nil {
+		return out, err
+	}
+	if snap != nil {
 		out.Snapshot, out.SnapshotBank = true, snap.Bank
 	}
 	if f := reflect.ValueOf(data).Elem().FieldByName("EnergyNight"); f.IsValid() && !f.IsNil() {

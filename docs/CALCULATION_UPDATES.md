@@ -460,7 +460,7 @@ Expected effect on the owner profile (local copy, 2026-12-08, history reader, 25
 
 Reason (stand 4.E, held-out dates, aggregate numbers only): the linear night SDNN z was right-skewed (skew 0.72, P(z > 2) = 7.6 %), the ln SDNN z is symmetric (skew 0.04, P(z > 2) = 3.8 %), so a high HRV night no longer reads as an outlier twice as often as it should. The shared night baseline (`internal/health/night_baseline.go`) already uses the same scale for HRV.
 
-Rollout: `("readiness", 6)` is added to `SUPPORTED_FORMULAS` and stages `hdbt_w_readiness`; formula 5 receipts stay readable (`readiness_score_v5` is unchanged and still evaluated for them). The receipt shape is that of formula 5, so no worker schema change: `SCHEMA_VERSION` is unchanged. The worker must be rebuilt from the release image. The `ScoreVersion` bump rebuilds cached readiness; scores move on dates where the HRV z changes (the same rise in ms reads differently on the ln scale; the direction depends on the level of the baseline).
+Rollout: `("readiness", 6)` is added to `SUPPORTED_FORMULAS` and stages `hdbt_w_readiness`; formula 5 worker receipts stay readable (`readiness_score_v5` is unchanged and still evaluated for them). Saved local formula 5 captures are not accepted by `VerifyLocalReadinessDecision` after the bump and must be recaptured. The receipt shape is that of formula 5, so no worker schema change: `SCHEMA_VERSION` is unchanged. The worker must be rebuilt from the release image. The `ScoreVersion` bump rebuilds cached readiness; scores move on dates where the HRV z changes (the same rise in ms reads differently on the ln scale; the direction depends on the level of the baseline).
 
 ## Go twins removed (B7a)
 

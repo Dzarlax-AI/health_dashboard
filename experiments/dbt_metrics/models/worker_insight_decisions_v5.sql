@@ -91,7 +91,10 @@ with receipts as (
     select r.input_hash,
            coalesce(r.inputs->>'mode', 'unknown') as mode,
            exists (select from series s where s.input_hash = r.input_hash and s.key = 'sleep_duration' and s.day = r.d and s.usable) as night,
-           exists (select from series s where s.input_hash = r.input_hash and s.key in ('resting_hr', 'hrv') and s.day = r.d) as pulse,
+           -- watch freshness is separate from the night series: a night with too little HR/HRV coverage has no
+           -- point, but a fresh daily RHR/HRV (inputs.pulse_today) says the watch is not silent
+           (exists (select from series s where s.input_hash = r.input_hash and s.key in ('resting_hr', 'hrv') and s.day = r.d)
+            or coalesce(r.inputs->>'pulse_today' = 'true', false)) as pulse,
            (select c.finding_key from ranked c where c.input_hash = r.input_hash and c.status = 'card' and c.rank = 1
               and c.kind <> 'trend_positive') as reason_finding,
            (select c.action from ranked c where c.input_hash = r.input_hash and c.status = 'card' and c.rank = 1

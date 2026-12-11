@@ -8,6 +8,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 	"health-receiver/internal/insight"
@@ -154,6 +156,14 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 			}
 		}
 	}
+
+	// Watch freshness is separate evidence: a daily value today keeps the watch from reading as silent
+	// when the night had too little coverage for a night series point.
+	var dayRHR, dayHRV *float64
+	if err := s.pool.QueryRow(ctx, `SELECT rhr_avg, hrv_avg FROM daily_scores WHERE date = $1`, b.Date).Scan(&dayRHR, &dayHRV); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("insight pulse today: %w", err)
+	}
+	in.PulseToday = (dayRHR != nil && *dayRHR > 0) || (dayHRV != nil && *dayHRV > 0)
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
 	// breathing and SpO2; the wrist temperature series carries the raw point.
