@@ -114,6 +114,11 @@ models:
               lower_one: {en: "{delta} point lower than the start of this range", ru: "На {delta} пункт ниже, чем в начале периода", sr: "Za {delta} poen niže nego na početku perioda"}
               lower_few: {en: "{delta} points lower than the start of this range", ru: "На {delta} пункта ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
               lower_many: {en: "{delta} points lower than the start of this range", ru: "На {delta} пунктов ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
+            section:
+              why: {en: "Why", ru: "Почему так", sr: "Zašto je tako"}
+              overview: {en: "Overview", ru: "Обзор", sr: "Pregled"}
+              how_it_works: {en: "How it works", ru: "Как это работает", sr: "Kako funkcioniše"}
+              recovery_scale: {en: "Recovery · of 100", ru: "Восстановление · из 100", sr: "Oporavak · od 100"}
             sleep:
               title: {en: "Sleep", ru: "Сон", sr: "San"}
               hero_duration_caption: {en: "Sleep time", ru: "Время сна", sr: "Vreme sna"}

@@ -412,6 +412,7 @@ func clientPaths() map[string]any {
 			requiredPathEnumParameter("key", "Screen key.", ScreenKeys...),
 			plainIntegerQueryParameter("days", "History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days."),
 			langParameter(),
+			plainStringQueryParameter("section", "Section screen domain: cardio, activity, recovery or sleep (default recovery)."),
 			plainIntegerQueryParameter("catalog", "Screen catalog the client understands. Absent or 1 means catalog v1; 2 or more means catalog v2. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. The server never sends v2 content without catalog=2."),
 		},
 		jsonResponseRef("ScreenView"),

@@ -16994,7 +16994,8 @@
               "enum": [
                 "sleep",
                 "energy",
-                "trends"
+                "trends",
+                "section"
               ],
               "type": "string"
             }
@@ -17020,6 +17021,15 @@
                 "ru",
                 "sr"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Section screen domain: cardio, activity, recovery or sleep (default recovery).",
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },

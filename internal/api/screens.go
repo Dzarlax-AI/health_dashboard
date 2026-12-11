@@ -23,13 +23,14 @@ import (
 
 // Screen keys served by GET /api/screens/{key}.
 const (
-	ScreenKeySleep  = "sleep"
-	ScreenKeyEnergy = "energy"
-	ScreenKeyTrends = "trends"
+	ScreenKeySleep   = "sleep"
+	ScreenKeyEnergy  = "energy"
+	ScreenKeyTrends  = "trends"
+	ScreenKeySection = "section"
 )
 
 // ScreenKeys lists every screen key the operation serves.
-var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends}
+var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection}
 
 // Screen catalog versions. A client asks for catalog 2 with ?catalog=2; without
 // it the server only composes blocks of catalog v1. A value above
