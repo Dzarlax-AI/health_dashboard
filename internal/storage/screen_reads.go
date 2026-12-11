@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"context"
+
 	"health-receiver/internal/health"
 )
 
@@ -18,7 +20,7 @@ import (
 // is an error rather than "No health data yet". An empty database (no observed
 // day) is still the empty briefing.
 func (s *DB) GetHealthBriefingForScreen(lang string) (*health.BriefingResponse, error) {
-	briefing, err := s.healthBriefingWithoutLatestOpts(lang, true)
+	briefing, err := s.healthBriefingWithoutLatestOpts(context.Background(), lang, true)
 	if err == nil && briefing != nil {
 		ctx, cancel := queryCtx()
 		defer cancel()

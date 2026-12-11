@@ -40,8 +40,11 @@ import (
 // keeps the unadjusted bank or the fallback verdict.
 func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string, strict bool) error {
 	var firstErr error
+	timings := storage.StageTimingsFrom(ctx)
 	today := db.TodayContext(ctx)
+	end := timings.Track("sleep_comparison")
 	resp.SleepDurationComparison = db.GetSleepDurationComparison(ctx, today)
+	end()
 	if resp.SleepDurationComparison != nil {
 		resp.SleepDurationComparison.ExplanationKey = health.SleepDurationExplanationKey
 	}
@@ -50,6 +53,7 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 		// A held bank shows the value published for its value_date. On the
 		// screen path a failure is kept and the route's own (lenient) result
 		// stands in, so the steps after it make the decisions the route makes.
+		end := timings.Track("held_energy")
 		applied := false
 		if strict {
 			if err := db.ApplyPublishedEnergyStrict(ctx, resp, lang); err != nil {
@@ -63,15 +67,22 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 				log.Printf("[ENERGY] held value (date=%s): %v", resp.Date, err)
 			}
 		}
+		end()
 	}
 	if resp.SleepQuality != nil && resp.SleepQuality.Confidence != health.SleepQualityConfidenceMissing {
 		resp.SleepQuality.ExplanationKey = explain.KeySleepScore
 	}
+	end = timings.Track("sleep_tile")
 	resp.SleepTile = h.sleepTile(ctx, db, resp)
+	end()
+	end = timings.Track("insight_day")
 	if err := h.applyInsightVerdict(ctx, db, schema, resp, lang, strict); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	end()
+	end = timings.Track("ai_text")
 	resp.AIInsight = db.GetAIInsightCombined(today, lang)
+	end()
 	return firstErr
 }
 
@@ -84,7 +95,7 @@ func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang
 	if strict {
 		resp, err = db.GetHealthBriefingForScreen(lang)
 	} else {
-		resp, err = db.GetHealthBriefing(lang)
+		resp, err = db.GetHealthBriefingContext(ctx, lang)
 	}
 	if err != nil {
 		return nil, err

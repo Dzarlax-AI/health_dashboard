@@ -1534,21 +1534,34 @@ func supportedLang(q string) string {
 }
 
 func (h *Handler) healthBriefing(w http.ResponseWriter, r *http.Request) {
+	started := time.Now()
 	lang := supportedLang(r.URL.Query().Get("lang"))
 	db := h.tenantDB(r)
 	schema := h.tenantSchema(r)
+	timings := &storage.StageTimings{}
+	ctx := storage.WithStageTimings(r.Context(), timings)
 	// Briefing returns immediately. AIInsight is read from cache only — never
 	// blocks on the AI provider. If empty, kick off async regen so the next poll on
 	// /api/ai-briefing returns content. Clients should fetch the AI narrative
 	// from /api/ai-briefing separately and update their UI when it arrives,
 	// instead of waiting on this endpoint.
-	resp, err := h.readBriefing(r.Context(), db, schema, lang, false)
+	resp, err := h.readBriefing(ctx, db, schema, lang, false)
 	if err != nil {
+		logBriefingTimings(timings, started, "error")
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.kickBriefingAI(r.Context(), db, schema, lang, resp)
+	h.kickBriefingAI(ctx, db, schema, lang, resp)
+	w.Header().Set("Server-Timing", timings.ServerTimingHeader(time.Since(started)))
+	logBriefingTimings(timings, started, "ok")
 	jsonResponse(w, resp)
+}
+
+// logBriefingTimings writes one line per briefing request with the duration
+// of each stage. It carries stage names and milliseconds only, never values.
+// Stages of concurrent lanes overlap, so they need not sum to the total.
+func logBriefingTimings(timings *storage.StageTimings, started time.Time, result string) {
+	log.Printf("[BRIEFING_TIMING] result=%s total_ms=%.1f %s", result, float64(time.Since(started).Microseconds())/1000, timings.LogFields())
 }
 
 // applyInsightVerdict gives the briefing the verdict of the same insight_day

@@ -8,7 +8,12 @@ import (
 
 // Published hours include observed v2 zeros. A daily-only historical summary
 // does not establish a new observation date for the current briefing.
-const latestBriefingDateSQL = "select substring(hour,1,10) from hourly_metrics order by hour desc limit 1"
+//
+// The newest hour's date is read from the contract index idx_hourly_date
+// (backward scan of SUBSTRING(hour,1,10)) instead of sorting every hourly row.
+// Every stored hour starts with its YYYY-MM-DD local date, so the newest date
+// prefix is the date prefix of the newest hour.
+const latestBriefingDateSQL = "select substring(hour,1,10) from hourly_metrics order by substring(hour,1,10) desc limit 1"
 
 var stepsOnDateQuery = physicalStepTotalsSQL("substring(date,1,10)=$1", "hourly_metrics", "substring(hour,1,10)=$1")
 

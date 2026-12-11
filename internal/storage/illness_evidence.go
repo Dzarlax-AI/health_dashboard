@@ -80,7 +80,10 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	}
 	// One night-series load per evaluation: today, D-1 and D-2 of the pulse and HRV channels, and each
 	// date's baseline, are read from it (S4-1, S4-2). Dates before D-2-29 are outside every baseline.
+	timings := StageTimingsFrom(ctx)
+	end := timings.Track("illness_nights")
 	nights, err := s.NightSeriesContext(ctx, subtractDays(date, illnessNightSeriesLookbackDays), date)
+	end()
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return in, ctxErr
@@ -96,7 +99,9 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	}
 	// One load recomputation per date for the whole build: today's value
 	// feeds both the evidence signal and the 4-day pattern.
+	end = timings.Track("illness_load")
 	loads := s.illnessLoadWindow(ctx, date, autonomicPatternWindowDays, loc)
+	end()
 	loadRows := s.illnessLoadRows(ctx, date, loads, autonomicPatternWindowDays)
 	s.attachIllnessLoadHistory(ctx, date, loadRows)
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
@@ -104,6 +109,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 		return in, err
 	}
 	flags := s.stressFlagsForDate(ctx, date)
+	end = timings.Track("illness_prior_days")
 	if err := ctx.Err(); err != nil {
 		return in, err
 	}
@@ -113,6 +119,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 			return in, err
 		}
 	}
+	end()
 	out, err := s.evaluateIllnessEvidence(ctx, date, rows, loadRows, flags)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -620,10 +627,21 @@ func (s *DB) attachIllnessLoadHistory(ctx context.Context, date string, rows []i
 
 // illnessLoadWindow resolves the loads for date and the days before it once.
 func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int, loc *time.Location) map[string]illnessLoad {
-	out := make(map[string]illnessLoad, days)
-	for i := 0; i < days; i++ {
+	// Each date's load is an independent read: on a pool the dates are read
+	// side by side, inside a transaction one after another (readLane).
+	lanes := make([]*readLane[illnessLoad], days)
+	for i := range lanes {
 		d := subtractDays(date, i)
-		out[d] = s.illnessLoadForDate(ctx, d, loc)
+		lanes[i] = startReadLane(s, func() (illnessLoad, error) {
+			return s.illnessLoadForDate(ctx, d, loc), nil
+		})
+	}
+	for _, lane := range lanes {
+		defer lane.wait()
+	}
+	out := make(map[string]illnessLoad, days)
+	for i, lane := range lanes {
+		out[subtractDays(date, i)], _ = lane.result()
 	}
 	return out
 }
