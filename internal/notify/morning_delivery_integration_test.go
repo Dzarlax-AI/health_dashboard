@@ -107,7 +107,14 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 		prior := night
 		prior.WakeDate = now.AddDate(0, 0, -offset).Format(time.DateOnly)
 		prior.ObservedAt = now.AddDate(0, 0, -offset)
+		// The reference is the median of these nights (7.0 ×3, 7.5, 8.0 ×3 → 7.5): the night 7 days back is the
+		// middle one, so correcting it below moves the reference.
 		prior.DurationHours, prior.InputHash = 7.5, prior.WakeDate
+		if offset <= 3 {
+			prior.DurationHours = 7.0
+		} else if offset <= 6 {
+			prior.DurationHours = 8.0
+		}
 		prior.FinalizationState, prior.ClaimEligibility = health.NightFinalFinal, health.NightClaimEligible
 		if err := db.SaveCompletedNightSleep(ctx, prior, nil); err != nil {
 			t.Fatal(err)
@@ -193,6 +200,7 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	}
 	assertPending()
 	priorDate := now.AddDate(0, 0, -7).Format(time.DateOnly)
+	// Median of 7.0 ×3, 8.0 ×3 and the corrected 8.5 is 8.0, so the 6.8 h night is 72 minutes below it.
 	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=8.5 WHERE wake_date=$1", priorDate); err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +242,9 @@ func TestMorningDeliveryWaitsForCurrentAIAndDoesNotWaitForCheckin(t *testing.T) 
 	}
 	fact := archived.Sleep.Comparison
 	current := db.GetSleepDurationComparison(ctx, today)
-	if fact == nil || current == nil || fact.FactVersion != current.FactVersion || fact.DeltaMinutes == nil || *fact.DeltaMinutes != -51 ||
+	if fact == nil || current == nil || fact.FactVersion != current.FactVersion || fact.DeltaMinutes == nil || *fact.DeltaMinutes != -72 ||
 		*fact.EligibleNights != 7 || fact.Finalization != health.NightFinalProvisional ||
-		!strings.Contains(detail.PlainBody, "-51 min") {
+		!strings.Contains(detail.PlainBody, "-72 min") {
 		t.Fatalf("prepared variants disagreed with shared comparison: %+v", fact)
 	}
 	if _, err := pool.Exec(ctx, "UPDATE completed_night_sleep SET duration_hours=7.5 WHERE wake_date=$1", priorDate); err != nil {
