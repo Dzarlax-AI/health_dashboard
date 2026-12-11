@@ -28,3 +28,17 @@ func TestReadinessScoreV6SQLResolvesEveryPlaceholder(t *testing.T) {
 		t.Fatal("captures relation not substituted or no ln scale")
 	}
 }
+
+func TestReadinessScoreV7SQLResolvesEveryPlaceholder(t *testing.T) {
+	for name, sql := range map[string]string{"score": ReadinessScoreV7SQL("cap_rel"), "headline": ReadinessHeadlineV6SQL("cap_rel")} {
+		if strings.Contains(sql, "{{") || strings.Contains(sql, "{%") {
+			t.Fatalf("%s: unresolved template text in macro body", name)
+		}
+		if !strings.Contains(sql, "cap_rel") {
+			t.Fatalf("%s: captures relation not substituted", name)
+		}
+	}
+	if !strings.Contains(ReadinessScoreV7SQL("x"), "fresh_min_nights") || !strings.Contains(HeadlineV3SQL("x"), "nb_fresh") {
+		t.Fatal("formula 7 without the freshness rule")
+	}
+}

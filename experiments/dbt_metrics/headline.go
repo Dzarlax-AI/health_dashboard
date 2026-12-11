@@ -11,6 +11,9 @@ var headlineMacro string
 //go:embed macros/headline_v2.sql
 var headlineV2Macro string
 
+//go:embed macros/headline_v3.sql
+var headlineV3Macro string
+
 // HeadlineSQL evaluates the daily headline from calendar-aligned rhr, hrv and
 // sleep float8[] series (newest first, NULL = no data) plus the awake value.
 func HeadlineSQL(inputs string) string {
@@ -22,4 +25,10 @@ func HeadlineSQL(inputs string) string {
 // the output columns are those of HeadlineSQL.
 func HeadlineV2SQL(inputs string) string {
 	return strings.ReplaceAll(macroBody(headlineV2Macro), "{{ inputs }}", inputs)
+}
+
+// HeadlineV3SQL evaluates the headline of readiness formula 7 (headline_v2 with baseline freshness and the
+// night heart-rate spread floor). Columns as HeadlineV2SQL.
+func HeadlineV3SQL(inputs string) string {
+	return strings.ReplaceAll(macroBody(headlineV3Macro), "{{ inputs }}", inputs)
 }

@@ -54,13 +54,13 @@ func explainWithFinalIllness(scoresSQL string) string {
 }
 
 var readinessExplainScoresSQL = explainWithFinalIllness(readinessScoresSQL)
-var readinessExplainScoresV6SQL = explainWithFinalIllness(readinessScoresV6SQL)
+var readinessExplainScoresV7SQL = explainWithFinalIllness(readinessScoresV7SQL)
 
 // The extra columns of readiness_score_v5 the explanation of formula 5 reads: calendar baseline and recent
 // counts and the night facts. They follow the shared columns of readinessExplainResultSQL.
 const readinessExplainTail = "\n\tfrom scores order by target_date"
 const readinessExplainResultV5Extra = ",\n\tcoalesce(rhr_baseline_n,0),coalesce(hrv_baseline_n,0),coalesce(sleep_baseline_n,0)," +
-	"coalesce(rhr_recent_n,0),coalesce(hrv_recent_n,0),coalesce(hrv_n,0),coalesce(rhr_night_n,0),coalesce(hrv_night_n,0),hrv_quality" + readinessExplainTail
+	"coalesce(rhr_recent_n,0),coalesce(hrv_recent_n,0),coalesce(hrv_n,0),coalesce(rhr_night_n,0),coalesce(hrv_night_n,0),hrv_quality,rhr_z_today,rhr_z_trend" + readinessExplainTail
 
 func readinessExplainQuerySQL(inputs []readinessScoreInput) string {
 	if readinessFormula(inputs) == legacyReadinessFormula {
@@ -69,7 +69,7 @@ func readinessExplainQuerySQL(inputs []readinessScoreInput) string {
 	if !strings.HasSuffix(readinessExplainResultSQL, readinessExplainTail) {
 		panic("readinessExplainResultSQL tail changed")
 	}
-	return readinessExplainScoresV6SQL + strings.TrimSuffix(readinessExplainResultSQL, readinessExplainTail) + readinessExplainResultV5Extra
+	return readinessExplainScoresV7SQL + strings.TrimSuffix(readinessExplainResultSQL, readinessExplainTail) + readinessExplainResultV5Extra
 }
 
 // readinessMacroRow is one readiness_score_v1 output row with the additive
@@ -126,6 +126,10 @@ type readinessMacroRow struct {
 	RHRRecentN, HRVRecentN, HRVN               int64   `json:"-"`
 	RHRNightN, HRVNightN                       int64   `json:"-"`
 	HRVQuality                                 *string `json:"-"`
+	// Formula 7: the heart-rate z terms the score used (spread floored at 1 bpm). The explanation macro takes
+	// them instead of recomputing (today - base) / sd, so its terms add up to rhr_z (nil for older formulas).
+	RHRZToday *float64 `json:"rhr_z_today"`
+	RHRZTrend *float64 `json:"rhr_z_trend"`
 }
 
 // readinessExplanationCalc is the output of readiness_explanation_v1: every
@@ -182,7 +186,7 @@ const readinessExplanationRowsFrom = `jsonb_to_recordset($1::jsonb) as x(
 	src text, target_date text, raw_score int, display_score int, cap_reason text, evidence_reason text,
 	after_evidence int, after_quality int, low_sleep_quality bool, numerator float8, denominator float8,
 	hrv_contribution float8, rhr_contribution float8, sleep_contribution float8,
-	hrv_z_today float8, hrv_z_trend float8, rhr_z float8, rhr_today float8, rhr_recent float8, rhr_base float8, rhr_sd float8,
+	hrv_z_today float8, hrv_z_trend float8, rhr_z float8, rhr_z_today float8, rhr_z_trend float8, rhr_today float8, rhr_recent float8, rhr_base float8, rhr_sd float8,
 	sleep_z float8, sleep_today float8, sleep_recent float8, sleep_base float8, sleep_sd float8,
 	sleep_duration_penalty float8, sleep_variability_penalty float8, sleep_z_raw float8, sleep_z_clipped float8)`
 
@@ -217,7 +221,7 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 			&r.InputHash}
 		if readinessFormula(inputs) != legacyReadinessFormula {
 			dest = append(dest, &r.RHRBaselineN, &r.HRVBaselineN, &r.SleepBaselineN, &r.RHRRecentN, &r.HRVRecentN,
-				&r.HRVN, &r.RHRNightN, &r.HRVNightN, &r.HRVQuality)
+				&r.HRVN, &r.RHRNightN, &r.HRVNightN, &r.HRVQuality, &r.RHRZToday, &r.RHRZTrend)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
@@ -240,6 +244,11 @@ func (s *DB) readReadinessMacroRows(ctx context.Context, reader string, inputs [
 // the observation count come from readiness_baseline_state_v1 (calc).
 func explanationBaselines(r readinessMacroRow, states []readinessBaselineState, nightMode bool) []health.ExplanationBaseline {
 	centers := map[string][2]*float64{"hrv": {r.HRVBaseMean, r.HRVBaseSD}, "rhr": {r.RHRBase, r.RHRSD}, "sleep": {r.SleepBase, r.SleepSD}}
+	if nightMode { // formula 7: the floored spread the score judged with (nightRHRSpread, nightHRVSpread)
+		centers["hrv"] = [2]*float64{r.HRVBaseMean, nightHRVSpread(r)}
+		centers["rhr"] = [2]*float64{r.RHRBase, nightRHRSpread(r)}
+	}
+	skips := map[string]*string{"hrv": r.HRVSkip, "rhr": r.RHRSkip, "sleep": r.SleepSkip}
 	out := make([]health.ExplanationBaseline, 0, len(states))
 	for _, st := range states {
 		window := "days_8_30"
@@ -247,7 +256,12 @@ func explanationBaselines(r readinessMacroRow, states []readinessBaselineState, 
 			window = "nights_8_30" // calendar window D-29..D-7 of the nights of one cohort
 		}
 		b := health.ExplanationBaseline{Key: st.Key, Window: window, State: st.State, N: st.N}
-		if st.State != "insufficient_observations" {
+		// Formula 7: a baseline without 3 fresh nights is not usable (skip reason stale_baseline, the monitor's
+		// reason stale). It is shown as not enough observations, without a center, as the monitor shows it.
+		if skip := skips[st.Key]; skip != nil && *skip == "stale_baseline" {
+			b.State = "insufficient_observations"
+		}
+		if b.State != "insufficient_observations" {
 			b.Center, b.Spread = centers[st.Key][0], centers[st.Key][1]
 		}
 		out = append(out, b)

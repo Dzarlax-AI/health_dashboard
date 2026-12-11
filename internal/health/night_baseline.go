@@ -20,8 +20,12 @@ const (
 const (
 	NightBaselineNoObservation = "no_observation"
 	NightBaselineCohortWarming = "cohort_warming"
-	NightEstimatorMeanSD       = "mean_sd"
-	NightEstimatorMedianMAD    = "median_mad"
+	// NightBaselineStale: the cohort has enough baseline nights, but fewer than NightBaselineFreshMinNights of
+	// them lie in the fresh part D-20..D-7 (science audit stage 5, baselines F4). The value is still shown;
+	// no verdict, z or score term is drawn from the baseline. Reported by Usability, not by Reason (below).
+	NightBaselineStale      = "stale"
+	NightEstimatorMeanSD    = "mean_sd"
+	NightEstimatorMedianMAD = "median_mad"
 )
 
 const (
@@ -29,6 +33,21 @@ const (
 	nightBaselineLastDay   = 7  // .. D-7
 	nightBaselineMinNights = readinessNightMinBaseline
 	nightMADScale          = 1.4826 // MAD of a normal distribution is sigma / 1.4826
+)
+
+// Freshness (science audit stage 5, baselines F4; rule 7, §5a.6 "return after a break"). The fresh part of
+// the baseline window is the 14 dates D-20..D-7 (the newest two weeks the baseline may use). A baseline is
+// fresh when at least NightBaselineFreshMinNights of its nights are dated there.
+//
+// Why k = 3: the minimum of 7 nights over the 23 dates D-29..D-7 already implies a density of about 2 nights a
+// week, i.e. about 4 nights in 14 dates; k = 3 sits below that, so a user who meets the minimum with evenly
+// spread nights (watch off 3-5 nights a week) is never stale. It bites only when the baseline is made of
+// nights that are mostly older than two weeks: the return after a break of about two weeks or more, when
+// the old baseline no longer describes the person (§5a.6). Three is also the smallest count whose median
+// is not a single stray night.
+const (
+	NightBaselineFreshFirstDay  = 20 // fresh part: D-20 ..
+	NightBaselineFreshMinNights = 3  // .. D-7, at least this many baseline nights
 )
 
 // Spread floors (S4-3): a baseline spread never drops below these, so a very regular series cannot turn
@@ -86,12 +105,17 @@ type NightBaseline struct {
 	MAD    float64
 	Cohort string
 	Reason string // "", "no_observation" or "cohort_warming"
+	// Fresh is the number of baseline nights dated D-20..D-7 (see NightBaselineFreshFirstDay).
+	Fresh int
 
 	today float64
 }
 
 // BuildNightBaseline builds the baseline of channel for date from obs, the observations of that channel in
-// any order (dates outside D-29..D-7 and other cohorts are ignored).
+// any order (dates outside D-29..D-7 and other cohorts are ignored). The unit is the date: one night per
+// wake date (the first observation of a date counts, a repeated date is ignored), so the warm-up minimum,
+// N and Fresh count dates, never points. A value <= 0 is not a measurement (baselines F15): it is neither
+// the night of D nor a baseline night, on either channel.
 func BuildNightBaseline(channel, date string, obs []NightObservation) NightBaseline {
 	var today *NightObservation
 	for i := range obs {
@@ -101,7 +125,7 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 		}
 	}
 	scale := NightScale(channel)
-	if today == nil || (scale == NightScaleLn && today.Value <= 0) {
+	if today == nil || today.Value <= 0 {
 		return NightBaseline{Scale: scale, Reason: NightBaselineNoObservation}
 	}
 	tr := func(v float64) float64 {
@@ -112,15 +136,20 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 	}
 	b := NightBaseline{Scale: scale, Cohort: today.Cohort(), today: tr(today.Value)}
 	var vals []float64
+	seen := map[string]bool{}
 	for _, o := range obs {
 		age := daysBetweenISO(o.Date, date)
 		if age < nightBaselineLastDay || age > nightBaselineFirstDay || o.Cohort() != b.Cohort {
 			continue
 		}
-		if scale == NightScaleLn && o.Value <= 0 {
+		if o.Value <= 0 || seen[o.Date] {
 			continue
 		}
+		seen[o.Date] = true
 		vals = append(vals, tr(o.Value))
+		if age <= NightBaselineFreshFirstDay {
+			b.Fresh++
+		}
 	}
 	b.N = len(vals)
 	if b.N < nightBaselineMinNights {
@@ -149,6 +178,20 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 	}
 	b.SD, b.MAD = math.Max(b.SD, floor), math.Max(b.MAD, floor)
 	return b
+}
+
+// Usability is the reason the baseline gives no verdict, with freshness: Reason when it is set, otherwise
+// "stale" when fewer than NightBaselineFreshMinNights baseline nights are fresh, otherwise "". Readiness
+// formula 7 and insight_day/8 use it. Reason and ZToday keep the stage 4 meaning (no freshness) for the
+// consumers that have not moved to it yet (illness, Energy), so their results do not change here.
+func (b NightBaseline) Usability() string {
+	if b.Reason != "" {
+		return b.Reason
+	}
+	if b.Fresh < NightBaselineFreshMinNights {
+		return NightBaselineStale
+	}
+	return ""
 }
 
 // ZToday is the z of the night of D against the baseline, on the channel's scale: (today - mean) / SD for "mean_sd" (the estimator

@@ -392,8 +392,8 @@ func (s *DB) dispatchSustained(ctx context.Context, from, to string, loc *time.L
 // Receipts. Each scored date journals (history/<date>, input hash) exactly as the
 // per-date call did. A date without data also journaled its predecessor when one
 // lay within 31 days, scored over a window clipped at d-31; to keep receipts
-// identical those dates still go through the original per-date call, which is
-// rare (a calendar day with none of the three metrics).
+// identical those dates build the same clipped input from the span's day series and
+// a night read of exactly d-31..d (readinessHistoryInputsWithin), scored one by one.
 func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, tz string) error {
 	fromT, err := time.Parse(isoDate, from)
 	if err != nil {
@@ -510,9 +510,24 @@ func (s *DB) rebuildMaintenanceDependenciesRange(ctx context.Context, from, to, 
 	if err := s.clearWithdrawnReadiness(ctx, unscored); err != nil {
 		return err
 	}
+	// Gap receipts reuse the day series already read for the span (science audit stage 5), clipped to the
+	// window d-31..d the per-date call read. The night series is still read per gap over exactly that window:
+	// readiness_night_vitals_v1 bounds its stage rows by the earliest and latest episode of the read, so a
+	// wider read can admit an awake interval a narrow one does not and change a night's points_version (and
+	// with it the receipt). Each gap is scored on its own: two gaps after the same date journal that date with
+	// different clipped windows under the same case id.
 	sort.Strings(gaps)
 	for _, d := range gaps {
-		if _, err := s.computeReadinessHistoryAt(ctx, 1, d); err != nil {
+		lo := subtractDays(d, window+1)
+		var gapNights map[string]*readinessNightRow
+		if !readinessNightWindowDisabled {
+			var err error
+			if gapNights, err = s.readinessNights(ctx, lo, d); err != nil {
+				return err
+			}
+		}
+		inputs := readinessHistoryInputsWithin(1, lo, d, hrvMap, rhrMap, sleepMap, gapNights)
+		if _, _, err := s.readReadinessScoresSource(ctx, "history", inputs); err != nil {
 			return err
 		}
 	}

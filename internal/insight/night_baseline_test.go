@@ -12,13 +12,15 @@ import (
 	"health-receiver/internal/health"
 )
 
-// The insight_day/7 consistency fixture. Each scenario is a night series of resting_hr and hrv, the
+// The insight_day/8 consistency fixture (insight_night_baseline_v7.json is the frozen /7 one, still
+// replayed by test_insight_day.py). Each scenario is a night series of resting_hr and hrv, the
 // night_baselines block the producer writes (NightBaselines over health.BuildNightBaseline) and, per key,
-// readiness's z of the receipt day (ZToday mean_sd, the formula 5/6 estimator) with the monitor state the
-// receipt day's tile must get. test_insight_day.py builds /7 receipts from it, runs dbt and asserts the
+// readiness's z of the receipt day (ZToday mean_sd, the formula 5-7 estimator; nil when the baseline is not
+// usable with freshness, as readiness formula 7 leaves the channel out) with the monitor state the
+// receipt day's tile must get. test_insight_day.py builds /8 receipts from it, runs dbt and asserts the
 // published tiles: the monitor's above/below/usual agrees with the direction of readiness's z for the
 // same night. Regenerate with UPDATE_INSIGHT_NIGHT_FIXTURE=1 go test ./internal/insight/.
-const nightFixturePath = "../../experiments/dbt_metrics/testdata/insight_night_baseline_v7.json"
+const nightFixturePath = "../../experiments/dbt_metrics/testdata/insight_night_baseline_v8.json"
 
 // Monitor policy of the two keys (metric_presentation.yml insight_policy: z and min_delta); the Python
 // side asserts the policy still has these values.
@@ -55,12 +57,16 @@ type nightSpec struct {
 	base, amp float64
 	over      map[int]float64 // offset -> value
 	source    map[int]string  // offset -> source (default "watch")
+	skip      func(off int) bool
 	flat      bool
 }
 
 func (s nightSpec) observations(channel string) []health.NightObservation {
 	var out []health.NightObservation
 	for off := 44; off >= 0; off-- {
+		if s.skip != nil && s.skip(off) {
+			continue
+		}
 		v := s.base
 		if !s.flat {
 			v += fixtureWobble[off%7] * s.amp
@@ -85,9 +91,12 @@ func (s nightSpec) observations(channel string) []health.NightObservation {
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
-// expectTile is the test oracle of the /7 monitor rule for the receipt day's tile (age 0, shown).
+// expectTile is the test oracle of the /8 monitor rule for the receipt day's tile (age 0, shown).
 func expectTile(key string, b health.NightBaseline, today health.NightObservation, provisional bool) fixtureTile {
-	t := fixtureTile{Value: round1(today.Value), AsOf: today.Date, ZToday: b.ZToday(health.NightEstimatorMeanSD)}
+	t := fixtureTile{Value: round1(today.Value), AsOf: today.Date}
+	if b.Usability() == "" {
+		t.ZToday = b.ZToday(health.NightEstimatorMeanSD)
+	}
 	reason := func(r string) *string { return &r }
 	ln := key == "hrv"
 	md := fixtureMinDeltaHR
@@ -95,7 +104,7 @@ func expectTile(key string, b health.NightBaseline, today health.NightObservatio
 		md = fixtureMinDeltaMS
 	}
 	var lo, hi, v, c, spread float64
-	usable := b.Reason == ""
+	usable := b.Usability() == ""
 	if usable {
 		c, v = b.Mean, today.Value
 		spread = math.Max(fixtureZ*b.SD, md)
@@ -111,7 +120,7 @@ func expectTile(key string, b health.NightBaseline, today health.NightObservatio
 	case provisional:
 		t.State, t.StateReason = "partial", reason("provisional_night")
 	case !usable:
-		t.State, t.StateReason = "insufficient", reason(b.Reason)
+		t.State, t.StateReason = "insufficient", reason(b.Usability())
 		return t
 	case v > c+spread:
 		t.State = "above"
@@ -148,6 +157,11 @@ func buildFixtureScenario(name string, hr, hrv nightSpec, provisional bool, hrvB
 	return sc
 }
 
+// breakNights is a break of the nights D-20..D-1 (the watch was not worn).
+func breakNights(off int) bool { return off >= 1 && off <= 20 }
+
+func withSkip(s nightSpec, skip func(int) bool) nightSpec { s.skip = skip; return s }
+
 func nightFixture() []fixtureScenario {
 	hr := nightSpec{base: 55, amp: 1.5}
 	hrv := nightSpec{base: 40, amp: 6}
@@ -171,6 +185,10 @@ func nightFixture() []fixtureScenario {
 			nightSpec{base: 40, amp: 6, source: newSource}, false, nil),
 		// the morning before the noon commitment: the tile is partial against tonight's baseline
 		buildFixtureScenario("provisional_night", hr, with(hrv, map[int]float64{0: 26}), true, nil),
+		// back after a three-week break (insight_day/8): nine baseline nights D-29..D-21, none in D-20..D-7.
+		// The baseline is stale: the low values are shown with their date, no verdict, no finding.
+		buildFixtureScenario("stale_after_break", withSkip(with(hr, map[int]float64{0: 63}), breakNights),
+			withSkip(with(hrv, map[int]float64{0: 26, 1: 25}), breakNights), false, &no),
 	}
 }
 
@@ -254,7 +272,8 @@ func TestNightBaselineFixtureStatesFollowReadinessZ(t *testing.T) {
 					t.Fatalf("%s %s: state %s against readiness z %v", sc.Name, key, tile.State, tile.ZToday)
 				}
 			case "insufficient":
-				if tile.ZToday != nil || tile.StateReason == nil || *tile.StateReason != health.NightBaselineCohortWarming {
+				if tile.ZToday != nil || tile.StateReason == nil ||
+					(*tile.StateReason != health.NightBaselineCohortWarming && *tile.StateReason != health.NightBaselineStale) {
 					t.Fatalf("%s %s: insufficient needs an unusable baseline: %+v", sc.Name, key, tile)
 				}
 			}
@@ -288,4 +307,30 @@ func TestNightBaselinesCarryThreeDaysPerKey(t *testing.T) {
 	if warming.Center != nil || warming.Spread != nil || warming.Reason != health.NightBaselineCohortWarming {
 		t.Fatalf("warming baseline must carry no center: %+v", warming)
 	}
+	stale := NightBaselineFrom(health.NightBaseline{Scale: health.NightScaleLinear, N: 9, Fresh: 2, Mean: 55, SD: 1})
+	if stale.Center != nil || stale.Spread != nil || stale.Reason != health.NightBaselineStale || stale.Fresh != 2 {
+		t.Fatalf("stale baseline must carry no center: %+v", stale)
+	}
+}
+
+// The stale scenario of the fixture: the receipt day's baseline of both keys is stale, and the tiles keep
+// their value and date with no verdict.
+func TestNightBaselineFixtureStaleAfterBreak(t *testing.T) {
+	for _, sc := range nightFixture() {
+		if sc.Name != "stale_after_break" {
+			continue
+		}
+		for key := range NightBaselineKeys {
+			b := sc.NightBaselines[key][fixtureDay.Format(time.DateOnly)]
+			if b.Reason != health.NightBaselineStale || b.N < 7 || b.Fresh != 0 || b.Center != nil {
+				t.Fatalf("%s: %+v", key, b)
+			}
+			tile := sc.Expect[key]
+			if tile.State != "insufficient" || tile.ZToday != nil || tile.AsOf != fixtureDay.Format(time.DateOnly) {
+				t.Fatalf("%s: %+v", key, tile)
+			}
+		}
+		return
+	}
+	t.Fatal("no stale_after_break scenario")
 }

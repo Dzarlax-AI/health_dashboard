@@ -125,3 +125,47 @@ func TestNightBaselineNoObservationOnEmpty(t *testing.T) {
 		t.Fatal(fmt.Sprint(b))
 	}
 }
+
+// Freshness (stage 5): at least NightBaselineFreshMinNights baseline nights dated D-20..D-7, otherwise Usability
+// is "stale"; Reason and ZToday keep the stage 4 meaning for the consumers not yet on Usability.
+func TestNightBaselineFreshness(t *testing.T) {
+	old := BuildNightBaseline(NightChannelHR, nbDate, nbSeries(60, ageRange(21, 29), 50, 3))
+	if old.N != 9 || old.Fresh != 0 || old.Reason != "" || old.Usability() != NightBaselineStale || old.ZToday(NightEstimatorMeanSD) == nil {
+		t.Fatalf("old-only baseline: %+v usability %q", old, old.Usability())
+	}
+	two := BuildNightBaseline(NightChannelHR, nbDate, nbSeries(60, append(ageRange(21, 29), 20, 7), 50, 3))
+	if two.Fresh != 2 || two.Usability() != NightBaselineStale {
+		t.Fatalf("two fresh nights: %+v", two)
+	}
+	three := BuildNightBaseline(NightChannelHR, nbDate, nbSeries(60, append(ageRange(21, 29), 20, 14, 7), 50, 3))
+	if three.Fresh != 3 || three.Usability() != "" {
+		t.Fatalf("three fresh nights: %+v", three)
+	}
+	// D-21 is not fresh, D-20 is.
+	edge := BuildNightBaseline(NightChannelHR, nbDate, nbSeries(60, append(ageRange(22, 29), 21, 20), 50, 3))
+	if edge.Fresh != 1 {
+		t.Fatalf("fresh window edge: %+v", edge)
+	}
+	// Warming wins over stale.
+	warm := BuildNightBaseline(NightChannelHR, nbDate, nbSeries(60, ageRange(25, 29), 50, 3))
+	if warm.Usability() != NightBaselineCohortWarming {
+		t.Fatalf("warming: %q", warm.Usability())
+	}
+}
+
+// The unit is the date: a repeated date counts once; a value <= 0 is no night on either channel.
+func TestNightBaselineCountsDatesAndSkipsNonPositive(t *testing.T) {
+	obs := nbSeries(60, ageRange(7, 12), 50, 3)
+	obs = append(obs, nbObs(7, 80, "W"), nbObs(8, 80, "W")) // repeated dates
+	if b := BuildNightBaseline(NightChannelHR, nbDate, obs); b.N != 6 || b.Reason != NightBaselineCohortWarming {
+		t.Fatalf("repeated dates must not reach the minimum: %+v", b)
+	}
+	obs = append(nbSeries(60, ageRange(7, 13), 50, 3), nbObs(14, 0, "W"), nbObs(15, -1, "W"))
+	if b := BuildNightBaseline(NightChannelHR, nbDate, obs); b.N != 7 {
+		t.Fatalf("non-positive heart-rate nights counted: %+v", b)
+	}
+	zero := nbSeries(0, ageRange(7, 20), 50, 3)
+	if b := BuildNightBaseline(NightChannelHR, nbDate, zero); b.Reason != NightBaselineNoObservation {
+		t.Fatalf("a 0 night of D is no observation: %+v", b)
+	}
+}
