@@ -2,6 +2,17 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## Флаги стресса, формула 3: порог `hrv_drop` 2,0 (этап 4 научного аудита)
+
+После этапа 4 `hrv_drop` — настоящий z (минус z ночной ВСР, шкала ln, медиана/MAD, общая база). Со старым порогом 1 `hrv_drop` срабатывал в 16 % дат, а `recovery_debt` в 8,8 % (до этапа 4 около 0,5 %). Порог 2,0 даёт `hrv_drop` 3,8 % и `recovery_debt` 2,5 % (стенд на локальной копии admin, правило задано заранее).
+
+Порог 2,0 применён ко всем членам `hrv_drop` в `briefing_stress_signals`: `illness_signature` (`temp>1 and resp>1 and hrv_drop>2`), `recovery_debt` (`hrv_drop>2 and rhr>0.5`) и симметрично `parasympathetic_rebound` (`hrv_drop<-2`). Пороги `rhr` (0,5), температуры, дыхания и `day_hr` не менялись: калибровка `rhr` — этап 5.
+
+Версии:
+- Квитанции `stress_signals` пишутся с `formula_version = 3`. Квитанции 1 и 2 остаются читаемыми и воспроизводятся со старым порогом 1,0 (макрос принимает порог параметром `hrv_drop_threshold`; `briefing_signals_v1` выбирает его по версии квитанции). Нагрузка версии 3 сравнивается с точностью REAL, как у версии 2.
+- `AuxiliaryCacheVersion` остаётся 4: версия 4 ещё не выпущена (в `main` она 3) и уже пересчитывает `stress_flags` для этапа 4.A, так что отдельная версия не нужна.
+- Golden `illness_evidence_build.json.gz` пересобран (`UPDATE_ILLNESS_GOLDEN=1`): из 1620 записей изменился только `HRV.ZScore` (756 записей, шкала ln), флаги в записях заданы заранее и не изменились.
+
 ## Утренняя ночь до полудня считается предварительной, а не «нет данных» (без смены версий)
 
 Сравнение длительности сна (`sleep_duration_comparison_fields`, им пользуются вердикт и плитка сна insight_day, экран сна) раньше требовало `capture_completeness = 'complete'` и для предварительной ночи. Приложение помечает ночь полной только после закрытия окна «полдень–полдень», поэтому до полудня вердикт каждый день писал «данных сна за ночь нет», хотя readiness формулы 5 ту же ночь уже учитывала (`readiness_night_vitals_v1`: partial + plausible = eligible, provisional). Теперь правило одно: предварительная правдоподобная ночь считается и при `partial`; финальная по-прежнему должна быть `complete` и `eligible`. Чеки insight_day меняются сами (другой список ночей), отдельная версия не нужна.

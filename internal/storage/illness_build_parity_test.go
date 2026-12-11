@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"os"
 	"testing"
 	"time"
 
@@ -119,8 +120,13 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 	statuses := map[string]bool{}
 	var objective, autonomic, signature int
 	var golden map[string]health.IllnessEvidenceInput
-	goldenfix.Read(t, "illness_evidence_build.json.gz", &golden)
-	if len(golden) != len(illnessBuildZones)*days*len(illnessSleepNights(first)) {
+	// UPDATE_ILLNESS_GOLDEN=1 rewrites the fixture from the current build; review the diff before committing.
+	update := os.Getenv("UPDATE_ILLNESS_GOLDEN") == "1"
+	regenerated := map[string]health.IllnessEvidenceInput{}
+	if !update {
+		goldenfix.Read(t, "illness_evidence_build.json.gz", &golden)
+	}
+	if !update && len(golden) != len(illnessBuildZones)*days*len(illnessSleepNights(first)) {
 		t.Fatalf("%d golden results do not cover every zone, date and night variant", len(golden))
 	}
 	for _, zone := range illnessBuildZones {
@@ -133,12 +139,16 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 			date := subtractDays(first, -i)
 			for variant, night := range illnessSleepNights(date) {
 				want, ok := golden[illnessBuildKey(zone, date, variant)]
-				if !ok {
+				if !ok && !update {
 					t.Fatalf("no golden result for %s %s variant=%d", zone, date, variant)
 				}
 				got, err := db.buildIllnessEvidenceInput(ctx, date, nil, night)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if update {
+					regenerated[illnessBuildKey(zone, date, variant)] = got
+					want = got
 				}
 				if goldenfix.Diff(got, want) != "" {
 					t.Fatalf("%s %s variant=%d: %s\nmacro  %s\ngolden %s", zone, date, variant, goldenfix.Diff(got, want), dumpIllness(got), dumpIllness(want))
@@ -161,6 +171,12 @@ func TestIllnessEvidenceBuildMatchesReference(t *testing.T) {
 				}
 			}
 		}
+	}
+	if update {
+		if err := goldenfix.Write("illness_evidence_build.json.gz", regenerated); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("illness_evidence_build regenerated: %d results", len(regenerated))
 	}
 	if objective == 0 || autonomic == 0 || signature == 0 {
 		t.Errorf("fixture must reach persistence (%d), autonomic days (%d) and a kept signature (%d)", objective, autonomic, signature)

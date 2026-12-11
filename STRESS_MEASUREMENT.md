@@ -292,11 +292,11 @@ distinguish "one 30-min spike" from "sustained 4h elevation".
 acute_stress[d]       = exists window <2h where hr_z_hour[h] > +2
 sustained_load[d]     = hr_z_hour[h] > +1 sustained ≥4h consecutive
 illness_signature[d]  = (temp_shift > +1) AND (resp_shift > +1)
-                        AND (hrv_drop > +1)   // all three together
-recovery_debt[d]      = overnight (hrv_drop > +1) AND (rhr_shift > +0.5)
+                        AND (hrv_drop > +2)   // all three together (formula 3; formulas 1-2 used +1)
+recovery_debt[d]      = overnight (hrv_drop > +2) AND (rhr_shift > +0.5)
                         // next-morning signal from prior day's load
 parasympathetic_rebound[d]
-                      = (hr_shift > +1) AND (hrv_drop < −1)
+                      = (hr_shift > +1) AND (hrv_drop < −2)
                         // elevated HR but HRV ABOVE normal — vagal
                         // rebound after sustained stress / heavy
                         // session; physiologically real, not noise

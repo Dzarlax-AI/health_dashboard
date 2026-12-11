@@ -18,5 +18,7 @@ func macroBody(macro string) string {
 	// constant the dbt macro mirrors; see sleep_plausible_min_hours.sql.
 	body = strings.ReplaceAll(body, "{{ sleep_plausible_min_hours() }}",
 		strconv.FormatFloat(sleepbounds.PlausibleMinHours, 'f', 1, 64))
+	// The hrv_drop threshold of stress formula 3 (the macro default).
+	body = strings.ReplaceAll(body, "{{ hrv_drop_threshold }}", "2.0")
 	return strings.TrimSpace(body)
 }
