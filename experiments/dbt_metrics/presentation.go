@@ -277,12 +277,14 @@ type InsightUpdateRule struct {
 
 // PresentationCatalog is the parsed catalog.
 type PresentationCatalog struct {
-	SchemaVersion int                          `yaml:"schema_version"`
-	Phrases       map[string]Localized         `yaml:"phrases"`
-	Actions       map[string]Localized         `yaml:"actions"`
-	InsightPolicy *InsightPolicy               `yaml:"insight_policy"`
-	InsightTexts  map[string]Localized         `yaml:"insight_texts"`
-	Entries       map[string]PresentationEntry `yaml:"entries"`
+	SchemaVersion int                  `yaml:"schema_version"`
+	Phrases       map[string]Localized `yaml:"phrases"`
+	Actions       map[string]Localized `yaml:"actions"`
+	InsightPolicy *InsightPolicy       `yaml:"insight_policy"`
+	InsightTexts  map[string]Localized `yaml:"insight_texts"`
+	// Screens holds reader texts of server-driven screens: screen, then key.
+	Screens map[string]map[string]Localized `yaml:"screens"`
+	Entries map[string]PresentationEntry    `yaml:"entries"`
 }
 
 // InsightText returns the reader text of an insight_day/1 key (verdict titles,
@@ -290,6 +292,25 @@ type PresentationCatalog struct {
 // not in the catalog.
 func (c *PresentationCatalog) InsightText(key, lang string) (string, bool) {
 	text, ok := c.InsightTexts[key]
+	if !ok {
+		return "", false
+	}
+	return text.For(lang), true
+}
+
+// SleepScreenTextKeys are the texts the Sleep screen requires under
+// screens.sleep; the composer and the catalog tests share this list.
+var SleepScreenTextKeys = []string{
+	"title", "hero_duration_caption", "delta_less", "delta_more", "delta_usual",
+	"hero_accessibility", "why", "preliminary", "efficiency", "awake",
+	"structure_title", "stages_not_measured", "stages_chart_title",
+	"stages_chart_accessibility", "source_title",
+}
+
+// ScreenText returns the text of a screen in lang (English when lang has no
+// text), and false when the screen or key is not in the catalog.
+func (c *PresentationCatalog) ScreenText(screen, key, lang string) (string, bool) {
+	text, ok := c.Screens[screen][key]
 	if !ok {
 		return "", false
 	}
