@@ -116,29 +116,6 @@
       }
     },
     {
-      "id": "energy.details",
-      "type": "list",
-      "title": "Энергия по дням",
-      "list": {
-        "rows": [
-          {
-            "title": "10 декабря",
-            "value_text": "61",
-            "as_of": "2026-12-10"
-          },
-          {
-            "title": "8 декабря",
-            "as_of": "2026-12-08"
-          },
-          {
-            "title": "5 декабря",
-            "value_text": "0",
-            "as_of": "2026-12-05"
-          }
-        ]
-      }
-    },
-    {
       "id": "energy.flags",
       "type": "list",
       "list": {

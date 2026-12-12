@@ -52,7 +52,7 @@ func TestEnergyScreenRoute(t *testing.T) {
 	if !v.Enabled || v.Hero == nil || v.Hero.Ring == nil || len(v.Params) != 1 || v.Params["days"] != "7" || v.Range == nil || v.Range.Selected != 7 {
 		t.Fatalf("enabled Energy view: %+v", v)
 	}
-	for _, id := range []string{"energy.insight", "energy.history", "energy.details"} {
+	for _, id := range []string{"energy.insight", "energy.history"} {
 		if !slices.ContainsFunc(v.Blocks, func(b api.ScreenBlock) bool { return b.ID == id }) {
 			t.Fatalf("missing %s", id)
 		}

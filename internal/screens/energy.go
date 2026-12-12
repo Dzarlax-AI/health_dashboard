@@ -2,7 +2,6 @@ package screens
 
 import (
 	"math"
-	"slices"
 	"strconv"
 	"time"
 
@@ -107,7 +106,6 @@ func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryD
 		Points:             make([]api.ScreenValuePoint, 0, len(history)),
 		AccessibilityLabel: tx.text("details"),
 	}
-	rows := make([]api.ScreenListRow, 0, len(history))
 	var low, high float64
 	for _, day := range history {
 		point := api.ScreenValuePoint{Date: day.Date, Values: map[string]float64{}}
@@ -121,15 +119,15 @@ func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryD
 			high = max(high, float64(*day.Capacity))
 		}
 		chart.Points = append(chart.Points, point)
-		rows = append(rows, api.ScreenListRow{Title: formatDayMonth(day.Date, tx.lang), AsOf: day.Date, ValueText: point.Text})
 	}
 	high = max(high, low+1)
 	chart.Axis = &api.ScreenAxis{Min: &low, Max: &high}
 	blocks := []api.ScreenBlock{{ID: "energy.history", Type: api.ScreenBlockChartBar, Title: tx.fill("history", "days", days), ChartBar: chart}}
-	if len(rows) == 0 {
+	// The native screen keeps the per-day list collapsed; the client cannot
+	// collapse a list block yet, so the daily values live in the bars' point
+	// texts (read by VoiceOver) instead of an always-open list.
+	if len(history) == 0 {
 		chart.Caption = tx.text("history_empty")
-		return blocks
 	}
-	slices.Reverse(rows)
-	return append(blocks, api.ScreenBlock{ID: "energy.details", Type: api.ScreenBlockList, Title: tx.text("details"), List: &api.ScreenList{Rows: rows}})
+	return blocks
 }
