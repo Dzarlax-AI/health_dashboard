@@ -14,7 +14,7 @@ import (
 
 // Catalog v2 of the screen contract. Everything here is additive: published v1
 // types keep their required fields and only gain optional ones. A server
-// sends this content only to requests that carry catalog=2.
+// sends this content only to clients requesting catalog 2 or higher.
 
 // ScreenNavigation is a tap target that opens another screen or a metric.
 // It is separate from ScreenAction, which stays open_explanation only.

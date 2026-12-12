@@ -2,6 +2,7 @@ package screens
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -18,6 +19,7 @@ type EnergyInput struct {
 	History     []storage.EnergyHistoryDay
 	Lang        string
 	WindowEnd   string // tenant-local date, including when the profile has no briefing yet
+	Catalog     int
 	Days        int
 	GeneratedAt time.Time
 }
@@ -28,7 +30,7 @@ func BuildEnergy(in EnergyInput) api.ScreenView {
 	view := api.ScreenView{
 		Key: api.ScreenKeyEnergy, Enabled: true, Lang: tx.lang, Title: tx.text("title"),
 		GeneratedAt: in.GeneratedAt.UTC().Format(time.RFC3339),
-		Catalog:     api.ScreenCatalogV2, Params: map[string]string{"days": days},
+		Catalog:     in.Catalog, Params: map[string]string{"days": days},
 		Range: &api.ScreenRange{Param: "days", Options: []int{7, 14, 30}, Selected: in.Days},
 	}
 	b := in.Briefing
@@ -64,7 +66,7 @@ func BuildEnergy(in EnergyInput) api.ScreenView {
 			ID: "energy.load", Type: api.ScreenBlockValueCards, AsOf: b.Date, ValueCards: &api.ScreenValueCards{Items: load},
 		})
 	}
-	view.Blocks = append(view.Blocks, energyHistoryBlocks(tx, days, in.History)...)
+	view.Blocks = append(view.Blocks, energyHistoryBlocks(tx, days, in.History, in.Catalog)...)
 	if bank == nil {
 		view.Blocks = append(view.Blocks, slot)
 	} else if len(bank.FlagDetails) > 0 {
@@ -99,7 +101,7 @@ func energyHero(tx texts, b *health.BriefingResponse) *api.ScreenBlock {
 	return hero
 }
 
-func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryDay) []api.ScreenBlock {
+func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryDay, catalog int) []api.ScreenBlock {
 	chart := &api.ScreenChartBar{
 		Unit:               api.ScreenUnitScore,
 		Series:             []api.ScreenValueSeries{{ID: "energy", Label: tx.text("title"), ColorToken: "energy"}},
@@ -123,9 +125,17 @@ func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryD
 	high = max(high, low+1)
 	chart.Axis = &api.ScreenAxis{Min: &low, Max: &high}
 	blocks := []api.ScreenBlock{{ID: "energy.history", Type: api.ScreenBlockChartBar, Title: tx.fill("history", "days", days), ChartBar: chart}}
-	// The native screen keeps the per-day list collapsed; the client cannot
-	// collapse a list block yet, so the daily values live in the bars' point
-	// texts (read by VoiceOver) instead of an always-open list.
+	if catalog >= api.ScreenCatalogV3 {
+		var rows []api.ScreenListRow
+		for _, point := range slices.Backward(chart.Points) {
+			if point.Text != "" {
+				rows = append(rows, api.ScreenListRow{Title: formatDayMonth(point.Date, tx.lang), ValueText: point.Text})
+			}
+		}
+		if len(rows) > 0 {
+			blocks = append(blocks, api.ScreenBlock{ID: "energy.details", Type: api.ScreenBlockList, Title: tx.text("details"), List: &api.ScreenList{Rows: rows, Collapsed: true}})
+		}
+	}
 	if len(history) == 0 {
 		chart.Caption = tx.text("history_empty")
 	}
