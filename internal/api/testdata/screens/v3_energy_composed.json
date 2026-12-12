@@ -1,0 +1,162 @@
+{
+  "key": "energy",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Энергия",
+  "date": "2026-12-10",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "hero": {
+    "id": "energy.hero",
+    "type": "ring",
+    "as_of": "2026-12-10",
+    "action": {
+      "kind": "open_explanation",
+      "key": "energy",
+      "date": "2026-12-11",
+      "label": "Почему так"
+    },
+    "ring": {
+      "value_text": "61",
+      "caption": "Текущая энергия",
+      "fraction": 0.61
+    }
+  },
+  "blocks": [
+    {
+      "id": "energy.balance",
+      "type": "value_cards",
+      "as_of": "2026-12-10",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Утренний уровень",
+            "value_text": "77",
+            "icon": "energy"
+          },
+          {
+            "title": "Расход с утра",
+            "value_text": "16",
+            "icon": "bolt"
+          }
+        ]
+      }
+    },
+    {
+      "id": "energy.insight",
+      "type": "insight_slot",
+      "insight_slot": {
+        "slot": "energy"
+      }
+    },
+    {
+      "id": "energy.verdict",
+      "type": "callout",
+      "callout": {
+        "title": "Умеренная нагрузка",
+        "body": "Запас энергии снизился с утра."
+      }
+    },
+    {
+      "id": "energy.load",
+      "type": "value_cards",
+      "as_of": "2026-12-11",
+      "value_cards": {
+        "items": [
+          {
+            "title": "Нагрузка",
+            "value_text": "21",
+            "icon": "activity"
+          },
+          {
+            "title": "Стресс",
+            "value_text": "14",
+            "icon": "waveform"
+          }
+        ]
+      }
+    },
+    {
+      "id": "energy.history",
+      "type": "chart_bar",
+      "title": "История энергии · 14 дней",
+      "chart_bar": {
+        "unit": "score",
+        "series": [
+          {
+            "id": "energy",
+            "label": "Энергия",
+            "color_token": "energy"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-05",
+            "values": {
+              "energy": 0
+            },
+            "text": "0"
+          },
+          {
+            "date": "2026-12-08",
+            "values": {}
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "energy": 61
+            },
+            "text": "61"
+          }
+        ],
+        "axis": {
+          "min": 0,
+          "max": 88
+        },
+        "accessibility_label": "Энергия по дням"
+      }
+    },
+    {
+      "id": "energy.details",
+      "type": "list",
+      "title": "Энергия по дням",
+      "list": {
+        "rows": [
+          {
+            "title": "10 декабря",
+            "value_text": "61"
+          },
+          {
+            "title": "5 декабря",
+            "value_text": "0"
+          }
+        ],
+        "collapsed": true
+      }
+    },
+    {
+      "id": "energy.flags",
+      "type": "list",
+      "list": {
+        "rows": [
+          {
+            "title": "Мало сна",
+            "subtitle": "Ночь была короче обычной."
+          }
+        ]
+      }
+    }
+  ],
+  "catalog": 3,
+  "params": {
+    "days": "14"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      14,
+      30
+    ],
+    "selected": 14
+  }
+}

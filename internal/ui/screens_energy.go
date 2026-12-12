@@ -21,7 +21,7 @@ func energyScreenParams(q url.Values) map[string]string {
 	return map[string]string{"days": days}
 }
 
-func (h *Handler) composeEnergyScreen(ctx context.Context, db *storage.DB, schema, lang string, _ int, params map[string]string) (clientapi.ScreenView, error) {
+func (h *Handler) composeEnergyScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int, params map[string]string) (clientapi.ScreenView, error) {
 	// ScreenBriefing applies ResolvePublishedEnergy strictly before returning.
 	briefing, err := h.ScreenBriefing(ctx, db, schema, lang)
 	if err != nil {
@@ -37,7 +37,7 @@ func (h *Handler) composeEnergyScreen(ctx context.Context, db *storage.DB, schem
 		return clientapi.ScreenView{}, err
 	}
 	return screens.BuildEnergy(screens.EnergyInput{
-		Briefing: briefing, History: history, Lang: lang, Days: days,
+		Briefing: briefing, History: history, Lang: lang, Days: days, Catalog: catalog,
 		WindowEnd: to, GeneratedAt: time.Now(),
 	}), nil
 }

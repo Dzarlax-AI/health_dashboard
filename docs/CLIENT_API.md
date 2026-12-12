@@ -376,16 +376,19 @@ rules: `internal/api/screens.go` (v1 types) and `internal/api/screens_v2.go`
 client fixtures: `testdata/screens/client_v2_*.json`.
 
 **Negotiation.** `GET /api/screens/{key}?catalog=N`. Absent, invalid or `1`
-means catalog v1; `2` or more means v2, and a value above the server maximum
-is treated as the maximum. The response echoes `catalog` (and the normalized
-`params`) only when the request asked for 2 or more. **The server never sends
-v2 content (types, fields, navigation, slots) to a request without
-`catalog=2`**: a v1 response is byte-identical to the one before v2 existed,
-and a screen that needs v2 answers `enabled: false` to a v1 client. Unknown
+means catalog v1. A client requesting 2 or higher receives the requested
+catalog up to the server maximum. An enabled response echoes the negotiated
+`catalog` and any normalized `params`. Each field and block type requires its
+catalog version or higher. A screen that requires a newer catalog answers
+`enabled: false` to an older client. Unknown
 query parameters are ignored and an invalid value falls back to its default;
 the route never answers 400 for them.
 
 The `energy` screen requires catalog 2. Its `days` parameter selects a 7-, 14-, or 30-day calendar window ending today in the profile timezone (default 14). The hero carries the published value and its observation date, including held values. The history chart omits missing days and leaves the series key absent for a stored NULL.
+
+**Catalog v3.** A list with `collapsed: true` renders as a disclosure,
+initially closed, with the block title as its label. Energy includes its daily
+snapshots list only from catalog 3, newest first, skipping days without a value.
 
 **New `ScreenView` fields** (all optional): `catalog`, `params` (string to
 string, the normalized parameters), `range` (`{param, options[], selected}`, a

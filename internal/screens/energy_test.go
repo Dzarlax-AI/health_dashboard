@@ -8,12 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"health-receiver/internal/api"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
 
 func TestEnergyComposedFixture(t *testing.T) {
-	in := EnergyInput{Lang: "ru", Days: 14, GeneratedAt: now,
+	in := EnergyInput{Catalog: 2, Lang: "ru", Days: 14, GeneratedAt: now,
 		Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{ValueDate: "2026-12-10", Current: 61, MorningLevel: i(77), DrainSoFar: 16, Strain: 21, Stress: 14, ExplanationKey: "energy", VerdictLabel: "Умеренная нагрузка", VerdictReason: "Запас энергии снизился с утра.", FlagDetails: []health.FlagDetail{{Label: "Мало сна", Description: "Ночь была короче обычной."}}}},
 		History:  []storage.EnergyHistoryDay{{Date: "2026-12-05", CurrentEOD: i(0), Capacity: i(73)}, {Date: "2026-12-08", Capacity: i(88)}, {Date: "2026-12-10", CurrentEOD: i(61), Capacity: i(77)}}}
 	view := BuildEnergy(in)
@@ -31,12 +32,31 @@ func TestEnergyComposedFixture(t *testing.T) {
 	if len(chart.Points) != 3 || len(chart.Points[1].Values) != 0 || chart.Points[0].Text != "0" || *chart.Axis.Max != 88 {
 		t.Fatalf("sparse history: %+v", chart)
 	}
+	assertEnergyGolden(t, view, "v2_energy_composed.json")
+	in.Catalog = 3
+	view = BuildEnergy(in)
+	if err := view.ValidateCatalog(3); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ids(view), []string{"energy.balance", "energy.insight", "energy.verdict", "energy.load", "energy.history", "energy.details", "energy.flags"}) {
+		t.Fatal(ids(view))
+	}
+	details := view.Blocks[5].List
+	wantRows := []api.ScreenListRow{{Title: "10 декабря", ValueText: "61"}, {Title: "5 декабря", ValueText: "0"}}
+	if details == nil || !details.Collapsed || !slices.Equal(details.Rows, wantRows) {
+		t.Fatalf("unexpected snapshot list: %+v", details)
+	}
+	assertEnergyGolden(t, view, "v3_energy_composed.json")
+}
+
+func assertEnergyGolden(t *testing.T, view api.ScreenView, name string) {
+	t.Helper()
 	data, err := json.MarshalIndent(view, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	data = append(data, '\n')
-	path := filepath.Join("..", "api", "testdata", "screens", "v2_energy_composed.json")
+	path := filepath.Join("..", "api", "testdata", "screens", name)
 	if os.Getenv("UPDATE_SCREEN_FIXTURES") == "1" {
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			t.Fatal(err)
@@ -52,7 +72,7 @@ func TestEnergyComposedFixture(t *testing.T) {
 }
 
 func TestEnergyWithoutBank(t *testing.T) {
-	in := EnergyInput{WindowEnd: "2026-12-11", Days: 7, Lang: "sr", GeneratedAt: now, Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyLatest: &health.DatedValue{Value: 49, Date: "2026-11-01"}}}
+	in := EnergyInput{Catalog: 2, WindowEnd: "2026-12-11", Days: 7, Lang: "sr", GeneratedAt: now, Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyLatest: &health.DatedValue{Value: 49, Date: "2026-11-01"}}}
 	view := BuildEnergy(in)
 	if err := view.ValidateCatalog(2); err != nil {
 		t.Fatal(err)

@@ -147,14 +147,14 @@ func TestSleepScreenComposesFromTheSameReadsAsSleepNights(t *testing.T) {
 			t.Errorf("%s differs from the v1 response", path)
 		}
 	}
-	var v2 clientapi.ScreenView
-	if err := json.Unmarshal(raw("/api/screens/sleep?lang=ru&catalog=99"), &v2); err != nil {
+	var latest clientapi.ScreenView
+	if err := json.Unmarshal(raw("/api/screens/sleep?lang=ru&catalog=99"), &latest); err != nil {
 		t.Fatal(err)
 	}
-	if v2.Catalog != 2 || v2.Params != nil || v2.Range != nil || v2.Hero == nil || len(v2.Blocks) != len(view.Blocks) {
-		t.Fatalf("catalog 99: catalog %d params %v range %v blocks %d", v2.Catalog, v2.Params, v2.Range, len(v2.Blocks))
+	if latest.Catalog != clientapi.ScreenCatalogMax || latest.Params != nil || latest.Range != nil || latest.Hero == nil || len(latest.Blocks) != len(view.Blocks) {
+		t.Fatalf("catalog 99: catalog %d params %v range %v blocks %d", latest.Catalog, latest.Params, latest.Range, len(latest.Blocks))
 	}
-	if err := v2.ValidateCatalog(2); err != nil {
+	if err := latest.ValidateCatalog(clientapi.ScreenCatalogMax); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(v1), `"catalog"`) {

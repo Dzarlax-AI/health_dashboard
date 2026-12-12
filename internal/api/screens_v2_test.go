@@ -37,14 +37,16 @@ func TestServerV2ScreenFixturesValidate(t *testing.T) {
 			if err := view.ValidateCatalog(2); err != nil {
 				t.Fatalf("validate catalog 2: %v", err)
 			}
-			if err := view.ValidateCatalog(5); err != nil {
-				t.Fatalf("catalog above the maximum is the maximum: %v", err)
-			}
 			if err := view.Validate(); err == nil {
 				t.Fatal("a v2 fixture passed the catalog v1 validation")
 			}
 			if err := view.ValidateCatalog(1); err == nil {
 				t.Fatal("a v2 fixture passed ValidateCatalog(1)")
+			}
+			latest := view
+			latest.Catalog = ScreenCatalogMax
+			if err := latest.ValidateCatalog(5); err != nil {
+				t.Fatalf("v2 content at the maximum catalog: %v", err)
 			}
 			var canonical bytes.Buffer
 			encoder := json.NewEncoder(&canonical)
@@ -251,5 +253,18 @@ func TestNavigationContractTables(t *testing.T) {
 	}
 	if err := validateNavigationTarget("trends", map[string]string{"days": "14"}); err == nil {
 		t.Error("trends days=14 accepted")
+	}
+}
+
+func TestCollapsedListRequiresV3AndTitle(t *testing.T) {
+	block := ScreenBlock{ID: "details", Type: ScreenBlockList, Title: "Details", List: &ScreenList{Collapsed: true, Rows: []ScreenListRow{{Title: "Day"}}}}
+	if err := block.ValidateCatalog(2); err == nil {
+		t.Fatal("catalog 2 accepted a collapsed list")
+	}
+	for _, title := range []string{"", " "} {
+		block.Title = title
+		if err := block.ValidateCatalog(3); err == nil {
+			t.Fatal("catalog 3 accepted a collapsed list without a label")
+		}
 	}
 }
