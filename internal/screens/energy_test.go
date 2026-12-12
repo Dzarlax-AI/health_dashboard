@@ -24,7 +24,7 @@ func TestEnergyComposedFixture(t *testing.T) {
 	if view.Date != "2026-12-10" || view.Hero.AsOf != view.Date || view.Hero.Ring.ValueText != "61" || view.Hero.Action.Date != "2026-12-11" {
 		t.Fatalf("held energy: %+v", view.Hero)
 	}
-	if !slices.Equal(ids(view), []string{"energy.balance", "energy.insight", "energy.verdict", "energy.load", "energy.history", "energy.details", "energy.flags"}) {
+	if !slices.Equal(ids(view), []string{"energy.balance", "energy.insight", "energy.verdict", "energy.load", "energy.history", "energy.flags"}) {
 		t.Fatal(ids(view))
 	}
 	chart := view.Blocks[4].ChartBar
