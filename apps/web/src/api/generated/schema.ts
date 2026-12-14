@@ -795,7 +795,7 @@ export interface paths {
         };
         /**
          * Server-driven screen configuration: ordered blocks with server-computed values and texts
-         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Each addition requires its catalog version or higher. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.
+         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Each addition requires its catalog version or higher. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.
          */
         get: operations["getScreen"];
         put?: never;
@@ -3322,6 +3322,27 @@ export interface components {
             };
             refresh_after_seconds?: number;
             title?: string;
+            workouts?: {
+                empty: string;
+                sessions: {
+                    analysis?: string;
+                    comparison?: string;
+                    date: string;
+                    duration: string;
+                    id: string;
+                    metrics: {
+                        label: string;
+                        value: string;
+                    }[];
+                    sport: string;
+                    time: string;
+                    zones?: {
+                        label: string;
+                        value: string;
+                    }[];
+                }[];
+                title: string;
+            };
         };
         SectionResponse: {
             activity_vs_usual?: {
@@ -3359,6 +3380,27 @@ export interface components {
             key: string;
             summary: string;
             title: string;
+            workouts?: {
+                empty: string;
+                sessions: {
+                    analysis?: string;
+                    comparison?: string;
+                    date: string;
+                    duration: string;
+                    id: string;
+                    metrics: {
+                        label: string;
+                        value: string;
+                    }[] | null;
+                    sport: string;
+                    time: string;
+                    zones?: {
+                        label: string;
+                        value: string;
+                    }[] | null;
+                }[] | null;
+                title: string;
+            };
         };
         SectionsResponse: {
             sections: {
@@ -3841,6 +3883,17 @@ export interface components {
                 title: string;
             }[] | null;
             date: string;
+            day_story?: {
+                ai: boolean;
+                context?: string;
+                text: string;
+                title: string;
+                workout?: {
+                    date: string;
+                    id: string;
+                    label: string;
+                };
+            };
             decision_id: string;
             domains: {
                 ai_insight?: {

@@ -55,7 +55,7 @@ func TestSleepScreenIsDisabledWithoutSetting(t *testing.T) {
 func TestScreenCatalogQuery(t *testing.T) {
 	cases := map[string]int{
 		"": 1, "catalog=1": 1, "catalog=0": 1, "catalog=-3": 1, "catalog=x": 1, "catalog=": 1,
-		"catalog=2": 2, "catalog=3": 3, "catalog=4": 4, "catalog=99": 4,
+		"catalog=2": 2, "catalog=3": 3, "catalog=4": 4, "catalog=5": 5, "catalog=99": 5,
 	}
 	for raw, want := range cases {
 		q, err := url.ParseQuery(raw)

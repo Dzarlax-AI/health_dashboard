@@ -45,5 +45,5 @@ var workoutContextMacro string
 
 // WorkoutContextSQL accepts only the storage layer's trusted tenant relation.
 func WorkoutContextSQL(relation string) string {
-	return workoutSQL(workoutContextMacro, "{{ sessions }}", relation, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text")
+	return workoutSQL(workoutContextMacro, "{{ sessions }}", relation, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text", "{{ days }}", "$4::int", "{{ row_limit }}", "$5::int")
 }

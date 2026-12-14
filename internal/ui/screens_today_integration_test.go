@@ -6,9 +6,61 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	api "health-receiver/internal/api"
 )
+
+func TestRecentWorkoutAloneIsNotAnAttentionFinding(t *testing.T) {
+	f := screenReadsFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	if _, err := f.admin.Exec(ctx, `insert into workouts(external_id,name,start_time,end_time,duration_sec) values('synthetic-session','Tennis',$1,$2,1800)`, now.Add(-36*time.Hour), now.Add(-36*time.Hour+30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := f.db.BuildTodayInsightSnapshot(ctx, "en", now)
+	if err != nil || snapshot == nil || snapshot.WorkoutLink == nil || snapshot.RecentWorkout != nil {
+		t.Fatalf("wrong historical workout context: %v", err)
+	}
+	if err := f.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeySection): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/screens/section?section=activity&days=7&lang=en&catalog="
+	for _, cat := range []string{"2", "3", "4", "5"} {
+		var view api.ScreenView
+		if err := json.Unmarshal(f.get(t, path+cat), &view); err != nil {
+			t.Fatal(err)
+		}
+		if cat == "5" {
+			if view.Workouts == nil || len(view.Workouts.Sessions) != 1 || view.Workouts.Sessions[0].ID != snapshot.WorkoutLink.ID {
+				t.Fatal("activity target missing")
+			}
+		} else if view.Workouts != nil {
+			t.Fatal("unexpected catalog upgrade")
+		}
+	}
+	var web api.SectionResponse
+	if err := json.Unmarshal(f.get(t, "/api/section/activity?lang=en"), &web); err != nil || web.Workouts == nil || len(web.Workouts.Sessions) != 1 || web.Workouts.Sessions[0].ID != snapshot.WorkoutLink.ID {
+		t.Fatal("web target missing", err)
+	}
+	other := screenReadsFixture(t)
+	if _, err := other.admin.Exec(ctx, `insert into workouts(external_id,name,start_time,end_time,duration_sec) values('synthetic-session','Tennis',$1,$2,1800)`, now.Add(-36*time.Hour), now.Add(-36*time.Hour+30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var private api.SectionResponse
+	if err := json.Unmarshal(other.get(t, "/api/section/activity?lang=en"), &private); err != nil || private.Workouts == nil || len(private.Workouts.Sessions) != 1 || private.Workouts.Sessions[0].ID == snapshot.WorkoutLink.ID {
+		t.Fatal("session keys must be scoped to each profile", err)
+	}
+	var response api.TodayInsightsResponse
+	if err := json.Unmarshal(f.get(t, "/api/today-insights?lang=en"), &response); err != nil {
+		t.Fatal(err)
+	}
+	for _, finding := range response.Findings {
+		if finding.Key == "recent_workout" {
+			t.Fatal("ordinary workout rendered as a warning")
+		}
+	}
+}
 
 func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	routes, screen := screenReadsFixture(t), screenReadsFixture(t)
@@ -47,9 +99,12 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if !slices.Contains(want, "insight_day") || !slices.Contains(want, "today_briefing") || !slices.Equal(want, got) {
 		t.Fatalf("decision metrics: routes %v, Today %v", want, got)
 	}
-	for _, catalog := range []string{"3", "4", "99"} {
+	for _, catalog := range []string{"3", "4", "5", "99"} {
 		v := read(catalog)
-		expected, index := 4, 1
+		expected, index := 5, 1
+		if catalog == "4" {
+			expected = 4
+		}
 		if catalog == "3" {
 			expected, index = 3, len(v.Blocks)-1
 		}

@@ -119,7 +119,7 @@ type TodayInsightsResponse struct {
 	// Verdict, Monitor, Lines and Evening come from one insight_day
 	// revision (insights v2). All are optional: released clients ignore them
 	// and read primary, changes and domains, which carry the same revision.
-	// Findings may also include an independently recorded recent workout.
+	DayStory *health.DayStory            `json:"day_story,omitempty"`
 	Verdict  *health.InsightVerdict      `json:"verdict,omitempty"`
 	Monitor  []health.InsightMonitorTile `json:"monitor,omitempty"`
 	Findings []health.InsightFinding     `json:"findings,omitempty"`

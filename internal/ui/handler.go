@@ -1498,6 +1498,7 @@ func (h *Handler) sectionAPI(w http.ResponseWriter, r *http.Request) {
 	out := sectionResponse(data)
 	if key == "activity" {
 		out.ActivityVsUsual = h.activityVsUsual(r.Context(), h.tenantDB(r))
+		out.Workouts = h.activityWorkouts(r.Context(), h.tenantDB(r), h.tenantSchema(r), lang, 90)
 	}
 	jsonResponse(w, out)
 }

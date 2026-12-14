@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"health-receiver/internal/explain"
+	"health-receiver/internal/health"
 )
 
 // Screen configuration contract (plan docs/ai-plans/2026-12-11-server-driven-blocks.md).
@@ -42,7 +43,8 @@ const (
 	ScreenCatalogV2  = 2
 	ScreenCatalogV3  = 3
 	ScreenCatalogV4  = 4
-	ScreenCatalogMax = ScreenCatalogV4
+	ScreenCatalogV5  = 5
+	ScreenCatalogMax = ScreenCatalogV5
 )
 
 // Block types of catalog v1.
@@ -119,7 +121,7 @@ const ScreenContractNote = "Returns one screen: an optional hero block (rendered
 	"Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. " +
 	"Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, " +
 	"the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, " +
-	"and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Each addition requires its catalog version or higher. " +
+	"and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Each addition requires its catalog version or higher. " +
 	"Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. " +
 	"A navigation that is incomplete or of an unknown kind is dropped; the block stays. " +
 	"A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. " +
@@ -146,7 +148,8 @@ type ScreenView struct {
 	// Hero is rendered at the top together with the page header.
 	Hero *ScreenBlock `json:"hero,omitempty"`
 	// Blocks are rendered top to bottom. Always present; empty when there is no data.
-	Blocks []ScreenBlock `json:"blocks"`
+	Blocks   []ScreenBlock       `json:"blocks"`
+	Workouts *health.WorkoutFeed `json:"workouts,omitempty"`
 	// Catalog is the catalog version the server used. Present only when the request asked for catalog 2 or more.
 	Catalog int `json:"catalog,omitempty"`
 	// Params echoes the normalized screen parameters. Present only with catalog 2 or more.
@@ -328,6 +331,9 @@ func (v ScreenView) ValidateCatalog(catalog int) error {
 	}
 	v2 := catalog >= ScreenCatalogV2
 	var errs []error
+	if v.Workouts != nil && (!v.Enabled || v.Key != ScreenKeySection || v.Params["section"] != "activity" || catalog < ScreenCatalogV5 || v.Catalog < ScreenCatalogV5) {
+		errs = append(errs, errors.New("workouts require an enabled catalog 5 activity section"))
+	}
 	if v.Key == "" {
 		errs = append(errs, errors.New("key is empty"))
 	}

@@ -226,11 +226,14 @@ func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) 
 	localNow := now.In(s.reportTZLocationContext(ctx))
 	if snapshot.Date == localNow.Format(time.DateOnly) {
 		snapshot.DayPart = insight.DayPart(localNow)
-		workout, workoutErr := s.recentWorkout(ctx, snapshot.Date, lang, now)
+		workout, link, workoutErr := s.latestSession(ctx, snapshot.Date, lang, now)
 		if workoutErr != nil {
 			log.Print("today: workout context unavailable")
 		} else {
-			snapshot.RecentWorkout = workout
+			snapshot.WorkoutLink = link
+			if link != nil && link.Date == snapshot.Date {
+				snapshot.RecentWorkout = workout
+			}
 		}
 	}
 	// Today Insights is intentionally today-only. Do not attach an action or a

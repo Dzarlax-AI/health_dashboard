@@ -662,6 +662,7 @@ func Render(in RenderInput) *View {
 		v.Title = decisionTitle
 	}
 	// Reason: the rank 1 finding, else all-usual, else the decision's own text.
+	v.Routine = res.Verdict.ReasonKey == "verdict.reason.all_usual"
 	switch key := res.Verdict.ReasonKey; {
 	case res.Verdict.ReasonFindingID != "":
 		v.ReasonFindingKey = res.Verdict.ReasonFindingID
