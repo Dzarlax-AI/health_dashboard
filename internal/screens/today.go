@@ -115,7 +115,7 @@ func todayRings(tx texts, b health.BriefingResponse, today string) []api.ScreenR
 		r.Action = todayExplanation(tx, key, b.Date)
 	}
 	energy := ring("energy", "energy", "")
-	if bank := b.EnergyBank; bank != nil {
+	if bank := b.DisplayEnergyBank(); bank != nil {
 		if bank.ValueDate == "" && slices.Contains(bank.Flags, "missing_sleep_input") {
 			energy.Action = todayExplanation(tx, bank.ExplanationKey, b.Date)
 		} else {
@@ -128,7 +128,9 @@ func todayRings(tx texts, b health.BriefingResponse, today string) []api.ScreenR
 		score(&energy, latest.Value, latest.Date, "")
 	}
 	recovery := ring("recovery", "section", "recovery")
-	if b.RecoveryPct != 0 {
+	if b.ReadinessServing != nil && !b.ReadinessNoScore() && b.ReadinessServing.Status != health.ReadinessServingStale && b.ReadinessServing.Status != health.ReadinessServingMissing && b.Date != "" {
+		score(&recovery, float64(b.ReadinessToday), b.Date, b.ReadinessExplanationKey)
+	} else if b.ReadinessServing == nil && b.RecoveryPct != 0 {
 		score(&recovery, float64(b.RecoveryPct), b.Date, b.ReadinessExplanationKey)
 	} else if latest := b.ReadinessLatest; latest != nil {
 		key := ""

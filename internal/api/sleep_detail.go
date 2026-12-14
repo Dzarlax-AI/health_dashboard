@@ -127,6 +127,6 @@ type SectionResponse struct {
 	Charts   []SectionChart   `json:"charts"`
 	Explains []SectionExplain `json:"explains"`
 	// ActivityVsUsual is set for the activity section: the newest daily step
-	// total against the mean of the 30 days before it (dbt activity_vs_usual_v1).
+	// total against up to 30 earlier days, aligned by observed hour for today.
 	ActivityVsUsual *health.ActivityVsUsual `json:"activity_vs_usual,omitempty"`
 }

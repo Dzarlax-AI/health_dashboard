@@ -74,14 +74,14 @@ with series as (
        case when s.recent_n=3 and s.awake_n=3 and s.awake3<0.5 then 1 else 0 end as p_awake,
        case when (c.inputs->'raw'->>'SleepRegularityIndex') is not null
                  then case when (c.inputs->'raw'->>'SleepRegularityIndex')::float8>=75 then 1 else 0 end
-            when s.nights>=7 and s.sd<=0.5 then 1 else 0 end as p_regularity
+            when s.nights>=10 and s.sd<=0.5 then 1 else 0 end as p_regularity
     from sleep_agg s join {{ captures }} c using(profile,capture)
 ), sleep_scored as (
     select *,p_duration+p_deep+p_awake+p_regularity as points from sleep_points
 ), statuses as (
     select * from classified union all
     select profile,capture,'sleep',case when points>=5 and recent>=6 then 'good'
-           when points>=3 or recent>=5 then 'fair' else 'low' end from sleep_scored
+           when recent>=6 or (points>=3 and recent>=5) then 'fair' else 'low' end from sleep_scored
 )
 select c.profile,c.capture,coalesce(jsonb_object_agg(section,status) filter(where section is not null),'{}') as sections,
        case when count(*) filter(where status='low')>=2 then 'low'

@@ -509,11 +509,7 @@ func (s *DB) EvaluateLowSleepPromptUsefulness(signalDate string, candidate LowSl
 	} else if err != nil {
 		return LowSleepPromptGate{}, err
 	}
-	illnessInput, err := s.BuildIllnessEvidenceInputContext(ctx, signalDate, subjective)
-	if err != nil {
-		return LowSleepPromptGate{}, err
-	}
-	illness, err := s.classifyIllness(ctx, illnessInput)
+	illness, err := s.illnessForMorning(ctx, signalDate, subjective, nil)
 	if err != nil {
 		return LowSleepPromptGate{}, err
 	}

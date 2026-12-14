@@ -1424,7 +1424,7 @@ export interface components {
                 date: string;
                 drain: number;
                 /** @enum {string} */
-                verdict: "push_hard" | "moderate" | "active_recovery" | "rest";
+                verdict: "push_hard" | "moderate" | "active_recovery" | "rest" | "insufficient_data";
             }[] | null;
             to?: string;
         };
@@ -1523,7 +1523,7 @@ export interface components {
             date: string;
             energy_bank?: {
                 /** @enum {string} */
-                action_verdict: "push_hard" | "moderate" | "active_recovery" | "rest";
+                action_verdict: "push_hard" | "moderate" | "active_recovery" | "rest" | "insufficient_data";
                 availability?: string;
                 availability_label?: string;
                 availability_reason?: string;
@@ -7636,7 +7636,7 @@ export interface operations {
                     "application/json": components["schemas"]["SleepGoalResponse"];
                 };
             };
-            /** @description Invalid effective date or goal hours outside 3 through 14. */
+            /** @description Invalid effective date or goal hours outside 5 through 11. */
             400: {
                 headers: {
                     [name: string]: unknown;

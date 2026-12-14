@@ -201,7 +201,7 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 		decisionID = briefing.DailyDecision.ID
 	}
 	basis := map[string]string{"rule_version": "dashboard-guidance-caps-v1"}
-	if briefing.EnergyBank != nil {
+	if briefing.EnergyBank != nil && briefing.EnergyBank.ActionVerdict != health.InsufficientData {
 		basis["energy_action"] = briefing.EnergyBank.ActionVerdict
 	}
 	if briefing.ReadinessServing != nil {
@@ -527,7 +527,7 @@ func renderHeadline(sb *strings.Builder, h *health.HeadlineSignal) {
 }
 
 func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, today string) {
-	eb := b.EnergyBank
+	eb := b.DisplayEnergyBank()
 	if eb == nil || eb.Capacity == 0 {
 		// No current bank: the newest known value with its day, never silence.
 		if l := b.EnergyLatest; l != nil {
@@ -536,8 +536,12 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 		}
 		return
 	}
-	dated := ""
-	if l := b.EnergyLatest; l != nil {
+	if eb.ActionVerdict == health.InsufficientData {
+		fmt.Fprintf(sb, "⚡ <b>%s: %s%s</b>\n\n", tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current), datedSuffix(lang, eb.ValueDate, today))
+		return
+	}
+	dated := datedSuffix(lang, eb.ValueDate, today)
+	if l := b.EnergyLatest; eb.ValueDate == "" && l != nil {
 		dated = datedSuffix(lang, l.Date, today)
 	}
 	verdict := tr(lang, "energy_verdict_"+eb.ActionVerdict)
@@ -545,7 +549,7 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 		verdict = eb.ActionVerdict // fallback to enum if key missing
 	}
 	fmt.Fprintf(sb, "⚡ <b>%s: %s</b> — %s\n",
-		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current)+dated, verdict)
+		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current)+dated, firstReportText(eb.VerdictLabel, verdict))
 	if eb.MorningLevel != nil {
 		fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), *eb.MorningLevel))
 	}
@@ -1007,29 +1011,28 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 		}
 	}
 	energy := morningDomainView{title: title[1]}
-	if b.EnergyBank != nil && b.EnergyBank.Capacity > 0 {
+	if bank := b.DisplayEnergyBank(); bank != nil && bank.Capacity > 0 {
 		energyDated := ""
-		if l := b.EnergyLatest; l != nil && !mismatch {
+		if bank.ValueDate != "" {
+			energyDated = datedSuffix(lang, bank.ValueDate, date)
+		} else if l := b.EnergyLatest; l != nil && !mismatch {
 			energyDated = datedSuffix(lang, l.Date, date)
 		}
-		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), b.EnergyBank.Current)+energyDated)
-		if morning := b.EnergyBank.MorningLevel; morning != nil {
+		energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "score_of_100"), bank.Current)+energyDated)
+		if morning := bank.MorningLevel; morning != nil && bank.ActionVerdict != health.InsufficientData {
 			if mismatch {
 				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning_dated"), evidence.Date, *morning))
 			} else {
 				energy.facts = append(energy.facts, fmt.Sprintf(tr(lang, "tg_energy_morning"), *morning))
 			}
 		}
-		energy.explanation = b.EnergyBank.VerdictReason
-		if b.TodayGuidance != nil && b.TodayGuidance.Action != b.EnergyBank.ActionVerdict {
-			energy.explanation = b.TodayGuidance.Reason
-		}
+		energy.explanation = bank.VerdictReason
 		if normalizedReportText(energy.explanation) == normalizedReportText(view.reason) || b.Verdict != nil {
 			// With the insight verdict the report carries one action: the
 			// energy guidance is not repeated as a second one.
 			energy.explanation = ""
 		}
-		if !mismatch {
+		if !mismatch && b.Verdict == nil && bank.ActionVerdict == b.EnergyBank.ActionVerdict && bank.VerdictReason == b.EnergyBank.VerdictReason && bank.ActionVerdict != health.InsufficientData {
 			energy.explanation = firstReportText(blocks[ai.BlockEnergy], energy.explanation)
 			energy.explanationAI = strings.TrimSpace(blocks[ai.BlockEnergy]) != ""
 		}

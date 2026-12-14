@@ -1590,7 +1590,8 @@
                     "push_hard",
                     "moderate",
                     "active_recovery",
-                    "rest"
+                    "rest",
+                    "insufficient_data"
                   ],
                   "type": "string"
                 }
@@ -2023,7 +2024,8 @@
                   "push_hard",
                   "moderate",
                   "active_recovery",
-                  "rest"
+                  "rest",
+                  "insufficient_data"
                 ],
                 "type": "string"
               },
@@ -17881,7 +17883,7 @@
                 }
               }
             },
-            "description": "Invalid effective date or goal hours outside 3 through 14."
+            "description": "Invalid effective date or goal hours outside 5 through 11."
           },
           "401": {
             "content": {

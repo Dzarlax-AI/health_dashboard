@@ -71,6 +71,10 @@ func (n *illnessSleepNight) row(date string) illnessChannelRow {
 }
 
 func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *illnessSleepNight) (health.IllnessEvidenceInput, error) {
+	return s.buildIllnessPair(ctx, date, checkin, sleep, nil)
+}
+
+func (s *DB) buildIllnessPair(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *illnessSleepNight, joint *health.IllnessSignalsDoc) (health.IllnessEvidenceInput, error) {
 	// Every step below reads through ctx and is skipped once ctx is done, so a
 	// cancelled or expired caller is not held by locks or slow reads.
 	loc := s.reportTZLocationContext(ctx)
@@ -108,7 +112,7 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	if err := ctx.Err(); err != nil {
 		return in, err
 	}
-	flags := s.stressFlagsForDate(ctx, date)
+	flags := currentStressFlags(s.stressFlagsForDate(ctx, date))
 	end = timings.Track("illness_prior_days")
 	if err := ctx.Err(); err != nil {
 		end()
@@ -136,6 +140,9 @@ func (s *DB) buildIllnessEvidenceInput(ctx context.Context, date string, checkin
 	in.StressFlags = out.flags
 	in.ObjectivePatternDays = out.objectiveDays
 	in.AutonomicPatternDays = out.autonomicDays
+	if joint != nil {
+		*joint = out.jointDoc(in)
+	}
 	return in, nil
 }
 
@@ -239,6 +246,9 @@ func nightChannelRow(nights *NightSeries, date, channel, key, metric, unit strin
 	row.ChMedian, row.ChMADSD, row.ChToday, row.ChZ = level, bl.MAD, obs.Value, z
 	// The baseline nights feed the freshness rule of illness_channels_v2.
 	row.ChDates = dates
+	for _, d := range dates {
+		row.ChVals = append(row.ChVals, nights.Observation(d, channel).Value)
+	}
 	return row
 }
 
@@ -401,13 +411,27 @@ func (s *DB) illnessActivityBase(ctx context.Context, day, col string) float64 {
 	return *v
 }
 
-// illnessEvidenceResult is the macro output for the evaluated day.
+// jointDoc supplies decision inputs without changing the original measurements.
+func (o illnessEvidenceResult) jointDoc(in health.IllnessEvidenceInput) health.IllnessSignalsDoc {
+	doc := in.SignalsDoc()
+	doc.ObjectiveDays = o.jointDays
+	if doc.RHR != nil && doc.RHR.Status == "ok" {
+		doc.RHR.ZScore = o.jointHR
+	}
+	if doc.HRV != nil && doc.HRV.Status == "ok" {
+		doc.HRV.ZScore = o.jointHRV
+	}
+	return doc
+}
+
 type illnessEvidenceResult struct {
-	picked        map[string]*health.MetricEvidenceInput
-	load          *health.MetricEvidenceInput
-	flags         []string
-	objectiveDays int
-	autonomicDays int
+	jointDays         int
+	jointHR, jointHRV *float64
+	picked            map[string]*health.MetricEvidenceInput
+	load              *health.MetricEvidenceInput
+	flags             []string
+	objectiveDays     int
+	autonomicDays     int
 }
 
 // illnessChannelColumns is the jsonb_to_recordset column list of illnessChannelRow.
@@ -420,6 +444,12 @@ var illnessEvidenceSQL = `with raw as (
 	select * from jsonb_to_recordset($1::jsonb) as r(` + illnessChannelColumns + `)
 ), channels as (` + "\n" + dbtmetrics.IllnessChannelsV2SQL("raw") + `
 ), pattern as (` + "\n" + dbtmetrics.IllnessPatternDaysSQL("channels") + `
+), support as (` + dbtmetrics.IllnessJointSevenSQL("raw") + `
+), confirmed as (
+    select c.day,c.key,c.estimator,c.value,c.baseline,c.status,
+           case when c.key='rhr' then s.joint when c.key='hrv' then -s.joint else c.z_score end as z_score
+    from channels c left join support s using(day)
+), confirmed_pattern as (` + dbtmetrics.IllnessPatternDaysSQL("confirmed") + `
 ), load_raw as (
 	select * from jsonb_to_recordset($2::jsonb) as r(day text, load_state text, load_value float8,
 		steps float8, steps_base float8, cal float8, cal_base float8, load_hist float8[])
@@ -435,7 +465,9 @@ select coalesce((select jsonb_agg(to_jsonb(c)) from channels c where c.day = $3 
        coalesce((select pattern_days from pattern), 0),
        (select to_jsonb(l) from loads l where l.day = $3),
        coalesce((select autonomic_days from loads limit 1), 0),
-       (select flags from fresh_flags)`
+       (select flags from fresh_flags), (select pattern_days from confirmed_pattern),
+       (select z_score from confirmed where day=$3 and key='rhr' and estimator='picked'),
+       (select z_score from confirmed where day=$3 and key='hrv' and estimator='picked')`
 
 type illnessEvidenceRow struct {
 	Key      string  `json:"key"`
@@ -466,7 +498,7 @@ func (s *DB) evaluateIllnessEvidence(ctx context.Context, date string, channels 
 	var evidenceJSON, loadEvidenceJSON []byte
 	var out illnessEvidenceResult
 	if err := s.pool.QueryRow(ctx, illnessEvidenceSQL, json.RawMessage(channelJSON), json.RawMessage(loadJSON), date, flags).
-		Scan(&evidenceJSON, &out.objectiveDays, &loadEvidenceJSON, &out.autonomicDays, &out.flags); err != nil {
+		Scan(&evidenceJSON, &out.objectiveDays, &loadEvidenceJSON, &out.autonomicDays, &out.flags, &out.jointDays, &out.jointHR, &out.jointHRV); err != nil {
 		return illnessEvidenceResult{}, err
 	}
 	var evidence []illnessEvidenceRow

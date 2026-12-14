@@ -94,12 +94,12 @@ export function buildHealthDetailModel(
   // its readiness_today is a default 0 and is never shown.
   const recoveryScore = useLatestReadiness
     ? latestReadiness.value
-    : servingStatus === "missing"
+    : servingStatus === "missing" || servingStatus === "stale"
       ? undefined
       : resources.briefing.readiness_today;
   const heroDate =
     config.key === "recovery"
-      ? useLatestReadiness ? latestReadiness.date : undefined
+      ? useLatestReadiness ? latestReadiness.date : resources.briefing.date
       : primary?.date?.slice(0, 10);
   // "% of usual" is computed on the server (activity_vs_usual); the client only shows it.
   const activityUsual = config.key === "activity" ? resources.section?.activity_vs_usual : undefined;

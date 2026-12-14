@@ -502,3 +502,39 @@ func TestScreenBriefingFinishesRouteEffectsBeforeReturningError(t *testing.T) {
 		t.Fatalf("decision journal differs after a strict failure:\nroutes %v\nscreen %v", want, have)
 	}
 }
+
+func TestScreenBriefingHeldEnergyAfterThreeDays(t *testing.T) {
+	f := screenReadsFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	today := now.Format(time.DateOnly)
+	measured := now.AddDate(0, 0, -3).Format(time.DateOnly)
+	_, err := f.admin.Exec(ctx, `INSERT INTO energy_snapshots (ts_bucket,date,bank,drain_delta,restore_delta,formula_version,flags,components)
+ VALUES (($1::text||' 21:00+00')::timestamptz,$1,64,30,20,6,'{}','{}'),
+ (($2::text||' 03:00+00')::timestamptz,$2,47,0,0,6,'{missing_sleep_input,parasympathetic_rebound}','{}')`, measured, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route health.BriefingResponse
+	if err := json.Unmarshal(f.get(t, "/api/health-briefing?lang=en"), &route); err != nil {
+		t.Fatal(err)
+	}
+	screen, err := f.h.ScreenBriefing(ctx, f.db, f.schema, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []*health.BriefingResponse{&route, screen} {
+		if b.EnergyBank == nil || b.EnergyBank.ValueDate != measured || b.EnergyBank.ActionVerdict != health.InsufficientData || b.EnergyBank.VerdictLabel != "Insufficient data" {
+			t.Fatalf("expired value: %+v", b.EnergyBank)
+		}
+		if slices.Contains(b.EnergyBank.Flags, "parasympathetic_rebound") {
+			t.Fatal("retired flag escaped archived snapshot")
+		}
+		if b.TodayGuidance == nil || b.DailyDecision == nil || b.TodayGuidance.Action != b.DailyDecision.Mode {
+			t.Fatal("inconsistent daily decision")
+		}
+		if b.DailyDecision.Mode == health.InsufficientData && b.Verdict != nil && b.Verdict.Action != nil {
+			t.Fatal("revived old advice")
+		}
+	}
+}

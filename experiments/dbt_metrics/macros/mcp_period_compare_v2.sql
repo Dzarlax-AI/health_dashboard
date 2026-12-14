@@ -16,7 +16,7 @@ with grp as (
 )
 select a.n as a_n, a.value as a_value, a.lo as a_min, a.hi as a_max, a.days as a_days, a.avg_per_day as a_avg_per_day,
        b.n as b_n, b.value as b_value, b.lo as b_min, b.hi as b_max, b.days as b_days, b.avg_per_day as b_avg_per_day,
-       case when a.n > 0 and b.n > 0 and a.value <> 0 then (b.value - a.value) / a.value * 100 end as change_pct
+       case when a.n > 0 and b.n > 0 and a.avg_per_day <> 0 then (b.avg_per_day - a.avg_per_day) / a.avg_per_day * 100 end as change_pct
 from v a
 join v b on b.grp = 'b'
 where a.grp = 'a'

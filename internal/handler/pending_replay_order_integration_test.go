@@ -121,3 +121,14 @@ func TestPendingReplayDoesNotOverwriteNewerReceipt(t *testing.T) {
 		t.Fatalf("empty key qty=%v, want replay to fill 53", got)
 	}
 }
+
+func TestPendingReplayNightInputsInvalidateReadiness(t *testing.T) {
+	for _, metric := range []string{"heart_rate", "heart_rate_variability", "night_sleep_total"} {
+		if !affectsReadiness([]storage.MetricPoint{{MetricName: metric}}) {
+			t.Errorf("late %s must invalidate readiness", metric)
+		}
+	}
+	if affectsReadiness([]storage.MetricPoint{{MetricName: "step_count"}}) {
+		t.Error("step-only replay triggered readiness")
+	}
+}

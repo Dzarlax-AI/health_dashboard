@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
+	"health-receiver/internal/health"
 )
 
 func TestBuildServerDoesNotExposeArbitrarySQL(t *testing.T) {
@@ -107,5 +108,28 @@ func TestBuildServerMarksEveryReadToolReadOnly(t *testing.T) {
 		if !listed[name] {
 			t.Errorf("writeTools lists %q, which is not registered", name)
 		}
+	}
+}
+
+func TestHealthBriefingDelayedMCPValues(t *testing.T) {
+	b := health.BriefingResponse{Date: "2026-12-07", ReadinessServing: &health.ReadinessServingState{Status: "stale"},
+		ReadinessLatest: &health.DatedValue{Date: "2026-12-06", Value: 0},
+		EnergyBank:      &health.EnergyBank{ValueDate: "2026-12-05", Current: 44, ActionVerdict: health.InsufficientData},
+		EnergyLatest:    &health.DatedValue{Date: "2026-12-05", Value: 44},
+		TodayGuidance:   &health.DashboardTodayGuidance{Action: "rest", Reason: "Current restriction"}}
+	result, err := jsonResult(b)
+	if err != nil || result.IsError || len(result.Content) != 1 {
+		t.Fatal("briefing serialization")
+	}
+	var decoded health.BriefingResponse
+	if err := json.Unmarshal([]byte(result.Content[0].(mcp.TextContent).Text), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.ReadinessLatest == nil || *decoded.ReadinessLatest != *b.ReadinessLatest ||
+		decoded.EnergyLatest == nil || *decoded.EnergyLatest != *b.EnergyLatest ||
+		decoded.EnergyBank == nil || decoded.EnergyBank.ValueDate != b.EnergyLatest.Date ||
+		decoded.EnergyBank.ActionVerdict != health.InsufficientData ||
+		decoded.TodayGuidance == nil || decoded.TodayGuidance.Action != "rest" || decoded.TodayGuidance.Reason != "Current restriction" {
+		t.Fatal("lost dates, zero or expired advice")
 	}
 }

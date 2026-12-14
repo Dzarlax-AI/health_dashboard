@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -147,7 +148,7 @@ func (s *DB) applyStressSignals(ctx context.Context, date string, loc *time.Loca
 		result.loadUnmeasured = true
 	}
 	result.signalInputs = inputs
-	result.Flags = append(result.Flags, signals...)
+	result.Flags = append(result.Flags, currentStressFlags(signals)...)
 	return nil
 }
 
@@ -181,4 +182,14 @@ func availableStressShift(value float64, available bool) *float64 {
 		return nil
 	}
 	return &value
+}
+
+// currentStressFlags excludes retired interpretations from new decisions.
+// Never mutate the flags shared with a snapshot or an archived receipt.
+func currentStressFlags(flags []string) []string {
+	const retired = "parasympathetic_rebound"
+	if !slices.Contains(flags, retired) {
+		return flags
+	}
+	return slices.DeleteFunc(slices.Clone(flags), func(flag string) bool { return flag == retired })
 }

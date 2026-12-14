@@ -1,6 +1,8 @@
 package notify
 
 import (
+	"fmt"
+	"health-receiver/internal/ai"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +12,10 @@ import (
 
 func TestMorningEnergyFallbackHonorsFinalGuidance(t *testing.T) {
 	b := &health.BriefingResponse{Date: "2026-11-09", EnergyBank: &health.EnergyBank{Current: 80, Capacity: 100, ActionVerdict: "push_hard", VerdictReason: "Green light for hard training."}, TodayGuidance: &health.DashboardTodayGuidance{Action: "moderate", Label: "Moderate", Reason: "Confirmed inputs limit intensity.", Summary: "Choose moderate activity."}}
-	for _, msg := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false)} {
+	for _, msg := range []string{
+		formatMorning(b, nil, "en", time.UTC, freshness{}, false),
+		formatMorning(b, map[string]string{ai.BlockEnergy: "Green light for hard training."}, "en", time.UTC, freshness{}, false),
+	} {
 		if strings.Contains(msg, "Green light") || strings.Contains(msg, "hard training") {
 			t.Fatalf("uncapped Energy action escaped into report: %s", msg)
 		}
@@ -89,6 +94,25 @@ func TestMorningRecoveryDoesNotPresentWeeklySummaryAsToday(t *testing.T) {
 	for _, msg := range []string{formatMorning(b, nil, "en", time.UTC, freshness{}, false)} {
 		if strings.Contains(msg, "Moderate weekly recovery") || strings.Contains(msg, "38 ms") || !strings.Contains(msg, "84") {
 			t.Fatalf("today report inherited weekly assessment: %s", msg)
+		}
+	}
+}
+
+func TestMorningExpiredEnergyShowsDatedValueWithoutAction(t *testing.T) {
+	for _, lang := range []string{"ru", "sr", "en"} {
+		ls := health.GetStrings(lang)
+		bank := &health.EnergyBank{Current: 64, Capacity: 95, ValueDate: "2026-12-05", Flags: []string{"missing_sleep_input"}, ActionVerdict: "push_hard", VerdictReason: "old advice"}
+		bank.ExpireHeldVerdict("2026-12-08", ls)
+		b := &health.BriefingResponse{Date: "2026-12-08", EnergyBank: bank, ReadinessTip: "old tip", TodayGuidance: health.PresentDashboardTodayGuidance(bank.ActionVerdict, "low", health.GuidanceReasonEnergy, "", bank.VerdictReason, ls)}
+		var evening strings.Builder
+		renderEnergyBank(&evening, b, lang, b.Date)
+		if !strings.Contains(evening.String(), datedSuffix(lang, bank.ValueDate, b.Date)) || strings.Contains(evening.String(), "old advice") {
+			t.Fatal(evening.String())
+		}
+		v := buildMorningReportView(b, map[string]string{ai.BlockEnergy: "old AI advice"}, lang, freshness{}, nil)
+		msg := formatMorning(b, nil, lang, time.UTC, freshness{}, false)
+		if v.action != "" || v.label == "" || v.domains[1].explanationAI || strings.Contains(msg, "old ") || !strings.Contains(msg, fmt.Sprintf(tr(lang, "score_of_100"), 64)+datedSuffix(lang, bank.ValueDate, b.Date)) {
+			t.Fatalf("%s: %+v %s", lang, v, msg)
 		}
 	}
 }

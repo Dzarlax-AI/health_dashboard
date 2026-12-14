@@ -215,6 +215,10 @@ func TestHeldEnergyValueIgnoresStaleSnapshotOfTheSameDay(t *testing.T) {
 	ins("2026-12-05 08:00+00", "2026-12-05", 64, "{}")
 	ins("2026-12-05 21:00+00", "2026-12-05", 11, "{energy_stale}")
 	ins("2026-12-07 09:00+00", "2026-12-07", 47, "{missing_sleep_input}")
+	latest, err := db.latestEnergyValue(ctx, "2026-12-07")
+	if err != nil || latest == nil || latest.Date != "2026-12-05" || latest.Value != 64 {
+		t.Fatalf("dated fallback: %+v, %v", latest, err)
+	}
 	resp := &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 47, Capacity: 47, Flags: []string{"missing_sleep_input"}}}
 	got, err := db.ResolvePublishedEnergy(ctx, resp, "en")
 	if err != nil || got == nil || !got.Held || got.ValueDate != "2026-12-05" {

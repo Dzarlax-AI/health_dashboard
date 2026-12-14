@@ -251,7 +251,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
     event.preventDefault();
     const goalValue = Number(goalHours);
     if (
-      !Number.isFinite(goalValue) || goalValue < 3 || goalValue > 14 ||
+      !Number.isFinite(goalValue) || goalValue < 5 || goalValue > 11 ||
       !/^\d{4}-\d{2}-\d{2}$/.test(goalEffectiveDate)
     ) {
       setGoalSaveError(true);
@@ -364,8 +364,8 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
               <input
                 aria-label={translate(locale, "sleepBalanceGoalLabel")}
                 type="number"
-                min="3"
-                max="14"
+                min="5"
+                max="11"
                 step="0.25"
                 inputMode="decimal"
                 value={goalHours}

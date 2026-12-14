@@ -107,3 +107,20 @@ func EnergyLegacyFormula3SQL(inputs string) string {
 	body := macroBody(energyLegacyF3SQLMacro)
 	return strings.ReplaceAll(body, "{{ inputs }}", inputs)
 }
+
+//go:embed macros/energy_legacy_v1_f4.sql
+var energyLegacyF4SQLMacro string
+
+// EnergyLegacyFormula4SQL keeps formula 3 progress and judges capacity alone.
+func EnergyLegacyFormula4SQL(inputs string) string {
+	return strings.ReplaceAll(macroBody(energyLegacyF4SQLMacro), "{{ energy_legacy_v1_f3(inputs) }}", EnergyLegacyFormula3SQL(inputs))
+}
+
+//go:embed macros/energy_morning_guidance.sql
+var energyMorningGuidanceMacro string
+
+// EnergyMorningGuidanceSQL uses the original safety overrides and calibrated
+// bands without a second, independent penalty for a single HRV observation.
+func EnergyMorningGuidanceSQL(bands string) string {
+	return strings.NewReplacer("{{ bands }}", bands, "{{ energy_guidance_v2('morning') }}", EnergyGuidanceV2SQL("morning")).Replace(macroBody(energyMorningGuidanceMacro))
+}

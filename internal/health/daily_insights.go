@@ -2990,7 +2990,7 @@ func energyNarrativeFresh(bank *EnergyBank) bool {
 			return false
 		}
 	}
-	return bank.ActionVerdict != ""
+	return bank.ActionVerdict != InsufficientData && bank.ActionVerdict != ""
 }
 
 func localizedNarrativeSleepFact(locale string, latest, average float64) string {
@@ -3500,7 +3500,7 @@ func buildEnergyInsightDomain(resp *BriefingResponse, asOf *time.Time, copy insi
 	if len(resp.EnergyBank.Flags) > 0 {
 		domain.DataState, domain.Confidence = "partial", "provisional"
 	}
-	if resp.EnergyBank.ActionVerdict == "" || resp.EnergyBank.VerdictReason == "" {
+	if resp.EnergyBank.ActionVerdict == InsufficientData || resp.EnergyBank.ActionVerdict == "" || resp.EnergyBank.VerdictReason == "" {
 		domain.DataState, domain.Confidence = "missing", "low"
 	}
 	domain.Summary = localizedEnergyFact(copy, resp.EnergyBank.Current, resp.EnergyBank.Capacity, resp.EnergyBank.MorningLevel)
@@ -3543,6 +3543,9 @@ func choosePrimaryInsight(resp *BriefingResponse, decision *DailyDecision, domai
 	primary.Title = copy.primaryTitle
 	if decision == nil {
 		return primary
+	}
+	if decision.Mode == InsufficientData {
+		return DailyInsight{State: "insufficient_data", AnswerKind: DailyInsightAnswerDataGuidance, Title: decision.Label, Observation: decision.Reason, GapReason: "energy_missing", EvidenceIDs: primary.EvidenceIDs, Fallback: true}
 	}
 	primary.Observation = firstInsightText(decision.Reason, primary.Observation)
 	primary.Meaning = copy.primaryMeaning

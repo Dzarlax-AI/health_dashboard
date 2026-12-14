@@ -97,32 +97,38 @@ export function buildDashboardViewModel(
   const latestReadiness = briefing.readiness_latest;
   const servedToday = state === "ready" || state === "partial";
   const readinessFromLatest =
-    !servedToday && latestReadiness !== undefined && Number.isFinite(latestReadiness.value);
+    latestReadiness !== undefined &&
+    Number.isFinite(latestReadiness.value) &&
+    (!servedToday || (briefing.readiness_today === undefined && latestReadiness.date === briefing.date));
   const readiness: DashboardScore | undefined = readinessFromLatest
     ? {
-        label: briefing.readiness_today_label || briefing.readiness_label,
+        label: "",
         value: clampPercent(latestReadiness.value),
-        status: briefing.readiness_tip,
+        status: "",
         tone: "readiness" as const,
         asOf: latestReadiness.date,
       }
     : state === "unavailable"
       ? undefined
       : {
-          label: briefing.readiness_today_label || briefing.readiness_label,
-          value: finiteOrUndefined(clampPercent(briefing.readiness_today ?? Number.NaN)),
-          status: briefing.readiness_serving?.reason || briefing.readiness_tip,
+          label: servedToday ? briefing.readiness_today_label || briefing.readiness_label : "",
+          value: servedToday ? finiteOrUndefined(clampPercent(briefing.readiness_today ?? Number.NaN)) : undefined,
+          status: briefing.readiness_serving?.reason || (servedToday ? briefing.readiness_tip : ""),
           tone: "readiness" as const,
+          asOf: briefing.date !== today ? briefing.date : undefined,
         };
 
-  const latestEnergy = briefing.energy_latest;
-  const bankIsToday = briefing.energy_bank !== undefined && briefing.energy_bank_status !== "stale";
+  const latestEnergy = briefing.energy_bank_status !== "stale" && briefing.energy_bank_current !== undefined
+    ? { date: briefing.date, value: briefing.energy_bank_current }
+    : briefing.energy_latest;
+  const advice = energyAdvice(briefing);
+  const bankAvailable = briefing.energy_bank !== undefined && briefing.energy_bank_status !== "stale";
   const energy: DashboardScore | undefined =
-    briefing.energy_bank && (bankIsToday || latestEnergy === undefined)
+    briefing.energy_bank && bankAvailable
       ? {
-          label: briefing.energy_bank.verdict_label || "",
+          label: advice.label,
           value: finiteOrUndefined(clampPercent(briefing.energy_bank.current)),
-          status: briefing.energy_bank.verdict_reason,
+          status: advice.reason,
           capacity:
             briefing.energy_bank.morning_level === undefined
               ? undefined
@@ -133,7 +139,7 @@ export function buildDashboardViewModel(
           tone: "energy" as const,
           explanationKey: briefing.energy_bank.explanation_key,
           // A held day shows the last value with the day it comes from.
-          asOf: briefing.energy_bank.value_date,
+          asOf: briefing.energy_bank.value_date || (briefing.date !== today ? briefing.date : undefined),
         }
       : latestEnergy !== undefined && Number.isFinite(latestEnergy.value)
         ? {
@@ -141,7 +147,6 @@ export function buildDashboardViewModel(
             value: clampPercent(latestEnergy.value),
             status: "",
             tone: "energy" as const,
-            explanationKey: briefing.energy_bank?.explanation_key,
             asOf: latestEnergy.date,
           }
         : undefined;
@@ -197,6 +202,16 @@ export function buildDashboardViewModel(
         ? briefing.subjective_checkin.answer
         : undefined,
     todayInsights,
-    readinessExplanationKey: briefing.readiness_explanation_key,
+    readinessExplanationKey: servedToday ? briefing.readiness_explanation_key : undefined,
   };
+}
+
+export function energyAdvice(briefing?: HealthBriefingResponse) {
+  const bank = briefing?.energy_bank;
+  const guidance = briefing?.today_guidance;
+  if (!bank || briefing?.energy_bank_status === "stale") return { label: "", reason: "" };
+  if (guidance?.action && bank.action_verdict !== "insufficient_data") {
+    return { label: guidance.label, reason: guidance.reason };
+  }
+  return { label: bank.verdict_label || "", reason: bank.verdict_reason };
 }

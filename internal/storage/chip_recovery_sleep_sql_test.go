@@ -110,12 +110,21 @@ func TestRecoverySleepDebtKnownNightsRule(t *testing.T) {
 			days[i].GoalHours = goal
 		}
 		payload, _ := json.Marshal(days)
-		var got *float64
-		if err := db.pool.QueryRow(t.Context(), recoverySleepFeaturesSQL, date, "", json.RawMessage(payload)).Scan(&got, new(*float64), new(int), new(map[string]int)); err != nil {
+		var got, mean *float64
+		var counts map[string]int
+		if err := db.pool.QueryRow(t.Context(), recoverySleepFeaturesSQL, date, "", json.RawMessage(payload)).Scan(&got, &mean, new(int), &counts); err != nil {
 			t.Fatal(err)
+		}
+		if (mean == nil) != days[0].ClassOnly || len(counts) == 0 {
+			t.Fatal("unexpected capture class summary")
 		}
 		return got
 	}
+	legacy := make([]recoverySleepDay, 7)
+	for i := range legacy {
+		legacy[i] = recoverySleepDay{Day: anchor.AddDate(0, 0, -i).Format(isoDate), Class: "legacy", Confidence: 0.5}
+	}
+	debt(legacy, nil)
 	for _, tc := range []struct {
 		name   string
 		hours  map[int]float64

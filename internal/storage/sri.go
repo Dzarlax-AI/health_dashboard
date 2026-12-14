@@ -13,7 +13,8 @@ import (
 // tenant-local date (v1 used lag() over observed days, included today, and used
 // the server clock).
 // The dbt model reads sri_window packets with the same version.
-const sriFormulaVersion = "2"
+// v3 requires the shared minimum sleep duration in distinct local minutes.
+const sriFormulaVersion = "3"
 
 // ComputeSRI compares the stored local sleep minutes on calendar-adjacent
 // completed days before the tenant-local today.
@@ -80,7 +81,7 @@ func (s *DB) computeSRIAt(days int, now time.Time) (float64, int, bool) {
 	}
 	out, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (result, error) {
 		query := `with captures as (
-			select ''::text as profile,''::text as capture,$2::text as preferred_source,$1::int as days,($4::text)::date as anchor
+			select ''::text as profile,''::text as capture,$2::text as preferred_source,` + sriFormulaVersion + ` as formula_version,$1::int as days,($4::text)::date as anchor
 		),segments as (
 			select c.*,s.* from captures c cross join jsonb_to_recordset($3::jsonb)
 			s(observed_at timestamp,source text,metric_name text,qty float8)

@@ -68,7 +68,8 @@ func TestStressSignalWriterShadow(t *testing.T) {
 	// formula 3 fell from 12 to 9 only because fewer hours were covered).
 	check(22.5, "acute_stress", "illness_signature", "recovery_debt")
 	setNight(t, db, day, 66, 65)
-	check(22.5, "acute_stress", "parasympathetic_rebound")
+	// Higher HR and HRV alone do not establish recovery.
+	check(22.5, "acute_stress")
 	exec(`update metric_points set quality='invalid' where metric_name='heart_rate' and substring(date,12,2)='08'`)
 	setNight(t, db, day, 66, 40)
 	check(-1, "stale_stress", "illness_signature", "recovery_debt")

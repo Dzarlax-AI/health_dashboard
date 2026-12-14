@@ -36,7 +36,7 @@ type ValidationChannel struct {
 	Sparse bool     `json:"sparse,omitempty"`
 }
 
-// SleepChannel is channel 3's structured output. Three sub-signals
+// SleepChannel is channel 3's structured output. Two sub-signals
 // vote on sign agreement; aggregate is the count of sub-signals
 // pointing in the expected "stress → worse sleep" direction. Each
 // sub-signal contributes only when its sample size and Pearson
@@ -47,8 +47,8 @@ type SleepChannel struct {
 	DeepPctR      *float64 `json:"deep_pct_first_third_r,omitempty"`
 
 	// AgreementVotes is the number of sub-signals in the
-	// physiologically-expected direction (latency↑, awake↑, deep↓).
-	// Range 0..3; rubric counts this as "channel 3 agrees" when ≥2.
+	// expected direction (awake↑, deep↓). OnsetLatencyR stays nil without a measurement.
+	// Range 0..2; rubric counts this as "channel 3 agrees" when ≥2.
 	AgreementVotes int `json:"agreement_votes"`
 	N              int `json:"n"`
 }
@@ -121,7 +121,7 @@ func PearsonR(xs, ys []float64) (r float64, n int, ok bool) {
 const (
 	// HRVChannelMinSamples — sparsity preflight per §4.5. Below
 	// this the channel is "cold" and the rubric falls back to
-	// channels 2+3 with a 2-of-3 agreement requirement.
+	// agreement between channels 2 and 3.
 	HRVChannelMinSamples = 15
 
 	// ValidatedHRVThreshold — Pearson r ≤ −0.3 on channel 1 with
@@ -147,18 +147,17 @@ const (
 //
 // Decision order matches the spec table:
 //
-//   r > 0 on channel 1                        → wrong_direction
-//   |r| < 0.1 on channel 1                    → inconclusive
-//   r ≤ −0.3 with at least one cross-agree    → validated
-//   −0.3 < r < −0.1 with ≥2 cross-agree       → weak
-//   default (no cross-agreement)              → weak with flag
+//	r > 0 on channel 1                        → wrong_direction
+//	|r| < 0.1 on channel 1                    → inconclusive
+//	r ≤ −0.3 with at least one cross-agree    → validated
+//	−0.3 < r < −0.1 with ≥2 cross-agree       → weak
+//	default (no cross-agreement)              → weak with flag
 //
 // Disagreement override: even at r ≤ −0.3, if BOTH channels 2 and 3
 // disagree in sign, downgrade to weak (per §4.5 commentary).
 //
 // HRV sparsity preflight: when channel 1 is sparse (cold), fall
-// back to a 2-of-3 vote across channels 2 + 3 + (its own sparse
-// indicator). If channels 2 and 3 are also cold, mark inconclusive.
+// back to agreement across channels 2 and 3. If channels 2 and 3 are also cold, mark inconclusive.
 func RubricDecide(r *ValidationReport) {
 	c1 := r.Channel1HRV
 	c2 := r.Channel2RHR
@@ -219,7 +218,7 @@ func RubricDecide(r *ValidationReport) {
 		if agreeCount >= 1 && !bothDisagree {
 			r.Verdict = "validated"
 			r.Reason = fmt.Sprintf(
-				"Channel 1 HRV r=%+.2f and %d cross-channel(s) agree — β may be tuned per §6 Q3.",
+				"Channel 1 HRV r=%+.2f and %d cross-channel(s) agree in this window.",
 				rHRV, agreeCount,
 			)
 			return
@@ -252,9 +251,7 @@ func RubricDecide(r *ValidationReport) {
 	r.Flags = append(r.Flags, "calibration_weak")
 }
 
-// decideWithoutHRV is the §4.5 sparse-channel-1 fallback. Falls back
-// to channels 2+3 with a 2-of-3 agreement requirement. If channels
-// 2 and 3 are also cold, returns inconclusive.
+// With sparse HRV, both independent channels must agree.
 func decideWithoutHRV(r *ValidationReport) {
 	c2 := r.Channel2RHR
 	c3 := r.Channel3Sleep
@@ -266,23 +263,15 @@ func decideWithoutHRV(r *ValidationReport) {
 		return
 	}
 
-	// 2-of-3 across (rhr_positive, sleep_votes_high, sleep_votes_strong).
-	// Use sleep's vote count as both a binary "agrees" signal and
-	// a "strongly agrees" signal — 2 votes = agrees, 3 = strong.
-	rhrAgrees := c2.R != nil && *c2.R > 0
-	sleepWeak := c3.AgreementVotes >= SleepAgreementThreshold
-	sleepStrong := c3.AgreementVotes >= 3
-	agreeCount := boolToInt(rhrAgrees) + boolToInt(sleepWeak) + boolToInt(sleepStrong)
-
-	if agreeCount >= 2 {
+	if c2.R != nil && *c2.R > 0 && c3.AgreementVotes >= SleepAgreementThreshold {
 		r.Verdict = "weak"
-		r.Reason = "Channel 1 HRV sparse; channels 2+3 agree under fallback rubric — β stays at placeholder, recheck weekly."
+		r.Reason = "Channel 1 HRV sparse; channels 2+3 agree in this window."
 		r.Flags = append(r.Flags, "calibration_weak", "data_quality_warn")
 		return
 	}
 
 	r.Verdict = "inconclusive"
-	r.Reason = "Channel 1 HRV sparse and fallback channels 2+3 don't form a 2-of-3 agreement — β stays at 0."
+	r.Reason = "Channel 1 HRV sparse and fallback channels 2+3 lack joint support."
 	r.Flags = append(r.Flags, "data_quality_warn")
 }
 

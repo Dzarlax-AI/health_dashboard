@@ -203,3 +203,20 @@ it("dates a held bank with the day its value comes from", async () => {
   expect(await screen.findByText(/· 6 дек/)).toBeVisible();
   expect(screen.getByTestId("energy-reserve").textContent).toBe("64");
 });
+
+it("keeps the measured reserve and uses the dashboard limit for partial sleep", async () => {
+  window.history.replaceState({}, "", "/energy?lang=en");
+  const fixture = fixtureResources("en", "normal");
+  vi.mocked(getHealthBriefing).mockResolvedValue({
+    ...fixture.briefing,
+    energy_bank: { ...fixture.briefing.energy_bank!, current: 84, action_verdict: "push_hard", verdict_reason: "uncapped" },
+    today_guidance: { action: "moderate", label: "Moderate", summary: "Moderate", confidence: "provisional", reason: "Partial sleep" },
+  });
+  vi.mocked(getTodayInsights).mockResolvedValue(fixture.todayInsights!);
+  vi.mocked(getSession).mockResolvedValue({ is_admin: false });
+  vi.mocked(getEnergyHistory).mockResolvedValue(fixture.energyHistory!);
+  render(<EnergyPage />);
+  expect(await screen.findByText("Partial sleep")).toBeVisible();
+  expect(screen.getByTestId("energy-reserve")).toHaveTextContent("84");
+  expect(screen.queryByText("uncapped")).not.toBeInTheDocument();
+});

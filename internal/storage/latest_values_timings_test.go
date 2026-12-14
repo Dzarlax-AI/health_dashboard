@@ -38,3 +38,13 @@ func TestLatestValuesTimesOnlyExecutedReads(t *testing.T) {
 		})
 	}
 }
+
+func TestLatestValuesHeldEnergyKeepsOriginalDay(t *testing.T) {
+	db := &DB{pool: failingPool{queryErr: errInjected, queryRowEr: pgx.ErrNoRows}}
+	b := &health.BriefingResponse{Date: "2026-12-07", ReadinessServing: &health.ReadinessServingState{Status: "fresh"},
+		EnergyBank: &health.EnergyBank{Current: 44, ValueDate: "2026-12-05", Flags: []string{"missing_sleep_input"}}}
+	db.AttachLatestValues(t.Context(), b)
+	if b.EnergyLatest == nil || b.EnergyLatest.Date != "2026-12-05" || b.EnergyLatest.Value != 44 {
+		t.Fatalf("held value: %+v", b.EnergyLatest)
+	}
+}

@@ -3,7 +3,7 @@ package health
 // Energy night inputs (science audit, stage 4, unit 4.C). The HRV z and the resting-heart-rate z of the
 // Energy verdict come from the shared night series: the value is the night of the wake date D, the baseline
 // is the nights D-29..D-7 of the same cohort (at least 7 nights, spread floors), the estimator is mean/SD
-// (Energy's family; S4-3), and only z_today is used (no 0.6/0.4 blend). A missing night or a warming
+// (Energy's family; S4-3), and only z_today is used (no 0.6/0.4 blend). A missing night or a stale or warming
 // baseline gives no z at all (nil), never 0 and never a daily-mean fallback (S4-6).
 
 const (
@@ -32,14 +32,12 @@ type EnergyNightVitals struct {
 // their baselines. hrvObs and hrObs may be nil (no night).
 func BuildEnergyNightVitals(hrvObs *NightObservation, hrvBase NightBaseline, hrObs *NightObservation, hrBase NightBaseline) EnergyNightVitals {
 	var v EnergyNightVitals
-	if hrObs != nil {
+	if hrObs != nil && hrBase.Usability() == "" {
 		v.RHRZ = hrBase.ZToday(NightEstimatorMeanSD)
-		if hrBase.Reason == "" {
-			m := hrBase.Mean
-			v.RHRBase = &m
-		}
+		m := hrBase.Mean
+		v.RHRBase = &m
 	}
-	if hrvObs != nil {
+	if hrvObs != nil && hrvBase.Usability() == "" {
 		v.HRVZ = hrvBase.ZToday(NightEstimatorMeanSD)
 	}
 	if v.HRVZ != nil && hrvObs.Quality == EnergyHRVLimitedQuality && *v.HRVZ < EnergyLimitedHRVZCap &&

@@ -225,3 +225,44 @@ func splitAligned(vals []*float64) (recent, baseline []float64) {
 	}
 	return recent, baseline
 }
+
+// CardTrendSeries keeps gaps at their calendar offsets. A compact display
+// value can be older than LastDate and must not become today's observation.
+func (d RawMetrics) CardTrendSeries(today string) (steps, rhr, hrv, resp, sleep []*float64) {
+	const window = 31
+	steps = legacyPointers(d.Steps, window)
+	rhr = legacyPointers(d.RHR, window)
+	hrv = legacyPointers(d.HRV, window)
+	resp = legacyPointers(d.Resp, window)
+	metric, vals := d.SleepCardSeries()
+	sleep = legacyPointers(vals, window)
+	if rows, ok := calendarDays(d, window); ok {
+		steps = make([]*float64, window)
+		for i, r := range rows {
+			if r.Steps != nil && *r.Steps >= 0 && isFinite(*r.Steps) {
+				steps[i] = r.Steps
+			}
+		}
+		rhr = alignedMetric(d, window, d.RHR, func(r DailyHealthMetrics) *float64 { return r.RHR })
+		hrv = alignedMetric(d, window, d.HRV, func(r DailyHealthMetrics) *float64 { return r.HRV })
+		resp = alignedMetric(d, window, d.Resp, func(r DailyHealthMetrics) *float64 { return r.Resp })
+		if metric == "sleep_total" {
+			sleep = alignedMetric(d, window, d.Sleep, func(r DailyHealthMetrics) *float64 { return r.Sleep })
+		}
+	}
+	// Intraday steps are compared separately through the same local hour.
+	if len(d.Daily) > 0 && d.LastDate == today {
+		steps = nil
+	}
+	if metric == "night_sleep_total" && len(d.NightSleepByDate) > 0 {
+		sleep = make([]*float64, window)
+		for _, s := range d.NightSleepByDate {
+			i := daysBetweenISO(s.Date, d.LastDate)
+			if i >= 0 && i < window && s.Val > 0 && isFinite(s.Val) && sleep[i] == nil {
+				v := s.Val
+				sleep[i] = &v
+			}
+		}
+	}
+	return
+}

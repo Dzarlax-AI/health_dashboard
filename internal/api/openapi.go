@@ -126,13 +126,13 @@ func GenerateOpenAPI() ([]byte, error) {
 		values []string
 	}{
 		{"HealthBriefingResponse", "sections", "status", []string{"good", "fair", "low"}},
-		{"HealthBriefingResponse", "energy_bank", "action_verdict", []string{"push_hard", "moderate", "active_recovery", "rest"}},
+		{"HealthBriefingResponse", "energy_bank", "action_verdict", []string{"push_hard", "moderate", "active_recovery", "rest", "insufficient_data"}},
 		{"HealthBriefingResponse", "readiness_serving", "status", []string{"fresh", "missing", "stale", "data_accruing", "low_coverage", "capped"}},
 		{"HealthBriefingResponse", "readiness_serving", "confidence", []string{"final", "provisional", "low"}},
 		{"ReadinessHistoryResponse", "points", "band", []string{"optimal", "fair", "low"}},
 		{"DerivedMetricsResponse", "values", "value_type", []string{"number", "text", "timestamp", "json"}},
 		{"DerivedMetricsResponse", "values", "state", []string{"provisional", "final"}},
-		{"EnergyHistoryDayResponse", "points", "verdict", []string{"push_hard", "moderate", "active_recovery", "rest"}},
+		{"EnergyHistoryDayResponse", "points", "verdict", []string{"push_hard", "moderate", "active_recovery", "rest", "insufficient_data"}},
 	} {
 		if err := setNestedPropertyEnum(schemas[enum.schema], enum.parent, enum.child, enum.values...); err != nil {
 			return nil, fmt.Errorf("schema %s: %w", enum.schema, err)
@@ -435,7 +435,7 @@ func clientPaths() map[string]any {
 		"SleepGoalRequest",
 		jsonResponseRef("SleepGoalResponse"),
 	)
-	sleepGoalPutOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid effective date or goal hours outside 3 through 14.")
+	sleepGoalPutOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid effective date or goal hours outside 5 through 11.")
 	settingsPostOperation := putOperation("updateNotificationSettings", "Update tenant notification settings and preferred sleep source", "NotificationSettingsRequest", jsonResponseRef("SettingsUpdateResponse"))
 	settingsPostOperation["responses"].(map[string]any)["400"] = plainTextResponse("Invalid JSON, unknown sleep source, daytime boolean, or daytime hours. Hours are 0 through 23 and start must differ from end.")
 

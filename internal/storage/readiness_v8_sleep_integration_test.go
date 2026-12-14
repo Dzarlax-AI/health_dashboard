@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"testing"
+
+	"health-receiver/internal/health"
 )
 
 // Readiness formula 8 (science audit stage 7): the sleep component of formula 7 without the long-sleep penalty
@@ -180,5 +182,15 @@ func TestReadinessV8CountsTodaysNightOnce(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("explanation has no sleep component")
+	}
+}
+
+func TestReadinessV8DeepShareDoesNotCapMorning(t *testing.T) {
+	e := &health.ReadinessEvidenceInput{IllnessConfidence: "high"}
+	e.SleepQuality.Present = true
+	e.SleepQuality.Confidence = health.ReadinessConfidenceLow
+	in := morningReadinessInput(&health.RawMetrics{NightWindow: true, ReadinessEvidence: e})
+	if in.LowQuality || in.Illness != "high" {
+		t.Fatal("deep share must not cap new night scores or suppress illness evidence")
 	}
 }

@@ -378,18 +378,14 @@ type energyVerdictGoldenCase struct {
 	Verdict    string
 	// ReasonKey is the energy_reason_* key (without the prefix) the former Go
 	// code chose; the text is rendered from the current copy so that copy
-	// edits do not touch the fixture. Rebound appends the rebound addon.
+	// edits do not touch the fixture. Ignore the retired rebound suffix.
 	ReasonKey string
 	Rebound   bool
 }
 
 func (c energyVerdictGoldenCase) wantReason(lang string) string {
 	ls := health.GetStrings(lang)
-	text := ls["energy_reason_"+c.ReasonKey]
-	if c.Rebound {
-		text += " " + ls["energy_reason_rebound_addon"]
-	}
-	return text
+	return ls["energy_reason_"+c.ReasonKey]
 }
 
 func (c energyVerdictGoldenCase) apply(t *testing.T, db *DB, lang string) *health.EnergyBank {

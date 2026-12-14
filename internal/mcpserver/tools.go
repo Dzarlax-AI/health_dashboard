@@ -16,7 +16,7 @@ import (
 
 func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("get_health_briefing",
-		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, and health alerts (week shifts of breathing rate and wrist temperature from the daily insight findings). Best starting point for consumers that must not guess missing/stale/low-coverage states."),
+		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, and health alerts (week shifts of breathing rate and wrist temperature from the daily insight findings). Use today_guidance for the final recommendation. energy_bank.action_verdict is the input before dashboard caps. Keep the date on energy_latest and readiness_latest. Best starting point for consumers that must not guess missing/stale/low-coverage states."),
 		mcp.WithString("lang", mcp.Description("Response language: en, ru, sr (default: en)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		lang := req.GetString("lang", "en")
@@ -117,7 +117,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 
 func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("compare_periods",
-		mcp.WithDescription("Compare a metric between two date ranges. Useful for before/after analysis or week-over-week comparisons. A period with no data returns value/min/max null with status \"no_data\" (never 0) and change_pct is null; days_with_data, days_in_period, coverage and avg_per_day_with_data show how much of the period was measured."),
+		mcp.WithDescription("Compare daily averages between date ranges. SUM metrics retain totals but change_pct compares averages per measured day. Temperature changes use absolute units only. A period with no data returns value/min/max null with status \"no_data\" (never 0) and change_pct is null; days_with_data, days_in_period, coverage and avg_per_day_with_data show how much of the period was measured."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, step_count")),
 		mcp.WithString("period_a_from", mcp.Required(), mcp.Description("Period A start date YYYY-MM-DD")),
 		mcp.WithString("period_a_to", mcp.Required(), mcp.Description("Period A end date YYYY-MM-DD")),
@@ -169,54 +169,60 @@ func registerAnalysisTools(s *server.MCPServer, _ DBResolver) {
 	})
 
 	s.AddTool(newReadOnlyTool("find_anomalies",
-		mcp.WithDescription("Find days where a metric was statistically unusual (beyond mean ± sigma threshold). Useful for spotting illness, overtraining, or unusually good days."),
+		mcp.WithDescription("Find unusual days relative to the prior 30 calendar days (median and scaled MAD, at least 14 dates). Constant baselines are unscored. Mean and stddev describe the requested period only. This is a descriptive screen."),
 		mcp.WithString("metric", mcp.Required(), mcp.Description("Metric name, e.g. heart_rate, hrv, step_count")),
 		mcp.WithString("from", mcp.Required(), mcp.Description("Start date YYYY-MM-DD")),
 		mcp.WithString("to", mcp.Required(), mcp.Description("End date YYYY-MM-DD")),
-		mcp.WithNumber("sigma", mcp.Description("Threshold in standard deviations (default: 2.0)")),
+		mcp.WithNumber("sigma", mcp.Description("Threshold in scaled median absolute deviations (default 2.0)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		metric := req.GetString("metric", "")
 		from := req.GetString("from", "")
 		to := req.GetString("to", "")
 		sigma := req.GetFloat("sigma", 2.0)
+		start, err := time.Parse(time.DateOnly, from)
+		finish, endErr := time.Parse(time.DateOnly, to)
+		if err != nil || endErr != nil || finish.Before(start) || !(sigma > 0) {
+			return mcp.NewToolResultError("Expected an ordered date range and a positive sigma"), nil
+		}
+		history := start.AddDate(0, 0, -30).Format(time.DateOnly)
 
 		agg := "AVG"
 		if storage.UsesCurrentMetricSum(metric) {
 			agg = "SUM"
 		}
 		db := ctxdb.FromContext(ctx)
-		points, err := db.MetricDataForContractContext(ctx, metric, from, to+" 23:59:59", "day", agg, false)
+		points, err := db.MetricDataForContractContext(ctx, metric, history, to+" 23:59:59", "day", agg, false)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		// dbt scores each day against the mean and population SD; a series
-		// with SD 0 has no anomalies.
-		scan, err := db.MCPMetricAnomalies(ctx, points, sigma)
+		scan, err := db.MCPDailyAnomalies(ctx, points, sigma, from)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		if !scan.Enough {
+		if len(scan.Points) == 0 {
 			return mcp.NewToolResultText("not enough data points to detect anomalies"), nil
 		}
 
 		type anomaly struct {
-			Date   string  `json:"date"`
-			Value  float64 `json:"value"`
-			ZScore float64 `json:"z_score"`
-			Type   string  `json:"type"`
+			BaselineN int      `json:"baseline_n"`
+			Median    *float64 `json:"baseline_median"`
+			Date      string   `json:"date"`
+			Value     float64  `json:"value"`
+			ZScore    float64  `json:"z_score"`
+			Type      string   `json:"type"`
 		}
 		var anomalies []anomaly
 		for _, p := range scan.Points {
 			if !p.IsAnomaly {
 				continue
 			}
-			anomalies = append(anomalies, anomaly{Date: p.Date, Value: p.Value, ZScore: p.Z, Type: p.Kind})
+			anomalies = append(anomalies, anomaly{BaselineN: p.BaselineN, Median: p.Median, Date: p.Date, Value: p.Value, ZScore: p.Z, Type: p.Kind})
 		}
 
 		return jsonResult(map[string]any{
 			"metric": metric, "from": from, "to": to,
 			"mean": scan.Mean, "stddev": scan.StdDev,
-			"sigma": sigma, "anomalies": anomalies,
+			"sigma": sigma, "anomalies": anomalies, "method": "prior_30d_median_scaled_mad", "scored_days": scan.Scored, "unscored_days": len(scan.Points) - scan.Scored,
 		})
 	})
 
@@ -362,6 +368,15 @@ func buildPeriodCompare(metric, agg, aFrom, aTo, bFrom, bTo string, aVals, bVals
 	out := map[string]any{
 		"metric": metric, "agg": agg,
 		"period_a": a, "period_b": b, "change_pct": changePct,
+	}
+	out["change_basis"] = "average_per_measured_day"
+	if a.AvgPerDayWithData != nil && b.AvgPerDayWithData != nil {
+		out["change_absolute"] = *b.AvgPerDayWithData - *a.AvgPerDayWithData
+		if strings.Contains(strings.ToLower(metric), "temperature") {
+			out["change_pct"] = nil
+			out["change_reason"] = "temperature uses an arbitrary zero"
+			return out
+		}
 	}
 	if changePct == nil {
 		switch {

@@ -106,3 +106,20 @@ func TestTodayHeldEnergyWithoutValueDate(t *testing.T) {
 		t.Fatalf("held energy without published value: %+v", ring)
 	}
 }
+
+func TestTodayDelayedMorningAndCorrection(t *testing.T) {
+	b := health.BriefingResponse{Date: "2026-12-07", RecoveryPct: 90,
+		ReadinessServing: &health.ReadinessServingState{Status: "stale"},
+		ReadinessLatest:  &health.DatedValue{Date: "2026-12-06", Value: 0},
+		EnergyBank:       &health.EnergyBank{Current: 44, ValueDate: "2026-12-05", Flags: []string{"missing_sleep_input"}}}
+	rings := BuildToday(TodayInput{Briefing: b}).Hero.RingRow.Items
+	if rings[0].ValueText != "44" || rings[0].AsOf != "2026-12-05" || rings[1].ValueText != "0" || rings[1].AsOf != "2026-12-06" {
+		t.Fatal("incorrect dated fallback")
+	}
+	b.ReadinessServing.Status = "fresh"
+	b.ReadinessToday = 65
+	rings = BuildToday(TodayInput{Briefing: b}).Hero.RingRow.Items
+	if rings[1].ValueText != "65" || rings[1].AsOf != b.Date {
+		t.Fatal("late correction missing")
+	}
+}

@@ -109,7 +109,7 @@ func checkNativeSRI(t *testing.T, db *DB) {
 		t.Helper()
 		exec(`with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
 			insert into metric_points(metric_name,date,source,qty,health_record_id)
-			select 'sleep_total',($3::date-i)::text||' 02:15:59.999999999 +0200','Watch',2,id
+			select 'sleep_total',($3::date-i)::text||' 02:15:59.999999999 +0200','Watch',5,id
 			from receipt cross join generate_series($1::int,$2::int) i`, first, last, anchor)
 	}
 	check := func(wantN int, wantAvailable bool) string {
@@ -134,7 +134,7 @@ func checkNativeSRI(t *testing.T, db *DB) {
 	check(6, false)
 	add(7, 7)
 	original := check(7, true)
-	exec("update metric_points set qty=1 where metric_name='sleep_total' and substring(date,1,10)=($1::date-7)::text", anchor)
+	exec("update metric_points set qty=4 where metric_name='sleep_total' and substring(date,1,10)=($1::date-7)::text", anchor)
 	revised := check(7, true)
 	if original == revised {
 		t.Fatal("late SRI correction reused unchanged window")

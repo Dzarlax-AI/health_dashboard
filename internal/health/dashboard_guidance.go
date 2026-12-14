@@ -56,3 +56,19 @@ func presentDashboardTodayGuidance(action, confidence, reason string, ls LangStr
 		Confidence: confidence,
 	}
 }
+
+// DisplayEnergyBank preserves the measured reserve and the original decision
+// inputs. Present the final dashboard cap only for an actionable bank.
+func (b *BriefingResponse) DisplayEnergyBank() *EnergyBank {
+	if b == nil || b.EnergyBankStatus == "stale" {
+		return nil
+	}
+	bank, g := b.EnergyBank, b.TodayGuidance
+	if bank == nil || bank.ActionVerdict == InsufficientData || g == nil || g.Action == "" {
+		return bank
+	}
+	display := *bank
+	display.ActionVerdict, display.VerdictLabel, display.VerdictReason = g.Action, g.Label, g.Reason
+	display.VerdictSeverity = VerdictSeverity(g.Action)
+	return &display
+}

@@ -88,6 +88,8 @@ func FlagSeverity(key string) string {
 // the client's neutral default until consumers pick up the new value.
 func VerdictSeverity(verdict string) string {
 	switch verdict {
+	case InsufficientData:
+		return SeverityPending
 	case "push_hard":
 		return SeverityGood
 	case "moderate":

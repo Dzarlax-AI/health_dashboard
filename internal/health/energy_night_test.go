@@ -110,3 +110,25 @@ func TestEnergyNightVitalsLimitedHRVCapBelowMinusOne(t *testing.T) {
 		t.Fatalf("z above the cap must stay: %+v", v)
 	}
 }
+
+func TestEnergyNightVitalsFreshnessPerChannel(t *testing.T) {
+	hrv, hr := energyNightFixture(15, EnergyHRVLimitedQuality, 85)
+	baseline := func(channel string, obs []NightObservation, fresh int) NightBaseline {
+		selected := append([]NightObservation{obs[0]}, obs[21:]...)
+		selected = append(selected, obs[7:7+fresh]...)
+		b := BuildNightBaseline(channel, obs[0].Date, selected)
+		if b.Reason != "" || b.Fresh != fresh {
+			t.Fatal("invalid baseline fixture")
+		}
+		return b
+	}
+	for _, tc := range []struct {
+		v, h   int
+		capped bool
+	}{{2, 2, false}, {2, 3, false}, {3, 2, true}, {3, 3, false}} {
+		v := BuildEnergyNightVitals(&hrv[0], baseline(NightChannelHRV, hrv, tc.v), &hr[0], baseline(NightChannelHR, hr, tc.h))
+		if (v.HRVZ != nil) != (tc.v >= 3) || (v.RHRZ != nil) != (tc.h >= 3) || (v.RHRBase != nil) != (tc.h >= 3) || v.HRVCapped != tc.capped {
+			t.Errorf("fresh HRV=%d HR=%d: unexpected channel availability or cap: %+v", tc.v, tc.h, v)
+		}
+	}
+}

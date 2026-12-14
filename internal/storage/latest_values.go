@@ -1,9 +1,11 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"health-receiver/internal/health"
@@ -57,13 +59,14 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	// Energy: the displayed bank wins; when it is hidden as stale or absent,
 	// fall back to the newest stored snapshot with its own day.
 	switch {
-	case resp.EnergyBank != nil && resp.Date != "":
-		resp.EnergyLatest = &health.DatedValue{Value: float64(clampPercent(resp.EnergyBank.Current)), Date: resp.Date}
-	case resp.EnergyBankCurrent != nil && resp.Date != "":
+	case resp.EnergyBankStatus != "stale" && resp.EnergyBank != nil && resp.Date != "" &&
+		(resp.EnergyBank.ValueDate != "" || !slices.Contains(resp.EnergyBank.Flags, "missing_sleep_input")):
+		resp.EnergyLatest = &health.DatedValue{Value: float64(clampPercent(resp.EnergyBank.Current)), Date: cmp.Or(resp.EnergyBank.ValueDate, resp.Date)}
+	case resp.EnergyBankStatus != "stale" && resp.EnergyBank == nil && resp.EnergyBankCurrent != nil && resp.Date != "":
 		resp.EnergyLatest = &health.DatedValue{Value: float64(clampPercent(*resp.EnergyBankCurrent)), Date: resp.Date}
 	default:
 		endEnergy := timings.Track("latest_values_energy")
-		latest, err := s.latestEnergyValue(ctx)
+		latest, err := s.latestEnergyValue(ctx, resp.Today)
 		endEnergy()
 		if err != nil {
 			log.Printf("[LATEST_VALUES] energy: %v", err)
@@ -75,14 +78,15 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 
 // latestEnergyValue returns the newest energy snapshot bank with its day, or
 // nil when the tenant has no snapshot.
-func (s *DB) latestEnergyValue(ctx context.Context) (*health.DatedValue, error) {
+func (s *DB) latestEnergyValue(ctx context.Context, today string) (*health.DatedValue, error) {
 	var date string
 	var bank int
 	err := s.pool.QueryRow(ctx, `
 		SELECT date, bank
 		FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
-		ORDER BY ts_bucket DESC
-		LIMIT 1`).Scan(&date, &bank)
+		WHERE date <= $1 AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
+		ORDER BY date DESC,ts_bucket DESC
+		LIMIT 1`, today, energySnapshotStaleFlag).Scan(&date, &bank)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -85,7 +85,9 @@ func BuildMorningInsightEvidenceWithOptions(briefing *BriefingResponse, raw *Raw
 	} else {
 		evidence.Action = briefing.ReadinessTip
 	}
-	if evidence.Action == "" {
+	if evidence.Verdict == InsufficientData {
+		evidence.Action = ""
+	} else if evidence.Action == "" {
 		evidence.Action = evidence.VerdictReason
 	}
 

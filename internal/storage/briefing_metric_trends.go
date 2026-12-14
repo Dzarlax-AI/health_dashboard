@@ -24,7 +24,7 @@ section_result as (` + dbtmetrics.BriefingSectionsSQL + `), section_notes_inputs
 ), notes_result as (` + dbtmetrics.BriefingSectionNotesSQL + `), quality_result as (` + dbtmetrics.DashboardSleepQualitySQL + `)
 select (select coalesce(jsonb_object_agg(metric,jsonb_build_object(
     'Pct7',pct7,'Pct30',pct30,'Status7',status7,'Status30',status30,
-    'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(baseline30<>0,false))),'{}'::jsonb) from trends),
+    'Has7',coalesce(baseline7<>0,false),'Has30',coalesce(baseline30<>0,false))),'{}'::jsonb) from trends where current_value is not null),
     weekly_sleep, quality,sections,overall,details,summaries,steps
     from weekly cross join quality_result cross join section_result cross join notes_result`
 
@@ -32,7 +32,8 @@ select (select coalesce(jsonb_object_agg(metric,jsonb_build_object(
 // the sleep quality and the section results. headline is the headline key the
 // recovery status is made coherent with.
 func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline string) (map[string]health.MetricTrend, *health.SleepAnalysis, *health.SleepQualityBreakdown, *health.SectionResults, error) {
-	metric, cardSleep := d.SleepCardSeries()
+	metric, _ := d.SleepCardSeries()
+	steps, rhr, hrv, resp, cardSleep := d.CardTrendSeries(s.TodayContext(ctx))
 	var trends map[string]health.MetricTrend
 	var weekly *health.SleepAnalysis
 	var quality health.SleepQualityBreakdown
@@ -47,7 +48,7 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 	var results health.SectionResults
 	// The weekly summary reads calendar-aligned nights (nil = no data).
 	sleep, deep, rem, awake := health.WeeklySleepInputs(*d)
-	err = s.pool.QueryRow(ctx, briefingMetricsQuery, d.Steps, d.RHR, d.HRV, d.Resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput), headline).
+	err = s.pool.QueryRow(ctx, briefingMetricsQuery, steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput), headline).
 		Scan(&trends, &weekly, &quality, &results.Statuses, &results.Overall, &results.Details, &results.Summaries, &results.Steps)
 	return trends, weekly, &quality, &results, err
 }

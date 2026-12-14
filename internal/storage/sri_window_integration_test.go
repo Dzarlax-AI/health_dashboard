@@ -95,3 +95,20 @@ func TestComputeSRIRequiresAdjacentPairs(t *testing.T) {
 		t.Fatalf("non-adjacent days: sri %.2f nights %d ok %t", got, n, ok)
 	}
 }
+
+func TestComputeSRIShortMaskBreaksPairChain(t *testing.T) {
+	t.Setenv("REPORT_TZ", "UTC")
+	db, cleanup := testDB(t)
+	defer cleanup()
+	add := sriFixture(t, db)
+	for d := 6; d <= 19; d++ {
+		if d == 12 {
+			// Overlapping fragments cover 150 distinct minutes, not four hours.
+			add(sriDay(d), 13*60, 2)
+			add(sriDay(d), 13*60+30, 2)
+			continue
+		}
+		add(sriDay(d), 60, 3)
+	}
+	requireSRI(t, db, 14, time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC), 13, 100)
+}

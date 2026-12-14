@@ -83,19 +83,18 @@ func runLegacyBank(t *testing.T, db *DB, hrvZ, rhrZ *float64) legacyRun {
 
 func f(v float64) *float64 { return &v }
 
-// An absent z behaves like a missing input: no stress, no HRV gate, the bank decides. A strongly low HRV z
-// is 'rest' by itself, which is why a "limited" night is capped before it reaches the bank (S4-8).
+// HRV contributes to stress but never overrides the morning verdict on its own.
 func TestEnergyLegacyBankNightZ(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
 	if r := runLegacyBank(t, db, nil, nil); r.hrvZ != nil || r.stress != 0 || r.verdict != "moderate" {
 		t.Fatalf("absent z: %+v", r)
 	}
-	if r := runLegacyBank(t, db, f(-2), nil); r.verdict != "rest" || r.hrvZ == nil || *r.hrvZ != -2 || r.stress != 100 {
+	if r := runLegacyBank(t, db, f(-2), nil); r.verdict != "moderate" || r.hrvZ == nil || *r.hrvZ != -2 || r.stress != 100 {
 		t.Fatalf("strong low HRV z alone: %+v", r)
 	}
-	if r := runLegacyBank(t, db, f(health.EnergyLimitedHRVZCap), nil); r.verdict != "active_recovery" {
-		t.Fatalf("capped limited HRV z must not be rest: %+v", r)
+	if r := runLegacyBank(t, db, f(health.EnergyLimitedHRVZCap), nil); r.verdict != "moderate" {
+		t.Fatalf("limited HRV changed the verdict: %+v", r)
 	}
 }
 

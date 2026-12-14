@@ -12,11 +12,13 @@ import (
 	"health-receiver/internal/health"
 )
 
-var legacyBankSQL = `with selected as (select ''::text as profile, ''::text as capture_id,
+const legacyBankInputsSQL = `with selected as (select ''::text as profile, ''::text as capture_id,
 	$1::integer as readiness,$2::text as headline,$3::float8[] as sleep,$4::float8[] as hrv,$5::float8[] as rhr,
 	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal,
 	$10::float8 as hrv_z_in,$11::float8 as rhr_z_in,$12::float8 as rhr_base_in),
-legacy as (` + dbtmetrics.EnergyLegacyFormula3SQL("selected") + `)
+`
+
+var legacyBankSQL = legacyBankInputsSQL + `legacy as (` + dbtmetrics.EnergyLegacyFormula4SQL("selected") + `)
 `
 
 // lastNightSleep is the sleep array of formula 3 aligned to the wake date: d.Sleep keeps only positive
@@ -31,10 +33,8 @@ func lastNightSleep(d *health.RawMetrics) []float64 {
 	return []float64{}
 }
 
-// energyLegacyFormulaVersion is the energy_legacy receipt formula the briefing writes: 3 since
-// science audit stage 6 (formula 2 receipts replay through energy_legacy_v1, formula 1 through
-// energy_legacy_v1_f1).
-const energyLegacyFormulaVersion = 3
+// Earlier receipts keep their original verdicts through the versioned dbt model.
+const energyLegacyFormulaVersion = 4
 
 const legacyBankSelectSQL = `select capacity,current,drained,strain,stress,hrv_z,rhr_base,verdict,reason from legacy where state='available'`
 
@@ -142,11 +142,11 @@ var guidanceSQL = `with selected as (select ''::text as profile,''::text as capt
 guidance as (` + dbtmetrics.EnergyGuidanceSQL("selected") + `)
 select verdict,reason,rebound from guidance`
 
-// guidanceV2SQL is verdict formula 2 (D-14, D-15): judged on the morning capacity, no push_hard.
+// Morning bands retain scale 2. A single HRV value cannot change the advice.
 var guidanceV2SQL = `with selected as (select ''::text as profile,''::text as capture_id,''::text as mode,
 	0 as latest_days,0 as compatible_days,0 as used_days,$1::float8 as hrv_z,$2::int as morning_capacity,
 	$3::float8[] as thresholds,coalesce($4::text[],'{}') as flags,$5::text as confidence,$6::text as pattern),
-guidance as (` + dbtmetrics.EnergyGuidanceV2SQL("selected") + `)
+guidance as (` + dbtmetrics.EnergyMorningGuidanceSQL("selected") + `)
 select verdict,reason,rebound from guidance`
 
 // energyMorningCapacity is the morning basis of verdict formula 2: the solver's morning_capacity
@@ -168,7 +168,7 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 	if illness := resp.IllnessSuspicion; illness != nil {
 		confidence, pattern = illness.Confidence, illness.Pattern
 	}
-	var rebound bool
+	// Legacy macros still return the retired rebound column for replay.
 	var hrvZ *float64 // nil when there is no night HRV z: the bank thresholds alone decide
 	if !b.HRVZAbsent {
 		hrvZ = &b.HRVZRaw
@@ -177,14 +177,11 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 	if bands.Formula >= 2 {
 		query, basis = guidanceV2SQL, energyMorningCapacity(b)
 	}
-	err := s.pool.QueryRow(ctx, query, hrvZ, basis, []float64{float64(bands.Rest), float64(bands.Recovery), float64(bands.PushHard)}, b.Flags, confidence, pattern).Scan(&verdict, &reason, &rebound)
+	err := s.pool.QueryRow(ctx, query, hrvZ, basis, []float64{float64(bands.Rest), float64(bands.Recovery), float64(bands.PushHard)}, b.Flags, confidence, pattern).Scan(&verdict, &reason, nil)
 	if err != nil {
 		return err
 	}
 	b.ActionVerdict = verdict
 	b.VerdictReason = energyReasonText(ls, reason, b.HRVZRaw, 0, 0)
-	if rebound {
-		b.VerdictReason += " " + ls["energy_reason_rebound_addon"]
-	}
 	return nil
 }

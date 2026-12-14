@@ -27,7 +27,12 @@ with totals as (
 ), bounded as (
     -- Calendar window of the `days` completed local days before the anchor.
     -- The anchor day itself is unfinished and would compare a partial mask.
-    select * from masks where day >= anchor - days and day < anchor
+    -- Count union minutes so overlapping stage and total records count once.
+    -- Retain v2 semantics when replaying historical receipts.
+    select m.* from masks m join captures c using(profile,capture)
+    where m.day >= m.anchor - m.days and m.day < m.anchor
+      and (c.formula_version=2 or
+           (select sum(upper(r)-lower(r)) from unnest(m.mask) as d(r)) >= 60 * {{ sleep_plausible_min_hours() }})
 ), pairs as (
     -- Only calendar-adjacent days compare; a day without any observation is
     -- unknown, not awake, so it breaks the chain instead of being skipped.

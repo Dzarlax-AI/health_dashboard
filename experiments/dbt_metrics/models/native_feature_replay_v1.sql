@@ -34,10 +34,10 @@ rhr_dates as materialized (
     select s.*,s.capture_class as class,s.capture_confidence as confidence,s.capture_reason as reason,s.capture_low as low
     from ({{ recovery_sleep_assessment_v1('sleep_values') }}) s
 ), sleep_goals as (
-    select revision,nullif(inputs->>'sleep_goal_hours','')::float8 as goal_hours from receipts where sub_score='recovery_stability'
+    select revision,(inputs->>'class_only')::boolean as class_only,nullif(inputs->>'sleep_goal_hours','')::float8 as goal_hours from receipts where sub_score='recovery_stability'
 ), sleep_inputs as (
     select a.revision as case_id,a.as_of_date,a.epoch_start,
-           jsonb_agg(to_jsonb(a) || jsonb_build_object('goal_hours',g.goal_hours) order by a.day) as days
+           jsonb_agg(to_jsonb(a) || jsonb_build_object('goal_hours',g.goal_hours,'class_only',g.class_only) order by a.day) as days
     from assessments a join sleep_goals g using(revision)
     group by a.revision,a.as_of_date,a.epoch_start
 ), sleep_stats as ({{ chip_recovery_sleep_v1('sleep_inputs') }})

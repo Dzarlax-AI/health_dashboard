@@ -206,6 +206,23 @@ describe("dashboard model", () => {
     expect(clampPercent(Number.NaN)).toBeNaN();
   });
 
+  it("dates a held reserve and uses the last scored zero while readiness is stale", () => {
+    const model = buildDashboardViewModel(briefing({
+      date: "2026-12-07", today: "2026-12-07",
+      readiness_serving: { status: "stale", confidence: "low" },
+      readiness_latest: { date: "2026-12-06", value: 0 },
+      energy_bank: {
+        value_date: "2026-12-05", hrv_z_raw: 0, current: 44, capacity: 80, drain_so_far: 0,
+        strain: 0, stress: 0, action_verdict: "insufficient_data", verdict_reason: "",
+      },
+    }));
+    expect(model.energy).toMatchObject({ value: 44, asOf: "2026-12-05" });
+    expect(model.readiness).toMatchObject({ value: 0, asOf: "2026-12-06" });
+    expect(buildDashboardViewModel(briefing({
+      readiness_serving: { status: "stale", confidence: "low" },
+    })).readiness?.value).toBeUndefined();
+  });
+
   it("falls back to the latest readiness and energy with their day", () => {
     const model = buildDashboardViewModel(
       briefing({
@@ -259,4 +276,13 @@ describe("dashboard model", () => {
     expect(classifyBriefing(without)).toBe("ready");
     expect(buildDashboardViewModel(withFields).readiness).toEqual(buildDashboardViewModel(without).readiness);
   });
+});
+
+it("uses the final cap for partial sleep without changing Energy", () => {
+  const model = buildDashboardViewModel(briefing({
+    energy_bank: { current: 84, capacity: 90, hrv_z_raw: 0, drain_so_far: 6, strain: 0, stress: 0, action_verdict: "moderate", verdict_reason: "uncapped" },
+    today_guidance: { action: "moderate", label: "Moderate", summary: "Moderate", reason: "Partial sleep", confidence: "provisional" },
+  }));
+  expect(model.energy).toMatchObject({ value: 84, label: "Moderate", status: "Partial sleep" });
+  expect(buildDashboardViewModel(briefing({ energy_bank_current: 0, energy_latest: { date: "2026-08-01", value: 44 } })).energy?.value).toBe(0);
 });

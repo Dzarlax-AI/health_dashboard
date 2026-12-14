@@ -137,7 +137,16 @@ func TestLiveBriefingServesMacroHeadlineAndGuidance(t *testing.T) {
 				t.Fatalf("headline differs from golden: %s\n got  %+v\n want %+v", diff, got.Headline, wantHeadline)
 			}
 			want := oracleResolveDashboardTodayGuidance(got.EnergyBank, got.ReadinessServing, got.IllnessSuspicion, got.SleepQuality, ls)
+			if tc.name == "today has no night" {
+				if got.EnergyBank != nil {
+					t.Fatal("fabricated Energy without a measured night")
+				}
+				want = health.PresentDashboardTodayGuidance(health.InsufficientData, "low", health.GuidanceReasonEnergy, "", ls["energy_reason_insufficient_data"], ls)
+			}
 			if want != nil {
+				if got.TodayGuidance == nil {
+					t.Fatal("missing guidance")
+				}
 				want.UpdatedAt = got.TodayGuidance.UpdatedAt
 			}
 			if !reflect.DeepEqual(got.TodayGuidance, want) {

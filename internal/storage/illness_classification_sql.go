@@ -19,13 +19,28 @@ func (s *DB) classifyIllness(ctx context.Context, in health.IllnessEvidenceInput
 // classifyIllnessSignals also returns the signals array with the categorical
 // operands the classifier reads.
 func (s *DB) classifyIllnessSignals(ctx context.Context, in health.IllnessEvidenceInput) (*health.IllnessSuspicion, []byte, error) {
-	payload, err := json.Marshal(in.SignalsDoc())
-	if err != nil {
-		return nil, nil, err
+	return s.queryIllness(ctx, in, illnessEvaluationSQL, in.SignalsDoc())
+}
+
+var illnessPairedSQL = dbtmetrics.IllnessPairedSQL()
+
+func (s *DB) classifyPair(ctx context.Context, in health.IllnessEvidenceInput, joint health.IllnessSignalsDoc) (*health.IllnessSuspicion, error) {
+	out, _, err := s.queryIllness(ctx, in, illnessPairedSQL, in.SignalsDoc(), joint)
+	return out, err
+}
+
+func (s *DB) queryIllness(ctx context.Context, in health.IllnessEvidenceInput, query string, docs ...health.IllnessSignalsDoc) (*health.IllnessSuspicion, []byte, error) {
+	args := make([]any, 0, len(docs))
+	for _, doc := range docs {
+		payload, err := json.Marshal(doc)
+		if err != nil {
+			return nil, nil, err
+		}
+		args = append(args, json.RawMessage(payload))
 	}
 	var signalsJSON []byte
 	var confidence, pattern string
-	if err := s.pool.QueryRow(ctx, illnessEvaluationSQL, json.RawMessage(payload)).Scan(&signalsJSON, &confidence, &pattern); err != nil {
+	if err := s.pool.QueryRow(ctx, query, args...).Scan(&signalsJSON, &confidence, &pattern); err != nil {
 		return nil, nil, err
 	}
 	var signals []health.IllnessEvidenceSignal
@@ -40,9 +55,14 @@ func (s *DB) classifyIllnessSignals(ctx context.Context, in health.IllnessEviden
 func (s *DB) IllnessSuspicionForDate(date string, checkin *health.SubjectiveCheckinSummary) (*health.IllnessSuspicion, error) {
 	ctx, cancel := longCtx()
 	defer cancel()
-	in, err := s.buildIllnessEvidenceInput(ctx, date, checkin, nil)
+	return s.illnessForMorning(ctx, date, checkin, nil)
+}
+
+func (s *DB) illnessForMorning(ctx context.Context, date string, checkin *health.SubjectiveCheckinSummary, sleep *illnessSleepNight) (*health.IllnessSuspicion, error) {
+	var joint health.IllnessSignalsDoc
+	in, err := s.buildIllnessPair(ctx, date, checkin, sleep, &joint)
 	if err != nil {
 		return nil, err
 	}
-	return s.classifyIllness(ctx, in)
+	return s.classifyPair(ctx, in, joint)
 }
