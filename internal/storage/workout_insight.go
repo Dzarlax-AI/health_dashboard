@@ -67,9 +67,10 @@ func (s *DB) latestSession(ctx context.Context, date, lang string, now time.Time
 }
 
 type session struct {
-	card health.WorkoutCard
-	fact health.DailyInsightNarrativeFact
-	when string
+	card   health.WorkoutCard
+	fact   health.DailyInsightNarrativeFact
+	when   string
+	recent bool
 }
 
 func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, window, limit int) ([]session, error) {
@@ -88,8 +89,9 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		var pulse, previous, peak, kcal *int
 		var km *float64
 		var zones []int32
+		var recent bool
 		c := health.WorkoutCard{Metrics: []health.WorkoutMetric{}}
-		if err := rows.Scan(&name, &days, &n, &minutes, &pulse, &previous, &c.ID, &c.Date, &c.Time, &peak, &kcal, &km, &zones); err != nil {
+		if err := rows.Scan(&name, &days, &n, &minutes, &pulse, &previous, &c.ID, &c.Date, &c.Time, &peak, &kcal, &km, &zones, &recent); err != nil {
 			return nil, err
 		}
 		i := map[string]int{"ru": 1, "sr": 2}[lang]
@@ -141,7 +143,7 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 			c.Zones = append(c.Zones, health.WorkoutMetric{Label: [3]string{"Zone ", "Зона ", "Zona "}[i] + fmt.Sprint(j+1), Value: fmt.Sprintf("%d:%02d", z/60, z%60)})
 		}
 		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
-		result = append(result, session{card: c, fact: fact, when: when})
+		result = append(result, session{card: c, fact: fact, when: when, recent: recent})
 	}
 	return result, rows.Err()
 }

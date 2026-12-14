@@ -77,6 +77,7 @@ type DB struct {
 	// The hash is intentionally excluded: a changed snapshot replaces pending
 	// work, while the durable row rejects a stale provider save.
 	dailyInsightInFlight sync.Map
+	workoutReaders       sync.Map // supported locale to last Activity read, scoped to this tenant
 	insightWakeOnce      sync.Once
 	insightWake          chan struct{}
 

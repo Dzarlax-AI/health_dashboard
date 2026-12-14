@@ -37,6 +37,18 @@ func (w session) cacheIdentity(lang, fp string) (string, string) {
 	return "WORKOUT:" + w.card.ID, fmt.Sprintf("%x", sha256.Sum256([]byte(fp+":"+health.AIInsightInputHash(w.analysisInput(lang)))))
 }
 
+// The worker also serves recent Activity readers whose UI language differs
+// from the report language. Reads only record demand, never start a provider.
+func (s *DB) WorkoutAnalysisLocales(primary string, now time.Time) []string {
+	locales := []string{primary}
+	for _, lang := range []string{"en", "ru", "sr"} {
+		if last, ok := s.workoutReaders.Load(lang); ok && lang != primary && last.(time.Time).After(now.Add(-24*time.Hour)) {
+			locales = append(locales, lang)
+		}
+	}
+	return locales
+}
+
 func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now time.Time, cfg AIConfig) (*health.WorkoutFeed, error) {
 	date := now.In(s.reportTZLocationContext(ctx)).Format(time.DateOnly)
 	sessions, err := s.sessions(ctx, date, lang, now, min(90, max(1, days)), 100)
@@ -50,6 +62,10 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 	}
 	if len(sessions) == 0 || !TodayAIInsightGenerationEnabled(s, cfg) {
 		return feed, nil
+	}
+	switch lang {
+	case "en", "ru", "sr":
+		s.workoutReaders.Store(lang, now)
 	}
 	fp := AIInsightGenerationFingerprint(cfg, lang)
 	keys := make([]string, len(sessions))
@@ -94,7 +110,7 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 	}
 	now := s.dailyInsightNow()
 	date := now.In(s.reportTZLocationContext(ctx)).Format(time.DateOnly)
-	sessions, err := s.sessions(ctx, date, lang, now, 3, 10)
+	sessions, err := s.sessions(ctx, date, lang, now, 90, 100)
 	if err != nil || len(sessions) == 0 {
 		return err
 	}
@@ -103,8 +119,35 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		return err
 	}
 	fp := AIInsightGenerationFingerprint(cfg, lang)
+	// Include newly ingested historical workouts and existing analyses whose
+	// comparison changed. Avoid backfilling the entire history on first use.
+	rows, err := s.pool.Query(ctx, `select block,inputs_hash,text<>'' or created_at>now()-interval '30 minutes'
+        from ai_briefing_blocks where lang=$1 and block like 'WORKOUT:%' and date >= $2`, lang, now.AddDate(0, 0, -91).Format(time.DateOnly))
+	if err != nil {
+		return err
+	}
+	cached := map[string]string{}
+	for rows.Next() {
+		var key, hash string
+		var skip bool
+		if err := rows.Scan(&key, &hash, &skip); err != nil {
+			rows.Close()
+			return err
+		}
+		if !skip {
+			hash = ""
+		}
+		cached[key] = hash
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, w := range sessions {
 		key, hash := w.cacheIdentity(lang, fp)
+		old, exists := cached[key]
+		if old == hash || (!exists && !w.recent) {
+			continue
+		}
 		var lease time.Time
 		err = s.pool.QueryRow(ctx, `insert into ai_briefing_blocks(date,lang,block,inputs_hash,text,created_at)
     values($1,$2,$3,$4,'',now())

@@ -34,15 +34,15 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	calls := 0
 	setTestNarrativeSlotGenerate(t, func(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
 		calls++
-		if calls == 1 {
+		if calls%2 == 1 {
 			return ai.GenerationResult{Text: `{"version":"today-ai-insight-v1","locale":"en","slot":"overall","insight":{"text":"This tennis session lasted longer than the average of your previous sessions.","fact_ids":["recent_workout"],"stance":"","alternative_action":""}}`}, nil
 		}
 		return ai.GenerationResult{Text: `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}, nil
 	})
 	read := func() string {
 		t.Helper()
-		feed, e := db.ActivityWorkouts(ctx, "en", 1, now, cfg)
-		if e != nil || len(feed.Sessions) != 1 {
+		feed, e := db.ActivityWorkouts(ctx, "en", 7, now, cfg)
+		if e != nil || len(feed.Sessions) < 1 {
 			t.Fatalf("feed %v %v", feed, e)
 		}
 		w := feed.Sessions[0]
@@ -62,8 +62,20 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	if read() == "" || calls != 2 {
 		t.Fatal("missing review or repeated generation", calls)
 	}
+	if got := db.WorkoutAnalysisLocales("ru", now); len(got) != 2 || got[1] != "en" {
+		t.Fatal(got)
+	}
+	now = now.AddDate(0, 0, 6)
+	exec(`delete from workouts where external_id='private--1'`)
 	exec(`update workouts set avg_hr_bpm=111 where external_id='private-0'`)
 	if read() != "" {
 		t.Fatal("late metrics must invalidate previous review")
+	}
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || read() == "" || calls != 4 {
+		t.Fatal("late session review", err, calls)
+	}
+	exec(`update workouts set received_at='2026-01-15 14:59+00' where external_id='private-1'`)
+	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 6 {
+		t.Fatal("late import", err, calls)
 	}
 }

@@ -1,6 +1,6 @@
 {% macro workout_day_context_v1(sessions, today, cutoff, zone, days, row_limit) %}
 with completed as (
-    select external_id, coalesce(name,'') as name, start_time, end_time, duration_sec,
+    select external_id, coalesce(name,'') as name, start_time, end_time, duration_sec, received_at,
            (start_time at time zone {{ zone }}) as local_start,
            case when avg_hr_bpm > 0 and avg_hr_bpm < 300 then round(avg_hr_bpm)::int end as pulse,
            case when max_hr_bpm > 0 and max_hr_bpm < 300 then round(max_hr_bpm)::int end as peak,
@@ -29,6 +29,8 @@ select l.name, {{ today }} - local_start::date, sessions_on_day,
        to_char(local_start,'YYYY-MM-DD'),to_char(local_start,'HH24:MI'), peak,kcal,km,
        case when array_position(zones,null) is null and 0 <= all(zones)
                  and (select sum(s) from unnest(zones) s) between 1 and duration_sec+5
-            then zones end
+            then zones end,
+       local_start::date >= {{ today }} - 2 or
+           coalesce(received_at between {{ cutoff }} - interval '72 hours' and {{ cutoff }}, false)
 from latest l order by end_time desc,start_time desc,external_id
 {% endmacro %}

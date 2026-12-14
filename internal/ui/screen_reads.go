@@ -206,6 +206,9 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		}
 	}
 	if fresh {
+		if snapshot.DayPart == "morning" && resp.Verdict.State == "ready" && resp.Verdict.Routine {
+			briefing.SleepDurationComparison = db.GetSleepDurationComparison(ctx, snapshot.Date)
+		}
 		resp.DayStory = health.BuildDayStory(snapshot, briefing, resp.Verdict, lang, resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModePreview && resp.Generation.State == storage.DailyInsightStateReady)
 	}
 	// A valid AI phrasing of this exact revision (flag off by default). No

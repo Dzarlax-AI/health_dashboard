@@ -23,11 +23,16 @@ func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Man
 				if lang != "ru" && lang != "sr" {
 					lang = "en"
 				}
-				bounded, cancel := context.WithTimeout(ctx, 90*time.Second)
-				err := db.RefreshWorkoutAnalysis(bounded, cfg, lang)
-				cancel()
-				if err != nil && ctx.Err() == nil {
-					log.Print("AI workout analysis deferred")
+				for _, locale := range db.WorkoutAnalysisLocales(lang, time.Now()) {
+					if ctx.Err() != nil {
+						return
+					}
+					bounded, cancel := context.WithTimeout(ctx, 90*time.Second)
+					err := db.RefreshWorkoutAnalysis(bounded, cfg, locale)
+					cancel()
+					if err != nil && ctx.Err() == nil {
+						log.Print("AI workout analysis deferred")
+					}
 				}
 			}
 		}
