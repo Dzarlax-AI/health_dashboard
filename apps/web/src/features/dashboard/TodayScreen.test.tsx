@@ -44,7 +44,7 @@ describe("TodayScreen", () => {
 
   it.each([
     ["waiting_sleep", "Waiting for sleep data"],
-    ["stale_watch", "No recent pulse measurements"],
+    ["stale_watch", "No recent resting heart rate or HRV data"],
     ["no_measurements", "No measurements yet"],
     ["updating", "Updating"],
   ] as const)("shows %s as a calm status, not an error", (state, label) => {

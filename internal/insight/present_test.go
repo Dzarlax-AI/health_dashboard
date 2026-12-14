@@ -465,7 +465,7 @@ func TestPreliminaryAfterWakeByMode(t *testing.T) {
 			v.Verdict.Title != r.text("verdict."+shown+".morning") {
 			t.Fatalf("%s: %+v", mode, v.Verdict)
 		}
-		if v.Verdict.Reason != "Пока оценка основана на пульсе и ВСР. Она обновится, когда поступят данные о сне." {
+		if v.Verdict.Reason != "Пока оценка основана на доступных измерениях. Она обновится, когда поступят данные о сне." {
 			t.Fatalf("%s: reason %q", mode, v.Verdict.Reason)
 		}
 		if v.Verdict.Action == nil || v.Verdict.Action.ID != policy.ModeActions[shown] || v.Verdict.Action.ID == "keep_intensity" {

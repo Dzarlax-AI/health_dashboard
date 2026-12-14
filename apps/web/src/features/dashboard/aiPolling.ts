@@ -1,4 +1,8 @@
-import type { AIBriefingResponse, TodayInsightsResponse } from "../../api/client";
+import { ClientApiError, type AIBriefingResponse, type TodayInsightsResponse } from "../../api/client";
+
+export function isTransientRefreshError(error: unknown): boolean {
+  return error instanceof ClientApiError ? error.retryable || [0, 408, 429].includes(error.status) : error instanceof Error;
+}
 
 export const maxAIPollAttempts = 10;
 

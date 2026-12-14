@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+func TestWorkoutIntervalLabels(t *testing.T) {
+	if workoutLabels["High Intensity Interval Training"] != workoutLabels["HIIT"] || workoutLabels["HIIT"][0] == "" {
+		t.Fatal("XML and live interval training must use the same labels")
+	}
+}
+
 func TestWorkoutStorySignals(t *testing.T) {
 	a, b := &DB{}, &DB{}
 	a.NotifyInsightUpdate()

@@ -19,7 +19,7 @@ import { LazyTrendChart } from "../../components/charts/LazyTrendChart";
 import { InsightPair } from "../../components/InsightPair";
 import { StatusPanel } from "../../components/StatusPanel";
 import { fixtureResources } from "../dashboard/fixtures";
-import { isTodayInsightsGenerationPending, todayInsightsPollDelayMs } from "../dashboard/aiPolling";
+import { isTransientRefreshError, isTodayInsightsGenerationPending, todayInsightsPollDelayMs } from "../dashboard/aiPolling";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { resolveLocale, translate } from "../../i18n";
 
@@ -53,6 +53,7 @@ export function EnergyPage() {
     getTodayInsights(locale, controller.signal)
       .then((insights) => {
         if (controller.signal.aborted) return;
+        if (!insights) throw new Error(translate(locale, "errorDetail"));
         clearSessionRecoveryAttempt(window.sessionStorage);
         setState({ status: "ready", insights });
       })
@@ -63,7 +64,9 @@ export function EnergyPage() {
         if (error instanceof ClientApiError && error.status === 401) {
           setState({ status: "unauthenticated" });
         } else {
-          setState({ status: "error", message: error instanceof Error ? error.message : translate(locale, "errorDetail") });
+          setState(current => current.status === "ready" && isTransientRefreshError(error)
+            ? { ...current }
+            : { status: "error", message: error instanceof Error ? error.message : translate(locale, "errorDetail") });
         }
       });
     return () => controller.abort();
