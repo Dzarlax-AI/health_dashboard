@@ -64,10 +64,11 @@ func (b *BriefingResponse) DisplayEnergyBank() *EnergyBank {
 		return nil
 	}
 	bank, g := b.EnergyBank, b.TodayGuidance
-	if bank == nil || bank.ActionVerdict == InsufficientData || g == nil || g.Action == "" || g.Action == bank.ActionVerdict {
+	if bank == nil || bank.ActionVerdict == InsufficientData || g == nil || g.Action == "" {
 		return bank
 	}
 	display := *bank
 	display.ActionVerdict, display.VerdictLabel, display.VerdictReason = g.Action, g.Label, g.Reason
+	display.VerdictSeverity = VerdictSeverity(g.Action)
 	return &display
 }

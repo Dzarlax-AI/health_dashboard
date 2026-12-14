@@ -91,7 +91,7 @@ func TestEnergyWithoutBank(t *testing.T) {
 }
 
 func TestEnergyScreenUsesFinalGuidanceAfterLateSleep(t *testing.T) {
-	b := &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{Current: 84, Capacity: 90, ActionVerdict: "push_hard", VerdictReason: "uncapped"}, TodayGuidance: &health.DashboardTodayGuidance{Action: "moderate", Label: "Moderate", Reason: "Partial sleep"}}
+	b := &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{Current: 84, Capacity: 90, ActionVerdict: "moderate", VerdictReason: "uncapped"}, TodayGuidance: &health.DashboardTodayGuidance{Action: "moderate", Label: "Moderate", Reason: "Partial sleep"}}
 	in := EnergyInput{Catalog: 2, Lang: "en", Days: 7, GeneratedAt: now, Briefing: b}
 	view := BuildEnergy(in)
 	if view.Hero.Ring.ValueText != "84" || view.Blocks[2].Callout.Body != "Partial sleep" || view.Blocks[2].Callout.Title != "Moderate" {

@@ -280,7 +280,7 @@ describe("dashboard model", () => {
 
 it("uses the final cap for partial sleep without changing Energy", () => {
   const model = buildDashboardViewModel(briefing({
-    energy_bank: { current: 84, capacity: 90, hrv_z_raw: 0, drain_so_far: 6, strain: 0, stress: 0, action_verdict: "push_hard", verdict_reason: "uncapped" },
+    energy_bank: { current: 84, capacity: 90, hrv_z_raw: 0, drain_so_far: 6, strain: 0, stress: 0, action_verdict: "moderate", verdict_reason: "uncapped" },
     today_guidance: { action: "moderate", label: "Moderate", summary: "Moderate", reason: "Partial sleep", confidence: "provisional" },
   }));
   expect(model.energy).toMatchObject({ value: 84, label: "Moderate", status: "Partial sleep" });

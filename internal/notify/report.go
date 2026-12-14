@@ -549,7 +549,7 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 		verdict = eb.ActionVerdict // fallback to enum if key missing
 	}
 	fmt.Fprintf(sb, "⚡ <b>%s: %s</b> — %s\n",
-		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current)+dated, verdict)
+		tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current)+dated, firstReportText(eb.VerdictLabel, verdict))
 	if eb.MorningLevel != nil {
 		fmt.Fprintf(sb, "<i>%s</i>\n", fmt.Sprintf(tr(lang, "tg_energy_morning"), *eb.MorningLevel))
 	}
@@ -1032,7 +1032,7 @@ func buildMorningReportView(b *health.BriefingResponse, blocks map[string]string
 			// energy guidance is not repeated as a second one.
 			energy.explanation = ""
 		}
-		if !mismatch && b.Verdict == nil && bank.ActionVerdict == b.EnergyBank.ActionVerdict && bank.ActionVerdict != health.InsufficientData {
+		if !mismatch && b.Verdict == nil && bank.ActionVerdict == b.EnergyBank.ActionVerdict && bank.VerdictReason == b.EnergyBank.VerdictReason && bank.ActionVerdict != health.InsufficientData {
 			energy.explanation = firstReportText(blocks[ai.BlockEnergy], energy.explanation)
 			energy.explanationAI = strings.TrimSpace(blocks[ai.BlockEnergy]) != ""
 		}

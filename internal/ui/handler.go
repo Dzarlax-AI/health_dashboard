@@ -1569,7 +1569,11 @@ func writeHealthBriefing(w http.ResponseWriter, resp *health.BriefingResponse, e
 		return
 	}
 	logBriefingTimings(timings, started, "ok")
-	jsonResponse(w, resp)
+	// Released native clients read only energy_bank. Keep the source bank
+	// intact for background work that shares this briefing.
+	view := *resp
+	view.EnergyBank = resp.DisplayEnergyBank()
+	jsonResponse(w, &view)
 }
 
 // logBriefingTimings writes one line per briefing request with the duration

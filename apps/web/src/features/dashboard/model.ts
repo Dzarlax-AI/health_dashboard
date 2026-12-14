@@ -210,7 +210,7 @@ export function energyAdvice(briefing?: HealthBriefingResponse) {
   const bank = briefing?.energy_bank;
   const guidance = briefing?.today_guidance;
   if (!bank || briefing?.energy_bank_status === "stale") return { label: "", reason: "" };
-  if (guidance?.action && bank.action_verdict !== "insufficient_data" && guidance.action !== bank.action_verdict) {
+  if (guidance?.action && bank.action_verdict !== "insufficient_data") {
     return { label: guidance.label, reason: guidance.reason };
   }
   return { label: bank.verdict_label || "", reason: bank.verdict_reason };
