@@ -14,7 +14,7 @@
         "type": "summary",
         "level": 1,
         "tone": "info",
-        "text": "No data for this yet. Wear your watch and check again later."
+        "text": "No data yet. Check again after the next sync."
       },
       {
         "type": "notes",
@@ -43,7 +43,7 @@
         "type": "summary",
         "level": 1,
         "tone": "info",
-        "text": "Данных пока нет. Надень часы и загляни позже."
+        "text": "Данных пока нет. Загляни после следующей синхронизации."
       },
       {
         "type": "notes",
@@ -72,7 +72,7 @@
         "type": "summary",
         "level": 1,
         "tone": "info",
-        "text": "Podataka još nema. Stavi sat i proveri kasnije."
+        "text": "Još nema podataka. Proveri ponovo posle sledeće sinhronizacije."
       },
       {
         "type": "notes",

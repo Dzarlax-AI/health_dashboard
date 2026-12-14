@@ -47,6 +47,16 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if !slices.Contains(want, "insight_day") || !slices.Contains(want, "today_briefing") || !slices.Equal(want, got) {
 		t.Fatalf("decision metrics: routes %v, Today %v", want, got)
 	}
+	for _, catalog := range []string{"3", "4", "99"} {
+		v := read(catalog)
+		expected, index := 4, 1
+		if catalog == "3" {
+			expected, index = 3, len(v.Blocks)-1
+		}
+		if err := v.ValidateCatalog(expected); err != nil || index < 0 || index >= len(v.Blocks) || v.Blocks[index].ID != "today.insight" {
+			t.Fatalf("catalog %s: invalid overview position or response: %v", catalog, err)
+		}
+	}
 	failed := screenReadsFixture(t)
 	if err := failed.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeyToday): "true"}); err != nil {
 		t.Fatal(err)

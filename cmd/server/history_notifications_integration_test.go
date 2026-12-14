@@ -285,6 +285,11 @@ func TestWorkoutUploadTriggersNoNotifications(t *testing.T) {
 		map[string]string{"X-Sync-Kind": "history", "X-Sync-Session": "w", "X-Sync-Session-Total": "1", "X-Sync-Chunk": "0"})
 	post("/health/workouts", workout("w-plain", time.Date(2022, 3, 2, 8, 0, 0, 0, loc)), nil)
 	post("/health/workouts", workout("w-today", time.Now().In(loc).Add(-2*time.Hour)), nil)
+	select {
+	case <-db.InsightUpdates():
+	default:
+		t.Fatal("no wake for the Today worker after workout upload")
+	}
 	time.Sleep(300 * time.Millisecond) // a wrongly dispatched report would run now
 	after := readNotificationState(t, ctx, pool)
 	if refreshes.Load() != 0 || reports.Load() != 0 || transport.calls.Load() != 0 || after != before {

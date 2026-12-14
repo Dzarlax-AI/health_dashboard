@@ -185,11 +185,36 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		State: storage.DailyInsightStateDisabled, NarrativeMode: storage.TodayInsightsB1NarrativeModeDisabled,
 		FreshForSnapshot: fresh, Slots: disabledTodayInsightNarrativeSlots(fresh),
 	}
+	// Read only. Workers own scheduling, invalidation and provider calls.
+	if fresh && resp.Verdict.State == "ready" && resp.Verdict.DayPart == snapshot.DayPart && storage.TodayInsightsB1PreviewEnabled(db) {
+		cfg := db.GetAIConfig(h.mgr.AIDefaultsFor(ctx, schema))
+		if storage.TodayAIInsightGenerationEnabled(db, cfg) {
+			if entries, e := db.GetDailyInsightNarrativeSlots(snapshot.Date, lang); e == nil {
+				if rendered, slots, e := resolveTodayAIInsights(snapshot, lang, storage.AIInsightGenerationFingerprint(cfg, lang), entries); e == nil {
+					snapshot.AIInsight = rendered.AIInsight
+					overall := slots[len(slots)-1]
+					resp.Generation.NarrativeMode = storage.TodayInsightsB1NarrativeModePreview
+					resp.Generation.State = overall.State
+					resp.Generation.RetryAfterSeconds = overall.RetryAfterSeconds
+					for i := range resp.Generation.Slots {
+						if resp.Generation.Slots[i].Key == "overall" {
+							resp.Generation.Slots[i] = overall
+						}
+					}
+				}
+			}
+		}
+	}
+	if f := snapshot.RecentWorkout; f != nil && f.Fresh && snapshot.AIInsight == nil {
+		resp.Findings = append(resp.Findings, health.InsightFinding{Key: f.ID, Kind: "signal", Novelty: "repeat", Text: f.Statement, Destination: health.DailyInsightDestination{Kind: "section", ID: "activity"}})
+	}
 	// A valid AI phrasing of this exact revision (flag off by default). No
 	// text, for any reason, leaves ai_insight out and the state disabled.
-	if phrased := db.ReadInsightPhrasing(ctx, v, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
-		resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
-		resp.Generation.State = storage.DailyInsightStateReady
+	if resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModeDisabled {
+		if phrased := db.ReadInsightPhrasing(ctx, v, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
+			resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
+			resp.Generation.State = storage.DailyInsightStateReady
+		}
 	}
 	if strictErr != nil {
 		// Every step of the route has run; the screen gets the error.

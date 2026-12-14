@@ -104,3 +104,9 @@ describe("Today Insights polling policy", () => {
     expect(todayInsightsPollDelayMs(failed, 0)).toBe(300_000);
   });
 });
+
+it("rechecks visible preview stories after a workout even after the retry budget", () => {
+  const response = todayInsights("ready");
+  response.generation.narrative_mode = "preview";
+  expect(todayInsightsPollDelayMs(response, 20)).toBe(120_000);
+});

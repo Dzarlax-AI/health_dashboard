@@ -1,4 +1,8 @@
-import type { AIBriefingResponse, TodayInsightsResponse } from "../../api/client";
+import { ClientApiError, type AIBriefingResponse, type TodayInsightsResponse } from "../../api/client";
+
+export function isTransientRefreshError(error: unknown): boolean {
+  return error instanceof ClientApiError ? error.retryable || [0, 408, 429].includes(error.status) : error instanceof Error;
+}
 
 export const maxAIPollAttempts = 10;
 
@@ -30,7 +34,7 @@ export function shouldPollTodayInsights(
     return false;
   }
   const { generation } = todayInsights;
-  if (generation.state === "disabled") {
+  if (generation.state === "disabled" || generation.narrative_mode === "preview") {
     return true;
   }
   return (
@@ -62,6 +66,10 @@ export function todayInsightsPollDelayMs(
   if (todayInsights?.generation.state === "disabled") return 60_000;
   const retryAfter = Math.max(todayInsights?.generation.retry_after_seconds ?? 0,
     ...(todayInsights?.generation.slots?.map((slot) => slot.retry_after_seconds ?? 0) ?? []));
+  if (todayInsights?.generation.narrative_mode === "preview" && todayInsights.generation.state === "ready" &&
+    todayInsights.generation.fresh_for_snapshot && !todayInsights.generation.slots?.some(slot => !slot.fresh_for_snapshot || ["cold", "generating", "failed"].includes(slot.state))) return Math.max(120_000, retryAfter * 1_000);
+  if (todayInsights?.generation.narrative_mode === "preview" && attempts < 3 &&
+    ["cold", "generating"].includes(todayInsights.generation.state)) return Math.max(5_000, retryAfter * 1_000);
   if (attempts >= maxAIPollAttempts) return Math.max(300_000, retryAfter * 1_000);
   if (todayInsights?.generation.state === "failed" && retryAfter > 0) {
     return retryAfter * 1_000;

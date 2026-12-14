@@ -190,6 +190,11 @@ func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T
 		t.Fatal("overall scheduled before domain terminal state")
 	}
 	waitSlot("sleep")
+	select {
+	case <-db.InsightUpdates():
+	case <-time.After(time.Second):
+		t.Fatal("domain completion did not wake the overview")
+	}
 	if err := db.ScheduleSnapshotAIInsights(context.Background(), snapshot, cfg, "en", "lifecycle"); err != nil {
 		t.Fatal(err)
 	}

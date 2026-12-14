@@ -15,10 +15,11 @@ import { fixtureNames, fixtureResources, resolveFixture } from "./features/dashb
 import { DashboardDetails } from "./features/dashboard/DashboardDetails";
 import { DashboardHero } from "./features/dashboard/DashboardHero";
 import {
+  isTransientRefreshError,
   isTodayInsightsGenerationPending,
   todayInsightsPollDelayMs,
 } from "./features/dashboard/aiPolling";
-import { loadDashboardResources, type DashboardResources } from "./features/dashboard/loader";
+import { refreshedDashboard, loadDashboardResources, type DashboardResources } from "./features/dashboard/loader";
 import { buildDashboardViewModel, hasTodayVerdict } from "./features/dashboard/model";
 import { ScoreSummaryCard } from "./features/dashboard/ScoreSummaryCard";
 import { scoreLabel, sleepNightLabel, sleepNightScore } from "./features/dashboard/sleepNight";
@@ -86,8 +87,12 @@ function DashboardApp() {
     const controller = new AbortController();
     loadDashboardResources(locale, controller.signal)
       .then((resources) => {
+        if (controller.signal.aborted) return;
         clearSessionRecoveryAttempt(window.sessionStorage);
-        setLiveState({ status: "ready", resources });
+        setLiveState(current => ({
+          status: "ready",
+          resources: refreshedDashboard(resources, current.status === "ready" ? current.resources : undefined),
+        }));
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) {
@@ -105,10 +110,12 @@ function DashboardApp() {
           setLiveState({ status: "unauthenticated" });
           return;
         }
-        setLiveState({
-          status: "error",
-          message: error instanceof Error ? error.message : translate(locale, "errorDetail"),
-        });
+        setLiveState(current => current.status === "ready" && isTransientRefreshError(error)
+          ? { ...current }
+          : {
+              status: "error",
+              message: error instanceof Error ? error.message : translate(locale, "errorDetail"),
+            });
       });
     return () => controller.abort();
   }, [fixture, locale, reloadKey]);

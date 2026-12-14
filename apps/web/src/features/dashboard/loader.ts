@@ -1,4 +1,5 @@
 import {
+  ClientApiError,
   getEnergyHistory,
   getHealthBriefing,
   getReadinessHistory,
@@ -55,6 +56,12 @@ export async function loadDashboardResources(
     throw briefing.reason;
   }
 
+  // Never reuse a previous snapshot after an access failure.
+  for (const result of [todayInsights, session]) {
+    if (result.status === "rejected" && result.reason instanceof ClientApiError &&
+        [401, 403].includes(result.reason.status)) throw result.reason;
+  }
+
   const optional = { todayInsights, readinessHistory, energyHistory, session };
   const missing = Object.entries(optional)
     .filter(([, result]) => result.status === "rejected")
@@ -68,6 +75,14 @@ export async function loadDashboardResources(
     session: fulfilled(session),
     missing,
   };
+}
+
+export function refreshedDashboard(next: DashboardResources, previous?: DashboardResources): DashboardResources {
+  if (next.todayInsights || !previous?.todayInsights ||
+      previous.todayInsights.date !== (next.briefing.today || next.briefing.date) ||
+      previous.session?.is_admin !== next.session?.is_admin) return next;
+  // Keep the last coherent response together until the next scheduled attempt.
+  return { ...previous };
 }
 
 function fulfilled<T>(result: PromiseSettledResult<T>): T | undefined {

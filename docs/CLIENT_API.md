@@ -95,7 +95,8 @@ a client that sends none of them behaves as before.
 upserts each workout by its external `id`, so a resent workout is idempotent.
 It starts no report, Inbox item, push, check-in or derived-data refresh, so a
 history workout upload needs no `X-Sync-*` header and any sent is ignored.
-Workouts are read from the stored rows on demand.
+A successful batch wakes the tenant's optional Today AI worker. It reads the
+current stored summaries and reuses a reviewed response for unchanged input.
 
 The session is only a hint for batching work. The server keeps durable
 journals of dirty dates and of sleep balance recomputations, so a lost
@@ -385,6 +386,8 @@ query parameters are ignored and an invalid value falls back to its default;
 the route never answers 400 for them.
 
 The `energy` screen requires catalog 2. Its `days` parameter selects a 7-, 14-, or 30-day calendar window ending today in the profile timezone (default 14). The hero carries the published value and its observation date, including held values. The history chart omits missing days and leaves the series key absent for a stored NULL.
+
+**Catalog v4.** Today puts the existing insight slot immediately after the verdict, before findings and the monitor. The client can expand the current preview in place. Partial scores use a localized caption. A held value keeps its observation date. Catalogs 2 and 3 retain their original block order and captions. Catalog 1 uses native Today.
 
 **Catalog v3.** A list with `collapsed: true` renders as a disclosure,
 initially closed, with the block title as its label. Energy includes its daily

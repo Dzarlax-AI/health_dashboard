@@ -282,6 +282,13 @@ interface TodayScreenProps {
 export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) {
   const { verdict, evening } = todayInsights;
   if (!verdict) return null;
+  const { generation, ai_insight: ai } = todayInsights;
+  const story = verdict.state === "ready" && generation.narrative_mode === "preview" &&
+    generation.fresh_for_snapshot && generation.state === "ready" &&
+    generation.slots?.some(slot => slot.key === "overall" && slot.state === "ready" && slot.fresh_for_snapshot) &&
+    !ai?.stale && (!ai?.source_date || ai.source_date === todayInsights.date) ? ai?.text : undefined;
+  const [lead, ...tail] = (story ?? "").split(/(?<=[.!?…])\s+/u);
+  const rest = tail.join(" ");
   const findings = todayInsights.findings ?? [];
   const lines = todayInsights.lines ?? [];
   return (
@@ -298,6 +305,18 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
             : undefined}
         />
       </div>
+      {story ? (
+        <Surface className="today-verdict" tone="glass" key={story}>
+          <span className="insight-pair__label">{translate(locale, "aiInsight")}</span>
+          <p className="today-verdict__reason">{lead}</p>
+          {rest ? (
+            <details>
+              <summary>{translate(locale, "whyMoreDetails")}</summary>
+              <p className="today-verdict__reason">{rest}</p>
+            </details>
+          ) : null}
+        </Surface>
+      ) : null}
       {evening?.text ? (
         <div className="today-evening-wrap" data-testid="today-evening">
           <Surface className="today-evening">

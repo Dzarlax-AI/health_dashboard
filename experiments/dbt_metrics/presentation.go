@@ -312,6 +312,7 @@ var TodayScreenTextKeys = []string{
 	"energy",
 	"recovery",
 	"sleep",
+	"partial_score",
 	"energy_dated",
 	"recovery_dated",
 	"sleep_dated",

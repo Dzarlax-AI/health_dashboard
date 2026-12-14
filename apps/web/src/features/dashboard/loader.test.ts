@@ -1,5 +1,7 @@
 import type { DashboardLoaders } from "./loader";
-import { loadDashboardResources } from "./loader";
+import { ClientApiError } from "../../api/client";
+import { isTransientRefreshError } from "./aiPolling";
+import { refreshedDashboard, loadDashboardResources } from "./loader";
 
 const briefing = {
   date: "2026-08-02",
@@ -52,4 +54,24 @@ describe("dashboard resource loader", () => {
       "briefing unavailable",
     );
   });
+});
+
+it("keeps a coherent dashboard through temporary Today failures only on the same day", async () => {
+  const api = loaders();
+  const previous = await loadDashboardResources("en", undefined, api);
+  vi.mocked(api.todayInsights).mockRejectedValue(new TypeError("offline"));
+  const next = await loadDashboardResources("en", undefined, api);
+  expect(refreshedDashboard(next, previous)).toEqual(previous);
+  expect(refreshedDashboard({ ...next, missing: [] }, previous)).toEqual(previous);
+  expect(refreshedDashboard(next)).toBe(next);
+  expect(refreshedDashboard({ ...next, briefing: { ...briefing, today: "2026-08-03" } }, previous).todayInsights).toBeUndefined();
+  vi.mocked(api.todayInsights).mockRejectedValue(new ClientApiError(403, "denied"));
+  await expect(loadDashboardResources("en", undefined, api)).rejects.toMatchObject({ status: 403 });
+});
+
+it("preserves ready content only on transient failures", () => {
+  expect(isTransientRefreshError(new TypeError("offline"))).toBe(true);
+  expect(isTransientRefreshError(new ClientApiError(503, ""))).toBe(true);
+  expect(isTransientRefreshError(new ClientApiError(401, ""))).toBe(false);
+  expect(isTransientRefreshError(new ClientApiError(403, ""))).toBe(false);
 });

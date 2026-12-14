@@ -15,7 +15,7 @@ import (
 // AIInsightVersion is deliberately separate from the retired explanatory
 // narrative contract. Old approved prose cannot be decoded as a second opinion.
 const AIInsightVersion = "today-ai-insight-v1"
-const AIInsightInputVersion = "today-ai-insight-input-v13"
+const AIInsightInputVersion = "today-ai-insight-input-v14"
 
 const partialSleepCurrentDurationMeaning = "currently recorded sleep duration; completeness of the night and sleep quality are unconfirmed by available data"
 const partialSleepCurrentDurationWindow = "current date, currently recorded duration; night completeness and quality unconfirmed"
@@ -87,6 +87,7 @@ type AIInsightDomainState struct {
 // AIInsightInput contains bounded, derived evidence and the server's view as
 // a comparison point. It never contains raw samples or device provenance.
 type AIInsightInput struct {
+	DayPart       string                      `json:"day_part,omitempty"`
 	Date          string                      `json:"date"`
 	Version       string                      `json:"version"`
 	Locale        string                      `json:"locale"`
@@ -139,7 +140,14 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 	var server DailyInsight
 	if slot == DailyInsightNarrativeOverallSlot {
 		server = snapshot.Primary
+		input.DayPart = snapshot.DayPart
 		input.Facts = append(input.Facts, aiInsightUsableFacts(snapshot)...)
+		if f := snapshot.RecentWorkout; f != nil && f.Fresh {
+			input.Facts = append(input.Facts, *f)
+			// A workout story uses direct observations. Late domain prose must
+			// neither hold up nor invalidate this independent explanation.
+			siblings = nil
+		}
 		for _, domain := range snapshot.Domains {
 			input.DomainStates = append(input.DomainStates, AIInsightDomainState{Domain: domain.Key, DataState: domain.DataState, Confidence: domain.Confidence})
 		}
@@ -380,6 +388,9 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 				evidence = append(evidence, evidenceID)
 			}
 		}
+	}
+	if _, ok := facts["recent_workout"]; ok && input.Slot == DailyInsightNarrativeOverallSlot && !seen["recent_workout"] {
+		return nil, aiInsightValidationError("missing_workout", "workout story must cite the recorded session")
 	}
 	if input.Slot != DailyInsightNarrativeOverallSlot && !hasOwnDomainFact {
 		return nil, aiInsightValidationError("missing_domain_fact", "domain AI insight must cite its own domain")

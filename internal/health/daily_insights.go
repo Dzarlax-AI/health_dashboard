@@ -238,9 +238,11 @@ type DailyInsightSnapshot struct {
 	// narrative overlay to the exact canonical sleep records without exposing
 	// an implementation hash as a user-facing fact.
 	PolicyDigest string `json:"-"`
+	DayPart      string `json:"-"`
 	// NarrativeFacts are privacy-minimized, server-derived aggregates prepared
 	// from BriefingResponse. They deliberately never carry raw HealthKit samples,
 	// sources/devices, identifiers, or EnergyBank component provenance.
+	RecentWorkout  *DailyInsightNarrativeFact  `json:"-"`
 	NarrativeFacts []DailyInsightNarrativeFact `json:"-"`
 }
 
@@ -3597,7 +3599,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Сон за эту ночь ещё не пришёл с часов.", openApp, "sync_sleep"
+				return "Данные о сне за эту ночь пока не поступили.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
 				return "Сон записан, но части подробностей о нём нет.", "Сегодняшняя картина сна опирается только на то, что записано.", "sync_sleep"
@@ -3616,7 +3618,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "San za ovu noć još nije stigao sa sata.", openApp, "sync_sleep"
+				return "Podaci o snu za ovu noć još nisu stigli.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
 				return "San je zabeležen, ali deo detalja nedostaje.", "Današnja slika sna oslanja se samo na ono što je zabeleženo.", "sync_sleep"
@@ -3635,7 +3637,7 @@ func localizedInsightDataGuidance(locale, domain, state string) (observation, me
 		switch domain {
 		case "sleep":
 			if state == "stale" {
-				return "Last night's sleep hasn't arrived from your watch yet.", openApp, "sync_sleep"
+				return "Last night's sleep data hasn't arrived yet.", openApp, "sync_sleep"
 			}
 			if state == "partial" {
 				return "Your sleep is recorded, but some details are missing.", "Today's sleep picture uses only what was recorded.", "sync_sleep"

@@ -66,10 +66,11 @@ func (s *DB) ScheduleAIInsightSlotAsync(snapshot *health.DailyInsightSnapshot, c
 		return false
 	}
 	key := snapshot.Date + "|" + input.Locale + "|" + input.Slot
+	// Ingest already coalesces sync chunks. Start the latest material now.
 	inputCopy := input
 	work := dailyInsightNarrativeSlotWork{snapshot: snapshot, aiCfg: cfg, lang: input.Locale,
 		aiInsightInput: &inputCopy, materialHash: materialHash, providerFingerprint: providerFingerprint,
-		notBefore: s.dailyInsightNow().Add(s.dailyInsightDebounceWindow())}
+		notBefore: s.dailyInsightNow()}
 	for {
 		created := newDailyInsightNarrativeCoordinator()
 		actual, loaded := s.dailyInsightInFlight.LoadOrStore(key, created)
@@ -106,6 +107,11 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	lease, err := s.ClaimDailyInsightNarrativeSlotGeneration(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, providerFingerprint, s.dailyInsightNow())
 	if err != nil || lease == "" {
 		return err
+	}
+	// Wake the dependent overview only after a real domain attempt. Rebuild
+	// from current facts so a late completion cannot restore an old packet.
+	if input.Slot != health.DailyInsightNarrativeOverallSlot && snapshot.RecentWorkout == nil {
+		defer s.NotifyInsightUpdate()
 	}
 	generationCtx, cancel := context.WithTimeout(ctx, dailyInsightGenerationDeadline)
 	defer cancel()

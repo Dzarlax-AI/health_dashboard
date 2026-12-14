@@ -39,3 +39,11 @@ var workoutZoneMacro string
 func WorkoutZoneSecondsSQL() string {
 	return workoutSQL(workoutZoneMacro, "{{ input }}", "$1::jsonb")
 }
+
+//go:embed macros/workout_day_context_v1.sql
+var workoutContextMacro string
+
+// WorkoutContextSQL accepts only the storage layer's trusted tenant relation.
+func WorkoutContextSQL(relation string) string {
+	return workoutSQL(workoutContextMacro, "{{ sessions }}", relation, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text")
+}

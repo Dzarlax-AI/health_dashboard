@@ -521,3 +521,20 @@ func TestAIInsightEnergyStillRejectsHallucinatedNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestDayPartOnlyInvalidatesOverview(t *testing.T) {
+	s := aiInsightTestSnapshot()
+	for _, slot := range []string{"overall", "sleep"} {
+		hash := func(part string) string {
+			s.DayPart = part
+			in, ok := BuildAIInsightInput(s, "en", slot, nil)
+			if !ok {
+				t.Fatal(slot)
+			}
+			return AIInsightInputHash(in)
+		}
+		if (hash("morning") == hash("evening")) != (slot == "sleep") {
+			t.Fatal(slot)
+		}
+	}
+}
