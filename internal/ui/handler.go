@@ -1119,7 +1119,7 @@ func (h *Handler) sleepGoal(w http.ResponseWriter, r *http.Request) {
 		}
 		goal := health.SleepGoal{EffectiveDate: request.EffectiveDate, Hours: request.GoalHours, Version: "manual-goal-v1"}
 		if err := health.ValidateSleepGoal(goal); err != nil {
-			jsonError(w, "goal_hours must be between 3 and 14", http.StatusBadRequest)
+			jsonError(w, "goal_hours must be between 5 and 11", http.StatusBadRequest)
 			return
 		}
 		if err := db.SaveSleepGoal(r.Context(), goal, time.Now()); err != nil {

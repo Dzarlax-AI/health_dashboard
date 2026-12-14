@@ -1146,7 +1146,7 @@ func (db *DB) sustainedRangeSignals(ctx context.Context, plan []*sustainedRangeD
 			res.Gated = true
 			res.Flags = append(res.Flags, p.gated)
 			in.hourZ, in.threshold = nil, 0
-			res.Flags = append(res.Flags, signals...)
+			res.Flags = append(res.Flags, currentStressFlags(signals)...)
 			res.signalInputs = in
 			continue
 		}
@@ -1156,7 +1156,7 @@ func (db *DB) sustainedRangeSignals(ctx context.Context, plan []*sustainedRangeD
 			res.loadUnmeasured = true
 		}
 		flagsBefore := len(res.Flags) // signal flags are appended below, as applyStressSignals does
-		res.Flags = append(res.Flags, signals...)
+		res.Flags = append(res.Flags, currentStressFlags(signals)...)
 		res.signalInputs = in
 		if res.loadUnmeasured {
 			res.Gated = true

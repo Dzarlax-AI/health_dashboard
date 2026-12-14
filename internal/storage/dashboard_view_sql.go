@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,9 +20,42 @@ var activityVsUsualSQL = `with inputs as (
 ), r as (` + dbtmetrics.ActivityVsUsualSQL("inputs") + `)
 select value,baseline_avg,baseline_days,pct_of_usual,progress_pct,date from r where pct_of_usual is not null`
 
+var activityThroughHourSQL = `with step_rows as (
+    select i."Date" as hour,i."Qty" as qty
+    from jsonb_to_recordset($1::jsonb) as i("Date" text,"Qty" float8)
+), inputs as (` + dbtmetrics.ActivityStepWindowSQL("step_rows", "$2::text") + `),
+r as (` + dbtmetrics.ActivityVsUsualSQL("inputs") + `)
+select value,baseline_avg,baseline_days,pct_of_usual,progress_pct,date from r where pct_of_usual is not null`
+
+// StepActivityComparison keeps the daily reader for completed dates and compares
+// today's steps with past steps through the same observed wall hour.
+func (s *DB) StepActivityComparison(ctx context.Context, today time.Time) (*health.ActivityVsUsual, error) {
+	day := today.Format(time.DateOnly)
+	from := today.AddDate(0, 0, -89).Format(time.DateOnly)
+	end := day + " 23:59:59"
+	hours, err := s.MetricDataForContractContext(ctx, "step_count", from, end, "hour", "SUM", false)
+	if err != nil || len(hours) == 0 {
+		return nil, err
+	}
+	if len(hours[len(hours)-1].Date) >= 13 && hours[len(hours)-1].Date[:10] == day {
+		return s.activityComparison(ctx, hours, day)
+	}
+	// Exclude today even if a concurrent sync arrives between the two reads.
+	previous := today.AddDate(0, 0, -1).Format(time.DateOnly)
+	points, err := s.MetricDataForContractContext(ctx, "step_count", from, previous+" 23:59:59", "day", "SUM", false)
+	if err != nil {
+		return nil, err
+	}
+	return s.ActivityVsUsual(ctx, points)
+}
+
 // ActivityVsUsual runs the dbt percent-of-usual macro over a daily series. It
 // returns nil when the series is too short or the baseline is not positive.
 func (s *DB) ActivityVsUsual(ctx context.Context, points []DataPoint) (*health.ActivityVsUsual, error) {
+	return s.activityComparison(ctx, points, "")
+}
+
+func (s *DB) activityComparison(ctx context.Context, points []DataPoint, today string) (*health.ActivityVsUsual, error) {
 	type row struct {
 		Date string
 		Qty  float64
@@ -32,7 +66,7 @@ func (s *DB) ActivityVsUsual(ctx context.Context, points []DataPoint) (*health.A
 			continue
 		}
 		d := p.Date
-		if len(d) > 10 {
+		if today == "" && len(d) > 10 {
 			d = d[:10]
 		}
 		rows = append(rows, row{Date: d, Qty: p.Qty})
@@ -45,7 +79,12 @@ func (s *DB) ActivityVsUsual(ctx context.Context, points []DataPoint) (*health.A
 		return nil, fmt.Errorf("marshal activity inputs: %w", err)
 	}
 	var out health.ActivityVsUsual
-	err = s.pool.QueryRow(ctx, activityVsUsualSQL, json.RawMessage(payload)).
+	query, args := activityVsUsualSQL, []any{json.RawMessage(payload)}
+	if today != "" {
+		query = activityThroughHourSQL
+		args = append(args, today)
+	}
+	err = s.pool.QueryRow(ctx, query, args...).
 		Scan(&out.Value, &out.BaselineAvg, &out.BaselineDays, &out.PctOfUsual, &out.ProgressPct, &out.Date)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -16,7 +16,7 @@ import (
 //
 //	day d → today's sustained_hr_load[d] (already in daily_scores)
 //	day d+1 → next-morning HRV, next-morning baseline_hr_overnight
-//	day d → today's sleep_onset, sleep_awake, deep_pct first third
+//	day d+1 → awake time and deep fraction of the following night
 //
 // Implementation pulls the day-aligned pairs in one query and
 // computes the Pearson coefficient + sleep-vote in memory; matches
@@ -121,16 +121,9 @@ type validationPair struct {
 	Load       *float64 // sustained_hr_load[d]
 	HRVNext    *float64 // overnight HRV median[d+1]
 	RHRNext    *float64 // baseline_hr_overnight[d+1]
-	SleepAwake *float64 // sleep_awake[d] (hours)
-	SleepTotal *float64 // sleep_total[d] (hours)
-	SleepDeep  *float64 // sleep_deep[d] (hours)
-	// Onset latency is currently approximated as the gap between
-	// sleep_awake and sleep_total — not exact (real onset latency
-	// is "lights-out to first sleep" from segment timestamps), but
-	// the sign of its correlation with load is what the rubric
-	// votes on, and that signs agrees with the approximation.
-	// True per-segment latency lands in a follow-up when the iOS
-	// health-sync side ships explicit `inBed` timestamps.
+	SleepAwake *float64 // sleep_awake[d+1] (hours)
+	SleepTotal *float64 // sleep_total[d+1] (hours)
+	SleepDeep  *float64 // sleep_deep[d+1] (hours)
 }
 
 // fetchValidationPairs joins daily_scores[d] with daily_scores[d+1]
@@ -149,27 +142,30 @@ func (s *DB) fetchValidationPairs(
 ) ([]validationPair, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH hrv_overnight AS (
-			SELECT SUBSTRING(date, 1, 10) AS day,
+			SELECT CASE WHEN SUBSTRING(date,12,2) >= '23'
+                        THEN SUBSTRING(date,1,10)::date
+                        ELSE SUBSTRING(date,1,10)::date - 1 END AS load_date,
 			       percentile_cont(0.5) WITHIN GROUP (ORDER BY qty) AS hrv_med
 			  FROM metric_points
 			 WHERE metric_name = 'heart_rate_variability'
-			   AND quality = 'ok'
+			   AND quality = 'ok' AND qty > 0
+               AND SUBSTRING(date,1,10) BETWEEN $1 AND to_char($2::text::date + 1,'YYYY-MM-DD')
 			   AND (SUBSTRING(date, 12, 2) >= '23' OR SUBSTRING(date, 12, 2) < '09')
-			 GROUP BY day
+			 GROUP BY load_date
 		)
 		SELECT d.date,
 		       d.sustained_hr_load,
 		       hrv_next.hrv_med,
 		       d_next.baseline_hr_overnight,
-		       d.sleep_awake,
-		       d.sleep_total,
-		       d.sleep_deep
+		       d_next.sleep_awake,
+		       d_next.sleep_total,
+		       d_next.sleep_deep
 		  FROM daily_scores d
 		  LEFT JOIN daily_scores d_next
 		         ON d_next.date = TO_CHAR(TO_DATE(d.date, 'YYYY-MM-DD') + INTERVAL '1 day', 'YYYY-MM-DD')
 		  LEFT JOIN hrv_overnight hrv_next
-		         ON hrv_next.day = TO_CHAR(TO_DATE(d.date, 'YYYY-MM-DD') + INTERVAL '1 day', 'YYYY-MM-DD')
-		 WHERE d.date >= $1 AND d.date <= $2
+		         ON hrv_next.load_date = d.date::date
+		 WHERE d.date >= $1 AND d.date <= $2 AND d.sustained_hr_load IS NOT NULL
 		 ORDER BY d.date`, from, to)
 	if err != nil {
 		return nil, err
@@ -195,47 +191,14 @@ func (s *DB) fetchValidationPairs(
 
 // computeSleepChannel runs the §4.5 channel-3 sub-correlations and
 // returns the vote count + Pearson coefficients for diagnostic use.
-// Three sub-signals:
-//
-//	load[d] vs onset_latency[d]      expected sign: positive
-//	load[d] vs sleep_awake[d]        expected sign: positive
-//	load[d] vs deep_pct_first_third  expected sign: negative
-//
-// Each sub-signal contributes one "agreement vote" when it has
-// enough samples AND |r| ≥ 0.1 AND the sign matches expectation.
-//
-// Apple-Watch sleep-source over-detection of deep sleep is noted
-// in the spec (§4.5); for now the deep_pct sub-signal votes only
-// when its magnitude crosses 0.2 (stricter floor) to compensate.
-// Per-source downweighting (full per-night picked-source lookup)
-// stays out of this PR.
+// Each distinct measurement can vote once. Onset latency is unavailable
+// without lights-out timestamps. The legacy deep fraction field uses
+// the whole night and retains its stricter correlation floor.
 func computeSleepChannel(pairs []validationPair) health.SleepChannel {
-	// N counts days with non-null load; the per-sub-signal NULL
-	// filters live inside alignPairs below. Previously this loop
-	// also pre-built per-signal slices but they were unused —
-	// alignPairs rebuilds them anyway. SA4010 was flagging the
-	// dead writes.
-	loadCount := 0
+	var out health.SleepChannel
 	for _, p := range pairs {
-		if p.Load != nil {
-			loadCount++
-		}
-	}
-	out := health.SleepChannel{N: loadCount}
-
-	// Build paired slices for each sub-correlation. We use the
-	// `loads` slice as the x-axis and re-traverse pairs to keep
-	// pairing aligned with NULL filtering.
-	loadsLat, lat := alignPairs(pairs, func(p validationPair) (float64, *float64, bool) {
-		if p.SleepAwake == nil || p.SleepTotal == nil || *p.SleepTotal <= 0 {
-			return 0, nil, false
-		}
-		return *p.SleepAwake, p.Load, true
-	})
-	if r, _, ok := health.PearsonR(loadsLat, lat); ok {
-		out.OnsetLatencyR = &r
-		if r >= 0.1 {
-			out.AgreementVotes++
+		if p.Load != nil && (p.SleepAwake != nil || (p.SleepDeep != nil && p.SleepTotal != nil && *p.SleepTotal > 0)) {
+			out.N++
 		}
 	}
 

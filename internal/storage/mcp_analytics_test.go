@@ -104,8 +104,8 @@ func oracleCompare(aPts, bPts []DataPoint, isSum bool) (any, *float64) {
 	a := oraclePeriod{From: "a0", To: "a1", Value: av, Min: alo, Max: ahi, AvgPerDay: aavg, DataPoints: len(aPts), DaysWithData: len(aPts)}
 	b := oraclePeriod{From: "b0", To: "b1", Value: bv, Min: blo, Max: bhi, AvgPerDay: bavg, DataPoints: len(bPts), DaysWithData: len(bPts)}
 	var changePct *float64
-	if av != nil && bv != nil && *av != 0 {
-		pct := (*bv - *av) / *av * 100
+	if aavg != nil && bavg != nil && *aavg != 0 {
+		pct := (*bavg - *aavg) / *aavg * 100
 		changePct = &pct
 	}
 	return map[string]any{"period_a": a, "period_b": b, "change_pct": changePct}, changePct
@@ -460,4 +460,34 @@ func oracleAnomaliesStd(points []DataPoint) float64 {
 		variance += d * d
 	}
 	return math.Sqrt(variance / float64(len(points)))
+}
+
+func TestMCPDailyAnomaliesUsesOnlyPriorCalendarDays(t *testing.T) {
+	db := mcpAnalyticsDB(t)
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	points := mcpDaily(start, 9, 11, 9, 11, 9, 11, 9, 11, 9, 11, 9, 11, 9, 11, 100, 9999)
+	scan, err := db.MCPDailyAnomalies(t.Context(), points, 2, "2026-01-14")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scan.Points) != 3 || scan.Scored != 2 || scan.Points[0].IsAnomaly {
+		t.Fatalf("%+v", scan)
+	}
+	p := scan.Points[1]
+	if !p.IsAnomaly || p.BaselineN != 14 || p.Median == nil || *p.Median != 10 || p.Z != math.Round(90/1.4826*100)/100 {
+		t.Fatalf("%+v", p)
+	}
+	points[15].Date = "2026-03-01"
+	scan, err = db.MCPDailyAnomalies(t.Context(), points, 2, "2026-03-01")
+	if err != nil || scan.Scored != 0 || len(scan.Points) != 1 || scan.Points[0].BaselineN != 0 {
+		t.Fatalf("%+v %v", scan, err)
+	}
+}
+
+func TestMCPPeriodChangeUsesMeasuredDays(t *testing.T) {
+	db := mcpAnalyticsDB(t)
+	a, b, pct, err := db.MCPPeriodCompare(t.Context(), true, mcpDaily(time.Now(), 10, 10), mcpDaily(time.Now(), 10, 10, 10))
+	if err != nil || pct == nil || *pct != 0 || *a.Value != 20 || *b.Value != 30 {
+		t.Fatalf("%+v %+v %v %v", a, b, pct, err)
+	}
 }

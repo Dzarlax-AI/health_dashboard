@@ -32,7 +32,7 @@ type EnergyExplanation struct {
 	// Band is the level of Bank: good, medium, low or critical.
 	Band string `json:"band,omitempty"`
 	// ActionVerdict is the existing verdict: push_hard, moderate,
-	// active_recovery or rest. VerdictReason is its localized sentence.
+	// active_recovery, rest or insufficient_data. VerdictReason is its localized sentence.
 	ActionVerdict string   `json:"action_verdict,omitempty"`
 	VerdictReason string   `json:"verdict_reason,omitempty"`
 	Flags         []string `json:"flags,omitempty"`
@@ -63,7 +63,7 @@ func NewEnergyExplanation(date string, bank *EnergyBank, restore *int, component
 	e.Band = bank.Level()
 	e.ActionVerdict, e.VerdictReason = bank.ActionVerdict, bank.VerdictReason
 	e.Flags = slices.Clone(bank.Flags)
-	if !bank.HRVZAbsent {
+	if !bank.HRVZAbsent && bank.ActionVerdict != InsufficientData {
 		z := bank.HRVZRaw
 		e.HRVZ = &z
 	}

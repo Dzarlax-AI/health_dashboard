@@ -53,6 +53,9 @@ func energySummary(t Texts, e health.EnergyExplanation) ExplanationBlock {
 	if e.Status == health.EnergyExplanationNoData || e.Bank == nil {
 		return summaryBlock(t.Get("presentation.phrase.no_data"), "", ToneInfo)
 	}
+	if e.ActionVerdict == health.InsufficientData {
+		return summaryBlock(e.VerdictReason, "", ToneInfo)
+	}
 	verdictState, action, tone := energyVerdictState(e.ActionVerdict)
 	level := energyLevelState(e.Band)
 	if level == "" {
@@ -134,7 +137,7 @@ func PresentEnergy(e health.EnergyExplanation, cat Catalog, lang string) Explana
 			Type: BlockContributions, Level: LevelFactors, Title: t.Get("energy.contributions"), Scale: energyBarScale, Items: items,
 		})
 	}
-	if e.VerdictReason != "" {
+	if e.VerdictReason != "" && e.ActionVerdict != health.InsufficientData {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Title: t.Get("energy.reason"), Text: e.VerdictReason})
 	}
 

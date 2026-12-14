@@ -133,6 +133,8 @@ type syncPart struct {
 // Other metrics (step_count, audio exposure, …) don't change readiness — when
 // only non-score metrics arrive we skip the recompute pass.
 var scoreRelevantMetrics = map[string]bool{
+	"heart_rate":             true, // A late night sample can change the wake-date median.
+	"night_sleep_total":      true,
 	"heart_rate_variability": true,
 	"resting_heart_rate":     true,
 	"sleep_total":            true,

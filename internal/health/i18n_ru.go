@@ -183,14 +183,18 @@ var ru = LangStrings{
 	"trend_vs_7d":           "к 7 дн.",
 	"trend_vs_30d":          "к 30 дн.",
 
-	"energy_verdict_push_hard":        "Можно интенсивно",
-	"energy_availability_preliminary": "предварительно",
-	"energy_verdict_moderate":         "Умеренный день",
-	"energy_verdict_active_recovery":  "Лёгкое восстановление",
-	"energy_verdict_rest":             "День отдыха",
+	"energy_verdict_push_hard":         "Можно интенсивно",
+	"energy_availability_preliminary":  "предварительно",
+	"energy_verdict_moderate":          "Умеренный день",
+	"energy_verdict_active_recovery":   "Лёгкое восстановление",
+	"energy_verdict_insufficient_data": "Недостаточно данных",
+	"energy_reason_insufficient_data":  "Для оценки энергии нужны свежие данные за ночь.",
+	"energy_reason_readiness_only":     "Основание для совета — сегодняшняя оценка готовности.",
+	"energy_verdict_rest":              "День отдыха",
 
 	"energy_reason_full_capacity": "Восстановление хорошее, и энергии хватает на тренировку посильнее. Если чувствуешь усталость, обычный темп тоже подойдёт.",
-	"energy_reason_optimal":       "Запас энергии нормальный, признаков стресса нет — обычная тренировка подойдёт.",
+	"energy_reason_held":          "Совет предварительный. Последняя оценка энергии за %s.",
+	"energy_reason_optimal":       "Утренний запас энергии позволяет выбрать обычную нагрузку.",
 	"energy_reason_low_capacity":  "Организму сегодня нужен лёгкий день. Держи нагрузку небольшой.",
 	"energy_reason_high_stress":   "Организм сегодня под нагрузкой: показатели сердца отличаются от обычных. Лучше обойтись без тяжёлых тренировок.",
 	"energy_reason_acwr_spike":    "Активности сегодня уже много: %.0f%% от обычного дня за месяц. Тяжёлая тренировка будет лишней.",
@@ -198,7 +202,6 @@ var ru = LangStrings{
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Температура, дыхание и ВСР вместе указывают, что организм, возможно, борется с инфекцией. Сегодня лучше отдохнуть и последить за самочувствием.",
 	"energy_reason_recovery_debt":               "Ночью ВСР была ниже обычной, а пульс покоя выше. Причиной могут быть нагрузка, алкоголь, поздняя еда или начало болезни. Сегодня держи день лёгким.",
-	"energy_reason_rebound_addon":               "Пульс был повышен, но ВСР выше обычной — это признак восстановления, а не стресса.",
 	"energy_reason_illness_suspicion_moderate":  "Организм подаёт признаки возможной болезни, поэтому сегодня лучше только лёгкая активность.",
 	"energy_reason_illness_suspicion_high":      "Несколько признаков похожи на начало болезни, поэтому сегодня лучше отдохнуть.",
 	"illness_reason_autonomic_moderate":         "В последние дни организм несколько раз был под повышенной нагрузкой даже при обычной активности. Так бывает перед болезнью или во время восстановления. Это не диагноз.",
@@ -215,8 +218,8 @@ var ru = LangStrings{
 	"stress_flag_illness_signature_desc":        "Температура, дыхание и ВСР изменились так, как бывает при болезни. Отдохни и последи за самочувствием.",
 	"stress_flag_recovery_debt_label":           "Слабее восстановление ночью",
 	"stress_flag_recovery_debt_desc":            "За ночь организм не восстановился полностью: ВСР ниже, а пульс покоя выше обычного. Сегодня — лёгкий день.",
-	"stress_flag_parasympathetic_rebound_label": "Идёт восстановление",
-	"stress_flag_parasympathetic_rebound_desc":  "Пульс повышен, но ВСР выше обычной — организм восстанавливается, это не стресс. Ничего делать не нужно.",
+	"stress_flag_parasympathetic_rebound_label": "Пульс и ВСР выше обычного",
+	"stress_flag_parasympathetic_rebound_desc":  "Оба показателя выше личной нормы.",
 	"stress_flag_acute_stress_label":            "Короткий скачок пульса",
 	"stress_flag_acute_stress_desc":             "Около часа пульс был заметно выше обычного. Ничего делать не нужно.",
 	"stress_flag_sustained_load_label":          "Долгая нагрузка",
@@ -330,6 +333,6 @@ var ru = LangStrings{
 
 	// Monthly stress-validation nudge (operator only) — STRESS_MEASUREMENT.md §4.5.
 	"tg_stress_validation_header": "🎯 Оценка стресса проверена",
-	"tg_stress_validation_body":   "Проверка оценки стресса дала результат <b>{verdict}</b>. {reason} Теперь стресс можно учитывать в расходе энергии: включи <code>settings.energy.stress_drain_enabled</code> в настройках администратора.",
+	"tg_stress_validation_body":   "За прошлый месяц показатели стресса и восстановления менялись согласованно. Этого наблюдения недостаточно, чтобы менять настройки расхода энергии.",
 	"tg_stress_validation_cta":    "Открыть страницу администратора → проверка оценки стресса",
 }

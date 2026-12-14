@@ -57,13 +57,13 @@ func ApplyIllnessSafetyCap(resp *BriefingResponse, ls LangStrings) {
 	switch resp.IllnessSuspicion.Confidence {
 	case IllnessConfidenceHigh:
 		applyReadinessResponseCap(resp, readinessLowCap, ReadinessConfidenceLow, "illness_suspicion_high", ls)
-		if resp.EnergyBank != nil && verdictRank(resp.EnergyBank.ActionVerdict) > verdictRank("rest") {
+		if resp.EnergyBank != nil && resp.EnergyBank.ActionVerdict != InsufficientData && verdictRank(resp.EnergyBank.ActionVerdict) > verdictRank("rest") {
 			resp.EnergyBank.ActionVerdict = "rest"
 			resp.EnergyBank.VerdictReason = ls["energy_reason_illness_suspicion_high"]
 		}
 	case IllnessConfidenceModerate:
 		applyReadinessResponseCap(resp, readinessFairCap, ReadinessConfidenceProvisional, "illness_suspicion_moderate", ls)
-		if resp.EnergyBank != nil && verdictRank(resp.EnergyBank.ActionVerdict) > verdictRank("active_recovery") {
+		if resp.EnergyBank != nil && resp.EnergyBank.ActionVerdict != InsufficientData && verdictRank(resp.EnergyBank.ActionVerdict) > verdictRank("active_recovery") {
 			resp.EnergyBank.ActionVerdict = "active_recovery"
 			if resp.IllnessSuspicion.Pattern == IllnessPatternAutonomicProdrome {
 				resp.EnergyBank.VerdictReason = ls["energy_reason_autonomic_prodrome_moderate"]

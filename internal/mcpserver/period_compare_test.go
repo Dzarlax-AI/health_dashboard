@@ -102,3 +102,10 @@ func TestPeriodCompareCoverage(t *testing.T) {
 		t.Fatalf("b coverage %v", pb["coverage"])
 	}
 }
+
+func TestTemperatureChangeIsAbsolute(t *testing.T) {
+	out := buildPeriodCompare("wrist_temperature", "AVG", "2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02", vals(30, 1), vals(31, 1), f(3.3))
+	if out["change_pct"] != nil || out["change_absolute"] != 1.0 {
+		t.Fatal(out)
+	}
+}

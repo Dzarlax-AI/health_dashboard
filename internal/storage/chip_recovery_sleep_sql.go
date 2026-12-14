@@ -11,12 +11,13 @@ import (
 )
 
 type recoverySleepDay struct {
-	Day           string   `json:"day"`
-	Total         *float64 `json:"total"`
-	GoalHours     *float64 `json:"goal_hours"`
-	Class         string   `json:"class"`
-	Confidence    float64  `json:"confidence"`
-	Low           bool     `json:"low"`
+	ClassOnly  bool     `json:"class_only"`
+	Day        string   `json:"day"`
+	Total      *float64 `json:"total"`
+	GoalHours  *float64 `json:"goal_hours"`
+	Class      string   `json:"class"`
+	Confidence float64  `json:"confidence"`
+	Low        bool     `json:"low"`
 }
 
 func recoverySleepDays(t time.Time, byDate map[string]health.SleepRow, eff map[string]health.SleepEfficiencyResult, captures map[string]health.SleepCaptureConfidenceResult, goal *float64) []recoverySleepDay {
@@ -26,7 +27,7 @@ func recoverySleepDays(t time.Time, byDate map[string]health.SleepRow, eff map[s
 		capture := sleepCaptureForDate(captures, day)
 		// The weekly debt uses every night with a known duration, coarse or
 		// without stages included; the SQL decides which durations are plausible.
-		assessment := recoverySleepDay{Day: day, Class: capture.Class, Confidence: capture.Confidence, Low: capture.LowConfidence,
+		assessment := recoverySleepDay{ClassOnly: true, Day: day, Class: capture.Class, Confidence: capture.Confidence, Low: capture.LowConfidence,
 			Total: byDate[day].Total, GoalHours: goal}
 		days = append(days, assessment)
 	}

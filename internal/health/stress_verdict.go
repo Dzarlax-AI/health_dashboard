@@ -2,14 +2,9 @@ package health
 
 // Stress v2.2 — verdict-layer flags.
 //
-// STRESS_MEASUREMENT.md §4.3 routes the three multi-channel flags
-// (illness_signature, recovery_debt, parasympathetic_rebound) to the verdict
-// layer, not the drain math. The override of the verdict and its reason is
-// part of the energy_guidance_v1 dbt macro (illness_signature forces rest,
-// recovery_debt downgrades push_hard and moderate to active_recovery,
-// parasympathetic_rebound only enriches the reason); the former Go override is
-// deleted and its cases are pinned in energy_verdict_cases.json.gz. This file
-// keeps the prompt-layer guard below.
+// illness_signature and recovery_debt can constrain today's action.
+// Archive macros still expose the old rebound column for historical parity.
+// Current decisions and explanations omit it.
 
 // flagSet is a tiny helper — avoids repeated linear scans of
 // `flags` while keeping the API as a plain []string for JSON / DB

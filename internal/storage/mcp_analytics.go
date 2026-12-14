@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 
@@ -74,6 +75,8 @@ func (s *DB) MCPPeriodCompare(ctx context.Context, isSum bool, a, b []DataPoint)
 // MCPAnomalyPoint is one scored day. Z and Mean/StdDev are rounded to 2 places
 // as the tool reports them. IsAnomaly is decided on the unrounded z.
 type MCPAnomalyPoint struct {
+	BaselineN int
+	Median    *float64
 	Date      string
 	Value     float64
 	Z         float64
@@ -84,6 +87,7 @@ type MCPAnomalyPoint struct {
 // MCPAnomalyScan is the result of MCPMetricAnomalies. Enough is false when the
 // series has fewer than three points.
 type MCPAnomalyScan struct {
+	Scored int
 	Enough bool
 	Mean   float64
 	StdDev float64
@@ -176,4 +180,39 @@ func (s *DB) MCPPersonalRecord(ctx context.Context, points []DataPoint) (rec MCP
 		return MCPRecord{}, false, fmt.Errorf("personal records: %w", err)
 	}
 	return rec, true, nil
+}
+
+// MCPDailyAnomalies accepts up to 30 days of prior context before from.
+// Insufficient history and constant baselines stay unscored.
+func (s *DB) MCPDailyAnomalies(ctx context.Context, points []DataPoint, sigma float64, from string) (MCPAnomalyScan, error) {
+	payload, err := mcpPayload(mcpPointRows("", points))
+	if err != nil {
+		return MCPAnomalyScan{}, err
+	}
+	rows, err := s.pool.Query(ctx, dbtmetrics.MCPDailyAnomaliesSQL(), payload, sigma, from)
+	if err != nil {
+		return MCPAnomalyScan{}, err
+	}
+	defer rows.Close()
+	var out MCPAnomalyScan
+	for rows.Next() {
+		var p MCPAnomalyPoint
+		var z *float64
+		if err := rows.Scan(&p.Date, &p.Value, &out.Mean, &out.StdDev, &p.BaselineN, &p.Median, &z, &p.IsAnomaly); err != nil {
+			return MCPAnomalyScan{}, err
+		}
+		if z != nil {
+			out.Scored++
+			p.Z = math.Round(*z*100) / 100
+			p.Kind = "high"
+			if *z < 0 {
+				p.Kind = "low"
+			}
+		}
+		out.Points = append(out.Points, p)
+	}
+	out.Mean = math.Round(out.Mean*100) / 100
+	out.StdDev = math.Round(out.StdDev*100) / 100
+	out.Enough = out.Scored > 0
+	return out, rows.Err()
 }

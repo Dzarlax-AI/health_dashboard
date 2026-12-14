@@ -48,7 +48,7 @@ func (s *DB) energyHeldSnapshot(ctx context.Context, before string) (string, *La
 	var components []byte
 	err := s.pool.QueryRow(ctx, `SELECT date, bank, drain_delta, restore_delta, formula_version, flags, components
 		FROM `+s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1")+`
-		WHERE date < $1 AND date >= ($1::date-30)::text
+		WHERE date < $1
 		  AND NOT ('missing_sleep_input'=ANY(flags)) AND NOT ($2=ANY(flags))
 		ORDER BY date DESC, ts_bucket DESC LIMIT 1`, before, energySnapshotStaleFlag).Scan(
 		&date, &snap.Bank, &snap.DrainDelta, &snap.RestoreDelta, &snap.FormulaVersion, &snap.Flags, &components)
@@ -247,6 +247,10 @@ func (s *DB) holdEnergyFromPublished(ctx context.Context, resp *health.BriefingR
 	}
 	restore := snap.RestoreDelta
 	b.RestoreDelta, b.SnapshotComponents = &restore, snap.Components
+	b.ExpireHeldVerdict(resp.Date, health.GetStrings(lang))
+	if b.ActionVerdict == health.InsufficientData {
+		return true, nil
+	}
 	bands, err := s.ComputeUserVerdictBandsThrough(ctx, date)
 	if err != nil {
 		if strict {
@@ -254,5 +258,12 @@ func (s *DB) holdEnergyFromPublished(ctx context.Context, resp *health.BriefingR
 		}
 		bands = s.defaultVerdictBands()
 	}
-	return true, s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
+	ls := health.GetStrings(lang)
+	if err := s.applySnapshotGuidanceSQL(ctx, resp, bands, ls); err != nil {
+		return true, err
+	}
+	if resp.IllnessSuspicion == nil || (resp.IllnessSuspicion.Confidence != health.IllnessConfidenceHigh && resp.IllnessSuspicion.Confidence != health.IllnessConfidenceModerate) {
+		b.VerdictReason = fmt.Sprintf(ls["energy_reason_held"], date)
+	}
+	return true, nil
 }

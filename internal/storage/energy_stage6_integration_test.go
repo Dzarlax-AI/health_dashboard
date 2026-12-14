@@ -415,8 +415,8 @@ func TestEnergyBandsV2MorningCapacity(t *testing.T) {
 	}
 }
 
-// D-14 / D-15: verdict formula 2 judges the morning capacity; a high HRV grants nothing, a low HRV still
-// lowers the verdict; flag overrides and illness caps stay.
+// D-14 / D-15: verdict formula 2 judges the morning capacity; a high HRV grants nothing, a low HRV alone
+// does not lower the verdict; flag overrides and illness caps stay.
 func TestEnergyGuidanceV2(t *testing.T) {
 	db, done := testDB(t)
 	defer done()
@@ -440,8 +440,8 @@ func TestEnergyGuidanceV2(t *testing.T) {
 	}{
 		{nil, 95, nil, "", "moderate"},
 		{z(2.5), 99, nil, "", "moderate"}, // D-15: no push_hard
-		{z(-0.6), 95, nil, "", "active_recovery"},
-		{z(-1.2), 95, nil, "", "rest"},
+		{z(-0.6), 95, nil, "", "moderate"},
+		{z(-1.2), 95, nil, "", "moderate"},
 		{nil, 70, nil, "", "active_recovery"},
 		{nil, 40, nil, "", "rest"},
 		{nil, 95, []string{"recovery_debt"}, "", "active_recovery"},
@@ -471,6 +471,7 @@ func TestEnergyGuidanceV2(t *testing.T) {
 // Legacy formula 3: available on the night basis (no 9-day daily arrays), verdict on the morning
 // capacity (readiness), no push_hard, no acwr_spike; strain, stress and current as formula 2.
 func TestEnergyLegacyFormula3(t *testing.T) {
+	archive := legacyBankInputsSQL + "legacy as (" + dbtmetrics.EnergyLegacyFormula3SQL("selected") + ")"
 	db, done := testDB(t)
 	defer done()
 	var golden struct{ Cases []legacyBankGoldenCase }
@@ -500,7 +501,7 @@ func TestEnergyLegacyFormula3(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f3, err := scan(legacyBankSQL, c, hz, rz, rb)
+		f3, err := scan(archive, c, hz, rz, rb)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -527,14 +528,24 @@ func TestEnergyLegacyFormula3(t *testing.T) {
 	}
 	// Night-series use: no daily HRV or RHR arrays at all, the night z decide the stress term.
 	c := legacyBankGoldenCase{Readiness: 70, Sleep: []float64{7}, Steps: 5000, StepsUsual: 8000, Kcal: 300, KcalUsual: 500}
-	got, err := scan(legacyBankSQL, c, -1.4, 0.2, 60.0)
+	got, err := scan(archive, c, -1.4, 0.2, 60.0)
 	if err != nil || got == nil || got.Verdict != "rest" || got.ReasonKey != "high_stress" || got.Stress != 80 { // (0.2 + 1.4) / 2
 		t.Fatalf("night-only legacy: %+v %v", got, err)
 	}
-	if got, err = scan(legacyBankSQL, c, nil, nil, nil); err != nil || got == nil || got.Stress != 0 || got.Verdict != "moderate" {
+	if got, err = scan(archive, c, nil, nil, nil); err != nil || got == nil || got.Stress != 0 || got.Verdict != "moderate" {
 		t.Fatalf("absent night z: %+v %v", got, err)
 	}
-	if fmt.Sprint(energyLegacyFormulaVersion) != "3" || dbtmetrics.EnergyLegacyFormula3SQL("x") == "" {
+	for _, tc := range []struct {
+		score   int
+		verdict string
+	}{{70, "moderate"}, {45, "active_recovery"}, {25, "rest"}} {
+		c.Readiness = tc.score
+		live, err := scan(legacyBankSQL, c, -1.4, 0.2, 60.0)
+		if err != nil || live == nil || live.Verdict != tc.verdict || live.Stress != 80 || live.ReasonKey == "high_stress" {
+			t.Fatalf("live fallback: %+v %v", live, err)
+		}
+	}
+	if fmt.Sprint(energyLegacyFormulaVersion) != "4" || dbtmetrics.EnergyLegacyFormula3SQL("x") == "" {
 		t.Fatal("legacy formula version")
 	}
 }

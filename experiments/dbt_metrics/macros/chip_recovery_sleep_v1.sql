@@ -7,13 +7,14 @@ from {{ inputs }} i
 cross join lateral (
     with assessments as (
         select a.* from jsonb_to_recordset(case when jsonb_typeof(i.days) = 'array' then i.days end)
-            as a(day date, total double precision, goal_hours double precision, class text, confidence double precision, low boolean)
+            as a(day date, total double precision, goal_hours double precision, class text, confidence double precision, low boolean, class_only boolean)
         where a.day between greatest(i.as_of_date - 6, i.epoch_start) and i.as_of_date
     )
     select coalesce(sum(total order by day desc) filter (where total between {{ sleep_plausible_min_hours() }} and 14), 0) as slept,
            count(*) filter (where total between {{ sleep_plausible_min_hours() }} and 14)::int as known_nights,
            coalesce(max(goal_hours), 7.0::double precision) as goal,
-           avg(confidence order by day desc) as mean_confidence,
+           -- Only archived receipts used the arithmetic mean of ordinal capture ranks.
+           case when not coalesce(bool_or(class_only),false) then avg(confidence order by day desc) end as mean_confidence,
            count(*) filter (where low)::int as low_days,
            (select jsonb_object_agg(class, n) from
                (select class, count(*) as n from assessments where class is not null group by class) counts) as class_counts,

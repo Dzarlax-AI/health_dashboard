@@ -182,8 +182,8 @@ func BuildNightBaseline(channel, date string, obs []NightObservation) NightBasel
 
 // Usability is the reason the baseline gives no verdict, with freshness: Reason when it is set, otherwise
 // "stale" when fewer than NightBaselineFreshMinNights baseline nights are fresh, otherwise "". Readiness
-// formula 7 and insight_day/8 use it. Reason and ZToday keep the stage 4 meaning (no freshness) for the
-// consumers that have not moved to it yet (illness, Energy), so their results do not change here.
+// formula 7+, insight_day/8 and Energy use it. Reason and ZToday retain their original
+// semantics for callers that evaluate freshness separately.
 func (b NightBaseline) Usability() string {
 	if b.Reason != "" {
 		return b.Reason

@@ -223,3 +223,43 @@ func TestIllnessObjectivePatternUsesNightPulseForCurrentDate(t *testing.T) {
 		t.Fatalf("expected current-day personal RHR to support the pattern: %+v", evidence)
 	}
 }
+
+func TestIllnessPairedSafetyCaps(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	for _, tc := range []struct {
+		name      string
+		repeated  int
+		signature bool
+		level     string
+		score     int
+		action    string
+	}{
+		{"single", 1, false, "low", 90, "push_hard"},
+		{"persistent", 2, false, "moderate", 65, "active_recovery"},
+		{"protected high", 1, true, "high", 45, "rest"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := health.IllnessEvidenceInput{Date: "2026-01-30", ObjectivePatternDays: tc.repeated,
+				RespiratoryRate: &health.MetricEvidenceInput{Status: "ok", ZScore: 1.6, Value: 17, Baseline: 15},
+				RHR:             &health.MetricEvidenceInput{Status: "ok", ZScore: 1.2, Value: 65, Baseline: 60}}
+			if tc.signature {
+				in.StressFlags = []string{"illness_signature"}
+			}
+			zero := 0.0
+			joint := illnessEvidenceResult{jointHR: &zero}.jointDoc(in)
+			got, err := db.classifyPair(context.Background(), in, joint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Confidence != tc.level {
+				t.Fatalf("level = %s", got.Confidence)
+			}
+			b := &health.BriefingResponse{ReadinessScore: 90, ReadinessRawScore: 90, ReadinessDisplayScore: 90, IllnessSuspicion: got, EnergyBank: &health.EnergyBank{ActionVerdict: "push_hard"}}
+			health.ApplyIllnessSafetyCap(b, health.GetStrings("en"))
+			if b.ReadinessDisplayScore != tc.score || b.ReadinessRawScore != 90 || b.EnergyBank.ActionVerdict != tc.action {
+				t.Fatalf("display=%d raw=%d action=%s", b.ReadinessDisplayScore, b.ReadinessRawScore, b.EnergyBank.ActionVerdict)
+			}
+		})
+	}
+}

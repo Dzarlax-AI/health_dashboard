@@ -68,3 +68,10 @@ func boolLiteral(v bool) string {
 	}
 	return "false"
 }
+
+//go:embed macros/mcp_metric_anomalies_v2.sql
+var mcpDailyAnomaliesMacro string
+
+func MCPDailyAnomaliesSQL() string {
+	return mcpSQL(mcpDailyAnomaliesMacro, "{{ points }}", mcpPointsRelation, "{{ sigma }}", "$2::float8", "{{ start_day }}", "$3")
+}

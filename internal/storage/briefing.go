@@ -733,6 +733,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// frame. Looking up "today" instead would split frame and override
 	// across day boundaries.
 	var snapshotBands *health.VerdictBands
+	var heldFlags []string
 	endSnapshot := timings.Track("energy_snapshot")
 	if lastDate != nil {
 		var snap *LatestEnergySnapshot
@@ -749,6 +750,14 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			// fall through to v1 numbers, but surface so an operator
 			// can investigate sustained failures.
 			log.Printf("[ENERGY_V2] briefing override read (date=%s): %v", *lastDate, err)
+		}
+		// A partial sync may deliver daytime metrics before a night or
+		// a snapshot exists. Use the same dated fallback as a held row.
+		if err == nil && snap == nil && resp.EnergyBank == nil && len(lastNightSleep(data)) == 0 {
+			heldFlags = []string{"missing_sleep_input"}
+		}
+		if err == nil && snap != nil && slices.Contains(snap.Flags, "missing_sleep_input") {
+			heldFlags = currentStressFlags(snap.Flags)
 		}
 		if err == nil && snap != nil && ((currentEnergy != nil && currentEnergy.state == "stale") || slices.Contains(snap.Flags, energySnapshotStaleFlag)) {
 			resp.EnergyBankStatus = "stale"
@@ -793,7 +802,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			// snapshot is written, so snap.Flags is the authoritative
 			// "today's flags" carrier — read it here instead of going
 			// back to daily_scores.stress_flags.
-			resp.EnergyBank.Flags = snap.Flags
+			resp.EnergyBank.Flags = currentStressFlags(snap.Flags)
 			// v1→v2 verdict cutover (PR #47): recompute ActionVerdict
 			// and VerdictReason against the v2 bank using personal
 			// percentile bands instead of v1's hardcoded
@@ -805,10 +814,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			// Bands are derived from the tenant's own backfilled
 			// energy_snapshots (≥30 non-imputed days) or fall back to
 			// documented defaults below that threshold; see
-			// ComputeUserVerdictBands. HRV gate (Plews 2014 SWC
-			// thresholds) is preserved across the cutover — it's the
-			// physiologically-grounded "your body says rest" override
-			// that doesn't depend on bank scale.
+			// ComputeUserVerdictBands. Morning bands use capacity alone.
 			//
 			// On bands-fetch error: log and fall through to defaults
 			// rather than failing the briefing. Verdict produced from
@@ -858,22 +864,11 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			return nil, err
 		}
 	}
-	health.ApplyIllnessSafetyCap(resp, health.GetStrings(lang))
-	// The day's action comes from the today_guidance_v1 macro.
+	ls := health.GetStrings(lang)
 	endToday := timings.Track("today_guidance")
 	defer func() { endToday() }()
-	guidance, err := s.ResolveTodayGuidance(ctx, health.GetStrings(lang), TodayGuidanceInput{
-		Energy:    resp.EnergyBank,
-		Readiness: resp.ReadinessServing,
-		Illness:   resp.IllnessSuspicion,
-		Sleep:     resp.SleepQuality,
-	})
-	if err != nil {
+	if err := s.resolveBriefingGuidance(ctx, resp, heldFlags, lang, ls); err != nil {
 		return nil, err
-	}
-	resp.TodayGuidance = nil
-	if guidance[0] != nil {
-		resp.TodayGuidance = guidance[0].Guidance
 	}
 	if resp.TodayGuidance != nil {
 		var updatedAt *time.Time
@@ -1035,11 +1030,8 @@ func (s *DB) briefingIllnessReads(ctx context.Context, timings *StageTimings, da
 	}
 	end = timings.Track("illness")
 	defer end()
-	illnessInput, err := s.buildIllnessEvidenceInput(ctx, date, out.checkin, night)
-	if err != nil {
-		return out, err
-	}
-	out.suspicion, err = s.classifyIllness(ctx, illnessInput)
+	var err error
+	out.suspicion, err = s.illnessForMorning(ctx, date, out.checkin, night)
 	return out, err
 }
 

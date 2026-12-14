@@ -130,7 +130,7 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		readiness := b.ReadinessToday
 		in.Readiness = &readiness
 	}
-	if b.EnergyBank != nil {
+	if b.EnergyBank != nil && b.EnergyBank.ActionVerdict != health.InsufficientData {
 		in.Energy = &insight.Energy{EOD: b.EnergyBank.MorningLevel, Capacity: b.EnergyBank.Capacity}
 	}
 

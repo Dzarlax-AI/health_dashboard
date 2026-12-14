@@ -181,14 +181,18 @@ var sr = LangStrings{
 	"trend_vs_7d":           "prema 7 d",
 	"trend_vs_30d":          "prema 30 d",
 
-	"energy_verdict_push_hard":        "Može jače",
-	"energy_availability_preliminary": "preliminarno",
-	"energy_verdict_moderate":         "Umeren dan",
-	"energy_verdict_active_recovery":  "Lagan oporavak",
-	"energy_verdict_rest":             "Dan odmora",
+	"energy_verdict_push_hard":         "Može jače",
+	"energy_availability_preliminary":  "preliminarno",
+	"energy_verdict_moderate":          "Umeren dan",
+	"energy_verdict_active_recovery":   "Lagan oporavak",
+	"energy_verdict_insufficient_data": "Nedovoljno podataka",
+	"energy_reason_insufficient_data":  "Za procenu energije potrebni su noviji noćni podaci.",
+	"energy_reason_readiness_only":     "Savet se zasniva na današnjoj proceni spremnosti.",
+	"energy_verdict_rest":              "Dan odmora",
 
 	"energy_reason_full_capacity": "Oporavak je dobar i ima dovoljno energije za jači trening. Ako si umoran ili umorna, i uobičajen tempo je u redu.",
-	"energy_reason_optimal":       "Energije ima dovoljno i nema znakova stresa — običan trening je u redu.",
+	"energy_reason_held":          "Savet je privremen. Poslednja procena energije je za %s.",
+	"energy_reason_optimal":       "Jutarnja energija je dovoljna za uobičajenu aktivnost.",
 	"energy_reason_low_capacity":  "Telu je danas potreban lakši dan. Drži opterećenje laganim.",
 	"energy_reason_high_stress":   "Telo je danas pod opterećenjem: pokazatelji srca se razlikuju od uobičajenih. Preskoči teške treninge.",
 	"energy_reason_acwr_spike":    "Danas je već bilo mnogo aktivnosti: %.0f%% uobičajenog dana ovog meseca. Težak trening bi bio previše.",
@@ -196,7 +200,6 @@ var sr = LangStrings{
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Temperatura, disanje i HRV zajedno ukazuju da se telo možda bori sa infekcijom. Danas se odmori i prati kako se osećaš.",
 	"energy_reason_recovery_debt":               "Tokom noći HRV je bio niži, a puls u mirovanju viši nego obično. Mogući uzroci: opterećenje, alkohol, kasni obrok ili početak bolesti. Danas neka dan bude lagan.",
-	"energy_reason_rebound_addon":               "Puls je bio povišen, ali je HRV iznad uobičajenog — to je znak oporavka, ne stresa.",
 	"energy_reason_illness_suspicion_moderate":  "Telo pokazuje znake moguće bolesti, pa je danas bolje samo lagana aktivnost.",
 	"energy_reason_illness_suspicion_high":      "Više znakova liči na početak bolesti, pa se danas odmori.",
 	"illness_reason_autonomic_moderate":         "Poslednjih dana telo je više puta bilo pod pojačanim opterećenjem i pri uobičajenoj aktivnosti. To se dešava pre bolesti ili tokom oporavka. Ovo nije dijagnoza.",
@@ -213,8 +216,8 @@ var sr = LangStrings{
 	"stress_flag_illness_signature_desc":        "Temperatura, disanje i HRV su se promenili kao kad se razboliš. Odmori se i prati kako se osećaš.",
 	"stress_flag_recovery_debt_label":           "Slabiji oporavak tokom noći",
 	"stress_flag_recovery_debt_desc":            "Telo se tokom noći nije potpuno oporavilo: HRV je niži, a puls u mirovanju viši nego obično. Danas je lak dan.",
-	"stress_flag_parasympathetic_rebound_label": "Oporavak u toku",
-	"stress_flag_parasympathetic_rebound_desc":  "Puls je povišen, ali je HRV iznad uobičajenog — telo se oporavlja, to nije stres. Ništa ne treba da radiš.",
+	"stress_flag_parasympathetic_rebound_label": "Viši puls i HRV",
+	"stress_flag_parasympathetic_rebound_desc":  "Obe vrednosti su iznad uobičajenog raspona.",
 	"stress_flag_acute_stress_label":            "Kratak skok pulsa",
 	"stress_flag_acute_stress_desc":             "Oko sat vremena puls je bio primetno viši nego obično. Ništa ne treba da radiš.",
 	"stress_flag_sustained_load_label":          "Dugo opterećenje",
@@ -328,6 +331,6 @@ var sr = LangStrings{
 
 	// Monthly stress-validation nudge (operator only) — STRESS_MEASUREMENT.md §4.5.
 	"tg_stress_validation_header": "🎯 Procena stresa je proverena",
-	"tg_stress_validation_body":   "Provera procene stresa je dala rezultat <b>{verdict}</b>. {reason} Sada stres može da se računa u potrošnju energije: uključi <code>settings.energy.stress_drain_enabled</code> u administratorskim podešavanjima.",
+	"tg_stress_validation_body":   "Pokazatelji stresa i oporavka bili su povezani prošlog meseca. Samo na osnovu toga ne treba menjati podešavanja potrošnje energije.",
 	"tg_stress_validation_cta":    "Otvori administratorsku stranicu → provera procene stresa",
 }

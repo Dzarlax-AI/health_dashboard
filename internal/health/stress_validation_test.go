@@ -129,11 +129,11 @@ func TestRubricDecide_SparseHRV_FallbackWeak(t *testing.T) {
 	r := &ValidationReport{
 		Channel1HRV:   ValidationChannel{Sparse: true, N: 8},
 		Channel2RHR:   ValidationChannel{R: f(0.25), N: 25},
-		Channel3Sleep: SleepChannel{AgreementVotes: 3, N: 25},
+		Channel3Sleep: SleepChannel{AgreementVotes: 2, N: 25},
 	}
 	RubricDecide(r)
 	if r.Verdict != "weak" {
-		t.Errorf("verdict = %q, want weak (fallback 2-of-3 satisfied)", r.Verdict)
+		t.Errorf("verdict = %q, want weak (both fallback channels agree)", r.Verdict)
 	}
 }
 

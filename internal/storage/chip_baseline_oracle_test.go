@@ -606,8 +606,6 @@ func recoveryFeatureContextGoal(
 	// no value.
 	var totalSlept float64
 	var known int
-	var confidenceSum float64
-	var confidenceDays int
 	for i := range 7 {
 		d := t.AddDate(0, 0, -i).Format(isoDate)
 		if epochStart != "" && d < epochStart {
@@ -615,8 +613,6 @@ func recoveryFeatureContextGoal(
 		}
 		capture := sleepCaptureForDate(captureByDate, d)
 		out.SleepCaptureClassCounts7d[capture.Class]++
-		confidenceSum += capture.Confidence
-		confidenceDays++
 		if capture.LowConfidence {
 			out.SleepCaptureLowDays7d++
 		}
@@ -629,9 +625,6 @@ func recoveryFeatureContextGoal(
 		}
 		totalSlept += *row.Total
 		known++
-	}
-	if confidenceDays > 0 {
-		out.SleepCaptureMeanConfidence7d = ptrFloat(confidenceSum / float64(confidenceDays))
 	}
 	goalH := recoveryStabilityDefaultSleepGoalH
 	if goal != nil {

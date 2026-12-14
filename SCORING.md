@@ -93,6 +93,7 @@ Formula 5 changes only what the heart rate and HRV components read. Both are one
 - **Night HRV.** Median of the eligible SDNN points inside the window, at least **3** points. There are no caps: formula 5 has no `hrv_provisional`, no `hrv_sparse` and no evidence cap; three samples are a normal night value (the machine field `quality` is `limited` for 3 samples and `final` for 4 or more and is never shown as a warning and never changes the score). A live HealthKit receipt (`application/json`, or `application/json; metrics-contract=2`) whose only defect is the missing method counts as SDNN, because SDNN is the only HealthKit HRV type and the live contract maps only it to `heart_rate_variability`; an explicit other method stays out.
 - **Baseline.** Calendar windows over wake dates: today = the night of D, recent = nights dated D-6..D (mean of those present), baseline = nights dated D-29..D-7 (mean and population SD). Only nights of the same cohort (device + profile epoch + method) as the night of D count. A channel needs the night of D and at least **7** baseline nights of its cohort; a change of device or epoch starts the baseline again (the component is absent until 7 nights of the new cohort exist), and the unknown epoch is its own cohort. A night dated after D is never read.
 - **Components.** `HRV_z = 0.6·z_today + 0.4·z_recent`, weight 0.40; `HR_z = −(0.6·z_today + 0.4·z_recent)`, weight 0.25; sleep as in formula 4, weight 0.35. A baseline SD under 1e-9 gives z 0. A missing night, a short baseline or a missing component is absent: no cap, no penalty, no debt. The score is renormalised over the components present, at least **2** of them; with fewer there is no score (status `no_components` / `insufficient_components`, the latest score with its date is shown). The API states the basis (`components_used` of `components_total`, `components_basis` `full` or `partial`); the label is "по 2 из 3". A score from two components can be higher or lower than the same night with all three, it is never lowered for the gap.
+- **Night evidence for illness restrictions.** The morning reader computes both the original classification and a joint pulse/HRV classification. Each channel compares the current observation to its seventh largest adverse difference in the D−29…D−7 cohort, scaled by the channel floor and prediction spread. The weaker channel sets joint support. Each needs at least three recent references within the previous 14 days. Missing support cannot create a night flag. The reader recomputes persistence over today and the preceding two dates. It preserves original high and retains a dropped moderate when today's respiratory metric contributes and the original objective pattern spans at least two of three days. The selected explanation carries the original measured z-scores. The joint score is used only to decide support.
 - **Caps that remain.** Low sleep quality (−10, max 65), illness `high` (max 45) and `moderate` (max 65), and the headline caps `stress` and `sleep_debt` (max 65). The headline of a formula 5 receipt is `headline_v2` (below).
 - **Display only.** `latest_night_hr` and `latest_night_hrv` carry the newest eligible night of a channel not later than D with its wake date, number of points and device; they never enter the score and are omitted when no night ever qualified (never a 0 or an average). `baseline_warming` lists the channels that have the night of D but fewer than 7 baseline nights.
 - **After a change.** A late point, a replaced or shifted night episode or a source correction changes the night value of its wake date (old and new window both); the dates that read it in the baseline or the recent window (D … D+29) are recomputed.
@@ -261,7 +262,7 @@ Two paths, in priority order:
 
    Formula (Phillips & Czeisler 2017): `SRI = 200 × p − 100`, where `p` is the fraction of (minute, day) pairs whose sleep/wake state matches the same minute on the previous day, computed over a 14-day rolling window.
 
-   **Window and pairing (SRI formula v2).** The window is the 14 *completed* tenant-local calendar days before today: today is unfinished and is never compared, and "today" uses the tenant timezone (`timezone` setting / `REPORT_TZ`), not the server clock. A day is compared only with the calendar-adjacent previous day; a day with no sleep observation is unknown, not awake, so a skipped night breaks the chain instead of pairing day D with D−2. `p` is computed over the adjacent pairs actually present (`p = 1 − mismatch minutes / (pairs × 1440)`). SRI is available with ≥ 7 observed days and ≥ 6 adjacent pairs. v1 (observed-day `lag()`, window included today, server-clock anchor) is superseded; the decision-journal `sri_window` packet formula version is 2. New values apply forward only; no history was recomputed.
+   **Window and pairing (SRI formula v3).** The window is the 14 *completed* tenant-local calendar days before today: today is unfinished and is never compared, and "today" uses the tenant timezone (`timezone` setting / `REPORT_TZ`), not the server clock. A day is compared only with the calendar-adjacent previous day; a day with no sleep observation is unknown, not awake, so a skipped night breaks the chain instead of pairing day D with D−2. `p` is computed over the adjacent pairs actually present (`p = 1 − mismatch minutes / (pairs × 1440)`). SRI is available with ≥ 7 observed days and ≥ 6 adjacent pairs. v1 (observed-day `lag()`, window included today, server-clock anchor) is superseded; v2 remains readable. For new v3 receipts a day needs at least 180 distinct sleep minutes across the union of intervals. This coverage heuristic can exclude very short nights and accept long naps. New values apply forward only; no history was recomputed.
 
    | SRI | Points | Tier (UK Biobank, Cribb et al. 2023 [[33]](#ref-33)) |
    |---|---|---|
@@ -269,7 +270,7 @@ Two paths, in priority order:
    | 50–75 | +0 | neutral |
    | < 50 | +0 | clinically irregular (HR 1.53 mortality) |
 
-2. **stddev fallback** — when per-segment data is sparse:
+2. **stddev fallback** — requires at least 10 recorded nights when SRI is unavailable.
 
    | stddev(sleep_duration over window) | Points |
    |---|---|
@@ -280,9 +281,9 @@ Max possible: 7 points.
 
 | Total points | Status |
 |---|---|
-| ≥ 5 | good |
-| ≥ 3 | fair |
-| < 3 | low |
+| ≥ 5 and recent duration ≥ 6 h | good |
+| Otherwise ≥ 6 h, or 5 to < 6 h with ≥ 3 points | fair |
+| Remaining cases | low |
 
 > **Why SRI over stddev?** stddev of nightly duration is a coarse proxy — it ignores *when* the user slept, only *how long*. Two people both averaging 7±0.5h can have wildly different circadian regularity (e.g. 23:00→06:30 vs nightly 02:00→09:30 vs erratic 21:00→04:00 / 02:00→09:00). SRI directly measures pairwise consistency at the minute level. Cribb et al. 2023 (UK Biobank, n ≈ 88 000, [[33]](#ref-33)) gives the percentile thresholds used above; they were derived for that study's SRI implementation, and a different implementation can place the same night in another tier ([[34]](#ref-34)), so the cut-offs are approximate for this code. RIRI 2026 [[34]](#ref-34) shows alternative SRI formulations diverge enough at the tails to flip clinical conclusions, so we pin the original Phillips & Czeisler 2017 algorithm rather than re-deriving.
 
@@ -292,7 +293,7 @@ Max possible: 7 points.
 
 **Consistency display:**
 - When SRI is available: `SRI N` (or `SRI N (n=k)` if fewer than 14 days contributed). Trend: up if ≥ 75, down if < 50, stable otherwise.
-- Otherwise: `±Xh` legacy stddev. Trend: up if ≤ 0.5h SD, down if > 1.0h SD, stable otherwise.
+- With at least 10 recorded nights and no SRI, show `±Xh` legacy stddev. Trend: up if ≤ 0.5h SD, down if > 1.0h SD, stable otherwise.
 
 ---
 
@@ -471,14 +472,11 @@ the headline with section verdicts so the briefing is **internally consistent**:
 
 ## Energy Bank legacy fallback
 
-> **Status:** this is the compatibility fallback computed by the dbt macro `energy_legacy_v1` (read in `internal/storage/energy_guidance_sql.go`). The normal dashboard/report path uses the latest v2 row from `energy_snapshots` when one exists for the requested local date. The legacy formula remains for fresh tenants, cold-start days, and older compatibility history; it is not the source of truth for current Energy Bank methodology.
+> **Status:** this is the compatibility fallback computed by the dbt macro `energy_legacy_v1_f4` (read in `internal/storage/energy_guidance_sql.go`). The normal dashboard/report path uses the latest v2 row from `energy_snapshots` when one exists for the requested local date. The legacy formula remains for fresh tenants, cold-start days, and older compatibility history; it is not the source of truth for current Energy Bank methodology.
 
 The fallback is returned in `response.energy_bank` only until the storage
-briefing path replaces it with the latest v2 snapshot. Where the Headline
-answers *"what's notable today?"*, Energy Bank answers *"what should you do?"*
-— a prescriptive verdict that
-rolls capacity, observed activity load, and autonomic stress into a single
-plain-language action ("push_hard", "moderate", "active_recovery", "rest").
+briefing path replaces it with the latest v2 snapshot. Formula 4 retains measured activity and autonomic stress in the
+remaining balance. Morning readiness determines the fallback action.
 
 ### Pipeline
 
@@ -527,46 +525,20 @@ plain-language action ("push_hard", "moderate", "active_recovery", "rest").
    parasympathetic *refill*; the fallback therefore monotonically drains
    through the day. v2 fixes this with cross-day state and sleep restore.
 
-### Verdict thresholds (Vesterinen smallest-worthwhile-change band)
+### Morning advice and partial data
 
-The verdict gates primarily on the *raw* HRV z-score; the bank balance acts as
-a secondary clamp.
+The fallback needs a measured night on the briefing date and positive
+readiness. Readiness up to 25 yields `rest`, up to 45 yields
+`active_recovery`, and above 45 yields `moderate`. Formula 3 receipts
+retain their original HRV thresholds. The stage 6 snapshot path uses its
+own morning bands and keeps the recovery debt and illness restrictions.
+Neither new path makes a second adjustment for a single HRV reading.
 
-| Condition | Verdict |
-|---|---|
-| `hrv_z ≤ -1.0` OR `current ≤ 25` | `rest` |
-| `hrv_z ≤ -0.5` OR `current ≤ 45` | `active_recovery` |
-| `hrv_z ≥ +0.5` AND `current ≥ 60` | `push_hard` |
-| otherwise | `moderate` |
-
-> **Why ±0.5 SD?** Vesterinen 2016 [[37]](#ref-37) uses a ±0.5 SD "smallest
-> worthwhile change" band around the 4-week mean of 7-day RMSSD as the decision
-> boundary for HRV-guided prescription (checked against the author manuscript).
-> Düking 2021 [[39]](#ref-39) and Plews 2014 [[18]](#ref-18) do not state this band in their abstracts.
-> Within ±0.5 SD a wearable HRV reading isn't reliably distinguishable from
-> normal day-to-day noise; outside it, the deviation is large enough to
-> warrant adjusting load.
->
-> **Open discrepancy.** The −1.0 SD rest threshold has no source in [[37]](#ref-37), which prescribes only low intensity or rest when the 7-day RMSSD leaves the ±0.5 SD band, in either direction. The same protocol gives low intensity on an upward exit, so the `push_hard` verdict at `hrv_z ≥ +0.5` is not supported by this source. The thresholds above are left unchanged here; resolving this is a formula decision.
-
-### Coherence with the Headline
-
-When a stress headline fires (≥ 2 converging stress markers, see "Headline
-signal" above), `push_hard` is forced down to `active_recovery` regardless of
-the numeric verdict. This mirrors the headline → recovery-section coherence
-pattern: a multi-signal converging-evidence verdict (Meeusen 2013 [[16]](#ref-16))
-is stronger than any single-marker green light.
-
-### Edge cases
-
-- **< 9 days of HRV/sleep** → returns `nil`, the briefing simply omits the
-  field. UI hides the widget via `omitempty`. Same gate as readiness.
-- **No partial-day activity yet** (early morning before any wearable sync)
-  → `strain = 0`; verdict is then driven by capacity and stress alone.
-- **Single huge workout** that pushes ratio > 3 → `strain` clamps to 100;
-  verdict ends up at `rest` via the `current ≤ 25` clamp. Correct outcome.
-- **Stale data** (`d.Sleep[0] <= 0` despite ≥ 9 days history) → returns
-  `nil`. Better to show nothing than a verdict from yesterday's data.
+For missing sleep, show the most recent qualifying snapshot with its
+date. Advice based on that value has low confidence for the first two
+days. From day three the historical number remains visible without an
+Energy recommendation. A fresh final readiness score can still support
+guidance, subject to the usual safety restrictions.
 
 ---
 

@@ -21,7 +21,7 @@ import (
 
 func TestHealthSleepCandidatesMixedIngest(t *testing.T) {
 	mgr, root := newSleepRolloutFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	a, _, _, ok := mgr.DBForAPIKey(ctx, "rollout_a-key")
 	if !ok {
@@ -55,7 +55,8 @@ func TestHealthSleepCandidatesMixedIngest(t *testing.T) {
 	}
 	wait := func(want, query string, args ...any) {
 		t.Helper()
-		until := time.Now().Add(7 * time.Second)
+		// The first pending replay tick has up to ten seconds of jitter.
+		until := time.Now().Add(18 * time.Second)
 		for time.Now().Before(until) {
 			if read(query, args...) == want {
 				return
@@ -72,11 +73,11 @@ func TestHealthSleepCandidatesMixedIngest(t *testing.T) {
 		}
 		ingest := handler.New(mgr, nil, health.HRZones{})
 		mux := http.NewServeMux()
-		registerHealthIngest(runCtx, mux, mgr, ingest, enabled)
+		shutdown := registerHealthIngest(runCtx, mux, mgr, ingest, enabled)
 		return mux, ingest, func() {
 			t.Helper()
 			stop()
-			if err := ingest.Shutdown(ctx); err != nil {
+			if err := shutdown(ctx); err != nil {
 				t.Error(err)
 			}
 		}
@@ -318,12 +319,13 @@ func TestHealthSleepCandidatesMixedIngest(t *testing.T) {
 	wait("500", `SELECT COALESCE(MAX(calories)::text,'') FROM rollout_a.daily_scores WHERE date=$1`, day.Format(time.DateOnly))
 	newerPoint := read(`SELECT to_jsonb(p)::text || ':' || xmin::text FROM rollout_a.metric_points p WHERE health_record_id=$1`, newerID)
 	stop()
-	// Mixed recovery must not depend on the one-page legacy startup scan.
-	exec(`INSERT INTO rollout_a.health_records(id,payload,processing_status)
-		SELECT i,'{"data":{"metrics":[]}}','pending' FROM generate_series(-1001,-1) i`)
+	// The independent ordinary replay must drain every eligible page.
+	exec(`INSERT INTO rollout_a.health_records(received_at,payload,processing_status,automation_name)
+        SELECT now()-interval '10 minutes','{"data":{"metrics":[]}}','pending','replay-page'
+        FROM generate_series(1,1001)`)
 	restarted, _, closeRestarted := open(false, true)
 	wait("complete", `SELECT processing_status FROM rollout_a.health_records WHERE id=$1`, correctionID)
-	wait("1", `SELECT count(*)::text FROM rollout_a.health_records WHERE id<0 AND processing_status='pending'`)
+	wait("1001", `SELECT count(*)::text FROM rollout_a.health_records WHERE automation_name='replay-page' AND processing_status='complete'`)
 	expect("420", `SELECT calories::text FROM rollout_a.daily_scores WHERE date=$1`, nextDay.Format(time.DateOnly))
 	expect("420", `SELECT qty::text FROM rollout_a.metric_points WHERE source='Mixed Only' AND health_record_id=$1`, correctionID)
 	expect("500", `SELECT calories::text FROM rollout_a.daily_scores WHERE date=$1`, day.Format(time.DateOnly))
@@ -413,7 +415,8 @@ func TestHealthSleepCandidatesMixedIngest(t *testing.T) {
 	expect("1", `SELECT count(*)::text FROM rollout_a.metric_points WHERE health_record_id=$1 AND source='Unknown zone legacy'`, unknownZoneID)
 	expect("0", `SELECT count(*)::text FROM rollout_a.sleep_rollout_batches WHERE health_record_id=$1`, unknownZoneID)
 	closePrepared()
-	_, _, closeOldRecovery := open(true, false)
+	exec(`UPDATE rollout_a.health_records SET received_at=now()-interval '10 minutes' WHERE id=$1`, oldOrdinaryID)
+	_, _, closeOldRecovery := open(true, true)
 	defer closeOldRecovery()
 	wait("complete", `SELECT processing_status FROM rollout_a.health_records WHERE id=$1`, oldOrdinaryID)
 	expect(newerMixedCalories, `SELECT qty::text FROM rollout_a.metric_points WHERE source='Mixed Only' AND health_record_id=$1`, newMixedRecord)
@@ -466,7 +469,9 @@ func TestHealthSleepCandidatesMixedSessionAggregatesOnce(t *testing.T) {
 	})
 	ingest := handler.New(mgr, func(_ *storage.DB, dates []string, ready bool) {
 		got := notification{dates: slices.Clone(dates), ready: ready}
-		got.scoreErr = root.QueryRow(ctx, `SELECT COALESCE(readiness<>123 AND rhr_avg=77,false)
+		// A single resting pulse has no qualifying night. The writer must
+		// clear both the old score and its revision.
+		got.scoreErr = root.QueryRow(ctx, `SELECT COALESCE(readiness IS NULL AND score_version IS NULL AND rhr_avg=77,false)
 			FROM rollout_a.daily_scores WHERE date=$1`, day).Scan(&got.scoreRefreshed)
 		refreshDerived(dates, ready)
 		calls <- got
@@ -564,7 +569,7 @@ func TestHealthSleepCandidatesMixedSessionAggregatesOnce(t *testing.T) {
 	if err := db.UpsertRecentCache([]string{day}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := root.Exec(ctx, `UPDATE rollout_a.daily_scores SET readiness=123 WHERE date=$1`, day); err != nil {
+	if _, err := root.Exec(ctx, `UPDATE rollout_a.daily_scores SET readiness=123,score_version=$2 WHERE date=$1`, day, storage.ScoreVersion); err != nil {
 		t.Fatal(err)
 	}
 	post(secondDay, "active_energy", "Mixed B", true)

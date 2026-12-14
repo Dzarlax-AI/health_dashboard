@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"health-receiver/internal/sleepbounds"
 )
 
 func TestSleepRegularityShadow(t *testing.T) {
@@ -28,7 +30,7 @@ func TestSleepRegularityShadow(t *testing.T) {
 	exec(`insert into metric_points(health_record_id,metric_name,units,date,qty,source,quality)
         select $1, metric,'hr',(current_date-n)::text || wall_time, qty, source,'ok'
         from generate_series(2,13) n cross join (values
-          ('sleep_total',' 23:30:00 +0200',2.0,'Apple Watch'),
+          ('sleep_total',' 23:30:00 +0200',4.5,'Apple Watch'),
           ('sleep_total',' 21:10:00 +0200',4.0,'Ring'),
           ('sleep_total',' 00:00:00 +0200',7.0,'Summary'),
           ('sleep_deep',' 03:10:00 +0200',0.5,'Apple Watch')
@@ -96,14 +98,14 @@ func TestSleepRegularityShadow(t *testing.T) {
 	compare("withdrawal")
 	exec("delete from metric_points where health_record_id=$1", id)
 	exec(`insert into metric_points(health_record_id,metric_name,units,date,qty,source,quality)
-	     select $1,'sleep_core','hr',(current_date-n)::text||' 23:59:59 -0430',0.125,'Phone','ok'
-	     from generate_series(2,6) n`, id)
+	     select $1,'sleep_core','hr',(current_date-n)::text||' 23:59:59 -0430',4.125,'Phone','ok'
+	     from generate_series(2,7) n`, id)
 	compare("six_observed_days")
 	if _, n, ok := db.ComputeSRI(14); n != 6 || ok {
 		t.Fatalf("six-day gate %d/%t", n, ok)
 	}
 	exec(`insert into metric_points(health_record_id,metric_name,units,date,qty,source,quality)
-	     values ($1,'sleep_core','hr',(current_date-7)::text||' 04:01:00 +0530',0.125,'Phone','ok')`, id)
+	     values ($1,'sleep_core','hr',(current_date-7)::text||' 04:01:00 +0530',3.125,'Phone','ok')`, id)
 	compare("seven_observed_days")
 	if _, n, ok := db.ComputeSRI(6); n != 7 || !ok {
 		t.Fatalf("seven-day gate %d/%t", n, ok)
@@ -162,7 +164,7 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 		  AND SUBSTRING(date, 12, 8) != '00:00:00'
 		  AND SUBSTRING(date, 1, 10) >= $1
 		ORDER BY qty ASC, date ASC`,
-		time.Now().In(s.reportTZLocation()).AddDate(0, 0, -(days + 1)).Format("2006-01-02"))
+		time.Now().In(s.reportTZLocation()).AddDate(0, 0, -(days+1)).Format("2006-01-02"))
 	if err != nil {
 		return 0, 0, false
 	}
@@ -218,6 +220,17 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 			continue
 		}
 		paintMask(masks, sg.start, sg.hours)
+	}
+	for day, mask := range masks {
+		minutes := 0
+		for _, asleep := range mask {
+			if asleep {
+				minutes++
+			}
+		}
+		if float64(minutes) < sleepbounds.PlausibleMinHours*60 {
+			delete(masks, day)
+		}
 	}
 	// Window: the `days` completed tenant-local days before today. Only
 	// calendar-adjacent days compare; the unfinished anchor day is excluded.

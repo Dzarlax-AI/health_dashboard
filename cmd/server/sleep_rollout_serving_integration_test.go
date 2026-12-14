@@ -211,7 +211,11 @@ func testSleepRolloutServeAndRollback(t *testing.T, disableServeBeforeRollback b
 		SELECT MIN(id),'night_sleep_total',$1 || ' 00:00:00 +0000',9,'Legacy Watch' FROM rollout_a.health_records`, todayDate)
 	// Rebuild can repair an interrupted preparation one date at a time.
 	exec(`DELETE FROM rollout_a.sleep_rollout_results WHERE day=$1::text::date`, firstDate)
-	if repaired, err := db.RebuildSleepRolloutPreparation(ctx, tenant, firstDate, todayDate); err != nil || repaired != 3 {
+	damaged := audit()
+	if damaged.MissingResults != 1 {
+		t.Fatalf("expected one missing result, got %d", damaged.MissingResults)
+	}
+	if repaired, err := db.RebuildSleepRolloutPreparation(ctx, tenant, firstDate, todayDate); err != nil || repaired != damaged.MissingResults+damaged.MismatchedResults {
 		t.Fatalf("repair prepared dates: %d, %v", repaired, err)
 	}
 	if repaired, err := db.RebuildSleepRolloutPreparation(ctx, tenant, firstDate, todayDate); err != nil || repaired != 0 {
@@ -323,8 +327,9 @@ func testSleepRolloutServeAndRollback(t *testing.T, disableServeBeforeRollback b
 		t.Fatalf("served sleep on both dates: %+v, %v", nights, err)
 	}
 	history, err := db.GetReadinessHistory(2)
-	if err != nil || len(history) != 2 || history[0].Date != oldDate ||
-		history[1].Date != todayDate || history[1].Score != served.ReadinessScore {
+	// Only sleep is available. The seeded daily averages are not night
+	// samples, and neither the moved night nor its old date has a score.
+	if err != nil || len(history) != 0 || !served.ReadinessNoScore() {
 		t.Fatalf("served readiness history: %+v, %v", history, err)
 	}
 	// Even an unexpected missing row inside the audited range must not
@@ -386,12 +391,15 @@ func testSleepRolloutServeAndRollback(t *testing.T, disableServeBeforeRollback b
 	if err != nil || legacyBank.State == "stale" {
 		t.Fatalf("legacy bank after rollback: %+v, %v", legacyBank, err)
 	}
-	sleepAndBank(8, legacyBank.Display)
+	rolledBack := sleepAndBank(8, legacyBank.Display)
+	if rolledBack.EnergyBank != nil || rolledBack.EnergyBankCurrent == nil {
+		t.Fatal("expected a measured reserve without a legacy verdict")
+	}
 	if err := db.RefreshLegacyEnergyBankSnapshot("en"); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(`SELECT energy_eod_current::text FROM rollout_a.daily_scores WHERE date=$1`, todayDate); got != strconv.Itoa(legacyBank.Display) {
-		t.Fatalf("legacy EOD differs from the rolled-back briefing: %s vs %d", got, legacyBank.Display)
+	if got := read(`SELECT count(*)::text FROM rollout_a.daily_scores WHERE date=$1 AND energy_eod_current IS NULL AND energy_verdict IS NULL`, todayDate); got != "1" {
+		t.Fatal("reserve-only rollback fabricated a legacy EOD or verdict")
 	}
 	nights, err = db.GetSleepSummary(oldDate, todayDate)
 	if err != nil || len(nights) != 2 || nights[0].Total != 8 || nights[1].Total != 8 {

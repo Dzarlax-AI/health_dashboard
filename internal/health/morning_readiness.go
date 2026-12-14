@@ -22,7 +22,7 @@ func MorningCanonicalReadiness(b *BriefingResponse, lang string) (CanonicalReadi
 		return CanonicalReadiness{}, false
 	}
 	s := b.ReadinessServing
-	served := s != nil && s.Status != ReadinessServingMissing && s.Status != ReadinessServingStale && b.Date != ""
+	served := s != nil && !b.ReadinessNoScore() && s.Status != ReadinessServingMissing && s.Status != ReadinessServingStale && b.Date != ""
 	// A served 0 is a real score (readiness is clamped to [0, 100]); the ring shows it too.
 	if served {
 		score := b.ReadinessToday

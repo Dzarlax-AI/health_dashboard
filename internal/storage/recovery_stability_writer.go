@@ -391,7 +391,7 @@ func (s *DB) writeRecoveryStabilityRowClipped(
 				r.Date = day
 				rows = append(rows, r)
 			}
-			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(sleepEfficiencyLookup(effByDate), historyFloor)), "sleep": rows, "sleep_goal_hours": sleepGoalHours}
+			return map[string]any{"epoch_start": epochStart, "primary_days": chipDays(t, ewmaLookbackDays(ewmaWindowSlow), floorLookup(sleepEfficiencyLookup(effByDate), historyFloor)), "sleep": rows, "sleep_goal_hours": sleepGoalHours, "class_only": true}
 		},
 		Date:           date,
 		SubScore:       SubScoreRecoveryStability,

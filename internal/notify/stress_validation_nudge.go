@@ -3,7 +3,6 @@ package notify
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -11,33 +10,16 @@ import (
 	"health-receiver/internal/storage"
 )
 
-// stressValidationLastVerdictKey is the settings-table key carrying
-// the most recent §4.5 verdict so the proactive rule fires only on
-// *transitions* into "validated" — not every monthly tick.
-//
-// Stored verdicts: "" (never run) | "inconclusive" | "weak" |
-// "wrong_direction" | "validated". The framework-managed
-// `proactive_stress_validation_validated_last_sent` key handles
-// cadence separately.
-const stressValidationLastVerdictKey = "stress_validation_last_verdict"
+const (
+	stressValidationLastVerdictKey = "stress_validation_last_verdict"
+	stressValidationMonthKey       = "stress_validation_month_end_exclusive"
+)
 
 func init() {
-	// Monthly recompute of the §4.5 rubric. Fires an inbox nudge
-	// ONLY when the verdict newly transitions to "validated" — that's
-	// the actionable signal (operator may now flip
-	// settings.energy.stress_drain_enabled). Other verdicts (weak /
-	// inconclusive / wrong_direction) stay silent; the operator can
-	// click /admin → "Run validation" anytime to see the current
-	// state.
-	//
-	// Cadence 30d keeps the framework-managed last_sent honest: even
-	// if the rubric flips validated → weak → validated within a
-	// week, we won't spam. After the first validated-transition
-	// notify, the next earliest re-fire is 30 days later, by which
-	// point the rolling 30-day Pearson windows have fully refreshed.
+	// Eligibility is tied to completed calendar months, including months
+	// that did not yield a notification. The operator can still run a manual report.
 	Register(ProactiveNotification{
 		Name:         "stress_validation_validated",
-		Cadence:      30 * 24 * time.Hour,
 		HourOfDay:    -1,
 		Eligible:     stressValidationNudgeEligible,
 		Render:       stressValidationNudgeRender,
@@ -45,40 +27,44 @@ func init() {
 	})
 }
 
-func stressValidationNudgeEligible(
-	ctx context.Context,
-	db *storage.DB,
-	cfg Config,
-) (bool, string) {
+type stressValidationStore interface {
+	GetSettingStrictContext(context.Context, string) (string, error)
+	ComputeStressValidationReport(context.Context, string, string, int) (health.ValidationReport, error)
+	SaveSettings(map[string]string) error
+}
+
+func stressValidationNudgeEligible(ctx context.Context, db *storage.DB, cfg Config) (bool, string) {
 	if cfg.Timezone == "" {
-		// Endpoint accepts empty TZ (falls back to UTC) but a
-		// tenant without TZ probably hasn't completed onboarding —
-		// no point nudging.
 		return false, "no_tz"
 	}
-	report, err := db.ComputeStressValidationReport(ctx, cfg.Timezone, "", 30)
+	loc, err := time.LoadLocation(cfg.Timezone)
 	if err != nil {
+		return false, "invalid_tz"
+	}
+	return checkStressMonth(ctx, db, time.Now().In(loc))
+}
+
+func checkStressMonth(ctx context.Context, db stressValidationStore, now time.Time) (bool, string) {
+	end := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	key := end.Format(time.DateOnly)
+	checked, err := db.GetSettingStrictContext(ctx, stressValidationMonthKey)
+	if err != nil {
+		return false, "read_error"
+	}
+	if checked >= key {
+		return false, "already_checked"
+	}
+	last, err := db.GetSettingStrictContext(ctx, stressValidationLastVerdictKey)
+	if err != nil {
+		return false, "read_error"
+	}
+	report, err := db.ComputeStressValidationReport(ctx, now.Location().String(), key, end.AddDate(0, 0, -1).Day())
+	if err != nil || report.Verdict == "" {
 		return false, "compute_error"
 	}
-	last := db.GetSetting(stressValidationLastVerdictKey, "")
-
-	// Always update the stored verdict so the next monthly tick
-	// knows the current baseline. Done inside Eligible because the
-	// framework gives Render only the cadence/last-sent state;
-	// persisting the verdict here is the only place that has the
-	// report in hand.
-	if report.Verdict != "" && report.Verdict != last {
-		if err := db.SaveSettings(map[string]string{
-			stressValidationLastVerdictKey: report.Verdict,
-		}); err != nil {
-			log.Printf("[stress_validation_nudge] persist verdict: %v", err)
-			// Fall through — we'll just re-evaluate on the next
-			// tick if the write didn't land.
-		}
+	if err := db.SaveSettings(map[string]string{stressValidationMonthKey: key, stressValidationLastVerdictKey: report.Verdict}); err != nil {
+		return false, "persist_error"
 	}
-
-	// Fire only on a fresh transition INTO "validated". Other
-	// transitions update the stored state above but stay silent.
 	if report.Verdict != "validated" {
 		return false, "not_validated"
 	}
@@ -88,43 +74,12 @@ func stressValidationNudgeEligible(
 	return true, ""
 }
 
-func stressValidationNudgeRender(
-	ctx context.Context,
-	db *storage.DB,
-	cfg Config,
-	baseURL string,
-) (string, error) {
-	// Re-query — same pattern as energy_backfill_nudge. Render
-	// runs back-to-back with Eligible so the extra microseconds are
-	// cheap and the signature stays clean.
-	report, err := db.ComputeStressValidationReport(ctx, cfg.Timezone, "", 30)
-	if err != nil {
-		return "", err
-	}
-	if report.Verdict != "validated" {
-		// Defensive: if the verdict changed between Eligible and
-		// Render (unlikely — same ctx, sub-second gap), skip
-		// rather than send a wrong claim. Empty return is
-		// idiomatic "skip" per the framework.
-		return "", nil
-	}
-	return formatStressValidationNudge(report, cfg.Lang, baseURL), nil
-}
-
-func formatStressValidationNudge(
-	report health.ValidationReport,
-	lang, baseURL string,
-) string {
+// Eligibility already evaluated the fixed window. Rendering never samples a
+// second window or turns a retrospective association into a settings change.
+func stressValidationNudgeRender(_ context.Context, _ *storage.DB, cfg Config, baseURL string) (string, error) {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "<b>%s</b>\n\n", tr(lang, "tg_stress_validation_header"))
-
-	body := tr(lang, "tg_stress_validation_body")
-	body = strings.ReplaceAll(body, "{verdict}", report.Verdict)
-	body = strings.ReplaceAll(body, "{reason}", report.Reason)
-	sb.WriteString(body)
-	sb.WriteString("\n\n")
-
+	fmt.Fprintf(&sb, "<b>%s</b>\n\n%s\n\n", tr(cfg.Lang, "tg_stress_validation_header"), tr(cfg.Lang, "tg_stress_validation_body"))
 	link := strings.TrimSuffix(baseURL, "/") + "/admin"
-	fmt.Fprintf(&sb, `<a href="%s">%s</a>`, link, tr(lang, "tg_stress_validation_cta"))
-	return sb.String()
+	fmt.Fprintf(&sb, `<a href="%s">%s</a>`, link, tr(cfg.Lang, "tg_stress_validation_cta"))
+	return sb.String(), nil
 }

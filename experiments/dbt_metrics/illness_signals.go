@@ -94,8 +94,12 @@ func IllnessSignalsSQL(inputs string) string { return withInputs(illnessSignalsM
 // health.IllnessSignalsDoc) into the ordered signals array plus the
 // classification: it returns signals, confidence and pattern.
 func IllnessEvaluationSQL() string {
-	return `with docs as (
-	select ''::text as profile, ''::text as capture, $1::jsonb as doc
+	return illnessEvaluationStages(`select ''::text as profile, ''::text as capture, $1::jsonb as doc`) +
+		`select a.signals, d.confidence, d.pattern from assembled a join decision d using (profile, capture)`
+}
+
+func illnessEvaluationStages(docs string) string {
+	return `with docs as (` + docs + `
 ), metric_signals as (` + "\n" + IllnessMetricSignalsSQL("docs") + `
 ), pattern_signals as (` + "\n" + IllnessPatternSignalsSQL("docs") + `
 ), all_signals as (
@@ -104,6 +108,23 @@ func IllnessEvaluationSQL() string {
 	union all select profile, capture, 0, 0, null::jsonb, null::jsonb from docs
 ), assembled as (` + "\n" + IllnessSignalsSQL("all_signals") + `
 ), decision as (` + "\n" + IllnessSuspicionSQL("assembled") + `
-)
-select a.signals, d.confidence, d.pattern from assembled a join decision d using (profile, capture)`
+) `
+}
+
+//go:embed macros/illness_joint_seven_v1.sql
+var illnessJointSevenMacro string
+
+// IllnessJointSevenSQL computes joint support for each day of one profile.
+func IllnessJointSevenSQL(inputs string) string { return withInputs(illnessJointSevenMacro, inputs) }
+
+//go:embed macros/illness_persistent_resp_v1.sql
+var illnessPersistentRespMacro string
+
+// IllnessPairedSQL evaluates both views of a single morning in one statement.
+func IllnessPairedSQL() string {
+	return illnessEvaluationStages(`select ''::text as profile, v.* from
+        (values ('original',$1::jsonb),('joint',$2::jsonb)) v(capture,doc)`) +
+		`, classified as (select profile,capture,doc,signals,confidence,pattern
+          from docs join assembled using(profile,capture) join decision using(profile,capture))
+          select signals,confidence,pattern from (` + withInputs(illnessPersistentRespMacro, "classified") + `) chosen`
 }

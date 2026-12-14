@@ -31,8 +31,7 @@ import (
 //     above your normal for ~4 hours" without back-converting z-units.
 //
 //   - Flags: subset of {stale_stress, data_accruing, calibration_warmup,
-//     acute_stress, sustained_load, illness_signature, recovery_debt,
-//     parasympathetic_rebound} — §4.3 stratified flags surfaced to
+//     acute_stress, sustained_load, illness_signature, recovery_debt} — §4.3 stratified flags surfaced to
 //     PR-9's verdict layer. Empty when everything is steady.
 //     stale_stress fires only when the day ended with coverage < 8h;
 //     intraday gating uses data_accruing instead so the UI can carry
@@ -188,7 +187,7 @@ func (s *DB) stressLoadInputsContext(ctx context.Context, date string, loc *time
 	// query.
 	// HR coverage / baseline / series gates short-circuit the
 	// sustained_hr_load integral path. The §4.3 multi-channel flags
-	// (illness_signature, recovery_debt, parasympathetic_rebound)
+	// (illness_signature, recovery_debt)
 	// MUST still run on those days — temp/resp/HRV/overnight-RHR
 	// channels have their own §4.1 calibration state machines and
 	// shouldn't be silenced by an HR-only gate. Stash the gated flag

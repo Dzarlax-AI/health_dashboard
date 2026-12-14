@@ -83,7 +83,20 @@ func (s *DB) RecomputeReadinessSince(fromDate string) error {
 		log.Printf("recompute readiness from %s: %v", fromDate, err)
 		return err
 	}
-	if err := s.saveReadinessScores(pts); err != nil {
+	// History omits dates without an eligible night. Clear withdrawn scores
+	// in the same transaction, with the maintenance writer's input recheck.
+	scored := make(map[string]bool, len(pts))
+	for _, p := range pts {
+		scored[p.Date] = true
+	}
+	var gaps []string
+	for i := 0; i < days; i++ {
+		date := tFrom.AddDate(0, 0, i).Format(time.DateOnly)
+		if !scored[date] {
+			gaps = append(gaps, date)
+		}
+	}
+	if err := s.saveReadinessWindow(pts, gaps); err != nil {
 		return fmt.Errorf("save readiness scores: %w", err)
 	}
 	log.Printf("recomputed readiness for %d days (from %s)", len(pts), fromDate)
@@ -164,6 +177,10 @@ func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 
 // saveReadinessScores upserts readiness scores without touching metric columns.
 func (s *DB) saveReadinessScores(pts []health.ReadinessPoint) error {
+	return s.saveReadinessWindow(pts, nil)
+}
+
+func (s *DB) saveReadinessWindow(pts []health.ReadinessPoint, gaps []string) error {
 	ctx, cancel := longCtx()
 	defer cancel()
 
@@ -185,6 +202,11 @@ func (s *DB) saveReadinessScores(pts []health.ReadinessPoint) error {
 			p.Date, readinessColumn(p), ScoreVersion, now,
 		); err != nil {
 			return fmt.Errorf("save %s: %w", p.Date, err)
+		}
+	}
+	if len(gaps) > 0 {
+		if _, err := tx.Exec(ctx, clearWithdrawnReadinessSQL(readinessNightWindowDisabled), gaps, ScoreVersion); err != nil {
+			return fmt.Errorf("clear withdrawn readiness: %w", err)
 		}
 	}
 	if err := s.commitBriefingWrite(ctx, tx); err != nil {

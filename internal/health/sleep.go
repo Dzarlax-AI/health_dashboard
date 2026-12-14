@@ -81,7 +81,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 		if *d.SleepRegularityIndex >= 75 {
 			score++
 		}
-	} else if len(durations) >= 7 {
+	} else if len(durations) >= 10 {
 		sleepSD = stddev(durations)
 		if sleepSD <= 0.5 {
 			score++
@@ -101,7 +101,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 	case score >= 5 && recent >= 6.0:
 		sec.Status = "good"
 		sec.Summary = fmt.Sprintf(ls["sleep_summary_good"], FormatHoursLS(recent, ls))
-	case score >= 3 || recent >= 5.0:
+	case recent >= 6 || (score >= 3 && recent >= 5):
 		sec.Status = "fair"
 		sec.Summary = fmt.Sprintf(ls["sleep_summary_fair"], FormatHoursLS(recent, ls))
 	default:
@@ -200,7 +200,7 @@ func scoreSleep(d RawMetrics, ls LangStrings) *BriefingSection {
 			Label: ls["lbl_sleep_regularity"], Value: val,
 			Note: regNote, Trend: regTrend,
 		})
-	} else if len(durations) >= 7 {
+	} else if len(durations) >= 10 {
 		regNote := ls["sleep_reg_moderate"]
 		regTrend := "stable"
 		if sleepSD <= 0.5 {

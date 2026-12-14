@@ -114,3 +114,28 @@ func TestEveningReadinessFallbackShowsTheDatedDaysOwnScore(t *testing.T) {
 		t.Fatalf("today's zero under an old date:\n%s", got)
 	}
 }
+
+func TestHeldEnergyRetainsDayWithoutLatest(t *testing.T) {
+	for _, action := range []string{"moderate", health.InsufficientData} {
+		b := &health.BriefingResponse{Date: "2026-12-07", EnergyBank: &health.EnergyBank{Current: 44, Capacity: 80, ValueDate: "2026-12-05", ActionVerdict: action}}
+		var out strings.Builder
+		renderEnergyBank(&out, b, "ru", b.Date)
+		if !strings.Contains(out.String(), "44 из 100 · 5 дек") {
+			t.Fatalf("held energy date lost: %s", out.String())
+		}
+	}
+}
+
+func TestEnergyReportHonorsFinalCap(t *testing.T) {
+	bank := &health.EnergyBank{Current: 84, Capacity: 90, ActionVerdict: "push_hard", VerdictReason: "uncapped"}
+	b := &health.BriefingResponse{EnergyBank: bank, TodayGuidance: &health.DashboardTodayGuidance{Action: "moderate", Label: "Moderate", Reason: "Partial sleep"}}
+	var out strings.Builder
+	renderEnergyBank(&out, b, "en", "2026-12-07")
+	if !strings.Contains(out.String(), "Partial sleep") || strings.Contains(out.String(), "uncapped") || bank.ActionVerdict != "push_hard" {
+		t.Fatal(out.String())
+	}
+	bank.ActionVerdict = health.InsufficientData
+	if b.DisplayEnergyBank().ActionVerdict != health.InsufficientData {
+		t.Fatal("revived expired advice")
+	}
+}

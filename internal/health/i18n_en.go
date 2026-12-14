@@ -201,14 +201,18 @@ var en = LangStrings{
 	"trend_vs_7d":           "vs 7d",
 	"trend_vs_30d":          "vs 30d",
 
-	"energy_verdict_push_hard":        "Push hard",
-	"energy_availability_preliminary": "preliminary",
-	"energy_verdict_moderate":         "Moderate day",
-	"energy_verdict_active_recovery":  "Active recovery only",
-	"energy_verdict_rest":             "Rest day",
+	"energy_verdict_push_hard":         "Push hard",
+	"energy_availability_preliminary":  "preliminary",
+	"energy_verdict_moderate":          "Moderate day",
+	"energy_verdict_active_recovery":   "Active recovery only",
+	"energy_verdict_insufficient_data": "Insufficient data",
+	"energy_reason_insufficient_data":  "Energy needs recent overnight data.",
+	"energy_reason_readiness_only":     "Today’s readiness score is the basis for this advice.",
+	"energy_verdict_rest":              "Rest day",
 
 	"energy_reason_full_capacity": "Recovery looks good and you have enough energy for a harder session. If you feel tired, a normal pace is fine too.",
-	"energy_reason_optimal":       "Your energy is solid and there are no signs of stress — a normal workout is fine.",
+	"energy_reason_held":          "This advice is provisional. The latest Energy estimate is from %s.",
+	"energy_reason_optimal":       "Morning energy supports your usual activity.",
 	"energy_reason_low_capacity":  "Your body needs an easier day today. Keep it light.",
 	"energy_reason_high_stress":   "Your body is under strain today: your heart readings differ from your usual. Skip hard workouts.",
 	"energy_reason_acwr_spike":    "You've already done a lot today: %.0f%% of a typical day this month. A hard workout would be too much.",
@@ -216,7 +220,6 @@ var en = LangStrings{
 	// v2.2 stress-flag verdict overrides — STRESS_MEASUREMENT.md §4.3.
 	"energy_reason_illness_signature":           "Temperature, breathing and HRV together suggest your body may be fighting something. Rest today and watch how you feel.",
 	"energy_reason_recovery_debt":               "Overnight HRV was lower and resting heart rate higher than usual. Possible causes include training, alcohol, late meals or early illness. Keep today light.",
-	"energy_reason_rebound_addon":               "Your pulse was up, but HRV is above your usual — that's a sign of recovery, not stress.",
 	"energy_reason_illness_suspicion_moderate":  "Your body shows signs you may be getting sick, so stick to light activity today.",
 	"energy_reason_illness_suspicion_high":      "Several signs look like you may be getting sick, so rest today.",
 	"illness_reason_autonomic_moderate":         "Your body has shown extra strain on several recent days, even during normal activity. This can happen before an illness or during recovery. It is not a diagnosis.",
@@ -233,8 +236,8 @@ var en = LangStrings{
 	"stress_flag_illness_signature_desc":        "Temperature, breathing and HRV changed the way they do when you get sick. Rest and watch how you feel.",
 	"stress_flag_recovery_debt_label":           "Weaker overnight recovery",
 	"stress_flag_recovery_debt_desc":            "Your body didn't fully recover overnight: HRV is lower and resting heart rate higher than usual. Keep today light.",
-	"stress_flag_parasympathetic_rebound_label": "Bouncing back",
-	"stress_flag_parasympathetic_rebound_desc":  "Your pulse is up, but HRV is above your usual — your body is recovering, not stressed. Nothing to do.",
+	"stress_flag_parasympathetic_rebound_label": "Higher pulse and HRV",
+	"stress_flag_parasympathetic_rebound_desc":  "Both measurements are above your usual range.",
 	"stress_flag_acute_stress_label":            "Short heart-rate jump",
 	"stress_flag_acute_stress_desc":             "For about an hour your pulse was much higher than usual. Nothing to do.",
 	"stress_flag_sustained_load_label":          "Long strain",
@@ -352,6 +355,6 @@ var en = LangStrings{
 	// rubric verdict transitions to "validated". Surfaces the
 	// actionable signal that β may now be tuned per §6 Q3.
 	"tg_stress_validation_header": "🎯 Stress score checked",
-	"tg_stress_validation_body":   "The stress score check returned <b>{verdict}</b>. {reason} You can now let stress count toward energy use: turn on <code>settings.energy.stress_drain_enabled</code> in the admin settings.",
+	"tg_stress_validation_body":   "Stress and recovery measures showed an association last month. This observation alone does not justify changing energy drain settings.",
 	"tg_stress_validation_cta":    "Open the admin page → stress score check",
 }

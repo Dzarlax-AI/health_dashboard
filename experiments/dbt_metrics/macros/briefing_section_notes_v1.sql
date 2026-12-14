@@ -82,7 +82,7 @@ with i as (
                case when (i.sleep->>'sd')::float8<=0.5 then 'sleep_reg_regular' when (i.sleep->>'sd')::float8>1.0 then 'sleep_reg_irregular' else 'sleep_reg_moderate' end,
                case when (i.sleep->>'sd')::float8<=0.5 then 'up' when (i.sleep->>'sd')::float8>1.0 then 'down' else 'stable' end,
                jsonb_build_object('sri',false)
-        where i.sleep is not null and (i.sleep->>'sri') is null and (i.sleep->>'nights')::int>=7
+        where i.sleep is not null and (i.sleep->>'sri') is null and (i.sleep->>'nights')::int>=10
     ) d on true
 ), all_details as (
     select profile,capture,section,ord,key,value,as_of,note,trend,'{}'::jsonb as extra from series_details
@@ -115,7 +115,7 @@ with i as (
         (1,'duration',(i.sleep->>'recent')::float8,(i.sleep->>'p_duration')::int,3),
         (2,'deep',(i.sleep->>'deep_pct')::float8,(i.sleep->>'p_deep')::int,2),
         (3,'awake',case when (i.sleep->>'awake_ok')::boolean then (i.sleep->>'awake3')::float8 end,(i.sleep->>'p_awake')::int,1),
-        (4,'regularity',coalesce((i.sleep->>'sri')::float8,case when (i.sleep->>'nights')::int>=7 then (i.sleep->>'sd')::float8 end),(i.sleep->>'p_regularity')::int,1),
+        (4,'regularity',coalesce((i.sleep->>'sri')::float8,case when (i.sleep->>'nights')::int>=10 then (i.sleep->>'sd')::float8 end),(i.sleep->>'p_regularity')::int,1),
         (5,'total',null::float8,(i.sleep->>'points')::int,7)) x(ord,key,value,points,max)
     where i.sleep is not null
     union all

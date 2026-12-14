@@ -199,7 +199,7 @@ func assertHeadlinePaths(t *testing.T, db *DB, warm, cold *health.RawMetrics) st
 		t.Fatalf("briefing headline %q, live headline %q", briefingKey, key)
 	}
 	resp.RawMetrics = warm
-	packet, _, err := todayBriefingCapture(resp)
+	packet, _, err := todayBriefingCapture(resp, resp.Date)
 	if err != nil {
 		t.Fatal(err)
 	}

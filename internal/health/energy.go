@@ -64,3 +64,55 @@ func EnergyAvailability(flags []string) (availability, reason string) {
 	}
 	return "final", ""
 }
+
+// InsufficientData is a display state, never a training intensity.
+const InsufficientData = "insufficient_data"
+
+// ExpireHeldVerdict keeps the dated measurement, including its components.
+// A held bank with no provable date cannot support advice either.
+func (b *EnergyBank) ExpireHeldVerdict(date string, ls LangStrings) {
+	if b == nil {
+		return
+	}
+	_, why := EnergyAvailability(b.Flags)
+	if why != "night_pending" {
+		return
+	}
+	if age := daysBetweenISO(b.ValueDate, date); age > 0 && age < 3 {
+		return
+	}
+	b.ActionVerdict = InsufficientData
+	b.VerdictReason = ls["energy_reason_insufficient_data"]
+	b.VerdictLabel = BuildVerdictLabel(InsufficientData, ls)
+	b.VerdictSeverity = SeverityPending
+}
+
+// GuidanceBasis supplies the existing safety resolver with a current action
+// without attaching that action to the historical Energy measurement.
+func (b *BriefingResponse) GuidanceBasis(ls LangStrings) *EnergyBank {
+	if b.EnergyBank != nil && b.EnergyBank.ActionVerdict != InsufficientData {
+		return b.EnergyBank
+	}
+	basis := &EnergyBank{}
+	if r := b.ReadinessServing; r != nil && r.Status == ReadinessServingFresh && r.Confidence == ReadinessConfidenceFinal && !b.ReadinessNoScore() {
+		basis.ActionVerdict = fallbackDecisionMode(b.ReadinessToday)
+		basis.VerdictReason = ls["energy_reason_readiness_only"]
+	}
+	// Current illness restrictions still apply without an Energy verdict.
+	if i := b.IllnessSuspicion; i != nil {
+		switch i.Confidence {
+		case IllnessConfidenceHigh:
+			basis.ActionVerdict = "rest"
+			basis.VerdictReason = ls["energy_reason_illness_suspicion_high"]
+		case IllnessConfidenceModerate:
+			if basis.ActionVerdict != "rest" {
+				basis.ActionVerdict = "active_recovery"
+			}
+			basis.VerdictReason = ls["energy_reason_illness_suspicion_moderate"]
+		}
+	}
+	if basis.ActionVerdict == "" {
+		return nil
+	}
+	return basis
+}

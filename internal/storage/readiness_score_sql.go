@@ -386,7 +386,9 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 	i.HeadlineRHR, i.HeadlineHRV, i.HeadlineSleep, i.HeadlineAwake = h.RHR, h.HRV, h.Sleep, h.Awake
 	if e := d.ReadinessEvidence; e != nil {
 		i.HRVPresent, i.RHRPresent, i.SleepPresent = e.HRV.Present, e.RHR.Present, e.SleepDuration.Present
-		i.LowQuality = e.SleepQuality.Present && e.SleepQuality.Confidence == health.ReadinessConfidenceLow
+		// The legacy quality evidence is deep-stage share. Keep the field
+		// for receipt replay, but never use it as a new morning penalty.
+		i.LowQuality = !d.NightWindow && e.SleepQuality.Present && e.SleepQuality.Confidence == health.ReadinessConfidenceLow
 		i.Provisional = e.HRV.Confidence == health.ReadinessConfidenceProvisional
 		i.Samples = e.HRV.SampleCount
 		i.Illness = e.IllnessConfidence

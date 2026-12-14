@@ -604,3 +604,13 @@ func TestMonitorLabelsFollowFormulaVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderInsufficientDataSuppressesOldAction(t *testing.T) {
+	d := &health.DailyDecision{Mode: health.InsufficientData, Label: "Insufficient data", Reason: "Missing recent observations"}
+	for _, src := range []string{SourceExact, SourceDelivered} {
+		v := Render(RenderInput{Lang: "en", Decision: d, Source: src, Result: syntheticResult(), NoReadiness: true}).Verdict
+		if v.Action != nil || v.Mode != d.Mode || v.Title != d.Label || v.Reason != d.Reason {
+			t.Fatalf("%+v", v)
+		}
+	}
+}

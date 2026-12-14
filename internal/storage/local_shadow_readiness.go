@@ -115,11 +115,7 @@ func (s *DB) readinessWithSleep(ctx context.Context, date string, blocks map[str
 	if block := blocks[date]; block != nil {
 		night = &illnessSleepNight{Total: block.Total, Baseline: baseline}
 	}
-	input, err := s.buildIllnessEvidenceInput(ctx, date, checkin, night)
-	if err != nil {
-		return nil, err
-	}
-	resp.IllnessSuspicion, err = s.classifyIllness(ctx, input)
+	resp.IllnessSuspicion, err = s.illnessForMorning(ctx, date, checkin, night)
 	if err != nil {
 		return nil, err
 	}

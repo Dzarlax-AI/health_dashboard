@@ -9,7 +9,7 @@ import (
 // Capture only the measured fields consumed by the catalog and replay models.
 // computeBriefing has already applied both the headline and final illness caps.
 // The solver's earlier receipt retains its original evidence and cutoff.
-func todayBriefingCapture(b *health.BriefingResponse) (json.RawMessage, json.RawMessage, error) {
+func todayBriefingCapture(b *health.BriefingResponse, today string) (json.RawMessage, json.RawMessage, error) {
 	d := b.RawMetrics
 	if d == nil {
 		return nil, nil, nil
@@ -36,18 +36,15 @@ func todayBriefingCapture(b *health.BriefingResponse) (json.RawMessage, json.Raw
 		// v1 receipts carried per-metric compacted arrays and are not replayed.
 		"weekly_inputs_v2": weeklyCaptureInputs(*d),
 	}
-	metric, sleep := d.SleepCardSeries()
-	// The live selector returns at most 30 observations. A larger future input
-	// needs a new capture version so its full baseline can be reproduced.
-	if max(len(d.Steps), len(d.RHR), len(d.HRV), len(d.Resp), len(sleep)) <= 30 {
-		trends := map[string]any{"Steps": d.Steps, "RHR": d.RHR, "HRV": d.HRV, "Resp": d.Resp}
-		if metric == "night_sleep_total" {
-			trends["NightSleep"] = sleep
-		} else {
-			trends["Sleep"] = sleep
-		}
-		packet["trend_inputs_v1"] = trends
+	metric, _ := d.SleepCardSeries()
+	steps, rhr, hrv, resp, sleep := d.CardTrendSeries(today)
+	trends := map[string]any{"Steps": steps, "RHR": rhr, "HRV": hrv, "Resp": resp}
+	if metric == "night_sleep_total" {
+		trends["NightSleep"] = sleep
+	} else {
+		trends["Sleep"] = sleep
 	}
+	packet["trend_inputs_v2"] = trends
 	if max(len(d.Steps), len(d.Cal), len(d.Exercise), len(d.SpO2), len(d.VO2), len(d.Resp)) <= 30 {
 		packet["section_inputs_v1"] = briefingSectionInputs(d)
 	}

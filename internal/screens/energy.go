@@ -37,7 +37,7 @@ func BuildEnergy(in EnergyInput) api.ScreenView {
 	if b == nil {
 		b = &health.BriefingResponse{}
 	}
-	bank := b.EnergyBank
+	bank := b.DisplayEnergyBank()
 	view.Hero = energyHero(tx, b)
 	view.Date = view.Hero.AsOf
 	if view.Date == "" {
@@ -83,7 +83,7 @@ func energyHero(tx texts, b *health.BriefingResponse) *api.ScreenBlock {
 	ring := &api.ScreenRing{ValueText: "—", Caption: tx.text("unavailable")}
 	hero := &api.ScreenBlock{ID: "energy.hero", Type: api.ScreenBlockRing, AsOf: b.Date, Ring: ring}
 	var value float64
-	if bank := b.EnergyBank; bank != nil {
+	if bank := b.DisplayEnergyBank(); bank != nil {
 		value = float64(bank.Current)
 		if bank.ValueDate != "" {
 			hero.AsOf = bank.ValueDate

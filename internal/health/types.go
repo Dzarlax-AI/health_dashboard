@@ -321,7 +321,7 @@ const (
 )
 
 // ActivityVsUsual compares the newest daily total with the mean of up to 30
-// days before it (dbt macro activity_vs_usual_v1). Date is the day of Value,
+// prior days through the same observed hour for today. Date is the day of Value,
 // which is the latest value, not necessarily today. Clients draw it as is.
 type ActivityVsUsual struct {
 	Value        float64 `json:"value"`
@@ -562,7 +562,7 @@ type EnergyBank struct {
 	DrainSoFar    int    `json:"drain_so_far"`   // 0-100, total accumulated drain
 	Strain        int    `json:"strain"`         // 0-100, ACWR-flavoured activity load
 	Stress        int    `json:"stress"`         // 0-100, autonomic z-score deviation
-	ActionVerdict string `json:"action_verdict"` // enum: push_hard|moderate|active_recovery|rest
+	ActionVerdict string `json:"action_verdict"` // enum: push_hard|moderate|active_recovery|rest|insufficient_data
 	// VerdictLabel is the localized short rendering of ActionVerdict.
 	// Populated by EnrichLabels so iOS / other consumers don't need a
 	// parallel i18n map for energy_verdict_<verdict>.
@@ -611,7 +611,6 @@ type EnergyBank struct {
 	//   - sustained_load           (§4.3 — ≥4h consecutive z>+1)
 	//   - illness_signature        (§4.3 — temp ↑ AND resp ↑ AND HRV ↓, each >1 SD)
 	//   - recovery_debt            (§4.3 — overnight HRV ↓ >1 SD AND overnight RHR ↑ >0.5 SD)
-	//   - parasympathetic_rebound  (§4.3 — daily HR ↑ >1 SD AND HRV ABOVE baseline >1 SD)
 	//
 	// Hero UI renders this list as a single colour-coded indicator
 	// with expand-on-tap detail; AI verdict layer reads it to override

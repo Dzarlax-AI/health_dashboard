@@ -75,7 +75,7 @@ func (s *DB) BackfillStressRange(
 	// agree across modes. "Skipped" = the day computed cleanly but
 	// a GATING flag (stale_stress / calibration_warmup) fired AND
 	// the load itself ended up zero. Multi-channel diagnostic flags
-	// (illness_signature, recovery_debt, parasympathetic_rebound,
+	// (illness_signature, recovery_debt,
 	// acute_stress, sustained_load) don't gate the integral — those
 	// days are valid OK even when the bank-side load is zero.
 	classifyResult := func(res SustainedHRLoadResult) string {

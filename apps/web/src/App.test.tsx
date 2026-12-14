@@ -37,6 +37,9 @@ describe("foundation fixtures", () => {
     (fixture) => {
       renderFixture(fixture, "ru");
       expect(document.querySelector("[data-readiness-ring]")).toBeInTheDocument();
+      if (fixture === "stale") {
+        expect(document.querySelector("[data-readiness-ring]")).not.toHaveAttribute("data-score");
+      }
       const state = fixture === "normal" ? "ready" : fixture;
       expect(document.querySelector(`[data-resource-state="${state}"]`)).toBeInTheDocument();
     },

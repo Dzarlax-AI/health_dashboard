@@ -1,3 +1,4 @@
+import { energyAdvice } from "../dashboard/model";
 import { withDay } from "../dashboard/dated";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -126,12 +127,15 @@ export function EnergyPage() {
   const domain = state.status === "ready" ? state.insights.domains?.find((item) => item.key === "energy") : undefined;
   const energyStale = briefing?.energy_bank_status === "stale";
   const bank = energyStale ? undefined : briefing?.energy_bank;
-  const todayReserve = energyStale ? undefined : briefing?.energy_bank_current ?? bank?.current;
+  const todayReserve = energyStale
+    ? undefined
+    : bank?.value_date ? bank.current : briefing?.energy_bank_current ?? bank?.current;
   // Today's bank has not arrived (or is stale): the newest known value stands in with its day.
   const latest = todayReserve === undefined ? briefing?.energy_latest : undefined;
   const reserve = todayReserve ?? latest?.value;
-  const reserveLabel = withDay(translate(locale, "energyReserve"), latest?.date ?? bank?.value_date, briefing?.today || briefing?.date, locale);
-  const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : bank?.verdict_reason ||
+  const reserveLabel = withDay(translate(locale, "energyReserve"), latest?.date ?? bank?.value_date ?? briefing?.date, briefing?.today || briefing?.date, locale);
+  const advice = energyAdvice(briefing);
+  const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : advice.reason ||
     (reserve === undefined ? translate(locale, briefingFailed ? "errorDetail" : briefing ? "unavailableDetail" : "loadingDetail") : "");
   const points = history?.points;
   const energyToday = briefing?.today || briefing?.date;
@@ -154,7 +158,7 @@ export function EnergyPage() {
               </div>
             </div>
             <div className="health-detail-hero__copy">
-              {bank?.verdict_label ? <span className="health-detail-status">{bank.verdict_label}</span> : null}
+              {advice.label ? <span className="health-detail-status">{advice.label}</span> : null}
               <h2>{translate(locale, "energyReserve")}</h2>
               {briefing?.readiness_serving?.status === "stale" ? <p>{translate(locale, "state_stale")}</p> : null}
               {briefing?.readiness_serving && briefing.readiness_serving.status !== "stale" && briefing.readiness_serving.confidence !== "final" ? <p>{translate(locale, "state_partial")}</p> : null}

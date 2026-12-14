@@ -57,7 +57,7 @@ func (s *DB) ResolveTodayGuidance(ctx context.Context, ls health.LangStrings, in
 	rows := make([]row, len(inputs))
 	for i, in := range inputs {
 		r := row{Ord: i}
-		if in.Energy != nil {
+		if in.Energy != nil && in.Energy.ActionVerdict != health.InsufficientData {
 			r.EnergyAction = in.Energy.ActionVerdict
 		}
 		if in.Readiness != nil {
@@ -142,4 +142,46 @@ type DecisionBoundaryInput struct {
 	BankAction     *string `json:"bank_action"`
 	Illness        *string `json:"illness"`
 	Sleep          *string `json:"sleep"`
+}
+
+// Resolve the dated value before choosing today's action. A missing night can
+// also suppress the legacy bank, leaving only the snapshot flags available.
+func (s *DB) resolveBriefingGuidance(ctx context.Context, b *health.BriefingResponse, heldFlags []string, lang string, ls health.LangStrings) error {
+	if len(heldFlags) > 0 {
+		if b.EnergyBank == nil {
+			b.EnergyBank = &health.EnergyBank{HRVZAbsent: true}
+		}
+		b.EnergyBank.Flags = heldFlags
+		// The route allows default bands. ScreenBriefing repeats the strict lookup.
+		if err := s.ApplyHeldEnergyValue(ctx, b, lang); err != nil {
+			return err
+		}
+		b.EnergyBankCurrent = nil
+	}
+	b.EnergyBank.ExpireHeldVerdict(b.Date, ls)
+	// Capture a fresh readiness basis before illness changes its serving
+	// status to capped. For a current bank the cap updates the same pointer.
+	basis := b.GuidanceBasis(ls)
+	health.ApplyIllnessSafetyCap(b, ls)
+	b.TodayGuidance = nil
+	if basis == nil {
+		if b.EnergyBank != nil {
+			b.TodayGuidance = health.PresentDashboardTodayGuidance(health.InsufficientData, "low", health.GuidanceReasonEnergy, "", b.EnergyBank.VerdictReason, ls)
+		}
+	} else {
+		guidance, err := s.ResolveTodayGuidance(ctx, ls, TodayGuidanceInput{Energy: basis, Readiness: b.ReadinessServing, Illness: b.IllnessSuspicion, Sleep: b.SleepQuality})
+		if err != nil {
+			return err
+		}
+		if guidance[0] != nil {
+			b.TodayGuidance = guidance[0].Guidance
+			if basis == b.EnergyBank && basis.ValueDate != "" && basis.ValueDate != b.Date && b.TodayGuidance != nil {
+				b.TodayGuidance.Confidence = "low"
+			}
+		}
+	}
+	if len(heldFlags) > 0 && b.EnergyBank.ValueDate == "" {
+		b.EnergyBank = nil
+	}
+	return nil
 }

@@ -560,6 +560,10 @@ func Render(in RenderInput) *View {
 		v.Revision.PolicyRev = res.PolicyRev
 	}
 
+	if v.Mode == health.InsufficientData {
+		v.Title, v.Reason = in.Decision.Label, in.Decision.Reason
+		return &View{Verdict: v}
+	}
 	titleFor := func(mode string) string { return r.text("verdict." + mode + "." + part) }
 	modeAction := func(mode string) string {
 		if p := r.c.InsightPolicy; p != nil {

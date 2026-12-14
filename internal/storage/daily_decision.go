@@ -88,7 +88,7 @@ func (s *DB) evaluateDailyDecision(ctx context.Context, b *health.BriefingRespon
 	}
 	if journal {
 		query += todayPacketSQL + decisionJournalInsertSQL
-		inputs, observed, err := todayBriefingCapture(b)
+		inputs, observed, err := todayBriefingCapture(b, s.TodayContext(ctx))
 		if err != nil {
 			return nil, err
 		}

@@ -11,4 +11,4 @@ with series as (
   ) s(metric,key)
   cross join lateral jsonb_array_elements_text(coalesce(nullif(inputs->'raw'->s.key,'null'),'[]')) with ordinality x(ms,ordinal)
 )
-select * from ({{ briefing_metric_trends() }}) results
+select * from ({{ briefing_metric_trends() }}) results where current_value is not null
