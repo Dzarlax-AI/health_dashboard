@@ -128,5 +128,6 @@ type SectionResponse struct {
 	Explains []SectionExplain `json:"explains"`
 	// ActivityVsUsual is set for the activity section: the newest daily step
 	// total against up to 30 earlier days, aligned by observed hour for today.
+	Workouts        *health.WorkoutFeed     `json:"workouts,omitempty"`
 	ActivityVsUsual *health.ActivityVsUsual `json:"activity_vs_usual,omitempty"`
 }

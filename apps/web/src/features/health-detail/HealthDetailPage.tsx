@@ -1,3 +1,4 @@
+import { WorkoutHistory } from "./WorkoutHistory";
 import { withDay } from "../dashboard/dated";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
@@ -247,6 +248,9 @@ export function HealthDetailReady({
       </section>
 
       {model.partial ? <p className="health-detail-partial">{translate(locale, "healthDetailPartial")}</p> : null}
+      {config.key === "activity" && resources.section?.workouts ? (
+        <WorkoutHistory feed={resources.section.workouts} locale={locale} />
+      ) : null}
       <DetailStrip model={model} config={config} locale={locale} />
       <HistorySection model={model} locale={locale} range={range} setRange={setRange} />
 

@@ -5,13 +5,35 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
+	"strings"
 )
 
 // Never forward free-form imported names or identifiers to the provider.
 var workoutLabels = map[string][3]string{
+	"Elliptical":                       {"Elliptical", "Эллиптический тренажёр", "Eliptični trenažer"},
+	"Stair Stepper":                    {"Stair Stepper", "Степпер", "Steper"},
+	"Core Training":                    {"Core Training", "Тренировка мышц кора", "Trening trupa"},
+	"Flexibility":                      {"Flexibility", "Растяжка", "Istezanje"},
+	"Mind and Body":                    {"Mind and Body", "Дыхание и движение", "Um i telo"},
+	"Dance":                            {"Dance", "Танцы", "Ples"},
+	"American Football":                {"American Football", "Американский футбол", "Američki fudbal"},
+	"Baseball":                         {"Baseball", "Бейсбол", "Bejzbol"},
+	"Boxing":                           {"Boxing", "Бокс", "Boks"},
+	"Kickboxing":                       {"Kickboxing", "Кикбоксинг", "Kik-boks"},
+	"Martial Arts":                     {"Martial Arts", "Единоборства", "Borilačke veštine"},
+	"Climbing":                         {"Climbing", "Скалолазание", "Penjanje"},
+	"Cross Training":                   {"Cross Training", "Кросс-тренинг", "Kros trening"},
+	"Mixed Cardio":                     {"Mixed Cardio", "Смешанное кардио", "Mešoviti kardio"},
+	"Skating":                          {"Skating", "Катание на коньках", "Klizanje"},
+	"Snow Sports":                      {"Snow Sports", "Зимние виды спорта", "Zimski sportovi"},
+	"Surfing":                          {"Surfing", "Сёрфинг", "Surfovanje"},
+	"Water Sports":                     {"Water Sports", "Водные виды спорта", "Sportovi na vodi"},
+	"Play":                             {"Play", "Подвижные игры", "Igra"},
+	"Downhill Skiing":                  {"Downhill Skiing", "Горные лыжи", "Alpsko skijanje"},
+	"Equestrian Sports":                {"Equestrian Sports", "Конный спорт", "Konjički sport"},
+	"Underwater Diving":                {"Underwater Diving", "Дайвинг", "Ronjenje"},
 	"Tennis":                           {"Tennis", "Теннис", "Tenis"},
 	"Indoor Run":                       {"Indoor run", "Бег в помещении", "Trčanje unutra"},
 	"Outdoor Run":                      {"Outdoor run", "Бег на улице", "Trčanje napolju"},
@@ -32,38 +54,96 @@ var workoutLabels = map[string][3]string{
 }
 
 func (s *DB) recentWorkout(ctx context.Context, date, lang string, now time.Time) (*health.DailyInsightNarrativeFact, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	var name string
-	var days, n, minutes int
-	var pulse, previous *int
-	sql := dbtmetrics.WorkoutContextSQL(s.productArchiveRelation(ctx, "workouts", "tenant_native_workout_v1"))
-	err := s.pool.QueryRow(ctx, sql, date, now, s.reportTZLocationContext(ctx).String()).Scan(&name, &days, &n, &minutes, &pulse, &previous)
-	if err == pgx.ErrNoRows {
-		return nil, nil
+	fact, _, err := s.latestSession(ctx, date, lang, now)
+	return fact, err
+}
+func (s *DB) latestSession(ctx context.Context, date, lang string, now time.Time) (*health.DailyInsightNarrativeFact, *health.WorkoutLink, error) {
+	rows, err := s.sessions(ctx, date, lang, now, 3, 1)
+	if err != nil || len(rows) == 0 {
+		return nil, nil, err
 	}
+	w := rows[0]
+	return &w.fact, &health.WorkoutLink{ID: w.card.ID, Date: w.card.Date, Label: w.when + " · " + w.card.Sport + " · " + w.card.Duration}, nil
+}
+
+type session struct {
+	card   health.WorkoutCard
+	fact   health.DailyInsightNarrativeFact
+	when   string
+	recent bool
+}
+
+func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, window, limit int) ([]session, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	sql := dbtmetrics.WorkoutContextSQL(s.productArchiveRelation(ctx, "workouts", "tenant_native_workout_v1"))
+	rows, err := s.pool.Query(ctx, sql, date, now, s.reportTZLocationContext(ctx).String(), window, limit)
 	if err != nil {
 		return nil, err
 	}
-	i := map[string]int{"ru": 1, "sr": 2}[lang]
-	label, known := workoutLabels[name]
-	if !known {
-		label = [3]string{"Workout", "Тренировка", "Trening"}
+	defer rows.Close()
+	var result []session
+	for rows.Next() {
+		var name string
+		var days, n, minutes int
+		var pulse, previous, peak, kcal *int
+		var km *float64
+		var zones []int32
+		var recent bool
+		c := health.WorkoutCard{Metrics: []health.WorkoutMetric{}}
+		if err := rows.Scan(&name, &days, &n, &minutes, &pulse, &previous, &c.ID, &c.Date, &c.Time, &peak, &kcal, &km, &zones, &recent); err != nil {
+			return nil, err
+		}
+		i := map[string]int{"ru": 1, "sr": 2}[lang]
+		label, known := workoutLabels[name]
+		if !known {
+			label = [3]string{"Workout", "Тренировка", "Trening"}
+		}
+		when := c.Date
+		if days >= 0 && days < 3 {
+			when = [3][3]string{{"Today", "Yesterday", "Two days ago"}, {"Сегодня", "Вчера", "Позавчера"}, {"Danas", "Juče", "Prekjuče"}}[i][days]
+		}
+		unit := [3]string{" min", " мин", " min"}[i]
+		duration := fmt.Sprint(minutes) + unit
+		text := when + " · " + label[i] + " · " + duration
+		values := []string{duration}
+		if pulse != nil {
+			hr := fmt.Sprint(*pulse) + [3]string{" bpm", " уд/мин", " otk/min"}[i]
+			text += [3]string{", average heart rate ", ", средний пульс ", ", prosečan puls "}[i] + hr
+			values = append(values, hr)
+		}
+		if known && previous != nil {
+			mean := fmt.Sprint(*previous) + unit
+			c.Comparison = [3]string{"Average of the previous three sessions: ", "Средняя длительность трёх предыдущих тренировок: ", "Prosek prethodna tri treninga: "}[i] + mean
+			text += [3]string{". Average duration of the previous three sessions of this type was ", ". Три предыдущие тренировки этого типа длились в среднем ", ". Prethodna tri treninga ovog tipa trajala su u proseku "}[i] + mean
+			values = append(values, mean)
+		}
+		c.Sport, c.Duration = label[i], duration
+		u := [3]string{" bpm", " уд/мин", " otk/min"}[i]
+		add := func(labels [3]string, value string) {
+			c.Metrics = append(c.Metrics, health.WorkoutMetric{Label: labels[i], Value: value})
+		}
+		if pulse != nil {
+			add([3]string{"Avg HR", "Средний пульс", "Prosečan puls"}, fmt.Sprint(*pulse)+u)
+		}
+		if peak != nil && (pulse == nil || *peak >= *pulse) {
+			add([3]string{"Peak HR", "Пиковый пульс", "Najviši puls"}, fmt.Sprint(*peak)+u)
+		}
+		if kcal != nil {
+			add([3]string{"Energy", "Энергия", "Energija"}, fmt.Sprint(*kcal)+[3]string{" kcal", " ккал", " kcal"}[i])
+		}
+		if km != nil && *km > 0 {
+			v := fmt.Sprintf("%.2f", *km)
+			if i != 0 {
+				v = strings.Replace(v, ".", ",", 1)
+			}
+			add([3]string{"Distance", "Дистанция", "Distanca"}, v+[3]string{" km", " км", " km"}[i])
+		}
+		for j, z := range zones {
+			c.Zones = append(c.Zones, health.WorkoutMetric{Label: [3]string{"Zone ", "Зона ", "Zona "}[i] + fmt.Sprint(j+1), Value: fmt.Sprintf("%d:%02d", z/60, z%60)})
+		}
+		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
+		result = append(result, session{card: c, fact: fact, when: when, recent: recent})
 	}
-	when := [3][3]string{{"Today", "Yesterday", "Two days ago"}, {"Сегодня", "Вчера", "Позавчера"}, {"Danas", "Juče", "Prekjuče"}}[i][days]
-	unit := [3]string{" min", " мин", " min"}[i]
-	duration := fmt.Sprint(minutes) + unit
-	text := when + " · " + label[i] + " · " + duration
-	values := []string{duration}
-	if pulse != nil {
-		hr := fmt.Sprint(*pulse) + [3]string{" bpm", " уд/мин", " otk/min"}[i]
-		text += [3]string{", average heart rate ", ", средний пульс ", ", prosečan puls "}[i] + hr
-		values = append(values, hr)
-	}
-	if known && previous != nil {
-		mean := fmt.Sprint(*previous) + unit
-		text += [3]string{". Average duration of the previous three sessions of this type was ", ". Три предыдущие тренировки этого типа длились в среднем ", ". Prethodna tri treninga ovog tipa trajala su u proseku "}[i] + mean
-		values = append(values, mean)
-	}
-	return &health.DailyInsightNarrativeFact{ID: "recent_workout", Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}, nil
+	return result, rows.Err()
 }

@@ -314,6 +314,20 @@ func TestAIInsightRejectsUnexpectedScriptInSerbian(t *testing.T) {
 	}
 }
 
+func TestAIInsightPulseUnitsAreNotGenderAlternatives(t *testing.T) {
+	for _, locale := range []string{"ru", "sr"} {
+		unit := localizedNarrativeUnit(locale, "bpm")
+		if err := validateAIInsightReaderCopy("72 "+unit+".", locale); err != nil {
+			t.Errorf("%s: %v", locale, err)
+		}
+		for _, s := range []string{"72 " + unit + " готов/готова", "72 " + unit + " spavao/la", "72 " + unit + "abc"} {
+			if validateAIInsightReaderCopy(s, locale) == nil {
+				t.Errorf("unexpected shorthand accepted: %s", s)
+			}
+		}
+	}
+}
+
 func TestAIInsightRejectsEditingArtifactsAndGenderedAddress(t *testing.T) {
 	for _, tc := range []struct {
 		locale string

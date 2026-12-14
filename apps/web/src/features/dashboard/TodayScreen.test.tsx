@@ -16,6 +16,22 @@ function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "
 }
 
 describe("TodayScreen", () => {
+  it("uses the reviewed story once and links to the exact session", () => {
+    const id = "a".repeat(64);
+    const text = "Tennis today. A second sentence.";
+    setup(value => {
+      value.generation = {
+        narrative_mode: "preview", state: "ready", fresh_for_snapshot: true,
+        slots: [{ key: "overall", state: "ready", fresh_for_snapshot: true }],
+      };
+      value.ai_insight = { text, stance: "", fact_ids: ["recent_workout"], evidence_ids: [] };
+      value.day_story = { title: "Afternoon recap", text, ai: true,
+        workout: { id, date: value.date, label: "See tennis" } };
+    });
+    expect(screen.getByRole("heading", { name: "Afternoon recap" })).toBeVisible();
+    expect(screen.getAllByText(/Tennis today/)).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /See tennis/ })).toHaveAttribute("href", "/activity?lang=en#workout-" + id);
+  });
   it.each([true, false])("only shows a current reviewed preview (fresh=%s)", (fresh) => {
     setup((value) => {
       value.generation = {

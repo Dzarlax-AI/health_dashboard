@@ -48,7 +48,7 @@ func RecordedSleepEpisodeFact(locale string, hours float64) DailyInsightNarrativ
 
 // AIInsightReaderCopyValidationRevision keeps cached/evaluated AI output tied
 // to the local reader-copy safety gate as that gate gains observed regressions.
-const AIInsightReaderCopyValidationRevision = "today-ai-insight-reader-copy-v5.4"
+const AIInsightReaderCopyValidationRevision = "today-ai-insight-reader-copy-v5.5"
 
 type DailyInsightAIInsight struct {
 	Stale             bool       `json:"stale,omitempty"`
@@ -497,7 +497,14 @@ func validateAIInsightReaderCopy(text, locale string) error {
 	if locale != "ru" && locale != "sr" {
 		return nil
 	}
-	if aiInsightParentheticalEnding.MatchString(text) || aiInsightSlashedWords.MatchString(text) {
+	// The localized heart rate unit is also a pair of slash-separated words.
+	// Exempt only the exact unit, leaving every other match subject to review.
+	for _, pair := range aiInsightSlashedWords.FindAllString(text, -1) {
+		if pair != localizedNarrativeUnit(locale, "bpm") {
+			return fmt.Errorf("AI insight contains a gender-alternative shorthand")
+		}
+	}
+	if aiInsightParentheticalEnding.MatchString(text) {
 		return fmt.Errorf("AI insight contains a gender-alternative shorthand")
 	}
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) {

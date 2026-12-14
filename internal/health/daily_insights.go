@@ -242,6 +242,7 @@ type DailyInsightSnapshot struct {
 	// NarrativeFacts are privacy-minimized, server-derived aggregates prepared
 	// from BriefingResponse. They deliberately never carry raw HealthKit samples,
 	// sources/devices, identifiers, or EnergyBank component provenance.
+	WorkoutLink    *WorkoutLink                `json:"-"`
 	RecentWorkout  *DailyInsightNarrativeFact  `json:"-"`
 	NarrativeFacts []DailyInsightNarrativeFact `json:"-"`
 }

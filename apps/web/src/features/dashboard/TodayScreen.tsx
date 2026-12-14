@@ -37,7 +37,8 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
   return undefined;
 }
 
-function TodayVerdict({ locale, verdict, freshness }: { locale: Locale; verdict: Verdict; freshness?: string }) {
+function TodayVerdict({ locale, verdict, freshness, summary }: { locale: Locale; verdict: Verdict; freshness?: string; summary?: TodayInsightsResponse["day_story"] }) {
+  const sentences = summary?.text.trim().split(/(?<=[.!?…])\s+/u) ?? [];
   const night = verdict.state === "night";
   const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
   const badge = verdict.badge || (labelKey ? translate(locale, labelKey) : "");
@@ -46,12 +47,28 @@ function TodayVerdict({ locale, verdict, freshness }: { locale: Locale; verdict:
     <Surface tone="glass" className="today-verdict">
       <div className="today-verdict__meta">
         {night ? <Moon className="today-verdict__moon" aria-hidden="true" size={20} strokeWidth={1.8} /> : null}
-        {verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
+        {summary?.ai ? <span className="insight-pair__label">{translate(locale,"aiInsight")}</span> : null}
+        {!summary && verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
         {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
         {freshness ? <StatusBadge tone="warn">{freshness}</StatusBadge> : null}
       </div>
-      <h1 className="today-verdict__title">{verdict.title}</h1>
-      {verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
+      <h1 className="today-verdict__title">{summary?.title || verdict.title}</h1>
+      {summary ? <>
+        <p className="today-verdict__reason">{sentences.slice(0, 2).join(" ")}</p>
+        {summary.context ? <p className="today-verdict__reason">{summary.context}</p> : null}
+        {sentences.length > 2 || verdict.assessed_label ? (
+          <details className="day-story-detail" key={summary.text}>
+            <summary>{translate(locale,"whyMoreDetails")}</summary>
+            {sentences.length > 2 ? <p className="today-verdict__reason">{sentences.slice(2).join(" ")}</p> : null}
+            <small>{verdict.assessed_label}</small>
+          </details>
+        ) : null}
+        {summary.workout && /^[a-f0-9]{64}$/.test(summary.workout.id) ? (
+          <a className="day-workout-link" href={`/activity?lang=${locale}#workout-${summary.workout.id}`}>
+            {summary.workout.label}<ArrowRight size={18} aria-hidden="true" />
+          </a>
+        ) : null}
+      </> : verdict.reason ? <p className="today-verdict__reason">{verdict.reason}</p> : null}
       {verdict.update_label ? (
         <p className="today-verdict__update" role="status">{verdict.update_label}</p>
       ) : null}
@@ -287,6 +304,9 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
     generation.fresh_for_snapshot && generation.state === "ready" &&
     generation.slots?.some(slot => slot.key === "overall" && slot.state === "ready" && slot.fresh_for_snapshot) &&
     !ai?.stale && (!ai?.source_date || ai.source_date === todayInsights.date) ? ai?.text : undefined;
+  const summary = verdict.state === "ready" && generation.fresh_for_snapshot &&
+    (!todayInsights.day_story?.ai || (story && story === todayInsights.day_story.text))
+    ? todayInsights.day_story : undefined;
   const [lead, ...tail] = (story ?? "").split(/(?<=[.!?…])\s+/u);
   const rest = tail.join(" ");
   const findings = todayInsights.findings ?? [];
@@ -300,12 +320,13 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
         <TodayVerdict
           locale={locale}
           verdict={verdict}
+          summary={summary}
           freshness={model.state === "partial" || model.state === "stale"
             ? translate(locale, model.state === "partial" ? "state_partial" : "state_stale")
             : undefined}
         />
       </div>
-      {story ? (
+      {story && !summary ? (
         <Surface className="today-verdict" tone="glass" key={story}>
           <span className="insight-pair__label">{translate(locale, "aiInsight")}</span>
           <p className="today-verdict__reason">{lead}</p>

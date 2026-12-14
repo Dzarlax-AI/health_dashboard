@@ -205,8 +205,11 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 			}
 		}
 	}
-	if f := snapshot.RecentWorkout; f != nil && f.Fresh && snapshot.AIInsight == nil {
-		resp.Findings = append(resp.Findings, health.InsightFinding{Key: f.ID, Kind: "signal", Novelty: "repeat", Text: f.Statement, Destination: health.DailyInsightDestination{Kind: "section", ID: "activity"}})
+	if fresh {
+		if snapshot.DayPart == "morning" && resp.Verdict.State == "ready" && resp.Verdict.Routine {
+			briefing.SleepDurationComparison = db.GetSleepDurationComparison(ctx, snapshot.Date)
+		}
+		resp.DayStory = health.BuildDayStory(snapshot, briefing, resp.Verdict, lang, resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModePreview && resp.Generation.State == storage.DailyInsightStateReady)
 	}
 	// A valid AI phrasing of this exact revision (flag off by default). No
 	// text, for any reason, leaves ai_insight out and the state disabled.

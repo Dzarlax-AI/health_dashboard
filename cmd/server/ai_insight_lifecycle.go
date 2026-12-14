@@ -11,7 +11,37 @@ import (
 
 // Independent recovery keeps optional provider work away from report timing.
 func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manager, schema string, defaults storage.NotifyConfig) {
+	workouts := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-workouts:
+				cfg := db.GetAIConfig(mgr.AIDefaultsFor(ctx, schema))
+				lang := db.GetNotifyConfig(defaults).Lang
+				if lang != "ru" && lang != "sr" {
+					lang = "en"
+				}
+				for _, locale := range db.WorkoutAnalysisLocales(lang, time.Now()) {
+					if ctx.Err() != nil {
+						return
+					}
+					bounded, cancel := context.WithTimeout(ctx, 90*time.Second)
+					err := db.RefreshWorkoutAnalysis(bounded, cfg, locale)
+					cancel()
+					if err != nil && ctx.Err() == nil {
+						log.Print("AI workout analysis deferred")
+					}
+				}
+			}
+		}
+	}()
 	tick := func(trigger string) {
+		select {
+		case workouts <- struct{}{}:
+		default:
+		}
 		cfg := db.GetAIConfig(mgr.AIDefaultsFor(ctx, schema))
 		lang := db.GetNotifyConfig(defaults).Lang
 		if lang != "ru" && lang != "sr" {
@@ -31,6 +61,8 @@ func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Man
 			}
 		}
 	}
+	// Do not let a workout review delay the per-tenant Today loop.
+	// A single buffered wake coalesces simultaneous uploads.
 	tick("lifecycle")
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()

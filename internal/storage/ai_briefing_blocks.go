@@ -312,7 +312,7 @@ func (s *DB) GetAIBlocksFullStrict(date, lang string) (map[string]*AIBlock, erro
 	ctx, cancel := queryCtx()
 	defer cancel()
 	rows, err := s.pool.Query(ctx,
-		`SELECT block, text, inputs_hash, created_at FROM ai_briefing_blocks WHERE date = $1 AND lang = $2`,
+		`SELECT block, text, inputs_hash, created_at FROM ai_briefing_blocks WHERE date = $1 AND lang = $2 AND block NOT LIKE 'WORKOUT:%'`,
 		date, lang)
 	if err != nil {
 		return nil, err

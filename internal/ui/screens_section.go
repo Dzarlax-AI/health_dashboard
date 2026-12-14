@@ -8,6 +8,7 @@ import (
 	"time"
 
 	clientapi "health-receiver/internal/api"
+	"health-receiver/internal/health"
 	"health-receiver/internal/screens"
 	"health-receiver/internal/storage"
 )
@@ -22,7 +23,7 @@ func sectionScreenParams(q url.Values) map[string]string {
 	return params
 }
 
-func (h *Handler) composeSectionScreen(ctx context.Context, db *storage.DB, schema, lang string, _ int, params map[string]string) (clientapi.ScreenView, error) {
+func (h *Handler) composeSectionScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int, params map[string]string) (clientapi.ScreenView, error) {
 	page, err := ReadSectionPage(ctx, params["section"], lang, db)
 	if err != nil {
 		return clientapi.ScreenView{}, err
@@ -57,5 +58,17 @@ func (h *Handler) composeSectionScreen(ctx context.Context, db *storage.DB, sche
 			return clientapi.ScreenView{}, err
 		}
 	}
-	return screens.BuildSection(in), nil
+	view := screens.BuildSection(in)
+	if catalog >= clientapi.ScreenCatalogV5 && page.SectionKey == "activity" {
+		view.Workouts = h.activityWorkouts(ctx, db, schema, lang, days)
+	}
+	return view, nil
+}
+
+func (h *Handler) activityWorkouts(ctx context.Context, db *storage.DB, schema, lang string, days int) *health.WorkoutFeed {
+	feed, err := db.ActivityWorkouts(ctx, lang, days, time.Now(), db.GetAIConfig(h.mgr.AIDefaultsFor(ctx, schema)))
+	if err != nil {
+		return nil
+	}
+	return feed
 }

@@ -12,6 +12,7 @@ import "time"
 // InsightVerdict is the verdict of the day: a title that depends on the time
 // of day, one reason, one action, and when it was assessed or updated.
 type InsightVerdict struct {
+	Routine bool `json:"-"`
 	// State is ready, night (the new day began by date but it is still before
 	// the usual wake time and no night has arrived: a bedtime nudge, no
 	// assessment), preliminary (past the usual wake time, before the morning
