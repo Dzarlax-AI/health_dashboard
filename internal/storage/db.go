@@ -77,6 +77,8 @@ type DB struct {
 	// The hash is intentionally excluded: a changed snapshot replaces pending
 	// work, while the durable row rejects a stale provider save.
 	dailyInsightInFlight sync.Map
+	insightWakeOnce      sync.Once
+	insightWake          chan struct{}
 
 	// Tests may replace these two clocks without waiting thirty real seconds.
 	// Production instances leave both zero-valued and use wall time/default.

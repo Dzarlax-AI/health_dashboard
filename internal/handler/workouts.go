@@ -158,6 +158,9 @@ func (h *Handler) workouts(w http.ResponseWriter, r *http.Request) {
 		}
 		ingested++
 	}
+	if ingested > 0 {
+		db.NotifyInsightUpdate()
+	}
 	log.Printf("record %d: workouts ingested=%d failed=%d total=%d", recordID, ingested, failed, len(workouts))
 
 	w.Header().Set("Content-Type", "application/json")

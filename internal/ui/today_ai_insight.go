@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"context"
 	"encoding/json"
 	"log"
 	"time"
@@ -14,33 +13,8 @@ import (
 // resolveTodayAIInsights keeps the provider packet separate from the rendered
 // snapshot. Domain opinions settle first; overall sees the accepted siblings
 // or explicit fallback markers and is re-keyed when a late sibling changes.
-func resolveTodayAIInsights(ctx context.Context, db *storage.DB, snapshot *health.DailyInsightSnapshot,
-	cfg storage.AIConfig, lang, providerFingerprint string) (result *health.DailyInsightSnapshot, generationStates []clientapi.TodayInsightSlotGeneration, resultErr error) {
-	defer func() {
-		if resultErr != nil {
-			return
-		}
-		diagnostics, err := db.GetAIGenerationStatuses(ctx, snapshot.Date, lang)
-		if err != nil {
-			return
-		}
-		for i := range generationStates {
-			for _, d := range diagnostics {
-				if d.Pipeline == "today" && d.Slot == generationStates[i].Key {
-					generationStates[i].ReasonCode = d.ReasonCode
-					generationStates[i].LastAttemptAt = d.LastAttemptAt
-					generationStates[i].LastSuccessAt = d.LastSuccessAt
-				}
-			}
-		}
-	}()
-	if err := db.ScheduleSnapshotAIInsights(ctx, snapshot, cfg, lang, "request"); err != nil {
-		log.Printf("today AI insight: background scheduling unavailable: %v", err)
-	}
-	entries, err := db.GetDailyInsightNarrativeSlots(snapshot.Date, lang)
-	if err != nil {
-		return nil, nil, err
-	}
+func resolveTodayAIInsights(snapshot *health.DailyInsightSnapshot, lang, providerFingerprint string, entries map[string]storage.DailyInsightNarrativeSlot) (*health.DailyInsightSnapshot, []clientapi.TodayInsightSlotGeneration, error) {
+	var err error
 	rendered := snapshot
 	states := make([]clientapi.TodayInsightSlotGeneration, 0, 4)
 	siblings := make([]health.AIInsightSibling, 0, 3)
@@ -54,7 +28,7 @@ func resolveTodayAIInsights(ctx context.Context, db *storage.DB, snapshot *healt
 		}
 		var insight *health.DailyInsightAIInsight
 		var state clientapi.TodayInsightSlotGeneration
-		rendered, insight, state, err = resolveOneTodayAIInsight(ctx, db, rendered, snapshot, cfg, input, providerFingerprint, entries)
+		rendered, insight, state, err = resolveOneTodayAIInsight(rendered, input, providerFingerprint, entries)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -74,31 +48,29 @@ func resolveTodayAIInsights(ctx context.Context, db *storage.DB, snapshot *healt
 		states = append(states, clientapi.TodayInsightSlotGeneration{Key: health.DailyInsightNarrativeOverallSlot, State: storage.DailyInsightStateDisabled, FreshForSnapshot: true})
 		return rendered, states, nil
 	}
-	if !allDomainsTerminal {
+	if !allDomainsTerminal && len(input.Siblings) > 0 {
 		states = append(states, clientapi.TodayInsightSlotGeneration{Key: health.DailyInsightNarrativeOverallSlot, State: storage.DailyInsightStateCold, FreshForSnapshot: false})
 		return rendered, states, nil
 	}
 	var state clientapi.TodayInsightSlotGeneration
-	rendered, _, state, err = resolveOneTodayAIInsight(ctx, db, rendered, snapshot, cfg, input, providerFingerprint, entries)
+	rendered, _, state, err = resolveOneTodayAIInsight(rendered, input, providerFingerprint, entries)
 	if err != nil {
 		return nil, nil, err
+	}
+	if ai := rendered.AIInsight; ai != nil && (ai.AlternativeAction != "" || ai.Stance == "disagree" || ai.Stance == "qualify") {
+		rendered.AIInsight = nil
+		state.State = storage.DailyInsightStateDisabled
 	}
 	states = append(states, state)
 
 	return rendered, states, nil
 }
 
-func resolveOneTodayAIInsight(ctx context.Context, db *storage.DB, rendered, generationSnapshot *health.DailyInsightSnapshot,
-	cfg storage.AIConfig, input health.AIInsightInput, providerFingerprint string,
+func resolveOneTodayAIInsight(rendered *health.DailyInsightSnapshot,
+	input health.AIInsightInput, providerFingerprint string,
 	entries map[string]storage.DailyInsightNarrativeSlot) (*health.DailyInsightSnapshot, *health.DailyInsightAIInsight, clientapi.TodayInsightSlotGeneration, error) {
 	hash := health.AIInsightInputHash(input)
 	state := clientapi.TodayInsightSlotGeneration{Key: input.Slot, State: storage.DailyInsightStateCold}
-	if err := db.UpsertDailyInsightNarrativeSlot(ctx, storage.DailyInsightNarrativeSlot{
-		Date: generationSnapshot.Date, Lang: input.Locale, Slot: input.Slot,
-		MaterialInputHash: hash, ProviderFingerprint: providerFingerprint,
-	}); err != nil {
-		return nil, nil, state, err
-	}
 	entry, found := entries[input.Slot]
 	state.FreshForSnapshot = todayInsightNarrativeSlotEntryFresh(entry, found, hash, providerFingerprint)
 	if state.FreshForSnapshot && entry.GenerationState != "" {
@@ -120,9 +92,6 @@ func resolveOneTodayAIInsight(ctx context.Context, db *storage.DB, rendered, gen
 			state.State = storage.DailyInsightStateDisabled
 		} else if validationErr != nil {
 			state.State = storage.DailyInsightStateFailed
-			if invalidateErr := db.InvalidateDailyInsightNarrativeSlot(ctx, generationSnapshot.Date, input.Locale, input.Slot, hash, providerFingerprint); invalidateErr != nil {
-				log.Printf("today AI insight: invalidate slot %s: %v", input.Slot, invalidateErr)
-			}
 		} else if applied, applyErr := health.ApplyAIInsightSlot(rendered, input.Slot, insight); applyErr != nil {
 			state.State = storage.DailyInsightStateFailed
 			log.Printf("today AI insight: apply slot %s: %v", input.Slot, applyErr)
@@ -130,11 +99,8 @@ func resolveOneTodayAIInsight(ctx context.Context, db *storage.DB, rendered, gen
 			rendered = applied
 		}
 	}
-	if entry.RetryAfter != nil && entry.RetryAfter.After(time.Now()) {
+	if state.FreshForSnapshot && entry.RetryAfter != nil && entry.RetryAfter.After(time.Now()) {
 		state.RetryAfterSeconds = int(time.Until(*entry.RetryAfter).Seconds())
-	}
-	if state.State != storage.DailyInsightStateReady && state.State != storage.DailyInsightStateDisabled {
-		db.ScheduleAIInsightSlotAsync(generationSnapshot, cfg, input)
 	}
 	return rendered, insight, state, nil
 }

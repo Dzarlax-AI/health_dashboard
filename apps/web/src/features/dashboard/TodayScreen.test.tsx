@@ -16,6 +16,23 @@ function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "
 }
 
 describe("TodayScreen", () => {
+  it.each([true, false])("only shows a current reviewed preview (fresh=%s)", (fresh) => {
+    setup((value) => {
+      value.generation = {
+        narrative_mode: "preview", state: "ready", fresh_for_snapshot: true,
+        slots: [{ key: "overall", state: "ready", fresh_for_snapshot: fresh }],
+      };
+      value.ai_insight = { text: "Tennis yesterday. A second sentence.", stance: "", fact_ids: ["recent_workout"], evidence_ids: [] };
+    });
+    expect(Boolean(screen.queryByText("Tennis yesterday."))).toBe(fresh);
+    if (fresh) {
+      const detail = screen.getByText("A second sentence.").closest("details")!;
+      expect(detail.open).toBe(false);
+      detail.querySelector("summary")!.click();
+      expect(detail.open).toBe(true);
+    }
+  });
+
   it("renders the verdict with title, reason, one action and the assessed caption", () => {
     setup();
     expect(screen.getByRole("heading", { level: 1, name: "Take it easier today" })).toBeInTheDocument();
@@ -27,7 +44,7 @@ describe("TodayScreen", () => {
 
   it.each([
     ["waiting_sleep", "Waiting for sleep data"],
-    ["stale_watch", "The watch has been silent"],
+    ["stale_watch", "No recent pulse measurements"],
     ["no_measurements", "No measurements yet"],
     ["updating", "Updating"],
   ] as const)("shows %s as a calm status, not an error", (state, label) => {
@@ -54,7 +71,7 @@ describe("TodayScreen", () => {
     setup((value) => {
       value.verdict = {
         state: "preliminary", day_part: "morning", title: "A steady day today", badge: "Preliminary",
-        reason: "Sleep from your watch has not arrived yet.", action: { id: "moderate_activity", text: "Keep a steady pace." },
+        reason: "Sleep data has not arrived yet.", action: { id: "moderate_activity", text: "Keep a steady pace." },
       };
     });
     expect(screen.getByText("Preliminary")).toBeInTheDocument();
@@ -162,7 +179,7 @@ describe("TodayScreen", () => {
       value.monitor = undefined;
     });
     expect(screen.getByRole("heading", { name: "Health monitor" })).toBeInTheDocument();
-    expect(screen.getByText(/Measurements will appear here/)).toBeInTheDocument();
+    expect(screen.getByText("Today’s measurements will appear here as they arrive.")).toBeInTheDocument();
   });
 
   it("shows the evening line only when present", () => {

@@ -123,3 +123,35 @@ func TestTodayDelayedMorningAndCorrection(t *testing.T) {
 		t.Fatal("late correction missing")
 	}
 }
+
+func TestTodayCatalog4PartialToFinal(t *testing.T) {
+	const date = "2026-12-14"
+	in := TodayInput{Lang: "ru", GeneratedAt: now, Briefing: health.BriefingResponse{
+		Date: date, EnergyBank: &health.EnergyBank{Current: 0, Flags: []string{"activity_pending"}},
+		ReadinessServing: &health.ReadinessServingState{Status: health.ReadinessServingFresh}, ReadinessConfidence: health.ReadinessConfidenceProvisional, ReadinessToday: 71,
+		SleepQuality: &health.SleepQualityBreakdown{ScorePct: i(80), Confidence: health.SleepQualityConfidencePartial},
+	}, Insights: api.TodayInsightsResponse{Verdict: &health.InsightVerdict{State: "ready", Title: "Сегодня"}}}
+	for _, c := range []int{2, 3, 4} {
+		in.Catalog = c
+		v := BuildToday(in)
+		if err := v.ValidateCatalog(c); err != nil {
+			t.Fatal(err)
+		}
+		if (ids(v)[1] == "today.insight") != (c == 4) {
+			t.Fatal(ids(v))
+		}
+		for _, r := range v.Hero.RingRow.Items {
+			if (r.Caption == "Неполные данные") != (c == 4) || r.Fraction == nil || r.AsOf != date {
+				t.Fatalf("catalog %d: %+v", c, r)
+			}
+		}
+	}
+	in.Briefing.ReadinessConfidence = health.ReadinessConfidenceFinal
+	in.Briefing.SleepQuality.Confidence = health.SleepQualityConfidenceFinal
+	in.Briefing.EnergyBank.Flags = nil
+	for _, r := range BuildToday(in).Hero.RingRow.Items {
+		if r.Caption == "Неполные данные" || r.Fraction == nil {
+			t.Fatal(r)
+		}
+	}
+}

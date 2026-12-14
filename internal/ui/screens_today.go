@@ -12,7 +12,7 @@ import (
 	"health-receiver/internal/storage"
 )
 
-func (h *Handler) composeTodayScreen(ctx context.Context, db *storage.DB, schema, lang string, _ int, _ map[string]string) (clientapi.ScreenView, error) {
+func (h *Handler) composeTodayScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int, _ map[string]string) (clientapi.ScreenView, error) {
 	now := time.Now()
 	// The two reads are independent and the native client already issues
 	// them concurrently; running them in parallel keeps their side effects
@@ -35,5 +35,5 @@ func (h *Handler) composeTodayScreen(ctx context.Context, db *storage.DB, schema
 	if err := errors.Join(briefingErr, insightsErr); err != nil {
 		return clientapi.ScreenView{}, err
 	}
-	return screens.BuildToday(screens.TodayInput{Lang: lang, GeneratedAt: now, Briefing: *briefing, Insights: insights}), nil
+	return screens.BuildToday(screens.TodayInput{Catalog: catalog, Lang: lang, GeneratedAt: now, Briefing: *briefing, Insights: insights}), nil
 }

@@ -15,6 +15,7 @@ import (
 
 // TodayInput contains the finished responses of the briefing and Today insights routes.
 type TodayInput struct {
+	Catalog     int
 	Lang        string
 	GeneratedAt time.Time
 	Briefing    health.BriefingResponse
@@ -31,13 +32,17 @@ func BuildToday(in TodayInput) api.ScreenView {
 		date = cmp.Or(i.Date, date)
 	}
 	view := api.ScreenView{
-		Key: api.ScreenKeyToday, Enabled: true, Catalog: api.ScreenCatalogV2,
+		Key: api.ScreenKeyToday, Enabled: true, Catalog: max(in.Catalog, api.ScreenCatalogV2),
 		Lang: lang, Title: tx.text("title"), Date: date,
 		GeneratedAt: in.GeneratedAt.UTC().Format(time.RFC3339), RefreshAfterSeconds: 120,
 	}
-	view.Hero = &api.ScreenBlock{ID: "today.hero", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: todayRings(tx, b, date)}}
+	view.Hero = &api.ScreenBlock{ID: "today.hero", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: todayRings(tx, b, date, in.Catalog)}}
 	if i.Verdict != nil {
 		view.Blocks = append(view.Blocks, todayVerdict(tx, i.Verdict, i.Evening))
+	}
+	slot := api.ScreenBlock{ID: "today.insight", Type: api.ScreenBlockInsightSlot, InsightSlot: &api.ScreenInsightSlot{Slot: api.ScreenInsightSlotToday}}
+	if in.Catalog >= api.ScreenCatalogV4 {
+		view.Blocks = append(view.Blocks, slot)
 	}
 	var rows []api.ScreenListRow
 	for _, f := range i.Findings {
@@ -74,7 +79,9 @@ func BuildToday(in TodayInput) api.ScreenView {
 		}
 		view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "today.alerts", Type: api.ScreenBlockList, Title: tx.text("alerts"), List: &api.ScreenList{Rows: append(critical, watch...)}})
 	}
-	view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "today.insight", Type: api.ScreenBlockInsightSlot, InsightSlot: &api.ScreenInsightSlot{Slot: api.ScreenInsightSlotToday}})
+	if in.Catalog < api.ScreenCatalogV4 {
+		view.Blocks = append(view.Blocks, slot)
+	}
 	return view
 }
 
@@ -100,7 +107,7 @@ func todayDestination(kind, id, label string) *api.ScreenNavigation {
 	return n
 }
 
-func todayRings(tx texts, b health.BriefingResponse, today string) []api.ScreenRingItem {
+func todayRings(tx texts, b health.BriefingResponse, today string, catalog int) []api.ScreenRingItem {
 	ring := func(id, screen, section string) api.ScreenRingItem {
 		title := tx.text(id)
 		return api.ScreenRingItem{ID: id, Title: title, ValueText: "—", Caption: tx.text("of_100"), Navigation: todayDestination(screen, section, title)}
@@ -148,6 +155,30 @@ func todayRings(tx texts, b health.BriefingResponse, today string) []api.ScreenR
 		sleep.AsOf = tile.Date
 		if c := b.SleepDurationComparison; c != nil && c.WakeDate == tile.Date {
 			sleep.Action = todayExplanation(tx, c.ExplanationKey, tile.Date)
+		}
+	}
+	if catalog >= api.ScreenCatalogV4 {
+		// An older observation keeps its date. Only qualify current scores,
+		// never a duration, a missing value or an unrelated fallback.
+		qualify := func(r *api.ScreenRingItem) {
+			if r.Fraction != nil && r.AsOf == today {
+				r.Caption = tx.text("partial_score")
+			}
+		}
+		if bank := b.DisplayEnergyBank(); bank != nil && slices.ContainsFunc(bank.Flags, func(flag string) bool {
+			switch flag {
+			case "activity_pending", "imputed_sleep", "imputed_activity", "stale_stress", "data_accruing", "calibration_warmup", "duration_only", "efficiency_unknown":
+				return true
+			}
+			return false
+		}) {
+			qualify(&energy)
+		}
+		if r := b.ReadinessServing; r != nil && r.Status != health.ReadinessServingStale && r.Status != health.ReadinessServingMissing && !b.ReadinessNoScore() && (b.ReadinessConfidence == health.ReadinessConfidenceProvisional || b.ReadinessConfidence == health.ReadinessConfidenceLow || r.Status == health.ReadinessServingDataAccruing || r.Status == health.ReadinessServingLowCoverage) {
+			qualify(&recovery)
+		}
+		if q := b.SleepQuality; q != nil && (q.Confidence == health.SleepQualityConfidencePartial || q.Confidence == health.SleepQualityConfidenceLow) {
+			qualify(&sleep)
 		}
 	}
 	items := []api.ScreenRingItem{energy, recovery, sleep}

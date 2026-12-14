@@ -11,6 +11,7 @@ import (
 
 	"health-receiver/internal/ai"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -221,6 +222,16 @@ func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) 
 	applyRecordedSleepPresentation(snapshot, night, lang)
 	if snapshot == nil {
 		return nil, nil, errors.New("today insight snapshot unavailable")
+	}
+	localNow := now.In(s.reportTZLocationContext(ctx))
+	if snapshot.Date == localNow.Format(time.DateOnly) {
+		snapshot.DayPart = insight.DayPart(localNow)
+		workout, workoutErr := s.recentWorkout(ctx, snapshot.Date, lang, now)
+		if workoutErr != nil {
+			log.Print("today: workout context unavailable")
+		} else {
+			snapshot.RecentWorkout = workout
+		}
 	}
 	// Today Insights is intentionally today-only. Do not attach an action or a
 	// finalized claim to a stale dashboard frame while ingestion is catching up.

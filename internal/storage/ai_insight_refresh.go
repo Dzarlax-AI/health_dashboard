@@ -49,7 +49,7 @@ func (s *DB) ScheduleSnapshotAIInsights(ctx context.Context, snapshot *health.Da
 	if input.Locale == "" {
 		input.Locale = lang
 	}
-	if !terminal {
+	if !terminal && len(input.Siblings) > 0 {
 		s.observeAIGenerationStatus(ctx, AIGenerationStatus{Pipeline: "today", Date: snapshot.Date, Lang: lang, Slot: "overall", State: DailyInsightStateCold, ReasonCode: "waiting_for_domains", Trigger: trigger})
 		return nil
 	}
@@ -115,7 +115,7 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 	}
 	sibling.State = DailyInsightStateCold
 	status.State = DailyInsightStateCold
-	status.ReasonCode = "debounce"
+	status.ReasonCode = "queued"
 	s.ScheduleAIInsightSlotAsync(snapshot, cfg, input)
 	s.observeAIGenerationStatus(ctx, status)
 	return sibling, nil
@@ -137,4 +137,19 @@ func (s *DB) recordAIInsightAttempt(ctx context.Context, snapshot *health.DailyI
 		status.RetryAfter = &retry
 	}
 	_ = s.saveAIGenerationStatus(ctx, status)
+}
+
+// Coalesce completed uploads and domain results per tenant without blocking ingest. The periodic
+// lifecycle tick also covers process restarts and missed signals.
+func (s *DB) InsightUpdates() <-chan struct{} {
+	s.insightWakeOnce.Do(func() { s.insightWake = make(chan struct{}, 1) })
+	return s.insightWake
+}
+
+func (s *DB) NotifyInsightUpdate() {
+	s.InsightUpdates()
+	select {
+	case s.insightWake <- struct{}{}:
+	default:
+	}
 }
