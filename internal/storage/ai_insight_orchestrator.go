@@ -24,7 +24,6 @@ func (cfg AIConfig) useLetter(lang string) bool {
 func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
 	c.Model = "gpt-6-luna"
 	c.ReasoningEffort = "medium"
-	c.MaxOutputTokens = ai.TodayWriterMaxTokens
 	return c
 }
 

@@ -400,3 +400,17 @@ func TestLetterTenantRoute(t *testing.T) {
 		t.Fatal("unexpected provider change")
 	}
 }
+
+func TestLetterUsesResolvedWriterLimit(t *testing.T) {
+	cfg := AIConfig{LetterEnabled: true, Provider: ai.ProviderOpenAI, Providers: map[string]AIProviderSettings{ai.ProviderOpenAI: {APIKey: "fixture", Model: "gpt-6-luna", ReasoningEffort: "medium"}}}
+	for configured, want := range map[int]int{0: ai.DailyInsightMaxTokens, 1024: 1024, 3000: 3000, 5000: ai.TodayWriterMaxTokens} {
+		cfg.MaxOutputTokens = configured
+		_, author, err := ResolveInsightProviders(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := letterConfig(author); got.MaxOutputTokens != want || got.Model != "gpt-6-luna" || got.ReasoningEffort != "medium" {
+			t.Fatalf("configured %d, resolved %d, expected %d", configured, got.MaxOutputTokens, want)
+		}
+	}
+}
