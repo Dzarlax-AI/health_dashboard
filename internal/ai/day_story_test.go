@@ -8,6 +8,28 @@ import (
 	"health-receiver/internal/health"
 )
 
+func TestExtendDayLetterPreservesSparseCitations(t *testing.T) {
+	b := &editorBrief{
+		Observations: []editorNote{{Letter: "B", Role: "lead", Observation: "Сегодня."}},
+		sources:      map[string][]string{"B": {"today_load"}},
+	}
+	in := health.AIInsightInput{Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_load", Statement: "Сегодня.", Fresh: true},
+		{ID: "today_steps", Statement: "Шаги.", Fresh: true},
+	}}
+	extendDayLetter(in, b)
+	if len(b.Observations) != 2 || len(b.sources) != 2 || b.sources["B"][0] != "today_load" || b.sources[b.Observations[1].Letter][0] != "today_steps" {
+		t.Fatal(b.sources)
+	}
+}
+
+func TestEnergyWithoutDayPartChecksReserveTime(t *testing.T) {
+	in := health.AIInsightInput{Slot: "energy", Facts: []health.DailyInsightNarrativeFact{{ID: "energy_authoritative_state", Fresh: true}}}
+	if timingMismatch(in, "И утром ещё оставалось больше половины запаса сил.") == "" || timingMismatch(in, "Сейчас осталось больше половины утреннего запаса сил.") != "" {
+		t.Fatal("wrong reserve time on a reusable card")
+	}
+}
+
 func TestDayStorySelectionUsesRecordedEvidence(t *testing.T) {
 	in := health.AIInsightInput{Locale: "ru", Slot: "overall", Date: "2026-11-01", DayPart: "evening", Facts: []health.DailyInsightNarrativeFact{
 		{ID: "today_steps", Fresh: true, Statement: "Шаги за сегодня.", DisplayValues: []string{"7100"}},

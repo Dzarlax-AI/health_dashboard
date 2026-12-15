@@ -154,10 +154,8 @@ var misplacedReserve = regexp.MustCompile(`(?i)(утром|с утра) (ещё 
 
 func timingMismatch(in health.AIInsightInput, text string) string {
 	// Domain cards can be reused throughout the day and have no day part.
-	if in.DayPart == "" && in.Slot == "recovery" {
-		return liveRecovery.FindString(text)
-	}
-	if in.DayPart != "day" && in.DayPart != "evening" && in.DayPart != "afternoon" {
+	reusable := in.DayPart == "" && (in.Slot == "recovery" || in.Slot == "energy")
+	if !reusable && in.DayPart != "day" && in.DayPart != "evening" && in.DayPart != "afternoon" {
 		return ""
 	}
 	if v := liveRecovery.FindString(text); v != "" {

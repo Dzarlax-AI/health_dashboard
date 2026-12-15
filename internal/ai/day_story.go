@@ -160,6 +160,8 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 			used[id] = true
 		}
 	}
+	// Filtering can leave gaps in the existing citation letters.
+	next := len(b.Observations) + 1
 	for _, f := range in.Facts {
 		if !f.Fresh || used[f.ID] || f.Statement == "" || slices.ContainsFunc(f.EditorLinks, func(id string) bool { return !fresh[id] }) {
 			continue
@@ -180,7 +182,12 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 		} else if covered[f.Domain] {
 			role = "on_other_card"
 		}
-		letter := observationLetter(len(b.Observations) + 1)
+		letter := observationLetter(next)
+		for _, taken := b.sources[letter]; taken; _, taken = b.sources[letter] {
+			next++
+			letter = observationLetter(next)
+		}
+		next++
 		b.Observations = append(b.Observations, editorNote{Letter: letter, Observation: msg, Role: role})
 		b.sources[letter] = append([]string{f.ID}, f.EditorLinks...)
 		used[f.ID] = true
