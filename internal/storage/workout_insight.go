@@ -156,6 +156,9 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", EditorSummary: summary, Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
 		comparison := ""
 		if known && samples > 0 && lang == "ru" {
+			if copy := workoutWording(c.Sport, samples, delta); copy != "" {
+				fact.EditorSummary = copy
+			}
 			comparison = ". Сравнение с " + []string{"", "предыдущим занятием", "средним двух предыдущих занятий", "средним трёх предыдущих занятий"}[samples] + " того же вида по округлённым значениям."
 			for i, d := range delta {
 				if d != nil {
@@ -166,4 +169,37 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		result = append(result, session{comparison: comparison, card: c, fact: fact, when: when, recent: recent})
 	}
 	return result, rows.Err()
+}
+
+// Keep the reference group and direction supplied by dbt. No conclusions
+// about effort or fitness are implied by the pulse comparison.
+func workoutWording(sport string, n int, d [4]*int) string {
+	if n < 1 || n > 3 || d[0] == nil || *d[0] < -1 || *d[0] > 1 {
+		return ""
+	}
+	var subject, plural string
+	switch sport {
+	case "Теннис":
+		subject, plural = "Игра в теннис", "игры"
+	case "Ходьба":
+		subject, plural = "Прогулка", "прогулки"
+	default:
+		return ""
+	}
+	ref := []string{"", "в прошлый раз", "в среднем за две предыдущие " + plural, "в среднем за три предыдущие " + plural}[n]
+	verb := []string{"заняла меньше времени", "заняла столько же времени", "длилась дольше"}[*d[0]+1]
+	msg := subject + " " + verb + ", чем " + ref + "."
+	if *d[0] == 0 {
+		msg = subject + " " + verb + ", сколько " + ref + "."
+	}
+	if sport == "Ходьба" && *d[0] == 0 && d[3] != nil && *d[3] == 1 {
+		msg += " За то же время удалось пройти больше."
+	}
+	if sport == "Теннис" && d[3] != nil && *d[3] == 1 {
+		msg += " За игру удалось преодолеть большее расстояние."
+	}
+	if d[1] != nil && *d[1] >= -1 && *d[1] <= 1 {
+		msg += " Средний пульс при этом " + []string{"был ниже.", "остался прежним.", "был выше."}[*d[1]+1]
+	}
+	return msg
 }

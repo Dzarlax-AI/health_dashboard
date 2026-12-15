@@ -254,7 +254,20 @@ func TestTodayPersonalNoteScope(t *testing.T) {
 		if tc.slot == "overall" {
 			angle = overallWriterPrompt
 		}
-		if angle == "" || !strings.Contains(prompt, angle) || (tc.slot != "overall" && !strings.Contains(prompt, insightVoice)) || strings.Contains(prompt, "личном сообщении") != (tc.lang == "ru") || strings.Contains(prompt, "evening recap") {
+		voice := insightVoice
+		if tc.slot == "energy" && tc.lang == "ru" {
+			voice = russianEnergyVoice
+		}
+		if tc.slot == "recovery" && tc.lang == "ru" {
+			voice = russianRecoveryVoice
+		}
+		if tc.slot == "sleep" && tc.lang == "ru" {
+			voice = russianSleepVoice
+			if strings.Contains(prompt, "Start with one relevant simple emoji") {
+				t.Fatal("conflicting headline rule")
+			}
+		}
+		if angle == "" || !strings.Contains(prompt, angle) || (tc.slot != "overall" && !strings.Contains(prompt, voice)) || strings.Contains(prompt, "личном сообщении") != (tc.lang == "ru" && tc.slot != "energy") || strings.Contains(prompt, "evening recap") {
 			t.Errorf("unexpected voice for %+v", tc)
 		}
 	}

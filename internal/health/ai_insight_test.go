@@ -684,3 +684,70 @@ func TestReaderCopyRejectsSourceLetters(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecoveryFreshMorningComparison(t *testing.T) {
+	s := aiInsightTestSnapshot()
+	s.Domains[1].DataState = "fresh"
+	s.Domains[1].Confidence = "final"
+	s.NarrativeFacts = []DailyInsightNarrativeFact{{ID: "readiness_current", Domain: "recovery", Fresh: true, Statement: "Current recovery."}}
+	s.PersonalFacts = []DailyInsightNarrativeFact{{ID: "morning_comparison", Domain: "recovery", Fresh: true, Statement: "Lower than yesterday."}, {ID: "weekly_history", Fresh: true, Statement: "private history"}}
+	in, ok := BuildAIInsightInput(s, "ru", "recovery", nil)
+	if !ok || len(in.Facts) != 2 || in.Facts[1].ID != "morning_comparison" {
+		t.Fatal(in)
+	}
+	s.PersonalFacts[0].Fresh = false
+	after, _ := BuildAIInsightInput(s, "ru", "recovery", nil)
+	if len(after.Facts) != 1 || AIInsightInputHash(after) == AIInsightInputHash(in) {
+		t.Fatal("stale morning comparison")
+	}
+}
+
+func TestEnergyCardIncludesOnlyFreshBoundedComparisons(t *testing.T) {
+	snap := aiInsightTestSnapshot()
+	snap.Domains = []DailyInsightDomain{{Key: "energy", Confidence: "final", DataState: "fresh", Insight: DailyInsight{State: "insight"}}}
+	snap.NarrativeFacts = []DailyInsightNarrativeFact{{ID: "energy_authoritative_state", Domain: "energy", Fresh: true, Statement: "Reserve."}}
+	snap.PersonalFacts = []DailyInsightNarrativeFact{
+		{ID: "energy_same_hour", Fresh: true, Domain: "energy", Statement: "Below usual."},
+		{ID: "today_energy_path", Fresh: false, Domain: "energy", Statement: "Stale."},
+		{ID: "today_stress", Fresh: true, Domain: "activity", Statement: "Unrelated."},
+	}
+	in, ok := BuildAIInsightInput(snap, "ru", "energy", nil)
+	if !ok || len(in.Facts) != 2 || in.Facts[1].ID != "energy_same_hour" {
+		t.Fatalf("unexpected input %v %v", in.DomainStates, in.Facts)
+	}
+	english, _ := BuildAIInsightInput(snap, "en", "energy", nil)
+	if len(english.Facts) != 1 {
+		t.Fatal("changed other locales")
+	}
+}
+
+func TestSleepDurationWordingMatchesCanonicalDelta(t *testing.T) {
+	for _, tc := range []struct {
+		delta int
+		want  string
+	}{
+		{0, "близок"}, {5, "близок"}, {-7, "чуть короче"}, {24, "был длиннее"}, {-30, "на полчаса короче"}, {46, "больше чем на полчаса длиннее"}, {60, "на час длиннее"}, {-98, "больше чем на час короче"},
+	} {
+		if got := sleepDurationWording("ru", 8+float64(tc.delta)/60, 8); !strings.Contains(got, tc.want) {
+			t.Errorf("%d min: %s", tc.delta, got)
+		}
+	}
+	if sleepDurationWording("ru", 8, 0) != "" || sleepDurationWording("en", 8, 7) != "" {
+		t.Fatal("unexpected comparison")
+	}
+}
+
+func TestReserveAndSleepPairWording(t *testing.T) {
+	morning := 80
+	if reserveWording("ru", &EnergyBank{Current: 5}) != "" {
+		t.Fatal("missing morning")
+	}
+	for n, phrase := range map[int]string{40: "осталась половина", 39: "меньше половины", 41: "больше половины", 8: "совсем немного", 0: "исчерпан"} {
+		if s := reserveWording("ru", &EnergyBank{MorningLevel: &morning, Current: n}); !strings.Contains(s, phrase) {
+			t.Fatal(s)
+		}
+	}
+	if sleepPairWording("ru", 7.001, 7) != "" || !strings.Contains(sleepPairWording("ru", 6, 7.2), "короче") || !strings.Contains(sleepPairWording("ru", 7.8, 7), "длиннее") {
+		t.Fatal("incorrect night comparison")
+	}
+}
