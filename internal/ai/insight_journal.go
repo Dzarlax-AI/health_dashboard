@@ -12,18 +12,20 @@ import (
 // telemetry or the existing InsightAttempt observer. The author schema currently
 // has no title field, so the caller may supply a title at publication time.
 type JournalAttempt struct {
-	Excerpt        string        `json:"excerpt,omitempty"`
-	Number         int           `json:"number"`
-	StartedAt      time.Time     `json:"started_at"`
-	Reason         string        `json:"reason"`
-	Text           string        `json:"text"`
-	Title          string        `json:"title"`
-	Action         string        `json:"action"`
-	PromptRevision string        `json:"prompt_revision"`
-	ReviewRevision string        `json:"review_revision"`
-	Facts          []JournalFact `json:"facts"`
-	Author         JournalStage  `json:"author"`
-	Review         JournalStage  `json:"review"`
+	StyleWarning    string        `json:"-"`
+	PartialEvidence bool          `json:"-"`
+	Excerpt         string        `json:"excerpt,omitempty"`
+	Number          int           `json:"number"`
+	StartedAt       time.Time     `json:"started_at"`
+	Reason          string        `json:"reason"`
+	Text            string        `json:"text"`
+	Title           string        `json:"title"`
+	Action          string        `json:"action"`
+	PromptRevision  string        `json:"prompt_revision"`
+	ReviewRevision  string        `json:"review_revision"`
+	Facts           []JournalFact `json:"facts"`
+	Author          JournalStage  `json:"author"`
+	Review          JournalStage  `json:"review"`
 }
 
 type JournalFact struct {
@@ -88,6 +90,7 @@ func (a *JournalAttempt) candidate(s *health.AIInsightSection, in health.AIInsig
 	if a == nil || s == nil {
 		return
 	}
+	a.PartialEvidence = health.PartialEvidenceFor(in, s.FactIDs)
 	a.Text = journalText(s.Text)
 	a.Action = journalText(s.AlternativeAction)
 	cited := make(map[string]bool)
@@ -148,4 +151,23 @@ func journalStage(p Provider, c ProviderConfig, r GenerationResult, err error) J
 	s.CostUSD = &cost
 	s.Tariff = "insightprobe-2026-12-15"
 	return s
+}
+
+// The author and first edit share a journal attempt and provider route.
+func (a *JournalAttempt) recordWriting(u JournalStage) {
+	prior := a.Author
+	if prior.Calls > 0 {
+		u.MS += prior.MS
+		u.Calls += prior.Calls
+		u.InputTokens += prior.InputTokens
+		u.CachedTokens += prior.CachedTokens
+		u.OutputTokens += prior.OutputTokens
+		if u.CostUSD != nil && prior.CostUSD != nil {
+			total := *u.CostUSD + *prior.CostUSD
+			u.CostUSD = &total
+		} else {
+			u.CostUSD = nil
+		}
+	}
+	a.Author = u
 }

@@ -88,6 +88,12 @@ signals as (
            else 'Current energy score below half the morning level' end
     from params where morning between 1 and 100 and current_bank between 0 and 100
     union all
+    select 'stress_coverage',format('Of %s completed hours with usable awake pulse, %s above personal load threshold. These are hours, not separate episodes or emotions.',count(*),count(*) filter(where hour_z>threshold))
+    from signals having count(*)>=2
+    union all
+    select 'load_coverage',format('Among %s completed hours with recorded active energy, the highest hour accounts for %s%% of that recorded energy only. No whole-day inference.',count(*),round((100*max(kcal)/sum(kcal))::numeric))
+    from movement having count(*)>=2 and sum(kcal)>0
+    union all
     select 'today_rest','A nap was recorded today. Its effect on energy is unknown.'
     from params where nap_hours>0 and nap_hours<=24
 )

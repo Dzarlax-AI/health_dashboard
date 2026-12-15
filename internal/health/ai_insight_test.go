@@ -751,3 +751,44 @@ func TestReserveAndSleepPairWording(t *testing.T) {
 		t.Fatal("incorrect night comparison")
 	}
 }
+
+func TestExplanationFactsRequireMatchingFinalAnchor(t *testing.T) {
+	s := aiInsightTestSnapshot()
+	s.Domains[0].Confidence = "final"
+	s.NarrativeFacts[0].ID = "sleep_recorded_architecture"
+	s.ExplanationFacts = []DailyInsightNarrativeFact{{ID: "sleep_phase_reference", Fresh: true, Window: s.Date, Domain: "sleep", Statement: "deep sleep comparison"}}
+	for _, slot := range []string{"overall", "sleep"} {
+		in, ok := BuildAIInsightInput(s, "ru", slot, nil)
+		if !ok || len(in.Facts) != 2 {
+			t.Fatal(slot, in.Facts)
+		}
+		s.ExplanationFacts[0].Window = "2020-01-01"
+		stale, _ := BuildAIInsightInput(s, "ru", slot, nil)
+		if len(stale.Facts) != 1 || AIInsightInputHash(in) == AIInsightInputHash(stale) {
+			t.Fatal("stale evidence or stale hash")
+		}
+		s.ExplanationFacts[0].Window = s.Date
+		s.Domains[0].Confidence = "provisional"
+		partial, _ := BuildAIInsightInput(s, "ru", slot, nil)
+		if len(partial.Facts) > 1 {
+			t.Fatal("provisional night included")
+		}
+		s.Domains[0].Confidence = "final"
+	}
+}
+
+func TestPartialEvidenceRequiresCitedDomain(t *testing.T) {
+	in := AIInsightInput{Slot: "overall", Locale: "ru", Facts: []DailyInsightNarrativeFact{{ID: "today_steps", Domain: "activity", Fresh: true}, {ID: "sleep_current_recorded_duration", Domain: "sleep", Fresh: true}}, DomainStates: []AIInsightDomainState{{Domain: "sleep", DataState: "partial"}}}
+	for _, id := range []string{"today_steps", "sleep_current_recorded_duration"} {
+		want := id != "today_steps"
+		section := &AIInsightSection{Text: "Есть запись.", FactIDs: []string{id}, PartialEvidence: !want}
+		got, err := ValidateAIInsightSlot(in, AIInsightSlotResponse{Version: AIInsightVersion, Locale: "ru", Slot: "overall", Insight: section})
+		if err != nil || got == nil || got.PartialEvidence != want {
+			t.Fatal(id, err, got)
+		}
+		b, err := json.Marshal(got)
+		if err != nil || strings.Contains(string(b), "partial_evidence") != want {
+			t.Fatal(string(b), err)
+		}
+	}
+}

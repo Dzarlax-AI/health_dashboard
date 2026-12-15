@@ -251,11 +251,12 @@ type DailyInsightSnapshot struct {
 	// NarrativeFacts are privacy-minimized, server-derived aggregates prepared
 	// from BriefingResponse. They deliberately never carry raw HealthKit samples,
 	// sources/devices, identifiers, or EnergyBank component provenance.
-	WorkoutLink     *WorkoutLink                `json:"-"`
-	PersonalFacts   []DailyInsightNarrativeFact `json:"-"`
-	EveningActivity *DailyInsightNarrativeFact  `json:"-"`
-	RecentWorkout   *DailyInsightNarrativeFact  `json:"-"`
-	NarrativeFacts  []DailyInsightNarrativeFact `json:"-"`
+	WorkoutLink      *WorkoutLink                `json:"-"`
+	ExplanationFacts []DailyInsightNarrativeFact `json:"-"`
+	PersonalFacts    []DailyInsightNarrativeFact `json:"-"`
+	EveningActivity  *DailyInsightNarrativeFact  `json:"-"`
+	RecentWorkout    *DailyInsightNarrativeFact  `json:"-"`
+	NarrativeFacts   []DailyInsightNarrativeFact `json:"-"`
 }
 
 // DailyInsightNarrativeInput is retained for historical corpus readers. The
@@ -295,6 +296,8 @@ type DailyInsightNarrativeDomainInput struct {
 // only numeric forms the provider may reproduce; their source values stay in
 // the snapshot/evidence layer rather than becoming model-owned calculations.
 type DailyInsightNarrativeFact struct {
+	StorySport         string   `json:"-"`
+	StoryGap           *float64 `json:"-"`
 	EditorSummary      string   `json:"-"` // Qualitative rendering of server-derived evidence.
 	EditorLinks        []string `json:"-"`
 	HasPersonalPattern bool     `json:"-"` // Editorial routing only, never evidence by itself.

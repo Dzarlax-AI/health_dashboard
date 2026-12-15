@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 	if in.Locale != "ru" || in.Slot != "overall" {
 		return false
 	}
-	if p := in.PreviousCard; p != nil && p.Date == in.Date && len(p.Updated) > 0 {
+	if p := in.PreviousCard; in.Story == nil && p != nil && p.Date == in.Date && len(p.Updated) > 0 {
 		return false
 	}
 	facts := map[string]health.DailyInsightNarrativeFact{}
@@ -63,49 +64,64 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 	const trend = "activity_recent_steps_trend"
 	const peak = "today_load"
 	const workout = "recent_workout"
-	if in.DayPart == "evening" {
-		// Only a recorded excess is conclusive when part of today may be missing.
-		if a, z := facts[steps].DisplayValues, facts[trend].DisplayValues; len(a) == 1 && len(z) == 2 {
-			n, e := strconv.Atoi(a[0])
-			ref, err := strconv.Atoi(z[0])
-			prior, e2 := strconv.Atoi(z[1])
-			if e == nil && err == nil && e2 == nil && ref > 0 && prior > 0 && n > max(ref, prior) {
-				if strings.HasPrefix(facts[workout].Statement, "Сегодня · Ходьба · ") {
-					add(10, "шаг", steps, trend, workout)
+	if in.Story != nil {
+		if len(in.Story.IDs) == 0 {
+			return false
+		}
+		for _, id := range in.Story.IDs {
+			if facts[id].Statement == "" {
+				return false
+			}
+		}
+		best.ids = in.Story.IDs
+	} else {
+		// Compatibility for inputs without a storage-backed selection.
+		if in.DayPart == "evening" {
+			// Only a recorded excess is conclusive when part of today may be missing.
+			if a, z := facts[steps].DisplayValues, facts[trend].DisplayValues; len(a) == 1 && len(z) == 2 {
+				n, e := strconv.Atoi(a[0])
+				ref, err := strconv.Atoi(z[0])
+				prior, e2 := strconv.Atoi(z[1])
+				if e == nil && err == nil && e2 == nil && ref > 0 && prior > 0 && n > max(ref, prior) {
+					if strings.HasPrefix(facts[workout].Statement, "Сегодня · Ходьба · ") {
+						add(10, "шаг", steps, trend, workout)
+					}
+					add(10, "шаг", steps, trend)
 				}
-				add(10, "шаг", steps, trend)
 			}
-		}
-		if strings.HasPrefix(facts[workout].Statement, "Сегодня · ") {
-			if strings.Contains(facts[workout].Statement, ". Сравнение с ") && !strings.HasPrefix(facts[workout].Statement, "Сегодня · Ходьба · ") {
-				add(12, "трениров", workout, energy)
+			if strings.HasPrefix(facts[workout].Statement, "Сегодня · ") {
+				if strings.Contains(facts[workout].Statement, ". Сравнение с ") && !strings.HasPrefix(facts[workout].Statement, "Сегодня · Ходьба · ") {
+					add(12, "трениров", workout, energy)
+				}
+				add(9, "трениров", workout, peak)
+				if facts["today_workout_2"].Statement != "" {
+					add(13, "трениров", workout, "today_workout_2", energy)
+				}
 			}
-			add(9, "трениров", workout, peak)
-			if facts["today_workout_2"].Statement != "" {
-				add(13, "трениров", workout, "today_workout_2", energy)
+			add(7, "это время", "energy_same_hour", energy, morning)
+			if facts[morning].Statement == "" && best.score == 0 {
+				add(11, "снижался", "today_energy_path", peak)
 			}
+			if facts["today_energy_path"].EditorSummary == "Recorded energy score decreased during evening" {
+				add(7, "запас", "today_energy_path", energy, morning)
+			}
+			add(6, "запас", "today_energy_path", energy)
+			add(5, "запас", energy, morning)
 		}
-		add(7, "это время", "energy_same_hour", energy, morning)
-		if facts[morning].Statement == "" && best.score == 0 {
-			add(11, "снижался", "today_energy_path", peak)
+		add(8, "сон", "sleep_phase_reference", "sleep_score_factors", "sleep_canonical_comparison")
+		add(7, "восстановлен", "recovery_score_factors", morning, "energy_score_factors")
+		add(6, "ночи", sleep, morning)
+		add(4, "ночи", sleep, "sleep_canonical_comparison")
+		if facts[peak].HasPersonalPattern {
+			add(7, "активный час", peak)
 		}
-		if facts["today_energy_path"].EditorSummary == "Recorded energy score decreased during evening" {
-			add(7, "запас", "today_energy_path", energy, morning)
+		add(3, "активный час", peak, morning)
+		if best.score == 0 && facts[peak].Statement != "" && slices.ContainsFunc(in.DomainStates, func(d health.AIInsightDomainState) bool { return d.DataState == "partial" }) {
+			best = angle{1, []string{peak}}
 		}
-		add(6, "запас", "today_energy_path", energy)
-		add(5, "запас", energy, morning)
-	}
-	add(6, "ночи", sleep, morning)
-	add(4, "ночи", sleep, "sleep_canonical_comparison")
-	if facts[peak].HasPersonalPattern {
-		add(7, "активный час", peak)
-	}
-	add(3, "активный час", peak, morning)
-	if best.score == 0 && facts[peak].Statement != "" && slices.ContainsFunc(in.DomainStates, func(d health.AIInsightDomainState) bool { return d.DataState == "partial" }) {
-		best = angle{1, []string{peak}}
-	}
-	if best.score == 0 {
-		return false
+		if best.score == 0 {
+			return false
+		}
 	}
 	b.Observations = nil
 	clear(b.sources)
@@ -113,7 +129,7 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 		f := facts[id]
 		msg := f.Statement
 		switch id {
-		case energy, sleep, workout, "today_workout_2":
+		case energy, sleep, workout, "today_workout_2", "sleep_phase_reference":
 			msg = storyWording(f)
 		case "energy_same_hour", "today_energy_path", morning:
 			if f.EditorSummary != "" {
@@ -127,6 +143,9 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 				}
 			}
 		case trend:
+			if len(f.DisplayValues) == 0 {
+				break
+			}
 			msg = "В среднем за день в предыдущие пять дней — " + f.DisplayValues[0] + "."
 		}
 		role := "context"
@@ -135,7 +154,7 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 		}
 		letter := string(rune('A' + i))
 		note := editorNote{Letter: letter, Observation: msg, Role: role}
-		if i > 0 && best.ids[0] == "today_energy_path" {
+		if i > 0 && best.ids[0] == "today_energy_path" && (in.Story == nil || id == energy) {
 			note.RequiredIf = "A"
 		}
 		b.Observations = append(b.Observations, note)
@@ -162,6 +181,9 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 	next := len(b.Observations) + 1
 	for _, f := range in.Facts {
 		if !f.Fresh || used[f.ID] || f.Statement == "" || slices.ContainsFunc(f.EditorLinks, func(id string) bool { return !fresh[id] }) {
+			continue
+		}
+		if in.Story != nil && len(in.Story.IDs) > 0 && !storyBackground(in.Story.Theme, f) {
 			continue
 		}
 		if f.ID == "recent_workout" && !strings.HasPrefix(f.Statement, "Сегодня · ") {
@@ -194,6 +216,10 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 func storyWording(f health.DailyInsightNarrativeFact) string {
 	msg := strings.TrimPrefix(f.Statement, "EnergyBank: ")
 	switch f.ID {
+	case "load_coverage":
+		return coverageSample.ReplaceAllString(msg, "Among completed hours with recorded active energy,")
+	case "sleep_phase_reference":
+		return phaseSample.ReplaceAllString(msg, "over comparable nights in the preceding thirty days")
 	case "sleep_recorded_comparison":
 		// Keep the inclusive period without leaking bookkeeping into the copy.
 		return strings.Replace(msg, ", включая эту:", " по сегодняшнюю ночь:", 1)
@@ -238,3 +264,25 @@ func comparisonWording(s string) string {
 	}
 	return diaryWords.Replace(s)
 }
+
+// Limit incidental details in the writer's packet only. Keep the original
+// evidence and safety checks intact for independent review.
+func storyBackground(theme string, f health.DailyInsightNarrativeFact) bool {
+	if theme == "" {
+		return true
+	}
+	if f.ID == "today_stress" || f.ID == "stress_coverage" || letterDomain(f) == "stress" {
+		return theme == "stress"
+	}
+	if letterDomain(f) == "energy" || strings.HasPrefix(f.ID, "energy_") || strings.HasPrefix(f.ID, "today_energy_") {
+		return theme == "energy" || theme == "change"
+	}
+	// Workout comparisons can now draw on the same night, morning,
+	// movement and history as the other day stories.
+	return true
+}
+
+// Only omit sampling metadata from the writer's wording. Verification
+// still receives the unmodified facts, including counts and denominators.
+var coverageSample = regexp.MustCompile(`^Among [0-9]+ completed hours with recorded active energy,`)
+var phaseSample = regexp.MustCompile(`over [0-9]+ comparable nights in previous 30 days`)

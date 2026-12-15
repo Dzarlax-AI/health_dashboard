@@ -112,3 +112,35 @@ func TestResumeBudget(t *testing.T) {
 		t.Fatal("prior usage ignored")
 	}
 }
+
+func TestReadabilityBudgetIsOptIn(t *testing.T) {
+	if new(Budget).ceiling() != 15000000 || ReadabilityLimit != 500000000 {
+		t.Fatal("incorrect dollar ceiling")
+	}
+	if _, e := ResumeBudget(Limit); e == nil {
+		t.Fatal("default ceiling changed")
+	}
+	for _, n := range []int64{-1, ReadabilityLimit} {
+		if _, e := ResumeReadabilityBudget(n); e == nil {
+			t.Fatal(n)
+		}
+	}
+	b, e := ResumeReadabilityBudget(ReadabilityLimit - 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := &costProbe{}
+	_, e = b.Wrap(p).Generate(context.Background(), ai.ProviderConfig{Model: "gpt-6-luna", ReasoningEffort: "medium", MaxOutputTokens: 4096}, ai.GenerationRequest{ResponseSchema: &ai.ResponseSchema{Name: "test"}})
+	if e == nil || p.count.Load() != 0 {
+		t.Fatal("reservation exceeded limit")
+	}
+}
+
+func TestHaikuRejectsLongContextBeforeDispatch(t *testing.T) {
+	b, _ := ResumeReadabilityBudget(0)
+	p := &costProbe{}
+	_, err := b.Wrap(p).Generate(t.Context(), ai.ProviderConfig{Model: "claude-haiku-5-5", ReasoningEffort: "medium", MaxOutputTokens: 4096}, ai.GenerationRequest{UserPayload: make([]byte, 100001), ResponseSchema: &ai.ResponseSchema{Name: "today_ai_insight_v2"}})
+	if err == nil || p.count.Load() != 0 {
+		t.Fatal("unpriced request dispatched")
+	}
+}

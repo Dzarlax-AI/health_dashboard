@@ -1,3 +1,4 @@
+import { InsightLabel } from "../../components/InsightLabel";
 import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, Moon } from "lucide-react";
 
@@ -37,7 +38,7 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
   return undefined;
 }
 
-function TodayVerdict({ locale, verdict, freshness, summary }: { locale: Locale; verdict: Verdict; freshness?: string; summary?: TodayInsightsResponse["day_story"] }) {
+function TodayVerdict({ locale, verdict, freshness, summary, partial }: { partial?: boolean; locale: Locale; verdict: Verdict; freshness?: string; summary?: TodayInsightsResponse["day_story"] }) {
   const sentences = summary?.text.trim().split(/(?<=[.!?…])\s+/u) ?? [];
   const night = verdict.state === "night";
   const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
@@ -47,7 +48,7 @@ function TodayVerdict({ locale, verdict, freshness, summary }: { locale: Locale;
     <Surface tone="glass" className="today-verdict">
       <div className="today-verdict__meta">
         {night ? <Moon className="today-verdict__moon" aria-hidden="true" size={20} strokeWidth={1.8} /> : null}
-        {summary?.ai ? <span className="insight-pair__label">{translate(locale,"aiInsight")}</span> : null}
+        {summary?.ai ? <InsightLabel locale={locale} partial={partial} /> : null}
         {!summary && verdict.assessed_label ? <p className="today-verdict__caption">{verdict.assessed_label}</p> : null}
         {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
         {freshness ? <StatusBadge tone="warn">{freshness}</StatusBadge> : null}
@@ -321,6 +322,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           locale={locale}
           verdict={verdict}
           summary={summary}
+          partial={ai?.partial_evidence}
           freshness={model.state === "partial" || model.state === "stale"
             ? translate(locale, model.state === "partial" ? "state_partial" : "state_stale")
             : undefined}
@@ -328,7 +330,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
       </div>
       {story && !summary ? (
         <Surface className="today-verdict" tone="glass" key={story}>
-          <span className="insight-pair__label">{translate(locale, "aiInsight")}</span>
+          <InsightLabel locale={locale} partial={ai?.partial_evidence} />
           <p className="today-verdict__reason">{lead}</p>
           {rest ? (
             <details>

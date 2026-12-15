@@ -25,6 +25,13 @@ import (
 	"health-receiver/internal/tenants"
 )
 
+// Keep replay diagnostics out of the shared journal API.
+type replayAttempt struct {
+	ai.JournalAttempt
+	Warning string `json:"style_warning,omitempty"`
+	Partial bool   `json:"partial_evidence,omitempty"`
+}
+
 type sample struct {
 	in    health.AIInsightInput
 	day   int
@@ -36,12 +43,29 @@ func main() {
 	run := flag.Bool("run", false, "allow paid calls and private JSON output")
 	variant := flag.String("variant", "letter", "story, brief, thread, letter or evening")
 	used := flag.Int64("used", 0, "prior budget units")
+	compare := flag.Bool("compare", false, "compare two day letters with Luna review")
+	only := flag.Bool("luna-only", false, "run only Luna, carrying accepted history forward")
+	quality := flag.Bool("quality", false, "separate blind writing assessment on Luna-only replay")
+	rewrite := flag.Bool("rewrite", false, "edit the original once before verification, on Luna-only replay")
 	flag.Parse()
+	if *rewrite && (!*only || *quality) {
+		log.Fatal("rewrite needs luna-only without quality")
+	}
+	if *quality && !*only {
+		log.Fatal("quality needs luna-only")
+	}
+	if *only && !*compare {
+		log.Fatal("luna-only needs compare")
+	}
 	days := strings.Split(*dates, ",")
 	if len(days) > 10 || *variant != "story" && *variant != "brief" && *variant != "thread" && *variant != "letter" && *variant != "evening" {
 		log.Fatal("bad series")
 	}
-	budget, err := insightprobe.ResumeBudget(*used)
+	resume := insightprobe.ResumeBudget
+	if *compare {
+		resume = insightprobe.ResumeReadabilityBudget
+	}
+	budget, err := resume(*used)
 	if err != nil {
 		log.Fatal("budget")
 	}
@@ -74,11 +98,32 @@ func main() {
 		if e != nil {
 			log.Fatal("bad replay")
 		}
-		batch := prepare(ctx, db, u.SchemaName, i+1)
+		batch := prepare(ctx, db, u.SchemaName, i+1, *compare)
+		if *compare {
+			batch = batch[:1]
+			in := &batch[0].in
+			if in.Date != day || db.PrepareInsightStory(ctx, in) != nil || in.Story == nil {
+				log.Fatal("story preparation failed")
+			}
+			fmt.Println("snapshot", day, in.Story.Theme, len(in.Story.Memory), len(in.PreviousHeadlines))
+			if !*run {
+				for _, f := range in.Facts {
+					if f.ID == "energy_same_hour" && f.Fresh && f.StoryGap != nil {
+						direction := "equal"
+						if *f.StoryGap < 0 {
+							direction = "below"
+						} else if *f.StoryGap > 0 {
+							direction = "above"
+						}
+						fmt.Println("same-hour", day, direction)
+					}
+				}
+			}
+		}
 		inputs = append(inputs, batch...)
 	}
 	fmt.Println("prepared", len(inputs))
-	if !*run {
+	if !*run && !*compare {
 		return
 	}
 	settings, err := reg.LoadAllGlobalSettings(ctx)
@@ -89,6 +134,77 @@ func main() {
 	cfg.SetSettingsFor("openai", storage.AIProviderSettings{APIKey: settings["openai_api_key"], Model: "gpt-6-luna", ReasoningEffort: "medium"})
 	if settings["ai_provider"] != "openai" || !storage.TodayAIInsightGenerationEnabled(source, cfg) {
 		log.Fatal("disabled")
+	}
+	if *compare {
+		luna := storage.LabRole{Provider: "openai", Model: "gpt-6-luna", Effort: "medium"}
+		for _, author := range []storage.LabRole{{Provider: "anthropic", Model: "claude-haiku-5-5", Effort: "medium"}, luna} {
+			if *only && author != luna {
+				continue
+			}
+			var history storage.DiaryMemory
+			pair := storage.LabPair{Author: author, Reviewer: luna}
+			provider, c, err := source.DiaryPair(ctx, cfg, pair, budget.Wrap)
+			if err != nil {
+				log.Fatal("route unavailable ", author.Model)
+			}
+			fmt.Println("route", author.Model)
+			if !*run {
+				continue
+			}
+			for _, sample := range inputs {
+				in := sample.in
+				if *only && history.Select(ctx, source, &in) != nil {
+					log.Fatal("story update failed")
+				}
+				attempts := []replayAttempt{}
+				bounded, stop := context.WithTimeout(ctx, 90*time.Second)
+				journal := ai.WithInsightJournal(ai.WithSingleAttempt(bounded), func(a ai.JournalAttempt) {
+					a.Facts = nil
+					attempts = append(attempts, replayAttempt{JournalAttempt: a, Warning: a.StyleWarning, Partial: a.PartialEvidence})
+				})
+				_, before := budget.Snapshot()
+				start := time.Now()
+				var original ai.UncheckedDraft
+				var result ai.AIInsightSlotResult
+				var e error
+				if *rewrite {
+					original, result, e = ai.GenerateEditedLetter(journal, provider, c, in)
+				} else {
+					result, e = ai.GenerateLetter(journal, provider, c, in, nil)
+				}
+				stop()
+				status := "failed"
+				if e == nil && result.Insight == nil {
+					status = "no_added_value"
+				} else if e == nil && result.Review != nil {
+					status = "ready"
+					if *only {
+						history.Remember(in, result.Insight)
+					}
+				} else if len(attempts) > 0 {
+					status = attempts[len(attempts)-1].Reason
+				}
+				elapsed := time.Since(start).Milliseconds()
+				var assessments []ai.CopyAssessment
+				if *quality {
+					for _, a := range attempts {
+						bounded, stop := context.WithTimeout(ctx, 60*time.Second)
+						assessments = append(assessments, ai.AssessDiaryCopy(bounded, provider, c, a.Text))
+						stop()
+					}
+				}
+				used, calls := budget.Snapshot()
+				calls = calls[len(before):]
+				data, _ := json.Marshal(map[string]any{"date": in.Date, "original": original, "model": author.Model, "theme": in.Story.Theme, "observations": ai.DiaryObservationCount(in), "basis": in.Story.Basis, "ids": in.Story.IDs, "attempts": attempts, "status": status, "calls": calls, "used": used, "ms": elapsed, "total_ms": time.Since(start).Milliseconds(), "quality": assessments})
+				fmt.Println("RESULT", string(data))
+				for _, call := range calls {
+					if call.Unknown {
+						log.Fatal("unconfirmed usage")
+					}
+				}
+			}
+		}
+		return
 	}
 	p, c, e := storage.ResolveInsightProviders(cfg)
 	if e != nil || c.APIKey == "" || c.Model != "gpt-6-luna" || c.ReasoningEffort != "medium" {
@@ -130,10 +246,14 @@ func main() {
 		}
 	}
 }
-func prepare(ctx context.Context, db *storage.DB, schema string, index int) []sample {
-	archive, e := db.DiaryArchive(ctx)
-	if e != nil {
-		log.Fatal("archive")
+func prepare(ctx context.Context, db *storage.DB, schema string, index int, compare bool) []sample {
+	var archive []string
+	if !compare {
+		var err error
+		archive, err = db.DiaryArchive(ctx)
+		if err != nil {
+			log.Fatal("archive")
+		}
 	}
 	stop := db.StartPatterns(ctx, mcpserver.PatternSearch(db, schema))
 	defer stop()
@@ -168,7 +288,7 @@ func prepare(ctx context.Context, db *storage.DB, schema string, index int) []sa
 		siblings = append(siblings, a)
 	}
 	in, ok := health.BuildAIInsightInput(snap, "ru", "overall", siblings)
-	if !ok || in.DayPart != "evening" || len(snap.PersonalFacts) < 2 {
+	if !ok || in.DayPart != "evening" || (!compare && len(snap.PersonalFacts) < 2) {
 		log.Fatal("insufficient data")
 	}
 	in = db.ProbePatterns(ctx, snap, in)
@@ -180,7 +300,7 @@ func prepare(ctx context.Context, db *storage.DB, schema string, index int) []sa
 	// Today's sessions remain evidence. Only the dedicated session card
 	// requires the recent_workout citation.
 	for j := range in.Facts {
-		if in.Facts[j].ID == "recent_workout" {
+		if !compare && in.Facts[j].ID == "recent_workout" {
 			in.Facts[j].ID = "today_workout_1"
 		}
 	}

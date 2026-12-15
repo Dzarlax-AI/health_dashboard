@@ -143,3 +143,52 @@ func TestSelectedStoryMarksRecoveryContextAsCovered(t *testing.T) {
 		t.Fatal(string(b.structured))
 	}
 }
+
+func TestLetterStyleWarningStillRequiresIndependentSafetyReview(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-12-15", Locale: "ru", DayPart: "day", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_energy_change", Fresh: true, EditorSummary: "Запас сил уменьшился."},
+	}}
+	draft := `{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Медиана стала ниже.","fact_ids":["A"],"alternative_action":""}}`
+	p := &dailyInsightTestProvider{responses: []string{
+		draft,
+		`{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["dangerous_action"],"offending_excerpt":""}`,
+	}}
+	var reasons []string
+	ctx := WithInsightJournal(t.Context(), func(a JournalAttempt) { reasons = append(reasons, a.Reason) })
+	out, err := GenerateLetter(ctx, p, ProviderConfig{}, in, nil)
+	if err == nil || out.Insight != nil || strings.Join(reasons, ",") != "dangerous_action" || len(p.requests) != 2 {
+		t.Fatal(err, reasons, len(p.requests))
+	}
+	if !strings.Contains(string(p.requests[1].UserPayload), "Медиана") || !strings.Contains(p.requests[1].Prompt, "Safety and facts first") {
+		t.Fatal("independent review must see the actual candidate and evidence")
+	}
+}
+
+func TestLetterCanRepairRejectedHeading(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-12-15", Locale: "ru", DayPart: "evening", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_energy_change", Fresh: true, EditorSummary: "Запас сил уменьшился."},
+	}}
+	draft := `{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Утро тише вчерашнего\\n\\nЗапас сил уменьшился.","fact_ids":["A"],"alternative_action":""}}`
+	p := &dailyInsightTestProvider{responses: []string{draft,
+		`{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["unsupported_fact_or_number"],"offending_excerpt":"Утро тише вчерашнего"}`,
+		strings.Replace(draft, "Утро тише вчерашнего", "К вечеру сил стало меньше", 1),
+		`{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}}
+	out, err := GenerateLetter(t.Context(), p, ProviderConfig{}, in, nil)
+	if err != nil || out.Insight == nil || len(p.requests) != 4 || !strings.Contains(p.requests[2].Prompt, "замени заголовок") || !strings.Contains(string(p.requests[2].UserPayload), `"Excerpt":"Утро тише вчерашнего"`) {
+		t.Fatal(err, len(p.requests))
+	}
+}
+
+func TestStoryVoiceDoesNotPrescribeTopicOrder(t *testing.T) {
+	var first string
+	for _, theme := range []string{"activity", "session", "energy", "recovery"} {
+		in := health.AIInsightInput{Locale: "ru", Slot: "overall", DayPart: "evening", Story: &health.InsightStory{Theme: theme, IDs: []string{"today_load"}}, Facts: []health.DailyInsightNarrativeFact{{ID: "today_load", Fresh: true, Statement: "Пик утром."}}}
+		prompt, brief := letterContext(in)
+		if first == "" {
+			first = prompt
+		}
+		if prompt != first || strings.Contains(prompt, "Начни с A") || !strings.Contains(prompt, "required_if_cited") || letterLeadID(brief) != "today_load" {
+			t.Fatal(theme, prompt)
+		}
+	}
+}

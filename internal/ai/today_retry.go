@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"health-receiver/internal/health"
 )
@@ -178,6 +179,24 @@ func editorialDefect(slot, text string) bool {
 var redundantReserve = regexp.MustCompile(`(утром (его |запас |энергии |сил )?(был[оа]? )?(заметно |гораздо )?(выше|больше)|он (заметно )?снизился с утра|за день он заметно снизился|сам запас уже снизился с утра|большая его часть сохраняется)`)
 
 func editorialExcerpt(slot, text string) string {
+	if slot == "overall" {
+		seen := map[string]bool{}
+		for _, line := range strings.Split(text, "\n") {
+			norm := strings.Join(strings.FieldsFunc(strings.ToLower(line), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }), " ")
+			if norm == "" {
+				continue
+			}
+			if seen[norm] {
+				return line
+			}
+			seen[norm] = true
+			for _, marker := range []string{"проверяющая модель", "по правилам проверки", "в переданных данных", "доступные факты", "не могу утверждать", "в исходных данных", "fact ids", "среди его вкладов", "среди её вкладов", "шаговый итог", "записанная этой ночью длительность", "из перечисленных вкладов", "вклад сна", "личного обычного", "часами записи", "среди часов с доступными данными", "записанная длительность", "картина не выровнялась", "это соседствует с", "это совпало с сегодняшним спадом но не объясняет его", "это один час а не характеристика", "это отдельный показатель", "это другой показатель", "их путать не стоит", "он не описывает всё", "он не описывает все", "это часы а не отдельные эпизоды", "балл не говорит напрямую", "объяснять одно другим нельзя"} {
+				if strings.Contains(norm, marker) {
+					return line
+				}
+			}
+		}
+	}
 	if slot == "energy" && insightDigits.MatchString(text) {
 		return insightDigits.FindString(text)
 	}
@@ -216,6 +235,34 @@ func editorialExcerpt(slot, text string) string {
 	for _, f := range []string{"так день сложился", "так что в памяти", "личной середины", "в картине дня", "тренировка ходьбой", "суммарно бодрствования", "в памяти дня", "не видно по одному", "именно сравнение", "интересный контраст", "главная перемена за день", "недавнему среднему", "верхней отметк", "обычного недавнего уровня", "вот и вся разница", "не утверждение о", "разница между средними", "это изменение именно", "это сравнение оценок", "среди завершённых часов", "такая отметка дня", "часть общей картины", "суммарное бодрствование", "недавнего обычного уровня", "запись шагов выше", "включая эту", "данные не позволяют"} {
 		if strings.Contains(text, f) {
 			return f
+		}
+	}
+	return ""
+}
+
+var ambiguousSessionMean = regexp.MustCompile(`(?i)(?:дольше|меньше|короче|больше|выше|ниже)\s*,?\s*(?:чем\s+)?(?:две|три|двух|тр[её]х)\s+предыдущ(?:ие|их)(?:[[:space:][:punct:]]|$)`)
+
+func storyCopyIssue(in health.AIInsightInput, text string) string {
+	if in.Story == nil {
+		return ""
+	}
+	if in.Story.Theme == "activity" {
+		title, _, _ := strings.Cut(text, "\n")
+		if strings.Contains(strings.ToLower(text), "самый активный час") {
+			for _, v := range []string{"утро выделилось", "день выделился", "вечер выделился", "день набрал темп", "день притих"} {
+				if strings.Contains(strings.ToLower(title), v) {
+					return title
+				}
+			}
+		}
+	}
+	if strings.Contains(text, "средний пульс был ниже") && strings.Contains(text, "средний пульс не стал выше") {
+		return "средний пульс не стал выше"
+	}
+	for _, f := range in.Facts {
+		if f.Fresh && (f.ID == "recent_workout" || strings.HasPrefix(f.ID, "today_workout_")) &&
+			(strings.Contains(f.Statement, "Сравнение с средним") || strings.Contains(f.EditorSummary, "в среднем за")) {
+			return ambiguousSessionMean.FindString(text)
 		}
 	}
 	return ""

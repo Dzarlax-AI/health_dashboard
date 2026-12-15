@@ -164,7 +164,8 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 		if !cfg.labActive() {
 			writerInput = s.WithPatterns(snapshot, input)
 		}
-		generate = ai.GenerateLetter
+		_ = s.PrepareInsightStory(generationCtx, &writerInput)
+		generate = ai.GenerateReviewedLetter
 		active = cfg.letterAuthor(active)
 	}
 	var baseline *labBaseline
@@ -188,17 +189,19 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	}
 	var section *health.AIInsightSection
 	if generated.Insight != nil {
-		section = &health.AIInsightSection{Text: generated.Insight.Text, FactIDs: generated.Insight.FactIDs,
+		section = &health.AIInsightSection{PartialEvidence: generated.Insight.PartialEvidence, Text: generated.Insight.Text, FactIDs: generated.Insight.FactIDs,
 			Stance: generated.Insight.Stance, AlternativeAction: generated.Insight.AlternativeAction}
 	}
 	stored := struct {
 		health.AIInsightSlotResponse
 		Lab          *labBaseline      `json:"lab,omitempty"`
 		Fingerprints map[string]string `json:"fact_fingerprints,omitempty"`
+		StorySport   string            `json:"story_sport,omitempty"`
 	}{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Locale: input.Locale, Slot: input.Slot, Insight: section}}
 	stored.Lab = baseline
 	if section != nil {
 		stored.Fingerprints = cardFingerprints(input)
+		stored.StorySport = citedSport(writerInput, section.FactIDs)
 	}
 	payload, err := json.Marshal(stored)
 	if err != nil {

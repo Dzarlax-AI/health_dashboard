@@ -241,7 +241,7 @@ func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig
 		for _, key := range []string{"sleep", "recovery", "energy"} {
 			input, ok := health.BuildAIInsightInput(snap, "ru", key, nil)
 			entry := entries[key]
-			if !ok || entry.ProviderFingerprint != AIInsightGenerationFingerprint(cfg.ForInsight(key, "ru"), "ru") || entry.MaterialInputHash != entry.NarrativeInputHash || entry.GenerationState != DailyInsightStateReady || entry.NarrativeInputHash != health.AIInsightInputHash(input) {
+			if !ok || entry.UpdatedAt.After(now) || entry.ProviderFingerprint != AIInsightGenerationFingerprint(cfg.ForInsight(key, "ru"), "ru") || entry.MaterialInputHash != entry.NarrativeInputHash || entry.GenerationState != DailyInsightStateReady || entry.NarrativeInputHash != health.AIInsightInputHash(input) {
 				continue
 			}
 			var candidate health.AIInsightSlotResponse
@@ -257,10 +257,13 @@ func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig
 	if !ok {
 		return zero, false, ErrLabMissing
 	}
-	s.AddRecentInsightTopics(ctx, &in)
+	if today {
+		s.AddRecentInsightTopics(ctx, &in)
+	}
 	if today && c.rule("pattern").Enabled && c.rule("pattern").Overall {
 		in = s.WithPatterns(snap, in)
 	}
+	_ = s.PrepareInsightStory(ctx, &in)
 	return in, slot == "overall", nil
 }
 func labCompare(ctx context.Context, cfg AIConfig, pair LabPair, in health.AIInsightInput, letter bool) LabResult {
@@ -274,7 +277,7 @@ func labCompare(ctx context.Context, cfg AIConfig, pair LabPair, in health.AIIns
 	ctx = ai.WithInsightJournal(ai.WithSingleAttempt(ctx), func(a ai.JournalAttempt) { a.Facts = nil; out.Attempts = append(out.Attempts, a) })
 	generate := ai.GenerateTodayInsight
 	if letter {
-		generate = ai.GenerateLetter
+		generate = ai.GenerateReviewedLetter
 	}
 	result, err := generate(ctx, p, c, in, nil)
 	if err == nil && result.Insight == nil {

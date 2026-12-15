@@ -90,6 +90,7 @@ func (s *DB) historicalSnapshot(ctx context.Context, date, lang string, enrich f
 		return nil, err
 	}
 
+	s.attachReadinessExplanation(ctx, resp, data, "historical_insight")
 	resp, night, err := s.insightSleepBriefing(ctx, resp)
 	if err != nil {
 		return nil, err
@@ -100,6 +101,7 @@ func (s *DB) historicalSnapshot(ctx context.Context, date, lang string, enrich f
 		return nil, fmt.Errorf("build historical daily insight snapshot for %s", date)
 	}
 
+	s.addInsightExplanations(ctx, snapshot, resp, night, s.reportTZLocationContext(ctx))
 	if enrich != nil {
 		enrich(snapshot, resp)
 	}

@@ -107,7 +107,8 @@ func (s *DB) addPersonalWindow(ctx context.Context, snap *health.DailyInsightSna
 		var n int
 		sql := dbtmetrics.InsightEnergyHourSQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"))
 		if s.pool.QueryRow(ctx, sql, now, now.Location().String(), bank.Current).Scan(&median, &n, &direction) == nil {
-			snap.PersonalFacts = append(snap.PersonalFacts, health.DailyInsightNarrativeFact{ID: "energy_same_hour", EditorSummary: "Current energy is " + direction + " the personal median for this time of day.", EditorLinks: []string{"energy_authoritative_state"}, Domain: "energy", Authority: "derived", Fresh: true, Window: "same local hour over preceding 28 days", Statement: fmt.Sprintf("Energy now %d is %s the same-hour personal median %g over %d comparable days. This is a score comparison only.", bank.Current, direction, median, n), EvidenceIDs: []string{"energy_authoritative_state"}})
+			gap := float64(bank.Current) - median
+			snap.PersonalFacts = append(snap.PersonalFacts, health.DailyInsightNarrativeFact{StoryGap: &gap, ID: "energy_same_hour", EditorSummary: "Current energy is " + direction + " the personal median for this time of day.", EditorLinks: []string{"energy_authoritative_state"}, Domain: "energy", Authority: "derived", Fresh: true, Window: "same local hour over preceding 28 days", Statement: fmt.Sprintf("Energy now %d is %s the same-hour personal median %g over %d comparable days. This is a score comparison only.", bank.Current, direction, median, n), EvidenceIDs: []string{"energy_authoritative_state"}})
 		}
 	}
 }
@@ -398,6 +399,8 @@ func (s *DB) todayObservations(ctx context.Context, now time.Time, b *health.Bri
 			domain = "sleep"
 		case "today_energy_change", "today_energy_path":
 			domain = "energy"
+		case "stress_coverage":
+			domain = "stress"
 		case "today_stress":
 			statement += ". Physiological signal only. No inference about emotions, exercise, rest or causes."
 		}

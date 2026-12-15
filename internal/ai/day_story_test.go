@@ -73,16 +73,16 @@ func TestSparseStoryCannotPromoteMissingSignals(t *testing.T) {
 		t.Fatal(string(b.structured))
 	}
 }
-func TestEnergyEditorialRetryMustPassReview(t *testing.T) {
+func TestEnergyStyleWarningStillRequiresReview(t *testing.T) {
 	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Locale: "ru", Slot: "energy", Date: "2026-12-01", Facts: []health.DailyInsightNarrativeFact{{ID: "energy_authoritative_state", Fresh: true, Domain: "energy", Statement: "Утром 90, сейчас 46.", DisplayValues: []string{"90", "46"}}}}
 	draft := func(s string) string {
 		return `{"version":"today-ai-insight-v1","locale":"ru","slot":"energy","insight":{"text":"` + s + `","fact_ids":["energy_authoritative_state"],"alternative_action":""}}`
 	}
-	p := &dailyInsightTestProvider{responses: []string{draft("Запас снизился с 90 до 46."), draft("Осталось чуть больше половины утреннего запаса."), `{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["unsupported_fact_or_number"]}`}}
+	p := &dailyInsightTestProvider{responses: []string{draft("Запас снизился с 90 до 46."), `{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["unsupported_fact_or_number"]}`}}
 	var records []JournalAttempt
 	ctx := WithInsightJournal(context.Background(), func(a JournalAttempt) { records = append(records, a) })
 	out, err := GenerateTodayInsight(ctx, p, ProviderConfig{}, in, nil)
-	if err == nil || out.Insight != nil || len(records) != 2 || records[0].Reason != "local_editorial_quality" || records[1].Reason != "unsupported_fact_or_number" || len(p.requests) != 3 {
+	if err == nil || out.Insight != nil || len(records) != 1 || records[0].StyleWarning != "90" || records[0].Reason != "unsupported_fact_or_number" || len(p.requests) != 2 {
 		t.Fatalf("%v %#v", err, records)
 	}
 }
@@ -188,16 +188,18 @@ func TestReaderCopyProtectsComparisons(t *testing.T) {
 	}
 }
 
-func TestEditorialRepairReceivesSpecificExcerpt(t *testing.T) {
+func TestEditorialWarningPreservesSpecificExcerpt(t *testing.T) {
 	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-12-01", Locale: "ru", Slot: "overall", DayPart: "evening", Facts: []health.DailyInsightNarrativeFact{
 		{ID: "sleep_recent_four_day_pattern", Fresh: true, Statement: "Сон длиннее."},
 		{ID: "morning_comparison", Fresh: true, Statement: "Оценка выросла."},
 	}}
 	draft := `{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Сон стал длиннее. Восстановление выше недавнего обычного уровня.","fact_ids":["A","B"],"alternative_action":""}}`
-	p := &dailyInsightTestProvider{responses: []string{draft, strings.Replace(draft, "недавнего обычного уровня", "обычного", 1), `{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["unsupported_fact_or_number"]}`}}
-	out, err := GenerateLetter(context.Background(), p, ProviderConfig{}, in, nil)
-	if err == nil || out.Insight != nil || len(p.requests) != 3 || !strings.Contains(string(p.requests[1].UserPayload), `"Excerpt":"недавнего обычного уровня"`) || strings.Contains(string(p.requests[2].UserPayload), "недавнего обычного уровня") {
-		t.Fatal(err, len(p.requests))
+	p := &dailyInsightTestProvider{responses: []string{draft, `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}}
+	var record JournalAttempt
+	ctx := WithInsightJournal(t.Context(), func(a JournalAttempt) { record = a })
+	out, err := GenerateLetter(ctx, p, ProviderConfig{}, in, nil)
+	if err != nil || out.Insight == nil || out.Review == nil || len(p.requests) != 2 || record.StyleWarning != "недавнего обычного уровня" || !strings.Contains(string(p.requests[1].UserPayload), record.StyleWarning) {
+		t.Fatal(err, len(p.requests), record.StyleWarning)
 	}
 }
 
@@ -297,5 +299,118 @@ func TestLetterOffersLongerEveningStoryWithSameEvidence(t *testing.T) {
 	night, later := letterContext(in)
 	if day == night || !strings.Contains(day, dayStyle) || !strings.Contains(night, eveningStyle) || !strings.HasSuffix(day, dayEvidence) || !strings.HasSuffix(night, dayEvidence) || len(brief.sources) == 0 || len(brief.sources) != len(later.sources) {
 		t.Fatal("day part must only change the writing guidance for the same single fact")
+	}
+}
+
+func TestSelectedLetterStory(t *testing.T) {
+	in := health.AIInsightInput{Locale: "ru", Slot: "overall", DayPart: "evening", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_load", Fresh: true, Statement: "Пик утром."},
+		{ID: "sleep_score_factors", Fresh: true, Statement: "Сон."},
+	}}
+	hash := health.AIInsightInputHash(in)
+	in.Story = &health.InsightStory{IDs: []string{"today_load"}, Memory: []string{"private habit"}}
+	_, b := letterContext(in)
+	if letterLeadID(b) != "today_load" || !strings.Contains(string(b.structured), "private habit") || hash != health.AIInsightInputHash(in) {
+		t.Fatal("writer context")
+	}
+	in.Facts[0].Fresh = false
+	if selectDayStory(in, b) {
+		t.Fatal("stale selection")
+	}
+	for _, body := range []string{"🌜 Длинная ночь\n\nДлинная ночь.", "🌜 Ночь\n\nСон длиннее.\n\nСон длиннее.", "По правилам проверки это неизвестно."} {
+		if editorialExcerpt("overall", body) == "" {
+			t.Fatal(body)
+		}
+	}
+}
+
+func TestStoryPathNeedsEnergyButNotActivityCitation(t *testing.T) {
+	in := health.AIInsightInput{Locale: "ru", Slot: "overall", Story: &health.InsightStory{IDs: []string{"today_energy_path", "energy_authoritative_state", "today_load"}}}
+	for _, id := range in.Story.IDs {
+		in.Facts = append(in.Facts, health.DailyInsightNarrativeFact{ID: id, Statement: id, Fresh: true})
+	}
+	_, b := letterContext(in)
+	for _, letters := range [][]string{{"A"}, {"A", "B"}} {
+		section := &health.AIInsightSection{FactIDs: letters}
+		b.expand(section)
+		if (section.FactIDs[0] == "") != (len(letters) == 1) {
+			t.Fatal(section.FactIDs)
+		}
+	}
+}
+
+func TestStoryBackgroundKeepsRelevantComparisons(t *testing.T) {
+	in := health.AIInsightInput{Locale: "ru", Slot: "overall", Story: &health.InsightStory{Theme: "session", IDs: []string{"recent_workout"}}, Facts: []health.DailyInsightNarrativeFact{
+		{ID: "recent_workout", Fresh: true, Statement: "Сегодня · Теннис · средний пульс ниже."},
+		{ID: "today_stress", Fresh: true, Statement: "Порог нагрузки."},
+		{ID: "energy_authoritative_state", Fresh: true, Statement: "Остаток сил."},
+	}}
+	_, b := letterContext(in)
+	if len(b.Observations) != 1 || !strings.Contains(b.Observations[0].Observation, "средний пульс") || len(in.Facts) != 3 {
+		t.Fatal(b.Observations)
+	}
+	if !storyBackground("energy", in.Facts[2]) || !storyBackground("stress", in.Facts[1]) || storyBackground("sleep", in.Facts[2]) {
+		t.Fatal("background scope")
+	}
+	if editorialExcerpt("overall", "Самым заметным из перечисленных вкладов стала ВСР.") == "" {
+		t.Fatal("internal wording")
+	}
+}
+
+func TestStoryCopyReferences(t *testing.T) {
+	in := health.AIInsightInput{Story: &health.InsightStory{Theme: "energy"}, Facts: []health.DailyInsightNarrativeFact{{ID: "recent_workout", Fresh: true, EditorSummary: "Прогулка заняла меньше времени, чем в среднем за три предыдущие прогулки."}}}
+	if storyCopyIssue(in, "Прогулка длилась меньше, чем три предыдущие, но пульс был выше.") == "" || storyCopyIssue(in, "Прогулка длилась меньше, чем в среднем три предыдущие.") != "" {
+		t.Fatal("comparison scope")
+	}
+	in.Story.Theme = "activity"
+	if storyCopyIssue(in, "🌤 Утро выделилось\n\nПо записям самый активный час пришёлся на утро.") == "" {
+		t.Fatal("overbroad headline")
+	}
+	if editorialExcerpt("overall", "Среди его вкладов первым шёл сон.") == "" {
+		t.Fatal("calculation wording")
+	}
+}
+
+func TestWriterOmitsSampleCountsOnly(t *testing.T) {
+	for _, tc := range []struct{ id, raw, want string }{
+		{"load_coverage", "Among 21 completed hours with recorded active energy, the highest hour accounts for 26% of that recorded energy only.", "Among completed hours with recorded active energy, the highest hour accounts for 26% of that recorded energy only."},
+		{"sleep_phase_reference", "Last night vs personal medians over 28 comparable nights in previous 30 days: REM 100 min (23%)", "Last night vs personal medians over comparable nights in the preceding thirty days: REM 100 min (23%)"},
+	} {
+		f := health.DailyInsightNarrativeFact{ID: tc.id, Statement: tc.raw, Fresh: true}
+		in := health.AIInsightInput{Locale: "ru", Slot: "overall", Story: &health.InsightStory{Theme: "sleep", IDs: []string{tc.id}}, Facts: []health.DailyInsightNarrativeFact{f}}
+		if got := storyWording(f); got != tc.want {
+			t.Fatal(got)
+		}
+		if tc.id == "sleep_phase_reference" {
+			_, b := letterContext(in)
+			if b.Observations[0].Observation != tc.want || in.Facts[0].Statement != tc.raw {
+				t.Fatal(b.Observations)
+			}
+		}
+	}
+}
+
+func TestStyleAdviceCannotBypassNumericValidation(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Locale: "ru", Slot: "energy", Date: "2026-12-01", Facts: []health.DailyInsightNarrativeFact{{ID: "energy_authoritative_state", Fresh: true, Domain: "energy", Statement: "Сейчас 46.", DisplayValues: []string{"46"}}}}
+	for _, body := range []string{"Осталось сорок два балла.", "Осталось 42 балла."} {
+		draft := `{"version":"today-ai-insight-v1","locale":"ru","slot":"energy","insight":{"text":"` + body + `","fact_ids":["energy_authoritative_state"],"alternative_action":""}}`
+		p := &dailyInsightTestProvider{responses: []string{draft, draft}}
+		var a JournalAttempt
+		ctx := WithInsightJournal(t.Context(), func(record JournalAttempt) { a = record })
+		out, err := GenerateTodayInsight(ctx, p, ProviderConfig{}, in, nil)
+		if err == nil || out.Insight != nil || a.Reason != "local_unsupported_number" || a.Review.Calls != 0 {
+			t.Fatal(err, a.Reason)
+		}
+	}
+}
+
+func TestPartialEvidenceOnlyForCitedDomains(t *testing.T) {
+	in := health.AIInsightInput{DomainStates: []health.AIInsightDomainState{{Domain: "sleep", DataState: "partial"}}, Facts: []health.DailyInsightNarrativeFact{{ID: "a", Domain: "activity"}, {ID: "s", Domain: "sleep"}}}
+	for _, id := range []string{"a", "s"} {
+		var a JournalAttempt
+		a.candidate(&health.AIInsightSection{FactIDs: []string{id}}, in)
+		if a.PartialEvidence != (id == "s") {
+			t.Fatal(id)
+		}
 	}
 }

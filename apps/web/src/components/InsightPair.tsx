@@ -1,3 +1,4 @@
+import { InsightLabel } from "./InsightLabel";
 import type { TodayInsightsResponse } from "../api/client";
 import { translate, type Locale, type MessageKey } from "../i18n";
 
@@ -36,7 +37,7 @@ export function InsightPair({ locale, title, observation, meaning, action, ai, s
       </article>
       {ai ? (
         <article className="insight-pair__card insight-pair__card--ai" data-stance={ai.stance}>
-          <span className="insight-pair__label">{translate(locale, "aiInsight")}</span>
+          <InsightLabel locale={locale} partial={ai.partial_evidence} />
           {ai.stale ? (
             <p className="insight-pair__previous" role="status">
               {translate(locale, "aiInsightPrevious")} {ai.source_date}

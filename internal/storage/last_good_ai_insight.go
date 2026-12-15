@@ -86,5 +86,5 @@ func (entry LastGoodAIInsight) DisplayInsight() *health.DailyInsightAIInsight {
 	// snapshot. Do not fabricate current evidence references for retained prose.
 	return &health.DailyInsightAIInsight{Text: entry.Insight.Text, Stance: entry.Insight.Stance,
 		AlternativeAction: entry.Insight.AlternativeAction, FactIDs: entry.Insight.FactIDs,
-		EvidenceIDs: []string{}, Stale: true, SourceDate: entry.Date, GeneratedAt: generatedAt}
+		PartialEvidence: entry.Insight.PartialEvidence, EvidenceIDs: []string{}, Stale: true, SourceDate: entry.Date, GeneratedAt: generatedAt}
 }
