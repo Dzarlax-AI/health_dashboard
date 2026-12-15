@@ -140,18 +140,23 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 	fp := AIInsightGenerationFingerprint(cfg, lang)
 	// Include newly ingested historical workouts and existing analyses whose
 	// comparison changed. Avoid backfilling the entire history on first use.
-	rows, err := s.pool.Query(ctx, `select block,inputs_hash,text<>'' or created_at>now()-interval '30 minutes'
+	rows, err := s.pool.Query(ctx, `select block,inputs_hash,text<>'' or created_at>now()-interval '30 minutes',case when text<>'' then created_at end
         from ai_briefing_blocks where lang=$1 and block like 'WORKOUT:%' and date >= $2`, lang, now.AddDate(0, 0, -91).Format(time.DateOnly))
 	if err != nil {
 		return err
 	}
 	cached := map[string]string{}
+	var lastAccepted time.Time
 	for rows.Next() {
 		var key, hash string
 		var skip bool
-		if err := rows.Scan(&key, &hash, &skip); err != nil {
+		var accepted *time.Time
+		if err := rows.Scan(&key, &hash, &skip, &accepted); err != nil {
 			rows.Close()
 			return err
+		}
+		if accepted != nil && accepted.After(lastAccepted) {
+			lastAccepted = *accepted
 		}
 		if !skip {
 			hash = ""
@@ -174,7 +179,11 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 			if !w.recent {
 				continue
 			}
-			s.labDecision(ctx, w.card.Date, lang, LabDecision{At: now, Slot: "workout", Event: "workout", Reason: "generate", Trigger: "session"})
+			d := cfg.lab.workoutDecision(now, lastAccepted, hash)
+			s.labDecision(ctx, w.card.Date, lang, d)
+			if d.Reason != "generate" {
+				return nil
+			}
 		}
 		var lease time.Time
 		err = s.pool.QueryRow(ctx, `insert into ai_briefing_blocks(date,lang,block,inputs_hash,text,created_at)

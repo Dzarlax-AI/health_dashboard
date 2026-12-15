@@ -201,11 +201,11 @@ func (cfg AIConfig) InsightDecision(in health.AIInsightInput, e DailyInsightNarr
 		return d
 	}
 	fp := AIInsightGenerationFingerprint(cfg, in.Locale)
-	if e.ProviderFingerprint == fp && e.MaterialInputHash == health.AIInsightInputHash(in) {
+	if e.GenerationState == DailyInsightStateReady && e.NarrativeInputHash == e.MaterialInputHash && e.ProviderFingerprint == fp && e.MaterialInputHash == health.AIInsightInputHash(in) {
 		return d
 	}
 	d = cfg.lab.decide(in.Slot, baselineOf(e), labState(in, now))
-	if e.ProviderFingerprint != "" && e.ProviderFingerprint != fp && d.Reason != "disabled" {
+	if e.ProviderFingerprint != "" && e.ProviderFingerprint != fp && d.Reason == "unchanged" && (in.Slot == "overall" || cfg.lab.rule(in.Slot).Enabled) {
 		d.Reason = "generate"
 		d.Event = in.Slot
 	}
@@ -255,4 +255,10 @@ func (s *DB) simulateEnergy(ctx context.Context, c InsightLabConfig, date string
 		}
 	}
 	return sim, rows.Err()
+}
+
+func (c InsightLabConfig) workoutDecision(now, last time.Time, hash string) LabDecision {
+	d := c.decide("workout", &labBaseline{At: last}, &labBaseline{At: now, Groups: map[string]string{"workout": hash}})
+	d.Trigger = "session"
+	return d
 }

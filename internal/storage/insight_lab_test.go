@@ -129,3 +129,28 @@ func TestLabHistory(t *testing.T) {
 		t.Fatal(short)
 	}
 }
+
+func TestLabRetryUsesCurrentRule(t *testing.T) {
+	c := defaultInsightLab()
+	cfg := AIConfig{lab: &c, labSlot: "energy"}
+	in := health.AIInsightInput{Slot: "energy", Locale: "ru"}
+	e := DailyInsightNarrativeSlot{ProviderFingerprint: AIInsightGenerationFingerprint(cfg, "ru"), MaterialInputHash: health.AIInsightInputHash(in)}
+	for i, r := range c.Rules {
+		if r.Event == "energy" {
+			c.Rules[i].Enabled = false
+		}
+		if r.Event == "workout" {
+			c.Rules[i].Minutes = 45
+		}
+	}
+	now := time.Now()
+	for _, state := range []string{DailyInsightStateCold, DailyInsightStateFailed} {
+		e.GenerationState = state
+		if cfg.InsightDecision(in, e, now).Reason != "disabled" {
+			t.Fatal(state)
+		}
+	}
+	if c.workoutDecision(now, now.Add(-44*time.Minute), "new").Reason != "interval" || c.workoutDecision(now, now.Add(-45*time.Minute), "new").Reason != "generate" {
+		t.Fatal("workout interval")
+	}
+}
