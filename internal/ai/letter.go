@@ -120,35 +120,42 @@ func recentCopy(previous []string) []string {
 	return out
 }
 
+func readyLetterSlots(in health.AIInsightInput) map[string]bool {
+	covered := map[string]bool{}
+	for _, sibling := range in.Siblings {
+		if sibling.State == "ready" {
+			covered[sibling.Slot] = true
+		}
+	}
+	return covered
+}
+
+func letterDomain(f health.DailyInsightNarrativeFact) string {
+	domain := f.Domain
+	switch f.ID {
+	case "sleep_recorded_comparison", "sleep_canonical_comparison":
+		domain = "sleep"
+	case "morning_comparison":
+		domain = "recovery"
+	case "today_energy_change", "today_energy_path", "energy_same_hour":
+		domain = "energy"
+	}
+	return domain
+}
+
 func eveningLetter(in health.AIInsightInput, separate bool) *editorBrief {
 	b := diaryBrief(in)
 	if separate && selectDayStory(in, b) {
 		return encodeDayLetter(b, in)
 	}
-	covered := map[string]bool{}
-	for _, sibling := range in.Siblings {
-		// Provisional sleep deliberately strips sibling text. State alone
-		// lets the editor avoid retelling a card without disclosing its copy.
-		if sibling.State == "ready" {
-			covered[sibling.Slot] = true
-		}
-	}
+	covered := readyLetterSlots(in)
 	priority := map[string]int{}
 	contextOnly := map[string]bool{}
 	for _, f := range in.Facts {
 		if !f.Fresh || separate && (f.ID == "recent_workout" || strings.HasPrefix(f.ID, "today_workout_")) {
 			continue
 		}
-		domain := f.Domain
-		switch f.ID {
-		case "sleep_recorded_comparison", "sleep_canonical_comparison":
-			domain = "sleep"
-		case "morning_comparison":
-			domain = "recovery"
-		case "today_energy_change", "today_energy_path", "energy_same_hour":
-			domain = "energy"
-		}
-		if covered[domain] && !f.HasPersonalPattern {
+		if covered[letterDomain(f)] && !f.HasPersonalPattern {
 			contextOnly[f.ID] = true
 			continue
 		}
@@ -221,6 +228,17 @@ func eveningLetter(in health.AIInsightInput, separate bool) *editorBrief {
 
 func encodeDayLetter(b *editorBrief, in health.AIInsightInput) *editorBrief {
 	b.focus = true
+	// Check primary sources after selection, including curated and added context.
+	covered := readyLetterSlots(in)
+	repeated := map[string]bool{}
+	for _, f := range in.Facts {
+		repeated[f.ID] = covered[letterDomain(f)] && !f.HasPersonalPattern
+	}
+	for i, n := range b.Observations {
+		if ids := b.sources[n.Letter]; len(ids) > 0 && repeated[ids[0]] {
+			b.Observations[i].Role = "on_other_card"
+		}
+	}
 	b.structured, _ = json.Marshal(struct {
 		*editorBrief
 		Previous []string

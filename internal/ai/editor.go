@@ -21,6 +21,7 @@ type editorNote struct {
 	Letter      string `json:"letter"`
 	Observation string `json:"observation"`
 	Required    bool   `json:"required,omitempty"`
+	RequiredIf  string `json:"required_if_cited,omitempty"`
 }
 type editorBrief struct {
 	alreadyCovered bool
@@ -228,7 +229,7 @@ func (b *editorBrief) expand(s *health.AIInsightSection) {
 	}
 	if b.focus {
 		for _, note := range b.Observations {
-			if note.Required && !seen[note.Letter] && (!slices.Contains(b.sources["A"], "today_energy_path") || seen["A"]) {
+			if (note.Required || seen[note.RequiredIf]) && !seen[note.Letter] {
 				s.FactIDs = []string{""}
 				return
 			}

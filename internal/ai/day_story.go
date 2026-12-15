@@ -134,7 +134,11 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 			role = "lead"
 		}
 		letter := string(rune('A' + i))
-		b.Observations = append(b.Observations, editorNote{Letter: letter, Observation: msg, Role: role, Required: i > 0 && best.ids[0] == "today_energy_path"})
+		note := editorNote{Letter: letter, Observation: msg, Role: role}
+		if i > 0 && best.ids[0] == "today_energy_path" {
+			note.RequiredIf = "A"
+		}
+		b.Observations = append(b.Observations, note)
 		b.sources[letter] = []string{id}
 	}
 	b.setDiaryLimits(in)
@@ -146,12 +150,6 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 	fresh := map[string]bool{}
 	used := map[string]bool{}
-	covered := map[string]bool{}
-	for _, s := range in.Siblings {
-		if s.State == "ready" {
-			covered[s.Slot] = true
-		}
-	}
 	for _, f := range in.Facts {
 		fresh[f.ID] = f.Fresh
 	}
@@ -179,8 +177,6 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 		role := "background"
 		if supportsStory(b, f.ID) {
 			role = "context"
-		} else if covered[f.Domain] {
-			role = "on_other_card"
 		}
 		letter := observationLetter(next)
 		for _, taken := b.sources[letter]; taken; _, taken = b.sources[letter] {

@@ -65,3 +65,18 @@ func TestEveningWorkoutSeparation(t *testing.T) {
 		t.Fatal("lost only available observation")
 	}
 }
+
+func TestThreadRequiresEnergyPathEvenWhenChangeCited(t *testing.T) {
+	b := threadBrief(health.AIInsightInput{Date: "2026-12-15", Slot: "overall", Locale: "ru", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_energy_path", Fresh: true, EditorSummary: "Снижение вечером."},
+		{ID: "today_energy_change", Fresh: true, EditorSummary: "Энергии меньше."},
+	}})
+	if len(b.Observations) != 2 || b.sources["A"][0] != "today_energy_path" {
+		t.Fatal(string(b.structured))
+	}
+	section := &health.AIInsightSection{FactIDs: []string{"B"}}
+	b.expand(section)
+	if len(section.FactIDs) != 1 || section.FactIDs[0] != "" {
+		t.Fatal("missing required energy path accepted")
+	}
+}

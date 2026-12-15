@@ -132,3 +132,14 @@ func TestActivityLetterKeepsRecordedScopeWithoutStepTotals(t *testing.T) {
 		t.Fatal(string(b.structured))
 	}
 }
+
+func TestSelectedStoryMarksRecoveryContextAsCovered(t *testing.T) {
+	in := health.AIInsightInput{Slot: "overall", Locale: "ru", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_load", Fresh: true, Statement: "Пик утром."},
+		{ID: "morning_comparison", Fresh: true, Statement: "Оценка выросла."},
+	}, Siblings: []health.AIInsightSibling{{Slot: "recovery", State: "ready"}}}
+	_, b := letterContext(in)
+	if len(b.Observations) != 2 || b.Observations[0].Role != "lead" || b.Observations[1].Role != "on_other_card" {
+		t.Fatal(string(b.structured))
+	}
+}
