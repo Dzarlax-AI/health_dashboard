@@ -141,7 +141,8 @@ func GenerateLetter(ctx context.Context, p Provider, c ProviderConfig, in health
 	var prior *EditorialDraft
 	for attempt := 1; ; attempt++ {
 		repair := &insightRepair{editor: brief}
-		result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair)
+		journal := beginJournal(ctx, attempt)
+		result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair, journal)
 		if attempt == 2 && err == nil && prior != nil {
 			original := &insightRepair{Reason: prior.Status, Draft: prior.Section}
 			if original.languageOnly() && (result.Insight == nil || !original.retainsEvidence(brief.draft)) {
@@ -149,6 +150,7 @@ func GenerateLetter(ctx context.Context, p Provider, c ProviderConfig, in health
 			}
 		}
 		reason, retry := insightOutcome(result, err)
+		journal.finish(ctx, reason)
 		if observe != nil {
 			observe(InsightAttempt{attempt, reason, result.Latency.Milliseconds(), result.ReviewUsage.Latency.Milliseconds()})
 		}

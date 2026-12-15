@@ -20,6 +20,7 @@ import (
 )
 
 type DB struct {
+	journalAccess      atomic.Pointer[journalAccess]
 	patterns           patternCache
 	briefingFlights    briefingFlights
 	briefingEpoch      atomic.Uint64

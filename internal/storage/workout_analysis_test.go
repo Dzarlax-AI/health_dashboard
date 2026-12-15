@@ -11,6 +11,7 @@ import (
 func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	enableTestJournal(t, db)
 	ctx := context.Background()
 	now := time.Date(2026, 1, 9, 15, 0, 0, 0, time.UTC)
 	oldClock := db.dailyInsightNowFn
@@ -62,6 +63,10 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 	if read() == "" || calls != 2 {
 		t.Fatal("missing review or repeated generation", calls)
 	}
+	page, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{Slot: "workout"})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Outcome != "saved" || len(page.Items[0].WorkoutID) != 64 {
+		t.Fatal("expected one workout attempt", err)
+	}
 	if got := db.WorkoutAnalysisLocales("ru", now); len(got) != 2 || got[1] != "en" {
 		t.Fatal(got)
 	}
@@ -75,7 +80,15 @@ func TestActivityWorkoutsReviewedSession(t *testing.T) {
 		t.Fatal("late session review", err, calls)
 	}
 	exec(`update workouts set received_at='2026-01-15 14:59+00' where external_id='private-1'`)
+	// A diagnostic outage must not lose a reviewed workout.
+	exec("ALTER TABLE ai_insight_attempts RENAME TO unavailable_attempts")
+	defer exec("ALTER TABLE unavailable_attempts RENAME TO ai_insight_attempts")
+	before := journalWriteFailures.Load()
 	if err := db.RefreshWorkoutAnalysis(ctx, cfg, "en"); err != nil || calls != 6 {
 		t.Fatal("late import", err, calls)
+	}
+	var stored int
+	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM ai_briefing_blocks WHERE block LIKE 'WORKOUT:%' AND text<>''").Scan(&stored); err != nil || stored != 2 || journalWriteFailures.Load() == before {
+		t.Fatal("journal outage affected workout publication", stored, err)
 	}
 }

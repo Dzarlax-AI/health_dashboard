@@ -190,6 +190,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/import/status", h.guard(h.adminImportStatus))
 
 	// JSON API — admin only
+	mux.HandleFunc("GET /api/admin/insight-attempts", h.adminGuard(h.adminInsightJournal))
 	mux.HandleFunc("/api/admin/status", h.adminGuard(h.adminStatus))
 	mux.HandleFunc("/api/admin/backfill", h.adminGuard(h.adminBackfill))
 	mux.HandleFunc("/api/admin/readiness-redesign/backfill", h.adminGuard(h.adminReadinessRedesignBackfill))

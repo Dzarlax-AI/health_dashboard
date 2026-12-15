@@ -573,6 +573,10 @@ func serveHTTP(ctx context.Context, addr string, handler http.Handler, drain fun
 func startTenant(ctx context.Context, mgr *tenants.Manager, reg *registry.Registry, db *storage.DB, schema string,
 	notifyDefaults storage.NotifyConfig, aiDefaults storage.AIConfig, baseURL string, todayDerived *storage.TodayDerivedStateCoordinator,
 	startupBackfills *startupBackfillQueue, apnsConfig *apnspush.TransportConfig) {
+	if mgr.UsesIsolatedPools() {
+		configureOwnerJournal(ctx, db, reg, schema, os.Getenv("API_KEY"))
+		go db.RunInsightJournalRetention(ctx)
+	}
 	refreshDatesFn := makeTodayDerivedStateRefresh(ctx, db, schema, notifyDefaults, todayDerived, func() storage.AIConfig {
 		// Resolve installation defaults when the queued refresh actually runs.
 		return db.GetAIConfig(mgr.AIDefaultsFor(ctx, schema))

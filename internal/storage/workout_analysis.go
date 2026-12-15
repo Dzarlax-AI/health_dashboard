@@ -169,11 +169,12 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 			return err
 		}
 		input := w.analysisInput(lang)
+		attemptCtx, journal := s.journalContext(ctx, w.card.Date, lang, "workout", w.card.ID)
 		var result ai.AIInsightSlotResult
 		if cfg.useLetter(lang) && w.comparison != "" {
-			result, err = ai.GenerateLetter(ctx, provider, letterConfig(active), input, nil)
+			result, err = ai.GenerateLetter(attemptCtx, provider, letterConfig(active), input, nil)
 		} else {
-			result, err = ai.GenerateAIInsightSlot(ctx, provider, active, input)
+			result, err = ai.GenerateAIInsightSlot(attemptCtx, provider, active, input)
 		}
 		if err != nil {
 			return errors.New("workout analysis unavailable")
@@ -184,12 +185,15 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		}
 		payload, err := json.Marshal(candidate)
 		if err != nil {
+			journal.publication(false, err)
 			return err
 		}
 		if !TodayAIInsightGenerationEnabled(s, cfg) {
+			journal.publication(false, nil)
 			return nil
 		}
-		_, err = s.pool.Exec(ctx, `update ai_briefing_blocks set text=$6 where date=$1 and lang=$2 and block=$3 and inputs_hash=$4 and created_at=$5 and text=''`, w.card.Date, lang, key, hash, lease, string(payload))
+		tag, err := s.pool.Exec(ctx, `update ai_briefing_blocks set text=$6 where date=$1 and lang=$2 and block=$3 and inputs_hash=$4 and created_at=$5 and text=''`, w.card.Date, lang, key, hash, lease, string(payload))
+		journal.publication(tag.RowsAffected() == 1, err)
 		return err
 	}
 	return nil

@@ -54,7 +54,7 @@ func GenerateEditorialDraft(ctx context.Context, p Provider, c ProviderConfig, i
 			return EditorialDraft{Status: "no_added_value"}
 		}
 	}
-	result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair)
+	result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair, nil)
 	status, _ := insightOutcome(result, err)
 	if prior != nil && status == "ready" {
 		original := insightRepair{Reason: prior.Status, Draft: prior.Section}

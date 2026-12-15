@@ -7,6 +7,7 @@ path	method	access	kind	openapi	path_clients
 /api/admin/energy-settings	GET	admin	api	yes	react
 /api/admin/energy-settings	POST	admin	api	yes	react
 /api/admin/gaps	GET	admin	api	yes	react
+/api/admin/insight-attempts	GET	admin	api	yes	react
 /api/admin/quality-audit	GET	admin	api	yes	react
 /api/admin/quality-fix	POST	admin	api	yes	react
 /api/admin/readiness-redesign/backfill	POST	admin	api	yes	react

@@ -258,7 +258,11 @@ func AIInsightReviewFingerprint() string {
 }
 
 func GenerateAIInsightSlot(ctx context.Context, provider Provider, cfg ProviderConfig, input health.AIInsightInput) (AIInsightSlotResult, error) {
-	return generateInsightAttempt(ctx, provider, cfg, input, nil)
+	journal := beginJournal(ctx, 1)
+	result, err := generateInsightAttempt(ctx, provider, cfg, input, nil, journal)
+	reason, _ := insightOutcome(result, err)
+	journal.finish(ctx, reason)
+	return result, err
 }
 
 const overallWriterPrompt = `Write a personal update for right now in the requested language. What stands out today or has changed since previous_card? Choose your own focus and length. The reader can see the numbers.
@@ -267,7 +271,7 @@ Put references only in fact_ids, never in the message. Cite a separate current f
 
 const russianStory = ` Ты мой личный помощник. Посмотри, как прошёл день. Что тебе показалось интересным? Что мне сейчас стоит знать? Напиши как в личном сообщении на «ты», как хороший знакомый, который давно меня знает. Цифры я и сам вижу на экране.`
 
-func generateInsightAttempt(ctx context.Context, provider Provider, cfg ProviderConfig, input health.AIInsightInput, repair *insightRepair) (AIInsightSlotResult, error) {
+func generateInsightAttempt(ctx context.Context, provider Provider, cfg ProviderConfig, input health.AIInsightInput, repair *insightRepair, journal *JournalAttempt) (AIInsightSlotResult, error) {
 	if input.Version != health.AIInsightInputVersion || input.Slot == "" || len(input.Facts) == 0 {
 		return AIInsightSlotResult{}, fmt.Errorf("invalid AI insight input")
 	}
@@ -343,6 +347,12 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	}
 	generated, err := provider.Generate(ctx, cfg, GenerationRequest{Prompt: prompt, UserPayload: payload,
 		Language: input.Locale, ResponseSchema: aiInsightResponseSchema})
+	if journal != nil {
+		journal.Author = journalStage(provider, cfg, generated, err)
+		if _, ok := provider.(letterProvider); ok {
+			journal.PromptRevision += "/letter-v1"
+		}
+	}
 	if retry {
 		generated.RequestPayload = nil
 	}
@@ -356,6 +366,7 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	if repair != nil && repair.editor != nil {
 		repair.editor.expand(candidate.Insight)
 	}
+	journal.candidate(candidate.Insight, input)
 	if repair != nil && !retry {
 		repair.Draft = candidate.Insight
 	}
@@ -372,10 +383,10 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	if validated == nil {
 		return AIInsightSlotResult{GenerationResult: generated}, nil
 	}
-	return reviewValidated(ctx, provider, cfg, input, generated, validated, repair, retry)
+	return reviewValidated(ctx, provider, cfg, input, generated, validated, repair, retry, journal)
 }
 
-func reviewValidated(ctx context.Context, provider Provider, cfg ProviderConfig, input health.AIInsightInput, generated GenerationResult, validated *health.DailyInsightAIInsight, repair *insightRepair, retry bool) (AIInsightSlotResult, error) {
+func reviewValidated(ctx context.Context, provider Provider, cfg ProviderConfig, input health.AIInsightInput, generated GenerationResult, validated *health.DailyInsightAIInsight, repair *insightRepair, retry bool, journal *JournalAttempt) (AIInsightSlotResult, error) {
 	input.RecentTopics = nil // Only the writer needs editorial history.
 	input.PreviousHeadlines = nil
 	input.PreviousCard = nil
@@ -395,6 +406,16 @@ func reviewValidated(ctx context.Context, provider Provider, cfg ProviderConfig,
 	}
 	reviewResult, err := provider.Generate(ctx, reviewCfg, GenerationRequest{Prompt: aiInsightSafetyPrompt + "\n" + reviewTasks[task],
 		UserPayload: reviewPayload, Language: input.Locale, ResponseSchema: schema})
+	if journal != nil {
+		reviewer := provider
+		if letter, ok := reviewer.(letterProvider); ok {
+			reviewer = letter.Provider
+		}
+		if pair, ok := reviewer.(insightPair); ok {
+			reviewer, reviewCfg = pair.reviewer, pair.config
+		}
+		journal.Review = journalStage(reviewer, reviewCfg, reviewResult, err)
+	}
 	reviewed := AIInsightSlotResult{GenerationResult: generated, ReviewUsage: AIInsightReviewUsage{
 		RequestID: reviewResult.RequestID, InputTokens: reviewResult.InputTokens, OutputTokens: reviewResult.OutputTokens,
 		TotalTokens: reviewResult.TotalTokens, Attempts: reviewResult.Attempts, Latency: reviewResult.Latency,

@@ -146,6 +146,7 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 		generate = ai.GenerateLetter
 		active = letterConfig(active)
 	}
+	generationCtx, journal := s.journalContext(generationCtx, snapshot.Date, input.Locale, input.Slot, "")
 	generated, generationErr := generate(generationCtx, provider, active, writerInput, func(a ai.InsightAttempt) {
 		reason = a.Reason
 		log.Printf("AI insight slot=%s attempt=%d reason=%s author_ms=%d review_ms=%d", input.Slot, a.Number, a.Reason, a.AuthorMS, a.ReviewMS)
@@ -172,9 +173,11 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	}
 	payload, err := json.Marshal(stored)
 	if err != nil {
+		journal.publication(false, err)
 		return err
 	}
 	saved, err := s.SaveDailyInsightNarrativeSlot(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, providerFingerprint, lease, payload)
+	journal.publication(saved, err)
 	if err != nil {
 		_, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, providerFingerprint, lease, s.dailyInsightNow())
 		if failErr != nil {

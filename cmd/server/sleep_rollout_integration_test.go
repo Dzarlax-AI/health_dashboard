@@ -51,6 +51,10 @@ func (r sleepRolloutRegistry) GetAllGlobalSettings(context.Context) map[string]s
 }
 
 func newSleepRolloutFixture(t *testing.T) (*tenants.Manager, *pgxpool.Pool) {
+	return newIsolatedPairFixture(t, sleepRolloutRegistry{})
+}
+
+func newIsolatedPairFixture(t *testing.T, metadata sleepRolloutRegistry) (*tenants.Manager, *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
 	dsn := testdb.DSN(t)
@@ -101,7 +105,7 @@ func newSleepRolloutFixture(t *testing.T) (*tenants.Manager, *pgxpool.Pool) {
 	}
 	base := fmt.Sprintf("host=%s port=%d dbname=%s sslmode=disable", cfg.ConnConfig.Host, cfg.ConnConfig.Port, cfg.ConnConfig.Database)
 	deriver := tenants.CredentialDeriver{Current: tenants.SecretVersion{Version: 1, Secret: []byte("synthetic-rollout-fixture-32-byte-secret")}}
-	metadata := sleepRolloutRegistry{}
+
 	for _, schema := range []string{"rollout_a", "rollout_b"} {
 		id := uuid.New()
 		role := tenants.TenantRoleName(id)

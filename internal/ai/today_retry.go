@@ -113,8 +113,10 @@ func generateToday(ctx context.Context, provider Provider, cfg ProviderConfig, i
 		if err := ctx.Err(); err != nil {
 			return AIInsightSlotResult{}, err
 		}
-		result, err := generateInsightAttempt(ctx, provider, cfg, input, repair)
+		journal := beginJournal(ctx, attempt)
+		result, err := generateInsightAttempt(ctx, provider, cfg, input, repair, journal)
 		reason, retry := insightOutcome(result, err)
+		journal.finish(ctx, reason)
 		if observe != nil {
 			observe(InsightAttempt{attempt, reason, result.Latency.Milliseconds(), result.ReviewUsage.Latency.Milliseconds()})
 		}

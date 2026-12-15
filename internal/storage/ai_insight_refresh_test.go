@@ -313,6 +313,7 @@ func TestAIInsightBackgroundReadsExactCachedOpinion(t *testing.T) {
 func TestAIInsightBackgroundImmediateRetryKeepsLease(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
+	enableTestJournal(t, db)
 	if err := db.SaveSettings(map[string]string{SettingTodayInsightsB1PreviewEnabled: "true", "timezone": "UTC"}); err != nil {
 		t.Fatal(err)
 	}
@@ -348,6 +349,18 @@ func TestAIInsightBackgroundImmediateRetryKeepsLease(t *testing.T) {
 	saved := entries["overall"]
 	if err != nil || calls != 4 || saved.GenerationState != DailyInsightStateReady || saved.NarrativeInputHash != hash || saved.FailureCount != 0 || saved.RetryAfter != nil {
 		t.Fatal("retry not committed", err, calls)
+	}
+	page, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{})
+	if err != nil || len(page.Items) != 2 {
+		t.Fatal("expected both attempts", err, len(page.Items))
+	}
+	first, last := page.Items[0], page.Items[1]
+	if first.Outcome != "rejected" || first.Reason != "unsupported_fact_or_number" || last.Outcome != "saved" || first.RunID != last.RunID || first.Text != "" || len(first.Facts) != 0 {
+		t.Fatal("incorrect retry summary")
+	}
+	detail, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{ID: first.ID})
+	if err != nil || len(detail.Items) != 1 || detail.Items[0].Text != "Short sleep is one signal today." || len(detail.Items[0].Facts) != 1 {
+		t.Fatal("private retry detail missing", err)
 	}
 }
 
