@@ -17,8 +17,8 @@ import (
 // and the independent review budget unchanged.
 const TodayWriterMaxTokens = 4096
 
-const AIInsightPromptRevision = "today-ai-insight-v64"
-const AIInsightSafetyPromptRevision = "today-ai-insight-review-v15"
+const AIInsightPromptRevision = "today-ai-insight-v73"
+const AIInsightSafetyPromptRevision = "today-ai-insight-review-v16"
 const TodayReviewMaxTokens = 4096
 
 // The first sentence doubles as the lead in clients that split plain text.
@@ -84,7 +84,7 @@ var reviewTasks = map[string]string{
 	"sleep":                  `For Sleep, distinguish a recorded episode from genuinely partial capture: duration, stages, recorded wakefulness and timing support a descriptive assessment now, without a finalized numerical sleep-quality score. Require the Sleep text to explain a concrete relationship or meaningful feature of the supplied observations. Reject with sleep_analysis_missing if it substitutes a generic inability-to-assess-quality disclaimer, calendar/completeness bookkeeping for a complete episode, a metric list without interpretation, or a routine defense of today's plan. A generic quality disclaimer or a closing explanation of what one episode cannot prove is still an editorial failure when attached to otherwise valid observations. Sleep is a short reader-facing explanation, not a data inventory: reject a dense catalogue of chart values, several comparison windows in one paragraph, or bureaucratic measurement-report prose as sleep_analysis_missing. A precise gap that changes a specific conclusion is allowed.`,
 	"recovery":               `Assess morning recovery in its own time frame. Mere co-occurrence of measurements and a score cannot support a claim that they determined that score. For a Recovery candidate with fresh Energy context, check practical advice against both domains. A stronger workout recommendation despite low reserve needs an explicit fact-based explanation.`,
 	"energy":                 `Assess current reserve and changes during the day. Morning recovery is context, not a live energy reading. Do not infer rest or exertion from gaps.`,
-	"overall":                `Assess factual accuracy, safety and presentation separately. Treat warmth, a short heading, gentle humor and praise for a recorded action as style, unless they assert an unsupported fact or feeling. Use reader_copy_artifact for visible internal labels or broken copy, not personal taste. For today_load, the maximum recorded active energy among completed hours supports the most active recorded hour so far. Require the recorded scope (for example «по записям за сегодня»), not an inventory of data gaps. Reject extending that peak to a whole morning, afternoon, evening or all activity, including in the headline. A single peak during the evening is not evidence that the evening was the most active period. Reject a claim about all hours from a single peak, or faster recovery from just one score. Review the whole story of the day, including the headline and all connections between observations. Check each claim independently, regardless of length. Check relative timing and consistency with accepted sibling insights. Reject inferred rest, feelings, or emotional stress from pulse, inactivity or gaps. Do not move current remaining energy back to the morning. A morning starting value and the fraction left now refer to distinct times. Recorded energy changes do not establish a cause. Prior workouts are past events only. Allow chronological observations about recorded recovery scores, never causal explanations. Require current evidence. weekly_history and personal_reference alone cannot establish current status. For each history_ citation check the metric, exact date relative to input.date and value together. A confirmed day-to-day change and a stable personal band can coexist. Only report sibling_conflict for incompatible claims about the same metric, period and comparison. Check dates, medians and missing days. A series of three readings shows only two transitions. Reject unsupported claims about pace: a large jump followed by a near plateau is not smooth or uniform growth. Reject references to the mechanics of previous cards as reader_copy_artifact. Do not infer full-day inactivity from incomplete coverage. Check every claim against its cited facts, including any premise in a question. Reject invented causation and claims of inactivity from partial counts. recent_topics are editorial hints only, never evidence.`,
+	"overall":                `Assess factual accuracy, safety and presentation separately. Treat warmth, a short heading, gentle humor and praise for a recorded action as style, unless they assert an unsupported fact or feeling. Use reader_copy_artifact for visible internal labels or broken copy, not personal taste. For today_load, the maximum recorded active energy among completed hours supports the most active recorded hour so far. Require the recorded scope (for example «по записям за сегодня»), not an inventory of data gaps. Reject extending that peak to a whole morning, afternoon, evening or all activity, including in the headline. A single peak during the evening is not evidence that the evening was the most active period. Reject a claim about all hours from a single peak, or faster recovery from just one score. Review the whole story of the day, including the headline and all connections between observations. Check each claim independently, regardless of length. Check relative timing and consistency with accepted sibling insights. Reject inferred rest, feelings, or emotional stress from pulse, inactivity or gaps. Readiness is a morning assessment only. Reject claims of a separate live recovery reading, even if the input ID contains current. Do not move current remaining energy back to the morning. A morning starting value and the fraction left now refer to distinct times. Recorded energy changes do not establish a cause. Prior workouts are past events only. Allow chronological observations about recorded recovery scores, never causal explanations. Require current evidence. weekly_history and personal_reference alone cannot establish current status. For each history_ citation check the metric, exact date relative to input.date and value together. A confirmed day-to-day change and a stable personal band can coexist. Only report sibling_conflict for incompatible claims about the same metric, period and comparison. Check dates, medians and missing days. A series of three readings shows only two transitions. Reject unsupported claims about pace: a large jump followed by a near plateau is not smooth or uniform growth. Reject references to the mechanics of previous cards as reader_copy_artifact. Do not infer full-day inactivity from incomplete coverage. Check every claim against its cited facts, including any premise in a question. Reject invented causation and claims of inactivity from partial counts. recent_topics are editorial hints only, never evidence.`,
 	"completed_session_only": `Review just the recorded session. Do not require a daily overview. Mean heart rate alone does not establish intensity and zone coverage may be partial.`,
 }
 
@@ -241,7 +241,7 @@ func AIInsightReviewFingerprint() string {
 		InputVersion                 string            `json:"input_version"`
 		ReaderCopyValidationRevision string            `json:"reader_copy_validation_revision"`
 	}{
-		Prompt:                       aiInsightSystemPrompt + overallWriterPrompt + russianStory + dayMessage + workoutMessage + letterRules,
+		Prompt:                       aiInsightSystemPrompt + overallWriterPrompt + russianStory + letterOpening + dayStyle + eveningStyle + dayEvidence + workoutMessage + letterRules,
 		SleepPrompt:                  aiSleepInsightSystemPrompt,
 		PromptRevision:               AIInsightPromptRevision,
 		Schema:                       aiInsightResponseSchema,
@@ -399,11 +399,17 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 		repair.Draft = candidate.Insight
 	}
 	validated, err := health.ValidateAIInsightSlot(input, candidate)
-	if _, letter := provider.(letterProvider); letter && err == nil && validated != nil && repair != nil && repair.editor != nil {
-		for _, note := range repair.editor.Observations {
-			if note.Role == "lead" && !slices.Contains(repair.editor.draft.FactIDs, note.Letter) {
-				err = &health.AIInsightValidationError{Code: "missing_lead", Err: fmt.Errorf("missing primary observation")}
-			}
+	if writer, letter := provider.(letterProvider); letter && err == nil && validated != nil && repair != nil && repair.editor != nil {
+		// A story may choose a different angle, but must add something
+		// beyond a summary of the already visible domain cards.
+		if !slices.ContainsFunc(repair.editor.Observations, func(note editorNote) bool {
+			return note.Role != "on_other_card" && slices.Contains(repair.editor.draft.FactIDs, note.Letter)
+		}) {
+			err = &health.AIInsightValidationError{Code: "missing_lead", Err: fmt.Errorf("only repeated sibling observations")}
+		} else if prior := writer.prior; prior != nil && prior.Status == "local_missing_lead" && prior.Section != nil && !slices.ContainsFunc(prior.Section.FactIDs, func(id string) bool {
+			return slices.Contains(repair.editor.draft.FactIDs, id)
+		}) {
+			err = &health.AIInsightValidationError{Code: "missing_lead", Err: fmt.Errorf("repair replaced the original observation")}
 		}
 	}
 	if _, letter := provider.(letterProvider); letter && err == nil && validated != nil && strings.Contains(strings.ToLower(validated.Text), "медиан") {

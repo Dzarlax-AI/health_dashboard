@@ -227,20 +227,28 @@ func TestEveningReserveIsNotMorningRecovery(t *testing.T) {
 	}
 }
 
-func TestSessionTitleRequiresBothComparisons(t *testing.T) {
-	b := &editorBrief{sources: map[string][]string{"A": {"recent_workout"}}, Observations: []editorNote{{Role: "lead", Letter: "A", Observation: "Игра в теннис длилась дольше, чем в прошлый раз."}}}
-	if strings.Contains(titleGuide(b), "пульс ниже") {
-		t.Fatal("suggested an unmeasured pulse")
+func TestLetterCanChooseBackgroundWithoutSuggestedLead(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Locale: "ru", Slot: "overall", Date: "2026-12-15", DayPart: "afternoon", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_load", Domain: "activity", Fresh: true, Statement: "Пик утром."},
+		{ID: "morning_comparison", Domain: "recovery", Fresh: true, Statement: "Утром восстановление ниже обычного."},
+		{ID: "today_stress", Domain: "stress", Fresh: true, Statement: "Днём стресс снизился."},
+	}}
+	prompt, b := letterContext(in)
+	if letterLeadID(b) != "today_load" || !strings.Contains(prompt, "Можешь выбрать другой сюжет") || !strings.Contains(prompt, "500–900") {
+		t.Fatal(prompt)
 	}
-	b.Observations[0].Observation += " Средний пульс при этом был ниже."
-	if !strings.Contains(titleGuide(b), "пульс ниже") {
-		t.Fatal("missed supported comparison")
+	p := &dailyInsightTestProvider{responses: []string{
+		`{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Днём стресс снизился.","fact_ids":["C"],"alternative_action":""}}`,
+		`{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}}
+	out, err := GenerateLetter(context.Background(), p, ProviderConfig{}, in, nil)
+	if err != nil || out.Insight == nil || len(p.requests) != 2 || out.Insight.FactIDs[0] != "today_stress" {
+		t.Fatal(err, len(p.requests))
 	}
 }
 
 func TestRecoveryWithoutDayPartMustRemainMorningOnly(t *testing.T) {
 	in := health.AIInsightInput{Slot: "recovery"}
-	if timingMismatch(in, "Сейчас восстановление выше обычного.") == "" || timingMismatch(in, "Сегодня утром восстановление выше обычного.") != "" {
+	if timingMismatch(in, "Текущее восстановление оценивается как умеренное.") == "" || timingMismatch(in, "Утреннее восстановление было ниже обычного, а текущее оценивается как умеренное.") == "" || timingMismatch(in, "Сейчас восстановление выше обычного.") == "" || timingMismatch(in, "Сегодня утром восстановление выше обычного.") != "" {
 		t.Fatal("unanchored recovery on a reusable card")
 	}
 }
@@ -266,5 +274,28 @@ func TestRepeatedMorningComparisons(t *testing.T) {
 	}
 	if !editorialDefect("recovery", "Вчера утром оценка выросла, сегодня утром она ниже, чем вчера утром.") {
 		t.Fatal("repetition missed")
+	}
+}
+
+func TestRecordedSleepPeriodInDayLetter(t *testing.T) {
+	f := health.DailyInsightNarrativeFact{ID: "sleep_recorded_comparison", Domain: "sleep", Fresh: true, Statement: "Сон за ночь: 7 ч; среднее 7 последних ночей, включая эту: 7 ч."}
+	in := health.AIInsightInput{Date: "2026-12-15", Locale: "ru", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{f}}
+	for _, b := range []*editorBrief{diaryBrief(in), editorHeader(in)} {
+		extendDayLetter(in, b)
+		if len(b.Observations) != 1 || !strings.Contains(b.Observations[0].Observation, "7 последних ночей по сегодняшнюю ночь") || in.Facts[0].Statement != f.Statement {
+			t.Fatal(b.Observations)
+		}
+	}
+}
+
+func TestLetterOffersLongerEveningStoryWithSameEvidence(t *testing.T) {
+	in := health.AIInsightInput{Locale: "ru", Slot: "overall", Date: "2026-12-15", DayPart: "day", Facts: []health.DailyInsightNarrativeFact{
+		{ID: "today_load", Fresh: true, Statement: "Пик утром.", EditorSummary: "Пик утром."},
+	}}
+	day, brief := letterContext(in)
+	in.DayPart = "evening"
+	night, later := letterContext(in)
+	if day == night || !strings.Contains(day, dayStyle) || !strings.Contains(night, eveningStyle) || !strings.HasSuffix(day, dayEvidence) || !strings.HasSuffix(night, dayEvidence) || len(brief.sources) == 0 || len(brief.sources) != len(later.sources) {
+		t.Fatal("day part must only change the writing guidance for the same single fact")
 	}
 }

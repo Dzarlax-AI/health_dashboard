@@ -134,7 +134,11 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 			role = "lead"
 		}
 		letter := string(rune('A' + i))
-		b.Observations = append(b.Observations, editorNote{Letter: letter, Observation: msg, Role: role, Required: i > 0 && best.ids[0] == "today_energy_path"})
+		note := editorNote{Letter: letter, Observation: msg, Role: role}
+		if i > 0 && best.ids[0] == "today_energy_path" {
+			note.RequiredIf = "A"
+		}
+		b.Observations = append(b.Observations, note)
 		b.sources[letter] = []string{id}
 	}
 	b.setDiaryLimits(in)
@@ -146,12 +150,6 @@ func selectDayStory(in health.AIInsightInput, b *editorBrief) bool {
 func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 	fresh := map[string]bool{}
 	used := map[string]bool{}
-	covered := map[string]bool{}
-	for _, s := range in.Siblings {
-		if s.State == "ready" {
-			covered[s.Slot] = true
-		}
-	}
 	for _, f := range in.Facts {
 		fresh[f.ID] = f.Fresh
 	}
@@ -179,8 +177,6 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 		role := "background"
 		if supportsStory(b, f.ID) {
 			role = "context"
-		} else if covered[f.Domain] {
-			role = "on_other_card"
 		}
 		letter := observationLetter(next)
 		for _, taken := b.sources[letter]; taken; _, taken = b.sources[letter] {
@@ -198,6 +194,9 @@ func extendDayLetter(in health.AIInsightInput, b *editorBrief) {
 func storyWording(f health.DailyInsightNarrativeFact) string {
 	msg := strings.TrimPrefix(f.Statement, "EnergyBank: ")
 	switch f.ID {
+	case "sleep_recorded_comparison":
+		// Keep the inclusive period without leaking bookkeeping into the copy.
+		return strings.Replace(msg, ", включая эту:", " по сегодняшнюю ночь:", 1)
 	case "energy_authoritative_state", "sleep_recent_four_day_pattern":
 		if f.EditorSummary != "" {
 			return f.EditorSummary
@@ -210,8 +209,7 @@ func storyWording(f health.DailyInsightNarrativeFact) string {
 	return msg
 }
 
-// A related detail can develop the lead. All other observations remain
-// available for checking the wording, scope and chronology.
+// Highlight natural connections without hiding the remaining evidence.
 func supportsStory(b *editorBrief, id string) bool {
 	for _, note := range b.Observations {
 		if note.Role != "lead" || len(b.sources[note.Letter]) == 0 {
@@ -229,71 +227,6 @@ func supportsStory(b *editorBrief, id string) bool {
 		}
 	}
 	return false
-}
-
-// The suggested headline is editorial guidance only. It is checked against
-// the same cited facts as the rest of the text.
-func titleGuide(b *editorBrief) string {
-	topic := ""
-	for _, n := range b.Observations {
-		if n.Role != "lead" || len(b.sources[n.Letter]) == 0 {
-			continue
-		}
-		switch b.sources[n.Letter][0] {
-		case "recent_workout":
-			topic = "Как прошла тренировка"
-			if strings.HasPrefix(n.Observation, "Игра в теннис") {
-				topic = "🎾 Как прошла игра"
-				if strings.Contains(n.Observation, "длилась дольше") && strings.Contains(n.Observation, "пульс при этом был ниже") {
-					topic = "🎾 Игра дольше, а пульс ниже"
-				}
-				if slices.Contains(b.sources["B"], "today_workout_2") {
-					topic = "🎾 Две тренировки за день"
-				}
-			}
-		case "today_steps":
-			topic = "👟 День в движении"
-			for _, other := range b.Observations {
-				if other.Role != "context" || !slices.Contains(b.sources[other.Letter], "recent_workout") {
-					continue
-				}
-				if strings.Contains(other.Observation, "За то же время удалось пройти больше") {
-					topic = "🚶 За то же время удалось пройти больше"
-				}
-				if strings.HasPrefix(other.Observation, "Прогулка заняла меньше времени") {
-					topic = "🚶 Прогулка короче, а шагов больше"
-				}
-			}
-		case "sleep_recent_four_day_pattern":
-			topic = "🌙 Как изменился сон за последние ночи?"
-			if strings.Contains(n.Observation, "длиннее") || strings.Contains(n.Observation, "больше") {
-				topic = "🌙 В последние ночи сна стало больше"
-				if strings.Contains(n.Observation, "полчаса") {
-					topic = "🌙 Ещё немного сна"
-				}
-				for _, detail := range b.Observations {
-					if slices.Contains(b.sources[detail.Letter], "sleep_canonical_comparison") && strings.Contains(detail.Observation, "близок к среднему") {
-						topic = "🌙 Что изменилось за пару ночей?"
-					}
-				}
-			}
-			if strings.Contains(n.Observation, "короче") || strings.Contains(n.Observation, "меньше") {
-				topic = "🌙 В последние ночи сна было меньше"
-			}
-		case "energy_same_hour":
-			topic = "🔋 Сколько сил обычно остаётся к этому часу?"
-		case "today_energy_path", "energy_authoritative_state":
-			topic = "🌆 Как прошёл день?"
-			if strings.Contains(n.Observation, "пришлось на вечер") && !strings.Contains(n.Observation, "днём") {
-				topic = "🌆 Что изменилось к вечеру?"
-			}
-		}
-		break
-	}
-	if topic == "" {
-		return ""
-	}
-	return " Начни с заголовка «" + topic + "», если он подтверждён выбранными фактами и не повторяет Previous. Продолжи разговор с читателем. Избегай повторов и канцелярита. Пиши естественно, как в переписке."
 }
 
 func comparisonWording(s string) string {
