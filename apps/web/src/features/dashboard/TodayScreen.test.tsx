@@ -16,8 +16,8 @@ function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "
 }
 
 describe("TodayScreen", () => {
-  it("shows a single reviewed heading without an empty disclosure", () => {
-    const text = "🌇 Morning walk\n\nYou moved most this morning. More than half remains.";
+  it.each(["\n", "\n\n", "\r\n\r\n  "])("shows one reviewed heading with separator %j", separator => {
+    const text = "🌇 Morning walk" + separator + "You moved most this morning. More than half remains.";
     setup(value => {
       value.generation = { narrative_mode: "preview", state: "ready", fresh_for_snapshot: true,
         slots: [{ key: "overall", state: "ready", fresh_for_snapshot: true }] };

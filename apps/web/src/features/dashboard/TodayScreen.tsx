@@ -41,7 +41,7 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
 function TodayVerdict({ locale, verdict, freshness, summary, partial }: { partial?: boolean; locale: Locale; verdict: Verdict; freshness?: string; summary?: TodayInsightsResponse["day_story"] }) {
   // Only split the verified copy for display. Keep the evidence text intact.
   const heading = summary?.ai && !summary.context
-    ? /^(\p{Extended_Pictographic}[^\r\n]*)\r?\n\s*\r?\n(?=\S)/u.exec(summary.text)
+    ? /^(\p{Extended_Pictographic}[^\r\n]*)\r?\n\s*(?=\S)/u.exec(summary.text)
     : null;
   const body = heading ? summary?.text.slice(heading[0].length) : summary?.text;
   const sentences = body?.trim().split(/(?<=[.!?…])\s+/u) ?? [];
