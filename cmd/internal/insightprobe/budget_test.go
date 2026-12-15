@@ -135,3 +135,12 @@ func TestReadabilityBudgetIsOptIn(t *testing.T) {
 		t.Fatal("reservation exceeded limit")
 	}
 }
+
+func TestHaikuRejectsLongContextBeforeDispatch(t *testing.T) {
+	b, _ := ResumeReadabilityBudget(0)
+	p := &costProbe{}
+	_, err := b.Wrap(p).Generate(t.Context(), ai.ProviderConfig{Model: "claude-haiku-5-5", ReasoningEffort: "medium", MaxOutputTokens: 4096}, ai.GenerationRequest{UserPayload: make([]byte, 100001), ResponseSchema: &ai.ResponseSchema{Name: "today_ai_insight_v2"}})
+	if err == nil || p.count.Load() != 0 {
+		t.Fatal("unpriced request dispatched")
+	}
+}

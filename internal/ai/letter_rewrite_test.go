@@ -80,3 +80,14 @@ func TestReviewedLetterJournalsEarlyReturns(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedLetterPreservesStepsOnlyFallback(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-10-10", Locale: "ru", DayPart: "evening", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{{ID: "today_steps", Domain: "activity", Fresh: true, Statement: "За сегодня записано шагов: 4321.", DisplayValues: []string{"4321"}}}}
+	p := &dailyInsightTestProvider{response: `{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"За сегодня записан 4321 шаг.","fact_ids":["today_steps"],"alternative_action":""}}`}
+	allow := `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`
+	p.responses = []string{p.response, allow}
+	result, err := GenerateReviewedLetter(t.Context(), p, ProviderConfig{}, in, nil)
+	if err != nil || result.Insight == nil || result.Review == nil || result.Review.Verdict != "allow" || len(p.requests) != 2 {
+		t.Fatal(err, len(p.requests))
+	}
+}

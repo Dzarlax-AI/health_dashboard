@@ -44,6 +44,10 @@ func editedLetter(ctx context.Context, p Provider, c ProviderConfig, in health.A
 		return draft, empty, errors.New("expected Russian day story")
 	}
 	prompt, b := letterContext(in)
+	if !b.alreadyCovered && len(b.Observations) == 0 && aggregate {
+		result, err := GenerateTodayInsight(ctx, p, c, in, observe)
+		return draft, result, err
+	}
 	if b.alreadyCovered || len(b.Observations) == 0 {
 		return draft, empty, nil
 	}
