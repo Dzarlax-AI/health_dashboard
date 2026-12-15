@@ -2688,7 +2688,7 @@ func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomai
 		if score == 0 && resp.ReadinessToday != 0 {
 			score = resp.ReadinessToday
 		}
-		add(DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Meaning: "current readiness display, band, and serving state", Window: "today", Fresh: true, Statement: localizedNarrativeReadinessFact(locale, score, firstNonEmptyInsight(resp.ReadinessTodayLabel, resp.ReadinessLabel), resp.ReadinessServing), DisplayValues: []string{fmt.Sprintf("%d", score), "100"}, EvidenceIDs: []string{"readiness_current"}})
+		add(DailyInsightNarrativeFact{ID: "readiness_current", Domain: "recovery", Meaning: "today’s morning readiness, band, and serving state", Window: "today", Fresh: true, Statement: localizedNarrativeReadinessFact(locale, score, firstNonEmptyInsight(resp.ReadinessTodayLabel, resp.ReadinessLabel), resp.ReadinessServing), DisplayValues: []string{fmt.Sprintf("%d", score), "100"}, EvidenceIDs: []string{"readiness_current"}})
 	}
 	// Component coverage is independent of the aggregate readiness cap, which
 	// can be provisional or low because another channel is incomplete.
@@ -3094,7 +3094,7 @@ func localizedNarrativeReadinessFact(locale string, score int, label string, ser
 	}
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("Текущее восстановление: %d из 100, %s; состояние данных: %s.", score, label, state)
+		return fmt.Sprintf("Утренняя оценка восстановления: %d из 100, %s; состояние данных: %s.", score, label, state)
 	case "sr":
 		return fmt.Sprintf("Trenutni oporavak: %d od 100, %s; stanje podataka: %s.", score, label, state)
 	default:

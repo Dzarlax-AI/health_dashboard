@@ -97,7 +97,7 @@ func TestLetterSelectsUncoveredCurrentStory(t *testing.T) {
 	}
 }
 
-func TestLetterRequiresDistinctLeadAndReviewsLinkedEvidence(t *testing.T) {
+func TestLetterAddsDistinctObservationAndReviewsLinkedEvidence(t *testing.T) {
 	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-12-15", Locale: "ru", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{
 		{ID: "morning_comparison", Domain: "recovery", Fresh: true, EditorSummary: "Утренняя оценка ниже вчерашней."},
 		{ID: "today_load", Domain: "activity", Fresh: true, EditorSummary: "Самый активный час пока утром."},
@@ -109,6 +109,15 @@ func TestLetterRequiresDistinctLeadAndReviewsLinkedEvidence(t *testing.T) {
 	out, err := GenerateLetter(context.Background(), p, ProviderConfig{}, in, nil)
 	if err != nil || out.Insight == nil || len(out.Insight.FactIDs) != 2 || len(p.requests) != 3 || !strings.Contains(string(p.requests[1].UserPayload), "local_missing_lead") || strings.Contains(string(p.requests[2].UserPayload), "on_other_card") {
 		t.Fatal(err, len(p.requests))
+	}
+	replaced := &dailyInsightTestProvider{responses: []string{
+		`{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Утренняя оценка ниже вчерашней.","fact_ids":["A"],"alternative_action":""}}`,
+		`{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":{"text":"Самый активный час пока пришёлся на утро.","fact_ids":["B"],"alternative_action":""}}`,
+		allow,
+	}}
+	out, err = GenerateLetter(context.Background(), replaced, ProviderConfig{}, in, nil)
+	if err == nil || out.Insight != nil || len(replaced.requests) != 2 {
+		t.Fatal("repair dropped the original observation", err)
 	}
 }
 

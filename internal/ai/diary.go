@@ -44,7 +44,7 @@ func diaryBrief(in health.AIInsightInput) *editorBrief {
 		// Keep their exact reference window and signed difference for the writer.
 		sleepComparison := f.Domain == "sleep" && (f.ID == "sleep_recorded_comparison" || f.ID == "sleep_canonical_comparison")
 		if sleepComparison {
-			f.EditorSummary = f.Statement
+			f.EditorSummary = storyWording(f)
 		}
 		if !f.Fresh || f.EditorSummary == "" || (!sleepComparison && insightDigits.MatchString(f.EditorSummary)) || slices.ContainsFunc(f.EditorLinks, func(id string) bool { return !fresh[id] }) {
 			continue

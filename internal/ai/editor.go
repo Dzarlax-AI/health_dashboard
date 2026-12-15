@@ -228,7 +228,7 @@ func (b *editorBrief) expand(s *health.AIInsightSection) {
 	}
 	if b.focus {
 		for _, note := range b.Observations {
-			if note.Required && !seen[note.Letter] {
+			if note.Required && !seen[note.Letter] && (!slices.Contains(b.sources["A"], "today_energy_path") || seen["A"]) {
 				s.FactIDs = []string{""}
 				return
 			}
