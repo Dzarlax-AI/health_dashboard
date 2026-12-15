@@ -36,12 +36,7 @@ func main() {
 	run := flag.Bool("run", false, "allow paid calls and private JSON output")
 	variant := flag.String("variant", "letter", "story, brief, thread, letter or evening")
 	used := flag.Int64("used", 0, "prior budget units")
-	skip := flag.Int("skip", 0, "number of completed cards to skip after interruption")
 	flag.Parse()
-	if *skip < 0 || (*skip > 0 && *used <= 0) {
-		log.Fatal("invalid resume")
-	}
-
 	days := strings.Split(*dates, ",")
 	if len(days) > 10 || *variant != "story" && *variant != "brief" && *variant != "thread" && *variant != "letter" && *variant != "evening" {
 		log.Fatal("bad series")
@@ -70,21 +65,6 @@ func main() {
 		log.Fatal("read-only error")
 	}
 	defer source.Close()
-	settings, err := reg.LoadAllGlobalSettings(ctx)
-	if err != nil {
-		log.Fatal("settings")
-	}
-	cfg := storage.AIConfig{Provider: "openai", Providers: map[string]storage.AIProviderSettings{}, MaxOutputTokens: 4096}
-	cfg.SetSettingsFor("openai", storage.AIProviderSettings{APIKey: settings["openai_api_key"], Model: "gpt-6-luna", ReasoningEffort: "medium"})
-	if settings["ai_provider"] != "openai" || !storage.TodayAIInsightGenerationEnabled(source, cfg) {
-		log.Fatal("disabled")
-	}
-	p, c, e := storage.ResolveInsightProviders(cfg)
-	if e != nil || c.APIKey == "" || c.Model != "gpt-6-luna" || c.ReasoningEffort != "medium" {
-		log.Fatal("invalid provider")
-	}
-	c.MaxOutputTokens = 4096
-	provider := budget.Wrap(p)
 	var inputs []sample
 	for i, day := range days {
 		if i > 0 && day <= days[i-1] {
@@ -101,11 +81,23 @@ func main() {
 	if !*run {
 		return
 	}
-	var last string
-	if *skip >= len(inputs) {
-		log.Fatal("no remaining cards")
+	settings, err := reg.LoadAllGlobalSettings(ctx)
+	if err != nil {
+		log.Fatal("settings")
 	}
-	for _, s := range inputs[*skip:] {
+	cfg := storage.AIConfig{Provider: "openai", Providers: map[string]storage.AIProviderSettings{}, MaxOutputTokens: 4096}
+	cfg.SetSettingsFor("openai", storage.AIProviderSettings{APIKey: settings["openai_api_key"], Model: "gpt-6-luna", ReasoningEffort: "medium"})
+	if settings["ai_provider"] != "openai" || !storage.TodayAIInsightGenerationEnabled(source, cfg) {
+		log.Fatal("disabled")
+	}
+	p, c, e := storage.ResolveInsightProviders(cfg)
+	if e != nil || c.APIKey == "" || c.Model != "gpt-6-luna" || c.ReasoningEffort != "medium" {
+		log.Fatal("invalid provider")
+	}
+	c.MaxOutputTokens = 4096
+	provider := budget.Wrap(p)
+	var last string
+	for _, s := range inputs {
 		if s.sport == "" && last != "" {
 			s.in.PreviousHeadlines = append(s.in.PreviousHeadlines, last)
 		}
@@ -153,7 +145,7 @@ func prepare(ctx context.Context, db *storage.DB, schema string, index int) []sa
 	if e != nil {
 		log.Fatal("slots")
 	}
-	loc, _ := time.LoadLocation("Europe/Belgrade")
+	loc := db.ReplayLocation()
 	var siblings []health.AIInsightSibling
 	for _, slot := range []string{"sleep", "recovery", "energy"} {
 		a := health.AIInsightSibling{Slot: slot, State: storage.DailyInsightStateDisabled}

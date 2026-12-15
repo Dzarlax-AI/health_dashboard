@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+type writer struct{ ai.Provider }
+
+func (writer) Generate(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
+	return ai.GenerationResult{Text: `{"insight":{"text":"Rejected example","fact_ids":["private"]},"extra":"hidden"}`}, nil
+}
+
 type costProbe struct {
 	ai.Provider
 	count atomic.Int32

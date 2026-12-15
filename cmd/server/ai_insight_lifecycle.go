@@ -13,7 +13,7 @@ import (
 
 // Independent recovery keeps optional provider work away from report timing.
 func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manager, schema string, defaults storage.NotifyConfig) {
-	if os.Getenv("HEALTH_INSIGHT_MCP_PATTERNS") == "1" {
+	if os.Getenv("HEALTH_INSIGHT_MCP_PATTERNS") != "0" {
 		stop := db.StartPatterns(ctx, mcpserver.PatternSearch(db, schema))
 		defer stop()
 	}

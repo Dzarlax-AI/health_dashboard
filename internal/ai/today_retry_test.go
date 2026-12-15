@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -13,6 +14,9 @@ import (
 
 func TestTodayReviewRetry(t *testing.T) {
 	input := testAIInsightInput(t)
+	input.PreviousCard = &health.PreviousCard{Date: input.Date, Headline: "Earlier"}
+	input.PreviousHeadlines = []string{"Yesterday"}
+	input.RecentTopics = [][]string{{"sleep"}}
 	candidate := func(text string) string {
 		return fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":%q,"fact_ids":[%q],"alternative_action":""}}`, health.AIInsightVersion, text, input.Facts[0].ID)
 	}
@@ -160,7 +164,7 @@ func sameRepairInput(first, next GenerationRequest, draft string) bool {
 		Repair *insightRepair `json:"repair"`
 	}
 	var rejected health.AIInsightSlotResponse
-	return json.Unmarshal(first.UserPayload, &input) == nil && json.Unmarshal(next.UserPayload, &packet) == nil && json.Unmarshal([]byte(draft), &rejected) == nil && packet.Repair != nil && packet.Repair.Draft != nil && packet.Repair.Draft.Text == rejected.Insight.Text && health.AIInsightInputHash(input) == health.AIInsightInputHash(packet.AIInsightInput)
+	return json.Unmarshal(first.UserPayload, &input) == nil && json.Unmarshal(next.UserPayload, &packet) == nil && json.Unmarshal([]byte(draft), &rejected) == nil && packet.Repair != nil && packet.Repair.Draft != nil && packet.Repair.Draft.Text == rejected.Insight.Text && reflect.DeepEqual(input, packet.AIInsightInput)
 }
 
 func TestEveningRepairPreservesDay(t *testing.T) {

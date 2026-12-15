@@ -1,7 +1,7 @@
 {% macro insight_week_v1(today, observations) %}
 with samples as (
     select day, case when sleep > 0 and sleep <= 24 then round(sleep*60)::int end as minutes,
-           case when steps > 0 then round(steps)::int end as steps,
+           case when steps >= 0 then round(steps)::int end as steps,
            case when recovery between 0 and 100 then recovery end as recovery
     from jsonb_to_recordset({{ observations }}) as p(day date, sleep numeric, steps numeric, recovery int)
     where day between {{ today }} - 28 and {{ today }}

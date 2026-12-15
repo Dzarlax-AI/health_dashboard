@@ -16,6 +16,4 @@ All requests use Luna Medium. Each text is checked locally first, then reviewed 
 
 ## Budget and restarts
 
-The budget counts hundredths of a microdollar. Pass the last cumulative `used` as `-used` across variants of one series. No transparent network retries. Unconfirmed calls retain their full reservation and stop the process. For a confirmed sequence of completed cards, `-skip` skips that many cards in the same ordered input. Verify the date and session order before restarting. A restart does not reconstruct the preceding generated text. Do not repeat an unconfirmed request.
-
-Run `go test -tags insightpilot ./internal/ai ./internal/storage ./experiments/dbt_metrics ./cmd/internal/insightprobe`. The SQL tests need a disposable PostgreSQL test database with the normal Health integration test settings.
+The budget counts hundredths of a microdollar. Pass the last cumulative `used` as `-used` across variants of one series. No transparent network retries. Unconfirmed calls retain their full reservation and stop the process. Do not restart an interrupted run. Only carry confirmed usage into a new, independently authorized series.

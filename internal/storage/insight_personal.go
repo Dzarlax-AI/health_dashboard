@@ -62,7 +62,7 @@ func (s *DB) addPersonalWindow(ctx context.Context, snap *health.DailyInsightSna
 		if score == 0 {
 			score = b.ReadinessToday
 		}
-		if pts, _, err := s.readinessHistoryWithNoScore(ctx, historyDays, false); err == nil {
+		if pts, err := s.readinessFromCacheThrough(ctx, historyDays, snap.Date); err == nil && len(pts) > 0 && pts[len(pts)-1].Date >= subtractDays(snap.Date, 2) {
 			addWeekRecovery(samples, snap.Date, score, pts)
 			if _, offline := s.pool.(diaryPool); offline && samples[snap.Date] != nil && samples[snap.Date].Recovery != nil {
 				for _, p := range pts {
@@ -183,7 +183,7 @@ func (s *DB) weekFacts(ctx context.Context, date string, samples map[string]*wee
 					f := historicalValue(day, cell.metric, fmt.Sprint(*cell.value), "weekly_history")
 					if change, ok := changes[cell.metric]; ok && (change == -1 || change == 1) {
 						phrases := map[string][2]string{
-							"sleep_min":        {"Сон был короче, чем накануне.", "Сон был дольше, чем накануне."},
+							"sleep_min":        {"Записано меньше сна, чем накануне. Полнота записи неизвестна.", "Записано больше сна, чем накануне. Полнота записи неизвестна."},
 							"morning_recovery": {"Утренняя оценка восстановления снизилась по сравнению с предыдущим утром.", "Утренняя оценка восстановления выросла по сравнению с предыдущим утром."},
 							"recorded_steps":   {"Шагов записано меньше, чем накануне.", "Шагов записано больше, чем накануне."},
 						}
@@ -199,7 +199,7 @@ func (s *DB) weekFacts(ctx context.Context, date string, samples map[string]*wee
 			fields = append(fields, "today so far (see current facts)")
 		}
 		if minutes != nil {
-			fields = append(fields, fmt.Sprintf("sleep_min=%d", *minutes))
+			fields = append(fields, fmt.Sprintf("recorded sleep_min=%d (capture may be partial)", *minutes))
 		}
 		if steps != nil {
 			fields = append(fields, fmt.Sprintf("recorded_steps=%d", *steps))

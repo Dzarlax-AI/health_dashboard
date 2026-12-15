@@ -61,11 +61,13 @@ func (s *DB) diaryReadOnly(ctx context.Context) bool {
 // Only retain ordinary Russian prose. Drop addresses, numbers, identifiers
 // and possible proper names instead of passing them to the editor.
 var diaryProse = regexp.MustCompile("^[А-Яа-яЁё .,!?…«»—–:;()\\-]+$")
-var diaryName = regexp.MustCompile("[а-яё,] +[А-ЯЁ]|[А-ЯЁ]{2}|^[А-ЯЁ][а-яё]+,")
+var diaryName = regexp.MustCompile("[а-яё,] +[А-ЯЁ]|[(«:;] *[А-ЯЁ]|[А-ЯЁ]{2}|^[А-ЯЁ][а-яё]+,")
 
 func cleanDiaryText(text string) bool {
 	return text != "" && len([]rune(text)) <= 1000 && diaryProse.MatchString(text) && !diaryName.MatchString(text) && ai.RejectSensitiveMetrics([]byte(text)) == nil
 }
+
+func (s *DB) ReplayLocation() *time.Location { return s.dailyInsightNow().Location() }
 
 // DiaryArchive returns at most one retained version per previous local day.
 func (s *DB) DiaryArchive(ctx context.Context) ([]string, error) {

@@ -2646,7 +2646,7 @@ func buildDailyInsightSnapshot(resp *BriefingResponse, lang string, historical b
 			}
 		}
 	}
-	snapshot.NarrativeFacts = buildDailyInsightNarrativeFacts(resp, snapshot.Domains, lang)
+	snapshot.NarrativeFacts = narrativeFactsForPeriod(resp, snapshot.Domains, lang, historical)
 	return snapshot
 }
 
@@ -2656,6 +2656,9 @@ func buildDailyInsightSnapshot(resp *BriefingResponse, lang string, historical b
 // identifying/provenance detail or have incompatible semantics during the
 // EnergyBank v1/v2 cutover.
 func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsightDomain, locale string) []DailyInsightNarrativeFact {
+	return narrativeFactsForPeriod(resp, domains, locale, false)
+}
+func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomain, locale string, historical bool) []DailyInsightNarrativeFact {
 	if resp == nil {
 		return []DailyInsightNarrativeFact{}
 	}
@@ -2716,7 +2719,7 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 			added++
 		}
 	}
-	if bank := resp.EnergyBank; bank.SupportsCurrentEnergy(resp.Date) && bank.ActionVerdict != InsufficientData && bank.ActionVerdict != "" {
+	if bank := resp.EnergyBank; bank.supportsEnergyEvidence(resp.Date, historical) && bank.ActionVerdict != InsufficientData && bank.ActionVerdict != "" {
 		statement := localizedNarrativeEnergyFact(locale, bank)
 		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", Domain: "energy", Meaning: "current EnergyBank reserve, drain, strain and stress measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
 	}

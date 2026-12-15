@@ -56,6 +56,12 @@ func GenerateEditorialDraft(ctx context.Context, p Provider, c ProviderConfig, i
 	}
 	result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair)
 	status, _ := insightOutcome(result, err)
+	if prior != nil && status == "ready" {
+		original := insightRepair{Reason: prior.Status, Draft: prior.Section}
+		if original.languageOnly() && (repair.editor == nil || !original.retainsEvidence(repair.editor.draft)) {
+			status = "candidate_invalid"
+		}
+	}
 	d := EditorialDraft{Status: status}
 	if repair.editor != nil && repair.editor.draft != nil {
 		repair.Draft = repair.editor.draft
@@ -124,7 +130,11 @@ func threadBrief(in health.AIInsightInput) *editorBrief {
 	case morning != "" && evening != "":
 		keys = []string{morning, evening}
 	case evening != "":
-		keys = []string{evening, first("today_energy_change", activity)}
+		second := "today_energy_change"
+		if second == evening {
+			second = ""
+		}
+		keys = []string{evening, first(second, activity)}
 	case activity != "":
 		keys = []string{activity, first("today_workout_2", "today_rest")}
 	default:

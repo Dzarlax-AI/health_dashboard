@@ -72,7 +72,7 @@ func (m metered) Generate(ctx context.Context, c ai.ProviderConfig, q ai.Generat
 	r, err := m.Provider.Generate(ai.WithSingleAttempt(ctx), c, q)
 	call := Call{Model: c.Model, Stage: q.ResponseSchema.Name, MS: time.Since(start).Milliseconds(), Input: int64(r.InputTokens), Cached: int64(r.CachedInputTokens), Output: int64(r.OutputTokens)}
 	call.Cost = ((call.Input-call.Cached)*input + call.Cached*cached + call.Output*output + 1) / 2
-	if err != nil || r.Attempts > 1 || call.Input <= 0 || call.Cached < 0 || call.Cached > call.Input || call.Output < 0 || call.Cost > reserve {
+	if err != nil || r.Attempts > 1 || call.Input <= 0 || call.Cached < 0 || call.Cached > call.Input || call.Output <= 0 || (r.TotalTokens != 0 && r.TotalTokens != call.Input+call.Output) || call.Cost > reserve {
 		call.Unknown = true
 		call.Cost = max(reserve, call.Cost)
 		err = errors.New("unconfirmed pilot usage")

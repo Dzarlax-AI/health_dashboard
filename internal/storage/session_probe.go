@@ -31,6 +31,7 @@ func (s *DB) SessionProbe(ctx context.Context, scores string) ([]health.AIInsigh
 		if w.card.Date != day {
 			continue
 		}
+		w.card.Comparison = ""
 		w.comparison = "" // Independently reconstruct the historical reference.
 		in := w.analysisInput("ru")
 		f := &in.Facts[0]

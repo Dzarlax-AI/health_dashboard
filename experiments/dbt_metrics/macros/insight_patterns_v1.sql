@@ -105,6 +105,7 @@ with nights as (
     from profiles a join profiles b using(source,hours)
     where a.day_key=to_char({{ today }},'YYYY-MM-DD') and b.day_key<a.day_key
       and (select count(distinct source) from activity where day_key=a.day_key)=1
+      and (select count(distinct source) from activity where day_key=b.day_key)=1
     group by a.peak having count(*)>=7
 ), candidates as (
 select kind,current_value,baseline,n,

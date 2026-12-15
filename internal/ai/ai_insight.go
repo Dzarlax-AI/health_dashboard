@@ -366,7 +366,7 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	if err != nil {
 		return AIInsightSlotResult{GenerationResult: dailyInsightNarrativeRejectedGenerationResult(generated)}, &DailyInsightNarrativeSemanticError{Err: err}
 	}
-	if retry && repair.languageOnly() && validated != nil && !repair.retainsEvidence(candidate.Insight) {
+	if retry && repair.languageOnly() && !repair.retainsEvidence(candidate.Insight) {
 		return AIInsightSlotResult{GenerationResult: dailyInsightNarrativeRejectedGenerationResult(generated)}, &DailyInsightNarrativeSemanticError{Err: fmt.Errorf("language edit changed cited evidence")}
 	}
 	if validated == nil {

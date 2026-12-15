@@ -125,6 +125,7 @@ func generateToday(ctx context.Context, provider Provider, cfg ProviderConfig, i
 	}
 }
 
+var repairNumber = regexp.MustCompile(`[+−-]?\p{Nd}+(?:[.,]\p{Nd}+)?`)
 var insightDigits = regexp.MustCompile(`\p{Nd}+`)
 
 // Grammar edits may re-order sentences but must not change the cited
@@ -139,6 +140,6 @@ func (r *insightRepair) retainsEvidence(next *health.AIInsightSection) bool {
 		slices.Sort(b)
 		return slices.Equal(a, b)
 	}
-	digits := func(s string) []string { return insightDigits.FindAllString(s, -1) }
+	digits := func(s string) []string { return repairNumber.FindAllString(s, -1) }
 	return same(r.Draft.FactIDs, next.FactIDs) && same(digits(r.Draft.Text), digits(next.Text)) && same(digits(r.Draft.AlternativeAction), digits(next.AlternativeAction))
 }

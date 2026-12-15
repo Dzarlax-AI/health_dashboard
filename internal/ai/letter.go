@@ -76,6 +76,9 @@ func recentCopy(previous []string) []string {
 		if len(text) > 13 && text[4] == '-' && text[7] == '-' {
 			text = strings.TrimPrefix(text[10:], " · ")
 		}
+		if _, rest, ok := strings.Cut(text, " дн. назад — "); ok {
+			text = rest
+		}
 		if !insightDigits.MatchString(text) {
 			out = append(out, text)
 		}
@@ -139,15 +142,15 @@ func GenerateLetter(ctx context.Context, p Provider, c ProviderConfig, in health
 	for attempt := 1; ; attempt++ {
 		repair := &insightRepair{editor: brief}
 		result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair)
+		if attempt == 2 && err == nil && prior != nil {
+			original := &insightRepair{Reason: prior.Status, Draft: prior.Section}
+			if original.languageOnly() && (result.Insight == nil || !original.retainsEvidence(brief.draft)) {
+				result, err = AIInsightSlotResult{}, &DailyInsightNarrativeSemanticError{Err: errors.New("language edit changed evidence")}
+			}
+		}
 		reason, retry := insightOutcome(result, err)
 		if observe != nil {
 			observe(InsightAttempt{attempt, reason, result.Latency.Milliseconds(), result.ReviewUsage.Latency.Milliseconds()})
-		}
-		if attempt == 2 && err == nil && prior != nil {
-			original := &insightRepair{Reason: prior.Status, Draft: prior.Section}
-			if original.languageOnly() && !original.retainsEvidence(brief.draft) {
-				return AIInsightSlotResult{}, &DailyInsightNarrativeSemanticError{Err: errors.New("language edit changed evidence")}
-			}
 		}
 		if attempt != 1 || !retry || brief.draft == nil || ctx.Err() != nil {
 			return result, err

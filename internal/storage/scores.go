@@ -140,15 +140,15 @@ func (s *DB) HasStaleScores() bool {
 func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	return s.readinessFromCacheContext(ctx, limit)
+	return s.readinessFromCacheThrough(ctx, limit, "")
 }
 
-func (s *DB) readinessFromCacheContext(ctx context.Context, limit int) ([]health.ReadinessPoint, error) {
+func (s *DB) readinessFromCacheThrough(ctx context.Context, limit int, through string) ([]health.ReadinessPoint, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, readiness FROM daily_scores
-		WHERE score_version = $1
-		ORDER BY date DESC
-		LIMIT $2`, ScoreVersion, limit)
+		WHERE score_version = $1 AND ($3::text='' OR date <= $3)
+        ORDER BY date DESC
+        LIMIT $2`, ScoreVersion, limit, through)
 	if err != nil {
 		return nil, err
 	}

@@ -14,8 +14,9 @@ import (
 
 func TestPatternQueue(t *testing.T) {
 	db := new(DB)
-	start := time.Now()
-	seed := PatternSeed{Date: "2026-12-14", Zone: "UTC", Hour: patternHour(start)}
+	start := time.Now().UTC()
+	db.dailyInsightNowFn = func() time.Time { return start }
+	seed := PatternSeed{Date: start.Format(time.DateOnly), Zone: "UTC", Hour: patternHour(start)}
 	snap := &health.DailyInsightSnapshot{PatternSeed: seed}
 	in := health.AIInsightInput{Date: seed.Date, Slot: "overall", Facts: []health.DailyInsightNarrativeFact{{ID: "readiness_current", Fresh: true}}}
 	measure := func(name string) {
@@ -162,7 +163,10 @@ func TestPatternBlockedSearchAllowsGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "synthetic"}}}
-	seed := PatternSeed{Date: db.Today(), Hour: patternHour(db.dailyInsightNow()), Zone: "UTC", Epoch: db.briefingEpoch.Load()}
+	now := db.dailyInsightNow()
+	db.dailyInsightNowFn = func() time.Time { return now }
+	defer func() { db.dailyInsightNowFn = nil }()
+	seed := PatternSeed{Date: db.Today(), Hour: patternHour(now), Zone: "UTC", Epoch: db.briefingEpoch.Load()}
 	blocked := make(chan struct{})
 	stop := db.StartPatterns(t.Context(), func(ctx context.Context, _ PatternSeed) ([]Pattern, error) {
 		close(blocked)
@@ -278,7 +282,9 @@ func TestPatternHistory(t *testing.T) {
 
 func TestPatternEditorialContext(t *testing.T) {
 	db := new(DB)
-	k := PatternSeed{Date: "2026-12-14", Zone: "UTC", Hour: patternHour(time.Now())}
+	now := time.Now().UTC()
+	db.dailyInsightNowFn = func() time.Time { return now }
+	k := PatternSeed{Date: now.Format(time.DateOnly), Zone: "UTC", Hour: patternHour(now)}
 	snap := &health.DailyInsightSnapshot{PatternSeed: k}
 	db.patterns.ready.Store(&patternPacket{k, []Pattern{{Kind: "joint", Repeat: "matched"}, {Kind: "weekday", Direction: "above"}, {Kind: "rhythm", Direction: "earlier"}, {Kind: "trend_recovery", Direction: "rose"}}})
 	in := health.AIInsightInput{Date: k.Date, Slot: "overall", PreviousCard: &health.PreviousCard{Date: k.Date, Updated: []string{"readiness_current"}, Mentioned: []string{"today_load"}}}

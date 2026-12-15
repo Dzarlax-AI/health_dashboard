@@ -110,15 +110,17 @@ func TestAIInsightBackgroundPersonal(t *testing.T) {
  from generate_series(0,$4::int) i cross join generate_series(0,1) m
  cross join lateral (select (($1::timestamptz at time zone 'Europe/Belgrade') - i*interval '1 day' - m*interval '10 minutes' - case when i=10 then interval '1 hour' else interval '0' end) at time zone 'Europe/Belgrade' as t) times) src`)
 	// A seventh comparable date is necessary for the SQL to return a row.
-	paritySQL := strings.Replace(sql, "array['acute_stress','sustained_load','illness_signature','recovery_debt']", "$5::text[]", 1)
-	for _, flag := range []string{"acute_stress", "sustained_load", "illness_signature", "recovery_debt", "missing_sleep_input", "stale_stress", "data_accruing", "activity_pending", "imputed_activity", "duration_only", "efficiency_unknown", "calibration_warmup", "energy_stale", "backfilled", "future_flag"} {
-		bank := health.EnergyBank{Flags: []string{"acute_stress", flag}, Availability: "final"}
-		var median float64
-		var n int
-		var direction string
-		err := db.pool.QueryRow(ctx, paritySQL, now, zone, 50, 7, bank.Flags).Scan(&median, &n, &direction)
-		if (err != nil && err != pgx.ErrNoRows) || (err == nil) != bank.SupportsCurrentEnergy("2026-04-02") {
-			t.Fatalf("SQL and Go energy evidence disagree for %s: %v", flag, err)
+	for _, fixture := range []string{sql, strings.Replace(sql, "case when i=1 then array", "case when i=0 then array", 1)} {
+		paritySQL := strings.Replace(fixture, "array['acute_stress','sustained_load','illness_signature','recovery_debt']", "$5::text[]", 1)
+		for _, flag := range []string{"acute_stress", "sustained_load", "illness_signature", "recovery_debt", "missing_sleep_input", "stale_stress", "data_accruing", "activity_pending", "imputed_activity", "duration_only", "efficiency_unknown", "calibration_warmup", "energy_stale", "backfilled", "future_flag"} {
+			bank := health.EnergyBank{Flags: []string{"acute_stress", flag}, Availability: "final"}
+			var median float64
+			var n int
+			var direction string
+			err := db.pool.QueryRow(ctx, paritySQL, now, zone, 50, 7, bank.Flags).Scan(&median, &n, &direction)
+			if (err != nil && err != pgx.ErrNoRows) || (err == nil) != bank.SupportsCurrentEnergy("2026-04-02") {
+				t.Fatalf("SQL and Go energy evidence disagree for %s: %v", flag, err)
+			}
 		}
 	}
 	for _, v := range []struct {
@@ -214,5 +216,17 @@ func TestAIInsightBackgroundIntraday(t *testing.T) {
 	sql = strings.Replace(sql, "interval '55 minutes'", "interval '110 minutes'", 1)
 	if got := run(75, &morning, 55, 0.5, true); strings.Contains(got, "increased") {
 		t.Fatal(got)
+	}
+}
+
+func TestAIInsightHistoryLimitAppliesAfterCutoff(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	if _, err := db.pool.Exec(t.Context(), `insert into daily_scores(date,readiness,score_version) values('2026-01-10',60,$1),('2026-01-11',70,$1),('2026-01-12',80,$1)`, ScoreVersion); err != nil {
+		t.Fatal(err)
+	}
+	pts, err := db.readinessFromCacheThrough(t.Context(), 1, "2026-01-11")
+	if err != nil || len(pts) != 1 || pts[0].Score != 70 {
+		t.Fatal(err, pts)
 	}
 }

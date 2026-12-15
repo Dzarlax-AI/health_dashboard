@@ -139,9 +139,10 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, "provider_started", false)
 	reason := "provider_error"
 	s.AddRecentInsightTopics(generationCtx, &input)
-	writerInput := s.WithPatterns(snapshot, input)
+	writerInput := input
 	generate := ai.GenerateTodayInsight
 	if input.Slot == "overall" && cfg.useLetter(input.Locale) {
+		writerInput = s.WithPatterns(snapshot, input)
 		generate = ai.GenerateLetter
 		active = letterConfig(active)
 	}

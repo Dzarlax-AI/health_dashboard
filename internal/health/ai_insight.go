@@ -472,8 +472,19 @@ func validateInsightNumbers(field string, facts []DailyInsightNarrativeFact, tod
 			}
 		}
 	}
+	key := func(label string) string {
+		parts := strings.Fields(strings.ToLower(label))
+		if len(parts) == 2 {
+			parts[0] = strings.TrimLeft(parts[0], "0")
+		}
+		return strings.Join(parts, " ")
+	}
 	for _, pair := range datedValueRU.FindAllStringSubmatch(field, -1) {
-		if values := dates[strings.ToLower(pair[1])]; len(values) > 0 && !narrativeNumberIsAllowed(pair[2], values) {
+		label := key(pair[1])
+		if len(dates[label]) == 0 && (label == "вчера" || label == "позавчера") {
+			return fmt.Errorf("relative date has no cited measurement")
+		}
+		if values := dates[label]; len(values) > 0 && !narrativeNumberIsAllowed(pair[2], values) {
 			return fmt.Errorf("measurement does not match cited day")
 		}
 	}
@@ -483,7 +494,7 @@ func validateInsightNumbers(field string, facts []DailyInsightNarrativeFact, tod
 	invalid := false
 	field = historyDateRU.ReplaceAllStringFunc(field, func(label string) string {
 		parts := historyDateRU.FindStringSubmatch(label)
-		if len(dates[strings.ToLower(strings.TrimSuffix(label, parts[2]))]) == 0 {
+		if len(dates[key(strings.TrimSuffix(label, parts[2]))]) == 0 {
 			invalid = true
 		}
 		return " " + parts[2]
