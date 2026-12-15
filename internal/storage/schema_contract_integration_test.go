@@ -451,3 +451,42 @@ func TestEnsureTenantIdentityRejectsNonLegacyContractMismatch(t *testing.T) {
 		})
 	}
 }
+
+func TestInsightJournalSchemaOfflineMigration(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	if _, err := db.pool.Exec(ctx, "DROP TABLE ai_insight_attempts"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.ensureInsightJournalSchema(context.Background()); err != nil {
+			t.Errorf("restore journal: %v", err)
+		}
+	}()
+	if err := db.EnsureSchemaContractContext(ctx); err == nil {
+		t.Fatal("runtime accepted missing journal")
+	}
+	var missing bool
+	if err := db.pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.ai_insight_attempts') IS NULL").Scan(&missing); err != nil || !missing {
+		t.Fatalf("runtime must leave journal installation to offline migration: missing=%v err=%v", missing, err)
+	}
+	if err := db.MigrateSchemaContractContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run := uuid.New()
+	const insert = `INSERT INTO ai_insight_attempts(id, run_id, number, started_at, date, lang, slot, outcome, reason, payload)
+		VALUES ($1, $2, $3, NOW(), '2026-12-15', 'ru', 'overall', 'rejected', 'local_missing_day_fact', '{}')
+		ON CONFLICT (run_id, number) DO NOTHING`
+	for i, number := range []int{1, 2, 2} {
+		if i == 2 {
+			if err := db.MigrateSchemaContractContext(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tag, err := db.pool.Exec(ctx, insert, uuid.New(), run, number)
+		if err != nil || (tag.RowsAffected() == 1) != (i < 2) {
+			t.Fatalf("insert %d: tag=%v err=%v", i, tag, err)
+		}
+	}
+}

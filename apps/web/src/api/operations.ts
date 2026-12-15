@@ -1,3 +1,4 @@
+import type { components } from "./generated/schema";
 import type { Locale } from "../i18n";
 import { ClientApiError } from "./client";
 
@@ -734,6 +735,19 @@ export interface MonitoringRow {
 export interface MonitoringReport {
   tenants: string[] | null;
   rows: MonitoringRow[] | null;
+}
+
+export async function getInsightJournal(
+  query: string,
+  signal: AbortSignal,
+): Promise<components["schemas"]["InsightJournalPage"]> {
+  const response = await fetch(withQuery("/api/admin/insight-attempts", new URLSearchParams(query)), {
+    signal,
+    cache: "no-store",
+    redirect: "error",
+    headers: JSON_HEADERS,
+  });
+  return parseJsonResponse<components["schemas"]["InsightJournalPage"]>(response);
 }
 
 export async function getCacheStatus(

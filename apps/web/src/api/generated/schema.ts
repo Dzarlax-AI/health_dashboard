@@ -91,6 +91,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/insight-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the authenticated owner's insight attempts for the last 90 days */
+        get: operations["getInsightJournal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/quality-audit": {
         parameters: {
             query?: never;
@@ -2125,6 +2142,55 @@ export interface components {
             /** Format: date-time */
             read_at: string;
             unread_count: number;
+        };
+        InsightJournalPage: {
+            items: {
+                action?: string;
+                author: {
+                    cached_tokens: number;
+                    calls: number;
+                    cost_usd?: number;
+                    effort: string;
+                    input_tokens: number;
+                    model: string;
+                    ms: number;
+                    output_tokens: number;
+                    provider: string;
+                    tariff: string;
+                };
+                date: string;
+                facts?: {
+                    id: string;
+                    value: string;
+                }[] | null;
+                id: string;
+                lang: string;
+                number: number;
+                outcome: string;
+                prompt_revision: string;
+                reason: string;
+                review: {
+                    cached_tokens: number;
+                    calls: number;
+                    cost_usd?: number;
+                    effort: string;
+                    input_tokens: number;
+                    model: string;
+                    ms: number;
+                    output_tokens: number;
+                    provider: string;
+                    tariff: string;
+                };
+                review_revision: string;
+                run_id: string;
+                slot: string;
+                /** Format: date-time */
+                started_at: string;
+                text?: string;
+                title?: string;
+                workout_id?: string;
+            }[] | null;
+            next_cursor?: string;
         };
         LatestMetricsResponse: {
             date: string;
@@ -4484,6 +4550,86 @@ export interface operations {
             };
             /** @description The backend could not load or encode the tenant response. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    getInsightJournal: {
+        parameters: {
+            query?: {
+                /** @description Return one attempt including its private text and evidence. Use alone. */
+                id?: string;
+                /** @description First local insight date, inclusive. */
+                from?: string;
+                /** @description Last local insight date, inclusive. */
+                to?: string;
+                /** @description Filter by overall, sleep, recovery, energy or workout. */
+                slot?: string;
+                /** @description Filter by saved, rejected, failed, superseded, empty or pending. */
+                outcome?: string;
+                /** @description Last run ID of the preceding page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightJournalPage"];
+                };
+            };
+            /** @description Invalid journal filters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Administrator authorization is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Journal unavailable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

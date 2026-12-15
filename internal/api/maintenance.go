@@ -7,6 +7,7 @@ import (
 
 func maintenanceSchemas() map[string]any {
 	return map[string]any{
+		"InsightJournalPage":                storage.InsightJournalPage{},
 		"CacheStatus":                       storage.CacheStatus{},
 		"StressObservability":               storage.StressObservabilitySummary{},
 		"StressValidation":                  health.ValidationReport{},
@@ -107,6 +108,15 @@ func addMaintenanceOperations(paths map[string]any) {
 	add("get", "/api/settings/energy-backfill/status", "getEnergyBackfillStatus", "Read Energy backfill progress", "", "EnergyBackfillStatus")
 	add("get", "/api/settings/energy-backfill/summary", "getEnergyBackfillSummary", "Read eligible dates for Energy backfill", "", "EnergyBackfillSummary")
 
+	journal := admin("get", "/api/admin/insight-attempts", "getInsightJournal", "Read the authenticated owner's insight attempts for the last 90 days", "", "InsightJournalPage",
+		plainStringQueryParameter("id", "Return one attempt including its private text and evidence. Use alone."),
+		dateQueryParameter("from", "First local insight date, inclusive."),
+		dateQueryParameter("to", "Last local insight date, inclusive."),
+		plainStringQueryParameter("slot", "Filter by overall, sleep, recovery, energy or workout."),
+		plainStringQueryParameter("outcome", "Filter by saved, rejected, failed, superseded, empty or pending."),
+		plainStringQueryParameter("cursor", "Last run ID of the preceding page."))
+	journal["responses"].(map[string]any)["400"] = plainTextResponse("Invalid journal filters.")
+	journal["responses"].(map[string]any)["503"] = plainTextResponse("Journal unavailable.")
 	force := enumQueryParameter("force", "0", "0", "1")
 	scopedAdmin("get", "/api/admin/status", "getCacheStatus", "Read aggregate cache status", "", "CacheStatus")
 	scopedAdmin("post", "/api/admin/backfill", "startCacheBackfill", "Schedule a tenant cache backfill", "", "CacheBackfillResponse", force)

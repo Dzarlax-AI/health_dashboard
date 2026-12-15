@@ -11,6 +11,8 @@ import { StatusPanel } from "../../components/StatusPanel";
 import { resolveLocale, translate } from "../../i18n";
 import { tp } from "../../i18n/pages";
 import { AdminDiagnosticsTab } from "./AdminDiagnosticsTab";
+import { AdminInsightJournal } from "./AdminInsightJournal";
+import { journalLabel } from "./journalLabels";
 import { AdminEnergyTab } from "./AdminEnergyTab";
 import { AdminAISettingsPanel, AdminUsersPanel } from "./AdminGlobalTabs";
 import { AdminReadinessTab } from "./AdminReadinessTab";
@@ -22,7 +24,7 @@ type PageStatus =
   | { status: "forbidden" }
   | { status: "error"; message: string };
 
-type ScopeTab = "users" | "general" | "profile";
+type ScopeTab = "users" | "general" | "profile" | "journal";
 type ProfileSubTab = "diagnostics" | "readiness" | "energy";
 
 export function AdminPage() {
@@ -201,6 +203,15 @@ export function AdminPage() {
                 >
                   {tp(locale, "adminTabGeneral")}
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={scopeTab === "journal"}
+                  className={`btn btn--small${scopeTab === "journal" ? " is-active" : ""}`}
+                  onClick={() => setScopeTab("journal")}
+                >
+                  {journalLabel(locale, "journal")}
+                </button>
               </div>
 
               <div className="admin-scope-group" role="tablist">
@@ -248,6 +259,8 @@ export function AdminPage() {
               />
             ) : scopeTab === "general" ? (
               <AdminAISettingsPanel locale={locale} />
+            ) : scopeTab === "journal" ? (
+              <AdminInsightJournal locale={locale} />
             ) : (
               <>
                 <div className="panel__header">
