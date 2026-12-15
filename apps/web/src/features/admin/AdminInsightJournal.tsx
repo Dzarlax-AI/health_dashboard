@@ -75,6 +75,7 @@ function Attempt({ entry, locale }: Props & { entry: Entry }) {
               <div className="notice notice--warn">{journalLabel(locale, "warning")}</div>}
             {item.title && <strong>{item.title}</strong>}
             <div style={{ whiteSpace: "pre-wrap" }}>{item.text || journalLabel(locale, "empty")}</div>
+            {item.excerpt && <blockquote>{item.excerpt}</blockquote>}
             {item.action && <div>{item.action}</div>}
             {item.workout_id && <small>{journalLabel(locale, "workout")} · {item.workout_id}</small>}
             {!!item.facts?.length && <div>

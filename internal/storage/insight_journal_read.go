@@ -15,6 +15,7 @@ type InsightJournalPage struct {
 }
 
 type InsightJournalEntry struct {
+	Excerpt        string           `json:"excerpt,omitempty"`
 	ID             string           `json:"id"`
 	RunID          string           `json:"run_id"`
 	Number         int              `json:"number"`
@@ -49,7 +50,7 @@ func (s *DB) InsightJournal(ctx context.Context, schema string, q InsightJournal
 	const query = `
  WITH visible AS (
  SELECT id,run_id,number,started_at,date,lang,slot,workout_id,outcome,reason
- FROM ai_insight_attempts WHERE started_at > now() - interval '2160 hours'
+ FROM ai_insight_attempts WHERE outcome <> 'decision' AND started_at > now() - interval '2160 hours'
  ), selected AS (
  SELECT DISTINCT run_id FROM visible v
  WHERE ($1='' OR run_id < nullif($1,'')::uuid)
@@ -59,7 +60,7 @@ func (s *DB) InsightJournal(ctx context.Context, schema string, q InsightJournal
  ORDER BY run_id DESC LIMIT 21
  )
  SELECT v.id::text,v.run_id::text,v.number,v.started_at,v.date,v.lang,v.slot,v.workout_id,v.outcome,v.reason,
- CASE WHEN $2='' THEN a.payload - ARRAY['text','title','action','facts'] ELSE a.payload END
+ CASE WHEN $2='' THEN a.payload - ARRAY['text','title','action','facts','excerpt'] ELSE a.payload END
  FROM selected JOIN visible v USING(run_id) JOIN ai_insight_attempts a ON a.id=v.id
  WHERE ($2='' OR v.id=nullif($2,'')::uuid) AND ($6='' OR v.outcome=$6)
  ORDER BY v.run_id DESC,v.number`
@@ -91,6 +92,7 @@ func (s *DB) InsightJournal(ctx context.Context, schema string, q InsightJournal
 		e.PromptRevision, e.ReviewRevision = data.PromptRevision, data.ReviewRevision
 		e.Author, e.Review = data.Author, data.Review
 		if q.ID != "" {
+			e.Excerpt = data.Excerpt
 			e.Text, e.Title, e.Action, e.Facts = data.Text, data.Title, data.Action, data.Facts
 		}
 		page.Items = append(page.Items, e)

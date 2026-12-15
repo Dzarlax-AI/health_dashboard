@@ -188,9 +188,13 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	// Read only. Workers own scheduling, invalidation and provider calls.
 	if fresh && resp.Verdict.State == "ready" && resp.Verdict.DayPart == snapshot.DayPart && storage.TodayInsightsB1PreviewEnabled(db) {
 		cfg := db.GetAIConfig(h.mgr.AIDefaultsFor(ctx, schema))
-		if storage.TodayAIInsightGenerationEnabled(db, cfg) {
+		if storage.TodayAIInsightGenerationEnabled(db, cfg.ForInsight("default", lang)) {
 			if entries, e := db.GetDailyInsightNarrativeSlots(snapshot.Date, lang); e == nil {
-				if rendered, slots, e := resolveTodayAIInsights(snapshot, lang, storage.AIInsightGenerationFingerprint(cfg, lang), entries); e == nil {
+				if rendered, slots, e := resolveRoutedInsights(snapshot, lang, entries, func(in health.AIInsightInput) (health.AIInsightInput, string, bool) {
+					r := cfg.ForInsight(in.Slot, lang)
+					in = db.InsightMaterial(r, snapshot, in)
+					return in, storage.AIInsightGenerationFingerprint(r, lang), r.InsightDecision(in, entries[in.Slot], time.Now()).Reason == "generate"
+				}); e == nil {
 					applyTodayAIInsights(&resp, rendered, slots)
 					snapshot = rendered
 				}

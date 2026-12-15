@@ -12,6 +12,7 @@ import (
 // telemetry or the existing InsightAttempt observer. The author schema currently
 // has no title field, so the caller may supply a title at publication time.
 type JournalAttempt struct {
+	Excerpt        string        `json:"excerpt,omitempty"`
 	Number         int           `json:"number"`
 	StartedAt      time.Time     `json:"started_at"`
 	Reason         string        `json:"reason"`

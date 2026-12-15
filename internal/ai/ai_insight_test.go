@@ -284,3 +284,17 @@ func TestAIInsightLanguageReviewAcceptsNotApplicableForEmptySerbianAction(t *tes
 		t.Fatalf("empty action review was rejected: result=%#v err=%v", result, err)
 	}
 }
+
+func TestJournalExcerptMustBelongToRejectedDraft(t *testing.T) {
+	input := testAIInsightInput(t)
+	for quote, want := range map[string]string{"under strain": "under strain", "not in this draft": ""} {
+		p := &dailyInsightTestProvider{responses: []string{
+			fmt.Sprintf(`{"version":%q,"locale":"en","slot":"overall","insight":{"text":"Your heart is under strain.","fact_ids":[%q],"alternative_action":""}}`, health.AIInsightVersion, input.Facts[0].ID),
+			fmt.Sprintf(`{"version":%q,"verdict":"reject","categories":["unsupported_fact_or_number"],"offending_excerpt":%q}`, aiInsightSafetyVersion, quote)}}
+		var got JournalAttempt
+		ctx := WithInsightJournal(t.Context(), func(a JournalAttempt) { got = a })
+		if _, err := GenerateAIInsightSlot(ctx, p, ProviderConfig{}, input); err == nil || got.Text == "" || got.Excerpt != want {
+			t.Fatal("unverified review excerpt", got.Excerpt)
+		}
+	}
+}

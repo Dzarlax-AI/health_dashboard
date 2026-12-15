@@ -11,7 +11,7 @@ import (
 // RefreshCurrentAIInsights is the shared post-derived/restart/tick entry point.
 // Provider work is asynchronous and uses the existing exact-material leases.
 func (s *DB) RefreshCurrentAIInsights(ctx context.Context, cfg AIConfig, lang, trigger string) error {
-	if !TodayAIInsightGenerationEnabled(s, cfg) {
+	if !TodayAIInsightGenerationEnabled(s, cfg.ForInsight("default", lang)) {
 		return nil
 	}
 	snapshot, err := s.BuildTodayInsightSnapshot(ctx, lang, s.dailyInsightNow())
@@ -61,6 +61,8 @@ func (s *DB) ScheduleSnapshotAIInsights(ctx context.Context, snapshot *health.Da
 }
 
 func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyInsightSnapshot, cfg AIConfig, input health.AIInsightInput, slot string, eligible bool, trigger string, entries map[string]DailyInsightNarrativeSlot) (health.AIInsightSibling, error) {
+	cfg = cfg.ForInsight(slot, input.Locale)
+	input = s.InsightMaterial(cfg, snapshot, input)
 	lang := input.Locale
 	if lang == "" {
 		lang = "en"
@@ -71,6 +73,9 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 		status.ReasonCode = "disabled"
 		s.observeAIGenerationStatus(ctx, status)
 		return sibling, nil
+	}
+	if cfg.labActive() && !eligible {
+		s.labDecision(ctx, snapshot.Date, lang, LabDecision{At: s.dailyInsightNow(), Slot: slot, Trigger: trigger, Reason: "no_eligible_facts"})
 	}
 	if !eligible {
 		s.observeAIGenerationStatus(ctx, status)
@@ -115,6 +120,20 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 			s.observeAIGenerationStatus(ctx, status)
 			return sibling, nil
 		}
+	}
+	if cfg.labActive() {
+		d := cfg.InsightDecision(input, entry, s.dailyInsightNow())
+		d.Trigger = trigger
+		s.labDecision(ctx, snapshot.Date, lang, d)
+		if d.Reason != "generate" {
+			sibling.State = DailyInsightStateDisabled
+			status.State = DailyInsightStateDisabled
+			status.ReasonCode = d.Reason
+			s.observeAIGenerationStatus(ctx, status)
+			return sibling, nil
+		}
+		cfg.labEvent = d.Event
+		cfg.labDays = cfg.lab.rule(d.Event).Days
 	}
 	sibling.State = DailyInsightStateCold
 	status.State = DailyInsightStateCold

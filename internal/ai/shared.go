@@ -12,6 +12,8 @@ import (
 	"time"
 
 	sdk "github.com/Dzarlax-AI/go-ai"
+	"github.com/Dzarlax-AI/go-ai/providers/anthropic"
+	"github.com/Dzarlax-AI/go-ai/providers/gemini"
 	"github.com/Dzarlax-AI/go-ai/providers/openai"
 )
 
@@ -84,10 +86,17 @@ func generateShared(ctx context.Context, id string, client *http.Client, base st
 	}
 	tr := &healthTransport{client: client, provider: id, model: c.Model}
 	cfg := sdk.Config{APIKey: c.APIKey, BaseURL: base, HTTPClient: &http.Client{Transport: tr, Timeout: client.Timeout}}
-	if id != ProviderOpenAI {
+	var provider sdk.Provider
+	switch id {
+	case ProviderOpenAI:
+		provider = openai.New(cfg)
+	case ProviderGemini:
+		provider = gemini.New(cfg)
+	case "anthropic":
+		provider = anthropic.New(cfg)
+	default:
 		return out, errors.New("unknown provider")
 	}
-	provider := openai.New(cfg)
 	r := sdk.Request{Instructions: q.Prompt + "\n\nRESPONSE LANGUAGE: Write natural-language prose in " + lang + ". Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.", Prompt: "Use only dates present in the supplied data; never infer a date from server time.\n\nHealth context (JSON):\n\n" + string(q.UserPayload), MaxOutputTokens: &c.MaxOutputTokens, Model: c.Model}
 	if q.ResponseSchema != nil {
 		tr.schemaName = q.ResponseSchema.Name

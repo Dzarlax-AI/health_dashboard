@@ -7,6 +7,8 @@ import (
 
 func maintenanceSchemas() map[string]any {
 	return map[string]any{
+		"InsightLabRequest":                 storage.InsightLabRequest{},
+		"InsightLabResponse":                storage.InsightLabResponse{},
 		"InsightJournalPage":                storage.InsightJournalPage{},
 		"CacheStatus":                       storage.CacheStatus{},
 		"StressObservability":               storage.StressObservabilitySummary{},
@@ -108,6 +110,10 @@ func addMaintenanceOperations(paths map[string]any) {
 	add("get", "/api/settings/energy-backfill/status", "getEnergyBackfillStatus", "Read Energy backfill progress", "", "EnergyBackfillStatus")
 	add("get", "/api/settings/energy-backfill/summary", "getEnergyBackfillSummary", "Read eligible dates for Energy backfill", "", "EnergyBackfillSummary")
 
+	lab := admin("post", "/api/admin/insight-lab", "insightLab", "Configure and compare insights for the authenticated owner only", "InsightLabRequest", "InsightLabResponse")
+	for _, code := range []string{"400", "409", "422", "503"} {
+		lab["responses"].(map[string]any)[code] = plainTextResponse("Invalid or unavailable insight experiment.")
+	}
 	journal := admin("get", "/api/admin/insight-attempts", "getInsightJournal", "Read the authenticated owner's insight attempts for the last 90 days", "", "InsightJournalPage",
 		plainStringQueryParameter("id", "Return one attempt including its private text and evidence. Use alone."),
 		dateQueryParameter("from", "First local insight date, inclusive."),

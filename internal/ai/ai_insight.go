@@ -494,6 +494,9 @@ func reviewValidated(ctx context.Context, provider Provider, cfg ProviderConfig,
 		return reviewed, &AIInsightReviewError{Kind: "invalid_response", Err: fmt.Errorf("invalid review version or categories")}
 	}
 	if review.Verdict != "allow" || len(review.Categories) != 0 {
+		if journal != nil && review.Excerpt != "" && (strings.Contains(journal.Text, review.Excerpt) || strings.Contains(journal.Action, review.Excerpt)) {
+			journal.Excerpt = journalText(review.Excerpt)
+		}
 		if repair != nil && !retry && review.Excerpt != "" && (strings.Contains(validated.Text, review.Excerpt) || strings.Contains(validated.AlternativeAction, review.Excerpt)) {
 			repair.Excerpt = review.Excerpt
 		}
