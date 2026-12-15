@@ -10,6 +10,24 @@ import (
 	"health-receiver/internal/storage"
 )
 
+// Preserve the response slot order. Only overall controls the day story.
+func applyTodayAIInsights(resp *clientapi.TodayInsightsResponse, rendered *health.DailyInsightSnapshot, slots []clientapi.TodayInsightSlotGeneration) {
+	resp.DailyInsightSnapshot = rendered
+	resp.Generation.NarrativeMode = storage.TodayInsightsB1NarrativeModePreview
+	for _, slot := range slots {
+		if slot.Key == health.DailyInsightNarrativeOverallSlot {
+			resp.Generation.State = slot.State
+			resp.Generation.RetryAfterSeconds = slot.RetryAfterSeconds
+		}
+		for i := range resp.Generation.Slots {
+			if resp.Generation.Slots[i].Key == slot.Key {
+				resp.Generation.Slots[i] = slot
+				break
+			}
+		}
+	}
+}
+
 // resolveTodayAIInsights keeps the provider packet separate from the rendered
 // snapshot. Domain opinions settle first; overall sees the accepted siblings
 // or explicit fallback markers and is re-keyed when a late sibling changes.

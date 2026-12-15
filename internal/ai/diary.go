@@ -37,9 +37,16 @@ func diaryBrief(in health.AIInsightInput) *editorBrief {
 	for _, f := range in.Facts {
 		fresh[f.ID] = f.Fresh
 	}
+	hasSleepComparison := false
 	days := [7][]health.DailyInsightNarrativeFact{}
 	for _, f := range in.Facts {
-		if !f.Fresh || f.EditorSummary == "" || insightDigits.MatchString(f.EditorSummary) || slices.ContainsFunc(f.EditorLinks, func(id string) bool { return !fresh[id] }) {
+		// The server supplies these comparisons as measured durations only.
+		// Keep their exact reference window and signed difference for the writer.
+		sleepComparison := f.Domain == "sleep" && (f.ID == "sleep_recorded_comparison" || f.ID == "sleep_canonical_comparison")
+		if sleepComparison {
+			f.EditorSummary = f.Statement
+		}
+		if !f.Fresh || f.EditorSummary == "" || (!sleepComparison && insightDigits.MatchString(f.EditorSummary)) || slices.ContainsFunc(f.EditorLinks, func(id string) bool { return !fresh[id] }) {
 			continue
 		}
 		age := 0
@@ -56,6 +63,8 @@ func diaryBrief(in health.AIInsightInput) *editorBrief {
 			age = int(today.Sub(day) / (24 * time.Hour))
 		case f.ID == "recent_workout", strings.HasPrefix(f.ID, "today_workout_"):
 		case f.ID == "morning_comparison", f.ID == "energy_same_hour", f.ID == "today_energy_change", f.ID == "today_energy_path", f.ID == "today_load", f.ID == "today_stress", f.ID == "today_rest":
+		case sleepComparison:
+			hasSleepComparison = true
 		case f.HasPersonalPattern:
 		default:
 			continue
@@ -68,11 +77,20 @@ func diaryBrief(in health.AIInsightInput) *editorBrief {
 	labels := []string{"Сегодня", "Вчера", "Позавчера", "Три дня назад", "Четыре дня назад", "Пять дней назад", "Шесть дней назад"}
 	for age := 6; age >= 0; age-- {
 		for _, f := range days[age] {
-			letter := ""
-			for n := len(b.Observations) + 1; n > 0; n = (n - 1) / 26 {
-				letter = string(rune('A'+(n-1)%26)) + letter
+			// Raw daily capture can be partial. Prefer the verified comparison
+			// over a trend inferred from differences in recording coverage.
+			if hasSleepComparison && strings.HasPrefix(f.ID, "history_sleep_min_") {
+				continue
 			}
+			letter := observationLetter(len(b.Observations) + 1)
 			msg := diaryWords.Replace(f.EditorSummary)
+			if f.ID == "today_load" {
+				if part, ok := strings.CutPrefix(f.EditorSummary, "Highest recorded active energy among completed hours during "); ok {
+					if period := map[string]string{"morning": "утро", "afternoon": "день", "evening": "вечер", "overnight": "ночь"}[part]; period != "" {
+						msg = "По записям за сегодня самый активный час пока пришёлся на " + period + "."
+					}
+				}
+			}
 			if age == 0 && in.PreviousCard != nil && in.PreviousCard.Date == in.Date {
 				if slices.Contains(in.PreviousCard.Updated, f.ID) {
 					msg += " Запись обновилась. Это не обязательно новое событие."
@@ -107,6 +125,10 @@ func (b *editorBrief) setDiaryLimits(in health.AIInsightInput) {
 }
 
 var diaryWords = strings.NewReplacer(
+	"Current energy is below the personal median for this time of day.", "К этому часу у тебя обычно остаётся больше сил.",
+	"Current energy is above the personal median for this time of day.", "К этому часу у тебя обычно остаётся меньше сил.",
+	"Recorded energy score decreased during afternoon", "Днём запас сил снижался",
+	"Recorded energy score decreased during evening", "К вечеру запас сил снижался",
 	"Highest recorded active energy among completed hours during ", "Из уже завершившихся часов с записями самый активный пришёлся на ",
 	"Current energy score below morning but more than half the morning level remains", "С утра запас сил уменьшился, но осталось больше половины утреннего запаса.",
 	"Current energy score is half the morning level", "Осталась половина утреннего запаса сил.",
@@ -114,12 +136,12 @@ var diaryWords = strings.NewReplacer(
 	"Current energy score above the recorded morning score", "Сейчас запас сил выше, чем утром.",
 	"Current energy score equals the recorded morning score", "Запас сил сейчас такой же, как утром.",
 	"A nap was recorded today. Its effect on energy is unknown.", "Записан дневной сон. Как он повлиял на запас сил, неизвестно.",
-	"Morning recovery rose yesterday and again today.", "Утренняя оценка восстановления выросла вчера и ещё раз сегодня.",
-	"Morning recovery fell yesterday and again today.", "Утренняя оценка восстановления снизилась вчера и ещё раз сегодня.",
+	"Morning recovery rose yesterday and again today.", "Оценка восстановления растёт второе утро подряд.",
+	"Morning recovery fell yesterday and again today.", "Оценка восстановления снижается второе утро подряд.",
 	"Today the change was smaller than yesterday.", "Сегодня изменение меньше вчерашнего.",
 	"Today the change was larger than yesterday.", "Сегодня изменение больше вчерашнего.",
-	"Morning recovery was above the recent personal median.", "Утренняя оценка выше обычного для тебя уровня за последнее время.",
-	"Morning recovery was below the recent personal median.", "Утренняя оценка ниже обычного для тебя уровня за последнее время.",
+	"Morning recovery was above the recent personal median.", "Сегодня утром восстановление выше обычного.",
+	"Morning recovery was below the recent personal median.", "Сегодня утром восстановление ниже обычного.",
 	"Recorded energy score decreased during ", "Запас сил снижался в период — ",
 	"Recorded energy score increased during ", "Запас сил рос в период — ",
 	"Awake pulse above personal load threshold during ", "Пульс во время бодрствования временами превышал твой порог нагрузки в период — ",
@@ -138,3 +160,11 @@ var diaryWords = strings.NewReplacer(
 	"Morning recovery was unchanged since yesterday.", "Утренняя оценка восстановления такая же, как вчера.",
 	"Today the change was the same size as yesterday.", "Изменение такое же, как вчера.",
 )
+
+func observationLetter(n int) string {
+	letter := ""
+	for ; n > 0; n = (n - 1) / 26 {
+		letter = string(rune('A'+(n-1)%26)) + letter
+	}
+	return letter
+}

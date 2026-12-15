@@ -191,16 +191,8 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		if storage.TodayAIInsightGenerationEnabled(db, cfg) {
 			if entries, e := db.GetDailyInsightNarrativeSlots(snapshot.Date, lang); e == nil {
 				if rendered, slots, e := resolveTodayAIInsights(snapshot, lang, storage.AIInsightGenerationFingerprint(cfg, lang), entries); e == nil {
-					snapshot.AIInsight = rendered.AIInsight
-					overall := slots[len(slots)-1]
-					resp.Generation.NarrativeMode = storage.TodayInsightsB1NarrativeModePreview
-					resp.Generation.State = overall.State
-					resp.Generation.RetryAfterSeconds = overall.RetryAfterSeconds
-					for i := range resp.Generation.Slots {
-						if resp.Generation.Slots[i].Key == "overall" {
-							resp.Generation.Slots[i] = overall
-						}
-					}
+					applyTodayAIInsights(&resp, rendered, slots)
+					snapshot = rendered
 				}
 			}
 		}

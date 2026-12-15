@@ -263,6 +263,28 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 				input.Facts = append(input.Facts, fact)
 			}
 		}
+		// Use the same derived comparison as Today without exposing the
+		// entire weekly diary or treating a missing score as current.
+		if slot == "recovery" && locale == "ru" && slices.ContainsFunc(input.Facts, func(f DailyInsightNarrativeFact) bool { return f.ID == "readiness_current" && f.Fresh }) {
+			for _, f := range snapshot.PersonalFacts {
+				if f.ID == "morning_comparison" && f.Domain == "recovery" && f.Fresh && f.Statement != "" {
+					input.Facts = append(input.Facts, f)
+					break
+				}
+			}
+		}
+		// Keep the same dbt comparisons for the energy card and the day story.
+		if slot == "energy" && locale == "ru" && insightContextDomainFinal(context, slot) && slices.ContainsFunc(input.Facts, func(f DailyInsightNarrativeFact) bool { return f.ID == "energy_authoritative_state" && f.Fresh }) {
+			for _, f := range snapshot.PersonalFacts {
+				if !f.Fresh || f.Domain != "energy" || f.Statement == "" {
+					continue
+				}
+				switch f.ID {
+				case "energy_same_hour", "today_energy_change", "today_energy_path":
+					input.Facts = append(input.Facts, f)
+				}
+			}
+		}
 		if !hasFocusFact {
 			return AIInsightInput{}, false
 		}

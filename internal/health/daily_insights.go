@@ -2677,7 +2677,7 @@ func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomai
 		// decimal hours.
 		statement := localizedNarrativeSleepFact(locale, *sleep.LatestTotal, sleep.TotalAvg)
 		values := narrativeDisplayValues(statement)
-		add(DailyInsightNarrativeFact{ID: "sleep_canonical_comparison", Domain: "sleep", Meaning: "canonical sleep duration compared with recent average", Window: "last night and recent average", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_canonical_comparison"}})
+		add(DailyInsightNarrativeFact{ID: "sleep_canonical_comparison", EditorSummary: sleepDurationWording(locale, *sleep.LatestTotal, sleep.TotalAvg), Domain: "sleep", Meaning: "canonical sleep duration compared with recent average", Window: "last night and recent average", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_canonical_comparison"}})
 	}
 	if quality := resp.SleepQuality; !partialSleep && sleepNarrativeFactFresh(resp) && quality != nil && quality.ScorePct != nil && quality.Confidence == SleepQualityConfidenceFinal {
 		value := fmt.Sprintf("%d", *quality.ScorePct)
@@ -2721,7 +2721,7 @@ func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomai
 	}
 	if bank := resp.EnergyBank; bank.supportsEnergyEvidence(resp.Date, historical) && bank.ActionVerdict != InsufficientData && bank.ActionVerdict != "" {
 		statement := localizedNarrativeEnergyFact(locale, bank)
-		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", Domain: "energy", Meaning: "current EnergyBank reserve, drain, strain and stress measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
+		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", EditorSummary: reserveWording(locale, bank), Domain: "energy", Meaning: "current EnergyBank reserve, drain, strain and stress measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
 	}
 	if raw := resp.RawMetrics; raw != nil && raw.LastDate == resp.Date && narrativeBriefingDateAligned(resp.Date) {
 		if !partialSleep {
@@ -2946,7 +2946,7 @@ func boundedSleepPatternFact(daily []DailyHealthMetrics, lastDate, locale string
 	newest, prior = newest/2, prior/2
 	statement := localizedNarrativeSleepPatternFact(locale, newest, prior)
 	values := narrativeDisplayValues(statement)
-	return DailyInsightNarrativeFact{ID: "sleep_recent_four_day_pattern", Domain: "sleep", Meaning: "bounded recent sleep pattern without a causal claim", Window: "most recent four calendar days; newest two versus preceding two", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_recent_four_day_pattern"}}, true
+	return DailyInsightNarrativeFact{ID: "sleep_recent_four_day_pattern", EditorSummary: sleepPairWording(locale, newest, prior), Domain: "sleep", Meaning: "bounded recent sleep pattern without a causal claim", Window: "most recent four calendar days; newest two versus preceding two", Fresh: true, Statement: statement, DisplayValues: values, EvidenceIDs: []string{"sleep_recent_four_day_pattern"}}, true
 }
 
 // boundedActivityTrendFact compares two complete five-day aggregates. It is
@@ -3009,6 +3009,36 @@ func localizedNarrativeActivityTrendFact(locale string, newest, prior float64) s
 	default:
 		return fmt.Sprintf("Across ten completed days before today, the newest five-day activity average is %.0f steps versus %.0f before that.", newest, prior)
 	}
+}
+
+// Use the same comparison and rounding as localizedSleepComparison.
+func sleepDurationWording(locale string, latest, average float64) string {
+	if locale != "ru" || average <= 0 {
+		return ""
+	}
+	delta := latest - average
+	if math.Abs(delta) < 0.1 {
+		return "По длительности сон близок к среднему за последние ночи."
+	}
+	direction := "длиннее"
+	if delta < 0 {
+		direction = "короче"
+	}
+	minutes := int(math.Round(math.Abs(delta) * 60))
+	scale := ""
+	switch {
+	case minutes > 60:
+		scale = "больше чем на час "
+	case minutes == 60:
+		scale = "на час "
+	case minutes > 30:
+		scale = "больше чем на полчаса "
+	case minutes == 30:
+		scale = "на полчаса "
+	case minutes < 15:
+		scale = "чуть "
+	}
+	return "Этой ночью сон был " + scale + direction + " среднего за последние ночи."
 }
 
 func localizedNarrativeSleepFact(locale string, latest, average float64) string {
@@ -3885,4 +3915,49 @@ func firstNonEmptyInsight(values ...string) string {
 		}
 	}
 	return "unknown"
+}
+
+// Phrase only comparisons visible in the rounded facts sent to review.
+func sleepPairWording(locale string, newest, prior float64) string {
+	if locale != "ru" {
+		return ""
+	}
+	diff := math.Round(newest*60) - math.Round(prior*60)
+	if diff == 0 {
+		return ""
+	}
+	direction := "больше"
+	if diff < 0 {
+		direction = "меньше"
+	}
+	if math.Abs(diff) > 30 {
+		unit := "полчаса"
+		if math.Abs(diff) > 60 {
+			unit = "час"
+		}
+		if diff < 0 {
+			return "Если сравнить последние две ночи с двумя предыдущими, сон стал в среднем на " + unit + " с лишним короче."
+		}
+		return "Если сравнить последние две ночи с двумя предыдущими, сон стал в среднем на " + unit + " с лишним длиннее."
+	}
+	return "За последние две ночи в среднем сна набралось " + direction + ", чем за две предыдущие."
+}
+
+func reserveWording(locale string, b *EnergyBank) string {
+	if locale != "ru" || b.MorningLevel == nil || *b.MorningLevel <= 0 || b.Current < 0 || b.Current >= *b.MorningLevel {
+		return ""
+	}
+	morning := *b.MorningLevel
+	switch {
+	case b.Current == 0:
+		return "Утренний запас сил уже исчерпан."
+	case b.Current*5 <= morning:
+		return "От утреннего запаса сил осталось совсем немного."
+	case b.Current*2 < morning:
+		return "Сейчас у тебя осталось меньше половины утреннего запаса сил."
+	case b.Current*2 == morning:
+		return "От утреннего запаса сил осталась половина."
+	default:
+		return "У тебя ещё больше половины утреннего запаса сил."
+	}
 }

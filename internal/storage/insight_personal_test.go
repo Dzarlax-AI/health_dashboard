@@ -230,3 +230,29 @@ func TestAIInsightHistoryLimitAppliesAfterCutoff(t *testing.T) {
 		t.Fatal(err, pts)
 	}
 }
+
+func TestOverviewUsesOnlyTodaysWorkoutComparison(t *testing.T) {
+	w := session{card: health.WorkoutCard{Date: "2026-12-10"}, fact: health.DailyInsightNarrativeFact{Statement: "Сегодня · Ходьба · 19 мин."}, comparison: ". Сравнение с предыдущим занятием. Дистанция больше."}
+	if s := w.overviewFact("2026-12-10").Statement; s != "Сегодня · Ходьба · 19 мин. Сравнение с предыдущим занятием. Дистанция больше." {
+		t.Fatal(s)
+	}
+	if w.overviewFact("2026-12-11").Statement != w.fact.Statement || strings.Contains(w.fact.Statement, "Дистанция") {
+		t.Fatal("comparison leaked outside the session day")
+	}
+}
+
+func TestWorkoutWordingPreservesReferenceAndMissingSignals(t *testing.T) {
+	less, equal, more := -1, 0, 1
+	if s := workoutWording("Ходьба", 3, [4]*int{&equal, &more, nil, &more}); !strings.Contains(s, "сколько в среднем за три предыдущие прогулки") || !strings.Contains(s, "удалось пройти больше") || !strings.Contains(s, "пульс при этом был выше") {
+		t.Fatal(s)
+	}
+	if s := workoutWording("Теннис", 2, [4]*int{&more, &less, nil, nil}); !strings.Contains(s, "дольше, чем в среднем за две предыдущие игры") || !strings.Contains(s, "пульс при этом был ниже") {
+		t.Fatal(s)
+	}
+	if s := workoutWording("Теннис", 1, [4]*int{&less, nil, nil, nil}); strings.Contains(s, "пульс") || !strings.Contains(s, "в прошлый раз") {
+		t.Fatal(s)
+	}
+	if workoutWording("Теннис", 0, [4]*int{&more}) != "" || workoutWording("Теннис", 3, [4]*int{}) != "" {
+		t.Fatal("unsupported comparison")
+	}
+}

@@ -24,6 +24,9 @@ func (s *DB) addPersonalWindow(ctx context.Context, snap *health.DailyInsightSna
 	workouts := map[string][]string{}
 	if err == nil {
 		for index, w := range sessions {
+			// Use the same dbt comparison for the overview and the session
+			// card. Do not mix sessions or change historical summaries.
+			w.fact = w.overviewFact(snap.Date)
 			if snap.WorkoutLink == nil && w.card.Date >= subtractDays(snap.Date, 2) {
 				snap.WorkoutLink = &health.WorkoutLink{ID: w.card.ID, Date: w.card.Date, Label: w.when + " · " + w.card.Sport + " · " + w.card.Duration}
 				if w.card.Date == snap.Date {
@@ -404,4 +407,12 @@ func (s *DB) todayObservations(ctx context.Context, now time.Time, b *health.Bri
 		return nil
 	}
 	return facts
+}
+
+func (w session) overviewFact(day string) health.DailyInsightNarrativeFact {
+	fact := w.fact
+	if w.card.Date == day && w.comparison != "" {
+		fact.Statement = strings.TrimSuffix(fact.Statement, ".") + w.comparison
+	}
+	return fact
 }
