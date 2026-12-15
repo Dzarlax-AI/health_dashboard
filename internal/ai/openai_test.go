@@ -160,7 +160,7 @@ func TestOpenAIProviderGenerateStructuredOutputAndTelemetry(t *testing.T) {
 		ResponseSchema: &ResponseSchema{
 			Name: "briefing",
 			Schema: map[string]any{
-				"type": "object",
+				"type": "object", "properties": map[string]any{"explanation": map[string]any{"type": "string"}}, "required": []string{"explanation"},
 			},
 		},
 	})
@@ -189,7 +189,7 @@ func TestOpenAIProviderOmitsReasoningForNonReasoningModel(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
-		return jsonResponse(http.StatusOK, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Text"}]}]}`), nil
+		return jsonResponse(http.StatusOK, `{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"explanation\":\"Text\"}"}]}]}`), nil
 	})
 	provider := NewOpenAIProvider(client, "https://example.test")
 	_, err := provider.Generate(context.Background(), ProviderConfig{
@@ -199,7 +199,7 @@ func TestOpenAIProviderOmitsReasoningForNonReasoningModel(t *testing.T) {
 		UserPayload: []byte(`{}`),
 		ResponseSchema: &ResponseSchema{
 			Name:   "briefing",
-			Schema: map[string]any{"type": "object"},
+			Schema: map[string]any{"type": "object", "properties": map[string]any{"explanation": map[string]any{"type": "string"}}, "required": []string{"explanation"}},
 		},
 	})
 	if err != nil {

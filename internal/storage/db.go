@@ -20,6 +20,7 @@ import (
 )
 
 type DB struct {
+	patterns           patternCache
 	briefingFlights    briefingFlights
 	briefingEpoch      atomic.Uint64
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.

@@ -53,7 +53,7 @@ func TestWorkoutStoryContext(t *testing.T) {
 		return f
 	}
 	f := read()
-	if !strings.Contains(f.Statement, "Позавчера · Теннис · 60 мин") || !strings.Contains(f.Statement, "45 мин") || strings.Contains(f.Statement, "пульс") {
+	if !strings.Contains(f.EditorSummary, "Дольше среднего") || !strings.Contains(f.Statement, "Позавчера · Теннис · 60 мин") || !strings.Contains(f.Statement, "45 мин") || strings.Contains(f.Statement, "пульс") {
 		t.Fatal(f.Statement)
 	}
 	hash := func() string {

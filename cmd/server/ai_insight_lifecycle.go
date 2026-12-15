@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"health-receiver/internal/mcpserver"
 	"log"
+	"os"
 	"time"
 
 	"health-receiver/internal/storage"
@@ -11,6 +13,10 @@ import (
 
 // Independent recovery keeps optional provider work away from report timing.
 func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manager, schema string, defaults storage.NotifyConfig) {
+	if os.Getenv("HEALTH_INSIGHT_MCP_PATTERNS") == "1" {
+		stop := db.StartPatterns(ctx, mcpserver.PatternSearch(db, schema))
+		defer stop()
+	}
 	workouts := make(chan struct{}, 1)
 	go func() {
 		for {

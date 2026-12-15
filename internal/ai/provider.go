@@ -13,7 +13,7 @@ const (
 	ProviderOpenAI = "openai"
 
 	DefaultMaxOutputTokens = 5000
-	PromptRevision         = "health-briefing-v13-partial-night-sleep"
+	PromptRevision         = "health-briefing-v15-qualitative-note"
 	SynthesisMaxTokens     = 2048 // a full Russian bundle needs ~1.4k output tokens
 )
 
@@ -90,15 +90,16 @@ type ResponseSchema struct {
 }
 
 type GenerationResult struct {
-	Text           string
-	RequestPayload []byte
-	RequestID      string
-	InputTokens    int64
-	OutputTokens   int64
-	TotalTokens    int64
-	FinishReason   string
-	Attempts       int
-	Latency        time.Duration
+	CachedInputTokens int64
+	Text              string
+	RequestPayload    []byte
+	RequestID         string
+	InputTokens       int64
+	OutputTokens      int64
+	TotalTokens       int64
+	FinishReason      string
+	Attempts          int
+	Latency           time.Duration
 }
 
 // Provider is the only vendor-specific boundary used by the block

@@ -1080,7 +1080,7 @@ func (s *DB) GetReadinessHistoryContext(ctx context.Context, outputDays int) ([]
 //
 // Dates without a score (formula 4: fewer than two components) are not served.
 func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
-	pts, source, err := s.readinessHistoryWithNoScore(ctx, outputDays)
+	pts, source, err := s.readinessHistoryWithNoScore(ctx, outputDays, true)
 	if err != nil || pts == nil {
 		return pts, source, err
 	}
@@ -1088,7 +1088,7 @@ func (s *DB) GetReadinessHistoryWithProvenance(ctx context.Context, outputDays i
 }
 
 // readinessHistoryWithNoScore is the history including the dates without a score.
-func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([]health.ReadinessPoint, string, error) {
+func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int, refresh bool) ([]health.ReadinessPoint, string, error) {
 	timings := StageTimingsFrom(ctx)
 	outputDays = ReadinessHistoryDays(outputDays)
 	// Active histories use the live formula for each date. Bound the time
@@ -1124,10 +1124,13 @@ func (s *DB) readinessHistoryWithNoScore(ctx context.Context, outputDays int) ([
 		return nil, "", err
 	}
 	endCache := timings.Track("readiness_history_cache")
-	cached, err := s.readinessFromCache(outputDays)
+	cached, err := s.readinessFromCacheContext(ctx, outputDays)
 	recent := err == nil && s.isCacheRecent(cached)
 	endCache()
-	if recent {
+	if recent || !refresh {
+		if !recent {
+			return nil, "", err
+		}
 		fillReadinessBands(cached)
 		return cached, "", nil
 	}

@@ -46,7 +46,17 @@ func TestInsightCanonicalSleepPolicyWithholdsProvisionalComparisons(t *testing.T
 	if briefingForInsightSleep(b, canonical) != b {
 		t.Fatal("matching complete final night was unnecessarily degraded")
 	}
-	other := 8.0
+	rounded := hours + 0.49/3600
+	canonical.Hours = &rounded
+	if briefingForInsightSleep(b, canonical) != b {
+		t.Fatal("subsecond rounding degraded a complete night")
+	}
+	b.Sleep.LatestDate = "2026-11-08"
+	if briefingForInsightSleep(b, canonical) == b {
+		t.Fatal("different night matched")
+	}
+	b.Sleep.LatestDate = b.Date
+	other := hours + 1.0/3600
 	canonical.Hours = &other
 	if briefingForInsightSleep(b, canonical) == b {
 		t.Fatal("mismatched legacy duration borrowed canonical finality")

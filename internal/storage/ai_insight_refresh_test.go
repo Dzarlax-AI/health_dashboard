@@ -162,6 +162,7 @@ func TestAIInsightBackgroundNullIsTerminalAndOverallWaitsForDomains(t *testing.T
 		return ai.GenerationResult{Text: string(payload)}, nil
 	})
 	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
+	snapshot.PersonalFacts = []health.DailyInsightNarrativeFact{{ID: "today_rest", Fresh: true, Statement: "A nap was recorded.", EditorSummary: "A nap was recorded."}}
 	waitSlot := func(slot string) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
@@ -306,5 +307,96 @@ func TestAIInsightBackgroundReadsExactCachedOpinion(t *testing.T) {
 	}
 	if calls.Load() != 0 {
 		t.Fatal("cache reader initiated provider work")
+	}
+}
+
+func TestAIInsightBackgroundImmediateRetryKeepsLease(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	if err := db.SaveSettings(map[string]string{SettingTodayInsightsB1PreviewEnabled: "true", "timezone": "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "synthetic-only"}}}
+	ctx := t.Context()
+	snap := &health.DailyInsightSnapshot{Date: db.Today()}
+	input := health.AIInsightInput{Date: snap.Date, Version: health.AIInsightInputVersion, Locale: "en", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{{ID: "sleep_canonical_comparison", EditorSummary: "Sleep was short.", Fresh: true, Domain: "sleep", Statement: "Short sleep."}}}
+	hash, fp := health.AIInsightInputHash(input), AIInsightGenerationFingerprint(cfg, "en")
+	entry := DailyInsightNarrativeSlot{Date: snap.Date, Lang: "en", Slot: "overall", MaterialInputHash: hash, ProviderFingerprint: fp}
+	if err := db.UpsertDailyInsightNarrativeSlot(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	author := `{"version":"today-ai-insight-v1","locale":"en","slot":"overall","insight":{"text":"Short sleep is one signal today.","fact_ids":["sleep_canonical_comparison"],"alternative_action":""}}`
+	responses := []string{author, `{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["unsupported_fact_or_number"]}`, author, `{"version":"today-ai-insight-review-v6","verdict":"allow","categories":[],"language_review":{"text":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""},"alternative_action":{"reader_gender":"neutral","serbian_ai_voice":"not_applicable","evidence":""}}}`}
+	calls := 0
+	setTestNarrativeSlotGenerate(t, func(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
+		if calls == 2 {
+			entries, err := db.GetDailyInsightNarrativeSlots(snap.Date, "en")
+			if err != nil || entries["overall"].GenerationState != DailyInsightStateGenerating || entries["overall"].RetryAfter != nil {
+				t.Fatal("retry left original generation", err)
+			}
+			if lease, err := db.ClaimDailyInsightNarrativeSlotGeneration(ctx, snap.Date, "en", "overall", hash, fp, db.dailyInsightNow()); err != nil || lease != "" {
+				t.Fatal("another worker could claim the retry", err)
+			}
+		}
+		calls++
+		return ai.GenerationResult{Text: responses[calls-1]}, nil
+	})
+	if err := db.EnsureAIInsightSlot(ctx, snap, cfg, input, hash, fp); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := db.GetDailyInsightNarrativeSlots(snap.Date, "en")
+	saved := entries["overall"]
+	if err != nil || calls != 4 || saved.GenerationState != DailyInsightStateReady || saved.NarrativeInputHash != hash || saved.FailureCount != 0 || saved.RetryAfter != nil {
+		t.Fatal("retry not committed", err, calls)
+	}
+}
+
+func TestAIInsightReviewIdentityAndBudget(t *testing.T) {
+	cfg := AIConfig{Provider: ai.ProviderGemini, MaxOutputTokens: 5000, Providers: map[string]AIProviderSettings{
+		ai.ProviderGemini: {APIKey: "test", Model: "gemini-3-flash-preview", ReasoningEffort: "medium"},
+		ai.ProviderOpenAI: {APIKey: "review-test"},
+	}}
+	initial := AIInsightGenerationFingerprint(cfg, "ru")
+	cfg.ReviewProvider, cfg.ReviewModel, cfg.ReviewReasoning = ai.ProviderOpenAI, "gpt-6-luna", "medium"
+	fp := AIInsightGenerationFingerprint(cfg, "ru")
+	if fp == initial {
+		t.Fatal("reviewer missing from identity")
+	}
+	_, author, err := ResolveInsightProviders(cfg)
+	if err != nil || author.MaxOutputTokens != ai.TodayWriterMaxTokens {
+		t.Fatal(err, author.MaxOutputTokens)
+	}
+	cfg.SetSettingsFor(ai.ProviderOpenAI, AIProviderSettings{APIKey: "rotated"})
+	if fp != AIInsightGenerationFingerprint(cfg, "ru") {
+		t.Fatal("secret in fingerprint")
+	}
+	cfg.ReviewReasoning = "low"
+	if fp == AIInsightGenerationFingerprint(cfg, "ru") {
+		t.Fatal("reasoning not bound")
+	}
+	cfg.MaxOutputTokens = 2000
+	_, author, err = ResolveInsightProviders(cfg)
+	if err != nil || author.MaxOutputTokens != 2000 {
+		t.Fatal("admin limit ignored")
+	}
+	cfg.SetSettingsFor(ai.ProviderOpenAI, AIProviderSettings{})
+	if _, _, err = ResolveInsightProviders(cfg); err == nil {
+		t.Fatal("missing reviewer key did not block")
+	}
+}
+
+func TestLetterTenantRoute(t *testing.T) {
+	cfg := AIConfig{Provider: ai.ProviderOpenAI, Providers: map[string]AIProviderSettings{ai.ProviderOpenAI: {APIKey: "fixture", Model: "gpt-6-luna", ReasoningEffort: "medium"}}}
+	ru, en := AIInsightGenerationFingerprint(cfg, "ru"), AIInsightGenerationFingerprint(cfg, "en")
+	if cfg.useLetter("ru") {
+		t.Fatal("letter on by default")
+	}
+	cfg.LetterEnabled = true
+	if !cfg.useLetter("ru") || cfg.useLetter("sr") || cfg.useLetter("en") || ru == AIInsightGenerationFingerprint(cfg, "ru") || en != AIInsightGenerationFingerprint(cfg, "en") {
+		t.Fatal("locale or cache boundary")
+	}
+	cfg.Provider = ai.ProviderGemini
+	if cfg.useLetter("ru") {
+		t.Fatal("unexpected provider change")
 	}
 }

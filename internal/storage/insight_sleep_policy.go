@@ -13,7 +13,9 @@ func briefingForInsightSleep(b *health.BriefingResponse, sleep health.MorningRep
 	if b == nil || b.Sleep == nil {
 		return b
 	}
-	if sleep.HasUsableFinalNight(b.Date) && b.Sleep.LatestDate == b.Date && b.Sleep.LatestTotal != nil && math.Abs(*b.Sleep.LatestTotal-*sleep.Hours) < 0.000001 {
+	// Legacy and canonical totals can differ by subsecond rounding.
+	const halfSecondHours = 0.5 / 3600
+	if sleep.HasUsableFinalNight(b.Date) && b.Sleep.LatestDate == b.Date && b.Sleep.LatestTotal != nil && math.Abs(*b.Sleep.LatestTotal-*sleep.Hours) < halfSecondHours {
 		return b
 	}
 	copy := *b

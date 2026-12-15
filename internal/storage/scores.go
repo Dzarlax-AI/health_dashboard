@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -139,6 +140,10 @@ func (s *DB) HasStaleScores() bool {
 func (s *DB) readinessFromCache(limit int) ([]health.ReadinessPoint, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.readinessFromCacheContext(ctx, limit)
+}
+
+func (s *DB) readinessFromCacheContext(ctx context.Context, limit int) ([]health.ReadinessPoint, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, readiness FROM daily_scores
 		WHERE score_version = $1

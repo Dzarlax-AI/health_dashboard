@@ -451,9 +451,11 @@ type AIProviderSettings struct {
 // AIConfig holds provider-neutral generation parameters plus each adapter's
 // saved credentials/model selection.
 type AIConfig struct {
-	Provider        string
-	Providers       map[string]AIProviderSettings
-	MaxOutputTokens int
+	LetterEnabled                                bool
+	ReviewProvider, ReviewModel, ReviewReasoning string
+	Provider                                     string
+	Providers                                    map[string]AIProviderSettings
+	MaxOutputTokens                              int
 }
 
 func (c AIConfig) SettingsFor(provider string) AIProviderSettings {
@@ -496,7 +498,12 @@ func (c AIConfig) Clone() AIConfig {
 // falling back to the supplied env-derived defaults for any unset key.
 func (s *DB) GetAIConfig(defaults AIConfig) AIConfig {
 	out := cloneAIConfig(defaults)
-	out.Provider = s.GetSetting("ai_provider", defaults.Provider)
+	out.LetterEnabled = getSettingBool(s, "ai_letter_enabled", false)
+	// An explicitly tenant-managed route must not inherit an external reviewer.
+	if override := s.GetSetting("ai_provider", ""); override != "" {
+		out.Provider = override
+		out.ReviewProvider, out.ReviewModel, out.ReviewReasoning = "", "", ""
+	}
 	if out.Provider == "" {
 		out.Provider = "gemini"
 	}

@@ -134,7 +134,7 @@ func TestGenerateSleepInsightUsesAnAnalysisTask(t *testing.T) {
 	if provider.requests[0].Prompt == aiInsightSystemPrompt {
 		t.Fatal("Sleep still receives the general task of debating the server and today's plan")
 	}
-	if provider.requests[1].Prompt != aiInsightSafetyPrompt {
+	if provider.requests[1].Prompt != aiInsightSafetyPrompt+"\n"+reviewTasks["sleep"] {
 		t.Fatal("Sleep bypassed independent review")
 	}
 }

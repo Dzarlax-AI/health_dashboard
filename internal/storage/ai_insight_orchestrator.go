@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 
@@ -14,7 +13,19 @@ import (
 // Independent opinions retain their own preview authorization. Approval of the
 // retired explanatory narrative must not authorize this generation pipeline.
 func TodayAIInsightGenerationEnabled(s *DB, cfg AIConfig) bool {
-	return cfg.Enabled() && TodayInsightsB1PreviewEnabled(s)
+	return cfg.Enabled() && (cfg.ReviewProvider == "" || cfg.SettingsFor(cfg.ReviewProvider).APIKey != "") && TodayInsightsB1PreviewEnabled(s)
+}
+
+// The tenant switch never opts a profile into AI or changes providers.
+func (cfg AIConfig) useLetter(lang string) bool {
+	return cfg.LetterEnabled && lang == "ru" && cfg.Provider == ai.ProviderOpenAI && cfg.ReviewProvider == ""
+}
+
+func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
+	c.Model = "gpt-6-luna"
+	c.ReasoningEffort = "medium"
+	c.MaxOutputTokens = ai.TodayWriterMaxTokens
+	return c
 }
 
 // AIInsightGenerationFingerprint has a new contract identity. Historical B1
@@ -23,11 +34,22 @@ func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 	if !cfg.Enabled() {
 		return "disabled|ai-second-opinion|" + lang
 	}
-	_, resolved, err := ResolveTodayInsightsB1ProviderConfig(cfg)
+	_, resolved, err := resolveInsightAuthor(cfg)
 	if err != nil {
 		return "invalid|ai-second-opinion|" + lang
 	}
-	return ai.HashForGeneration("", ai.GenerationFingerprint{
+	review := "same"
+	if cfg.useLetter(lang) {
+		review += "|letter-v1|gpt-6-luna|medium"
+	}
+	if cfg.ReviewProvider != "" {
+		_, rc, err := resolveReview(cfg)
+		if err != nil {
+			return "invalid-review|" + lang
+		}
+		review = ai.HashForGeneration("", ai.GenerationFingerprint{Provider: cfg.ReviewProvider, Model: rc.Model, ReasoningEffort: rc.ReasoningEffort, MaxOutputTokens: ai.TodayReviewMaxTokens})
+	}
+	return ai.HashForGeneration(review, ai.GenerationFingerprint{
 		Provider: cfg.Provider, Model: resolved.Model, ReasoningEffort: resolved.ReasoningEffort,
 		MaxOutputTokens: resolved.MaxOutputTokens,
 		PromptRevision:  ai.AIInsightPromptRevision + "|" + ai.AIInsightReviewFingerprint() + "|" + lang,
@@ -100,7 +122,7 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	if snapshot.Date != s.dailyInsightNow().In(s.reportTZLocation()).Format("2006-01-02") {
 		return fmt.Errorf("refusing historical AI insight generation")
 	}
-	provider, active, err := ResolveTodayInsightsB1ProviderConfig(cfg)
+	provider, active, err := ResolveInsightProviders(cfg)
 	if err != nil {
 		return err
 	}
@@ -116,19 +138,19 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	generationCtx, cancel := context.WithTimeout(ctx, dailyInsightGenerationDeadline)
 	defer cancel()
 	s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, "provider_started", false)
-	generated, generationErr := ai.GenerateAIInsightSlot(generationCtx, provider, ai.ProviderConfig{
-		APIKey: active.APIKey, Model: active.Model, ReasoningEffort: active.ReasoningEffort, MaxOutputTokens: active.MaxOutputTokens,
-	}, input)
-	log.Printf("AI insight slot: provider=%s model=%s slot=%s author_request_id=%q author_attempts=%d author_latency=%s author_input_tokens=%d author_output_tokens=%d review_request_id=%q review_attempts=%d review_latency=%s review_input_tokens=%d review_output_tokens=%d finish=%q",
-		cfg.Provider, active.Model, input.Slot, generated.RequestID, generated.Attempts, generated.Latency,
-		generated.InputTokens, generated.OutputTokens, generated.ReviewUsage.RequestID, generated.ReviewUsage.Attempts,
-		generated.ReviewUsage.Latency, generated.ReviewUsage.InputTokens, generated.ReviewUsage.OutputTokens, generated.FinishReason)
+	reason := "provider_error"
+	s.AddRecentInsightTopics(generationCtx, &input)
+	writerInput := s.WithPatterns(snapshot, input)
+	generate := ai.GenerateTodayInsight
+	if input.Slot == "overall" && cfg.useLetter(input.Locale) {
+		generate = ai.GenerateLetter
+		active = letterConfig(active)
+	}
+	generated, generationErr := generate(generationCtx, provider, active, writerInput, func(a ai.InsightAttempt) {
+		reason = a.Reason
+		log.Printf("AI insight slot=%s attempt=%d reason=%s author_ms=%d review_ms=%d", input.Slot, a.Number, a.Reason, a.AuthorMS, a.ReviewMS)
+	})
 	if generationErr != nil {
-		reason := "provider_error"
-		var reviewErr *ai.AIInsightReviewError
-		if errors.As(generationErr, &reviewErr) {
-			reason = "review_rejected"
-		}
 		s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, reason, false)
 		_, failErr := s.FailDailyInsightNarrativeSlotGeneration(ctx, snapshot.Date, input.Locale, input.Slot, materialHash, providerFingerprint, lease, s.dailyInsightNow())
 		if failErr != nil {
@@ -141,8 +163,14 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 		section = &health.AIInsightSection{Text: generated.Insight.Text, FactIDs: generated.Insight.FactIDs,
 			Stance: generated.Insight.Stance, AlternativeAction: generated.Insight.AlternativeAction}
 	}
-	payload, err := json.Marshal(health.AIInsightSlotResponse{Version: health.AIInsightVersion,
-		Locale: input.Locale, Slot: input.Slot, Insight: section})
+	stored := struct {
+		health.AIInsightSlotResponse
+		Fingerprints map[string]string `json:"fact_fingerprints,omitempty"`
+	}{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Locale: input.Locale, Slot: input.Slot, Insight: section}}
+	if section != nil {
+		stored.Fingerprints = cardFingerprints(input)
+	}
+	payload, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}
@@ -159,4 +187,37 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	}
 	s.recordAIInsightAttempt(ctx, snapshot, input, providerFingerprint, "ready", true)
 	return nil
+}
+
+func resolveReview(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) {
+	cfg = cfg.Clone()
+	cfg.Provider = cfg.ReviewProvider
+	r := cfg.ActiveSettings()
+	if r.APIKey == "" {
+		return nil, ai.ProviderConfig{}, fmt.Errorf("review provider unavailable")
+	}
+	r.Model, r.ReasoningEffort = cfg.ReviewModel, cfg.ReviewReasoning
+	cfg.SetSettingsFor(cfg.Provider, r)
+	return ResolveTodayInsightsB1ProviderConfig(cfg)
+}
+
+func resolveInsightAuthor(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) {
+	p, c, err := ResolveTodayInsightsB1ProviderConfig(cfg)
+	if err == nil && cfg.MaxOutputTokens > ai.DailyInsightMaxTokens {
+		c.MaxOutputTokens = min(cfg.MaxOutputTokens, ai.TodayWriterMaxTokens)
+	}
+	return p, c, err
+}
+
+// ResolveInsightProviders binds both roles before the first request.
+func ResolveInsightProviders(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) {
+	p, c, err := resolveInsightAuthor(cfg)
+	if err != nil || cfg.ReviewProvider == "" {
+		return p, c, err
+	}
+	reviewer, rc, err := resolveReview(cfg)
+	if err != nil {
+		return nil, ai.ProviderConfig{}, err
+	}
+	return ai.WithInsightReviewer(p, reviewer, rc), c, nil
 }

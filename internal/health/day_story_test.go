@@ -47,3 +47,11 @@ func TestBuildDayStory(t *testing.T) {
 		t.Fatal("night")
 	}
 }
+
+func TestIndependentWorkoutLink(t *testing.T) {
+	s := &DailyInsightSnapshot{Date: "2026-10-10", DayPart: "evening", AIInsight: &DailyInsightAIInsight{Text: "Про сон.", FactIDs: []string{"sleep"}}, WorkoutLink: &WorkoutLink{Label: "Теннис", Date: "2026-10-10", ID: "session"}}
+	story := BuildDayStory(s, &BriefingResponse{}, &InsightVerdict{State: "ready", DayPart: "evening", Routine: true, Mode: "moderate"}, "ru", true)
+	if story.Title == "Теннис" || story.Workout == nil || story.Workout.ID != "session" {
+		t.Fatal(story)
+	}
+}
