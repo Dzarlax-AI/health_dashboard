@@ -117,3 +117,12 @@ func TestJournalReviewPricingAndCache(t *testing.T) {
 func (*journalPricedProvider) Generate(context.Context, ProviderConfig, GenerationRequest) (GenerationResult, error) {
 	return GenerationResult{Text: "invalid", Attempts: 1, InputTokens: 100, CachedInputTokens: 50, OutputTokens: 10}, nil
 }
+
+func TestJournalEffectiveOpenAIConfig(t *testing.T) {
+	for _, tc := range []struct{ model, in, want string }{{"gpt-4.1", "high", ""}, {"gpt-6-luna", "high", "high"}, {"gpt-6-luna", "", "medium"}, {"gpt-5", "", "none"}} {
+		s := journalStage(&journalPricedProvider{}, ProviderConfig{Model: tc.model, ReasoningEffort: tc.in}, GenerationResult{}, nil)
+		if s.Effort != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.model, s.Effort, tc.want)
+		}
+	}
+}

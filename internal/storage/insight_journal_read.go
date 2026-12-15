@@ -39,8 +39,8 @@ type InsightJournalQuery struct{ ID, From, To, Slot, Outcome, Cursor string }
 
 var ErrJournalForbidden = errors.New("journal access denied")
 
-// Page whole runs, ordered by their first attempt. A second attempt cannot
-// move its run past the cursor. The cursor is the last returned run ID.
+// The time-ordered UUIDv7 run ID remains a valid boundary after any or
+// all of that run's attempts have expired. Page whole matching runs.
 func (s *DB) InsightJournal(ctx context.Context, schema string, q InsightJournalQuery) (InsightJournalPage, error) {
 	page := InsightJournalPage{Items: []InsightJournalEntry{}}
 	if !s.journalAllowed(ctx, schema) {
@@ -50,21 +50,19 @@ func (s *DB) InsightJournal(ctx context.Context, schema string, q InsightJournal
  WITH visible AS (
  SELECT id,run_id,number,started_at,date,lang,slot,workout_id,outcome,reason
  FROM ai_insight_attempts WHERE started_at > now() - interval '2160 hours'
- ), runs AS (
- SELECT run_id,min(started_at) AS first_at FROM visible GROUP BY run_id
  ), selected AS (
- SELECT * FROM runs WHERE ($1='' OR (first_at,run_id)<(SELECT first_at,run_id FROM runs WHERE run_id=nullif($1,'')::uuid))
- AND EXISTS (SELECT FROM visible v WHERE v.run_id=runs.run_id
+ SELECT DISTINCT run_id FROM visible v
+ WHERE ($1='' OR run_id < nullif($1,'')::uuid)
  AND ($2='' OR v.id=nullif($2,'')::uuid)
  AND ($3='' OR v.date >= $3) AND ($4='' OR v.date <= $4)
- AND ($5='' OR v.slot=$5) AND ($6='' OR v.outcome=$6))
- ORDER BY first_at DESC,run_id DESC LIMIT 21
+ AND ($5='' OR v.slot=$5) AND ($6='' OR v.outcome=$6)
+ ORDER BY run_id DESC LIMIT 21
  )
  SELECT v.id::text,v.run_id::text,v.number,v.started_at,v.date,v.lang,v.slot,v.workout_id,v.outcome,v.reason,
  CASE WHEN $2='' THEN a.payload - ARRAY['text','title','action','facts'] ELSE a.payload END
  FROM selected JOIN visible v USING(run_id) JOIN ai_insight_attempts a ON a.id=v.id
  WHERE ($2='' OR v.id=nullif($2,'')::uuid) AND ($6='' OR v.outcome=$6)
- ORDER BY selected.first_at DESC,v.run_id DESC,v.number`
+ ORDER BY v.run_id DESC,v.number`
 	rows, err := s.pool.Query(ctx, query, q.Cursor, q.ID, q.From, q.To, q.Slot, q.Outcome)
 	if err != nil {
 		return page, err

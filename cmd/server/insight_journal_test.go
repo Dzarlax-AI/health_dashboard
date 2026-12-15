@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"health-receiver/internal/registry"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"health-receiver/internal/storage"
@@ -61,4 +65,44 @@ func TestInsightJournalOwnerIsolation(t *testing.T) {
 
 	reg["rollout_b"].IsAdmin = false
 	check("rollout_b", "", 403, false)
+}
+
+type recoveringJournalRegistry struct {
+	sleepRolloutRegistry
+	calls atomic.Int32
+}
+
+func (r *recoveringJournalRegistry) GetByAPIKey(ctx context.Context, key string) (*registry.User, error) {
+	if r.calls.Add(1) == 1 {
+		return nil, context.DeadlineExceeded
+	}
+	return r.sleepRolloutRegistry.GetByAPIKey(ctx, key)
+}
+
+func TestInsightJournalBindingRecovery(t *testing.T) {
+	t.Setenv("HEALTH_INSIGHT_JOURNAL", "1")
+	reg := &recoveringJournalRegistry{sleepRolloutRegistry: sleepRolloutRegistry{}}
+	mgr, _ := newIsolatedPairFixture(t, reg.sleepRolloutRegistry)
+	ctx := t.Context()
+	reg.sleepRolloutRegistry["rollout_a"].IsAdmin = true
+	db, err := mgr.GetOrCreate(ctx, "rollout_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configureOwnerJournal(ctx, db, reg, "rollout_a", "rollout_a-key")
+	if _, err := db.InsightJournal(ctx, "rollout_a", storage.InsightJournalQuery{}); !errors.Is(err, storage.ErrJournalForbidden) {
+		t.Fatal("unverified journal opened")
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err := db.InsightJournal(ctx, "rollout_a", storage.InsightJournalQuery{})
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, storage.ErrJournalForbidden) {
+			t.Fatal(err)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("journal failed to recover")
 }

@@ -98,29 +98,34 @@ func (p *OpenAIProvider) Generate(ctx context.Context, cfg ProviderConfig, gener
 	if cfg.APIKey == "" {
 		return GenerationResult{}, fmt.Errorf("openai API key is not configured")
 	}
-	if cfg.Model == "" {
-		cfg.Model = defaultOpenAIModel
-	}
-	if cfg.MaxOutputTokens <= 0 {
-		cfg.MaxOutputTokens = DefaultMaxOutputTokens
-	}
+	cfg = effectiveOpenAIConfig(cfg)
 	if isOpenAIReasoningModel(cfg.Model) {
-		if cfg.ReasoningEffort == "" {
-			cfg.ReasoningEffort = "none"
-			if isGPT6Model(cfg.Model) {
-				cfg.ReasoningEffort = "medium"
-			}
-		}
 		if !ValidReasoningEffort(cfg.ReasoningEffort) {
 			return GenerationResult{}, fmt.Errorf("invalid OpenAI reasoning effort %q", cfg.ReasoningEffort)
 		}
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Model)), "gpt-6-astra") && cfg.ReasoningEffort == "none" {
 			return GenerationResult{}, fmt.Errorf("OpenAI model %q does not support reasoning effort none", cfg.Model)
 		}
-	} else {
-		cfg.ReasoningEffort = ""
 	}
 	return generateShared(ctx, ProviderOpenAI, p.client, p.baseURL, cfg, generation)
+}
+
+func effectiveOpenAIConfig(cfg ProviderConfig) ProviderConfig {
+	if cfg.Model == "" {
+		cfg.Model = defaultOpenAIModel
+	}
+	if cfg.MaxOutputTokens <= 0 {
+		cfg.MaxOutputTokens = DefaultMaxOutputTokens
+	}
+	if !isOpenAIReasoningModel(cfg.Model) {
+		cfg.ReasoningEffort = ""
+	} else if cfg.ReasoningEffort == "" {
+		cfg.ReasoningEffort = "none"
+		if isGPT6Model(cfg.Model) {
+			cfg.ReasoningEffort = "medium"
+		}
+	}
+	return cfg
 }
 
 func ValidReasoningEffort(value string) bool {

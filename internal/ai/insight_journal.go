@@ -117,6 +117,9 @@ func journalText(s string) string {
 }
 
 func journalStage(p Provider, c ProviderConfig, r GenerationResult, err error) JournalStage {
+	if p.Descriptor().ID == ProviderOpenAI {
+		c = effectiveOpenAIConfig(c)
+	}
 	s := JournalStage{
 		Model: journalText(c.Model), Provider: p.Descriptor().ID, Effort: journalText(c.ReasoningEffort),
 		MS: r.Latency.Milliseconds(), Calls: r.Attempts,

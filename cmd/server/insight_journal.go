@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"time"
 
@@ -20,17 +21,46 @@ func configureOwnerJournal(ctx context.Context, db *storage.DB, reg journalRegis
 	if key == "" || schema == "" || os.Getenv("HEALTH_INSIGHT_JOURNAL") == "0" {
 		return
 	}
+	if !tryBindOwnerJournal(ctx, db, reg, schema, key) {
+		go func() {
+			for delay := time.Second; ; delay = min(2*delay, time.Minute) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(delay):
+					if tryBindOwnerJournal(ctx, db, reg, schema, key) {
+						return
+					}
+				}
+			}
+		}()
+	}
+}
+
+// Return false only for a failed lookup. A definitive non-owner must not
+// poll the registry, and the owner is checked again on every use.
+func tryBindOwnerJournal(ctx context.Context, db *storage.DB, reg journalRegistry, schema, key string) bool {
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	marker, err := db.ReadTenantIdentity(bounded)
-	if err != nil || marker.TenantID == uuid.Nil {
-		return
+	if err != nil {
+		return false
 	}
-	verify := func(check context.Context) bool {
-		u, err := reg.GetByAPIKey(check, key)
-		return err == nil && u != nil && u.IsAdmin && u.DBIsolationReady && u.ProvisioningState == registry.ProvisioningStateActive && u.SchemaName == schema && u.TenantID == marker.TenantID
+	if marker.TenantID == uuid.Nil {
+		return true
 	}
-	if verify(bounded) {
-		db.ConfigureInsightJournal(schema, verify)
+	matches := func(u *registry.User) bool {
+		return u != nil && u.IsAdmin && u.DBIsolationReady && u.ProvisioningState == registry.ProvisioningStateActive && u.SchemaName == schema && u.TenantID == marker.TenantID
 	}
+	u, err := reg.GetByAPIKey(bounded, key)
+	if err != nil {
+		return errors.Is(err, registry.ErrUserNotFound)
+	}
+	if matches(u) {
+		db.ConfigureInsightJournal(schema, func(check context.Context) bool {
+			current, err := reg.GetByAPIKey(check, key)
+			return err == nil && matches(current)
+		})
+	}
+	return true
 }

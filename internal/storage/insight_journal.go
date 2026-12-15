@@ -54,7 +54,12 @@ func (s *DB) journalContext(ctx context.Context, date, lang, slot, workout strin
 		journalFailure()
 		return ctx, nil
 	}
-	j := &journalRun{db: s, runID: uuid.New(), date: date, lang: lang, slot: slot, workout: workout}
+	runID, err := uuid.NewV7()
+	if err != nil {
+		journalFailure()
+		return ctx, nil
+	}
+	j := &journalRun{db: s, runID: runID, date: date, lang: lang, slot: slot, workout: workout}
 	ctx = ai.WithJournalStart(ctx, func(n int, t time.Time) {
 		j.write(ai.JournalAttempt{Number: n, StartedAt: t, Reason: "started"}, "pending")
 	})

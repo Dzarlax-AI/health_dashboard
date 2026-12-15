@@ -49,6 +49,10 @@ func TestInsightJournalRetentionAndCursor(t *testing.T) {
 	if len(a.Items) != 20 || a.NextCursor == "" {
 		t.Fatal("first page", len(a.Items))
 	}
+	// Removing the boundary run must not hide the remaining older page.
+	if _, err := db.pool.Exec(ctx, "UPDATE ai_insight_attempts SET started_at=now()-interval '91 days' WHERE run_id=$1", a.NextCursor); err != nil {
+		t.Fatal(err)
+	}
 	b := read(InsightJournalQuery{Cursor: a.NextCursor})
 	if len(b.Items) != 1 || b.NextCursor != "" {
 		t.Fatal("last page", len(b.Items))
@@ -66,7 +70,7 @@ func TestInsightJournalRetentionAndCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM ai_insight_attempts").Scan(&n); err != nil || n != 21 {
+	if err := db.pool.QueryRow(ctx, "SELECT count(*) FROM ai_insight_attempts").Scan(&n); err != nil || n != 20 {
 		t.Fatal(n, err)
 	}
 }
