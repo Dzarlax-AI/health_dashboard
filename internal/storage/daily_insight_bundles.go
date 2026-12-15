@@ -230,6 +230,7 @@ func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) 
 			snapshot.EveningActivity = health.EveningActivityFact(briefing, lang)
 		}
 		s.addPersonalContext(ctx, snapshot, briefing, lang, localNow)
+		s.addInsightExplanations(ctx, snapshot, briefing, night, localNow.Location())
 	}
 	// Today Insights is intentionally today-only. Do not attach an action or a
 	// finalized claim to a stale dashboard frame while ingestion is catching up.

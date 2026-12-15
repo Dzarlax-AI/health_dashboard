@@ -3066,3 +3066,28 @@ a.today-insights__domain:hover {
 .workout-history dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr)); gap:var(--space-3); }
 .workout-history dd { font-weight:700; font-variant-numeric:tabular-nums; }
 .workout-history p { line-height:1.55; max-width:65ch; }
+
+.insight-heading {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.insight-evidence {
+  background: transparent;
+  color: light-dark(#915400, #ffca70);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.insight-evidence:focus-visible { outline: 2px solid currentColor; }
+.insight-explanation {
+  flex-basis: 100%;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  font-weight: 400;
+  text-transform: none;
+}

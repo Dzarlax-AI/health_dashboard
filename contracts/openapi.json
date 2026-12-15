@@ -11356,6 +11356,9 @@
                               "format": "date-time",
                               "type": "string"
                             },
+                            "partial_evidence": {
+                              "type": "boolean"
+                            },
                             "source_date": {
                               "type": "string"
                             },
@@ -11475,6 +11478,9 @@
                                   "generated_at": {
                                     "format": "date-time",
                                     "type": "string"
+                                  },
+                                  "partial_evidence": {
+                                    "type": "boolean"
                                   },
                                   "source_date": {
                                     "type": "string"
@@ -12480,6 +12486,9 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "partial_evidence": {
+                "type": "boolean"
+              },
               "source_date": {
                 "type": "string"
               },
@@ -12642,6 +12651,9 @@
                     "generated_at": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "partial_evidence": {
+                      "type": "boolean"
                     },
                     "source_date": {
                       "type": "string"

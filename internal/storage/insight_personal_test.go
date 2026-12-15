@@ -201,7 +201,7 @@ func TestAIInsightBackgroundIntraday(t *testing.T) {
 	}
 	morning := 90
 	got := run(75, &morning, 55, 0.5, true)
-	for _, part := range []string{"today_energy_path Recorded energy score decreased", "more than half", "today_load Highest recorded active energy among completed hours during afternoon", "today_stress", "crossed back", "today_rest"} {
+	for _, part := range []string{"today_energy_path Recorded energy score decreased", "more than half", "today_load Highest recorded active energy among completed hours during afternoon", "today_stress", "crossed back", "today_rest", "stress_coverage Of 2 completed hours", "load_coverage Among 2 completed hours"} {
 		if !strings.Contains(got, part) {
 			t.Fatal(got)
 		}

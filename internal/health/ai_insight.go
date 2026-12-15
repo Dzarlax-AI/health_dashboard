@@ -53,6 +53,7 @@ func RecordedSleepEpisodeFact(locale string, hours float64) DailyInsightNarrativ
 const AIInsightReaderCopyValidationRevision = "today-ai-insight-reader-copy-v5.7"
 
 type DailyInsightAIInsight struct {
+	PartialEvidence   bool       `json:"partial_evidence,omitempty"`
 	Stale             bool       `json:"stale,omitempty"`
 	SourceDate        string     `json:"source_date,omitempty"`
 	GeneratedAt       *time.Time `json:"generated_at,omitempty"`
@@ -96,7 +97,14 @@ type PreviousCard struct {
 
 // AIInsightInput contains bounded, derived evidence and the server's view as
 // a comparison point. It never contains raw samples or device provenance.
+type InsightStory struct {
+	Theme  string
+	IDs    []string
+	Basis  string
+	Memory []string
+}
 type AIInsightInput struct {
+	Story             *InsightStory               `json:"-"`
 	PreviousCard      *PreviousCard               `json:"previous_card,omitempty"`
 	PreviousHeadlines []string                    `json:"previous_headlines,omitempty"`
 	RecentTopics      [][]string                  `json:"recent_topics,omitempty"`
@@ -113,6 +121,7 @@ type AIInsightInput struct {
 }
 
 type AIInsightSection struct {
+	PartialEvidence   bool     `json:"partial_evidence,omitempty"`
 	Text              string   `json:"text"`
 	FactIDs           []string `json:"fact_ids"`
 	Stance            string   `json:"stance"`
@@ -287,6 +296,27 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 		}
 		if !hasFocusFact {
 			return AIInsightInput{}, false
+		}
+	}
+	for _, f := range snapshot.ExplanationFacts {
+		if !f.Fresh || f.Window != input.Date || f.Statement == "" || (slot != "overall" && slot != f.Domain) || !insightContextDomainFinal(context, f.Domain) {
+			continue
+		}
+		anchor := ""
+		switch f.ID {
+		case "sleep_score_factors":
+			anchor = "sleep_quality"
+		case "sleep_phase_reference":
+			anchor = "sleep_recorded_architecture"
+		case "recovery_score_factors":
+			anchor = "readiness_current"
+		case "energy_score_factors":
+			anchor = "energy_authoritative_state"
+		default:
+			continue
+		}
+		if slices.ContainsFunc(input.Facts, func(a DailyInsightNarrativeFact) bool { return a.Fresh && a.ID == anchor && a.Domain == f.Domain }) {
+			input.Facts = append(input.Facts, f)
 		}
 	}
 	partialSleepDataGuidance := slot == "sleep" && ((server.State == "insufficient_data" && server.GapReason == "sleep_partial") || (server.State == "insight" && server.GapReason == "sleep_recorded_episode"))
@@ -527,6 +557,21 @@ func validateInsightNumbers(field string, facts []DailyInsightNarrativeFact, tod
 	return validateNarrativeNumbers(field, facts)
 }
 
+// PartialEvidenceFor limits the notice to domains actually cited by this text.
+func PartialEvidenceFor(input AIInsightInput, ids []string) bool {
+	for _, d := range input.DomainStates {
+		if d.Domain == "" || d.DataState != "partial" {
+			continue
+		}
+		for _, f := range input.Facts {
+			if f.Domain == d.Domain && slices.Contains(ids, f.ID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse) (*DailyInsightAIInsight, error) {
 	if candidate.Version != AIInsightVersion || candidate.Locale != input.Locale || candidate.Slot != input.Slot {
 		return nil, aiInsightValidationError("identity_mismatch", "AI insight response identity does not match input")
@@ -614,7 +659,7 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 			return nil, &AIInsightValidationError{Code: code, Err: err}
 		}
 	}
-	return &DailyInsightAIInsight{Text: text, Stance: section.Stance, AlternativeAction: action,
+	return &DailyInsightAIInsight{PartialEvidence: PartialEvidenceFor(input, section.FactIDs), Text: text, Stance: section.Stance, AlternativeAction: action,
 		FactIDs: append([]string(nil), section.FactIDs...), EvidenceIDs: evidence}, nil
 }
 

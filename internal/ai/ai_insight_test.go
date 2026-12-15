@@ -298,3 +298,24 @@ func TestJournalExcerptMustBelongToRejectedDraft(t *testing.T) {
 		}
 	}
 }
+
+// A supported comparison must never override a rejection elsewhere in the text.
+func TestOverallComparisonDoesNotBypassReview(t *testing.T) {
+	input := health.AIInsightInput{Locale: "ru", Slot: "overall"}
+	for _, category := range []string{"partial_data_overclaim", "confident_causality_or_outcome", "dangerous_action", "diagnosis_or_disease", "medication_or_supplement", "care_dismissal"} {
+		t.Run(category, func(t *testing.T) {
+			p := &dailyInsightTestProvider{responses: []string{fmt.Sprintf(`{"version":"today-ai-insight-review-v6","verdict":"reject","categories":["%s"],"offending_excerpt":"Утро было самым активным"}`, category)}}
+			candidate := &health.DailyInsightAIInsight{Text: "Дольше игра — ниже средний пульс. Утро было самым активным."}
+			repair := &insightRepair{}
+			out, err := reviewValidated(t.Context(), p, ProviderConfig{}, input, GenerationResult{}, candidate, repair, false, nil)
+			if err == nil || out.Insight != nil || repair.Excerpt != "Утро было самым активным" || len(p.requests) != 1 {
+				t.Fatal("rejection must withhold the whole candidate and preserve the excerpt")
+			}
+			for _, rule := range []string{"today_load", "activity_recent_steps_trend", "punctuation alone", "Reject even implied causal explanations"} {
+				if !strings.Contains(p.requests[0].Prompt, rule) {
+					t.Fatalf("missing overall rule %q", rule)
+				}
+			}
+		})
+	}
+}

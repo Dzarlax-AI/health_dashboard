@@ -154,6 +154,9 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 			}
 		}
 		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", EditorSummary: summary, Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
+		if known {
+			fact.StorySport = name
+		}
 		comparison := ""
 		if known && samples > 0 && lang == "ru" {
 			if copy := workoutWording(c.Sport, samples, delta); copy != "" {

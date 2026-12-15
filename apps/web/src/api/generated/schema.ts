@@ -3863,6 +3863,7 @@ export interface components {
                             fact_ids: string[] | null;
                             /** Format: date-time */
                             generated_at?: string;
+                            partial_evidence?: boolean;
                             source_date?: string;
                             stale?: boolean;
                             stance: string;
@@ -3889,6 +3890,7 @@ export interface components {
                                 fact_ids: string[] | null;
                                 /** Format: date-time */
                                 generated_at?: string;
+                                partial_evidence?: boolean;
                                 source_date?: string;
                                 stale?: boolean;
                                 stance: string;
@@ -4101,6 +4103,7 @@ export interface components {
                 fact_ids: string[] | null;
                 /** Format: date-time */
                 generated_at?: string;
+                partial_evidence?: boolean;
                 source_date?: string;
                 stale?: boolean;
                 stance: string;
@@ -4138,6 +4141,7 @@ export interface components {
                     fact_ids: string[] | null;
                     /** Format: date-time */
                     generated_at?: string;
+                    partial_evidence?: boolean;
                     source_date?: string;
                     stale?: boolean;
                     stance: string;
