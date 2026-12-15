@@ -39,7 +39,12 @@ function findingHref(destination: Finding["destination"], locale: Locale): strin
 }
 
 function TodayVerdict({ locale, verdict, freshness, summary, partial }: { partial?: boolean; locale: Locale; verdict: Verdict; freshness?: string; summary?: TodayInsightsResponse["day_story"] }) {
-  const sentences = summary?.text.trim().split(/(?<=[.!?…])\s+/u) ?? [];
+  // Only split the verified copy for display. Keep the evidence text intact.
+  const heading = summary?.ai && !summary.context
+    ? /^(\p{Extended_Pictographic}[^\r\n]*)\r?\n\s*(?=\S)/u.exec(summary.text)
+    : null;
+  const body = heading ? summary?.text.slice(heading[0].length) : summary?.text;
+  const sentences = body?.trim().split(/(?<=[.!?…])\s+/u) ?? [];
   const night = verdict.state === "night";
   const labelKey = verdict.state !== "ready" ? verdictStateLabels[verdict.state] : undefined;
   const badge = verdict.badge || (labelKey ? translate(locale, labelKey) : "");
@@ -53,17 +58,17 @@ function TodayVerdict({ locale, verdict, freshness, summary, partial }: { partia
         {badge ? <StatusBadge tone="neutral">{badge}</StatusBadge> : null}
         {freshness ? <StatusBadge tone="warn">{freshness}</StatusBadge> : null}
       </div>
-      <h1 className="today-verdict__title">{summary?.title || verdict.title}</h1>
+      <h1 className="today-verdict__title">{heading?.[1] || summary?.title || verdict.title}</h1>
       {summary ? <>
         <p className="today-verdict__reason">{sentences.slice(0, 2).join(" ")}</p>
         {summary.context ? <p className="today-verdict__reason">{summary.context}</p> : null}
-        {sentences.length > 2 || verdict.assessed_label ? (
+        {sentences.length > 2 ? (
           <details className="day-story-detail" key={summary.text}>
             <summary>{translate(locale,"whyMoreDetails")}</summary>
-            {sentences.length > 2 ? <p className="today-verdict__reason">{sentences.slice(2).join(" ")}</p> : null}
-            <small>{verdict.assessed_label}</small>
+            <p className="today-verdict__reason">{sentences.slice(2).join(" ")}</p>
+            {verdict.assessed_label ? <small>{verdict.assessed_label}</small> : null}
           </details>
-        ) : null}
+        ) : verdict.assessed_label ? <small>{verdict.assessed_label}</small> : null}
         {summary.workout && /^[a-f0-9]{64}$/.test(summary.workout.id) ? (
           <a className="day-workout-link" href={`/activity?lang=${locale}#workout-${summary.workout.id}`}>
             {summary.workout.label}<ArrowRight size={18} aria-hidden="true" />

@@ -214,6 +214,12 @@ func (s *DB) BuildTodayInsight(ctx context.Context, lang string, now time.Time) 
 	if err != nil {
 		return nil, nil, err
 	}
+	return s.BuildTodayInsightFromBriefing(ctx, lang, now, briefing)
+}
+
+// BuildTodayInsightFromBriefing keeps the evidence on the caller's capture.
+// Apply the canonical sleep policy before attaching presentation-only fields.
+func (s *DB) BuildTodayInsightFromBriefing(ctx context.Context, lang string, now time.Time, briefing *health.BriefingResponse) (*health.DailyInsightSnapshot, *health.BriefingResponse, error) {
 	briefing, night, err := s.insightSleepBriefing(ctx, briefing)
 	if err != nil {
 		return nil, nil, err

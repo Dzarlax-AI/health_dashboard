@@ -119,8 +119,8 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if slices.Contains(metricsOf(failed.journalSet(t)), "insight_day") {
 		t.Fatal("failure fixture already has an insight_day receipt")
 	}
-	// Reject only the briefing's receipt. PostgreSQL sequences advance even
-	// when the insert rolls back, so Today insights can write its own receipt.
+	// Reject the first receipt. The shared read must report the error and
+	// still queue the same capture for the worker.
 	if _, err := failed.admin.Exec(t.Context(), `
 		CREATE SEQUENCE insight_receipt_attempt;
 		CREATE FUNCTION reject_first_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -141,5 +141,36 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	}
 	if !slices.Contains(metricsOf(failed.journalSet(t)), "insight_day") {
 		t.Fatal("missing insight_day receipt after briefing failure")
+	}
+}
+
+func TestTodayBundle(t *testing.T) {
+	f := screenReadsFixture(t)
+	read := func(option string) api.TodayInsightsResponse {
+		t.Helper()
+		var response api.TodayInsightsResponse
+		if err := json.Unmarshal(f.get(t, "/api/today-insights?lang=en"+option), &response); err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+	if old := read(""); old.Briefing != nil || old.Screen != nil {
+		t.Fatal("legacy response changed")
+	}
+	if off := read("&include_today=catalog5"); off.Screen != nil || off.Briefing == nil {
+		t.Fatal("disabled screen should fall back to the same capture")
+	}
+	if err := f.db.SaveSettings(map[string]string{screenFlag(api.ScreenKeyToday): "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if web := read("&include_today=briefing"); web.Screen != nil || web.Briefing == nil || web.Date != web.Briefing.Date {
+		t.Fatal("web capture")
+	}
+	bundle := read("&include_today=catalog5")
+	if bundle.Briefing == nil || bundle.Screen == nil || bundle.Screen.Date != bundle.Date || bundle.Date != bundle.Briefing.Date || bundle.Screen.Catalog != 5 {
+		t.Fatal("inconsistent Today composition")
+	}
+	if err := bundle.Screen.ValidateCatalog(5); err != nil {
+		t.Fatal(err)
 	}
 }

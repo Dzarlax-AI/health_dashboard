@@ -33,6 +33,16 @@ function loaders(): DashboardLoaders {
 }
 
 describe("dashboard resource loader", () => {
+  it("loads rings and the story from the same capture", async () => {
+    const api = loaders();
+    const value = await api.todayInsights("en");
+    const bundled = { ...briefing, date: value.date, energy_bank_current: 60 };
+    vi.mocked(api.todayInsights).mockResolvedValue({ ...value, briefing: bundled });
+    const result = await loadDashboardResources("en", undefined, api);
+    expect(result.briefing).toBe(bundled);
+    expect(api.briefing).not.toHaveBeenCalled();
+    expect(api.todayInsights).toHaveBeenLastCalledWith("en", undefined, "briefing");
+  });
   it("keeps the primary briefing usable when optional resources fail", async () => {
     const api = loaders();
     vi.mocked(api.energyHistory).mockRejectedValue(new Error("history unavailable"));

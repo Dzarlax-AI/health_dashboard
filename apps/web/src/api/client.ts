@@ -114,9 +114,10 @@ export async function getAIBriefing(
 export async function getTodayInsights(
   locale: Locale,
   signal?: AbortSignal,
+  includeToday?: "briefing",
 ): Promise<TodayInsightsResponse> {
   const { data, error, response } = await client.GET("/api/today-insights", {
-    params: { query: { lang: locale } },
+    params: { query: { lang: locale, include_today: includeToday } },
     signal,
   });
   return requireData(data, error, response);

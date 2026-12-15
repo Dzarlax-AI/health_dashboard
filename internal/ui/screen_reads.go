@@ -38,7 +38,7 @@ import (
 // AIInsight stays empty. With strict (the screen path) a failed read of the held
 // energy value or of the insight revision is returned; the route logs it and
 // keeps the unadjusted bank or the fallback verdict.
-func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string, strict bool) error {
+func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema string, resp *health.BriefingResponse, lang string, strict bool, applyVerdict func() error) error {
 	var firstErr error
 	timings := storage.StageTimingsFrom(ctx)
 	today := db.TodayContext(ctx)
@@ -76,7 +76,7 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	resp.SleepTile = h.sleepTile(ctx, db, resp)
 	end()
 	end = timings.Track("insight_day")
-	if err := h.applyInsightVerdict(ctx, db, schema, resp, lang, strict); err != nil && firstErr == nil {
+	if err := applyVerdict(); err != nil && firstErr == nil {
 		firstErr = err
 	}
 	end()
@@ -86,24 +86,25 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	return firstErr
 }
 
+func readBriefingCapture(ctx context.Context, db *storage.DB, lang string, strict bool) (*health.BriefingResponse, error) {
+	if strict {
+		return db.GetHealthBriefingForScreenContext(ctx, lang)
+	}
+	return db.GetHealthBriefingContext(ctx, lang)
+}
+
 // readBriefing is the briefing the route serves, before the route decides about
 // AI generation: the briefing and its post-processing. With strict (the screen
 // path) every failed read is an error.
 func (h *Handler) readBriefing(ctx context.Context, db *storage.DB, schema, lang string, strict bool) (*health.BriefingResponse, error) {
-	var resp *health.BriefingResponse
-	var err error
-	if strict {
-		resp, err = db.GetHealthBriefingForScreenContext(ctx, lang)
-	} else {
-		resp, err = db.GetHealthBriefingContext(ctx, lang)
-	}
+	resp, err := readBriefingCapture(ctx, db, lang, strict)
 	if err != nil {
 		return nil, err
 	}
 	if resp != nil {
 		// A strict failure is returned with the finished briefing, after every
 		// step the route takes has run.
-		return resp, h.finishBriefing(ctx, db, schema, resp, lang, strict)
+		return resp, h.finishBriefing(ctx, db, schema, resp, lang, strict, func() error { return h.applyInsightVerdict(ctx, db, schema, resp, lang, strict) })
 	}
 	return resp, nil
 }
@@ -147,8 +148,15 @@ func (e *todayInsightsError) Error() string { return e.Msg }
 // the screen path: a fallback revision queues its insight_day receipt in both,
 // because the receipt is what starts generation. With strict a failed revision
 // read is returned; the route logs it and answers from the fallback.
-func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool) (clientapi.TodayInsightsResponse, error) {
-	snapshot, briefing, err := db.BuildTodayInsight(ctx, lang, now)
+func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool, capture *health.BriefingResponse) (clientapi.TodayInsightsResponse, error) {
+	var snapshot *health.DailyInsightSnapshot
+	var briefing *health.BriefingResponse
+	var err error
+	if capture == nil {
+		snapshot, briefing, err = db.BuildTodayInsight(ctx, lang, now)
+	} else {
+		snapshot, briefing, err = db.BuildTodayInsightFromBriefing(ctx, lang, now, capture)
+	}
 	if snapshot == nil || briefing == nil {
 		if err != nil {
 			return clientapi.TodayInsightsResponse{}, &todayInsightsError{Status: http.StatusInternalServerError, Msg: err.Error()}
@@ -175,10 +183,12 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	if v != nil && v.Verdict != nil {
 		fresh = rev.Fresh()
 		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = v.Verdict, v.Monitor, v.Findings, v.Lines, v.Evening
-		if rev != nil && rev.Source == insight.SourceFallback {
-			if err := db.EnsureInsightReceipt(ctx, briefing); err != nil {
-				log.Printf("today insights: queue insight_day receipt: %v", err)
-			}
+	}
+	// A failed shared read must still give the worker a chance to publish
+	// this capture. Queue the idempotent receipt without reading a new bank.
+	if (capture != nil && viewErr != nil && ctx.Err() == nil) || (rev != nil && rev.Source == insight.SourceFallback) {
+		if err := db.EnsureInsightReceipt(ctx, briefing); err != nil {
+			log.Printf("today insights: queue insight_day receipt: %v", err)
 		}
 	}
 	resp.Generation = clientapi.TodayInsightsGeneration{
@@ -201,8 +211,17 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 			}
 		}
 	}
+	if capture != nil {
+		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { applyBriefingView(capture, v); return nil })
+		h.kickBriefingAI(ctx, db, schema, lang, capture)
+		if err != nil && strictErr == nil {
+			strictErr = err
+		}
+		resp.Briefing = capture
+		briefing = capture
+	}
 	if fresh {
-		if snapshot.DayPart == "morning" && resp.Verdict.State == "ready" && resp.Verdict.Routine {
+		if capture == nil && snapshot.DayPart == "morning" && resp.Verdict.State == "ready" && resp.Verdict.Routine {
 			briefing.SleepDurationComparison = db.GetSleepDurationComparison(ctx, snapshot.Date)
 		}
 		resp.DayStory = health.BuildDayStory(snapshot, briefing, resp.Verdict, lang, resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModePreview && resp.Generation.State == storage.DailyInsightStateReady)
@@ -226,7 +245,7 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 // the route's effects. A failure is a *todayInsightsError carrying the status the
 // route would answer, or a plain error for a failed revision read.
 func (h *Handler) ScreenTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time) (clientapi.TodayInsightsResponse, error) {
-	return h.buildTodayInsights(ctx, db, schema, lang, now, true)
+	return h.buildTodayInsights(ctx, db, schema, lang, now, true, nil)
 }
 
 // readinessSummaryError marks a failure of the change summary, which the route

@@ -12510,6 +12510,9 @@
             ],
             "type": "object"
           },
+          "briefing": {
+            "$ref": "#/components/schemas/HealthBriefingResponse"
+          },
           "changes": {
             "items": {
               "additionalProperties": false,
@@ -13327,6 +13330,9 @@
               "fallback"
             ],
             "type": "object"
+          },
+          "screen": {
+            "$ref": "#/components/schemas/ScreenView"
           },
           "snapshot_version": {
             "type": "string"
@@ -19421,6 +19427,21 @@
                 "en",
                 "ru",
                 "sr"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "include_today",
+            "required": false,
+            "schema": {
+              "default": "none",
+              "enum": [
+                "none",
+                "briefing",
+                "catalog5"
               ],
               "type": "string"
             }

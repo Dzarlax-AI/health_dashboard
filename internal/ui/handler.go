@@ -24,6 +24,7 @@ import (
 	"health-receiver/internal/apnspush"
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
+	"health-receiver/internal/insight"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
@@ -1607,24 +1608,31 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		}
 		log.Printf("health briefing: insight_day: %v", err)
 	}
+	applyBriefingView(b, view)
+	return strictErr
+}
+
+func applyBriefingView(b *health.BriefingResponse, view *insight.View) {
+	if b.DailyDecision == nil {
+		return
+	}
 	if view != nil {
 		// The week-shift findings are the briefing's alerts (decision D2).
 		b.Alerts = view.Alerts()
 	}
 	if view == nil || view.Verdict == nil {
-		return strictErr
+		return
 	}
 	b.Verdict = view.Verdict
 	if view.Verdict.State != "ready" {
 		// A status (waiting for sleep, no measurements, watch silent, updating)
 		// never replaces the released clients' recommendation.
-		return strictErr
+		return
 	}
 	d := *b.DailyDecision
 	d.Label = view.Verdict.Title
 	d.Reason = view.Verdict.Reason
 	b.DailyDecision = &d
-	return strictErr
 }
 
 // todayInsights serves the Today screen from one insight_day revision. The
@@ -1644,7 +1652,24 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// The released route keeps its effects: the insight_day receipt of a fallback
 	// revision is queued here, because that receipt is what starts generation.
-	resp, err := h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, time.Now(), false)
+	var resp clientapi.TodayInsightsResponse
+	var err error
+	now := time.Now()
+	switch r.URL.Query().Get("include_today") {
+	case "briefing", "catalog5":
+		resp, err = h.readTodayBundle(r.Context(), db, h.tenantSchema(r), lang, now, false)
+		if err == nil && r.URL.Query().Get("include_today") == "catalog5" && resp.Verdict != nil {
+			enabled, flagErr := db.GetSettingStrictContext(r.Context(), screenFlag(clientapi.ScreenKeyToday))
+			if flagErr == nil && enabled == "true" {
+				view := todayScreenFromBundle(resp, lang, now, clientapi.ScreenCatalogV5)
+				if view.ValidateCatalog(clientapi.ScreenCatalogV5) == nil {
+					resp.Screen = &view
+				}
+			}
+		}
+	default:
+		resp, err = h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, now, false, nil)
+	}
 	if err != nil {
 		var te *todayInsightsError
 		if errors.As(err, &te) {

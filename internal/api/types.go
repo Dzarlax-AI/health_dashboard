@@ -114,6 +114,9 @@ type TodayInsightSlotGeneration struct {
 // TodayInsightsResponse is today-only. It intentionally embeds the server
 // factual snapshot; no tenant selector or historical date is accepted.
 type TodayInsightsResponse struct {
+	// Opt-in Today composition. Older clients continue to load these separately.
+	Briefing *health.BriefingResponse `json:"briefing,omitempty"`
+	Screen   *ScreenView              `json:"screen,omitempty"`
 	*health.DailyInsightSnapshot
 	Generation TodayInsightsGeneration `json:"generation"`
 	// Verdict, Monitor, Lines and Evening come from one insight_day

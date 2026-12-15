@@ -43,10 +43,20 @@ export async function loadDashboardResources(
   signal?: AbortSignal,
   loaders: DashboardLoaders = defaultLoaders,
 ): Promise<DashboardResources> {
+  const insights = loaders.todayInsights(locale, signal, "briefing");
+  // Older servers omit the bundle. A missing Today snapshot must not
+  // prevent the dated fallback from loading on a sparse day.
+  const capture = insights.then(
+    value => value.briefing?.date === value.date ? value.briefing : loaders.briefing(locale, signal),
+    (error: unknown) => {
+      if (signal?.aborted || (error instanceof ClientApiError && [401, 403].includes(error.status))) throw error;
+      return loaders.briefing(locale, signal);
+    },
+  );
   const [briefing, todayInsights, readinessHistory, energyHistory, session] =
     await Promise.allSettled([
-      loaders.briefing(locale, signal),
-      loaders.todayInsights(locale, signal),
+      capture,
+      insights,
       loaders.readinessHistory(30, signal),
       loaders.energyHistory(14, signal),
       loaders.session(signal),

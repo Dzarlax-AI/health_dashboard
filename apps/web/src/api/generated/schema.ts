@@ -4109,6 +4109,7 @@ export interface components {
                 stance: string;
                 text: string;
             };
+            briefing?: components["schemas"]["HealthBriefingResponse"];
             changes: {
                 destination: {
                     id: string;
@@ -4299,6 +4300,7 @@ export interface components {
                 state: string;
                 title: string;
             };
+            screen?: components["schemas"]["ScreenView"];
             snapshot_version: string;
             /** Format: date-time */
             updated_at?: string;
@@ -8196,6 +8198,8 @@ export interface operations {
             query?: {
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                include_today?: "none" | "briefing" | "catalog5";
             };
             header?: never;
             path?: never;

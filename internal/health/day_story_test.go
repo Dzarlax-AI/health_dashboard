@@ -11,11 +11,11 @@ func TestBuildDayStory(t *testing.T) {
 	b := &BriefingResponse{Date: s.Date, EnergyBank: &EnergyBank{Current: 0, MorningLevel: &morning}}
 	v := &InsightVerdict{State: "ready", Mode: "moderate", Routine: true, DayPart: s.DayPart, Title: "Routine", Reason: "Usual"}
 	get := func() *DayStory { return BuildDayStory(s, b, v, "ru", true) }
-	if a := get(); a == nil || !a.AI || a.Text != s.AIInsight.Text || !strings.Contains(a.Title, "— 0 из 100") {
+	if a := get(); a == nil || !a.AI || a.Text != s.AIInsight.Text || a.Title != "Итоги дня" {
 		t.Fatal(a)
 	}
 	s.AIInsight.Stale = true
-	if a := get(); a.AI || !strings.Contains(a.Text, "90") {
+	if a := get(); a.AI || strings.Contains(a.Title, "100") || a.Text != v.Reason {
 		t.Fatal(a)
 	}
 	b.EnergyBank.Availability = "preliminary"
@@ -33,6 +33,7 @@ func TestBuildDayStory(t *testing.T) {
 	}
 	v.DayPart = s.DayPart
 	s.DayPart, v.DayPart, v.Mode = "morning", "morning", "moderate"
+	s.AIInsight.Stale = true
 	duration, reference := 450, 410
 	b.SleepDurationComparison = &SleepDurationComparison{WakeDate: s.Date, Finalization: NightFinalFinal, Status: SleepComparisonAvailable, DurationMinutes: &duration, ReferenceMinutes: &reference}
 	if a := get(); !strings.Contains(a.Title, "7 ч 30 мин") {
@@ -53,5 +54,20 @@ func TestIndependentWorkoutLink(t *testing.T) {
 	story := BuildDayStory(s, &BriefingResponse{}, &InsightVerdict{State: "ready", DayPart: "evening", Routine: true, Mode: "moderate"}, "ru", true)
 	if story.Title == "Теннис" || story.Workout == nil || story.Workout.ID != "session" {
 		t.Fatal(story)
+	}
+}
+
+func TestDayStoryAcrossEnergyRefresh(t *testing.T) {
+	morning := 94
+	s := &DailyInsightSnapshot{Date: "2026-12-15", DayPart: "evening", AIInsight: &DailyInsightAIInsight{Text: "🌇 Итоги вечера\n\nСамый активный час пришёлся на утро."}}
+	v := &InsightVerdict{State: "ready", Mode: "moderate", Routine: true, DayPart: s.DayPart, Title: "Routine", Reason: "Usual"}
+	for _, current := range []int{58, 60, 58} {
+		b := &BriefingResponse{Date: s.Date, EnergyBank: &EnergyBank{Current: current, MorningLevel: &morning}}
+		for _, reviewed := range []bool{true, false} {
+			story := BuildDayStory(s, b, v, "ru", reviewed)
+			if story == nil || story.Title == "" || strings.ContainsAny(story.Title, "0123456789") || story.AI != reviewed || reviewed && story.Text != s.AIInsight.Text {
+				t.Fatalf("capture %d reviewed %t: %+v", current, reviewed, story)
+			}
+		}
 	}
 }

@@ -39,8 +39,7 @@ type DayStory struct {
 	Workout *WorkoutLink `json:"workout,omitempty"`
 }
 
-// Use the live reserve only for an ordinary verdict. Never hide a reason
-// for limiting activity, a contradictory signal or a provisional state.
+// Keep precautions and provisional states ahead of reviewed prose.
 func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdict, lang string, reviewed bool) *DayStory {
 	if s == nil || v == nil || v.State != "ready" || v.DayPart != s.DayPart || s.Date == "" {
 		return nil
@@ -48,7 +47,6 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 	i := map[string]int{"ru": 1, "sr": 2}[lang]
 	story := &DayStory{Title: v.Title, Text: v.Reason, Workout: s.WorkoutLink}
 	ordinary := v.Routine && v.ReasonFindingKey == "" && v.Mode == "moderate"
-	baseline := [3]string{"Morning baseline", "Оценка на утро", "Jutarnja procena"}[i]
 	if ordinary {
 		switch s.DayPart {
 		case "morning":
@@ -66,22 +64,20 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 				story.Text = fmt.Sprintf([3]string{"Your usual sleep duration is %d h %02d min.", "Обычно ты спишь %d ч %02d мин.", "Obično spavaš %d h %02d min."}[i], ref/60, ref%60)
 			}
 		}
-		bank := b.DisplayEnergyBank()
-		if bank.SupportsCurrentEnergy(s.Date) && (bank.ValueDate != "" || b.Date == s.Date) && bank.ActionVerdict != InsufficientData && bank.MorningLevel != nil && v.DayPart != "morning" {
-			story.Title = fmt.Sprintf([3]string{"Energy now — %d out of 100", "Сейчас запас энергии — %d из 100", "Energija sada — %d od 100"}[i], bank.Current)
-			story.Text = fmt.Sprintf([3]string{"This morning your energy was %d out of 100.", "Утром запас энергии был %d из 100.", "Jutros je energija bila %d od 100."}[i], *bank.MorningLevel)
-		} else if story.Text == v.Reason && s.Primary.Observation != "" && !s.Primary.Fallback && s.Primary.State == "insight" {
+		// The ring owns the live value. Older clients may refresh the story
+		// separately, so never stamp a transient reserve into its title.
+		if story.Text == v.Reason && s.Primary.Observation != "" && !s.Primary.Fallback && s.Primary.State == "insight" {
 			story.Text = s.Primary.Observation
-		} else if v.DayPart != "morning" {
-			story.Title = baseline
 		}
 	}
 	if a := s.AIInsight; reviewed && a != nil && !a.Stale && (a.SourceDate == "" || a.SourceDate == s.Date) && a.Text != "" {
 		story.Text = a.Text
 		story.AI = true
-		if ordinary && v.DayPart != "morning" && story.Title == baseline {
+		if ordinary {
 			story.Title = [3]string{"Your day so far", "Как идёт день", "Kako protiče dan"}[i]
-			if v.DayPart == "evening" {
+			if v.DayPart == "morning" {
+				story.Title = [3]string{"Morning recap", "Итоги утра", "Jutarnji pregled"}[i]
+			} else if v.DayPart == "evening" {
 				story.Title = [3]string{"Evening recap", "Итоги дня", "Pregled dana"}[i]
 			}
 		}
