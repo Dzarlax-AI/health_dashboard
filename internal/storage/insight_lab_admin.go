@@ -78,7 +78,7 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 		}
 		if q.Action == "apply" {
 			if c.Enabled {
-				if !TodayAIInsightGenerationEnabled(s, cfg) {
+				if !TodayInsightsB1PreviewEnabled(s) {
 					return out, ErrLabMissing
 				}
 				for _, r := range c.Routes {
@@ -100,7 +100,7 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 				return out, ErrLabInvalid
 			}
 			if q.Action == "compare" {
-				if !TodayAIInsightGenerationEnabled(s, cfg) || len(q.Pairs) < 1 || len(q.Pairs) > 3 {
+				if !TodayInsightsB1PreviewEnabled(s) || len(q.Pairs) < 1 || len(q.Pairs) > 3 {
 					return out, ErrLabInvalid
 				}
 				for _, p := range q.Pairs {
@@ -113,12 +113,9 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 				}
 				defer labBusy.Delete(s)
 			}
-			in, letter, err := s.labInput(ctx, q.Date, q.Slot, c)
+			in, letter, err := s.labInput(ctx, q.Date, q.Slot, c, cfg)
 			if err != nil {
 				return out, err
-			}
-			for _, f := range in.Facts {
-				out.Facts = append(out.Facts, f.ID)
 			}
 			entries, err := s.GetDailyInsightNarrativeSlots(q.Date, "ru")
 			if err != nil {
@@ -138,7 +135,7 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 			if q.Action == "compare" {
 				event := d.Event
 				if event == "" {
-					event = q.Slot
+					event = c.applicableEvent(q.Slot, baselineOf(entries[q.Slot]), state)
 				}
 				in = limitLabHistory(in, c.rule(event).Days)
 				cfg.labKeys = keys
@@ -153,6 +150,10 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 				}
 				wg.Wait()
 			}
+			for _, f := range in.Facts {
+				out.Facts = append(out.Facts, f.ID)
+			}
+
 		}
 	default:
 		return out, ErrLabInvalid
@@ -185,7 +186,7 @@ func (s *DB) InsightLab(ctx context.Context, schema string, defaults AIConfig, q
 }
 
 // A replay reconstructs a single local day and never takes a publication lease.
-func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig) (health.AIInsightInput, bool, error) {
+func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig, cfg AIConfig) (health.AIInsightInput, bool, error) {
 	var zero health.AIInsightInput
 	loc, err := s.reportTZLocationStrict(ctx)
 	if err != nil {
@@ -225,6 +226,9 @@ func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig
 			s.addPersonalWindow(ctx, x, b, "ru", now, 121)
 		})
 	}
+	if err != nil && !errors.Is(err, errNoHistoricalMetrics) {
+		return zero, false, err
+	}
 	if err != nil || snap == nil || snap.Date != date {
 		return zero, false, ErrLabMissing
 	}
@@ -237,7 +241,7 @@ func (s *DB) labInput(ctx context.Context, date, slot string, c InsightLabConfig
 		for _, key := range []string{"sleep", "recovery", "energy"} {
 			input, ok := health.BuildAIInsightInput(snap, "ru", key, nil)
 			entry := entries[key]
-			if !ok || entry.MaterialInputHash != entry.NarrativeInputHash || entry.GenerationState != DailyInsightStateReady || entry.NarrativeInputHash != health.AIInsightInputHash(input) {
+			if !ok || entry.ProviderFingerprint != AIInsightGenerationFingerprint(cfg.ForInsight(key, "ru"), "ru") || entry.MaterialInputHash != entry.NarrativeInputHash || entry.GenerationState != DailyInsightStateReady || entry.NarrativeInputHash != health.AIInsightInputHash(input) {
 				continue
 			}
 			var candidate health.AIInsightSlotResponse

@@ -44,6 +44,23 @@ const providerNames: Record<string, string> = {
 const blank = { provider: "", model: "", effort: "" };
 const roles = ["author", "reviewer"] as const;
 const label = (r: Role) => [r.model, r.effort].join(" · ");
+function geminiLevels(model: string) {
+  const id = model.toLowerCase();
+  if (id.startsWith("gemini-3.1-flash-lite")) return ["minimal", "high"];
+  if (
+    ["gemini-3.1-pro", "gemini-3.7-flash", "gemini-3.8-flash"].some((p) =>
+      id.startsWith(p),
+    )
+  )
+    return ["low", "medium", "high"];
+  if (
+    ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash"].some(
+      (p) => id.startsWith(p),
+    )
+  )
+    return ["minimal", "low", "medium", "high"];
+  return ["low", "high"];
+}
 function RoleEditor({
   role,
   value,
@@ -58,7 +75,7 @@ function RoleEditor({
   const title = role === "author" ? "Автор" : "Проверка";
   const levels =
     value.provider === "gemini"
-      ? ["low", "medium", "high", "minimal"]
+      ? geminiLevels(value.model)
       : [
           "none",
           "low",
@@ -102,7 +119,18 @@ function RoleEditor({
             placeholder="ID модели"
             list={"models-" + value.provider}
             value={value.model}
-            onChange={(e) => set({ ...value, model: e.target.value })}
+            onChange={(e) => {
+              const model = e.target.value;
+              const options =
+                value.provider === "gemini" ? geminiLevels(model) : levels;
+              set({
+                ...value,
+                model,
+                effort: options.includes(value.effort)
+                  ? value.effort
+                  : options[0],
+              });
+            }}
           />
           <select
             className="field__input"

@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+var errNoHistoricalMetrics = errors.New("no retained metrics for historical insight date")
+
 // VerifyHistoricalDailyInsightReadAccess proves that an offline reviewer can
 // read the two retained sources used by historical snapshot reconstruction.
 // Without this probe, a connection pointed at a registry or otherwise
@@ -58,7 +60,7 @@ func (s *DB) historicalSnapshot(ctx context.Context, date, lang string, enrich f
 		data = s.rawMetricsFromPoints(date)
 	}
 	if data == nil {
-		return nil, fmt.Errorf("no retained metrics for historical insight date %s", date)
+		return nil, fmt.Errorf("%w %s", errNoHistoricalMetrics, date)
 	}
 	s.supplementWristTemp(data, date)
 	s.populateHistoricalActivityContext(data, date)

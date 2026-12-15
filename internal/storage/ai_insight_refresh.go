@@ -11,7 +11,7 @@ import (
 // RefreshCurrentAIInsights is the shared post-derived/restart/tick entry point.
 // Provider work is asynchronous and uses the existing exact-material leases.
 func (s *DB) RefreshCurrentAIInsights(ctx context.Context, cfg AIConfig, lang, trigger string) error {
-	if !TodayAIInsightGenerationEnabled(s, cfg) {
+	if !TodayAIInsightGenerationEnabled(s, cfg.ForInsight("default", lang)) {
 		return nil
 	}
 	snapshot, err := s.BuildTodayInsightSnapshot(ctx, lang, s.dailyInsightNow())
@@ -132,6 +132,7 @@ func (s *DB) refreshAIInsightSlot(ctx context.Context, snapshot *health.DailyIns
 			s.observeAIGenerationStatus(ctx, status)
 			return sibling, nil
 		}
+		cfg.labEvent = d.Event
 		cfg.labDays = cfg.lab.rule(d.Event).Days
 	}
 	sibling.State = DailyInsightStateCold

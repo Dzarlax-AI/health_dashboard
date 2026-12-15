@@ -13,6 +13,11 @@ import (
 // Independent opinions retain their own preview authorization. Approval of the
 // retired explanatory narrative must not authorize this generation pipeline.
 func TodayAIInsightGenerationEnabled(s *DB, cfg AIConfig) bool {
+	if cfg.labActive() {
+		_, _, e1 := cfg.labResolve(false)
+		_, _, e2 := cfg.labResolve(true)
+		return e1 == nil && e2 == nil && TodayInsightsB1PreviewEnabled(s)
+	}
 	return cfg.Enabled() && (cfg.ReviewProvider == "" || cfg.SettingsFor(cfg.ReviewProvider).APIKey != "") && TodayInsightsB1PreviewEnabled(s)
 }
 
@@ -31,7 +36,13 @@ func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
 // approvals and cached explanatory prose can never authorize/render this mode.
 func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
 	if cfg.labActive() {
-		return labDigest([]any{"insight-lab-v1", cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.AIInsightReviewFingerprint()})
+		var history []int
+		for _, rule := range cfg.lab.Rules {
+			if cfg.labSlot == "overall" || cfg.labSlot == rule.Event {
+				history = append(history, rule.Days)
+			}
+		}
+		return labDigest([]any{"insight-lab-v1", history, cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.AIInsightReviewFingerprint()})
 	}
 	if !cfg.Enabled() {
 		return "disabled|ai-second-opinion|" + lang
@@ -159,6 +170,7 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	var baseline *labBaseline
 	if cfg.labActive() {
 		baseline = labState(input, s.dailyInsightNow())
+		baseline.Event = cfg.labEvent
 		writerInput = limitLabHistory(writerInput, cfg.labDays)
 	}
 	generationCtx, journal := s.journalContext(generationCtx, snapshot.Date, input.Locale, input.Slot, "")

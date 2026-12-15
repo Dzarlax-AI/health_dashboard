@@ -23,6 +23,7 @@ type LabDecision struct {
 	Trigger string    `json:"trigger"`
 }
 type labBaseline struct {
+	Event  string
 	Groups map[string]string
 	Values map[string]int
 	Period string
@@ -52,7 +53,7 @@ func eventGroup(f health.DailyInsightNarrativeFact) string {
 	return ""
 }
 func labState(in health.AIInsightInput, now time.Time) *labBaseline {
-	b := &labBaseline{map[string]string{}, map[string]int{}, in.DayPart, now}
+	b := &labBaseline{Groups: map[string]string{}, Values: map[string]int{}, Period: in.DayPart, At: now}
 	groups := map[string][]string{}
 	for _, f := range in.Facts {
 		group := eventGroup(f)
@@ -204,10 +205,15 @@ func (cfg AIConfig) InsightDecision(in health.AIInsightInput, e DailyInsightNarr
 	if e.GenerationState == DailyInsightStateReady && e.NarrativeInputHash == e.MaterialInputHash && e.ProviderFingerprint == fp && e.MaterialInputHash == health.AIInsightInputHash(in) {
 		return d
 	}
-	d = cfg.lab.decide(in.Slot, baselineOf(e), labState(in, now))
+	old, cur := baselineOf(e), labState(in, now)
+	d = cfg.lab.decide(in.Slot, old, cur)
 	if e.ProviderFingerprint != "" && e.ProviderFingerprint != fp && d.Reason == "unchanged" && (in.Slot == "overall" || cfg.lab.rule(in.Slot).Enabled) {
-		d.Reason = "generate"
-		d.Event = in.Slot
+		d.Event = cfg.lab.applicableEvent(in.Slot, old, cur)
+		if d.Event != "" {
+			d.Reason = "generate"
+		} else {
+			d.Reason = "disabled"
+		}
 	}
 	return d
 }
@@ -261,4 +267,16 @@ func (c InsightLabConfig) workoutDecision(now, last time.Time, hash string) LabD
 	d := c.decide("workout", &labBaseline{At: last}, &labBaseline{At: now, Groups: map[string]string{"workout": hash}})
 	d.Trigger = "session"
 	return d
+}
+
+func (c InsightLabConfig) applicableEvent(slot string, old, cur *labBaseline) string {
+	if slot != "overall" {
+		return slot
+	}
+	if old != nil {
+		if r := c.rule(old.Event); r.Enabled && r.Overall {
+			return old.Event
+		}
+	}
+	return c.decide(slot, nil, cur).Event
 }

@@ -453,6 +453,7 @@ type AIProviderSettings struct {
 type AIConfig struct {
 	lab                                          *InsightLabConfig
 	labSlot                                      string
+	labEvent                                     string
 	labDays                                      int
 	labKeys                                      map[string]string
 	LetterEnabled                                bool

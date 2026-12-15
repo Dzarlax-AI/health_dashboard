@@ -34,6 +34,16 @@ describe("Owner insight lab", () => {
       key: "synthetic-key",
     });
     expect(screen.getByPlaceholderText("Новый ключ")).toHaveValue("");
+    const provider = screen.getAllByLabelText("Автор").at(-1)!;
+    fireEvent.change(provider, { target: { value: "gemini" } });
+    const effort = screen.getAllByLabelText("Автор · рассуждение").at(-1)!;
+    expect(effort.textContent).toBe("lowhigh");
+    const model = screen.getAllByLabelText("Автор · модель").at(-1)!;
+    fireEvent.change(model, { target: { value: "gemini-3.8-flash" } });
+    fireEvent.change(effort, { target: { value: "medium" } });
+    fireEvent.change(model, { target: { value: "gemini-4-hydrogen" } });
+    expect(effort).toHaveValue("low");
+    fireEvent.change(provider, { target: { value: "openai" } });
     fireEvent.click(screen.getByText("Добавить вариант"));
     expect(request).toHaveBeenCalledTimes(2);
     const stage = { ms: 23, model: "test" };

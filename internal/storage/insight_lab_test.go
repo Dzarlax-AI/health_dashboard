@@ -99,11 +99,14 @@ func TestLabOwnerDB(t *testing.T) {
 		t.Fatal(sim, e)
 	}
 	res.Config.Enabled = true
+	claude := LabRole{"anthropic", "claude-test", "medium"}
+	res.Config.Routes[0].Pair = LabPair{claude, claude}
+	cfg = AIConfig{}
 	if _, err = db.InsightLab(ctx, "owner", cfg, InsightLabRequest{Action: "apply", Config: &res.Config}); err != nil {
 		t.Fatal(err)
 	}
 	active := db.GetAIConfig(cfg).ForInsight("overall", "ru")
-	if !active.labActive() || !db.labCurrent(ctx, active) {
+	if !active.labActive() || !db.labCurrent(ctx, active) || !TodayAIInsightGenerationEnabled(db, active) {
 		t.Fatal("did not persist")
 	}
 	for range 2 {
@@ -152,5 +155,29 @@ func TestLabRetryUsesCurrentRule(t *testing.T) {
 	}
 	if c.workoutDecision(now, now.Add(-44*time.Minute), "new").Reason != "interval" || c.workoutDecision(now, now.Add(-45*time.Minute), "new").Reason != "generate" {
 		t.Fatal("workout interval")
+	}
+}
+
+func TestLabPolicyInvalidationAndRetryEvent(t *testing.T) {
+	c := defaultInsightLab()
+	cfg := AIConfig{lab: &c, labSlot: "overall"}
+	in := health.AIInsightInput{Slot: "overall", Locale: "ru", DayPart: "morning"}
+	prev := labState(in, time.Now())
+	prev.Event = "morning"
+	raw, _ := json.Marshal(map[string]any{"lab": prev})
+	entry := DailyInsightNarrativeSlot{GenerationState: DailyInsightStateReady, ProviderFingerprint: AIInsightGenerationFingerprint(cfg, "ru"), Narrative: raw}
+	c.Rules[0].Days = 2
+	if AIInsightGenerationFingerprint(cfg, "ru") == entry.ProviderFingerprint {
+		t.Fatal("history not bound")
+	}
+	if d := cfg.InsightDecision(in, entry, time.Now()); d.Event != "morning" || d.Reason != "generate" {
+		t.Fatal(d)
+	}
+	entry.ProviderFingerprint = AIInsightGenerationFingerprint(cfg, "ru")
+	entry.GenerationState = DailyInsightStateFailed
+	entry.MaterialInputHash = health.AIInsightInputHash(in)
+	entry.Narrative = nil
+	if d := cfg.InsightDecision(in, entry, time.Now()); d.Event != "morning" || d.Reason != "generate" {
+		t.Fatal(d)
 	}
 }
