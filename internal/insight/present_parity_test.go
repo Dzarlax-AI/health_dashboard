@@ -583,3 +583,28 @@ func TestInsightPresentationMacroSurvivesUnrepresentableNumbers(t *testing.T) {
 		t.Errorf("an unusable wake time falls back to the default wake: %+v", n)
 	}
 }
+
+func TestRoutineEveningRetainsSleepAndPrecautions(t *testing.T) {
+	c := parityCase{state: "ready", source: SourceExact, resMode: "moderate", resAction: "moderate_activity", decisionMode: "moderate", now: clock(22, 56), evening: &ResultEvening{WakeMin: 569, BedtimeMin: 75, SleepNeedH: 8, Basis: "goal"}}
+	result := c.result()
+	result.Verdict.ReasonFindingID = ""
+	result.Verdict.ReasonKey = "verdict.reason.all_usual"
+	for _, lang := range []string{"ru", "en", "sr"} {
+		in := c.input(result)
+		in.Lang = lang
+		v := Render(in)
+		if v.Verdict.Action != nil || v.Evening == nil || v.Evening.Text == "" {
+			t.Fatalf("routine evening %s: %+v", lang, v.Verdict)
+		}
+		in.Now = clock(13, 0)
+		if Render(in).Verdict.Action == nil {
+			t.Fatal("lost daytime action")
+		}
+		in.Now = c.now
+		result.Verdict.ReasonFindingID = "stress"
+		if Render(in).Verdict.Action == nil {
+			t.Fatal("lost finding-specific action")
+		}
+		result.Verdict.ReasonFindingID = ""
+	}
+}

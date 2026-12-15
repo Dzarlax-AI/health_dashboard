@@ -16,6 +16,19 @@ function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "
 }
 
 describe("TodayScreen", () => {
+  it("shows a single reviewed heading without an empty disclosure", () => {
+    const text = "🌇 Morning walk\n\nYou moved most this morning. More than half remains.";
+    setup(value => {
+      value.generation = { narrative_mode: "preview", state: "ready", fresh_for_snapshot: true,
+        slots: [{ key: "overall", state: "ready", fresh_for_snapshot: true }] };
+      value.ai_insight = { text, stance: "", fact_ids: ["energy"], evidence_ids: [] };
+      value.day_story = { title: "Energy now — 58 out of 100", text, ai: true };
+    });
+    expect(screen.getByRole("heading", { name: "🌇 Morning walk" })).toBeVisible();
+    expect(screen.queryByText(/58 out of/)).toBeNull();
+    expect(document.querySelector(".day-story-detail")).toBeNull();
+    expect(screen.getByText(/You moved most/)).toBeVisible();
+  });
   it("uses the reviewed story once and links to the exact session", () => {
     const id = "a".repeat(64);
     const text = "Tennis today. A second sentence.";

@@ -685,7 +685,11 @@ func Render(in RenderInput) *View {
 	if v.Reason == "" {
 		v.Reason = decisionReason
 	}
-	setAction(res.Verdict.ActionID)
+	// A routine daytime suggestion expires in the local evening. Preserve
+	// specific precautions, non-routine findings and preliminary guidance.
+	if !(v.State == "ready" && v.DayPart == "evening" && v.Routine && v.Mode == "moderate" && v.ReasonFindingKey == "" && res.Verdict.ActionID == "moderate_activity") {
+		setAction(res.Verdict.ActionID)
+	}
 
 	// Assessed and updated captions.
 	if in.AssessedAt != nil {

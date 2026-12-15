@@ -97,6 +97,10 @@ func GenerateOpenAPI() ([]byte, error) {
 		allowNullableArrays(schema)
 	}
 
+	todayProps := schemas["TodayInsightsResponse"].(map[string]any)["properties"].(map[string]any)
+	todayProps["briefing"] = schemaRef("HealthBriefingResponse")
+	todayProps["screen"] = schemaRef("ScreenView")
+
 	// These are stable wire enums already defined by server business logic.
 	// Reflection cannot infer enum values from plain Go strings.
 	for _, enum := range []struct {
@@ -259,7 +263,7 @@ func clientPaths() map[string]any {
 	todayInsightsOperation := getOperation(
 		"getTodayInsights",
 		"Current-day factual insight snapshot and non-blocking narrative state",
-		[]any{langParameter()},
+		[]any{langParameter(), enumQueryParameter("include_today", "none", "none", "briefing", "catalog5")},
 		jsonResponseRef("TodayInsightsResponse"),
 	)
 	todayInsightsOperation["responses"].(map[string]any)["400"] = plainTextResponse(
