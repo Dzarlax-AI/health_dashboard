@@ -3059,7 +3059,7 @@ a.today-insights__domain:hover {
 .workout-history details { scroll-margin-top: 6rem; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); }
 .workout-history summary::-webkit-details-marker { display:none; }
 .workout-history summary::after { content:""; width:.5rem; height:.5rem; flex:none; border-right:2px solid; border-bottom:2px solid; transform:rotate(45deg); }
-.workout-history details[open] summary::after { transform:rotate(225deg); }
+.workout-history details[open] > summary::after { transform:rotate(225deg); }
 .workout-history summary span { flex:1; }
 .workout-history time, .workout-history dt, .day-story-detail small { color:var(--text-secondary); font-size:var(--text-sm); }
 .workout-history time { display:block; margin-top: .25rem; }

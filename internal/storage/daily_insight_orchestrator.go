@@ -222,7 +222,7 @@ func (s *DB) runDailyInsightNarrativeCoordinator(key string, coordinator *dailyI
 		}
 		if work.aiInsightInput != nil {
 			if err := s.EnsureAIInsightSlot(context.Background(), work.snapshot, work.aiCfg, *work.aiInsightInput, work.materialHash, work.providerFingerprint); err != nil {
-				log.Printf("AI insight slot: date=%s lang=%s slot=%s: %v", work.snapshot.Date, work.lang, work.aiInsightInput.Slot, err)
+				log.Printf("AI insight generation deferred: slot=%s error_type=%T", work.aiInsightInput.Slot, err)
 			}
 		} else if err := s.EnsureDailyInsightNarrativeSlot(context.Background(), work.snapshot, work.aiCfg, work.lang, health.DailyInsightNarrativeOverallSlot, work.materialHash, work.providerFingerprint); err != nil {
 			log.Printf("daily insight narrative slot: date=%s lang=%s slot=overall: %v", work.snapshot.Date, work.lang, err)

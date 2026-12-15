@@ -18,6 +18,9 @@ func (s *DB) RefreshCurrentAIInsights(ctx context.Context, cfg AIConfig, lang, t
 	if err != nil {
 		return err
 	}
+	if snapshot != nil && cfg.useLetter(lang) {
+		s.QueuePatterns(snapshot.PatternSeed)
+	}
 	return s.ScheduleSnapshotAIInsights(ctx, snapshot, cfg, lang, trigger)
 }
 

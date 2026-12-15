@@ -67,16 +67,18 @@ func (s *DB) latestSession(ctx context.Context, date, lang string, now time.Time
 }
 
 type session struct {
-	card   health.WorkoutCard
-	fact   health.DailyInsightNarrativeFact
-	when   string
-	recent bool
+	comparison string
+	card       health.WorkoutCard
+	fact       health.DailyInsightNarrativeFact
+	when       string
+	recent     bool
 }
 
 func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, window, limit int) ([]session, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	sql := dbtmetrics.WorkoutContextSQL(s.productArchiveRelation(ctx, "workouts", "tenant_native_workout_v1"))
+	relation := s.productArchiveRelation(ctx, "workouts", "tenant_native_workout_v1")
+	sql := dbtmetrics.WorkoutContextSQL(relation)
 	rows, err := s.pool.Query(ctx, sql, date, now, s.reportTZLocationContext(ctx).String(), window, limit)
 	if err != nil {
 		return nil, err
@@ -85,13 +87,14 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 	var result []session
 	for rows.Next() {
 		var name string
-		var days, n, minutes int
-		var pulse, previous, peak, kcal *int
+		var days, n, minutes, samples int
+		var delta [4]*int
+		var pulse, previous, peak, kcal, change *int
 		var km *float64
 		var zones []int32
 		var recent bool
 		c := health.WorkoutCard{Metrics: []health.WorkoutMetric{}}
-		if err := rows.Scan(&name, &days, &n, &minutes, &pulse, &previous, &c.ID, &c.Date, &c.Time, &peak, &kcal, &km, &zones, &recent); err != nil {
+		if err := rows.Scan(&name, &days, &n, &minutes, &pulse, &previous, &c.ID, &c.Date, &c.Time, &peak, &kcal, &km, &zones, &recent, &change, &samples, &delta[0], &delta[1], &delta[2], &delta[3]); err != nil {
 			return nil, err
 		}
 		i := map[string]int{"ru": 1, "sr": 2}[lang]
@@ -142,8 +145,25 @@ func (s *DB) sessions(ctx context.Context, date, lang string, now time.Time, win
 		for j, z := range zones {
 			c.Zones = append(c.Zones, health.WorkoutMetric{Label: [3]string{"Zone ", "Зона ", "Zona "}[i] + fmt.Sprint(j+1), Value: fmt.Sprintf("%d:%02d", z/60, z%60)})
 		}
-		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
-		result = append(result, session{card: c, fact: fact, when: when, recent: recent})
+		summary := "Completed today: " + label[i] + "."
+		if known && change != nil && *change != 0 {
+			if *change > 0 {
+				summary += " Дольше среднего по трём предыдущим тренировкам этого вида."
+			} else {
+				summary += " Короче среднего по трём предыдущим тренировкам этого вида."
+			}
+		}
+		fact := health.DailyInsightNarrativeFact{ID: "recent_workout", EditorSummary: summary, Domain: "activity", Meaning: "latest_completed_workout", Window: fmt.Sprintf("days_ago=%d sessions_on_day=%d", days, n), Authority: "recorded", Fresh: true, Statement: text + ".", DisplayValues: values, EvidenceIDs: []string{"recent_workout"}}
+		comparison := ""
+		if known && samples > 0 && lang == "ru" {
+			comparison = ". Сравнение с " + []string{"", "предыдущим занятием", "средним двух предыдущих занятий", "средним трёх предыдущих занятий"}[samples] + " того же вида по округлённым значениям."
+			for i, d := range delta {
+				if d != nil {
+					comparison += " " + []string{"Длительность", "Средний пульс", "Расход энергии в ккал", "Дистанция"}[i] + " " + []string{"меньше", "совпадает", "больше"}[*d+1] + "."
+				}
+			}
+		}
+		result = append(result, session{comparison: comparison, card: c, fact: fact, when: when, recent: recent})
 	}
 	return result, rows.Err()
 }

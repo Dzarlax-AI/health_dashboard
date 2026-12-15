@@ -3,6 +3,7 @@ module health-receiver
 go 1.27.3
 
 require (
+	github.com/Dzarlax-AI/go-ai v0.4.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/invopop/jsonschema v0.13.0

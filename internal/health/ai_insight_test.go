@@ -552,3 +552,135 @@ func TestDayPartOnlyInvalidatesOverview(t *testing.T) {
 		}
 	}
 }
+
+func TestEveningActivityIsDateScoped(t *testing.T) {
+	snap := aiInsightTestSnapshot()
+	b := &BriefingResponse{Date: snap.Date, RawMetrics: &RawMetrics{LastDate: snap.Date, StepsToday: 4321}}
+	snap.EveningActivity = EveningActivityFact(b, "ru")
+	for _, part := range []string{"morning", "day", "evening"} {
+		snap.DayPart = part
+		in, ok := BuildAIInsightInput(snap, "ru", "overall", nil)
+		if !ok || in.HasEveningActivity() != (part == "evening") {
+			t.Fatalf("unexpected activity for %s", part)
+		}
+	}
+	b.RawMetrics.LastDate = "2026-01-01"
+	if EveningActivityFact(b, "ru") != nil {
+		t.Fatal("stale count")
+	}
+	b.RawMetrics.LastDate = snap.Date
+	b.RawMetrics.StepsToday = 0
+	if EveningActivityFact(b, "ru") != nil {
+		t.Fatal("assumed inactivity")
+	}
+}
+
+func TestPersonalHistoryOnlyChangesOverallEvidence(t *testing.T) {
+	s := aiInsightTestSnapshot()
+	initial, _ := BuildAIInsightInput(s, "en", "overall", nil)
+	s.PersonalFacts = []DailyInsightNarrativeFact{{ID: "prior_workout_1", Fresh: true}, {ID: "prior_workout_2"}}
+	in, ok := BuildAIInsightInput(s, "en", "overall", nil)
+	hash := AIInsightInputHash(in)
+	if !ok || len(in.Facts) != 2 || hash == AIInsightInputHash(initial) {
+		t.Fatal(in)
+	}
+	in.RecentTopics = [][]string{{"prior_workout_1"}}
+	in.PreviousHeadlines = []string{"Earlier headline."}
+	in.PreviousCard = &PreviousCard{Date: in.Date, Updated: []string{"today_steps"}}
+	if hash != AIInsightInputHash(in) {
+		t.Fatal("self invalidation")
+	}
+	domain, _ := BuildAIInsightInput(s, "en", "sleep", nil)
+	if len(domain.Facts) != 1 {
+		t.Fatal(domain)
+	}
+	s.NarrativeFacts = nil
+	if _, ok := BuildAIInsightInput(s, "en", "overall", nil); ok {
+		t.Fatal("history alone enabled generation")
+	}
+}
+
+func TestHistoryValuesRequireExactCitation(t *testing.T) {
+	const workout = "prior_workout_1"
+	const yesterday = "history_morning_recovery_2026-12-13"
+	const earlier = "history_morning_recovery_2026-12-12"
+	const start = "history_morning_recovery_2026-12-11"
+	const median = "history_morning_recovery_median"
+	const current = "readiness_current"
+	in := AIInsightInput{Date: "2026-12-14", Locale: "ru", Slot: "overall", Facts: []DailyInsightNarrativeFact{
+		{ID: workout, Fresh: true, Meaning: "completed session on 2026-12-10", DisplayValues: []string{"19"}},
+		{ID: yesterday, Fresh: true, Window: "2026-12-13", DisplayValues: []string{"73"}},
+		{ID: start, Fresh: true, Window: "2026-12-11", DisplayValues: []string{"51"}},
+		{ID: earlier, Fresh: true, Window: "2026-12-12", DisplayValues: []string{"56"}},
+		{ID: median, Fresh: true, DisplayValues: []string{"70.5"}},
+		{ID: current, Fresh: true, DisplayValues: []string{"74", "100"}},
+		{ID: "weekly_history", Fresh: true, Statement: "2026-12-13 morning_recovery=73 prior_workout_1"},
+	}}
+	for _, tc := range []struct {
+		text  string
+		ids   []string
+		valid bool
+	}{
+		{"Сегодня восстановление снова немного выше вчерашнего — оно росло и два предыдущих дня.", []string{earlier, yesterday, current}, false},
+		{"Утреннее восстановление растёт уже третий день подряд.", []string{start, earlier, yesterday, current}, true},
+		{"Утреннее восстановление растёт уже третий день подряд.", []string{start, yesterday, current, median}, false},
+		{"Утреннее восстановление растёт уже третий день подряд.", []string{earlier, yesterday, current, median}, false},
+		{"Утреннее восстановление растёт второй день подряд.", []string{earlier, yesterday, current}, true},
+		{"10 декабря прогулка длилась 19 минут. Сегодня оценка 74.", []string{current, workout}, true},
+		{"11 декабря прогулка длилась 19 минут. Сегодня оценка 74.", []string{current, workout}, false},
+		{"Сегодня оценка 10.", []string{current, workout}, false},
+		{"Восстановление выросло с 56 позавчера до 73 вчера. Сегодня 74.", []string{earlier, yesterday, current}, true},
+		{"13 декабря оценка была 73, сегодня 74.", []string{yesterday, current}, true},
+		{"Сегодня 74, медиана за 28 дней — 70,5.", []string{current, median}, true},
+		{"Вчера было 73.", []string{yesterday}, false},
+		{"Вчера было 74.", []string{current}, false},
+		{"Позавчера было 73.", []string{current, yesterday}, false},
+		{"13  ДЕКАБРЯ было 73. Сегодня 74.", []string{current, yesterday}, true},
+		{"Вчера было 73.", []string{current, earlier}, false},
+		{"Вчера было 73.", []string{current, "weekly_history"}, false},
+		{"12 декабря оценка была 73.", []string{yesterday, current}, false},
+		{"Сегодня восстановление 13.", []string{yesterday, current}, false},
+		{"Вчера было 28.", []string{median, current}, false},
+		{"Вчера было 1.", []string{current, "weekly_history"}, false},
+		{"12 декабря оценка была 73, 13 декабря — 56.", []string{current, earlier, yesterday}, false},
+		{"Вчера было 57.", []string{current, earlier, yesterday}, false},
+	} {
+		_, err := ValidateAIInsightSlot(in, AIInsightSlotResponse{Version: AIInsightVersion, Slot: "overall", Locale: "ru", Insight: &AIInsightSection{Text: tc.text, FactIDs: tc.ids}})
+		if (err == nil) != tc.valid {
+			t.Errorf("%s: %v", tc.text, err)
+		}
+	}
+}
+
+func TestOverviewSyncOrderAndCorrections(t *testing.T) {
+	in := AIInsightInput{Slot: "overall", Date: "2026-12-14", DayPart: "evening", Facts: []DailyInsightNarrativeFact{{ID: "today_rest", Statement: "Nap"}, {ID: "prior_workout_1", Statement: "Walk"}}}
+	hash := AIInsightInputHash(in)
+	if in.Facts[0].ID != "today_rest" {
+		t.Fatal("writer order was mutated")
+	}
+	in.Facts[0], in.Facts[1] = in.Facts[1], in.Facts[0]
+	in.PreviousHeadlines = []string{"New title"}
+	if AIInsightInputHash(in) != hash {
+		t.Fatal("repeat sync restarted generation")
+	}
+	in.Facts[0].Statement = "Corrected walk"
+	if AIInsightInputHash(in) == hash {
+		t.Fatal("late correction ignored")
+	}
+	in.Facts[0].Statement = "Walk"
+	in.Date = "2026-12-15"
+	if AIInsightInputHash(in) == hash {
+		t.Fatal("reused a different local day")
+	}
+}
+
+func TestReaderCopyRejectsSourceLetters(t *testing.T) {
+	for _, s := range []string{"Утром выше обычного (A, B).", "Запас сил уменьшился (A)."} {
+		if validateAIInsightReaderCopy(s, "ru") == nil {
+			t.Fatal(s)
+		}
+	}
+	if err := validateAIInsightReaderCopy("Утром выше обычного.", "ru"); err != nil {
+		t.Fatal(err)
+	}
+}

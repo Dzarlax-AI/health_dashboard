@@ -1,11 +1,15 @@
 package dbtmetrics
 
 import (
+	_ "embed"
 	"strconv"
 	"strings"
 
 	"health-receiver/internal/sleepbounds"
 )
+
+//go:embed macros/insight_energy_events.sql
+var insightEnergyEvents string
 
 // Runtime adapters use single-macro files with a one-line declaration.
 func macroBody(macro string) string {
@@ -13,6 +17,10 @@ func macroBody(macro string) string {
 	body, closed := strings.CutSuffix(strings.TrimSpace(body), "{% endmacro %}")
 	if !found || !closed || !strings.HasPrefix(header, "{% macro ") || !strings.HasSuffix(header, "%}") {
 		panic("invalid embedded dbt macro declaration")
+	}
+	const events = "{{ insight_energy_events() }}"
+	if strings.Contains(body, events) {
+		body = strings.ReplaceAll(body, events, macroBody(insightEnergyEvents))
 	}
 	// Shared zero-argument macros are resolved here, from the same Go
 	// constant the dbt macro mirrors; see sleep_plausible_min_hours.sql.

@@ -30,6 +30,7 @@ func (w session) analysisInput(lang string) health.AIInsightInput {
 		fact.Statement += ". " + w.card.Comparison
 		fact.DisplayValues = append(fact.DisplayValues, w.fact.DisplayValues[len(w.fact.DisplayValues)-1])
 	}
+	fact.Statement += w.comparison
 	return health.AIInsightInput{Version: health.AIInsightInputVersion, Date: w.card.Date, Locale: lang, Slot: "overall", Facts: []health.DailyInsightNarrativeFact{fact}}
 }
 
@@ -58,6 +59,9 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 	i := map[string]int{"ru": 1, "sr": 2}[lang]
 	feed := &health.WorkoutFeed{Title: [3]string{"Workouts", "Тренировки", "Treninzi"}[i], Empty: [3]string{"No completed workouts recorded for this period.", "За этот период нет записей о завершённых тренировках.", "Nema zabeleženih završenih treninga za ovaj period."}[i], Sessions: make([]health.WorkoutCard, len(sessions))}
 	for j, w := range sessions {
+		if !cfg.useLetter(lang) {
+			sessions[j].comparison = ""
+		}
 		feed.Sessions[j] = w.card
 	}
 	if len(sessions) == 0 || !TodayAIInsightGenerationEnabled(s, cfg) {
@@ -114,7 +118,7 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 	if err != nil || len(sessions) == 0 {
 		return err
 	}
-	provider, active, err := ResolveTodayInsightsB1ProviderConfig(cfg)
+	provider, active, err := ResolveInsightProviders(cfg)
 	if err != nil {
 		return err
 	}
@@ -143,6 +147,9 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		return err
 	}
 	for _, w := range sessions {
+		if !cfg.useLetter(lang) {
+			w.comparison = ""
+		}
 		key, hash := w.cacheIdentity(lang, fp)
 		old, exists := cached[key]
 		if old == hash || (!exists && !w.recent) {
@@ -162,7 +169,12 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 			return err
 		}
 		input := w.analysisInput(lang)
-		result, err := ai.GenerateAIInsightSlot(ctx, provider, active, input)
+		var result ai.AIInsightSlotResult
+		if cfg.useLetter(lang) && w.comparison != "" {
+			result, err = ai.GenerateLetter(ctx, provider, letterConfig(active), input, nil)
+		} else {
+			result, err = ai.GenerateAIInsightSlot(ctx, provider, active, input)
+		}
 		if err != nil {
 			return errors.New("workout analysis unavailable")
 		}

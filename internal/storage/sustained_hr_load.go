@@ -179,6 +179,10 @@ type stressLoadInputs struct {
 }
 
 func (s *DB) stressLoadInputsContext(ctx context.Context, date string, loc *time.Location) (stressLoadInputs, error) {
+	return s.loadStressInputs(ctx, date, loc, s.PersonalBaselineContext)
+}
+
+func (s *DB) loadStressInputs(ctx context.Context, date string, loc *time.Location, baseline func(context.Context, string, BaselineChannel, int, *time.Location) (PersonalBaselineResult, bool, error)) (stressLoadInputs, error) {
 	var in stressLoadInputs
 	// Coverage gate (§0 blocker 3 / §4.4 MIN_COVERAGE = 8 hours).
 	// Below threshold, the per-hour HR samples don't cover enough of
@@ -223,7 +227,7 @@ func (s *DB) stressLoadInputsContext(ctx context.Context, date string, loc *time
 	var bl PersonalBaselineResult
 	if gated == "" {
 		var blOK bool
-		bl, blOK, err = s.PersonalBaselineContext(ctx, date, ChannelHRAwake, 30, loc)
+		bl, blOK, err = baseline(ctx, date, ChannelHRAwake, 30, loc)
 		if err != nil {
 			return in, err
 		}

@@ -116,3 +116,27 @@ func (b *BriefingResponse) GuidanceBasis(ls LangStrings) *EnergyBank {
 	}
 	return basis
 }
+
+// SupportsCurrentEnergy checks measurement quality, never action eligibility.
+// An omitted availability is allowed for legacy briefings.
+func (b *EnergyBank) SupportsCurrentEnergy(date string) bool {
+	return b.supportsEnergyEvidence(date, false)
+}
+
+func (b *EnergyBank) supportsEnergyEvidence(date string, historical bool) bool {
+	if b == nil || (b.Availability != "" && b.Availability != "final") || (b.ValueDate != "" && b.ValueDate != date) {
+		return false
+	}
+	for _, flag := range b.Flags {
+		switch flag {
+		case "acute_stress", "sustained_load", "illness_signature", "recovery_debt":
+		case "backfilled":
+			if !historical {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

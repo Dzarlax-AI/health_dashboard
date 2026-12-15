@@ -130,3 +130,52 @@ func TestUnconfirmedSleepCannotEnterGuidanceOrOtherProseChannels(t *testing.T) {
 		t.Fatalf("final context changed: %#v", restored.Guidance)
 	}
 }
+
+func TestEnergyEvidenceQuality(t *testing.T) {
+	b := &BriefingResponse{Date: "2026-12-14", EnergyBank: &EnergyBank{Current: 40, Capacity: 85, ActionVerdict: "moderate", VerdictReason: "moderate", Availability: "final"}}
+	bank := b.EnergyBank
+	for _, tc := range []struct {
+		flag          string
+		live, history bool
+	}{
+		{"acute_stress", true, true}, {"sustained_load", true, true}, {"illness_signature", true, true}, {"recovery_debt", true, true}, {"backfilled", false, true},
+		{"stale_stress", false, false}, {"missing_sleep_input", false, false}, {"imputed_activity", false, false}, {"data_accruing", false, false}, {"activity_pending", false, false}, {"unknown", false, false},
+	} {
+		bank.Flags = []string{"acute_stress", tc.flag}
+		for _, hist := range []bool{false, true} {
+			d := energyInsightForPeriod(b, nil, dailyInsightCopy("en"), hist)
+			if (d.DataState == "fresh") != (tc.live || hist && tc.history) || bank.ActionVerdict != "moderate" {
+				t.Errorf("flag %s historical %t: %s", tc.flag, hist, d.DataState)
+			}
+		}
+	}
+	bank.Flags = nil
+	bank.ValueDate = "2026-12-13"
+	if bank.SupportsCurrentEnergy(b.Date) {
+		t.Fatal("held value")
+	}
+	bank.ValueDate = ""
+	bank.Availability = "preliminary"
+	if bank.SupportsCurrentEnergy(b.Date) {
+		t.Fatal("preliminary value")
+	}
+}
+
+func TestEnergyLateCorrectionInvalidatesOverall(t *testing.T) {
+	b := &BriefingResponse{Date: "2026-12-14", EnergyBank: &EnergyBank{Current: 40, Capacity: 85, ActionVerdict: "moderate", VerdictReason: "moderate", Availability: "final"}}
+	key := func(flags ...string) string {
+		b.EnergyBank.Flags = flags
+		s := aiInsightTestSnapshot()
+		s.Date = b.Date
+		s.Domains = append(s.Domains, buildEnergyInsightDomain(b, nil, dailyInsightCopy("en")))
+		in, ok := BuildAIInsightInput(s, "en", "overall", nil)
+		if !ok {
+			t.Fatal("missing overall input")
+		}
+		return AIInsightInputHash(in)
+	}
+	partial := key("acute_stress", "data_accruing")
+	if partial == key("acute_stress") {
+		t.Fatal("late correction left the provisional card cached")
+	}
+}

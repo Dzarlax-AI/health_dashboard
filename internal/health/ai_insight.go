@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -48,7 +50,7 @@ func RecordedSleepEpisodeFact(locale string, hours float64) DailyInsightNarrativ
 
 // AIInsightReaderCopyValidationRevision keeps cached/evaluated AI output tied
 // to the local reader-copy safety gate as that gate gains observed regressions.
-const AIInsightReaderCopyValidationRevision = "today-ai-insight-reader-copy-v5.5"
+const AIInsightReaderCopyValidationRevision = "today-ai-insight-reader-copy-v5.7"
 
 type DailyInsightAIInsight struct {
 	Stale             bool       `json:"stale,omitempty"`
@@ -84,19 +86,30 @@ type AIInsightDomainState struct {
 	Confidence string `json:"confidence,omitempty"`
 }
 
+// PreviousCard is editorial context. It cannot establish a clinical or numeric change.
+type PreviousCard struct {
+	Date      string   `json:"date"`
+	Headline  string   `json:"headline,omitempty"`
+	Mentioned []string `json:"mentioned,omitempty"`
+	Updated   []string `json:"updated_evidence,omitempty"`
+}
+
 // AIInsightInput contains bounded, derived evidence and the server's view as
 // a comparison point. It never contains raw samples or device provenance.
 type AIInsightInput struct {
-	DayPart       string                      `json:"day_part,omitempty"`
-	Date          string                      `json:"date"`
-	Version       string                      `json:"version"`
-	Locale        string                      `json:"locale"`
-	Slot          string                      `json:"slot"`
-	ServerInsight AIInsightServerView         `json:"server_insight"`
-	DailyGuidance AIInsightServerView         `json:"daily_guidance"`
-	Facts         []DailyInsightNarrativeFact `json:"facts"`
-	DomainStates  []AIInsightDomainState      `json:"domain_states"`
-	Siblings      []AIInsightSibling          `json:"siblings,omitempty"`
+	PreviousCard      *PreviousCard               `json:"previous_card,omitempty"`
+	PreviousHeadlines []string                    `json:"previous_headlines,omitempty"`
+	RecentTopics      [][]string                  `json:"recent_topics,omitempty"`
+	DayPart           string                      `json:"day_part,omitempty"`
+	Date              string                      `json:"date"`
+	Version           string                      `json:"version"`
+	Locale            string                      `json:"locale"`
+	Slot              string                      `json:"slot"`
+	ServerInsight     AIInsightServerView         `json:"server_insight"`
+	DailyGuidance     AIInsightServerView         `json:"daily_guidance"`
+	Facts             []DailyInsightNarrativeFact `json:"facts"`
+	DomainStates      []AIInsightDomainState      `json:"domain_states"`
+	Siblings          []AIInsightSibling          `json:"siblings,omitempty"`
 }
 
 type AIInsightSection struct {
@@ -127,6 +140,39 @@ func aiInsightValidationError(code, format string, args ...any) error {
 	return &AIInsightValidationError{Code: code, Err: fmt.Errorf(format, args...)}
 }
 
+// EveningActivityFact uses the same date-aligned, source-deduplicated
+// intraday total as the briefing. A missing sum is not a sedentary day.
+func EveningActivityFact(b *BriefingResponse, locale string) *DailyInsightNarrativeFact {
+	if b == nil || b.Date == "" || b.RawMetrics == nil || b.RawMetrics.LastDate != b.Date {
+		return nil
+	}
+	steps := math.Round(b.RawMetrics.StepsToday)
+	if !(steps > 0) || math.IsInf(steps, 0) {
+		return nil
+	}
+	n := fmt.Sprintf("%.0f", steps)
+	statement := "Steps recorded today so far: " + n + "."
+	switch normalizeDailyInsightLocale(locale) {
+	case "ru":
+		statement = "За сегодня записано шагов: " + n + "."
+	case "sr":
+		statement = "Danas zabeleženi koraci do sada: " + n + "."
+	}
+	return &DailyInsightNarrativeFact{ID: "today_steps", Domain: "activity", Fresh: true, Authority: "server_derived", Window: "today so far", Meaning: "recorded steps only; coverage may be incomplete", Statement: statement, DisplayValues: []string{n}, EvidenceIDs: []string{"today_steps"}}
+}
+
+func (input AIInsightInput) HasEveningActivity() bool {
+	if input.DayPart != "evening" || input.Slot != DailyInsightNarrativeOverallSlot {
+		return false
+	}
+	for _, f := range input.Facts {
+		if f.Fresh && (f.ID == "today_steps" || f.ID == "energy_authoritative_state" || f.ID == "recent_workout") {
+			return true
+		}
+	}
+	return false
+}
+
 // BuildAIInsightInput returns no packet when there is no fresh, derived fact
 // for this screen. A missing AI opinion must never hide its server counterpart.
 func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, siblings []AIInsightSibling) (AIInsightInput, bool) {
@@ -141,7 +187,30 @@ func BuildAIInsightInput(snapshot *DailyInsightSnapshot, locale, slot string, si
 	if slot == DailyInsightNarrativeOverallSlot {
 		server = snapshot.Primary
 		input.DayPart = snapshot.DayPart
+		if f := snapshot.EveningActivity; input.DayPart == "evening" && f != nil && f.Fresh {
+			input.Facts = append(input.Facts, *f)
+		}
 		input.Facts = append(input.Facts, aiInsightUsableFacts(snapshot)...)
+		if len(input.Facts) > 0 {
+			energyNarrativeFreshFact := false
+			readinessFresh := false
+			for _, fact := range input.Facts {
+				if fact.ID == "readiness_current" {
+					readinessFresh = true
+				}
+				if fact.ID == "energy_authoritative_state" {
+					energyNarrativeFreshFact = true
+				}
+			}
+			for _, f := range snapshot.PersonalFacts {
+				if f.ID == "today_rest" && sleepUnconfirmed {
+					continue
+				}
+				if f.Fresh && (f.ID != "morning_comparison" || readinessFresh) && (f.Domain != "energy" || energyNarrativeFreshFact) {
+					input.Facts = append(input.Facts, f)
+				}
+			}
+		}
 		if f := snapshot.RecentWorkout; f != nil && f.Fresh {
 			input.Facts = append(input.Facts, *f)
 			// A workout story uses direct observations. Late domain prose must
@@ -324,12 +393,116 @@ func aiInsightHeadlineDuplicatesComponent(headline DailyInsightNarrativeFact, fa
 // AIInsightInputHash binds cache rows to exact evidence, server view, accepted
 // sibling opinions, and version. A late sibling invalidates only overall.
 func AIInsightInputHash(input AIInsightInput) string {
+	// The same readings may arrive in a different order after another sync.
+	// Keep every value and date, including corrections to earlier days.
+	if input.Slot == DailyInsightNarrativeOverallSlot {
+		input.Facts = slices.Clone(input.Facts)
+		slices.SortStableFunc(input.Facts, func(a, b DailyInsightNarrativeFact) int { return strings.Compare(a.ID, b.ID) })
+	}
+	// Editorial hints must not invalidate a card on its own publication.
+	input.RecentTopics = nil
+	input.PreviousHeadlines = nil
+	input.PreviousCard = nil
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		return ""
 	}
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
+}
+
+// Dates and reference windows may appear as labels. Never add their
+// digits to the display catalog as if they were measurements.
+var historyDateRU = regexp.MustCompile(`(?i)\b[0-9]{1,2} +(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)([^\pL\d]|$)`)
+var historyWindowRU = regexp.MustCompile(`(?i)\b28 +дней([^\pL\d]|$)`)
+
+// Check explicit date/value pairs even if both dates were cited. Broader
+// prose and comparisons still require independent semantic review.
+var datedValueRU = regexp.MustCompile(`(?i)([0-9]{1,2} +[а-яё]+|позавчера|вчера) *(?:оценка|восстановление|балл)? *(?:был[ао]?|—|:|–|-) *([0-9]+(?:[.,][0-9]+)?)`)
+
+// A three-day streak requires a starting observation plus three transitions.
+// Check date coverage locally and leave the direction to semantic review.
+var recoveryStreakRU = regexp.MustCompile(`(?i)восстановление\s+(?:[^.!?\n]{0,65}(?:выше|ниже) вчерашнего\s*[—–-]\s*оно (?:росло|снижалось) и два предыдущих дня|(?:раст[её]т|росло|снижается|снижалось|падает|падало)\s+(?:уже\s+)?(?:третий день|три дня|3 дня)\s+подряд)`)
+
+func validateInsightNumbers(field string, facts []DailyInsightNarrativeFact, today string) error {
+	months := [...]string{"", "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
+	dates := map[string][]string{}
+	now, _ := time.Parse("2006-01-02", today)
+	if recoveryStreakRU.MatchString(field) {
+		required := map[string]bool{"readiness_current": true}
+		for ago := 1; ago <= 3; ago++ {
+			required["history_morning_recovery_"+now.AddDate(0, 0, -ago).Format("2006-01-02")] = true
+		}
+		for _, f := range facts {
+			if f.Fresh {
+				delete(required, f.ID)
+			}
+		}
+		if len(required) > 0 {
+			return fmt.Errorf("insufficient consecutive recovery citations")
+		}
+	}
+	median := false
+	for _, f := range facts {
+		if !f.Fresh {
+			continue
+		}
+		day := f.Window
+		switch {
+		case strings.HasPrefix(f.ID, "prior_workout_"):
+			// Only the canonical server-generated date, never prose or ID digits.
+			var ok bool
+			day, ok = strings.CutPrefix(f.Meaning, "completed session on ")
+			if !ok {
+				continue
+			}
+		case !strings.HasPrefix(f.ID, "history_"):
+			continue
+		case strings.HasSuffix(f.ID, "_median"):
+			median = true
+			continue
+		}
+		if d, err := time.Parse("2006-01-02", day); err == nil && d.Before(now) {
+			label := fmt.Sprintf("%d %s", d.Day(), months[d.Month()])
+			dates[label] = append(dates[label], f.DisplayValues...)
+			for offset, relative := range []string{"вчера", "позавчера"} {
+				if d.Equal(now.AddDate(0, 0, -offset-1)) {
+					dates[relative] = append(dates[relative], f.DisplayValues...)
+				}
+			}
+		}
+	}
+	key := func(label string) string {
+		parts := strings.Fields(strings.ToLower(label))
+		if len(parts) == 2 {
+			parts[0] = strings.TrimLeft(parts[0], "0")
+		}
+		return strings.Join(parts, " ")
+	}
+	for _, pair := range datedValueRU.FindAllStringSubmatch(field, -1) {
+		label := key(pair[1])
+		if len(dates[label]) == 0 && (label == "вчера" || label == "позавчера") {
+			return fmt.Errorf("relative date has no cited measurement")
+		}
+		if values := dates[label]; len(values) > 0 && !narrativeNumberIsAllowed(pair[2], values) {
+			return fmt.Errorf("measurement does not match cited day")
+		}
+	}
+	if median {
+		field = historyWindowRU.ReplaceAllString(field, " $1")
+	}
+	invalid := false
+	field = historyDateRU.ReplaceAllStringFunc(field, func(label string) string {
+		parts := historyDateRU.FindStringSubmatch(label)
+		if len(dates[key(strings.TrimSuffix(label, parts[2]))]) == 0 {
+			invalid = true
+		}
+		return " " + parts[2]
+	})
+	if invalid {
+		return fmt.Errorf("date has no cited historical measurement")
+	}
+	return validateNarrativeNumbers(field, facts)
 }
 
 func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse) (*DailyInsightAIInsight, error) {
@@ -357,7 +530,7 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 	for _, field := range []string{text, action} {
 		if field != "" {
 			if err := validateAIInsightLocale(field, input.Locale); err != nil {
-				return nil, &AIInsightValidationError{Code: "locale_or_reader_copy", Err: err}
+				return nil, err
 			}
 			if aiInsightPartialSleepClaimsCompletion(input, field) {
 				return nil, aiInsightValidationError("partial_sleep_completion", "AI insight presents partial sleep as a completed night")
@@ -371,6 +544,7 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 	for _, fact := range input.Facts {
 		facts[fact.ID] = fact
 	}
+	cited := make([]DailyInsightNarrativeFact, 0, len(section.FactIDs))
 	seen := map[string]bool{}
 	evidence := []string{}
 	hasOwnDomainFact := false
@@ -380,6 +554,7 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 			return nil, aiInsightValidationError("invalid_fact_id", "unknown or duplicate AI insight fact ID %q", id)
 		}
 		seen[id] = true
+		cited = append(cited, fact)
 		if fact.Domain == input.Slot {
 			hasOwnDomainFact = true
 		}
@@ -389,14 +564,33 @@ func ValidateAIInsightSlot(input AIInsightInput, candidate AIInsightSlotResponse
 			}
 		}
 	}
-	if _, ok := facts["recent_workout"]; ok && input.Slot == DailyInsightNarrativeOverallSlot && !seen["recent_workout"] {
+	if _, ok := facts["recent_workout"]; ok && input.Slot == DailyInsightNarrativeOverallSlot && (input.Locale != "ru" || facts["recent_workout"].Meaning == "completed_session_only") && !seen["recent_workout"] {
 		return nil, aiInsightValidationError("missing_workout", "workout story must cite the recorded session")
+	}
+	if input.Slot == DailyInsightNarrativeOverallSlot {
+		current := false
+		for id := range seen {
+			if !strings.HasPrefix(id, "history_") && !strings.HasPrefix(id, "prior_workout_") && id != "weekly_history" && id != "personal_reference" && id != "readiness_history" && id != "energy_same_hour" {
+				current = true
+			}
+		}
+		if !current {
+			return nil, aiInsightValidationError("missing_day_fact", "include a current fact alongside historical context")
+		}
 	}
 	if input.Slot != DailyInsightNarrativeOverallSlot && !hasOwnDomainFact {
 		return nil, aiInsightValidationError("missing_domain_fact", "domain AI insight must cite its own domain")
 	}
-	if err := validateNarrativeNumbers(text+" "+action, input.Facts); err != nil {
-		return nil, &AIInsightValidationError{Code: "unsupported_number", Err: err}
+	// A value from an unrelated card cannot substantiate a cited fact.
+	// Keep scale context and numeric grouping within the same visible field.
+	for _, field := range []string{text, action} {
+		if err := validateInsightNumbers(field, cited, input.Date); err != nil {
+			code := "unsupported_number"
+			if validateInsightNumbers(field, input.Facts, input.Date) == nil {
+				code = "uncited_number"
+			}
+			return nil, &AIInsightValidationError{Code: code, Err: err}
+		}
 	}
 	return &DailyInsightAIInsight{Text: text, Stance: section.Stance, AlternativeAction: action,
 		FactIDs: append([]string(nil), section.FactIDs...), EvidenceIDs: evidence}, nil
@@ -435,11 +629,11 @@ var partialSleepAffirmativeCompletionPattern = regexp.MustCompile(`(?i)(?:^|[.!?
 
 func validateAIInsightLocale(text, locale string) error {
 	if err := validateDailyInsightNarrativeLocale(text, locale); err != nil {
-		return err
+		return &AIInsightValidationError{Code: "wrong_script", Err: err}
 	}
 	for _, r := range text {
 		if unicode.Is(unicode.Cf, r) {
-			return fmt.Errorf("AI insight contains an invisible formatting character")
+			return aiInsightValidationError("invisible_format", "AI insight contains an invisible formatting character")
 		}
 		if !unicode.IsLetter(r) {
 			continue
@@ -450,7 +644,7 @@ func validateAIInsightLocale(text, locale string) error {
 		if normalizeDailyInsightLocale(locale) == "ru" && unicode.In(r, unicode.Cyrillic) {
 			continue
 		}
-		return fmt.Errorf("AI insight contains a letter outside the requested writing system")
+		return aiInsightValidationError("wrong_script", "AI insight contains a letter outside the requested writing system")
 	}
 	if err := validateAIInsightReaderCopy(text, normalizeDailyInsightLocale(locale)); err != nil {
 		return err
@@ -490,9 +684,14 @@ var (
 // opinion length or substance. These existing patterns are an early backstop,
 // not a grammar classifier: the mandatory field language review in internal/ai
 // handles implicit subjects and novel forms. Do not grow these word lists.
+var editorialCitation = regexp.MustCompile(`\(\s*[A-Z]{1,2}(?:\s*[,;]\s*[A-Z]{1,2})*\s*\)`)
+
 func validateAIInsightReaderCopy(text, locale string) error {
+	if locale == "ru" && editorialCitation.MatchString(text) {
+		return aiInsightValidationError("editorial_citation", "source letters belong only in fact_ids")
+	}
 	if strings.ContainsAny(text, "[]") || strings.Contains(text, "```") {
-		return fmt.Errorf("AI insight contains a drafting or markup artifact")
+		return aiInsightValidationError("draft_markup", "AI insight contains a drafting or markup artifact")
 	}
 	if locale != "ru" && locale != "sr" {
 		return nil
@@ -501,26 +700,26 @@ func validateAIInsightReaderCopy(text, locale string) error {
 	// Exempt only the exact unit, leaving every other match subject to review.
 	for _, pair := range aiInsightSlashedWords.FindAllString(text, -1) {
 		if pair != localizedNarrativeUnit(locale, "bpm") {
-			return fmt.Errorf("AI insight contains a gender-alternative shorthand")
+			return aiInsightValidationError("gender_shorthand", "AI insight contains a gender-alternative shorthand")
 		}
 	}
 	if aiInsightParentheticalEnding.MatchString(text) {
-		return fmt.Errorf("AI insight contains a gender-alternative shorthand")
+		return aiInsightValidationError("gender_shorthand", "AI insight contains a gender-alternative shorthand")
 	}
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) }) {
 		word = strings.ToLower(word)
 		if locale == "ru" && (word == "вы" || word == "вам" || word == "вас" || word == "вами" || strings.HasPrefix(word, "ваш")) {
-			return fmt.Errorf("AI insight uses formal address instead of informal singular")
+			return aiInsightValidationError("formal_address", "AI insight uses formal address instead of informal singular")
 		}
 		if locale == "sr" && (word == "vi" || word == "vas" || word == "vama" || strings.HasPrefix(word, "vaš")) {
-			return fmt.Errorf("AI insight uses formal address instead of informal singular")
+			return aiInsightValidationError("formal_address", "AI insight uses formal address instead of informal singular")
 		}
 	}
 	if (locale == "ru" && (aiInsightRussianPastAddress.MatchString(text) || aiInsightRussianSecondPersonGenderedState.MatchString(text) || aiInsightRussianInvertedSecondPersonGenderedState.MatchString(text) || aiInsightRussianReadyGenderAlternative.MatchString(text))) || (locale == "sr" && aiInsightSerbianPastAddress.MatchString(text)) {
-		return fmt.Errorf("AI insight assumes the reader's grammatical gender")
+		return aiInsightValidationError("gender_assumption", "AI insight assumes the reader's grammatical gender")
 	}
 	if locale == "sr" && (aiInsightSerbianFirstPersonPast.MatchString(text) || aiInsightSerbianFirstPersonConditional.MatchString(text) || aiInsightSerbianSecondPersonGenderedState.MatchString(text)) {
-		return fmt.Errorf("AI insight assumes Serbian grammatical gender")
+		return aiInsightValidationError("gender_assumption", "AI insight assumes Serbian grammatical gender")
 	}
 	return nil
 }

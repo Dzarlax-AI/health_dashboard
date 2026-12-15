@@ -222,7 +222,16 @@ type DailyInsightChange struct {
 	Destination DailyInsightDestination `json:"destination"`
 }
 
+// PatternSeed contains only already served daily aggregates for the private worker.
+type PatternSeed struct {
+	Date, Zone, Scores, Version string
+	SleepMinutes, Energy        int
+	Epoch                       uint64
+	Hour                        int64
+}
+
 type DailyInsightSnapshot struct {
+	PatternSeed             PatternSeed            `json:"-"`
 	Date                    string                 `json:"date"`
 	DecisionID              string                 `json:"decision_id"`
 	Version                 string                 `json:"snapshot_version"`
@@ -242,9 +251,11 @@ type DailyInsightSnapshot struct {
 	// NarrativeFacts are privacy-minimized, server-derived aggregates prepared
 	// from BriefingResponse. They deliberately never carry raw HealthKit samples,
 	// sources/devices, identifiers, or EnergyBank component provenance.
-	WorkoutLink    *WorkoutLink                `json:"-"`
-	RecentWorkout  *DailyInsightNarrativeFact  `json:"-"`
-	NarrativeFacts []DailyInsightNarrativeFact `json:"-"`
+	WorkoutLink     *WorkoutLink                `json:"-"`
+	PersonalFacts   []DailyInsightNarrativeFact `json:"-"`
+	EveningActivity *DailyInsightNarrativeFact  `json:"-"`
+	RecentWorkout   *DailyInsightNarrativeFact  `json:"-"`
+	NarrativeFacts  []DailyInsightNarrativeFact `json:"-"`
 }
 
 // DailyInsightNarrativeInput is retained for historical corpus readers. The
@@ -284,15 +295,18 @@ type DailyInsightNarrativeDomainInput struct {
 // only numeric forms the provider may reproduce; their source values stay in
 // the snapshot/evidence layer rather than becoming model-owned calculations.
 type DailyInsightNarrativeFact struct {
-	ID            string   `json:"id"`
-	Domain        string   `json:"domain,omitempty"`
-	Meaning       string   `json:"meaning,omitempty"`
-	Window        string   `json:"window,omitempty"`
-	Authority     string   `json:"authority,omitempty"`
-	Fresh         bool     `json:"fresh,omitempty"`
-	Statement     string   `json:"statement"`
-	DisplayValues []string `json:"display_values,omitempty"`
-	EvidenceIDs   []string `json:"evidence_ids"`
+	EditorSummary      string   `json:"-"` // Qualitative rendering of server-derived evidence.
+	EditorLinks        []string `json:"-"`
+	HasPersonalPattern bool     `json:"-"` // Editorial routing only, never evidence by itself.
+	ID                 string   `json:"id"`
+	Domain             string   `json:"domain,omitempty"`
+	Meaning            string   `json:"meaning,omitempty"`
+	Window             string   `json:"window,omitempty"`
+	Authority          string   `json:"authority,omitempty"`
+	Fresh              bool     `json:"fresh,omitempty"`
+	Statement          string   `json:"statement"`
+	DisplayValues      []string `json:"display_values,omitempty"`
+	EvidenceIDs        []string `json:"evidence_ids"`
 }
 
 type DailyInsightNarrativeBaseline struct {
@@ -2529,6 +2543,16 @@ func forbiddenNarrativeFragment(text string) string {
 // explainable Today representation. It never promotes the technical strain
 // field into a user-facing domain.
 func BuildDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsightSnapshot {
+	return buildDailyInsightSnapshot(resp, lang, false)
+}
+
+// BuildHistoricalDailyInsightSnapshot permits reconstructed totals for a
+// completed date only. Intraday observations still require live evidence.
+func BuildHistoricalDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsightSnapshot {
+	return buildDailyInsightSnapshot(resp, lang, true)
+}
+
+func buildDailyInsightSnapshot(resp *BriefingResponse, lang string, historical bool) *DailyInsightSnapshot {
 	if resp == nil || resp.Date == "" {
 		return nil
 	}
@@ -2559,7 +2583,7 @@ func BuildDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsigh
 	snapshot.Domains = []DailyInsightDomain{
 		buildSleepInsightDomain(resp, updatedAt, copy),
 		buildRecoveryInsightDomain(resp, updatedAt, copy),
-		buildEnergyInsightDomain(resp, updatedAt, copy),
+		energyInsightForPeriod(resp, updatedAt, copy, historical),
 	}
 	for _, domain := range snapshot.Domains {
 		for _, id := range domain.Insight.EvidenceIDs {
@@ -2622,7 +2646,7 @@ func BuildDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsigh
 			}
 		}
 	}
-	snapshot.NarrativeFacts = buildDailyInsightNarrativeFacts(resp, snapshot.Domains, lang)
+	snapshot.NarrativeFacts = narrativeFactsForPeriod(resp, snapshot.Domains, lang, historical)
 	return snapshot
 }
 
@@ -2632,6 +2656,9 @@ func BuildDailyInsightSnapshot(resp *BriefingResponse, lang string) *DailyInsigh
 // identifying/provenance detail or have incompatible semantics during the
 // EnergyBank v1/v2 cutover.
 func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsightDomain, locale string) []DailyInsightNarrativeFact {
+	return narrativeFactsForPeriod(resp, domains, locale, false)
+}
+func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomain, locale string, historical bool) []DailyInsightNarrativeFact {
 	if resp == nil {
 		return []DailyInsightNarrativeFact{}
 	}
@@ -2692,7 +2719,7 @@ func buildDailyInsightNarrativeFacts(resp *BriefingResponse, domains []DailyInsi
 			added++
 		}
 	}
-	if bank := resp.EnergyBank; bank != nil && energyNarrativeFresh(bank) {
+	if bank := resp.EnergyBank; bank.supportsEnergyEvidence(resp.Date, historical) && bank.ActionVerdict != InsufficientData && bank.ActionVerdict != "" {
 		statement := localizedNarrativeEnergyFact(locale, bank)
 		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", Domain: "energy", Meaning: "current EnergyBank reserve, drain, strain and stress measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
 	}
@@ -2982,18 +3009,6 @@ func localizedNarrativeActivityTrendFact(locale string, newest, prior float64) s
 	default:
 		return fmt.Sprintf("Across ten completed days before today, the newest five-day activity average is %.0f steps versus %.0f before that.", newest, prior)
 	}
-}
-
-func energyNarrativeFresh(bank *EnergyBank) bool {
-	if bank == nil {
-		return false
-	}
-	for _, flag := range bank.Flags {
-		if flag == "stale_stress" || flag == "data_accruing" {
-			return false
-		}
-	}
-	return bank.ActionVerdict != InsufficientData && bank.ActionVerdict != ""
 }
 
 func localizedNarrativeSleepFact(locale string, latest, average float64) string {
@@ -3488,6 +3503,9 @@ func buildRecoveryInsightDomain(resp *BriefingResponse, asOf *time.Time, copy in
 }
 
 func buildEnergyInsightDomain(resp *BriefingResponse, asOf *time.Time, copy insightCopy) DailyInsightDomain {
+	return energyInsightForPeriod(resp, asOf, copy, false)
+}
+func energyInsightForPeriod(resp *BriefingResponse, asOf *time.Time, copy insightCopy, historical bool) DailyInsightDomain {
 	id := evidenceID("energy", resp.Date)
 	// The current clients have no standalone Energy route. Activity is the
 	// truthful existing destination because it owns the EnergyBank history;
@@ -3500,7 +3518,7 @@ func buildEnergyInsightDomain(resp *BriefingResponse, asOf *time.Time, copy insi
 		return domain
 	}
 	domain.Band, domain.DataState, domain.Confidence = resp.EnergyBank.Level(), "fresh", "final"
-	if len(resp.EnergyBank.Flags) > 0 {
+	if !resp.EnergyBank.supportsEnergyEvidence(resp.Date, historical) {
 		domain.DataState, domain.Confidence = "partial", "provisional"
 	}
 	if resp.EnergyBank.ActionVerdict == InsufficientData || resp.EnergyBank.ActionVerdict == "" || resp.EnergyBank.VerdictReason == "" {

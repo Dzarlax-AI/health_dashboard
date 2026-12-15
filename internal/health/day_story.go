@@ -1,6 +1,9 @@
 package health
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // The same server-authored content is used by native screens and the catalog.
 type WorkoutLink struct {
@@ -64,7 +67,7 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 			}
 		}
 		bank := b.DisplayEnergyBank()
-		if bank != nil && bank.Availability != "preliminary" && (bank.ValueDate == s.Date || bank.ValueDate == "" && b.Date == s.Date) && bank.ActionVerdict != InsufficientData && bank.MorningLevel != nil && v.DayPart != "morning" && len(bank.Flags) == 0 {
+		if bank.SupportsCurrentEnergy(s.Date) && (bank.ValueDate != "" || b.Date == s.Date) && bank.ActionVerdict != InsufficientData && bank.MorningLevel != nil && v.DayPart != "morning" {
 			story.Title = fmt.Sprintf([3]string{"Energy now — %d out of 100", "Сейчас запас энергии — %d из 100", "Energija sada — %d od 100"}[i], bank.Current)
 			story.Text = fmt.Sprintf([3]string{"This morning your energy was %d out of 100.", "Утром запас энергии был %d из 100.", "Jutros je energija bila %d od 100."}[i], *bank.MorningLevel)
 		} else if story.Text == v.Reason && s.Primary.Observation != "" && !s.Primary.Fallback && s.Primary.State == "insight" {
@@ -82,7 +85,7 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 				story.Title = [3]string{"Evening recap", "Итоги дня", "Pregled dana"}[i]
 			}
 		}
-		if ordinary && story.Workout != nil && story.Workout.Date == s.Date && story.Workout.Label != "" {
+		if ordinary && (lang != "ru" || slices.Contains(a.FactIDs, "recent_workout")) && story.Workout != nil && story.Workout.Date == s.Date && story.Workout.Label != "" {
 			story.Title = story.Workout.Label
 			link := *story.Workout
 			link.Label = [3]string{"View workout", "Посмотреть тренировку", "Pogledaj trening"}[i]

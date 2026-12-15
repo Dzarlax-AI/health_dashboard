@@ -39,6 +39,11 @@ func (s *DB) VerifyHistoricalDailyInsightReadAccess(ctx context.Context) error {
 // candidate reflects the retained aggregate state at materialization time;
 // it is not a claim about what a browser rendered on the historical date.
 func (s *DB) BuildHistoricalDailyInsightSnapshot(ctx context.Context, date, lang string) (*health.DailyInsightSnapshot, error) {
+	return s.historicalSnapshot(ctx, date, lang, nil)
+}
+
+// The offline diary probe can attach date-bounded observations before the sleep claim.
+func (s *DB) historicalSnapshot(ctx context.Context, date, lang string, enrich func(*health.DailyInsightSnapshot, *health.BriefingResponse)) (*health.DailyInsightSnapshot, error) {
 	parsedDate, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return nil, fmt.Errorf("invalid historical insight date %q: %w", date, err)
@@ -87,12 +92,15 @@ func (s *DB) BuildHistoricalDailyInsightSnapshot(ctx context.Context, date, lang
 	if err != nil {
 		return nil, err
 	}
-	snapshot := health.BuildDailyInsightSnapshot(resp, lang)
+	snapshot := health.BuildHistoricalDailyInsightSnapshot(resp, lang)
 	applyRecordedSleepPresentation(snapshot, night, lang)
 	if snapshot == nil {
 		return nil, fmt.Errorf("build historical daily insight snapshot for %s", date)
 	}
 
+	if enrich != nil {
+		enrich(snapshot, resp)
+	}
 	// B0 is part of the frozen claim packet even when its tenant flag is off:
 	// this is an offline candidate exercise, not an attempt to serve an
 	// unapproved claim. A time after the finalization boundary makes the

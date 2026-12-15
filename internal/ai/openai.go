@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -105,26 +104,6 @@ func (p *OpenAIProvider) Generate(ctx context.Context, cfg ProviderConfig, gener
 	if cfg.MaxOutputTokens <= 0 {
 		cfg.MaxOutputTokens = DefaultMaxOutputTokens
 	}
-	langName := langNames[generation.Language]
-	if langName == "" {
-		langName = "English"
-	}
-	payload := map[string]any{
-		"model": cfg.Model,
-		"instructions": generation.Prompt +
-			"\n\nRESPONSE LANGUAGE: Write natural-language prose in " + langName +
-			". Preserve JSON property names and enum values required by the schema, evidence IDs, and exact numeric forms from the input.",
-		"input": fmt.Sprintf(
-			"Use only dates present in the supplied data; never infer a date from server time.\n\nHealth context (JSON):\n\n%s",
-			string(generation.UserPayload),
-		),
-		"max_output_tokens": cfg.MaxOutputTokens,
-		"store":             false,
-	}
-	textConfig := map[string]any{}
-	if supportsOpenAIVerbosity(cfg.Model) {
-		textConfig["verbosity"] = "low"
-	}
 	if isOpenAIReasoningModel(cfg.Model) {
 		if cfg.ReasoningEffort == "" {
 			cfg.ReasoningEffort = "none"
@@ -138,97 +117,10 @@ func (p *OpenAIProvider) Generate(ctx context.Context, cfg ProviderConfig, gener
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Model)), "gpt-6-astra") && cfg.ReasoningEffort == "none" {
 			return GenerationResult{}, fmt.Errorf("OpenAI model %q does not support reasoning effort none", cfg.Model)
 		}
-		payload["reasoning"] = map[string]string{"effort": cfg.ReasoningEffort}
+	} else {
+		cfg.ReasoningEffort = ""
 	}
-	if generation.ResponseSchema != nil {
-		textConfig["format"] = map[string]any{
-			"type":   "json_schema",
-			"name":   generation.ResponseSchema.Name,
-			"strict": true,
-			"schema": generation.ResponseSchema.Schema,
-		}
-	}
-	if len(textConfig) > 0 {
-		payload["text"] = textConfig
-	}
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return GenerationResult{}, fmt.Errorf("marshal payload: %w", err)
-	}
-	buildRequest := func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/responses", bytes.NewReader(bodyBytes))
-		if err != nil {
-			return nil, fmt.Errorf("build request: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-		req.Header.Set("Content-Type", "application/json")
-		return req, nil
-	}
-	resp, attempts, latency, err := doRequestWithRetry(ctx, p.client, buildRequest)
-	if err != nil {
-		return GenerationResult{RequestPayload: bodyBytes, Attempts: attempts, Latency: latency}, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	baseResult := GenerationResult{
-		RequestPayload: bodyBytes,
-		RequestID:      resp.Header.Get("x-request-id"),
-		Attempts:       attempts,
-		Latency:        latency,
-	}
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return baseResult, fmt.Errorf("read response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return baseResult, fmt.Errorf("openai API error (status %d)", resp.StatusCode)
-	}
-
-	var result struct {
-		Status            string `json:"status"`
-		IncompleteDetails struct {
-			Reason string `json:"reason"`
-		} `json:"incomplete_details"`
-		Output []struct {
-			Type    string `json:"type"`
-			Content []struct {
-				Type    string `json:"type"`
-				Text    string `json:"text"`
-				Refusal string `json:"refusal"`
-			} `json:"content"`
-		} `json:"output"`
-		Usage struct {
-			InputTokens  int64 `json:"input_tokens"`
-			OutputTokens int64 `json:"output_tokens"`
-			TotalTokens  int64 `json:"total_tokens"`
-		} `json:"usage"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return baseResult, fmt.Errorf("unmarshal response: %w", err)
-	}
-	baseResult.FinishReason = result.Status
-	baseResult.InputTokens = result.Usage.InputTokens
-	baseResult.OutputTokens = result.Usage.OutputTokens
-	baseResult.TotalTokens = result.Usage.TotalTokens
-	if result.Status == "incomplete" {
-		baseResult.FinishReason = result.IncompleteDetails.Reason
-		return baseResult, fmt.Errorf("openai response incomplete: %s", result.IncompleteDetails.Reason)
-	}
-	for _, output := range result.Output {
-		if output.Type != "message" {
-			continue
-		}
-		for _, content := range output.Content {
-			if content.Type == "refusal" || content.Refusal != "" {
-				baseResult.FinishReason = "refusal"
-				return baseResult, fmt.Errorf("openai response refused")
-			}
-			if content.Type == "output_text" && strings.TrimSpace(content.Text) != "" {
-				baseResult.Text = content.Text
-				return baseResult, nil
-			}
-		}
-	}
-	return baseResult, fmt.Errorf("unexpected openai response format")
+	return generateShared(ctx, ProviderOpenAI, p.client, p.baseURL, cfg, generation)
 }
 
 func ValidReasoningEffort(value string) bool {
