@@ -108,6 +108,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/insight-lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Configure and compare insights for the authenticated owner only */
+        post: operations["insightLab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/quality-audit": {
         parameters: {
             query?: never;
@@ -2159,6 +2176,7 @@ export interface components {
                     tariff: string;
                 };
                 date: string;
+                excerpt?: string;
                 facts?: {
                     id: string;
                     value: string;
@@ -2191,6 +2209,158 @@ export interface components {
                 workout_id?: string;
             }[] | null;
             next_cursor?: string;
+        };
+        InsightLabRequest: {
+            action: string;
+            config?: {
+                enabled: boolean;
+                routes: {
+                    pair: {
+                        author: {
+                            effort: string;
+                            model: string;
+                            provider: string;
+                        };
+                        reviewer: {
+                            effort: string;
+                            model: string;
+                            provider: string;
+                        };
+                    };
+                    slot: string;
+                }[] | null;
+                rules: {
+                    days: number;
+                    enabled: boolean;
+                    event: string;
+                    minutes: number;
+                    overall: boolean;
+                    threshold: number;
+                }[] | null;
+            };
+            date?: string;
+            key?: string;
+            pairs?: {
+                author: {
+                    effort: string;
+                    model: string;
+                    provider: string;
+                };
+                reviewer: {
+                    effort: string;
+                    model: string;
+                    provider: string;
+                };
+            }[] | null;
+            provider?: string;
+            slot?: string;
+        };
+        InsightLabResponse: {
+            config: {
+                enabled: boolean;
+                routes: {
+                    pair: {
+                        author: {
+                            effort: string;
+                            model: string;
+                            provider: string;
+                        };
+                        reviewer: {
+                            effort: string;
+                            model: string;
+                            provider: string;
+                        };
+                    };
+                    slot: string;
+                }[] | null;
+                rules: {
+                    days: number;
+                    enabled: boolean;
+                    event: string;
+                    minutes: number;
+                    overall: boolean;
+                    threshold: number;
+                }[] | null;
+            };
+            configured: string[] | null;
+            decisions: {
+                /** Format: date-time */
+                at: string;
+                event: string;
+                reason: string;
+                slot: string;
+                trigger: string;
+            }[] | null;
+            facts: string[] | null;
+            preview?: {
+                /** Format: date-time */
+                at: string;
+                event: string;
+                reason: string;
+                slot: string;
+                trigger: string;
+            };
+            results: {
+                attempts: {
+                    action: string;
+                    author: {
+                        cached_tokens: number;
+                        calls: number;
+                        cost_usd?: number;
+                        effort: string;
+                        input_tokens: number;
+                        model: string;
+                        ms: number;
+                        output_tokens: number;
+                        provider: string;
+                        tariff: string;
+                    };
+                    excerpt?: string;
+                    facts: {
+                        id: string;
+                        value: string;
+                    }[] | null;
+                    number: number;
+                    prompt_revision: string;
+                    reason: string;
+                    review: {
+                        cached_tokens: number;
+                        calls: number;
+                        cost_usd?: number;
+                        effort: string;
+                        input_tokens: number;
+                        model: string;
+                        ms: number;
+                        output_tokens: number;
+                        provider: string;
+                        tariff: string;
+                    };
+                    review_revision: string;
+                    /** Format: date-time */
+                    started_at: string;
+                    text: string;
+                    title: string;
+                }[] | null;
+                pair: {
+                    author: {
+                        effort: string;
+                        model: string;
+                        provider: string;
+                    };
+                    reviewer: {
+                        effort: string;
+                        model: string;
+                        provider: string;
+                    };
+                };
+                status: string;
+            }[] | null;
+            simulation?: {
+                changes: number;
+                days: number;
+                selected: number;
+            };
+            today: string;
         };
         LatestMetricsResponse: {
             date: string;
@@ -4629,6 +4799,95 @@ export interface operations {
                 };
             };
             /** @description Journal unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    insightLab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightLabRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightLabResponse"];
+                };
+            };
+            /** @description Invalid or unavailable insight experiment. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Administrator authorization is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid or unavailable insight experiment. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid or unavailable insight experiment. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Invalid or unavailable insight experiment. */
             503: {
                 headers: {
                     [name: string]: unknown;

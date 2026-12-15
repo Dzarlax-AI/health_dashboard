@@ -1135,3 +1135,12 @@ export async function recomputeChipCalibrations(
   );
   return parseJsonResponse<ChipCalibrationResponse>(response);
 }
+
+export async function insightLab(body: components["schemas"]["InsightLabRequest"]) {
+  const response = await fetch("/api/admin/insight-lab", {
+    method: "POST", cache: "no-store", redirect: "error",
+    headers: { ...JSON_HEADERS, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<components["schemas"]["InsightLabResponse"]>(response);
+}

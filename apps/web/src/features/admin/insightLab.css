@@ -1,0 +1,49 @@
+.lab {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.lab details {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.lab summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.3rem 0;
+}
+.lab details[open] > summary {
+  margin-bottom: 0.8rem;
+}
+.lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.lab-card,
+.lab-role {
+  display: grid;
+  min-width: 0;
+  gap: 0.6rem;
+  align-content: start;
+}
+.lab-card {
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 1rem;
+}
+.lab .field__input {
+  min-width: 0;
+  max-width: 100%;
+}
+.lab .btn-row {
+  flex-wrap: wrap;
+}
+.lab h3,
+.lab p {
+  margin: 0.4rem 0;
+}

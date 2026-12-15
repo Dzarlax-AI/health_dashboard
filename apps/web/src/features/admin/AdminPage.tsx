@@ -11,6 +11,7 @@ import { StatusPanel } from "../../components/StatusPanel";
 import { resolveLocale, translate } from "../../i18n";
 import { tp } from "../../i18n/pages";
 import { AdminDiagnosticsTab } from "./AdminDiagnosticsTab";
+import { InsightLab } from "./InsightLab";
 import { AdminInsightJournal } from "./AdminInsightJournal";
 import { journalLabel } from "./journalLabels";
 import { AdminEnergyTab } from "./AdminEnergyTab";
@@ -260,7 +261,7 @@ export function AdminPage() {
             ) : scopeTab === "general" ? (
               <AdminAISettingsPanel locale={locale} />
             ) : scopeTab === "journal" ? (
-              <AdminInsightJournal locale={locale} />
+              <><InsightLab /><AdminInsightJournal locale={locale} /></>
             ) : (
               <>
                 <div className="panel__header">

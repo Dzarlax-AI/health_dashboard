@@ -451,6 +451,10 @@ type AIProviderSettings struct {
 // AIConfig holds provider-neutral generation parameters plus each adapter's
 // saved credentials/model selection.
 type AIConfig struct {
+	lab                                          *InsightLabConfig
+	labSlot                                      string
+	labDays                                      int
+	labKeys                                      map[string]string
 	LetterEnabled                                bool
 	ReviewProvider, ReviewModel, ReviewReasoning string
 	Provider                                     string
@@ -518,6 +522,7 @@ func (s *DB) GetAIConfig(defaults AIConfig) AIConfig {
 		settings.ReasoningEffort = s.GetSetting(provider+"_reasoning_effort", settings.ReasoningEffort)
 		out.SetSettingsFor(provider, settings)
 	}
+	s.loadLab(&out)
 	return out
 }
 

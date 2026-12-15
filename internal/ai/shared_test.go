@@ -8,7 +8,7 @@ import (
 )
 
 func TestSharedInsightSchemas(t *testing.T) {
-	for _, id := range []string{ProviderOpenAI} {
+	for _, id := range []string{ProviderOpenAI, ProviderGemini, "anthropic"} {
 		for _, schema := range []*ResponseSchema{aiInsightResponseSchema, nonSleepSchema, aiInsightSafetySchema} {
 			t.Run(id+"/"+schema.Name, func(t *testing.T) {
 				calls := 0

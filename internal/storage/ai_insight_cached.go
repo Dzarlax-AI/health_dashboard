@@ -21,6 +21,8 @@ func (s *DB) CurrentCachedAIInsight(ctx context.Context, snapshot *health.DailyI
 		return nil, err
 	}
 	entry, found := entries[slot]
+	cfg = cfg.ForInsight(slot, lang)
+	input = s.InsightMaterial(cfg, snapshot, input)
 	hash := health.AIInsightInputHash(input)
 	if !found || entry.GenerationState != DailyInsightStateReady || entry.MaterialInputHash != hash || entry.NarrativeInputHash != hash || entry.ProviderFingerprint != AIInsightGenerationFingerprint(cfg, lang) || len(entry.Narrative) == 0 {
 		return nil, nil

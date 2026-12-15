@@ -32,6 +32,11 @@ func applyTodayAIInsights(resp *clientapi.TodayInsightsResponse, rendered *healt
 // snapshot. Domain opinions settle first; overall sees the accepted siblings
 // or explicit fallback markers and is re-keyed when a late sibling changes.
 func resolveTodayAIInsights(snapshot *health.DailyInsightSnapshot, lang, providerFingerprint string, entries map[string]storage.DailyInsightNarrativeSlot) (*health.DailyInsightSnapshot, []clientapi.TodayInsightSlotGeneration, error) {
+	return resolveRoutedInsights(snapshot, lang, entries, func(in health.AIInsightInput) (health.AIInsightInput, string, bool) {
+		return in, providerFingerprint, true
+	})
+}
+func resolveRoutedInsights(snapshot *health.DailyInsightSnapshot, lang string, entries map[string]storage.DailyInsightNarrativeSlot, route func(health.AIInsightInput) (health.AIInsightInput, string, bool)) (*health.DailyInsightSnapshot, []clientapi.TodayInsightSlotGeneration, error) {
 	var err error
 	rendered := snapshot
 	states := make([]clientapi.TodayInsightSlotGeneration, 0, 4)
@@ -39,7 +44,8 @@ func resolveTodayAIInsights(snapshot *health.DailyInsightSnapshot, lang, provide
 	allDomainsTerminal := true
 	for _, slot := range []string{"sleep", "recovery", "energy"} {
 		input, eligible := health.BuildAIInsightInput(snapshot, lang, slot, nil)
-		if !eligible {
+		input, providerFingerprint, active := route(input)
+		if !eligible || !active {
 			states = append(states, clientapi.TodayInsightSlotGeneration{Key: slot, State: storage.DailyInsightStateDisabled, FreshForSnapshot: true})
 			siblings = append(siblings, health.AIInsightSibling{Slot: slot, State: storage.DailyInsightStateDisabled})
 			continue
@@ -68,6 +74,11 @@ func resolveTodayAIInsights(snapshot *health.DailyInsightSnapshot, lang, provide
 	}
 	if !allDomainsTerminal && len(input.Siblings) > 0 {
 		states = append(states, clientapi.TodayInsightSlotGeneration{Key: health.DailyInsightNarrativeOverallSlot, State: storage.DailyInsightStateCold, FreshForSnapshot: false})
+		return rendered, states, nil
+	}
+	input, providerFingerprint, active := route(input)
+	if !active {
+		states = append(states, clientapi.TodayInsightSlotGeneration{Key: input.Slot, State: storage.DailyInsightStateDisabled, FreshForSnapshot: true})
 		return rendered, states, nil
 	}
 	var state clientapi.TodayInsightSlotGeneration

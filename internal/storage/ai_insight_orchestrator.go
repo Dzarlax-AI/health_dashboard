@@ -18,7 +18,7 @@ func TodayAIInsightGenerationEnabled(s *DB, cfg AIConfig) bool {
 
 // The tenant switch never opts a profile into AI or changes providers.
 func (cfg AIConfig) useLetter(lang string) bool {
-	return cfg.LetterEnabled && lang == "ru" && cfg.Provider == ai.ProviderOpenAI && cfg.ReviewProvider == ""
+	return (cfg.lab != nil && lang == "ru") || cfg.LetterEnabled && lang == "ru" && cfg.Provider == ai.ProviderOpenAI && cfg.ReviewProvider == ""
 }
 
 func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
@@ -30,6 +30,9 @@ func letterConfig(c ai.ProviderConfig) ai.ProviderConfig {
 // AIInsightGenerationFingerprint has a new contract identity. Historical B1
 // approvals and cached explanatory prose can never authorize/render this mode.
 func AIInsightGenerationFingerprint(cfg AIConfig, lang string) string {
+	if cfg.labActive() {
+		return labDigest([]any{"insight-lab-v1", cfg.labSlot, cfg.lab.pair(cfg.labSlot), lang, cfg.MaxOutputTokens, ai.AIInsightPromptRevision, ai.AIInsightReviewFingerprint()})
+	}
 	if !cfg.Enabled() {
 		return "disabled|ai-second-opinion|" + lang
 	}
@@ -121,6 +124,11 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	if snapshot.Date != s.dailyInsightNow().In(s.reportTZLocation()).Format("2006-01-02") {
 		return fmt.Errorf("refusing historical AI insight generation")
 	}
+	if cfg.labActive() {
+		if !s.labCurrent(ctx, cfg) {
+			return nil
+		}
+	}
 	provider, active, err := ResolveInsightProviders(cfg)
 	if err != nil {
 		return err
@@ -142,9 +150,16 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	writerInput := input
 	generate := ai.GenerateTodayInsight
 	if input.Slot == "overall" && cfg.useLetter(input.Locale) {
-		writerInput = s.WithPatterns(snapshot, input)
+		if !cfg.labActive() {
+			writerInput = s.WithPatterns(snapshot, input)
+		}
 		generate = ai.GenerateLetter
-		active = letterConfig(active)
+		active = cfg.letterAuthor(active)
+	}
+	var baseline *labBaseline
+	if cfg.labActive() {
+		baseline = labState(input, s.dailyInsightNow())
+		writerInput = limitLabHistory(writerInput, cfg.labDays)
 	}
 	generationCtx, journal := s.journalContext(generationCtx, snapshot.Date, input.Locale, input.Slot, "")
 	generated, generationErr := generate(generationCtx, provider, active, writerInput, func(a ai.InsightAttempt) {
@@ -166,8 +181,10 @@ func (s *DB) EnsureAIInsightSlot(ctx context.Context, snapshot *health.DailyInsi
 	}
 	stored := struct {
 		health.AIInsightSlotResponse
+		Lab          *labBaseline      `json:"lab,omitempty"`
 		Fingerprints map[string]string `json:"fact_fingerprints,omitempty"`
 	}{AIInsightSlotResponse: health.AIInsightSlotResponse{Version: health.AIInsightVersion, Locale: input.Locale, Slot: input.Slot, Insight: section}}
+	stored.Lab = baseline
 	if section != nil {
 		stored.Fingerprints = cardFingerprints(input)
 	}
@@ -214,6 +231,17 @@ func resolveInsightAuthor(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) 
 
 // ResolveInsightProviders binds both roles before the first request.
 func ResolveInsightProviders(cfg AIConfig) (ai.Provider, ai.ProviderConfig, error) {
+	if cfg.labActive() {
+		p, c, e := cfg.labResolve(false)
+		if e != nil {
+			return nil, c, e
+		}
+		v, r, e := cfg.labResolve(true)
+		if e != nil {
+			return nil, c, e
+		}
+		return ai.WithInsightReviewer(p, v, r), c, nil
+	}
 	p, c, err := resolveInsightAuthor(cfg)
 	if err != nil || cfg.ReviewProvider == "" {
 		return p, c, err

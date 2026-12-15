@@ -51,6 +51,7 @@ func (s *DB) WorkoutAnalysisLocales(primary string, now time.Time) []string {
 }
 
 func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now time.Time, cfg AIConfig) (*health.WorkoutFeed, error) {
+	cfg = cfg.ForInsight("workout", lang)
 	date := now.In(s.reportTZLocationContext(ctx)).Format(time.DateOnly)
 	sessions, err := s.sessions(ctx, date, lang, now, min(90, max(1, days)), 100)
 	if err != nil {
@@ -92,6 +93,16 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 	for j, w := range sessions {
 		key, hash := w.cacheIdentity(lang, fp)
 		payload := cache[key+hash]
+		if payload == "" && cfg.labActive() && !w.recent {
+			legacy := cfg
+			legacy.lab = nil
+			legacy.labSlot = ""
+			if !legacy.useLetter(lang) {
+				w.comparison = ""
+			}
+			_, old := w.cacheIdentity(lang, AIInsightGenerationFingerprint(legacy, lang))
+			payload = cache[key+old]
+		}
 		if payload == "" {
 			continue
 		}
@@ -109,6 +120,10 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 // The lifecycle handles one recent session per pass. A claim is durable
 // across retries and a late result cannot replace a newer set of inputs.
 func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang string) error {
+	cfg = cfg.ForInsight("workout", lang)
+	if cfg.labActive() && (!cfg.lab.rule("workout").Enabled || !s.labCurrent(ctx, cfg)) {
+		return nil
+	}
 	if !TodayAIInsightGenerationEnabled(s, cfg) {
 		return nil
 	}
@@ -155,6 +170,12 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		if old == hash || (!exists && !w.recent) {
 			continue
 		}
+		if cfg.labActive() {
+			if !w.recent {
+				continue
+			}
+			s.labDecision(ctx, w.card.Date, lang, LabDecision{At: now, Slot: "workout", Event: "workout", Reason: "generate", Trigger: "session"})
+		}
 		var lease time.Time
 		err = s.pool.QueryRow(ctx, `insert into ai_briefing_blocks(date,lang,block,inputs_hash,text,created_at)
     values($1,$2,$3,$4,'',now())
@@ -172,7 +193,7 @@ func (s *DB) RefreshWorkoutAnalysis(ctx context.Context, cfg AIConfig, lang stri
 		attemptCtx, journal := s.journalContext(ctx, w.card.Date, lang, "workout", w.card.ID)
 		var result ai.AIInsightSlotResult
 		if cfg.useLetter(lang) && w.comparison != "" {
-			result, err = ai.GenerateLetter(attemptCtx, provider, letterConfig(active), input, nil)
+			result, err = ai.GenerateLetter(attemptCtx, provider, cfg.letterAuthor(active), input, nil)
 		} else {
 			result, err = ai.GenerateAIInsightSlot(attemptCtx, provider, active, input)
 		}

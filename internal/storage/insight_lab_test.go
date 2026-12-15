@@ -1,0 +1,131 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"health-receiver/internal/ai"
+	"health-receiver/internal/health"
+)
+
+func TestLabRoutingAndIsolation(t *testing.T) {
+	c := defaultInsightLab()
+	if !c.valid() {
+		t.Fatal("invalid defaults")
+	}
+	c.Enabled = true
+	c.Routes[1].Pair.Author = LabRole{"anthropic", "claude-test", "medium"}
+	cfg := AIConfig{Provider: "openai", lab: &c, labKeys: map[string]string{"openai": "test", "anthropic": "test2"}}
+	r := cfg.ForInsight("overall", "ru")
+	_, author, err := ResolveInsightProviders(r)
+	if err != nil || r.letterAuthor(author).Model != "claude-test" {
+		t.Fatal(err)
+	}
+	_, review, err := r.labResolve(true)
+	if err != nil || review.Model != "gpt-6-luna" || review.APIKey == author.APIKey {
+		t.Fatal("reviewer")
+	}
+	if cfg.ForInsight("overall", "en").labActive() {
+		t.Fatal("unexpected locale")
+	}
+	sleep := cfg.ForInsight("sleep", "ru")
+	before := AIInsightGenerationFingerprint(sleep, "ru")
+	c.Routes[1].Pair.Reviewer = LabRole{"gemini", "gemini-4-hydrogen", "low"}
+	if before != AIInsightGenerationFingerprint(sleep, "ru") {
+		t.Fatal("unrelated slot invalidated")
+	}
+	if _, _, err = ResolveInsightProviders(r); err == nil {
+		t.Fatal("missing reviewer")
+	}
+}
+func TestLabTriggerThresholds(t *testing.T) {
+	c := defaultInsightLab()
+	now := time.Now()
+	old := &labBaseline{Groups: map[string]string{"energy": "a"}, Values: map[string]int{"energy": 70}, At: now, Period: "day"}
+	cur := &labBaseline{Groups: map[string]string{"energy": "b"}, Values: map[string]int{"energy": 68}, At: now.Add(time.Minute), Period: "day"}
+	check := func(reason string) {
+		t.Helper()
+		if got := c.decide("overall", old, cur); got.Reason != reason {
+			t.Fatal(got)
+		}
+	}
+	check("below_threshold")
+	cur.Values["energy"] = 65
+	check("interval")
+	cur.Groups["workout"] = "tennis"
+	check("generate")
+	c.Rules[6].Overall = false
+	check("interval")
+	cur.At = now.Add(time.Hour)
+	check("generate")
+	cur.Period = "evening"
+	if c.decide("overall", old, cur).Event != "evening" {
+		t.Fatal("evening")
+	}
+	if c.decide("overall", cur, cur).Reason != "unchanged" {
+		t.Fatal("duplicate")
+	}
+}
+func TestLabOwnerDB(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	enableTestJournal(t, db)
+	ctx := t.Context()
+	cfg := AIConfig{Provider: ai.ProviderOpenAI, Providers: map[string]AIProviderSettings{"openai": {APIKey: "synthetic-only"}}}
+	q := InsightLabRequest{Action: "key", Provider: "anthropic", Key: "synthetic-secret"}
+	if _, err := db.InsightLab(ctx, "other", cfg, q); !errors.Is(err, ErrJournalForbidden) {
+		t.Fatal("other tenant")
+	}
+	res, err := db.InsightLab(ctx, "owner", cfg, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res)
+	if strings.Contains(string(raw), q.Key) || db.GetAIConfig(cfg).lab != nil {
+		t.Fatal("key disclosure or activation")
+	}
+	if err = db.SaveSettings(map[string]string{SettingTodayInsightsB1PreviewEnabled: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.pool.Exec(ctx, `INSERT INTO energy_snapshots(ts_bucket,date,bank,drain_delta,restore_delta,formula_version)
+ SELECT now()-interval '4 hours'+i*interval '1 hour',$1,70-i*2,0,0,1 FROM generate_series(0,3) i`, res.Today); err != nil {
+		t.Fatal(err)
+	}
+	if sim, e := db.simulateEnergy(ctx, res.Config, res.Today); e != nil || sim.Changes != 4 || sim.Selected != 2 {
+		t.Fatal(sim, e)
+	}
+	res.Config.Enabled = true
+	if _, err = db.InsightLab(ctx, "owner", cfg, InsightLabRequest{Action: "apply", Config: &res.Config}); err != nil {
+		t.Fatal(err)
+	}
+	active := db.GetAIConfig(cfg).ForInsight("overall", "ru")
+	if !active.labActive() || !db.labCurrent(ctx, active) {
+		t.Fatal("did not persist")
+	}
+	for range 2 {
+		db.labDecision(ctx, res.Today, "ru", LabDecision{At: time.Now(), Slot: "overall", Event: "energy", Reason: "below_threshold"})
+	}
+	view, err := db.InsightLab(ctx, "owner", cfg, InsightLabRequest{Action: "read"})
+	if err != nil || len(view.Decisions) != 1 {
+		t.Fatal(err, len(view.Decisions))
+	}
+	journal, err := db.InsightJournal(ctx, "owner", InsightJournalQuery{})
+	if err != nil || len(journal.Items) > 0 {
+		t.Fatal("decision in attempts")
+	}
+	db.ConfigureInsightJournal("owner", func(context.Context) bool { return false })
+	if db.labCurrent(ctx, active) {
+		t.Fatal("revoked")
+	}
+}
+func TestLabHistory(t *testing.T) {
+	in := health.AIInsightInput{Date: "2026-12-14", Facts: []health.DailyInsightNarrativeFact{{ID: "weekly_history", Statement: "2026-12-08 old; 2026-12-14 new"}, {ID: "history_sleep_min_2026-12-08"}}}
+	short := limitLabHistory(in, 2)
+	if len(short.Facts) != 1 || short.Facts[0].Statement != "2026-12-14 new" || !strings.Contains(in.Facts[0].Statement, "old") {
+		t.Fatal(short)
+	}
+}
