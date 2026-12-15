@@ -55,20 +55,37 @@ func editedLetter(ctx context.Context, p Provider, c ProviderConfig, in health.A
 		c.MaxOutputTokens = DailyInsightMaxTokens
 	}
 	c.MaxOutputTokens = min(c.MaxOutputTokens, TodayWriterMaxTokens)
+	var first *JournalAttempt
+	if aggregate {
+		first = beginJournal(ctx, 1)
+	}
 	raw, err := (letterProvider{Provider: p, prompt: prompt}).Generate(ctx, c, GenerationRequest{UserPayload: payload, Language: in.Locale, ResponseSchema: aiInsightResponseSchema})
 	draft.Usage = journalStage(p, c, raw, err)
+	if first != nil {
+		first.Author = draft.Usage
+	}
+	endAuthor := func(reason string) {
+		first.finish(ctx, reason)
+		if observe != nil {
+			observe(InsightAttempt{Number: 1, Reason: reason, AuthorMS: draft.Usage.MS})
+		}
+	}
 	if err != nil {
+		endAuthor("provider_error")
 		return draft, empty, err
 	}
 	var v health.AIInsightSlotResponse
 	if json.Unmarshal([]byte(raw.Text), &v) != nil || v.Version != health.AIInsightVersion || v.Locale != in.Locale || v.Slot != in.Slot {
+		endAuthor("invalid_response")
 		return draft, empty, errors.New("invalid author response")
 	}
 	if v.Insight == nil {
+		endAuthor("no_added_value")
 		return draft, empty, nil
 	}
 	draft.Text = journalText(v.Insight.Text)
 	if strings.TrimSpace(draft.Text) == "" || len([]rune(draft.Text)) > 4000 || RejectSensitiveMetrics([]byte(draft.Text)) != nil {
+		endAuthor("invalid_response")
 		return UncheckedDraft{Usage: draft.Usage}, empty, errors.New("invalid author draft")
 	}
 	b.structured, err = json.Marshal(struct {
@@ -76,27 +93,9 @@ func editedLetter(ctx context.Context, p Provider, c ProviderConfig, in health.A
 		Original string          `json:"original"`
 	}{payload, draft.Text})
 	if err != nil {
+		endAuthor("provider_error")
 		return draft, empty, err
 	}
-	if sink, ok := ctx.Value(journalKey{}).(func(JournalAttempt)); ok && aggregate {
-		ctx = WithInsightJournal(ctx, func(a JournalAttempt) {
-			if a.Number == 1 {
-				u := draft.Usage
-				a.Author.MS += u.MS
-				a.Author.Calls += u.Calls
-				a.Author.InputTokens += u.InputTokens
-				a.Author.CachedTokens += u.CachedTokens
-				a.Author.OutputTokens += u.OutputTokens
-				if a.Author.CostUSD != nil && u.CostUSD != nil {
-					total := *a.Author.CostUSD + *u.CostUSD
-					a.Author.CostUSD = &total
-				} else {
-					a.Author.CostUSD = nil
-				}
-			}
-			sink(a)
-		})
-	}
-	result, err := finishLetter(ctx, p, c, in, observe, rewritePrompt, b)
+	result, err := finishLetter(ctx, p, c, in, observe, rewritePrompt, b, first)
 	return draft, result, err
 }

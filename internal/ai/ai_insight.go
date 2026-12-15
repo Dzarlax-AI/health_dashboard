@@ -384,7 +384,7 @@ func generateInsightAttempt(ctx context.Context, provider Provider, cfg Provider
 	generated, err := provider.Generate(ctx, cfg, GenerationRequest{Prompt: prompt, UserPayload: payload,
 		Language: input.Locale, ResponseSchema: aiInsightResponseSchema})
 	if journal != nil {
-		journal.Author = journalStage(provider, cfg, generated, err)
+		journal.recordWriting(journalStage(provider, cfg, generated, err))
 		if _, ok := provider.(letterProvider); ok {
 			journal.PromptRevision += "/letter-v1"
 		}

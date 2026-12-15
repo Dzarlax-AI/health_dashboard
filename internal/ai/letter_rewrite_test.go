@@ -64,3 +64,19 @@ func TestRewriteVerifiesUnchangedText(t *testing.T) {
 		t.Fatal(err, len(p.requests))
 	}
 }
+
+func TestReviewedLetterJournalsEarlyReturns(t *testing.T) {
+	in := health.AIInsightInput{Version: health.AIInsightInputVersion, Date: "2026-10-10", Locale: "ru", DayPart: "evening", Slot: "overall", Facts: []health.DailyInsightNarrativeFact{{ID: "today_energy_change", Fresh: true, EditorSummary: "Запас сил уменьшился."}}}
+	for reason, raw := range map[string]string{"invalid_response": "{", "no_added_value": `{"version":"today-ai-insight-v1","locale":"ru","slot":"overall","insight":null}`, "provider_error": ""} {
+		p := &dailyInsightTestProvider{response: raw}
+		if raw == "" {
+			p.errors = []error{context.DeadlineExceeded}
+		}
+		var records []JournalAttempt
+		ctx := WithInsightJournal(t.Context(), func(a JournalAttempt) { records = append(records, a) })
+		out, err := GenerateReviewedLetter(ctx, p, ProviderConfig{}, in, nil)
+		if (err == nil) != (reason == "no_added_value") || out.Insight != nil || len(records) != 1 || records[0].Reason != reason || records[0].Text != "" || raw != "" && records[0].Author.InputTokens != 100 {
+			t.Fatal(reason, err, records)
+		}
+	}
+}

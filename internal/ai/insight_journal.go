@@ -152,3 +152,22 @@ func journalStage(p Provider, c ProviderConfig, r GenerationResult, err error) J
 	s.Tariff = "insightprobe-2026-12-15"
 	return s
 }
+
+// The author and first edit share a journal attempt and provider route.
+func (a *JournalAttempt) recordWriting(u JournalStage) {
+	prior := a.Author
+	if prior.Calls > 0 {
+		u.MS += prior.MS
+		u.Calls += prior.Calls
+		u.InputTokens += prior.InputTokens
+		u.CachedTokens += prior.CachedTokens
+		u.OutputTokens += prior.OutputTokens
+		if u.CostUSD != nil && prior.CostUSD != nil {
+			total := *u.CostUSD + *prior.CostUSD
+			u.CostUSD = &total
+		} else {
+			u.CostUSD = nil
+		}
+	}
+	a.Author = u
+}

@@ -320,14 +320,17 @@ func GenerateLetter(ctx context.Context, p Provider, c ProviderConfig, in health
 	if len(brief.Observations) == 0 {
 		return GenerateTodayInsight(ctx, p, c, in, observe)
 	}
-	return finishLetter(ctx, p, c, in, observe, prompt, brief)
+	return finishLetter(ctx, p, c, in, observe, prompt, brief, nil)
 }
 
-func finishLetter(ctx context.Context, p Provider, c ProviderConfig, in health.AIInsightInput, observe func(InsightAttempt), prompt string, brief *editorBrief) (AIInsightSlotResult, error) {
+func finishLetter(ctx context.Context, p Provider, c ProviderConfig, in health.AIInsightInput, observe func(InsightAttempt), prompt string, brief *editorBrief, first *JournalAttempt) (AIInsightSlotResult, error) {
 	var prior *EditorialDraft
 	for attempt := 1; ; attempt++ {
 		repair := &insightRepair{editor: brief}
-		journal := beginJournal(ctx, attempt)
+		journal := first
+		if attempt != 1 || journal == nil {
+			journal = beginJournal(ctx, attempt)
+		}
 		result, err := generateInsightAttempt(ctx, letterProvider{p, prompt, prior}, c, in, repair, journal)
 		if attempt == 2 && err == nil && prior != nil {
 			original := &insightRepair{Reason: prior.Status, Draft: prior.Section}
