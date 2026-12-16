@@ -367,12 +367,37 @@ const sustainedDateLayout = "2006-01-02 15:04:05 -0700"
 // formula (dbt macros, the hourly series and baseline estimators, the awake
 // window and wake resolvers) is the one the per-date path uses.
 func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *time.Location) ([]*sustainedRangeDate, error) {
+	plan, _, err := db.sustainedHRLoadCore(ctx, dates, loc, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.sustainedRangeChannels(ctx, plan, loc); err != nil {
+		return nil, err
+	}
+	if err := db.sustainedRangeNights(ctx, plan); err != nil {
+		return nil, err
+	}
+	if err := db.sustainedRangeSignals(ctx, plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// sustainedHRLoadCore is the HR part of sustainedRangeCompute: awake windows,
+// coverage, the hr_awake baseline, the hourly series and the hourly z. With
+// journal false it is read-only (no decision-journal writes); the unified grid
+// uses it to cut the same series at every wall hour. It returns the plan and
+// the union of awake windows (index p.u).
+func (db *DB) sustainedHRLoadCore(ctx context.Context, dates []string, loc *time.Location, journal bool) ([]*sustainedRangeDate, []sustainedAwakeWindow, error) {
+	if err := requireSustainedSimpleProtocol(db.pool); err != nil {
+		return nil, nil, err
+	}
 	n := len(dates)
 	plan := make([]*sustainedRangeDate, n)
 	for i, date := range dates {
 		d, err := time.ParseInLocation(isoDate, date, loc)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		plan[i] = &sustainedRangeDate{n: i, date: date, day: d, u: i + sustainedBaselineWindowDays,
 			chans: map[BaselineChannel]sustainedChannelShift{}}
@@ -386,15 +411,15 @@ func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *ti
 	}
 	for _, p := range plan {
 		if union[p.u].Format(isoDate) != p.date {
-			return nil, fmt.Errorf("union day %d is %s, want %s", p.u, union[p.u].Format(isoDate), p.date)
+			return nil, nil, fmt.Errorf("union day %d is %s, want %s", p.u, union[p.u].Format(isoDate), p.date)
 		}
 	}
 	wakes, err := db.WakeTimesForDatesContext(ctx, union, loc)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(wakes) != len(union) {
-		return nil, fmt.Errorf("resolved %d of %d wake times", len(wakes), len(union))
+		return nil, nil, fmt.Errorf("resolved %d of %d wake times", len(wakes), len(union))
 	}
 	windows := make([]sustainedAwakeWindow, len(union))
 	for k, day := range union {
@@ -407,7 +432,7 @@ func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *ti
 	}
 
 	if err := db.sustainedRangeCoverage(ctx, plan, windows); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var covered []*sustainedRangeDate
 	for _, p := range plan {
@@ -422,8 +447,8 @@ func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *ti
 	}
 
 	if len(covered) > 0 {
-		if err := db.sustainedRangeAwakeBaselines(ctx, covered, windows, loc); err != nil {
-			return nil, err
+		if err := db.sustainedRangeAwakeBaselines(ctx, covered, windows, loc, journal); err != nil {
+			return nil, nil, err
 		}
 		var withBaseline []*sustainedRangeDate
 		for _, p := range covered {
@@ -432,22 +457,13 @@ func (db *DB) sustainedRangeCompute(ctx context.Context, dates []string, loc *ti
 			}
 		}
 		if err := db.sustainedRangeSeries(ctx, withBaseline, loc); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := db.sustainedRangeStress(ctx, plan); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := db.sustainedRangeChannels(ctx, plan, loc); err != nil {
-		return nil, err
-	}
-	if err := db.sustainedRangeNights(ctx, plan); err != nil {
-		return nil, err
-	}
-	if err := db.sustainedRangeSignals(ctx, plan); err != nil {
-		return nil, err
-	}
-	return plan, nil
+	return plan, windows, nil
 }
 
 // sustainedRangeCoverage is HRCoverageHoursContext for every date.
@@ -678,7 +694,7 @@ func scanSustainedStats(rows pgx.Rows, k int, journal, today bool) ([]sustainedS
 // for hours only one window reaches, and rebuilds the hours that several windows
 // reach from their distinct points (a median does not compose across windows),
 // so overlapping windows still merge as in the per-date statement.
-func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*sustainedRangeDate, windows []sustainedAwakeWindow, loc *time.Location) error {
+func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*sustainedRangeDate, windows []sustainedAwakeWindow, loc *time.Location, capture bool) error {
 	var idx []int32
 	var los, his []string
 	for k, w := range windows {
@@ -695,7 +711,7 @@ func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*susta
 	for i, p := range covered {
 		cn[i], cu[i], channels[i], anchors[i], asOfs[i] = int32(i), int32(p.u), ChannelHRAwake, p.date, p.day
 	}
-	outcomes, err := withStrictDecisionJournal(ctx, db, func(db *DB, journal bool) ([]sustainedBaselineOutcome, error) {
+	read := func(db *DB, journal bool) ([]sustainedBaselineOutcome, error) {
 		lookback := strconv.Itoa(sustainedBaselineWindowDays)
 		query := `
 	WITH wins AS (
@@ -786,7 +802,15 @@ func (db *DB) sustainedRangeAwakeBaselines(ctx context.Context, covered []*susta
 			return nil, err
 		}
 		return db.sustainedSolveBaselines(ctx, journal, channels, anchors, asOfs, stats, loc)
-	})
+	}
+	var outcomes []sustainedBaselineOutcome
+	var err error
+	if capture {
+		outcomes, err = withStrictDecisionJournal(ctx, db, read)
+	} else {
+		// Read-only: the same statements without the journal (grid cut of the series).
+		outcomes, err = read(db, false)
+	}
 	if err != nil {
 		return err
 	}

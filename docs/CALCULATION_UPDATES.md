@@ -825,3 +825,33 @@ category error text. Date lists are deduplicated, counted, then truncated to the
 latest `--list-limit`. "pending" follows the path's own semantics (legacy:
 all unfinished packets plus dirty dates; revision-bound: packets touching the
 window); the tenant-wide backlog is listed separately.
+
+## Unified grid rule 2: hourly EnergyBank
+
+Grid rule 2 adds energy per wall hour to `grid_hourly_composites` (`energy_bank`,
+`energy_drain`, `energy_restore`, `energy_version`, `hr_load_z`) and
+`grid_daily_composites.energy_eod`. Hour h of day D is the day's
+`energy_bank_v3` run with D's own inputs cut at the end of the hour:
+- active kcal so far, from `grid_hourly_measured` (hour 23 of a completed day
+  uses `daily_scores.calories`; `kcal_reconciled` marks a differing sum);
+- the sustained HR load of D's awake window so far.
+
+The load is computed by stress formula 4 on the same read-only core as the day
+writer (`sustainedHRLoadCore`, no decision-journal rows).
+`energy_bank_v3` itself is unchanged; the hour step and drain are the macros
+`energy_bank_step_v1` / `energy_bank_drain_v1`.
+
+Hours that end before the awake window starts are `sleep_pending`: they have no
+drain or restore and show yesterday's `energy_eod`, or the day's incoming bank
+when there is none. Formula revisions below 6 write no hourly energy
+(`energy_formula_unsupported`).
+
+Invariants, checked on a full-history copy of one profile:
+- `energy_eod` equals the day bank;
+- hour 23 equals the day bank when the awake window ends before midnight
+  (otherwise hour 23 has `window_continues`).
+
+The grid identity carries the energy formula version and default coefficients
+and depends on the sustained phase. A dirty date up to 56 days before the
+settlement cutoff (the alpha factor reads 56 days) rebuilds the grid from the
+cutoff. A sleep-goal change marks max(effective date, today-7) dirty.

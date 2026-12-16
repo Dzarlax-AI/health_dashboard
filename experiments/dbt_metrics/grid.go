@@ -63,3 +63,23 @@ func GridDailyCompositesSQL(dates, load, night string) string {
 	return strings.NewReplacer("{{ dates }}", dates, "{{ load }}", load, "{{ night }}", night).
 		Replace(macroBody(stripJinjaComments(gridDailyCompositesMacro)))
 }
+
+//go:embed macros/energy_bank_drain_v1.sql
+var energyBankDrainMacro string
+
+//go:embed macros/energy_bank_step_v1.sql
+var energyBankStepMacro string
+
+// EnergyBankDrainSQL is the energy_bank_v3 day drain as one expression over
+// caller-owned SQL expressions.
+func EnergyBankDrainSQL(activeKcal, hrLoad, alphaFactor, beta, stressEnabled string) string {
+	return "(" + strings.NewReplacer("{{ active_kcal }}", activeKcal, "{{ hr_load }}", hrLoad,
+		"{{ alpha_factor }}", alphaFactor, "{{ beta }}", beta, "{{ stress_enabled }}", stressEnabled).
+		Replace(macroBody(stripJinjaComments(energyBankDrainMacro))) + ")"
+}
+
+// EnergyBankStepSQL is one energy_bank_v3 day step (revision 6+) as an expression.
+func EnergyBankStepSQL(incoming, quality, drain string) string {
+	return "(" + strings.NewReplacer("{{ incoming }}", incoming, "{{ quality }}", quality, "{{ drain }}", drain).
+		Replace(macroBody(stripJinjaComments(energyBankStepMacro))) + ")"
+}

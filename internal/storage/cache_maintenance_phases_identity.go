@@ -79,7 +79,10 @@ var cacheMaintenancePhaseOrder = []string{
 //	aggregates -> grid        the measured layer reads hourly_metrics, the step and
 //	                          heart-rate points and the night series that the
 //	                          aggregate contract describes (grid_writer.go). The
-//	                          grid reads no baseline, sustained or derived output.
+//	                          grid reads no baseline or derived output.
+//	sustained -> grid         the hourly energy (phase 2) runs the day bank on
+//	                          daily_scores.sustained_hr_load and cuts the same HR
+//	                          series (grid_energy.go).
 //	recovery -> chronic       reads Recovery rolling_3d targets from target_snapshots
 //	                          (chronic_load_writer.go:120-130, 238).
 //	acute -> chronic          reads Acute event labels from target_snapshots
@@ -95,7 +98,7 @@ var cacheMaintenancePhaseConsumers = map[string][]string{
 		CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid,
 	},
 	CacheMaintenancePhaseBaseline:  {CacheMaintenancePhaseSustained},
-	CacheMaintenancePhaseSustained: {CacheMaintenancePhaseDerived},
+	CacheMaintenancePhaseSustained: {CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid},
 	CacheMaintenancePhaseRecovery:  {CacheMaintenancePhaseChronic},
 	CacheMaintenancePhaseAcute:     {CacheMaintenancePhaseChronic},
 }
@@ -147,7 +150,10 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 		CacheMaintenancePhaseChronic:   componentHash(fmt.Sprintf("chronic\n%d:%d", v.Chronic[0], v.Chronic[1])),
 		// Auxiliary v3 is the readiness input order, so derived carries it too.
 		CacheMaintenancePhaseDerived: componentHash(fmt.Sprintf("derived\nscore=%d\nenergy=%d\nauxiliary=%d", v.Score, v.Energy, v.Auxiliary)),
-		CacheMaintenancePhaseGrid:    componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid)),
+		// Phase 2 (rule 2) adds the hourly energy: it carries the energy formula and the
+		// default coefficients it runs with (gridEnergyConfigText) and reads the
+		// sustained load (edge sustained -> grid).
+		CacheMaintenancePhaseGrid: componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid) + gridEnergyIdentityText(v)),
 	}
 }
 

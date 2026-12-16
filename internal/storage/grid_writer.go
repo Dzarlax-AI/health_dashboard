@@ -25,6 +25,11 @@ const gridSettledDays = 7
 // observation may read samples from (NightSeriesContext looks 3 days back).
 const gridNightSpilloverDays = 3
 
+// gridEnergySpilloverDays is how many days after a date its inputs still
+// reach the hourly energy: the day run reads daily_scores D-20..D and the alpha
+// factor reads kcal D-56..D-1 (EnergyAlphaFactorSQL).
+const gridEnergySpilloverDays = 56
+
 const gridNightTempTable = "grid_night_obs_tmp"
 const gridNightZTempTable = "grid_night_z_tmp"
 
@@ -158,7 +163,12 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return fmt.Errorf("grid daily composites: %w", err)
 	}
 
-	// 6. A settled date that is rebuilt (a version change, a full rebuild) has
+	// 6. Energy per wall hour (phase 2), after the composites it fills.
+	if err := s.rebuildGridEnergy(ctx, from, to); err != nil {
+		return err
+	}
+
+	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
 	// had its correction applied: drop its obligation in the same transaction,
 	// so a rollback keeps it.
 	if err := exec("delete from grid_pending_settled where layer = 'grid' and " + between); err != nil {
@@ -256,7 +266,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 1
+const gridRuleVersion = 2
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date
@@ -284,11 +294,11 @@ func (s *DB) settleGridDirty(ctx context.Context, dates []string, today string) 
 				ON CONFLICT (date, layer) DO UPDATE SET noted_at = EXCLUDED.noted_at`, d); err != nil {
 				return "", fmt.Errorf("note settled grid date %s: %w", d, err)
 			}
-			// The night of a wake date reads samples up to three days earlier
-			// (the evening before, and the observation macro's lookback), so
-			// late samples just before the cutoff can still change an unsettled
-			// night: rebuild from the cutoff. The settled date itself stays.
-			if d >= subtractDays(cutoff, gridNightSpilloverDays) && (start == "" || cutoff < start) {
+			// A settled date still feeds unsettled ones: a night reads samples
+			// up to three days earlier, and the hourly energy reads daily values
+			// up to 56 days earlier (gridEnergySpilloverDays, which covers the
+			// night's three). Rebuild from the cutoff; the settled date stays.
+			if d >= subtractDays(cutoff, max(gridNightSpilloverDays, gridEnergySpilloverDays)) && (start == "" || cutoff < start) {
 				start = cutoff
 			}
 			continue
