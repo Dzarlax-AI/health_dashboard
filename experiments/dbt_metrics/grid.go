@@ -83,3 +83,75 @@ func EnergyBankStepSQL(incoming, quality, drain string) string {
 	return "(" + strings.NewReplacer("{{ incoming }}", incoming, "{{ quality }}", quality, "{{ drain }}", drain).
 		Replace(macroBody(stripJinjaComments(energyBankStepMacro))) + ")"
 }
+
+//go:embed macros/grid_hour_hr_estimate_v1.sql
+var gridHourHREstimateMacro string
+
+//go:embed macros/grid_rest_hour_v1.sql
+var gridRestHourMacro string
+
+//go:embed macros/grid_rest_baseline_v1.sql
+var gridRestBaselineMacro string
+
+//go:embed macros/grid_stress_hour_z_v1.sql
+var gridStressHourZMacro string
+
+//go:embed macros/grid_day_stress_v1.sql
+var gridDayStressMacro string
+
+//go:embed macros/grid_stress_p90_v1.sql
+var gridStressP90Macro string
+
+//go:embed macros/grid_stress_spine_v1.sql
+var gridStressSpineMacro string
+
+// GridHourHREstimateSQL renders the heart-rate estimate of every hour of every
+// awake window (date, awake_start, awake_end) from heart_rate points
+// (date, qty, quality); tz is a SQL text expression naming the tenant zone.
+func GridHourHREstimateSQL(hrPoints, windows, tz string) string {
+	return strings.NewReplacer("{{ hr_points }}", hrPoints, "{{ windows }}", windows, "{{ tz }}", tz).
+		Replace(macroBody(stripJinjaComments(gridHourHREstimateMacro)))
+}
+
+// GridRestHourSQL renders every hour slot of every awake window with its rest
+// flag and exclusion flags.
+func GridRestHourSQL(estimates, windows, stepHours, workouts, tz string) string {
+	return strings.NewReplacer("{{ estimates }}", estimates, "{{ windows }}", windows,
+		"{{ step_hours }}", stepHours, "{{ workouts }}", workouts, "{{ tz }}", tz).
+		Replace(macroBody(stripJinjaComments(gridRestHourMacro)))
+}
+
+// GridRestBaselineSQL renders the rest heart-rate baseline of every date in
+// dates (date) from completed rest hours (date, hr_est).
+func GridRestBaselineSQL(rest, dates string) string {
+	return strings.NewReplacer("{{ rest }}", rest, "{{ dates }}", dates).
+		Replace(macroBody(stripJinjaComments(gridRestBaselineMacro)))
+}
+
+// GridStressHourZSQL adds z to rest hour slots against their date's baseline.
+func GridStressHourZSQL(slots, baselines string) string {
+	return strings.NewReplacer("{{ slots }}", slots, "{{ baselines }}", baselines).
+		Replace(macroBody(stripJinjaComments(gridStressHourZMacro)))
+}
+
+// GridDayStressSQL renders the day-stress index, flags and badge of every cut
+// (date, cut_key, t, final).
+func GridDayStressSQL(slots, windows, baselines, p90, cuts string) string {
+	return strings.NewReplacer("{{ slots }}", slots, "{{ windows }}", windows, "{{ baselines }}", baselines,
+		"{{ p90 }}", p90, "{{ cuts }}", cuts).
+		Replace(macroBody(stripJinjaComments(gridDayStressMacro)))
+}
+
+// GridStressP90SQL renders the 60-day 90th percentile of completed day-stress
+// values (days) for every date in dates.
+func GridStressP90SQL(days, dates string) string {
+	return strings.NewReplacer("{{ days }}", days, "{{ dates }}", dates).
+		Replace(macroBody(stripJinjaComments(gridStressP90Macro)))
+}
+
+// GridStressSpineSQL renders the real local hours of every date in dates that
+// have ended by now (a SQL timestamptz expression).
+func GridStressSpineSQL(dates, tz, now string) string {
+	return strings.NewReplacer("{{ dates }}", dates, "{{ tz }}", tz, "{{ now }}", now).
+		Replace(macroBody(stripJinjaComments(gridStressSpineMacro)))
+}

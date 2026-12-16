@@ -78,7 +78,14 @@ CREATE TABLE IF NOT EXISTS grid_daily_baselines (
 	rhr_base_fresh SMALLINT NOT NULL DEFAULT 0,
 	rhr_cohort TEXT,
 	rule_version INTEGER NOT NULL,
-	computed_at TIMESTAMPTZ NOT NULL
+	computed_at TIMESTAMPTZ NOT NULL,
+	rest_hr_center DOUBLE PRECISION,
+	rest_hr_spread DOUBLE PRECISION,
+	rest_base_days SMALLINT,
+	rest_base_hours SMALLINT,
+	rest_base_kind TEXT,
+	stress_p90 REAL,
+	stress_p90_days SMALLINT
 );
 
 CREATE TABLE IF NOT EXISTS grid_hourly_composites (
@@ -99,6 +106,9 @@ CREATE TABLE IF NOT EXISTS grid_hourly_composites (
 	stress_version INTEGER,
 	flags TEXT[] NOT NULL DEFAULT '{}',
 	computed_at TIMESTAMPTZ NOT NULL,
+	rest_hour BOOLEAN,
+	stress_z REAL,
+	day_stress_so_far REAL,
 	PRIMARY KEY (date, local_hour)
 );
 
@@ -119,7 +129,8 @@ CREATE TABLE IF NOT EXISTS grid_daily_composites (
 	day_stress REAL,
 	stress_version INTEGER,
 	flags TEXT[] NOT NULL DEFAULT '{}',
-	computed_at TIMESTAMPTZ NOT NULL
+	computed_at TIMESTAMPTZ NOT NULL,
+	rest_hours SMALLINT
 );
 
 CREATE TABLE IF NOT EXISTS grid_pending_settled (
@@ -127,4 +138,18 @@ CREATE TABLE IF NOT EXISTS grid_pending_settled (
 	layer TEXT NOT NULL,
 	noted_at TIMESTAMPTZ NOT NULL,
 	PRIMARY KEY (date, layer)
-);`
+);
+
+-- Contract 34 (grid rule 3, day stress): additive, nullable columns. A tenant
+-- built on contract 33 gets them here; a new tenant has them from CREATE.
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS rest_hr_center DOUBLE PRECISION;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS rest_hr_spread DOUBLE PRECISION;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS rest_base_days SMALLINT;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS rest_base_hours SMALLINT;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS rest_base_kind TEXT;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS stress_p90 REAL;
+ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS stress_p90_days SMALLINT;
+ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS rest_hour BOOLEAN;
+ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS stress_z REAL;
+ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS day_stress_so_far REAL;
+ALTER TABLE grid_daily_composites ADD COLUMN IF NOT EXISTS rest_hours SMALLINT;`
