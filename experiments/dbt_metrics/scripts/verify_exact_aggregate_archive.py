@@ -29,12 +29,16 @@ NO_RECEIPTS = "(select null::bigint as id,null::text as content_type where false
 
 def macros():
     env=Environment(undefined=StrictUndefined)
-    for name in ("keep_sleep_point","hourly_avg_rows","hourly_sum_rows","daily_source_rows",
+    for name in ("device_kind_v1","keep_sleep_point","hourly_avg_rows","hourly_sum_rows","daily_source_rows",
                  "daily_source_mean","daily_preferred_sum","daily_retained_sleep","daily_retained_values",
                  "legacy_sleep_selection_v1","daily_candidates"):
         mod=env.from_string((PILOT/"macros"/(name+".sql")).read_text()).module
         env.globals[name]=getattr(mod,name)
     return env.globals
+
+
+def kind(column):
+    return "(" + macros()["device_kind_v1"](column).strip() + ")"
 
 
 def oracle_days(hours):
@@ -49,8 +53,8 @@ def oracle_days(hours):
         max(total) over(partition by day_key) hi from by_source s where metric_name='sleep_total'
     ), ranked as (
       select *,row_number() over(partition by day_key order by
-        case when num>1 and lo>1 and hi>lo*1.4 then 0 when source like '%Ultra%' or source like '%Apple Watch%' then 0
-             when source like '%RingConn%' then 1 else 2 end,
+        case when num>1 and lo>1 and hi>lo*1.4 then 0 when {kind("source")}='watch' then 0
+             when {kind("source")}='ring' then 1 else 2 end,
         case when num>1 and lo>1 and hi>lo*1.4 then total end asc,total desc,source) pick from sleep
     ), chosen as (
       select r.day_key,r.source from ranked r join by_source b using(day_key,source) where pick=1
@@ -60,8 +64,8 @@ def oracle_days(hours):
     ), raw_daily as (
       select s.day_key,s.metric_name,case when s.metric_name in ('heart_rate_variability','respiratory_rate')
         then avg(s.mean_val order by s.source collate "C")::real
-        when s.metric_name='active_energy' then coalesce(max(s.total) filter(where s.source like '%Ultra%' or s.source like '%Apple Watch%'),
-             max(s.total) filter(where s.source like '%iPhone%'),max(s.total))::real
+        when s.metric_name='active_energy' then coalesce(max(s.total) filter(where {kind("s.source")}='watch'),
+             max(s.total) filter(where {kind("s.source")}='phone'),max(s.total))::real
         else max(s.total) filter(where c.source=s.source)::real end v
       from by_source s left join chosen c on c.day_key=s.day_key group by 1,2
     ) select d.date,{",".join(f"max(v) filter(where metric_name='{m}') as {c}" for m,c in METRICS.items())}
@@ -95,14 +99,14 @@ def emit():
       from pos where metric_name in {AVGS} group by 1,2,3
     union all select metric_name,hour_key,source,sum(high order by minute_key collate "C")::real,
       min(low)::real,max(high)::real,count(*)::int from minutes group by 1,2,3;"""
-    priority = "case when st.source like '%Ultra%' or st.source like '%Apple Watch%' then 0 when st.source like '%RingConn%' then 1 else 2 end"
+    priority = f"case {kind('st.source')} when 'watch' then 0 when 'ring' then 1 else 2 end"
     selection=f["legacy_sleep_selection_v1"]("per_source",priority,"1.0","1.4",",".join("'"+m+"'" for m in SLEEP[:5]),5,"'sleep_total','sleep_unspecified'",2)
     for tag,relation in [('raw','model_hours'),('cached','source_data.hourly_metrics'),('published','source_data.hdbt_hourly_metrics')]:
         yield f"""create temp table fresh_{tag} as with daily_steps as (
           select null::text as day,null::real as source_total where false),
           per_source as ({f['daily_source_rows'](relation,'true')}),{selection},
           daily_picks as (select p.date,p.source as picked_source,g.complete from picked p join sleep_gate g using(date))
-          select * from ({f['daily_candidates']("source like '%Ultra%' or source like '%Apple Watch%'","source like '%iPhone%'")}) scored;"""
+          select * from ({f['daily_candidates'](kind('source')+"='watch'",kind('source')+"='phone'")}) scored;"""
     yield "create temp table oracle_daily as "+oracle_days("oracle_hours")+";"
     # Compare each complete hourly record, including its key and multiplicity.
     for tag,rel in (('canonical','model_hours'),('stored','source_data.hourly_metrics'),('published','source_data.hdbt_hourly_metrics')):

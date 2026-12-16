@@ -39,8 +39,8 @@ with wake_cases as ({{ cases }}), segment_inputs as ({{ segments }}), segments a
     select s.*, c.preferred_source,
       row_number() over(partition by s.profile,s.capture order by signal_priority,
         coalesce(source=c.preferred_source and source_hours>1 and wake is not null,false) desc,
-        case when source_hours>1 and (source like '%Apple Watch%' or source like '%Ultra%') then 1
-             when source_hours>1 and source like '%RingConn%' then 2 else 3 end,
+        case when source_hours>1 and ({{ device_kind_v1('source') }})='watch' then 1
+             when source_hours>1 and ({{ device_kind_v1('source') }})='ring' then 2 else 3 end,
         source_hours desc,source collate "C") as priority
     from (select * from normal_sources union all select * from midnight_sources) s
     join wake_cases c using(profile,capture)

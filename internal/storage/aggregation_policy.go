@@ -14,9 +14,11 @@ type aggregationMetricSpec struct {
 	metric string
 }
 
+// sourcePriorityRule selects sources by device kind (dbtmetrics.DeviceKindSQL),
+// the one rule shared by every source-priority decision.
 type sourcePriorityRule struct {
-	name     string
-	patterns []string
+	name string
+	kind string
 }
 
 // These ordering rules intentionally encode the existing sleep and SUM
@@ -28,12 +30,12 @@ const (
 
 var (
 	sleepSourcePriority = []sourcePriorityRule{
-		{name: "Apple Watch", patterns: []string{"Ultra", "Apple Watch"}},
-		{name: "RingConn", patterns: []string{"RingConn"}},
+		{name: "watch", kind: "watch"},
+		{name: "ring", kind: "ring"},
 	}
 	sumSourcePriority = []sourcePriorityRule{
-		{name: "Apple Watch", patterns: []string{"Ultra", "Apple Watch"}},
-		{name: "iPhone", patterns: []string{"iPhone"}},
+		{name: "watch", kind: "watch"},
+		{name: "phone", kind: "phone"},
 	}
 	sleepMetricNames        = []string{"sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_awake", "sleep_unspecified"}
 	sleepTraditionalMetrics = []string{"sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_awake"}
@@ -83,11 +85,7 @@ func allowedDailyMetricColumn(column string) bool {
 }
 
 func sourcePriorityCondition(alias string, rule sourcePriorityRule) string {
-	conditions := make([]string, 0, len(rule.patterns))
-	for _, pattern := range rule.patterns {
-		conditions = append(conditions, alias+" LIKE '%"+pattern+"%'")
-	}
-	return strings.Join(conditions, " OR ")
+	return "(" + dbtmetrics.DeviceKindSQL(alias) + ") = '" + rule.kind + "'"
 }
 
 func sleepSourcePriorityCaseExpr(alias string) string {

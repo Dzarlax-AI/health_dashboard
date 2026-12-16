@@ -20,6 +20,12 @@ PROJECT = ROOT / "experiments/dbt_metrics"
 BASE = "863ea99884cdbd4d02f05b1bda9c55af877bfb48"
 
 
+def device_kind_sql(column):
+    """SQL of macros/device_kind_v1.sql for a column (the one device-kind rule)."""
+    text = (PROJECT / "macros/device_kind_v1.sql").read_text().split("%}", 1)[1].rsplit("{%", 1)[0]
+    return "(" + text.strip().replace("{{ source }}", column) + ")"
+
+
 def require(ok, msg):
     if not ok:
         raise RuntimeError(msg)
@@ -220,13 +226,13 @@ def chart(env, scratch, route,phase="chart"):
 def calorie_comparison(tenant):
     # Both sums consume the same published hourly REAL operands. The ordered sum
     # is the candidate definition and the unordered sum is a deployed-style control.
-    return json.loads(sql(tenant,"""with totals as (select substring(hour,1,10) as day,source,
+    return json.loads(sql(tenant,f"""with totals as (select substring(hour,1,10) as day,source,
           sum(avg_val order by hour collate "C") as ordered,sum(avg_val) as unordered
           from health.hdbt_hourly_metrics where metric_name='active_energy' group by 1,2),
-        chosen as (select day, coalesce(max(ordered) filter(where source like '%Ultra%' or source like '%Apple Watch%'),
-           max(ordered) filter(where source like '%iPhone%'),max(ordered)) as ordered,
-           coalesce(max(unordered) filter(where source like '%Ultra%' or source like '%Apple Watch%'),
-           max(unordered) filter(where source like '%iPhone%'),max(unordered)) as unordered
+        chosen as (select day, coalesce(max(ordered) filter(where {device_kind_sql("source")}='watch'),
+           max(ordered) filter(where {device_kind_sql("source")}='phone'),max(ordered)) as ordered,
+           coalesce(max(unordered) filter(where {device_kind_sql("source")}='watch'),
+           max(unordered) filter(where {device_kind_sql("source")}='phone'),max(unordered)) as unordered
            from totals group by day)
         select json_build_object('rebuilt_days',count(c.day),'retained_nonnull',count(*) filter(where c.day is null and h.calories is not null),
          'ordered_mismatches',count(*) filter(where h.calories is distinct from coalesce(c.ordered,prior.calories)),

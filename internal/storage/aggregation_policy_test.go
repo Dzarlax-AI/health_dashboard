@@ -105,8 +105,8 @@ func TestBuildDailyMetricColRejectsUnlistedColumnBeforeDatabaseAccess(t *testing
 
 func TestLegacySumRankPreservesSourceOrder(t *testing.T) {
 	rank := aggregateSQLWith("legacy_daily_sum", map[string]string{"FROM_CLAUSE": ""})
-	watch := strings.Index(rank, "Ultra")
-	phone := strings.Index(rank, "iPhone")
+	watch := strings.Index(rank, "= 'watch'")
+	phone := strings.Index(rank, "= 'phone'")
 	if watch < 0 || phone < 0 || watch > phone {
 		t.Fatalf("legacy SUM source ranking lost Watch-before-iPhone order: %s", rank)
 	}

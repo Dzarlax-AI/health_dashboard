@@ -37,8 +37,7 @@ signals as (
     where metric_name='active_energy' and substring(hour,1,10)=to_char(local_now,'YYYY-MM-DD')
       and avg_val>0
     group by source
-    order by case when source like '%Ultra%' or source like '%Apple Watch%' then 1
-                  when source like '%iPhone%' then 2 else 3 end, sum(avg_val) desc, source
+    order by case ({{ device_kind_v1('source') }}) when 'watch' then 1 when 'phone' then 2 else 3 end, sum(avg_val) desc, source
     limit 1
 ), movement as (
     select substring(hour,12,2)::int as h, sum(avg_val) as kcal

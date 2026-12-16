@@ -139,8 +139,8 @@ var dashboardCacheQuery = `
 		       CASE
 		           WHEN metric_name LIKE 'sleep_%' THEN (` + sleepCrossValidationPickExpr("source_total") + `)
 		           ELSE COALESCE(
-		               MAX(CASE WHEN source LIKE '%Ultra%' OR source LIKE '%Apple Watch%' THEN source_total END),
-		               MAX(CASE WHEN source LIKE '%iPhone%' THEN source_total END),
+		               MAX(CASE WHEN ` + sourcePriorityCondition("source", sumSourcePriority[0]) + ` THEN source_total END),
+		               MAX(CASE WHEN ` + sourcePriorityCondition("source", sumSourcePriority[1]) + ` THEN source_total END),
 		               MAX(source_total)
 		           )
 		       END AS value

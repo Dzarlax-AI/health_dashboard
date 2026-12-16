@@ -32,13 +32,13 @@ per_source AS (
     {{ daily_source_rows(ref('hourly_metrics'), affected_dates_filter('SUBSTRING(hour, 1, 10)')) }}
 ),
 {{ legacy_sleep_selection_v1('per_source',
-    "CASE WHEN st.source LIKE '%Ultra%' OR st.source LIKE '%Apple Watch%' THEN 0 WHEN st.source LIKE '%RingConn%' THEN 1 ELSE 2 END",
+    "CASE (" ~ device_kind_v1('st.source') ~ ") WHEN 'watch' THEN 0 WHEN 'ring' THEN 1 ELSE 2 END",
     '1.0', '1.4', "'sleep_total','sleep_deep','sleep_rem','sleep_core','sleep_awake'", 5,
     "'sleep_total','sleep_unspecified'", 2) }},
 daily_picks as (
     select p.date,p.source as picked_source,g.complete from picked p join sleep_gate g using(date)
 ), candidates as (
-    {{ daily_candidates("source like '%Ultra%' or source like '%Apple Watch%'", "source like '%iPhone%'") }}
+    {{ daily_candidates("(" ~ device_kind_v1('source') ~ ") = 'watch'", "(" ~ device_kind_v1('source') ~ ") = 'phone'") }}
 ), changes as (
     select distinct substring(hour,1,10) as date from {{ ref('step_hour_state') }}
     where withdrawn and {{ step_affected_dates_filter('substring(hour,1,10)') }}
