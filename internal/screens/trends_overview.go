@@ -176,6 +176,10 @@ func comparisonNavigation(metric string, tx texts) *clientapi.ScreenNavigation {
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "sleep", Label: tx.text("metric_sleep_duration")}
 	case "energy":
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_energy")}
+	case "load":
+		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_load")}
+	case "day_stress":
+		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_day_stress")}
 	case "steps":
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenMetric, Metric: "step_count", Label: tx.text("metric_steps")}
 	case "exercise":

@@ -319,7 +319,23 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 		t.Fatalf("row mode is the last N rows: %+v", got)
 	}
 
-	// Calendar mode: days=14 is one row; the NULL stays missing, the zero stays 0.
+	// Calendar mode reads the grid. Grid days: day(3) has an EOD but no hours
+	// (no capacity, no drain), day(2) a genuine zero EOD, day(1) a full day;
+	// day(4) has no grid row at all, and day(5)'s daily_scores row is ignored.
+	for h := 0; h < 24; h++ {
+		var fl []string
+		bank := 90
+		if h < 6 {
+			fl = []string{"sleep_pending"}
+		} else {
+			bank = 80 - (h - 6)
+		}
+		gridHour(t, db, day(1), h, bank, float64(h), nil, nil, nil, fl)
+	}
+	gridDaily(t, db, day(1), 45, nil, nil, nil, nil)
+	gridDaily(t, db, day(2), 0, nil, nil, nil, nil)
+	gridDaily(t, db, day(3), 52, nil, nil, nil, nil)
+	before = schemaFingerprint(t, db)
 	from, to := db.EnergyHistoryWindowFor(ctx, 14)
 	if from != day(13) || to != day(0) {
 		t.Fatalf("window %s..%s", from, to)
@@ -328,24 +344,29 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWindow := fmt.Sprintf(`[{"date":%q,"capacity":80,"current_eod":null,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":45,"drain":20,"verdict":"active_recovery"}]`, day(3), day(2), day(1))
+	wantWindow := fmt.Sprintf(`[{"date":%q,"capacity":null,"current_eod":52,"drain":null,"verdict":"rest"},`+
+		`{"date":%q,"capacity":null,"current_eod":0,"drain":null,"verdict":"rest"},`+
+		`{"date":%q,"capacity":80,"current_eod":45,"drain":23,"verdict":"active_recovery"}]`, day(3), day(2), day(1))
 	if mustJSON(t, window) != wantWindow {
 		t.Fatalf("calendar mode:\n%s\n%s", mustJSON(t, window), wantWindow)
 	}
-	// Two rows 20 days apart with days=14: row mode returns both, calendar one.
-	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date IN ($1,$2)`, day(3), day(2)); err != nil {
+	// Released serialization: a day without capacity or drain is omitted.
+	pts, err := db.EnergyHistoryGridPoints(ctx, 14)
+	wantPts := fmt.Sprintf(`[{"date":%q,"capacity":80,"current_eod":45,"drain":23,"verdict":"active_recovery"}]`, day(1))
+	if err != nil || mustJSON(t, pts) != wantPts {
+		t.Fatalf("grid points: %s, %v\n%s", mustJSON(t, pts), err, wantPts)
+	}
+	// A shorter window is calendar-based: days=2 reaches day(1) only.
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 1); len(pts) != 0 {
+		t.Fatalf("days=1 is today only: %+v", pts)
+	}
+	// verdict falls back to "" without a daily_scores row.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date = $1`, day(1)); err != nil {
 		t.Fatal(err)
 	}
 	before = schemaFingerprint(t, db)
-	pair, err := db.GetEnergyHistory(14)
-	if err != nil || len(pair) != 2 || pair[0].Date != day(21) || pair[1].Date != day(1) {
-		t.Fatalf("row mode must return both rows: %+v, %v", pair, err)
-	}
-	one, err := db.EnergyHistoryCalendar(ctx, from, to)
-	if err != nil || len(one) != 1 || one[0].Date != day(1) {
-		t.Fatalf("calendar mode must return the one row of the window: %+v, %v", one, err)
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 1 || pts[0].Verdict != "" {
+		t.Fatalf("verdict fallback: %+v", pts)
 	}
 	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
 		t.Fatalf("energy history reads wrote to %v", changed)

@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"encoding/json"
-	"math"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,115 +8,104 @@ import (
 	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
 	"health-receiver/internal/screens"
+	"health-receiver/internal/storage"
 )
 
-func TestLoadPanels(t *testing.T) {
-	const day = "2026-03-18"
-	z, zero := -1.0, 0.
-	in := &health.EnergyLoadInputs{Date: day, Steps: 1200, UsualSteps: 6000, Kcal: 180, UsualKcal: 300, HRVZ: &z, RHRZ: &zero}
-	bank := &health.EnergyBank{LoadInputs: in, Strain: 40, Stress: 50, DrainSoFar: 12, Flags: []string{"data_accruing"}}
-	b := &health.BriefingResponse{Date: day, EnergyBank: bank}
-	raw, err := json.Marshal(b)
-	if err != nil || strings.Contains(string(raw), "UsualSteps") {
-		t.Fatalf("load inputs exposed or marshal failed: %v", err)
+func fp(v float64) *float64 { return &v }
+func ip(v int) *int         { return &v }
+
+func loadView(t *testing.T, sig *health.DaySignals, catalog int, lang string) api.ScreenView {
+	t.Helper()
+	b := &health.BriefingResponse{Date: "2026-03-18"}
+	view := screens.BuildEnergy(screens.EnergyInput{Briefing: b, Signals: sig, Catalog: catalog, Lang: lang, Days: 7, WindowEnd: "2026-03-18", GeneratedAt: time.Now()})
+	if catalog >= api.ScreenCatalogV9 {
+		view.Panels = presentLoadPanels(sig, lang)
 	}
+	filterLoadCards(&view, view.Panels)
+	return view
+}
+
+func loadCards(view api.ScreenView) []api.ScreenValueCard {
+	for _, block := range view.Blocks {
+		if block.ID == "energy.load" {
+			return block.ValueCards.Items
+		}
+	}
+	return nil
+}
+
+func TestLoadPanelsFromGridDaySignals(t *testing.T) {
 	for _, lang := range []string{"en", "ru", "sr"} {
-		view := screens.BuildEnergy(screens.EnergyInput{Briefing: b, Catalog: api.ScreenCatalogV9, Lang: lang, Days: 7, WindowEnd: day, GeneratedAt: time.Now()})
-		view.Panels = loadPanels(t.Context(), nil, b, lang)
-		filterLoadCards(&view, view.Panels)
-		if err := view.ValidateCatalog(api.ScreenCatalogV9); err != nil {
-			t.Fatal(err)
-		}
+		sig := &health.DaySignals{Date: "2026-03-18", AsOfHour: ip(13), Partial: true, LoadPct: fp(61.6), DayStress: fp(40.2), RestHours: ip(5), StressState: storage.StressStateIndex}
+		view := loadView(t, sig, api.ScreenCatalogV9, lang)
 		panels := view.Panels
-		if len(panels) != 2 || panels[0].Key != "strain" || panels[1].Key != "stress" || panels[0].Value.Text != "40 / 100" || panels[1].Value.Text != "50 / 100" {
-			t.Fatalf("wrong load indices: %+v", panels)
+		if len(panels) != 2 || panels[0].Key != "strain" || panels[1].Key != "stress" || panels[0].Value.Text != "62 %" || panels[1].Value.Text != "40 / 100" {
+			t.Fatalf("%s: %+v", lang, panels)
 		}
-		for _, p := range panels {
-			if p.Date != day || p.Lang != lang || p.Blocks[0].Type != explain.BlockSummary || len(p.Blocks[1].Items) != 2 {
-				t.Fatalf("incomplete panel %+v", p)
-			}
+		if panels[0].RuleVersion != "grid_load_v1" || panels[1].RuleVersion != "grid_rule_3" || panels[0].Date != "2026-03-18" || panels[1].Date != "2026-03-18" {
+			t.Fatalf("stamps: %+v", panels)
 		}
-		if factors := panels[1].Blocks[1].Items; factors[0].Detail == "" || factors[0].Detail == factors[1].Detail {
-			t.Fatal("HRV and heart rate contributions conflated")
+		cards := loadCards(view)
+		if len(cards) != 2 || cards[0].ValueText == "" || cards[1].ValueText == "" || cards[0].AsOf != "2026-03-18" || cards[1].AsOf != "2026-03-18" {
+			t.Fatalf("cards: %+v", cards)
 		}
-		if panels[1].Blocks[2].Type != explain.BlockNotes {
-			t.Fatal("no daytime coverage note")
-		}
-	}
-	bank.ValueDate = "2026-03-17"
-	if presentLoadPanels(b, nil, "en") != nil {
-		t.Fatal("held date mixed with today")
-	}
-	bank.ValueDate = ""
-	in.Date = "2026-03-17"
-	if presentLoadPanels(b, nil, "en") != nil {
-		t.Fatal("other day's observations shown")
 	}
 }
 
-func TestLoadPanelsGapsAndLegacy(t *testing.T) {
-	const day = "2026-03-18"
-	zero := 0.
-	in := &health.EnergyLoadInputs{Date: day}
-	bank := &health.EnergyBank{LoadInputs: in}
-	b := &health.BriefingResponse{Date: day, EnergyBank: bank}
-	panels := func() []explain.ExplanationView { return presentLoadPanels(b, nil, "en") }
-	cards := func(version int) int {
-		view := screens.BuildEnergy(screens.EnergyInput{Briefing: b, Catalog: version, Lang: "en", Days: 7})
-		filterLoadCards(&view, panels())
-		for _, block := range view.Blocks {
-			if block.ID == "energy.load" {
-				return len(block.ValueCards.Items)
-			}
+func TestLoadCardsStressStatesNeverZero(t *testing.T) {
+	today := &health.DaySignals{Date: "2026-03-18", AsOfHour: ip(8), Partial: true, LoadPct: fp(20), StressState: storage.StressStateAccruing}
+	for _, tc := range []struct {
+		state, want string
+		rest        *int
+	}{
+		{storage.StressStateAccruing, "копится, к 09:00", nil},
+		{storage.StressStatePreliminary, "предварительно", ip(2)},
+		{storage.StressStateColdBaseline, "копим твой привычный уровень", nil},
+		{storage.StressStateMissingSteps, "не хватает данных о шагах", nil},
+		{storage.StressStateNone, "пока не оценивается", nil},
+	} {
+		sig := *today
+		sig.StressState, sig.RestHours = tc.state, tc.rest
+		view := loadView(t, &sig, api.ScreenCatalogV9, "ru")
+		cards := loadCards(view)
+		if len(cards) != 2 || cards[1].ValueText != tc.want || cards[1].ValueText == "0" {
+			t.Fatalf("%s: %+v", tc.state, cards)
 		}
-		return 0
+		if len(view.Panels) != 2 || view.Panels[1].Status != "partial" || view.Panels[1].Value.Text == "" {
+			t.Fatalf("%s panels: %+v", tc.state, view.Panels)
+		}
 	}
-	if cards(8) != 2 || cards(9) != 0 {
-		t.Fatal("unsupported zero or changed legacy cards")
-	}
-	in.HRVZ = &zero
-	if cards(9) != 0 {
-		t.Fatal("partial zero")
-	}
-	in.RHRZ = &zero
-	if cards(9) != 1 || panels()[0].Value.Text != "0 / 100" {
-		t.Fatal("measured zero lost")
-	}
-	in.Steps, in.UsualSteps = 300, 3000
-	bank.Strain = 5
-	if cards(9) != 2 || panels()[0].Status != "partial" || len(panels()[0].Blocks[1].Items) != 1 {
-		t.Fatal("partial activity")
-	}
-	in.UsualSteps = math.Inf(1)
-	bank.HRVZAbsent = true
-	if cards(9) != 0 {
-		t.Fatal("invalid inputs")
+	// A past day keeps its own date; stress "insufficient" is a past-day state.
+	past := &health.DaySignals{Date: "2026-03-16", LoadF4: ip(55), StressState: storage.StressStateInsufficient}
+	view := loadView(t, past, api.ScreenCatalogV9, "en")
+	cards := loadCards(view)
+	if len(cards) != 2 || cards[0].ValueText != "55" || cards[0].AsOf != "2026-03-16" || view.Panels[0].Date != "2026-03-16" || view.Panels[0].Value.Text != "55 / 100" {
+		t.Fatalf("past day: %+v %+v", cards, view.Panels)
 	}
 }
 
-func TestLoadPanelPulseOnlyForCoveredHours(t *testing.T) {
-	now := time.Date(2026, 3, 18, 10, 0, 0, 0, time.UTC)
-	day := now.Format(time.DateOnly)
-	z := -1.
-	bank := &health.EnergyBank{LoadInputs: &health.EnergyLoadInputs{Date: day, HRVZ: &z}, Stress: 50, SnapshotComponents: map[string]float64{"sustained_hr_load_z": 0}}
-	b := &health.BriefingResponse{Date: day, EnergyBank: bank}
-	hours := []loadHour{
-		{Hour: now.AddDate(0, 0, -1), CoverageOK: true, Median5minMinHR: 99},
-		{Hour: now, CoverageOK: true, Median5minMinHR: 65},
-		{Hour: now.Add(time.Hour), Median5minMinHR: 88},
-		{Hour: now.Add(2 * time.Hour), CoverageOK: true, Median5minMinHR: 72},
+func TestLoadCardsLegacyCatalogAndGaps(t *testing.T) {
+	// Catalog 2 (released iOS) gets the same card ids; no panels there.
+	sig := &health.DaySignals{Date: "2026-03-18", LoadPct: fp(80), DayStress: fp(25), RestHours: ip(6), StressState: storage.StressStateIndex}
+	view := loadView(t, sig, 2, "en")
+	if cards := loadCards(view); len(cards) != 2 || cards[0].Icon != "activity" || cards[1].Icon != "waveform" || view.Panels != nil {
+		t.Fatalf("catalog 2: %+v", cards)
 	}
-	last := func() explain.ExplanationBlock {
-		p := presentLoadPanels(b, hours, "en")[0]
-		return p.Blocks[len(p.Blocks)-1]
+	// No load: no strain card (never 0), the stress card stays.
+	sig = &health.DaySignals{Date: "2026-03-18", DayStress: fp(25), RestHours: ip(6), StressState: storage.StressStateIndex}
+	view = loadView(t, sig, api.ScreenCatalogV9, "en")
+	if cards := loadCards(view); len(cards) != 1 || cards[0].Icon != "waveform" || len(view.Panels) != 1 || view.Panels[0].Key != "stress" {
+		t.Fatalf("no load: %+v %+v", cards, view.Panels)
 	}
-	if h := last(); h.Type != explain.BlockFacts || len(h.Items) != 2 || h.Items[0].Text != "65 bpm" || h.Items[1].Label != "12:00" {
-		t.Fatalf("unexpected pulse %+v", h)
+	view = loadView(t, nil, api.ScreenCatalogV9, "en")
+	if loadCards(view) != nil || view.Panels != nil {
+		t.Fatal("no signals, no load block")
 	}
-	for _, flag := range []string{"data_accruing", "stale_stress"} {
-		bank.Flags = []string{flag}
-		if last().Type != explain.BlockNotes {
-			t.Fatal("coverage gate ignored")
-		}
+	// A card whose date has no matching panel is dropped for catalog 9.
+	b := &health.BriefingResponse{Date: "2026-03-18"}
+	v := screens.BuildEnergy(screens.EnergyInput{Briefing: b, Signals: sig, Catalog: api.ScreenCatalogV9, Lang: "en", Days: 7, WindowEnd: "2026-03-18", GeneratedAt: time.Now()})
+	filterLoadCards(&v, []explain.ExplanationView{{Key: "stress", Date: "2026-03-17"}})
+	if loadCards(v) != nil {
+		t.Fatal("stale panel date matched")
 	}
 }

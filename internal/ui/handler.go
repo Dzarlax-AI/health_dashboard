@@ -1360,10 +1360,13 @@ func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 
 // energyHistory serves the EnergyBank trend chart in two modes:
 //
-//	?granularity=day  (default) — legacy day-level behaviour, reads EOD
-//	                              snapshots from daily_scores. Kept for
-//	                              backward compatibility and AI verdict
-//	                              history context.
+//	?granularity=day  (default) — day-level history over a calendar window of
+//	                              ?days= days ending today, numbers from the
+//	                              unified grid (EOD, morning capacity, drain);
+//	                              verdict from daily_scores or "". A day
+//	                              without a grid value, capacity or drain is
+//	                              omitted (the released iOS decodes all
+//	                              fields as non-null).
 //	?granularity=hour            — v2 behaviour, reads 5-min buckets
 //	                              from energy_snapshots over the last
 //	                              ?hours= hours.
@@ -1388,7 +1391,7 @@ func (h *Handler) energyHistory(w http.ResponseWriter, r *http.Request) {
 				days = n
 			}
 		}
-		pts, err := h.tenantDB(r).GetEnergyHistory(days)
+		pts, err := h.tenantDB(r).EnergyHistoryGridPoints(r.Context(), days)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

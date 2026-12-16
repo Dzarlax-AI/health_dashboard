@@ -15,7 +15,8 @@ import (
 
 func TestEnergyComposedFixture(t *testing.T) {
 	in := EnergyInput{Catalog: 2, Lang: "ru", Days: 14, GeneratedAt: now,
-		Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{ValueDate: "2026-12-10", Current: 61, MorningLevel: i(77), DrainSoFar: 16, Strain: 21, Stress: 14, ExplanationKey: "energy", VerdictLabel: "Умеренная нагрузка", VerdictReason: "Запас энергии снизился с утра.", FlagDetails: []health.FlagDetail{{Label: "Мало сна", Description: "Ночь была короче обычной."}}}},
+		Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{ValueDate: "2026-12-10", Current: 61, MorningLevel: i(77), DrainSoFar: 16, Strain: 99, Stress: 98, ExplanationKey: "energy", VerdictLabel: "Умеренная нагрузка", VerdictReason: "Запас энергии снизился с утра.", FlagDetails: []health.FlagDetail{{Label: "Мало сна", Description: "Ночь была короче обычной."}}}},
+		Signals:  &health.DaySignals{Date: "2026-12-11", AsOfHour: i(6), Partial: true, LoadPct: f(21.4), StressState: storage.StressStateAccruing},
 		History:  []storage.EnergyHistoryDay{{Date: "2026-12-05", CurrentEOD: i(0), Capacity: i(73)}, {Date: "2026-12-08", Capacity: i(88)}, {Date: "2026-12-10", CurrentEOD: i(61), Capacity: i(77)}}}
 	view := BuildEnergy(in)
 	if err := view.ValidateCatalog(2); err != nil {
@@ -100,5 +101,49 @@ func TestEnergyScreenUsesFinalGuidanceAfterLateSleep(t *testing.T) {
 	b.TodayGuidance = nil
 	if BuildEnergy(in).Blocks[2].Callout.Title != "uncapped" {
 		t.Fatal("older response lost its reason")
+	}
+}
+
+func TestEnergyLoadCardsFromGridSignals(t *testing.T) {
+	build := func(sig *health.DaySignals, lang string, bank bool) []api.ScreenValueCard {
+		b := &health.BriefingResponse{Date: "2026-12-11"}
+		if bank {
+			b.EnergyBank = &health.EnergyBank{Current: 61, Strain: 99, Stress: 98}
+		}
+		view := BuildEnergy(EnergyInput{Catalog: 2, Lang: lang, Days: 7, WindowEnd: "2026-12-11", GeneratedAt: now, Briefing: b, Signals: sig})
+		if err := view.ValidateCatalog(2); err != nil {
+			t.Fatal(err)
+		}
+		for _, block := range view.Blocks {
+			if block.ID == "energy.load" {
+				if block.AsOf != sig.Date {
+					t.Fatalf("block as_of %q", block.AsOf)
+				}
+				return block.ValueCards.Items
+			}
+		}
+		return nil
+	}
+	sig := &health.DaySignals{Date: "2026-12-09", LoadPct: f(130.4), DayStress: f(33.6), RestHours: i(6), StressElevated: true, StressState: storage.StressStateIndex}
+	cards := build(sig, "ru", true)
+	if len(cards) != 2 || cards[0].Title != "Нагрузка" || cards[0].ValueText != "130" || cards[1].Title != "Дневной стресс" || cards[1].ValueText != "34" || cards[1].Subtitle == "" || cards[1].AsOf != "2026-12-09" {
+		t.Fatalf("index: %+v", cards)
+	}
+	// The old overnight stress and the bank's strain are gone; a missing bank changes nothing.
+	if !slices.Equal(build(sig, "ru", false), cards) {
+		t.Fatal("cards depend on today's bank")
+	}
+	sig = &health.DaySignals{Date: "2026-12-11", AsOfHour: i(13), Partial: true, LoadF4: i(40), StressState: storage.StressStateAccruing}
+	cards = build(sig, "en", false)
+	if len(cards) != 2 || cards[0].ValueText != "40" || cards[1].ValueText != "building up, by 14:00" {
+		t.Fatalf("accruing: %+v", cards)
+	}
+	sig.LoadF4, sig.StressState = nil, storage.StressStatePreliminary
+	if cards = build(sig, "sr", false); len(cards) != 1 || cards[0].ValueText != "okvirno" {
+		t.Fatalf("no load: %+v", cards)
+	}
+	view := BuildEnergy(EnergyInput{Catalog: 2, Lang: "en", Days: 7, WindowEnd: "2026-12-11", GeneratedAt: now, Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{Current: 61}}})
+	if slices.Contains(ids(view), "energy.load") {
+		t.Fatal("load block without signals")
 	}
 }

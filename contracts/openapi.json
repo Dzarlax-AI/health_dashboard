@@ -2025,6 +2025,52 @@
           "date": {
             "type": "string"
           },
+          "day_signals": {
+            "additionalProperties": false,
+            "properties": {
+              "as_of_hour": {
+                "type": "integer"
+              },
+              "date": {
+                "type": "string"
+              },
+              "day_stress": {
+                "type": "number"
+              },
+              "load_f4": {
+                "type": "integer"
+              },
+              "load_pct": {
+                "type": "number"
+              },
+              "partial": {
+                "type": "boolean"
+              },
+              "rest_hours": {
+                "type": "integer"
+              },
+              "stress_elevated": {
+                "type": "boolean"
+              },
+              "stress_flags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "stress_state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "stress_state"
+            ],
+            "type": "object"
+          },
           "energy_bank": {
             "additionalProperties": false,
             "properties": {

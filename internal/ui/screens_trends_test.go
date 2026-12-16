@@ -2,12 +2,16 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
+	"slices"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 
 	clientapi "health-receiver/internal/api"
+	"health-receiver/internal/health"
+	"health-receiver/internal/storage"
 )
 
 func TestTrendsParams(t *testing.T) {
@@ -94,5 +98,26 @@ func TestTrendsScreenRoute(t *testing.T) {
 	f.mux.ServeHTTP(w, r)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed required read: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTrendsSignalPoints(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	signals := []health.DaySignals{
+		{Date: "2026-12-10", LoadPct: f(40), DayStress: f(55), StressState: storage.StressStateIndex},
+		{Date: "2026-12-11", LoadPct: f(0), DayStress: f(70), StressState: storage.StressStateInsufficient},
+		{Date: "2026-12-12", DayStress: f(30), StressState: storage.StressStateIndex},
+		{Date: "2026-12-13", StressState: storage.StressStateNone},
+	}
+	got := trendsSignalPoints(signals, nil)
+	want := []storage.TrendPeriodPoint{
+		{Metric: "load", Date: "2026-12-10", Value: 40}, {Metric: "day_stress", Date: "2026-12-10", Value: 55},
+		{Metric: "load", Date: "2026-12-11", Value: 0}, {Metric: "day_stress", Date: "2026-12-12", Value: 30},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	if trendsSignalPoints(signals, errors.New("x")) != nil {
+		t.Fatal("a read error leaves the series out")
 	}
 }

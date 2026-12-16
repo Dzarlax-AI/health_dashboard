@@ -965,6 +965,11 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	endExplanation := timings.Track("readiness_explanation")
 	s.attachReadinessExplanation(ctx, resp, data, projectionSource)
 	endExplanation()
+	// Last: the computations above keep the legacy strain/stress inputs; only
+	// the presented EnergyBank.Strain / Stress take the grid values.
+	endGrid := timings.Track("grid_day_signals")
+	s.attachBriefingDaySignals(ctx, resp)
+	endGrid()
 
 	return resp, nil
 }

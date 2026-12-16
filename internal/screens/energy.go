@@ -1,9 +1,11 @@
 package screens
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -15,7 +17,10 @@ import (
 // EnergyInput contains the finished screen briefing (including the published
 // bank) and ascending, nullable history for the selected calendar window.
 type EnergyInput struct {
-	Briefing    *health.BriefingResponse
+	Briefing *health.BriefingResponse
+	// Signals are the latest grid day signals (load and day stress with their
+	// own date). nil: no load block.
+	Signals     *health.DaySignals
 	History     []storage.EnergyHistoryDay
 	Lang        string
 	WindowEnd   string // tenant-local date, including when the profile has no briefing yet
@@ -61,10 +66,11 @@ func BuildEnergy(in EnergyInput) api.ScreenView {
 			}
 			view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "energy.verdict", Type: api.ScreenBlockCallout, Callout: &api.ScreenCallout{Title: title, Body: body}})
 		}
-		load := []api.ScreenValueCard{card("strain", "activity", bank.Strain), card("stress", "waveform", bank.Stress)}
-		view.Blocks = append(view.Blocks, api.ScreenBlock{
-			ID: "energy.load", Type: api.ScreenBlockValueCards, AsOf: b.Date, ValueCards: &api.ScreenValueCards{Items: load},
-		})
+		if load := energyLoadBlock(tx, in.Signals); load != nil {
+			view.Blocks = append(view.Blocks, *load)
+		}
+	} else if load := energyLoadBlock(tx, in.Signals); load != nil {
+		view.Blocks = append(view.Blocks, *load)
 	}
 	view.Blocks = append(view.Blocks, energyHistoryBlocks(tx, days, in.History, in.Catalog)...)
 	if bank == nil {
@@ -140,4 +146,67 @@ func energyHistoryBlocks(tx texts, days string, history []storage.EnergyHistoryD
 		chart.Caption = tx.text("history_empty")
 	}
 	return blocks
+}
+
+// energyLoadBlock builds the energy.load cards from grid day signals. Card ids
+// stay "strain" (load) and "stress" (day stress) for the released catalogs.
+// A number is shown only when it exists: a missing load drops its card and a
+// day stress without an index shows the state in words, never 0.
+func energyLoadBlock(tx texts, s *health.DaySignals) *api.ScreenBlock {
+	if s == nil || s.Date == "" {
+		return nil
+	}
+	var items []api.ScreenValueCard
+	switch {
+	case s.LoadPct != nil:
+		items = append(items, api.ScreenValueCard{Title: tx.text("strain"), Icon: "activity", ValueText: formatNumber(math.Round(*s.LoadPct), 0, tx.lang), AsOf: s.Date})
+	case s.LoadF4 != nil:
+		items = append(items, api.ScreenValueCard{Title: tx.text("strain"), Icon: "activity", ValueText: formatNumber(float64(*s.LoadF4), 0, tx.lang), AsOf: s.Date})
+	}
+	stress := api.ScreenValueCard{Title: gridText(tx, "day_stress"), Icon: "waveform", AsOf: s.Date}
+	switch s.StressState {
+	case storage.StressStateIndex:
+		if s.DayStress != nil {
+			stress.ValueText = formatNumber(math.Round(*s.DayStress), 0, tx.lang)
+			if s.StressElevated {
+				stress.Subtitle = gridText(tx, "stress_elevated")
+			}
+		}
+	case storage.StressStateAccruing:
+		if s.AsOfHour != nil {
+			stress.ValueText = strings.ReplaceAll(gridText(tx, "stress_accruing"), "{hour}", fmt.Sprintf("%02d:00", (*s.AsOfHour+1)%24))
+		} else {
+			stress.ValueText = gridText(tx, "stress_accruing_short")
+		}
+	case storage.StressStatePreliminary, storage.StressStateColdBaseline, storage.StressStateInsufficient, storage.StressStateMissingSteps, storage.StressStateNone:
+		stress.ValueText = gridText(tx, "stress_"+s.StressState)
+	}
+	if stress.ValueText != "" {
+		items = append(items, stress)
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return &api.ScreenBlock{ID: "energy.load", Type: api.ScreenBlockValueCards, AsOf: s.Date, ValueCards: &api.ScreenValueCards{Items: items}}
+}
+
+// gridText reads a phase 4 screen text from the catalog. Until the catalog
+// carries the key, the built-in wording below is used; the catalog wins.
+func gridText(tx texts, key string) string {
+	if s := tx.text(key); s != "" {
+		return s
+	}
+	return gridTextFallback[key][tx.lang]
+}
+
+var gridTextFallback = map[string]map[string]string{
+	"day_stress":            {"ru": "Дневной стресс", "en": "Daytime stress", "sr": "Dnevni stres"},
+	"stress_elevated":       {"ru": "Выше обычного", "en": "Above usual", "sr": "Iznad uobičajenog"},
+	"stress_accruing":       {"ru": "копится, к {hour}", "en": "building up, by {hour}", "sr": "skuplja se, do {hour}"},
+	"stress_accruing_short": {"ru": "копится", "en": "building up", "sr": "skuplja se"},
+	"stress_preliminary":    {"ru": "предварительно", "en": "preliminary", "sr": "okvirno"},
+	"stress_cold_baseline":  {"ru": "копим твой привычный уровень", "en": "learning your usual level", "sr": "učimo tvoj uobičajeni nivo"},
+	"stress_insufficient":   {"ru": "мало часов покоя", "en": "too few resting hours", "sr": "premalo sati mirovanja"},
+	"stress_missing_steps":  {"ru": "не хватает данных о шагах", "en": "steps are missing", "sr": "nedostaju koraci"},
+	"stress_none":           {"ru": "пока не оценивается", "en": "not rated yet", "sr": "još se ne procenjuje"},
 }

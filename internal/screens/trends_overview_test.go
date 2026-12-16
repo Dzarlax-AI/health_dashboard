@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
@@ -189,5 +190,17 @@ func TestTrendsOverviewForReleasedCatalogs(t *testing.T) {
 	in.Compare[1].Status, in.Compare[1].Delta, in.Compare[1].CurMean, in.Compare[1].Rank = "insufficient", nil, nil, nil
 	if r := BuildTrends(in).Blocks[2].List.Rows[1]; r.ValueText != "Мало данных" || r.Subtitle != "5 из 7 дн." {
 		t.Fatalf("insufficient row: %+v", r)
+	}
+}
+
+// Load and day stress rows are navigable to the energy screen; the labels are
+// text keys (empty until the catalog texts exist), never a new block type.
+func TestTrendsLoadAndDayStressNavigation(t *testing.T) {
+	tx := newTexts(dbtmetrics.Presentation(), clientapi.ScreenKeyTrends, "en")
+	for _, m := range []string{"load", "day_stress"} {
+		n := comparisonNavigation(m, tx)
+		if n == nil || n.Kind != clientapi.ScreenNavigationOpenScreen || n.Screen != "energy" {
+			t.Fatalf("%s: %+v", m, n)
+		}
 	}
 }

@@ -152,18 +152,73 @@ func (s *DB) EnergyHistoryRows(ctx context.Context, days int) ([]EnergyHistoryPo
 	return out, nil
 }
 
-// EnergyHistoryCalendar is the calendar-window mode: the qualifying rows whose
-// date lies in from..to (inclusive, tenant-local YYYY-MM-DD), in ascending date
-// order. A day without a row is absent, and a stored NULL stays nil; a genuine
-// zero stays 0. No value is ever invented for a missing one.
+// EnergyHistoryCalendar is the calendar-window mode: one entry per date of
+// from..to (inclusive, tenant-local YYYY-MM-DD) that has a grid energy value,
+// in ascending date order. Numbers come from the unified grid
+// (GridEnergyDays): CurrentEOD is the end-of-day bank (for today the bank of
+// the latest completed hour), Capacity the morning bank, Drain the day's drain.
+// Capacity and Drain stay nil when the grid has none. Verdict comes from
+// daily_scores.energy_verdict where that row exists, otherwise "". A day
+// without a grid value is absent; no value is ever invented for a missing one.
 func (s *DB) EnergyHistoryCalendar(ctx context.Context, from, to string) ([]EnergyHistoryDay, error) {
-	rows, err := s.pool.Query(ctx, energyHistorySelect+`
-		  AND SUBSTRING(date, 1, 10) >= $1 AND SUBSTRING(date, 1, 10) <= $2
-		ORDER BY date ASC`, from, to)
+	days, err := s.GridEnergyDays(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
-	return scanEnergyHistoryDays(rows)
+	if len(days) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT SUBSTRING(date, 1, 10), energy_verdict FROM daily_scores
+		WHERE energy_verdict IS NOT NULL
+		  AND SUBSTRING(date, 1, 10) >= $1 AND SUBSTRING(date, 1, 10) <= $2`, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	verdicts := map[string]string{}
+	for rows.Next() {
+		var d, v string
+		if err := rows.Scan(&d, &v); err != nil {
+			return nil, fmt.Errorf("scan energy verdict row: %w", err)
+		}
+		verdicts[d] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]EnergyHistoryDay, 0, len(days))
+	for _, d := range days {
+		eod := d.EOD
+		out = append(out, EnergyHistoryDay{Date: d.Date, Capacity: d.Capacity, CurrentEOD: &eod, Drain: d.Drain, Verdict: verdicts[d.Date]})
+	}
+	return out, nil
+}
+
+// EnergyHistoryGridPoints is the released /api/energy-history?granularity=day
+// serialization over a calendar window of `days` days ending today. The
+// released iOS decodes capacity, current_eod and drain as non-null Int, so a
+// day whose grid row lacks Capacity or Drain is omitted: an unknown value is
+// never sent as 0. Verdict is "" when daily_scores has none.
+func (s *DB) EnergyHistoryGridPoints(ctx context.Context, days int) ([]EnergyHistoryPoint, error) {
+	if days <= 0 {
+		days = 14
+	}
+	if days > 365 {
+		days = 365
+	}
+	from, to := s.EnergyHistoryWindowFor(ctx, days)
+	cal, err := s.EnergyHistoryCalendar(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EnergyHistoryPoint, 0, len(cal))
+	for _, d := range cal {
+		if d.CurrentEOD == nil || d.Capacity == nil || d.Drain == nil {
+			continue
+		}
+		out = append(out, EnergyHistoryPoint{Date: d.Date, Capacity: *d.Capacity, CurrentEOD: *d.CurrentEOD, Drain: *d.Drain, Verdict: d.Verdict})
+	}
+	return out, nil
 }
 
 // EnergyHistoryWindowFor returns the from..to tenant-local dates of an
