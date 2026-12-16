@@ -1,6 +1,7 @@
 #!/bin/sh
 # Copy every image in .github/base-images.txt to ghcr.io/dzarlax-ai/mirror by
-# digest. Sources are tried in order: Google's Docker Hub mirror, AWS ECR
+# digest. Sources are tried in order: the publisher's own GHCR image where
+# there is one, Google's Docker Hub mirror, AWS ECR
 # Public (official images), Docker Hub itself. The copy keeps the digest, and
 # the result is verified, so a pinned reference never changes meaning.
 # Needs crane on PATH and a crane login to ghcr.io.
@@ -17,13 +18,14 @@ while read -r name tag digest upstream; do
     printf 'up to date: %s\n' "$dest"
     continue
   fi
+  first=""
   case $upstream in
     library/*) ecr="public.ecr.aws/docker/$upstream" ;;
-    nginxinc/nginx-unprivileged) ecr="public.ecr.aws/nginx/nginx-unprivileged" ;;
+    nginxinc/nginx-unprivileged) ecr="public.ecr.aws/nginx/nginx-unprivileged"; first="ghcr.io/nginx/nginx-unprivileged" ;;
     *) ecr="" ;;
   esac
   copied=""
-  for src in "mirror.gcr.io/$upstream" ${ecr:+"$ecr"} "docker.io/$upstream"; do
+  for src in ${first:+"$first"} "mirror.gcr.io/$upstream" ${ecr:+"$ecr"} "docker.io/$upstream"; do
     for attempt in 1 2 3; do
       if crane copy "$src@$digest" "$dest"; then
         copied=$src
