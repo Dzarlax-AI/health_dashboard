@@ -43,6 +43,10 @@ func screenFlag(key string) string { return "screen_config_" + key + "_enabled" 
 // screenRegistry maps every key of clientapi.ScreenKeys to its spec. Later
 // screens register here and in clientapi.ScreenKeys.
 var screenRegistry = map[string]screenSpec{
+	clientapi.ScreenKeyMetric: {
+		flag: screenFlag(clientapi.ScreenKeyMetric), minCatalog: clientapi.ScreenCatalogV6,
+		params: metricScreenParams, compose: (*Handler).composeMetricScreen,
+	},
 	clientapi.ScreenKeyEnergy: {
 		flag: screenFlag(clientapi.ScreenKeyEnergy), minCatalog: clientapi.ScreenCatalogV2,
 		params: energyScreenParams, compose: (*Handler).composeEnergyScreen,
@@ -65,8 +69,8 @@ var screenRegistry = map[string]screenSpec{
 	clientapi.ScreenKeySleep: {
 		flag:       screenSleepSetting,
 		minCatalog: clientapi.ScreenCatalogV1,
-		compose: func(h *Handler, ctx context.Context, db *storage.DB, schema, lang string, _ int, _ map[string]string) (clientapi.ScreenView, error) {
-			return h.composeSleepScreen(ctx, db, schema, lang)
+		compose: func(h *Handler, ctx context.Context, db *storage.DB, schema, lang string, catalog int, _ map[string]string) (clientapi.ScreenView, error) {
+			return h.composeSleepScreen(ctx, db, schema, lang, catalog)
 		},
 	},
 }
@@ -137,6 +141,10 @@ func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, failure, http.StatusServiceUnavailable)
 		return
 	}
+	if !view.Enabled {
+		jsonResponse(w, disabled)
+		return
+	}
 	if catalog >= clientapi.ScreenCatalogV2 {
 		view.Catalog = catalog
 		if len(params) > 0 {
@@ -154,8 +162,15 @@ func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 // composeSleepScreen reads the newest night, its duration comparison and the
 // 90-day range in the current metrics contract, then hands them to the pure
 // composer. Any read error fails the whole screen: no partial response.
-func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema, lang string) (clientapi.ScreenView, error) {
+func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int) (clientapi.ScreenView, error) {
 	input := screens.SleepInput{Lang: lang, GeneratedAt: time.Now()}
+	build := func() (clientapi.ScreenView, error) {
+		view := screens.BuildSleep(input)
+		if catalog >= clientapi.ScreenCatalogV9 && view.Hero != nil {
+			view.Panels = sleepPanels(ctx, db, input)
+		}
+		return view, nil
+	}
 	wake, err := latestSleepNightDate(ctx, db, false)
 	if err != nil {
 		return clientapi.ScreenView{}, err
@@ -176,14 +191,14 @@ func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema
 		nights := clientapi.NewSleepNightsResponse(from, today, series).Nights
 		latest := newestNight(nights)
 		if latest == nil {
-			return screens.BuildSleep(input), nil
+			return build()
 		}
 		comparison, err := db.SleepDurationComparisonContext(ctx, latest.Date)
 		if err != nil {
 			return clientapi.ScreenView{}, err
 		}
 		input.Latest, input.Comparison, input.Nights = latest, comparison, nights
-		return screens.BuildSleep(input), nil
+		return build()
 	}
 
 	var (
@@ -235,7 +250,7 @@ func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema
 		}
 	}
 	input.Latest, input.Comparison, input.Nights = latest, comparison, nights
-	return screens.BuildSleep(input), nil
+	return build()
 }
 
 func newestNight(nights []clientapi.SleepNight) *clientapi.SleepNight {

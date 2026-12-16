@@ -1,0 +1,259 @@
+{
+  "key": "trends",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Тренды",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "blocks": [
+    {
+      "id": "trends.headline",
+      "type": "callout",
+      "callout": {
+        "title": "Восстановление: выше, чем в предыдущие 7 дн.",
+        "body": "В среднем 72 против 63 · 6 из 7 дн.",
+        "tone": "positive",
+        "navigation": {
+          "kind": "open_screen",
+          "label": "Восстановление",
+          "screen": "section",
+          "params": {
+            "section": "recovery"
+          }
+        }
+      }
+    },
+    {
+      "id": "trends.compare_period",
+      "type": "text",
+      "title": "По сравнению с предыдущими 7 днями",
+      "text": {
+        "paragraphs": [
+          "4 декабря – 10 декабря",
+          "Только завершённые дни; сегодняшний показан отдельно."
+        ]
+      }
+    },
+    {
+      "id": "trends.compare",
+      "type": "list",
+      "list": {
+        "rows": [
+          {
+            "title": "Восстановление",
+            "value_text": "72",
+            "subtitle": "Раньше 63 · Изменение +9 · Лучше · 6 из 7 дн.",
+            "tone": "positive",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Восстановление",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          },
+          {
+            "title": "Длительность сна",
+            "value_text": "6 ч 36 мин",
+            "subtitle": "Раньше 7 ч 24 мин · Изменение −48 мин · Хуже · 5 из 7 дн.",
+            "tone": "warning",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Длительность сна",
+              "screen": "sleep"
+            }
+          },
+          {
+            "title": "Энергия к концу дня",
+            "value_text": "41",
+            "subtitle": "Раньше 42 · Изменение −1 · Примерно так же · 7 из 7 дн.",
+            "tone": "neutral",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Энергия к концу дня",
+              "screen": "energy"
+            }
+          },
+          {
+            "title": "Шаги",
+            "value_text": "6 120",
+            "subtitle": "Раньше 8 431 · Изменение −2 311 · Ниже · 7 из 7 дн.",
+            "tone": "neutral",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Шаги",
+              "metric": "step_count"
+            }
+          },
+          {
+            "title": "Минуты упражнений",
+            "value_text": "Мало данных",
+            "subtitle": "3 из 7 дн.",
+            "tone": "neutral",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Минуты упражнений",
+              "metric": "apple_exercise_time"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trends.readiness",
+      "type": "stat",
+      "stat": {
+        "value_text": "78",
+        "label": "Восстановление сегодня",
+        "badge": {
+          "text": "Good",
+          "tone": "positive"
+        },
+        "as_of": "2026-12-11"
+      }
+    },
+    {
+      "id": "trends.history",
+      "type": "chart_line",
+      "title": "История восстановления",
+      "chart_line": {
+        "unit": "score",
+        "series": [
+          {
+            "id": "readiness",
+            "label": "Восстановление",
+            "color_token": "readiness"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-05",
+            "values": {
+              "readiness": 64
+            },
+            "text": "64"
+          },
+          {
+            "date": "2026-12-06",
+            "values": {
+              "readiness": 70
+            },
+            "text": "70"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "readiness": 78
+            },
+            "text": "78"
+          }
+        ],
+        "area": true,
+        "axis": {
+          "min": 0,
+          "max": 100
+        },
+        "caption": "Последние 7 дней · 3 из 7 дн.",
+        "accessibility_label": "История восстановления"
+      }
+    },
+    {
+      "id": "trends.sleep_history",
+      "type": "chart_line",
+      "title": "Длительность сна",
+      "chart_line": {
+        "unit": "hours",
+        "series": [
+          {
+            "id": "sleep",
+            "label": "Сон",
+            "color_token": "sleep"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-07",
+            "values": {
+              "sleep": 6.25
+            },
+            "text": "6 ч 15 мин"
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "sleep": 6.5
+            },
+            "text": "6 ч 30 мин"
+          }
+        ],
+        "axis": {
+          "min": 0
+        },
+        "caption": "Последние 7 дней · 2 из 7 дн.",
+        "accessibility_label": "Длительность сна"
+      }
+    },
+    {
+      "id": "trends.sections",
+      "type": "list",
+      "title": "Подробнее о показателях",
+      "list": {
+        "rows": [
+          {
+            "title": "Cardio",
+            "subtitle": "RHR · HRV · VO2 · respiratory",
+            "icon": "heart",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Cardio",
+              "screen": "section",
+              "params": {
+                "section": "cardio"
+              }
+            }
+          },
+          {
+            "title": "Activity",
+            "subtitle": "Steps · energy · exercise · distance",
+            "icon": "activity",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Activity",
+              "screen": "section",
+              "params": {
+                "section": "activity"
+              }
+            }
+          },
+          {
+            "title": "Recovery",
+            "subtitle": "Sleep summary · HRV CV · wrist temp",
+            "icon": "leaf",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Recovery",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "catalog": 5,
+  "params": {
+    "days": "7"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      30,
+      90
+    ],
+    "selected": 7
+  }
+}

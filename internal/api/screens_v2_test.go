@@ -45,7 +45,7 @@ func TestServerV2ScreenFixturesValidate(t *testing.T) {
 			}
 			latest := view
 			latest.Catalog = ScreenCatalogMax
-			if err := latest.ValidateCatalog(5); err != nil {
+			if err := latest.ValidateCatalog(ScreenCatalogMax); err != nil {
 				t.Fatalf("v2 content at the maximum catalog: %v", err)
 			}
 			var canonical bytes.Buffer

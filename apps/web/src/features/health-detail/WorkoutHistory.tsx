@@ -4,7 +4,7 @@ import { translate, type Locale } from "../../i18n";
 
 type Feed = NonNullable<SectionResponse["workouts"]>;
 
-export function WorkoutHistory({feed, locale}: {feed: Feed; locale: Locale}) {
+export function WorkoutHistory({feed, locale, expandLatest = false}: {feed: Feed; locale: Locale; expandLatest?: boolean}) {
   const root = useRef<HTMLElement>(null);
   const lastTarget = useRef("");
   useEffect(() => {
@@ -26,8 +26,8 @@ export function WorkoutHistory({feed, locale}: {feed: Feed; locale: Locale}) {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [feed.sessions]);
-  const rows = feed.sessions?.map(w => (
-    <details key={w.id} id={"workout-" + w.id}>
+  const rows = feed.sessions?.map((w,i) => (
+    <details key={w.id} open={expandLatest && i === 0 && !window.location.hash.startsWith("#workout-")} id={"workout-" + w.id}>
       <summary>
         <span><strong>{w.sport}</strong>
           <time dateTime={w.date}>{new Intl.DateTimeFormat(locale, {day:"numeric", month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(w.date+"T00:00:00Z"))} · {w.time}</time>

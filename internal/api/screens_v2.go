@@ -95,6 +95,9 @@ type ScreenChartLine struct {
 	AccessibilityLabel string      `json:"accessibility_label,omitempty"`
 	// Compact draws a sparkline without axes.
 	Compact bool `json:"compact,omitempty"`
+	// CoverageText (catalog v10) says how many days of the range have a value,
+	// for example "23 of 30 days". Missing days are gaps, never zeros.
+	CoverageText string `json:"coverage_text,omitempty"`
 }
 
 // ScreenChartBar is a bar chart over dates; with Stacked the series stack.

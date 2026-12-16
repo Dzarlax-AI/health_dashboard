@@ -36,8 +36,21 @@ func (h *Handler) composeEnergyScreen(ctx context.Context, db *storage.DB, schem
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}
-	return screens.BuildEnergy(screens.EnergyInput{
+	view := screens.BuildEnergy(screens.EnergyInput{
 		Briefing: briefing, History: history, Lang: lang, Days: days, Catalog: catalog,
 		WindowEnd: to, GeneratedAt: time.Now(),
-	}), nil
+	})
+	if catalog >= clientapi.ScreenCatalogV8 && briefing.DisplayEnergyBank() != nil && briefing.Date == to && view.Date == to {
+		tz := db.GetNotifyConfig(storage.NotifyConfig{}).Timezone
+		if tz == "" {
+			tz = "UTC"
+		}
+		points, _ := db.GetEnergyHistoryV2(ctx, tz, 72)
+		attachEnergyDetail(&view, briefing, points)
+		if catalog >= clientapi.ScreenCatalogV9 && view.Explanation != nil {
+			view.Panels = loadPanels(ctx, db, briefing, lang)
+		}
+	}
+	filterLoadCards(&view, view.Panels)
+	return view, nil
 }

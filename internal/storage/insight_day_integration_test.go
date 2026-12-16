@@ -306,6 +306,9 @@ func TestInsightDayReadsPublishedSleepNeedAndPresentationV3(t *testing.T) {
   "update":{"rules":[{"reason":"recovery_changed","test":"fact_changed","key":"readiness","null_changes":false}],"fallback":"other","facts":{"sleep_today_milli":null,"readiness":65}}}}`
 	exec(`insert into hdbt_decision_results(metric,decision_key,input_hash,formula_version,result)
  select metric,decision_key,input_hash,formula_version,$2::jsonb from hdbt_decision_inputs where metric='insight_day' and input_hash=$1`, a.DesiredHash, fixture)
+	if n, err := unit.PublishedSleepNeed(ctx, b); err != nil || n == nil || n.Hours == nil || *n.Hours != 7.5 {
+		t.Fatalf("exact sleep need: %v %v", n, err)
+	}
 
 	exact, err := unit.InsightDay(ctx, b)
 	if err != nil || exact.Source != insight.SourceExact || exact.Result == nil {

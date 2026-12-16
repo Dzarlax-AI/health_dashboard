@@ -1,0 +1,302 @@
+{
+  "key": "trends",
+  "enabled": true,
+  "lang": "ru",
+  "title": "Тренды",
+  "date": "2026-12-11",
+  "generated_at": "2026-12-11T07:42:10Z",
+  "blocks": [
+    {
+      "id": "trends.headline",
+      "type": "callout",
+      "callout": {
+        "title": "Восстановление: выше, чем в предыдущие 7 дн.",
+        "body": "В среднем 72 против 63 · 6 из 7 дн.",
+        "tone": "positive",
+        "navigation": {
+          "kind": "open_screen",
+          "label": "Восстановление",
+          "screen": "section",
+          "params": {
+            "section": "recovery"
+          }
+        }
+      }
+    },
+    {
+      "id": "trends.compare",
+      "type": "comparison",
+      "title": "По сравнению с предыдущими 7 днями",
+      "comparison": {
+        "from": "2026-12-04",
+        "to": "2026-12-10",
+        "previous_from": "2026-11-27",
+        "previous_to": "2026-12-03",
+        "period_text": "4 декабря – 10 декабря",
+        "note": "Только завершённые дни; сегодняшний показан отдельно.",
+        "value_label": "Сейчас",
+        "baseline_label": "Раньше",
+        "change_label": "Изменение",
+        "rows": [
+          {
+            "id": "readiness",
+            "label": "Восстановление",
+            "value_text": "72",
+            "baseline_text": "63",
+            "change_text": "+9",
+            "status": "better",
+            "status_text": "Лучше",
+            "tone": "positive",
+            "trend": "up",
+            "days": 7,
+            "days_with_data": 6,
+            "previous_days_with_data": 7,
+            "coverage_text": "6 из 7 дн.",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Восстановление",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          },
+          {
+            "id": "sleep_duration",
+            "label": "Длительность сна",
+            "value_text": "6 ч 36 мин",
+            "baseline_text": "7 ч 24 мин",
+            "change_text": "−48 мин",
+            "status": "worse",
+            "status_text": "Хуже",
+            "tone": "warning",
+            "trend": "down",
+            "days": 7,
+            "days_with_data": 5,
+            "previous_days_with_data": 6,
+            "coverage_text": "5 из 7 дн.",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Длительность сна",
+              "screen": "sleep"
+            }
+          },
+          {
+            "id": "energy",
+            "label": "Энергия к концу дня",
+            "value_text": "41",
+            "baseline_text": "42",
+            "change_text": "−1",
+            "status": "stable",
+            "status_text": "Примерно так же",
+            "tone": "neutral",
+            "trend": "flat",
+            "days": 7,
+            "days_with_data": 7,
+            "previous_days_with_data": 7,
+            "coverage_text": "7 из 7 дн.",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Энергия к концу дня",
+              "screen": "energy"
+            }
+          },
+          {
+            "id": "steps",
+            "label": "Шаги",
+            "value_text": "6 120",
+            "baseline_text": "8 431",
+            "change_text": "−2 311",
+            "status": "down",
+            "status_text": "Ниже",
+            "tone": "neutral",
+            "trend": "down",
+            "days": 7,
+            "days_with_data": 7,
+            "previous_days_with_data": 7,
+            "coverage_text": "7 из 7 дн.",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Шаги",
+              "metric": "step_count"
+            }
+          },
+          {
+            "id": "exercise",
+            "label": "Минуты упражнений",
+            "baseline_text": "24 мин",
+            "status": "insufficient",
+            "status_text": "Мало данных",
+            "tone": "neutral",
+            "days": 7,
+            "days_with_data": 3,
+            "previous_days_with_data": 6,
+            "coverage_text": "3 из 7 дн.",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Минуты упражнений",
+              "metric": "apple_exercise_time"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "trends.readiness",
+      "type": "stat",
+      "stat": {
+        "value_text": "78",
+        "label": "Восстановление сегодня",
+        "badge": {
+          "text": "Good",
+          "tone": "positive"
+        },
+        "as_of": "2026-12-11"
+      }
+    },
+    {
+      "id": "trends.history",
+      "type": "chart_line",
+      "title": "История восстановления",
+      "chart_line": {
+        "unit": "score",
+        "series": [
+          {
+            "id": "readiness",
+            "label": "Восстановление",
+            "color_token": "readiness"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-05",
+            "values": {
+              "readiness": 64
+            },
+            "text": "64"
+          },
+          {
+            "date": "2026-12-06",
+            "values": {
+              "readiness": 70
+            },
+            "text": "70"
+          },
+          {
+            "date": "2026-12-11",
+            "values": {
+              "readiness": 78
+            },
+            "text": "78"
+          }
+        ],
+        "area": true,
+        "axis": {
+          "min": 0,
+          "max": 100
+        },
+        "caption": "Последние 7 дней",
+        "accessibility_label": "История восстановления",
+        "coverage_text": "3 из 7 дн."
+      }
+    },
+    {
+      "id": "trends.sleep_history",
+      "type": "chart_line",
+      "title": "Длительность сна",
+      "chart_line": {
+        "unit": "hours",
+        "series": [
+          {
+            "id": "sleep",
+            "label": "Сон",
+            "color_token": "sleep"
+          }
+        ],
+        "points": [
+          {
+            "date": "2026-12-07",
+            "values": {
+              "sleep": 6.25
+            },
+            "text": "6 ч 15 мин"
+          },
+          {
+            "date": "2026-12-10",
+            "values": {
+              "sleep": 6.5
+            },
+            "text": "6 ч 30 мин"
+          }
+        ],
+        "axis": {
+          "min": 0
+        },
+        "caption": "Последние 7 дней",
+        "accessibility_label": "Длительность сна",
+        "coverage_text": "2 из 7 дн."
+      }
+    },
+    {
+      "id": "trends.sections",
+      "type": "list",
+      "title": "Подробнее о показателях",
+      "list": {
+        "rows": [
+          {
+            "title": "Cardio",
+            "subtitle": "RHR · HRV · VO2 · respiratory",
+            "icon": "heart",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Cardio",
+              "screen": "section",
+              "params": {
+                "section": "cardio"
+              }
+            }
+          },
+          {
+            "title": "Activity",
+            "subtitle": "Steps · energy · exercise · distance",
+            "icon": "activity",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Activity",
+              "screen": "section",
+              "params": {
+                "section": "activity"
+              }
+            }
+          },
+          {
+            "title": "Recovery",
+            "subtitle": "Sleep summary · HRV CV · wrist temp",
+            "icon": "leaf",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Recovery",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "catalog": 10,
+  "params": {
+    "days": "7"
+  },
+  "range": {
+    "param": "days",
+    "options": [
+      7,
+      30,
+      90
+    ],
+    "selected": 7
+  }
+}

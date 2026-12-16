@@ -123,6 +123,16 @@ export async function getTodayInsights(
   return requireData(data, error, response);
 }
 
+export async function getScreen(
+  params: operations["getScreen"]["parameters"],
+  signal?: AbortSignal,
+): Promise<components["schemas"]["ScreenView"]> {
+  const { data, error, response } = await client.GET("/api/screens/{key}", {
+    params, signal, cache: "no-store",
+  });
+  return requireData(data, error, response);
+}
+
 export async function getSection(
   key: "sleep" | "cardio" | "activity" | "recovery",
   locale: Locale,

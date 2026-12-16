@@ -1066,6 +1066,10 @@ type SleepNight struct {
 func (s *DB) GetSleepSummary(from, to string) ([]SleepNight, error) {
 	ctx, cancel := queryCtx()
 	defer cancel()
+	return s.sleepSummaryContext(ctx, from, to)
+}
+
+func (s *DB) sleepSummaryContext(ctx context.Context, from, to string) ([]SleepNight, error) {
 	var nights []SleepNight
 	handled, err := s.withActiveSleepRollout(ctx, func(unit *DB, publication SleepRolloutPublication) error {
 		var readErr error
@@ -1075,12 +1079,10 @@ func (s *DB) GetSleepSummary(from, to string) ([]SleepNight, error) {
 	if handled || err != nil {
 		return nights, err
 	}
-	return s.getLegacySleepSummary(from, to)
+	return s.getLegacySleepSummary(ctx, from, to)
 }
 
-func (s *DB) getLegacySleepSummary(from, to string) ([]SleepNight, error) {
-	ctx, cancel := queryCtx()
-	defer cancel()
+func (s *DB) getLegacySleepSummary(ctx context.Context, from, to string) ([]SleepNight, error) {
 
 	sleepDedup := sleepDedupClause("sleep_total")
 	preferred := preferredSleepSourceSQL

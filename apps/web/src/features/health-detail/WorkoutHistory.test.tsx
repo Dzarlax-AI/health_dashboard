@@ -8,7 +8,7 @@ it("opens and focuses the selected session even with two matches of the same spo
   }));
   history.replaceState(null, "", "#workout-" + sessions[1]!.id);
   try {
-    render(<WorkoutHistory locale="en" feed={{ title: "Workouts", empty: "None", sessions }} />);
+    render(<WorkoutHistory expandLatest locale="en" feed={{ title: "Workouts", empty: "None", sessions }} />);
     const [later, earlier] = screen.getAllByText("Tennis");
     expect(later!.closest("details")!.open).toBe(false);
     expect(earlier!.closest("details")!.open).toBe(true);
@@ -40,4 +40,14 @@ it("keeps only the newest session outside the disclosure and preserves its state
   expect(history.open).toBe(true);
   history.querySelector("summary")!.click();
   expect(history.open).toBe(false);
+});
+
+
+it("expands only the latest session by default on the panel screen", () => {
+  const sessions = ["Running","Walking"].map((sport,i) => ({
+    id:String(i).repeat(64), sport, date:"2026-01-01", time:"09:00", duration:"30 min", metrics:[],
+  }));
+  render(<WorkoutHistory expandLatest locale="en" feed={{ title:"Workouts", empty:"None", sessions }}/>);
+  expect(screen.getByText("Running").closest("details")!.open).toBe(true);
+  expect(screen.getByText("Previous workouts (1)").closest("details")!.open).toBe(false);
 });

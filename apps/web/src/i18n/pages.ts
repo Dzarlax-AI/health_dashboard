@@ -59,6 +59,7 @@ const pageMessages = {
     metricNoPoints: "No measurements recorded in this period.",
     metricLoadError: "Could not load metric series.",
     metricSleepHint: "Stacked nightly sleep phases (hours).",
+    metricAbout: "What does this measure?",
     metricReadinessHint: "Recovery history is available for the last 365 days ({from} – {to}).",
 
     // Settings
@@ -250,6 +251,10 @@ const pageMessages = {
     adminEnergyEffectiveBeta: "Effective beta",
 
     adminAiTitle: "AI provider configuration",
+    adminAiDefault: "Service default",
+    adminAiScope: "Saving changes the default for profiles without overrides. Personal lab keys are never copied to the service.",
+    adminAiEmpty: "No models returned. Enter a model ID manually.",
+    adminAiAvailable: "Available models",
     adminAiProvider: "Provider",
     adminAiKey: "API key",
     adminAiKeyConfigured: "Configured",
@@ -279,6 +284,24 @@ const pageMessages = {
     adminUsersAddBtn: "Create user",
     adminUsersCreated: "User created.",
     adminUsersRequired: "Username is required.",
+
+    // Trends overview
+    trendsWhatChanged: "What changed",
+    trendsMetric: "Metric",
+    trendsNow: "Now",
+    trendsBefore: "Before",
+    trendsChange: "Change",
+    trendsStatus: "Status",
+    trendsHoursShort: "h",
+    trendsNoValue: "no value",
+    trendsCoverage: "Days with data",
+    trendsPeriod: "Period",
+    trendsDays7: "7 days",
+    trendsDays30: "30 days",
+    trendsDays90: "90 days",
+    trendsDisabled: "The trends overview is turned off for this profile.",
+    trendsLoadError: "Could not load the trends overview.",
+    trendsToday: "Today",
   },
   ru: {
     backToToday: "Назад к сегодня",
@@ -335,6 +358,7 @@ const pageMessages = {
     metricNoPoints: "За выбранный период данных нет.",
     metricLoadError: "Не удалось загрузить данные метрики.",
     metricSleepHint: "Фазы сна по ночам (часы).",
+    metricAbout: "Что это за показатель?",
     metricReadinessHint: "История восстановления доступна за последние 365 дней ({from} – {to}).",
 
     settingsTitle: "Настройки",
@@ -524,6 +548,10 @@ const pageMessages = {
     adminEnergyEffectiveBeta: "Эффективная beta",
 
     adminAiTitle: "Настройки AI-провайдера",
+    adminAiDefault: "По умолчанию",
+    adminAiScope: "После сохранения выбор действует для профилей без собственных настроек. Личные ключи из лаборатории сюда не переносятся.",
+    adminAiEmpty: "Список пуст. Введи ID модели вручную.",
+    adminAiAvailable: "Доступные модели",
     adminAiProvider: "Провайдер",
     adminAiKey: "API-ключ",
     adminAiKeyConfigured: "Настроен",
@@ -553,6 +581,24 @@ const pageMessages = {
     adminUsersAddBtn: "Создать пользователя",
     adminUsersCreated: "Пользователь создан.",
     adminUsersRequired: "Укажите логин.",
+
+    // Trends overview
+    trendsWhatChanged: "Что изменилось",
+    trendsMetric: "Показатель",
+    trendsNow: "Сейчас",
+    trendsBefore: "Раньше",
+    trendsChange: "Изменение",
+    trendsStatus: "Статус",
+    trendsHoursShort: "ч",
+    trendsNoValue: "нет значения",
+    trendsCoverage: "Дней с данными",
+    trendsPeriod: "Период",
+    trendsDays7: "7 дней",
+    trendsDays30: "30 дней",
+    trendsDays90: "90 дней",
+    trendsDisabled: "Обзор трендов отключён для этого профиля.",
+    trendsLoadError: "Не удалось загрузить обзор трендов.",
+    trendsToday: "Сегодня",
   },
   sr: {
     backToToday: "Nazad na danas",
@@ -609,6 +655,7 @@ const pageMessages = {
     metricNoPoints: "Nema merenja za izabrani period.",
     metricLoadError: "Nije moguće učitati seriju metrike.",
     metricSleepHint: "Faze sna po noćima (sati).",
+    metricAbout: "Šta ovaj pokazatelj meri?",
     metricReadinessHint: "Istorija oporavka je dostupna za poslednjih 365 dana ({from} – {to}).",
 
     settingsTitle: "Podešavanja",
@@ -798,6 +845,10 @@ const pageMessages = {
     adminEnergyEffectiveBeta: "Efektivna beta",
 
     adminAiTitle: "Podešavanja AI provajdera",
+    adminAiDefault: "Podrazumevano",
+    adminAiScope: "Izbor nakon čuvanja važi za profile bez svojih podešavanja. Lični ključevi iz laboratorije se ne prenose u servis.",
+    adminAiEmpty: "Lista je prazna. Unesi ID modela ručno.",
+    adminAiAvailable: "Dostupni modeli",
     adminAiProvider: "Provajder",
     adminAiKey: "API ključ",
     adminAiKeyConfigured: "Podešen",
@@ -827,6 +878,24 @@ const pageMessages = {
     adminUsersAddBtn: "Kreiraj korisnika",
     adminUsersCreated: "Korisnik je kreiran.",
     adminUsersRequired: "Unesite korisničko ime.",
+
+    // Trends overview
+    trendsWhatChanged: "Šta se promenilo",
+    trendsMetric: "Pokazatelj",
+    trendsNow: "Sada",
+    trendsBefore: "Ranije",
+    trendsChange: "Promena",
+    trendsStatus: "Status",
+    trendsHoursShort: "h",
+    trendsNoValue: "nema vrednosti",
+    trendsCoverage: "Dana sa podacima",
+    trendsPeriod: "Period",
+    trendsDays7: "7 dana",
+    trendsDays30: "30 dana",
+    trendsDays90: "90 dana",
+    trendsDisabled: "Pregled trendova je isključen za ovaj profil.",
+    trendsLoadError: "Nije moguće učitati pregled trendova.",
+    trendsToday: "Danas",
   },
 } as const;
 

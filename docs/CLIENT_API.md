@@ -369,6 +369,135 @@ React Sleep page keeps its own components on `/api/sleep/*`, because it offers
 night history, all-time ranges, the sleep balance and the goal editor that the
 screen does not describe.
 
+### Trends overview (catalog v10)
+
+`GET /api/screens/trends?catalog=10&days=7|30|90` compares the last `days`
+completed days (ending yesterday, tenant-local) with the previous equal
+period. Today is never compared; it appears only in the `trends.readiness`
+stat and the charts. Blocks, any of which may be absent:
+`trends.headline` (callout: the most noticeable change, "no noticeable
+changes" or "not enough data"), `trends.compare` (type `comparison`),
+`trends.readiness` (stat), `trends.history` and `trends.sleep_history`
+(`chart_line` with `coverage_text`; missing days are gaps), `trends.sections`.
+
+`comparison` carries `from`, `to`, `previous_from`, `previous_to`,
+`period_text`, optional `note`, `value_label`, `baseline_label`, `change_label` (localized column names) and `rows`. Each row has `id`, `label`,
+`status` (`better`, `worse`, `up`, `down`, `stable`, `insufficient`),
+`status_text`, `days`, `days_with_data`, `previous_days_with_data`,
+`coverage_text`, optional `tone`, `trend`, `navigation`, and `value_text`,
+`baseline_text`, `change_text` (always present unless `insufficient`). Row ids today: `readiness`, `sleep_duration`, `energy` (bank at the end of
+each day), `steps`, `exercise`; clients must accept any id. The
+change is the difference of the shown, rounded values. Catalogs 2-9 (released
+apps) receive the same overview in blocks they already render: the periods
+and note as `text` (`trends.compare_period`), one `list` row per metric
+(`trends.compare`: value, then baseline, change, status and coverage in the
+subtitle, tone and navigation) and chart coverage appended to the caption.
+The screen still needs the per-profile flag `screen_config_trends_enabled`.
+
+### Personalized panels (catalog v9)
+
+The sleep and energy screens and the activity and cardio sections may return
+`panels`, an ordered array of localized ExplanationView objects. A panel key
+identifies an embedded explanation, not necessarily a standalone endpoint.
+Reuse its blocks for the full sheet. Skip unknown keys and keep the previous
+screen when the response is older, panels are absent or the profile flag is off.
+
+* Sleep supports sleep_duration, sleep_score and sleep_need for the selected
+  wake date. The last requires an exact published result. Stage data stays in
+  the regular sleep blocks.
+* Activity compares the recorded steps through the last observed hour with
+  prior days through that hour. Workouts keep the catalog 5 shape.
+* Cardio uses the metric catalog's unit and comparable-source policy. Each
+  fact carries its own measurement date, including infrequent readings.
+* Energy keeps its v8 explanation. Strain and stress are separate indices.
+  Neither is a deduction from the energy reserve.
+
+### Energy and recovery (catalog v8)
+
+Only energy and the recovery section opt into v8. The optional
+`explanation` matches the published hero date, value, language and action.
+Use the embedded blocks for both the compact card and full explanation.
+Linked explanations still open by key. Fall back to the original screen if
+the detail is absent, the server negotiates an older catalog or a value is held.
+
+Use `energy.drain` for the split or `energy.balance` for the stored totals.
+A missing contribution is unknown or disabled. Only explicit values represent
+numbers. The split subdivides the total and must never be added to it.
+`readiness.baseline` and `readiness.previous` compare the score against
+different references. Render only available comparisons with their supplied
+`tab_label` and `subtitle`. Optional energy `timeline` days are newest first,
+with local HH:MM points in ascending order. Do not fill missing observations.
+Catalogs 1 through 7 omit both fields. Profile screen flags still apply.
+
+### Metric detail (catalog v7)
+
+`GET /api/screens/metric?catalog=7&metric=walking_speed&days=30&lang=ru`
+uses the same profile opt-in as v6. Setting `screen_config_metric_v7_disabled=true`
+disables the extension independently. Keep the built-in detail available for
+disabled screens and lower catalog responses. Only metric detail clients
+request v7. Other screens keep their current request versions.
+
+* The server resolves each catalog key against the dbt presentation entry.
+  The metric name is preserved. The daily quantity reader uses the v2
+  aggregation. A source change limits comparisons to the latest comparable
+  observations. An optional comparison failure leaves the series accessible.
+* `signed: true` allows negative points and range endpoints. Dates remain
+  unique and ascending. `kind: records` displays dated labels, one per
+  recorded day. Value 1 signifies presence only, never a severity or count.
+  This is also the fallback for unknown keys and ambiguous units. Preserve
+  access to detailed history and source selection.
+* `last_available` must precede `from` and match the screen date. Only this
+  case permits an empty points array. Omit band, trend and reference.
+* The optional trend is a localized dbt comparison. It may describe a
+  specific previous reading rather than a week. No generation endpoint or
+  additional client request is needed.
+
+### Metric detail (catalog v6)
+
+`GET /api/screens/metric?catalog=6&metric=step_count&days=30&lang=ru`
+requires the per-profile setting `screen_config_metric_enabled=true`.
+Catalogs 1–5 never receive the new block. Existing screens and Today bundles
+keep their previous request versions. New clients use the built-in metric
+detail for disabled, unsupported, malformed or unavailable screens. The
+synthetic night series has no interchangeable raw metric and shows an
+unavailable state instead. No metric screen is stored on disk.
+
+The required `metric_series` has one ordered, sparse calendar sequence.
+`from` and `to` are inclusive profile dates. `date` is the latest observed
+day, even when earlier than `to`. The window is 7, 30 (default), or 90 days.
+Points carry a numeric value for geometry and a localized text with unit.
+Preserve a measured zero, leave holes for missing days and never connect
+a line across a gap. Coverage counts observed dates, not wear time.
+Reference copy applies only to the latest point. Optional band (low, high,
+label) and trend describe a fixed window ending yesterday in the profile
+timezone, regardless of chart selection. The band uses the middle 50% of
+observations from 28 completed days, rounded to display precision, with
+at least 14 observations including one in the last week. Trend compares
+means across at least five matched weekday pairs in adjacent seven-day
+windows. Night values require a usable baseline and matching cohort.
+Today's resting pulse may be described separately. Missing fields hide
+only their own presentation. The metric.about text explains the measure.
+Other catalog details use the existing localized plain field when available.
+
+The optional trend can include a dated comparison. The dbt metric_day_context
+macro selects the largest absolute same-weekday change visible in the most
+recent completed week before inspecting other channels. Require five weekday
+pairs and a difference of at least 3 bpm or 1,500 recorded steps. Compare
+sleep by wake date (30 minutes), prior-day recorded active energy (both
+100 kcal and 20% of the earlier value) and morning readiness (5 points).
+These are editorial filters, not clinical thresholds. A single paired day
+is descriptive only. Omit unavailable or ambiguous channels independently.
+No new client request or field is required.
+
+- `step_count` uses contract v2 daily totals and a best-effort dbt comparison
+  through the last observed local hour. Discard mismatched dates or values.
+- `resting_heart_rate` uses daily metric data. Its related-metric action opens
+  `night_heart_rate` from confirmed readiness nights by wake date, with a
+  comparable baseline only when fresh. Existing monitor links keep their own basis.
+- `six_min_walk_distance` and `six_minute_walking_test_distance` retain
+  distinct identities and use individual daily points. Uncertain units
+  or an empty range fall back to the built-in history path.
+
 ### Screen catalog v2
 
 Plan: `docs/ai-plans/2026-12-11-server-driven-screens-all.md`. Types and

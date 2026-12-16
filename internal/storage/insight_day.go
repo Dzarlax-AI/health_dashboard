@@ -358,6 +358,37 @@ func (s *DB) insightShown(ctx context.Context, from, to string) ([]insight.Shown
 	return out, rows.Err()
 }
 
+// PublishedSleepNeed reads only the exact published result. Opening a chart
+// must not create a receipt, queue work or reuse a different night's target.
+func (s *DB) PublishedSleepNeed(ctx context.Context, b *health.BriefingResponse) (*insight.ResultSleepNeed, error) {
+	if b == nil || s.profileGraphSchema != "" {
+		return nil, nil
+	}
+	in, err := s.CollectInsightDayInputs(ctx, b)
+	if err != nil || in == nil || in.Date != b.Date {
+		return nil, err
+	}
+	raw, err := in.Canonical()
+	if err != nil {
+		return nil, err
+	}
+	hash, err := s.insightInputHash(ctx, raw, insight.WriteFormulaVersion)
+	if err != nil {
+		return nil, err
+	}
+	result, _, err := s.readInsightResult(ctx, in.Date, hash)
+	if err != nil || result == nil {
+		return nil, err
+	}
+	return result.SleepNeed, nil
+}
+
+func (s *DB) insightInputHash(ctx context.Context, raw []byte, version int) (string, error) {
+	var hash string
+	err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), version).Scan(&hash)
+	return hash, err
+}
+
 // recordInsightReceipt stores the receipt and returns its exact hash. enabled
 // is false when decision capture is off (nothing is written then).
 func (s *DB) recordInsightReceipt(ctx context.Context, in *insight.Inputs) (hash string, enabled bool, queuedAt time.Time, err error) {
@@ -371,7 +402,7 @@ func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs
 	if err != nil {
 		return "", false, queuedAt, err
 	}
-	if err := s.pool.QueryRow(ctx, insightHashSQL, json.RawMessage(raw), version).Scan(&hash); err != nil {
+	if hash, err = s.insightInputHash(ctx, raw, version); err != nil {
 		return "", false, queuedAt, err
 	}
 	// A failed probe is an error; "disabled" is only a confirmed false.

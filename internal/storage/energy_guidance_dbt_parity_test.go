@@ -30,6 +30,12 @@ func TestEnergyMissingRHRBriefing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if b.EnergyBank != nil {
+			inputs := b.EnergyBank.LoadInputs
+			if inputs == nil || inputs.Date != day || inputs.HRVZ != nil || inputs.RHRZ != nil {
+				t.Fatalf("missing night baselines must stay absent before and after the snapshot override: %+v", inputs)
+			}
+		}
 		withBank := status != "stale"
 		if (b.EnergyBank != nil) != withBank || b.ReadinessScore <= 0 || b.EnergyBankStatus != status ||
 			(withBank && want != nil && b.EnergyBank.Current != *want) || (withBank && b.EnergyBank.ActionVerdict == "push_hard") {

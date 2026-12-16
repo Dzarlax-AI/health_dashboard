@@ -30,23 +30,32 @@ select value,baseline_avg,baseline_days,pct_of_usual,progress_pct,date from r wh
 // StepActivityComparison keeps the daily reader for completed dates and compares
 // today's steps with past steps through the same observed wall hour.
 func (s *DB) StepActivityComparison(ctx context.Context, today time.Time) (*health.ActivityVsUsual, error) {
+	comparison, _, err := s.StepActivityComparisonWindow(ctx, today)
+	return comparison, err
+}
+
+// StepActivityComparisonWindow also returns the last observed wall hour used
+// by the dbt cutoff. A completed-day comparison has no hour label.
+func (s *DB) StepActivityComparisonWindow(ctx context.Context, today time.Time) (*health.ActivityVsUsual, string, error) {
 	day := today.Format(time.DateOnly)
 	from := today.AddDate(0, 0, -89).Format(time.DateOnly)
 	end := day + " 23:59:59"
 	hours, err := s.MetricDataForContractContext(ctx, "step_count", from, end, "hour", "SUM", false)
 	if err != nil || len(hours) == 0 {
-		return nil, err
+		return nil, "", err
 	}
 	if len(hours[len(hours)-1].Date) >= 13 && hours[len(hours)-1].Date[:10] == day {
-		return s.activityComparison(ctx, hours, day)
+		comparison, err := s.activityComparison(ctx, hours, day)
+		return comparison, hours[len(hours)-1].Date[11:13], err
 	}
 	// Exclude today even if a concurrent sync arrives between the two reads.
 	previous := today.AddDate(0, 0, -1).Format(time.DateOnly)
 	points, err := s.MetricDataForContractContext(ctx, "step_count", from, previous+" 23:59:59", "day", "SUM", false)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return s.ActivityVsUsual(ctx, points)
+	comparison, err := s.ActivityVsUsual(ctx, points)
+	return comparison, "", err
 }
 
 // ActivityVsUsual runs the dbt percent-of-usual macro over a daily series. It

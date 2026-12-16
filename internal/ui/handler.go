@@ -2697,6 +2697,9 @@ func buildAdminAISettingsUpdate(body adminAISettingsRequest) (map[string]string,
 	if body.Model == "" {
 		body.Model = descriptor.DefaultModel
 	}
+	if body.Provider == ai.ProviderAnthropic && !ai.ValidClaudeModel(body.Model) {
+		return nil, fmt.Errorf("invalid Claude model")
+	}
 	if body.MaxOutputTokens < 200 || body.MaxOutputTokens > 128000 {
 		return nil, fmt.Errorf("max_output_tokens must be in [200, 128000]")
 	}

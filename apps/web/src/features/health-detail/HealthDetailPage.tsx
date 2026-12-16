@@ -1,3 +1,6 @@
+import { MetricPanels } from "../screens/MetricPanels";
+import type { PanelScreen } from "../screens/scoreData";
+import { ScoreScreen, type ScoreScreenData } from "../screens/ScoreScreen";
 import { WorkoutHistory } from "./WorkoutHistory";
 import { withDay } from "../dashboard/dated";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -190,10 +193,14 @@ function HistorySection({
 
 export function HealthDetailReady({
   resources,
+  score,
+  panels,
   config,
   locale,
 }: {
   resources: HealthDetailResources;
+  score?: ScoreScreenData;
+  panels?: PanelScreen;
   config: HealthSectionConfig;
   locale: Locale;
 }) {
@@ -208,7 +215,8 @@ export function HealthDetailReady({
 
   return (
     <main className="health-detail-page" data-section={config.key}>
-      <section className="health-detail-hero">
+      {!panels && (!score || recoveryDomain || model.context) && <section className={score ? "health-detail-section surface" : "health-detail-hero"}>
+        {!score && <>
         <div className="health-detail-hero__heading">
           <a className="health-detail-back" href={`/?lang=${locale}`} aria-label={translate(locale, "healthDetailBack")}>←</a>
           <div>
@@ -228,6 +236,7 @@ export function HealthDetailReady({
                 : translate(locale, "healthDetailMain")}</p>
           </div>
         </div>
+        </>}
         {recoveryDomain ? (
           <InsightPair
             locale={locale}
@@ -245,13 +254,13 @@ export function HealthDetailReady({
             <p>{model.context}</p>
           </article>
         ) : null}
-      </section>
+      </section>}
 
       {model.partial ? <p className="health-detail-partial">{translate(locale, "healthDetailPartial")}</p> : null}
-      {config.key === "activity" && resources.section?.workouts ? (
-        <WorkoutHistory feed={resources.section.workouts} locale={locale} />
+      {config.key === "activity" && !panels?.workouts && resources.section?.workouts ? (
+        <WorkoutHistory expandLatest={!!panels} feed={resources.section.workouts} locale={locale} />
       ) : null}
-      <DetailStrip model={model} config={config} locale={locale} />
+      {!panels && !score && <DetailStrip model={model} config={config} locale={locale} />}
       <HistorySection model={model} locale={locale} range={range} setRange={setRange} />
 
       {model.explains?.length ? (
@@ -273,7 +282,7 @@ export function HealthDetailReady({
   );
 }
 
-export function HealthDetailPage({ config }: { config: HealthSectionConfig }) {
+export function HealthDetailPage({ config, score, panels }: { config: HealthSectionConfig; score?: ScoreScreenData; panels?: PanelScreen }) {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("lang"));
   const fixtureEnabled = import.meta.env.VITE_ENABLE_FIXTURES === "true";
@@ -382,16 +391,29 @@ export function HealthDetailPage({ config }: { config: HealthSectionConfig }) {
           ))}
         </nav>
       ) : null}
+      {panels && state.status !== "unauthenticated" && (
+        <div className="health-detail-page" data-section={config.key}>
+          <MetricPanels data={panels} locale={locale}/>
+          {config.key === "activity" && panels.workouts && <WorkoutHistory expandLatest feed={panels.workouts} locale={locale}/>}
+        </div>
+      )}
+      {score && state.status !== "unauthenticated" && (
+        <div className="health-detail-page" data-section={config.key}>
+          <ScoreScreen data={score} locale={locale} />
+        </div>
+      )}
       {state.status === "ready" ? (
-        <HealthDetailReady resources={state.resources} config={config} locale={locale} />
+        <HealthDetailReady panels={panels} score={score} resources={state.resources} config={config} locale={locale} />
       ) : (
         <main className="health-detail-page">
           <div className="standalone-status">
-            <StatusPanel
+            {(score || panels) && state.status !== "unauthenticated" ? (
+            <p className="health-detail-partial">{translate(locale, state.status === "loading" ? "loadingTitle" : "healthDetailPartial")}</p>
+          ) : <StatusPanel
               state={state.status === "loading" ? "loading" : "error"}
               title={translate(locale, state.status === "loading" ? "loadingTitle" : state.status === "unauthenticated" ? "signInTitle" : "errorTitle")}
               detail={state.status === "loading" ? translate(locale, "loadingDetail") : state.status === "unauthenticated" ? translate(locale, "signInDetail") : state.message}
-            />
+            />}
             {state.status === "unauthenticated" ? (
               <a className="primary-action" href={`/login?next=${encodeURIComponent(`/${config.key}?lang=${locale}`)}`}>{translate(locale, "signIn")}</a>
             ) : state.status === "error" ? (

@@ -147,7 +147,8 @@ func (s *DB) labSettings(ctx context.Context, cfg AIConfig) (InsightLabConfig, m
 		if err != nil {
 			return c, nil, err
 		}
-		if key == "" {
+		// Preserve legacy key inheritance without activating Claude lab routes on service setup.
+		if key == "" && id != ai.ProviderAnthropic {
 			key = cfg.SettingsFor(id).APIKey
 		}
 		keys[id] = key

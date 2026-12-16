@@ -43,14 +43,18 @@ func TestTrendsScreenRoute(t *testing.T) {
 	if err := view.ValidateCatalog(2); err != nil {
 		t.Fatal(err)
 	}
-	if !view.Enabled || view.Range == nil || view.Range.Selected != 90 || len(view.Params) != 1 || view.Params["days"] != "90" || len(view.Blocks) != 3 || view.Blocks[0].Stat == nil || view.Blocks[1].ChartLine == nil || view.Blocks[2].List == nil {
+	// Released apps (catalog 2-9) get the overview in blocks they know. The
+	// fixture has no history: the comparison reports insufficient data.
+	last := len(view.Blocks) - 1
+	if !view.Enabled || view.Range == nil || view.Range.Selected != 90 || len(view.Params) != 1 || view.Params["days"] != "90" ||
+		view.Blocks[0].Callout == nil || view.Blocks[2].ID != "trends.compare" || view.Blocks[2].List == nil || view.Blocks[last].ID != "trends.sections" {
 		t.Fatalf("screen: %+v", view)
 	}
 	var catalogue clientapi.SectionsResponse
 	if err := json.Unmarshal(f.get(t, "/api/sections?lang=en"), &catalogue); err != nil {
 		t.Fatal(err)
 	}
-	rows := view.Blocks[2].List.Rows
+	rows := view.Blocks[last].List.Rows
 	if len(rows) != len(catalogue.Sections) {
 		t.Fatalf("got %d sections, want %d", len(rows), len(catalogue.Sections))
 	}
@@ -59,6 +63,27 @@ func TestTrendsScreenRoute(t *testing.T) {
 		if row.Title != s.Title || row.Subtitle != s.Subtitle || row.Icon != s.Icon || row.Navigation == nil || row.Navigation.Params["section"] != s.Key {
 			t.Fatalf("row %d: %+v", i, row)
 		}
+	}
+	// Catalog 10: the overview validates against the real reads and keeps
+	// the same section rows; the fixture database has no history, so the
+	// comparison reports insufficient data instead of failing.
+	overview := get("10")
+	if err := overview.ValidateCatalog(10); err != nil {
+		t.Fatal(err)
+	}
+	var hasCompare bool
+	for _, b := range overview.Blocks {
+		if b.Comparison != nil {
+			hasCompare = true
+			for _, row := range b.Comparison.Rows {
+				if row.Days != 90 || row.Status == "" {
+					t.Fatalf("row: %+v", row)
+				}
+			}
+		}
+	}
+	if !overview.Enabled || overview.Catalog != 10 || !hasCompare {
+		t.Fatalf("overview: %+v", overview)
 	}
 	if _, err := f.admin.Exec(t.Context(), `ALTER TABLE hourly_metrics RENAME TO hourly_metrics_gone`); err != nil {
 		t.Fatal(err)

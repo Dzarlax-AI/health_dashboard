@@ -10,6 +10,7 @@ import (
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/health"
+	"health-receiver/internal/storage"
 )
 
 // TrendsInput carries the normalized period, the two route reads and the localized catalogue.
@@ -20,10 +21,21 @@ type TrendsInput struct {
 	History     clientapi.ReadinessHistoryResponse
 	Briefing    *health.BriefingResponse
 	Sections    []clientapi.SectionCatalogueEntry
+	// Overview selects the period comparison screen (composer reads two
+	// periods; History then holds at least the last 2*Days+1 days). Catalog
+	// is the requested catalog: v10 gets the comparison block and chart
+	// coverage, v2-v9 get the same content in blocks they already render.
+	Overview bool
+	Catalog  int
+	Compare  []storage.TrendPeriodRow
+	Nights   []clientapi.SleepNight
 }
 
 // BuildTrends presents the same scored points, comparison, badge and section rows as the native view.
 func BuildTrends(in TrendsInput) clientapi.ScreenView {
+	if in.Overview && in.Catalog >= clientapi.ScreenCatalogV2 {
+		return buildTrendsOverview(in)
+	}
 	tx := newTexts(dbtmetrics.Presentation(), clientapi.ScreenKeyTrends, supportedLang(in.Lang))
 	today := cmp.Or(in.Briefing.Today, in.Briefing.Date)
 	days := strconv.Itoa(in.Days)
@@ -53,8 +65,15 @@ func BuildTrends(in TrendsInput) clientapi.ScreenView {
 		}
 		view.Blocks = append(view.Blocks, clientapi.ScreenBlock{ID: "trends.readiness", Type: clientapi.ScreenBlockStat, Stat: &stat}, trendsChart(tx, points, days))
 	}
+	if sections := trendsSections(tx, in.Sections); sections != nil {
+		view.Blocks = append(view.Blocks, *sections)
+	}
+	return view
+}
+
+func trendsSections(tx texts, sections []clientapi.SectionCatalogueEntry) *clientapi.ScreenBlock {
 	var rows []clientapi.ScreenListRow
-	for _, s := range in.Sections {
+	for _, s := range sections {
 		if !slices.Contains(clientapi.ScreenNavigationTargets["section"].Params["section"], s.Key) {
 			continue
 		}
@@ -66,10 +85,10 @@ func BuildTrends(in TrendsInput) clientapi.ScreenView {
 			},
 		})
 	}
-	if len(rows) > 0 {
-		view.Blocks = append(view.Blocks, clientapi.ScreenBlock{ID: "trends.sections", Type: clientapi.ScreenBlockList, Title: tx.text("sections"), List: &clientapi.ScreenList{Rows: rows}})
+	if len(rows) == 0 {
+		return nil
 	}
-	return view
+	return &clientapi.ScreenBlock{ID: "trends.sections", Type: clientapi.ScreenBlockList, Title: tx.text("sections"), List: &clientapi.ScreenList{Rows: rows}}
 }
 
 func trendsChart(tx texts, points []health.ReadinessPoint, days string) clientapi.ScreenBlock {

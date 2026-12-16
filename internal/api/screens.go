@@ -30,10 +30,11 @@ const (
 	ScreenKeyTrends  = "trends"
 	ScreenKeySection = "section"
 	ScreenKeyToday   = "today"
+	ScreenKeyMetric  = "metric"
 )
 
 // ScreenKeys lists every screen key the operation serves.
-var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection, ScreenKeyToday}
+var ScreenKeys = []string{ScreenKeySleep, ScreenKeyEnergy, ScreenKeyTrends, ScreenKeySection, ScreenKeyToday, ScreenKeyMetric}
 
 // Screen catalog versions. A client asks for a version with ?catalog=N; without
 // it the server only composes blocks of catalog v1. A value above
@@ -44,7 +45,12 @@ const (
 	ScreenCatalogV3  = 3
 	ScreenCatalogV4  = 4
 	ScreenCatalogV5  = 5
-	ScreenCatalogMax = ScreenCatalogV5
+	ScreenCatalogV6  = 6
+	ScreenCatalogV7  = 7
+	ScreenCatalogV8  = 8
+	ScreenCatalogV9  = 9
+	ScreenCatalogV10 = 10
+	ScreenCatalogMax = ScreenCatalogV10
 )
 
 // Block types of catalog v1.
@@ -121,7 +127,7 @@ const ScreenContractNote = "Returns one screen: an optional hero block (rendered
 	"Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. " +
 	"Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, " +
 	"the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, " +
-	"and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Each addition requires its catalog version or higher. " +
+	"and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Catalog v6 adds the metric screen with a sparse, daily metric_series and optional explanatory text. Catalog v7 extends metric_series to signed values, labelled records and empty windows with last_available. Catalog v8 embeds the matching energy or recovery explanation and optional energy timeline. Catalog v9 adds optional localized panels to sleep, energy, activity and cardio. Catalog v10 adds the comparison block (the last completed period against the previous equal period, with per-row status and day coverage) and chart_line.coverage_text, used by the trends overview; catalogs 2-9 receive the same overview as text, list and chart captions. Each addition requires its catalog version or higher. " +
 	"Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. " +
 	"A navigation that is incomplete or of an unknown kind is dropped; the block stays. " +
 	"A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. " +
@@ -135,7 +141,10 @@ const ScreenContractNote = "Returns one screen: an optional hero block (rendered
 
 // ScreenView is the response of GET /api/screens/{key}.
 type ScreenView struct {
-	Key string `json:"key"`
+	Panels      []explain.ExplanationView `json:"panels,omitempty"`
+	Explanation *explain.ExplanationView  `json:"explanation,omitempty"`
+	Timeline    []ScreenEnergyDay         `json:"timeline,omitempty"`
+	Key         string                    `json:"key"`
 	// Enabled is false when the screen configuration is off for the profile.
 	Enabled bool   `json:"enabled"`
 	Lang    string `json:"lang,omitempty"`
@@ -197,13 +206,16 @@ type ScreenBlock struct {
 	InsightSlot  *ScreenInsightSlot  `json:"insight_slot,omitempty"`
 
 	// Payloads of catalog v2.
-	RingRow   *ScreenRingRow   `json:"ring_row,omitempty"`
-	ChartLine *ScreenChartLine `json:"chart_line,omitempty"`
-	ChartBar  *ScreenChartBar  `json:"chart_bar,omitempty"`
-	Text      *ScreenText      `json:"text,omitempty"`
-	Stat      *ScreenStat      `json:"stat,omitempty"`
-	Callout   *ScreenCallout   `json:"callout,omitempty"`
-	TileGrid  *ScreenTileGrid  `json:"tile_grid,omitempty"`
+	RingRow      *ScreenRingRow      `json:"ring_row,omitempty"`
+	ChartLine    *ScreenChartLine    `json:"chart_line,omitempty"`
+	ChartBar     *ScreenChartBar     `json:"chart_bar,omitempty"`
+	Text         *ScreenText         `json:"text,omitempty"`
+	Stat         *ScreenStat         `json:"stat,omitempty"`
+	Callout      *ScreenCallout      `json:"callout,omitempty"`
+	MetricSeries *ScreenMetricSeries `json:"metric_series,omitempty"`
+	// Comparison (catalog v10) is the payload of type comparison.
+	Comparison *ScreenComparison `json:"comparison,omitempty"`
+	TileGrid   *ScreenTileGrid   `json:"tile_grid,omitempty"`
 }
 
 // ScreenAction is a tap target. Clients render an explicit control labelled Label.
@@ -331,6 +343,39 @@ func (v ScreenView) ValidateCatalog(catalog int) error {
 	}
 	v2 := catalog >= ScreenCatalogV2
 	var errs []error
+	if v.Panels != nil {
+		if !v.Enabled || catalog < ScreenCatalogV9 || v.Catalog < ScreenCatalogV9 {
+			errs = append(errs, errors.New("panels require catalog 9"))
+		}
+		seen := map[string]bool{}
+		for _, panel := range v.Panels {
+			valid := false
+			switch v.Key {
+			case ScreenKeySleep:
+				valid = slices.Contains([]string{explain.KeySleepDuration, explain.KeySleepNeed, explain.KeySleepScore}, panel.Key)
+			case ScreenKeyEnergy:
+				valid = panel.Key == "strain" || panel.Key == "stress"
+			case ScreenKeySection:
+				valid = (panel.Key == "activity" || panel.Key == "cardio") && panel.Key == v.Params["section"]
+			}
+			_, err := time.Parse(time.DateOnly, panel.Date)
+			if !valid || seen[panel.Key] || err != nil || panel.Lang != v.Lang || panel.Title == "" || len(panel.Blocks) == 0 || (v.Key != ScreenKeySection && (v.Hero == nil || panel.Date != v.Hero.AsOf)) {
+				errs = append(errs, errors.New("invalid screen panel"))
+			}
+			seen[panel.Key] = true
+		}
+	}
+	if v.Explanation != nil || v.Timeline != nil {
+		if !v.Enabled || catalog < ScreenCatalogV8 || v.Catalog < ScreenCatalogV8 || v.Hero == nil || v.Hero.Ring == nil || v.Explanation == nil {
+			errs = append(errs, errors.New("score detail requires an enabled catalog 8 ring with explanation"))
+		} else {
+			e := v.Explanation
+			valid := v.Key == ScreenKeyEnergy && e.Key == explain.KeyEnergy || v.Key == ScreenKeySection && v.Params["section"] == "recovery" && e.Key == explain.KeyReadiness && v.Timeline == nil
+			if !valid || e.Date == "" || e.Date != v.Hero.AsOf || e.Lang != v.Lang || e.Value.Text != v.Hero.Ring.ValueText || len(e.Blocks) == 0 {
+				errs = append(errs, errors.New("explanation does not match hero"))
+			}
+		}
+	}
 	if v.Workouts != nil && (!v.Enabled || v.Key != ScreenKeySection || v.Params["section"] != "activity" || catalog < ScreenCatalogV5 || v.Catalog < ScreenCatalogV5) {
 		errs = append(errs, errors.New("workouts require an enabled catalog 5 activity section"))
 	}
@@ -342,6 +387,11 @@ func (v ScreenView) ValidateCatalog(catalog int) error {
 	}
 	if !v2 && (v.Catalog != 0 || v.Params != nil || v.Range != nil || v.RefreshAfterSeconds != 0) {
 		errs = append(errs, errors.New("catalog, params, range and refresh_after_seconds need catalog 2"))
+	}
+	if v.Enabled {
+		if err := v.validateMetricScreen(catalog); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if !v.Enabled {
 		if v.Hero != nil || len(v.Blocks) > 0 {
@@ -442,7 +492,7 @@ func (b ScreenBlock) ValidateCatalog(catalog int) error {
 	}
 	payloads := 0
 	for _, set := range []bool{b.Ring != nil, b.ValueCards != nil, b.Breakdown != nil, b.ChartStacked != nil, b.List != nil, b.InsightSlot != nil,
-		b.RingRow != nil, b.ChartLine != nil, b.ChartBar != nil, b.Text != nil, b.Stat != nil, b.Callout != nil, b.TileGrid != nil} {
+		b.RingRow != nil, b.ChartLine != nil, b.ChartBar != nil, b.Text != nil, b.Stat != nil, b.Callout != nil, b.TileGrid != nil, b.MetricSeries != nil, b.Comparison != nil} {
 		if set {
 			payloads++
 		}
@@ -466,7 +516,20 @@ func (b ScreenBlock) ValidateCatalog(catalog int) error {
 			return err
 		}
 	}
+	if b.ChartLine != nil && b.ChartLine.CoverageText != "" && catalog < ScreenCatalogV10 {
+		return errors.New("chart_line.coverage_text needs catalog 10")
+	}
 	switch b.Type {
+	case ScreenBlockComparison:
+		if catalog < ScreenCatalogV10 || b.Comparison == nil {
+			return errors.New("comparison requires a payload and catalog 10")
+		}
+		return b.Comparison.validate()
+	case ScreenBlockMetricSeries:
+		if catalog < ScreenCatalogV6 || b.MetricSeries == nil {
+			return errors.New("metric_series requires a payload and catalog 6")
+		}
+		return b.MetricSeries.validate(catalog)
 	case ScreenBlockRing:
 		r := b.Ring
 		if r == nil || r.ValueText == "" || r.Caption == "" {
@@ -575,4 +638,14 @@ func (b ScreenBlock) ValidateCatalog(catalog int) error {
 		return fmt.Errorf("type %q is not in the catalog", b.Type)
 	}
 	return nil
+}
+
+type ScreenEnergyDay struct {
+	Date   string              `json:"date"`
+	Label  string              `json:"label"`
+	Points []ScreenEnergyPoint `json:"points"`
+}
+type ScreenEnergyPoint struct {
+	Time  string `json:"time"`
+	Value int    `json:"value"`
 }

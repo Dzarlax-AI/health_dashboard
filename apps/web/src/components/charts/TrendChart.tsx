@@ -14,7 +14,10 @@ import { chartTheme } from "./chartTheme";
 
 export interface TrendPoint {
   label: string;
-  value: number;
+  /** `null` marks a day without data: the line breaks there instead of dropping to zero. */
+  value: number | null;
+  /** Optional server-formatted value shown in the tooltip instead of the raw number. */
+  text?: string;
   /** Optional second value of the same day (e.g. the morning level next to the end-of-day value). */
   secondary?: number;
 }
@@ -29,6 +32,9 @@ export interface TrendChartProps {
   /** Series names: with both set, bars show `secondary` (pale) next to `value` and a legend names them. */
   valueLabel?: string;
   secondaryLabel?: string;
+  /** Fixed lower bound of the value axis (e.g. 0 for hours); whole-number ticks then carry `tickSuffix`. */
+  axisMin?: number;
+  tickSuffix?: string;
 }
 
 export function TrendChart({
@@ -40,16 +46,20 @@ export function TrendChart({
   unit = "",
   valueLabel,
   secondaryLabel,
+  axisMin,
+  tickSuffix = "",
 }: TrendChartProps) {
-  if (data.length < 2) {
+  if (data.filter(point => point.value !== null).length < 2) {
     return null;
   }
 
+  const locale = document.documentElement.lang || undefined;
+  const tick = new Intl.NumberFormat(locale, {maximumSignificantDigits: 5, useGrouping:false});
   const stroke = color ?? chartTheme[tone];
   const paired = kind === "bar" && Boolean(valueLabel && secondaryLabel);
   const common = {
     data,
-    margin: { top: 8, right: 8, bottom: 0, left: 0 },
+    margin: { top: 8, right: 8, bottom: 0, left: 3 },
   };
   const axes = (
     <>
@@ -62,18 +72,22 @@ export function TrendChart({
         tick={{ fill: chartTheme.text, fontSize: 11 }}
       />
       <YAxis
-        domain={tone === "readiness" ? [0, 100] : kind === "bar"
+        domain={axisMin !== undefined ? [axisMin, "auto"] : tone === "readiness" ? [0, 100] : kind === "bar"
           ? [(minimum: number) => Math.min(0, minimum), (maximum: number) => Math.max(0, maximum)]
           : ["auto", "auto"]}
         axisLine={false}
         tickLine={false}
-        width={42}
+        width="auto"
+        allowDecimals={axisMin === undefined}
+        tickFormatter={value => tick.format(value) + tickSuffix}
         tick={{ fill: chartTheme.text, fontSize: 11 }}
       />
       <Tooltip
         cursor={{ stroke: chartTheme.grid }}
-        formatter={(value, name) => [
-          `${String(value)}${unit ? ` ${unit}` : ""}`,
+        formatter={(value, name, item) => [
+          (item?.payload as TrendPoint | undefined)?.text && name === "value"
+            ? (item.payload as TrendPoint).text
+            : `${typeof value === "number" ? tick.format(value) : String(value)}${unit ? ` ${unit}` : ""}`,
           paired ? (name === "secondary" ? secondaryLabel : valueLabel) : ariaLabel,
         ]}
         contentStyle={{
@@ -116,7 +130,8 @@ export function TrendChart({
               dataKey="value"
               stroke={stroke}
               strokeWidth={3}
-              dot={false}
+              dot={data.some(point => point.value === null) ? { r: 2.5 } : false}
+              connectNulls={false}
               activeDot={{ r: 5 }}
               isAnimationActive={false}
             />

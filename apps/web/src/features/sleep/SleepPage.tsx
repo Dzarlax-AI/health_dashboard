@@ -1,3 +1,5 @@
+import { MetricPanels } from "../screens/MetricPanels";
+import type { PanelScreen } from "../screens/scoreData";
 import { datedDay, withDay } from "../dashboard/dated";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
@@ -129,7 +131,7 @@ function ScoreRing({ score, duration, locale, day }: { score?: number; duration?
   );
 }
 
-export function SleepReady({ resources, locale }: { resources: SleepResources; locale: Locale }) {
+export function SleepReady({ resources, locale, panels }: { resources: SleepResources; locale: Locale; panels?: PanelScreen }) {
   const { index: catalog, loaded: catalogLoaded } = useMetricCatalogIndex(locale);
   // Empty until the catalog fetch finishes so machine ids never flash.
   const phaseName = (key: keyof typeof PHASE_CATALOG_ID) =>
@@ -281,15 +283,15 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   return (
     <main className="sleep-page">
       <section className="sleep-hero">
-        <div className="sleep-hero__heading">
+        {!panels && <div className="sleep-hero__heading">
           <a className="sleep-back" href={`/?lang=${locale}`} aria-label={translate(locale, "sleepBack")}>←</a>
           <div>
             <p>{translate(locale, "today")}</p>
             <h1>{translate(locale, "sleepDetailTitle")}</h1>
           </div>
-        </div>
+        </div>}
         <div className="sleep-hero__grid">
-          <div className="sleep-hero__score">
+          {!panels?.panels.some(p => p.key === "sleep_score") && <div className="sleep-hero__score">
             <ScoreRing
               score={current ? score : undefined}
               duration={current && score !== undefined ? undefined : heroNight?.total}
@@ -303,9 +305,9 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
                 subject={translate(locale, "sleepQuality")}
               />
             ) : null}
-          </div>
+          </div>}
           <div className="sleep-key-metrics">
-            <article><span>{withDay(translate(locale, "sleepDuration"), heroNight?.date, resources.briefing.today || resources.briefing.date, locale)}</span><strong>{heroNight ? hours(heroNight.total, locale) : "—"}</strong></article>
+            {!panels?.panels.some(p => p.key === "sleep_duration") && <article><span>{withDay(translate(locale, "sleepDuration"), heroNight?.date, resources.briefing.today || resources.briefing.date, locale)}</span><strong>{heroNight ? hours(heroNight.total, locale) : "—"}</strong></article>}
             <article><span>{withDay(translate(locale, "sleepWake"), heroNight?.date, resources.briefing.today || resources.briefing.date, locale)}</span><strong>{time(heroNight?.wake, locale)}</strong></article>
             <article><span>{translate(locale, "sleepRegularity")}</span><strong>{resources.briefing.sleep_regularity_index !== undefined ? `${resources.briefing.sleep_regularity_index.toFixed(0)} / 100` : "—"}</strong></article>
           </div>
@@ -515,7 +517,7 @@ export function SleepReady({ resources, locale }: { resources: SleepResources; l
   );
 }
 
-export function SleepPage() {
+export function SleepPage({panels}: {panels?: PanelScreen}) {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("lang"));
   const fixture = import.meta.env.VITE_ENABLE_FIXTURES === "true" ? resolveFixture(params.get("fixture")) : undefined;
@@ -558,13 +560,16 @@ export function SleepPage() {
   return (
     <div className="app-shell sleep-shell">
       <AppHeader locale={locale} isAdmin={state.status === "ready" && state.resources.session?.is_admin} />
-      {state.status === "ready" ? <SleepReady resources={state.resources} locale={locale} /> : (
+      {panels && state.status !== "unauthenticated" && <div className="sleep-page"><MetricPanels data={panels} locale={locale}/></div>}
+      {state.status === "ready" ? <SleepReady panels={panels} resources={state.resources} locale={locale} /> : (
         <div className="page standalone-status">
-          <StatusPanel
+          {panels && state.status !== "unauthenticated" ? (
+            <p className="health-detail-partial">{translate(locale, state.status === "loading" ? "loadingTitle" : "healthDetailPartial")}</p>
+          ) : <StatusPanel
             state={state.status === "loading" ? "loading" : "error"}
             title={translate(locale, state.status === "loading" ? "loadingTitle" : state.status === "unauthenticated" ? "signInTitle" : "errorTitle")}
             detail={state.status === "error" ? state.message : translate(locale, state.status === "loading" ? "loadingDetail" : "signInDetail")}
-          />
+          />}
           {state.status === "unauthenticated" ? <a className="primary-action" href={`/login?next=${encodeURIComponent(`/sleep?lang=${locale}`)}`}>{translate(locale, "signIn")}</a> : null}
           {state.status === "error" ? <button className="primary-action" onClick={() => { setState({ status: "loading" }); setReloadKey((value) => value + 1); }}>{translate(locale, "retry")}</button> : null}
         </div>

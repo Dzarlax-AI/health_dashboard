@@ -34,6 +34,14 @@ func ptr(v float64) *float64 { return &v }
 // PresentReadiness renders a ReadinessExplanation. It performs no scoring:
 // every number shown is an existing field of e, only formatted.
 func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) ExplanationView {
+	return presentReadiness(e, cat, lang, false)
+}
+
+func PresentScreenReadiness(e health.ReadinessExplanation, cat Catalog, lang string) ExplanationView {
+	return presentReadiness(e, cat, lang, true)
+}
+
+func presentReadiness(e health.ReadinessExplanation, cat Catalog, lang string, screen bool) ExplanationView {
 	t := NewTexts(cat, lang)
 	// Formula 5 reads the night of the date: heart rate in sleep and HRV in sleep, not the day values.
 	night := e.FormulaVersion >= 5
@@ -180,14 +188,21 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 
 	// 4. changes against yesterday and against the baseline.
 	// movers are the server's choice (top_movers_vs_*): shown as they come.
-	moverBlock := func(titleKey string, cmp *health.ExplanationComparison, movers []health.ExplanationMover) {
+	moverBlock := func(id, titleKey string, cmp *health.ExplanationComparison, movers []health.ExplanationMover) {
 		if cmp == nil {
 			return
 		}
 		title := t.Fill(titleKey, map[string]string{"a": whole(cmp.Displayed), "b": whole(e.Displayed)})
+		block := ExplanationBlock{Level: LevelFactors, Title: title}
+		if screen {
+			block.ID = "readiness." + id
+			block.TabLabel = t.Get("score." + id)
+			block.Subtitle = title
+		}
 		rows := movers
 		if len(rows) == 0 {
-			view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Title: title, Text: t.Get("readiness.no_change")})
+			block.Type, block.Text = BlockText, t.Get("readiness.no_change")
+			view.Blocks = append(view.Blocks, block)
 			return
 		}
 		items := make([]ExplanationItem, 0, len(rows))
@@ -208,10 +223,14 @@ func PresentReadiness(e health.ReadinessExplanation, cat Catalog, lang string) E
 			}
 			items = append(items, item)
 		}
-		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockChanges, Level: LevelFactors, Title: title, Items: items})
+		block.Type, block.Items = BlockChanges, items
+		if screen {
+			block.Scale = readinessBarScale
+		}
+		view.Blocks = append(view.Blocks, block)
 	}
-	moverBlock("readiness.changes_yesterday", e.PreviousDay, e.TopMoversVsPreviousDay)
-	moverBlock("readiness.changes_baseline", e.Baseline, e.TopMoversVsBaseline)
+	moverBlock("previous", "readiness.changes_yesterday", e.PreviousDay, e.TopMoversVsPreviousDay)
+	moverBlock("baseline", "readiness.changes_baseline", e.Baseline, e.TopMoversVsBaseline)
 
 	// 5. facts (level 3): baselines, distance from usual and confidence.
 	var facts []ExplanationItem

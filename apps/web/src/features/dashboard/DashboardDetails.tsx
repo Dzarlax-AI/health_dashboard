@@ -11,6 +11,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { LazyTrendChart } from "../../components/charts/LazyTrendChart";
 import type { TrendPoint } from "../../components/charts/TrendChart";
 import { translate, type Locale } from "../../i18n";
+import { tp } from "../../i18n/pages";
 import type { DashboardViewModel } from "./model";
 
 interface DashboardDetailsProps {
@@ -140,6 +141,9 @@ export function DashboardDetails({
         </Surface>
       ) : null}
 
+      <p className="trends-entry">
+        <a href={`/trends?days=30&lang=${locale}`}>{tp(locale, "trendsWhatChanged")}</a>
+      </p>
       <section className="trend-grid" aria-label={translate(locale, "trends")}>
         <Surface as="article" className="content-card trend-card">
           <div className="section-heading">

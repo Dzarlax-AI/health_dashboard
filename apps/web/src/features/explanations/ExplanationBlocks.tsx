@@ -53,7 +53,9 @@ function Bars({ block, onOpen }: { block: ExplanationBlock; onOpen?: OpenExplana
           if (item.value === undefined) {
             return (
               <li key={`${index}:${item.label}`} className="explanation__row explanation__row--muted">
-                <span><ItemLabel item={item} onOpen={onOpen} /></span>
+                <span><ItemLabel item={item} onOpen={onOpen} />
+                  {item.detail && <span className="explanation__muted"> ({item.detail})</span>}
+                </span>
                 <span className="explanation__muted">{item.text}</span>
               </li>
             );
@@ -136,6 +138,7 @@ function renderBlock(block: ExplanationBlock, index: number, onOpen?: OpenExplan
   if (!render) return null;
   return (
     <div key={`${index}:${block.type}`} className="explanation__block" data-block-type={block.type}>
+      {block.subtitle && block.subtitle !== block.title && <p className="explanation__line">{block.subtitle}</p>}
       {render(block, onOpen)}
     </div>
   );

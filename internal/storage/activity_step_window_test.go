@@ -20,7 +20,10 @@ func TestStepActivityComparisonThroughObservedHour(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := time.Date(2037, 1, 9, 12, 0, 0, 0, time.UTC)
-	got, err := db.StepActivityComparison(ctx, day)
+	got, hour, err := db.StepActivityComparisonWindow(ctx, day)
+	if hour != "08" {
+		t.Fatalf("unexpected hour %q", hour)
+	}
 	if err != nil || got == nil || got.Value != 100 || got.PctOfUsual != 100 || got.BaselineDays != 7 || got.BaselineAvg != 100 || got.Date != "2037-01-09" {
 		t.Fatalf("partial comparison: %+v %v", got, err)
 	}

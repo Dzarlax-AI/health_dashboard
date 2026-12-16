@@ -39,7 +39,7 @@ with recursive calendar as (
     select c.*, n as i, c.target_day - (20 - n) as day
     from {{ runs }} c
     cross join generate_series(0,20) n
-), raw as (
+), terms as (
     select c.*, d.sleep_total, d.active_kcal, d.hr_load, d.stress_flags,
            case when usable.ok and d.deep is not null and d.rem is not null then
                 least(1.0, d.sleep_total/need.hours)
@@ -52,14 +52,12 @@ with recursive calendar as (
            usable.ok and d.deep is not null and d.rem is not null and d.awake_eff is null as efficiency_unknown,
            usable.ok and (d.deep is null or d.rem is null) as duration_only,
            need.hours as sleep_need_h,
-           case when d.active_kcal >= 0 then
-                case when d.active_kcal > 0 and d.active_kcal < 'Infinity'::float8
-                           and c.alpha*c.factor > 0 and c.alpha*c.factor < 'Infinity'::float8
-                     then d.active_kcal*(c.alpha*c.factor) else 0.0 end
-                + case when c.stress_enabled and c.beta > 0 and c.beta < 'Infinity'::float8
-                            and d.hr_load > 0 and d.hr_load < 'Infinity'::float8
-                       then d.hr_load*c.beta else 0.0 end
-           end as drain
+           case when d.active_kcal > 0 and d.active_kcal < 'Infinity'::float8
+                     and c.alpha*c.factor > 0 and c.alpha*c.factor < 'Infinity'::float8
+                then d.active_kcal*(c.alpha*c.factor) else 0.0 end as activity_term,
+           case when d.active_kcal >= 0 and c.stress_enabled and c.beta > 0 and c.beta < 'Infinity'::float8
+                     and d.hr_load > 0 and d.hr_load < 'Infinity'::float8
+                then d.hr_load*c.beta else 0.0 end as heart_term
     from calendar c left join (
         -- Missing awake is a structural zero only when the stages account for the
         -- night (ok_awake_structural_zero: staged>0 and |staged-total|/total <= 2%);
@@ -80,6 +78,11 @@ with recursive calendar as (
         select case when d.sleep_need > 0 and d.sleep_need < 'Infinity'::float8
                     then d.sleep_need else 7.0::float8 end as hours
     ) need
+), raw as (
+    -- The original activity gate covers BOTH terms. Keep the unrounded parts
+    -- separate for the audit trail, and add them exactly once for the solver.
+    select t.*, case when active_kcal >= 0 then activity_term + heart_term end as drain
+    from terms t
 ), filled as (
     -- effective_sq stays NULL for a night without usable sleep input: no average
     -- or median stands in for it. The activity fallback is unchanged.
@@ -149,6 +152,18 @@ select profile,capture_id,target_day,snapshot_kind,state,flags,formula_version,
            'sleep_need_h', case when sq is not null then sleep_need_h end,
            'efficiency_used', case when sq is not null then not (efficiency_unknown or duration_only) end,
            'active_kcal',active_kcal,'sustained_hr_load_z',hr_load,
+           -- Held and activity-pending days have no applied terms. Only a
+           -- measured channel can contribute a reported zero.
+           'drain_activity', case when formula_version >= 6 and morning is not null
+                                     and active_kcal >= 0 and active_kcal < 'Infinity'::float8
+                                   then activity_term end,
+           'drain_heart', case when formula_version >= 6 and morning is not null
+                                  and active_kcal >= 0 and active_kcal < 'Infinity'::float8
+                                  and stress_enabled and hr_load >= 0 and hr_load < 'Infinity'::float8
+                                  and (hr_load > 0 or not (coalesce(stress_flags,'{}'::text[])
+                                           && array['data_accruing','stale_stress','calibration_warmup']))
+                                then heart_term end,
+           'drain_heart_enabled', case when formula_version >= 6 then stress_enabled::int end,
            'morning_capacity', case when formula_version >= 6 then morning end)) end as components,
        case when snapshot_kind='retrospective_eod' and state='stale' then null
             when snapshot_kind='retrospective_eod' then array_append(flags,'backfilled')

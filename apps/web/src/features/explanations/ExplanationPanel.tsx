@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { getExplanation, type ExplanationView } from "../../api/client";
 import { translate, type Locale } from "../../i18n";
@@ -14,6 +14,7 @@ interface ExplanationPanelProps {
   load?: typeof getExplanation;
   /** Renders only a small "?" toggle that opens the explanation in a modal dialog instead of the inline text link. */
   compact?: boolean;
+  preview?: (openLinked: (key: string) => void) => ReactNode;
 }
 
 type LoadState =
@@ -27,7 +28,7 @@ type LoadState =
  * /api/explanations/{key} operation on first expand and drawn by the generic
  * block renderer; this component knows nothing about any particular metric.
  */
-export function ExplanationPanel({ locale, explanationKey, subject, date, load = getExplanation, compact = false }: ExplanationPanelProps) {
+export function ExplanationPanel({ locale, explanationKey, subject, date, load = getExplanation, compact = false, preview }: ExplanationPanelProps) {
   const [open, setOpen] = useState(false);
   // Linked rows replace the shown explanation; `trail` holds the ones to go back to.
   // Navigation made for another root key is stale and ignored.
@@ -135,7 +136,7 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
         aria-label={compact ? translate(locale, "whyTitle") : undefined}
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => { if (preview) setNav({ trail: [] }); setOpen((value) => !value); }}
       >
         {compact ? (
           <span aria-hidden="true">?</span>
@@ -148,6 +149,10 @@ export function ExplanationPanel({ locale, explanationKey, subject, date, load =
           </>
         )}
       </button>
+      {preview?.(key => {
+        setNav({ root: explanationKey, trail: [explanationKey], linked: key });
+        setOpen(true);
+      })}
       {open && compact ? (
         <dialog
           ref={dialogRef}

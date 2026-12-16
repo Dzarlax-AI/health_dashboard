@@ -180,7 +180,7 @@ func (s *DB) loadServedSleepBankInputs(ctx context.Context, date string, blocks 
 }
 
 func (s *DB) servedSleepSummary(ctx context.Context, publication SleepRolloutPublication, from, to string) ([]SleepNight, error) {
-	legacy, err := s.getLegacySleepSummary(from, to)
+	legacy, err := s.getLegacySleepSummary(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}

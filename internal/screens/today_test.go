@@ -3,6 +3,7 @@ package screens
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -31,6 +32,15 @@ func TestTodayComposedGolden(t *testing.T) {
 			{Key: "wrist_temp", Label: "Температура запястья", Value: f(0.2), Unit: "°C", State: "usual", StateLabel: "Как обычно", UsualLow: f(-0.3), UsualHigh: f(0.3), AsOf: day, Note: "Ночью"},
 		},
 	}}
+	for _, version := range []int{4, 5} {
+		variant := in
+		variant.Catalog = version
+		current := BuildToday(variant)
+		if err := current.ValidateCatalog(version); err != nil {
+			t.Fatal(err)
+		}
+		assertScreenGolden(t, current, fmt.Sprintf("v%d_today_composed.json", version))
+	}
 	view := BuildToday(in)
 	if err := view.ValidateCatalog(2); err != nil {
 		t.Fatal(err)
