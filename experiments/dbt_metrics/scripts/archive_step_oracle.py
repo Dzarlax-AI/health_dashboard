@@ -89,9 +89,22 @@ def proven(points, counted, stored):
     return False
 
 
+_SPACES = str.maketrans({"\u00a0": " ", "\u202f": " ", "\u2009": " ", "\u2002": " ", "\u2003": " "})
+
+
+def device_kind(name):
+    """Python mirror of macros/device_kind_v1.sql: ring | watch | phone | other."""
+    s = name.lower().translate(_SPACES)
+    if re.search(r"(ringconn|oura|ultrahuman|\bring\b)", s):
+        return "ring"
+    if "watch" in s or "ultra" in s:
+        return "watch"
+    return "phone" if "iphone" in s else "other"
+
+
 def priority(candidates):
     return min(candidates, key=lambda x: (not (x[1] > 0),
-               1 if "Ultra" in x[0] or "Apple Watch" in x[0] else 2 if "iPhone" in x[0] else 3,
+               {"watch": 1, "phone": 2}.get(device_kind(x[0]), 3),
                -x[1], x[0]))[1]
 
 

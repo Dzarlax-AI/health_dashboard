@@ -5,7 +5,7 @@ with totals as (
 ), ranked as (
     select *, row_number() over (partition by profile,capture,day order by
         coalesce(source=preferred_source and preferred_source<>'' and hours>1,false) desc,
-        ((source like '%Apple Watch%' or source like '%Ultra%') and hours > 1) desc, hours desc, source collate "C") as preference
+        (({{ device_kind_v1('source') }})='watch' and hours > 1) desc, hours desc, source collate "C") as preference
     from totals where hours>0 and hours<>'NaN'::float8
 ), winners as (
     select profile,capture,day,source

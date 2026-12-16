@@ -11,7 +11,7 @@ var stepSourceOrderMacro string
 // StepSourceOrderSQL ranks competing readings within an hour. Expressions
 // name code-owned SQL columns; the whole winning row supplies chart extrema.
 func StepSourceOrderSQL(source, value string) string {
-	return strings.NewReplacer("{{ source }}", source, "{{ value }}", value).Replace(macroBody(stepSourceOrderMacro))
+	return strings.NewReplacer("{{ device_kind_v1(source) }}", DeviceKindSQL(source), "{{ source }}", source, "{{ value }}", value).Replace(macroBody(stepSourceOrderMacro))
 }
 
 //go:embed macros/daily_step_totals.sql

@@ -531,10 +531,10 @@ func (s *DB) intradayPartialSum(date, metric string) float64 {
 		)
 		SELECT COALESCE(
 			(SELECT source_total FROM source_totals
-			  WHERE source LIKE '%Ultra%' OR source LIKE '%Apple Watch%'
+			  WHERE ` + sourcePriorityCondition("source", sumSourcePriority[0]) + `
 			  ORDER BY source_total DESC LIMIT 1),
 			(SELECT source_total FROM source_totals
-			  WHERE source LIKE '%iPhone%'
+			  WHERE ` + sourcePriorityCondition("source", sumSourcePriority[1]) + `
 			  ORDER BY source_total DESC LIMIT 1),
 			(SELECT MAX(source_total) FROM source_totals)
 		)`

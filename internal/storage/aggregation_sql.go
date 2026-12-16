@@ -152,7 +152,7 @@ func AggregateContractChecksum() string {
 func sourcePriorityFingerprint(rules []sourcePriorityRule) string {
 	var entries []string
 	for _, rule := range rules {
-		entries = append(entries, rule.name+":"+strings.Join(rule.patterns, ","))
+		entries = append(entries, rule.name+":"+rule.kind)
 	}
 	return strings.Join(entries, ";")
 }

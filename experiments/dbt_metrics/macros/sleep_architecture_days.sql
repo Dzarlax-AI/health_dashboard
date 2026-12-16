@@ -10,8 +10,8 @@ with observed as (
 ), winners as (
     select distinct on(day) day,source from totals where hours>0
     order by day,(source=preferred and preferred<>'' and hours>1) desc,
-        case when hours>1 and (source like '%Apple Watch%' or source like '%Ultra%') then 0
-             when hours>1 and source like '%RingConn%' then 1 else 2 end,
+        case when hours>1 and ({{ device_kind_v1('source') }})='watch' then 0
+             when hours>1 and ({{ device_kind_v1('source') }})='ring' then 1 else 2 end,
         hours desc,source collate "C"
 ), asleep as (
     select c.* from candidates c join winners using(day,source)
