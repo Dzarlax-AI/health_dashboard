@@ -41,8 +41,8 @@ var singleVersionBumps = []struct {
 }{
 	{"aggregates", func(v *cacheMaintenanceVersions) { v.Aggregates += "+" }, allCachePhases, false},
 	{"score", func(v *cacheMaintenanceVersions) { v.Score++ }, []string{"derived"}, false},
-	{"auxiliary", func(v *cacheMaintenanceVersions) { v.Auxiliary++ }, []string{"sustained", "derived"}, false},
-	{"energy", func(v *cacheMaintenanceVersions) { v.Energy++ }, []string{"derived"}, false},
+	{"auxiliary", func(v *cacheMaintenanceVersions) { v.Auxiliary++ }, []string{"sustained", "derived", "grid"}, false},
+	{"energy", func(v *cacheMaintenanceVersions) { v.Energy++ }, []string{"derived", "grid"}, false},
 	{"recovery formula", func(v *cacheMaintenanceVersions) { v.Recovery[0]++ }, []string{"recovery", "chronic"}, false},
 	{"recovery feature", func(v *cacheMaintenanceVersions) { v.Recovery[1]++ }, []string{"recovery", "chronic"}, false},
 	{"passive formula", func(v *cacheMaintenanceVersions) { v.Passive[0]++ }, []string{"passive"}, false},
@@ -51,7 +51,7 @@ var singleVersionBumps = []struct {
 	{"acute feature", func(v *cacheMaintenanceVersions) { v.Acute[1]++ }, []string{"acute", "chronic"}, false},
 	{"chronic formula", func(v *cacheMaintenanceVersions) { v.Chronic[0]++ }, []string{"chronic"}, false},
 	{"chronic feature", func(v *cacheMaintenanceVersions) { v.Chronic[1]++ }, []string{"chronic"}, false},
-	{"energy z threshold", func(v *cacheMaintenanceVersions) { v.SustainedZ += 0.25 }, []string{"sustained", "derived"}, true},
+	{"energy z threshold", func(v *cacheMaintenanceVersions) { v.SustainedZ += 0.25 }, []string{"sustained", "derived", "grid"}, true},
 }
 
 func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
@@ -76,8 +76,8 @@ func TestCachePhaseGraph(t *testing.T) {
 		want    []string
 	}{
 		{[]string{"aggregates"}, allCachePhases},
-		{[]string{"baseline"}, []string{"baseline", "sustained", "derived"}},
-		{[]string{"sustained"}, []string{"sustained", "derived"}},
+		{[]string{"baseline"}, []string{"baseline", "sustained", "derived", "grid"}},
+		{[]string{"sustained"}, []string{"sustained", "derived", "grid"}},
 		{[]string{"recovery"}, []string{"recovery", "chronic"}},
 		{[]string{"passive"}, []string{"passive"}},
 		{[]string{"acute"}, []string{"acute", "chronic"}},

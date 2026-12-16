@@ -285,7 +285,12 @@ func (s *DB) SaveSleepGoal(ctx context.Context, goal health.SleepGoal, now time.
 	if now.IsZero() {
 		return fmt.Errorf("sleep goal requires an update timestamp")
 	}
-	_, err := s.execBriefingWrite(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO sleep_goal(effective_date,goal_hours,version,created_at,updated_at)
 		VALUES($1,$2,$3,$4,$4)
 		ON CONFLICT(effective_date) DO UPDATE SET
@@ -295,7 +300,31 @@ func (s *DB) SaveSleepGoal(ctx context.Context, goal health.SleepGoal, now time.
 		WHERE sleep_goal.goal_hours IS DISTINCT FROM excluded.goal_hours
 			OR sleep_goal.version IS DISTINCT FROM excluded.version`,
 		goal.EffectiveDate, goal.Hours, goal.Version, now.UTC())
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() > 0 {
+		// The hourly energy reads the goal as sleep need from its effective date
+		// on (grid_energy.go). Repair from that date, or from the start of the
+		// unsettled week when it is older: settled days are not rewritten.
+		today := now.In(s.reportTZLocationContext(ctx)).Format(isoDate)
+		from := goal.EffectiveDate
+		if cutoff := subtractDays(today, gridSettledDays); from < cutoff {
+			from = cutoff
+		}
+		if from <= today {
+			if err := s.MarkCacheDirtyTx(ctx, tx, []string{from}); err != nil {
+				return fmt.Errorf("mark sleep goal dates dirty: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if tag.RowsAffected() > 0 {
+		s.briefingEpoch.Add(1)
+	}
+	return nil
 }
 
 func (s *DB) GetEffectiveSleepGoal(ctx context.Context, date string) (*health.SleepGoal, error) {
