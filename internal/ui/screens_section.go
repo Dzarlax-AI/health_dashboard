@@ -8,6 +8,7 @@ import (
 	"time"
 
 	clientapi "health-receiver/internal/api"
+	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
 	"health-receiver/internal/screens"
 	"health-receiver/internal/storage"
@@ -58,7 +59,23 @@ func (h *Handler) composeSectionScreen(ctx context.Context, db *storage.DB, sche
 			return clientapi.ScreenView{}, err
 		}
 	}
+	var panels []explain.ExplanationView
+	if catalog >= clientapi.ScreenCatalogV9 {
+		switch page.SectionKey {
+		case "activity":
+			if day, parseErr := time.Parse(time.DateOnly, to); parseErr == nil {
+				steps, hour, _ := db.StepActivityComparisonWindow(ctx, day)
+				panels = activityPanels(&in, steps, hour, to)
+			}
+		case "cardio":
+			panels = h.cardioPanels(ctx, db, &in, to)
+		}
+	}
 	view := screens.BuildSection(in)
+	view.Panels = panels
+	if catalog >= clientapi.ScreenCatalogV8 && page.SectionKey == "recovery" {
+		attachRecoveryDetail(&view, in.Briefing)
+	}
 	if catalog >= clientapi.ScreenCatalogV5 && page.SectionKey == "activity" {
 		view.Workouts = h.activityWorkouts(ctx, db, schema, lang, days)
 	}

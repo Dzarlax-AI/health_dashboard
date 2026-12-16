@@ -185,7 +185,7 @@ verify_component "$frontend_ref" frontend "$frontend_revision"
 # Keep in sync with the SPA routes in apps/web/src/App.tsx and the Nginx
 # locations in apps/web/container/nginx.conf. Only GET/HEAD reach the frontend;
 # other methods on these paths stay on the backend.
-spa_paths="(Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`) || Path(\`/inbox\`) || PathPrefix(\`/inbox/\`) || Path(\`/settings\`) || Path(\`/admin\`) || Path(\`/metrics\`) || PathRegexp(\`^/metrics/[^/]+\\z\`))"
+spa_paths="(Path(\`/\`) || Path(\`/sleep\`) || Path(\`/activity\`) || Path(\`/cardio\`) || Path(\`/recovery\`) || Path(\`/energy\`) || Path(\`/trends\`) || Path(\`/inbox\`) || PathPrefix(\`/inbox/\`) || Path(\`/settings\`) || Path(\`/admin\`) || Path(\`/metrics\`) || PathRegexp(\`^/metrics/[^/]+\\z\`))"
 spa_methods="(Method(\`GET\`) || Method(\`HEAD\`))"
 
 enabled=true

@@ -540,6 +540,16 @@ type HeadlineSignal struct {
 	Metrics  []HeadlineMetricDelta `json:"metrics,omitempty"` // contributing deltas
 }
 
+// EnergyLoadInputs retains the exact inputs selected for this briefing's
+// activity and overnight stress indices. Activity sums without samples are
+// zero in the legacy solver, so the presenter cannot infer measured inactivity.
+type EnergyLoadInputs struct {
+	Date              string
+	Steps, UsualSteps float64
+	Kcal, UsualKcal   float64
+	HRVZ, RHRZ        *float64
+}
+
 // EnergyBank is a Bevel-inspired prescriptive metric: the user's "energy
 // budget" for the day. Capacity is set at briefing time from sleep + recovery
 // scores, drains throughout the day from observed activity (ACWR-style ratio
@@ -549,7 +559,8 @@ type HeadlineSignal struct {
 // Headline answers "what's notable today?"; EnergyBank answers "what should
 // you do?". Intentionally a separate field so the two signals stay legible.
 type EnergyBank struct {
-	Capacity int `json:"capacity"` // 0-100, set at briefing time
+	LoadInputs *EnergyLoadInputs `json:"-"`
+	Capacity   int               `json:"capacity"` // 0-100, set at briefing time
 	// MorningLevel is the morning level exactly as the energy snapshot
 	// recorded it (0-100). Unlike Capacity it is never rebuilt from the
 	// clamped current value plus drain; nil when it was not recorded.

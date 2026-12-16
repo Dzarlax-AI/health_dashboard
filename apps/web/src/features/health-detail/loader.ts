@@ -93,11 +93,11 @@ export async function loadHealthDetailResources(
   throwIfAborted(signal);
   const to = dateOnly(briefing.date);
   const section = fulfilled(sectionResult);
-  const charts = section?.charts ?? [];
+  const charts = Array.isArray(section?.charts) ? section.charts : [];
   const metricCharts = charts.filter(
-    (chart): chart is typeof chart & { metric: string } => Boolean(chart.metric) && !chart.virtual,
+    (chart): chart is typeof chart & { metric: string } => Boolean(chart?.metric) && !chart.virtual,
   );
-  const readiness = to && charts.some((chart) => chart.virtual)
+  const readiness = to && charts.some((chart) => chart?.virtual)
     ? Promise.allSettled([loaders.readiness(365, signal)])
     : Promise.resolve([]);
   const metricResults = to ? await Promise.allSettled(metricCharts.map((chart) =>
@@ -110,14 +110,17 @@ export async function loadHealthDetailResources(
   const metrics: Record<string, MetricPlotSeries> = {};
   metricCharts.forEach((chart, index) => {
     const response = fulfilled(metricResults[index]);
-    if (response) metrics[chart.metric] = response;
+    if (response && Array.isArray(response.points)) {
+      metrics[chart.metric] = {...response, points: response.points.filter(p =>
+        typeof p?.date === "string" && dateOnly(p.date) && Number.isFinite(p.qty))};
+    }
   });
   const earliest = Object.values(metrics)
     .map((series) => dateOnly(series.points?.[0]?.date ?? ""))
     .filter((date): date is string => Boolean(date))
     .sort()[0];
   const base: HealthDetailResources = {
-    briefing, section, metrics, to,
+    briefing, section:section && {...section,charts:charts.filter(Boolean)}, metrics, to,
     from: to ? earliest ?? dateOffset(to, -89) : undefined,
     missing: [
       sectionResult.status === "rejected" ? "section" : undefined,

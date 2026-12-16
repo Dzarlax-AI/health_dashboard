@@ -17,7 +17,7 @@ frontend_revision=$(printf '3%.0s' $(seq 1 40))
 
 # Sample paths for the React routes in apps/web/src/App.tsx. Traefik must send
 # each to the frontend and Nginx must answer each with the SPA shell.
-spa_paths="/ /sleep /activity /cardio /recovery /energy /inbox /inbox/item-1 /settings /admin /metrics /metrics/heart_rate"
+spa_paths="/ /sleep /activity /cardio /recovery /energy /trends /inbox /inbox/item-1 /settings /admin /metrics /metrics/heart_rate"
 backend_paths="/api/inbox /api/settings /health /mcp /inboxes /settingsx /metrics/a/b /metrics/ /sleep/x /login /setup /auth/session /logout"
 # /login /setup /auth/session /logout are backend-owned (health-auth router);
 # the frontend root rule must never claim them.
@@ -90,7 +90,7 @@ import json, sys
 mode, browser_auth, path = sys.argv[1:]
 # Must match HEALTH_FRONTEND_ROOT_RULE in production /root/health/release.env.
 SPA_PATHS = (
-    "(Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`)"
+    "(Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/trends`)"
     " || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`)"
     " || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\\z`))"
 )

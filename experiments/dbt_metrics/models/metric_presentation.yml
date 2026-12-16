@@ -86,6 +86,54 @@ models:
           # from the sleep_* entries below, not from here. The required key
           # lists are in presentation.go.
           screens:
+            metric:
+              fact_high: {"en": "On {date}, the reading was above your usual range.", "ru": "{date} значение было выше твоего обычного диапазона.", "sr": "{date} vrednost je bila iznad tvog uobičajenog raspona."}
+              fact_low: {"en": "On {date}, the reading was below your usual range.", "ru": "{date} значение было ниже твоего обычного диапазона.", "sr": "{date} vrednost je bila ispod tvog uobičajenog raspona."}
+              fact_previous: {"en": "On {date} you recorded {value}, compared with {caption} on {days}.", "ru": "{date} — {value}. Предыдущая запись за {days} — {caption}.", "sr": "{date} zabeleženo je {value}, a prethodno, {days}, {caption}."}
+              fact_up: {"en": "The average rose from {caption} to {value} across matching weekdays in the last two weeks.", "ru": "За последнюю неделю среднее выросло с {caption} до {value}. Сравнили одни и те же дни недели.", "sr": "Prosek je porastao sa {caption} na {value} za iste dane u poslednje dve nedelje."}
+              fact_down: {"en": "The average fell from {caption} to {value} across matching weekdays in the last two weeks.", "ru": "За последнюю неделю среднее снизилось с {caption} до {value}. Сравнили одни и те же дни недели.", "sr": "Prosek je pao sa {caption} na {value} za iste dane u poslednje dve nedelje."}
+              dated_entries: {en: "The latest entry is dated {date}. The one before it was on {days}.", ru: "Последняя запись за {date}. Перед этим запись была {days}.", sr: "Poslednji zapis je od {date}, a prethodni od {days}."}
+              logged_change: {en: "You logged {value} on {date} and {caption} on {days}. This only includes what you entered.", ru: "За {date} записано {value}, за {days} — {caption}. Сравнение учитывает только то, что попало в дневник.", sr: "Za {date} zabeleženo je {value}, a za {days} {caption}. Poređenje uključuje samo unete podatke."}
+              record_day: {"en": "Entry recorded", "ru": "Есть запись", "sr": "Postoji zapis"}
+              record_unit: {"en": "Records", "ru": "Записи", "sr": "Zapisi"}
+              limited_history: {"en": "More comparable days are needed to show a personal range.", "ru": "Для личного диапазона пока мало сопоставимых дней.", "sr": "Za lični raspon potrebno je više uporedivih dana."}
+              raw_about: {"en": "Open the detailed history to see the original entries and units.", "ru": "Исходные записи и единицы измерения доступны в подробной истории.", "sr": "Izvorni zapisi i jedinice dostupni su u detaljnoj istoriji."}
+              about: {en: "About this metric", ru: "Что это за показатель?", sr: "Šta ova mera znači?"}
+              below_band: {en: "Today’s reading is below your usual range. Today is still in progress.", ru: "Сегодня пульс пока ниже твоего обычного диапазона. День ещё не закончился.", sr: "Današnji puls je zasad ispod tvog uobičajenog raspona. Dan još traje."}
+              above_band: {en: "Today’s reading is above your usual range. Today is still in progress.", ru: "Сегодня пульс пока выше твоего обычного диапазона. День ещё не закончился.", sr: "Današnji puls je zasad iznad tvog uobičajenog raspona. Dan još traje."}
+              pair_resting_heart_rate: {ru: "{date} пульс в покое был {value}, а {days} — {caption}.", en: "On {date} your resting heart rate was {value}, compared with {caption} on {days}.", sr: "{date} puls u mirovanju iznosio je {value}, a {days} {caption}."}
+              pair_night_heart_rate: {ru: "В ночь на {date} пульс был {value}, а {days} — {caption}.", en: "For the night ending {date}, your sleeping heart rate was {value}, compared with {caption} on {days}.", sr: "U noći do {date} puls je bio {value}, a {days} {caption}."}
+              pair_step_count: {ru: "{date} у тебя было {value}, а {days} — {caption}.", en: "On {date} you logged {value}, compared with {caption} on {days}.", sr: "{date} zabeleženo je {value}, a {days} {caption}."}
+              pair_load_up: {ru: "За {date} записано на {delta} активных ккал больше, чем за {days}.", en: "On {date}, the day before, you logged {delta} more active kcal than on {days}.", sr: "Dan ranije, {date}, zabeleženo je {delta} aktivnih kcal više nego {days}."}
+              pair_load_down: {ru: "За {date} записано на {delta} активных ккал меньше, чем за {days}.", en: "On {date}, the day before, you logged {delta} fewer active kcal than on {days}.", sr: "Dan ranije, {date}, zabeleženo je {delta} aktivnih kcal manje nego {days}."}
+              pair_sleep_up: {ru: "Сна в ту ночь было на {delta} мин больше.", en: "You logged {delta} more minutes of sleep that night.", sr: "Te noći je zabeleženo {delta} min više sna."}
+              pair_sleep_down: {ru: "Сна в ту ночь было на {delta} мин меньше.", en: "You logged {delta} fewer minutes of sleep that night.", sr: "Te noći je zabeleženo {delta} min manje sna."}
+              pair_recovery: {ru: "Утром {date} восстановление оценивалось в {value} из 100 против {caption} неделей раньше.", en: "On the morning of {date}, recovery was {value} out of 100, compared with {caption} a week earlier.", sr: "Ujutru {date} oporavak je bio {value} od 100, a nedelju ranije {caption}."}
+              about_rest: {en: "Your heart rate at rest, in beats per minute. Sleeping heart rate is measured separately.", ru: "Сколько раз в минуту бьётся сердце, когда ты в покое. Пульс во сне мы показываем отдельно.", sr: "Broj otkucaja srca u minutu dok miruješ. Puls tokom sna prikazujemo posebno."}
+              about_steps: {en: "Steps recorded each day. Today’s count can still grow.", ru: "Сколько шагов записано за день. Сегодняшний счёт ещё может измениться.", sr: "Broj zabeleženih koraka po danu. Današnji zbir još može da se promeni."}
+              about_night: {en: "Heartbeats per minute during sleep. Each night is shown on the day you woke up.", ru: "Как часто билось сердце во время сна, в ударах в минуту. Дата на графике — утро пробуждения.", sr: "Broj otkucaja srca u minutu tokom sna. Datum označava jutro buđenja."}
+              band: {en: "Middle 50% over 4 weeks · {value}", ru: "Твой диапазон · {value} (половина значений за 4 недели)", sr: "Srednjih 50% vrednosti za 4 nedelje · {value}"}
+              band_steps: {en: "Middle 50% of daily totals over 4 weeks · {value}", ru: "Дневные итоги · {value} (половина значений за 4 недели)", sr: "Srednjih 50% dnevnih zbirova za 4 nedelje · {value}"}
+              week: {en: "Over the last 7 full days the average was {value}, compared with {caption} a week earlier.", ru: "За последние 7 полных дней в среднем — {value}, неделей раньше — {caption}.", sr: "Prosek za poslednjih 7 celih dana je {value}, a nedelju ranije {caption}."}
+              paired: {en: "Only matching weekdays with data were compared ({days} pairs).", ru: "Сравнили только совпадающие дни недели с записями в обеих неделях. Пар дней — {days}.", sr: "Poređeni su samo isti dani u nedelji sa podacima u obe nedelje ({days} parova)."}
+              steady_week: {en: "Both weeks averaged about {value}.", ru: "За последние 7 полных дней среднее осталось примерно таким же, как неделей раньше — {value}.", sr: "Prosek za poslednjih 7 punih dana je približno isti kao nedelju ranije — {value}."}
+              coverage: {en: "{value} of {days} days", ru: "{value} из {days} дней", sr: "{value} od {days} dana"}
+              steps: {en: "steps", ru: "шаг.", sr: "koraka"}
+              bpm: {en: "bpm", ru: "уд/мин", sr: "otk/min"}
+              metres: {en: "m", ru: "м", sr: "m"}
+              personal: {en: "Your usual level", ru: "Личный ориентир", sr: "Tvoj prosek"}
+              more: {en: "{delta}% more than usual", ru: "На {delta} % больше обычного", sr: "{delta}% više nego obično"}
+              less: {en: "{delta}% less than usual", ru: "На {delta} % меньше обычного", sr: "{delta}% manje nego obično"}
+              same: {en: "About the same as usual", ru: "Примерно как обычно", sr: "Otprilike kao obično"}
+              hourly: {en: "Through the {caption}:00 hour your average was {value} steps across {days} days.", ru: "Последний час с данными — {caption}:00–{caption}:59. Обычно к этому времени — {value}. Дней для сравнения — {days}.", sr: "Poslednji sat sa podacima je {caption}:00–{caption}:59. Prosek do tada za {days} dana je {value} koraka."}
+              daily: {en: "Daily average over {days} previous days with data is {value} steps.", ru: "В среднем за день — {value}. Для сравнения взяты дни с записями ({days}).", sr: "Dnevni prosek je {value} koraka. Broj prethodnih dana sa podacima je {days}."}
+              night: {en: "Sleeping heart rate", ru: "Пульс во сне", sr: "Puls tokom sna"}
+              related: {en: "Related metric", ru: "Связанный показатель", sr: "Povezana mera"}
+              resting: {en: "A separate chart shows your heart rate during sleep.", ru: "Для пульса во время сна есть отдельный график.", sr: "Puls tokom sna ima zaseban grafikon."}
+              basis: {en: "About this chart", ru: "Как читать график", sr: "Kako čitati grafikon"}
+              wake: {en: "Each reading belongs to the day you woke up. Only confirmed nights are shown.", ru: "Каждая точка относится к дате пробуждения. На графике только подтверждённые ночи.", sr: "Svaka tačka pripada datumu buđenja. Prikazane su samo potvrđene noći."}
+              night_mean: {en: "Average over {days} comparable nights · {value} bpm", ru: "Среднее за сопоставимые ночи · {value} уд/мин. Ночей в расчёте — {days}.", sr: "Prosek za {days} uporedivih noći · {value} otk/min"}
+              walk: {en: "Estimated distance in metres you can walk in six minutes. Each point is a daily average.", ru: "Сколько метров ты можешь пройти за шесть минут по оценке устройства. На графике — среднее за день.", sr: "Procena koliko metara možeš da pređeš za šest minuta. Svaka tačka je dnevni prosek."}
             energy:
               title: {en: "Energy", ru: "Энергия", sr: "Energija"}
               current: {en: "Current energy", ru: "Текущая энергия", sr: "Trenutna energija"}
@@ -114,6 +162,32 @@ models:
               lower_one: {en: "{delta} point lower than the start of this range", ru: "На {delta} пункт ниже, чем в начале периода", sr: "Za {delta} poen niže nego na početku perioda"}
               lower_few: {en: "{delta} points lower than the start of this range", ru: "На {delta} пункта ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
               lower_many: {en: "{delta} points lower than the start of this range", ru: "На {delta} пунктов ниже, чем в начале периода", sr: "Za {delta} poena niže nego na početku perioda"}
+              compare: {en: "Compared with the previous {days} days", ru: "По сравнению с предыдущими {days} днями", sr: "U poređenju sa prethodnih {days} dana"}
+              compare_note: {en: "Completed days only; today is shown apart.", ru: "Только завершённые дни; сегодняшний показан отдельно.", sr: "Samo završeni dani; današnji je prikazan posebno."}
+              metric_readiness: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
+              metric_sleep_duration: {en: "Sleep duration", ru: "Длительность сна", sr: "Trajanje sna"}
+              metric_energy: {en: "Energy at day end", ru: "Энергия к концу дня", sr: "Energija na kraju dana"}
+              metric_steps: {en: "Steps", ru: "Шаги", sr: "Koraci"}
+              metric_exercise: {en: "Exercise minutes", ru: "Минуты упражнений", sr: "Minuti vežbanja"}
+              coverage: {en: "{days} of {total} days", ru: "{days} из {total} дн.", sr: "{days} od {total} dana"}
+              value_label: {en: "Now", ru: "Сейчас", sr: "Sada"}
+              baseline_label: {en: "Before", ru: "Раньше", sr: "Ranije"}
+              change_label: {en: "Change", ru: "Изменение", sr: "Promena"}
+              status_better: {en: "Better", ru: "Лучше", sr: "Bolje"}
+              status_worse: {en: "Worse", ru: "Хуже", sr: "Lošije"}
+              status_up: {en: "Higher", ru: "Выше", sr: "Više"}
+              status_down: {en: "Lower", ru: "Ниже", sr: "Niže"}
+              status_stable: {en: "About the same", ru: "Примерно так же", sr: "Otprilike isto"}
+              status_insufficient: {en: "Not enough data", ru: "Мало данных", sr: "Nedovoljno podataka"}
+              headline_up: {en: "{name} is higher than in the previous {days} days", ru: "{name}: выше, чем в предыдущие {days} дн.", sr: "{name}: više nego prethodnih {days} dana"}
+              headline_down: {en: "{name} is lower than in the previous {days} days", ru: "{name}: ниже, чем в предыдущие {days} дн.", sr: "{name}: niže nego prethodnih {days} dana"}
+              headline_body: {en: "{value} on average against {baseline} · {coverage}", ru: "В среднем {value} против {baseline} · {coverage}", sr: "U proseku {value} naspram {baseline} · {coverage}"}
+              headline_stable: {en: "No noticeable changes", ru: "Заметных изменений нет", sr: "Nema primetnih promena"}
+              headline_stable_body: {en: "Recovery and sleep stayed close to the previous {days} days.", ru: "Восстановление и сон близки к предыдущим {days} дн.", sr: "Oporavak i san su blizu prethodnih {days} dana."}
+              headline_insufficient: {en: "Not enough data to compare yet", ru: "Пока мало данных для сравнения", sr: "Još nema dovoljno podataka za poređenje"}
+              headline_insufficient_body: {en: "Each period needs at least {need} days with data.", ru: "В каждом периоде нужно хотя бы {need} дн. с данными.", sr: "Svaki period treba bar {need} dana sa podacima."}
+              sleep_history: {en: "Sleep duration", ru: "Длительность сна", sr: "Trajanje sna"}
+              sleep_series: {en: "Sleep", ru: "Сон", sr: "San"}
             section:
               why: {en: "Why", ru: "Почему так", sr: "Zašto je tako"}
               overview: {en: "Overview", ru: "Обзор", sr: "Pregled"}
@@ -352,10 +426,35 @@ models:
                 - {reason: recovery_changed, test: fact_changed, key: readiness, null_changes: false}
               update_fallback: other
 
+          # Trends overview (catalog v10): the last `days` completed days against
+          # the previous equal period. A period counts when it has at least
+          # max(min_days, ceil(days * min_share)) days with a value. A change is
+          # noticeable when |delta| >= max(min_delta, sd_factor * SD of the
+          # previous period); sd_factor is the insight trend rule's. good/adverse
+          # name the favourable and the warning direction ('' when neither).
+          # min_delta: readiness moves in whole points; sleep_duration reuses the
+          # monitor tile's 0.5 h. Today is shown apart and never compared.
+          trends_policy:
+            version: 1
+            sd_factor: 0.5
+            min_share: 0.5
+            min_days: 4
+            metrics:
+              - {key: readiness, good: above, adverse: below, min_delta: 1, unit: score, decimals: 0}
+              - {key: sleep_duration, good: "", adverse: below, min_delta: 0.5, unit: h, decimals: 1}
+              # Energy is the bank at the end of each completed day (the
+              # 23:55 bucket): the same moment of the day for every date.
+              - {key: energy, good: above, adverse: "", min_delta: 1, unit: score, decimals: 0}
+              # min_delta of steps and exercise are the detail thresholds
+              # of step_count (1500) and apple_exercise_time (10 min).
+              - {key: steps, good: above, adverse: "", min_delta: 1500, unit: steps, decimals: 0}
+              - {key: exercise, good: above, adverse: "", min_delta: 10, unit: min, decimals: 0}
+
           entries:
             # ---- metrics with insight candidates (full field set) ----
             resting_heart_rate:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "bpm", threshold: 3}
               audience: user
               good_direction: lower_better
               name: {en: "Resting heart rate", ru: "Пульс покоя", sr: "Puls u miru"}
@@ -399,6 +498,7 @@ models:
 
             heart_rate_variability:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "ms", threshold: 5}
               audience: user
               good_direction: higher_better
               name: {en: "Heart-rate variability (HRV)", ru: "Вариабельность пульса (ВСР)", sr: "Varijabilnost pulsa (HRV)"}
@@ -442,6 +542,7 @@ models:
 
             step_count:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "count", threshold: 1500}
               audience: user
               good_direction: higher_better
               name: {en: "Steps", ru: "Шаги", sr: "Koraci"}
@@ -485,6 +586,7 @@ models:
 
             sleep_total:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.5}
               audience: user
               good_direction: target_band
               name: {en: "Time asleep", ru: "Время сна", sr: "Vreme sna"}
@@ -528,6 +630,7 @@ models:
             # ---- other metrics (names and a gloss) ----
             sleep_deep:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: higher_better
               name: {en: "Deep sleep", ru: "Глубокий сон", sr: "Duboki san"}
@@ -546,6 +649,7 @@ models:
 
             sleep_rem:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: higher_better
               name: {en: "REM sleep", ru: "REM-сон", sr: "REM san"}
@@ -564,6 +668,7 @@ models:
 
             sleep_core:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: neutral
               name: {en: "Core sleep", ru: "Основной сон", sr: "Osnovni san"}
@@ -582,6 +687,7 @@ models:
 
             sleep_awake:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: lower_better
               name: {en: "Awake time", ru: "Бодрствование ночью", sr: "Budnost tokom noći"}
@@ -600,6 +706,7 @@ models:
 
             heart_rate:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "bpm", threshold: 3}
               audience: details_only
               good_direction: neutral
               name: {en: "Heart rate", ru: "Пульс", sr: "Puls"}
@@ -617,6 +724,7 @@ models:
 
             blood_oxygen_saturation:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "%", threshold: 1}
               audience: details_only
               good_direction: higher_better
               name: {en: "Blood oxygen", ru: "Кислород в крови", sr: "Kiseonik u krvi"}
@@ -636,6 +744,7 @@ models:
 
             respiratory_rate:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "count/min", threshold: 1}
               audience: details_only
               good_direction: target_band
               name: {en: "Breathing rate", ru: "Частота дыхания", sr: "Učestalost disanja"}
@@ -654,6 +763,7 @@ models:
 
             vo2_max:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "mL/kg/min", threshold: 1}
               audience: details_only
               good_direction: higher_better
               name: {en: "Aerobic fitness (VO₂ max)", ru: "Аэробная форма (VO₂ max)", sr: "Aerobna kondicija (VO₂ max)"}
@@ -672,6 +782,7 @@ models:
 
             active_energy:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "kcal", threshold: 100}
               audience: details_only
               good_direction: higher_better
               name: {en: "Active calories", ru: "Активные калории", sr: "Aktivne kalorije"}
@@ -690,6 +801,7 @@ models:
 
             apple_exercise_time:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "min", threshold: 10}
               audience: details_only
               good_direction: higher_better
               name: {en: "Exercise minutes", ru: "Минуты упражнений", sr: "Minuti vežbanja"}
@@ -708,6 +820,7 @@ models:
 
             wrist_temperature:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "degC", threshold: 0.2, signed: true}
               audience: details_only
               good_direction: target_band
               name: {en: "Wrist temperature", ru: "Температура запястья", sr: "Temperatura zgloba"}
@@ -723,80 +836,101 @@ models:
               unit_label: {en: "°C", ru: "градусов", sr: "°C"}
               format: {decimals: 1}
 
-            # ---- other metrics: names only (moved from internal/ui/i18n_*.go) ----
+            # ---- other metrics: names and explanations ----
             alcoholic_beverages:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Alcoholic Beverages", ru: "Алкоголь", sr: "Alkohol"}
               short_name: {en: "Alcoholic Beverages", ru: "Алкоголь", sr: "Alkohol"}
+              plain: {"en": "Number of alcoholic drinks logged.", "ru": "Сколько порций алкоголя записано.", "sr": "Broj zabeleženih alkoholnih pića."}
 
             apple_stand_hour:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Stand Hours", ru: "Часы стоя", sr: "Sati stajanja"}
               short_name: {en: "Stand Hours", ru: "Часы стоя", sr: "Sati stajanja"}
+              plain: {"en": "Number of hours in which you got up and moved for at least a minute.", "ru": "Сколько раз за день ты вставал и двигался хотя бы минуту в течение часа. Каждый час учитывается один раз.", "sr": "Broj sati u kojima si ustao i kretao se bar minut."}
 
             apple_stand_time:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "min", threshold: 5}
               audience: details_only
               good_direction: neutral
               name: {en: "Stand Time", ru: "Время стоя", sr: "Vreme stajanja"}
               short_name: {en: "Stand Time", ru: "Время стоя", sr: "Vreme stajanja"}
+              plain: {"en": "Minutes spent standing or moving on your feet.", "ru": "Сколько минут ты провёл на ногах.", "sr": "Koliko minuta si proveo na nogama."}
 
             basal_energy_burned:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "kcal", threshold: 100}
               audience: details_only
               good_direction: neutral
               name: {en: "Resting Calories", ru: "Калории покоя", sr: "Kalorije u miru"}
               short_name: {en: "Resting Calories", ru: "Калории покоя", sr: "Kalorije u miru"}
+              plain: {"en": "Energy your body uses at rest, even while asleep.", "ru": "Сколько энергии организм тратит в покое, в том числе во сне.", "sr": "Koliko energije telo troši u mirovanju, čak i tokom sna."}
 
             blood_pressure_diastolic:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "mmHg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Diastolic BP", ru: "АД диастолическое", sr: "Dijastolni pritisak"}
               short_name: {en: "Diastolic BP", ru: "АД диастолическое", sr: "Dijastolni pritisak"}
+              plain: {"en": "The lower blood pressure reading, taken between heartbeats.", "ru": "Нижнее число при измерении давления. Показывает давление в артериях между ударами сердца.", "sr": "Donji broj pri merenju krvnog pritiska, između otkucaja srca."}
 
             blood_pressure_systolic:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "mmHg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Systolic BP", ru: "АД систолическое", sr: "Sistolni pritisak"}
               short_name: {en: "Systolic BP", ru: "АД систолическое", sr: "Sistolni pritisak"}
+              plain: {"en": "The upper blood pressure reading, when the heart contracts.", "ru": "Верхнее число при измерении давления. Показывает давление в артериях в момент сокращения сердца.", "sr": "Gornji broj pri merenju krvnog pritiska, kada se srce stegne."}
 
             body_fat_percentage:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "%", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Body Fat", ru: "Жировая масса", sr: "Procenat masti"}
               short_name: {en: "Body Fat", ru: "Жировая масса", sr: "Procenat masti"}
+              plain: {"en": "The percentage of your body weight that comes from fat.", "ru": "Какую долю массы тела составляет жир.", "sr": "Koliki deo telesne mase čine masti."}
               axis_hint: {min: 0, max: 100}
 
             body_mass:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "kg", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Body Weight", ru: "Масса тела", sr: "Telesna masa"}
               short_name: {en: "Body Weight", ru: "Масса тела", sr: "Telesna masa"}
+              plain: {"en": "Your weight at the time of weighing.", "ru": "Сколько ты весил в момент взвешивания.", "sr": "Tvoja težina u trenutku merenja."}
 
             body_mass_index:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "BMI", ru: "ИМТ", sr: "BMI"}
               short_name: {en: "BMI", ru: "ИМТ", sr: "BMI"}
+              plain: {"en": "Weight in kilograms divided by height in metres squared. It does not distinguish fat from muscle.", "ru": "Вес в килограммах, делённый на квадрат роста в метрах. По этому числу нельзя отличить жир от мышц.", "sr": "Težina u kilogramima podeljena kvadratom visine u metrima. Ne razlikuje masno tkivo od mišića."}
 
             breathing_disturbances:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "count/hr", threshold: 0.5}
               audience: details_only
               good_direction: neutral
               name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
               short_name: {en: "Breathing Disturbances", ru: "Нарушения дыхания", sr: "Poremećaji disanja"}
+              plain: {"en": "An estimate of how often your breathing was disrupted during sleep.", "ru": "Оценка того, как часто во сне сбивалось дыхание.", "sr": "Procena koliko često je disanje bilo poremećeno tokom sna."}
 
             workout_effort_score:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "appleEffortScore", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Workout effort", ru: "Усилие тренировки", sr: "Napor treninga"}
@@ -808,6 +942,7 @@ models:
 
             estimated_workout_effort_score:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "appleEffortScore", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Estimated workout effort", ru: "Расчётное усилие тренировки", sr: "Procenjeni napor treninga"}
@@ -819,6 +954,7 @@ models:
 
             basal_body_temperature:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "degC", threshold: 0.2}
               audience: details_only
               good_direction: neutral
               name: {en: "Basal body temperature", ru: "Базальная температура тела", sr: "Bazalna telesna temperatura"}
@@ -830,6 +966,7 @@ models:
 
             menstrual_flow:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Menstrual flow", ru: "Менструальные выделения", sr: "Menstrualno krvarenje"}
@@ -841,6 +978,7 @@ models:
 
             menstrual_cycle_start:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Cycle start", ru: "Начало цикла", sr: "Početak ciklusa"}
@@ -852,6 +990,7 @@ models:
 
             intermenstrual_bleeding:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Bleeding between periods", ru: "Кровянистые выделения между менструациями", sr: "Krvarenje između menstruacija"}
@@ -863,6 +1002,7 @@ models:
 
             ovulation_test_result:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Ovulation test", ru: "Тест на овуляцию", sr: "Test ovulacije"}
@@ -874,6 +1014,7 @@ models:
 
             mood_valence:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "valence", threshold: 1, signed: true}
               audience: details_only
               good_direction: neutral
               name: {en: "Mood in the moment", ru: "Настроение в моменте", sr: "Raspoloženje u trenutku"}
@@ -885,6 +1026,7 @@ models:
 
             mood_valence_daily:
               kind: metric
+              detail: {kind: points, mode: dates, unit: "valence", threshold: 1, signed: true}
               audience: details_only
               good_direction: neutral
               name: {en: "Mood for the day", ru: "Настроение за день", sr: "Raspoloženje tokom dana"}
@@ -896,713 +1038,915 @@ models:
 
             symptom_abdominal_cramps:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Abdominal cramps", ru: "Спазмы в животе", sr: "Grčevi u stomaku"}
               short_name: {en: "Abdominal cramps", ru: "Спазмы в животе", sr: "Grčevi u stomaku"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_acne:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Acne", ru: "Акне", sr: "Akne"}
               short_name: {en: "Acne", ru: "Акне", sr: "Akne"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_bladder_incontinence:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Bladder incontinence", ru: "Недержание мочи", sr: "Inkontinencija mokraće"}
               short_name: {en: "Bladder incontinence", ru: "Недержание мочи", sr: "Inkontinencija mokraće"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_bloating:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Bloating", ru: "Вздутие живота", sr: "Nadutost"}
               short_name: {en: "Bloating", ru: "Вздутие живота", sr: "Nadutost"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_breast_pain:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Breast pain", ru: "Боль в молочных железах", sr: "Bol u dojkama"}
               short_name: {en: "Breast pain", ru: "Боль в молочных железах", sr: "Bol u dojkama"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_chest_tightness_or_pain:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Chest tightness or pain", ru: "Стеснение или боль в груди", sr: "Stezanje ili bol u grudima"}
               short_name: {en: "Chest tightness", ru: "Боль в груди", sr: "Bol u grudima"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_chills:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Chills", ru: "Озноб", sr: "Jeza"}
               short_name: {en: "Chills", ru: "Озноб", sr: "Jeza"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_constipation:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Constipation", ru: "Запор", sr: "Zatvor"}
               short_name: {en: "Constipation", ru: "Запор", sr: "Zatvor"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_coughing:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Coughing", ru: "Кашель", sr: "Kašalj"}
               short_name: {en: "Coughing", ru: "Кашель", sr: "Kašalj"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_diarrhea:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Diarrhea", ru: "Диарея", sr: "Dijareja"}
               short_name: {en: "Diarrhea", ru: "Диарея", sr: "Dijareja"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_dizziness:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Dizziness", ru: "Головокружение", sr: "Vrtoglavica"}
               short_name: {en: "Dizziness", ru: "Головокружение", sr: "Vrtoglavica"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_dry_skin:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Dry skin", ru: "Сухая кожа", sr: "Suva koža"}
               short_name: {en: "Dry skin", ru: "Сухая кожа", sr: "Suva koža"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_fainting:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Fainting", ru: "Обморок", sr: "Nesvestica"}
               short_name: {en: "Fainting", ru: "Обморок", sr: "Nesvestica"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_fatigue:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Fatigue", ru: "Усталость", sr: "Umor"}
               short_name: {en: "Fatigue", ru: "Усталость", sr: "Umor"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_fever:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Fever", ru: "Повышенная температура", sr: "Povišena temperatura"}
               short_name: {en: "Fever", ru: "Повышенная температура", sr: "Povišena temperatura"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_generalized_body_ache:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Body ache", ru: "Боль во всём теле", sr: "Bol u celom telu"}
               short_name: {en: "Body ache", ru: "Боль во всём теле", sr: "Bol u celom telu"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_hair_loss:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Hair loss", ru: "Выпадение волос", sr: "Gubitak kose"}
               short_name: {en: "Hair loss", ru: "Выпадение волос", sr: "Gubitak kose"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_headache:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Headache", ru: "Головная боль", sr: "Glavobolja"}
               short_name: {en: "Headache", ru: "Головная боль", sr: "Glavobolja"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_heartburn:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Heartburn", ru: "Изжога", sr: "Gorušica"}
               short_name: {en: "Heartburn", ru: "Изжога", sr: "Gorušica"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_hot_flashes:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Hot flashes", ru: "Приливы жара", sr: "Navale vrućine"}
               short_name: {en: "Hot flashes", ru: "Приливы жара", sr: "Navale vrućine"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_loss_of_smell:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Loss of smell", ru: "Потеря обоняния", sr: "Gubitak mirisa"}
               short_name: {en: "Loss of smell", ru: "Потеря обоняния", sr: "Gubitak mirisa"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_loss_of_taste:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Loss of taste", ru: "Потеря вкуса", sr: "Gubitak ukusa"}
               short_name: {en: "Loss of taste", ru: "Потеря вкуса", sr: "Gubitak ukusa"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_lower_back_pain:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Lower back pain", ru: "Боль в пояснице", sr: "Bol u donjem delu leđa"}
               short_name: {en: "Lower back pain", ru: "Боль в пояснице", sr: "Bol u leđima"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_memory_lapse:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Memory lapse", ru: "Провал в памяти", sr: "Zaboravnost"}
               short_name: {en: "Memory lapse", ru: "Провал в памяти", sr: "Zaboravnost"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_mood_changes:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Mood changes", ru: "Перепады настроения", sr: "Promene raspoloženja"}
               short_name: {en: "Mood changes", ru: "Перепады настроения", sr: "Promene raspoloženja"}
+              plain: {"en": "Each entry records whether the symptom was present (1) or absent (0).", "ru": "В каждой записи 1 означает, что симптом был, а 0 — что его не было.", "sr": "U svakom zapisu 1 znači da je simptom bio prisutan, a 0 da ga nije bilo."}
 
             symptom_nausea:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Nausea", ru: "Тошнота", sr: "Mučnina"}
               short_name: {en: "Nausea", ru: "Тошнота", sr: "Mučnina"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_night_sweats:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Night sweats", ru: "Ночная потливость", sr: "Noćno znojenje"}
               short_name: {en: "Night sweats", ru: "Ночная потливость", sr: "Noćno znojenje"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_pelvic_pain:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Pelvic pain", ru: "Боль внизу живота", sr: "Bol u karlici"}
               short_name: {en: "Pelvic pain", ru: "Боль внизу живота", sr: "Bol u karlici"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_rapid_pounding_or_fluttering_heartbeat:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Pounding or fluttering heartbeat", ru: "Сильное или трепещущее сердцебиение", sr: "Lupanje ili treperenje srca"}
               short_name: {en: "Pounding or fluttering heartbeat", ru: "Сильное или трепещущее сердцебиение", sr: "Lupanje ili treperenje srca"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_runny_nose:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Runny nose", ru: "Насморк", sr: "Curenje iz nosa"}
               short_name: {en: "Runny nose", ru: "Насморк", sr: "Curenje iz nosa"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_shortness_of_breath:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Shortness of breath", ru: "Одышка", sr: "Nedostatak daha"}
               short_name: {en: "Shortness of breath", ru: "Одышка", sr: "Nedostatak daha"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_sinus_congestion:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Sinus congestion", ru: "Заложенность носа", sr: "Zapušen nos"}
               short_name: {en: "Sinus congestion", ru: "Заложенность носа", sr: "Zapušen nos"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_skipped_heartbeat:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Skipped heartbeat", ru: "Пропуск удара сердца", sr: "Preskakanje srca"}
               short_name: {en: "Skipped heartbeat", ru: "Пропуск удара сердца", sr: "Preskakanje srca"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_sleep_changes:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Sleep changes", ru: "Изменения сна", sr: "Promene sna"}
               short_name: {en: "Sleep changes", ru: "Изменения сна", sr: "Promene sna"}
+              plain: {"en": "Each entry records whether the symptom was present (1) or absent (0).", "ru": "В каждой записи 1 означает, что симптом был, а 0 — что его не было.", "sr": "U svakom zapisu 1 znači da je simptom bio prisutan, a 0 da ga nije bilo."}
 
             symptom_sore_throat:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Sore throat", ru: "Боль в горле", sr: "Grlobolja"}
               short_name: {en: "Sore throat", ru: "Боль в горле", sr: "Grlobolja"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_vaginal_dryness:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vaginal dryness", ru: "Сухость во влагалище", sr: "Suvoća vagine"}
               short_name: {en: "Vaginal dryness", ru: "Сухость во влагалище", sr: "Suvoća vagine"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_vomiting:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vomiting", ru: "Рвота", sr: "Povraćanje"}
               short_name: {en: "Vomiting", ru: "Рвота", sr: "Povraćanje"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             symptom_wheezing:
               kind: metric
+              detail: {kind: records, mode: dates, unit: "ordinal", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Wheezing", ru: "Свистящее дыхание", sr: "Zviždanje pri disanju"}
               short_name: {en: "Wheezing", ru: "Свистящее дыхание", sr: "Zviždanje pri disanju"}
+              plain: {"en": "Each entry rates the symptom from 0 (absent) to 3 (severe). A 1 can also mean severity was unspecified.", "ru": "Каждая запись показывает выраженность симптома от 0 (нет) до 3 (сильный). Единица также бывает у записей без указания силы симптома.", "sr": "Svaki unos ocenjuje simptom od 0 (nema ga) do 3 (jak). Ocena 1 može značiti i da jačina nije navedena."}
 
             dietary_biotin:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Biotin (B7)", ru: "Биотин (B7)", sr: "Biotin (B7)"}
               short_name: {en: "Biotin (B7)", ru: "Биотин (B7)", sr: "Biotin (B7)"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_caffeine:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Caffeine", ru: "Кофеин", sr: "Kofein"}
               short_name: {en: "Caffeine", ru: "Кофеин", sr: "Kofein"}
+              plain: {"en": "Caffeine in logged drinks and food, including coffee, tea and chocolate.", "ru": "Сколько кофеина было в записанной еде и напитках, включая кофе, чай и шоколад.", "sr": "Kofein iz zabeležene hrane i pića, uključujući kafu, čaj i čokoladu."}
 
             dietary_calcium:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Calcium", ru: "Кальций", sr: "Kalcijum"}
               short_name: {en: "Calcium", ru: "Кальций", sr: "Kalcijum"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_carbs:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Carbohydrates", ru: "Углеводы", sr: "Ugljeni hidrati"}
               short_name: {en: "Carbohydrates", ru: "Углеводы", sr: "Ugljeni hidrati"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_cholesterol:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Cholesterol", ru: "Холестерин", sr: "Holesterol"}
               short_name: {en: "Cholesterol", ru: "Холестерин", sr: "Holesterol"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_copper:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Copper", ru: "Медь", sr: "Bakar"}
               short_name: {en: "Copper", ru: "Медь", sr: "Bakar"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_energy:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "kcal", threshold: 100}
               audience: details_only
               good_direction: neutral
               name: {en: "Dietary Calories", ru: "Калории (питание)", sr: "Kalorije (ishrana)"}
               short_name: {en: "Dietary Calories", ru: "Калории (питание)", sr: "Kalorije (ishrana)"}
+              plain: {"en": "Energy from the food and drinks you logged.", "ru": "Сколько энергии содержалось в записанной еде и напитках.", "sr": "Energija iz zabeležene hrane i pića."}
 
             dietary_fat:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Total Fat", ru: "Жиры", sr: "Ukupne masti"}
               short_name: {en: "Total Fat", ru: "Жиры", sr: "Ukupne masti"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_fat_monounsaturated:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Mono Fat", ru: "Мононенасыщ. жиры", sr: "Mononezasićene masti"}
               short_name: {en: "Mono Fat", ru: "Мононенасыщ. жиры", sr: "Mononezasićene masti"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_fat_polyunsaturated:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Poly Fat", ru: "Полиненасыщ. жиры", sr: "Polinezasićene masti"}
               short_name: {en: "Poly Fat", ru: "Полиненасыщ. жиры", sr: "Polinezasićene masti"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_fat_saturated:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Saturated Fat", ru: "Насыщ. жиры", sr: "Zasićene masti"}
               short_name: {en: "Saturated Fat", ru: "Насыщ. жиры", sr: "Zasićene masti"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_fiber:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Fiber", ru: "Клетчатка", sr: "Vlakna"}
               short_name: {en: "Fiber", ru: "Клетчатка", sr: "Vlakna"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_folate:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Folate", ru: "Фолат", sr: "Folat"}
               short_name: {en: "Folate", ru: "Фолат", sr: "Folat"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_iodine:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Iodine", ru: "Йод", sr: "Jod"}
               short_name: {en: "Iodine", ru: "Йод", sr: "Jod"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_iron:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Iron", ru: "Железо", sr: "Gvožđe"}
               short_name: {en: "Iron", ru: "Железо", sr: "Gvožđe"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_magnesium:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Magnesium", ru: "Магний", sr: "Magnezijum"}
               short_name: {en: "Magnesium", ru: "Магний", sr: "Magnezijum"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_manganese:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Manganese", ru: "Марганец", sr: "Mangan"}
               short_name: {en: "Manganese", ru: "Марганец", sr: "Mangan"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_molybdenum:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Molybdenum", ru: "Молибден", sr: "Molibden"}
               short_name: {en: "Molybdenum", ru: "Молибден", sr: "Molibden"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_niacin:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Niacin (B3)", ru: "Ниацин (B3)", sr: "Niacin (B3)"}
               short_name: {en: "Niacin (B3)", ru: "Ниацин (B3)", sr: "Niacin (B3)"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_pantothenic_acid:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Pantothenic Acid (B5)", ru: "Пантотен. к-та (B5)", sr: "Pantotenska kis. (B5)"}
               short_name: {en: "Pantothenic Acid (B5)", ru: "Пантотен. к-та (B5)", sr: "Pantotenska kis. (B5)"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_phosphorus:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Phosphorus", ru: "Фосфор", sr: "Fosfor"}
               short_name: {en: "Phosphorus", ru: "Фосфор", sr: "Fosfor"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_potassium:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Potassium", ru: "Калий", sr: "Kalijum"}
               short_name: {en: "Potassium", ru: "Калий", sr: "Kalijum"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_protein:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Protein", ru: "Белки", sr: "Proteini"}
               short_name: {en: "Protein", ru: "Белки", sr: "Proteini"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_riboflavin:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Riboflavin (B2)", ru: "Рибофлавин (B2)", sr: "Riboflavin (B2)"}
               short_name: {en: "Riboflavin (B2)", ru: "Рибофлавин (B2)", sr: "Riboflavin (B2)"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_selenium:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Selenium", ru: "Селен", sr: "Selen"}
               short_name: {en: "Selenium", ru: "Селен", sr: "Selen"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_sodium:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Sodium", ru: "Натрий", sr: "Natrijum"}
               short_name: {en: "Sodium", ru: "Натрий", sr: "Natrijum"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_sugar:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "g", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Sugar", ru: "Сахар", sr: "Šećer"}
               short_name: {en: "Sugar", ru: "Сахар", sr: "Šećer"}
+              plain: {"en": "Total sugars in logged food and drinks, including naturally occurring sugars.", "ru": "Сколько сахаров в записанной еде и напитках, включая природные сахара.", "sr": "Ukupni šećeri iz zabeležene hrane i pića, uključujući prirodne šećere."}
 
             dietary_thiamin:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Thiamin (B1)", ru: "Тиамин (B1)", sr: "Tijamin (B1)"}
               short_name: {en: "Thiamin (B1)", ru: "Тиамин (B1)", sr: "Tijamin (B1)"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_a:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin A", ru: "Витамин A", sr: "Vitamin A"}
               short_name: {en: "Vitamin A", ru: "Витамин A", sr: "Vitamin A"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_b12:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin B12", ru: "Витамин B12", sr: "Vitamin B12"}
               short_name: {en: "Vitamin B12", ru: "Витамин B12", sr: "Vitamin B12"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_b6:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin B6", ru: "Витамин B6", sr: "Vitamin B6"}
               short_name: {en: "Vitamin B6", ru: "Витамин B6", sr: "Vitamin B6"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_c:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin C", ru: "Витамин C", sr: "Vitamin C"}
               short_name: {en: "Vitamin C", ru: "Витамин C", sr: "Vitamin C"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_d:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin D", ru: "Витамин D", sr: "Vitamin D"}
               short_name: {en: "Vitamin D", ru: "Витамин D", sr: "Vitamin D"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_e:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin E", ru: "Витамин E", sr: "Vitamin E"}
               short_name: {en: "Vitamin E", ru: "Витамин E", sr: "Vitamin E"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_vitamin_k:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mcg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Vitamin K", ru: "Витамин K", sr: "Vitamin K"}
               short_name: {en: "Vitamin K", ru: "Витамин K", sr: "Vitamin K"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             dietary_water:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mL", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Water", ru: "Вода", sr: "Voda"}
               short_name: {en: "Water", ru: "Вода", sr: "Voda"}
+              plain: {"en": "How much water you logged.", "ru": "Сколько воды отмечено в дневнике питания.", "sr": "Koliko vode je zabeleženo u dnevniku ishrane."}
 
             dietary_zinc:
               kind: metric
+              detail: {kind: bar, mode: logged, unit: "mg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Zinc", ru: "Цинк", sr: "Cink"}
               short_name: {en: "Zinc", ru: "Цинк", sr: "Cink"}
+              plain: {"en": "How much of this nutrient was in the food and drinks you logged.", "ru": "Сколько этого вещества содержалось в еде и напитках из дневника питания.", "sr": "Količina ove hranljive materije u hrani i pićima iz dnevnika ishrane."}
 
             distance_cycling:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "km", threshold: 0.5}
               audience: details_only
               good_direction: neutral
               name: {en: "Cycling Distance", ru: "Велодистанция", sr: "Distanca kolesarenja"}
               short_name: {en: "Cycling Distance", ru: "Велодистанция", sr: "Distanca kolesarenja"}
+              plain: {"en": "Distance travelled by bike.", "ru": "Сколько ты проехал на велосипеде.", "sr": "Pređeni put biciklom."}
 
             distance_swimming:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "km", threshold: 0.5}
               audience: details_only
               good_direction: neutral
               name: {en: "Swimming Distance", ru: "Дистанция плавания", sr: "Distanca plivanja"}
               short_name: {en: "Swimming Distance", ru: "Дистанция плавания", sr: "Distanca plivanja"}
+              plain: {"en": "Distance covered while swimming.", "ru": "Какое расстояние ты проплыл.", "sr": "Preplivana udaljenost."}
 
             environmental_audio_exposure:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "dBASPL", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Noise Exposure", ru: "Шумовая нагрузка", sr: "Izloženost buci"}
               short_name: {en: "Noise Exposure", ru: "Шумовая нагрузка", sr: "Izloženost buci"}
+              plain: {"en": "The sound level around you, measured in decibels.", "ru": "Насколько громко было вокруг тебя, в децибелах.", "sr": "Nivo zvuka oko tebe u decibelima."}
 
             environmental_sound_reduction:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "dBASPL", threshold: 1, signed: true}
               audience: details_only
               good_direction: neutral
               name: {en: "Noise Reduction", ru: "Шумоподавление", sr: "Redukcija buke"}
               short_name: {en: "Noise Reduction", ru: "Шумоподавление", sr: "Redukcija buke"}
+              plain: {"en": "How much quieter your surroundings sounded with hearing protection, in decibels.", "ru": "На сколько децибел средства защиты слуха приглушили окружающий шум.", "sr": "Za koliko decibela je zaštita sluha smanjila okolnu buku."}
 
             flights_climbed:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Flights Climbed", ru: "Пролёты лестниц", sr: "Penjanje uz stepenice"}
               short_name: {en: "Flights Climbed", ru: "Пролёты лестниц", sr: "Penjanje uz stepenice"}
+              plain: {"en": "How much you climbed, expressed in floors.", "ru": "Какую высоту ты преодолел при подъёмах, в пересчёте на этажи.", "sr": "Visina uspona izražena brojem spratova."}
 
             headphone_audio_exposure:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "dBASPL", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Headphone Volume", ru: "Громкость наушников", sr: "Glasnoća slušalica"}
               short_name: {en: "Headphone Volume", ru: "Громкость наушников", sr: "Glasnoća slušalica"}
+              plain: {"en": "The volume of audio played through your headphones in decibels.", "ru": "Громкость звука в наушниках в децибелах.", "sr": "Jačina zvuka u slušalicama u decibelima."}
 
             heart_rate_recovery:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "bpm", threshold: 1, signed: true}
               audience: details_only
               good_direction: neutral
               name: {en: "HR Recovery", ru: "Восст. ЧСС", sr: "Oporavak pulsa"}
               short_name: {en: "HR Recovery", ru: "Восст. ЧСС", sr: "Oporavak pulsa"}
+              plain: {"en": "How much your pulse dropped in the first minute after exercise.", "ru": "На сколько ударов в минуту снизился пульс за первую минуту после нагрузки.", "sr": "Za koliko otkucaja u minutu se puls smanjio tokom prvog minuta posle napora."}
 
             height:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "m", threshold: 0.01}
               audience: details_only
               good_direction: neutral
               name: {en: "Height", ru: "Рост", sr: "Visina"}
               short_name: {en: "Height", ru: "Рост", sr: "Visina"}
+              plain: {"en": "Your measured height.", "ru": "Твой рост на момент измерения.", "sr": "Tvoja izmerena visina."}
 
             lean_body_mass:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "kg", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Lean Mass", ru: "Сухая масса", sr: "Mišićna masa"}
               short_name: {en: "Lean Mass", ru: "Сухая масса", sr: "Mišićna masa"}
+              plain: {"en": "Your weight excluding fat, including muscle, bones and water.", "ru": "Масса тела без жира. Сюда входят мышцы, кости и вода.", "sr": "Masa tela bez masti, uključujući mišiće, kosti i vodu."}
 
             mindful_minutes:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "min", threshold: 5}
               audience: details_only
               good_direction: neutral
               name: {en: "Mindful Minutes", ru: "Медитация", sr: "Meditacija"}
               short_name: {en: "Mindful Minutes", ru: "Медитация", sr: "Meditacija"}
+              plain: {"en": "Time logged for mindfulness practices such as meditation.", "ru": "Сколько времени заняли практики осознанности, например медитация.", "sr": "Vreme zabeleženo za vežbe svesne pažnje poput meditacije."}
 
             nap_total:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: neutral
               name: {en: "Naps", ru: "Дневной сон", sr: "Dremke"}
               short_name: {en: "Naps", ru: "Дневной сон", sr: "Dremke"}
+              plain: {"en": "Time spent asleep during naps.", "ru": "Сколько времени ты спал во время дневного сна.", "sr": "Ukupno vreme provedeno u dremanju."}
 
             night_sleep_total:
               kind: metric
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.5}
               audience: details_only
               good_direction: neutral
               name: {en: "Night Sleep", ru: "Ночной сон", sr: "Noćni san"}
               short_name: {en: "Night Sleep", ru: "Ночной сон", sr: "Noćni san"}
+              plain: {"en": "Time spent asleep at night, excluding daytime naps.", "ru": "Сколько времени ты спал ночью без учёта дневного сна.", "sr": "Trajanje noćnog sna bez dnevnog dremanja."}
 
             physical_effort:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "kcal/hr·kg", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Physical Effort", ru: "Физ. нагрузка", sr: "Fizički napor"}
               short_name: {en: "Physical Effort", ru: "Физ. нагрузка", sr: "Fizički napor"}
+              plain: {"en": "Estimated energy use per hour per kilogram of body weight during activity.", "ru": "Сколько энергии за час такой нагрузки приходится на килограмм массы тела.", "sr": "Procenjena potrošnja energije za sat aktivnosti po kilogramu telesne mase."}
 
             six_minute_walking_test_distance:
               kind: metric
+              detail: {kind: points, mode: sparse, unit: "m", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "6-min Walk", ru: "6-мин ходьба", sr: "6-min hod"}
               short_name: {en: "6-min Walk", ru: "6-мин ходьба", sr: "6-min hod"}
+              plain: {"en": "Estimated distance you can walk in six minutes.", "ru": "Оценка расстояния, которое ты можешь пройти за шесть минут.", "sr": "Procena koliko možeš da pređeš peške za šest minuta."}
 
             stair_ascent_speed:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Stair Ascent", ru: "Скорость подъёма", sr: "Brzina penjanja"}
               short_name: {en: "Stair Ascent", ru: "Скорость подъёма", sr: "Brzina penjanja"}
+              plain: {"en": "How fast you climb stairs.", "ru": "Как быстро ты поднимаешься по лестнице.", "sr": "Koliko brzo se penješ uz stepenice."}
 
             stair_descent_speed:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Stair Descent", ru: "Скорость спуска", sr: "Brzina silaska"}
               short_name: {en: "Stair Descent", ru: "Скорость спуска", sr: "Brzina silaska"}
+              plain: {"en": "How fast you go down stairs.", "ru": "Как быстро ты спускаешься по лестнице.", "sr": "Koliko brzo silaziš niz stepenice."}
 
             stair_speed_up:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Stair Speed", ru: "Скорость по лестнице", sr: "Brzina na stepenicama"}
               short_name: {en: "Stair Speed", ru: "Скорость по лестнице", sr: "Brzina na stepenicama"}
+              plain: {"en": "How fast you climb stairs.", "ru": "Как быстро ты поднимаешься по лестнице.", "sr": "Koliko brzo se penješ uz stepenice."}
 
             swimming_stroke_count:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "count", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Swim Strokes", ru: "Гребки", sr: "Zaveslaji"}
               short_name: {en: "Swim Strokes", ru: "Гребки", sr: "Zaveslaji"}
+              plain: {"en": "Number of strokes recorded while swimming.", "ru": "Сколько гребков записано во время плавания.", "sr": "Broj zaveslaja tokom plivanja."}
 
             time_in_daylight:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "min", threshold: 5}
               audience: details_only
               good_direction: neutral
               name: {en: "Daylight", ru: "Дневной свет", sr: "Dnevna svetlost"}
               short_name: {en: "Daylight", ru: "Дневной свет", sr: "Dnevna svetlost"}
+              plain: {"en": "Time your device detected exposure to daylight.", "ru": "Сколько времени устройство зафиксировало при дневном свете.", "sr": "Vreme koje je uređaj zabeležio na dnevnom svetlu."}
 
             walking_asymmetry_percentage:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "%", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Walking Asymmetry", ru: "Асимметрия ходьбы", sr: "Asimetrija hoda"}
               short_name: {en: "Walking Asymmetry", ru: "Асимметрия ходьбы", sr: "Asimetrija hoda"}
+              plain: {"en": "The share of walking time when one foot moves faster or slower than the other.", "ru": "Какую часть времени при ходьбе одна нога двигалась быстрее другой.", "sr": "Udeo vremena u hodu kada se jedna noga pomera brže od druge."}
               axis_hint: {min: 0, max: 100}
 
             walking_double_support_percentage:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "%", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Double Support", ru: "Двойная опора", sr: "Dvostrana podrška"}
               short_name: {en: "Double Support", ru: "Двойная опора", sr: "Dvostrana podrška"}
+              plain: {"en": "The share of each walking cycle when both feet touch the ground.", "ru": "Какую часть цикла ходьбы обе стопы одновременно касаются земли.", "sr": "Deo ciklusa hoda kada su oba stopala na tlu."}
               axis_hint: {min: 0, max: 100}
 
             walking_heart_rate_average:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "bpm", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Walking HR", ru: "Пульс при ходьбе", sr: "Puls pri hodu"}
               short_name: {en: "Walking HR", ru: "Пульс при ходьбе", sr: "Puls pri hodu"}
+              plain: {"en": "Your average pulse while walking.", "ru": "Среднее число ударов сердца в минуту во время ходьбы.", "sr": "Prosečan puls tokom hodanja."}
 
             walking_running_distance:
               kind: metric
+              detail: {kind: bar, mode: daily, unit: "km", threshold: 0.5}
               audience: details_only
               good_direction: neutral
               name: {en: "Distance", ru: "Дистанция", sr: "Distanca"}
               short_name: {en: "Distance", ru: "Дистанция", sr: "Distanca"}
+              plain: {"en": "The combined distance you walked and ran.", "ru": "Какое расстояние ты прошёл и пробежал в сумме.", "sr": "Ukupna udaljenost koju si prešao hodajući i trčeći."}
 
             walking_speed:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
               audience: details_only
               good_direction: neutral
               name: {en: "Walking Speed", ru: "Скорость ходьбы", sr: "Brzina hoda"}
               short_name: {en: "Walking Speed", ru: "Скорость ходьбы", sr: "Brzina hoda"}
+              plain: {"en": "How fast you move on foot while walking.", "ru": "С какой скоростью ты идёшь пешком.", "sr": "Koliko brzo hodaš."}
 
             walking_steadiness:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "%", threshold: 1}
               audience: details_only
               good_direction: neutral
               name: {en: "Walking Steadiness", ru: "Устойчивость ходьбы", sr: "Stabilnost hoda"}
               short_name: {en: "Walking Steadiness", ru: "Устойчивость ходьбы", sr: "Stabilnost hoda"}
+              plain: {"en": "An estimate of how steady your gait is as you walk.", "ru": "Оценка устойчивости твоей походки при ходьбе.", "sr": "Procena stabilnosti hoda."}
               axis_hint: {min: 0, max: 100}
 
             walking_step_length:
               kind: metric
+              detail: {kind: line, mode: daily, unit: "m", threshold: 0.02}
               audience: details_only
               good_direction: neutral
               name: {en: "Step Length", ru: "Длина шага", sr: "Dužina koraka"}
               short_name: {en: "Step Length", ru: "Длина шага", sr: "Dužina koraka"}
+              plain: {"en": "Distance from where one foot lands to where the other lands on the next step.", "ru": "Расстояние между местами, куда ты поставил одну ногу, а затем другую.", "sr": "Rastojanje između mesta na koje staneš jednom pa drugom nogom."}
 
             # ---- derived concepts ----
             readiness:
@@ -1731,6 +2075,7 @@ models:
 
             sleep_unspecified:
               kind: concept
+              detail: {kind: bar, mode: regular, unit: "hr", threshold: 0.25}
               audience: details_only
               good_direction: neutral
               name: {en: "Unspecified sleep", ru: "Сон без фазы", sr: "San bez faze"}
@@ -1744,3 +2089,237 @@ models:
                 ru: "Это лишь значит, что устройство не назвало фазу, так что ни хорошо, ни плохо."
                 sr: "Znači samo da uređaj nije imenovao fazu, pa nije ni dobro ni loše."
               color_token: sleep
+
+            running_power:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "W", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Running power", "ru": "Мощность бега", "sr": "Snaga trčanja"}
+              short_name: {"en": "Running power", "ru": "Мощность бега", "sr": "Snaga trčanja"}
+              plain: {"en": "How much power you produce while running, in watts.", "ru": "С какой мощностью ты бежишь, в ваттах.", "sr": "Snaga koju razvijaš tokom trčanja u vatima."}
+
+            underwater_depth:
+              kind: metric
+              detail: {kind: points, mode: dates, unit: "m", threshold: 0.01}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Diving depth", "ru": "Глубина погружения", "sr": "Dubina zarona"}
+              short_name: {"en": "Diving depth", "ru": "Глубина погружения", "sr": "Dubina zarona"}
+              plain: {"en": "Distance below the water surface.", "ru": "На какой глубине под водой находилось устройство.", "sr": "Koliko je uređaj bio ispod površine vode."}
+
+            peripheral_perfusion_index:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "%", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Perfusion index", "ru": "Индекс перфузии", "sr": "Indeks perfuzije"}
+              short_name: {"en": "Perfusion index", "ru": "Индекс перфузии", "sr": "Indeks perfuzije"}
+              plain: {"en": "The strength of the pulse signal relative to the steady signal at the sensor.", "ru": "Насколько сильна пульсирующая часть сигнала по сравнению с постоянной в месте измерения.", "sr": "Jačina pulsirajućeg dela signala u odnosu na stalni deo na mestu merenja."}
+
+            cycling_speed:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Cycling speed", "ru": "Скорость на велосипеде", "sr": "Brzina na biciklu"}
+              short_name: {"en": "Cycling speed", "ru": "Скорость на велосипеде", "sr": "Brzina na biciklu"}
+              plain: {"en": "How fast you ride your bike.", "ru": "С какой скоростью ты едешь на велосипеде.", "sr": "Koliko brzo voziš bicikl."}
+
+            running_speed:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "m/s", threshold: 0.1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Running speed", "ru": "Скорость бега", "sr": "Brzina trčanja"}
+              short_name: {"en": "Running speed", "ru": "Скорость бега", "sr": "Brzina trčanja"}
+              plain: {"en": "Distance you cover per unit of time while running.", "ru": "Какое расстояние ты преодолеваешь за единицу времени при беге.", "sr": "Koliko brzo trčiš."}
+
+            forced_expiratory_volume1:
+              kind: metric
+              detail: {kind: points, mode: sparse, unit: "L", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Forced expiratory volume in one second", "ru": "Объём выдоха за секунду", "sr": "Zapremina izdaha za sekundu"}
+              short_name: {"en": "One-second volume", "ru": "Объём выдоха за секунду", "sr": "Zapremina izdaha za sekundu"}
+              plain: {"en": "Air exhaled in the first second of a forceful breath out after a full breath in.", "ru": "Сколько воздуха удалось резко выдохнуть за первую секунду после полного вдоха.", "sr": "Količina vazduha izdahnuta u prvoj sekundi snažnog izdaha posle punog udaha."}
+
+            number_of_times_fallen:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Falls", "ru": "Падения", "sr": "Padovi"}
+              short_name: {"en": "Falls", "ru": "Падения", "sr": "Padovi"}
+              plain: {"en": "Number of recorded falls.", "ru": "Сколько падений зарегистрировано.", "sr": "Broj zabeleženih padova."}
+
+            insulin_delivery:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "IU", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Insulin delivered", "ru": "Введение инсулина", "sr": "Dati insulin"}
+              short_name: {"en": "Insulin delivered", "ru": "Введение инсулина", "sr": "Dati insulin"}
+              plain: {"en": "Amount of insulin recorded as delivered.", "ru": "Какое количество введённого инсулина указано в записях.", "sr": "Zabeležena količina datog insulina."}
+
+            cycling_power:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "W", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Cycling power", "ru": "Мощность на велосипеде", "sr": "Snaga na biciklu"}
+              short_name: {"en": "Cycling power", "ru": "Мощность на велосипеде", "sr": "Snaga na biciklu"}
+              plain: {"en": "Power produced as you pedal, in watts.", "ru": "С какой мощностью ты крутишь педали, в ваттах.", "sr": "Snaga tokom okretanja pedala u vatima."}
+
+            blood_alcohol_content:
+              kind: metric
+              detail: {kind: points, mode: dates, unit: "%", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Blood alcohol", "ru": "Алкоголь в крови", "sr": "Alkohol u krvi"}
+              short_name: {"en": "Blood alcohol", "ru": "Алкоголь в крови", "sr": "Alkohol u krvi"}
+              plain: {"en": "Concentration of alcohol in your blood.", "ru": "Концентрация алкоголя в крови на момент измерения.", "sr": "Koncentracija alkohola u krvi u trenutku merenja."}
+
+            running_vertical_oscillation:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "cm", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Vertical oscillation", "ru": "Колебания при беге", "sr": "Vertikalno kretanje pri trčanju"}
+              short_name: {"en": "Vertical oscillation", "ru": "Колебания при беге", "sr": "Vertikalno kretanje pri trčanju"}
+              plain: {"en": "How far your torso moves up and down as you run.", "ru": "На сколько поднимается и опускается корпус при беге.", "sr": "Koliko se trup pomera gore i dole tokom trčanja."}
+
+            cycling_cadence:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "rpm", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Cycling cadence", "ru": "Частота вращения педалей", "sr": "Kadenca na biciklu"}
+              short_name: {"en": "Cycling cadence", "ru": "Частота вращения педалей", "sr": "Kadenca na biciklu"}
+              plain: {"en": "Number of full pedal revolutions per minute.", "ru": "Сколько полных оборотов делают педали за минуту.", "sr": "Broj punih obrtaja pedala u minutu."}
+
+            irregular_heart_rhythm_event:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Irregular rhythm alerts", "ru": "Уведомления о нерегулярном ритме", "sr": "Upozorenja na nepravilan ritam"}
+              short_name: {"en": "Irregular rhythm alerts", "ru": "Уведомления о нерегулярном ритме", "sr": "Upozorenja na nepravilan ritam"}
+              plain: {"en": "Alerts your device recorded for an irregular heartbeat.", "ru": "Сколько раз устройство отметило нерегулярный ритм сердца.", "sr": "Koliko puta je uređaj prijavio nepravilan srčani ritam."}
+
+            water_temperature:
+              kind: metric
+              detail: {kind: points, mode: dates, unit: "degC", threshold: 0.2, signed: true}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Water temperature", "ru": "Температура воды", "sr": "Temperatura vode"}
+              short_name: {"en": "Water temperature", "ru": "Температура воды", "sr": "Temperatura vode"}
+              plain: {"en": "Temperature of the water around the device.", "ru": "Температура воды вокруг устройства.", "sr": "Temperatura vode oko uređaja."}
+
+            peak_expiratory_flow_rate:
+              kind: metric
+              detail: {kind: points, mode: sparse, unit: "L/min", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Peak expiratory flow", "ru": "Пиковая скорость выдоха", "sr": "Najveća brzina izdaha"}
+              short_name: {"en": "Peak expiratory flow", "ru": "Пиковая скорость выдоха", "sr": "Najveća brzina izdaha"}
+              plain: {"en": "The highest airflow speed during a forceful exhalation.", "ru": "Самая высокая скорость потока воздуха при резком выдохе.", "sr": "Najveća brzina protoka vazduha tokom snažnog izdaha."}
+
+            uv_exposure:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "UV exposure", "ru": "Воздействие ультрафиолета", "sr": "Izloženost UV zračenju"}
+              short_name: {"en": "UV exposure", "ru": "Воздействие ультрафиолета", "sr": "Izloženost UV zračenju"}
+              plain: {"en": "Recorded exposure to ultraviolet radiation.", "ru": "Сколько ультрафиолетового излучения зарегистрировало устройство.", "sr": "Zabeležena izloženost ultraljubičastom zračenju."}
+
+            waist_circumference:
+              kind: metric
+              detail: {kind: points, mode: sparse, unit: "cm", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Waist circumference", "ru": "Обхват талии", "sr": "Obim struka"}
+              short_name: {"en": "Waist circumference", "ru": "Обхват талии", "sr": "Obim struka"}
+              plain: {"en": "The distance around your waist.", "ru": "Длина окружности тела на уровне талии.", "sr": "Dužina obima tela u visini struka."}
+
+            low_cardio_fitness_event:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Low cardio fitness alerts", "ru": "Уведомления о низкой выносливости", "sr": "Upozorenja na nisku kondiciju"}
+              short_name: {"en": "Low cardio fitness alerts", "ru": "Уведомления о низкой выносливости", "sr": "Upozorenja na nisku kondiciju"}
+              plain: {"en": "Alerts about a low estimate of aerobic fitness.", "ru": "Сколько раз устройство сообщало о низкой оценке аэробной выносливости.", "sr": "Broj upozorenja uređaja na nisku procenu aerobne kondicije."}
+
+            body_temperature:
+              kind: metric
+              detail: {kind: points, mode: dates, unit: "degC", threshold: 0.2}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Body temperature", "ru": "Температура тела", "sr": "Telesna temperatura"}
+              short_name: {"en": "Body temperature", "ru": "Температура тела", "sr": "Telesna temperatura"}
+              plain: {"en": "Your measured body temperature.", "ru": "Температура тела на момент измерения.", "sr": "Izmerena telesna temperatura."}
+
+            forced_vital_capacity:
+              kind: metric
+              detail: {kind: points, mode: sparse, unit: "L", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Forced vital capacity", "ru": "Форсированная жизненная ёмкость лёгких", "sr": "Forsirani vitalni kapacitet"}
+              short_name: {"en": "Forced vital capacity", "ru": "Форсированная жизненная ёмкость лёгких", "sr": "Forsirani vitalni kapacitet"}
+              plain: {"en": "Total air you can blow out forcefully after a full breath in.", "ru": "Сколько всего воздуха удалось выдохнуть с усилием после максимально глубокого вдоха.", "sr": "Ukupna količina vazduha koju možeš snažno da izdahneš posle punog udaha."}
+
+            running_stride_length:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "m", threshold: 0.01}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Running stride length", "ru": "Длина шага при беге", "sr": "Dužina koraka pri trčanju"}
+              short_name: {"en": "Running stride length", "ru": "Длина шага при беге", "sr": "Dužina koraka pri trčanju"}
+              plain: {"en": "Distance covered in one running step.", "ru": "Какое расстояние ты преодолеваешь за один шаг при беге.", "sr": "Rastojanje koje pređeš jednim korakom pri trčanju."}
+
+            low_heart_rate_event:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Low pulse alerts", "ru": "Уведомления о низком пульсе", "sr": "Upozorenja na nizak puls"}
+              short_name: {"en": "Low pulse alerts", "ru": "Уведомления о низком пульсе", "sr": "Upozorenja na nizak puls"}
+              plain: {"en": "How often your device flagged a low pulse.", "ru": "Сколько раз устройство сообщало о низком пульсе.", "sr": "Koliko puta je uređaj prijavio nizak puls."}
+
+            high_heart_rate_event:
+              kind: metric
+              detail: {kind: records, mode: dates, unit: "count", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "High pulse alerts", "ru": "Уведомления о высоком пульсе", "sr": "Upozorenja na visok puls"}
+              short_name: {"en": "High pulse alerts", "ru": "Уведомления о высоком пульсе", "sr": "Upozorenja na visok puls"}
+              plain: {"en": "How often your device flagged a high pulse.", "ru": "Сколько раз устройство сообщало о высоком пульсе.", "sr": "Koliko puta je uređaj prijavio visok puls."}
+
+            blood_glucose:
+              kind: metric
+              detail: {kind: points, mode: dates, unit: "mg/dL", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Blood glucose", "ru": "Глюкоза в крови", "sr": "Glukoza u krvi"}
+              short_name: {"en": "Blood glucose", "ru": "Глюкоза в крови", "sr": "Glukoza u krvi"}
+              plain: {"en": "The concentration of glucose in your blood at the time of measurement.", "ru": "Концентрация глюкозы в крови в момент измерения.", "sr": "Koncentracija glukoze u krvi u trenutku merenja."}
+
+            running_ground_contact_time:
+              kind: metric
+              detail: {kind: line, mode: daily, unit: "ms", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Ground contact time", "ru": "Время контакта с землёй", "sr": "Vreme kontakta sa tlom"}
+              short_name: {"en": "Ground contact time", "ru": "Время контакта с землёй", "sr": "Vreme kontakta sa tlom"}
+              plain: {"en": "How long your foot stays on the ground with each running step.", "ru": "Сколько времени стопа касается земли на каждом шаге при беге.", "sr": "Koliko dugo stopalo dodiruje tlo pri svakom koraku tokom trčanja."}
+
+            cycling_ftp:
+              kind: metric
+              detail: {kind: points, mode: sparse, unit: "W", threshold: 1}
+              audience: details_only
+              good_direction: neutral
+              name: {"en": "Functional cycling power", "ru": "Пороговая мощность на велосипеде", "sr": "Funkcionalna snaga na biciklu"}
+              short_name: {"en": "Functional cycling power", "ru": "Пороговая мощность на велосипеде", "sr": "Funkcionalna snaga na biciklu"}
+              plain: {"en": "Estimated power you can sustain on the bike for about an hour.", "ru": "Оценка мощности, которую ты можешь поддерживать на велосипеде около часа.", "sr": "Procenjena snaga koju možeš održavati na biciklu oko sat vremena."}

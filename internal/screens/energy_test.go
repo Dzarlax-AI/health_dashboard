@@ -32,7 +32,7 @@ func TestEnergyComposedFixture(t *testing.T) {
 	if len(chart.Points) != 3 || len(chart.Points[1].Values) != 0 || chart.Points[0].Text != "0" || *chart.Axis.Max != 88 {
 		t.Fatalf("sparse history: %+v", chart)
 	}
-	assertEnergyGolden(t, view, "v2_energy_composed.json")
+	assertScreenGolden(t, view, "v2_energy_composed.json")
 	in.Catalog = 3
 	view = BuildEnergy(in)
 	if err := view.ValidateCatalog(3); err != nil {
@@ -46,10 +46,10 @@ func TestEnergyComposedFixture(t *testing.T) {
 	if details == nil || !details.Collapsed || !slices.Equal(details.Rows, wantRows) {
 		t.Fatalf("unexpected snapshot list: %+v", details)
 	}
-	assertEnergyGolden(t, view, "v3_energy_composed.json")
+	assertScreenGolden(t, view, "v3_energy_composed.json")
 }
 
-func assertEnergyGolden(t *testing.T, view api.ScreenView, name string) {
+func assertScreenGolden(t *testing.T, view api.ScreenView, name string) {
 	t.Helper()
 	data, err := json.MarshalIndent(view, "", "  ")
 	if err != nil {
@@ -67,7 +67,7 @@ func assertEnergyGolden(t *testing.T, view api.ScreenView, name string) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(data, golden) {
-		t.Fatal("energy fixture differs from the composed response")
+		t.Fatal("screen fixture differs from the composed response")
 	}
 }
 

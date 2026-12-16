@@ -31,6 +31,8 @@ import { HealthDetailPage } from "./features/health-detail/HealthDetailPage";
 import { InboxPage } from "./features/inbox/InboxPage";
 import { PendingCheckinCard } from "./features/inbox/PendingCheckinCard";
 import { SleepPage } from "./features/sleep/SleepPage";
+import { ScoreRoute } from "./features/screens/ScoreScreen";
+import { TrendsScreenPage } from "./features/screens/TrendsScreenPage";
 import { EnergyPage } from "./features/energy/EnergyPage";
 import { MetricsPage } from "./features/metrics/MetricsPage";
 import { MetricDetailPage } from "./features/metrics/MetricDetailPage";
@@ -414,6 +416,18 @@ function resolveInboxItemId(pathname: string): string | undefined {
 
 export function App() {
   const { pathname } = window.location;
+  const params = new URLSearchParams(window.location.search);
+  const fixture = import.meta.env.VITE_ENABLE_FIXTURES === "true" && params.has("fixture");
+  const section = resolveHealthSection(pathname);
+  if (!fixture && (section || pathname === "/energy" || pathname === "/sleep")) {
+    const locale = resolveLocale(params.get("lang"));
+    const domain = section?.key ?? (pathname === "/sleep" ? "sleep" : "energy");
+    return <ScoreRoute key={pathname + locale} domain={domain} locale={locale}>
+      {(score, panels) => section ? <HealthDetailPage config={section} score={score} panels={panels} />
+        : domain === "sleep" ? <SleepPage panels={panels}/> : <EnergyPage score={score} panels={panels}/>}
+    </ScoreRoute>;
+  }
+  if (pathname === "/trends" && !fixture) return <TrendsScreenPage key={resolveLocale(params.get("lang"))} locale={resolveLocale(params.get("lang"))} />;
   if (pathname === "/inbox") return <InboxPage />;
   const inboxItemId = resolveInboxItemId(pathname);
   if (inboxItemId) return <InboxPage itemId={inboxItemId} />;
@@ -424,6 +438,5 @@ export function App() {
   if (metricName) return <MetricDetailPage metricName={metricName} />;
   if (pathname === "/settings") return <SettingsPage />;
   if (pathname === "/admin") return <AdminPage />;
-  const healthSection = resolveHealthSection(pathname);
-  return healthSection ? <HealthDetailPage config={healthSection} /> : <DashboardApp />;
+  return section ? <HealthDetailPage config={section} /> : <DashboardApp />;
 }

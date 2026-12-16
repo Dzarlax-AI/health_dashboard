@@ -100,6 +100,9 @@ type ExplanationValue struct {
 // ExplanationBlock is one block. Only the fields of its Type are set. The
 // type is an open string on purpose: clients skip types they do not know.
 type ExplanationBlock struct {
+	ID       string `json:"id,omitempty"`
+	TabLabel string `json:"tab_label,omitempty"`
+	Subtitle string `json:"subtitle,omitempty"`
 	// Type is one of summary, equation, contributions, changes, facts, notes, text. Skip unknown types.
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`

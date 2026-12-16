@@ -107,6 +107,7 @@ type PresentationTemplates struct {
 
 // PresentationEntry describes one metric or derived concept.
 type PresentationEntry struct {
+	Detail        *MetricDetailPolicy       `yaml:"detail"`
 	Kind          string                    `yaml:"kind"`
 	Audience      string                    `yaml:"audience"`
 	GoodDirection string                    `yaml:"good_direction"`
@@ -154,6 +155,27 @@ type InsightTrendMetric struct {
 	MinDelta       float64 `yaml:"min_delta"`
 	FindingKey     string  `yaml:"finding_key"`
 	ExplanationKey string  `yaml:"explanation_key"`
+}
+
+// TrendsMetric is one metric of the trends overview. Good and Adverse are
+// above, below or empty.
+type TrendsMetric struct {
+	Key      string  `yaml:"key"`
+	Good     string  `yaml:"good"`
+	Adverse  string  `yaml:"adverse"`
+	MinDelta float64 `yaml:"min_delta"`
+	Unit     string  `yaml:"unit"`
+	Decimals int     `yaml:"decimals"`
+}
+
+// TrendsPolicy is the trends_policy block: the period comparison rule of the
+// trends overview (macro trend_period_compare_v1).
+type TrendsPolicy struct {
+	Version  int            `yaml:"version"`
+	SDFactor float64        `yaml:"sd_factor"`
+	MinShare float64        `yaml:"min_share"`
+	MinDays  int            `yaml:"min_days"`
+	Metrics  []TrendsMetric `yaml:"metrics"`
 }
 
 // InsightPolicy holds the thresholds and rules the insight_* dbt models read
@@ -275,6 +297,15 @@ type InsightUpdateRule struct {
 	NullChanges bool   `yaml:"null_changes"`
 }
 
+// MetricDetailPolicy binds a daily series to its interpretation in dbt.
+type MetricDetailPolicy struct {
+	Kind      string  `yaml:"kind"`
+	Mode      string  `yaml:"mode"`
+	Unit      string  `yaml:"unit"`
+	Signed    bool    `yaml:"signed"`
+	Threshold float64 `yaml:"threshold"`
+}
+
 // PresentationCatalog is the parsed catalog.
 type PresentationCatalog struct {
 	SchemaVersion int                  `yaml:"schema_version"`
@@ -282,6 +313,7 @@ type PresentationCatalog struct {
 	Actions       map[string]Localized `yaml:"actions"`
 	InsightPolicy *InsightPolicy       `yaml:"insight_policy"`
 	InsightTexts  map[string]Localized `yaml:"insight_texts"`
+	TrendsPolicy  *TrendsPolicy        `yaml:"trends_policy"`
 	// Screens holds reader texts of server-driven screens: screen, then key.
 	Screens map[string]map[string]Localized `yaml:"screens"`
 	Entries map[string]PresentationEntry    `yaml:"entries"`
@@ -301,10 +333,17 @@ func (c *PresentationCatalog) InsightText(key, lang string) (string, bool) {
 // TrendsScreenTextKeys lists the required localized Trends texts.
 var TrendsScreenTextKeys = []string{
 	"title", "series", "today", "latest", "history", "sections", "no_trend", "unchanged", "period", "higher_one", "higher_few", "higher_many", "lower_one", "lower_few", "lower_many",
+	// Catalog v10 overview.
+	"compare", "compare_note", "metric_readiness", "metric_sleep_duration", "metric_energy", "metric_steps", "metric_exercise", "coverage", "value_label", "baseline_label", "change_label",
+	"status_better", "status_worse", "status_up", "status_down", "status_stable", "status_insufficient",
+	"headline_up", "headline_down", "headline_body", "headline_stable", "headline_stable_body",
+	"headline_insufficient", "headline_insufficient_body", "sleep_history", "sleep_series",
 }
 
 // SectionScreenTextKeys lists the localized headings and ring caption.
 var SectionScreenTextKeys = []string{"overview", "how_it_works", "recovery_scale", "why"}
+
+var MetricScreenTextKeys = []string{"dated_entries", "logged_change", "fact_high", "fact_low", "fact_previous", "fact_up", "fact_down", "record_day", "record_unit", "limited_history", "raw_about", "coverage", "steps", "bpm", "metres", "personal", "more", "less", "same", "hourly", "daily", "night", "related", "resting", "basis", "wake", "night_mean", "walk", "about", "about_rest", "about_steps", "about_night", "band", "band_steps", "week", "paired", "steady_week", "below_band", "above_band", "pair_resting_heart_rate", "pair_night_heart_rate", "pair_step_count", "pair_load_up", "pair_load_down", "pair_sleep_up", "pair_sleep_down", "pair_recovery"}
 
 // TodayScreenTextKeys lists the required reader texts under screens.today.
 var TodayScreenTextKeys = []string{

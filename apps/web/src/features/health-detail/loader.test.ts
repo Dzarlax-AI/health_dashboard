@@ -154,3 +154,13 @@ describe("health detail resource loader", () => {
     expect(result.to).toBe("2026-01-01");
   });
 });
+
+it("isolates malformed history from the other metrics", async () => {
+  const testLoaders = loaders({key:"activity", title:"Activity", summary:"", details:[], explains:[],
+    charts:[{metric:"active_energy", label:"Energy", type:"bar"}, {metric:"step_count", label:"Steps", type:"bar"}],
+  });
+  vi.mocked(testLoaders.metric).mockResolvedValueOnce({points:"bad data"} as unknown as MetricDataResponse);
+  const result = await loadHealthDetailResources(healthSectionConfigs.activity, "en", undefined, testLoaders);
+  expect(result.metrics.active_energy).toBeUndefined();
+  expect(result.metrics.step_count?.points).toEqual([{date:"2026-08-06",qty:0}]);
+});

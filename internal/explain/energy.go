@@ -94,6 +94,9 @@ func energySummary(t Texts, e health.EnergyExplanation) ExplanationBlock {
 // PresentEnergy renders the Energy bank explanation. Every number shown is a
 // field of e, only formatted.
 func PresentEnergy(e health.EnergyExplanation, cat Catalog, lang string) ExplanationView {
+	return presentEnergy(e, cat, lang, nil)
+}
+func presentEnergy(e health.EnergyExplanation, cat Catalog, lang string, flags []health.FlagDetail) ExplanationView {
 	t := NewTexts(cat, lang)
 	whole := t.Int
 	view := ExplanationView{
@@ -145,6 +148,14 @@ func PresentEnergy(e health.EnergyExplanation, cat Catalog, lang string) Explana
 	for _, f := range energyFlagOrder {
 		if slices.Contains(e.Flags, f) && t.Has("energy.flag_"+f) {
 			text := t.Get("energy.flag_" + f)
+			if f == "data_accruing" {
+				for _, detail := range flags {
+					if detail.Key == f && detail.Description != "" {
+						text = detail.Description
+						break
+					}
+				}
+			}
 			if f == "missing_sleep_input" && e.ValueDate != "" {
 				// A held day shows the last value together with its date.
 				text = t.Fill("energy.flag_missing_sleep_input_dated", map[string]string{"date": e.ValueDate})
@@ -212,4 +223,53 @@ func energyScaleText(t Texts, e health.EnergyExplanation) string {
 		text += " " + t.Fill("energy.spent", map[string]string{"spent": t.Int(*e.DrainSoFar)})
 	}
 	return text
+}
+
+// PresentScreenEnergy extends the same detail sheet with addressable groups.
+func PresentScreenEnergy(date string, bank *health.EnergyBank, cat Catalog, lang string) ExplanationView {
+	e := health.NewEnergyExplanation(date, bank, bank.RestoreDelta, bank.SnapshotComponents)
+	e.ValueDate = bank.ValueDate
+	pending := slices.Contains(bank.Flags, "activity_pending")
+	if pending {
+		e.DrainSoFar = nil
+		e.ActiveKcal = nil
+	}
+	v := presentEnergy(e, cat, lang, bank.FlagDetails)
+	t := NewTexts(cat, lang)
+	if pending {
+		v.Blocks = append(v.Blocks, ExplanationBlock{ID: "energy.drain", Level: LevelFactors, Type: BlockText, Title: t.Get("score.activity"), Text: t.Get("score.no_activity")})
+	}
+	for i, b := range v.Blocks {
+		if b.Type != BlockContributions {
+			continue
+		}
+		v.Blocks[i].ID = "energy.balance"
+		v.Blocks[i].Title = t.Get("score.balance")
+		if e.DrainSoFar != nil {
+			b.Items[len(b.Items)-1].Label = t.Get("energy.equation_drain")
+		}
+		a, h, off := bank.DrainParts()
+		if a == nil {
+			break
+		}
+		item := func(key string, n *float64) ExplanationItem {
+			r := ExplanationItem{Label: t.Get("score." + key), Tone: ToneNeutral, Text: t.Get("score.pending")}
+			if n != nil {
+				precision := 1
+				if key == "activity" && h == nil {
+					precision = 0
+				}
+				r.Text = t.Num(-*n, precision, true)
+				r.Value = ptr(-*n)
+				r.Tone = toneOf(-*n)
+			} else if off {
+				r.Text = t.Get("score.off")
+			}
+			return r
+		}
+		split := ExplanationBlock{ID: "energy.drain", Type: BlockContributions, Level: LevelFactors, Title: t.Get("score.drain"), Scale: energyBarScale, Items: []ExplanationItem{item("activity", a), item("heart", h)}}
+		v.Blocks = slices.Insert(v.Blocks, i+1, split, ExplanationBlock{Type: BlockText, Level: LevelDetails, Text: t.Get("score.rounded")})
+		break
+	}
+	return v
 }

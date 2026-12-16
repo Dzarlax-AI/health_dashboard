@@ -45,6 +45,12 @@ func TestEnergyScreenRoute(t *testing.T) {
 	if err := f.db.SaveEnergyBankSnapshot(today, &health.EnergyBank{Capacity: 80, Current: 62, DrainSoFar: 18, ActionVerdict: "moderate"}); err != nil {
 		t.Fatal(err)
 	}
+	if old := read("7"); old.Explanation != nil || old.Timeline != nil {
+		t.Fatal("v8 detail leaked to v7")
+	}
+	if next := read("8"); next.Catalog != 8 || next.ValidateCatalog(8) != nil {
+		t.Fatal("invalid catalog 8 response")
+	}
 	v := read("2")
 	if err := v.ValidateCatalog(2); err != nil {
 		t.Fatal(err)

@@ -1,3 +1,5 @@
+import { isMetricDate } from "../screens/metricScreen";
+import { MetricScreenPage } from "../screens/MetricScreenPage";
 import { formatDay } from "../dashboard/dated";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -74,7 +76,22 @@ type ChartState =
 export function MetricDetailPage({ metricName }: { metricName: string }) {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("lang"));
+  const legacy = (days: 7 | 30 | 90) => (
+    <MetricAnalysis key={metricName} metricName={metricName} initialDays={days} />
+  );
+  if (metricName !== "night_heart_rate" && params.get("analysis") === "1") {
+    const days = Number(params.get("days"));
+    return legacy(days === 7 || days === 90 ? days : 30);
+  }
+  return <MetricScreenPage key={metricName + locale} metric={metricName} locale={locale} fallback={legacy} />;
+}
+
+function MetricAnalysis({ metricName, initialDays }: { metricName: string; initialDays: 7 | 30 | 90 }) {
+  const params = new URLSearchParams(window.location.search);
+  const locale = resolveLocale(params.get("lang"));
   const today = useMemo(() => todayIso(), []);
+  const requestedDate = params.get("analysis") === "1" ? params.get("date") : null;
+  const initialDate = isMetricDate(requestedDate) && requestedDate <= today ? requestedDate : undefined;
   const isReadiness = metricName === "readiness";
   const readinessMinDate = useMemo(
     () => shiftDateIso(today, -(READINESS_MAX_DAYS - 1)),
@@ -89,9 +106,9 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
     [metricName],
   );
 
-  const [preset, setPreset] = useState<PresetId>("30");
-  const [from, setFrom] = useState(() => shiftDateIso(today, -29));
-  const [to, setTo] = useState(() => today);
+  const [preset, setPreset] = useState<PresetId>(initialDate ? "custom" : `${initialDays}`);
+  const [from, setFrom] = useState(() => initialDate ?? shiftDateIso(today, 1 - initialDays));
+  const [to, setTo] = useState(() => initialDate ?? today);
   const [bucket, setBucket] = useState<MetricBucket>("");
   const [agg, setAgg] = useState<MetricAgg>("");
   const [bySource, setBySource] = useState(false);
@@ -135,7 +152,7 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
       ? catalogMatch?.display_name || metricName
       : "";
   const unit = isReadiness ? translate(locale, "scoreOutOf") : catalogMatch?.units || "";
-  const plainText = catalogIndex.get(metricName)?.plain;
+  const plainText = typeof catalogMatch?.plain === "string" ? catalogMatch.plain.trim() : "";
   const chartLabel =
     metricName === "readiness" || !catalogLoaded ? displayName : metricShortName(catalogIndex, metricName);
   const phaseNames = useMemo(() => {
@@ -508,7 +525,6 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
               ← {tp(locale, "backToMetrics")}
             </a>
             <h1>{displayName}</h1>
-            {plainText ? <p className="subpage__muted">{plainText}</p> : null}
             {unit ? <span className="pill">{unit}</span> : null}
           </div>
           <span className="subpage__muted">
@@ -793,6 +809,12 @@ export function MetricDetailPage({ metricName }: { metricName: string }) {
             </>
           )}
         </section>
+        {plainText && (
+          <section className="panel metric-story">
+            <h2 className="panel__title">{tp(locale, "metricAbout")}</h2>
+            <p>{plainText}</p>
+          </section>
+        )}
       </main>
     </div>
   );

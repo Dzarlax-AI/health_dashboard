@@ -181,3 +181,26 @@ func TestLabPolicyInvalidationAndRetryEvent(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestServiceClaudeKeyAndProfileOverrides(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	cfg := AIConfig{Provider: ai.ProviderAnthropic, Providers: map[string]AIProviderSettings{
+		ai.ProviderAnthropic: {APIKey: "service-only", Model: "claude-test"},
+		ai.ProviderOpenAI:    {APIKey: "existing"},
+	}}
+	_, keys, err := db.labSettings(t.Context(), cfg)
+	if err != nil || keys[ai.ProviderAnthropic] != "" || keys[ai.ProviderOpenAI] != "existing" {
+		t.Fatal("unexpected lab credential inheritance", err)
+	}
+	if err := db.SaveSettings(map[string]string{"ai_provider": ai.ProviderOpenAI, labKey(ai.ProviderAnthropic): "lab-only"}); err != nil {
+		t.Fatal(err)
+	}
+	_, keys, err = db.labSettings(t.Context(), cfg)
+	if err != nil || keys[ai.ProviderAnthropic] != "lab-only" || cfg.ActiveSettings().APIKey != "service-only" {
+		t.Fatal("credential scope changed", err)
+	}
+	if got := db.GetAIConfig(cfg); got.Provider != ai.ProviderOpenAI || got.ActiveSettings().APIKey != "existing" {
+		t.Fatal("lost profile override")
+	}
+}

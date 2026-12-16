@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   createUser,
@@ -26,6 +26,13 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ tone: "good" | "danger"; text: string } | null>(null);
 
+  const pending = useRef<AbortController | null>(null);
+  const resetModels = useCallback(() => {
+    pending.current?.abort();
+    setLoadingModels(false);
+    setModels([]);
+  }, []);
+
   const applyProvider = useCallback(
     (data: AdminAISettingsResponse, id: string) => {
       const target =
@@ -35,10 +42,10 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
       setApiKey("");
       setClearApiKey(false);
       setModel(target.model || target.default_model || "");
-      setReasoning(target.reasoning_effort || target.reasoning_efforts[0] || "");
-      setModels([]);
+      setReasoning(target.reasoning_effort || target.reasoning_efforts?.[0] || "");
+      resetModels();
     },
-    [],
+    [resetModels],
   );
 
   const loadSettings = useCallback(async () => {
@@ -72,31 +79,38 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
           });
         }
       });
-    return () => controller.abort();
+    return () => { controller.abort(); pending.current?.abort(); };
   }, [applyProvider, locale]);
 
   const currentProvider = settings?.providers.find((p) => p.id === providerId);
 
   const handleLoadModels = async () => {
     if (!currentProvider) return;
+    resetModels();
+    const controller = new AbortController();
+    pending.current = controller;
     setLoadingModels(true);
     setNotice(null);
     try {
-      const res = await listProviderModels(currentProvider.id, apiKey.trim());
+      const res = await listProviderModels(currentProvider.id, apiKey.trim(), controller.signal);
+      if (controller.signal.aborted) return;
+      if (!res.models?.length) setNotice({ tone: "danger", text: tp(locale, "adminAiEmpty") });
       setModels(res.models ?? []);
     } catch (error: unknown) {
+      if (controller.signal.aborted) return;
       setNotice({
         tone: "danger",
         text: error instanceof Error ? error.message : tp(locale, "errorGeneric"),
       });
     } finally {
-      setLoadingModels(false);
+      if (!controller.signal.aborted) setLoadingModels(false);
     }
   };
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
     if (!currentProvider) return;
+    resetModels();
     setSaving(true);
     setNotice(null);
     try {
@@ -127,23 +141,22 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
       </h2>
       {settings && currentProvider ? (
         <form className="field-grid" onSubmit={handleSave}>
-          <div className="field">
-            <label className="field__label" htmlFor="cfg-ai-provider">
-              {tp(locale, "adminAiProvider")}
-            </label>
-            <select
-              id="cfg-ai-provider"
-              className="field__select"
-              value={providerId}
-              onChange={(event) => applyProvider(settings, event.target.value)}
-            >
+          <fieldset disabled={saving} className="ai-service">
+            <legend className="field__label">{tp(locale, "adminAiProvider")}</legend>
+            <div className="ai-service__choices">
               {settings.providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.display_name}
-                </option>
+                <label key={p.id}>
+                  <input type="radio" name="ai-provider" value={p.id}
+                    checked={providerId === p.id}
+                    onChange={() => { setNotice(null); applyProvider(settings, p.id); }} />
+                  <strong>{p.display_name}</strong>
+                  <small>{tp(locale, "adminAiKey")} · {tp(locale, p.configured ? "adminAiKeyConfigured" : "adminAiKeyMissing")}</small>
+                  {settings.provider === p.id && <small>{tp(locale, "adminAiDefault")} · {p.model || p.default_model}</small>}
+                </label>
               ))}
-            </select>
-          </div>
+            </div>
+            <small>{tp(locale, "adminAiScope")}</small>
+          </fieldset>
 
           <div className="field">
             <label className="field__label" htmlFor="cfg-ai-key">
@@ -165,13 +178,15 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
               autoComplete="off"
               placeholder={currentProvider.api_key_placeholder}
               value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
+              disabled={saving || clearApiKey}
+              onChange={(event) => { resetModels(); setApiKey(event.target.value); }}
             />
             <label className="field__checkbox">
               <input
                 type="checkbox"
                 checked={clearApiKey}
-                onChange={(event) => setClearApiKey(event.target.checked)}
+                disabled={saving}
+                onChange={(event) => { resetModels(); setApiKey(""); setClearApiKey(event.target.checked); }}
               />
               {tp(locale, "adminAiClearKey")}
             </label>
@@ -185,21 +200,15 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
               <input
                 id="cfg-ai-model"
                 className="field__input"
-                list="cfg-ai-models"
+                disabled={saving}
+                required
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
               />
-              <datalist id="cfg-ai-models">
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.display_name || m.id}
-                  </option>
-                ))}
-              </datalist>
               <button
                 type="button"
                 className="btn btn--small"
-                disabled={loadingModels}
+                disabled={saving || loadingModels || clearApiKey || (!currentProvider.configured && !apiKey.trim())}
                 onClick={() => void handleLoadModels()}
               >
                 {loadingModels
@@ -207,6 +216,16 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
                   : tp(locale, "adminAiLoadModels")}
               </button>
             </div>
+            {models.length > 0 && (
+              <select className="field__select" aria-label={tp(locale, "adminAiAvailable")}
+                value={models.some((m) => m.id === model) ? model : ""}
+                onChange={(event) => setModel(event.target.value)}>
+                <option value="" disabled>{tp(locale, "adminAiAvailable")}</option>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>{m.display_name || m.id}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           {currentProvider.supports_reasoning ? (
@@ -215,12 +234,13 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
                 {tp(locale, "adminAiReasoning")}
               </label>
               <select
+                disabled={saving}
                 id="cfg-ai-reasoning"
                 className="field__select"
                 value={reasoning}
                 onChange={(event) => setReasoning(event.target.value)}
               >
-                {currentProvider.reasoning_efforts.map((effort) => (
+                {currentProvider.reasoning_efforts?.map((effort) => (
                   <option key={effort} value={effort}>
                     {effort}
                   </option>
@@ -234,6 +254,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
               {tp(locale, "adminAiMaxTokens")}
             </label>
             <input
+              disabled={saving}
               id="cfg-ai-max-tokens"
               type="number"
               className="field__input"
@@ -248,7 +269,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
             <button
               type="submit"
               className="btn btn--primary"
-              disabled={saving}
+              disabled={saving || !model.trim() || (providerId !== settings.provider && (clearApiKey || (!apiKey.trim() && !currentProvider.configured)))}
             >
               {saving ? tp(locale, "saving") : tp(locale, "save")}
             </button>

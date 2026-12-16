@@ -52,6 +52,7 @@ describe("MetricDetailPage", () => {
     render(<MetricDetailPage metricName="step_count" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Steps" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What does this measure?" })).toBeVisible();
     expect(await screen.findByText("How many steps you took.")).toBeInTheDocument();
     expect(querySpy).toHaveBeenCalledWith(
       "step_count",
@@ -268,5 +269,20 @@ describe("MetricDetailPage", () => {
       { date: "2026-11-22", qty: 62, min: 55, max: 70 },
     ]);
     expect(csv).toBe("metric,date,value,min,max\nheart_rate,2026-11-22,62,55,70");
+  });
+
+  it("opens analysis on the exact last available day without reloading the constructor", async () => {
+    window.history.replaceState({}, "", "/metrics/weight?lang=en&analysis=1&date=2025-04-12");
+    const screenSpy = vi.spyOn(client, "getScreen");
+    vi.spyOn(client, "getSession").mockResolvedValue({ is_admin: false });
+    vi.spyOn(ops, "listMetrics").mockResolvedValue([]);
+    vi.spyOn(ops, "queryMetricRange").mockResolvedValue({min:"2025-04-12",max:"2025-04-12"});
+    const data = vi.spyOn(ops, "queryMetricData").mockResolvedValue({
+      metric: "weight", bucket:"day", agg:"AVG", points:[{date:"2025-04-12",qty:71}],
+    });
+    render(<MetricDetailPage metricName="weight" />);
+    await waitFor(() => expect(data).toHaveBeenCalledWith("weight",
+      expect.objectContaining({from:"2025-04-12",to:"2025-04-12"}), expect.any(AbortSignal)));
+    expect(screenSpy).not.toHaveBeenCalled();
   });
 });

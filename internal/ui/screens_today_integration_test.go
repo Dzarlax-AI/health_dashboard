@@ -99,9 +99,16 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if !slices.Contains(want, "insight_day") || !slices.Contains(want, "today_briefing") || !slices.Equal(want, got) {
 		t.Fatalf("decision metrics: routes %v, Today %v", want, got)
 	}
-	for _, catalog := range []string{"3", "4", "5", "99"} {
+	for _, catalog := range []string{"3", "4", "5", "6", "7", "99"} {
 		v := read(catalog)
 		expected, index := 5, 1
+		if catalog == "99" {
+			expected = api.ScreenCatalogMax
+		} else if catalog == "7" {
+			expected = 7
+		} else if catalog == "6" {
+			expected = 6
+		}
 		if catalog == "4" {
 			expected = 4
 		}

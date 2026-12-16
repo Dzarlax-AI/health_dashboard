@@ -115,3 +115,37 @@ func TestAdminAISettingsPayloadNeverReturnsAPIKeys(t *testing.T) {
 		t.Fatalf("payload did not retain configured status: %s", text)
 	}
 }
+
+func TestServiceProviderCatalogAndClaudeSettings(t *testing.T) {
+	cfg := storage.AIConfig{Provider: ai.ProviderAnthropic}
+	cfg.SetSettingsFor(ai.ProviderAnthropic, storage.AIProviderSettings{APIKey: "synthetic-secret", Model: "claude-test"})
+	data := adminAISettingsPayload(cfg)
+	seen := map[string]bool{}
+	for _, p := range data.Providers {
+		seen[p.ID] = true
+		if p.Configured != (p.ID == ai.ProviderAnthropic) {
+			t.Fatal("incorrect key status")
+		}
+	}
+	for _, id := range []string{ai.ProviderAnthropic, ai.ProviderGemini, ai.ProviderOpenAI} {
+		if !seen[id] {
+			t.Fatal(id)
+		}
+	}
+	body, _ := json.Marshal(data)
+	if strings.Contains(string(body), "synthetic-secret") {
+		t.Fatal("key exposed")
+	}
+	req := adminAISettingsRequest{Provider: ai.ProviderAnthropic, Model: "claude-test", MaxOutputTokens: 5000, ReasoningEffort: "medium"}
+	updates, err := buildAdminAISettingsUpdate(req)
+	if err != nil || updates["ai_provider"] != "anthropic" || updates["anthropic_model"] != req.Model {
+		t.Fatal(err, updates)
+	}
+	if _, ok := updates["anthropic_api_key"]; ok {
+		t.Fatal("key overwritten")
+	}
+	req.Model = "gemini-test"
+	if _, err := buildAdminAISettingsUpdate(req); err == nil {
+		t.Fatal("wrong model accepted")
+	}
+}

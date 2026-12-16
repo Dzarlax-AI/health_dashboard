@@ -101,6 +101,11 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 	}
 	ls := health.GetStrings(lang)
 	e.VerdictReason = energyReasonText(ls, reason, e.HRVZRaw, e.Stress, e.Strain)
+	e.LoadInputs = &health.EnergyLoadInputs{
+		Date: d.LastDate, Steps: d.StepsToday, UsualSteps: d.StepsChronic28d,
+		Kcal: d.ActiveEnergyToday, UsualKcal: d.ActiveEnergyChronic28d,
+		HRVZ: hrvZ, RHRZ: night.RHRZ,
+	}
 	e.Components = []health.EnergyBankComponent{
 		{Name: "morning_capacity", Value: e.Capacity, Note: fmt.Sprintf(ls["energy_note_capacity"], health.FormatHoursLS(d.Sleep[0], ls))},
 		{Name: "activity_load", Value: e.Strain, Note: fmt.Sprintf("steps %.0f vs 28d avg %.0f, kcal %.0f vs %.0f", d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d)},

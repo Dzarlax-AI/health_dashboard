@@ -29,7 +29,7 @@ trap cleanup EXIT HUP INT TERM
 write_release() {
   mode=$1
   [ "$mode" = cutover ] || exit 2
-  root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
+  root_rule='Host(`health.example.com`) && (Path(`/`) || Path(`/sleep`) || Path(`/activity`) || Path(`/cardio`) || Path(`/recovery`) || Path(`/energy`) || Path(`/trends`) || Path(`/inbox`) || PathPrefix(`/inbox/`) || Path(`/settings`) || Path(`/admin`) || Path(`/metrics`) || PathRegexp(`^/metrics/[^/]+\z`)) && (Method(`GET`) || Method(`HEAD`))'
   assets_rule='Host(`health.example.com`) && PathPrefix(`/assets/`)'
 
   {

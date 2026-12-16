@@ -1,6 +1,9 @@
 package health
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
 
 // Statuses of an EnergyExplanation.
 const (
@@ -85,3 +88,23 @@ func NewEnergyExplanation(date string, bank *EnergyBank, restore *int, component
 // SleepQualityBand names the band of a sleep score: restorative, good, mixed
 // or poor. It is the band the daily insights use.
 func SleepQualityBand(score int) string { return sleepQualityInsightBand(score) }
+
+// DrainParts accepts only the stored decomposition from the same publication.
+// A missing channel is distinct from a measured zero.
+func (bank *EnergyBank) DrainParts() (activity, heart *float64, disabled bool) {
+	if bank == nil || bank.ValueDate != "" || slices.Contains(bank.Flags, "missing_sleep_input") || slices.Contains(bank.Flags, "imputed_activity") || slices.Contains(bank.Flags, "activity_pending") {
+		return
+	}
+	c := bank.SnapshotComponents
+	a, ok := c["drain_activity"]
+	h, hasHeart := c["drain_heart"]
+	enabled, known := c["drain_heart_enabled"]
+	total, present := c["drain"]
+	if !ok || !present || a < 0 || h < 0 || !(math.Abs(a+h-total) < 1e-7) || math.Round(total) != float64(bank.DrainSoFar) || (known && enabled == 0 && hasHeart) {
+		return
+	}
+	if hasHeart {
+		heart = &h
+	}
+	return &a, heart, known && enabled == 0
+}

@@ -1,3 +1,6 @@
+import { MetricPanels } from "../screens/MetricPanels";
+import type { PanelScreen } from "../screens/scoreData";
+import { ScoreScreen, type ScoreScreenData } from "../screens/ScoreScreen";
 import { energyAdvice } from "../dashboard/model";
 import { withDay } from "../dashboard/dated";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -29,7 +32,7 @@ type EnergyState =
   | { status: "error"; message: string }
   | { status: "unauthenticated" };
 
-export function EnergyPage() {
+export function EnergyPage({ score, panels }: {score?: ScoreScreenData; panels?: PanelScreen}) {
   const params = new URLSearchParams(window.location.search);
   const locale = resolveLocale(params.get("lang"));
   const fixture = import.meta.env.VITE_ENABLE_FIXTURES === "true" && params.get("fixture") === "normal";
@@ -53,7 +56,7 @@ export function EnergyPage() {
     getTodayInsights(locale, controller.signal)
       .then((insights) => {
         if (controller.signal.aborted) return;
-        if (!insights) throw new Error(translate(locale, "errorDetail"));
+        if (!insights?.generation || (insights.domains && !Array.isArray(insights.domains))) throw new Error(translate(locale, "errorDetail"));
         clearSessionRecoveryAttempt(window.sessionStorage);
         setState({ status: "ready", insights });
       })
@@ -85,7 +88,7 @@ export function EnergyPage() {
     void getSession(controller.signal).then((value) => {
       if (!controller.signal.aborted) setSession(value);
     }).catch(() => undefined);
-    void getHealthBriefing(locale, controller.signal).then((value) => {
+    if (!score) void getHealthBriefing(locale, controller.signal).then((value) => {
       if (!controller.signal.aborted) {
         setBriefing(value);
         setBriefingFailed(false);
@@ -98,7 +101,7 @@ export function EnergyPage() {
       }
     }).catch((error: unknown) => handleError(error, setHistoryFailed));
     return () => controller.abort();
-  }, [fixture, locale, reloadKey]);
+  }, [fixture, locale, reloadKey, score]);
 
   useEffect(() => {
     if (state.status === "ready" && ["disabled", "ready"].includes(state.insights.generation.state)) {
@@ -141,13 +144,13 @@ export function EnergyPage() {
   const reserveMessage = latest ? "" : energyStale ? translate(locale, "energyInsufficientData") : advice.reason ||
     (reserve === undefined ? translate(locale, briefingFailed ? "errorDetail" : briefing ? "unavailableDetail" : "loadingDetail") : "");
   const points = history?.points;
-  const energyToday = briefing?.today || briefing?.date;
+  const energyToday = score?.date || briefing?.today || briefing?.date;
   const number = new Intl.NumberFormat(locale);
   return (
     <div className="app-shell health-detail-shell energy-shell" data-locale={locale}>
       <AppHeader locale={locale} isAdmin={Boolean(session?.is_admin)} />
       <main className="health-detail-page energy-page" data-section="energy">
-        <section className="health-detail-hero">
+        {score ? <ScoreScreen panels={panels} data={score} locale={locale}/> : <section className="health-detail-hero">
           <div className="health-detail-hero__heading">
             <a className="health-detail-back" href={`/?lang=${locale}`} aria-label={translate(locale, "healthDetailBack")}>←</a>
             <div><p>{briefing?.date || translate(locale, "today")}</p><h1>{translate(locale, "energyDetailTitle")}</h1></div>
@@ -169,13 +172,14 @@ export function EnergyPage() {
               <ExplanationPanel locale={locale} explanationKey={bank?.explanation_key} subject={translate(locale, "energy")} />
             </div>
           </div>
-        </section>
+        </section>}
+        {!score && panels && <MetricPanels data={panels} locale={locale} heading={false}/>}
         {bank ? <section className="health-detail-kpis" aria-label={translate(locale, "healthDetailMain")}>
           {([
             ...(bank.morning_level === undefined ? [] : [["energyCapacity", bank.morning_level] as const]),
             ["energyDrain", bank.drain_so_far],
             ["energyStrain", bank.strain], ["energyStress", bank.stress],
-          ] as const).map(([key, value]) => <article key={key}><span>{translate(locale, key)}</span><strong>{number.format(value)}</strong></article>)}
+          ] as const).filter(([key]) => !panels?.panels.some(p => "energy" + p.key === key.toLowerCase())).map(([key, value]) => <article key={key}><span>{translate(locale, key)}</span><strong>{number.format(value)}</strong></article>)}
         </section> : null}
         {points?.length ? (
           <section className="health-detail-section surface">
@@ -206,7 +210,7 @@ export function EnergyPage() {
             </div>
             </details>
           </section>
-        ) : <section className="health-detail-section surface"><h2>{translate(locale, "energyTrend")}</h2><p className="empty-note">{translate(locale, historyFailed ? "errorDetail" : history ? "historyAccruing" : "loadingDetail")}</p></section>}
+        ) : (score || panels) && historyFailed ? null : <section className="health-detail-section surface"><h2>{translate(locale, "energyTrend")}</h2><p className="empty-note">{translate(locale, historyFailed ? "errorDetail" : history ? "historyAccruing" : "loadingDetail")}</p></section>}
         <section className="health-detail-section surface energy-insights">
           {domain ? (
             <InsightPair
@@ -228,7 +232,8 @@ export function EnergyPage() {
             </div>
           ) : state.status === "error" ? (
             <div className="standalone-status">
-              <StatusPanel state="error" title={translate(locale, "errorTitle")} detail={state.message} />
+              {score || panels ? <p className="health-detail-partial">{translate(locale,"healthDetailPartial")}</p>
+                : <StatusPanel state="error" title={translate(locale, "errorTitle")} detail={state.message} />}
               <button
                 type="button"
                 className="primary-action"

@@ -38,7 +38,7 @@ var (
 	insightPlaceholders = []string{"{name}", "{date}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
 		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
 	// Placeholders of the screens block.
-	screenPlaceholders = []string{"{days}", "{delta}", "{value}", "{caption}", "{date}"}
+	screenPlaceholders = []string{"{days}", "{delta}", "{value}", "{caption}", "{date}", "{name}", "{baseline}", "{coverage}", "{need}", "{total}"}
 	// Verbs of advice are allowed only in the verdict and the action texts (one
 	// action per screen); doctor words only in the illness card (design 7).
 	adviceWords = []string{"ляг", "выбери", "сделай", "отдохни", "go to bed", "choose", "take it easy", "idi ranije", "izaberi"}
@@ -208,14 +208,10 @@ func lintPresentation(c *PresentationCatalog) []string {
 		}
 		require("name", e.Name)
 		require("short_name", e.ShortName)
-		// Entries outside the planned set are name-only: they carry a name and
-		// a short name (moved from the old i18n tables) and may add more. The
-		// planned set carries the full field set.
+		require("plain", e.Plain)
+		// Only the planned set and user-facing entries require guidance.
 		planned := slices.Contains(presentationMetrics, id) || slices.Contains(presentationConcepts, id)
 		if !planned && e.Audience != "user" {
-			if !e.Plain.IsZero() {
-				require("plain", e.Plain)
-			}
 			if !e.GoodWhen.IsZero() {
 				require("good_when", e.GoodWhen)
 			}
@@ -225,11 +221,6 @@ func lintPresentation(c *PresentationCatalog) []string {
 			if e.Format != nil && e.Format.Decimals < 0 {
 				add("%s.format.decimals < 0", p)
 			}
-		} else {
-			require("plain", e.Plain)
-		}
-		if !planned && e.Audience != "user" {
-			// name-only entry: nothing further is required
 		} else if e.Kind == "metric" {
 			require("good_when", e.GoodWhen)
 			require("unit_label", e.UnitLabel)
@@ -646,7 +637,7 @@ func TestInsightPolicyRevisionVector(t *testing.T) {
 func TestMetricPresentationScreenTexts(t *testing.T) {
 	c := Presentation()
 	allowed := screenPlaceholders
-	for screen, keys := range map[string][]string{"sleep": SleepScreenTextKeys, "energy": EnergyScreenTextKeys, "trends": TrendsScreenTextKeys, "section": SectionScreenTextKeys, "today": TodayScreenTextKeys} {
+	for screen, keys := range map[string][]string{"sleep": SleepScreenTextKeys, "energy": EnergyScreenTextKeys, "trends": TrendsScreenTextKeys, "section": SectionScreenTextKeys, "today": TodayScreenTextKeys, "metric": MetricScreenTextKeys} {
 		t.Run(screen, func(t *testing.T) {
 			entries := c.Screens[screen]
 			for _, key := range keys {
@@ -693,5 +684,29 @@ func TestMetricPresentationScreenTextFallback(t *testing.T) {
 	}
 	if got, ok := Presentation().ScreenText("sleep", "title", "ru"); !ok || got != "Сон" {
 		t.Errorf("catalog ru title = %q, %v", got, ok)
+	}
+}
+
+func TestMetricPresentationCoversHealthKit(t *testing.T) {
+	check := func(key string) {
+		t.Helper()
+		if _, ok := Presentation().Resolve(key); !ok {
+			t.Errorf("missing explanation for %q", key)
+		}
+	}
+	for _, q := range healthKit.Quantities {
+		check(q.Key)
+	}
+	for _, c := range healthKit.Categories {
+		if c.Mode == "skip" {
+			continue
+		}
+		check(c.Key)
+		if c.CycleStartKey != "" {
+			check(c.CycleStartKey)
+		}
+	}
+	for key := range healthKit.StateOfMind {
+		check(key)
 	}
 }

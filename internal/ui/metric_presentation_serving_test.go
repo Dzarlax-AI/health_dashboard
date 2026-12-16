@@ -117,10 +117,13 @@ func TestMetricPresentationCatalogItemsAreAdditive(t *testing.T) {
 	if raw[1]["axis_min"] != 80.0 || raw[1]["axis_max"] != 100.0 {
 		t.Errorf("blood oxygen axis = %v..%v", raw[1]["axis_min"], raw[1]["axis_max"])
 	}
-	// A name-only metric gets a short name but no explanation fields.
-	for _, key := range []string{"plain", "good_when", "good_direction", "unit_label"} {
+	// An explanation does not imply a preferred direction.
+	if raw[2]["plain"] != "How much water you logged." || raw[2]["good_direction"] != "neutral" {
+		t.Errorf("water explanation: %v", raw[2])
+	}
+	for _, key := range []string{"good_when", "unit_label"} {
 		if _, ok := raw[2][key]; ok {
-			t.Errorf("name-only metric carries %s: %v", key, raw[2][key])
+			t.Errorf("water carries %s: %v", key, raw[2][key])
 		}
 	}
 	if raw[2]["display_name"] != "Water" || raw[2]["short_name"] != "Water" {

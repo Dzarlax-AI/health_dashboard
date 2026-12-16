@@ -161,3 +161,11 @@ func formatValueUnit(v float64, unit, lang string) string {
 	}
 	return number + " " + label
 }
+
+// ObservationDate includes the year even when a rare reading predates January.
+func ObservationDate(date, lang string) string {
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return date
+	}
+	return formatDayMonth(date, lang) + " " + date[:4]
+}

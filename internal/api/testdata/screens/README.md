@@ -31,3 +31,22 @@ block type (plan §4.4).
   title, a ring row with four items, empty paragraphs, reversed bands and
   duplicate ids. `Validate()` and `ValidateCatalog(2)` must both reject them;
   clients skip the bad parts and render the rest.
+
+## Catalogs v4–v6
+
+The Today fixtures freeze catalog 4 and 5 layouts. The steps fixture is
+shared with the web visual test and copied into the isolated iOS UI test
+as `health-syncUITests/metric_steps_ru.json`. It includes an observed zero
+and two missing dates. Regenerate with
+`UPDATE_SCREEN_FIXTURES=1 go test ./internal/screens -run 'TestMetricFixture|TestTodayComposedGolden' -count=1`.
+Review any changes to published snapshots before accepting them.
+
+## Catalog v10
+
+`v10_trends_ru.json` is the trends overview: the headline callout, the
+`comparison` block (last completed period against the previous equal one) and
+charts with `coverage_text`. Regenerate with
+`UPDATE_SCREEN_FIXTURES=1 go test ./internal/screens -run TestTrendsOverviewFixture -count=1`.
+Web and iOS copy it into their tests. `v5_trends_ru.json` is the same
+overview for released apps (catalogs 2-9), built only from blocks they
+already render; regenerate with `-run TestTrendsOverview`.

@@ -829,7 +829,7 @@ export interface paths {
         };
         /**
          * Server-driven screen configuration: ordered blocks with server-computed values and texts
-         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Each addition requires its catalog version or higher. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.
+         * @description Returns one screen: an optional hero block (rendered at the top together with the page header) and the ordered body blocks. Block types of catalog v1: ring, value_cards, breakdown, chart_stacked, list, insight_slot. Each block carries common fields and exactly one payload object named like its type. Catalog v2 (request with catalog=2; absent or 1 means v1, a larger unknown value is treated as the server maximum) adds ring_row (also allowed as hero), chart_line, chart_bar, text, stat, callout, tile_grid, the navigation field (kind open_screen or open_metric) on blocks, list rows, value cards, ring_row items and tiles, tone/action on list rows and tone/trend/action on value cards, the insight slot today, and the view fields catalog, params, range and refresh_after_seconds. Catalog v3 adds list.collapsed for a disclosure initially closed and labelled by the block title. Catalog v4 places the Today insight slot after the verdict and labels partial rings. Catalog v5 combines the Today slot and verdict and adds an expandable workout feed under the activity hero. Catalog v6 adds the metric screen with a sparse, daily metric_series and optional explanatory text. Catalog v7 extends metric_series to signed values, labelled records and empty windows with last_available. Catalog v8 embeds the matching energy or recovery explanation and optional energy timeline. Catalog v9 adds optional localized panels to sleep, energy, activity and cardio. Catalog v10 adds the comparison block (the last completed period against the previous equal period, with per-row status and day coverage) and chart_line.coverage_text, used by the trends overview; catalogs 2-9 receive the same overview as text, list and chart captions. Each addition requires its catalog version or higher. Clients MUST skip block types they do not know or whose required payload fields are missing, MUST keep the order of the remaining blocks, and MUST ignore unknown fields. A navigation that is incomplete or of an unknown kind is dropped; the block stays. A response whose blocks are all unrenderable is a failed response for caching purposes; an explicitly empty blocks array without a hero means there is no data yet. Every number shown to the reader is a pre-formatted, server-localized string; numeric fields only size arcs, bars and chart marks. Published block types are frozen: new optional fields may be added, a different meaning gets a new type. state is ready (default) or preliminary; tone is positive, negative, neutral, warning or info; trend is up, down or flat; unit is hours, minutes, percent, score, bpm, ms, count, kcal, steps, km, celsius or number; stage is deep, core, rem, unspecified or awake; icon is moon, wake, gauge, watch, ring, phone, heart, activity, leaf, energy, thermometer, lungs, bolt, walk, waveform, drop, bed, safety, trend_up, calendar or stack; action.kind is open_explanation. Unknown values of these open strings fall back to the neutral default. enabled=false means the screen configuration is off for this profile or the screen needs a newer catalog than requested: clients drop any stored copy and show their built-in screen.
          */
         get: operations["getScreen"];
         put?: never;
@@ -1489,6 +1489,7 @@ export interface components {
         ExplanationView: {
             blocks: {
                 action?: string;
+                id?: string;
                 items?: {
                     detail?: string;
                     explanation_key?: string;
@@ -1501,6 +1502,8 @@ export interface components {
                 /** @enum {integer} */
                 level?: 1 | 2 | 3;
                 scale?: number;
+                subtitle?: string;
+                tab_label?: string;
                 terms?: {
                     label: string;
                     result?: boolean;
@@ -2941,6 +2944,7 @@ export interface components {
                     };
                     caption?: string;
                     compact?: boolean;
+                    coverage_text?: string;
                     points: {
                         date: string;
                         text?: string;
@@ -2970,6 +2974,55 @@ export interface components {
                         stage: string;
                     }[];
                     unit: string;
+                };
+                comparison?: {
+                    baseline_label?: string;
+                    change_label?: string;
+                    from: string;
+                    note?: string;
+                    period_text: string;
+                    previous_from: string;
+                    previous_to: string;
+                    rows: {
+                        baseline_text?: string;
+                        change_text?: string;
+                        coverage_text: string;
+                        days: number;
+                        days_with_data: number;
+                        id: string;
+                        label: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        previous_days_with_data: number;
+                        status: string;
+                        status_text: string;
+                        tone?: string;
+                        trend?: string;
+                        value_text?: string;
+                    }[];
+                    to: string;
+                    value_label?: string;
                 };
                 id: string;
                 insight_slot?: {
@@ -3014,6 +3067,27 @@ export interface components {
                         tone?: string;
                         value_text?: string;
                     }[];
+                };
+                metric_series?: {
+                    band?: {
+                        high: number;
+                        label: string;
+                        low: number;
+                    };
+                    coverage: string;
+                    from: string;
+                    kind: string;
+                    last_available?: string;
+                    points: {
+                        date: string;
+                        text: string;
+                        value: number;
+                    }[];
+                    reference?: string;
+                    signed?: boolean;
+                    to: string;
+                    trend?: string;
+                    unit: string;
                 };
                 navigation?: {
                     kind: string;
@@ -3194,6 +3268,49 @@ export interface components {
             catalog?: number;
             date?: string;
             enabled: boolean;
+            explanation?: {
+                blocks: {
+                    action?: string;
+                    id?: string;
+                    items?: {
+                        detail?: string;
+                        explanation_key?: string;
+                        label?: string;
+                        text: string;
+                        /** @enum {string} */
+                        tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                        value?: number;
+                    }[];
+                    /** @enum {integer} */
+                    level?: 1 | 2 | 3;
+                    scale?: number;
+                    subtitle?: string;
+                    tab_label?: string;
+                    terms?: {
+                        label: string;
+                        result?: boolean;
+                        text: string;
+                        /** @enum {string} */
+                        tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                    }[];
+                    text?: string;
+                    title?: string;
+                    /** @enum {string} */
+                    tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                    type: string;
+                }[];
+                date: string;
+                key: string;
+                /** @enum {string} */
+                lang: "en" | "ru" | "sr";
+                rule_version: string;
+                status: string;
+                title: string;
+                value: {
+                    band?: string;
+                    text: string;
+                };
+            };
             generated_at?: string;
             hero?: {
                 action?: {
@@ -3293,6 +3410,7 @@ export interface components {
                     };
                     caption?: string;
                     compact?: boolean;
+                    coverage_text?: string;
                     points: {
                         date: string;
                         text?: string;
@@ -3322,6 +3440,55 @@ export interface components {
                         stage: string;
                     }[];
                     unit: string;
+                };
+                comparison?: {
+                    baseline_label?: string;
+                    change_label?: string;
+                    from: string;
+                    note?: string;
+                    period_text: string;
+                    previous_from: string;
+                    previous_to: string;
+                    rows: {
+                        baseline_text?: string;
+                        change_text?: string;
+                        coverage_text: string;
+                        days: number;
+                        days_with_data: number;
+                        id: string;
+                        label: string;
+                        navigation?: {
+                            kind: string;
+                            label: string;
+                            metric?: string;
+                            monitor?: {
+                                as_of?: string;
+                                band?: {
+                                    high: number;
+                                    low: number;
+                                };
+                                explanation_date?: string;
+                                explanation_key?: string;
+                                key: string;
+                                range_text?: string;
+                                state_text?: string;
+                                title?: string;
+                                value_text?: string;
+                            };
+                            params?: {
+                                [key: string]: string;
+                            };
+                            screen?: string;
+                        };
+                        previous_days_with_data: number;
+                        status: string;
+                        status_text: string;
+                        tone?: string;
+                        trend?: string;
+                        value_text?: string;
+                    }[];
+                    to: string;
+                    value_label?: string;
                 };
                 id: string;
                 insight_slot?: {
@@ -3366,6 +3533,27 @@ export interface components {
                         tone?: string;
                         value_text?: string;
                     }[];
+                };
+                metric_series?: {
+                    band?: {
+                        high: number;
+                        label: string;
+                        low: number;
+                    };
+                    coverage: string;
+                    from: string;
+                    kind: string;
+                    last_available?: string;
+                    points: {
+                        date: string;
+                        text: string;
+                        value: number;
+                    }[];
+                    reference?: string;
+                    signed?: boolean;
+                    to: string;
+                    trend?: string;
+                    unit: string;
                 };
                 navigation?: {
                     kind: string;
@@ -3548,6 +3736,49 @@ export interface components {
                 preliminary?: string;
             };
             lang?: string;
+            panels?: {
+                blocks: {
+                    action?: string;
+                    id?: string;
+                    items?: {
+                        detail?: string;
+                        explanation_key?: string;
+                        label?: string;
+                        text: string;
+                        /** @enum {string} */
+                        tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                        value?: number;
+                    }[];
+                    /** @enum {integer} */
+                    level?: 1 | 2 | 3;
+                    scale?: number;
+                    subtitle?: string;
+                    tab_label?: string;
+                    terms?: {
+                        label: string;
+                        result?: boolean;
+                        text: string;
+                        /** @enum {string} */
+                        tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                    }[];
+                    text?: string;
+                    title?: string;
+                    /** @enum {string} */
+                    tone?: "positive" | "negative" | "neutral" | "warning" | "info";
+                    type: string;
+                }[];
+                date: string;
+                key: string;
+                /** @enum {string} */
+                lang: "en" | "ru" | "sr";
+                rule_version: string;
+                status: string;
+                title: string;
+                value: {
+                    band?: string;
+                    text: string;
+                };
+            }[];
             params?: {
                 [key: string]: string;
             };
@@ -3557,6 +3788,14 @@ export interface components {
                 selected: number;
             };
             refresh_after_seconds?: number;
+            timeline?: {
+                date: string;
+                label: string;
+                points: {
+                    time: string;
+                    value: number;
+                }[];
+            }[];
             title?: string;
             workouts?: {
                 empty: string;
@@ -7481,19 +7720,21 @@ export interface operations {
     getScreen: {
         parameters: {
             query?: {
-                /** @description History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days. */
+                /** @description History window in calendar days. Allowed values depend on the screen: energy 7, 14 or 30 (default 14); section, metric and trends 7, 30 or 90 (default 30). An absent or unsupported value uses the screen default; the response echoes the value used in params.days. */
                 days?: number;
                 /** @description Unsupported values are ignored and the server falls back to the documented default. */
                 lang?: "en" | "ru" | "sr";
+                /** @description Metric screen identifier for catalog 6 or later. Unsupported identifiers return a disabled screen. */
+                metric?: string;
                 /** @description Section screen domain: cardio, activity, recovery or sleep (default recovery). */
                 section?: string;
-                /** @description Screen catalog the client understands. Absent or 1 means catalog v1; 2, 3 and 4 select v2, v3 and v4 respectively. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. Content requires its catalog version or higher. */
+                /** @description Screen catalog the client understands. Absent or 1 means catalog v1; 2 through 9 select their respective catalogs. A value above the server maximum is treated as the maximum. An enabled response echoes the catalog used when it is 2 or more; a disabled response (enabled=false) carries no catalog. Content requires its catalog version or higher. */
                 catalog?: number;
             };
             header?: never;
             path: {
                 /** @description Screen key. */
-                key: "sleep" | "energy" | "trends" | "section" | "today";
+                key: "sleep" | "energy" | "trends" | "section" | "today" | "metric";
             };
             cookie?: never;
         };

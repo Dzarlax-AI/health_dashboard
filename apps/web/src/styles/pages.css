@@ -1039,3 +1039,54 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.ai-service {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.ai-service__choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.ai-service__choices label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: 5px 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.ai-service__choices label:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.ai-service__choices input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.ai-service__choices strong { color: var(--text); }
+.ai-service__choices small { grid-column: 2; }
+
+/* Dashboard entry to the trends overview */
+.trends-entry { margin: var(--space-5) 0 0; }
+.trends-entry a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
