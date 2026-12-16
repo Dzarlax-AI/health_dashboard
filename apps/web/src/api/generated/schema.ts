@@ -1558,6 +1558,18 @@ export interface components {
                 signal_keys?: string[] | null;
             };
             date: string;
+            day_signals?: {
+                as_of_hour?: number;
+                date: string;
+                day_stress?: number;
+                load_f4?: number;
+                load_pct?: number;
+                partial?: boolean;
+                rest_hours?: number;
+                stress_elevated?: boolean;
+                stress_flags?: string[] | null;
+                stress_state: string;
+            };
             energy_bank?: {
                 /** @enum {string} */
                 action_verdict: "push_hard" | "moderate" | "active_recovery" | "rest" | "insufficient_data";
