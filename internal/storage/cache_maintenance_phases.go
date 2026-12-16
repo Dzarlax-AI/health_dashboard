@@ -35,6 +35,10 @@ var maintenanceDerivedRange = true
 // well inside maintenanceChunkTimeout.
 var maintenanceSustainedChunkDates = 128
 
+// maintenanceGridChunkDates is the span of one grid unit: the year-long
+// verified query ran in 2-3 s, so 128 dates stay far inside the unit timeout.
+var maintenanceGridChunkDates = 128
+
 // maintenancePhaseSpan returns the chunk size and the unit timeout for a phase.
 // A span of one date keeps the original 30 s budget; ranges get the baseline
 // phase's 3 minutes.
@@ -49,6 +53,8 @@ func maintenancePhaseSpan(phase string) (dates int, timeout time.Duration) {
 		dates = baselineMaintenanceChunkDates
 	case "sustained":
 		dates = maintenanceSustainedChunkDates
+	case "grid":
+		dates = maintenanceGridChunkDates
 	case "recovery", "passive", "acute", "chronic", "derived":
 		dates = maintenancePhaseChunkDates
 	default:
@@ -343,6 +349,8 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 		return err
 	case "derived":
 		return s.rebuildMaintenanceDependenciesRange(ctx, from, to, tz)
+	case "grid":
+		return s.rebuildGridRange(ctx, from, to)
 	default:
 		return fmt.Errorf("unsupported maintenance phase %q", phase)
 	}

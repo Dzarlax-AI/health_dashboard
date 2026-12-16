@@ -57,12 +57,12 @@ var singleVersionBumps = []struct {
 func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
 	// The identity of an unchanged tree must not move with this refactor, or
 	// every tenant would recompute everything at the release.
-	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d",
+	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d\ngrid=%d",
 		AggregateContractChecksum(), ScoreVersion, AuxiliaryCacheVersion, DefaultEnergyConfig().FormulaVersion,
 		recoveryStabilityFormulaVersion, recoveryStabilityFeatureVersion,
 		passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion,
 		acuteRiskFormulaVersion, acuteRiskFeatureVersion,
-		chronicLoadFormulaVersion, chronicLoadFeatureVersion)
+		chronicLoadFormulaVersion, chronicLoadFeatureVersion, gridRuleVersion)
 	sum := sha256.Sum256([]byte(parts))
 	if got, want := CacheMaintenanceIdentity(), "sha256:"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("identity = %s, want %s", got, want)

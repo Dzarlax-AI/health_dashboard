@@ -132,7 +132,7 @@ func (r *repairRun) runLanes(ctx context.Context, timer *maintenanceTimer) error
 		wg.Add(1)
 		go func() { defer wg.Done(); fn() }()
 	}
-	goLane(func() { seq("baseline", "sustained", "derived") })
+	goLane(func() { seq("baseline", "sustained", "derived", "grid") })
 	goLane(func() {
 		// Chronic reads Recovery's and Acute's output over the whole window.
 		var inner sync.WaitGroup

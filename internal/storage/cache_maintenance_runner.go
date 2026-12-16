@@ -537,7 +537,7 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 	timer := newRepairTimer(from, to)
 	result := "error"
 	defer func() { timer.finish(result) }()
-	run := &repairRun{s: s, from: from, to: to, tz: tz, loc: loc}
+	run := &repairRun{s: s, from: from, to: to, tz: tz, loc: loc, dirty: dates}
 	if release := s.tryParallelRepair(); release != nil {
 		defer release()
 		if err := run.runLanes(ctx, timer); err != nil {
@@ -557,7 +557,7 @@ func (s *DB) RepairHistoricalDependencies(ctx context.Context, dates []string, t
 }
 
 // repairPhaseOrder is the sequential (parallelism 1) order.
-var repairPhaseOrder = []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived"}
+var repairPhaseOrder = []string{"baseline", "sustained", "recovery", "passive", "acute", "chronic", "derived", "grid"}
 
 // repairRun is one RepairHistoricalDependencies window.
 type repairRun struct {
@@ -569,6 +569,7 @@ type repairRun struct {
 	unlock   func()                      // releases what lock acquired
 	kind     string                      // log and error prefix; "" = "repair"
 	selected func(phase string) bool     // nil = every phase runs
+	dirty    []string                    // dirty-date repair: the corrected dates (nil: a full maintenance run)
 }
 
 func (r *repairRun) label() string {
@@ -586,6 +587,29 @@ func (r *repairRun) runs(phase string) bool { return r.selected == nil || r.sele
 func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenanceTimer) error {
 	s, from, to := r.s, r.from, r.to
 	var ladder maintenanceLadder // reduced spans after rollbacks and timeouts
+	if phase == CacheMaintenancePhaseGrid && r.dirty != nil {
+		// A dirty-date repair never rewrites a settled grid day: those dates
+		// are only noted, the rest is rebuilt from the oldest recent one.
+		if err := r.lock(ctx); err != nil {
+			return err
+		}
+		var start string
+		err := func() error {
+			defer r.unlock()
+			return s.runCacheTransaction(ctx, func(unit *DB) error {
+				var err error
+				start, err = unit.settleGridDirty(ctx, r.dirty, to)
+				return err
+			})
+		}()
+		if err != nil {
+			return fmt.Errorf("%s %s: %w", r.label(), phase, err)
+		}
+		if start == "" {
+			return nil
+		}
+		from = start
+	}
 	for date := from; date <= to; {
 		unitStart := time.Now()
 		if err := r.lock(ctx); err != nil {

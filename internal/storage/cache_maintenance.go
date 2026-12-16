@@ -48,6 +48,7 @@ const (
 	CacheMaintenancePhaseAcute      = "acute"
 	CacheMaintenancePhaseChronic    = "chronic"
 	CacheMaintenancePhaseDerived    = "derived"
+	CacheMaintenancePhaseGrid       = "grid"
 	CacheMaintenancePhaseComplete   = "complete"
 )
 
@@ -99,6 +100,8 @@ type cacheMaintenanceVersions struct {
 	Passive    [2]int
 	Acute      [2]int
 	Chronic    [2]int
+	// Grid is the rule version of the unified time grid (grid_*.sql macros).
+	Grid int
 }
 
 // cacheMaintenanceVersionsHook lets a test bump one version without editing a
@@ -116,6 +119,7 @@ func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 		Passive:    [2]int{passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion},
 		Acute:      [2]int{acuteRiskFormulaVersion, acuteRiskFeatureVersion},
 		Chronic:    [2]int{chronicLoadFormulaVersion, chronicLoadFeatureVersion},
+		Grid:       gridRuleVersion,
 	}
 	if cacheMaintenanceVersionsHook != nil {
 		cacheMaintenanceVersionsHook(&v)
@@ -126,12 +130,12 @@ func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 // identity is the hash the journal stores. Its input text is frozen: changing
 // it would force a full recompute on every tenant at the next release.
 func (v cacheMaintenanceVersions) identity() string {
-	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d",
+	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d\ngrid=%d",
 		v.Aggregates, v.Score, v.Auxiliary, v.Energy,
 		v.Recovery[0], v.Recovery[1],
 		v.Passive[0], v.Passive[1],
 		v.Acute[0], v.Acute[1],
-		v.Chronic[0], v.Chronic[1])
+		v.Chronic[0], v.Chronic[1], v.Grid)
 	sum := sha256.Sum256([]byte(parts))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
@@ -181,7 +185,7 @@ func normalizeCacheMaintenanceState(state *CacheMaintenanceState) error {
 		}
 	} else {
 		switch state.Phase {
-		case CacheMaintenancePhaseAggregates, CacheMaintenancePhaseBaseline, CacheMaintenancePhaseSustained, CacheMaintenancePhaseRecovery, CacheMaintenancePhasePassive, CacheMaintenancePhaseAcute, CacheMaintenancePhaseChronic, CacheMaintenancePhaseDerived, CacheMaintenancePhaseComplete:
+		case CacheMaintenancePhaseAggregates, CacheMaintenancePhaseBaseline, CacheMaintenancePhaseSustained, CacheMaintenancePhaseRecovery, CacheMaintenancePhasePassive, CacheMaintenancePhaseAcute, CacheMaintenancePhaseChronic, CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid, CacheMaintenancePhaseComplete:
 		default:
 			return fmt.Errorf("invalid cache maintenance phase %q", state.Phase)
 		}
@@ -581,6 +585,9 @@ func advanceCacheMaintenanceState(state *CacheMaintenanceState, nextDate string)
 			state.Phase = CacheMaintenancePhaseDerived
 			state.NextDate = state.FromDate
 		case CacheMaintenancePhaseDerived:
+			state.Phase = CacheMaintenancePhaseGrid
+			state.NextDate = state.FromDate
+		case CacheMaintenancePhaseGrid:
 			state.Phase = CacheMaintenancePhaseComplete
 			state.NextDate = ""
 		default:

@@ -1,0 +1,130 @@
+package storage
+
+import "context"
+
+// The unified time grid (schema contract 33) keeps three typed layers on one
+// hourly axis: what was measured, the personal baselines a composite is
+// compared with, and the composites themselves. Every composite row carries
+// the inputs and denominators it was computed from (its receipt) and its rule
+// version, so a past number can be explained without re-running windows.
+// Columns of later phases (energy, day stress) exist from the start and stay
+// NULL until their phase; later phases change only dbt models.
+//
+// Axis: a row is one tenant-local wall hour (date, local_hour), the same key
+// hourly_metrics and daily_scores already use, so hours always add up to the
+// day. hour_utc is that hour's instant, for joins with other clocks. Archived
+// XML offsets are export-time, so two label dates can name one instant; the
+// wall key keeps them apart. On a fall-back day the repeated hour is one row
+// covering both, as in hourly_metrics. A missing hour has no row.
+//
+// Only offline provisioning and fleet migrations may install these objects.
+func (s *DB) ensureGridSchema(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, gridSchemaDDL)
+	return err
+}
+
+const gridSchemaDDL = `
+CREATE TABLE IF NOT EXISTS grid_hourly_measured (
+	date TEXT NOT NULL,
+	local_hour SMALLINT NOT NULL,
+	hour_utc TIMESTAMPTZ NOT NULL,
+	steps REAL,
+	steps_source TEXT,
+	active_kcal REAL,
+	kcal_source TEXT,
+	exercise_min REAL,
+	hr_sum DOUBLE PRECISION,
+	hr_n INTEGER NOT NULL DEFAULT 0,
+	hr_slots SMALLINT NOT NULL DEFAULT 0,
+	source_mode TEXT NOT NULL,
+	ingestion TEXT NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, local_hour)
+);
+
+CREATE TABLE IF NOT EXISTS grid_daily_measured (
+	date TEXT PRIMARY KEY,
+	steps REAL,
+	active_kcal REAL,
+	exercise_min REAL,
+	hours_with_data SMALLINT NOT NULL,
+	worn_hours SMALLINT NOT NULL,
+	wear_minutes INTEGER NOT NULL,
+	low_wear BOOLEAN NOT NULL,
+	source_mode TEXT NOT NULL,
+	ingestion TEXT NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS grid_daily_baselines (
+	date TEXT PRIMARY KEY,
+	usual_steps_mean DOUBLE PRECISION,
+	usual_steps_median DOUBLE PRECISION,
+	steps_days SMALLINT NOT NULL,
+	usual_kcal_mean DOUBLE PRECISION,
+	usual_kcal_median DOUBLE PRECISION,
+	kcal_days SMALLINT NOT NULL,
+	usual_pace JSONB,
+	hrv_mean_ln DOUBLE PRECISION,
+	hrv_sd_ln DOUBLE PRECISION,
+	hrv_base_nights SMALLINT NOT NULL DEFAULT 0,
+	hrv_base_fresh SMALLINT NOT NULL DEFAULT 0,
+	hrv_cohort TEXT,
+	rhr_mean DOUBLE PRECISION,
+	rhr_sd DOUBLE PRECISION,
+	rhr_base_nights SMALLINT NOT NULL DEFAULT 0,
+	rhr_base_fresh SMALLINT NOT NULL DEFAULT 0,
+	rhr_cohort TEXT,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS grid_hourly_composites (
+	date TEXT NOT NULL,
+	local_hour SMALLINT NOT NULL,
+	hour_utc TIMESTAMPTZ NOT NULL,
+	steps_so_far REAL,
+	kcal_so_far REAL,
+	load_pct REAL,
+	load_f4 SMALLINT,
+	usual_pace_pct REAL,
+	load_version INTEGER,
+	energy_bank SMALLINT,
+	energy_drain REAL,
+	energy_restore REAL,
+	energy_version INTEGER,
+	hr_load_z REAL,
+	stress_version INTEGER,
+	flags TEXT[] NOT NULL DEFAULT '{}',
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, local_hour)
+);
+
+CREATE TABLE IF NOT EXISTS grid_daily_composites (
+	date TEXT PRIMARY KEY,
+	load_pct REAL,
+	load_f4 SMALLINT,
+	load_version INTEGER,
+	night_hrv DOUBLE PRECISION,
+	night_rhr DOUBLE PRECISION,
+	night_hrv_z REAL,
+	night_rhr_z REAL,
+	night_hrv_quality TEXT,
+	night_hrv_capped BOOLEAN NOT NULL DEFAULT false,
+	night_version INTEGER,
+	energy_eod SMALLINT,
+	energy_version INTEGER,
+	day_stress REAL,
+	stress_version INTEGER,
+	flags TEXT[] NOT NULL DEFAULT '{}',
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS grid_pending_settled (
+	date TEXT NOT NULL,
+	layer TEXT NOT NULL,
+	noted_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, layer)
+);`

@@ -490,3 +490,40 @@ func TestInsightJournalSchemaOfflineMigration(t *testing.T) {
 		}
 	}
 }
+
+func TestGridSchemaOfflineMigration(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := t.Context()
+	tables := []string{"grid_hourly_measured", "grid_daily_measured", "grid_daily_baselines", "grid_hourly_composites", "grid_daily_composites", "grid_pending_settled"}
+	if _, err := db.pool.Exec(ctx, "DROP TABLE "+strings.Join(tables, ", ")); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.ensureGridSchema(context.Background()); err != nil {
+			t.Errorf("restore grid: %v", err)
+		}
+	}()
+	if err := db.EnsureSchemaContractContext(ctx); err == nil {
+		t.Fatal("runtime accepted missing grid tables")
+	}
+	var missing bool
+	if err := db.pool.QueryRow(ctx, "SELECT to_regclass(current_schema() || '.grid_hourly_measured') IS NULL").Scan(&missing); err != nil || !missing {
+		t.Fatalf("runtime must leave grid installation to offline migration: missing=%v err=%v", missing, err)
+	}
+	if err := db.MigrateSchemaContractContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const insert = `INSERT INTO grid_pending_settled(date, layer, noted_at) VALUES ('2026-12-15', 'hourly', NOW()) ON CONFLICT (date, layer) DO NOTHING`
+	for i := 0; i < 3; i++ {
+		if i == 2 {
+			if err := db.MigrateSchemaContractContext(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tag, err := db.pool.Exec(ctx, insert)
+		if err != nil || (tag.RowsAffected() == 1) != (i == 0) {
+			t.Fatalf("insert %d: tag=%v err=%v", i, tag, err)
+		}
+	}
+}

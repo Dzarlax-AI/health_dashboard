@@ -43,7 +43,7 @@ const (
 var cacheMaintenancePhaseOrder = []string{
 	CacheMaintenancePhaseAggregates, CacheMaintenancePhaseBaseline, CacheMaintenancePhaseSustained,
 	CacheMaintenancePhaseRecovery, CacheMaintenancePhasePassive, CacheMaintenancePhaseAcute,
-	CacheMaintenancePhaseChronic, CacheMaintenancePhaseDerived,
+	CacheMaintenancePhaseChronic, CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid,
 }
 
 // cacheMaintenancePhaseConsumers is the producer -> direct consumer graph of
@@ -76,6 +76,10 @@ var cacheMaintenancePhaseOrder = []string{
 //	                          aggregates.go:260-263).
 //	sustained -> derived      Energy reads sustained_hr_load and stress_flags
 //	                          (energy_compute.go:164, energy_bank_sql.go:25).
+//	aggregates -> grid        the measured layer reads hourly_metrics, the step and
+//	                          heart-rate points and the night series that the
+//	                          aggregate contract describes (grid_writer.go). The
+//	                          grid reads no baseline, sustained or derived output.
 //	recovery -> chronic       reads Recovery rolling_3d targets from target_snapshots
 //	                          (chronic_load_writer.go:120-130, 238).
 //	acute -> chronic          reads Acute event labels from target_snapshots
@@ -88,7 +92,7 @@ var cacheMaintenancePhaseConsumers = map[string][]string{
 	CacheMaintenancePhaseAggregates: {
 		CacheMaintenancePhaseBaseline, CacheMaintenancePhaseSustained, CacheMaintenancePhaseRecovery,
 		CacheMaintenancePhasePassive, CacheMaintenancePhaseAcute, CacheMaintenancePhaseChronic,
-		CacheMaintenancePhaseDerived,
+		CacheMaintenancePhaseDerived, CacheMaintenancePhaseGrid,
 	},
 	CacheMaintenancePhaseBaseline:  {CacheMaintenancePhaseSustained},
 	CacheMaintenancePhaseSustained: {CacheMaintenancePhaseDerived},
@@ -143,6 +147,7 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 		CacheMaintenancePhaseChronic:   componentHash(fmt.Sprintf("chronic\n%d:%d", v.Chronic[0], v.Chronic[1])),
 		// Auxiliary v3 is the readiness input order, so derived carries it too.
 		CacheMaintenancePhaseDerived: componentHash(fmt.Sprintf("derived\nscore=%d\nenergy=%d\nauxiliary=%d", v.Score, v.Energy, v.Auxiliary)),
+		CacheMaintenancePhaseGrid:    componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid)),
 	}
 }
 

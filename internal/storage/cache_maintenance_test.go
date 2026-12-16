@@ -89,6 +89,7 @@ func TestCacheMaintenanceJournalTransitionsFenceGenerations(t *testing.T) {
 		CacheMaintenancePhaseAcute,
 		CacheMaintenancePhaseChronic,
 		CacheMaintenancePhaseDerived,
+		CacheMaintenancePhaseGrid,
 		CacheMaintenancePhaseComplete,
 	} {
 		if err := advanceCacheMaintenanceState(&state, ""); err != nil {
@@ -598,7 +599,7 @@ func TestCacheMaintenanceDoesNotPublishNewDirtyGeneration(t *testing.T) {
 	if _, err := db.BeginCacheMaintenance(ctx, date, date); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 9; i++ {
 		if _, err := db.AdvanceCacheMaintenance(ctx, ""); err != nil {
 			t.Fatal(err)
 		}
