@@ -24,11 +24,14 @@ while read -r name tag digest upstream; do
   esac
   copied=""
   for src in "mirror.gcr.io/$upstream" ${ecr:+"$ecr"} "docker.io/$upstream"; do
-    if crane copy "$src@$digest" "$dest"; then
-      copied=$src
-      break
-    fi
-    printf 'source failed: %s@%s\n' "$src" "$digest" >&2
+    for attempt in 1 2 3; do
+      if crane copy "$src@$digest" "$dest"; then
+        copied=$src
+        break 2
+      fi
+      printf 'attempt %s failed: %s@%s\n' "$attempt" "$src" "$digest" >&2
+      sleep $((attempt * 10))
+    done
   done
   [ -n "$copied" ] || { printf 'FAIL: no source for %s@%s\n' "$upstream" "$digest" >&2; exit 1; }
   got=$(crane digest "$dest")
