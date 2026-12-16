@@ -11,7 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parents[1]
-IMAGE = "postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+IMAGE = "ghcr.io/dzarlax-ai/mirror/postgres:pilot@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
 PASSWORD = "synthetic-only"
 DB = "hp_dbt_pilot"
 LABEL = "codex.health-dbt-pilot"

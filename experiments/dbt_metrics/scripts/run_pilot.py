@@ -23,7 +23,7 @@ TOKEN = "hp-dbt-pilot-" + uuid.uuid4().hex[:16]
 NAME = TOKEN
 PASSWORD = "synthetic-only"
 DB = "hp_dbt_pilot"
-IMAGE = "postgres@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+IMAGE = "ghcr.io/dzarlax-ai/mirror/postgres:pilot@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
 
 
 def run(args: list[str], *, input_text: str | None = None, check: bool = True,

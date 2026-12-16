@@ -5,6 +5,7 @@
 # reference ghcr.io/dzarlax-ai/mirror/<name>:<tag>@<digest>.
 # name               tag                    digest                                                                   upstream (Docker Hub path)
 postgres             18-alpine              sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71  library/postgres
+postgres             pilot                  sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24  library/postgres
 golang               1.27.3-alpine3.24      sha256:b8c9b82affbbb82a020bbcf998dad2ba9516944ac7e883524642a481a9505e9c  library/golang
 alpine               3.22                   sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce  library/alpine
 python               3.12-slim-bookworm     sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df  library/python
