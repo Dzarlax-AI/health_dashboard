@@ -87,6 +87,7 @@ func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, c
 
 	loc := s.reportTZLocation()
 	entries := nightIngestEntries(nightPoints, coverage, loc)
+	spill := s.gridPointSpillDates(ordinary)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	ctx, cancel := ingestCtx(len(points))
@@ -139,7 +140,7 @@ func (s *DB) insertAcceptedPointsOrdered(recordID int64, points []MetricPoint, c
 	}
 	dates := uniqueStepDates(append(append(cacheDatesFromPoints(accepted), extraDates...), aliases...))
 	if len(dates) > 0 {
-		if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, cacheState, dates, repairs.hrvDates, repairs.withdrawals...); err != nil {
+		if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, cacheState, append(append([]string(nil), dates...), spill...), repairs.hrvDates, repairs.withdrawals...); err != nil {
 			return nil, nil, err
 		}
 	}

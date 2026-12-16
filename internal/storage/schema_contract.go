@@ -25,7 +25,10 @@ import (
 // v33 adds the unified time grid tables (grid_hourly_measured, grid_daily_measured,
 // grid_daily_baselines, grid_hourly_composites, grid_daily_composites,
 // grid_pending_settled).
-const SchemaContractVersion = 33
+// v34 adds the day-stress columns of grid rule 3 (grid_hourly_composites.rest_hour,
+// stress_z, day_stress_so_far; grid_daily_composites.rest_hours; the rest-HR
+// baseline receipt in grid_daily_baselines). Additive and nullable.
+const SchemaContractVersion = 34
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally

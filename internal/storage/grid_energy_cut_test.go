@@ -33,3 +33,16 @@ func TestGridBucketBeforeCut(t *testing.T) {
 		}
 	}
 }
+
+func TestGridStressSlotEnd(t *testing.T) {
+	kolkata, _ := time.LoadLocation("Asia/Kolkata")
+	for _, tc := range []struct{ end, want time.Time }{
+		{time.Date(2026, 11, 21, 1, 15, 0, 0, time.UTC), time.Date(2026, 11, 21, 2, 0, 0, 0, time.UTC)},
+		{time.Date(2026, 11, 21, 1, 0, 0, 0, time.UTC), time.Date(2026, 11, 21, 1, 0, 0, 0, time.UTC)},
+		{time.Date(2026, 11, 21, 6, 0, 0, 0, kolkata), time.Date(2026, 11, 21, 1, 0, 0, 0, time.UTC)},
+	} {
+		if got := gridStressSlotEnd(tc.end); !got.Equal(tc.want) {
+			t.Errorf("gridStressSlotEnd(%s) = %s, want %s", tc.end, got, tc.want)
+		}
+	}
+}

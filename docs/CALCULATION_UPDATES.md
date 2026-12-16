@@ -855,3 +855,75 @@ The grid identity carries the energy formula version and default coefficients
 and depends on the sustained phase. A dirty date up to 56 days before the
 settlement cutoff (the alpha factor reads 56 days) rebuilds the grid from the
 cutoff. A sleep-goal change marks max(effective date, today-7) dirty.
+
+## Unified grid rule 3: day stress
+
+Grid rule 3 adds day stress: the heart rate of quiet awake hours against the
+person's own resting norm of such hours, per wall hour
+(`grid_hourly_composites.rest_hour`, `stress_z`, `day_stress_so_far`) and per day
+(`grid_daily_composites.day_stress`, `rest_hours`), `stress_version = 1`. Stress
+formula 4, `sustained_hr_load`, energy and the decision journal are unchanged;
+this is a separate series. Thresholds were measured on four profiles and
+approved by the owner on 2026-12-16 (plan phase 3, sections U0/U0b).
+
+Macros (Go only resolves awake windows and writes, `grid_stress.go`):
+- `grid_hour_hr_estimate_v1`: the hour estimate of every awake window, as Go
+  `HourlyHRSeriesForAwakeWindow` (minute median → 5-minute bucket median → hour
+  median, coverage from 3 buckets). Samples are cut by instant to
+  `[awake_start, awake_end)`; Go compares date strings, so the two can differ
+  only on boundary hours with archived XML rows whose offset is not the
+  profile's. Awake windows are those of formula 4 (wake resolver, imputed
+  07:00–22:00 without a night; a window can end after midnight).
+- `grid_rest_hour_v1`: a rest hour has a covered estimate, no workout overlap
+  including 30 minutes after it (true instant overlap; `stress_workout`), and
+  fewer than 1000 physical steps in its wall hour (`stress_movement`). A missing
+  step row is 0 steps only if the awake date has any step row; otherwise no
+  hour of that window is a rest hour (`stress_missing_steps`).
+- `grid_rest_baseline_v1`: base days are days with ≥ 3 rest hours. Full norm:
+  ≥ 7 base days in D−29..D−7. Center = median of day medians; spread = 1.4826 ×
+  the weighted median of |hour − center| over all base rest hours (weight
+  1 / rest hours of the day), floor 3 bpm. Without a full norm, a preliminary
+  one from ≥ 3 base days in D−29..D−1 (`stress_preliminary_baseline`, no badge).
+  Neither: `stress_cold_baseline`. Receipt in `grid_daily_baselines`
+  (`rest_hr_center`, `rest_hr_spread`, `rest_base_days`, `rest_base_hours`,
+  `rest_base_kind`, `stress_p90`, `stress_p90_days`).
+- `grid_stress_hour_z_v1`, `grid_day_stress_v1`: z = (estimate − center) /
+  spread; index = 100 × share of rest hours with z > 1, from 4 rest hours, else
+  NULL with `stress_data_accruing` (window not ended) or
+  `stress_insufficient_rest_hours`. Never 0 for missing data.
+  `stress_elevated` (full norm, index exists): ≥ 2 rest hours with z > 2, or on
+  a completed window the index above 0 and above the 90th percentile of the
+  completed full-norm indices of D−60..D−1 (`grid_stress_p90_v1`, ≥ 20 days).
+- `grid_stress_spine_v1`: hours are the real local hours of D (23 on a
+  spring-forward day; on a fall-back day the repeated hour is one row at its
+  later instant with `stress_dst_repeated_hour`). An hour of D shows the slot of
+  D's own window that starts in it; other hours have no z
+  (`stress_outside_awake`). Hours of D's window after midnight count only in
+  D's day value. `day_stress_so_far` is the index over rest hours complete at
+  the end of the hour (a slot is complete once it ended or its window ended),
+  so on a day whose window ends before midnight hour 23 equals the day. Today:
+  completed hours only; the day value stays NULL until the window has ended.
+
+Stress flags all start with `stress_` and are appended without repeats; flags
+of earlier rules are not touched.
+
+Dirty dates and settlement: a new workout, or one whose times moved, marks
+local(start)..local(end + 30 min) dirty in the same transaction as the upsert
+(old and new range), plus the day before when the start lies inside that day's
+awake window (unknown window: before 06:00). An identical resend marks nothing.
+`POST /health/workouts` still starts no refresh, report or push; the next
+derived-state pass picks the dates up from the journal. Step and heart-rate
+samples early on D+1 inside D's window mark D the same way. A dirty today also
+rebuilds yesterday (its window may end today). The day stress reads its inputs
+live over [from−89, to+1], so a dirty date up to 90 days before the settlement
+cutoff rebuilds the grid from the cutoff.
+
+Versions: grid rule 3 (identity carries the stress parameters), schema
+contract 34 (additive nullable columns; gate migration and the five dbt
+workers at deploy). After `migrate-contract` an image on contract 33 no longer
+passes the audit: roll back with a contract-34 image that has the stress writes
+off (`gridStressWriteEnabled`) and grid rule 2. Checks:
+`TestGridStressMatchesReference` (every hour, baseline, index and badge against
+Go `HourlyHRSeriesForAwakeWindow` plus the measurement reference),
+`TestGridStressLeavesOtherLayersUnchanged`, `TestGridStressTodayCompletedHoursOnly`,
+`TestGridStressDSTSpine`, `TestWorkoutMarksGridStressDatesDirty`.

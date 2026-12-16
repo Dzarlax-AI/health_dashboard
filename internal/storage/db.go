@@ -604,6 +604,9 @@ func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPo
 	if len(points) == 0 {
 		return points, nil, nil
 	}
+	// Early samples of a day may belong to the day before's awake window
+	// (day stress, grid rule 3): that day is marked in the journal too.
+	spill := s.gridPointSpillDates(points)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 	ctx, cancel := ingestCtx(len(points))
@@ -625,7 +628,7 @@ func (s *DB) insertPointsWithCacheDatesOrdered(recordID int64, points []MetricPo
 		return nil, nil, err
 	}
 	dates := uniqueStepDates(append(cacheDatesFromPoints(points), aliases...))
-	if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dates, repairs.hrvDates, repairs.withdrawals...); err != nil {
+	if err = s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, append(append([]string(nil), dates...), spill...), repairs.hrvDates, repairs.withdrawals...); err != nil {
 		return nil, nil, err
 	}
 	if err = refreshStepAliasDates(ctx, tx, aliases); err != nil {

@@ -168,6 +168,12 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return err
 	}
 
+	// 6b. Day stress per wall hour and per day (phase 3). It reads no
+	// composite table and upserts only its own columns.
+	if err := s.rebuildGridStress(ctx, from, to); err != nil {
+		return err
+	}
+
 	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
 	// had its correction applied: drop its obligation in the same transaction,
 	// so a rollback keeps it.
@@ -266,7 +272,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 2
+const gridRuleVersion = 3
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date
@@ -289,16 +295,24 @@ func (s *DB) settleGridDirty(ctx context.Context, dates []string, today string) 
 		if validateGridDate(d) != nil || IsBeforeEarliestPlausibleHealthDate(d) || d > today {
 			continue
 		}
+		// A dirty today also rebuilds yesterday: yesterday's awake window can
+		// run past midnight (its day stress takes those hours) and its day
+		// value is final only once that window has ended, which happens today.
+		if d == today {
+			d = subtractDays(today, 1)
+		}
 		if d < cutoff {
 			if _, err := s.pool.Exec(ctx, `INSERT INTO grid_pending_settled (date, layer, noted_at) VALUES ($1, 'grid', now())
 				ON CONFLICT (date, layer) DO UPDATE SET noted_at = EXCLUDED.noted_at`, d); err != nil {
 				return "", fmt.Errorf("note settled grid date %s: %w", d, err)
 			}
 			// A settled date still feeds unsettled ones: a night reads samples
-			// up to three days earlier, and the hourly energy reads daily values
-			// up to 56 days earlier (gridEnergySpilloverDays, which covers the
-			// night's three). Rebuild from the cutoff; the settled date stays.
-			if d >= subtractDays(cutoff, max(gridNightSpilloverDays, gridEnergySpilloverDays)) && (start == "" || cutoff < start) {
+			// up to three days earlier, the hourly energy reads daily values
+			// up to 56 days earlier (gridEnergySpilloverDays) and the day stress
+			// reads rest hours up to 90 days earlier (gridStressSpilloverDays:
+			// baseline and 60-day percentile). Rebuild from the cutoff; the
+			// settled date stays.
+			if d >= subtractDays(cutoff, max(gridNightSpilloverDays, gridEnergySpilloverDays, gridStressSpilloverDays)) && (start == "" || cutoff < start) {
 				start = cutoff
 			}
 			continue
