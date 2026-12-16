@@ -334,7 +334,7 @@ func (c *PresentationCatalog) InsightText(key, lang string) (string, bool) {
 var TrendsScreenTextKeys = []string{
 	"title", "series", "today", "latest", "history", "sections", "no_trend", "unchanged", "period", "higher_one", "higher_few", "higher_many", "lower_one", "lower_few", "lower_many",
 	// Catalog v10 overview.
-	"compare", "compare_note", "metric_readiness", "metric_sleep_duration", "metric_energy", "metric_steps", "metric_exercise", "coverage", "value_label", "baseline_label", "change_label",
+	"compare", "compare_note", "metric_readiness", "metric_sleep_duration", "metric_energy", "metric_steps", "metric_exercise", "metric_load", "metric_day_stress", "coverage", "value_label", "baseline_label", "change_label",
 	"status_better", "status_worse", "status_up", "status_down", "status_stable", "status_insufficient",
 	"headline_up", "headline_down", "headline_body", "headline_stable", "headline_stable_body",
 	"headline_insufficient", "headline_insufficient_body", "sleep_history", "sleep_series",
@@ -376,7 +376,7 @@ var SleepScreenTextKeys = []string{
 }
 
 // EnergyScreenTextKeys are the required reader texts under screens.energy.
-var EnergyScreenTextKeys = []string{"title", "current", "unavailable", "why", "morning", "drain", "strain", "stress", "history", "history_empty", "details"}
+var EnergyScreenTextKeys = []string{"title", "current", "unavailable", "why", "morning", "drain", "strain", "stress", "history", "history_empty", "details", "day_stress", "stress_elevated", "stress_accruing", "stress_accruing_short", "stress_preliminary", "stress_cold_baseline", "stress_insufficient", "stress_missing_steps", "stress_none"}
 
 // ScreenText returns the text of a screen in lang (English when lang has no
 // text), and false when the screen or key is not in the catalog.

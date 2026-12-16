@@ -190,23 +190,7 @@ func energyLoadBlock(tx texts, s *health.DaySignals) *api.ScreenBlock {
 	return &api.ScreenBlock{ID: "energy.load", Type: api.ScreenBlockValueCards, AsOf: s.Date, ValueCards: &api.ScreenValueCards{Items: items}}
 }
 
-// gridText reads a phase 4 screen text from the catalog. Until the catalog
-// carries the key, the built-in wording below is used; the catalog wins.
+// gridText reads a phase 4 screen text from the catalog.
 func gridText(tx texts, key string) string {
-	if s := tx.text(key); s != "" {
-		return s
-	}
-	return gridTextFallback[key][tx.lang]
-}
-
-var gridTextFallback = map[string]map[string]string{
-	"day_stress":            {"ru": "Дневной стресс", "en": "Daytime stress", "sr": "Dnevni stres"},
-	"stress_elevated":       {"ru": "Выше обычного", "en": "Above usual", "sr": "Iznad uobičajenog"},
-	"stress_accruing":       {"ru": "копится, к {hour}", "en": "building up, by {hour}", "sr": "skuplja se, do {hour}"},
-	"stress_accruing_short": {"ru": "копится", "en": "building up", "sr": "skuplja se"},
-	"stress_preliminary":    {"ru": "предварительно", "en": "preliminary", "sr": "okvirno"},
-	"stress_cold_baseline":  {"ru": "копим твой привычный уровень", "en": "learning your usual level", "sr": "učimo tvoj uobičajeni nivo"},
-	"stress_insufficient":   {"ru": "мало часов покоя", "en": "too few resting hours", "sr": "premalo sati mirovanja"},
-	"stress_missing_steps":  {"ru": "не хватает данных о шагах", "en": "steps are missing", "sr": "nedostaju koraci"},
-	"stress_none":           {"ru": "пока не оценивается", "en": "not rated yet", "sr": "još se ne procenjuje"},
+	return tx.text(key)
 }

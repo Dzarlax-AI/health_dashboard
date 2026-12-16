@@ -38,7 +38,7 @@ var (
 	insightPlaceholders = []string{"{name}", "{date}", "{state}", "{days}", "{total}", "{categories}", "{now}", "{before}",
 		"{time}", "{reason}", "{wake}", "{bedtime}", "{low}", "{high}", "{value}"}
 	// Placeholders of the screens block.
-	screenPlaceholders = []string{"{days}", "{delta}", "{value}", "{caption}", "{date}", "{name}", "{baseline}", "{coverage}", "{need}", "{total}"}
+	screenPlaceholders = []string{"{days}", "{delta}", "{value}", "{caption}", "{date}", "{name}", "{baseline}", "{coverage}", "{need}", "{total}", "{hour}"}
 	// Verbs of advice are allowed only in the verdict and the action texts (one
 	// action per screen); doctor words only in the illness card (design 7).
 	adviceWords = []string{"ляг", "выбери", "сделай", "отдохни", "go to bed", "choose", "take it easy", "idi ranije", "izaberi"}

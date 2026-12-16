@@ -262,7 +262,7 @@ func comparisonWording(s string) string {
 	case "Recorded energy score decreased during afternoon; Recorded energy score decreased during evening":
 		return "Запас сил снижался и днём, и вечером."
 	}
-	return diaryWords.Replace(s)
+	return diaryText(s)
 }
 
 // Limit incidental details in the writer's packet only. Keep the original
