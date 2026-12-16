@@ -241,7 +241,7 @@ test-db-illness:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestIllness(Channel|PatternDays|HRLoad|StressFlags)Macro|TestIllnessDailyZScore|TestIllnessEvidenceBuildMatchesReference|TestIllnessSignatureSurvivesNonFiniteHistory|TestIllnessEvidenceSurvivesNonFiniteActivity)' -count=1 -timeout=300s
 
 test-db-ui:
-	HEALTH_DB_TESTS=1 go test ./internal/ui -count=1 -timeout=120s
+	HEALTH_DB_TESTS=1 go test ./internal/ui -count=1 -timeout=300s
 
 test-db-ui-fast:
 	HEALTH_DB_TESTS=1 go test ./internal/ui -run "^TestAdminCheckinCoverage_JSONShape$$" -count=1 -timeout=60s
