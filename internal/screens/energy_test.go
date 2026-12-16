@@ -147,3 +147,32 @@ func TestEnergyLoadCardsFromGridSignals(t *testing.T) {
 		t.Fatal("load block without signals")
 	}
 }
+
+
+// A flag without reader text (backfilled) is not a row: an untitled row would
+// make the whole energy screen invalid.
+func TestEnergyFlagsSkipUntitledFlag(t *testing.T) {
+	for _, tc := range []struct {
+		flags []health.FlagDetail
+		rows  int
+	}{
+		{[]health.FlagDetail{{Key: "backfilled"}}, 0},
+		{[]health.FlagDetail{{Key: "backfilled"}, {Key: "acute_stress", Label: "Короткий скачок пульса", Description: "Ничего делать не нужно."}}, 1},
+	} {
+		in := EnergyInput{Catalog: 2, Lang: "ru", Days: 14, GeneratedAt: now,
+			Briefing: &health.BriefingResponse{Date: "2026-12-11", EnergyBank: &health.EnergyBank{Current: 61, MorningLevel: i(77), ExplanationKey: "energy", FlagDetails: tc.flags}}}
+		view := BuildEnergy(in)
+		if err := view.ValidateCatalog(2); err != nil {
+			t.Fatalf("%d flags: %v", len(tc.flags), err)
+		}
+		rows := 0
+		for _, b := range view.Blocks {
+			if b.ID == "energy.flags" {
+				rows = len(b.List.Rows)
+			}
+		}
+		if rows != tc.rows {
+			t.Fatalf("%d flags: %d rows, want %d", len(tc.flags), rows, tc.rows)
+		}
+	}
+}

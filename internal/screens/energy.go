@@ -78,9 +78,16 @@ func BuildEnergy(in EnergyInput) api.ScreenView {
 	} else if len(bank.FlagDetails) > 0 {
 		rows := make([]api.ScreenListRow, 0, len(bank.FlagDetails))
 		for _, flag := range bank.FlagDetails {
+			// A flag without reader text (e.g. backfilled) is bookkeeping, not
+			// something to show; an untitled row would fail the whole screen.
+			if flag.Label == "" {
+				continue
+			}
 			rows = append(rows, api.ScreenListRow{Title: flag.Label, Subtitle: flag.Description})
 		}
-		view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "energy.flags", Type: api.ScreenBlockList, List: &api.ScreenList{Rows: rows}})
+		if len(rows) > 0 {
+			view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "energy.flags", Type: api.ScreenBlockList, List: &api.ScreenList{Rows: rows}})
+		}
 	}
 	return view
 }
