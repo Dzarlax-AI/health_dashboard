@@ -92,7 +92,7 @@ func TestRestrictedTenantPoolConfigInjectsOnlyDerivedIdentity(t *testing.T) {
 	if got := cfg.ConnConfig.RuntimeParams["search_path"]; got != "health_alex" {
 		t.Fatalf("search_path=%q", got)
 	}
-	if cfg.MaxConns != 8 || cfg.MinConns != 0 {
+	if cfg.MaxConns != 4 || cfg.MinConns != 0 {
 		t.Fatalf("pool budget max=%d min=%d", cfg.MaxConns, cfg.MinConns)
 	}
 	if strings.Contains(cfg.ConnString(), "test-master-secret") {

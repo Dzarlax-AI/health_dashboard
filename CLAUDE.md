@@ -275,10 +275,10 @@ struct fields; the writers wrap them in `json.RawMessage` internally.
 
 **pgx specifics**:
 - Connection pool **per tenant** (one pool per schema in multi-tenant mode):
-  - Multi-tenant: `MaxConns=8, MinConns=0`
-  - Single-tenant legacy: `MaxConns=12, MinConns=0`
-  - `MaxConnIdleTime=5min` so transient burst conns release promptly
-- Pool budget rationale: production Postgres has `max_connections=100`, shared with authentik and other services. 5 tenants × `MaxConns=8` = 40 max from tenant pools, plus the registry and graph pools. `MinConns=0` so idle tenants hold no backends. Bumping MaxConns has historically starved authentik (incidents 2026-05-05 morning + afternoon) — change with care.
+  - Multi-tenant: `MaxConns=4, MinConns=0`
+  - Single-tenant legacy: `MaxConns=8, MinConns=0`
+  - `MaxConnIdleTime=1min` so burst conns release promptly
+- Pool budget rationale: production Postgres has `max_connections=150`, shared with other services. 5 tenants × `MaxConns=4` = 20 max from tenant pools, plus the registry pool (5), the graph pool (4, where used) and the dbt workers (15 at the measured peak, see `docs/DBT_WORKER.md`). Every tenant adds up to 4 more. Keep the tenant budget above `DefaultRepairParallelism` (3): each repair lane holds a connection — change with care.
 - SimpleProtocol mode (avoids prepared statement lock contention)
 - All SQL uses `SUBSTRING()` (not `substr()`), `$1/$2/$3` placeholders (not `?`)
 - Backfill parallelism (`backfillConcurrency`, `dailyConcurrency` in aggregates.go) is `2` to fit the per-tenant budget — raise only after raising MaxConns

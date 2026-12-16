@@ -78,7 +78,7 @@ func isHistoryKind(kind string) bool { return kind == historyProcessingKind }
 // tenant has its own serial lane, so a tenant holds at most one ingest job
 // (and one pool connection from this path) at a time, and a slow tenant never
 // delays another. maxIngestConcurrency additionally bounds how many lanes run
-// at once across all tenants (the per-tenant pool budget is MaxConns=8).
+// at once across all tenants; it does not draw on one tenant's pool.
 const jobQueueSize = 256
 const maxIngestConcurrency = 4
 

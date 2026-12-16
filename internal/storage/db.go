@@ -150,6 +150,30 @@ func (s *DB) NeedsForceBackfill() bool {
 	return cnt == 0
 }
 
+// Connection budget. Production Postgres has max_connections=150, shared with
+// the other services on the instance. The server opens one pool per tenant, so
+// its share grows with the tenant count. For 5 tenants:
+//
+//	tenant pools  5 × tenantPoolMaxConns (4)          = 20
+//	registry pool MaxConns=5                          =  5
+//	graph reader  MaxConns=4, only where it is used   =  4
+//	dbt workers   5 × 3 at the measured peak          = 15
+//
+// That is 44 at the peak (54 if all five workers hit their worst cleanup case,
+// see docs/DBT_WORKER.md). MinConns=0 and a short idle time keep quiet tenants
+// from holding backends; the pool checks idle time once a minute, so a
+// connection is closed after one to two minutes without use.
+//
+// Keep tenantPoolMaxConns above DefaultRepairParallelism: every repair lane
+// holds a connection, and requests need one while a repair runs.
+const (
+	tenantPoolMaxConns = 4
+	// The single-user pool is the only pool of its process and does not
+	// multiply with tenants.
+	singleUserPoolMaxConns = 8
+	poolMaxConnIdleTime    = time.Minute
+)
+
 // NewWithSchema creates a DB pool that sets search_path to schema on every connection.
 // This makes all unqualified table references resolve to the given schema,
 // allowing the same SQL queries to serve different tenants transparently.
@@ -158,14 +182,9 @@ func NewWithSchema(ctx context.Context, connString, schema string) (*DB, error) 
 	if err != nil {
 		return nil, fmt.Errorf("parse pg config: %w", err)
 	}
-	// Pool budget: production Postgres has max_connections=100, shared with
-	// authentik and other services. With 5 tenants × MaxConns=8 = 40 max
-	// connections from tenant pools, plus the registry and graph pools.
-	// MinConns=0 so idle tenants hold no backends; MaxConnIdleTime=5m
-	// releases burst connections promptly.
-	config.MaxConns = 8
+	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0
-	config.MaxConnIdleTime = 5 * time.Minute
+	config.MaxConnIdleTime = poolMaxConnIdleTime
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	// Quote the schema identifier via pgx.Identifier rather than raw
 	// concatenation. Production callers pass `health` / `health_mariia`
@@ -205,9 +224,9 @@ func RestrictedTenantPoolConfig(baseDSN, user, password, schema string) (*pgxpoo
 	}
 	config.ConnConfig.RuntimeParams["search_path"] = schema
 	config.AfterConnect = nil
-	config.MaxConns = 8
+	config.MaxConns = tenantPoolMaxConns
 	config.MinConns = 0
-	config.MaxConnIdleTime = 5 * time.Minute
+	config.MaxConnIdleTime = poolMaxConnIdleTime
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	return config, nil
 }
@@ -397,13 +416,9 @@ func New(ctx context.Context, connString string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse pg config: %w", err)
 	}
-	// Pool budget — see NewWithSchema for the rationale. Single-tenant
-	// gets a slightly larger budget (no second pool eating into the
-	// shared max_connections=100 Postgres ceiling). MinConns=0 so idle
-	// pools hold no backends.
-	config.MaxConns = 12
+	config.MaxConns = singleUserPoolMaxConns
 	config.MinConns = 0
-	config.MaxConnIdleTime = 5 * time.Minute
+	config.MaxConnIdleTime = poolMaxConnIdleTime
 	// Disable automatic prepared statement caching — it causes lock contention
 	// when multiple goroutines prepare the same statement concurrently.
 	config.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
