@@ -103,7 +103,7 @@ func (s *DB) gridHourlyHRLoad(ctx context.Context, from, to string, now time.Tim
 				ids = append(ids, n)
 				k := 0
 				for i, stat := range p.series {
-					if i < len(p.hourZ) && stat.Hour.Before(t) {
+					if i < len(p.hourZ) && gridBucketBeforeCut(stat.Hour, t, ended) {
 						k++
 						zn, zp, zv = append(zn, n), append(zp, int32(k)), append(zv, p.hourZ[i])
 					}
@@ -416,4 +416,17 @@ func gridEnergyIdentityText(v cacheMaintenanceVersions) string {
 	d := DefaultEnergyConfig()
 	return fmt.Sprintf("\nenergy=%d\nalpha=%g\nalpha_factor=%g\nbeta=%g\nstress_drain=%t\nz_threshold=%g",
 		v.Energy, d.Alpha, d.AlphaFactor, d.Beta, d.StressDrainEnabled, v.SustainedZ)
+}
+
+// gridBucketBeforeCut reports whether an HR bucket [start, start+1h) belongs to
+// the cut ending at t. Buckets start on whole UTC hours, so in a zone with a
+// fractional offset a bucket can straddle the local cut; it counts only once
+// it has ended, so no sample after the cut changes an earlier hour. Once the
+// awake window has ended (ended) the series holds no sample after its end and
+// every bucket counts, which keeps the last hour equal to the day bank.
+func gridBucketBeforeCut(start, t time.Time, ended bool) bool {
+	if !start.Before(t) {
+		return false
+	}
+	return ended || !start.Add(time.Hour).After(t)
 }
