@@ -162,15 +162,23 @@ func (s *DB) rebuildGridStress(ctx context.Context, from, to string) error {
 		" union all select date, -1, " + nowSQL + ", true from " + series(from, to) + " d)"
 	scored := dbtmetrics.GridDayStressSQL(zSlots, windows, gridStressBaseTemp, gridStressP90Temp, cuts)
 
-	// Hours: a wall hour of D shows the slot of D's own awake window that starts
-	// in it (on a fall-back day the later one); an hour outside D's window has
-	// no z (stress_outside_awake). Hours of D's window after midnight count only
-	// toward D's day value.
+	// Hours: a wall hour of D shows the slot of D's own awake window that
+	// completes in it (at the end of the slot or of the window; on a fall-back
+	// day the later one), so the row never shows a slot its cut has not seen.
+	// In whole-hour zones that is the slot starting in the hour; in a
+	// fractional-offset zone a UTC slot straddles two wall hours and shows on
+	// the later. An hour outside D's window has no z (stress_outside_awake).
+	// Hours of D's window after midnight count only toward D's day value.
 	if err := exec("hours", `with sc as (`+scored+`),
-		slot as (
-			select distinct on (date, wall_date, wall_hour) * from `+zSlots+` z
-			 where z.wall_date = z.date
-			 order by date, wall_date, wall_hour, hour_start desc
+		done as (
+			select z.*, (least(z.hour_end, z.awake_end) - interval '1 microsecond') at time zone `+tz+` as done_local
+			  from `+zSlots+` z
+		), slot as (
+			select distinct on (date, done_date, done_hour) *
+			  from (select d.*, to_char(d.done_local, 'YYYY-MM-DD') as done_date,
+			               extract(hour from d.done_local)::int as done_hour from done d) x
+			 where x.done_date = x.date
+			 order by date, done_date, done_hour, hour_start desc
 		), rows as (
 			select sp.date, sp.local_hour, sp.hour_utc,
 			       coalesce(sl.rest_hour, false) as rest_hour, sl.z,
@@ -179,7 +187,7 @@ func (s *DB) rebuildGridStress(ctx context.Context, from, to string) error {
 			       || case when sp.repeated then array['stress_dst_repeated_hour'] else '{}'::text[] end
 			       || sc.flags as flags
 			  from `+gridStressCutsTemp+` sp
-			  left join slot sl on sl.date = sp.date and sl.wall_hour = sp.local_hour
+			  left join slot sl on sl.date = sp.date and sl.done_hour = sp.local_hour
 			  join sc on sc.date = sp.date and sc.cut_key = sp.local_hour and not sc.final
 		)
 		insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, day_stress_so_far,

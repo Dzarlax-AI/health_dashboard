@@ -12,8 +12,8 @@ import (
 // sample early on D+1 can change D's day stress. Such an input marks D too.
 
 // gridPreviousAwakeDates returns, for every instant, local(instant)-1 when the
-// instant lies before the end of that day's awake window (the resolver of
-// stress formula 4). When the window is imputed (no recorded night) or cannot
+// instant lies before the end of the last hour slot of that day's awake window
+// (the resolver of stress formula 4). When the window is imputed (no recorded night) or cannot
 // be resolved, the rule is "before 06:00 local". Only instants before noon
 // local are looked up: no awake window ends later on the next day.
 func (s *DB) gridPreviousAwakeDates(ctx context.Context, instants []time.Time, loc *time.Location) []string {
@@ -64,13 +64,15 @@ func (s *DB) gridPreviousAwakeDates(ctx context.Context, instants []time.Time, l
 		if marked[c.day] {
 			continue
 		}
-		if end, ok := ends[c.day]; ok {
-			if c.at.Before(end) {
-				marked[c.day] = true
-			}
-			continue
+		end, ok := ends[c.day]
+		if !ok {
+			next := byDay[c.day].AddDate(0, 0, 1)
+			end = time.Date(next.Year(), next.Month(), next.Day(), gridStressEarlyHour, 0, 0, 0, loc)
 		}
-		if c.at.In(loc).Hour() < gridStressEarlyHour {
+		// The last slot of the window runs to the end of its whole UTC hour,
+		// and its movement and workout exclusions use the whole slot, so a
+		// sample after the window's end but inside that slot still counts.
+		if c.at.Before(gridStressSlotEnd(end)) {
 			marked[c.day] = true
 		}
 	}
@@ -80,6 +82,16 @@ func (s *DB) gridPreviousAwakeDates(ctx context.Context, instants []time.Time, l
 	}
 	sort.Strings(out)
 	return out
+}
+
+// gridStressSlotEnd is the end of the last hour slot of an awake window that
+// ends at end: slots are whole UTC hours (grid_rest_hour_v1).
+func gridStressSlotEnd(end time.Time) time.Time {
+	t := end.UTC().Truncate(time.Hour)
+	if t.Before(end) {
+		t = t.Add(time.Hour)
+	}
+	return t
 }
 
 // gridPointSpillDates applies gridPreviousAwakeDates to the step and heart-rate

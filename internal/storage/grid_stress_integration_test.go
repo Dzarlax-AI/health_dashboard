@@ -717,3 +717,68 @@ func TestStepsInsidePreviousAwakeWindowMarkThatDay(t *testing.T) {
 		t.Fatalf("morning steps: dirty %v", got)
 	}
 }
+
+// In a fractional-offset zone a UTC hour slot straddles two wall hours. A row
+// shows the slot that completes in its hour, so a completed hour inside the
+// awake window is never stress_outside_awake for a slot its cut has not seen.
+func TestGridStressFractionalOffsetRowsShowCompletedSlots(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	if err := db.SaveSettings(map[string]string{"timezone": "Asia/Kolkata"}); err != nil {
+		t.Fatal(err)
+	}
+	loc, _ := time.LoadLocation("Asia/Kolkata")
+	const date = "2026-11-29"
+	d, _ := time.ParseInLocation(isoDate, date, loc)
+	var points []MetricPoint
+	for at := d.Add(7 * time.Hour); at.Before(d.Add(22 * time.Hour)); at = at.Add(5 * time.Minute) {
+		points = append(points, MetricPoint{MetricName: "heart_rate", Units: "count/min", Source: "Apple Watch",
+			Date: at.Format("2006-01-02 15:04:05 -0700"), Qty: 65})
+	}
+	insertHRVRepairPoints(t, db, points)
+	defer func(f func() time.Time) { gridStressNow = f }(gridStressNow)
+	gridStressNow = func() time.Time { return d.Add(12 * time.Hour) }
+	if err := db.rebuildGridRange(ctx, date, date); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, h := range gsReadHours(t, db, date) {
+		if h.version == nil {
+			continue
+		}
+		if h.hour >= 12 {
+			t.Fatalf("hour %02d not completed at 12:00 but has stress", h.hour)
+		}
+		if h.hour >= 7 {
+			seen++
+			if gsHas(h.flags, "stress_outside_awake") {
+				t.Errorf("hour %02d inside the awake window is stress_outside_awake: %v", h.hour, h.flags)
+			}
+		}
+	}
+	if seen != 5 {
+		t.Fatalf("%d stress rows for hours 07..11, want 5", seen)
+	}
+}
+
+// The early-hour rule in a fractional-offset zone reaches to the end of the
+// last UTC slot (06:00 IST ends its slot at 06:30 IST).
+func TestEarlySamplesMarkPreviousDayUpToSlotEnd(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	loc, _ := time.LoadLocation("Asia/Kolkata")
+	ctx := context.Background()
+	for _, tc := range []struct {
+		at   time.Time
+		want []string
+	}{
+		{time.Date(2026, 11, 21, 6, 10, 0, 0, loc), []string{"2026-11-20"}},
+		{time.Date(2026, 11, 21, 6, 40, 0, 0, loc), []string{}},
+	} {
+		got := db.gridPreviousAwakeDates(ctx, []time.Time{tc.at}, loc)
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: previous awake dates %v, want %v", tc.at, got, tc.want)
+		}
+	}
+}
