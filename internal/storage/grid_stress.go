@@ -46,6 +46,11 @@ const (
 // gridStressNow is the clock of the day-stress layer; tests replace it.
 var gridStressNow = time.Now
 
+// gridStressWriteEnabled switches the day-stress writes off. It is the
+// rollback lever of revision 2 item 9 (an image on contract 34 with the
+// stress writes off) and lets tests build the grid without the layer.
+var gridStressWriteEnabled = true
+
 // gridStressIdentityText is the day-stress part of the grid phase identity.
 // Keep it in lockstep with the constants of the grid_*stress*/grid_rest_*
 // macros. Rules 1 and 2 had no day stress and keep their exact text.
@@ -67,6 +72,9 @@ func gridStressIdentityText(v cacheMaintenanceVersions) string {
 // rest_hours, stress_version, the rest baseline receipt) and appends its own
 // stress_* flags without repeating any flag already on the row.
 func (s *DB) rebuildGridStress(ctx context.Context, from, to string) error {
+	if !gridStressWriteEnabled {
+		return nil
+	}
 	loc := s.reportTZLocationContext(ctx)
 	now := gridStressNow().In(loc)
 	today := now.Format(isoDate)

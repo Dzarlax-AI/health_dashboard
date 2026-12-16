@@ -89,10 +89,36 @@ func (s *DB) WorkoutZoneSeconds(input health.WorkoutZoneInput) ([5]int, error) {
 // UUID). The conflict resolution always replaces the row on re-upload — HAE
 // occasionally re-emits a workout with refined samples after Apple Watch
 // re-sync, and we want the latest snapshot to win.
+//
+// A new workout, or one whose start or end moved, marks the local dates it
+// reaches in the day stress dirty in the same transaction (old and new range,
+// gridWorkoutDates): the next derived-state pass rebuilds them. It starts no
+// refresh, report or notification itself; a resend with the same times marks
+// nothing.
 func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
 	ctx, cancel := queryCtx()
 	defer cancel()
-	_, err := s.execBriefingWrite(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	defer tx.Rollback(ctx)
+	// Journal before the source row, the lock order of every ingest path.
+	state, err := lockCacheMaintenanceRow(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	var oldStart, oldEnd time.Time
+	existed := true
+	if err := tx.QueryRow(ctx, `SELECT start_time, end_time FROM workouts WHERE external_id = $1 FOR UPDATE`, w.ExternalID).
+		Scan(&oldStart, &oldEnd); errors.Is(err, pgx.ErrNoRows) {
+		existed = false
+	} else if err != nil {
+		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO workouts (
 			health_record_id, external_id, name, start_time, end_time, duration_sec,
 			is_indoor, location, avg_hr_bpm, max_hr_bpm, energy_kcal, intensity,
@@ -143,6 +169,19 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 		w.HRZ1Sec, w.HRZ2Sec, w.HRZ3Sec, w.HRZ4Sec, w.HRZ5Sec,
 	)
 	if err != nil {
+		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	if !existed || !oldStart.Equal(w.StartTime) || !oldEnd.Equal(w.EndTime) {
+		loc := s.reportTZLocationContext(ctx)
+		dates := s.gridWorkoutDates(ctx, w.StartTime, w.EndTime, loc)
+		if existed {
+			dates = append(dates, s.gridWorkoutDates(ctx, oldStart, oldEnd, loc)...)
+		}
+		if err := s.recordCacheDirtyWithHRVRepairsTx(ctx, tx, state, dates, nil); err != nil {
+			return fmt.Errorf("upsert workout %s: mark dirty: %w", w.ExternalID, err)
+		}
+	}
+	if err := s.commitBriefingWrite(ctx, tx); err != nil {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
 	}
 	return nil
