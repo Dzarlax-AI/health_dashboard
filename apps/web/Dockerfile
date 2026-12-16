@@ -2,7 +2,7 @@ ARG BUILD_REVISION=unknown
 ARG IMAGE_VERSION=dev
 ARG API_CONTRACT_VERSION=unknown
 
-FROM node:24.17.0-alpine3.24@sha256:156b55f92e98ccd5ef49578a8cea0df4679826564bad1c9d4ef04462b9f0ded6 AS builder
+FROM ghcr.io/dzarlax-ai/mirror/node:24.17.0-alpine3.24@sha256:156b55f92e98ccd5ef49578a8cea0df4679826564bad1c9d4ef04462b9f0ded6 AS builder
 
 WORKDIR /workspace
 
@@ -16,7 +16,7 @@ COPY contracts/openapi.json contracts/openapi.json
 COPY apps/web apps/web
 RUN pnpm --filter @health/web build
 
-FROM nginxinc/nginx-unprivileged:1.31.3-alpine3.24@sha256:a6c3ec0c0d249d68b0682df854d4a9e222b90fb607dc3fcf2f1d2fcbc85d347e
+FROM ghcr.io/dzarlax-ai/mirror/nginx-unprivileged:1.31.3-alpine3.24@sha256:a6c3ec0c0d249d68b0682df854d4a9e222b90fb607dc3fcf2f1d2fcbc85d347e
 
 ARG BUILD_REVISION
 ARG IMAGE_VERSION

@@ -3,7 +3,7 @@ set -eu
 
 root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 compose=$root/deploy/production/health/docker-compose.yml
-traefik_image=${TRAEFIK_IMAGE:-traefik:v3.6}
+traefik_image=${TRAEFIK_IMAGE:-ghcr.io/dzarlax-ai/mirror/traefik:v3.6@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d}
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/health-traefik-rules.XXXXXX")
 name=health-traefik-rules-$$
 owner_label=io.health-dashboard.traefik-rule-test

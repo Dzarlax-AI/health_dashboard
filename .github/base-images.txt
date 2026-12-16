@@ -1,0 +1,14 @@
+# Third-party base images CI and the Dockerfiles use, mirrored to
+# ghcr.io/dzarlax-ai/mirror/<name>:<tag> with the same digest by
+# .github/workflows/mirror-base-images.yml, so builds do not depend on Docker Hub.
+# To add or bump an image: change this file, let the workflow copy it, then
+# reference ghcr.io/dzarlax-ai/mirror/<name>:<tag>@<digest>.
+# name               tag                    digest                                                                   upstream (Docker Hub path)
+postgres             18-alpine              sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71  library/postgres
+golang               1.27.3-alpine3.24      sha256:b8c9b82affbbb82a020bbcf998dad2ba9516944ac7e883524642a481a9505e9c  library/golang
+alpine               3.22                   sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce  library/alpine
+python               3.12-slim-bookworm     sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df  library/python
+node                 24.17.0-alpine3.24     sha256:156b55f92e98ccd5ef49578a8cea0df4679826564bad1c9d4ef04462b9f0ded6  library/node
+nginx-unprivileged   1.31.3-alpine3.24      sha256:a6c3ec0c0d249d68b0682df854d4a9e222b90fb607dc3fcf2f1d2fcbc85d347e  nginxinc/nginx-unprivileged
+traefik              v3.6                   sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d  library/traefik
+buildkit             buildx-stable-1        sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c  moby/buildkit

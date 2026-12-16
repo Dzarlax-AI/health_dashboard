@@ -1,0 +1,37 @@
+name: Mirror base images
+
+# Copies the pinned third-party base images to GHCR (see .github/base-images.txt).
+# Runs on any branch that changes the list, so a pull request can mirror a new
+# image before its CI needs it.
+on:
+  push:
+    paths:
+      - .github/base-images.txt
+      - .github/workflows/mirror-base-images.yml
+      - scripts/mirror-base-images.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Install crane
+        run: go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | "$(go env GOPATH)/bin/crane" auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Mirror
+        run: PATH="$(go env GOPATH)/bin:$PATH" ./scripts/mirror-base-images.sh
