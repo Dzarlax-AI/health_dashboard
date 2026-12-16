@@ -947,3 +947,20 @@ type SubjectiveCheckinSummary struct {
 	Status string `json:"status"`           // prompted | answered | expired | late_answered
 	Answer string `json:"answer,omitempty"` // great | ok | meh | sick (empty when status=prompted/expired)
 }
+
+// DaySignals is one day of the unified grid as the screens, the briefing and
+// the AI facts read it: load and day stress with the hour they are as of.
+// A missing number is nil (never 0). StressState is exactly one of "index",
+// "preliminary", "accruing", "cold_baseline", "insufficient", "missing_steps".
+type DaySignals struct {
+	Date           string   `json:"date"`
+	AsOfHour       *int     `json:"as_of_hour,omitempty"`
+	Partial        bool     `json:"partial,omitempty"`
+	LoadPct        *float64 `json:"load_pct,omitempty"`
+	LoadF4         *int     `json:"load_f4,omitempty"`
+	DayStress      *float64 `json:"day_stress,omitempty"`
+	RestHours      *int     `json:"rest_hours,omitempty"`
+	StressState    string   `json:"stress_state"`
+	StressElevated bool     `json:"stress_elevated,omitempty"`
+	StressFlags    []string `json:"stress_flags,omitempty"`
+}
