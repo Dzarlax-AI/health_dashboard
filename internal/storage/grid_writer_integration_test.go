@@ -326,3 +326,36 @@ func TestGridNightZReadsStoredBaselineNights(t *testing.T) {
 		t.Fatalf("observations = %q, want %q", got, want)
 	}
 }
+
+// A rebuild that covers a settled date applies its correction: the obligation
+// goes away; obligations outside the rebuilt range stay.
+func TestGridRebuildClearsSettledObligations(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedGridMonth(t, db)
+	ctx := context.Background()
+	for _, d := range []string{"2026-11-05", "2026-10-20"} {
+		if _, err := db.pool.Exec(ctx, `insert into grid_pending_settled (date, layer, noted_at) values ($1, 'grid', now())`, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.rebuildGridRange(ctx, gridTestFrom, gridTestTo); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	rows, err := db.pool.Query(ctx, `select date from grid_pending_settled where layer = 'grid' order by date`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, d)
+	}
+	rows.Close()
+	if len(left) != 1 || left[0] != "2026-10-20" {
+		t.Fatalf("obligations left = %v; want [2026-10-20]", left)
+	}
+}

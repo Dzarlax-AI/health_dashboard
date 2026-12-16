@@ -157,6 +157,13 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		night_hrv_z, night_rhr_z, night_hrv_quality, night_hrv_capped, night_version, flags, now() from (` + composites + `) gk`); err != nil {
 		return fmt.Errorf("grid daily composites: %w", err)
 	}
+
+	// 6. A settled date that is rebuilt (a version change, a full rebuild) has
+	// had its correction applied: drop its obligation in the same transaction,
+	// so a rollback keeps it.
+	if err := exec("delete from grid_pending_settled where layer = 'grid' and " + between); err != nil {
+		return fmt.Errorf("grid clear settled obligations: %w", err)
+	}
 	return nil
 }
 
