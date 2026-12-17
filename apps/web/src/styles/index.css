@@ -52,14 +52,18 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 
 .app-header__links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
   margin-left: auto;
 }
 
