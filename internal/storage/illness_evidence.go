@@ -186,17 +186,28 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 			rows = append(rows, r)
 		}
 	}
-	suffix := func(v string) *string { return &v }
-	resp := s.channelDateRow(ctx, date, ChannelResp, "resp", "respiratory_rate", "br/min", loc)
-	s.addDailyRaw(ctx, &resp, date, "respiratory_rate", "resp_avg")
-	resp.DailySuffix = suffix("resp_avg")
-	add(resp)
+	day := func() illnessDayChannels {
+		suffix := func(v string) *string { return &v }
+		resp := s.channelDateRow(ctx, date, ChannelResp, "resp", "respiratory_rate", "br/min", loc)
+		s.addDailyRaw(ctx, &resp, date, "respiratory_rate", "resp_avg")
+		resp.DailySuffix = suffix("resp_avg")
+		spo2 := illnessChannelRow{Day: date, Key: "spo2", Metric: "blood_oxygen_saturation", Unit: "%"}
+		s.addDailyRaw(ctx, &spo2, date, "blood_oxygen_saturation", "spo2_avg")
+		return illnessDayChannels{resp: resp, temp: s.channelDateRow(ctx, date, ChannelTemp, "temp", "wrist_temperature", "degC", loc), spo2: spo2}
+	}
+	var ch illnessDayChannels
+	// In a grid pass each date's rows are read once: D-1 and D-2 of one
+	// evaluation are the evaluated day of earlier ones (stage 6д).
+	if batch := gridBatchFor(ctx, s); batch != nil && ctx.Err() == nil {
+		ch = batch.dayChannels(date, day)
+	} else {
+		ch = day()
+	}
+	add(ch.resp)
 	add(nightChannelRow(nights, date, health.NightChannelHR, "rhr", "resting_heart_rate", "bpm"))
 	add(nightChannelRow(nights, date, health.NightChannelHRV, "hrv", "heart_rate_variability", "ms"))
-	add(s.channelDateRow(ctx, date, ChannelTemp, "temp", "wrist_temperature", "degC", loc))
-	spo2 := illnessChannelRow{Day: date, Key: "spo2", Metric: "blood_oxygen_saturation", Unit: "%"}
-	s.addDailyRaw(ctx, &spo2, date, "blood_oxygen_saturation", "spo2_avg")
-	add(spo2)
+	add(ch.temp)
+	add(ch.spo2)
 	if evaluated && withSleep {
 		sleep := illnessChannelRow{Day: date, Key: "sleep", Metric: "sleep_total", Unit: "hr"}
 		s.addDailyRaw(ctx, &sleep, date, "sleep_total", "sleep_total")
@@ -377,14 +388,25 @@ func (s *DB) illnessLoadRows(ctx context.Context, date string, loads map[string]
 		row := illnessLoadRow{Day: d, LoadState: l.state, LoadValue: l.value}
 		// Only the evaluated day and strong load days can carry a prodrome.
 		if l.state == "ok" && (i == 0 || l.value >= health.IllnessLoadStrong) {
-			if v, ok := s.dailyScoreValue(ctx, d, "steps"); ok {
-				row.Steps = &v
+			read := func() illnessDayActivity {
+				var a illnessDayActivity
+				if v, ok := s.dailyScoreValue(ctx, d, "steps"); ok {
+					a.steps = &v
+				}
+				if v, ok := s.dailyScoreValue(ctx, d, "calories"); ok {
+					a.cal = &v
+				}
+				a.stepsBase = s.illnessActivityBase(ctx, d, "steps")
+				a.calBase = s.illnessActivityBase(ctx, d, "calories")
+				return a
 			}
-			if v, ok := s.dailyScoreValue(ctx, d, "calories"); ok {
-				row.Cal = &v
+			var a illnessDayActivity
+			if batch := gridBatchFor(ctx, s); batch != nil && ctx.Err() == nil {
+				a = batch.dayActivity(d, read)
+			} else {
+				a = read()
 			}
-			row.StepsBase = s.illnessActivityBase(ctx, d, "steps")
-			row.CalBase = s.illnessActivityBase(ctx, d, "calories")
+			row.Steps, row.Cal, row.StepsBase, row.CalBase = a.steps, a.cal, a.stepsBase, a.calBase
 		}
 		rows = append(rows, row)
 	}

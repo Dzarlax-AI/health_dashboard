@@ -185,6 +185,15 @@ func (s *DB) evaluatePersonalBaseline(ctx context.Context, date string, channel 
 	if source == "" {
 		return PersonalBaselineResult{State: CalibrationCold}, false, nil
 	}
+	if channel == ChannelHRAwake {
+		// A grid pass reads each awake window once (stage 6д).
+		starts, ends := sourceArgs[0].([]string), sourceArgs[1].([]string)
+		if memo, memoArgs, ok, err := s.awakeBaselineFromWindows(ctx, starts, ends); err != nil {
+			return PersonalBaselineResult{}, false, err
+		} else if ok {
+			source, sourceArgs = memo, memoArgs
+		}
+	}
 	// Calculate the distribution on the tenant database. Only candidate raw
 	// clocks cross the connection. Under the C collation, clocks of equal width
 	// with the same explicit offset sort chronologically. Other forms are

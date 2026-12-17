@@ -201,6 +201,65 @@ type gridNightBatch struct {
 
 	loadMu sync.Mutex
 	loads  map[string]illnessLoad
+
+	// Stage 6д: the per-date illness facts that neighbouring dates re-read
+	// (D-1 and D-2 channel rows, the activity of strong load days). Each
+	// depends on its own date's data only, which the pass has finished
+	// writing, so the memo returns exactly what a fresh read would.
+	memoMu   sync.Mutex
+	channels map[string]illnessDayChannels
+	activity map[string]illnessDayActivity
+	windows  map[string]awakeWindowHours
+}
+
+// illnessDayChannels is the respiratory, temperature and SpO2 channel rows of
+// one date (the night rows come from the night series of each evaluation).
+type illnessDayChannels struct{ resp, temp, spo2 illnessChannelRow }
+
+// illnessDayActivity is the steps and calories of one date and their bases.
+type illnessDayActivity struct {
+	steps, cal         *float64
+	stepsBase, calBase float64
+}
+
+func (b *gridNightBatch) dayChannels(date string, compute func() illnessDayChannels) illnessDayChannels {
+	b.memoMu.Lock()
+	defer b.memoMu.Unlock()
+	if v, ok := b.channels[date]; ok {
+		return v
+	}
+	v := compute()
+	if b.channels == nil {
+		b.channels = map[string]illnessDayChannels{}
+	}
+	b.channels[date] = v
+	return v
+}
+
+func (b *gridNightBatch) dayActivity(date string, compute func() illnessDayActivity) illnessDayActivity {
+	b.memoMu.Lock()
+	defer b.memoMu.Unlock()
+	if v, ok := b.activity[date]; ok {
+		return v
+	}
+	v := compute()
+	if b.activity == nil {
+		b.activity = map[string]illnessDayActivity{}
+	}
+	b.activity[date] = v
+	return v
+}
+
+// gridIllnessMemoDisabled turns the stage 6д memos off (parity tests only).
+var gridIllnessMemoDisabled bool
+
+// gridBatchFor is the pass batch of ctx when it belongs to db.
+func gridBatchFor(ctx context.Context, db *DB) *gridNightBatch {
+	b, _ := ctx.Value(gridNightBatchKey{}).(*gridNightBatch)
+	if b == nil || b.db != db || gridIllnessMemoDisabled {
+		return nil
+	}
+	return b
 }
 
 // load returns the illness heart-rate load of date, computing it once per pass.
