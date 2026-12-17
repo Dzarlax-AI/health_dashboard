@@ -70,4 +70,16 @@ func TestRefreshIllnessDaysAndHistoryCap(t *testing.T) {
 	if verdicts[d(2)] == "rest" || verdicts[d(2)] == "" {
 		t.Fatalf("d(2) verdict = %q, want an uncapped grid verdict", verdicts[d(2)])
 	}
+
+	// A rebuilt day (corrected or late history) drops its settled illness row,
+	// so it is recomputed from the new evidence.
+	if err := db.rebuildGridRange(ctx, d(5), d(5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := illnessRow(t, db, d(5)); ok {
+		t.Fatal("a rebuilt day must drop its stored illness signal")
+	}
+	if c, ok := illnessRow(t, db, d(6)); !ok || c != "none" {
+		t.Fatalf("a day outside the rebuilt range keeps its row: %q %v", c, ok)
+	}
 }

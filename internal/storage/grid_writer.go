@@ -114,6 +114,13 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return fmt.Errorf("grid daily measured: %w", err)
 	}
 
+	// The after-the-fact illness signal of a rebuilt day read the old evidence:
+	// drop it so the next history read or illness_probe -store recomputes it
+	// (a settled row is never recomputed otherwise).
+	if err := exec("delete from grid_daily_illness where " + between); err != nil {
+		return fmt.Errorf("grid clear illness: %w", err)
+	}
+
 	// 4 (first: baselines and composites read it). Night z.
 	if err := s.gridNightZ(ctx, from, to); err != nil {
 		return err

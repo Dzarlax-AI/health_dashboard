@@ -56,7 +56,9 @@ func TestMorningCapUsesPublishedTypicalWake(t *testing.T) {
 	}
 	defaults := NotifyConfig{Timezone: "Europe/Belgrade", MorningWeekdayHour: 7, MorningWeekendHour: 9}
 	capOf := func() time.Time { return unit.MorningCapAtContext(ctx, defaults, now) }
-	staticCap := time.Date(2026, 12, 7, 11, 0, 0, 0, loc) // weekday hour 7 + 4
+	// Report hours are derived, not configured: without a typical wake the
+	// fallback morning hour 8 + 4 gives 12:00.
+	staticCap := time.Date(2026, 12, 7, 12, 0, 0, 0, loc)
 
 	// No result is published: unknown, the configured fallback applies.
 	reads(true)
