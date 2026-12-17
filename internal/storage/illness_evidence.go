@@ -663,10 +663,19 @@ func (s *DB) attachIllnessLoadHistory(ctx context.Context, date string, rows []i
 func (s *DB) illnessLoadWindow(ctx context.Context, date string, days int, loc *time.Location) map[string]illnessLoad {
 	// Each date's load is an independent read: on a pool the dates are read
 	// side by side, inside a transaction one after another (readLane).
+	// In a grid pass neighbouring dates share their load days: each date's load
+	// is read once per pass (it depends on that date's data only).
+	batch, _ := ctx.Value(gridNightBatchKey{}).(*gridNightBatch)
+	if batch != nil && batch.db != s {
+		batch = nil
+	}
 	lanes := make([]*readLane[illnessLoad], days)
 	for i := range lanes {
 		d := subtractDays(date, i)
 		lanes[i] = startReadLane(s, func() (illnessLoad, error) {
+			if batch != nil {
+				return batch.load(d, func() illnessLoad { return s.illnessLoadForDate(ctx, d, loc) }), nil
+			}
 			return s.illnessLoadForDate(ctx, d, loc), nil
 		})
 	}

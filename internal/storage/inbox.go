@@ -497,6 +497,12 @@ func (s *DB) AnswerCheckinByPromptID(ctx context.Context, promptID uuid.UUID, to
 	if err != nil {
 		return res, err
 	}
+	if res != nil && res.Status == CheckinAnswerStatusSaved {
+		// The subjective answer is a grid input for its local date.
+		if err = s.MarkCacheDirtyTx(ctx, tx, []string{res.Date}); err != nil {
+			return nil, fmt.Errorf("mark check-in date dirty: %w", err)
+		}
+	}
 	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -538,6 +544,12 @@ func (s *DB) AnswerCheckinByDate(ctx context.Context, date, todayInTZ, channel, 
 	res, err := answerCanonicalCheckinTx(ctx, tx, promptID, row.Date, row.Source, todayInTZ, channel, answer, answeredAt)
 	if err != nil {
 		return res, err
+	}
+	if res != nil && res.Status == CheckinAnswerStatusSaved {
+		// The subjective answer is a grid input for its local date.
+		if err = s.MarkCacheDirtyTx(ctx, tx, []string{res.Date}); err != nil {
+			return nil, fmt.Errorf("mark check-in date dirty: %w", err)
+		}
 	}
 	if err = s.commitBriefingWrite(ctx, tx); err != nil {
 		return nil, err

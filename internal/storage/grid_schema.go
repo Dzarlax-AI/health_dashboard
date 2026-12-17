@@ -165,4 +165,28 @@ CREATE TABLE IF NOT EXISTS grid_daily_illness (
 	suspicion JSONB NOT NULL,
 	rule_version INTEGER NOT NULL,
 	computed_at TIMESTAMPTZ NOT NULL
+);
+
+-- Contract 36: the morning readiness of each day, written by the grid pass
+-- (grid rule 4, grid_readiness.go) with the reader and macro the briefing uses.
+-- receipt is the exact scored input; provisional marks today's row.
+CREATE TABLE IF NOT EXISTS grid_daily_readiness (
+	date TEXT PRIMARY KEY,
+	raw_score SMALLINT,
+	display_score SMALLINT,
+	status TEXT NOT NULL,
+	confidence TEXT NOT NULL,
+	cap_reason TEXT NOT NULL,
+	present_weight REAL,
+	components TEXT[] NOT NULL DEFAULT '{}'::text[],
+	night_hr REAL,
+	night_hrv REAL,
+	night_hrv_quality TEXT,
+	latest_night_hr JSONB,
+	latest_night_hrv JSONB,
+	receipt JSONB NOT NULL,
+	formula_version INTEGER NOT NULL,
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
 );`

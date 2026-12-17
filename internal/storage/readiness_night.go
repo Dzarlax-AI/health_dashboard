@@ -107,6 +107,9 @@ func (m *briefingNightMemo) load(ctx context.Context) error {
 // readinessNights computes the nights with wake dates from..to (inclusive) in one pass. Dates
 // without a completed night are absent from the map.
 func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*readinessNightRow, error) {
+	if batch, _ := ctx.Value(gridNightBatchKey{}).(*gridNightBatch); batch != nil && batch.db == s && from >= batch.from && to <= batch.to {
+		return batch.window(from, to), nil
+	}
 	if memo, _ := ctx.Value(briefingNightMemoKey{}).(*briefingNightMemo); memo != nil && memo.db == s {
 		for _, window := range memo.ranges {
 			if window.from == from && window.to == to {

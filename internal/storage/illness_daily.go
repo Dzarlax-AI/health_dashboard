@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 
@@ -20,11 +21,6 @@ const IllnessDailyRuleVersion = 1
 // before date+illnessDailySettleDays is provisional and is recomputed on the
 // next refresh; after that it stays.
 const illnessDailySettleDays = 3
-
-// illnessDailyReadLimit bounds the days one read computes, newest first, so a
-// long history window never stalls a request; the rest follow on later reads
-// or through RefreshIllnessDays with no limit (cmd/illness_probe -store).
-const illnessDailyReadLimit = 31
 
 // RefreshIllnessDays computes and stores the illness signal of the grid days of
 // from..to before today that have no settled row of the current rule, newest
@@ -75,6 +71,9 @@ func (s *DB) RefreshIllnessDays(ctx context.Context, from, to string, limit int)
 	return written, nil
 }
 
+// errNoIllnessResult: the classifier returned nothing for the date.
+var errNoIllnessResult = errors.New("no illness result")
+
 func (s *DB) storeIllnessDay(ctx context.Context, date string) error {
 	var checkin *health.SubjectiveCheckinSummary
 	if row, err := s.GetCanonicalTodayCheckin(date); err == nil && row != nil {
@@ -85,7 +84,7 @@ func (s *DB) storeIllnessDay(ctx context.Context, date string) error {
 		return err
 	}
 	if ill == nil {
-		return fmt.Errorf("no illness result")
+		return errNoIllnessResult
 	}
 	doc, err := json.Marshal(ill)
 	if err != nil {

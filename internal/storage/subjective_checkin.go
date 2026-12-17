@@ -276,6 +276,9 @@ func (s *DB) SaveCheckinAnswer(date, source, answer string, answeredAt time.Time
 		date, source, nextStatus, answer, answeredAt, channel); err != nil {
 		return "", err
 	}
+	if err := s.MarkCacheDirtyTx(ctx, tx, []string{date}); err != nil {
+		return "", fmt.Errorf("mark check-in date dirty: %w", err)
+	}
 	return nextStatus, s.commitBriefingWrite(ctx, tx)
 }
 

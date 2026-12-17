@@ -90,10 +90,10 @@ func (s *DB) WorkoutZoneSeconds(input health.WorkoutZoneInput) ([5]int, error) {
 // occasionally re-emits a workout with refined samples after Apple Watch
 // re-sync, and we want the latest snapshot to win.
 //
-// A new workout, or one whose start or end moved, marks the local dates it
+// A new workout, or one whose start, end or any stored column changed, marks the local dates it
 // reaches in the day stress dirty in the same transaction (old and new range,
 // gridWorkoutDates): the next derived-state pass rebuilds them. It starts no
-// refresh, report or notification itself; a resend with the same times marks
+// refresh, report or notification itself; an identical resend marks
 // nothing.
 func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 	s.cacheMu.Lock()
@@ -111,9 +111,26 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
 	}
 	var oldStart, oldEnd time.Time
+	var contentChanged bool
 	existed := true
-	if err := tx.QueryRow(ctx, `SELECT start_time, end_time FROM workouts WHERE external_id = $1 FOR UPDATE`, w.ExternalID).
-		Scan(&oldStart, &oldEnd); errors.Is(err, pgx.ErrNoRows) {
+	// Every stored column that feeds a derived result is compared in the same
+	// statement that locks the row, so an identical resend reads as unchanged.
+	if err := tx.QueryRow(ctx, `SELECT start_time, end_time,
+			(name, start_time, end_time, duration_sec, is_indoor, location, avg_hr_bpm, max_hr_bpm,
+			 energy_kcal, intensity, distance_km, avg_speed_kmh, max_speed_kmh, elevation_up_m,
+			 step_count_total, step_cadence_spm, temperature_c, humidity_pct,
+			 hr_z1_sec, hr_z2_sec, hr_z3_sec, hr_z4_sec, hr_z5_sec)
+			IS DISTINCT FROM
+			($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+		FROM workouts WHERE external_id = $1 FOR UPDATE`,
+		w.ExternalID,
+		w.Name, w.StartTime, w.EndTime, w.DurationSec,
+		w.IsIndoor, nullableString(w.Location),
+		w.AvgHRBPM, w.MaxHRBPM, w.EnergyKcal, w.Intensity,
+		w.DistanceKm, w.AvgSpeedKmh, w.MaxSpeedKmh, w.ElevationUpM,
+		w.StepCountTotal, w.StepCadenceSpm, w.TemperatureC, w.HumidityPct,
+		w.HRZ1Sec, w.HRZ2Sec, w.HRZ3Sec, w.HRZ4Sec, w.HRZ5Sec).
+		Scan(&oldStart, &oldEnd, &contentChanged); errors.Is(err, pgx.ErrNoRows) {
 		existed = false
 	} else if err != nil {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
@@ -171,7 +188,7 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 	if err != nil {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
 	}
-	if !existed || !oldStart.Equal(w.StartTime) || !oldEnd.Equal(w.EndTime) {
+	if !existed || contentChanged || !oldStart.Equal(w.StartTime) || !oldEnd.Equal(w.EndTime) {
 		loc := s.reportTZLocationContext(ctx)
 		dates := s.gridWorkoutDates(ctx, w.StartTime, w.EndTime, loc)
 		if existed {

@@ -442,6 +442,24 @@ func (s *DB) SaveSettings(kv map[string]string) error {
 	return s.commitBriefingWrite(ctx, tx)
 }
 
+// SaveSettingsMarkingDirty writes kv like SaveSettings and, when a derived-result
+// setting (prefix energy. or chronic_load.) actually changed value, marks the
+// unsettled days dirty in the same transaction so the next maintenance pass
+// recomputes them.
+func (s *DB) SaveSettingsMarkingDirty(ctx context.Context, kv map[string]string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.writeSettingsMarkingDirty(ctx, tx, kv, func(key string) bool {
+		return strings.HasPrefix(key, "energy.") || strings.HasPrefix(key, "chronic_load.")
+	}); err != nil {
+		return err
+	}
+	return s.commitBriefingWrite(ctx, tx)
+}
+
 type AIProviderSettings struct {
 	APIKey          string
 	Model           string

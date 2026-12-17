@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -224,15 +223,13 @@ func (s *DB) EnergyHistoryWindowFor(ctx context.Context, days int) (from, to str
 // energyHistoryVerdicts returns the verdict of every date of from..to that has
 // one. A past day is judged on the grid (GridEnergyVerdictSQL: its morning
 // capacity and the grid bands, without live illness inputs, which past days do
-// not keep). Today keeps the verdict the briefing wrote to daily_scores, which
-// is the same grid verdict with today's safety caps applied.
+// not keep). The illness signal is the one the grid pass stored
+// (grid_daily_illness, rule 4); a read never writes it. Today keeps the
+// verdict the briefing wrote to daily_scores, which is the same grid verdict
+// with today's safety caps applied.
 func (s *DB) energyHistoryVerdicts(ctx context.Context, from, to string) (map[string]string, error) {
 	today := s.TodayContext(ctx)
 	out := map[string]string{}
-	if _, err := s.RefreshIllnessDays(ctx, from, to, illnessDailyReadLimit); err != nil {
-		// Without a stored signal a past day is judged without the illness cap.
-		log.Printf("[GRID] illness days %s..%s: %v", from, to, err)
-	}
 	rows, err := s.pool.Query(ctx, `select date, verdict from (`+dbtmetrics.GridEnergyVerdictSQL(
 		`(select date, local_hour, energy_bank, energy_drain, flags from grid_hourly_composites
 		   where date between (($1::date) - 181)::text and $2::text)`,
