@@ -185,3 +185,47 @@ func TestBriefingReadsStoredMorning(t *testing.T) {
 		t.Fatalf("without a row: %d, computed %d", got.ReadinessRawScore, computed.ReadinessRawScore)
 	}
 }
+
+// Stage 6в′: the readiness explanation evaluates its 30 history dates from the
+// inputs the grid pass stored, equal to the assembly from the source series.
+func TestExplanationHistoryFromStoredInputs(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	seedV5Fixture(t, db, today, 40, 0)
+	from, through := gridDay(today, 30), gridDay(today, 1)
+	if err := db.rebuildGridRange(ctx, from, today); err != nil {
+		t.Fatal(err)
+	}
+	inputs, ok, err := db.storedReadinessHistoryInputs(ctx, from, through)
+	if err != nil || !ok || len(inputs) == 0 {
+		t.Fatalf("stored inputs: %d ok=%v err=%v", len(inputs), ok, err)
+	}
+	stored, err := db.explanationHistory(ctx, from, through, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	computed, err := db.readinessHistoryDecisions(ctx, from, through, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(computed)
+	b, _ := json.Marshal(stored)
+	if len(computed) == 0 || string(a) != string(b) {
+		t.Fatalf("history from stored inputs differs:\n computed %s\n stored   %s", a, b)
+	}
+	// A date without a stored row: the source series answer.
+	if _, err := db.pool.Exec(ctx, `delete from grid_daily_readiness where date = $1`, gridDay(today, 5)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.storedReadinessHistoryInputs(ctx, from, through); ok || err != nil {
+		t.Fatalf("a missing row must fall back: ok=%v err=%v", ok, err)
+	}
+	again, err := db.explanationHistory(ctx, from, through, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := json.Marshal(again); string(c) != string(a) {
+		t.Fatalf("fallback differs")
+	}
+}
