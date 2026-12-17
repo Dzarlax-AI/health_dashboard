@@ -203,7 +203,8 @@ var gridVerdictSQL = dbtmetrics.GridEnergyVerdictSQL(
 	`(select $1::text as date, $2::text[] as flags, $3::text as confidence, $4::text as pattern)`) +
 	` `
 
-// applyGridVerdict judges the shown bank's day on the unified grid: the morning
+// applyGridVerdict judges the shown bank's day on the unified grid (the stored
+// grid_daily_verdict row when there is one): the morning
 // capacity of that day and bands from the grid mornings of the 180 days before,
 // with the bank's flags and the illness inputs as safety caps (verdict formula
 // 2, bands formula 2). It reports false when the grid has no usable morning for
@@ -219,8 +220,14 @@ func (s *DB) applyGridVerdict(ctx context.Context, resp *health.BriefingResponse
 		return false, nil
 	}
 	var verdict, reason string
-	err := s.pool.QueryRow(ctx, `select verdict, reason from (`+gridVerdictSQL+`) v where date = $1`,
-		date, b.Flags, nullIfEmpty(confidence), nullIfEmpty(pattern)).Scan(&verdict, &reason)
+	// The row the grid pass stored for that day (grid rule 5) is the verdict;
+	// without one (the pass has not judged the day yet) the same macro runs
+	// with the live safety inputs.
+	err := s.pool.QueryRow(ctx, `select verdict, reason from grid_daily_verdict where date = $1`, date).Scan(&verdict, &reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.pool.QueryRow(ctx, `select verdict, reason from (`+gridVerdictSQL+`) v where date = $1`,
+			date, b.Flags, nullIfEmpty(confidence), nullIfEmpty(pattern)).Scan(&verdict, &reason)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

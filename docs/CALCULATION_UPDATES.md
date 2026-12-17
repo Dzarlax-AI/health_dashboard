@@ -981,3 +981,31 @@ yesterday+today pass about 3.5 s (was 2.9 s); rows are identical to the
 per-date path on all five profiles (`TestGridReadinessBatchMatchesPerDate`).
 Most of the remaining time is the illness evidence of each date.
 
+## Unified grid rule 5: stored energy verdict
+
+Grid rule 5 (schema contract 37) adds `grid_daily_verdict`: for every date the
+grid pass rebuilds, up to today, the verdict of `grid_energy_verdict_v1` over
+the grid hours (morning capacity of the day, bands from the mornings of the 180
+days before), with the day's stress flags from `daily_scores.stress_flags`
+(without the retired `parasympathetic_rebound`) and the stored illness of the
+day (`grid_daily_illness`) as safety inputs. The row keeps the verdict, reason,
+morning capacity, band mode and thresholds, the flags and illness applied, and
+`provisional` (today). A day without a usable morning (held night, stale bank,
+before the first awake hour) has no row.
+
+Readers: the energy history reads the stored rows for all dates, today
+included (today without a row keeps the verdict the briefing wrote to
+`daily_scores`); the briefing reads the stored row of the bank's day and runs
+the macro with its live inputs only when there is none.
+
+Changes against rule 4: past days now take their stress flags (before: none).
+On the full copy of five profiles the history verdicts are unchanged except 4
+admin days with `recovery_debt` (`moderate` → `active_recovery`). Today takes
+the day's stored flags instead of the latest bank snapshot's (on the copy they
+differed on 1 of 151 live days).
+
+Dependencies: a date's bands read the 180 mornings before it, so a correction
+up to 181 days before the settlement cutoff rebuilds the unsettled days
+(`gridVerdictSpilloverDays`). Writing the whole history of the largest profile
+takes about 5 s.
+

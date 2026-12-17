@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
 )
 
 // gridMorning writes one day whose first awake hour (7) has the given morning
@@ -104,5 +105,95 @@ func TestGridEnergyVerdict(t *testing.T) {
 		if v := gridVerdictOf(t, db, d(0), c.flags, c.confidence, nil); v == nil || v.verdict != c.want {
 			t.Errorf("caps %v/%v: %+v, want %s", c.flags, c.confidence, v, c.want)
 		}
+	}
+}
+
+// TestGridVerdictStoredRows checks the rows the grid pass stores (grid rule 5):
+// each equals the macro over the same hours with the day's stress flags
+// (daily_scores, without the retired parasympathetic_rebound) and stored
+// illness; a held morning keeps no row; only today is provisional; the briefing
+// reads the stored row.
+func TestGridVerdictStoredRows(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	d := func(back int) string { return gridDay(today, back) }
+	for i := 0; i <= 30; i++ {
+		gridMorning(t, db, d(i), float64(60+i%25), nil)
+		gridDaily(t, db, d(i), 50, nil, nil, nil, nil)
+	}
+	// d(0): a high morning with recovery_debt and the retired flag; d(2): stored
+	// moderate illness; d(3): a held night.
+	gridExec(t, db, `delete from grid_hourly_composites where date = $1`, d(0))
+	gridMorning(t, db, d(0), 95, nil)
+	gridExec(t, db, `insert into daily_scores (date, stress_flags) values ($1, array['recovery_debt','parasympathetic_rebound'])
+		on conflict (date) do update set stress_flags = excluded.stress_flags`, d(0))
+	gridExec(t, db, `insert into grid_daily_illness (date, confidence, pattern, suspicion, rule_version, computed_at)
+		values ($1, 'moderate', null, '{}', 1, now())`, d(2))
+	gridExec(t, db, `update grid_hourly_composites set flags = array['missing_sleep_input'] where date = $1 and local_hour = 7`, d(3))
+
+	if err := db.rebuildGridVerdict(ctx, d(10), d(0)); err != nil {
+		t.Fatal(err)
+	}
+	for back := 10; back >= 0; back-- {
+		date := d(back)
+		var flags []string
+		var conf, pattern any
+		switch back {
+		case 0:
+			flags = []string{"recovery_debt"}
+		case 2:
+			conf = "moderate"
+		}
+		want := gridVerdictOf(t, db, date, flags, conf, pattern)
+		var got gridVerdictRow
+		var provisional bool
+		var storedFlags []string
+		err := db.pool.QueryRow(ctx, `select verdict, reason, band_mode, band_rest, band_recovery, band_push, band_used_days, provisional, stress_flags
+			from grid_daily_verdict where date = $1`, date).
+			Scan(&got.verdict, &got.reason, &got.mode, &got.rest, &got.recovery, &got.push, &got.used, &provisional, &storedFlags)
+		if want == nil {
+			if err == nil {
+				t.Fatalf("%s: stored a verdict for a held morning", date)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", date, err)
+		}
+		if got != *want {
+			t.Fatalf("%s: stored %+v, macro %+v", date, got, *want)
+		}
+		if provisional != (back == 0) {
+			t.Fatalf("%s: provisional = %v", date, provisional)
+		}
+		if back == 0 && (len(storedFlags) != 1 || storedFlags[0] != "recovery_debt") {
+			t.Fatalf("today's flags = %v", storedFlags)
+		}
+	}
+	var v0, v2 string
+	if err := db.pool.QueryRow(ctx, `select verdict from grid_daily_verdict where date = $1`, d(0)).Scan(&v0); err != nil || v0 != "active_recovery" {
+		t.Fatalf("recovery_debt on a high morning: %q, %v", v0, err)
+	}
+	if err := db.pool.QueryRow(ctx, `select verdict from grid_daily_verdict where date = $1`, d(2)).Scan(&v2); err != nil || v2 == "moderate" {
+		t.Fatalf("stored moderate illness did not cap: %q, %v", v2, err)
+	}
+	// Rows outside the rebuilt range are untouched, and a rebuild replaces its range.
+	var n int
+	if err := db.pool.QueryRow(ctx, `select count(*) from grid_daily_verdict where date < $1`, d(10)).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rows outside the range: %d, %v", n, err)
+	}
+	gridExec(t, db, `update grid_hourly_composites set flags = array['missing_sleep_input'] where date = $1 and local_hour = 7`, d(5))
+	if err := db.rebuildGridVerdict(ctx, d(5), d(5)); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.pool.QueryRow(ctx, `select count(*) from grid_daily_verdict where date = $1`, d(5)).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("held morning kept its old row: %d, %v", n, err)
+	}
+
+	// The briefing takes the stored row, not the live flags it is given.
+	resp := &health.BriefingResponse{Date: d(0), EnergyBank: &health.EnergyBank{}}
+	if ok, err := db.applyGridVerdict(ctx, resp, "", "", health.GetStrings("en")); err != nil || !ok || resp.EnergyBank.ActionVerdict != "active_recovery" {
+		t.Fatalf("briefing verdict = %q, %v, %v", resp.EnergyBank.ActionVerdict, ok, err)
 	}
 }

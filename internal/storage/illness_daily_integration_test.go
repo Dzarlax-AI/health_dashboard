@@ -58,8 +58,11 @@ func TestRefreshIllnessDaysAndHistoryCap(t *testing.T) {
 		t.Fatalf("limited refresh = %d, %v", n, err)
 	}
 
-	// History: the stored high signal of d(5) caps that day's verdict to rest; a
-	// day stored as none keeps the plain grid verdict.
+	// History: the stored high signal of d(5) caps that day's stored verdict
+	// (grid rule 5) to rest; a day stored as none keeps the plain grid verdict.
+	if err := db.rebuildGridVerdict(ctx, d(6), d(0)); err != nil {
+		t.Fatal(err)
+	}
 	verdicts, err := db.energyHistoryVerdicts(ctx, d(6), d(0))
 	if err != nil {
 		t.Fatal(err)

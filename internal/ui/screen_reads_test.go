@@ -433,8 +433,8 @@ func TestEnergyHistoryRouteReadsGridCalendarWindow(t *testing.T) {
 	today := time.Now().UTC()
 	day := func(back int) string { return today.AddDate(0, 0, -back).Format(time.DateOnly) }
 	ctx := t.Context()
-	// day(1) and day(2): full grid days, morning 80 + 6 = 86, moderate against
-	// the default bands (too few earlier mornings) whatever daily_scores says;
+	// day(1) and day(2): full grid days, morning 80 + 6 = 86, with a stored
+	// moderate verdict whatever daily_scores says;
 	// day(3): EOD only (no hours: capacity and drain unknown) -> omitted;
 	// day(20): full day outside days=14; day(5): daily_scores only -> omitted.
 	for _, d := range []string{day(1), day(2), day(20)} {
@@ -460,6 +460,15 @@ func TestEnergyHistoryRouteReadsGridCalendarWindow(t *testing.T) {
 	for _, r := range []struct{ date, verdict string }{{day(1), "active_recovery"}, {day(5), "rest"}, {day(20), "moderate"}} {
 		if _, err := f.admin.Exec(ctx, `INSERT INTO daily_scores(date, energy_capacity, energy_eod_current, energy_drain, energy_verdict) VALUES ($1, 80, 10, 20, $2)
 			ON CONFLICT(date) DO UPDATE SET energy_verdict=excluded.energy_verdict`, r.date, r.verdict); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The verdicts are the rows the grid pass stores (grid rule 5); the route
+	// reads them and ignores daily_scores for past days.
+	for _, d := range []string{day(1), day(2), day(20)} {
+		if _, err := f.admin.Exec(ctx, `INSERT INTO grid_daily_verdict (date, verdict, reason, morning_capacity, band_mode, band_rest,
+			band_recovery, band_push, band_used_days, rule_version, provisional, computed_at)
+			VALUES ($1, 'moderate', 'optimal', 86, 'default_warmup', 40, 70, 90, 0, 1, false, now())`, d); err != nil {
 			t.Fatal(err)
 		}
 	}

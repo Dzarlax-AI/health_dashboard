@@ -180,6 +180,12 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return err
 	}
 
+	// 6d. The energy verdict of each date (rule 5): it reads the hours of
+	// step 6, the stress flags of the sustained phase and the illness of 6c.
+	if err := s.rebuildGridVerdict(ctx, from, to); err != nil {
+		return err
+	}
+
 	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
 	// had its correction applied: drop its obligation in the same transaction,
 	// so a rollback keeps it.
@@ -278,7 +284,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 4
+const gridRuleVersion = 5
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date
@@ -316,9 +322,10 @@ func (s *DB) settleGridDirty(ctx context.Context, dates []string, today string) 
 			// up to three days earlier, the hourly energy reads daily values
 			// up to 56 days earlier (gridEnergySpilloverDays) and the day stress
 			// reads rest hours up to 90 days earlier (gridStressSpilloverDays:
-			// baseline and 60-day percentile). Rebuild from the cutoff; the
-			// settled date stays.
-			if d >= subtractDays(cutoff, max(gridNightSpilloverDays, gridEnergySpilloverDays, gridStressSpilloverDays)) && (start == "" || cutoff < start) {
+			// baseline and 60-day percentile) and the verdict bands read the
+			// mornings of the 180 days before (gridVerdictSpilloverDays). Rebuild
+			// from the cutoff; the settled date stays.
+			if d >= subtractDays(cutoff, max(gridNightSpilloverDays, gridEnergySpilloverDays, gridStressSpilloverDays, gridVerdictSpilloverDays)) && (start == "" || cutoff < start) {
 				start = cutoff
 			}
 			continue

@@ -229,10 +229,11 @@ func TestGridSettlementOfDirtyDates(t *testing.T) {
 		t.Fatal("a date before the settlement cutoff was rebuilt")
 	}
 
-	// A dirty date of the settled period beyond the day-stress spillover
-	// (cutoff minus 90 days) alone changes nothing but the journal.
+	// A dirty date of the settled period beyond the verdict spillover
+	// (cutoff minus 181 days, the bands' 180 mornings) alone changes nothing
+	// but the journal.
 	gridSentinel(t, db, "2026-11-28")
-	if err := db.RepairHistoricalDependencies(ctx, []string{"2026-08-24"}, "UTC", today); err != nil {
+	if err := db.RepairHistoricalDependencies(ctx, []string{"2026-05-25"}, "UTC", today); err != nil {
 		t.Fatal(err)
 	}
 	if !gridSentinelKept(t, db, "2026-11-28") {
@@ -267,9 +268,9 @@ func TestGridMaintenanceUnitRebuildsSettledDays(t *testing.T) {
 
 // Late samples just before the settlement cutoff can still change the night of
 // the first unsettled wake date, the hourly energy reads daily values up to 56
-// days earlier and the day stress rest hours up to 90 days earlier: such a date
-// is only noted, and the grid rebuilds from the cutoff. Dates older than
-// cutoff-90 are only noted.
+// days earlier, the day stress rest hours up to 90 days earlier and the verdict
+// bands the mornings of the 180 days before: such a date is only noted, and the
+// grid rebuilds from the cutoff. Dates older than cutoff-181 are only noted.
 func TestGridSettlementNightSpillover(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -279,14 +280,14 @@ func TestGridSettlementNightSpillover(t *testing.T) {
 	if err != nil || start != "2026-05-13" {
 		t.Fatalf("spillover start = %q, %v; want 2026-05-13", start, err)
 	}
-	// 90 days before the cutoff still spills into the unsettled days (day
-	// stress: 29-day baseline and 60-day percentile).
-	start, err = db.settleGridDirty(ctx, []string{"2026-02-12"}, today)
+	// 181 days before the cutoff still spills into the unsettled days (the
+	// verdict bands read the mornings of the 180 days before a date).
+	start, err = db.settleGridDirty(ctx, []string{"2025-11-13"}, today)
 	if err != nil || start != "2026-05-13" {
-		t.Fatalf("90-day spillover start = %q, %v; want 2026-05-13", start, err)
+		t.Fatalf("181-day spillover start = %q, %v; want 2026-05-13", start, err)
 	}
 	// Older than that is only noted.
-	start, err = db.settleGridDirty(ctx, []string{"2026-02-11"}, today)
+	start, err = db.settleGridDirty(ctx, []string{"2025-11-12"}, today)
 	if err != nil || start != "" {
 		t.Fatalf("old date start = %q, %v; want none", start, err)
 	}
@@ -296,7 +297,7 @@ func TestGridSettlementNightSpillover(t *testing.T) {
 		t.Fatalf("today start = %q, %v; want 2026-05-19", start, err)
 	}
 	var n int
-	if err := db.pool.QueryRow(ctx, `select count(*) from grid_pending_settled where date in ('2026-05-12','2026-02-12','2026-02-11')`).Scan(&n); err != nil || n != 3 {
+	if err := db.pool.QueryRow(ctx, `select count(*) from grid_pending_settled where date in ('2026-05-12','2025-11-13','2025-11-12')`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("pending settled rows = %d, %v; want 3", n, err)
 	}
 }
