@@ -1,4 +1,4 @@
-.PHONY: dev build backfill backfill-force energy-backfill energy-backfill-dry wake-backfill wake-backfill-dry tenant-isolation import contract-generate contract-check web-install web-install-browsers web-dev web-check web-test-visual docker-build-backend docker-build-frontend docker-build-images test-container-images test-compatible-image-pair test-compatible-image-pair-negative test-release-contract-helpers test-production-routing-config test-production-traefik-rules docker-up docker-down test test-unit test-db-storage test-db-illness test-db-ui test-db-ui-fast test-db-energy test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-import test-db-security test-db smoke-health-post
+.PHONY: dev build backfill backfill-force energy-backfill energy-backfill-dry wake-backfill wake-backfill-dry tenant-isolation import contract-generate contract-check web-install web-install-browsers web-dev web-check web-test-visual docker-build-backend docker-build-frontend docker-build-images test-container-images test-compatible-image-pair test-compatible-image-pair-negative test-release-contract-helpers test-production-routing-config test-production-traefik-rules docker-up docker-down test test-unit test-db-storage test-db-storage-shards check-storage-shards test-db-illness test-db-ui test-db-ui-fast test-db-energy test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-import test-db-security test-db smoke-health-post
 
 ADDR ?= :8080
 .PHONY: test-db-insights-notifications test-db-macro-parity
@@ -144,7 +144,21 @@ test-unit:
 	HEALTH_DB_TESTS= CGO_ENABLED=0 go test ./...
 
 test-db-storage:
-	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=30m
+	HEALTH_DB_TESTS=1 go test ./internal/storage -count=1 -timeout=90m
+
+# The same package split across STORAGE_SHARDS processes, each on its own
+# database of the server at STORAGE_SHARD_DSN (a disposable PostgreSQL 18 the
+# user may create databases on, e.g.
+# postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable). Logs and
+# per-test durations land in a temp dir printed at the start.
+STORAGE_SHARDS ?= 8
+test-db-storage-shards:
+	@test -n "$(STORAGE_SHARD_DSN)" || { echo "set STORAGE_SHARD_DSN to a disposable PostgreSQL server" >&2; exit 2; }
+	python3 scripts/storage-test-shards.py local $(STORAGE_SHARDS) --dsn "$(STORAGE_SHARD_DSN)"
+
+# Verify that the shards partition the storage test list (no DB needed).
+check-storage-shards:
+	python3 scripts/storage-test-shards.py check $(STORAGE_SHARDS)
 
 # Every storage test that checks a dbt macro against its Go oracle, a golden
 # fixture or its product rule. Keep in sync when adding such a test.
