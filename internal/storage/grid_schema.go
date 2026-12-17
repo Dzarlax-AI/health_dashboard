@@ -212,4 +212,19 @@ CREATE TABLE IF NOT EXISTS grid_daily_verdict (
 	rule_version INTEGER NOT NULL,
 	provisional BOOLEAN NOT NULL,
 	computed_at TIMESTAMPTZ NOT NULL
+);
+
+-- Contract 38: the sleep results of each wake date, written by the grid pass
+-- (grid rule 6, grid_sleep.go). Sleep regularity (SRI, sleep_regularity_result)
+-- is anchored at the date: the 14 completed local days before it. provisional
+-- marks today.
+CREATE TABLE IF NOT EXISTS grid_daily_sleep (
+	date TEXT PRIMARY KEY,
+	sri REAL,
+	sri_nights SMALLINT NOT NULL,
+	sri_status TEXT NOT NULL,
+	sri_preferred_source TEXT NOT NULL DEFAULT '',
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
 );`

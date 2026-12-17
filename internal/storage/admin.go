@@ -315,9 +315,10 @@ func (s *DB) RemoveAutoExportForRange(from, to string) {
 // Energy columns are not among them. They hold the legacy
 // EnergyBank as the day's last briefing computed it ("today so far" inputs at
 // that moment); the inputs are not retained (the energy_legacy decision
-// receipts start in 2026-06 and cover only some days), and the writer is
-// deliberately live-only (SaveEnergyBankSnapshot). A cleared Energy column is
-// therefore lost, so callers clear columns and never delete daily rows.
+// receipts start in 2026-06 and cover only some days), and the writer was
+// live-only and is retired since grid rule 6: the columns are frozen history.
+// A cleared Energy column is therefore lost, so callers clear columns and
+// never delete daily rows.
 var rebuildableDailyColumns = []string{
 	"hrv_avg", "rhr_avg", "sleep_total", "sleep_deep", "sleep_rem", "sleep_core", "sleep_awake", "sleep_unspecified",
 	"calories", "exercise_min", "spo2_avg", "vo2_avg", "resp_avg",

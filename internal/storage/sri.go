@@ -23,6 +23,13 @@ func (s *DB) ComputeSRI(days int) (float64, int, bool) {
 }
 
 func (s *DB) computeSRIAt(days int, now time.Time) (float64, int, bool) {
+	return s.computeSRIAtMode(days, now, true)
+}
+
+// computeSRIAtMode computes the SRI anchored at now; journal=false never
+// writes decision receipts (the briefing fallback before the grid pass wrote
+// the date's row).
+func (s *DB) computeSRIAtMode(days int, now time.Time, journal bool) (float64, int, bool) {
 	ctx, cancel := queryCtx()
 	defer cancel()
 	preferred, err := readPreferredSleepSource(ctx, s.pool)
@@ -79,7 +86,7 @@ func (s *DB) computeSRIAt(days int, now time.Time) (float64, int, bool) {
 		score  *float64
 		nights int
 	}
-	out, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (result, error) {
+	read := func(db *DB, journal bool) (result, error) {
 		query := `with captures as (
 			select ''::text as profile,''::text as capture,$2::text as preferred_source,` + sriFormulaVersion + ` as formula_version,$1::int as days,($4::text)::date as anchor
 		),segments as (
@@ -93,7 +100,13 @@ func (s *DB) computeSRIAt(days int, now time.Time) (float64, int, bool) {
 		var r result
 		err := db.pool.QueryRow(ctx, query+" select nights,sri from computed", args...).Scan(&r.nights, &r.score)
 		return r, err
-	})
+	}
+	var out result
+	if journal {
+		out, err = withDecisionJournal(ctx, s, read)
+	} else {
+		out, err = read(s, false)
+	}
 	if err != nil || out.score == nil {
 		return 0, out.nights, false
 	}

@@ -1009,3 +1009,91 @@ up to 181 days before the settlement cutoff rebuilds the unsettled days
 (`gridVerdictSpilloverDays`). Writing the whole history of the largest profile
 takes about 5 s.
 
+## Unified grid rule 6: stored sleep regularity and balance
+
+Grid rule 6 (schema contract 38) adds `grid_daily_sleep`. For every date the
+grid pass rebuilds, up to today, it stores the Sleep Regularity Index of
+`sleep_regularity_result` (formula 3) anchored at that date: the 14 completed
+local days before it, from the non-midnight sleep points in their recorded
+wall-clock minute. The row keeps the value, the nights and the status
+(`insufficient_days` or `available`), the preferred sleep source applied,
+`rule_version`, `provisional` (today) and `computed_at`. In the same step the
+pass recomputes and saves the sleep balance snapshots
+(`sleep_duration_balance_snapshot`) of the unsettled dates (today − 7 .. today);
+settled snapshots stay with the balance journal drain, as before.
+
+Readers only select:
+
+- The briefing reads the stored SRI of its date. Before the pass wrote today's
+  row it computes today's value without a decision receipt; a past date
+  without a row has no SRI. Before rule 6 the briefing computed the SRI on every
+  call, anchored at the current time whatever date it showed, and wrote
+  `sri_day`/`sri_window` receipts when capture was on.
+- `GET /api/sleep/balance` reads the saved snapshot. A date without a snapshot
+  of the current algorithm is computed and not saved. Before rule 6 every read
+  saved the snapshot. Since reads no longer recompute, a sleep goal
+  saved with a past effective date marks every balance window from that date
+  through today in the balance journal, so the drain recomputes the saved
+  snapshots older than the unsettled week too.
+
+The writer reads `metric_points.qty` (REAL) through its text form, as the Go
+reader does: the exact single-precision value can round to another minute
+(5.075 h is 304.5 minutes as text, 304.49999 exact).
+
+Checks on a full local copy of five profiles: the stored SRI equals the live
+computation anchored at the date on every checked date (every 7th date and the
+last 30 days: 1499 dates, 407 with a value, 0 differences). Writing the whole
+history takes 60 s for the profile with 4807 days and 15 s for 4105 days. The
+step adds about 0.1 s to a pass of yesterday and today (balance of two dates
+and SRI). Saved balance snapshots equal a fresh computation on the last 8 dates.
+The settled-date limit is unchanged: a sleep goal, time zone or preferred
+source change rebuilds from today − 7, as for Energy.
+
+### Rule 6, second part: the briefing Energy bank from stored rows
+
+The formula 4 bank (`energy_legacy`, "model A") is retired. Before, every
+briefing evaluated it in SQL and wrote an `energy_legacy` decision receipt, and
+every derived-state pass rendered one more full briefing only to write
+`daily_scores.energy_capacity/energy_eod_current/energy_drain/energy_verdict`.
+Now:
+
+- The briefing bank exists under the same rule (a positive readiness and a
+  measured last night) and only with an energy snapshot of the day; without a
+  snapshot there is no bank, as with a stale one. Capacity, current, drain,
+  flags and verdict come from the snapshot and the grid verdict, as before.
+- Strain is the stored day load of the bank's day (`grid_daily_composites`:
+  `load_pct` rounded, else `load_f4`, the same formula as formula 4's strain).
+  For today that is the load of the latest measured hour; before, a last hour
+  still accruing (no load yet) left formula 4's own number. Stress is the grid
+  night stress, the HRV z the stored night z. Both are 0 where the grid has no
+  value, which is what formula 4 gave there (no steps, kcal or night z). The
+  historical daily insight reads them from the grid rows of its own date too
+  (they enter the AI evidence line); the two reads are independent, so a
+  failed load read does not drop the night stress.
+- Nothing writes `daily_scores.energy_*`; the rows stay as frozen history
+  (`archived_legacy_energy_eod_v1`). The day verdict history no longer falls
+  back to `daily_scores.energy_verdict` for today: it reads only
+  `grid_daily_verdict`. The briefing no longer reads the 28-day step and kcal
+  means.
+- The formula 3/4 macros stay for the archived model and the replay of old
+  receipts.
+
+Grid rows and the schema contract are unchanged by this part. On the full
+copy the briefing of every profile and the historical daily insight of 40
+dates per profile (200) are identical to before, except today's strain on one
+profile, where the last hour was still accruing (36 from formula 4, 40 from the
+stored day load). That comparison did not cover the bank strain and stress of
+the historical insight, which the first version left at 0; review found it,
+and `TestHistoricalBankSignalsFromGrid` now covers it.
+
+Saved balance snapshots are served as they are, so every input change must
+reach them: a sleep period (balance journal, as before), a sleep goal with a
+past effective date and a tenant time zone change (both mark the balance
+journal from the first affected snapshot through today), and a grid rebuild
+that covers a saved settled snapshot (recomputed in the pass; the grid rule 6
+full rebuild therefore repairs every snapshot inherited from the
+compute-on-read era once: 2740 snapshots in 19 s on the largest copy).
+
+Not changed: the sleep-rollout serving lane (`HEALTH_SLEEP_SERVE_ENABLED`,
+`HEALTH_SLEEP_GO_PROJECTION_ENABLED`, both off in production) still computes
+its current bank on read.

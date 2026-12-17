@@ -36,6 +36,14 @@ func withDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB, bool)
 	return withDecisionJournalMode(ctx, s, false, read)
 }
 
+// noDecisionJournalKey marks a context whose evaluations write no decision
+// receipts: the grid pass, whose rows are the receipts.
+type noDecisionJournalKey struct{}
+
+func withoutDecisionJournal(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noDecisionJournalKey{}, true)
+}
+
 // withStrictDecisionJournal is withDecisionJournal for a statement covering
 // many decisions. Unjournaled evaluation is accepted only when capture is
 // confirmed off (or bypassed for a profile graph). A failed flag probe, savepoint
@@ -53,7 +61,7 @@ func withStrictDecisionJournal[T any](ctx context.Context, s *DB, read func(*DB,
 var errDecisionJournalSavepointFailed = errors.New("decision journal savepoint failed; parent transaction must be rolled back")
 
 func withDecisionJournalMode[T any](ctx context.Context, s *DB, strict bool, read func(*DB, bool) (T, error)) (T, error) {
-	if s.profileGraphSchema != "" {
+	if s.profileGraphSchema != "" || ctx.Value(noDecisionJournalKey{}) != nil {
 		return read(s, false)
 	}
 	var result T

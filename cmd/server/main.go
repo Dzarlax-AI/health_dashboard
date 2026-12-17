@@ -987,9 +987,6 @@ func makeTodayDerivedStateRefresh(ctx context.Context, db *storage.DB, schema st
 				log.Printf("[%s] today insight snapshot: %v", schema, err)
 				return err
 			}
-			if err := db.RefreshLegacyEnergyBankSnapshot(lang); err != nil {
-				return fmt.Errorf("refresh legacy energy bank snapshot: %w", err)
-			}
 			// Facts are ready before provider work is queued. Use the independent
 			// slot writer, never the retired overall-only narrative writer.
 			return db.ScheduleSnapshotAIInsights(ctx, snapshot, cfg, lang, "derived_refresh")

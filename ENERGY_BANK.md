@@ -59,7 +59,7 @@ bootstrap_tail     — within first 3 days after formula_version bump (transient
 
 v2.5+ extends with `calibration_alpha_tuned`, `calibration_alert`, `data_quality_warn` — no schema change required, just new string constants in Go.
 
-`daily_scores.energy_*` columns are legacy compatibility columns. They are no longer the source of truth and must not be dropped without an explicit reversible migration.
+`daily_scores.energy_*` columns are frozen legacy history: nothing writes them since grid rule 6 (see `docs/CALCULATION_UPDATES.md`). They must not be dropped without an explicit reversible migration.
 
 ## Cadence — event-driven, not timer
 

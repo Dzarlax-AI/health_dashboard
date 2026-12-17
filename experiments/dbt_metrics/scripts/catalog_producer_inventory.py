@@ -63,7 +63,6 @@ ARCHIVE_WRITERS = {
     "archived_energy_eod_v1": ("energy_backfill.go", "BackfillEnergyRange"),
     "archived_energy_snapshot_v1": ("energy_snapshot_write.go", "UpsertEnergySnapshotAt"),
     "archived_features_v1": ("readiness_redesign.go", "SaveFeatureSnapshot"),
-    "archived_legacy_energy_eod_v1": ("energy_history.go", "SaveEnergyBankSnapshot"),
     "archived_main_night_v1": ("completed_night_sleep.go", "ReconcileCompletedNightSleep"),
     "archived_morning_sleep_v1": ("report_history.go", "ReserveArchivedReport"),
     "archived_naive_baseline_v1": ("readiness_redesign.go", "SaveNaiveBaseline"),
@@ -72,6 +71,12 @@ ARCHIVE_WRITERS = {
     "archived_today_evidence_v1": ("daily_insight_bundles.go", "UpsertDailyInsightSnapshot"),
     "archived_wake_time_v1": ("wake_detection.go", "ComputeMorningWakeStatus"),
     "archived_workout_v1": ("workouts.go", "UpsertWorkout"),
+}
+
+# Archives whose product writer is retired: the stored rows are frozen history.
+RETIRED_ARCHIVE_WRITERS = {
+    # Model A (daily_scores.energy_*), retired by grid rule 6.
+    "archived_legacy_energy_eod_v1": "retired: grid rule 6 (frozen daily_scores.energy_* rows)",
 }
 
 
@@ -126,6 +131,7 @@ def inventory():
         if f"func (s *DB) {symbol}(" not in path.read_text():
             raise ValueError(f"missing product writer for {model}: {symbol}")
         writers[model] = f"{path.relative_to(ROOT)}::{symbol}"
+    writers.update(RETIRED_ARCHIVE_WRITERS)
     rows = []
     ids = set()
     for spec in sorted(definitions(catalog), key=lambda row: row["metric_id"]):

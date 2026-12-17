@@ -1073,9 +1073,8 @@ func (h *Handler) sleepDurationBalance(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
 		return
 	}
-	// This is deterministic local accounting, never a provider call. The save
-	// is idempotent and lets a newly created Goal yield an honest incomplete
-	// response immediately rather than an empty card until another ingest.
+	// This is deterministic local accounting, never a provider call. It reads
+	// the saved snapshot; a date without one is computed and not saved.
 	value, err := db.SleepDurationBalanceForDisplay(r.Context(), date, time.Now())
 	if err != nil {
 		jsonError(w, "failed to calculate sleep duration balance", http.StatusInternalServerError)
@@ -1127,9 +1126,13 @@ func (h *Handler) sleepGoal(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "failed to save sleep goal", http.StatusInternalServerError)
 			return
 		}
-		// Refresh today's materialized window immediately. Historical windows
-		// are recalculated on their own read path so changing a goal cannot turn
-		// an older stored number into a silently current claim.
+		// Readers serve saved balance snapshots as they are. The goal write
+		// put every affected window in the balance journal; drain it now so
+		// the page's next read already sees the new goal (the replay pass
+		// drains it otherwise), and refresh today's window.
+		if _, err := db.ReconcileDirtySleepBalances(r.Context(), time.Now()); err != nil {
+			log.Printf("sleep goal saved; defer balance journal drain: %v", err)
+		}
 		if _, err := db.ReconcileSleepDurationBalance(r.Context(), today, time.Now()); err != nil {
 			log.Printf("sleep goal saved; defer balance refresh: %v", err)
 		}

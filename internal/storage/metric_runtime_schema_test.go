@@ -51,13 +51,5 @@ func TestMetricSchemaCoreReaders(t *testing.T) {
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("energy snapshots %d: %v", len(snapshots), err)
 	}
-	if err = db.SaveEnergyBankSnapshot(date, &health.EnergyBank{Capacity: 80, Current: 70, DrainSoFar: 10, ActionVerdict: "rest"}); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := db.GetEnergyHistory(14)
-	if err != nil || len(legacy) != 1 {
-		t.Fatalf("legacy snapshots %d: %v", len(legacy), err)
-	}
-	key := map[string]any{"date": date}
-	writeMetricRuntimeCapture(t, dir, "core_readers.json", metricRuntimeCapture{"sleep_goal", "storage.GetEffectiveSleepGoal", loadedGoal, map[string]any{"effective_date": loadedGoal.EffectiveDate, "version": loadedGoal.Version}}, metricRuntimeCapture{"sleep_comparison", "storage.GetSleepDurationComparison", comparison, map[string]any{"wake_date": comparison.WakeDate}}, metricRuntimeCapture{"readiness_component", "storage.readinessComponent", component, map[string]any{"date": date, "metric": component.Metric}}, metricRuntimeCapture{"energy_snapshot", "storage.GetEnergyHistoryV2", snapshots[0], map[string]any{"ts_bucket": snapshots[0].TS}}, metricRuntimeCapture{"legacy_energy_eod", "storage.GetEnergyHistory", legacy[0], key})
+	writeMetricRuntimeCapture(t, dir, "core_readers.json", metricRuntimeCapture{"sleep_goal", "storage.GetEffectiveSleepGoal", loadedGoal, map[string]any{"effective_date": loadedGoal.EffectiveDate, "version": loadedGoal.Version}}, metricRuntimeCapture{"sleep_comparison", "storage.GetSleepDurationComparison", comparison, map[string]any{"wake_date": comparison.WakeDate}}, metricRuntimeCapture{"readiness_component", "storage.readinessComponent", component, map[string]any{"date": date, "metric": component.Metric}}, metricRuntimeCapture{"energy_snapshot", "storage.GetEnergyHistoryV2", snapshots[0], map[string]any{"ts_bucket": snapshots[0].TS}})
 }
