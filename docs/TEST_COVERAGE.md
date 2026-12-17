@@ -24,7 +24,7 @@ This roadmap tracks high-value Health Dashboard test coverage without turning th
 | UI DB full | `HEALTH_DB_TESTS=1 make test-db-ui` | Full `./internal/ui` DB package sweep. Manual/domain verification; currently around 41s on the remote Postgres path. |
 | Energy DB full | `HEALTH_DB_TESTS=1 make test-db-energy` | Full EnergyBank verdict-band DB group: `go test ./internal/storage -run "TestComputeUserVerdictBands" -count=1 -timeout=90s`. Domain verification; currently around 22s after fixture narrowing and batched seed inserts. |
 | Full Storage DB | `HEALTH_DB_TESTS=1 make test-db-storage` | Full `./internal/storage` DB package run. One sequential process (about an hour); prefer the shards below. Not part of `make test-db`. |
-| Full Storage DB, sharded | `STORAGE_SHARD_DSN=postgres://… make test-db-storage-shards` | The same package split by `scripts/storage-test-shards.py` into `STORAGE_SHARDS` processes (default 8), one database each on a disposable server. CI runs it on every Go pull request as the 6-job `storage-shards` matrix required by the Compatibility Gate. |
+| Full Storage DB, sharded | `STORAGE_SHARD_DSN=postgres://… make test-db-storage-shards` | The same package split by `scripts/storage-test-shards.py` into `STORAGE_SHARDS` processes (default 8), one database each on a disposable server. CI runs it on every Go pull request as the `storage-shards` matrix (8 jobs × 2 shards) required by the Compatibility Gate. Tests in `scripts/storage-test-quarantine.txt` fail on main and are not run. |
 
 ## Current Coverage Map
 
@@ -35,7 +35,7 @@ This roadmap tracks high-value Health Dashboard test coverage without turning th
 | UI and admin APIs | Contract tests cover admin pages, auth/session behavior, webhook dispatch, dashboard sections, and tenant scope. | Pin response-shape changes before frontend code starts depending on them. |
 | Storage writers | Readiness redesign, EnergyBank, sleep gates, freshness, calibration, and tenant helpers have focused tests, with DB-backed tests gated. | Prefer bug-driven storage contract tests over broad repository-level sweeps. |
 | Notifications | Morning/evening report, freshness banners, smart retry, and proactive framework tests cover key behavior. | Add regression tests when notification timing or skip conditions change. |
-| CI policy | Default CI runs build, vet, pure tests, tenant-security DB, import/delivery DB, routine DB, full UI DB, full Energy DB, and container restart smoke. Image jobs depend on all required lanes. Full Storage DB runs as six parallel shard jobs. The race detector remains manual. | Refresh `scripts/storage-test-durations.tsv` from the shard artifacts when shard times drift apart. |
+| CI policy | Default CI runs build, vet, pure tests, tenant-security DB, import/delivery DB, routine DB, full UI DB, full Energy DB, and container restart smoke. Image jobs depend on all required lanes. Full Storage DB runs as eight parallel shard jobs (two shards each). The race detector remains manual. | Refresh `scripts/storage-test-durations.tsv` from the shard artifacts when shard times drift apart. |
 
 ## Delivered First Batch
 
