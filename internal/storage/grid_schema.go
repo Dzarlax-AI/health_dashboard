@@ -231,6 +231,26 @@ CREATE TABLE IF NOT EXISTS grid_daily_guidance (
 	computed_at TIMESTAMPTZ NOT NULL
 );
 
+-- Contract 40: the raw-table inputs of each date's briefing window, written by
+-- the grid pass (grid rule 8, grid_inputs.go): the date's raw-point values
+-- (fresh, NULL when the date has none), the per-source-max daily sums of
+-- night_sleep_total and nap_total, the daily AVG of wrist_temperature, the
+-- hourly active energy and the per-source sleep breakdown. observed marks a date with an hourly observation, so
+-- the briefing keeps its date without the raw tables. provisional marks today.
+CREATE TABLE IF NOT EXISTS grid_daily_inputs (
+	date TEXT PRIMARY KEY,
+	observed BOOLEAN NOT NULL,
+	fresh JSONB,
+	night_sleep_total DOUBLE PRECISION,
+	nap_total DOUBLE PRECISION,
+	wrist_temp DOUBLE PRECISION,
+	active_energy_today DOUBLE PRECISION NOT NULL,
+	sleep_sources JSONB NOT NULL,
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
 -- Contract 38: the sleep results of each wake date, written by the grid pass
 -- (grid rule 6, grid_sleep.go). Sleep regularity (SRI, sleep_regularity_result)
 -- is anchored at the date: the 14 completed local days before it. provisional

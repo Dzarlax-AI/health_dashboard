@@ -38,7 +38,7 @@ func gridReadinessIdentityText(v cacheMaintenanceVersions) string {
 // date. Today's rows are provisional and are rewritten by every pass.
 func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
-	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance"} {
+	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs"} {
 		if _, err := s.pool.Exec(ctx, "delete from "+table+" where "+between); err != nil {
 			return fmt.Errorf("grid clear %s: %w", table, err)
 		}
@@ -58,6 +58,11 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	if err != nil {
 		return fmt.Errorf("grid night batch: %w", err)
 	}
+	// 6v. The raw-table inputs of the briefing window (rule 8).
+	inputs, err := s.readGridInputsRange(ctx, from, last)
+	if err != nil {
+		return err
+	}
 	for d := from; d <= last; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -65,7 +70,11 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 		if err := s.storeGridIllness(ctx, d); err != nil {
 			return fmt.Errorf("grid illness %s: %w", d, err)
 		}
-		data, err := s.storeGridReadiness(ctx, d, d >= today)
+		dayCtx, err := s.storeGridInputsDay(ctx, inputs, d, d >= today)
+		if err != nil {
+			return err
+		}
+		data, err := s.storeGridReadiness(dayCtx, d, d >= today)
 		if err != nil {
 			return fmt.Errorf("grid readiness %s: %w", d, err)
 		}

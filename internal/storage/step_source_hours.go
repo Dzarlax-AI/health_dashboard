@@ -13,7 +13,11 @@ import (
 // (backward scan of SUBSTRING(hour,1,10)) instead of sorting every hourly row.
 // Every stored hour starts with its YYYY-MM-DD local date, so the newest date
 // prefix is the date prefix of the newest hour.
-const latestBriefingDateSQL = "select substring(hour,1,10) from hourly_metrics order by substring(hour,1,10) desc limit 1"
+//
+// Stage 6v: the newest observed date the grid pass stored counts too, so a
+// briefing whose raw tables are cleared keeps its date. With raw tables the
+// two agree, or the raw date is newer (before the pass of a new day).
+const latestBriefingDateSQL = "select max(d) from ((select substring(hour,1,10) as d from hourly_metrics order by substring(hour,1,10) desc limit 1) union all (" + latestObservedGridDateSQL + ")) latest"
 
 var stepsOnDateQuery = physicalStepTotalsSQL("substring(date,1,10)=$1", "hourly_metrics", "substring(hour,1,10)=$1")
 

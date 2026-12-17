@@ -73,7 +73,7 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 	// historical reconstruction also needs their sample counts for confidence.
 	var freshToday *dayRow
 	if includeFreshLatest {
-		freshToday = s.freshDayFromRaw(lastDate)
+		freshToday = s.freshDayFor(parent, lastDate)
 	}
 	if freshToday != nil && (len(all) == 0 || all[0].date != lastDate) {
 		// An ingest may reach metric_points before daily_scores. The fresh
@@ -143,13 +143,20 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 	// daily_scores column yet), so the cached path needs a separate
 	// fetch. Empty slices when iOS hasn't synced new-format data —
 	// callers fall back to d.Sleep.
-	d.NightSleepByDate = s.metricPointDailySums("night_sleep_total", lastDate, 30)
-	d.NightSleep = datedValues(d.NightSleepByDate)
-	d.Nap = datedValues(s.metricPointDailySums("nap_total", lastDate, 30))
 	// NapToday is point-in-time (today only) so the dashboard badge
 	// can't latch onto a prior day's nap. Slice filters qty>0 → its
 	// index 0 is the latest day someone napped, not necessarily today.
-	d.NapToday = s.metricPointDailyPoint("nap_total", lastDate)
+	// Stage 6v: the briefing takes them from the stored inputs rows.
+	if in := storedInputsFrom(parent, lastDate); in != nil {
+		d.NightSleepByDate = in.night
+		d.Nap = datedValues(in.nap)
+		d.NapToday = in.napToday
+	} else {
+		d.NightSleepByDate = s.metricPointDailySums("night_sleep_total", lastDate, 30)
+		d.Nap = datedValues(s.metricPointDailySums("nap_total", lastDate, 30))
+		d.NapToday = s.metricPointDailyPoint("nap_total", lastDate)
+	}
+	d.NightSleep = datedValues(d.NightSleepByDate)
 	// Formula 5: heart rate and HRV are night values; the evidence reads the night of lastDate.
 	if err := s.attachNightVitals(ctx, d); err != nil {
 		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
@@ -653,6 +660,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// pass has not written yet, and the rollout and local-shadow briefings,
 	// keep the computing path.
 	var stored *storedMorning
+	var inputs *storedInputs
 	if sleep == nil && currentEnergy == nil && !storedMorningReadDisabled {
 		endStored := timings.Track("stored_morning")
 		m, err := s.readStoredMorning(ctx, date)
@@ -677,10 +685,24 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 				log.Printf("[GRID] briefing stored results: %v", err)
 			}
 			ctx = withStoredBriefing(ctx, b)
+			// The raw-table inputs of the window (grid rule 8, stage 6v).
+			endStored = timings.Track("stored_inputs")
+			in, err := s.readStoredInputs(ctx, date)
+			endStored()
+			if err != nil {
+				if strict {
+					return nil, err
+				}
+				log.Printf("[GRID] briefing stored inputs: %v", err)
+			}
+			if in != nil {
+				inputs = in
+				ctx = withStoredInputs(ctx, in)
+			}
 		}
 	}
 	aux := startReadLane(s, func() (briefingAuxReads, error) {
-		return s.briefingAuxReads(timings, date, sleep == nil), nil
+		return s.briefingAuxReads(timings, date, sleep == nil, inputs), nil
 	})
 	defer aux.wait()
 	illnessLane := startReadLane(s, func() (briefingIllnessReads, error) {
@@ -709,7 +731,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 
 	// Supplement wrist_temperature (not in daily_scores) for anomaly detection.
 	endWrist := timings.Track("wrist_temp")
-	s.supplementWristTemp(data, *lastDate)
+	s.supplementWristTempFrom(data, *lastDate, storedInputsFrom(ctx, *lastDate))
 	endWrist()
 
 	// Energy Bank activity inputs and the sleep regularity index (aux lane).
@@ -944,33 +966,14 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		attachRolloutSleepSource(resp, *lastDate, sleep.blocks[*lastDate])
 	}
 	if resp.Sleep != nil && (sleep == nil || sleep.blocks[*lastDate] == nil) {
-		sleepRows, qErr := s.pool.Query(ctx, `
-			SELECT source,
-				SUM(CASE WHEN metric_name='sleep_total'       THEN avg_val ELSE 0 END),
-				SUM(CASE WHEN metric_name='sleep_deep'        THEN avg_val ELSE 0 END),
-				SUM(CASE WHEN metric_name='sleep_rem'         THEN avg_val ELSE 0 END),
-				SUM(CASE WHEN metric_name='sleep_core'        THEN avg_val ELSE 0 END),
-				SUM(CASE WHEN metric_name='sleep_unspecified' THEN avg_val ELSE 0 END),
-				SUM(CASE WHEN metric_name='sleep_awake'       THEN avg_val ELSE 0 END)
-			FROM hourly_metrics
-			WHERE metric_name IN ('sleep_total','sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')
-			  AND SUBSTRING(hour,1,10) = $1
-			GROUP BY source
-			ORDER BY SUM(CASE WHEN metric_name='sleep_total' THEN avg_val ELSE 0 END) DESC`,
-			*lastDate)
-		if qErr == nil {
-			defer sleepRows.Close()
-			for sleepRows.Next() {
-				var ss health.SleepSourceSummary
-				if sErr := sleepRows.Scan(&ss.Source, &ss.Total, &ss.Deep, &ss.REM, &ss.Core, &ss.Unspecified, &ss.Awake); sErr == nil && ss.Total > 0 {
-					resp.Sleep.Sources = append(resp.Sleep.Sources, ss)
-				}
-			}
-			if err := sleepRows.Err(); err != nil {
-				// Do not publish a partial per-source breakdown.
-				log.Printf("getHealthBriefing sleep sources: %v", err)
-				resp.Sleep.Sources = nil
-			}
+		if in := storedInputsFrom(ctx, *lastDate); in != nil {
+			// Stage 6v: the breakdown the grid pass stored for the date.
+			resp.Sleep.Sources = in.sleepSources
+		} else if sources, err := s.sleepSourcesOnDate(ctx, *lastDate); err != nil {
+			// Do not publish a partial per-source breakdown.
+			log.Printf("getHealthBriefing sleep sources: %v", err)
+		} else {
+			resp.Sleep.Sources = sources
 		}
 	}
 
@@ -1011,15 +1014,19 @@ type briefingAuxReads struct {
 	sriOK                         bool
 }
 
-func (s *DB) briefingAuxReads(timings *StageTimings, date string, withSRI bool) briefingAuxReads {
+func (s *DB) briefingAuxReads(timings *StageTimings, date string, withSRI bool, in *storedInputs) briefingAuxReads {
 	var out briefingAuxReads
 	// Intraday partial-day sums for the AI evidence and the personal insight.
 	// Source-deduplicated via MAX-per-hour across devices (same pattern as
 	// SumMetrics dedup documented in SCORING.md). The Energy strain is the grid
 	// load (grid rule 6), so the 28-day means are not read here.
 	end := timings.Track("energy_load")
-	out.stepsToday = s.intradayPartialSum(date, "step_count")
-	out.activeEnergyToday = s.intradayPartialSum(date, "active_energy")
+	if in != nil {
+		out.stepsToday, out.activeEnergyToday = in.stepsToday(), in.activeEnergyToday
+	} else {
+		out.stepsToday = s.intradayPartialSum(date, "step_count")
+		out.activeEnergyToday = s.intradayPartialSum(date, "active_energy")
+	}
 	end()
 	// Sleep Regularity Index (Phillips & Czeisler 2017) over a 14-day rolling
 	// window of minute-level sleep state, stored per date by the grid pass
@@ -1455,10 +1462,21 @@ func calendarAlignedValues(values map[string]float64, anchor string, window int)
 // alert window reads Daily whenever dated rows exist and ignores the
 // compacted slice.
 func (s *DB) supplementWristTemp(data *health.RawMetrics, lastDate string) {
+	s.supplementWristTempFrom(data, lastDate, nil)
+}
+
+// supplementWristTempFrom is supplementWristTemp with the stored inputs of the
+// date (stage 6v) in place of the raw read when in is not nil.
+func (s *DB) supplementWristTempFrom(data *health.RawMetrics, lastDate string, in *storedInputs) {
 	if data == nil || len(data.WristTemp) != 0 {
 		return
 	}
-	dated := s.fetchDailyMetricByDate("wrist_temperature", lastDate, 30, "AVG")
+	var dated []datedDailyValue
+	if in != nil {
+		dated = in.wrist
+	} else {
+		dated = s.fetchDailyMetricByDate("wrist_temperature", lastDate, 30, "AVG")
+	}
 	byDate := make(map[string]float64, len(dated))
 	data.WristTemp = make([]float64, 0, len(dated))
 	for _, p := range dated {
@@ -1646,4 +1664,37 @@ func (s *DB) briefingSRI(date string) (float64, int, bool) {
 		return 0, 0, false
 	}
 	return s.computeSRIAtMode(gridSRIWindowDays, time.Now(), false)
+}
+
+// sleepSourcesOnDate is the per-source sleep breakdown of date from the hourly
+// cache, largest total first; sources without sleep are left out.
+func (s *DB) sleepSourcesOnDate(ctx context.Context, date string) ([]health.SleepSourceSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT source,
+			SUM(CASE WHEN metric_name='sleep_total'       THEN avg_val ELSE 0 END),
+			SUM(CASE WHEN metric_name='sleep_deep'        THEN avg_val ELSE 0 END),
+			SUM(CASE WHEN metric_name='sleep_rem'         THEN avg_val ELSE 0 END),
+			SUM(CASE WHEN metric_name='sleep_core'        THEN avg_val ELSE 0 END),
+			SUM(CASE WHEN metric_name='sleep_unspecified' THEN avg_val ELSE 0 END),
+			SUM(CASE WHEN metric_name='sleep_awake'       THEN avg_val ELSE 0 END)
+		FROM hourly_metrics
+		WHERE metric_name IN ('sleep_total','sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')
+		  AND SUBSTRING(hour,1,10) = $1
+		GROUP BY source
+		ORDER BY SUM(CASE WHEN metric_name='sleep_total' THEN avg_val ELSE 0 END) DESC`, date)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []health.SleepSourceSummary
+	for rows.Next() {
+		var ss health.SleepSourceSummary
+		if err := rows.Scan(&ss.Source, &ss.Total, &ss.Deep, &ss.REM, &ss.Core, &ss.Unspecified, &ss.Awake); err == nil && ss.Total > 0 {
+			out = append(out, ss)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
