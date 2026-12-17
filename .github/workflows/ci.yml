@@ -586,7 +586,9 @@ jobs:
 
   docker-amd64:
     name: Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
+    # storage-shards is skipped on main pushes; on a manual run from main a
+    # failed shard must stop publication before any release state is written.
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:
@@ -658,7 +660,9 @@ jobs:
 
   docker-frontend-amd64:
     name: Frontend Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
+    # storage-shards is skipped on main pushes; on a manual run from main a
+    # failed shard must stop publication before any release state is written.
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:

@@ -269,7 +269,10 @@ def with_database(dsn: str, database: str) -> str:
     parts = urllib.parse.urlsplit(dsn)
     if parts.scheme not in ("postgres", "postgresql"):
         die("--dsn must be a postgres:// URL")
-    return urllib.parse.urlunsplit(parts._replace(path="/" + database))
+    # A dbname query parameter would win over the path; drop it.
+    query = urllib.parse.urlencode(
+        [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k != "dbname"])
+    return urllib.parse.urlunsplit(parts._replace(path="/" + database, query=query))
 
 
 def psql(admin_dsn: str, sql: str) -> None:
@@ -350,6 +353,8 @@ def run_shard(binary: Path, shard: Shard, dsn: str, out_dir: Path) -> Result:
 def cmd_run(n: int, spec: str, dsn: str, out_dir: Path, keep: bool) -> int:
     shards = plan(n)
     picked = [shards[i] for i in parse_spec(spec, n)]
+    # The binary runs from the package directory: keep every path absolute.
+    out_dir = out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     binary = out_dir / "storage.test"
     t0 = time.monotonic()
@@ -361,10 +366,24 @@ def cmd_run(n: int, spec: str, dsn: str, out_dir: Path, keep: bool) -> int:
         if os.environ.get("GITHUB_ACTIONS"):
             print(f"::warning::quarantined storage tests not run: {' '.join(quarantined)}")
     admin = with_database(dsn, "postgres")
-    dbs = {s.index: f"health_storage_shard_{s.index}" for s in picked}
-    for db in dbs.values():
-        psql(admin, f'DROP DATABASE IF EXISTS "{db}" WITH (FORCE)')
-        psql(admin, f'CREATE DATABASE "{db}"')
+    # Names are unique to this invocation, so an overlapping run on the same
+    # server never drops or reuses them; cleanup touches only what this run
+    # created.
+    run_id = f"{os.getpid()}_{int(time.time())}"
+    dbs = {s.index: f"health_storage_shard_{run_id}_{s.index}" for s in picked}
+    created: list[str] = []
+
+    def drop_created() -> None:
+        for db in created:
+            psql(admin, f'DROP DATABASE IF EXISTS "{db}" WITH (FORCE)')
+
+    try:
+        for db in dbs.values():
+            psql(admin, f'CREATE DATABASE "{db}"')
+            created.append(db)
+    except BaseException:
+        drop_created()
+        raise
 
     def one(shard: Shard) -> Result:
         print(f"  shard {shard.index}/{n}: {len(shard.whole)} tests + {len(shard.units)} units, "
@@ -374,12 +393,15 @@ def cmd_run(n: int, spec: str, dsn: str, out_dir: Path, keep: bool) -> int:
         return r
 
     start = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(picked)) as pool:
-        results = list(pool.map(one, picked))
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(picked)) as pool:
+            results = list(pool.map(one, picked))
+    finally:
+        if keep:
+            print(f"kept databases: {' '.join(created)}")
+        else:
+            drop_created()
     wall = (time.monotonic() - start) / 60
-    if not keep:
-        for db in dbs.values():
-            psql(admin, f'DROP DATABASE IF EXISTS "{db}" WITH (FORCE)')
 
     if os.environ.get("GITHUB_ACTIONS"):
         for r in results:
