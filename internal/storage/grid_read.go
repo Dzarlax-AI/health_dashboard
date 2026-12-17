@@ -101,24 +101,45 @@ func (s *DB) GridEnergyDays(ctx context.Context, from, to string) ([]GridEnergyD
 			set[d] = true
 		}
 	}
-	if today >= from && today <= to && len(byDate[today]) > 0 {
-		set[today] = true
+	// Today counts only with a measured hour: before wake the bank holds
+	// yesterday's value (sleep_pending), a held night or a stale bank is not
+	// a measurement either.
+	var todayLast *gridEnergyRow
+	if today >= from && today <= to {
+		for i := len(byDate[today]) - 1; i >= 0; i-- {
+			if r := byDate[today][i]; !GridEnergyHeld(r.flags) && !slices.Contains(r.flags, "sleep_pending") {
+				todayLast = &byDate[today][i]
+				break
+			}
+		}
+		if todayLast != nil {
+			set[today] = true
+		}
 	}
 	out := make([]GridEnergyDay, 0, len(set))
 	for d := range set {
 		hs := byDate[d]
 		day := GridEnergyDay{Date: d}
+		last := (*gridEnergyRow)(nil)
 		if d == today {
-			last := hs[len(hs)-1]
+			last = todayLast
 			day.EOD = last.bank
 			h := last.hour
 			day.AsOfHour = &h
 			day.Partial = true
 		} else {
 			day.EOD = eod[d]
+			if len(hs) > 0 {
+				last = &hs[len(hs)-1]
+			}
 		}
 		for _, r := range hs {
 			if !slices.Contains(r.flags, "sleep_pending") {
+				// Same rule as grid_energy_verdict_v1: a held night or a
+				// stale bank gives no morning capacity.
+				if GridEnergyHeld(r.flags) {
+					break
+				}
 				m := float64(r.bank)
 				if r.drain != nil {
 					m += *r.drain
@@ -128,16 +149,26 @@ func (s *DB) GridEnergyDays(ctx context.Context, from, to string) ([]GridEnergyD
 				break
 			}
 		}
-		if len(hs) > 0 {
-			if last := hs[len(hs)-1]; last.drain != nil {
-				v := int(roundHalfAway(*last.drain))
-				day.Drain = &v
-			}
+		if last != nil && last.drain != nil {
+			v := int(roundHalfAway(*last.drain))
+			day.Drain = &v
 		}
 		out = append(out, day)
 	}
 	slices.SortFunc(out, func(a, b GridEnergyDay) int { return strings.Compare(a.Date, b.Date) })
 	return out, nil
+}
+
+// GridEnergyHeld reports a grid energy hour that is not a measurement: the
+// night was held (missing_sleep_input) or the bank is stale.
+func GridEnergyHeld(flags []string) bool {
+	return slices.Contains(flags, "missing_sleep_input") || slices.Contains(flags, "energy_stale")
+}
+
+// GridEnergyPlottable reports a grid hour the energy timeline may draw: the
+// same exclusions as the live point (and the former snapshot timeline).
+func GridEnergyPlottable(flags []string) bool {
+	return !GridEnergyHeld(flags) && !slices.Contains(flags, "backfilled") && !slices.Contains(flags, "activity_pending")
 }
 
 func roundHalfAway(v float64) float64 {
@@ -229,11 +260,22 @@ func gridStressState(today bool, dayStress *float64, rest *int, flags []string) 
 		return StressStateMissingSteps
 	case today && n >= 1 && n < gridStressMinRestHours:
 		return StressStatePreliminary
-	case today:
+	case today && n == 0:
 		return StressStateAccruing
 	default:
 		return StressStateInsufficient
 	}
+}
+
+// finishStressState keeps the number and the elevated mark only for an index
+// day: a day without a valid index shows neither (no alarm without data).
+func finishStressState(sig *health.DaySignals, flags []string) {
+	if sig.StressState != StressStateIndex {
+		sig.DayStress = nil
+		sig.StressElevated = false
+		return
+	}
+	sig.StressElevated = slices.Contains(flags, "stress_elevated")
 }
 
 func stressFlagsOf(flags []string) []string {
@@ -292,15 +334,12 @@ func (s *DB) GridDaySignals(ctx context.Context, from, to string) ([]health.DayS
 		if sig.LoadPct == nil && sig.LoadF4 == nil && !hasStress {
 			continue
 		}
-		if sig.RestHours != nil && *sig.RestHours < gridStressMinRestHours {
-			sig.DayStress = nil
-		}
 		sig.StressFlags = sf
-		sig.StressElevated = slices.Contains(flags, "stress_elevated")
 		sig.StressState = gridStressState(false, sig.DayStress, sig.RestHours, flags)
 		if !hasStress {
 			sig.StressState = StressStateNone
 		}
+		finishStressState(sig, flags)
 		out = append(out, *sig)
 	}
 
@@ -347,11 +386,11 @@ func (s *DB) gridTodaySignals(ctx context.Context, today string, dailyFlags []st
 		sig.DayStress = nil // no number before 4 rest hours
 	}
 	sig.StressFlags = sf
-	sig.StressElevated = slices.Contains(all, "stress_elevated")
 	sig.StressState = gridStressState(true, sig.DayStress, sig.RestHours, all)
 	if !hasStress {
 		sig.StressState = StressStateNone
 	}
+	finishStressState(&sig, all)
 	return &sig, nil
 }
 

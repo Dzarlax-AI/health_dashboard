@@ -172,3 +172,18 @@ func TestScreenScorePublicationIsolation(t *testing.T) {
 	check(first, 4)
 	check(second, 8)
 }
+
+func TestEnergyTimelineSkipsHoursThatAreNotMeasurements(t *testing.T) {
+	loc := time.UTC
+	at := func(h int) time.Time { return time.Date(2026, 6, 12, h, 0, 0, 0, time.UTC) }
+	hours := []storage.GridEnergyHour{
+		{Date: "2026-06-12", LocalHour: 8, HourUTC: at(8), Bank: 70},
+		{Date: "2026-06-12", LocalHour: 9, HourUTC: at(9), Bank: 90, Flags: []string{"missing_sleep_input"}},
+		{Date: "2026-06-12", LocalHour: 10, HourUTC: at(10), Bank: 90, Flags: []string{"activity_pending"}},
+		{Date: "2026-06-12", LocalHour: 11, HourUTC: at(11), Bank: 90, Flags: []string{"energy_stale"}},
+	}
+	days := energyTimeline("2026-06-12", "en", hours, nil, at(12), loc)
+	if len(days) != 1 || len(days[0].Points) != 1 || days[0].Points[0].Value != 70 {
+		t.Fatalf("held, stale and pending hours must not be drawn: %+v", days)
+	}
+}

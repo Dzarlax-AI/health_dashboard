@@ -371,12 +371,16 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 1 || pts[0].Verdict != "moderate" {
 		t.Fatalf("grid verdict without daily_scores: %+v", pts)
 	}
-	// A held night (missing_sleep_input on the morning hour) gives no verdict.
+	// A held night (missing_sleep_input on the morning hour) is not a
+	// measurement: no capacity, no verdict, and the released series omits it.
 	if _, err := db.pool.Exec(ctx, `update grid_hourly_composites set flags = array['missing_sleep_input'] where date = $1 and local_hour = 6`, day(1)); err != nil {
 		t.Fatal(err)
 	}
 	before = schemaFingerprint(t, db)
-	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 1 || pts[0].Verdict != "" {
+	if cal, _ := db.EnergyHistoryCalendar(ctx, from, to); len(cal) != 3 || cal[2].Capacity != nil || cal[2].Verdict != "" {
+		t.Fatalf("held night calendar: %+v", cal)
+	}
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 0 {
 		t.Fatalf("held night verdict: %+v", pts)
 	}
 	// The only write a history read may make is the after-the-fact illness signal

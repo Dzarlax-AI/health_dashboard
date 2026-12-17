@@ -79,6 +79,15 @@ func energyTimeline(date, lang string, hours []storage.GridEnergyHour, live *int
 		loc = time.UTC
 	}
 	labels := map[string][2]string{"ru": {"Сегодня", "Вчера"}, "en": {"Today", "Yesterday"}, "sr": {"Danas", "Juče"}}[lang]
+	// A held night, stale bank, backfilled or activity-pending hour is not a
+	// measurement: it is left out, as the live point is (liveEnergyPoint).
+	kept := hours[:0:0]
+	for _, h := range hours {
+		if storage.GridEnergyPlottable(h.Flags) {
+			kept = append(kept, h)
+		}
+	}
+	hours = kept
 	var lastEnd time.Time
 	for _, h := range hours {
 		if end := h.HourUTC.Add(time.Hour); end.After(lastEnd) {
