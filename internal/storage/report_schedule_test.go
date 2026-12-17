@@ -17,7 +17,8 @@ func TestDeriveReportScheduleFollowsRhythm(t *testing.T) {
 		{name: "bedtime after midnight stays on its day", wake: 10 * 60, wakeOK: true, bed: 24*60 + 45, bedOK: true, morning: 10, evening: 23, start: 10, stop: 23},
 		{name: "early bedtime keeps the floor", wake: 5 * 60, wakeOK: true, bed: 19 * 60, bedOK: true, morning: 5, evening: 19, start: 5, stop: 19},
 		{name: "bedtime only", bed: 22 * 60, bedOK: true, morning: 8, evening: 21, start: 9, stop: 21},
-		{name: "late riser keeps a short daytime window", wake: 21 * 60, wakeOK: true, bed: 23 * 60, bedOK: true, morning: 21, evening: 22, start: 21, stop: 22},
+		{name: "night-shift wake keeps the fixed morning", wake: 21 * 60, wakeOK: true, bed: 23 * 60, bedOK: true, morning: 8, evening: 22, start: 21, stop: 22},
+		{name: "morning never depends on bedtime", wake: 19*60 + 30, wakeOK: true, bed: 19*60 + 30, bedOK: true, morning: 8, evening: 19, start: 9, stop: 21},
 		{name: "wake at the evening hour never shares it", wake: 22*60 + 30, wakeOK: true, bed: 23 * 60, bedOK: true, morning: 8, evening: 22, start: 9, stop: 21},
 	}
 	for _, tc := range cases {
