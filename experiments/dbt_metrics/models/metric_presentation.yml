@@ -461,7 +461,7 @@ models:
               - {key: steps, good: above, adverse: "", min_delta: 1500, unit: steps, decimals: 0}
               - {key: exercise, good: above, adverse: "", min_delta: 10, unit: min, decimals: 0}
               # Load (share of the day's capacity): higher is neither good nor bad.
-              - {key: load, good: "", adverse: "", min_delta: 5, unit: pct, decimals: 0}
+              - {key: load, good: "", adverse: "", min_delta: 5, unit: percent, decimals: 0}
               - {key: day_stress, good: below, adverse: above, min_delta: 5, unit: score, decimals: 0}
 
           entries:
