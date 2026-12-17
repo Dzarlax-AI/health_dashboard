@@ -36,19 +36,33 @@ func (h *Handler) composeEnergyScreen(ctx context.Context, db *storage.DB, schem
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}
+	signals, err := db.GridLatestDaySignals(ctx)
+	if err != nil {
+		return clientapi.ScreenView{}, err
+	}
+	now := time.Now()
 	view := screens.BuildEnergy(screens.EnergyInput{
-		Briefing: briefing, History: history, Lang: lang, Days: days, Catalog: catalog,
-		WindowEnd: to, GeneratedAt: time.Now(),
+		Briefing: briefing, Signals: signals, History: history, Lang: lang, Days: days, Catalog: catalog,
+		WindowEnd: to, GeneratedAt: now,
 	})
-	if catalog >= clientapi.ScreenCatalogV8 && briefing.DisplayEnergyBank() != nil && briefing.Date == to && view.Date == to {
-		tz := db.GetNotifyConfig(storage.NotifyConfig{}).Timezone
-		if tz == "" {
-			tz = "UTC"
+	if catalog >= clientapi.ScreenCatalogV8 {
+		if briefing.Date == to && view.Date == to {
+			attachEnergyDetail(&view, briefing)
 		}
-		points, _ := db.GetEnergyHistoryV2(ctx, tz, 72)
-		attachEnergyDetail(&view, briefing, points)
-		if catalog >= clientapi.ScreenCatalogV9 && view.Explanation != nil {
-			view.Panels = loadPanels(ctx, db, briefing, lang)
+		tz := db.GetNotifyConfig(storage.NotifyConfig{}).Timezone
+		loc, lerr := time.LoadLocation(tz)
+		if tz == "" || lerr != nil {
+			loc = time.UTC
+		}
+		if end, err := time.Parse(time.DateOnly, to); err == nil {
+			hours, err := db.GridEnergyHours(ctx, end.AddDate(0, 0, -2).Format(time.DateOnly), to)
+			if err != nil {
+				return clientapi.ScreenView{}, err
+			}
+			view.Timeline = energyTimeline(to, lang, hours, liveEnergyPoint(briefing, to), now, loc)
+		}
+		if catalog >= clientapi.ScreenCatalogV9 {
+			view.Panels = presentLoadPanels(signals, lang)
 		}
 	}
 	filterLoadCards(&view, view.Panels)

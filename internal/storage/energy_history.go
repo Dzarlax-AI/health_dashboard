@@ -2,10 +2,13 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -152,18 +155,59 @@ func (s *DB) EnergyHistoryRows(ctx context.Context, days int) ([]EnergyHistoryPo
 	return out, nil
 }
 
-// EnergyHistoryCalendar is the calendar-window mode: the qualifying rows whose
-// date lies in from..to (inclusive, tenant-local YYYY-MM-DD), in ascending date
-// order. A day without a row is absent, and a stored NULL stays nil; a genuine
-// zero stays 0. No value is ever invented for a missing one.
+// EnergyHistoryCalendar is the calendar-window mode: one entry per date of
+// from..to (inclusive, tenant-local YYYY-MM-DD) that has a grid energy value,
+// in ascending date order. Numbers come from the unified grid
+// (GridEnergyDays): CurrentEOD is the end-of-day bank (for today the bank of
+// the latest completed hour), Capacity the morning bank, Drain the day's drain.
+// Capacity and Drain stay nil when the grid has none. Verdict: see
+// energyHistoryVerdicts; "" when there is none. A day
+// without a grid value is absent; no value is ever invented for a missing one.
 func (s *DB) EnergyHistoryCalendar(ctx context.Context, from, to string) ([]EnergyHistoryDay, error) {
-	rows, err := s.pool.Query(ctx, energyHistorySelect+`
-		  AND SUBSTRING(date, 1, 10) >= $1 AND SUBSTRING(date, 1, 10) <= $2
-		ORDER BY date ASC`, from, to)
+	days, err := s.GridEnergyDays(ctx, from, to)
 	if err != nil {
 		return nil, err
 	}
-	return scanEnergyHistoryDays(rows)
+	if len(days) == 0 {
+		return nil, nil
+	}
+	verdicts, err := s.energyHistoryVerdicts(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EnergyHistoryDay, 0, len(days))
+	for _, d := range days {
+		eod := d.EOD
+		out = append(out, EnergyHistoryDay{Date: d.Date, Capacity: d.Capacity, CurrentEOD: &eod, Drain: d.Drain, Verdict: verdicts[d.Date]})
+	}
+	return out, nil
+}
+
+// EnergyHistoryGridPoints is the released /api/energy-history?granularity=day
+// serialization over a calendar window of `days` days ending today. The
+// released iOS decodes capacity, current_eod and drain as non-null Int, so a
+// day whose grid row lacks Capacity or Drain is omitted: an unknown value is
+// never sent as 0. Verdict is "" when daily_scores has none.
+func (s *DB) EnergyHistoryGridPoints(ctx context.Context, days int) ([]EnergyHistoryPoint, error) {
+	if days <= 0 {
+		days = 14
+	}
+	if days > 365 {
+		days = 365
+	}
+	from, to := s.EnergyHistoryWindowFor(ctx, days)
+	cal, err := s.EnergyHistoryCalendar(ctx, from, to)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EnergyHistoryPoint, 0, len(cal))
+	for _, d := range cal {
+		if d.CurrentEOD == nil || d.Capacity == nil || d.Drain == nil {
+			continue
+		}
+		out = append(out, EnergyHistoryPoint{Date: d.Date, Capacity: *d.Capacity, CurrentEOD: *d.CurrentEOD, Drain: *d.Drain, Verdict: d.Verdict})
+	}
+	return out, nil
 }
 
 // EnergyHistoryWindowFor returns the from..to tenant-local dates of an
@@ -175,4 +219,50 @@ func (s *DB) EnergyHistoryWindowFor(ctx context.Context, days int) (from, to str
 		return to, to
 	}
 	return end.AddDate(0, 0, -(days - 1)).Format(time.DateOnly), to
+}
+
+// energyHistoryVerdicts returns the verdict of every date of from..to that has
+// one. A past day is judged on the grid (GridEnergyVerdictSQL: its morning
+// capacity and the grid bands, without live illness inputs, which past days do
+// not keep). Today keeps the verdict the briefing wrote to daily_scores, which
+// is the same grid verdict with today's safety caps applied.
+func (s *DB) energyHistoryVerdicts(ctx context.Context, from, to string) (map[string]string, error) {
+	today := s.TodayContext(ctx)
+	out := map[string]string{}
+	if _, err := s.RefreshIllnessDays(ctx, from, to, illnessDailyReadLimit); err != nil {
+		// Without a stored signal a past day is judged without the illness cap.
+		log.Printf("[GRID] illness days %s..%s: %v", from, to, err)
+	}
+	rows, err := s.pool.Query(ctx, `select date, verdict from (`+dbtmetrics.GridEnergyVerdictSQL(
+		`(select date, local_hour, energy_bank, energy_drain, flags from grid_hourly_composites
+		   where date between (($1::date) - 181)::text and $2::text)`,
+		`(select g.date, null::text[] as flags, i.confidence, i.pattern
+		    from grid_daily_composites g left join grid_daily_illness i using (date)
+		   where g.date between $1 and $2 and g.date < $3)`)+`) v`, from, to, today)
+	if err != nil {
+		return nil, fmt.Errorf("grid energy verdicts: %w", err)
+	}
+	for rows.Next() {
+		var d, v string
+		if err := rows.Scan(&d, &v); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[d] = v
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if today >= from && today <= to {
+		var v *string
+		err := s.pool.QueryRow(ctx, `select energy_verdict from daily_scores where substring(date,1,10) = $1`, today).Scan(&v)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if v != nil && *v != "" {
+			out[today] = *v
+		}
+	}
+	return out, nil
 }

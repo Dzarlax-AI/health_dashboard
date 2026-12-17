@@ -187,8 +187,6 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/energy-history", h.guard(h.energyHistory))
 	mux.HandleFunc("GET /api/session", h.guard(h.clientSession))
 	mux.HandleFunc("/api/settings", h.guard(h.userSettings))
-	mux.HandleFunc("/api/import/upload", h.guard(h.adminImportUpload))
-	mux.HandleFunc("/api/import/status", h.guard(h.adminImportStatus))
 
 	// JSON API — admin only
 	mux.HandleFunc("POST /api/admin/insight-lab", h.adminGuard(h.adminInsightLab))
@@ -1360,10 +1358,13 @@ func (h *Handler) readinessHistory(w http.ResponseWriter, r *http.Request) {
 
 // energyHistory serves the EnergyBank trend chart in two modes:
 //
-//	?granularity=day  (default) — legacy day-level behaviour, reads EOD
-//	                              snapshots from daily_scores. Kept for
-//	                              backward compatibility and AI verdict
-//	                              history context.
+//	?granularity=day  (default) — day-level history over a calendar window of
+//	                              ?days= days ending today, numbers from the
+//	                              unified grid (EOD, morning capacity, drain);
+//	                              verdict from daily_scores or "". A day
+//	                              without a grid value, capacity or drain is
+//	                              omitted (the released iOS decodes all
+//	                              fields as non-null).
 //	?granularity=hour            — v2 behaviour, reads 5-min buckets
 //	                              from energy_snapshots over the last
 //	                              ?hours= hours.
@@ -1388,7 +1389,7 @@ func (h *Handler) energyHistory(w http.ResponseWriter, r *http.Request) {
 				days = n
 			}
 		}
-		pts, err := h.tenantDB(r).GetEnergyHistory(days)
+		pts, err := h.tenantDB(r).EnergyHistoryGridPoints(r.Context(), days)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -2653,6 +2654,9 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 
 	notifyDefaults := h.mgr.NotifyDefaultsFor(schema)
 	cfg := db.GetNotifyConfig(notifyDefaults)
+	// The hour fields report the derived schedule (read-only since the
+	// owner-set hours were removed); old clients still read them.
+	cfg = db.ReportScheduleContext(r.Context(), time.Now(), storage.ResolveReportLocation(cfg.Timezone)).Apply(cfg)
 	preferred, sources, err := db.SleepSourcePreference(r.Context())
 	if err != nil {
 		http.Error(w, "could not load sleep sources", http.StatusInternalServerError)

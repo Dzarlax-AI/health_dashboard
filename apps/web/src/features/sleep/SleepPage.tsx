@@ -1,7 +1,53 @@
 import { MetricPanels } from "../screens/MetricPanels";
 import type { PanelScreen } from "../screens/scoreData";
 import { datedDay, withDay } from "../dashboard/dated";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChartErrorBoundary } from "../../components/charts/LazyTrendChart";
+import type { SleepLineKey, SleepLinePoint } from "./SleepHistoryLines";
+
+// Recharts stays in its own chunk, like the other trend charts.
+const SleepHistoryLines = lazy(async () => ({ default: (await import("./SleepHistoryLines")).SleepHistoryLines }));
+
+/** Monday of the night's week, as YYYY-MM-DD. */
+function weekStart(date: string): string {
+  const day = new Date(`${date}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}
+
+/**
+ * Lines for long ranges: one point per night up to 120 nights, otherwise the
+ * mean of the recorded nights of each calendar week (weeks without a night
+ * have no point).
+ */
+function sleepLinePoints(nights: SleepDay[], locale: Locale): { points: SleepLinePoint[]; weekly: boolean } {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  if (nights.length <= 120) {
+    return {
+      weekly: false,
+      points: nights.map((night) => ({
+        date: night.date, label: dateLabel(night.date, locale, true),
+        total: round(night.total), deep: round(night.deep), rem: round(night.rem),
+        core: round(night.core), unspecified: round(night.unspecified), awake: round(night.awake),
+      })),
+    };
+  }
+  const weeks = new Map<string, SleepDay[]>();
+  for (const night of nights) {
+    const key = weekStart(night.date);
+    weeks.set(key, [...(weeks.get(key) ?? []), night]);
+  }
+  const points = [...weeks.entries()].map(([week, group]) => {
+    const mean = (key: SleepLineKey) => round(group.reduce((sum, night) => sum + night[key], 0) / group.length);
+    return {
+      date: group[group.length - 1].date,
+      label: new Intl.DateTimeFormat(locale, { month: "short", year: "2-digit" }).format(new Date(`${week}T12:00:00Z`)),
+      total: mean("total"), deep: mean("deep"), rem: mean("rem"),
+      core: mean("core"), unspecified: mean("unspecified"), awake: mean("awake"),
+    };
+  });
+  return { weekly: true, points };
+}
 
 import {
   ClientApiError,
@@ -63,13 +109,6 @@ function time(value: string | undefined, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(parsed);
 }
 
-function dateTime(value: string | undefined, locale: Locale): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "—";
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(parsed);
-}
-
 function percentage(value: number | undefined, locale: Locale): string {
   if (value === undefined || !Number.isFinite(value)) return "—";
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)}%`;
@@ -80,12 +119,14 @@ function NightColumn({
   label,
   locale,
   selected,
+  showLabel,
   onSelect,
 }: {
   day: SleepDay;
   label: string;
   locale: Locale;
   selected: boolean;
+  showLabel: boolean;
   onSelect: () => void;
 }) {
   const total = Math.max(day.inBed, 0.01);
@@ -113,7 +154,7 @@ function NightColumn({
         )}
       </span>
       <strong>{new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(day.total)}</strong>
-      <span className="sleep-history__label">{label}</span>
+      <span className="sleep-history__label">{showLabel ? label : ""}</span>
     </button>
   );
 }
@@ -159,7 +200,26 @@ export function SleepReady({ resources, locale, panels }: { resources: SleepReso
   const insightPollAttempts = useRef(0);
   const selected = days.find((day) => day.date === selectedDate) ?? days[0];
   const current = days.find((day) => day.date === resources.briefing.date);
-  const visible = (range === "all" ? days : days.slice(0, range)).reverse();
+  // Oldest first, newest at the right edge; a copy, so the memoized list keeps its order.
+  const visible = (range === "all" ? [...days] : days.slice(0, range)).reverse();
+  // Up to two weeks every night carries its value and date; denser ranges narrow
+  // the columns to fit and label about eight nights, always including the newest.
+  const historyDensity = visible.length <= 14 ? "" : visible.length <= 31 ? " sleep-history--compact" : " sleep-history--dense";
+  const labelStep = visible.length <= 14 ? 1 : Math.ceil(visible.length / 8);
+  const historyRef = useRef<HTMLDivElement>(null);
+  // From 90 nights on, stacked columns are too thin to read: lines instead.
+  const asLines = range === 90 || range === "all";
+  const lines = useMemo(() => (asLines ? sleepLinePoints(visible, locale) : undefined), [asLines, visible, locale]);
+  const lineSeries: { key: SleepLineKey; name: string }[] = [
+    { key: "total", name: translate(locale, "sleepDuration") },
+    ...phaseKeys
+      .filter((key) => key !== "unspecified" || visible.some((night) => night.unspecified > 0))
+      .map((key) => ({ key, name: phaseName(key) })),
+  ];
+  useEffect(() => {
+    const chart = historyRef.current;
+    if (chart) chart.scrollLeft = chart.scrollWidth;
+  }, [range, visible.length]);
   const score = resources.briefing.sleep_quality?.score_pct;
   // The briefing-date night when it exists, else the newest night with its day.
   const heroNight = current ?? days[0];
@@ -338,28 +398,39 @@ export function SleepReady({ resources, locale, panels }: { resources: SleepReso
       {balance ? (
         <section className="sleep-section surface sleep-balance">
           <div className="sleep-section__title">
-            <div><p>{translate(locale, "sleepBalanceEyebrow")}</p><h2>{translate(locale, "sleepBalanceTitle")}</h2></div>
+            <h2>{translate(locale, "sleepBalanceTitle")}</h2>
             <strong>{balanceHours === undefined ? "—" : `${balanceHours >= 0 ? "+" : ""}${hours(balanceHours, locale)}`}</strong>
           </div>
+          <p className="sleep-balance__meta">
+            {[
+              balance.measured_periods !== undefined && balance.required_periods !== undefined
+                ? sleepBalanceCoverage(locale, balance.measured_periods, balance.required_periods)
+                : undefined,
+              goal
+                ? translate(locale, "sleepBalanceGoalShort").replace("{hours}", hours(goal.goal_hours, locale))
+                : balance.goal_source === "default"
+                  ? translate(locale, "sleepBalanceDefaultGoalShort").replace("{hours}", hours(7, locale))
+                  : undefined,
+              balance.last_complete_date
+                ? translate(locale, "sleepBalanceLastNight").replace("{date}", dateLabel(balance.last_complete_date, locale, true))
+                : undefined,
+            ].filter(Boolean).join(" · ")}
+          </p>
           {balanceHours === undefined ? (
             <p>{translate(locale, "sleepBalanceIncomplete")}</p>
           ) : balance.state === "partial" ? (
             <p>{translate(locale, "sleepBalancePartial")}</p>
-          ) : (
-            <p>{translate(locale, balance.confidence === "low" ? "sleepBalanceLowConfidence" : "sleepBalanceComplete")}</p>
-          )}
-          {balance.measured_periods !== undefined && balance.required_periods !== undefined ? (
-            <p className="sleep-balance__coverage">{sleepBalanceCoverage(locale, balance.measured_periods, balance.required_periods)}</p>
+          ) : balance.confidence === "low" ? (
+            <p>{translate(locale, "sleepBalanceLowConfidence")}</p>
           ) : null}
-          {goal ? (
-            <p className="sleep-balance__goal">{translate(locale, "sleepBalanceGoal")} {hours(goal.goal_hours, locale)}</p>
-          ) : balance.goal_source === "default" ? (
-            <p className="sleep-balance__goal">{translate(locale, "sleepBalanceDefaultGoal")}</p>
-          ) : (
-            <p className="sleep-balance__goal">{translate(locale, "sleepBalanceNoGoal")}</p>
-          )}
-          <small>{translate(locale, "sleepBalanceCalculatedThrough")} {dateTime(balance.calculated_through, locale)}</small>
-          {balance.last_complete_date ? <small>{translate(locale, "sleepBalanceThrough")} {dateLabel(balance.last_complete_date, locale, true)}</small> : null}
+          {!goal && balance.goal_source !== "default" ? (
+            <p>{translate(locale, "sleepBalanceNoGoal")}</p>
+          ) : null}
+          <details className="sleep-balance__edit" open={!goal && balance.goal_source !== "default"}>
+            <summary>{translate(locale, "sleepBalanceEditGoal")}</summary>
+            {balanceHours !== undefined && balance.state !== "partial" && balance.confidence !== "low" ? (
+              <p>{translate(locale, "sleepBalanceComplete")}</p>
+            ) : null}
           <form className="sleep-balance__form" onSubmit={saveGoal}>
             <label>
               <span>{translate(locale, "sleepBalanceGoalLabel")}</span>
@@ -390,6 +461,7 @@ export function SleepReady({ resources, locale, panels }: { resources: SleepReso
             </button>
             {goalSaveError ? <p role="alert">{translate(locale, "sleepBalanceSaveError")}</p> : null}
           </form>
+          </details>
         </section>
       ) : null}
 
@@ -478,26 +550,47 @@ export function SleepReady({ resources, locale, panels }: { resources: SleepReso
           </div>
         </div>
         <div className="sleep-phase-legend">
+          {lines ? <span><i className="sleep-phase-dot sleep-phase-dot--total" />{translate(locale, "sleepDuration")}</span> : null}
           {phaseKeys.map((key) => <span key={key}><i className={`sleep-phase-dot sleep-phase-dot--${key}`} />{phaseName(key)}</span>)}
         </div>
-        <div className="sleep-history-chart">
-          <div className="sleep-history__axis" aria-hidden="true">
-            <span>10</span><span>8</span><span>6</span><span>4</span><span>2</span><span>0</span>
-          </div>
-          <div className="sleep-history">
-            <span className="sleep-history__target" aria-hidden="true" />
-            {visible.map((day) => (
-              <NightColumn
-                key={day.date}
-                day={day}
-                label={dateLabel(day.date, locale, true)}
-                locale={locale}
-                selected={day.date === selectedDate}
-                onSelect={() => setSelectedDate(day.date)}
-              />
-            ))}
-          </div>
-        </div>
+        {lines ? (
+          <>
+            {lines.weekly ? <p className="sleep-history__note">{translate(locale, "sleepHistoryWeekly")}</p> : null}
+            <ChartErrorBoundary fallback={<div className="sleep-history-lines" />}>
+              <Suspense fallback={<div className="sleep-history-lines" />}>
+                <SleepHistoryLines
+                  ariaLabel={translate(locale, "sleepRange")}
+                  points={lines.points}
+                  series={lineSeries}
+                  hoursUnit={translate(locale, "sleepHoursShort")}
+                  onSelect={lines.weekly ? undefined : setSelectedDate}
+                />
+              </Suspense>
+            </ChartErrorBoundary>
+          </>
+        ) : (
+          <>
+                <div className="sleep-history-chart">
+              <div className="sleep-history__axis" aria-hidden="true">
+                <span>10</span><span>8</span><span>6</span><span>4</span><span>2</span><span>0</span>
+              </div>
+              <div className={`sleep-history${historyDensity}`} ref={historyRef}>
+                <span className="sleep-history__target" aria-hidden="true" />
+                {visible.map((day, index) => (
+                  <NightColumn
+                    key={day.date}
+                    day={day}
+                    label={dateLabel(day.date, locale, true)}
+                    locale={locale}
+                    selected={day.date === selectedDate}
+                    showLabel={(visible.length - 1 - index) % labelStep === 0}
+                    onSelect={() => setSelectedDate(day.date)}
+                  />
+                ))}
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {resources.section?.explains?.length ? (

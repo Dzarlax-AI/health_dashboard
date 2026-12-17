@@ -103,13 +103,8 @@ func main() {
 
 	// Env-level defaults for the first/only tenant.
 	envNotifyDefaults := storage.NotifyConfig{
-		Lang:               getEnv("REPORT_LANG", "en"),
-		Timezone:           getEnv("REPORT_TZ", ""),
-		MorningWeekdayHour: getEnvInt("REPORT_MORNING_WEEKDAY", 8),
-		MorningWeekendHour: getEnvInt("REPORT_MORNING_WEEKEND", 9),
-		EveningWeekdayHour: getEnvInt("REPORT_EVENING_WEEKDAY", 20),
-		EveningWeekendHour: getEnvInt("REPORT_EVENING_WEEKEND", 21),
-		MorningCapHour:     getEnvInt("REPORT_MORNING_CAP", 0),
+		Lang:     getEnv("REPORT_LANG", "en"),
+		Timezone: getEnv("REPORT_TZ", ""),
 	}
 	envAIDefaults := storage.AIConfig{
 		Provider: getEnv("AI_PROVIDER", ai.ProviderGemini),
@@ -1037,9 +1032,16 @@ func buildNotifyCfg(db *storage.DB, c storage.NotifyConfig) notify.Config {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if h, m, ok := db.TypicalWakeContext(ctx, time.Now(), loc); ok {
-		cfg.TypicalWakeHour = h
-		cfg.TypicalWakeMinute = m
+	// Report hours follow the profile's rhythm (storage.DeriveReportSchedule):
+	// morning from the typical wake, evening an hour before the typical
+	// bedtime, daytime messages in between.
+	schedule := db.ReportScheduleContext(ctx, time.Now(), loc)
+	cfg.MorningWeekdayHour, cfg.MorningWeekendHour = schedule.MorningHour, schedule.MorningHour
+	cfg.EveningWeekdayHour, cfg.EveningWeekendHour = schedule.EveningHour, schedule.EveningHour
+	cfg.DaytimeStartHour, cfg.DaytimeEndHour = schedule.DaytimeStartHour, schedule.DaytimeEndHour
+	if schedule.TypicalWakeOK {
+		cfg.TypicalWakeHour = schedule.TypicalWakeHour
+		cfg.TypicalWakeMinute = schedule.TypicalWakeMinute
 		cfg.TypicalWakeOK = true
 	}
 	return cfg
@@ -1207,6 +1209,13 @@ schedulerLoop:
 			lastTenantDay = currentTenantDay
 			refreshed := buildNotifyCfg(db, db.GetNotifyConfig(defaults))
 			if reportScheduleChanged(now, next, isMorning, ncfg, refreshed) {
+				if reportMovedBehindNow(now, next, isMorning, refreshed) {
+					// The derived hour of this same report moved earlier past
+					// now (a new typical wake or bedtime): send it now rather
+					// than skipping to tomorrow. The durable once-per-day
+					// reservation keeps it single.
+					break
+				}
 				continue schedulerLoop
 			}
 			if !now.Before(next) {
@@ -1280,6 +1289,22 @@ func reportScheduleChanged(now, expected time.Time, expectedMorning bool, origin
 		next = morning
 	}
 	return isMorning != expectedMorning || !next.Equal(expected)
+}
+
+// reportMovedBehindNow reports whether the refreshed schedule puts the report
+// the scheduler is waiting for (same kind, same local day) at or before now.
+func reportMovedBehindNow(now, expected time.Time, expectedMorning bool, refreshed notify.Config) bool {
+	loc := reportTimezone(refreshed)
+	local := now.In(loc)
+	if expected.In(loc).Format(time.DateOnly) != local.Format(time.DateOnly) {
+		return false
+	}
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc).Add(-time.Nanosecond)
+	today := refreshed.NextEvening(midnight)
+	if expectedMorning {
+		today = refreshed.NextMorning(midnight)
+	}
+	return today.In(loc).Format(time.DateOnly) == local.Format(time.DateOnly) && !today.After(now)
 }
 
 type reportSchedule struct {

@@ -25,7 +25,6 @@ export function SleepComparisonCard({ value, locale, onToday = false, latestNigh
   const delta = value.delta_minutes;
   const details = <>
     {value.rule_version === "sleep_duration_reference_v1" && <p>{t("sleepComparisonBasis")}</p>}
-    {value.reference_minutes !== null && <p>{t("sleepComparisonReference")} {duration(value.reference_minutes)}</p>}
     {value.eligible_nights !== null && <p>{t("sleepComparisonCoverage")} {value.eligible_nights} · {dateLabel(value.window_start, locale, true)} – {dateLabel(value.window_end_exclusive, locale, true)} ({t("sleepComparisonEndExclusive")})</p>}
     {value.source && <p>{t("sleepComparisonSource")} {value.source}</p>}
     {value.source && value.source_selection_reason === "preferred" && <p>{t("sleepComparisonPreferred")}</p>}
@@ -35,21 +34,26 @@ export function SleepComparisonCard({ value, locale, onToday = false, latestNigh
     <p>{t("sleepComparisonSync")}</p>
   </>;
   return (
-    <section className="sleep-section surface" aria-labelledby="sleep-comparison-title">
+    <section className="sleep-section surface sleep-comparison" aria-labelledby="sleep-comparison-title">
       <div className="sleep-section__title">
         <div><p>{dateLabel(value.wake_date, locale)}</p><h2 id="sleep-comparison-title">{t("sleepComparisonTitle")}</h2></div>
         {delta !== null && <strong>{delta === 0 ? t("sleepComparisonUsual") :
           t(delta < 0 ? "sleepComparisonLess" : "sleepComparisonMore").replace("{minutes}", String(Math.abs(delta)))}</strong>}
       </div>
-      {value.duration_minutes !== null && <p>{t("sleepComparisonRecorded")} {duration(value.duration_minutes)}</p>}
+      {value.duration_minutes !== null && <p className="sleep-comparison__meta">{[
+        `${t("sleepComparisonRecorded")} ${duration(value.duration_minutes)}`,
+        value.reference_minutes !== null ? t("sleepComparisonReferenceShort").replace("{duration}", duration(value.reference_minutes)) : undefined,
+        value.finalization === "provisional" ? t("sleepComparisonPreliminaryShort") : undefined,
+      ].filter(Boolean).join(" · ")}</p>}
       {value.duration_minutes === null && latestNight ? (
-        <p>{withDay(`${t("sleepComparisonRecorded")} ${duration(Math.round(latestNight.minutes))}`, latestNight.date, today ?? value.wake_date, locale)}</p>
+        <p className="sleep-comparison__meta">{withDay(`${t("sleepComparisonRecorded")} ${duration(Math.round(latestNight.minutes))}`, latestNight.date, today ?? value.wake_date, locale)}</p>
       ) : null}
       {value.status !== "available" && <p>{t(statusCopy[value.status])}</p>}
-      {value.finalization === "provisional" && <p className="sleep-coverage">{t("sleepComparisonPreliminary")}</p>}
-      {onToday
-        ? <details><summary>{t("sleepComparisonWhy")}</summary>{details}</details>
-        : details}
+      <details className="sleep-comparison__details">
+        <summary>{t(onToday ? "sleepComparisonWhy" : "sleepComparisonHow")}</summary>
+        {value.duration_minutes === null && value.reference_minutes !== null && <p>{t("sleepComparisonReferenceShort").replace("{duration}", duration(value.reference_minutes))}</p>}
+        {details}
+      </details>
     </section>
   );
 }

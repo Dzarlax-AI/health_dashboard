@@ -146,6 +146,15 @@ models:
               history: {en: "Energy history · {days} days", ru: "История энергии · {days} дней", sr: "Istorija energije · {days} dana"}
               history_empty: {en: "Energy history is not available yet", ru: "Истории энергии пока нет", sr: "Još nema istorije energije"}
               details: {en: "Daily energy snapshots", ru: "Энергия по дням", sr: "Energija po danima"}
+              day_stress: {en: "Daytime stress", ru: "Дневной стресс", sr: "Dnevni stres"}
+              stress_elevated: {en: "Above usual", ru: "Выше обычного", sr: "Iznad uobičajenog"}
+              stress_accruing: {en: "building up, by {hour}", ru: "копится, к {hour}", sr: "skuplja se, do {hour}"}
+              stress_accruing_short: {en: "building up", ru: "копится", sr: "skuplja se"}
+              stress_preliminary: {en: "preliminary", ru: "предварительно", sr: "okvirno"}
+              stress_cold_baseline: {en: "learning your usual level", ru: "копим твой привычный уровень", sr: "učimo tvoj uobičajeni nivo"}
+              stress_insufficient: {en: "too few resting hours", ru: "мало часов покоя", sr: "premalo sati mirovanja"}
+              stress_missing_steps: {en: "steps are missing", ru: "не хватает данных о шагах", sr: "nedostaju koraci"}
+              stress_none: {en: "not rated yet", ru: "пока не оценивается", sr: "još se ne procenjuje"}
             trends:
               title: {en: "Trends", ru: "Тренды", sr: "Trendovi"}
               series: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
@@ -169,6 +178,8 @@ models:
               metric_energy: {en: "Energy at day end", ru: "Энергия к концу дня", sr: "Energija na kraju dana"}
               metric_steps: {en: "Steps", ru: "Шаги", sr: "Koraci"}
               metric_exercise: {en: "Exercise minutes", ru: "Минуты упражнений", sr: "Minuti vežbanja"}
+              metric_load: {en: "Load", ru: "Нагрузка", sr: "Opterećenje"}
+              metric_day_stress: {en: "Daytime stress", ru: "Дневной стресс", sr: "Dnevni stres"}
               coverage: {en: "{days} of {total} days", ru: "{days} из {total} дн.", sr: "{days} od {total} dana"}
               value_label: {en: "Now", ru: "Сейчас", sr: "Sada"}
               baseline_label: {en: "Before", ru: "Раньше", sr: "Ranije"}
@@ -449,6 +460,9 @@ models:
               # of step_count (1500) and apple_exercise_time (10 min).
               - {key: steps, good: above, adverse: "", min_delta: 1500, unit: steps, decimals: 0}
               - {key: exercise, good: above, adverse: "", min_delta: 10, unit: min, decimals: 0}
+              # Load (share of the day's capacity): higher is neither good nor bad.
+              - {key: load, good: "", adverse: "", min_delta: 5, unit: percent, decimals: 0}
+              - {key: day_stress, good: below, adverse: above, min_delta: 5, unit: score, decimals: 0}
 
           entries:
             # ---- metrics with insight candidates (full field set) ----

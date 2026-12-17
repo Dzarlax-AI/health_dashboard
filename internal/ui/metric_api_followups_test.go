@@ -179,16 +179,6 @@ func TestMetricAPIFollowupsDB(t *testing.T) {
 	if code, _ := call(h.metricData, "/api/metrics/data?metric=sleep_total&days=abc"); code != http.StatusBadRequest {
 		t.Fatalf("bad days status %d", code)
 	}
-
-	// Energy history echoes the resolved window.
-	for i, back := range []int{3, 2, 1} {
-		if _, err := sharedTenantPool.Exec(t.Context(), `INSERT INTO daily_scores(date, energy_capacity, energy_eod_current, energy_drain, energy_verdict) VALUES ($1,80,60,20,'moderate')
-			ON CONFLICT (date) DO UPDATE SET energy_verdict='moderate'`, day(back)); err != nil {
-			t.Fatalf("daily_scores %d: %v", i, err)
-		}
-	}
-	m = getMap(h.energyHistory, "/api/energy-history?days=30")
-	if m["days"] != 30.0 || m["from"] != day(3) || m["to"] != day(1) || m["granularity"] != "day" {
-		t.Fatalf("energy history: %v", m)
-	}
+	// Energy history reads the grid; its window echo is covered by
+	// TestEnergyHistoryRouteReadsGridCalendarWindow (this schema has no grid tables).
 }

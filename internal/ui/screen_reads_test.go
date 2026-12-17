@@ -423,31 +423,52 @@ func seedNights(t *testing.T, pool *pgxpool.Pool, from, to string) {
 	}
 }
 
-// /api/energy-history keeps its row-count selection and its serialization: a
-// stored NULL is served as 0, rows 20 days apart both appear for days=14, and the
-// body is the exact one the route served before the calendar mode existed.
-func TestEnergyHistoryRouteKeepsRowModeBytes(t *testing.T) {
+// /api/energy-history?granularity=day reads the unified grid over a calendar
+// window of `days` days ending today. Released iOS decodes every field as
+// non-null, so a day without a grid value, capacity or drain is omitted (never
+// 0). A past day's verdict is the grid verdict (its morning against the grid
+// bands), not daily_scores.
+func TestEnergyHistoryRouteReadsGridCalendarWindow(t *testing.T) {
 	f := screenReadsFixture(t)
 	today := time.Now().UTC()
 	day := func(back int) string { return today.AddDate(0, 0, -back).Format(time.DateOnly) }
-	for _, r := range []struct {
-		date    string
-		eod     any
-		verdict any
-	}{{day(21), 60, "moderate"}, {day(3), nil, "rest"}, {day(2), 0, "rest"}, {day(1), 45, "active_recovery"}, {day(5), 33, nil}} {
-		if _, err := f.admin.Exec(t.Context(), `INSERT INTO daily_scores(date, energy_capacity, energy_eod_current, energy_drain, energy_verdict) VALUES ($1, 80, $2, 20, $3)
-			ON CONFLICT(date) DO UPDATE SET energy_capacity=80, energy_eod_current=excluded.energy_eod_current, energy_drain=20, energy_verdict=excluded.energy_verdict`, r.date, r.eod, r.verdict); err != nil {
+	ctx := t.Context()
+	// day(1) and day(2): full grid days, morning 80 + 6 = 86, moderate against
+	// the default bands (too few earlier mornings) whatever daily_scores says;
+	// day(3): EOD only (no hours: capacity and drain unknown) -> omitted;
+	// day(20): full day outside days=14; day(5): daily_scores only -> omitted.
+	for _, d := range []string{day(1), day(2), day(20)} {
+		for h := 0; h < 24; h++ {
+			fl := "'{}'"
+			bank := 70
+			if h < 6 {
+				fl = "'{sleep_pending}'"
+			} else {
+				bank = 80 - (h - 6)
+			}
+			if _, err := f.admin.Exec(ctx, `INSERT INTO grid_hourly_composites (date, local_hour, hour_utc, energy_bank, energy_drain, flags, computed_at)
+				VALUES ($1,$2,($1::date + make_interval(hours => $2)) AT TIME ZONE 'UTC',$3,$4,`+fl+`, now())`, d, h, bank, h); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for d, eod := range map[string]int{day(1): 45, day(2): 50, day(3): 52, day(20): 40} {
+		if _, err := f.admin.Exec(ctx, `INSERT INTO grid_daily_composites (date, energy_eod, flags, computed_at) VALUES ($1,$2,'{}', now())`, d, eod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []struct{ date, verdict string }{{day(1), "active_recovery"}, {day(5), "rest"}, {day(20), "moderate"}} {
+		if _, err := f.admin.Exec(ctx, `INSERT INTO daily_scores(date, energy_capacity, energy_eod_current, energy_drain, energy_verdict) VALUES ($1, 80, 10, 20, $2)
+			ON CONFLICT(date) DO UPDATE SET energy_verdict=excluded.energy_verdict`, r.date, r.verdict); err != nil {
 			t.Fatal(err)
 		}
 	}
 	want := fmt.Sprintf(`{"granularity":"day","points":[`+
-		`{"date":%q,"capacity":80,"current_eod":60,"drain":20,"verdict":"moderate"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":45,"drain":20,"verdict":"active_recovery"}],"days":14,"from":%q,"to":%q}`+"\n",
-		day(21), day(3), day(2), day(1), day(21), day(1))
+		`{"date":%q,"capacity":86,"current_eod":50,"drain":23,"verdict":"moderate"},`+
+		`{"date":%q,"capacity":86,"current_eod":45,"drain":23,"verdict":"moderate"}],"days":14,"from":%q,"to":%q}`+"\n",
+		day(2), day(1), day(2), day(1))
 	if got := string(f.get(t, "/api/energy-history?days=14")); got != want {
-		t.Fatalf("energy-history changed:\n%s\n%s", got, want)
+		t.Fatalf("energy-history:\n%s\n%s", got, want)
 	}
 }
 

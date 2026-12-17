@@ -547,27 +547,20 @@ func (s *DB) getNotifyConfig(ctx context.Context, defaults NotifyConfig, perRead
 		}
 		return s.GetSettingContext(ctx, key, fb)
 	}
-	num := func(key string, fb int) int {
-		v := str(key, "")
-		if v == "" {
-			return fb
-		}
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
-		return fb
-	}
 	return NotifyConfig{
-		Lang:               str("report_lang", defaults.Lang),
-		Timezone:           str("timezone", defaults.Timezone),
-		MorningWeekdayHour: num("report_morning_weekday", defaults.MorningWeekdayHour),
-		MorningWeekendHour: num("report_morning_weekend", defaults.MorningWeekendHour),
-		EveningWeekdayHour: num("report_evening_weekday", defaults.EveningWeekdayHour),
-		EveningWeekendHour: num("report_evening_weekend", defaults.EveningWeekendHour),
-		DaytimeEnabled:     parseSettingBool(str("report_daytime_enabled", ""), false),
-		DaytimeStartHour:   num("report_daytime_start_hour", 9),
-		DaytimeEndHour:     num("report_daytime_end_hour", 21),
-		MorningCapHour:     num("report_morning_cap", defaults.MorningCapHour),
+		Lang:     str("report_lang", defaults.Lang),
+		Timezone: str("timezone", defaults.Timezone),
+		// Report hours are no longer owner-set: stored report_morning_*,
+		// report_evening_*, report_daytime_*_hour and report_morning_cap values
+		// are ignored. These are the fallbacks; ReportSchedule.Apply replaces
+		// them with the profile's typical wake and bedtime (report_schedule.go).
+		MorningWeekdayHour: FallbackMorningHour,
+		MorningWeekendHour: FallbackMorningHour,
+		EveningWeekdayHour: FallbackEveningHour,
+		EveningWeekendHour: FallbackEveningHour,
+		DaytimeEnabled:     parseSettingBool(str("report_daytime_enabled", ""), true),
+		DaytimeStartHour:   FallbackDaytimeStartHour,
+		DaytimeEndHour:     FallbackDaytimeEndHour,
 	}
 }
 

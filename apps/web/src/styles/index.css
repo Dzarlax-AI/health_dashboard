@@ -52,14 +52,18 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 
 .app-header__links {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
   margin-left: auto;
 }
 
@@ -1714,7 +1718,63 @@ a.today-insights__domain:hover {
 
 .sleep-balance {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--space-2);
+}
+
+.sleep-balance h2 {
+  font-size: var(--text-xl);
+}
+
+.sleep-balance__meta {
+  font-size: var(--text-sm);
+}
+
+.sleep-balance__edit summary {
+  width: fit-content;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.sleep-comparison {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sleep-comparison h2 {
+  font-size: var(--text-xl);
+}
+
+.sleep-comparison p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.sleep-comparison .sleep-section__title > strong {
+  font-size: var(--text-lg);
+}
+
+.sleep-comparison__meta {
+  font-size: var(--text-sm);
+}
+
+.sleep-comparison__details summary {
+  width: fit-content;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.sleep-comparison__details[open] {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sleep-balance__edit[open] {
+  display: grid;
+  gap: var(--space-2);
 }
 
 .sleep-balance p {
@@ -1975,7 +2035,8 @@ a.today-insights__domain:hover {
   position: relative;
   z-index: 1;
   display: grid;
-  width: 48px;
+  flex: 1 0 0;
+  width: auto;
   min-width: 48px;
   height: 276px;
   grid-template-rows: 236px 18px 18px;
@@ -2023,6 +2084,72 @@ a.today-insights__domain:hover {
 
 .sleep-phase-bar__segment {
   min-width: 1px;
+}
+
+/* 15-31 nights: narrower columns, values only in the tooltip label. */
+.sleep-history--compact {
+  gap: 3px;
+}
+
+.sleep-history--compact .sleep-history__night,
+.sleep-history--dense .sleep-history__night {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sleep-history--compact .sleep-history__night {
+  min-width: 20px;
+  padding: 0;
+  border-radius: 6px;
+}
+
+.sleep-history--dense {
+  gap: 2px;
+}
+
+.sleep-history--dense .sleep-history__night {
+  min-width: 6px;
+  padding: 0;
+  border-radius: 3px;
+}
+
+.sleep-history--compact .sleep-history__column,
+.sleep-history--dense .sleep-history__column {
+  width: min(100%, 22px);
+}
+
+.sleep-history--compact .sleep-history__column {
+  border-radius: 6px 6px 2px 2px;
+}
+
+.sleep-history--dense .sleep-history__column {
+  border-radius: 3px 3px 1px 1px;
+  box-shadow: none;
+}
+
+.sleep-history--compact .sleep-history__night strong,
+.sleep-history--dense .sleep-history__night strong {
+  display: none;
+}
+
+.sleep-history--compact .sleep-history__night,
+.sleep-history--dense .sleep-history__night {
+  height: 262px;
+  grid-template-rows: 236px 26px;
+}
+
+.sleep-history--compact .sleep-history__label,
+.sleep-history--dense .sleep-history__label {
+  align-self: center;
+}
+
+/* A sparse date label is wider than its column: let it overflow, centred. */
+.sleep-history--compact .sleep-history__label,
+.sleep-history--dense .sleep-history__label {
+  display: flex;
+  justify-content: center;
+  overflow: visible;
+  width: 0;
+  min-width: 0;
 }
 
 .sleep-explainers {
@@ -2356,8 +2483,9 @@ a.today-insights__domain:hover {
 .health-detail-trend-card {
   min-width: 0;
   padding: var(--space-5);
+  border: 1px solid var(--border);
   border-radius: var(--today-card-radius);
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .health-detail-trend-card__heading {
@@ -2435,8 +2563,9 @@ a.today-insights__domain:hover {
     order: 3;
     width: 100%;
     margin-left: 0;
-    gap: var(--space-3);
-    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    justify-content: flex-start;
   }
 
   .today-hero {
@@ -3068,16 +3197,24 @@ a.today-insights__domain:hover {
 .workout-history p { line-height:1.55; max-width:65ch; }
 
 .insight-heading {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
+  column-gap: var(--space-1);
   max-width: 100%;
+  margin-bottom: var(--space-4);
+}
+.insight-heading .insight-pair__label {
+  margin-bottom: 0;
 }
 .insight-evidence {
   background: transparent;
   color: light-dark(#915400, #ffca70);
   width: 44px;
   height: 44px;
+  /* Keep the 44 px tap target without making the heading row taller or pushing the icon away. */
+  margin: -13px -13px -13px -13px;
+  padding: 0;
   border: 0;
   display: grid;
   place-items: center;
@@ -3091,3 +3228,16 @@ a.today-insights__domain:hover {
   font-weight: 400;
   text-transform: none;
 }
+
+.sleep-history-lines {
+  width: 100%;
+  height: 300px;
+}
+
+.sleep-history__note {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.sleep-phase-dot--total { background: var(--today-sleep); }

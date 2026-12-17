@@ -34,7 +34,8 @@ type DB struct {
 	sleepReadinessHistoryMu sync.Mutex // caps concurrent active history reads per tenant pool
 	preserveNewerIngest     bool       // a mixed receipt may be processed after a newer ordinary upload
 	pool                    storagePool
-	cacheMu                 CachePriorityLock // serializes cache writes and lets queued foreground work run first
+	typicalBedtime          typicalBedtimeCache // report scheduler: one answer per local day
+	cacheMu                 CachePriorityLock   // serializes cache writes and lets queued foreground work run first
 
 	// repairParallelism is the lane count of RepairHistoricalDependencies
 	// (0: DefaultRepairParallelism, 1: sequential). parallelRunPermit is the

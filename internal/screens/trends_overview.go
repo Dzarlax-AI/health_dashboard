@@ -176,6 +176,10 @@ func comparisonNavigation(metric string, tx texts) *clientapi.ScreenNavigation {
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "sleep", Label: tx.text("metric_sleep_duration")}
 	case "energy":
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_energy")}
+	case "load":
+		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_load")}
+	case "day_stress":
+		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenScreen, Screen: "energy", Label: tx.text("metric_day_stress")}
 	case "steps":
 		return &clientapi.ScreenNavigation{Kind: clientapi.ScreenNavigationOpenMetric, Metric: "step_count", Label: tx.text("metric_steps")}
 	case "exercise":
@@ -213,8 +217,12 @@ func formatTrendValue(v float64, m dbtmetrics.TrendsMetric, lang string) string 
 		return formatDuration(int(math.Round(v*per)), lang)
 	}
 	s := formatNumber(roundTrend(v, m), m.Decimals, lang)
-	if m.Unit == "steps" {
+	switch m.Unit {
+	case "steps":
 		s = groupThousands(s, lang)
+	case "percent":
+		// The delta stays a bare number: it is percentage points.
+		s += "\u00a0%"
 	}
 	return s
 }

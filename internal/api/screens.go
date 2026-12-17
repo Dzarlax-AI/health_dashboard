@@ -359,14 +359,20 @@ func (v ScreenView) ValidateCatalog(catalog int) error {
 				valid = (panel.Key == "activity" || panel.Key == "cardio") && panel.Key == v.Params["section"]
 			}
 			_, err := time.Parse(time.DateOnly, panel.Date)
-			if !valid || seen[panel.Key] || err != nil || panel.Lang != v.Lang || panel.Title == "" || len(panel.Blocks) == 0 || (v.Key != ScreenKeySection && (v.Hero == nil || panel.Date != v.Hero.AsOf)) {
+			if !valid || seen[panel.Key] || err != nil || panel.Lang != v.Lang || panel.Title == "" || len(panel.Blocks) == 0 || (v.Key != ScreenKeySection && v.Key != ScreenKeyEnergy && (v.Hero == nil || panel.Date != v.Hero.AsOf)) {
 				errs = append(errs, errors.New("invalid screen panel"))
 			}
 			seen[panel.Key] = true
 		}
 	}
-	if v.Explanation != nil || v.Timeline != nil {
-		if !v.Enabled || catalog < ScreenCatalogV8 || v.Catalog < ScreenCatalogV8 || v.Hero == nil || v.Hero.Ring == nil || v.Explanation == nil {
+	// Energy panels carry the date of their own grid signal (phase 4), which may
+	// differ from the ring's; an energy timeline of grid hours needs no
+	// explanation (today's live bank may be absent).
+	if v.Timeline != nil && (!v.Enabled || v.Key != ScreenKeyEnergy || catalog < ScreenCatalogV8 || v.Catalog < ScreenCatalogV8) {
+		errs = append(errs, errors.New("timeline requires an enabled catalog 8 energy screen"))
+	}
+	if v.Explanation != nil {
+		if !v.Enabled || catalog < ScreenCatalogV8 || v.Catalog < ScreenCatalogV8 || v.Hero == nil || v.Hero.Ring == nil {
 			errs = append(errs, errors.New("score detail requires an enabled catalog 8 ring with explanation"))
 		} else {
 			e := v.Explanation

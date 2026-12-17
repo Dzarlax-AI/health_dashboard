@@ -569,10 +569,17 @@ type EnergyBank struct {
 	// FillPct is the ring fill: round(Current / Capacity * 100). Nil when
 	// Capacity is 0 or the energy display macro did not run. Optional, so
 	// older clients ignore it.
-	FillPct       *int   `json:"fill_pct,omitempty"`
-	DrainSoFar    int    `json:"drain_so_far"`   // 0-100, total accumulated drain
-	Strain        int    `json:"strain"`         // 0-100, ACWR-flavoured activity load
-	Stress        int    `json:"stress"`         // 0-100, autonomic z-score deviation
+	FillPct    *int `json:"fill_pct,omitempty"`
+	DrainSoFar int  `json:"drain_so_far"` // 0-100, total accumulated drain
+	// Strain is the activity load of the unified grid (DaySignals: load_pct
+	// rounded, not capped, 100 = a usual whole day; else load_f4). Stress is
+	// the night autonomic stress of the wake date on the grid (100 x min(1,
+	// (max(0, night RHR z) + max(0, -night HRV z)) / 2)); the daytime stress
+	// index is DaySignals.DayStress. Both are required ints for released
+	// clients, so when the grid has no value they keep the legacy formula 4
+	// numbers. The energy computation never reads these presented values.
+	Strain        int    `json:"strain"`
+	Stress        int    `json:"stress"`
 	ActionVerdict string `json:"action_verdict"` // enum: push_hard|moderate|active_recovery|rest|insufficient_data
 	// VerdictLabel is the localized short rendering of ActionVerdict.
 	// Populated by EnrichLabels so iOS / other consumers don't need a
@@ -812,16 +819,21 @@ type BriefingResponse struct {
 	// Alerts are the week-shift findings of breathing and wrist temperature of
 	// the day's insight_day revision (set by the API handler, the reports and
 	// the MCP tool; GetHealthBriefing leaves them empty).
-	Alerts                []Alert                 `json:"alerts,omitempty"`
-	Sleep                 *SleepAnalysis          `json:"sleep"`
-	SleepQuality          *SleepQualityBreakdown  `json:"sleep_quality,omitempty"`
-	SleepRegularityIndex  *float64                `json:"sleep_regularity_index,omitempty"`
-	SleepRegularityNights int                     `json:"sleep_regularity_nights,omitempty"`
-	MetricCards           []MetricCard            `json:"metric_cards"`
-	EnergyBank            *EnergyBank             `json:"energy_bank,omitempty"`
-	EnergyBankCurrent     *int                    `json:"energy_bank_current,omitempty"`
-	EnergyBankStatus      string                  `json:"energy_bank_status,omitempty"`
-	TodayGuidance         *DashboardTodayGuidance `json:"today_guidance,omitempty"`
+	Alerts                []Alert                `json:"alerts,omitempty"`
+	Sleep                 *SleepAnalysis         `json:"sleep"`
+	SleepQuality          *SleepQualityBreakdown `json:"sleep_quality,omitempty"`
+	SleepRegularityIndex  *float64               `json:"sleep_regularity_index,omitempty"`
+	SleepRegularityNights int                    `json:"sleep_regularity_nights,omitempty"`
+	MetricCards           []MetricCard           `json:"metric_cards"`
+	EnergyBank            *EnergyBank            `json:"energy_bank,omitempty"`
+	EnergyBankCurrent     *int                   `json:"energy_bank_current,omitempty"`
+	EnergyBankStatus      string                 `json:"energy_bank_status,omitempty"`
+	// DaySignals is the day of the unified grid (load and daytime stress with
+	// the date and hour they are as of): today's latest completed hour, else
+	// the latest past day with a value. EnergyBank.Strain / Stress carry the
+	// same numbers. Optional: absent when the grid has no day yet.
+	DaySignals    *DaySignals             `json:"day_signals,omitempty"`
+	TodayGuidance *DashboardTodayGuidance `json:"today_guidance,omitempty"`
 
 	// SleepDurationComparison explains the tenant-local wake date in the Today response.
 	SleepDurationComparison *SleepDurationComparison `json:"sleep_duration_comparison,omitempty"`
@@ -946,4 +958,21 @@ type ReadinessServingState struct {
 type SubjectiveCheckinSummary struct {
 	Status string `json:"status"`           // prompted | answered | expired | late_answered
 	Answer string `json:"answer,omitempty"` // great | ok | meh | sick (empty when status=prompted/expired)
+}
+
+// DaySignals is one day of the unified grid as the screens, the briefing and
+// the AI facts read it: load and day stress with the hour they are as of.
+// A missing number is nil (never 0). StressState is exactly one of "index",
+// "preliminary", "accruing", "cold_baseline", "insufficient", "missing_steps".
+type DaySignals struct {
+	Date           string   `json:"date"`
+	AsOfHour       *int     `json:"as_of_hour,omitempty"`
+	Partial        bool     `json:"partial,omitempty"`
+	LoadPct        *float64 `json:"load_pct,omitempty"`
+	LoadF4         *int     `json:"load_f4,omitempty"`
+	DayStress      *float64 `json:"day_stress,omitempty"`
+	RestHours      *int     `json:"rest_hours,omitempty"`
+	StressState    string   `json:"stress_state"`
+	StressElevated bool     `json:"stress_elevated,omitempty"`
+	StressFlags    []string `json:"stress_flags,omitempty"`
 }

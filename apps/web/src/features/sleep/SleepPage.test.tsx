@@ -12,8 +12,9 @@ describe("SleepPage history periods", () => {
     render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
 
     expect(screen.getByRole("heading", { name: "Sleep-duration balance" })).toBeInTheDocument();
-    expect(screen.getByText("Your selected goal: 8 h")).toBeInTheDocument();
-    expect(screen.getByText(/Calculated through:/)).toBeInTheDocument();
+    expect(screen.getByText(/goal 8 h/)).toBeInTheDocument();
+    expect(screen.queryByText(/Calculated through:/)).not.toBeInTheDocument();
+    expect(screen.getByText("Change goal").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByRole("spinbutton", { name: "Hours per sleep period" })).toHaveValue(8);
     expect(screen.getByLabelText("Effective from")).toHaveValue("2026-08-05");
   });
@@ -27,8 +28,7 @@ describe("SleepPage history periods", () => {
     };
     render(<SleepReady resources={resources} locale="en" />);
 
-    expect(screen.getByText("based on 9 of 14 nights")).toBeInTheDocument();
-    expect(screen.getByText("Goal 7 h by default. Set your own below.")).toBeInTheDocument();
+    expect(screen.getByText(/based on 9 of 14 nights · default goal 7 h/)).toBeInTheDocument();
     expect(screen.getByText(/missing nights add nothing/)).toBeInTheDocument();
   });
 
@@ -36,14 +36,14 @@ describe("SleepPage history periods", () => {
     const resources = sleepFixtureResources("ru");
     resources.balance = { ...resources.balance!, measured_periods: 8, required_periods: 14 };
     const { unmount } = render(<SleepReady resources={resources} locale="ru" />);
-    expect(screen.getByText("по 8 ночам из 14")).toBeInTheDocument();
+    expect(screen.getByText(/^по 8 ночам из 14/)).toBeInTheDocument();
     unmount();
     resources.balance = { ...resources.balance!, measured_periods: undefined, required_periods: undefined };
     render(<SleepReady resources={resources} locale="ru" />);
     expect(screen.queryByText(/ночам из/)).not.toBeInTheDocument();
   });
 
-  it("shows the complete fixture history when All is selected", () => {
+  it("shows the complete fixture history when All is selected", async () => {
     const { container } = render(
       <SleepReady resources={sleepFixtureResources("en")} locale="en" />,
     );
@@ -53,7 +53,18 @@ describe("SleepPage history periods", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "All" }));
 
-    expect(container.querySelectorAll(".sleep-history__night")).toHaveLength(90);
+    // Long ranges draw lines instead of stacked columns.
+    expect(container.querySelectorAll(".sleep-history__night")).toHaveLength(0);
+    expect(await screen.findByRole("img", { name: translate("en", "sleepRange") })).toBeInTheDocument();
+    expect(screen.queryByText(translate("en", "sleepHistoryWeekly"))).not.toBeInTheDocument();
+  });
+
+  it("labels a 30-night history sparsely, newest night included", () => {
+    const { container } = render(<SleepReady resources={sleepFixtureResources("en")} locale="en" />);
+    const labels = [...container.querySelectorAll(".sleep-history__label")].map((label) => label.textContent);
+    expect(container.querySelector(".sleep-history--compact")).not.toBeNull();
+    expect(labels.filter(Boolean).length).toBeLessThanOrEqual(8);
+    expect(labels[labels.length - 1]).not.toBe("");
   });
 
   it.each(["en", "ru", "sr"] as const)("keeps the Server Insight visible and explains an absent AI Insight for partial sleep data in %s", (locale) => {

@@ -319,7 +319,23 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 		t.Fatalf("row mode is the last N rows: %+v", got)
 	}
 
-	// Calendar mode: days=14 is one row; the NULL stays missing, the zero stays 0.
+	// Calendar mode reads the grid. Grid days: day(3) has an EOD but no hours
+	// (no capacity, no drain), day(2) a genuine zero EOD, day(1) a full day;
+	// day(4) has no grid row at all, and day(5)'s daily_scores row is ignored.
+	for h := 0; h < 24; h++ {
+		var fl []string
+		bank := 90
+		if h < 6 {
+			fl = []string{"sleep_pending"}
+		} else {
+			bank = 80 - (h - 6)
+		}
+		gridHour(t, db, day(1), h, bank, float64(h), nil, nil, nil, fl)
+	}
+	gridDaily(t, db, day(1), 45, nil, nil, nil, nil)
+	gridDaily(t, db, day(2), 0, nil, nil, nil, nil)
+	gridDaily(t, db, day(3), 52, nil, nil, nil, nil)
+	before = schemaFingerprint(t, db)
 	from, to := db.EnergyHistoryWindowFor(ctx, 14)
 	if from != day(13) || to != day(0) {
 		t.Fatalf("window %s..%s", from, to)
@@ -328,27 +344,55 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantWindow := fmt.Sprintf(`[{"date":%q,"capacity":80,"current_eod":null,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":45,"drain":20,"verdict":"active_recovery"}]`, day(3), day(2), day(1))
+	// Past verdicts come from the grid, not daily_scores: day(3) and day(2) have
+	// no grid morning (no hours), so no verdict; day(1)'s morning 80 + 6 = 86
+	// against the default bands (one day of history) is moderate.
+	wantWindow := fmt.Sprintf(`[{"date":%q,"capacity":null,"current_eod":52,"drain":null,"verdict":""},`+
+		`{"date":%q,"capacity":null,"current_eod":0,"drain":null,"verdict":""},`+
+		`{"date":%q,"capacity":86,"current_eod":45,"drain":23,"verdict":"moderate"}]`, day(3), day(2), day(1))
 	if mustJSON(t, window) != wantWindow {
 		t.Fatalf("calendar mode:\n%s\n%s", mustJSON(t, window), wantWindow)
 	}
-	// Two rows 20 days apart with days=14: row mode returns both, calendar one.
-	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date IN ($1,$2)`, day(3), day(2)); err != nil {
+	// Released serialization: a day without capacity or drain is omitted.
+	pts, err := db.EnergyHistoryGridPoints(ctx, 14)
+	wantPts := fmt.Sprintf(`[{"date":%q,"capacity":86,"current_eod":45,"drain":23,"verdict":"moderate"}]`, day(1))
+	if err != nil || mustJSON(t, pts) != wantPts {
+		t.Fatalf("grid points: %s, %v\n%s", mustJSON(t, pts), err, wantPts)
+	}
+	// A shorter window is calendar-based: days=2 reaches day(1) only.
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 1); len(pts) != 0 {
+		t.Fatalf("days=1 is today only: %+v", pts)
+	}
+	// A past verdict does not depend on daily_scores.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM daily_scores WHERE date = $1`, day(1)); err != nil {
 		t.Fatal(err)
 	}
 	before = schemaFingerprint(t, db)
-	pair, err := db.GetEnergyHistory(14)
-	if err != nil || len(pair) != 2 || pair[0].Date != day(21) || pair[1].Date != day(1) {
-		t.Fatalf("row mode must return both rows: %+v, %v", pair, err)
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 1 || pts[0].Verdict != "moderate" {
+		t.Fatalf("grid verdict without daily_scores: %+v", pts)
 	}
-	one, err := db.EnergyHistoryCalendar(ctx, from, to)
-	if err != nil || len(one) != 1 || one[0].Date != day(1) {
-		t.Fatalf("calendar mode must return the one row of the window: %+v, %v", one, err)
+	// A held night (missing_sleep_input on the morning hour) is not a
+	// measurement: no capacity, no verdict, and the released series omits it.
+	if _, err := db.pool.Exec(ctx, `update grid_hourly_composites set flags = array['missing_sleep_input'] where date = $1 and local_hour = 6`, day(1)); err != nil {
+		t.Fatal(err)
 	}
-	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
-		t.Fatalf("energy history reads wrote to %v", changed)
+	before = schemaFingerprint(t, db)
+	if cal, _ := db.EnergyHistoryCalendar(ctx, from, to); len(cal) != 3 || cal[2].Capacity != nil || cal[2].Verdict != "" {
+		t.Fatalf("held night calendar: %+v", cal)
+	}
+	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 0 {
+		t.Fatalf("held night verdict: %+v", pts)
+	}
+	// The only write a history read may make is the after-the-fact illness signal
+	// of past days (grid_daily_illness, RefreshIllnessDays).
+	var other []string
+	for _, table := range changedTables(before, schemaFingerprint(t, db)) {
+		if table != "grid_daily_illness" {
+			other = append(other, table)
+		}
+	}
+	if len(other) != 0 {
+		t.Fatalf("energy history reads wrote to %v", other)
 	}
 }
 

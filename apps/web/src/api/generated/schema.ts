@@ -490,40 +490,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/import/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read progress of the most recent import */
-        get: operations["getImportStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/import/upload": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Start a streamed Apple Health import */
-        post: operations["uploadHealthExport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/inbox": {
         parameters: {
             query?: never;
@@ -1558,6 +1524,18 @@ export interface components {
                 signal_keys?: string[] | null;
             };
             date: string;
+            day_signals?: {
+                as_of_hour?: number;
+                date: string;
+                day_stress?: number;
+                load_f4?: number;
+                load_pct?: number;
+                partial?: boolean;
+                rest_hours?: number;
+                stress_elevated?: boolean;
+                stress_flags?: string[] | null;
+                stress_state: string;
+            };
             energy_bank?: {
                 /** @enum {string} */
                 action_verdict: "push_hard" | "moderate" | "active_recovery" | "rest" | "insufficient_data";
@@ -2044,21 +2022,6 @@ export interface components {
                 /** Format: date-time */
                 updated_at?: string;
             };
-        };
-        ImportStatus: {
-            bytes_read: number;
-            done: boolean;
-            elapsed_sec: number;
-            error?: string;
-            inserted: number;
-            parsed: number;
-            running: boolean;
-            skipped: number;
-            started_at?: string;
-            total_bytes: number;
-            workouts_failed: number;
-            workouts_parsed: number;
-            workouts_upserted: number;
         };
         InboxDetailResponse: {
             action_route?: string;
@@ -6502,109 +6465,6 @@ export interface operations {
                     "application/json": {
                         error: string;
                     };
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    getImportStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ImportStatus"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description The backend could not load or encode the tenant response. */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
-    uploadHealthExport: {
-        parameters: {
-            query?: {
-                /** @description File name hint for detecting XML and ZIP. */
-                filename?: string;
-                /** @description Optional client-reported byte count for progress. */
-                size?: string;
-                /** @description Compatibility parameter for batch size. */
-                batch?: string;
-                /** @description Compatibility parameter for batch pause. */
-                pause?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Raw file contents, up to 2 GiB. */
-        requestBody: {
-            content: {
-                "application/octet-stream": string;
-            };
-        };
-        responses: {
-            /** @description Successful tenant-scoped response. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StatusMessage"];
-                };
-            };
-            /** @description Authentication required. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: string;
-                    };
-                };
-            };
-            /** @description Upload exceeds 2 GiB. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
                 };
             };
             /** @description The backend could not load or encode the tenant response. */

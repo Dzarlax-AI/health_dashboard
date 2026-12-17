@@ -34,7 +34,7 @@ test("Today explains the displayed sleep comparison locally until the next load"
   const toggle = card.locator("summary");
   await toggle.focus();
   await toggle.press("Enter");
-  await expect(card.getByText(/Обычная длительность.*7 ч 0 мин/)).toBeVisible();
+  await expect(card.getByText(/обычно 7 ч 0 мин/)).toBeVisible();
   await expect(card.getByText(/Сопоставимых ночей.*18/)).toBeVisible();
   expect(briefingReads).toBe(1);
   expect(comparisonReads).toBe(0);
@@ -42,5 +42,5 @@ test("Today explains the displayed sleep comparison locally until the next load"
   await page.reload();
   await expect(card).toContainText(/60.*меньше/i);
   await card.locator("summary").click();
-  await expect(card.getByText(/Обычная длительность.*7 ч 30 мин/)).toBeVisible();
+  await expect(card.getByText(/обычно 7 ч 30 мин/)).toBeVisible();
 });

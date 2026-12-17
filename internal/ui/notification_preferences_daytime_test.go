@@ -45,7 +45,7 @@ func TestNotificationPreferencesDaytimeRules(t *testing.T) {
 		t.Fatalf("rules: %+v", ru.DaytimeRules)
 	}
 	for i, rule := range ru.DaytimeRules {
-		if rule.ID != want[i] || rule.Title != titles[i] || rule.Description == "" || rule.Enabled != (rule.ID != "illness_signal") {
+		if rule.ID != want[i] || rule.Title != titles[i] || rule.Description == "" || !rule.Enabled {
 			t.Fatalf("rule %d: %+v", i, rule)
 		}
 	}

@@ -47,8 +47,9 @@ var DaytimeRules = []DaytimeRule{
 	{
 		ID:           "illness_signal",
 		InternalRule: daytimeIllnessRule,
-		// Off for every profile until the owner switches it on.
-		Default: false,
+		// On for every profile since 2026-12-17 (owner decision); a profile can
+		// still switch it off.
+		Default: true,
 		Text: map[string]DaytimeRuleLangText{
 			"en": {"Signs your body needs rest", "When several measures differ from your usual for two days in a row."},
 			"ru": {"Признаки, что нужен отдых", "Когда несколько показателей два дня подряд отличаются от обычного."},

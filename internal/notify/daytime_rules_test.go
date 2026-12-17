@@ -35,8 +35,8 @@ func TestDaytimeRuleCatalogIsCompleteAndPlain(t *testing.T) {
 
 func TestDaytimeRuleEnabledDefaultsOnWithoutDB(t *testing.T) {
 	for _, rule := range DaytimeRules {
-		// illness_signal ships off for every profile; the owner enables it.
-		if want := rule.ID != "illness_signal"; rule.Default != want || DaytimeRuleEnabled(nil, rule) != want {
+		// Every daytime rule ships on (illness_signal since 2026-12-17).
+		if !rule.Default || !DaytimeRuleEnabled(nil, rule) {
 			t.Fatalf("%s default is wrong", rule.ID)
 		}
 	}

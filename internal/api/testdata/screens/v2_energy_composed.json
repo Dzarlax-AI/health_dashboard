@@ -65,12 +65,14 @@
           {
             "title": "Нагрузка",
             "value_text": "21",
-            "icon": "activity"
+            "icon": "activity",
+            "as_of": "2026-12-11"
           },
           {
-            "title": "Стресс",
-            "value_text": "14",
-            "icon": "waveform"
+            "title": "Дневной стресс",
+            "value_text": "копится, к 07:00",
+            "icon": "waveform",
+            "as_of": "2026-12-11"
           }
         ]
       }

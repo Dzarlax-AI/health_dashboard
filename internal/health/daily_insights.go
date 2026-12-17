@@ -2724,7 +2724,7 @@ func narrativeFactsForPeriod(resp *BriefingResponse, domains []DailyInsightDomai
 	}
 	if bank := resp.EnergyBank; bank.supportsEnergyEvidence(resp.Date, historical) && bank.ActionVerdict != InsufficientData && bank.ActionVerdict != "" {
 		statement := localizedNarrativeEnergyFact(locale, bank)
-		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", EditorSummary: reserveWording(locale, bank), Domain: "energy", Meaning: "current EnergyBank reserve, drain, strain and stress measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
+		add(DailyInsightNarrativeFact{ID: "energy_authoritative_state", EditorSummary: reserveWording(locale, bank), Domain: "energy", Meaning: "current EnergyBank reserve, drain, load and recovery strain measurements; server verdict is separate", Window: "today so far", Fresh: true, Statement: statement, DisplayValues: narrativeDisplayValues(statement), EvidenceIDs: []string{"energy_authoritative_state"}})
 	}
 	if raw := resp.RawMetrics; raw != nil && raw.LastDate == resp.Date && narrativeBriefingDateAligned(resp.Date) {
 		if !partialSleep {
@@ -3261,11 +3261,11 @@ func localizedNarrativeEnergyFact(locale string, bank *EnergyBank) string {
 	}
 	switch normalizeDailyInsightLocale(locale) {
 	case "ru":
-		return fmt.Sprintf("EnergyBank: энергия %d из 100,%s расход %d, нагрузка %d, стресс %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: энергия %d из 100,%s расход %d, нагрузка %d, напряжение восстановления %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	case "sr":
-		return fmt.Sprintf("EnergyBank: energija %d od 100,%s potrošnja %d, opterećenje %d, stres %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: energija %d od 100,%s potrošnja %d, opterećenje %d, naprezanje oporavka %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	default:
-		return fmt.Sprintf("EnergyBank: energy %d of 100,%s drain %d, strain %d, stress %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
+		return fmt.Sprintf("EnergyBank: energy %d of 100,%s drain %d, strain %d, recovery strain %d.", bank.Current, morning, bank.DrainSoFar, bank.Strain, bank.Stress)
 	}
 }
 

@@ -270,11 +270,6 @@ All configuration is via environment variables:
 | `ADDR` | No | Listen address. Default: `:8080` |
 | `BASE_URL` | No | Used in logs for MCP URL. Default: `http://localhost:8080` |
 | `REPORT_LANG` | No | Report language: `en`, `ru`, `sr`. Default: `en`. |
-| `REPORT_MORNING_WEEKDAY` | No | Hour (0-23) for morning sleep report on weekdays. Default: `8`. |
-| `REPORT_MORNING_WEEKEND` | No | Hour (0-23) for morning sleep report on weekends. Default: `9`. |
-| `REPORT_EVENING_WEEKDAY` | No | Hour (0-23) for evening day summary on weekdays. Default: `20`. |
-| `REPORT_EVENING_WEEKEND` | No | Hour (0-23) for evening day summary on weekends. Default: `21`. |
-| `REPORT_MORNING_CAP` | No | Smart-retry deadline (hour 0-23). Past this time the morning report force-sends with a stale-data banner regardless of whether sleep data has settled. Default: `morning_hour + 4` (floor 11). |
 | `REPORT_TZ` | No | Timezone for report scheduling (e.g. `Europe/Belgrade`). Default: system local. |
 | `AI_PROVIDER` | No | Active AI adapter: `gemini` or `openai`. Default: `gemini`. Configurable installation-wide in Admin UI. |
 | `AI_MAX_OUTPUT_TOKENS` | No | Shared max output tokens for the active AI provider. Default: `5000`. |
@@ -548,16 +543,16 @@ The legacy top-level `readiness_confidence`, `readiness_cap_reason`, and `readin
 
 The server publishes two daily reports to the in-app inbox (with an iOS push when a device is registered):
 
-- **Morning** (weekday 08:00 / weekend 09:00) -- Headline (most notable cross-metric signal of the day), Energy Bank verdict ("push hard / moderate / active recovery / rest"), Readiness, Alerts, Sleep, Yesterday (full activity + cardio retrospective), Recovery, plus an AI-generated `🎯 Plan for today`
-- **Evening** (weekday 20:00 / weekend 21:00) -- "today so far" snapshot: dashboard cards (steps, calories, exercise), Energy Bank current vs morning capacity, Readiness trend, top insights
+- **Morning** (once you are up: from the typical wake time, sent as soon as the wake is confirmed) -- Headline (most notable cross-metric signal of the day), Energy Bank verdict ("push hard / moderate / active recovery / rest"), Readiness, Alerts, Sleep, Yesterday (full activity + cardio retrospective), Recovery, plus an AI-generated `🎯 Plan for today`
+- **Evening** (about an hour before the typical bedtime, 19:00–23:00) -- "today so far" snapshot: dashboard cards (steps, calories, exercise), Energy Bank current vs morning capacity, Readiness trend, top insights
 
 Rule-based bullets are always rendered (grounded in medical literature); when an AI provider is configured, its text is layered underneath each section as `🤖 ...` annotation, never as a replacement.
 
-**Smart-retry**: the morning report waits until last night's sleep data has "settled" — record exists, last segment ended ≥45min ago (handles the wake-walk-dog-sleep-again case), no fragments ingested in the last 20min. If conditions aren't met, sending is deferred and retried on each new data batch (or every 15min by the scheduler) until `REPORT_MORNING_CAP`. At the cap, a stale-data banner is prepended and the report fires anyway, so a watch-off day still gets a notification.
+**Smart-retry**: the morning report waits until last night's sleep data has "settled" — record exists, last segment ended ≥45min ago (handles the wake-walk-dog-sleep-again case), no fragments ingested in the last 20min. If conditions aren't met, sending is deferred and retried on each new data batch (or every 15min by the scheduler) until the cap (an hour after the typical wake time, 12:00 while it is unknown). At the cap, a stale-data banner is prepended and the report fires anyway, so a watch-off day still gets a notification.
 
 **Per-metric freshness banners**: when sensor data is silent, sections are replaced with banners instead of showing days-old numbers — `🔕 Apple Watch off` (HRV+RHR silent ≥36h), `📵 Phone not syncing` (step_count silent ≥24h), `😴 No sleep recorded` (sleep_total silent ≥36h).
 
-Times are configurable per weekday/weekend via env vars or through the Settings panel in the web UI (DB settings take priority).
+Report times are not configured. They follow the profile's rhythm (`storage.DeriveReportSchedule`): the morning report is due from the typical wake time (published `insight_day` value, else the median of the last 14 canonical wake times; 08:00 while unknown), the evening report one hour before the typical bedtime (median sleep onset of the 14 nights before last night, at least 7 measured; clamped to 19:00–23:00; 21:00 while unknown), and daytime messages fall between the first full hour after waking and the evening report (09:00–21:00 while unknown). The former `REPORT_MORNING_*`, `REPORT_EVENING_*`, `REPORT_MORNING_CAP` variables and the stored hour settings are ignored. Daytime messages and all their rules, including the rest signal, are on by default; a profile can still switch them off.
 
 ### AI Morning Briefing
 
@@ -577,20 +572,22 @@ In addition to the daily reports, the server sends a **weekly data-quality diges
 
 Trigger manually from the Admin UI's "Data quality audit" section (also exposes `Run audit` and `Mark suspects + clean impossibles` buttons).
 
-## Apple Health Import
+## Loading your history
 
-Import a full Apple Health export (from iPhone Settings > Health > Export All Health Data):
+You no longer need an Apple Health export. The iOS app uploads the whole history straight from HealthKit: in the app open **Settings › Upload data again**, choose **All time** (or a shorter depth) and start the upload. The app sends the history in chunks; already sent chunks stay on the server, so an interrupted upload can be started again later. These history uploads never trigger reports, Inbox items or push notifications (see "Deep history upload" in `CLAUDE.md`).
 
-**Via web UI**: Settings > Import (upload the `.zip` file)
+The web upload of an Apple Health export (formerly Settings › Import, `/api/import/upload` and `/api/import/status`) has been removed.
 
-**Via CLI**:
+### Apple Health export via CLI (operators)
+
+An operator can still import a full Apple Health export (iPhone Settings › Health › Export All Health Data) on the server:
 ```bash
 DATABASE_URL=postgres://... go run ./cmd/import --file path/to/export.zip --batch 100000
 ```
 
 The import streams the XML to avoid memory issues with large files. Percentage metrics (SpO2, body fat, walking asymmetry, etc.) are automatically normalized from Apple Health's fraction format (0.96) to percentage scale (96%).
 
-Admin UI and CLI imports share the same staged storage path:
+The CLI import uses a staged storage path:
 
 1. create one logical `import_runs` row and one `health_records` row for the export;
 2. read `HealthData@exportDate` as the snapshot freshness timestamp, falling back to import start only when it is unavailable;

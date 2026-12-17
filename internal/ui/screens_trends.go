@@ -103,9 +103,31 @@ func (h *Handler) composeTrendsOverview(ctx context.Context, db *storage.DB, sch
 	}), nil
 }
 
+// trendsSignalPoints turns the grid day signals into the "load" (LoadPct) and
+// "day_stress" series. Day stress counts only when the day state is the rest
+// index; every other day is a gap. A day without a value has no point, never 0.
+func trendsSignalPoints(signals []health.DaySignals, err error) []storage.TrendPeriodPoint {
+	if err != nil {
+		log.Printf("[TRENDS] load/stress series: %v", err)
+		return nil
+	}
+	var out []storage.TrendPeriodPoint
+	for _, d := range signals {
+		date := d.Date[:min(10, len(d.Date))]
+		if d.LoadPct != nil {
+			out = append(out, storage.TrendPeriodPoint{Metric: "load", Date: date, Value: *d.LoadPct})
+		}
+		if d.DayStress != nil && d.StressState == storage.StressStateIndex {
+			out = append(out, storage.TrendPeriodPoint{Metric: "day_stress", Date: date, Value: *d.DayStress})
+		}
+	}
+	return out
+}
+
 // trendsActivityPoints reads the completed-day energy, steps and exercise
-// series for the comparison. Energy is the end-of-day bank (the 23:55 bucket),
-// the same moment of every day; steps and exercise are daily sums from the
+// series for the comparison. Energy is the end-of-day bank from the unified
+// grid (EnergyHistoryCalendar), the same moment of every day; load and day
+// stress come from the grid day signals; steps and exercise are daily sums from the
 // canonical daily readers. A series that fails to read is left out and the
 // comparison reports it as insufficient: one missing series never empties
 // the screen.
@@ -114,9 +136,12 @@ func trendsActivityPoints(ctx context.Context, db *storage.DB, from, to string) 
 		wg               sync.WaitGroup
 		energy           []storage.EnergyHistoryDay
 		steps, exercise  []storage.DataPoint
+		signals          []health.DaySignals
 		eErr, sErr, xErr error
+		gErr             error
 	)
-	wg.Add(3)
+	wg.Add(4)
+	go func() { defer wg.Done(); signals, gErr = db.GridDaySignals(ctx, from, to) }()
 	go func() { defer wg.Done(); energy, eErr = db.EnergyHistoryCalendar(ctx, from, to) }()
 	go func() {
 		defer wg.Done()
@@ -136,6 +161,7 @@ func trendsActivityPoints(ctx context.Context, db *storage.DB, from, to string) 
 			out = append(out, storage.TrendPeriodPoint{Metric: "energy", Date: d.Date[:min(10, len(d.Date))], Value: float64(*d.CurrentEOD)})
 		}
 	}
+	out = append(out, trendsSignalPoints(signals, gErr)...)
 	for _, s := range []struct {
 		metric string
 		rows   []storage.DataPoint

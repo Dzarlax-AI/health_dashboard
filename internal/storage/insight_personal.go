@@ -105,10 +105,10 @@ func (s *DB) addPersonalWindow(ctx context.Context, snap *health.DailyInsightSna
 		var direction string
 		var median float64
 		var n int
-		sql := dbtmetrics.InsightEnergyHourSQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"))
+		sql := dbtmetrics.InsightEnergyHourV2SQL("grid_hourly_composites")
 		if s.pool.QueryRow(ctx, sql, now, now.Location().String(), bank.Current).Scan(&median, &n, &direction) == nil {
 			gap := float64(bank.Current) - median
-			snap.PersonalFacts = append(snap.PersonalFacts, health.DailyInsightNarrativeFact{StoryGap: &gap, ID: "energy_same_hour", EditorSummary: "Current energy is " + direction + " the personal median for this time of day.", EditorLinks: []string{"energy_authoritative_state"}, Domain: "energy", Authority: "derived", Fresh: true, Window: "same local hour over preceding 28 days", Statement: fmt.Sprintf("Energy now %d is %s the same-hour personal median %g over %d comparable days. This is a score comparison only.", bank.Current, direction, median, n), EvidenceIDs: []string{"energy_authoritative_state"}})
+			snap.PersonalFacts = append(snap.PersonalFacts, health.DailyInsightNarrativeFact{StoryGap: &gap, ID: "energy_same_hour", EditorSummary: "Current energy is " + direction + " the personal median for this time of day.", EditorLinks: []string{"energy_authoritative_state"}, Domain: "energy", Authority: "derived", Fresh: true, Window: "same local hour over preceding 28 days", Statement: fmt.Sprintf("Energy now %d is %s the same-hour personal median %g over %d comparable days (hourly energy history). This is a score comparison only.", bank.Current, direction, median, n), EvidenceIDs: []string{"energy_authoritative_state"}})
 		}
 	}
 }
@@ -346,7 +346,9 @@ func (s *DB) AddRecentInsightTopics(ctx context.Context, in *health.AIInsightInp
 	}
 }
 
-// Reuse the stress coverage gates without writing decision receipts on the Today path.
+// todayObservations states today so far. Load and daytime stress come from
+// the unified grid day as the server assembled it (health.DaySignals, the
+// same values as the briefing and the Energy screen), never re-derived here.
 func (s *DB) todayObservations(ctx context.Context, now time.Time, b *health.BriefingResponse) []health.DailyInsightNarrativeFact {
 	var current, morning *int
 	if bank := b.EnergyBank; bank.SupportsCurrentEnergy(b.Date) && bank.Availability == "final" && bank.ValueDate == "" {
@@ -357,32 +359,17 @@ func (s *DB) todayObservations(ctx context.Context, now time.Time, b *health.Bri
 	if raw := b.RawMetrics; raw != nil && raw.LastDate == b.Date {
 		activity, nap = raw.ActiveEnergyToday, raw.NapToday
 	}
-	var starts []time.Time
-	var rates []float64
-	var coverage []bool
-	var threshold, base, sd float64
-	func() {
-		limited, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
-		defer cancel()
-		in, err := s.loadStressInputs(limited, b.Date, now.Location(), func(ctx context.Context, date string, ch BaselineChannel, n int, loc *time.Location) (PersonalBaselineResult, bool, error) {
-			return s.evaluatePersonalBaseline(ctx, date, ch, n, loc, false)
-		})
-		if err != nil || in.gated != "" || in.bl.State != CalibrationSteady {
-			return
-		}
-		threshold, err = s.energyZThresholdContext(limited)
-		if err != nil {
-			return
-		}
-		base, sd = in.bl.Median, in.bl.MADSD
-		for _, h := range in.series {
-			starts = append(starts, h.Hour)
-			rates = append(rates, h.Median5minMinHR)
-			coverage = append(coverage, h.CoverageOK)
-		}
-	}()
-	sql := dbtmetrics.InsightTodaySQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), "hourly_metrics")
-	rows, err := s.pool.Query(ctx, sql, now, now.Location().String(), current, morning, activity, nap, threshold, starts, rates, coverage, base, sd)
+	sig := s.insightDaySignals(ctx, b)
+	var sigDate, state *string
+	var elevated *bool
+	if sig != nil {
+		sigDate, state, elevated = &sig.Date, &sig.StressState, &sig.StressElevated
+	} else {
+		sig = &health.DaySignals{}
+	}
+	sql := dbtmetrics.InsightTodayV2SQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), "hourly_metrics")
+	rows, err := s.pool.Query(ctx, sql, now, now.Location().String(), current, morning, activity, nap,
+		sigDate, sig.AsOfHour, sig.LoadPct, sig.LoadF4, sig.DayStress, sig.RestHours, state, elevated)
 	if err != nil {
 		return nil
 	}
@@ -418,4 +405,18 @@ func (w session) overviewFact(day string) health.DailyInsightNarrativeFact {
 		fact.Statement = strings.TrimSuffix(fact.Statement, ".") + w.comparison
 	}
 	return fact
+}
+
+// insightDaySignals is the grid day of the briefing when it is the briefing's
+// own date; otherwise (a replay or a briefing built without it) the same
+// assembler is read for that date. nil when the grid has nothing for the date.
+func (s *DB) insightDaySignals(ctx context.Context, b *health.BriefingResponse) *health.DaySignals {
+	if b.DaySignals != nil && b.DaySignals.Date == b.Date {
+		return b.DaySignals
+	}
+	days, err := s.GridDaySignals(ctx, b.Date, b.Date)
+	if err != nil || len(days) == 0 {
+		return nil
+	}
+	return &days[0]
 }

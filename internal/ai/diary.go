@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -83,7 +84,7 @@ func diaryBrief(in health.AIInsightInput) *editorBrief {
 				continue
 			}
 			letter := observationLetter(len(b.Observations) + 1)
-			msg := diaryWords.Replace(f.EditorSummary)
+			msg := diaryText(f.EditorSummary)
 			if f.ID == "today_load" {
 				if part, ok := strings.CutPrefix(f.EditorSummary, "Highest recorded active energy among completed hours during "); ok {
 					if period := map[string]string{"morning": "утро", "afternoon": "день", "evening": "вечер", "overnight": "ночь"}[part]; period != "" {
@@ -122,6 +123,36 @@ func (b *editorBrief) setDiaryLimits(in health.AIInsightInput) {
 			b.Limits = append(b.Limits, "Сведения о "+name+" неполные. Не делай выводов по пропускам.")
 		}
 	}
+}
+
+// diaryV2Facts translates the insight_today_v2 sentences that carry numbers,
+// which the static replacer below cannot. Patterns match the whole sentence.
+var diaryV2Facts = []struct {
+	re   *regexp.Regexp
+	text string
+}{
+	{regexp.MustCompile(`^Daytime stress index by (.+?) is (\d+) of 100: the share of (\d+) rest hours \(calm hours with few steps\) with pulse above the personal rest baseline(; above the personal usual level)?$`), "Дневной стресс к $1 — $2 из 100. Это доля из $3 часов покоя, когда пульс был выше твоего обычного уровня покоя.$4"},
+	{regexp.MustCompile(`^Daytime stress is preliminary by (.+?): (\d+) rest hours so far, the index needs at least 4$`), "Дневной стресс к $1 пока предварительный: часов покоя $2, для оценки нужно хотя бы 4."},
+	{regexp.MustCompile(`^Daytime stress is still accruing by (.+?): no rest hours yet$`), "Дневной стресс к $1 ещё копится: часов покоя пока нет."},
+	{regexp.MustCompile(`^No daytime stress index: the personal rest baseline is still forming$`), "Дневной стресс пока не оценивается: твой привычный уровень пульса в покое ещё копится."},
+	{regexp.MustCompile(`^No daytime stress index: steps are missing, rest hours cannot be identified$`), "Дневной стресс не оценивается: нет данных о шагах, поэтому часы покоя определить нельзя."},
+	{regexp.MustCompile(`^No daytime stress index: fewer than 4 rest hours$`), "Дневной стресс не оценивается: часов покоя меньше 4."},
+	{regexp.MustCompile(`^By (.+?), (\d+) completed hours were rest hours with usable pulse; the daytime stress index needs at least 4\. These are hours, not separate episodes or emotions\.$`), "К $1 завершённых часов покоя с пригодным пульсом — $2, для дневного стресса нужно хотя бы 4. Это часы, а не отдельные эпизоды или эмоции."},
+	{regexp.MustCompile(`^Activity load by (.+?) is (-?\d+)% of a usual whole day \(steps and active energy so far against personal medians; 100 = a usual day, not capped\)$`), "Нагрузка активности к $1 — $2 % от обычного целого дня (шаги и активная энергия на сейчас против твоих медиан; 100 % — обычный день, верхней границы нет)."},
+	{regexp.MustCompile(`^Activity load by (.+?) is (-?\d+) of 100 against the 28-day averages \(short personal history\)$`), "Нагрузка активности к $1 — $2 из 100 относительно средних за 28 дней (личной истории пока мало)."},
+}
+
+func diaryText(s string) string {
+	for _, p := range diaryV2Facts {
+		if p.re.MatchString(s) {
+			s = p.re.ReplaceAllString(s, p.text)
+			if strings.Contains(s, "; above the personal usual level") {
+				s = strings.Replace(s, ".; above the personal usual level", ". Это выше твоего обычного уровня.", 1)
+			}
+			return s
+		}
+	}
+	return diaryWords.Replace(s)
 }
 
 var diaryWords = strings.NewReplacer(

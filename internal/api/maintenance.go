@@ -14,7 +14,6 @@ func maintenanceSchemas() map[string]any {
 		"StressObservability":               storage.StressObservabilitySummary{},
 		"StressValidation":                  health.ValidationReport{},
 		"CheckinCoverage":                   storage.CheckinCoverage{},
-		"ImportStatus":                      ImportStatus{},
 		"EnergyBackfillStatus":              EnergyBackfillStatus{},
 		"EnergyBackfillSummary":             EnergyBackfillSummary{},
 		"AdminAISettingsRequest":            AdminAISettingsRequest{},
@@ -95,14 +94,6 @@ func addMaintenanceOperations(paths map[string]any) {
 		return admin(method, path, id, summary, request, response, params...)
 	}
 
-	upload := add("post", "/api/import/upload", "uploadHealthExport", "Start a streamed Apple Health import", "", "StatusMessage",
-		plainStringQueryParameter("filename", "File name hint for detecting XML and ZIP."),
-		plainStringQueryParameter("size", "Optional client-reported byte count for progress."),
-		plainStringQueryParameter("batch", "Compatibility parameter for batch size."),
-		plainStringQueryParameter("pause", "Compatibility parameter for batch pause."))
-	upload["requestBody"] = map[string]any{"required": true, "description": "Raw file contents, up to 2 GiB.", "content": map[string]any{"application/octet-stream": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}}
-	upload["responses"].(map[string]any)["413"] = plainTextResponse("Upload exceeds 2 GiB.")
-	add("get", "/api/import/status", "getImportStatus", "Read progress of the most recent import", "", "ImportStatus")
 	run := add("post", "/api/settings/energy-backfill", "startEnergyBackfill", "Start retrospective Energy calculation", "DateBoundsRequest", "EnergyBackfillStatus")
 	run["requestBody"].(map[string]any)["required"] = false
 	run["responses"].(map[string]any)["409"] = jsonResponseRef("EnergyBackfillStatus")

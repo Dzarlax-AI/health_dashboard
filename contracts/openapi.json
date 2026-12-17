@@ -2025,6 +2025,52 @@
           "date": {
             "type": "string"
           },
+          "day_signals": {
+            "additionalProperties": false,
+            "properties": {
+              "as_of_hour": {
+                "type": "integer"
+              },
+              "date": {
+                "type": "string"
+              },
+              "day_stress": {
+                "type": "number"
+              },
+              "load_f4": {
+                "type": "integer"
+              },
+              "load_pct": {
+                "type": "number"
+              },
+              "partial": {
+                "type": "boolean"
+              },
+              "rest_hours": {
+                "type": "integer"
+              },
+              "stress_elevated": {
+                "type": "boolean"
+              },
+              "stress_flags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "stress_state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "stress_state"
+            ],
+            "type": "object"
+          },
           "energy_bank": {
             "additionalProperties": false,
             "properties": {
@@ -4156,64 +4202,6 @@
           "insights",
           "sleep",
           "metric_cards"
-        ],
-        "type": "object"
-      },
-      "ImportStatus": {
-        "additionalProperties": false,
-        "properties": {
-          "bytes_read": {
-            "type": "integer"
-          },
-          "done": {
-            "type": "boolean"
-          },
-          "elapsed_sec": {
-            "type": "integer"
-          },
-          "error": {
-            "type": "string"
-          },
-          "inserted": {
-            "type": "integer"
-          },
-          "parsed": {
-            "type": "integer"
-          },
-          "running": {
-            "type": "boolean"
-          },
-          "skipped": {
-            "type": "integer"
-          },
-          "started_at": {
-            "type": "string"
-          },
-          "total_bytes": {
-            "type": "integer"
-          },
-          "workouts_failed": {
-            "type": "integer"
-          },
-          "workouts_parsed": {
-            "type": "integer"
-          },
-          "workouts_upserted": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "running",
-          "done",
-          "parsed",
-          "inserted",
-          "skipped",
-          "workouts_parsed",
-          "workouts_upserted",
-          "workouts_failed",
-          "bytes_read",
-          "total_bytes",
-          "elapsed_sec"
         ],
         "type": "object"
       },
@@ -17257,160 +17245,6 @@
           }
         },
         "summary": "Rich current-day health briefing"
-      }
-    },
-    "/api/import/status": {
-      "get": {
-        "operationId": "getImportStatus",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportStatus"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Read progress of the most recent import"
-      }
-    },
-    "/api/import/upload": {
-      "post": {
-        "operationId": "uploadHealthExport",
-        "parameters": [
-          {
-            "description": "File name hint for detecting XML and ZIP.",
-            "in": "query",
-            "name": "filename",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional client-reported byte count for progress.",
-            "in": "query",
-            "name": "size",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Compatibility parameter for batch size.",
-            "in": "query",
-            "name": "batch",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Compatibility parameter for batch pause.",
-            "in": "query",
-            "name": "pause",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "format": "binary",
-                "type": "string"
-              }
-            }
-          },
-          "description": "Raw file contents, up to 2 GiB.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusMessage"
-                }
-              }
-            },
-            "description": "Successful tenant-scoped response."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "413": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Upload exceeds 2 GiB."
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The backend could not load or encode the tenant response."
-          }
-        },
-        "summary": "Start a streamed Apple Health import"
       }
     },
     "/api/inbox": {

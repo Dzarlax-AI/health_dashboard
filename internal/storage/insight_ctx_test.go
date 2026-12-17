@@ -61,7 +61,8 @@ func TestInsightDayLookupsHonourCallerContext(t *testing.T) {
 		t.Fatal("nil location")
 	}
 	cfg := db.GetNotifyConfigContext(cancelled, NotifyConfig{Lang: "en", Timezone: "UTC", MorningWeekdayHour: 7})
-	if cfg.Lang != "en" || cfg.MorningWeekdayHour != 7 {
+	// Report hours are no longer read from settings: the fixed fallback stands.
+	if cfg.Lang != "en" || cfg.MorningWeekdayHour != FallbackMorningHour {
 		t.Fatalf("cancelled config read must fall back to defaults: %+v", cfg)
 	}
 	if len(pool.seen) == 0 {

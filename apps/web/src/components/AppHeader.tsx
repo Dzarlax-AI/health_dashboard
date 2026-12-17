@@ -61,6 +61,12 @@ export function AppHeader({
           {translate(locale, "metrics")}
         </a>
         <a
+          href={localizedHref("/trends?days=30", locale)}
+          aria-current={currentPath === "/trends" ? "page" : undefined}
+        >
+          {translate(locale, "navTrends")}
+        </a>
+        <a
           href={localizedHref("/settings", locale)}
           aria-current={currentPath === "/settings" ? "page" : undefined}
         >

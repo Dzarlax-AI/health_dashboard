@@ -863,6 +863,16 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		if err != nil {
 			return nil, err
 		}
+	} else if resp.EnergyBank != nil && resp.EnergyBank.ActionVerdict != health.InsufficientData {
+		// The daily fallback bank (no snapshot) is judged on the grid too
+		// when the grid has that day's morning; otherwise its own verdict stays.
+		var confidence, pattern string
+		if illness := resp.IllnessSuspicion; illness != nil {
+			confidence, pattern = illness.Confidence, illness.Pattern
+		}
+		if _, err := s.applyGridVerdict(ctx, resp, confidence, pattern, health.GetStrings(lang)); err != nil {
+			return nil, err
+		}
 	}
 	ls := health.GetStrings(lang)
 	endToday := timings.Track("today_guidance")
@@ -965,6 +975,11 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	endExplanation := timings.Track("readiness_explanation")
 	s.attachReadinessExplanation(ctx, resp, data, projectionSource)
 	endExplanation()
+	// Last: the computations above keep the legacy strain/stress inputs; only
+	// the presented EnergyBank.Strain / Stress take the grid values.
+	endGrid := timings.Track("grid_day_signals")
+	s.attachBriefingDaySignals(ctx, resp)
+	endGrid()
 
 	return resp, nil
 }

@@ -64,7 +64,8 @@ describe("foundation fixtures", () => {
       expect(why.closest("details")).not.toHaveAttribute("open");
       fireEvent.click(why);
       expect(why.closest("details")).toHaveAttribute("open");
-      expect(screen.getByText("Обычная длительность 7 ч 20 мин")).toBeVisible();
+      // The usual duration now sits in the summary line next to the recorded one.
+      expect(screen.getByText(/обычно 7 ч 20 мин/)).toBeVisible();
       expect(screen.getByText(/Сопоставимых ночей.*18/)).toBeVisible();
       expect(screen.getByText(/с вашим средним за предыдущие 30 дней/)).toBeVisible();
       expect(screen.getByText(/При синхронизации могут добавиться/)).toBeVisible();

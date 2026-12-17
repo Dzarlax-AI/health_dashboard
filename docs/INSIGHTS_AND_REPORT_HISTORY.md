@@ -82,10 +82,13 @@ is introduced. Content stays in tenant storage and its ordinary backups.
 
 ## Daytime messages
 
-`report_daytime_enabled` defaults to **false**, independently of environment
-defaults. The existing settings screen/API controls it and the local hour window
-(`report_daytime_start_hour=9`, `report_daytime_end_hour=21`). Hours are 0–23;
-equal bounds are invalid and overnight windows are supported.
+`report_daytime_enabled` and every daytime rule, including `illness_signal`,
+default to **true** since 2026-12-17; the settings screen/API can still switch
+them off. The window is not configured: it runs from the first full hour after
+the typical wake time to the evening report, which is due one hour before the
+typical bedtime (`storage.DeriveReportSchedule`; 09–21 while the rhythm is
+unknown). The API still accepts `report_daytime_start_hour` and
+`report_daytime_end_hour` for old clients, but the server ignores them.
 
 An independent minute loop reads current admitted facts. It never calls AI or waits on ingestion. A material recorded-sleep change can send an updated analysis even while provisional and with unchanged daily guidance. Its identity uses five-minute observations and stage/continuity availability, excluding raw sync hashes, technical finality and model phrasing. The update links the previous report, explains the changed observation, and preserves both bodies. A current matching Sleep AI opinion may be used; otherwise the factual comparison remains available. The separately supported final-sleep guidance correction holds Energy and other original caps constant. A delivered analysis that already explains the same current decision suppresses a second guidance message. Ordinary Energy drain and AI rephrasing cannot trigger an analysis update.
 

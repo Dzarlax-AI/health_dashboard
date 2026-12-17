@@ -129,10 +129,12 @@ func (s *DB) MorningClockAt(defaults NotifyConfig, now time.Time) MorningClock {
 func (s *DB) MorningClockAtContext(ctx context.Context, defaults NotifyConfig, now time.Time) MorningClock {
 	cfg := s.GetNotifyConfigContext(ctx, defaults)
 	loc := ResolveReportLocation(cfg.Timezone)
-	hour := cfg.MorningWeekdayHour
-	if wd := now.In(loc).Weekday(); wd == time.Saturday || wd == time.Sunday {
-		hour = cfg.MorningWeekendHour
+	// Only the morning hour is needed: no bedtime read for (past) dates.
+	wakeMin, wakeOK := 0, false
+	if h, m, ok := s.TypicalWakeContext(ctx, now, loc); ok {
+		wakeMin, wakeOK = h*60+m, true
 	}
+	hour := DeriveReportSchedule(wakeMin, wakeOK, 0, false).MorningHour
 	clock := MorningClock{Cap: s.MorningCapAtContext(ctx, defaults, now)}
 	if hour >= 0 && hour < 24 {
 		minutes := hour * 60
