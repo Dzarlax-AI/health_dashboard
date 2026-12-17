@@ -154,7 +154,7 @@ test-db-storage:
 STORAGE_SHARDS ?= 8
 test-db-storage-shards:
 	@test -n "$(STORAGE_SHARD_DSN)" || { echo "set STORAGE_SHARD_DSN to a disposable PostgreSQL server" >&2; exit 2; }
-	python3 scripts/storage-test-shards.py local $(STORAGE_SHARDS) --dsn "$(STORAGE_SHARD_DSN)"
+	python3 scripts/storage-test-shards.py run $(STORAGE_SHARDS) --dsn "$(STORAGE_SHARD_DSN)"
 
 # Verify that the shards partition the storage test list (no DB needed).
 check-storage-shards:

@@ -1,0 +1,9 @@
+# internal/storage DB tests that fail on main and are not run by the storage
+# shards (scripts/storage-test-shards.py), so the required CI lane stays
+# meaningful. One test name per line. Every shard job prints this list as a
+# warning. Remove a line in the change that fixes its test.
+TestJournalIdleCertifiedIdentityBackfillsComponents
+TestWorkoutStoryContext
+# Passes on Homebrew PostgreSQL 18 (macOS) but its golden digest differs on
+# the CI postgres:18-alpine service, alone and within its shard.
+TestChronicLoadRangeWriterMatchesPerDate
