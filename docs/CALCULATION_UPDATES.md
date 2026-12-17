@@ -971,7 +971,13 @@ live briefing; illness matches the prod measurement (admin 11 high, 78
 moderate); readiness equals `daily_scores.readiness` except 16 of 4807 admin
 days, where the history reader differs from the morning reader (duplicated
 night summaries summed by the history reader; two-source nights without stages,
-issue #77). Cost: rows are computed per date (about 0.5 s), so the full history
-rebuild of the largest profile takes about 24 min (was 4 min) and the
-yesterday+today pass about 3.9 s (was 2.9 s); a batched path is planned.
+issue #77). Cost: rows are still computed per date with the briefing's own readers. A
+range of at least 14 dates reads its nights once (back to 460 days before the
+range, for the latest-night search) and computes each date's illness
+heart-rate load once, so neighbouring dates share them; shorter ranges read per
+date. On the full copy the history rebuild of the largest profile takes 11 min
+(per-date reads: 24 min; grid without readiness: 4 min) and the
+yesterday+today pass about 3.5 s (was 2.9 s); rows are identical to the
+per-date path on all five profiles (`TestGridReadinessBatchMatchesPerDate`).
+Most of the remaining time is the illness evidence of each date.
 

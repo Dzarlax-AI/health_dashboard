@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"health-receiver/internal/health"
 )
@@ -49,6 +50,13 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	last := to
 	if last > today {
 		last = today
+	}
+	if from > last {
+		return nil
+	}
+	ctx, err := s.withGridNightBatch(ctx, from, last)
+	if err != nil {
+		return fmt.Errorf("grid night batch: %w", err)
 	}
 	for d := from; d <= last; {
 		if err := ctx.Err(); err != nil {
@@ -167,3 +175,76 @@ func latestNightJSON(n *health.LatestNight) (any, error) {
 	}
 	return json.RawMessage(b), nil
 }
+
+// gridNightBatch holds the nights of one wide read for the grid readiness pass:
+// readinessNights answers every window inside [from, to] from it instead of
+// reading the database again, so the 30-night window and the latest-night search
+// of each date share one read. It also keeps the illness heart-rate load of each
+// date once computed, so the four-day load window of neighbouring dates is not
+// recomputed (the load reads only inputs the pass has finished writing).
+type gridNightBatch struct {
+	db       *DB
+	from, to string
+	nights   map[string]*readinessNightRow
+
+	loadMu sync.Mutex
+	loads  map[string]illnessLoad
+}
+
+// load returns the illness heart-rate load of date, computing it once per pass.
+func (b *gridNightBatch) load(date string, compute func() illnessLoad) illnessLoad {
+	b.loadMu.Lock()
+	if v, ok := b.loads[date]; ok {
+		b.loadMu.Unlock()
+		return v
+	}
+	b.loadMu.Unlock()
+	v := compute()
+	b.loadMu.Lock()
+	if b.loads == nil {
+		b.loads = map[string]illnessLoad{}
+	}
+	b.loads[date] = v
+	b.loadMu.Unlock()
+	return v
+}
+
+type gridNightBatchKey struct{}
+
+func (b *gridNightBatch) window(from, to string) map[string]*readinessNightRow {
+	out := make(map[string]*readinessNightRow)
+	for d, n := range b.nights {
+		if d >= from && d <= to {
+			out[d] = n
+		}
+	}
+	return out
+}
+
+// gridNightBatchLeadDays reaches back far enough for every read a date of the
+// range makes: the 30-night window and the latest-night search (up to
+// readinessNightLatestReachDays back, in chunks of 60 nights).
+const gridNightBatchLeadDays = readinessNightLatestReachDays + 60
+
+func (s *DB) withGridNightBatch(ctx context.Context, from, to string) (context.Context, error) {
+	// A short range (the routine yesterday+today pass) reads its own windows:
+	// the shared read reaches back gridNightBatchLeadDays and only pays off
+	// over many dates.
+	if !gridNightBatchEnabled || daysBetween(from, to) < gridNightBatchMinDays {
+		return ctx, nil
+	}
+	lo := subtractDays(from, gridNightBatchLeadDays)
+	nights, err := s.readinessNights(ctx, lo, to)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, gridNightBatchKey{}, &gridNightBatch{db: s, from: lo, to: to, nights: nights}), nil
+}
+
+// gridNightBatchEnabled switches the shared night read (step 1b); off, every
+// date reads its own windows as the briefing does.
+var gridNightBatchEnabled = true
+
+// gridNightBatchMinDays is the fewest dates of a range
+// that takes the shared night read.
+const gridNightBatchMinDays = 14

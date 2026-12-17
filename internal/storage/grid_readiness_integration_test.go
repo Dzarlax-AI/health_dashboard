@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -74,5 +75,53 @@ func TestGridReadinessMatchesMorningReader(t *testing.T) {
 	var outside int
 	if err := db.pool.QueryRow(ctx, `select count(*) from grid_daily_readiness where date < $1`, from).Scan(&outside); err != nil || outside != 0 {
 		t.Fatalf("rows outside the range = %d, %v", outside, err)
+	}
+}
+
+// TestGridReadinessBatchMatchesPerDate rebuilds a range long enough for the
+// shared night read and load memo, then the same range date by date without
+// them, and requires identical readiness and illness rows.
+func TestGridReadinessBatchMatchesPerDate(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	seedV5Fixture(t, db, today, 40, 0)
+	from := gridDay(today, 20)
+	if daysBetween(from, today) < gridNightBatchMinDays {
+		t.Fatal("range too short for the batch path")
+	}
+	snapshot := func() (string, string) {
+		var r, i string
+		if err := db.pool.QueryRow(ctx, `select coalesce(string_agg(concat_ws('|', date, raw_score, display_score, status, confidence, cap_reason,
+			present_weight, components::text, night_hr, night_hrv, night_hrv_quality, latest_night_hr::text, latest_night_hrv::text,
+			receipt::text, provisional), E'\n' order by date), '') from grid_daily_readiness`).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.pool.QueryRow(ctx, `select coalesce(string_agg(concat_ws('|', date, confidence, pattern, suspicion::text), E'\n' order by date), '')
+			from grid_daily_illness`).Scan(&i); err != nil {
+			t.Fatal(err)
+		}
+		return r, i
+	}
+	if err := db.rebuildGridRange(ctx, from, today); err != nil {
+		t.Fatal(err)
+	}
+	batchR, batchI := snapshot()
+	if strings.Count(batchR, "\n") < 20 {
+		t.Fatalf("batch pass wrote too few readiness rows:\n%s", batchR)
+	}
+	gridNightBatchEnabled = false
+	defer func() { gridNightBatchEnabled = true }()
+	for d := from; d <= today; d = addDaysText(d, 1) {
+		if err := db.rebuildGridRange(ctx, d, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	perR, perI := snapshot()
+	if batchR != perR {
+		t.Fatalf("readiness differs:\nbatch:\n%s\nper date:\n%s", batchR, perR)
+	}
+	if batchI != perI {
+		t.Fatalf("illness differs:\nbatch:\n%s\nper date:\n%s", batchI, perI)
 	}
 }
