@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
@@ -202,5 +203,15 @@ func TestTrendsLoadAndDayStressNavigation(t *testing.T) {
 		if n == nil || n.Kind != clientapi.ScreenNavigationOpenScreen || n.Screen != "energy" {
 			t.Fatalf("%s: %+v", m, n)
 		}
+	}
+}
+
+func TestFormatTrendValuePercent(t *testing.T) {
+	m := dbtmetrics.TrendsMetric{Key: "load", Unit: "percent", Decimals: 0}
+	if got := formatTrendValue(103.4, m, "ru"); got != "103 %" {
+		t.Fatalf("value %q", got)
+	}
+	if got := formatTrendDelta(-4, m, "ru"); strings.Contains(got, "%") {
+		t.Fatalf("delta is percentage points, got %q", got)
 	}
 }

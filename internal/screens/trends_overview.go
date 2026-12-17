@@ -217,8 +217,12 @@ func formatTrendValue(v float64, m dbtmetrics.TrendsMetric, lang string) string 
 		return formatDuration(int(math.Round(v*per)), lang)
 	}
 	s := formatNumber(roundTrend(v, m), m.Decimals, lang)
-	if m.Unit == "steps" {
+	switch m.Unit {
+	case "steps":
 		s = groupThousands(s, lang)
+	case "percent":
+		// The delta stays a bare number: it is percentage points.
+		s += "\u00a0%"
 	}
 	return s
 }

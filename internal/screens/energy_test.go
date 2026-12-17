@@ -148,7 +148,6 @@ func TestEnergyLoadCardsFromGridSignals(t *testing.T) {
 	}
 }
 
-
 // A flag without reader text (backfilled) is not a row: an untitled row would
 // make the whole energy screen invalid.
 func TestEnergyFlagsSkipUntitledFlag(t *testing.T) {
