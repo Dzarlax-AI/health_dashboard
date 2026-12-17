@@ -335,6 +335,10 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	gridDaily(t, db, day(1), 45, nil, nil, nil, nil)
 	gridDaily(t, db, day(2), 0, nil, nil, nil, nil)
 	gridDaily(t, db, day(3), 52, nil, nil, nil, nil)
+	// The grid pass stores the verdicts the history reads (grid rule 5).
+	if err := db.rebuildGridVerdict(ctx, day(13), day(0)); err != nil {
+		t.Fatal(err)
+	}
 	before = schemaFingerprint(t, db)
 	from, to := db.EnergyHistoryWindowFor(ctx, 14)
 	if from != day(13) || to != day(0) {
@@ -376,6 +380,9 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `update grid_hourly_composites set flags = array['missing_sleep_input'] where date = $1 and local_hour = 6`, day(1)); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.rebuildGridVerdict(ctx, day(13), day(0)); err != nil {
+		t.Fatal(err)
+	}
 	before = schemaFingerprint(t, db)
 	if cal, _ := db.EnergyHistoryCalendar(ctx, from, to); len(cal) != 3 || cal[2].Capacity != nil || cal[2].Verdict != "" {
 		t.Fatalf("held night calendar: %+v", cal)
@@ -383,15 +390,9 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 0 {
 		t.Fatalf("held night verdict: %+v", pts)
 	}
-	// The only write a history read may make is the after-the-fact illness signal
-	// of past days (grid_daily_illness, RefreshIllnessDays).
-	var other []string
-	for _, table := range changedTables(before, schemaFingerprint(t, db)) {
-		if table != "grid_daily_illness" {
-			other = append(other, table)
-		}
-	}
-	if len(other) != 0 {
+	// A history read writes nothing: verdicts and illness are stored by the
+	// grid pass.
+	if other := changedTables(before, schemaFingerprint(t, db)); len(other) != 0 {
 		t.Fatalf("energy history reads wrote to %v", other)
 	}
 }

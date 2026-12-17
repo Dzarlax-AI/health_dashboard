@@ -189,4 +189,27 @@ CREATE TABLE IF NOT EXISTS grid_daily_readiness (
 	rule_version INTEGER NOT NULL,
 	provisional BOOLEAN NOT NULL,
 	computed_at TIMESTAMPTZ NOT NULL
+);
+
+-- Contract 37: the energy verdict of each day, written by the grid pass (grid
+-- rule 5, grid_verdict.go) with grid_energy_verdict_v1: the morning capacity of
+-- the day, the bands from the mornings of the 180 days before, the day's stress
+-- flags (daily_scores.stress_flags) and illness (grid_daily_illness) as safety
+-- inputs. A day without a usable morning has no row; provisional marks today.
+CREATE TABLE IF NOT EXISTS grid_daily_verdict (
+	date TEXT PRIMARY KEY,
+	verdict TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	morning_capacity SMALLINT NOT NULL,
+	band_mode TEXT NOT NULL,
+	band_rest SMALLINT NOT NULL,
+	band_recovery SMALLINT NOT NULL,
+	band_push SMALLINT NOT NULL,
+	band_used_days INTEGER NOT NULL,
+	stress_flags TEXT[] NOT NULL DEFAULT '{}'::text[],
+	illness_confidence TEXT,
+	illness_pattern TEXT,
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
 );`

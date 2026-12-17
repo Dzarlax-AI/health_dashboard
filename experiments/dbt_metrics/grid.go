@@ -162,7 +162,8 @@ var gridEnergyVerdictMacro string
 // GridEnergyVerdictSQL renders the grid energy verdict (rule 1) of every row of
 // dates (date, flags, confidence, pattern) from grid hours (date, local_hour,
 // energy_bank, flags). Columns: date, verdict, reason, mode, rest, recovery,
-// push, used_days. A date without a usable morning capacity has no row.
+// push, used_days, morning_capacity. A date without a usable morning capacity
+// has no row.
 func GridEnergyVerdictSQL(hours, dates string) string {
 	return strings.NewReplacer("{{ hours }}", hours, "{{ dates }}", dates,
 		"{{ energy_calibrated_bands_v2() }}", macroBody(energyCalibrationV2Macro),

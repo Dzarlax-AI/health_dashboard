@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
 
@@ -221,21 +220,12 @@ func (s *DB) EnergyHistoryWindowFor(ctx context.Context, days int) (from, to str
 }
 
 // energyHistoryVerdicts returns the verdict of every date of from..to that has
-// one. A past day is judged on the grid (GridEnergyVerdictSQL: its morning
-// capacity and the grid bands, without live illness inputs, which past days do
-// not keep). The illness signal is the one the grid pass stored
-// (grid_daily_illness, rule 4); a read never writes it. Today keeps the
-// verdict the briefing wrote to daily_scores, which is the same grid verdict
-// with today's safety caps applied.
+// one: the row the grid pass stored (grid_daily_verdict, grid rule 5), today
+// included. Today without a stored row (no usable morning yet) keeps the
+// verdict the briefing wrote to daily_scores.
 func (s *DB) energyHistoryVerdicts(ctx context.Context, from, to string) (map[string]string, error) {
-	today := s.TodayContext(ctx)
 	out := map[string]string{}
-	rows, err := s.pool.Query(ctx, `select date, verdict from (`+dbtmetrics.GridEnergyVerdictSQL(
-		`(select date, local_hour, energy_bank, energy_drain, flags from grid_hourly_composites
-		   where date between (($1::date) - 181)::text and $2::text)`,
-		`(select g.date, null::text[] as flags, i.confidence, i.pattern
-		    from grid_daily_composites g left join grid_daily_illness i using (date)
-		   where g.date between $1 and $2 and g.date < $3)`)+`) v`, from, to, today)
+	rows, err := s.pool.Query(ctx, `select date, verdict from grid_daily_verdict where date between $1 and $2`, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("grid energy verdicts: %w", err)
 	}
@@ -251,7 +241,8 @@ func (s *DB) energyHistoryVerdicts(ctx context.Context, from, to string) (map[st
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if today >= from && today <= to {
+	today := s.TodayContext(ctx)
+	if _, ok := out[today]; !ok && today >= from && today <= to {
 		var v *string
 		err := s.pool.QueryRow(ctx, `select energy_verdict from daily_scores where substring(date,1,10) = $1`, today).Scan(&v)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

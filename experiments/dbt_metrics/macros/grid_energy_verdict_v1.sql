@@ -33,6 +33,7 @@ with capacity as (
 ), {{ energy_calibrated_bands_v2() }}, guidance as (
     {{ energy_morning_guidance('bands') }}
 )
-select capture_id as date, verdict, reason, mode, rest, recovery, push, used_days
-from guidance
+select g.capture_id as date, g.verdict, g.reason, g.mode, g.rest, g.recovery, g.push, g.used_days,
+       d.morning_capacity
+from guidance g join decisions d on d.capture_id = g.capture_id
 {% endmacro %}
