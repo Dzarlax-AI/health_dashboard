@@ -35,8 +35,6 @@ path	method	access	kind	openapi	path_clients
 /api/energy-history	GET	profile	api	yes	react,ios
 /api/explanations/{key}	GET	profile	api	yes	react,ios
 /api/health-briefing	GET	profile	api	yes	react,ios
-/api/import/status	GET	profile	api	yes	react
-/api/import/upload	POST	profile	api	yes	react
 /api/inbox	GET	profile	api	yes	react,ios
 /api/inbox/pending	GET	profile	api	yes	react,ios
 /api/inbox/read-all	POST	profile	api	yes	react,ios
@@ -61,9 +59,9 @@ path	method	access	kind	openapi	path_clients
 /api/session	GET	profile	api	yes	react
 /api/settings	GET	profile	api	yes	react,ios
 /api/settings	POST	profile	api	yes	react,ios
-/api/settings/energy-backfill	POST	profile	api	yes	react
-/api/settings/energy-backfill/status	GET	profile	api	yes	react
-/api/settings/energy-backfill/summary	GET	profile	api	yes	react
+/api/settings/energy-backfill	POST	profile	api	yes	
+/api/settings/energy-backfill/status	GET	profile	api	yes	
+/api/settings/energy-backfill/summary	GET	profile	api	yes	
 /api/sleep/balance	GET	profile	api	yes	react
 /api/sleep/comparison	GET	profile	api	yes	react,ios
 /api/sleep/goal	GET	profile	api	yes	react,ios

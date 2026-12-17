@@ -78,14 +78,20 @@ func TestIllnessTextsAreNeutralAndPlain(t *testing.T) {
 	}
 }
 
-func TestIllnessRuleDisabledByDefaultTouchesNothing(t *testing.T) {
+func TestIllnessRuleEnabledByDefault(t *testing.T) {
 	rule := daytimeRuleByInternal(daytimeIllnessRule)
-	if rule.ID != "illness_signal" || rule.Default || DaytimeRuleEnabled(nil, rule) {
-		t.Fatalf("illness_signal must ship off: %+v", rule)
+	if rule.ID != "illness_signal" || !rule.Default || !DaytimeRuleEnabled(nil, rule) {
+		t.Fatalf("illness_signal must ship on: %+v", rule)
 	}
 	sc := newDaytimeScenario(t)
+	if !DaytimeRuleEnabled(sc.db, rule) {
+		t.Fatal("missing key must keep illness_signal on")
+	}
+	if err := sc.db.SaveSettings(map[string]string{DaytimeRuleSettingKey(rule.ID): "false"}); err != nil {
+		t.Fatal(err)
+	}
 	if DaytimeRuleEnabled(sc.db, rule) {
-		t.Fatal("missing key must keep illness_signal off")
+		t.Fatal("a stored false must still switch illness_signal off")
 	}
 }
 

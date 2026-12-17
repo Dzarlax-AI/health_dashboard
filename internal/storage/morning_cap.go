@@ -129,10 +129,7 @@ func (s *DB) MorningClockAt(defaults NotifyConfig, now time.Time) MorningClock {
 func (s *DB) MorningClockAtContext(ctx context.Context, defaults NotifyConfig, now time.Time) MorningClock {
 	cfg := s.GetNotifyConfigContext(ctx, defaults)
 	loc := ResolveReportLocation(cfg.Timezone)
-	hour := cfg.MorningWeekdayHour
-	if wd := now.In(loc).Weekday(); wd == time.Saturday || wd == time.Sunday {
-		hour = cfg.MorningWeekendHour
-	}
+	hour := s.ReportScheduleContext(ctx, now, loc).MorningHour
 	clock := MorningClock{Cap: s.MorningCapAtContext(ctx, defaults, now)}
 	if hour >= 0 && hour < 24 {
 		minutes := hour * 60

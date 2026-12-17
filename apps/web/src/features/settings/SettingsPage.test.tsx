@@ -26,41 +26,6 @@ describe("SettingsPage", () => {
       report_daytime_start_hour: 9,
       report_daytime_end_hour: 21,
     });
-    vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
-      complete_daily_scores: 40,
-      backfilled_snapshots: 20,
-      earliest_complete: "2026-09-01",
-      yesterday_in_tz: "2026-11-23",
-      tz: "Europe/Belgrade",
-    });
-    vi.spyOn(ops, "getImportStatus").mockResolvedValue({
-      running: false,
-      done: false,
-      parsed: 0,
-      inserted: 0,
-      skipped: 0,
-      workouts_parsed: 0,
-      workouts_upserted: 0,
-      workouts_failed: 0,
-      bytes_read: 0,
-      total_bytes: 0,
-      elapsed_sec: 0,
-    });
-    vi.spyOn(ops, "getEnergyBackfillStatus").mockResolvedValue({
-      running: false,
-      done: false,
-      elapsed_sec: 0,
-      progress: {
-        done: 0,
-        errors: 0,
-        from: "",
-        ok: 0,
-        skipped: 0,
-        to: "",
-        total: 0,
-        tz: "Europe/Belgrade",
-      },
-    });
     const updateSpy = vi
       .spyOn(ops, "updateNotificationSettings")
       .mockResolvedValue({ status: "ok" });
@@ -78,12 +43,14 @@ describe("SettingsPage", () => {
     });
 
     expect(screen.queryByText(/webhook/i)).not.toBeInTheDocument();
+    // The EnergyBank backfill is maintenance, not a reader setting.
     expect(
-      screen.getByRole("button", { name: "Run Energy backfill" }),
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Run Energy backfill" }),
+    ).not.toBeInTheDocument();
+    // History now arrives from the phone; the Apple Health file import is gone.
     expect(
-      screen.getByRole("button", { name: "Choose file (.zip, .xml)" }),
-    ).toBeEnabled();
+      screen.queryByRole("button", { name: "Choose file (.zip, .xml)" }),
+    ).not.toBeInTheDocument();
   });
 
   it("loads and saves notification preferences", async () => {
@@ -101,39 +68,6 @@ describe("SettingsPage", () => {
       report_daytime_enabled: true,
       report_daytime_start_hour: 9,
       report_daytime_end_hour: 21,
-    });
-    vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
-      complete_daily_scores: 0,
-      backfilled_snapshots: 0,
-      tz: "Europe/Belgrade",
-    });
-    vi.spyOn(ops, "getImportStatus").mockResolvedValue({
-      running: false,
-      done: false,
-      parsed: 0,
-      inserted: 0,
-      skipped: 0,
-      workouts_parsed: 0,
-      workouts_upserted: 0,
-      workouts_failed: 0,
-      bytes_read: 0,
-      total_bytes: 0,
-      elapsed_sec: 0,
-    });
-    vi.spyOn(ops, "getEnergyBackfillStatus").mockResolvedValue({
-      running: false,
-      done: false,
-      elapsed_sec: 0,
-      progress: {
-        done: 0,
-        errors: 0,
-        from: "",
-        ok: 0,
-        skipped: 0,
-        to: "",
-        total: 0,
-        tz: "Europe/Belgrade",
-      },
     });
     const getPrefsSpy = vi.spyOn(clientApi, "getNotificationPreferences").mockResolvedValue({
       morning_weekday_hour: 8,
@@ -256,30 +190,6 @@ describe("SettingsPage", () => {
         report_daytime_enabled: daytimeEnabled,
         report_daytime_start_hour: 9,
         report_daytime_end_hour: 21,
-      });
-      vi.spyOn(ops, "getEnergyBackfillSummary").mockResolvedValue({
-        complete_daily_scores: 0,
-        backfilled_snapshots: 0,
-        tz: "Europe/Belgrade",
-      });
-      vi.spyOn(ops, "getImportStatus").mockResolvedValue({
-        running: false,
-        done: false,
-        parsed: 0,
-        inserted: 0,
-        skipped: 0,
-        workouts_parsed: 0,
-        workouts_upserted: 0,
-        workouts_failed: 0,
-        bytes_read: 0,
-        total_bytes: 0,
-        elapsed_sec: 0,
-      });
-      vi.spyOn(ops, "getEnergyBackfillStatus").mockResolvedValue({
-        running: false,
-        done: false,
-        elapsed_sec: 0,
-        progress: { done: 0, errors: 0, from: "", ok: 0, skipped: 0, to: "", total: 0, tz: "Europe/Belgrade" },
       });
       vi.spyOn(clientApi, "getNotificationPreferences").mockResolvedValue(
         prefs(daytimeRules),

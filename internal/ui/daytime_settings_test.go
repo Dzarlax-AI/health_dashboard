@@ -36,10 +36,10 @@ func TestDaytimeSettingsValidatePartialUpdates(t *testing.T) {
 	}
 }
 
-func TestDaytimeSettingsRemainOffUntilExplicitTenantSave(t *testing.T) {
+func TestDaytimeSettingsOnByDefaultAndHoursDerived(t *testing.T) {
 	db, schema, cleanup := testTenantDB(t)
 	defer cleanup()
-	if cfg := db.GetNotifyConfig(storage.NotifyConfig{DaytimeEnabled: true}); cfg.DaytimeEnabled || cfg.DaytimeStartHour != 9 || cfg.DaytimeEndHour != 21 {
+	if cfg := db.GetNotifyConfig(storage.NotifyConfig{}); !cfg.DaytimeEnabled || cfg.DaytimeStartHour != 9 || cfg.DaytimeEndHour != 21 {
 		t.Fatalf("new tenant settings: %+v", cfg)
 	}
 	h := &Handler{mgr: &tenants.Manager{}}
@@ -48,16 +48,14 @@ func TestDaytimeSettingsRemainOffUntilExplicitTenantSave(t *testing.T) {
 		h.userSettings(w, requestWithTenant(http.MethodPost, body, db, schema))
 		return w
 	}
-	if w := update(`{"report_daytime_enabled":"true","report_daytime_start_hour":"10","report_daytime_end_hour":"20"}`); w.Code != http.StatusOK {
+	// Old clients may still post hours: accepted, stored, ignored.
+	if w := update(`{"report_daytime_enabled":"false","report_daytime_start_hour":"10","report_daytime_end_hour":"20"}`); w.Code != http.StatusOK {
 		t.Fatalf("save status %d: %s", w.Code, w.Body.String())
-	}
-	if w := update(`{"report_daytime_enabled":"false","report_daytime_start_hour":"20"}`); w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid partial update status %d", w.Code)
 	}
 	w := httptest.NewRecorder()
 	h.userSettings(w, requestWithTenant(http.MethodGet, "", db, schema))
 	var response clientapi.NotificationSettingsResponse
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || !response.DaytimeEnabled || response.DaytimeStartHour != 10 || response.DaytimeEndHour != 20 {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &response) != nil || response.DaytimeEnabled || response.DaytimeStartHour != 9 || response.DaytimeEndHour != 21 {
 		t.Fatalf("settings were not preserved: %d %s", w.Code, w.Body.String())
 	}
 	// Old clients may still post the removed Telegram fields; they are ignored.

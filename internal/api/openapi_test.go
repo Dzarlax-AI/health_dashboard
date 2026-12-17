@@ -228,8 +228,6 @@ func TestQueryParameterSchemasDistinguishDatesFromPlainStrings(t *testing.T) {
 		{path: "/api/admin/stress-validation", name: "as_of", isDate: true},
 		{path: "/api/metrics/data", name: "metric", required: true},
 		{path: "/api/metrics/data", name: "cursor"},
-		{path: "/api/import/upload", name: "filename"},
-		{path: "/api/import/upload", name: "size"},
 	}
 	for _, tc := range checks {
 		op := paths[tc.path].(map[string]any)

@@ -6,22 +6,6 @@ import (
 	"health-receiver/internal/storage"
 )
 
-type ImportStatus struct {
-	Running          bool   `json:"running"`
-	Done             bool   `json:"done"`
-	Parsed           int64  `json:"parsed"`
-	Inserted         int64  `json:"inserted"`
-	Skipped          int64  `json:"skipped"`
-	WorkoutsParsed   int64  `json:"workouts_parsed"`
-	WorkoutsUpserted int64  `json:"workouts_upserted"`
-	WorkoutsFailed   int64  `json:"workouts_failed"`
-	BytesRead        int64  `json:"bytes_read"`
-	TotalBytes       int64  `json:"total_bytes"`
-	ElapsedSec       int    `json:"elapsed_sec"`
-	StartedAt        string `json:"started_at,omitempty"`
-	Err              string `json:"error,omitempty"`
-}
-
 type EnergyBackfillStatus struct {
 	Running    bool                           `json:"running"`
 	Done       bool                           `json:"done"`

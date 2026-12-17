@@ -199,56 +199,6 @@ export interface SettingsUpdateResponse {
   status: string;
 }
 
-export interface StatusMessage {
-  status: string;
-  message: string;
-}
-
-export interface ImportStatus {
-  running: boolean;
-  done: boolean;
-  parsed: number;
-  inserted: number;
-  skipped: number;
-  workouts_parsed: number;
-  workouts_upserted: number;
-  workouts_failed: number;
-  bytes_read: number;
-  total_bytes: number;
-  elapsed_sec: number;
-  started_at?: string;
-  error?: string;
-}
-
-export interface EnergyBackfillProgress {
-  done: number;
-  errors: number;
-  from: string;
-  ok: number;
-  preserved?: number;
-  skipped: number;
-  to: string;
-  total: number;
-  tz: string;
-}
-
-export interface EnergyBackfillStatus {
-  running: boolean;
-  done: boolean;
-  progress: EnergyBackfillProgress;
-  elapsed_sec: number;
-  started_at?: string;
-  error?: string;
-}
-
-export interface EnergyBackfillSummary {
-  complete_daily_scores: number;
-  backfilled_snapshots: number;
-  earliest_complete?: string;
-  yesterday_in_tz?: string;
-  tz?: string;
-}
-
 export async function getNotificationSettings(
   signal?: AbortSignal,
 ): Promise<NotificationSettingsResponse> {
@@ -270,72 +220,6 @@ export async function updateNotificationSettings(
     signal,
   });
   return parseJsonResponse<SettingsUpdateResponse>(response);
-}
-
-export async function uploadHealthExport(
-  file: File,
-  options: { batch: string; pause: string },
-  signal?: AbortSignal,
-): Promise<StatusMessage> {
-  const params = new URLSearchParams({
-    filename: file.name,
-    batch: options.batch || "500",
-    pause: options.pause || "150",
-    size: String(file.size),
-  });
-  const response = await fetch(withQuery("/api/import/upload", params), {
-    method: "POST",
-    headers: JSON_HEADERS,
-    body: file,
-    signal,
-  });
-  return parseJsonResponse<StatusMessage>(response);
-}
-
-export async function getImportStatus(
-  signal?: AbortSignal,
-): Promise<ImportStatus> {
-  const response = await fetch("/api/import/status", {
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<ImportStatus>(response);
-}
-
-export async function getEnergyBackfillSummary(
-  signal?: AbortSignal,
-): Promise<EnergyBackfillSummary> {
-  const response = await fetch("/api/settings/energy-backfill/summary", {
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<EnergyBackfillSummary>(response);
-}
-
-export async function getEnergyBackfillStatus(
-  signal?: AbortSignal,
-): Promise<EnergyBackfillStatus> {
-  const response = await fetch("/api/settings/energy-backfill/status", {
-    headers: JSON_HEADERS,
-    signal,
-  });
-  return parseJsonResponse<EnergyBackfillStatus>(response);
-}
-
-export async function startEnergyBackfill(
-  body: { from?: string; to?: string } = {},
-  signal?: AbortSignal,
-): Promise<EnergyBackfillStatus> {
-  const response = await fetch("/api/settings/energy-backfill", {
-    method: "POST",
-    headers: { ...JSON_HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (response.status === 409) {
-    return (await response.json()) as EnergyBackfillStatus;
-  }
-  return parseJsonResponse<EnergyBackfillStatus>(response);
 }
 
 // ---- Admin API (Unified Health API) ---------------------------------------

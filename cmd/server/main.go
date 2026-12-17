@@ -103,13 +103,8 @@ func main() {
 
 	// Env-level defaults for the first/only tenant.
 	envNotifyDefaults := storage.NotifyConfig{
-		Lang:               getEnv("REPORT_LANG", "en"),
-		Timezone:           getEnv("REPORT_TZ", ""),
-		MorningWeekdayHour: getEnvInt("REPORT_MORNING_WEEKDAY", 8),
-		MorningWeekendHour: getEnvInt("REPORT_MORNING_WEEKEND", 9),
-		EveningWeekdayHour: getEnvInt("REPORT_EVENING_WEEKDAY", 20),
-		EveningWeekendHour: getEnvInt("REPORT_EVENING_WEEKEND", 21),
-		MorningCapHour:     getEnvInt("REPORT_MORNING_CAP", 0),
+		Lang:     getEnv("REPORT_LANG", "en"),
+		Timezone: getEnv("REPORT_TZ", ""),
 	}
 	envAIDefaults := storage.AIConfig{
 		Provider: getEnv("AI_PROVIDER", ai.ProviderGemini),
@@ -1037,9 +1032,16 @@ func buildNotifyCfg(db *storage.DB, c storage.NotifyConfig) notify.Config {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if h, m, ok := db.TypicalWakeContext(ctx, time.Now(), loc); ok {
-		cfg.TypicalWakeHour = h
-		cfg.TypicalWakeMinute = m
+	// Report hours follow the profile's rhythm (storage.DeriveReportSchedule):
+	// morning from the typical wake, evening an hour before the typical
+	// bedtime, daytime messages in between.
+	schedule := db.ReportScheduleContext(ctx, time.Now(), loc)
+	cfg.MorningWeekdayHour, cfg.MorningWeekendHour = schedule.MorningHour, schedule.MorningHour
+	cfg.EveningWeekdayHour, cfg.EveningWeekendHour = schedule.EveningHour, schedule.EveningHour
+	cfg.DaytimeStartHour, cfg.DaytimeEndHour = schedule.DaytimeStartHour, schedule.DaytimeEndHour
+	if schedule.TypicalWakeOK {
+		cfg.TypicalWakeHour = schedule.TypicalWakeHour
+		cfg.TypicalWakeMinute = schedule.TypicalWakeMinute
 		cfg.TypicalWakeOK = true
 	}
 	return cfg
