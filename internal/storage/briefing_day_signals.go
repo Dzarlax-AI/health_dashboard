@@ -28,28 +28,30 @@ func (s *DB) attachBriefingDaySignals(ctx context.Context, resp *health.Briefing
 		return
 	}
 	resp.DaySignals = sig
-	if bank := resp.EnergyBank; bank != nil {
-		date := resp.Date
-		if bank.ValueDate != "" {
-			date = bank.ValueDate
-		}
-		// The strain is the stored day load of the bank's day: for today the
-		// load of the latest measured hour, which grid_daily_composites keeps
-		// while later hours are still accruing without a load.
-		load, err := s.gridDayLoad(ctx, date)
-		if err != nil {
-			log.Printf("[GRID] briefing day load: %v", err)
-			return
-		}
+	s.applyGridBankDay(ctx, resp.EnergyBank, resp.Date)
+}
+
+// applyGridBankDay fills the bank's strain and stress from the stored grid
+// rows of the bank's day: the day load (for today the load of the latest
+// measured hour, which grid_daily_composites keeps while later hours are
+// still accruing without a load) and the night stress. The two reads are
+// independent; a failed read leaves its field as it was.
+func (s *DB) applyGridBankDay(ctx context.Context, bank *health.EnergyBank, date string) {
+	if bank == nil {
+		return
+	}
+	if bank.ValueDate != "" {
+		date = bank.ValueDate
+	}
+	if load, err := s.gridDayLoad(ctx, date); err != nil {
+		log.Printf("[GRID] briefing day load: %v", err)
+	} else {
 		applyGridBankSignals(bank, date, load)
-		v, err := s.GridNightStress(ctx, date)
-		if err != nil {
-			log.Printf("[GRID] briefing night stress: %v", err)
-			return
-		}
-		if v != nil {
-			bank.Stress = *v
-		}
+	}
+	if v, err := s.GridNightStress(ctx, date); err != nil {
+		log.Printf("[GRID] briefing night stress: %v", err)
+	} else if v != nil {
+		bank.Stress = *v
 	}
 }
 

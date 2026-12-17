@@ -1066,7 +1066,10 @@ Now:
   For today that is the load of the latest measured hour; before, a last hour
   still accruing (no load yet) left formula 4's own number. Stress is the grid
   night stress, the HRV z the stored night z. Both are 0 where the grid has no
-  value, which is what formula 4 gave there (no steps, kcal or night z).
+  value, which is what formula 4 gave there (no steps, kcal or night z). The
+  historical daily insight reads them from the grid rows of its own date too
+  (they enter the AI evidence line); the two reads are independent, so a
+  failed load read does not drop the night stress.
 - Nothing writes `daily_scores.energy_*`; the rows stay as frozen history
   (`archived_legacy_energy_eod_v1`). The day verdict history no longer falls
   back to `daily_scores.energy_verdict` for today: it reads only
@@ -1079,7 +1082,17 @@ Grid rows and the schema contract are unchanged by this part. On the full
 copy the briefing of every profile and the historical daily insight of 40
 dates per profile (200) are identical to before, except today's strain on one
 profile, where the last hour was still accruing (36 from formula 4, 40 from the
-stored day load).
+stored day load). That comparison did not cover the bank strain and stress of
+the historical insight, which the first version left at 0; review found it,
+and `TestHistoricalBankSignalsFromGrid` now covers it.
+
+Saved balance snapshots are served as they are, so every input change must
+reach them: a sleep period (balance journal, as before), a sleep goal with a
+past effective date and a tenant time zone change (both mark the balance
+journal from the first affected snapshot through today), and a grid rebuild
+that covers a saved settled snapshot (recomputed in the pass; the grid rule 6
+full rebuild therefore repairs every snapshot inherited from the
+compute-on-read era once: 2740 snapshots in 19 s on the largest copy).
 
 Not changed: the sleep-rollout serving lane (`HEALTH_SLEEP_SERVE_ENABLED`,
 `HEALTH_SLEEP_GO_PROJECTION_ENABLED`, both off in production) still computes

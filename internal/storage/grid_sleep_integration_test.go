@@ -164,3 +164,71 @@ func TestSleepGoalChangeRecomputesSettledBalances(t *testing.T) {
 		t.Fatalf("obligations left after the drain: %d, %v", n, err)
 	}
 }
+
+// A settled saved balance snapshot is recomputed when a grid rebuild covers
+// its date (a grid rule change rebuilds the full range) and left alone by a
+// pass that starts after it.
+func TestGridRebuildRepairsSavedSettledBalances(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	d := func(back int) string { return gridDay(today, back) }
+	old := d(20)
+	if _, err := db.ReconcileSleepDurationBalance(ctx, old, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	hash := func() string {
+		t.Helper()
+		var h string
+		if err := db.pool.QueryRow(ctx, `select input_hash from sleep_duration_balance_snapshot where wake_date = $1`, old).Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	good := hash()
+	gridExec(t, db, `update sleep_duration_balance_snapshot set input_hash = 'inherited' where wake_date = $1`, old)
+	if err := db.rebuildGridSleep(ctx, d(gridSettledDays), today); err != nil {
+		t.Fatal(err)
+	}
+	if h := hash(); h != "inherited" {
+		t.Fatalf("a pass after %s rewrote its snapshot: %s", old, h)
+	}
+	if err := db.rebuildGridSleep(ctx, d(30), today); err != nil {
+		t.Fatal(err)
+	}
+	if h := hash(); h != good {
+		t.Fatalf("the rebuild left %s at %s, want %s", old, h, good)
+	}
+}
+
+// A tenant time zone change recomputes every saved balance snapshot: the
+// windows run noon to noon in the tenant zone.
+func TestTimezoneChangeRecomputesSavedBalances(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	old := gridDay(today, 20)
+	if _, err := db.ReconcileSleepDurationBalance(ctx, old, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveUserSettings(ctx, map[string]string{"report_lang": "en"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.PendingSleepBalanceDirtyDates(ctx); err != nil || n != 0 {
+		t.Fatalf("a setting outside the zone left balance obligations: %d, %v", n, err)
+	}
+	if err := db.SaveUserSettings(ctx, map[string]string{"timezone": "America/New_York"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.PendingSleepBalanceDirtyDates(ctx); err != nil || n == 0 {
+		t.Fatalf("a zone change left no balance obligation: %d, %v", n, err)
+	}
+	gridExec(t, db, `update sleep_duration_balance_snapshot set input_hash = 'old-zone' where wake_date = $1`, old)
+	if _, err := db.ReconcileDirtySleepBalances(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var h string
+	if err := db.pool.QueryRow(ctx, `select input_hash from sleep_duration_balance_snapshot where wake_date = $1`, old).Scan(&h); err != nil || h == "old-zone" {
+		t.Fatalf("the drain left %s at %q (%v)", old, h, err)
+	}
+}

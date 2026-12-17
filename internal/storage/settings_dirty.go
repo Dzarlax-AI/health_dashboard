@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"time"
 
@@ -72,5 +73,23 @@ func (s *DB) writeSettingsMarkingDirty(ctx context.Context, tx pgx.Tx, settings 
 	if oldFrom := subtractDays(now.In(oldLoc).Format(isoDate), gridSettledDays); oldFrom < from {
 		from = oldFrom
 	}
-	return s.MarkCacheDirtyTx(ctx, tx, []string{from})
+	if err := s.MarkCacheDirtyTx(ctx, tx, []string{from}); err != nil {
+		return err
+	}
+	// The balance windows run noon to noon in the tenant zone, and readers
+	// serve saved snapshots as they are: a zone change recomputes every saved
+	// snapshot through the balance journal drain. The cache journal lock
+	// above is taken first, as in a period write.
+	if newLoc.String() != oldLoc.String() {
+		var earliest *string
+		if err := tx.QueryRow(ctx, `select min(wake_date) from sleep_duration_balance_snapshot`).Scan(&earliest); err != nil {
+			return fmt.Errorf("saved balances for a zone change: %w", err)
+		}
+		if earliest != nil {
+			if err := markSleepBalanceDirtyFromTx(ctx, tx, *earliest, now.In(newLoc).Format(isoDate)); err != nil {
+				return fmt.Errorf("mark balances dirty for a zone change: %w", err)
+			}
+		}
+	}
+	return nil
 }

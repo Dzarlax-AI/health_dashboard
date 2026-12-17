@@ -181,3 +181,39 @@ func TestGridNightStress(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+// The historical daily insight shows the strain and night stress of its own
+// date from the stored grid rows, as the live briefing does.
+func TestHistoricalBankSignalsFromGrid(t *testing.T) {
+	defer withLegacyReadinessInputs()()
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const day = "2026-08-12"
+	if _, err := db.pool.Exec(ctx, `INSERT INTO daily_scores(date,hrv_avg,sleep_total,sleep_deep,sleep_rem,sleep_awake)
+		SELECT ($1::date-i)::text,42+i%3,7.5,1,1.5,0.2 FROM generate_series(0,29) i`, day); err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertEnergySnapshotAt(ctx, "UTC", at, BankResult{Bank: 64, State: "fresh", FormulaVersion: 3}); err != nil {
+		t.Fatal(err)
+	}
+	gridDaily(t, db, day, nil, 61.6, nil, 8, nil)
+	gridExec(t, db, `update grid_daily_composites set night_hrv_z = -2.4, night_rhr_z = 2.1 where date = $1`, day)
+	want, err := db.GridNightStress(ctx, day)
+	if err != nil || want == nil || *want == 0 {
+		t.Fatalf("fixture night stress = %v (%v)", want, err)
+	}
+	var bank *health.EnergyBank
+	if _, err := db.historicalSnapshot(ctx, day, "en", func(_ *health.DailyInsightSnapshot, resp *health.BriefingResponse) {
+		bank = resp.EnergyBank
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if bank == nil || bank.Strain != 62 || bank.Stress != *want {
+		t.Fatalf("historical bank = %+v, want strain 62 and night stress %d", bank, *want)
+	}
+}

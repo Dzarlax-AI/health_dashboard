@@ -1126,9 +1126,13 @@ func (h *Handler) sleepGoal(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "failed to save sleep goal", http.StatusInternalServerError)
 			return
 		}
-		// Refresh today's materialized window immediately. Historical windows
-		// are recalculated on their own read path so changing a goal cannot turn
-		// an older stored number into a silently current claim.
+		// Readers serve saved balance snapshots as they are. The goal write
+		// put every affected window in the balance journal; drain it now so
+		// the page's next read already sees the new goal (the replay pass
+		// drains it otherwise), and refresh today's window.
+		if _, err := db.ReconcileDirtySleepBalances(r.Context(), time.Now()); err != nil {
+			log.Printf("sleep goal saved; defer balance journal drain: %v", err)
+		}
 		if _, err := db.ReconcileSleepDurationBalance(r.Context(), today, time.Now()); err != nil {
 			log.Printf("sleep goal saved; defer balance refresh: %v", err)
 		}

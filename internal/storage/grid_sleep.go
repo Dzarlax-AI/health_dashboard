@@ -81,23 +81,47 @@ func (s *DB) rebuildGridSleep(ctx context.Context, from, to string) error {
 	if _, err := s.pool.Exec(ctx, gridSleepWriteSQL, from, last, today, preferred); err != nil {
 		return fmt.Errorf("grid sleep %s..%s: %w", from, last, err)
 	}
-	// Balance: a snapshot of date D reads the periods of D-13..D. Settled dates
-	// keep their snapshots; the balance journal drain repairs them after a late
-	// period. The unsettled dates are recomputed here.
+	// Balance: a snapshot of date D reads the periods of D-13..D. The
+	// unsettled dates are recomputed here. A settled date is recomputed only
+	// where a snapshot is already saved inside the rebuilt range: readers
+	// serve saved snapshots as they are, so a full rebuild (a grid rule
+	// change) also repairs every snapshot saved under older inputs. The
+	// balance journal drain repairs settled snapshots after a late period.
 	first := max(from, subtractDays(today, gridSettledDays))
-	if first > last {
-		return nil
+	var dates []string
+	if from < first {
+		rows, err := s.pool.Query(ctx, `select wake_date from sleep_duration_balance_snapshot where wake_date >= $1 and wake_date < $2 order by wake_date`, from, first)
+		if err != nil {
+			return fmt.Errorf("grid sleep saved balances: %w", err)
+		}
+		for rows.Next() {
+			var date string
+			if err := rows.Scan(&date); err != nil {
+				rows.Close()
+				return err
+			}
+			dates = append(dates, date)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 	}
-	start, err := time.Parse(time.DateOnly, first)
-	if err != nil {
-		return err
+	if first <= last {
+		start, err := time.Parse(time.DateOnly, first)
+		if err != nil {
+			return err
+		}
+		for d := start; d.Format(time.DateOnly) <= last; d = d.AddDate(0, 0, 1) {
+			dates = append(dates, d.Format(time.DateOnly))
+		}
 	}
 	now := time.Now()
 	// The grid writes no decision receipts; the snapshot keeps its input hash.
 	ctx = withoutDecisionJournal(ctx)
-	for d := start; d.Format(time.DateOnly) <= last; d = d.AddDate(0, 0, 1) {
-		if _, err := s.reconcileSleepDurationBalanceInUnit(ctx, d.Format(time.DateOnly), now, true); err != nil {
-			return fmt.Errorf("grid sleep balance %s: %w", d.Format(time.DateOnly), err)
+	for _, date := range dates {
+		if _, err := s.reconcileSleepDurationBalanceInUnit(ctx, date, now, true); err != nil {
+			return fmt.Errorf("grid sleep balance %s: %w", date, err)
 		}
 	}
 	return nil

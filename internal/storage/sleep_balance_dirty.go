@@ -102,6 +102,9 @@ func markSleepBalanceDirtyTx(ctx context.Context, tx pgx.Tx, wakeDate string) er
 // snapshot from its effective date on. One entry per window length covers
 // the range; the drain also recomputes the snapshots saved inside it.
 func markSleepBalanceDirtyFromTx(ctx context.Context, tx pgx.Tx, from, through string) error {
+	if IsBeforeEarliestPlausibleHealthDate(from) {
+		from = EarliestPlausibleHealthDate
+	}
 	start, err := time.Parse("2006-01-02", from)
 	if err != nil {
 		return err

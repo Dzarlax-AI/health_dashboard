@@ -170,6 +170,9 @@ func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.Bri
 	resp.EnergyBank.SnapshotComponents = snapshot.Components
 	resp.EnergyBank.Components = nil
 	resp.EnergyBank.Flags = snapshot.Flags
+	// Strain and stress of that date come from its stored grid rows, as in
+	// the live briefing.
+	s.applyGridBankDay(ctx, resp.EnergyBank, date)
 
 	bands, bandsErr := s.ComputeUserVerdictBandsThrough(ctx, date)
 	if bandsErr != nil {
