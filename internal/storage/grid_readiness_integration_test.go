@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"health-receiver/internal/health"
 	"slices"
 	"strings"
 	"testing"
@@ -123,5 +124,64 @@ func TestGridReadinessBatchMatchesPerDate(t *testing.T) {
 	}
 	if batchI != perI {
 		t.Fatalf("illness differs:\nbatch:\n%s\nper date:\n%s", batchI, perI)
+	}
+}
+
+// Stage 6a: the briefing takes readiness, its night input and the illness
+// signal from the stored rows of its date, equals the computing path on the
+// same data, and takes the computing path for a date without a stored row.
+func TestBriefingReadsStoredMorning(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	seedV5Fixture(t, db, today, 40, 0)
+	// The briefing frame is the newest hour in hourly_metrics.
+	if _, err := db.pool.Exec(ctx, `insert into hourly_metrics(metric_name,hour,source) values('step_count',$1,'fixture')`, today+" 07:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.rebuildGridRange(ctx, gridDay(today, 1), today); err != nil {
+		t.Fatal(err)
+	}
+	brief := func(disabled bool) *health.BriefingResponse {
+		t.Helper()
+		storedMorningReadDisabled = disabled
+		defer func() { storedMorningReadDisabled = false }()
+		b, err := db.GetHealthBriefing("en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	computed, stored := brief(true), brief(false)
+	if stored.Date != today || stored.ReadinessDisplayScore == 0 {
+		t.Fatalf("fixture: date %s score %d", stored.Date, stored.ReadinessDisplayScore)
+	}
+	if stored.ReadinessRawScore != computed.ReadinessRawScore || stored.ReadinessDisplayScore != computed.ReadinessDisplayScore ||
+		stored.ReadinessConfidence != computed.ReadinessConfidence || stored.ReadinessCapReason != computed.ReadinessCapReason {
+		t.Fatalf("stored %d/%d %q %q, computed %d/%d %q %q", stored.ReadinessRawScore, stored.ReadinessDisplayScore,
+			stored.ReadinessConfidence, stored.ReadinessCapReason, computed.ReadinessRawScore, computed.ReadinessDisplayScore,
+			computed.ReadinessConfidence, computed.ReadinessCapReason)
+	}
+	a, _ := json.Marshal(computed.IllnessSuspicion)
+	b, _ := json.Marshal(stored.IllnessSuspicion)
+	if string(a) != string(b) {
+		t.Fatalf("illness stored %s, computed %s", b, a)
+	}
+	// The briefing reads the row: a changed stored row shows.
+	if _, err := db.pool.Exec(ctx, `update grid_daily_readiness set raw_score = 12, display_score = 12 where date = $1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `update grid_daily_illness set suspicion = jsonb_set(suspicion, '{signals,0,evidence}', '"stored"') where date = $1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if got := brief(false); got.ReadinessRawScore != 12 || got.IllnessSuspicion == nil || len(got.IllnessSuspicion.Signals) == 0 || got.IllnessSuspicion.Signals[0].Evidence != "stored" {
+		t.Fatalf("the briefing did not read the stored rows: %d %+v", got.ReadinessRawScore, got.IllnessSuspicion)
+	}
+	// Without a stored row the briefing computes.
+	if _, err := db.pool.Exec(ctx, `delete from grid_daily_readiness where date = $1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if got := brief(false); got.ReadinessRawScore != computed.ReadinessRawScore {
+		t.Fatalf("without a row: %d, computed %d", got.ReadinessRawScore, computed.ReadinessRawScore)
 	}
 }

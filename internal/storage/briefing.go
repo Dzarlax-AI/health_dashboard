@@ -616,6 +616,10 @@ func (s *DB) getHealthBriefing(lang string, currentEnergy *localShadowCurrentEne
 // health data yet" for any failure to read the newest observed day; strict (the
 // screen path) does so only when there is no such day, and returns every other
 // error, so a screen never publishes an empty briefing over a failed read.
+// storedMorningReadDisabled makes the briefing take the computing path; the
+// parity tests compare both paths on one database. Production never sets it.
+var storedMorningReadDisabled bool
+
 func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentEnergy *localShadowCurrentEnergy, sleep *rolloutBriefingSleep, strict bool) (*health.BriefingResponse, error) {
 	timings := StageTimingsFrom(parent)
 	ctx, cancel := queryCtxFrom(parent)
@@ -643,12 +647,33 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// depend only on the briefing date and the rollout sleep night.
 	date := *lastDate
 	bindBriefingNightMemo(ctx, s, date)
+	// Stage 6a: the grid pass stores the morning of every date (readiness,
+	// its night input, illness). The ordinary briefing reads that row instead
+	// of recomputing the night vitals and the illness evidence; a date the
+	// pass has not written yet, and the rollout and local-shadow briefings,
+	// keep the computing path.
+	var stored *storedMorning
+	if sleep == nil && currentEnergy == nil && !storedMorningReadDisabled {
+		endStored := timings.Track("stored_morning")
+		m, err := s.readStoredMorning(ctx, date)
+		endStored()
+		if err != nil {
+			if strict {
+				return nil, err
+			}
+			log.Printf("[GRID] briefing stored morning: %v", err)
+		}
+		if m != nil {
+			stored = m
+			ctx = withStoredMorning(ctx, m)
+		}
+	}
 	aux := startReadLane(s, func() (briefingAuxReads, error) {
 		return s.briefingAuxReads(timings, date, sleep == nil), nil
 	})
 	defer aux.wait()
 	illnessLane := startReadLane(s, func() (briefingIllnessReads, error) {
-		return s.briefingIllnessReads(ctx, timings, date, sleep)
+		return s.briefingIllnessReads(ctx, timings, date, sleep, stored)
 	})
 	defer illnessLane.wait()
 
@@ -688,7 +713,15 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	}
 
 	endProjection := timings.Track("readiness_projection")
-	projection, projectionSource, err := s.morningReadinessProjectionSource(ctx, data)
+	var projection health.ReadinessProjection
+	var projectionSource string
+	var err error
+	if stored != nil {
+		// The grid evaluated the readiness macro on this input in the pass.
+		projection, projectionSource = stored.projection, ProvenanceGo
+	} else {
+		projection, projectionSource, err = s.morningReadinessProjectionSource(ctx, data)
+	}
 	endProjection()
 	if err != nil {
 		return nil, err
@@ -1000,7 +1033,7 @@ type briefingIllnessReads struct {
 	suspicion *health.IllnessSuspicion
 }
 
-func (s *DB) briefingIllnessReads(ctx context.Context, timings *StageTimings, date string, sleep *rolloutBriefingSleep) (briefingIllnessReads, error) {
+func (s *DB) briefingIllnessReads(ctx context.Context, timings *StageTimings, date string, sleep *rolloutBriefingSleep, stored *storedMorning) (briefingIllnessReads, error) {
 	var out briefingIllnessReads
 	// Subjective check-in (one-tap). Only populated when a
 	// row exists for the briefing date — nil otherwise. GetTodayCheckin
@@ -1014,6 +1047,11 @@ func (s *DB) briefingIllnessReads(ctx context.Context, timings *StageTimings, da
 			Status: row.Status,
 			Answer: row.Answer,
 		}
+	}
+	if stored != nil {
+		// The grid pass stored the illness signal of the date with its check-in.
+		out.suspicion = stored.illness
+		return out, nil
 	}
 	var night *illnessSleepNight
 	if sleep != nil && sleep.blocks[date] != nil {
