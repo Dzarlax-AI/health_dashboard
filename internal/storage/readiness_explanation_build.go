@@ -533,24 +533,52 @@ func legacyReadinessHistoryInputs(dates []string, hrvMap, rhrMap, sleepMap map[s
 	return inputs
 }
 
+// explanationHistory is the history-reader decisions of [from, through]. With
+// the night formula it evaluates the inputs the grid pass stored for those
+// dates (stage 6в′; equal to the assembly from the source series), so the
+// explanation no longer rereads 60 days of nights; without a stored row for
+// every date it assembles them from the source series.
+func (s *DB) explanationHistory(ctx context.Context, from, through string, nightMode bool) ([]readinessMacroRow, error) {
+	if nightMode && !storedMorningReadDisabled {
+		inputs, ok, err := s.storedReadinessHistoryInputs(ctx, from, through)
+		if err == nil && ok {
+			return s.readReadinessMacroRows(ctx, "history", inputs, "", "")
+		}
+		if err != nil {
+			slog.Debug("stored readiness history unavailable", "from", from, "through", through, "error", err)
+		}
+	}
+	return s.readinessHistoryDecisions(ctx, from, through, nightMode)
+}
+
 // buildMorningReadinessExplanation evaluates the macro for the morning input
 // and the history decisions of the previous 30 dates, then builds the verified
 // explanation. headline and finalIllness are the briefing's final context. loc is the tenant location used for as_of.
 func (s *DB) buildMorningReadinessExplanation(ctx context.Context, in readinessScoreInput, headline, finalIllness string, loc *time.Location) (*health.ReadinessExplanation, error) {
+	timings := StageTimingsFrom(ctx)
+	end := timings.Track("explanation_macro")
 	rows, err := s.readReadinessMacroRows(ctx, "morning", []readinessScoreInput{in}, headline, finalIllness)
+	end()
 	if err != nil {
 		return nil, err
 	}
 	from, through := subtractDays(in.Date, 30), subtractDays(in.Date, 1)
-	history, err := s.readinessHistoryDecisions(ctx, from, through, in.NightMode)
+	end = timings.Track("explanation_history")
+	history, err := s.explanationHistory(ctx, from, through, in.NightMode)
+	end()
 	if err != nil {
 		return nil, err
 	}
+	end = timings.Track("explanation_calc")
 	calc, err := s.readReadinessExplanationCalc(ctx, rows[0], history)
+	end()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.readReadinessExplanationDecisions(ctx, in, rows[0], calc); err != nil {
+	end = timings.Track("explanation_decisions")
+	err = s.readReadinessExplanationDecisions(ctx, in, rows[0], calc)
+	end()
+	if err != nil {
 		return nil, err
 	}
 	return buildReadinessExplanation(in, rows[0], time.Now().In(loc).Format(time.RFC3339), calc)

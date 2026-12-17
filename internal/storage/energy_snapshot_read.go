@@ -251,16 +251,23 @@ func (s *DB) holdEnergyFromPublished(ctx context.Context, resp *health.BriefingR
 	if b.ActionVerdict == health.InsufficientData {
 		return true, nil
 	}
-	bands, err := s.ComputeUserVerdictBandsThrough(ctx, date)
-	if err != nil {
-		if strict {
-			return true, fmt.Errorf("energy verdict bands through %s: %w", date, err)
-		}
-		bands = s.defaultVerdictBands()
-	}
+	// The bands are read only when the grid has no verdict for the day (6b).
+	var bandsErr error
 	ls := health.GetStrings(lang)
-	if err := s.applySnapshotGuidanceSQL(ctx, resp, bands, ls); err != nil {
+	if err := s.applySnapshotGuidanceLazy(ctx, resp, func() health.VerdictBands {
+		bands, err := s.ComputeUserVerdictBandsThrough(ctx, date)
+		if err != nil {
+			if strict {
+				bandsErr = fmt.Errorf("energy verdict bands through %s: %w", date, err)
+			}
+			return s.defaultVerdictBands()
+		}
+		return bands
+	}, ls); err != nil {
 		return true, err
+	}
+	if bandsErr != nil {
+		return true, bandsErr
 	}
 	if resp.IllnessSuspicion == nil || (resp.IllnessSuspicion.Confidence != health.IllnessConfidenceHigh && resp.IllnessSuspicion.Confidence != health.IllnessConfidenceModerate) {
 		b.VerdictReason = fmt.Sprintf(ls["energy_reason_held"], date)

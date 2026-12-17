@@ -174,9 +174,11 @@ func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.Bri
 	// the live briefing.
 	s.applyGridBankDay(ctx, resp.EnergyBank, date)
 
-	bands, bandsErr := s.ComputeUserVerdictBandsThrough(ctx, date)
-	if bandsErr != nil {
-		bands = s.defaultVerdictBands()
-	}
-	return s.applySnapshotGuidanceSQL(ctx, resp, bands, health.GetStrings(lang))
+	return s.applySnapshotGuidanceLazy(ctx, resp, func() health.VerdictBands {
+		bands, bandsErr := s.ComputeUserVerdictBandsThrough(ctx, date)
+		if bandsErr != nil {
+			return s.defaultVerdictBands()
+		}
+		return bands
+	}, health.GetStrings(lang))
 }

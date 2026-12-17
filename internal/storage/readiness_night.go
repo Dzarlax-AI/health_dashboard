@@ -285,6 +285,10 @@ func (s *DB) attachNightVitals(ctx context.Context, data *health.RawMetrics) err
 	if readinessNightWindowDisabled {
 		return nil
 	}
+	if m := storedMorningFrom(ctx, data.LastDate); m != nil {
+		m.applyStoredNight(data)
+		return nil
+	}
 	from := subtractDays(data.LastDate, readinessNightWindowDays-1)
 	nights, err := s.readinessNights(ctx, from, data.LastDate)
 	if err != nil {

@@ -38,7 +38,7 @@ func gridReadinessIdentityText(v cacheMaintenanceVersions) string {
 // date. Today's rows are provisional and are rewritten by every pass.
 func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
-	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness"} {
+	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs"} {
 		if _, err := s.pool.Exec(ctx, "delete from "+table+" where "+between); err != nil {
 			return fmt.Errorf("grid clear %s: %w", table, err)
 		}
@@ -58,6 +58,11 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	if err != nil {
 		return fmt.Errorf("grid night batch: %w", err)
 	}
+	// 6v. The raw-table inputs of the briefing window (rule 8).
+	inputs, err := s.readGridInputsRange(ctx, from, last)
+	if err != nil {
+		return err
+	}
 	for d := from; d <= last; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -65,8 +70,19 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 		if err := s.storeGridIllness(ctx, d); err != nil {
 			return fmt.Errorf("grid illness %s: %w", d, err)
 		}
-		if err := s.storeGridReadiness(ctx, d, d >= today); err != nil {
+		dayCtx, err := s.storeGridInputsDay(ctx, inputs, d, d >= today)
+		if err != nil {
+			return err
+		}
+		data, err := s.storeGridReadiness(dayCtx, d, d >= today)
+		if err != nil {
 			return fmt.Errorf("grid readiness %s: %w", d, err)
+		}
+		// 6g. The briefing results of the same window (rule 7).
+		if data != nil {
+			if err := s.storeGridGuidance(ctx, data, d >= today); err != nil {
+				return fmt.Errorf("grid guidance %s: %w", d, err)
+			}
 		}
 		next, err := addDay(d)
 		if err != nil {
@@ -87,16 +103,18 @@ func (s *DB) storeGridIllness(ctx context.Context, date string) error {
 	return err
 }
 
-func (s *DB) storeGridReadiness(ctx context.Context, date string, provisional bool) error {
+// storeGridReadiness writes the readiness row of date and returns its morning
+// window (nil: no measurement in the window, no row).
+func (s *DB) storeGridReadiness(ctx context.Context, date string, provisional bool) (*health.RawMetrics, error) {
 	data, err := s.rawMetricsFromDailyScoresContext(ctx, date, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if data == nil {
 		data = s.rawMetricsFromPointsContext(ctx, date)
 	}
 	if data == nil {
-		return nil // no measurement in the window: no readiness for this date
+		return nil, nil // no measurement in the window: no readiness for this date
 	}
 	in := morningReadinessInput(data)
 	// The grid keeps its own receipt (the row) and journals no decision, as the
@@ -104,16 +122,16 @@ func (s *DB) storeGridReadiness(ctx context.Context, date string, provisional bo
 	inputs := []readinessScoreInput{in}
 	payload, err := json.Marshal(inputs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	scores, err := s.evaluateReadinessScores(ctx, "morning", inputs, payload, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	p := scores[0]
 	receipt, err := json.Marshal(in)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var raw, display *int16
 	if p.HasScore() {
@@ -137,11 +155,11 @@ func (s *DB) storeGridReadiness(ctx context.Context, date string, provisional bo
 	}
 	latestHR, err := latestNightJSON(in.LatestNightHR)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	latestHRV, err := latestNightJSON(in.LatestNightHRV)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = s.pool.Exec(ctx, `insert into grid_daily_readiness (date, raw_score, display_score, status, confidence,
 		cap_reason, present_weight, components, night_hr, night_hrv, night_hrv_quality, latest_night_hr,
@@ -150,7 +168,10 @@ func (s *DB) storeGridReadiness(ctx context.Context, date string, provisional bo
 		date, raw, display, p.Status, p.Confidence, p.CapReason, weight, components, nightHR, nightHRV, quality,
 		latestHR, latestHRV, json.RawMessage(receipt), readinessFormula([]readinessScoreInput{in}),
 		gridReadinessRuleVersion, provisional)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // nightValueOn is the night value of the night that woke on date, if the series has it.
@@ -189,6 +210,65 @@ type gridNightBatch struct {
 
 	loadMu sync.Mutex
 	loads  map[string]illnessLoad
+
+	// Stage 6д: the per-date illness facts that neighbouring dates re-read
+	// (D-1 and D-2 channel rows, the activity of strong load days). Each
+	// depends on its own date's data only, which the pass has finished
+	// writing, so the memo returns exactly what a fresh read would.
+	memoMu   sync.Mutex
+	channels map[string]illnessDayChannels
+	activity map[string]illnessDayActivity
+	windows  map[string]awakeWindowHours
+}
+
+// illnessDayChannels is the respiratory, temperature and SpO2 channel rows of
+// one date (the night rows come from the night series of each evaluation).
+type illnessDayChannels struct{ resp, temp, spo2 illnessChannelRow }
+
+// illnessDayActivity is the steps and calories of one date and their bases.
+type illnessDayActivity struct {
+	steps, cal         *float64
+	stepsBase, calBase float64
+}
+
+func (b *gridNightBatch) dayChannels(date string, compute func() illnessDayChannels) illnessDayChannels {
+	b.memoMu.Lock()
+	defer b.memoMu.Unlock()
+	if v, ok := b.channels[date]; ok {
+		return v
+	}
+	v := compute()
+	if b.channels == nil {
+		b.channels = map[string]illnessDayChannels{}
+	}
+	b.channels[date] = v
+	return v
+}
+
+func (b *gridNightBatch) dayActivity(date string, compute func() illnessDayActivity) illnessDayActivity {
+	b.memoMu.Lock()
+	defer b.memoMu.Unlock()
+	if v, ok := b.activity[date]; ok {
+		return v
+	}
+	v := compute()
+	if b.activity == nil {
+		b.activity = map[string]illnessDayActivity{}
+	}
+	b.activity[date] = v
+	return v
+}
+
+// gridIllnessMemoDisabled turns the stage 6д memos off (parity tests only).
+var gridIllnessMemoDisabled bool
+
+// gridBatchFor is the pass batch of ctx when it belongs to db.
+func gridBatchFor(ctx context.Context, db *DB) *gridNightBatch {
+	b, _ := ctx.Value(gridNightBatchKey{}).(*gridNightBatch)
+	if b == nil || b.db != db || gridIllnessMemoDisabled {
+		return nil
+	}
+	return b
 }
 
 // load returns the illness heart-rate load of date, computing it once per pass.
