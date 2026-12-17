@@ -317,6 +317,15 @@ func (s *DB) SaveSleepGoal(ctx context.Context, goal health.SleepGoal, now time.
 				return fmt.Errorf("mark sleep goal dates dirty: %w", err)
 			}
 		}
+		// Saved balance snapshots are served as they are (grid rule 6), so
+		// every snapshot from the effective date on is recomputed by the
+		// balance journal drain, the settled ones included. The cache journal
+		// lock above is taken first, as in a period write.
+		if goal.EffectiveDate <= today {
+			if err := markSleepBalanceDirtyFromTx(ctx, tx, goal.EffectiveDate, today); err != nil {
+				return fmt.Errorf("mark sleep goal balances dirty: %w", err)
+			}
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err

@@ -97,6 +97,30 @@ func markSleepBalanceDirtyTx(ctx context.Context, tx pgx.Tx, wakeDate string) er
 	return saveSleepBalanceDirty(ctx, tx, state)
 }
 
+// markSleepBalanceDirtyFromTx records that every balance output window from
+// from through through must be recomputed: a sleep goal change reaches every
+// snapshot from its effective date on. One entry per window length covers
+// the range; the drain also recomputes the snapshots saved inside it.
+func markSleepBalanceDirtyFromTx(ctx context.Context, tx pgx.Tx, from, through string) error {
+	start, err := time.Parse("2006-01-02", from)
+	if err != nil {
+		return err
+	}
+	end, err := time.Parse("2006-01-02", through)
+	if err != nil {
+		return err
+	}
+	state, err := lockSleepBalanceDirty(ctx, tx)
+	if err != nil {
+		return err
+	}
+	state.Generation++
+	for day := start; !day.After(end); day = day.AddDate(0, 0, health.SleepDurationBalanceWindowDays) {
+		state.Dirty[day.Format("2006-01-02")] = state.Generation
+	}
+	return saveSleepBalanceDirty(ctx, tx, state)
+}
+
 func (s *DB) captureSleepBalanceDirty(ctx context.Context) (map[string]uint64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

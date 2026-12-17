@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"health-receiver/internal/health"
 	"math"
 	"testing"
 	"time"
@@ -111,5 +112,55 @@ func TestGridSleepStoredRows(t *testing.T) {
 		if string(a) != string(b) {
 			t.Fatalf("%s balance read %s, fresh %s", d(back), a, b)
 		}
+	}
+}
+
+// A sleep goal changed with a past effective date reaches the saved balance
+// snapshots older than the unsettled week: readers serve saved snapshots as
+// they are, so the balance journal drain must recompute them.
+func TestSleepGoalChangeRecomputesSettledBalances(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	d := func(back int) string { return gridDay(today, back) }
+	old := d(20)
+	if _, err := db.ReconcileSleepDurationBalance(ctx, old, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var before string
+	if err := db.pool.QueryRow(ctx, `select input_hash from sleep_duration_balance_snapshot where wake_date = $1`, old).Scan(&before); err != nil {
+		t.Fatalf("no saved snapshot for %s: %v", old, err)
+	}
+	if err := db.SaveSleepGoal(ctx, health.SleepGoal{EffectiveDate: d(30), Hours: 9.5, Version: "manual-goal-v1"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := db.PendingSleepBalanceDirtyDates(ctx); err != nil || n == 0 {
+		t.Fatalf("goal change left no balance obligation: %d, %v", n, err)
+	}
+	if _, err := db.ReconcileDirtySleepBalances(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var after string
+	if err := db.pool.QueryRow(ctx, `select input_hash from sleep_duration_balance_snapshot where wake_date = $1`, old).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after == before {
+		t.Fatalf("the settled snapshot of %s kept the old goal", old)
+	}
+	read, err := db.SleepDurationBalanceForDisplay(ctx, old, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := db.reconcileSleepDurationBalance(ctx, old, time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(read)
+	b, _ := json.Marshal(fresh)
+	if string(a) != string(b) {
+		t.Fatalf("%s balance read %s, fresh %s", old, a, b)
+	}
+	if n, err := db.PendingSleepBalanceDirtyDates(ctx); err != nil || n != 0 {
+		t.Fatalf("obligations left after the drain: %d, %v", n, err)
 	}
 }

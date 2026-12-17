@@ -1031,7 +1031,10 @@ Readers only select:
   `sri_day`/`sri_window` receipts when capture was on.
 - `GET /api/sleep/balance` reads the saved snapshot. A date without a snapshot
   of the current algorithm is computed and not saved. Before rule 6 every read
-  saved the snapshot.
+  saved the snapshot. Since reads no longer recompute, a sleep goal
+  saved with a past effective date marks every balance window from that date
+  through today in the balance journal, so the drain recomputes the saved
+  snapshots older than the unsettled week too.
 
 The writer reads `metric_points.qty` (REAL) through its text form, as the Go
 reader does: the exact single-precision value can round to another minute
