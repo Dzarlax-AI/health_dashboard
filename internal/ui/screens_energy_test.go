@@ -10,7 +10,6 @@ import (
 	"time"
 
 	api "health-receiver/internal/api"
-	"health-receiver/internal/health"
 )
 
 func TestEnergyScreenParams(t *testing.T) {
@@ -43,7 +42,8 @@ func TestEnergyScreenRoute(t *testing.T) {
 		t.Fatal("enabled below catalog 2")
 	}
 	_, today := f.db.EnergyHistoryWindowFor(t.Context(), 7)
-	if err := f.db.SaveEnergyBankSnapshot(today, &health.EnergyBank{Capacity: 80, Current: 62, DrainSoFar: 18, ActionVerdict: "moderate"}); err != nil {
+	if _, err := f.admin.Exec(t.Context(), `INSERT INTO daily_scores(date, computed_at) VALUES($1, now()::text)
+		ON CONFLICT(date) DO NOTHING`, today); err != nil {
 		t.Fatal(err)
 	}
 	if old := read("7"); old.Explanation != nil || old.Timeline != nil {
@@ -98,8 +98,9 @@ func TestEnergyScreenGridTimelineAndLoadPanels(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A live bank flagged unusable: past grid hours must still be drawn.
-	if err := f.db.SaveEnergyBankSnapshot(today, &health.EnergyBank{Capacity: 80, Current: 62, DrainSoFar: 18, ActionVerdict: "moderate", Flags: []string{"missing_sleep_input"}}); err != nil {
+	// A briefing day without an energy snapshot: past grid hours must still be drawn.
+	if _, err := f.admin.Exec(t.Context(), `INSERT INTO daily_scores(date, computed_at) VALUES($1, now()::text)
+		ON CONFLICT(date) DO NOTHING`, today); err != nil {
 		t.Fatal(err)
 	}
 	var v api.ScreenView

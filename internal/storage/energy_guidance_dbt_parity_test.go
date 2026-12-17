@@ -21,28 +21,23 @@ func TestEnergyMissingRHRBriefing(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source) VALUES('step_count',$1,'fixture')`, day+" 07:00:00"); err != nil {
 		t.Fatal(err)
 	}
-	// Legacy formula 3 (science audit stage 6) needs no daily resting heart rate: the morning basis is
-	// readiness and last night, so the fallback bank is available; a snapshot overrides its numbers and
-	// a stale snapshot withholds the bank.
-	check := func(want *int, status string) {
+	// The bank needs no daily resting heart rate: the morning basis is readiness and last night. Since
+	// grid rule 6 its numbers are only the snapshot's: no snapshot, no bank; a stale snapshot withholds it.
+	check := func(withBank bool, want *int, status string) {
 		t.Helper()
 		b, err := db.GetHealthBriefing("en")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if b.EnergyBank != nil {
-			inputs := b.EnergyBank.LoadInputs
-			if inputs == nil || inputs.Date != day || inputs.HRVZ != nil || inputs.RHRZ != nil {
-				t.Fatalf("missing night baselines must stay absent before and after the snapshot override: %+v", inputs)
-			}
+		if b.EnergyBank != nil && !b.EnergyBank.HRVZAbsent {
+			t.Fatalf("a missing night baseline must stay absent: %+v", b.EnergyBank)
 		}
-		withBank := status != "stale"
 		if (b.EnergyBank != nil) != withBank || b.ReadinessScore <= 0 || b.EnergyBankStatus != status ||
 			(withBank && want != nil && b.EnergyBank.Current != *want) || (withBank && b.EnergyBank.ActionVerdict == "push_hard") {
 			t.Fatalf("readiness=%d bank=%+v status=%q, want current=%v status=%q", b.ReadinessScore, b.EnergyBank, b.EnergyBankStatus, want, status)
 		}
 	}
-	check(nil, "")
+	check(false, nil, "")
 	at, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +46,12 @@ func TestEnergyMissingRHRBriefing(t *testing.T) {
 	if err := db.UpsertEnergySnapshotAt(ctx, "UTC", at, result); err != nil {
 		t.Fatal(err)
 	}
-	check(&result.Bank, "")
+	check(true, &result.Bank, "")
 	result.State = "stale"
 	if err := db.UpsertEnergySnapshotAt(ctx, "UTC", at, result); err != nil {
 		t.Fatal(err)
 	}
-	check(nil, "stale")
+	check(false, nil, "stale")
 }
 
 // A final HRV correction can drive the fallback readiness to zero while a

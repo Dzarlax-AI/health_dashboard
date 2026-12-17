@@ -275,7 +275,7 @@ func TestResolvePublishedEnergyReportsVerdictBandsError(t *testing.T) {
 
 // One sparse history served both ways: a gap, a stored NULL, a genuine zero and
 // two rows 20 days apart with days=14.
-func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
+func TestEnergyHistoryCalendarMode(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 	ctx := t.Context()
@@ -302,22 +302,6 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 		}
 	}
 	before := schemaFingerprint(t, db)
-
-	// Row-count mode: today's selection and serialization, a NULL is a 0.
-	got, err := db.GetEnergyHistory(14)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantRows := fmt.Sprintf(`[{"date":%q,"capacity":80,"current_eod":60,"drain":20,"verdict":"moderate"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":0,"drain":20,"verdict":"rest"},`+
-		`{"date":%q,"capacity":80,"current_eod":45,"drain":20,"verdict":"active_recovery"}]`, day(21), day(3), day(2), day(1))
-	if mustJSON(t, got) != wantRows {
-		t.Fatalf("row mode changed:\n%s\n%s", mustJSON(t, got), wantRows)
-	}
-	if got, _ := db.GetEnergyHistory(2); len(got) != 2 || got[0].Date != day(2) || got[1].Date != day(1) {
-		t.Fatalf("row mode is the last N rows: %+v", got)
-	}
 
 	// Calendar mode reads the grid. Grid days: day(3) has an EOD but no hours
 	// (no capacity, no drain), day(2) a genuine zero EOD, day(1) a full day;

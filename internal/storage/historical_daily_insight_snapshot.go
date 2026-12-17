@@ -142,8 +142,6 @@ func (s *DB) populateHistoricalActivityContext(data *health.RawMetrics, date str
 			data.ActiveEnergyToday = *calories
 		}
 	}
-	data.StepsChronic28d = s.chronicAvg(date, "steps")
-	data.ActiveEnergyChronic28d = s.chronicAvg(date, "calories")
 }
 
 func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.BriefingResponse, date, lang string) error {
@@ -152,6 +150,8 @@ func (s *DB) applyHistoricalEnergySnapshot(ctx context.Context, resp *health.Bri
 	}
 	snapshot, err := s.GetLatestEnergySnapshotForDate(ctx, date)
 	if err != nil || snapshot == nil {
+		// The bank frame has no numbers of its own: no snapshot, no bank.
+		resp.EnergyBank = nil
 		return nil
 	}
 	// Clamp, drain floor, capacity and band come from the energy_display_v1 macro.

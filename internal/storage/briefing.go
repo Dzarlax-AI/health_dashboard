@@ -680,8 +680,6 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	auxReads, _ := aux.result()
 	data.StepsToday = auxReads.stepsToday
 	data.ActiveEnergyToday = auxReads.activeEnergyToday
-	data.StepsChronic28d = auxReads.stepsChronic28d
-	data.ActiveEnergyChronic28d = auxReads.activeEnergyChronic28d
 
 	if sleep == nil && auxReads.sriOK {
 		v := auxReads.sri
@@ -755,6 +753,11 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		// a snapshot exists. Use the same dated fallback as a held row.
 		if err == nil && snap == nil && resp.EnergyBank == nil && len(lastNightSleep(data)) == 0 {
 			heldFlags = []string{"missing_sleep_input"}
+		}
+		if err != nil || snap == nil {
+			// The bank frame has no numbers of its own (energyBankBase): no
+			// snapshot of the day (or no readable one), no bank.
+			resp.EnergyBank = nil
 		}
 		if err == nil && snap != nil && slices.Contains(snap.Flags, "missing_sleep_input") {
 			heldFlags = currentStressFlags(snap.Flags)
@@ -832,23 +835,6 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	}
 	endSnapshot()
 
-	// Persist EnergyBank EOD snapshot AFTER the v2 override and illness
-	// safety cap apply.
-	// Persisting the v1 numbers here would lock guaranteed-wrong values
-	// (saturated capacity on typical days, no multi-day carryover —
-	// exactly the bug v2 was built to fix) into daily_scores, where
-	// the legacy 14d sparkline reads them. Persisting the overridden
-	// values means the sparkline starts showing v2 from the cutover
-	// day forward; existing pre-cutover rows decay out of the window
-	// over ~14 days and the chart becomes fully v2. The visible
-	// discontinuity on cutover day is intentional — it's the cutover.
-	//
-	// Briefing is the single entry point through which the bank gets
-	// recomputed (no scheduled EOD job exists), so each call rewrites
-	// the row for *lastDate. The last call before midnight effectively
-	// becomes the EOD snapshot — once the day rolls over no further
-	// computes target this date and the row freezes. Best-effort:
-	// errors logged inside the helper.
 	// Check-in and illness classification (illness lane).
 	illnessReads, err := illnessLane.result()
 	resp.SubjectiveCheckin = illnessReads.checkin
@@ -861,16 +847,6 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		err := s.applySnapshotGuidanceSQL(ctx, resp, *snapshotBands, health.GetStrings(lang))
 		endGuidance()
 		if err != nil {
-			return nil, err
-		}
-	} else if resp.EnergyBank != nil && resp.EnergyBank.ActionVerdict != health.InsufficientData {
-		// The daily fallback bank (no snapshot) is judged on the grid too
-		// when the grid has that day's morning; otherwise its own verdict stays.
-		var confidence, pattern string
-		if illness := resp.IllnessSuspicion; illness != nil {
-			confidence, pattern = illness.Confidence, illness.Pattern
-		}
-		if _, err := s.applyGridVerdict(ctx, resp, confidence, pattern, health.GetStrings(lang)); err != nil {
 			return nil, err
 		}
 	}
@@ -986,23 +962,21 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 
 // briefingAuxReads are the briefing reads that need only the briefing date.
 type briefingAuxReads struct {
-	stepsToday, activeEnergyToday           float64
-	stepsChronic28d, activeEnergyChronic28d float64
-	sri                                     float64
-	sriNights                               int
-	sriOK                                   bool
+	stepsToday, activeEnergyToday float64
+	sri                           float64
+	sriNights                     int
+	sriOK                         bool
 }
 
 func (s *DB) briefingAuxReads(timings *StageTimings, date string, withSRI bool) briefingAuxReads {
 	var out briefingAuxReads
-	// Intraday partial-day sums + chronic 28-day baselines for Energy Bank.
+	// Intraday partial-day sums for the AI evidence and the personal insight.
 	// Source-deduplicated via MAX-per-hour across devices (same pattern as
-	// SumMetrics dedup documented in SCORING.md).
+	// SumMetrics dedup documented in SCORING.md). The Energy strain is the grid
+	// load (grid rule 6), so the 28-day means are not read here.
 	end := timings.Track("energy_load")
 	out.stepsToday = s.intradayPartialSum(date, "step_count")
 	out.activeEnergyToday = s.intradayPartialSum(date, "active_energy")
-	out.stepsChronic28d = s.chronicAvg(date, "steps")
-	out.activeEnergyChronic28d = s.chronicAvg(date, "calories")
 	end()
 	// Sleep Regularity Index (Phillips & Czeisler 2017) over a 14-day rolling
 	// window of minute-level sleep state, stored per date by the grid pass

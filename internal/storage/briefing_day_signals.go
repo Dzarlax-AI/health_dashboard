@@ -16,13 +16,11 @@ import (
 // night stress (owner decision 17.12: Stress stays the night value), so the
 // briefing, MCP and the released clients never see two values of either.
 //
-// It runs after every computation of the briefing: the energy bank, the
-// verdict, its reason and components, the guidance and the daily decision have
-// already read the legacy formula 4 strain/stress, and they keep doing so.
-// Only the presented fields change here.
+// It runs after every computation of the briefing; none of them reads the
+// strain or stress (grid rule 6 retired the formula 4 bank that set them).
 //
-// A failed grid read leaves the briefing as it was (no day_signals, legacy
-// numbers): the grid is an addition, not a reason to fail the briefing.
+// A failed grid read leaves the briefing without day_signals and the strain
+// or stress not yet read at 0 (energyBankBase).
 func (s *DB) attachBriefingDaySignals(ctx context.Context, resp *health.BriefingResponse) {
 	sig, err := s.GridLatestDaySignals(ctx)
 	if err != nil {
@@ -30,12 +28,20 @@ func (s *DB) attachBriefingDaySignals(ctx context.Context, resp *health.Briefing
 		return
 	}
 	resp.DaySignals = sig
-	applyGridBankSignals(resp.EnergyBank, resp.Date, sig)
 	if bank := resp.EnergyBank; bank != nil {
 		date := resp.Date
 		if bank.ValueDate != "" {
 			date = bank.ValueDate
 		}
+		// The strain is the stored day load of the bank's day: for today the
+		// load of the latest measured hour, which grid_daily_composites keeps
+		// while later hours are still accruing without a load.
+		load, err := s.gridDayLoad(ctx, date)
+		if err != nil {
+			log.Printf("[GRID] briefing day load: %v", err)
+			return
+		}
+		applyGridBankSignals(bank, date, load)
 		v, err := s.GridNightStress(ctx, date)
 		if err != nil {
 			log.Printf("[GRID] briefing night stress: %v", err)
@@ -45,6 +51,21 @@ func (s *DB) attachBriefingDaySignals(ctx context.Context, resp *health.Briefing
 			bank.Stress = *v
 		}
 	}
+}
+
+// gridDayLoad is the stored activity load of one date (grid_daily_composites),
+// as day signals with only the load set; nil when the grid has no row.
+func (s *DB) gridDayLoad(ctx context.Context, date string) (*health.DaySignals, error) {
+	sig := health.DaySignals{Date: date}
+	err := s.pool.QueryRow(ctx, `select load_pct::float8, load_f4::int from grid_daily_composites where date = $1`, date).
+		Scan(&sig.LoadPct, &sig.LoadF4)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sig, nil
 }
 
 // GridNightStress is the night autonomic stress of the wake date on the grid
@@ -64,9 +85,8 @@ func (s *DB) GridNightStress(ctx context.Context, date string) (*int, error) {
 // applyGridBankSignals replaces the presented strain of the bank with the grid
 // load of the bank's own day: load_pct rounded (half away from zero), else
 // load_f4. Strain is a plain int the released iOS app decodes as required Int,
-// so where the grid has no load for that day the formula-4 strain (the same
-// notion, activity load) stays. Stress (night stress) is set separately from
-// GridNightStress.
+// so where the grid has no load for that day it stays 0 (energyBankBase).
+// Stress (night stress) is set separately from GridNightStress.
 func applyGridBankSignals(bank *health.EnergyBank, date string, sig *health.DaySignals) {
 	if bank == nil || sig == nil {
 		return

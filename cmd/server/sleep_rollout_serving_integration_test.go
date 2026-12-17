@@ -395,11 +395,8 @@ func testSleepRolloutServeAndRollback(t *testing.T, disableServeBeforeRollback b
 	if rolledBack.EnergyBank != nil || rolledBack.EnergyBankCurrent == nil {
 		t.Fatal("expected a measured reserve without a legacy verdict")
 	}
-	if err := db.RefreshLegacyEnergyBankSnapshot("en"); err != nil {
-		t.Fatal(err)
-	}
 	if got := read(`SELECT count(*)::text FROM rollout_a.daily_scores WHERE date=$1 AND energy_eod_current IS NULL AND energy_verdict IS NULL`, todayDate); got != "1" {
-		t.Fatal("reserve-only rollback fabricated a legacy EOD or verdict")
+		t.Fatal("the legacy EOD columns were written (retired by grid rule 6)")
 	}
 	nights, err = db.GetSleepSummary(oldDate, todayDate)
 	if err != nil || len(nights) != 2 || nights[0].Total != 8 || nights[1].Total != 8 {

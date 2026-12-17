@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"health-receiver/internal/health"
 )
@@ -52,6 +53,13 @@ func TestBriefingDaySignalsFromGrid(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO hourly_metrics(metric_name,hour,source) VALUES('step_count',$1,'fixture')`, day+" 07:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	at, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertEnergySnapshotAt(ctx, "UTC", at, BankResult{Bank: 64, State: "fresh", FormulaVersion: 3}); err != nil {
 		t.Fatal(err)
 	}
 	before, err := db.GetHealthBriefing("en")

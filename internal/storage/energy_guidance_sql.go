@@ -6,21 +6,11 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 )
-
-const legacyBankInputsSQL = `with selected as (select ''::text as profile, ''::text as capture_id,
-	$1::integer as readiness,$2::text as headline,$3::float8[] as sleep,$4::float8[] as hrv,$5::float8[] as rhr,
-	$6::float8 as steps,$7::float8 as usual_steps,$8::float8 as kcal,$9::float8 as usual_kcal,
-	$10::float8 as hrv_z_in,$11::float8 as rhr_z_in,$12::float8 as rhr_base_in),
-`
-
-var legacyBankSQL = legacyBankInputsSQL + `legacy as (` + dbtmetrics.EnergyLegacyFormula4SQL("selected") + `)
-`
 
 // lastNightSleep is the sleep array of formula 3 aligned to the wake date: d.Sleep keeps only positive
 // values, so its first element can be an older night. Without a measured night on d.LastDate the array
@@ -33,11 +23,6 @@ func lastNightSleep(d *health.RawMetrics) []float64 {
 	}
 	return []float64{}
 }
-
-// Earlier receipts keep their original verdicts through the versioned dbt model.
-const energyLegacyFormulaVersion = 4
-
-const legacyBankSelectSQL = `select capacity,current,drained,strain,stress,hrv_z,rhr_base,verdict,reason from legacy where state='available'`
 
 // Coherence selects the morning capacity before the daily fallback is calculated.
 func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang string, projection *health.ReadinessProjection) (*health.BriefingResponse, error) {
@@ -54,82 +39,29 @@ func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang 
 		return nil, err
 	}
 	resp := health.RenderBriefing(*d, lang, projection, trends, weekly, quality, sections, headline)
-	e := health.EnergyBank{}
-	var reason string
-	var hrvZ, rhrBase *float64
-	var night health.EnergyNightVitals
-	if d.EnergyNight != nil {
-		night = *d.EnergyNight
-	}
-	available, err := withDecisionJournal(ctx, s, func(db *DB, journal bool) (bool, error) {
-		query := legacyBankSQL
-		args := []any{resp.ReadinessScore, headlineKey, lastNightSleep(d), d.HRV, d.RHR, d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d,
-			night.HRVZ, night.RHRZ, night.RHRBase}
-		if journal && d.LastDate != "" {
-			query += `, decision_packets as (
-                select 'energy_legacy'::text as metric,$13::text as decision_key,` + fmt.Sprint(energyLegacyFormulaVersion) + ` as formula_version,
-                    to_jsonb(i)-'profile'-'capture_id' as inputs,to_jsonb(l)-'profile'-'capture_id' as result
-                from selected i cross join legacy l where l.state='available'
-            )` + decisionJournalInsertSQL
-			args = append(args, d.LastDate)
-		}
-		err := db.pool.QueryRow(ctx, query+" "+legacyBankSelectSQL, args...).Scan(
-			&e.Capacity, &e.Current, &e.DrainSoFar, &e.Strain, &e.Stress, &hrvZ, &rhrBase, &e.ActionVerdict, &reason)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	})
-	if err == nil && !available {
-		return resp, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if hrvZ != nil {
-		e.HRVZRaw = *hrvZ
-	} else {
-		e.HRVZAbsent = true
-	}
-	// The legacy bank has no snapshot; its band still comes from the
-	// energy_display_v1 macro, never from Go thresholds.
-	display, err := s.evaluateEnergyDisplay(ctx, e.Current, 0, false)
-	if err != nil {
-		return nil, err
-	}
-	if display.Band != nil {
-		e.DisplayBand = *display.Band
-	}
-	ls := health.GetStrings(lang)
-	e.VerdictReason = energyReasonText(ls, reason, e.HRVZRaw, e.Stress, e.Strain)
-	e.LoadInputs = &health.EnergyLoadInputs{
-		Date: d.LastDate, Steps: d.StepsToday, UsualSteps: d.StepsChronic28d,
-		Kcal: d.ActiveEnergyToday, UsualKcal: d.ActiveEnergyChronic28d,
-		HRVZ: hrvZ, RHRZ: night.RHRZ,
-	}
-	e.Components = []health.EnergyBankComponent{
-		{Name: "morning_capacity", Value: e.Capacity, Note: fmt.Sprintf(ls["energy_note_capacity"], health.FormatHoursLS(d.Sleep[0], ls))},
-		{Name: "activity_load", Value: e.Strain, Note: fmt.Sprintf("steps %.0f vs 28d avg %.0f, kcal %.0f vs %.0f", d.StepsToday, d.StepsChronic28d, d.ActiveEnergyToday, d.ActiveEnergyChronic28d)},
-		{Name: "autonomic_stress", Value: e.Stress, Note: autonomicStressNote(hrvZ, night.RHRZ)},
-	}
-	resp.EnergyBank = &e
+	resp.EnergyBank = energyBankBase(resp, d)
 	return resp, nil
 }
 
-// autonomicStressNote describes the night z behind the stress component; an absent z is omitted, never
-// shown as 0.
-func autonomicStressNote(hrvZ, rhrZ *float64) string {
-	parts := []string{}
-	if hrvZ != nil {
-		parts = append(parts, fmt.Sprintf("night HRV %+.1f SD", *hrvZ))
+// energyBankBase is the frame of the briefing's Energy bank (grid rule 6;
+// model A, the per-read formula 4 bank, is retired). The bank exists when the
+// morning basis does, the rule formula 4 had: a positive readiness and a
+// measured last night. Every number is stored: the readers fill capacity,
+// current, drain, flags and verdict from the newest energy snapshot of the day
+// (and drop the frame without one), strain from the grid load and stress from
+// the grid night stress (attachBriefingDaySignals). The HRV z is the night z
+// the readiness night reader stored. Strain and stress stay 0 where the grid
+// has no value for the day: formula 4 also had 0 there (no steps, no kcal, no
+// night z), and the released iOS app decodes both as required integers.
+func energyBankBase(resp *health.BriefingResponse, d *health.RawMetrics) *health.EnergyBank {
+	if resp.ReadinessScore <= 0 || len(lastNightSleep(d)) == 0 {
+		return nil
 	}
-	if rhrZ != nil {
-		parts = append(parts, fmt.Sprintf("night HR %+.1f SD", *rhrZ))
+	e := &health.EnergyBank{Capacity: resp.ReadinessScore, HRVZAbsent: true}
+	if d.EnergyNight != nil && d.EnergyNight.HRVZ != nil {
+		e.HRVZRaw, e.HRVZAbsent = *d.EnergyNight.HRVZ, false
 	}
-	if len(parts) == 0 {
-		return "night vitals unavailable"
-	}
-	return strings.Join(parts, ", ")
+	return e
 }
 
 func energyReasonText(ls health.LangStrings, reason string, z float64, stress, strain int) string {
