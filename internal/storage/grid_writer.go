@@ -174,6 +174,13 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return err
 	}
 
+	// 6e. Sleep of each date (rule 6): regularity anchored at the date and the
+	// balance snapshots of the unsettled dates. It reads no other grid layer and
+	// runs before 6c, whose briefing results (rule 7) show the stored SRI.
+	if err := s.rebuildGridSleep(ctx, from, to); err != nil {
+		return err
+	}
+
 	// 6c. Morning readiness and the illness signal of each date (rule 4), with
 	// the briefing's own reader and macros. It replaces the rows of from..to.
 	if err := s.rebuildGridReadiness(ctx, from, to); err != nil {
@@ -183,12 +190,6 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 	// 6d. The energy verdict of each date (rule 5): it reads the hours of
 	// step 6, the stress flags of the sustained phase and the illness of 6c.
 	if err := s.rebuildGridVerdict(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6e. Sleep of each date (rule 6): regularity anchored at the date and the
-	// balance snapshots of the unsettled dates.
-	if err := s.rebuildGridSleep(ctx, from, to); err != nil {
 		return err
 	}
 
@@ -290,7 +291,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 6
+const gridRuleVersion = 7
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date

@@ -214,6 +214,23 @@ CREATE TABLE IF NOT EXISTS grid_daily_verdict (
 	computed_at TIMESTAMPTZ NOT NULL
 );
 
+-- Contract 39: the language-neutral briefing results of each date, written by
+-- the grid pass (grid rule 7, grid_guidance.go) from the same morning window as
+-- grid_daily_readiness: the headline verdict (NULL: no headline), the card
+-- trends, the weekly sleep summary, the dashboard sleep quality and the section
+-- results. The briefing renders them in its language. provisional marks today.
+CREATE TABLE IF NOT EXISTS grid_daily_guidance (
+	date TEXT PRIMARY KEY,
+	headline JSONB,
+	trends JSONB NOT NULL,
+	weekly_sleep JSONB,
+	sleep_quality JSONB NOT NULL,
+	sections JSONB NOT NULL,
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
 -- Contract 38: the sleep results of each wake date, written by the grid pass
 -- (grid rule 6, grid_sleep.go). Sleep regularity (SRI, sleep_regularity_result)
 -- is anchored at the date: the 14 completed local days before it. provisional

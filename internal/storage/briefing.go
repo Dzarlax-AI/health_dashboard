@@ -666,6 +666,17 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		if m != nil {
 			stored = m
 			ctx = withStoredMorning(ctx, m)
+			// The briefing results of the same date (grid rule 7, stage 6g).
+			endStored = timings.Track("stored_briefing")
+			b, err := s.readStoredBriefing(ctx, date)
+			endStored()
+			if err != nil {
+				if strict {
+					return nil, err
+				}
+				log.Printf("[GRID] briefing stored results: %v", err)
+			}
+			ctx = withStoredBriefing(ctx, b)
 		}
 	}
 	aux := startReadLane(s, func() (briefingAuxReads, error) {

@@ -26,6 +26,11 @@ func lastNightSleep(d *health.RawMetrics) []float64 {
 
 // Coherence selects the morning capacity before the daily fallback is calculated.
 func (s *DB) computeBriefingSQL(ctx context.Context, d *health.RawMetrics, lang string, projection *health.ReadinessProjection) (*health.BriefingResponse, error) {
+	// The ordinary briefing renders the results the grid pass stored for its
+	// date (grid rule 7); without them it evaluates the same macros.
+	if b := storedBriefingFrom(ctx, d.LastDate); b != nil {
+		return b.render(d, lang, projection), nil
+	}
 	headline, err := s.headlineSQL(ctx, *d, health.GetStrings(lang))
 	if err != nil {
 		return nil, err

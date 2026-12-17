@@ -229,3 +229,62 @@ func TestExplanationHistoryFromStoredInputs(t *testing.T) {
 		t.Fatalf("fallback differs")
 	}
 }
+
+// Stage 6g (grid rule 7): the briefing renders the headline, trends, weekly
+// sleep, sleep quality and sections the grid pass stored for its date, equal
+// to the computing path; a date without a row, or a past row still marked
+// provisional, computes.
+func TestBriefingRendersStoredResults(t *testing.T) {
+	db, cleanup, today := gridReadSetup(t)
+	defer cleanup()
+	ctx := context.Background()
+	seedV5Fixture(t, db, today, 40, 0)
+	if _, err := db.pool.Exec(ctx, `insert into hourly_metrics(metric_name,hour,source) values('step_count',$1,'fixture')`, today+" 07:00:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.rebuildGridRange(ctx, gridDay(today, 1), today); err != nil {
+		t.Fatal(err)
+	}
+	brief := func(disabled bool) *health.BriefingResponse {
+		t.Helper()
+		storedMorningReadDisabled = disabled
+		defer func() { storedMorningReadDisabled = false }()
+		b, err := db.GetHealthBriefing("en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	pick := func(b *health.BriefingResponse) string {
+		out, _ := json.Marshal([]any{b.Headline, b.Sections, b.SleepQuality, b.Highlights, b.Overall})
+		return string(out)
+	}
+	computed, stored := brief(true), brief(false)
+	if pick(stored) != pick(computed) {
+		t.Fatalf("stored results differ:\n computed %s\n stored   %s", pick(computed), pick(stored))
+	}
+	// The briefing reads the row: a changed stored quality shows.
+	if _, err := db.pool.Exec(ctx, `update grid_daily_guidance set sleep_quality = jsonb_set(sleep_quality, '{confidence}', '"stored"') where date = $1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if got := brief(false); got.SleepQuality == nil || got.SleepQuality.Confidence != "stored" {
+		t.Fatalf("the briefing did not render the stored row: %+v", got.SleepQuality)
+	}
+	// A past date's row still marked provisional is not served.
+	if b, err := db.readStoredBriefing(ctx, gridDay(today, 1)); err != nil || b == nil {
+		t.Fatalf("settled row of yesterday: %v %v", b, err)
+	}
+	if _, err := db.pool.Exec(ctx, `update grid_daily_guidance set provisional = true where date = $1`, gridDay(today, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := db.readStoredBriefing(ctx, gridDay(today, 1)); err != nil || b != nil {
+		t.Fatalf("a past provisional row was served: %v", err)
+	}
+	// Without a row the briefing computes.
+	if _, err := db.pool.Exec(ctx, `delete from grid_daily_guidance where date = $1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if got := brief(false); pick(got) != pick(computed) {
+		t.Fatalf("without a row: %s", pick(got))
+	}
+}
