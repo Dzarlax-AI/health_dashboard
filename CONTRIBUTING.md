@@ -47,10 +47,11 @@ make test-db-readiness # readiness schema/calibration DB checks
 make test-db-ui        # full internal/ui DB package sweep
 make test-db-energy    # full EnergyBank verdict-band DB group
 make test-db-storage   # full internal/storage DB package sweep
+make test-db-storage-shards STORAGE_SHARD_DSN=postgres://… # same, split into parallel shards, one database each
 ```
 
 When `HEALTH_DB_TESTS=1` is set, missing or unreachable Postgres is a test failure, not a skip. Tests create throwaway schemas with test prefixes and drop them during cleanup.
-Readiness monitoring and broad readiness writer families are intentionally outside the routine `test-db-readiness` lane until their fixtures are narrowed or runtime is measured separately. Full UI, full Energy, and full Storage lanes are manual/domain sweeps, not the normal edit-loop.
+Readiness monitoring and broad readiness writer families are intentionally outside the routine `test-db-readiness` lane until their fixtures are narrowed or runtime is measured separately. Full UI and full Energy lanes are manual/domain sweeps, not the normal edit-loop. CI runs the full Storage package on every Go pull request as parallel shards (`scripts/storage-test-shards.py`).
 
 See `docs/TEST_COVERAGE.md` for the current focused coverage roadmap and fixture rules.
 

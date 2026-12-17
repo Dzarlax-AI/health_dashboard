@@ -19,13 +19,6 @@ on:
         description: "Run Go race detector tests"
         type: boolean
         default: false
-      db_test_lane:
-        description: "Add the full storage package to the DB lanes on manual runs"
-        type: choice
-        default: stable
-        options:
-          - stable
-          - storage
 
 env:
   REGISTRY: ghcr.io
@@ -294,9 +287,88 @@ jobs:
         if: ${{ matrix.lane == 'flows' }}
         run: make test-db-energy
 
-      - name: Run full Storage DB lane
-        if: ${{ matrix.lane == 'flows' && github.event_name == 'workflow_dispatch' && inputs.db_test_lane == 'storage' }}
-        run: make test-db-storage
+  # The whole internal/storage package, split into shards that each run as a
+  # separate test process on their own database. The package's tests share one
+  # schema under a mutex and flip package globals, so they cannot run in
+  # parallel inside one process. scripts/storage-test-shards.py assigns every
+  # test (or, for the few slowest, every subtest unit) to exactly one shard,
+  # balanced by scripts/storage-test-durations.tsv. Each job runs
+  # SHARDS_PER_JOB shards side by side on its own PostgreSQL service; the shard
+  # count is the matrix size times SHARDS_PER_JOB.
+  storage-shards:
+    name: Storage DB Shards (${{ matrix.job }})
+    needs: [classify-image-changes]
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [0, 1, 2, 3, 4, 5, 6, 7]
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_DB: health_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d health_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      SHARDS_PER_JOB: 2
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: health_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # A throwaway database needs no durability, and the multi-month fixtures
+      # want more than the image's default memory; restart to apply.
+      - name: Tune the disposable database
+        run: |
+          psql -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off" \
+            -c "ALTER SYSTEM SET shared_buffers = '2GB'" \
+            -c "ALTER SYSTEM SET work_mem = '64MB'" \
+            -c "ALTER SYSTEM SET maintenance_work_mem = '256MB'" \
+            -c "ALTER SYSTEM SET max_wal_size = '8GB'" \
+            -c "ALTER SYSTEM SET checkpoint_timeout = '30min'"
+          docker restart "${{ job.services.postgres.id }}"
+          for _ in $(seq 60); do pg_isready -q && break; sleep 1; done
+          psql -Atc "SHOW shared_buffers"
+
+      - name: Check that the shards cover every storage test once
+        run: python3 scripts/storage-test-shards.py check $(( ${{ strategy.job-total }} * SHARDS_PER_JOB ))
+
+      - name: Run storage shards
+        run: |
+          total=$(( ${{ strategy.job-total }} * SHARDS_PER_JOB ))
+          first=$(( ${{ strategy.job-index }} * SHARDS_PER_JOB ))
+          python3 scripts/storage-test-shards.py run "$total" --shards "$first-$(( first + SHARDS_PER_JOB - 1 ))" \
+            --dsn "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" --out "$RUNNER_TEMP/storage-shards"
+
+      - name: Upload shard durations
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: storage-shard-durations-${{ matrix.job }}
+          path: ${{ runner.temp }}/storage-shards/shard-*.durations.tsv
+          if-no-files-found: ignore
+          retention-days: 14
 
   race:
     name: Race Detector
@@ -514,7 +586,9 @@ jobs:
 
   docker-amd64:
     name: Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
+    # storage-shards is skipped on main pushes; on a manual run from main a
+    # failed shard must stop publication before any release state is written.
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:
@@ -586,7 +660,9 @@ jobs:
 
   docker-frontend-amd64:
     name: Frontend Docker Build & Push (amd64)
-    needs: [classify-image-changes, build, db-tests, web, production-routing, container-smoke]
+    # storage-shards is skipped on main pushes; on a manual run from main a
+    # failed shard must stop publication before any release state is written.
+    needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
     permissions:
@@ -1048,6 +1124,7 @@ jobs:
       - build
       - web
       - db-tests
+      - storage-shards
       - production-routing
       - container-smoke
       - docker-amd64
@@ -1069,6 +1146,7 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
           DB_RESULT: ${{ needs.db-tests.result }}
+          STORAGE_SHARDS_RESULT: ${{ needs.storage-shards.result }}
           ROUTING_RESULT: ${{ needs.production-routing.result }}
           CANDIDATE_RESULT: ${{ needs.container-smoke.result }}
           BACKEND_RELEASE_RESULT: ${{ needs.docker-amd64.result }}
@@ -1093,13 +1171,14 @@ jobs:
 
           if test "$EVENT_NAME" = push; then
             # main: the pull request already ran the suites.
-            for result in "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$DBT_WORKER_TESTS_RESULT"; do
+            for result in "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$STORAGE_SHARDS_RESULT" "$DBT_WORKER_TESTS_RESULT"; do
               expect suite "$result" skipped
             done
             expect container-smoke "$CANDIDATE_RESULT" success
           else
             expect build "$BUILD_RESULT" "$(required "$GO_TESTS_REQUIRED")"
             expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+            expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$GO_TESTS_REQUIRED")"
             expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"
             expect worker-tests "$DBT_WORKER_TESTS_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
             if test "$EVENT_NAME" = pull_request && test "$GO_TESTS_REQUIRED" = false && test "$WEB_TESTS_REQUIRED" = false; then
