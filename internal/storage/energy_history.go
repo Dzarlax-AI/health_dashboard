@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -228,11 +229,16 @@ func (s *DB) EnergyHistoryWindowFor(ctx context.Context, days int) (from, to str
 func (s *DB) energyHistoryVerdicts(ctx context.Context, from, to string) (map[string]string, error) {
 	today := s.TodayContext(ctx)
 	out := map[string]string{}
+	if _, err := s.RefreshIllnessDays(ctx, from, to, illnessDailyReadLimit); err != nil {
+		// Without a stored signal a past day is judged without the illness cap.
+		log.Printf("[GRID] illness days %s..%s: %v", from, to, err)
+	}
 	rows, err := s.pool.Query(ctx, `select date, verdict from (`+dbtmetrics.GridEnergyVerdictSQL(
 		`(select date, local_hour, energy_bank, energy_drain, flags from grid_hourly_composites
 		   where date between (($1::date) - 181)::text and $2::text)`,
-		`(select date, null::text[] as flags, null::text as confidence, null::text as pattern
-		    from grid_daily_composites where date between $1 and $2 and date < $3)`)+`) v`, from, to, today)
+		`(select g.date, null::text[] as flags, i.confidence, i.pattern
+		    from grid_daily_composites g left join grid_daily_illness i using (date)
+		   where g.date between $1 and $2 and g.date < $3)`)+`) v`, from, to, today)
 	if err != nil {
 		return nil, fmt.Errorf("grid energy verdicts: %w", err)
 	}

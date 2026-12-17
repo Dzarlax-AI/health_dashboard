@@ -21,6 +21,7 @@ func main() {
 	to := flag.String("to", "", "end local date YYYY-MM-DD for inclusive sweep")
 	days := flag.Int("days", 0, "retrospective sweep over recent daily_scores dates")
 	noCheckin := flag.Bool("no-checkin", false, "ignore subjective check-in evidence")
+	store := flag.Bool("store", false, "with --from/--to: compute and store grid_daily_illness for past grid days that have no settled row")
 	flag.Parse()
 
 	db, err := storage.NewWithSchema(context.Background(), os.Getenv("DATABASE_URL"), *schema)
@@ -31,6 +32,18 @@ func main() {
 
 	if *days > 0 {
 		runSweep(db, *schema, *days, !*noCheckin)
+		return
+	}
+
+	if *store {
+		if *from == "" || *to == "" {
+			log.Fatal("--store needs --from and --to")
+		}
+		n, err := db.RefreshIllnessDays(context.Background(), *from, *to, 0)
+		if err != nil {
+			log.Fatal(err)
+		}
+		printJSON(map[string]any{"schema": *schema, "from": *from, "to": *to, "stored": n})
 		return
 	}
 

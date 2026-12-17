@@ -379,8 +379,16 @@ func TestEnergyHistoryRowAndCalendarModes(t *testing.T) {
 	if pts, _ := db.EnergyHistoryGridPoints(ctx, 14); len(pts) != 1 || pts[0].Verdict != "" {
 		t.Fatalf("held night verdict: %+v", pts)
 	}
-	if changed := changedTables(before, schemaFingerprint(t, db)); len(changed) != 0 {
-		t.Fatalf("energy history reads wrote to %v", changed)
+	// The only write a history read may make is the after-the-fact illness signal
+	// of past days (grid_daily_illness, RefreshIllnessDays).
+	var other []string
+	for _, table := range changedTables(before, schemaFingerprint(t, db)) {
+		if table != "grid_daily_illness" {
+			other = append(other, table)
+		}
+	}
+	if len(other) != 0 {
+		t.Fatalf("energy history reads wrote to %v", other)
 	}
 }
 

@@ -152,4 +152,17 @@ ALTER TABLE grid_daily_baselines ADD COLUMN IF NOT EXISTS stress_p90_days SMALLI
 ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS rest_hour BOOLEAN;
 ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS stress_z REAL;
 ALTER TABLE grid_hourly_composites ADD COLUMN IF NOT EXISTS day_stress_so_far REAL;
-ALTER TABLE grid_daily_composites ADD COLUMN IF NOT EXISTS rest_hours SMALLINT;`
+ALTER TABLE grid_daily_composites ADD COLUMN IF NOT EXISTS rest_hours SMALLINT;
+
+-- Contract 35: the illness signal of a past day, computed after the fact from
+-- the data as it is now (illness_daily.go). It is kept for research and caps the
+-- history verdict of that day. A row computed before the day settled is
+-- provisional and is recomputed on the next read.
+CREATE TABLE IF NOT EXISTS grid_daily_illness (
+	date TEXT PRIMARY KEY,
+	confidence TEXT NOT NULL,
+	pattern TEXT,
+	suspicion JSONB NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);`
