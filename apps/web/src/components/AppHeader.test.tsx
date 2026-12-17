@@ -43,5 +43,17 @@ describe("AppHeader", () => {
     expect(screen.getByRole("link", { name: "Admin" })).not.toHaveAttribute(
       "aria-current",
     );
+    expect(screen.getByRole("link", { name: "Trends" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("links the trends overview and marks it current on /trends", () => {
+    window.history.replaceState({}, "", "/trends?days=90&lang=ru");
+    render(<AppHeader locale="ru" />);
+
+    const link = screen.getByRole("link", { name: "Тренды" });
+    expect(link).toHaveAttribute("href", "/trends?days=30&lang=ru");
+    expect(link).toHaveAttribute("aria-current", "page");
   });
 });

@@ -41,6 +41,10 @@ it("renders the headline, comparison rows, coverage, charts and section links", 
   ]);
   for (const t of ["72", "63", "+9", "Лучше", "6 из 7 дн."]) expect(within(rows[0]).getByText(t)).toBeVisible();
   for (const t of ["6 ч 36 мин", "7 ч 24 мин", "−48 мин", "Хуже", "5 из 7 дн."]) expect(within(rows[1]).getByText(t)).toBeVisible();
+  // Better is green, worse red, a change within the usual range grey.
+  expect(rows[0].querySelector(".trends-change--good")).not.toBeNull();
+  expect(rows[1].querySelector(".trends-change--bad")).not.toBeNull();
+  expect(rows[2].querySelector(".trends-change--neutral")).not.toBeNull();
   expect(within(rows[0]).getByRole("link", { name: "Восстановление" })).toHaveAttribute("href", "/recovery?lang=ru");
   expect(within(rows[1]).getByRole("link")).toHaveAttribute("href", "/sleep?lang=ru");
   expect(screen.getByText("78")).toBeVisible();

@@ -45,3 +45,13 @@
   .trends-screen__periods { width: 100%; }
   .trends-screen__periods button { flex: 1 1 0; padding-inline: 8px; }
 }
+
+.trends-change { display: inline-grid; gap: 2px; }
+.trends-change__value { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; }
+.trends-change__status { color: var(--text-secondary); font-size: var(--text-xs, .75rem); }
+.trends-change--good .trends-change__value, .trends-change--good .trends-change__status { color: var(--good); }
+.trends-change--bad .trends-change__value, .trends-change--bad .trends-change__status { color: var(--danger); }
+.trends-change--neutral svg { color: var(--text-tertiary); }
+@media (max-width: 640px) {
+  .trends-change { justify-items: end; text-align: right; }
+}

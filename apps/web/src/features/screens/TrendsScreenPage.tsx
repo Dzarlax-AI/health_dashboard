@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight } from "lucide-react";
 import { getScreen, getSession } from "../../api/client";
 import type { components } from "../../api/generated/schema";
 import { AppHeader } from "../../components/AppHeader";
@@ -168,7 +168,6 @@ function Comparison({ block, locale }: { block: Block; locale: Locale }) {
         <th scope="col">{tp(locale, "trendsNow")}</th>
         <th scope="col">{tp(locale, "trendsBefore")}</th>
         <th scope="col">{tp(locale, "trendsChange")}</th>
-        <th scope="col">{tp(locale, "trendsStatus")}</th>
         <th scope="col">{tp(locale, "trendsCoverage")}</th>
       </tr></thead>
       <tbody>{rows.map(row => {
@@ -177,14 +176,32 @@ function Comparison({ block, locale }: { block: Block; locale: Locale }) {
           <th scope="row">{href ? <a href={href}>{row.label}</a> : row.label}</th>
           <td data-label={tp(locale, "trendsNow")}>{row.value_text || <span aria-label={tp(locale, "trendsNoValue")}>—</span>}</td>
           <td data-label={tp(locale, "trendsBefore")}>{row.baseline_text || <span aria-label={tp(locale, "trendsNoValue")}>—</span>}</td>
-          <td data-label={tp(locale, "trendsChange")}>{row.change_text || <span aria-label={tp(locale, "trendsNoValue")}>—</span>}</td>
-          <td data-label={tp(locale, "trendsStatus")}><span className={`pill pill--${toneClass(row.tone)}`}>{row.status_text}</span></td>
+          <td data-label={tp(locale, "trendsChange")}><Change row={row} locale={locale} /></td>
           <td data-label={tp(locale, "trendsCoverage")}>{row.coverage_text}</td>
         </tr>;
       })}</tbody>
     </table>}
     {c.note && <p className="trends-note">{c.note}</p>}
   </>;
+}
+
+type ComparisonRow = NonNullable<NonNullable<Block["comparison"]>["rows"]>[number];
+
+/**
+ * The change with an arrow for its direction and the colour of the server's
+ * verdict: green when better, red when worse, grey when the direction has no
+ * good side or the change is within the usual range.
+ */
+function Change({ row, locale }: { row: ComparisonRow; locale: Locale }) {
+  const Arrow = row.trend === "up" ? ArrowUp : row.trend === "down" ? ArrowDown : row.trend === "flat" ? ArrowRight : undefined;
+  const tone = row.tone === "positive" ? "good" : row.tone === "warning" || row.tone === "negative" ? "bad" : "neutral";
+  return <span className={`trends-change trends-change--${tone}`}>
+    <span className="trends-change__value">
+      {Arrow && <Arrow size={16} strokeWidth={2.5} aria-hidden />}
+      {row.change_text || <span aria-label={tp(locale, "trendsNoValue")}>—</span>}
+    </span>
+    <small className="trends-change__status">{row.status_text}</small>
+  </span>;
 }
 
 function ChartCard({ block, locale, days, date, tone, color }: {
