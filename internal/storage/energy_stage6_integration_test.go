@@ -549,3 +549,37 @@ func TestEnergyLegacyFormula3(t *testing.T) {
 		t.Fatal("legacy formula version")
 	}
 }
+
+// Stage 6b: the verdict bands are read only when the grid has no verdict row
+// for the day; a stored row carries its own bands.
+func TestSnapshotGuidanceReadsBandsOnlyWithoutGridRow(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := context.Background()
+	const day = "2026-08-12"
+	calls := 0
+	bands := func() health.VerdictBands { calls++; return health.DefaultMorningVerdictBands() }
+	guide := func() *health.EnergyBank {
+		t.Helper()
+		b := &health.EnergyBank{Current: 60, Capacity: 80, HRVZAbsent: true, SnapshotComponents: map[string]float64{"morning_capacity": 80}}
+		if err := db.applySnapshotGuidanceLazy(ctx, &health.BriefingResponse{Date: day, EnergyBank: b}, bands, health.GetStrings("en")); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if _, err := db.pool.Exec(ctx, `insert into grid_daily_verdict (date, verdict, reason, morning_capacity, band_mode,
+		band_rest, band_recovery, band_push, band_used_days, rule_version, provisional, computed_at)
+		values ($1, 'rest', 'low_capacity', 80, 'personal', 20, 40, 90, 60, 1, false, now())`, day); err != nil {
+		t.Fatal(err)
+	}
+	if b := guide(); b.ActionVerdict != "rest" || calls != 0 {
+		t.Fatalf("with a stored row: verdict %s, bands read %d times", b.ActionVerdict, calls)
+	}
+	if _, err := db.pool.Exec(ctx, `delete from grid_daily_verdict`); err != nil {
+		t.Fatal(err)
+	}
+	guide()
+	if calls != 1 {
+		t.Fatalf("without a row the bands were read %d times, want 1", calls)
+	}
+}

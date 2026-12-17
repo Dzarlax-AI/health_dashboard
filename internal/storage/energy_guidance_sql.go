@@ -101,6 +101,14 @@ func energyMorningCapacity(b *health.EnergyBank) int {
 }
 
 func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.BriefingResponse, bands health.VerdictBands, ls health.LangStrings) error {
+	return s.applySnapshotGuidanceLazy(ctx, resp, func() health.VerdictBands { return bands }, ls)
+}
+
+// applySnapshotGuidanceLazy is applySnapshotGuidanceSQL with the bands asked
+// for only when the grid has no verdict for the day (stage 6b): the stored
+// grid_daily_verdict row carries its own bands, so the common read never
+// scans the snapshot history for them.
+func (s *DB) applySnapshotGuidanceLazy(ctx context.Context, resp *health.BriefingResponse, bandsFor func() health.VerdictBands, ls health.LangStrings) error {
 	b := resp.EnergyBank
 	var confidence, pattern, verdict, reason string
 	if illness := resp.IllnessSuspicion; illness != nil {
@@ -114,6 +122,7 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 	if ok, err := s.applyGridVerdict(ctx, resp, confidence, pattern, ls); ok || err != nil {
 		return err
 	}
+	bands := bandsFor()
 	query, basis := guidanceSQL, b.Current
 	if bands.Formula >= 2 {
 		query, basis = guidanceV2SQL, energyMorningCapacity(b)

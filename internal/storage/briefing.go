@@ -763,7 +763,7 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 	// whole frame is yesterday, and the override should match that
 	// frame. Looking up "today" instead would split frame and override
 	// across day boundaries.
-	var snapshotBands *health.VerdictBands
+	needGuidance := false
 	var heldFlags []string
 	endSnapshot := timings.Track("energy_snapshot")
 	if lastDate != nil {
@@ -847,23 +847,12 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 			// almost always landed below the 25-cutoff, producing
 			// "rest" on every day regardless of actual recovery state.
 			//
-			// Bands are derived from the tenant's own backfilled
-			// energy_snapshots (≥30 non-imputed days) or fall back to
-			// documented defaults below that threshold; see
-			// ComputeUserVerdictBands. Morning bands use capacity alone.
-			//
-			// On bands-fetch error: log and fall through to defaults
-			// rather than failing the briefing. Verdict produced from
-			// defaults is degraded but not wrong; failing the whole
-			// /api/dashboard call would be worse UX.
-			bandsCtx, cancelBands := queryCtx()
-			bands, bandsErr := s.ComputeUserVerdictBandsThrough(bandsCtx, *lastDate)
-			cancelBands()
-			if bandsErr != nil {
-				log.Printf("[ENERGY_V2] compute verdict bands (date=%s): %v — falling back to defaults", *lastDate, bandsErr)
-				bands = s.defaultVerdictBands()
-			}
-			snapshotBands = &bands
+			// The verdict is the stored grid_daily_verdict row of the day,
+			// which carries its own bands. Only without that row are the
+			// personal bands derived from the snapshot history
+			// (ComputeUserVerdictBands); a failed read falls back to the
+			// documented defaults rather than failing the briefing.
+			needGuidance = true
 		}
 	}
 	endSnapshot()
@@ -875,9 +864,19 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		return nil, err
 	}
 	resp.IllnessSuspicion = illnessReads.suspicion
-	if snapshotBands != nil {
+	if needGuidance {
 		endGuidance := timings.Track("energy_guidance")
-		err := s.applySnapshotGuidanceSQL(ctx, resp, *snapshotBands, health.GetStrings(lang))
+		bandsDate := *lastDate
+		err := s.applySnapshotGuidanceLazy(ctx, resp, func() health.VerdictBands {
+			bandsCtx, cancelBands := queryCtx()
+			defer cancelBands()
+			bands, bandsErr := s.ComputeUserVerdictBandsThrough(bandsCtx, bandsDate)
+			if bandsErr != nil {
+				log.Printf("[ENERGY_V2] compute verdict bands (date=%s): %v — falling back to defaults", bandsDate, bandsErr)
+				return s.defaultVerdictBands()
+			}
+			return bands
+		}, health.GetStrings(lang))
 		endGuidance()
 		if err != nil {
 			return nil, err
