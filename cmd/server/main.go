@@ -1209,6 +1209,13 @@ schedulerLoop:
 			lastTenantDay = currentTenantDay
 			refreshed := buildNotifyCfg(db, db.GetNotifyConfig(defaults))
 			if reportScheduleChanged(now, next, isMorning, ncfg, refreshed) {
+				if reportMovedBehindNow(now, next, isMorning, refreshed) {
+					// The derived hour of this same report moved earlier past
+					// now (a new typical wake or bedtime): send it now rather
+					// than skipping to tomorrow. The durable once-per-day
+					// reservation keeps it single.
+					break
+				}
 				continue schedulerLoop
 			}
 			if !now.Before(next) {
@@ -1282,6 +1289,22 @@ func reportScheduleChanged(now, expected time.Time, expectedMorning bool, origin
 		next = morning
 	}
 	return isMorning != expectedMorning || !next.Equal(expected)
+}
+
+// reportMovedBehindNow reports whether the refreshed schedule puts the report
+// the scheduler is waiting for (same kind, same local day) at or before now.
+func reportMovedBehindNow(now, expected time.Time, expectedMorning bool, refreshed notify.Config) bool {
+	loc := reportTimezone(refreshed)
+	local := now.In(loc)
+	if expected.In(loc).Format(time.DateOnly) != local.Format(time.DateOnly) {
+		return false
+	}
+	midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc).Add(-time.Nanosecond)
+	today := refreshed.NextEvening(midnight)
+	if expectedMorning {
+		today = refreshed.NextMorning(midnight)
+	}
+	return today.In(loc).Format(time.DateOnly) == local.Format(time.DateOnly) && !today.After(now)
 }
 
 type reportSchedule struct {

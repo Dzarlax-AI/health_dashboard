@@ -60,6 +60,11 @@ func DeriveReportSchedule(wakeMin int, wakeOK bool, bedMin int, bedOK bool) Repo
 		}
 		s.EveningHour = evening
 	}
+	// A wake at or after the evening hour (night shift) keeps the fixed
+	// morning hour, so the two reports never share an hour.
+	if s.MorningHour >= s.EveningHour {
+		s.MorningHour = FallbackMorningHour
+	}
 	// Daytime messages end when the evening report is due.
 	s.DaytimeEndHour = s.EveningHour
 	if s.DaytimeStartHour >= s.DaytimeEndHour || s.DaytimeStartHour > 23 {

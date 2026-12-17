@@ -14,26 +14,21 @@ const (
 	TypicalBedtimeMinNights = 7
 )
 
-type typicalBedtimeEntry struct {
+// typicalBedtimeCache keeps one answer per profile handle and local day: the
+// report scheduler reads the schedule every minute, the nights behind it
+// change once a day. It lives on the DB, so it goes away with the handle.
+type typicalBedtimeCache struct {
+	mu      sync.Mutex
+	day     string
+	zone    string
 	minutes int
 	ok      bool
-}
-
-// typicalBedtimeCache keeps one answer per profile and local day: the report
-// scheduler reads the schedule every minute, the nights behind it change once
-// a day.
-var typicalBedtimeCache sync.Map // key: typicalBedtimeKey
-
-type typicalBedtimeKey struct {
-	db   *DB
-	day  string
-	zone string
 }
 
 // TypicalBedtimeContext is the median sleep onset of the profile's recent
 // nights, in minutes after local midnight; an onset after midnight counts as
 // the same evening (00:30 is 24·60+30). It reads the onset of the night that
-// starts on each of the TypicalBedtimeNights days before today, the same
+// starts on each of the TypicalBedtimeNights days before yesterday, the same
 // main-sleep rule the stress and HR-coverage windows use (WakeTimesForDatesContext);
 // nights without a measured onset are skipped. ok is false with fewer than
 // TypicalBedtimeMinNights measured nights or on a read error, so callers keep
@@ -46,16 +41,22 @@ func (s *DB) TypicalBedtimeContext(ctx context.Context, now time.Time, loc *time
 		loc = time.UTC
 	}
 	local := now.In(loc)
-	key := typicalBedtimeKey{db: s, day: local.Format(time.DateOnly), zone: loc.String()}
-	if cached, found := typicalBedtimeCache.Load(key); found {
-		entry := cached.(typicalBedtimeEntry)
-		return entry.minutes, entry.ok
+	day, zone := local.Format(time.DateOnly), loc.String()
+	cache := &s.typicalBedtime
+	cache.mu.Lock()
+	if cache.day == day && cache.zone == zone {
+		minutes, ok = cache.minutes, cache.ok
+		cache.mu.Unlock()
+		return minutes, ok
 	}
+	cache.mu.Unlock()
 	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 	dates := make([]time.Time, 0, TypicalBedtimeNights)
-	// The night starting on day d is the onset of WakeTimes for d: nights of
-	// the days before today, the latest of which ended this morning.
-	for i := TypicalBedtimeNights; i >= 1; i-- {
+	// The night starting on day d is the onset of WakeTimes for d. Last night
+	// (starting yesterday) is left out: it may still be arriving, and a value
+	// that changed during the day could move the evening report. So the
+	// answer is the same whenever during the day it is first read.
+	for i := TypicalBedtimeNights + 1; i >= 2; i-- {
 		dates = append(dates, today.AddDate(0, 0, -i))
 	}
 	resolved, err := s.WakeTimesForDatesContext(ctx, dates, loc)
@@ -70,8 +71,12 @@ func (s *DB) TypicalBedtimeContext(ctx context.Context, now time.Time, loc *time
 		}
 	}
 	minutes, ok = typicalBedtimeFromOnsets(onsets)
-	typicalBedtimeCache.Store(key, typicalBedtimeEntry{minutes: minutes, ok: ok})
-	pruneTypicalBedtimeCache(s, key.day)
+	cache.mu.Lock()
+	// A read for another day (a past date) never replaces today's answer.
+	if cache.day == "" || day >= cache.day || zone != cache.zone {
+		cache.day, cache.zone, cache.minutes, cache.ok = day, zone, minutes, ok
+	}
+	cache.mu.Unlock()
 	return minutes, ok
 }
 
@@ -91,14 +96,4 @@ func typicalBedtimeFromOnsets(onsets []float64) (int, bool) {
 	}
 	sort.Ints(minutes)
 	return minutes[len(minutes)/2], true
-}
-
-// pruneTypicalBedtimeCache drops this profile's entries of earlier days.
-func pruneTypicalBedtimeCache(s *DB, day string) {
-	typicalBedtimeCache.Range(func(k, _ any) bool {
-		if key := k.(typicalBedtimeKey); key.db == s && key.day != day {
-			typicalBedtimeCache.Delete(k)
-		}
-		return true
-	})
 }
