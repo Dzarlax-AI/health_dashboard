@@ -1009,3 +1009,39 @@ up to 181 days before the settlement cutoff rebuilds the unsettled days
 (`gridVerdictSpilloverDays`). Writing the whole history of the largest profile
 takes about 5 s.
 
+## Unified grid rule 6: stored sleep regularity and balance
+
+Grid rule 6 (schema contract 38) adds `grid_daily_sleep`. For every date the
+grid pass rebuilds, up to today, it stores the Sleep Regularity Index of
+`sleep_regularity_result` (formula 3) anchored at that date: the 14 completed
+local days before it, from the non-midnight sleep points in their recorded
+wall-clock minute. The row keeps the value, the nights and the status
+(`insufficient_days` or `available`), the preferred sleep source applied,
+`rule_version`, `provisional` (today) and `computed_at`. In the same step the
+pass recomputes and saves the sleep balance snapshots
+(`sleep_duration_balance_snapshot`) of the unsettled dates (today − 7 .. today);
+settled snapshots stay with the balance journal drain, as before.
+
+Readers only select:
+
+- The briefing reads the stored SRI of its date. Before the pass wrote today's
+  row it computes today's value without a decision receipt; a past date
+  without a row has no SRI. Before rule 6 the briefing computed the SRI on every
+  call, anchored at the current time whatever date it showed, and wrote
+  `sri_day`/`sri_window` receipts when capture was on.
+- `GET /api/sleep/balance` reads the saved snapshot. A date without a snapshot
+  of the current algorithm is computed and not saved. Before rule 6 every read
+  saved the snapshot.
+
+The writer reads `metric_points.qty` (REAL) through its text form, as the Go
+reader does: the exact single-precision value can round to another minute
+(5.075 h is 304.5 minutes as text, 304.49999 exact).
+
+Checks on a full local copy of five profiles: the stored SRI equals the live
+computation anchored at the date on every checked date (every 7th date and the
+last 30 days: 1499 dates, 407 with a value, 0 differences). Writing the whole
+history takes 60 s for the profile with 4807 days and 15 s for 4105 days. The
+step adds about 0.1 s to a pass of yesterday and today (balance of two dates
+and SRI). Saved balance snapshots equal a fresh computation on the last 8 dates.
+The settled-date limit is unchanged: a sleep goal, time zone or preferred
+source change rebuilds from today − 7, as for Energy.

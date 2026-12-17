@@ -1005,13 +1005,15 @@ func (s *DB) briefingAuxReads(timings *StageTimings, date string, withSRI bool) 
 	out.activeEnergyChronic28d = s.chronicAvg(date, "calories")
 	end()
 	// Sleep Regularity Index (Phillips & Czeisler 2017) over a 14-day rolling
-	// window of minute-level sleep state. ComputeSRI returns ok=false when
+	// window of minute-level sleep state, stored per date by the grid pass
+	// (grid rule 6, grid_daily_sleep). Before the pass wrote today's row it is
+	// computed without writing anything. ok=false when
 	// the user has fewer than 7 calendar days of per-segment sleep data
 	// (HAE midnight-summary nights cannot drive this — only iOS pushes can).
 	// scoreSleep falls back to the legacy stddev display in that case.
 	if withSRI {
 		end := timings.Track("sri")
-		out.sri, out.sriNights, out.sriOK = s.ComputeSRI(14)
+		out.sri, out.sriNights, out.sriOK = s.briefingSRI(date)
 		end()
 	}
 	return out
@@ -1604,4 +1606,22 @@ func subtractDays(dateStr string, days int) string {
 		return dateStr
 	}
 	return t.AddDate(0, 0, -days).Format("2006-01-02")
+}
+
+// briefingSRI reads the stored SRI of date. A date without a row (today before
+// the first grid pass of the day) computes today's value without a receipt.
+func (s *DB) briefingSRI(date string) (float64, int, bool) {
+	ctx, cancel := queryCtx()
+	defer cancel()
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `select exists(select from grid_daily_sleep where date = $1)`, date).Scan(&exists); err == nil && exists {
+		sri, nights, ok, err := s.StoredSleepRegularity(ctx, date)
+		if err == nil {
+			return sri, nights, ok
+		}
+	}
+	if date != s.TodayContext(ctx) {
+		return 0, 0, false
+	}
+	return s.computeSRIAtMode(gridSRIWindowDays, time.Now(), false)
 }

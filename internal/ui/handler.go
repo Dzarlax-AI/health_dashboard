@@ -1073,9 +1073,8 @@ func (h *Handler) sleepDurationBalance(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
 		return
 	}
-	// This is deterministic local accounting, never a provider call. The save
-	// is idempotent and lets a newly created Goal yield an honest incomplete
-	// response immediately rather than an empty card until another ingest.
+	// This is deterministic local accounting, never a provider call. It reads
+	// the saved snapshot; a date without one is computed and not saved.
 	value, err := db.SleepDurationBalanceForDisplay(r.Context(), date, time.Now())
 	if err != nil {
 		jsonError(w, "failed to calculate sleep duration balance", http.StatusInternalServerError)

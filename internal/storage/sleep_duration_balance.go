@@ -342,10 +342,21 @@ func (s *DB) GetEffectiveSleepGoal(ctx context.Context, date string) (*health.Sl
 	return &goal, nil
 }
 
-// SleepDurationBalanceForDisplay refreshes the ordinary tenant snapshot. The local
-// read-only graph comparison computes the same response without a persistent write.
+// SleepDurationBalanceForDisplay reads the saved snapshot of the date (written by
+// the grid pass, grid rule 6, by the balance journal drain and by a goal
+// change). Without a snapshot of the current algorithm it computes the same
+// response without writing anything.
 func (s *DB) SleepDurationBalanceForDisplay(ctx context.Context, wakeDate string, now time.Time) (health.SleepDurationBalance, error) {
-	return s.reconcileSleepDurationBalance(ctx, wakeDate, now, s.profileGraphSchema == "")
+	if s.profileGraphSchema == "" {
+		stored, current, err := s.storedSleepDurationBalance(ctx, wakeDate)
+		if err != nil {
+			return health.SleepDurationBalance{}, err
+		}
+		if current {
+			return *stored, nil
+		}
+	}
+	return s.reconcileSleepDurationBalance(ctx, wakeDate, now, false)
 }
 
 func (s *DB) ReconcileSleepDurationBalance(ctx context.Context, wakeDate string, now time.Time) (health.SleepDurationBalance, error) {
@@ -877,6 +888,13 @@ func (s *DB) ReconcileStaleSleepDurationBalances(ctx context.Context, now time.T
 type SleepDurationBalanceSnapshot = health.SleepDurationBalance
 
 func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*SleepDurationBalanceSnapshot, error) {
+	result, _, err := s.storedSleepDurationBalance(ctx, wakeDate)
+	return result, err
+}
+
+// storedSleepDurationBalance reads the saved snapshot; current reports whether
+// it was written by the current algorithm.
+func (s *DB) storedSleepDurationBalance(ctx context.Context, wakeDate string) (*SleepDurationBalanceSnapshot, bool, error) {
 	var result health.SleepDurationBalance
 	var periods []byte
 	var algorithmVersion string
@@ -888,9 +906,9 @@ func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*Sle
 			&result.IncompleteReason, &result.LastCompleteDate, &result.BalanceHours, &periods, &result.GoalSource, &result.MeasuredPeriods, &algorithmVersion)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, nil
+			return nil, false, nil
 		}
-		return nil, err
+		return nil, false, err
 	}
 	// A row written by an earlier algorithm version has no coverage counts: its
 	// measured_periods column holds the default 0, which is "not recorded", not
@@ -902,9 +920,11 @@ func (s *DB) GetSleepDurationBalance(ctx context.Context, wakeDate string) (*Sle
 		result.MeasuredPeriods, result.GoalSource = 0, ""
 	}
 	if err := json.Unmarshal(periods, &result.Periods); err != nil {
-		return nil, fmt.Errorf("decode sleep duration balance periods: %w", err)
+		return nil, false, fmt.Errorf("decode sleep duration balance periods: %w", err)
 	}
-	return &result, nil
+	// The column is timestamptz: show it in the tenant zone, as computed.
+	result.CalculatedThrough = result.CalculatedThrough.In(s.reportTZLocation())
+	return &result, algorithmVersion == SleepDurationBalanceAlgorithmVersion, nil
 }
 
 func (s *DB) LatestSleepPeriodCoverageDate(ctx context.Context) (string, error) {
