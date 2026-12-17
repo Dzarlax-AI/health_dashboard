@@ -155,3 +155,27 @@ func GridStressSpineSQL(dates, tz, now string) string {
 	return strings.NewReplacer("{{ dates }}", dates, "{{ tz }}", tz, "{{ now }}", now).
 		Replace(macroBody(stripJinjaComments(gridStressSpineMacro)))
 }
+
+//go:embed macros/grid_energy_verdict_v1.sql
+var gridEnergyVerdictMacro string
+
+// GridEnergyVerdictSQL renders the grid energy verdict (rule 1) of every row of
+// dates (date, flags, confidence, pattern) from grid hours (date, local_hour,
+// energy_bank, flags). Columns: date, verdict, reason, mode, rest, recovery,
+// push, used_days. A date without a usable morning capacity has no row.
+func GridEnergyVerdictSQL(hours, dates string) string {
+	return strings.NewReplacer("{{ hours }}", hours, "{{ dates }}", dates,
+		"{{ energy_calibrated_bands_v2() }}", macroBody(energyCalibrationV2Macro),
+		"{{ energy_morning_guidance('bands') }}", EnergyMorningGuidanceSQL("bands")).
+		Replace(macroBody(stripJinjaComments(gridEnergyVerdictMacro)))
+}
+
+//go:embed macros/grid_night_stress_v1.sql
+var gridNightStressMacro string
+
+// GridNightStressSQL renders the night stress (rule 1) of every row of daily
+// (date, night_hrv_z, night_rhr_z). Columns: date, night_hrv_z, night_rhr_z,
+// night_stress (NULL without either z).
+func GridNightStressSQL(daily string) string {
+	return strings.ReplaceAll(macroBody(stripJinjaComments(gridNightStressMacro)), "{{ daily }}", daily)
+}

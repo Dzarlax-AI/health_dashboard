@@ -573,12 +573,11 @@ type EnergyBank struct {
 	DrainSoFar int  `json:"drain_so_far"` // 0-100, total accumulated drain
 	// Strain is the activity load of the unified grid (DaySignals: load_pct
 	// rounded, not capped, 100 = a usual whole day; else load_f4). Stress is
-	// the daytime stress index of the grid (share of rest hours with pulse
-	// above the personal rest baseline, 0-100) when DaySignals.StressState is
-	// "index". Both are required ints for released clients, so when the grid
-	// has no value they keep the legacy formula 4 numbers (activity strain
-	// and night autonomic stress). The energy computation never reads these
-	// presented values.
+	// the night autonomic stress of the wake date on the grid (100 x min(1,
+	// (max(0, night RHR z) + max(0, -night HRV z)) / 2)); the daytime stress
+	// index is DaySignals.DayStress. Both are required ints for released
+	// clients, so when the grid has no value they keep the legacy formula 4
+	// numbers. The energy computation never reads these presented values.
 	Strain        int    `json:"strain"`
 	Stress        int    `json:"stress"`
 	ActionVerdict string `json:"action_verdict"` // enum: push_hard|moderate|active_recovery|rest|insufficient_data

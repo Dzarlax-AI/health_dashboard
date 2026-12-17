@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 
@@ -178,6 +179,9 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 	if !b.HRVZAbsent {
 		hrvZ = &b.HRVZRaw
 	}
+	if ok, err := s.applyGridVerdict(ctx, resp, confidence, pattern, ls); ok || err != nil {
+		return err
+	}
 	query, basis := guidanceSQL, b.Current
 	if bands.Formula >= 2 {
 		query, basis = guidanceV2SQL, energyMorningCapacity(b)
@@ -189,4 +193,50 @@ func (s *DB) applySnapshotGuidanceSQL(ctx context.Context, resp *health.Briefing
 	b.ActionVerdict = verdict
 	b.VerdictReason = energyReasonText(ls, reason, b.HRVZRaw, 0, 0)
 	return nil
+}
+
+// gridVerdictSQL evaluates the grid verdict (rule 1) of one date with the live
+// safety inputs. The hours are limited to the band window of that date.
+var gridVerdictSQL = dbtmetrics.GridEnergyVerdictSQL(
+	`(select date, local_hour, energy_bank, energy_drain, flags from grid_hourly_composites
+	   where date between (($1::date) - 181)::text and $1::text)`,
+	`(select $1::text as date, $2::text[] as flags, $3::text as confidence, $4::text as pattern)`) +
+	` `
+
+// applyGridVerdict judges the shown bank's day on the unified grid: the morning
+// capacity of that day and bands from the grid mornings of the 180 days before,
+// with the bank's flags and the illness inputs as safety caps (verdict formula
+// 2, bands formula 2). It reports false when the grid has no usable morning for
+// that day yet (before the first awake hour, a held night) or the read fails:
+// the snapshot verdict then stays.
+func (s *DB) applyGridVerdict(ctx context.Context, resp *health.BriefingResponse, confidence, pattern string, ls health.LangStrings) (bool, error) {
+	b := resp.EnergyBank
+	date := resp.Date
+	if b.ValueDate != "" {
+		date = b.ValueDate
+	}
+	if date == "" {
+		return false, nil
+	}
+	var verdict, reason string
+	err := s.pool.QueryRow(ctx, `select verdict, reason from (`+gridVerdictSQL+`) v where date = $1`,
+		date, b.Flags, nullIfEmpty(confidence), nullIfEmpty(pattern)).Scan(&verdict, &reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		// The grid is the preferred basis, not a reason to fail the briefing.
+		log.Printf("[GRID] energy verdict %s: %v", date, err)
+		return false, nil
+	}
+	b.ActionVerdict = verdict
+	b.VerdictReason = energyReasonText(ls, reason, b.HRVZRaw, 0, 0)
+	return true, nil
+}
+
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

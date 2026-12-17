@@ -111,4 +111,65 @@ func TestBriefingDaySignalsFromGrid(t *testing.T) {
 	if wire.DaySignals["date"] != day || wire.DaySignals["stress_state"] != "index" || wire.EnergyBank.Strain != 62 || wire.EnergyBank.Stress != before.EnergyBank.Stress {
 		t.Fatalf("wire: %s", raw)
 	}
+
+	// With the night z of the wake date on the grid, Stress is the grid night
+	// stress: 100 x min(1, (max(0, 0.6) + max(0, 1.2)) / 2) = 90.
+	gridExec(t, db, `update grid_daily_composites set night_hrv_z = -1.2, night_rhr_z = 0.6 where date = $1`, day)
+	night, err := db.GetHealthBriefing("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if night.EnergyBank.Stress != 90 || night.EnergyBank.Strain != 62 {
+		t.Fatalf("grid night stress: strain=%d stress=%d, want 62 and 90", night.EnergyBank.Strain, night.EnergyBank.Stress)
+	}
+
+	// With a grid morning for the bank's day, the verdict is the grid verdict:
+	// morning 30 against the default bands (no earlier grid mornings) is rest.
+	if night.EnergyBank.ActionVerdict == "rest" {
+		t.Fatalf("fixture: legacy verdict is already rest")
+	}
+	bankDay := night.Date
+	if night.EnergyBank.ValueDate != "" {
+		bankDay = night.EnergyBank.ValueDate
+	}
+	gridHour(t, db, bankDay, 6, 10, 0.0, nil, nil, nil, []string{"sleep_pending"})
+	gridHour(t, db, bankDay, 7, 28, 2.0, nil, nil, nil, nil)
+	graded, err := db.GetHealthBriefing("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if graded.EnergyBank.ActionVerdict != "rest" {
+		t.Fatalf("grid verdict: %q (%s)", graded.EnergyBank.ActionVerdict, graded.EnergyBank.VerdictReason)
+	}
 }
+
+func TestGridNightStress(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	for _, c := range []struct {
+		date     string
+		hrv, rhr any
+		want     *int
+	}{
+		{"2026-08-01", -1.2, 0.6, intPtr(90)},
+		{"2026-08-02", 0.4, -0.3, intPtr(0)},
+		{"2026-08-03", -0.5, nil, intPtr(25)}, // an absent channel drops its term
+		{"2026-08-04", nil, 3.0, intPtr(100)}, // capped at 100
+		{"2026-08-05", nil, nil, nil},         // no night: no value, never 0
+	} {
+		gridExec(t, db, `insert into grid_daily_composites (date, night_hrv_z, night_rhr_z, flags, computed_at) values ($1,$2,$3,'{}',now())`, c.date, c.hrv, c.rhr)
+		got, err := db.GridNightStress(ctx, c.date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (c.want == nil) || (got != nil && *got != *c.want) {
+			t.Errorf("%s: got %v, want %v", c.date, got, c.want)
+		}
+	}
+	if got, err := db.GridNightStress(ctx, "2026-09-01"); err != nil || got != nil {
+		t.Fatalf("no row: %v %v", got, err)
+	}
+}
+
+func intPtr(v int) *int { return &v }

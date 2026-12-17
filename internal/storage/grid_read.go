@@ -22,8 +22,11 @@ type GridEnergyDay struct {
 	// EOD is the end-of-day bank: energy_eod of a past day, the bank of the
 	// latest completed hour for today.
 	EOD int
-	// Capacity is the morning bank: the bank of the first hour of the date that
-	// is not sleep_pending. nil if there is none.
+	// Capacity is the morning bank before the day's drain: bank + cumulative
+	// drain of the first hour of the date that is not sleep_pending (the end of
+	// that hour already holds up to an hour of drain), clamped to 0..100. The
+	// grid verdict judges the same value (grid_energy_verdict_v1). nil if there
+	// is none.
 	Capacity *int
 	// Drain is the day's drain up to the EOD hour. energy_drain of an hourly
 	// row is CUMULATIVE for the day, not per hour: gridEnergyHoursSQL feeds
@@ -116,7 +119,11 @@ func (s *DB) GridEnergyDays(ctx context.Context, from, to string) ([]GridEnergyD
 		}
 		for _, r := range hs {
 			if !slices.Contains(r.flags, "sleep_pending") {
-				v := r.bank
+				m := float64(r.bank)
+				if r.drain != nil {
+					m += *r.drain
+				}
+				v := int(roundHalfAway(max(0, min(100, m))))
 				day.Capacity = &v
 				break
 			}
@@ -204,6 +211,7 @@ const gridStressMinRestHours = 4
 //  4. today (partial): 1..3 rest hours -> preliminary, else accruing;
 //  5. past day: insufficient (flag stress_insufficient_rest_hours or fewer
 //     than 4 rest hours).
+//
 // A day with no stress data at all is "none" (set by the callers).
 //
 // The caller has already cleared the number for "preliminary".

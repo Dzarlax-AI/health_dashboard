@@ -426,13 +426,15 @@ func seedNights(t *testing.T, pool *pgxpool.Pool, from, to string) {
 // /api/energy-history?granularity=day reads the unified grid over a calendar
 // window of `days` days ending today. Released iOS decodes every field as
 // non-null, so a day without a grid value, capacity or drain is omitted (never
-// 0), and the verdict is "" where daily_scores has none.
+// 0). A past day's verdict is the grid verdict (its morning against the grid
+// bands), not daily_scores.
 func TestEnergyHistoryRouteReadsGridCalendarWindow(t *testing.T) {
 	f := screenReadsFixture(t)
 	today := time.Now().UTC()
 	day := func(back int) string { return today.AddDate(0, 0, -back).Format(time.DateOnly) }
 	ctx := t.Context()
-	// day(1): full grid day with a verdict; day(2): full grid day, no verdict;
+	// day(1) and day(2): full grid days, morning 80 + 6 = 86, moderate against
+	// the default bands (too few earlier mornings) whatever daily_scores says;
 	// day(3): EOD only (no hours: capacity and drain unknown) -> omitted;
 	// day(20): full day outside days=14; day(5): daily_scores only -> omitted.
 	for _, d := range []string{day(1), day(2), day(20)} {
@@ -462,8 +464,8 @@ func TestEnergyHistoryRouteReadsGridCalendarWindow(t *testing.T) {
 		}
 	}
 	want := fmt.Sprintf(`{"granularity":"day","points":[`+
-		`{"date":%q,"capacity":80,"current_eod":50,"drain":23,"verdict":""},`+
-		`{"date":%q,"capacity":80,"current_eod":45,"drain":23,"verdict":"active_recovery"}],"days":14,"from":%q,"to":%q}`+"\n",
+		`{"date":%q,"capacity":86,"current_eod":50,"drain":23,"verdict":"moderate"},`+
+		`{"date":%q,"capacity":86,"current_eod":45,"drain":23,"verdict":"moderate"}],"days":14,"from":%q,"to":%q}`+"\n",
 		day(2), day(1), day(2), day(1))
 	if got := string(f.get(t, "/api/energy-history?days=14")); got != want {
 		t.Fatalf("energy-history:\n%s\n%s", got, want)

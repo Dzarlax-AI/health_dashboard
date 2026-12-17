@@ -94,8 +94,10 @@ func TestGridReadEnergyDays(t *testing.T) {
 	if p.Date != d1 || p.EOD != 64 || p.Partial || p.AsOfHour != nil {
 		t.Fatalf("past day: %+v", p)
 	}
-	if p.Capacity == nil || *p.Capacity != 80 {
-		t.Fatalf("capacity must be the first non-sleep_pending hour: %+v", p.Capacity)
+	// The morning bank before the drain: bank 80 + drain 10.3 of the first
+	// non-sleep_pending hour (7) = 90.3.
+	if p.Capacity == nil || *p.Capacity != 90 {
+		t.Fatalf("capacity must be bank + drain of the first non-sleep_pending hour: %+v", p.Capacity)
 	}
 	if p.Drain == nil || *p.Drain != 34 { // 23*1.5-0.2 = 34.3
 		t.Fatalf("drain is the value at the EOD hour: %+v", p.Drain)
@@ -104,7 +106,7 @@ func TestGridReadEnergyDays(t *testing.T) {
 	if n.Date != today || n.EOD != 61 || !n.Partial || n.AsOfHour == nil || *n.AsOfHour != 9 {
 		t.Fatalf("today: %+v", n)
 	}
-	if n.Capacity == nil || *n.Capacity != 64 || n.Drain == nil || *n.Drain != 18 {
+	if n.Capacity == nil || *n.Capacity != 76 || n.Drain == nil || *n.Drain != 18 {
 		t.Fatalf("today capacity/drain: %+v %+v", n.Capacity, n.Drain)
 	}
 

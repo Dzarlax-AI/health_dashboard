@@ -863,6 +863,16 @@ func (s *DB) getHealthBriefingOpts(parent context.Context, lang string, currentE
 		if err != nil {
 			return nil, err
 		}
+	} else if resp.EnergyBank != nil && resp.EnergyBank.ActionVerdict != health.InsufficientData {
+		// The daily fallback bank (no snapshot) is judged on the grid too
+		// when the grid has that day's morning; otherwise its own verdict stays.
+		var confidence, pattern string
+		if illness := resp.IllnessSuspicion; illness != nil {
+			confidence, pattern = illness.Confidence, illness.Pattern
+		}
+		if _, err := s.applyGridVerdict(ctx, resp, confidence, pattern, health.GetStrings(lang)); err != nil {
+			return nil, err
+		}
 	}
 	ls := health.GetStrings(lang)
 	endToday := timings.Track("today_guidance")
