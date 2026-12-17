@@ -12,7 +12,7 @@ Go schedules live processing and owns its transactions. The local migration embe
 - **`EnergyBank.Stress` остаётся ночным (решение владельца 17.12), но из сетки.** Значение — ночной стресс даты пробуждения: `100 × min(1, (max(0, z пульса покоя) + max(0, −z ВСР)) / 2)` на ночных z сетки (`grid_night_stress_v1` поверх `grid_night_z_v1`). Формула и z те же, что у прежнего расчёта: у admin за 11–16.12 значения совпали во всех 6 днях. Нет ни одного z — прежнее число формулы 4.
 - **Нагрузка из сетки.** `EnergyBank.Strain` = `load_pct` сетки (округление, без ограничения сверху: 100 = обычный целый день), если его нет — `load_f4`. Раньше — формула 4 по средним, ограниченная 0..100.
 - **Вердикт дня из сетки** (`grid_energy_verdict_v1`). Те же формула вердикта 2 и формула полос 2, но на значениях сетки: утренний запас = банк + накопленный расход первого часа без `sleep_pending` (конец часа уже содержит до часа расхода); полосы — p10/p30/p70 утренних запасов сетки за 180 прошлых дней (от 30 дней — личные, 20–29 — предварительные, меньше — 40/70/90). Утро с `missing_sleep_input` или `energy_stale` не входит в выборку и вердикта не даёт. В брифинге к нему применяются живые флаги банка и признаки болезни, как раньше; если утра в сетке ещё нет, остаётся прежний вердикт. Прошлые дни истории получают вердикт сетки с признаком болезни этого дня, посчитанным задним числом (см. ниже); сегодня в истории — вердикт брифинга. Утренний запас истории («Утром») считается так же; раньше брался банк конца первого часа, на 2–10 пунктов ниже. Замер на копии прода: у admin полосы сетки 85/92 против 85,7/92,1 у снимков; за 11–16.12 вердикт совпал в 4 днях из 6, расхождения 11–12.12 — дни с ограничением по болезни.
-- **Болезнь прошлых дней, `grid_daily_illness` (контракт схемы 35).** Признак болезни прошлого дня считается задним числом тем же путём, что и утром (доказательства даты по макросам `illness_*`, отметка самочувствия этого дня), но по данным, какие есть сейчас. Строка хранит уверенность, тип и весь документ признака (`suspicion`) с версией правила и временем расчёта; нужна для ограничения вердикта истории и для исследований. Строка, посчитанная раньше чем через 3 дня после даты, предварительная и пересчитывается при следующем чтении истории (до 31 дня за чтение, новые первыми); строка старой версии правила тоже. Сегодня не хранится. Пересборка сетки за дни (исправленные данные, поздняя загрузка истории) удаляет их строки, и они считаются заново при следующем чтении. Полное заполнение: `illness_probe -store -from … -to …`. Полное заполнение на проде 17.12 (`illness_probe -store` для всех профилей, от роли профиля): admin — 4806 дней за 18 мин, 78 «умеренно», 11 «высоко»; у других профилей 0–30 «умеренно» и 0–4 «высоко». «Высоко» у admin идёт эпизодами (начало июня 2026, 20.10, 11–12.12) и каждый раз складывается из нескольких признаков: дыхание выше нормы на 1,5–3 вдоха в минуту, сниженный SpO2, а также ночной пульс, температура запястья или короткий сон. С сентября признак меняет вердикт истории в шесть дней: 05.09, 22.10 и 29.11 `moderate` → `active_recovery`, 20.10 и 12.12 `moderate` → `rest`, 11.12 `active_recovery` → `rest`. Утренний замер на локальной копии (39 «умеренно», 0 «высоко») был неверным: в копии полностью лежали агрегаты, а сырые точки только за последние недели, и для старых дней пропадали SpO2, ночной пульс, HRV и температура.
+- **Болезнь прошлых дней, `grid_daily_illness` (контракт схемы 35).** Признак болезни прошлого дня считается задним числом тем же путём, что и утром (доказательства даты по макросам `illness_*`, отметка самочувствия этого дня), но по данным, какие есть сейчас. Строка хранит уверенность, тип и весь документ признака (`suspicion`) с версией правила и временем расчёта; нужна для ограничения вердикта истории и для исследований. С правила сетки 4 (контракт 36) строки пишет проход сетки за каждый пересобираемый день, включая сегодня; чтение истории их больше не пишет. Пересборка дня (исправленные данные, поздняя загрузка, смена версии) пересчитывает его строку в той же транзакции. Полное заполнение: `illness_probe -store -from … -to …`. Полное заполнение на проде 17.12 (`illness_probe -store` для всех профилей, от роли профиля): admin — 4806 дней за 18 мин, 78 «умеренно», 11 «высоко»; у других профилей 0–30 «умеренно» и 0–4 «высоко». «Высоко» у admin идёт эпизодами (начало июня 2026, 20.10, 11–12.12) и каждый раз складывается из нескольких признаков: дыхание выше нормы на 1,5–3 вдоха в минуту, сниженный SpO2, а также ночной пульс, температура запястья или короткий сон. С сентября признак меняет вердикт истории в шесть дней: 05.09, 22.10 и 29.11 `moderate` → `active_recovery`, 20.10 и 12.12 `moderate` → `rest`, 11.12 `active_recovery` → `rest`. Утренний замер на локальной копии (39 «умеренно», 0 «высоко») был неверным: в копии полностью лежали агрегаты, а сырые точки только за последние недели, и для старых дней пропадали SpO2, ночной пульс, HRV и температура.
 
 **Брифинг и MCP.** Новый необязательный блок `BriefingResponse.day_signals`: дата, час `as_of_hour` (последний завершённый час сегодня), `partial`, `load_pct`, `load_f4`, `day_stress`, `rest_hours`, `stress_state`, `stress_elevated`, флаги стресса. Сегодня — последний завершённый час, иначе последний прошлый день со значением (с его датой). `get_health_briefing` отдаёт его без изменений инструмента. `Strain` / `Stress` берут значения сетки только для дня самого банка. Оба поля — обязательные `Int` у вышедшего iOS, поэтому без значения сетки остаются прежние числа формулы 4. Решение дня и подсказки строятся на вердикте сетки; расход энергии и компоненты — из прежних входов.
 
@@ -947,3 +947,31 @@ off (`gridStressWriteEnabled`) and grid rule 2. Checks:
 Go `HourlyHRSeriesForAwakeWindow` plus the measurement reference),
 `TestGridStressLeavesOtherLayersUnchanged`, `TestGridStressTodayCompletedHoursOnly`,
 `TestGridStressDSTSpine`, `TestWorkoutMarksGridStressDatesDirty`.
+
+## Unified grid rule 4: stored readiness and illness
+
+Grid rule 4 (schema contract 36) adds `grid_daily_readiness`: for every date the
+grid pass rebuilds, up to today, the morning readiness the briefing scores for
+that date. The input is built by the briefing's own reader
+(`rawMetricsFromDailyScoresContext` + `morningReadinessInput`) and evaluated by
+the readiness macro of `ScoreVersion` directly (no worker publication, no
+decision journal). The row keeps raw and display score, status, confidence,
+cap, components, the night values of the date, the display-only latest nights,
+the exact receipt and `provisional` (today). The same pass writes
+`grid_daily_illness` for every rebuilt date including today.
+
+Inputs that change today's result mark their date dirty in the same
+transaction as the write: a check-in answer (its date), `preferred_sleep_source`
+and `timezone` (`today - 7`, the earlier of both zones), admin `energy.*` and
+`chronic_load.*` settings (`today - 7`), and a workout whose stored content
+changed.
+
+Check on the full copy of all five profiles (17.12): today's row equals the
+live briefing; illness matches the prod measurement (admin 11 high, 78
+moderate); readiness equals `daily_scores.readiness` except 16 of 4807 admin
+days, where the history reader differs from the morning reader (duplicated
+night summaries summed by the history reader; two-source nights without stages,
+issue #77). Cost: rows are computed per date (about 0.5 s), so the full history
+rebuild of the largest profile takes about 24 min (was 4 min) and the
+yesterday+today pass about 3.9 s (was 2.9 s); a batched path is planned.
+

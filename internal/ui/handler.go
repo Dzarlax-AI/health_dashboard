@@ -2212,7 +2212,7 @@ func (h *Handler) adminReadinessRedesignConfig(w http.ResponseWriter, r *http.Re
 			}
 			toSave[k] = strconv.Itoa(v)
 		}
-		if err := db.SaveSettings(toSave); err != nil {
+		if err := db.SaveSettingsMarkingDirty(r.Context(), toSave); err != nil {
 			http.Error(w, "save settings: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -2885,7 +2885,7 @@ func (h *Handler) adminEnergySettings(w http.ResponseWriter, r *http.Request) {
 				clean[k] = v
 			}
 		}
-		if err := db.SaveSettings(clean); err != nil {
+		if err := db.SaveSettingsMarkingDirty(r.Context(), clean); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

@@ -73,7 +73,9 @@ func (s *DB) SaveUserSettings(ctx context.Context, settings map[string]string) e
 			return ErrUnknownSleepSource
 		}
 	}
-	if err = writeSettings(ctx, tx, settings); err != nil {
+	if err = s.writeSettingsMarkingDirty(ctx, tx, settings, func(key string) bool {
+		return key == PreferredSleepSourceSetting || key == "timezone"
+	}); err != nil {
 		return err
 	}
 	return s.commitBriefingWrite(ctx, tx)
