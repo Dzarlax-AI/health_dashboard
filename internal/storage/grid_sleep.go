@@ -90,7 +90,7 @@ func (s *DB) rebuildGridSleep(ctx context.Context, from, to string) error {
 	first := max(from, subtractDays(today, gridSettledDays))
 	var dates []string
 	if from < first {
-		rows, err := s.pool.Query(ctx, `select wake_date from sleep_duration_balance_snapshot where wake_date >= $1 and wake_date < $2 order by wake_date`, from, first)
+		rows, err := s.pool.Query(ctx, `select wake_date from sleep_duration_balance_snapshot where wake_date >= $1 and wake_date < $2 and wake_date <= $3 order by wake_date`, from, first, last)
 		if err != nil {
 			return fmt.Errorf("grid sleep saved balances: %w", err)
 		}

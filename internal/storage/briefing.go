@@ -1571,14 +1571,81 @@ type dayRow struct {
 func (s *DB) freshDayFromRaw(date string) *dayRow {
 	ctx, cancel := queryCtx()
 	defer cancel()
-	type spec struct {
-		metric string
-		dest   **float64
-		isSum  bool
-		count  *int
-	}
 	r := &dayRow{}
-	specs := []spec{
+	specs := freshDaySpecs(r)
+	anyFound := false
+	for _, sp := range specs {
+		var val float64
+		var err error
+		if sp.metric == "step_count" {
+			err = s.pool.QueryRow(ctx, "select source_total from ("+stepsOnDateQuery+") totals", date).Scan(&val)
+		} else if sp.isSum {
+			err = s.pool.QueryRow(ctx, freshSumSQL(sp.metric, "$2"), sp.metric, date).Scan(&val)
+		} else {
+			var n int
+			err = s.pool.QueryRow(ctx, `
+				SELECT COALESCE(AVG(qty), 0), COUNT(*)
+				FROM metric_points
+				WHERE metric_name=$1 AND SUBSTRING(date,1,10)=$2 AND qty > 0 AND quality = 'ok'`,
+				sp.metric, date).Scan(&val, &n)
+			if sp.count != nil {
+				*sp.count = n
+			}
+		}
+		if err == nil && sp.set(val) {
+			anyFound = true
+		}
+	}
+	if !anyFound {
+		return nil
+	}
+	return r
+}
+
+// freshDaySpec is one value of the fresh day: its metric, where it goes and
+// how the raw points combine.
+type freshDaySpec struct {
+	metric string
+	dest   **float64
+	isSum  bool
+	count  *int
+}
+
+// set stores val as the spec's value and reports whether it counts as found:
+// a positive value, or zero steps.
+func (sp freshDaySpec) set(val float64) bool {
+	if val > 0 || sp.metric == "step_count" && val == 0 {
+		v := val
+		*sp.dest = &v
+		return true
+	}
+	return false
+}
+
+// freshSumSQL is the preferred-source sum of metric on the date day (a SQL
+// expression): per source, then picked across sources. Over a range,
+// freshRangeSumSQL runs this same per-date statement once per date, so each
+// date's per-source sums add their points in the order of its own read (REAL
+// sums depend on that order).
+func freshSumSQL(metric, day string) string {
+	return fmt.Sprintf(`
+				WITH source_totals AS (
+					SELECT source, SUM(qty) AS source_total
+					FROM metric_points
+					WHERE metric_name=$1 AND SUBSTRING(date,1,10)=%s AND qty > 0 AND quality = 'ok' %s
+					GROUP BY source
+				) `, day, sleepDedupClause(metric)) + preferredSourceForMetric(metric)
+}
+
+// freshRangeSumSQL is freshSumSQL of every date of $2..$3 that has a point.
+func freshRangeSumSQL(metric string) string {
+	return `SELECT days.d, (` + freshSumSQL(metric, "days.d") + `)
+		FROM (SELECT DISTINCT SUBSTRING(date,1,10) AS d FROM metric_points
+			WHERE metric_name=$1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok') days`
+}
+
+func freshDaySpecs(r *dayRow) []freshDaySpec {
+	return []freshDaySpec{
 		{"heart_rate_variability", &r.hrv, false, &r.hrvN},
 		{"resting_heart_rate", &r.rhr, false, &r.rhrN},
 		{"sleep_total", &r.slp, true, nil},
@@ -1594,42 +1661,6 @@ func (s *DB) freshDayFromRaw(date string) *dayRow {
 		{"vo2_max", &r.vo2, false, nil},
 		{"respiratory_rate", &r.resp, false, &r.respN},
 	}
-	anyFound := false
-	for _, sp := range specs {
-		var val float64
-		var err error
-		if sp.metric == "step_count" {
-			err = s.pool.QueryRow(ctx, "select source_total from ("+stepsOnDateQuery+") totals", date).Scan(&val)
-		} else if sp.isSum {
-			sleepDedup := sleepDedupClause(sp.metric)
-			err = s.pool.QueryRow(ctx, fmt.Sprintf(`
-				WITH source_totals AS (
-					SELECT source, SUM(qty) AS source_total
-					FROM metric_points
-					WHERE metric_name=$1 AND SUBSTRING(date,1,10)=$2 AND qty > 0 AND quality = 'ok' %s
-					GROUP BY source
-				) `, sleepDedup)+preferredSourceForMetric(sp.metric), sp.metric, date).Scan(&val)
-		} else {
-			var n int
-			err = s.pool.QueryRow(ctx, `
-				SELECT COALESCE(AVG(qty), 0), COUNT(*)
-				FROM metric_points
-				WHERE metric_name=$1 AND SUBSTRING(date,1,10)=$2 AND qty > 0 AND quality = 'ok'`,
-				sp.metric, date).Scan(&val, &n)
-			if sp.count != nil {
-				*sp.count = n
-			}
-		}
-		if err == nil && (val > 0 || sp.metric == "step_count" && val == 0) {
-			v := val
-			*sp.dest = &v
-			anyFound = true
-		}
-	}
-	if !anyFound {
-		return nil
-	}
-	return r
 }
 
 // coalesce returns the first non-nil pointer, or nil if both are nil.
