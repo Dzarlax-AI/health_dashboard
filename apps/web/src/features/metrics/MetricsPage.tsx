@@ -107,7 +107,7 @@ export function MetricsPage() {
     <div className="app-shell" data-locale={locale}>
       <AppHeader
         locale={locale}
-        isAdmin={state.status === "ready" && Boolean(state.session?.is_admin)}
+        isAdmin={state.status === "ready" ? state.session?.is_admin : undefined}
       />
       <main className="subpage">
         <header className="subpage__header">

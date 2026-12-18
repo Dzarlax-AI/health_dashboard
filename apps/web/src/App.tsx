@@ -63,7 +63,7 @@ function DashboardApp() {
   const [liveState, setLiveState] = useState<AppState>({ status: "loading" });
   const [pendingPrompts, setPendingPrompts] = useState<PendingCheckinPrompt[]>([]);
   const [inboxSupported, setInboxSupported] = useState(false);
-  const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
+  const [inboxUnreadCount, setInboxUnreadCount] = useState<number | null>(null);
   const [pendingReloadKey, setPendingReloadKey] = useState(0);
   const inboxDisabledRef = useRef(false);
   const pendingRetryAttemptsRef = useRef(0);
@@ -257,8 +257,7 @@ function DashboardApp() {
     <div className="app-shell" data-locale={locale} data-fixture={fixture}>
       <AppHeader
         locale={locale}
-        isAdmin={state.status === "ready" && state.resources.session?.is_admin}
-        showInbox={inboxSupported}
+        isAdmin={state.status === "ready" ? state.resources.session?.is_admin : undefined}
         inboxUnreadCount={inboxUnreadCount}
       />
       <main className="page">

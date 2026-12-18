@@ -121,7 +121,7 @@ export function AdminPage() {
     <div className="app-shell" data-locale={locale}>
       <AppHeader
         locale={locale}
-        isAdmin={pageStatus.status === "ready" && pageStatus.session.is_admin}
+        isAdmin={pageStatus.status === "ready" ? true : pageStatus.status === "forbidden" ? false : undefined}
       />
       <main className="subpage">
         <header className="subpage__header">

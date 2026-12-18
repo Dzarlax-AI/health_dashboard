@@ -1,3 +1,4 @@
+import { announceAdmin } from "../components/headerMemory";
 import createClient from "openapi-fetch";
 
 import type { Locale } from "../i18n";
@@ -259,7 +260,9 @@ export async function getEnergyHistory(
 
 export async function getSession(signal?: AbortSignal): Promise<SessionResponse> {
   const { data, error, response } = await client.GET("/api/session", { signal });
-  return requireData(data, error, response);
+  const session = requireData(data, error, response);
+  announceAdmin(Boolean(session.is_admin));
+  return session;
 }
 
 /** The server accepts at most 366 days between `from` and `to`. */

@@ -9,6 +9,7 @@ import "./scoreScreen.css";
 
 import { useScreenExplanation } from "./useScreenExplanation";
 import { MetricPanels } from "./MetricPanels";
+import { ScreenLoading } from "./ScreenLoading";
 import { panelScreen, type PanelScreen, supportsScore, type Domain, type ScoreScreenData } from "./scoreData";
 export type { ScoreScreenData } from "./scoreData";
 
@@ -34,7 +35,7 @@ export function ScoreRoute({domain,locale,children}:{
     }).finally(() => clearTimeout(timer));
     return () => { controller.abort(); clearTimeout(timer); };
   }, [domain,locale]);
-  return data === undefined ? <main className="health-detail-page" role="status">{translate(locale,"loadingTitle")}</main>
+  return data === undefined ? <ScreenLoading domain={domain} locale={locale}/>
     : children(data && supportsScore(data, domain, locale) ? data : undefined, data ? panelScreen(data,domain,locale) : undefined);
 }
 

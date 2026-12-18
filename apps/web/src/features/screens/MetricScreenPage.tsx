@@ -21,7 +21,7 @@ type Props = { metric: string; locale: Locale; fallback: (days: Period) => React
 export function MetricScreenPage({ metric, locale, fallback }: Props) {
   const [days, setDays] = useState<Period>(30);
   const [selection, setSelection] = useState<number>();
-  const [admin, setAdmin] = useState(false);
+  const [admin, setAdmin] = useState<boolean>();
   const [screen, setScreen] = useState<MetricScreen | null>();
   useEffect(() => {
     document.documentElement.lang = locale;

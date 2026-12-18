@@ -47,24 +47,26 @@ textarea {
 
 .app-header {
   width: min(100% - 48px, var(--container-xl));
-  min-height: var(--navbar-height);
+  height: var(--navbar-height);
   margin-inline: auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-4);
+  white-space: nowrap;
   border-bottom: 1px solid var(--border);
 }
 
+/* Links start at the brand: the admin link, last in the row, can appear
+   without moving the others. Where they do not fit, the row scrolls sideways. */
 .app-header__links {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 22px;
   min-width: 0;
-  margin-left: auto;
+  margin-inline: var(--space-2) auto;
 }
 
 .app-header__links a,
@@ -85,6 +87,10 @@ textarea {
 }
 
 .logout-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -2199,6 +2205,11 @@ a.today-insights__domain:hover {
   padding: 0 0 var(--space-10);
 }
 
+/* The same distance from the header as the sleep screen. */
+.app-header + .health-detail-page {
+  padding-top: var(--space-5);
+}
+
 .health-detail-page[data-section="activity"] {
   --detail-accent: #34d399;
   --detail-hero-from: rgba(13, 42, 31, 0.94);
@@ -2539,20 +2550,13 @@ a.today-insights__domain:hover {
   outline-offset: 3px;
 }
 
-@media (max-width: 760px) {
-  .app-header,
-  .page,
-  .sleep-page,
-  .health-detail-page,
-  .health-detail-fixtures {
-    width: min(100% - 32px, var(--container-xl));
-  }
-
+/* Two fixed rows. */
+@media (max-width: 900px) {
   .app-header {
-    min-height: 52px;
+    height: 92px;
     flex-wrap: wrap;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
+    align-content: center;
+    gap: 0 var(--space-2);
   }
 
   .app-header__brand {
@@ -2560,12 +2564,21 @@ a.today-insights__domain:hover {
   }
 
   .app-header__links {
-    order: 3;
+    order: 1;
     width: 100%;
-    margin-left: 0;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-3);
-    justify-content: flex-start;
+    height: 44px;
+    margin-inline: 0;
+    gap: 18px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-header,
+  .page,
+  .sleep-page,
+  .health-detail-page,
+  .health-detail-fixtures {
+    width: min(100% - 32px, var(--container-xl));
   }
 
   .today-hero {
@@ -2699,7 +2712,24 @@ a.today-insights__domain:hover {
   }
 
   .locale-switcher a {
-    padding-inline: 6px;
+    padding-inline: 5px;
+  }
+
+  .app-header__links {
+    gap: 12px;
+  }
+
+  .app-header__links a {
+    font-size: 0.8125rem;
+    letter-spacing: -0.01em;
+  }
+
+  .logout-form span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .fixture-switcher {
@@ -2737,6 +2767,26 @@ a.today-insights__domain:hover {
 
   .sleep-range {
     align-self: flex-start;
+  }
+}
+
+@media (max-width: 360px) {
+  .app-header {
+    column-gap: 6px;
+  }
+
+  .theme-switcher {
+    padding: 2px;
+  }
+
+  .theme-switcher button {
+    width: 24px;
+    height: 24px;
+  }
+
+  .locale-switcher a {
+    padding-inline: 3px;
+    letter-spacing: 0;
   }
 }
 

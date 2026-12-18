@@ -41,7 +41,7 @@ type Props = { locale: Locale };
 
 export function TrendsScreenPage({ locale }: Props) {
   const [days, setDaysState] = useState<Period>(() => trendsDaysFromUrl(window.location.search));
-  const [admin, setAdmin] = useState(false);
+  const [admin, setAdmin] = useState<boolean>();
   const [view, setView] = useState<ScreenView>();
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);

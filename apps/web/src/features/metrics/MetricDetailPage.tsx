@@ -517,7 +517,7 @@ function MetricAnalysis({ metricName, initialDays }: { metricName: string; initi
 
   return (
     <div className="app-shell" data-locale={locale}>
-      <AppHeader locale={locale} isAdmin={Boolean(session?.is_admin)} />
+      <AppHeader locale={locale} isAdmin={session?.is_admin} />
       <main className="subpage">
         <header className="subpage__header">
           <div className="subpage__heading">
