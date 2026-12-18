@@ -33,7 +33,7 @@ for (const [width, height] of [[1280, 56], [901, 56], [900, 92], [390, 92], [320
     await page.setViewportSize({ width, height: 800 });
     let release = () => {};
     let gate = Promise.resolve();
-    await page.route("**/api/**", async (route) => {
+    await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
       await gate;
       const { pathname } = new URL(route.request().url());
       const body = pathname === "/api/session" ? { is_admin: true }

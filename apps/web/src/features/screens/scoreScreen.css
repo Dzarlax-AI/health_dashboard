@@ -106,3 +106,4 @@
 .sc-page .sc-card {max-width:100%}
 .health-detail-page:has(.sc-page) {grid-template-columns:minmax(0,1fr)}
 .health-detail-page:has(.sc-page) > section {min-width:0;overflow-wrap:anywhere}
+.sc-loading {min-height:330px}

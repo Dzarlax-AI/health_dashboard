@@ -654,10 +654,15 @@ export function SleepPage({panels}: {panels?: PanelScreen}) {
     <div className="app-shell sleep-shell">
       <AppHeader locale={locale} isAdmin={state.status === "ready" ? state.resources.session?.is_admin : undefined} />
       {panels && state.status !== "unauthenticated" && <div className="sleep-page"><MetricPanels data={panels} locale={locale}/></div>}
-      {state.status === "ready" ? <SleepReady panels={panels} resources={state.resources} locale={locale} /> : (
+      {state.status === "ready" ? <SleepReady panels={panels} resources={state.resources} locale={locale} /> : panels && state.status === "loading" ? (
+        <main className="sleep-page" aria-busy="true">
+          <div className="sleep-hero sleep-hero--loading" />
+          <p className="loading-label" role="status">{translate(locale, "loadingTitle")}</p>
+        </main>
+      ) : (
         <div className="page standalone-status">
           {panels && state.status !== "unauthenticated" ? (
-            <p className="health-detail-partial">{translate(locale, state.status === "loading" ? "loadingTitle" : "healthDetailPartial")}</p>
+            <p className="health-detail-partial">{translate(locale, "healthDetailPartial")}</p>
           ) : <StatusPanel
             state={state.status === "loading" ? "loading" : "error"}
             title={translate(locale, state.status === "loading" ? "loadingTitle" : state.status === "unauthenticated" ? "signInTitle" : "errorTitle")}

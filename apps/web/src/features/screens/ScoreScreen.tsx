@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, CalendarDays, HeartPulse, Zap } from "lucide-react";
 import { getScreen, type ExplanationBlock, type ExplanationView } from "../../api/client";
-import { AppHeader } from "../../components/AppHeader";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ExplanationBlocks } from "../explanations/ExplanationBlocks";
 import { translate, type Locale } from "../../i18n";
@@ -10,6 +9,7 @@ import "./scoreScreen.css";
 
 import { useScreenExplanation } from "./useScreenExplanation";
 import { MetricPanels } from "./MetricPanels";
+import { ScreenLoading } from "./ScreenLoading";
 import { panelScreen, type PanelScreen, supportsScore, type Domain, type ScoreScreenData } from "./scoreData";
 export type { ScoreScreenData } from "./scoreData";
 
@@ -35,10 +35,7 @@ export function ScoreRoute({domain,locale,children}:{
     }).finally(() => clearTimeout(timer));
     return () => { controller.abort(); clearTimeout(timer); };
   }, [domain,locale]);
-  return data === undefined ? <div className="app-shell" data-locale={locale}>
-    <AppHeader locale={locale} inboxUnreadCount={null}/>
-    <main className="health-detail-page" role="status">{translate(locale,"loadingTitle")}</main>
-  </div>
+  return data === undefined ? <ScreenLoading domain={domain} locale={locale}/>
     : children(data && supportsScore(data, domain, locale) ? data : undefined, data ? panelScreen(data,domain,locale) : undefined);
 }
 

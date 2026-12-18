@@ -1,0 +1,39 @@
+import { expect, test } from "@playwright/test";
+
+const date = "2026-12-18";
+const panel = (key: string, title: string, text: string) => ({
+  key, title, date, lang: "ru", rule_version: "1", value: { text },
+  blocks: [{ type: "summary", text: "Сон был примерно как обычно." }],
+});
+const screen = {
+  enabled: true, catalog: 9, lang: "ru", key: "sleep", title: "Сон", hero: { type: "ring", as_of: date }, blocks: [],
+  panels: [panel("sleep_duration", "Время сна", "7 ч"), panel("sleep_score", "Качество", "84"), panel("sleep_need", "Сколько сна нужно", "8 ч")],
+};
+
+for (const width of [1280, 390]) {
+  test(`sleep keeps its heading and cards in place while loading at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname !== "/api/screens/sleep") return; // the rest of the page stays pending
+      await gate;
+      await route.fulfill({ json: screen });
+    });
+    const top = (selector: string) => page.locator(selector).first().evaluate((node) => {
+      const { x, y, width: w } = node.getBoundingClientRect();
+      return [x, y, w];
+    });
+
+    await page.goto("/sleep?lang=ru");
+    await expect(page.locator(".mp-loading")).toHaveCount(3);
+    await expect(page.getByRole("heading", { level: 1, name: "Сон" })).toBeVisible();
+    const before = { title: await top(".mp-header h1"), card: await top(".metric-panel") };
+    release();
+    await expect(page.locator(".mp-loading")).toHaveCount(0);
+    await expect(page.locator(".sleep-hero--loading")).toBeVisible();
+    expect({ title: await top(".mp-header h1"), card: await top(".metric-panel") }).toEqual(before);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
