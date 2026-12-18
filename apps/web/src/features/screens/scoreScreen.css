@@ -28,7 +28,7 @@
 .sc-head,.sc-dates {justify-content:space-between;flex-wrap:wrap}
 .sc-switch {background:var(--bg);border-radius:13px;display:flex;padding:4px;border:1px solid var(--border);max-width:100%}
 .sc-page button.sc-dot {border:none;cursor:pointer;padding:0;background:none;color:inherit}
-.sc-switch button {border:none;cursor:pointer;background:none;font-size:14px;font-weight:550;color:var(--text-secondary);border-radius:9px;min-height:32px;padding:4px 12px;flex:1;white-space:nowrap}
+.sc-switch button {border:none;cursor:pointer;background:none;font-size:14px;font-weight:550;color:var(--text-secondary);border-radius:9px;min-height:32px;padding:4px 12px;flex:1 1 auto;white-space:nowrap}
 .sc-switch button[aria-pressed=true]{color:var(--text);box-shadow:0 1px 6px #0002;background:var(--surface)}
 .sc-readout {align-items:baseline;margin-top:14px;color:var(--text-secondary)}
 .sc-readout strong {font-size:30px;line-height:1.2;letter-spacing:-.04em;color:var(--text)}
