@@ -655,6 +655,8 @@ a.today-insights__domain:hover {
 /* Today v2: verdict, rings, findings, health monitor, evening line. */
 .today-screen {
   display: grid;
+  /* A long word in a card never widens the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   margin-top: var(--space-5);
 }
@@ -920,6 +922,7 @@ a.today-insights__domain:hover {
 
 .monitor-tile {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto auto 1fr;
   gap: var(--space-2);
   min-width: 0;
@@ -927,6 +930,8 @@ a.today-insights__domain:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .monitor-tile__head {
@@ -3282,6 +3287,7 @@ a.today-insights__domain:hover {
 /* Monitor tiles open a 14-day view; the button looks like the tile body. */
 .monitor-tile__open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto 1fr;
   gap: var(--space-2);
   min-width: 0;
