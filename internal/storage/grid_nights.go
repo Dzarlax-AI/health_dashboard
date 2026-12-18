@@ -195,10 +195,47 @@ type storedNight struct {
 	respiratory, oxygen, wristTC []float64
 }
 
+// gridNightsStale reports whether nights of from..to changed since the pass
+// wrote their rows, so a reader computes instead of serving them:
+//   - a settled date of the range, or one whose samples its nights read, got
+//     late data (grid_pending_settled: the pass does not rewrite those rows);
+//   - an unsettled night arrived or changed after the pass, which names the
+//     night version it read in episode_key. Finalization alone changes no
+//     stored night value and does not count.
+func (s *DB) gridNightsStale(ctx context.Context, from, to string) (bool, error) {
+	var late bool
+	if err := s.pool.QueryRow(ctx, `select exists (select 1 from grid_pending_settled where layer='grid' and date between $1 and $2)`,
+		subtractDays(from, gridNightSpilloverDays), to).Scan(&late); err != nil || late {
+		return late, err
+	}
+	rows, err := s.pool.Query(ctx, `select n.wake_date, n.input_hash, n.source, n.capture_completeness, n.duration_hours, g.episode_key
+		from completed_night_sleep n left join grid_daily_nights g on g.date = n.wake_date
+		where n.wake_date between $1 and $2`, max(from, subtractDays(s.TodayContext(ctx), gridSettledDays)), to)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var date, hash, source, capture string
+		var hours float64
+		var key *string
+		if err := rows.Scan(&date, &hash, &source, &capture, &hours, &key); err != nil {
+			return false, err
+		}
+		var stored []any
+		if key == nil || json.Unmarshal([]byte(*key), &stored) != nil || len(stored) != 6 ||
+			stored[0] != date || stored[1] != hash || stored[2] != source || stored[3] != capture || stored[5] != hours {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
 // storedNightRange reads the rows of from..to. ok is false, and the caller
 // computes, when the pass has not covered the range: a date without a row
-// (dates before the first stored one need none if no night precedes it) or a
-// past date whose row is still provisional.
+// (dates before the first stored one need none if no night precedes it), a
+// past date whose row is still provisional, or a night that changed since
+// (gridNightsStale).
 func (s *DB) storedNightRange(ctx context.Context, from, to string) (map[string]*storedNight, bool, error) {
 	var first, firstNight *string
 	if err := s.pool.QueryRow(ctx, `select (select min(date) from grid_daily_nights), (select min(wake_date) from completed_night_sleep)`).Scan(&first, &firstNight); err != nil {
@@ -213,6 +250,9 @@ func (s *DB) storedNightRange(ctx context.Context, from, to string) (map[string]
 			return nil, false, nil
 		}
 		lo = *first
+	}
+	if stale, err := s.gridNightsStale(ctx, from, to); err != nil || stale {
+		return nil, false, err
 	}
 	today := s.TodayContext(ctx)
 	rows, err := s.pool.Query(ctx, `select date, night, hr_baseline, hrv_baseline, resp_points, spo2_points, wrist_points, provisional
@@ -345,13 +385,24 @@ func (s *DB) readStoredEpisode(ctx context.Context, date, key string) (*storedEp
 }
 
 // StoredLatestSleepNight is the newest date with sleep hours as the grid pass
-// stored it. ok is false, and the caller reads the series, until the pass has
-// written today's row or when it stored no night.
+// stored it. ok is false, and the caller reads the series, unless the pass has
+// written every date from that night to today and no night of them changed
+// since: otherwise a newer night could exist without its row.
 func (s *DB) StoredLatestSleepNight(ctx context.Context) (hours float64, date string, ok bool, err error) {
-	err = s.pool.QueryRow(ctx, `select date, sleep_hours from grid_daily_nights where sleep_hours is not null
-		and exists (select 1 from grid_daily_nights where date=$1) order by date desc limit 1`, s.TodayContext(ctx)).Scan(&date, &hours)
+	today := s.TodayContext(ctx)
+	var written int
+	err = s.pool.QueryRow(ctx, `select n.date, n.sleep_hours,
+			(select count(*) from grid_daily_nights g where g.date between n.date and $1 and (g.date = $1 or not g.provisional))
+		from grid_daily_nights n where n.sleep_hours is not null and n.date <= $1 order by n.date desc limit 1`, today).Scan(&date, &hours, &written)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", false, nil
 	}
-	return hours, date, err == nil, err
+	if err != nil || written != daysBetween(date, today) {
+		return 0, "", false, err
+	}
+	stale, err := s.gridNightsStale(ctx, date, today)
+	if err != nil || stale {
+		return 0, "", false, err
+	}
+	return hours, date, true, nil
 }

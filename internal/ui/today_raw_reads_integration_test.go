@@ -24,7 +24,13 @@ import (
 type rawReadTracer struct {
 	mu    sync.Mutex
 	total int
-	reads map[string][]string // innermost storage function -> its callers
+	reads []rawRead
+}
+
+// rawRead is one query over a raw table and its Go callers, innermost first.
+type rawRead struct {
+	sql   string
+	stack []string
 }
 
 var rawTables = regexp.MustCompile(`\b(metric_points|hourly_metrics|minute_metrics)\b`)
@@ -49,7 +55,7 @@ func (r *rawReadTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.
 		}
 	}
 	if len(stack) > 0 {
-		r.reads[stack[0]] = stack
+		r.reads = append(r.reads, rawRead{d.SQL, stack})
 	}
 	return ctx
 }
@@ -61,12 +67,15 @@ func (r *rawReadTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQuery
 // arrived and how long each device has been silent. A new reader of raw points
 // on this screen fails here.
 func TestTodayReadsStoredRowsOnly(t *testing.T) {
+	// Each exception names a fragment its query must contain, so a second raw
+	// query in the same function is not covered by it.
+	const newestDate = "order by substring(hour,1,10) desc limit 1"
 	allowed := map[string]string{
-		"briefingFlightKey":         "newest observed date (cache key)",
-		"getHealthBriefingOpts":     "newest observed date",
-		"DataFreshnessContext":      "silence of the sleep source, watch and phone",
-		"GetTypicalWakeTimeContext": "fallback of a profile without stored wake times",
-		"todayObservations":         "hours of a date the pass has not written (grid hours otherwise)",
+		"briefingFlightKey":         newestDate,               // cache key
+		"getHealthBriefingOpts":     newestDate,               // date of the briefing
+		"DataFreshnessContext":      "with seen as",           // silence of the sleep source, watch and phone
+		"GetTypicalWakeTimeContext": "as wake_hhmm",           // fallback of a profile without stored wake times
+		"todayObservations":         "grid_hourly_measured g", // grid hours; hourly_metrics for a date without them
 	}
 	f := screenReadsFixture(t)
 	ctx := t.Context()
@@ -100,7 +109,7 @@ func TestTodayReadsStoredRowsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracer := &rawReadTracer{reads: map[string][]string{}}
+	tracer := &rawReadTracer{}
 	cfg.ConnConfig.RuntimeParams["search_path"] = f.schema
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	cfg.ConnConfig.Tracer = tracer
@@ -120,7 +129,7 @@ func TestTodayReadsStoredRowsOnly(t *testing.T) {
 		"/api/health-briefing?lang=en", "/api/monitor-series?key=respiratory_rate", "/api/monitor-series?key=wrist_temp",
 	} {
 		tracer.mu.Lock()
-		tracer.total, tracer.reads = 0, map[string][]string{}
+		tracer.total, tracer.reads = 0, nil
 		tracer.mu.Unlock()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Header.Set("X-API-Key", "trace")
@@ -133,9 +142,10 @@ func TestTodayReadsStoredRowsOnly(t *testing.T) {
 		if tracer.total == 0 {
 			t.Errorf("%s: nothing traced", path)
 		}
-		for name, stack := range tracer.reads {
-			if allowed[name] == "" {
-				t.Errorf("%s reads raw tables: %s", path, strings.Join(stack, " < "))
+		for _, read := range tracer.reads {
+			fragment := allowed[read.stack[0]]
+			if fragment == "" || !strings.Contains(strings.ToLower(read.sql), fragment) {
+				t.Errorf("%s reads raw tables: %s\n%.300s", path, strings.Join(read.stack, " < "), read.sql)
 			}
 		}
 		tracer.mu.Unlock()
