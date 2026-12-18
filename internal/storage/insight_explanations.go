@@ -3,7 +3,10 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
@@ -76,16 +79,67 @@ func explanationFact(id, domain, msg, date string) health.DailyInsightNarrativeF
 	return health.DailyInsightNarrativeFact{ID: id, Domain: domain, Window: date, Fresh: true, Authority: "server_derived", Statement: msg, Meaning: "Explanation of recorded measurements or score only, not physiological causation", EvidenceIDs: []string{id}}
 }
 
-// Read a single bounded batch. Source identifiers stay inside PostgreSQL.
-// Parse device timestamps with the same parser as the recorded episode.
+// sleepPhaseReference is the sleep phase fact of the night: the one the grid
+// pass stored for this night version and episode, otherwise computed.
 func (s *DB) sleepPhaseReference(ctx context.Context, night health.MorningReportSleep, loc *time.Location) (health.DailyInsightNarrativeFact, bool) {
 	var empty health.DailyInsightNarrativeFact
+	phase, err := s.readStoredSleepPhase(ctx, night)
+	if err != nil {
+		return empty, false
+	}
+	if phase == nil {
+		computed, err := s.computeSleepPhase(ctx, night, loc)
+		if err != nil {
+			return empty, false
+		}
+		phase = computed
+	}
+	if phase.ID == "" {
+		return empty, false
+	}
+	fact := explanationFact(phase.ID, "sleep", phase.Statement, night.Date)
+	fact.StoryGap = phase.Gap
+	return fact, true
+}
+
+// readStoredSleepPhase returns the stored phase fact evaluated for exactly the
+// episode of night, or nil.
+func (s *DB) readStoredSleepPhase(ctx context.Context, night health.MorningReportSleep) (*storedSleepPhase, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, `select sleep_phase from grid_daily_nights where date=$1 and sleep_phase is not null
+ and episode_key::jsonb->>1=$2 and episode_key::jsonb->>4='final'`, night.Date, night.InputHash).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	phase := &storedSleepPhase{}
+	if err := json.Unmarshal(raw, phase); err != nil {
+		return nil, err
+	}
+	want, err := json.Marshal(night.Episode)
+	if err != nil {
+		return nil, err
+	}
+	got, err := json.Marshal(phase.Episode)
+	if err != nil || string(want) != string(got) {
+		return nil, err
+	}
+	return phase, nil
+}
+
+// computeSleepPhase evaluates the sleep phase macro for the episode of night in
+// a single bounded batch. Source identifiers stay inside PostgreSQL. Device
+// timestamps are parsed with the same parser as the recorded episode.
+func (s *DB) computeSleepPhase(ctx context.Context, night health.MorningReportSleep, loc *time.Location) (*storedSleepPhase, error) {
+	out := &storedSleepPhase{Episode: night.Episode}
 	rows, err := s.pool.Query(ctx, `select m.metric_name,m.date,m.qty from metric_points m
  join completed_night_sleep n on n.wake_date=$1 and m.source=n.source and n.input_hash=$2
  where substring(m.date,1,10) between $3 and $1 and m.quality='ok' and m.qty>0
  and m.metric_name in ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')`, night.Date, night.InputHash, subtractDays(night.Date, 32))
 	if err != nil {
-		return empty, false
+		return nil, err
 	}
 	defer rows.Close()
 	var metrics []string
@@ -94,8 +148,8 @@ func (s *DB) sleepPhaseReference(ctx context.Context, night health.MorningReport
 	for rows.Next() {
 		var metric, date string
 		var qty float64
-		if rows.Scan(&metric, &date, &qty) != nil {
-			return empty, false
+		if err := rows.Scan(&metric, &date, &qty); err != nil {
+			return nil, err
 		}
 		ts, e := parseMetricDate(date)
 		if e != nil || ts.In(loc).Format("15:04:05") == "00:00:00" {
@@ -105,19 +159,19 @@ func (s *DB) sleepPhaseReference(ctx context.Context, night health.MorningReport
 		starts = append(starts, ts)
 		hours = append(hours, qty)
 	}
-	if rows.Err() != nil {
-		return empty, false
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	episode, err := json.Marshal(night.Episode)
 	if err != nil {
-		return empty, false
+		return nil, err
 	}
-	var id, msg string
-	var gap *float64
-	if s.pool.QueryRow(ctx, dbtmetrics.InsightSleepStagesSQL, night.Date, night.InputHash, string(episode), subtractDays(night.Date, 30), loc.String(), metrics, starts, hours).Scan(&id, &msg, &gap) != nil {
-		return empty, false
+	err = s.pool.QueryRow(ctx, dbtmetrics.InsightSleepStagesSQL, night.Date, night.InputHash, string(episode), subtractDays(night.Date, 30), loc.String(), metrics, starts, hours).Scan(&out.ID, &out.Statement, &out.Gap)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
 	}
-	fact := explanationFact(id, "sleep", msg, night.Date)
-	fact.StoryGap = gap
-	return fact, true
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }

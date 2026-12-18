@@ -12,6 +12,20 @@ import (
 // intervals. Analysis can describe gaps; it does not borrow the scheduler's
 // stricter quietness or continuous-coverage gate.
 func (s *DB) recordedMorningSleepEpisode(ctx context.Context, night health.CompletedNightSleep) (*health.MorningSleepEpisode, string, error) {
+	// The grid pass stores the episode of the current night version (grid rule 9).
+	stored, err := s.readStoredEpisode(ctx, night.WakeDate, completedNightKey(night))
+	if err != nil {
+		return nil, "read_error", err
+	}
+	if stored != nil {
+		return stored.episode, stored.status, nil
+	}
+	return s.computeMorningSleepEpisode(ctx, night)
+}
+
+// computeMorningSleepEpisode builds the recorded episode of night from its
+// stage segments.
+func (s *DB) computeMorningSleepEpisode(ctx context.Context, night health.CompletedNightSleep) (*health.MorningSleepEpisode, string, error) {
 	segments, err := loadWakeSegments(ctx, s.pool, night.WakeDate, s.reportTZLocation())
 	if err != nil {
 		return nil, "read_error", err

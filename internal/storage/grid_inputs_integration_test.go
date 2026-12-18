@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+
+	"health-receiver/internal/health"
 )
 
 // Stage 6v, acceptance 2: once the grid pass has written its rows, the
@@ -38,6 +40,16 @@ func TestBriefingSurvivesClearedRawTables(t *testing.T) {
 				('sleep_core',$1,'Apple Watch',4.4), ('sleep_total',$1,'Ring',6.5),
 				('active_energy',$2,'Apple Watch',220), ('step_count',$2,'iPhone',4000)`,
 				last+" 02:00", last+" 12:00")
+			// The night's stages and the points the monitor reads.
+			gridExec(t, db, days+`, rec as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+				insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+				select m.metric, (day + m.back)::text||' '||m.clock||' +0000', 'Apple Watch', m.units, m.qty + m.step * (i % 4), 'live', 'ok', rec.id
+				from days cross join rec cross join (values
+					('respiratory_rate',0,'01:00:00','count/min',14.3,0.1), ('respiratory_rate',0,'03:00:00','count/min',15.1,0.1),
+					('blood_oxygen_saturation',0,'02:00:00','%',96.0,0.5),
+					('sleep_core',-1,'23:00:00','hr',3.5,0), ('sleep_deep',0,'02:30:00','hr',1.5,0),
+					('sleep_rem',0,'04:00:00','hr',2.0,0)) m(metric,back,clock,units,qty,step)`, gridDay(last, 39), last)
+			monitorLive := monitorReads(t, db, last)
 			if err := db.rebuildGridRange(ctx, gridDay(today, 40), today); err != nil {
 				t.Fatal(err)
 			}
@@ -63,12 +75,73 @@ func TestBriefingSurvivesClearedRawTables(t *testing.T) {
 				return string(out)
 			}
 			before := brief()
+			if stored := monitorReads(t, db, last); stored != monitorLive {
+				t.Fatalf("stored monitor reads differ:\n live   %s\n stored %s", monitorLive, stored)
+			}
 			gridExec(t, db, `truncate metric_points, hourly_metrics, minute_metrics`)
 			if after := brief(); after != before {
 				t.Fatalf("briefing changed without raw tables:\n before %s\n after  %s", before, after)
 			}
+			if after := monitorReads(t, db, last); after != monitorLive {
+				t.Fatalf("monitor reads changed without raw tables:\n before %s\n after  %s", monitorLive, after)
+			}
 		})
 	}
+}
+
+// monitorReads is everything the health monitor, the metric screens of the night
+// vitals and the sleep phase fact of the night of date read, as one text: the
+// insight_day receipt, the night series with its baselines, the monitor series,
+// the recorded episode and the phase fact.
+func monitorReads(t *testing.T, db *DB, date string) string {
+	t.Helper()
+	ctx := context.Background()
+	today := db.TodayContext(ctx)
+	in, err := db.CollectInsightDayInputs(ctx, &health.BriefingResponse{Date: today, DailyDecision: &health.DailyDecision{ID: "d", Mode: "moderate"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(in.Series["hrv"]) < 30 || len(in.NightPoints["respiratory_rate"]) < 60 || len(in.NightPoints["spo2"]) < 30 || len(in.Series["wrist_temp"]) < 30 {
+		t.Fatalf("receipt lost its night values: %d hrv, %d resp", len(in.Series["hrv"]), len(in.NightPoints["respiratory_rate"]))
+	}
+	in.PulseToday = false // daily_scores, written by the fixture after the first read
+	out := []any{in}
+	series, err := db.StoredNightSeriesContext(ctx, gridDay(today, 40), today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, channel := range []string{health.NightChannelHR, health.NightChannelHRV} {
+		b := series.Baseline(date, channel)
+		if b.Usability() != "" {
+			t.Fatalf("%s baseline not usable: %+v", channel, b)
+		}
+		out = append(out, series.Observation(date, channel), b, b.ZToday(health.NightEstimatorMeanSD))
+	}
+	for _, key := range []string{"respiratory_rate", "spo2", "wrist_temp"} {
+		p, err := db.MonitorSeries(ctx, key, gridDay(today, 13), today)
+		if err != nil || len(p) < 12 {
+			t.Fatalf("monitor series %s: %d points, %v", key, len(p), err)
+		}
+		out = append(out, p)
+	}
+	night, n, err := db.morningReportNight(ctx, date, date)
+	if err != nil || n == nil {
+		t.Fatalf("no night %s: %v", date, err)
+	}
+	episode, status, err := db.recordedMorningSleepEpisode(ctx, *n)
+	if err != nil || episode == nil {
+		t.Fatalf("no episode (%s): %v", status, err)
+	}
+	night.Episode = episode
+	fact, ok := db.sleepPhaseReference(ctx, night, db.reportTZLocation())
+	if !ok {
+		t.Fatal("no sleep phase fact")
+	}
+	b, err := json.Marshal(append(out, episode, status, fact, fact.StoryGap))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // Part 2 of work E: the inputs step reads the fresh values of a whole range at

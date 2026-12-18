@@ -111,6 +111,19 @@ type NightBaseline struct {
 	today float64
 }
 
+// WithToday restores the night value of D, on the baseline's scale, into a
+// baseline read back from storage, so ZToday works as on a built one.
+func (b NightBaseline) WithToday(value float64) NightBaseline {
+	if value <= 0 {
+		return b
+	}
+	b.today = value
+	if b.Scale == NightScaleLn {
+		b.today = math.Log(value)
+	}
+	return b
+}
+
 // BuildNightBaseline builds the baseline of channel for date from obs, the observations of that channel in
 // any order (dates outside D-29..D-7 and other cohorts are ignored). The unit is the date: one night per
 // wake date (the first observation of a date counts, a repeated date is ignored), so the warm-up minimum,

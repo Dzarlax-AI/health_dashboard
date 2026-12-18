@@ -139,8 +139,17 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	// the whole window. A night that is absent or ambiguous is an absent point: no daily fallback
 	// (S4-6). The keys stay resting_hr and hrv. The night of the receipt day before the noon commitment
 	// is provisional and the receipt says so (S4-5).
-	nightSeries, err := s.NightSeriesContext(ctx, from, b.Date)
+	//
+	// The whole night block comes from the rows the grid pass stored (grid_daily_nights, rule 9); a
+	// window the pass has not covered is computed from the raw points with the same result.
+	stored, covered, err := s.storedNightRange(ctx, from, b.Date)
 	if err != nil {
+		return nil, fmt.Errorf("insight stored nights: %w", err)
+	}
+	var nightSeries *NightSeries
+	if covered {
+		nightSeries = storedNightSeries(from, b.Date, stored)
+	} else if nightSeries, err = s.NightSeriesContext(ctx, from, b.Date); err != nil {
 		return nil, fmt.Errorf("insight night series: %w", err)
 	}
 	for _, ch := range []struct{ key, channel string }{{"resting_hr", health.NightChannelHR}, {"hrv", health.NightChannelHRV}} {
@@ -173,7 +182,12 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
 	// breathing and SpO2; the wrist temperature series carries the raw point.
-	points, err := s.NightWindowObservedMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, "wrist_temperature")
+	var points []NightMetricPoint
+	if covered {
+		points, err = storedNightPoints(stored, from, b.Date)
+	} else {
+		points, err = s.NightWindowObservedMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("insight night points: %w", err)
 	}

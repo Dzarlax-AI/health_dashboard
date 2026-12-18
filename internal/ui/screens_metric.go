@@ -71,7 +71,7 @@ func (h *Handler) composeMetricScreen(ctx context.Context, db *storage.DB, _ str
 		if err != nil {
 			return api.ScreenView{}, err
 		}
-		nights, err := db.NightSeriesContext(ctx, start.AddDate(0, 0, -32).Format(time.DateOnly), to)
+		nights, err := db.StoredNightSeriesContext(ctx, start.AddDate(0, 0, -32).Format(time.DateOnly), to)
 		if err != nil {
 			return api.ScreenView{}, err
 		}

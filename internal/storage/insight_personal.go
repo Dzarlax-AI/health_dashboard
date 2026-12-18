@@ -346,6 +346,20 @@ func (s *DB) AddRecentInsightTopics(ctx context.Context, in *health.AIInsightInp
 	}
 }
 
+// todayActivityDate is the local date of the facts ($1 cutoff, $2 zone of
+// InsightTodayV2SQL).
+const todayActivityDate = `to_char($1::timestamptz at time zone $2::text,'YYYY-MM-DD')`
+
+// todayActivitySource is the hourly active energy of the AI facts: the grid's
+// measured hours of the date (the day's one source), or hourly_metrics while the
+// grid has no hour of it.
+const todayActivitySource = `(select 'active_energy' as metric_name, g.date||' '||lpad(g.local_hour::text,2,'0') as hour,
+	g.kcal_source as source, g.active_kcal as avg_val from grid_hourly_measured g
+	where g.date=` + todayActivityDate + ` and g.active_kcal is not null
+	union all select h.metric_name, h.hour, h.source, h.avg_val from hourly_metrics h
+	where h.metric_name='active_energy' and substring(h.hour,1,10)=` + todayActivityDate + `
+	and not exists (select 1 from grid_hourly_measured m where m.date=` + todayActivityDate + `)) today_activity`
+
 // todayObservations states today so far. Load and daytime stress come from
 // the unified grid day as the server assembled it (health.DaySignals, the
 // same values as the briefing and the Energy screen), never re-derived here.
@@ -367,7 +381,7 @@ func (s *DB) todayObservations(ctx context.Context, now time.Time, b *health.Bri
 	} else {
 		sig = &health.DaySignals{}
 	}
-	sql := dbtmetrics.InsightTodayV2SQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), "hourly_metrics")
+	sql := dbtmetrics.InsightTodayV2SQL(s.productArchiveRelation(ctx, "energy_snapshots", "tenant_native_energy_snapshot_v1"), todayActivitySource)
 	rows, err := s.pool.Query(ctx, sql, now, now.Location().String(), current, morning, activity, nap,
 		sigDate, sig.AsOfHour, sig.LoadPct, sig.LoadF4, sig.DayStress, sig.RestHours, state, elevated)
 	if err != nil {
