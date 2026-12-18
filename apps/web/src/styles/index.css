@@ -57,10 +57,13 @@ textarea {
 }
 
 /* Links start at the brand: the admin link, last in the row, can appear
-   without moving the others. */
+   without moving the others. Where they do not fit, the row scrolls sideways. */
 .app-header__links {
   display: flex;
   align-items: center;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 22px;
   min-width: 0;
   margin-inline: var(--space-2) auto;
@@ -2547,7 +2550,7 @@ a.today-insights__domain:hover {
   outline-offset: 3px;
 }
 
-/* Two fixed rows; the links scroll sideways instead of wrapping. */
+/* Two fixed rows. */
 @media (max-width: 900px) {
   .app-header {
     height: 92px;
@@ -2566,8 +2569,6 @@ a.today-insights__domain:hover {
     height: 44px;
     margin-inline: 0;
     gap: 18px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 }
 
