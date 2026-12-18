@@ -36,8 +36,15 @@ func (h *Handler) sleepTile(ctx context.Context, db *storage.DB, b *health.Brief
 
 // latestSleepNight is the night /api/sleep/nights?latest=1 serves: the newest
 // date with sleep_total, whatever its age, built by the same series reader and
-// night builder. hours is nil when there is no night.
+// night builder. The grid pass stores it per date (grid rule 9); the series is
+// read only before the pass has written today. hours is nil when there is no night.
 func latestSleepNight(ctx context.Context, db *storage.DB) (hours *float64, date string, err error) {
+	if h, d, ok, err := db.StoredLatestSleepNight(ctx); err != nil {
+		// The series below still answers.
+		log.Printf("health briefing: stored sleep night: %v", err)
+	} else if ok {
+		return &h, d, nil
+	}
 	_, newest, err := db.MetricDateRangeForContract("sleep_total", false)
 	if err != nil || newest == "" {
 		return nil, "", err

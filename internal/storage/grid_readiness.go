@@ -38,7 +38,7 @@ func gridReadinessIdentityText(v cacheMaintenanceVersions) string {
 // date. Today's rows are provisional and are rewritten by every pass.
 func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
-	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs"} {
+	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs", "grid_daily_nights"} {
 		if _, err := s.pool.Exec(ctx, "delete from "+table+" where "+between); err != nil {
 			return fmt.Errorf("grid clear %s: %w", table, err)
 		}
@@ -57,6 +57,10 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	ctx, err := s.withGridNightBatch(ctx, from, last)
 	if err != nil {
 		return fmt.Errorf("grid night batch: %w", err)
+	}
+	// 6h. The night values, baselines and points of the monitor (rule 9).
+	if err := s.rebuildGridNights(ctx, from, last, today); err != nil {
+		return err
 	}
 	// 6v. The raw-table inputs of the briefing window (rule 8).
 	inputs, err := s.readGridInputsRange(ctx, from, last)

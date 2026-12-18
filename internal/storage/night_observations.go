@@ -17,6 +17,9 @@ import (
 type NightSeries struct {
 	From, To string
 	nights   map[string]*readinessNightRow
+	// stored holds the grid rows a reader's series came from: their baselines
+	// answer Baseline (StoredNightSeriesContext).
+	stored map[string]*storedNight
 }
 
 // NightObservation is the shared observation type (see internal/health).
@@ -55,6 +58,16 @@ func (n *NightSeries) Observation(date, channel string) *NightObservation {
 func (n *NightSeries) Baseline(date, channel string) NightBaseline {
 	if n == nil {
 		return health.BuildNightBaseline(channel, date, nil)
+	}
+	if r := n.stored[date]; r != nil {
+		b := r.hr
+		if channel == health.NightChannelHRV {
+			b = r.hrv
+		}
+		if o := n.Observation(date, channel); o != nil {
+			b = b.WithToday(o.Value)
+		}
+		return b
 	}
 	var obs []NightObservation
 	for d, row := range n.nights {

@@ -251,6 +251,31 @@ CREATE TABLE IF NOT EXISTS grid_daily_inputs (
 	computed_at TIMESTAMPTZ NOT NULL
 );
 
+-- Contract 41: the night values the health monitor and the Today facts read,
+-- per wake date, written by the grid pass (grid rule 9, grid_nights.go): the
+-- night heart rate and HRV observation (night, NULL without a night), the
+-- baselines that judge them, the ordered observed-night points of breathing
+-- rate, SpO2 and wrist temperature, and the sleep hours of the sleep tile. For
+-- the unsettled dates also the recorded episode of the night version
+-- episode_key and its sleep phase fact. provisional marks today.
+CREATE TABLE IF NOT EXISTS grid_daily_nights (
+	date TEXT PRIMARY KEY,
+	night JSONB,
+	hr_baseline JSONB NOT NULL,
+	hrv_baseline JSONB NOT NULL,
+	resp_points DOUBLE PRECISION[] NOT NULL,
+	spo2_points DOUBLE PRECISION[] NOT NULL,
+	wrist_points DOUBLE PRECISION[] NOT NULL,
+	sleep_hours DOUBLE PRECISION,
+	episode_key TEXT,
+	episode JSONB,
+	episode_status TEXT,
+	sleep_phase JSONB,
+	rule_version INTEGER NOT NULL,
+	provisional BOOLEAN NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
+);
+
 -- Contract 38: the sleep results of each wake date, written by the grid pass
 -- (grid rule 6, grid_sleep.go). Sleep regularity (SRI, sleep_regularity_result)
 -- is anchored at the date: the 14 completed local days before it. provisional

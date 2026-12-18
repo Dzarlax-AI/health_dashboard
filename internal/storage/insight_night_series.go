@@ -264,6 +264,15 @@ func IsMonitorSeriesKey(key string) bool { return monitorSeriesKeys[key] }
 // wrist temperature is the last sleeping sample of the night. A day without a
 // value has no point (never zero).
 func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]MonitorSeriesPoint, error) {
+	if key == "respiratory_rate" || key == "spo2" || key == "wrist_temp" {
+		_, ok, err := s.storedNightRange(ctx, from, to)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return s.storedMonitorSeries(ctx, key, from, to)
+		}
+	}
 	switch key {
 	case "resting_hr", "hrv":
 		col := "rhr_avg"
@@ -303,6 +312,26 @@ func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]Monitor
 		return out, nil
 	}
 	return nil, fmt.Errorf("unknown monitor series %q", key)
+}
+
+// storedMonitorSeries is MonitorSeries of a night metric over the rows of the
+// grid pass: the mean of the stored night points, or the last temperature.
+func (s *DB) storedMonitorSeries(ctx context.Context, key, from, to string) ([]MonitorSeriesPoint, error) {
+	query := `select date, wrist_points[cardinality(wrist_points)] from grid_daily_nights
+		where date between $1 and $2 and cardinality(wrist_points) > 0 order by date`
+	if key != "wrist_temp" {
+		col := "resp_points"
+		if key == "spo2" {
+			col = "spo2_points"
+		}
+		query = `select date, (select avg(v) from unnest(` + col + `) v) from grid_daily_nights
+			where date between $1 and $2 and cardinality(` + col + `) > 0 order by date`
+	}
+	rows, err := s.pool.Query(ctx, query, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return scanMonitorSeries(rows)
 }
 
 func scanMonitorSeries(rows pgx.Rows) ([]MonitorSeriesPoint, error) {
