@@ -16,8 +16,9 @@ import (
 // night observations of readiness_night_vitals_v1 and their baselines
 // (health.BuildNightBaseline), the observed-night points of the breathing rate,
 // SpO2 and wrist temperature, the sleep hours the sleep tile shows and, for the
-// unsettled dates, the recorded episode with its sleep phase fact.
-const gridNightsRuleVersion = 1
+// unsettled dates, the recorded episode with its sleep phase fact. Version 2
+// reads the points over the joined main sleep session (nightWindowPointsSQL).
+const gridNightsRuleVersion = 2
 
 // gridNightsIdentityText is the monitor part of the grid phase identity. Rules
 // 1 to 8 had none and keep their exact text.

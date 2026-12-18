@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"fmt"
 	"testing"
 )
@@ -206,5 +207,70 @@ func TestNightWindowObservedBuildsProvisionalEpisodeFromStagePoints(t *testing.T
 		InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)
 	if err != nil || len(strict) != 0 {
 		t.Fatalf("claim-eligible path must still reject partial nights: %+v %v", strict, err)
+	}
+}
+
+// A night is stored in parts split by short awakenings. The window is the whole
+// session, not its longest part; a part more than 30 minutes away is another
+// session, even when it is the longest single part.
+func TestNightWindowJoinsThePartsOfTheNight(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := tx.Exec(ctx, `
+		delete from completed_sleep_episode where wake_date in ('2032-05-02','2032-05-03');
+		delete from completed_night_sleep where wake_date in ('2032-05-02','2032-05-03');
+		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
+			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
+		values ('2032-05-02',7,'watch','e','h1','complete','plausible','final','eligible',now(),'v1','2032-05-01 12:00:00+00','2032-05-02 12:00:00+00'),
+		       ('2032-05-03',7,'watch','e','h2','complete','plausible','final','eligible',now(),'v1','2032-05-02 12:00:00+00','2032-05-03 12:00:00+00');
+		insert into completed_sleep_episode(episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+		values -- 05-02: 23:00-06:30 in four parts; the last gap is exactly 30 minutes, the nap is 31 minutes away.
+		       ('a1','2032-05-02','2032-05-01 23:00:00+00','2032-05-02 00:30:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('a2','2032-05-02','2032-05-02 00:31:00+00','2032-05-02 03:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('a3','2032-05-02','2032-05-02 03:05:00+00','2032-05-02 05:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('a4','2032-05-02','2032-05-02 05:30:00+00','2032-05-02 06:30:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('a5','2032-05-02','2032-05-02 07:01:00+00','2032-05-02 08:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       -- 05-03: the longest single part (19:00-21:30) is an evening sleep, the night is longer in two parts.
+		       ('b0','2032-05-03','2032-05-02 19:00:00+00','2032-05-02 21:30:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('b1','2032-05-03','2032-05-03 00:00:00+00','2032-05-03 02:00:00+00','watch','e','h','g','complete','plausible',now()),
+		       ('b2','2032-05-03','2032-05-03 02:02:00+00','2032-05-03 04:00:00+00','watch','e','h','g','complete','plausible',now());
+		with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select p.*, r.id from receipt r cross join (values
+			('blood_oxygen_saturation','2032-05-01 22:59:00 +0000','watch','%',90,'live','ok'),
+			('blood_oxygen_saturation','2032-05-01 23:00:00 +0000','watch','%',95,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 01:00:00 +0000','watch','%',96,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 03:02:00 +0000','watch','%',97,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 06:29:00 +0000','watch','%',98,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 06:30:00 +0000','watch','%',91,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 07:30:00 +0000','watch','%',92,'live','ok'),
+			('blood_oxygen_saturation','2032-05-02 20:00:00 +0000','watch','%',93,'live','ok'),
+			('blood_oxygen_saturation','2032-05-03 00:30:00 +0000','watch','%',96,'live','ok'),
+			('blood_oxygen_saturation','2032-05-03 03:30:00 +0000','watch','%',97,'live','ok')
+		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
+		t.Fatal(err)
+	}
+	want := []NightMetricPoint{
+		{"2032-05-02", InsightNightSpO2, 95}, {"2032-05-02", InsightNightSpO2, 96},
+		{"2032-05-02", InsightNightSpO2, 97}, {"2032-05-02", InsightNightSpO2, 98},
+		{"2032-05-03", InsightNightSpO2, 96}, {"2032-05-03", InsightNightSpO2, 97},
+	}
+	for name, read := range map[string]func(context.Context, string, string, ...string) ([]NightMetricPoint, error){
+		"finalized": unit.NightWindowMetricPoints, "observed": unit.NightWindowObservedMetricPoints,
+	} {
+		got, err := read(ctx, "2032-05-02", "2032-05-03", InsightNightSpO2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
 	}
 }
