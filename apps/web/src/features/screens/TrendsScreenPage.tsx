@@ -8,30 +8,18 @@ import type { TrendPoint } from "../../components/charts/TrendChart";
 import { type Locale } from "../../i18n";
 import { tp } from "../../i18n/pages";
 import { shiftDateIso } from "../metrics/catalog";
+import { screenHref, type ScreenNavigation as Navigation } from "./navigation";
 import "./trendsScreen.css";
 
 type ScreenView = components["schemas"]["ScreenView"];
 type Block = ScreenView["blocks"][number];
-type Navigation = NonNullable<Block["navigation"]>;
 
 const periods = [7, 30, 90] as const;
 type Period = typeof periods[number];
-const sections = new Set(["cardio", "activity", "recovery", "sleep"]);
 
 function trendsDaysFromUrl(search: string): Period {
   const n = Number(new URLSearchParams(search).get("days"));
   return (periods as readonly number[]).includes(n) ? n as Period : 30;
-}
-
-/** Maps a server navigation to an existing web route; unknown targets render without a link. */
-function trendsHref(nav: Navigation | undefined, locale: Locale): string | undefined {
-  if (nav?.kind === "open_metric") return nav.metric && /^[a-z0-9_]+$/.test(nav.metric) ? `/metrics/${nav.metric}?lang=${locale}` : undefined;
-  if (nav?.kind !== "open_screen") return undefined;
-  let path: string | undefined;
-  if (nav.screen === "sleep") path = "/sleep";
-  else if (nav.screen === "energy") path = "/energy";
-  else if (nav.screen === "section" && nav.params?.section && sections.has(nav.params.section)) path = `/${nav.params.section}`;
-  return path ? `${path}?lang=${locale}` : undefined;
 }
 
 const toneClass = (tone?: string) =>
@@ -138,7 +126,7 @@ export function TrendsScreenPage({ locale }: Props) {
           {list.title && <h2>{list.title}</h2>}
           <ul className="trends-sections">
             {list.list.rows.map((row, i) => {
-              const href = trendsHref(row.navigation, locale);
+              const href = screenHref(row.navigation, locale);
               const body = <><span><strong>{row.title}</strong>{row.subtitle && <small>{row.subtitle}</small>}</span>{href && <ArrowUpRight size={17} aria-hidden />}</>;
               return <li key={i}>{href ? <a href={href}>{body}</a> : <div>{body}</div>}</li>;
             })}
@@ -152,7 +140,7 @@ export function TrendsScreenPage({ locale }: Props) {
 }
 
 function NavLink({ nav, locale }: { nav?: Navigation; locale: Locale }) {
-  const href = trendsHref(nav, locale);
+  const href = screenHref(nav, locale);
   return href && nav?.label ? <a className="trends-link" href={href}>{nav.label}<ArrowUpRight size={17} aria-hidden /></a> : null;
 }
 
@@ -171,7 +159,7 @@ function Comparison({ block, locale }: { block: Block; locale: Locale }) {
         <th scope="col">{tp(locale, "trendsCoverage")}</th>
       </tr></thead>
       <tbody>{rows.map(row => {
-        const href = trendsHref(row.navigation, locale);
+        const href = screenHref(row.navigation, locale);
         return <tr key={row.id}>
           <th scope="row">{href ? <a href={href}>{row.label}</a> : row.label}</th>
           <td data-label={tp(locale, "trendsNow")}>{row.value_text || <span aria-label={tp(locale, "trendsNoValue")}>—</span>}</td>

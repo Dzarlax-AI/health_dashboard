@@ -234,3 +234,40 @@ func TestGridReadLatestFallsBackToPastDay(t *testing.T) {
 		t.Fatalf("today: %v %+v", err, l)
 	}
 }
+
+// The load ring: the newest day with a load, never a later day without one.
+func TestLatestLoadValue(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	if v, err := db.latestLoadValue(t.Context(), "2026-12-18"); err != nil || v != nil {
+		t.Fatalf("empty grid: %+v %v", v, err)
+	}
+	for date, load := range map[string]any{"2026-12-16": 146.5, "2026-12-17": nil, "2026-12-19": 20} {
+		gridExec(t, db, `insert into grid_daily_composites (date, load_pct, flags, computed_at) values ($1,$2,'{}',now())`, date, load)
+	}
+	v, err := db.latestLoadValue(t.Context(), "2026-12-18")
+	if err != nil || v == nil || v.Date != "2026-12-16" || v.Value < 146.4 || v.Value > 146.6 {
+		t.Fatalf("latest load: %+v %v", v, err)
+	}
+}
+
+func TestLatestSleepScore(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	if v, err := db.latestSleepScore(t.Context(), "2026-12-18"); err != nil || v != nil {
+		t.Fatalf("empty grid: %+v %v", v, err)
+	}
+	for date, quality := range map[string]string{
+		"2026-12-15": `{"score_pct":81,"confidence":"final"}`,
+		"2026-12-16": `{"score_pct":40,"confidence":"missing"}`,
+		"2026-12-17": `{"confidence":"partial"}`,
+		"2026-12-19": `{"score_pct":99,"confidence":"final"}`,
+	} {
+		gridExec(t, db, `insert into grid_daily_guidance (date, trends, sleep_quality, sections, rule_version, provisional, computed_at)
+			values ($1,'{}',$2::jsonb,'{}',1,false,now())`, date, quality)
+	}
+	v, err := db.latestSleepScore(t.Context(), "2026-12-18")
+	if err != nil || v == nil || v.Date != "2026-12-15" || v.Value != 81 {
+		t.Fatalf("latest sleep score: %+v %v", v, err)
+	}
+}

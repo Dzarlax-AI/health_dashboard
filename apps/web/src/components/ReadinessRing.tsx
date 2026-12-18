@@ -1,4 +1,4 @@
-export type ScoreTone = "readiness" | "energy" | "sleep" | "neutral";
+export type ScoreTone = "readiness" | "energy" | "sleep" | "activity" | "neutral";
 export type ScoreSize = "hero" | "card";
 
 interface ReadinessRingProps {
@@ -12,6 +12,8 @@ interface ReadinessRingProps {
   outOfLabel?: string;
   /** Arc fill in percent, when the server computed it; defaults to the value. */
   fill?: number;
+  /** Server text shown as is instead of the number, e.g. "146%"; the arc still follows the value. */
+  valueText?: string;
 }
 
 /** A missing value is NaN, not 0: the ring shows an empty track and a dash. */
@@ -31,13 +33,14 @@ export function ReadinessRing({
   size = "hero",
   outOfLabel,
   fill,
+  valueText,
 }: ReadinessRingProps) {
   const clamped = clampScore(value);
   const known = !Number.isNaN(clamped);
   const score = known ? clamped : 0;
   const arc = fill !== undefined && Number.isFinite(fill) ? Math.min(100, Math.max(0, Math.round(fill))) : score;
-  const shown = known ? String(clamped) : "—";
-  const accessibleLabel = [label, !known ? undefined : outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`, status, subline].filter(Boolean).join(", ");
+  const shown = valueText ?? (known ? String(clamped) : "—");
+  const accessibleLabel = [label, valueText ?? (!known ? undefined : outOfLabel ? `${score} ${outOfLabel}` : `${score}/100`), status, subline].filter(Boolean).join(", ");
 
   return (
     <figure
@@ -72,7 +75,7 @@ export function ReadinessRing({
         <div className="score-gauge__content" data-gauge-content aria-hidden="true">
           <span className="score-gauge__value">
             {shown}
-            {known ? <small>{outOfLabel ?? "/100"}</small> : null}
+            {known && valueText === undefined ? <small>{outOfLabel ?? "/100"}</small> : null}
           </span>
         </div>
       </div>

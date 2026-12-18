@@ -1650,6 +1650,10 @@ export interface components {
                 source?: string;
                 value: number;
             };
+            load_latest?: {
+                date: string;
+                value: number;
+            };
             metric_cards: {
                 as_of?: string;
                 badge?: string;
@@ -1972,6 +1976,10 @@ export interface components {
             };
             sleep_regularity_index?: number;
             sleep_regularity_nights?: number;
+            sleep_score_latest?: {
+                date: string;
+                value: number;
+            };
             sleep_tile?: {
                 date?: string;
                 /** @enum {string} */

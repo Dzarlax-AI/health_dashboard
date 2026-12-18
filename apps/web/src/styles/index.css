@@ -416,6 +416,10 @@ textarea {
   --gauge-color: var(--today-sleep);
 }
 
+.score-gauge--activity {
+  --gauge-color: var(--activity);
+}
+
 .score-gauge--neutral {
   --gauge-color: var(--text-tertiary);
 }
@@ -651,6 +655,8 @@ a.today-insights__domain:hover {
 /* Today v2: verdict, rings, findings, health monitor, evening line. */
 .today-screen {
   display: grid;
+  /* A long word in a card never widens the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   margin-top: var(--space-5);
 }
@@ -785,6 +791,81 @@ a.today-insights__domain:hover {
   justify-items: center;
 }
 
+/* "146%" is wider than a score: it keeps a gap to the arc. */
+.today-rings [data-ring="activity"] .score-gauge__value {
+  font-size: clamp(1.3rem, 21cqi, 2.4rem);
+}
+
+.today-stress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  min-block-size: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-night__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.today-night__head > span,
+.today-night__text small {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.today-night__card {
+  padding: var(--space-1) var(--space-4);
+}
+
+.today-night__card ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-night__card li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.today-night__card li + li {
+  border-block-start: 1px solid var(--border);
+}
+
+.today-night__row {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 56px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-night__row > svg {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.today-night__text {
+  display: grid;
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
 .today-section-title {
   margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
@@ -841,6 +922,7 @@ a.today-insights__domain:hover {
 
 .monitor-tile {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto auto 1fr;
   gap: var(--space-2);
   min-width: 0;
@@ -848,6 +930,8 @@ a.today-insights__domain:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .monitor-tile__head {
@@ -2628,6 +2712,45 @@ a.today-insights__domain:hover {
     justify-items: start;
   }
 
+  /* The server's rings stay one row on a phone: the number on top, the words under it. */
+  .today-rings[data-rings] {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .today-rings[data-rings] .summary-card {
+    padding: var(--space-5) var(--space-1) var(--space-3);
+  }
+
+  .today-rings[data-rings] .summary-card .score-gauge {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: var(--space-2);
+    text-align: center;
+  }
+
+  .today-rings[data-rings] .summary-card .score-gauge__frame {
+    inline-size: min(78px, 100%);
+  }
+
+  .today-rings [data-ring="activity"] .score-gauge__value {
+    font-size: 1.05rem;
+  }
+
+  .today-rings[data-rings] .summary-card .score-gauge__caption {
+    justify-items: center;
+    font-size: 0.75rem;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .today-rings[data-rings] .summary-card-wrap .explanation__toggle--compact {
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+  }
+
   .today-monitor__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3164,6 +3287,7 @@ a.today-insights__domain:hover {
 /* Monitor tiles open a 14-day view; the button looks like the tile body. */
 .monitor-tile__open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto 1fr;
   gap: var(--space-2);
   min-width: 0;

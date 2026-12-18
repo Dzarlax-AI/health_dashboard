@@ -2555,6 +2555,22 @@
             ],
             "type": "object"
           },
+          "load_latest": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "date"
+            ],
+            "type": "object"
+          },
           "metric_cards": {
             "items": {
               "additionalProperties": false,
@@ -3999,6 +4015,22 @@
           },
           "sleep_regularity_nights": {
             "type": "integer"
+          },
+          "sleep_score_latest": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "date"
+            ],
+            "type": "object"
           },
           "sleep_tile": {
             "additionalProperties": false,

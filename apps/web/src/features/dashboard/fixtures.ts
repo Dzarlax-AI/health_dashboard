@@ -10,6 +10,7 @@ import type { DashboardResources } from "./loader";
 export const fixtureNames = [
   "normal",
   "today_v2",
+  "today_screen",
   "partial",
   "stale",
   "loading",
@@ -263,8 +264,8 @@ export function fixtureResources(
   fixture: FixtureName,
 ): DashboardResources {
   return {
-    briefing: fixture === "today_v2" ? briefingV2(locale) : briefing(locale, fixture),
-    todayInsights: fixture === "today_v2" ? todayInsightsV2(locale) : todayInsights(locale, fixture),
+    briefing: fixture === "today_v2" || fixture === "today_screen" ? briefingV2(locale) : briefing(locale, fixture),
+    todayInsights: fixture === "today_v2" ? todayInsightsV2(locale) : fixture === "today_screen" ? todayInsightsScreen(locale) : todayInsights(locale, fixture),
     readinessHistory,
     energyHistory,
     session: { is_admin: true },
@@ -448,5 +449,63 @@ function briefingV2(locale: Locale): HealthBriefingResponse {
         ? { ...section, summary: localized(locale, { en: "5 h 36 min of sleep, below usual.", ru: "5 ч 36 мин сна, ниже обычного.", sr: "5 h 36 min sna, ispod uobičajenog." }) }
         : section,
     ) ?? null,
+  };
+}
+
+/** The v2 payload with the screen the server composes: two rings, the stress pill and the night card. */
+export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | undefined {
+  const base = todayInsightsV2(locale);
+  if (!base) return undefined;
+  const t = (en: string, ru: string, sr: string) => localized(locale, { en, ru, sr });
+  const why = (key: string) => ({ kind: "open_explanation", key, date: base.date, label: t("Why?", "Почему так?", "Zašto?") });
+  const open = (screen: string, label: string, section?: string) =>
+    ({ kind: "open_screen", screen, label, ...(section ? { params: { section } } : {}) });
+  const load = t("Load today", "Нагрузка сегодня", "Opterećenje danas");
+  const energy = t("Energy now", "Энергия сейчас", "Energija sada");
+  const stress = t("Daytime stress", "Дневной стресс", "Dnevni stres");
+  const sleep = t("Sleep", "Сон", "San");
+  const recovery = t("Recovery", "Восстановление", "Oporavak");
+  const points = (value: string) => t(`To recovery: ${value}`, `К восстановлению: ${value}`, `Za oporavak: ${value}`);
+  return {
+    ...base,
+    screen: {
+      key: "today",
+      enabled: true,
+      catalog: 5,
+      lang: locale,
+      title: t("Today", "Сегодня", "Danas"),
+      date: base.date,
+      generated_at: `${base.date}T08:10:00Z`,
+      refresh_after_seconds: 120,
+      labels: { preliminary: t("preliminary", "предварительно", "preliminarno") },
+      hero: {
+        id: "today.hero",
+        type: "ring_row",
+        ring_row: {
+          items: [
+            { id: "energy", title: energy, value_text: "62", fraction: 0.62, caption: t("of 100 · Morning: 77", "из 100 · Утром: 77", "od 100 · Ujutru: 77"), as_of: base.date, navigation: open("energy", energy), action: why("energy") },
+            { id: "activity", title: load, value_text: "146%", fraction: 1, caption: t("more than usual", "больше обычного", "više nego obično"), as_of: base.date, navigation: open("energy", load) },
+            { id: "sleep", title: t("Sleep quality", "Качество сна", "Kvalitet sna"), value_text: "82", fraction: 0.82, caption: t("of 100", "из 100", "od 100"), as_of: base.date, navigation: open("sleep", sleep), action: why("sleep_score") },
+          ],
+        },
+      },
+      blocks: [
+        { id: "today.stress", type: "callout", callout: { title: stress, tone: "warning", badge: { text: t("Above usual", "Выше обычного", "Iznad uobičajenog"), tone: "warning" }, navigation: open("energy", stress) } },
+        {
+          id: "today.night",
+          type: "list",
+          title: t("Night", "Ночь", "Noć"),
+          state: "preliminary",
+          list: {
+            rows: [
+              { title: recovery, icon: "leaf", value_text: t("72 of 100", "72 из 100", "72 od 100"), as_of: base.date, navigation: open("section", recovery, "recovery"), action: why("readiness") },
+              { title: sleep, icon: "moon", value_text: t("7 h 12 min", "7 ч 12 мин", "7 h 12 min"), subtitle: points("+1,0"), as_of: base.date, navigation: open("sleep", sleep), action: why("sleep_duration") },
+              { title: t("HRV in sleep", "ВСР во сне", "HRV u snu"), icon: "waveform", value_text: t("45 ms", "45 мс", "45 ms"), subtitle: points("+5,2"), as_of: base.date, action: why("hrv") },
+              { title: t("Heart rate in sleep", "Пульс во сне", "Puls u snu"), icon: "heart", value_text: t("52 bpm", "52 уд/мин", "52 otk/min"), as_of: "2026-07-30" },
+            ],
+          },
+        },
+      ],
+    },
   };
 }
