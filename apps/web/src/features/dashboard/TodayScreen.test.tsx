@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import type { TodayInsightsResponse } from "../../api/client";
 import { TodayInsights } from "./TodayInsights";
 import { TodayScreen } from "./TodayScreen";
-import { todayInsightsV2 } from "./fixtures";
+import { todayInsightsScreen, todayInsightsV2 } from "./fixtures";
 import { buildDashboardViewModel, hasTodayVerdict } from "./model";
 import { fixtureResources } from "./fixtures";
 
@@ -290,5 +290,59 @@ describe("hasTodayVerdict and fallback", () => {
     expect(screen.getByText(/· 6 дек/)).toBeInTheDocument();
     expect(document.querySelector('[data-score="71"]')).toBeInTheDocument();
     expect(document.querySelector('[data-score="44"]')).toBeInTheDocument();
+  });
+});
+
+describe("server-composed Today", () => {
+  function setupServer(mutate?: (value: TodayInsightsResponse) => void) {
+    const insights = todayInsightsScreen("en")!;
+    mutate?.(insights);
+    const model = buildDashboardViewModel(fixtureResources("en", "normal").briefing, [], insights);
+    return render(<TodayScreen locale="en" model={model} todayInsights={insights} />);
+  }
+
+  it("draws the server's two rings and shows a load above 100 as it is", () => {
+    setupServer();
+    expect(document.querySelectorAll("[data-score-gauge]")).toHaveLength(2);
+    const load = document.querySelector('[data-ring="activity"]') as HTMLElement;
+    expect(within(load).getByText("146%")).toBeInTheDocument();
+    expect(within(load).getByText("more than usual")).toBeInTheDocument();
+    expect(within(load).getByRole("figure", { name: "Load today, 146%, more than usual" })).toBeInTheDocument();
+    expect(within(load).getByRole("link")).toHaveAttribute("href", "/energy?lang=en");
+  });
+
+  it("shows a dash and an empty arc for a missing load, never 0", () => {
+    setupServer((value) => {
+      const load = value.screen!.hero!.ring_row!.items![1];
+      load.value_text = "—";
+      delete load.fraction;
+    });
+    const load = document.querySelector('[data-ring="activity"]') as HTMLElement;
+    expect(within(load).getByText("—")).toBeInTheDocument();
+    expect(load.querySelector("[data-score]")).toBeNull();
+    expect(within(load).queryByText(/^0/)).toBeNull();
+  });
+
+  it("shows the stress pill only when the server sends it", () => {
+    const { unmount } = setupServer();
+    expect(screen.getByRole("link", { name: /Daytime stress/ })).toHaveTextContent("Above usual");
+    unmount();
+    setupServer((value) => { value.screen!.blocks = value.screen!.blocks.filter((item) => item.id !== "today.stress"); });
+    expect(screen.queryByText("Daytime stress")).toBeNull();
+  });
+
+  it("shows the night with links, the recovery breakdown and dates of older values", () => {
+    setupServer();
+    const night = screen.getByRole("heading", { name: "Night" }).closest("section") as HTMLElement;
+    expect(within(night).getByText("preliminary")).toBeInTheDocument();
+    expect(within(night).getByRole("link", { name: /Sleep/ })).toHaveAttribute("href", "/sleep?lang=en");
+    expect(within(night).getByRole("link", { name: /^Recovery/ })).toHaveAttribute("href", "/recovery?lang=en");
+    expect(within(night).getByText("Recovery: +5,2")).toBeInTheDocument();
+    expect(within(night).getByText("Jul 30")).toBeInTheDocument();
+  });
+
+  it("keeps the briefing rings while the server sends no screen", () => {
+    setupServer((value) => { delete value.screen; });
+    expect(document.querySelectorAll("[data-score-gauge]")).toHaveLength(3);
   });
 });

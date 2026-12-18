@@ -416,6 +416,10 @@ textarea {
   --gauge-color: var(--today-sleep);
 }
 
+.score-gauge--activity {
+  --gauge-color: var(--activity);
+}
+
 .score-gauge--neutral {
   --gauge-color: var(--text-tertiary);
 }
@@ -783,6 +787,85 @@ a.today-insights__domain:hover {
 
 .today-rings .summary-card .score-gauge__caption {
   justify-items: center;
+}
+
+.today-rings[data-rings="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* "146%" is wider than a score: it keeps a gap to the arc. */
+.today-rings [data-ring="activity"] .score-gauge__value {
+  font-size: clamp(1.3rem, 21cqi, 2.4rem);
+}
+
+.today-stress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  min-block-size: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-night__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.today-night__head > span,
+.today-night__text small {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.today-night__card {
+  padding: var(--space-1) var(--space-4);
+}
+
+.today-night__card ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-night__card li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.today-night__card li + li {
+  border-block-start: 1px solid var(--border);
+}
+
+.today-night__row {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 56px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-night__row > svg {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.today-night__text {
+  display: grid;
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 .today-section-title {
@@ -2626,6 +2709,25 @@ a.today-insights__domain:hover {
 
   .today-rings .summary-card .score-gauge__caption {
     justify-items: start;
+  }
+
+  /* Two rings fit side by side on a phone: the number on top, the words under it. */
+  .today-rings[data-rings="2"] {
+    gap: var(--space-3);
+  }
+
+  .today-rings[data-rings="2"] .summary-card {
+    padding: var(--space-4) var(--space-2);
+  }
+
+  .today-rings[data-rings="2"] .summary-card .score-gauge {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  .today-rings[data-rings="2"] .summary-card .score-gauge__caption {
+    justify-items: center;
   }
 
   .today-monitor__grid {

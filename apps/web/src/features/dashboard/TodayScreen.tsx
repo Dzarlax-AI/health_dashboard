@@ -9,6 +9,7 @@ import { translate, type Locale, type MessageKey } from "../../i18n";
 import { MonitorDetail } from "./MonitorDetail";
 import { monitorTarget } from "./monitorMetrics";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
+import { TodayNight, TodayServerRings, TodayStress } from "./TodayServerBlocks";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
 import { scoreLabel, sleepNightLabel, sleepNightScore } from "./sleepNight";
 import { todayIso } from "../metrics/catalog";
@@ -317,11 +318,16 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
   const rest = tail.join(" ");
   const findings = todayInsights.findings ?? [];
   const lines = todayInsights.lines ?? [];
+  // The server composes the rings and the night card; without its screen the
+  // rings of the briefing stay.
+  const view = todayInsights.screen?.enabled && todayInsights.screen.hero?.ring_row?.items?.length ? todayInsights.screen : undefined;
+  const block = (id: string) => view?.blocks.find((item) => item.id === id);
   return (
     <div className="today-screen">
       {/* The meadow sits behind the rings and the verdict together. */}
       <div className="today-top" data-day-part={verdict.day_part} data-verdict-state={verdict.state}>
-        <TodayRings locale={locale} model={model} />
+        {view ? <TodayServerRings locale={locale} view={view} /> : <TodayRings locale={locale} model={model} />}
+        <TodayStress locale={locale} block={block("today.stress")} />
         {/* The verdict being ready says nothing about the briefing behind the rings: its freshness rides in the verdict's meta row. */}
         <TodayVerdict
           locale={locale}
@@ -353,6 +359,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           </Surface>
         </div>
       ) : null}
+      {view ? <TodayNight locale={locale} view={view} block={block("today.night")} /> : null}
       <TodayFindings locale={locale} findings={findings} lines={lines} />
       <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} today={model.today} />
     </div>

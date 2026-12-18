@@ -41,7 +41,7 @@ describe("dashboard resource loader", () => {
     const result = await loadDashboardResources("en", undefined, api);
     expect(result.briefing).toBe(bundled);
     expect(api.briefing).not.toHaveBeenCalled();
-    expect(api.todayInsights).toHaveBeenLastCalledWith("en", undefined, "briefing");
+    expect(api.todayInsights).toHaveBeenLastCalledWith("en", undefined, "catalog5");
   });
   it("keeps the primary briefing usable when optional resources fail", async () => {
     const api = loaders();

@@ -43,7 +43,7 @@ export async function loadDashboardResources(
   signal?: AbortSignal,
   loaders: DashboardLoaders = defaultLoaders,
 ): Promise<DashboardResources> {
-  const insights = loaders.todayInsights(locale, signal, "briefing");
+  const insights = loaders.todayInsights(locale, signal, "catalog5");
   // Older servers omit the bundle. A missing Today snapshot must not
   // prevent the dated fallback from loading on a sparse day.
   const capture = insights.then(

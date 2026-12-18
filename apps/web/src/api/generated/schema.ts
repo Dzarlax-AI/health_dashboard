@@ -1650,6 +1650,10 @@ export interface components {
                 source?: string;
                 value: number;
             };
+            load_latest?: {
+                date: string;
+                value: number;
+            };
             metric_cards: {
                 as_of?: string;
                 badge?: string;

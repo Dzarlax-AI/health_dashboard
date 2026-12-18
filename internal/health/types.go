@@ -747,14 +747,17 @@ type BriefingResponse struct {
 	// ReadinessLatest and EnergyLatest carry the newest known readiness score
 	// and current energy with their day, whenever any value exists (also when
 	// it is today's). Clients compare the date with Today.
-	ReadinessLatest *DatedValue       `json:"readiness_latest,omitempty"`
-	EnergyLatest    *DatedValue       `json:"energy_latest,omitempty"`
-	Greeting        string            `json:"greeting"`
-	Overall         string            `json:"overall"` // "good", "fair", "low"
-	Headline        *HeadlineSignal   `json:"headline,omitempty"`
-	Sections        []BriefingSection `json:"sections"`
-	Highlights      []BriefingDetail  `json:"highlights"`
-	ReadinessScore  int               `json:"readiness_score"` // 7-day sliding window
+	ReadinessLatest *DatedValue `json:"readiness_latest,omitempty"`
+	EnergyLatest    *DatedValue `json:"energy_latest,omitempty"`
+	// LoadLatest is the newest known activity load with its day, as an uncapped
+	// percent of a usual full day (100 = a usual day, unified grid load_pct).
+	LoadLatest     *DatedValue       `json:"load_latest,omitempty"`
+	Greeting       string            `json:"greeting"`
+	Overall        string            `json:"overall"` // "good", "fair", "low"
+	Headline       *HeadlineSignal   `json:"headline,omitempty"`
+	Sections       []BriefingSection `json:"sections"`
+	Highlights     []BriefingDetail  `json:"highlights"`
+	ReadinessScore int               `json:"readiness_score"` // 7-day sliding window
 	// ReadinessBand is the stable enum key ("optimal" / "fair" / "low")
 	// derived from ReadinessScore via the canonical ReadinessBand()
 	// helper. Surfaced server-side so iOS / other consumers don't

@@ -207,21 +207,33 @@ models:
             today:
               title: {en: "Today", ru: "Сегодня", sr: "Danas"}
               energy: {en: "Energy now", ru: "Энергия сейчас", sr: "Energija sada"}
-              recovery: {en: "Recovery this morning", ru: "Восстановление утром", sr: "Oporavak jutros"}
-              sleep: {en: "Sleep last night", ru: "Сон прошлой ночью", sr: "San prošle noći"}
               partial_score: {en: "Partial data", ru: "Неполные данные", sr: "Nepotpuni podaci"}
               energy_dated: {en: "Energy on {date}", ru: "Энергия за {date}", sr: "Energija za {date}"}
-              recovery_dated: {en: "Recovery on {date}", ru: "Восстановление за {date}", sr: "Oporavak za {date}"}
-              sleep_dated: {en: "Sleep on {date}", ru: "Сон за {date}", sr: "San za {date}"}
               of_100: {en: "of 100", ru: "из 100", sr: "od 100"}
               morning: {en: "Morning: {value}", ru: "Утром: {value}", sr: "Ujutru: {value}"}
-              sleep_time: {en: "Sleep time", ru: "Время сна", sr: "Trajanje sna"}
               why: {en: "Why?", ru: "Почему так?", sr: "Zašto?"}
               pending: {en: "Today’s assessment is not ready yet", ru: "Оценка на сегодня пока не готова", sr: "Današnja procena još nije spremna"}
               findings: {en: "What to look at", ru: "На что обратить внимание", sr: "Na šta obratiti pažnju"}
               monitor: {en: "Health monitor", ru: "Монитор здоровья", sr: "Praćenje zdravlja"}
               empty_monitor: {en: "Today’s measurements will appear here as they arrive.", ru: "Здесь появятся сегодняшние измерения, когда они поступят.", sr: "Ovde će se pojaviti današnja merenja čim stignu."}
               alerts: {en: "Signals to watch", ru: "Сигналы, за которыми стоит следить", sr: "Signali koje treba pratiti"}
+              load: {en: "Load today", ru: "Нагрузка сегодня", sr: "Opterećenje danas"}
+              load_dated: {en: "Load on {date}", ru: "Нагрузка за {date}", sr: "Opterećenje za {date}"}
+              load_of_usual: {en: "of a usual day", ru: "от обычного дня", sr: "od uobičajenog dana"}
+              load_above: {en: "more than usual", ru: "больше обычного", sr: "više nego obično"}
+              stress: {en: "Daytime stress", ru: "Дневной стресс", sr: "Dnevni stres"}
+              stress_elevated: {en: "Above usual", ru: "Выше обычного", sr: "Iznad uobičajenog"}
+              night: {en: "Night", ru: "Ночь", sr: "Noć"}
+              night_sleep: {en: "Sleep", ru: "Сон", sr: "San"}
+              night_recovery: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
+              night_hrv: {en: "HRV in sleep", ru: "ВСР во сне", sr: "HRV u snu"}
+              night_hr: {en: "Heart rate in sleep", ru: "Пульс во сне", sr: "Puls u snu"}
+              night_of_100: {en: "{value} of 100", ru: "{value} из 100", sr: "{value} od 100"}
+              night_sleep_score: {en: "Score: {value}", ru: "Оценка: {value}", sr: "Ocena: {value}"}
+              night_points: {en: "Recovery: {value}", ru: "К восстановлению: {value}", sr: "Za oporavak: {value}"}
+              night_ms: {en: "{value} ms", ru: "{value} мс", sr: "{value} ms"}
+              night_bpm: {en: "{value} bpm", ru: "{value} уд/мин", sr: "{value} otk/min"}
+              preliminary: {en: "preliminary", ru: "предварительно", sr: "preliminarno"}
             sleep:
               title: {en: "Sleep", ru: "Сон", sr: "San"}
               hero_duration_caption: {en: "Sleep time", ru: "Время сна", sr: "Vreme sna"}

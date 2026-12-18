@@ -5,6 +5,9 @@
   "title": "Сегодня",
   "date": "2026-12-11",
   "generated_at": "2026-12-11T07:42:10Z",
+  "labels": {
+    "preliminary": "предварительно"
+  },
   "hero": {
     "id": "today.hero",
     "type": "ring_row",
@@ -31,49 +34,40 @@
           }
         },
         {
-          "id": "recovery",
-          "title": "Восстановление утром",
-          "value_text": "72",
-          "fraction": 0.72,
-          "caption": "из 100",
+          "id": "activity",
+          "title": "Нагрузка сегодня",
+          "value_text": "146%",
+          "fraction": 1,
+          "caption": "больше обычного",
           "as_of": "2026-12-11",
           "navigation": {
             "kind": "open_screen",
-            "label": "Восстановление утром",
-            "screen": "section",
-            "params": {
-              "section": "recovery"
-            }
-          },
-          "action": {
-            "kind": "open_explanation",
-            "key": "readiness",
-            "date": "2026-12-11",
-            "label": "Почему так?"
-          }
-        },
-        {
-          "id": "sleep",
-          "title": "Сон за 10 декабря",
-          "value_text": "7 ч 12 мин",
-          "caption": "Время сна",
-          "as_of": "2026-12-10",
-          "navigation": {
-            "kind": "open_screen",
-            "label": "Сон за 10 декабря",
-            "screen": "sleep"
-          },
-          "action": {
-            "kind": "open_explanation",
-            "key": "sleep_duration",
-            "date": "2026-12-10",
-            "label": "Почему так?"
+            "label": "Нагрузка сегодня",
+            "screen": "energy"
           }
         }
       ]
     }
   },
   "blocks": [
+    {
+      "id": "today.stress",
+      "type": "callout",
+      "as_of": "2026-12-11",
+      "callout": {
+        "title": "Дневной стресс",
+        "badge": {
+          "text": "Выше обычного",
+          "tone": "warning"
+        },
+        "tone": "warning",
+        "navigation": {
+          "kind": "open_screen",
+          "label": "Дневной стресс",
+          "screen": "energy"
+        }
+      }
+    },
     {
       "id": "today.verdict",
       "type": "callout",
@@ -97,6 +91,71 @@
       "type": "insight_slot",
       "insight_slot": {
         "slot": "today"
+      }
+    },
+    {
+      "id": "today.night",
+      "type": "list",
+      "title": "Ночь",
+      "list": {
+        "rows": [
+          {
+            "title": "Сон",
+            "value_text": "7 ч 12 мин",
+            "icon": "moon",
+            "as_of": "2026-12-10",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Сон",
+              "screen": "sleep"
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "sleep_duration",
+              "date": "2026-12-10",
+              "label": "Почему так?"
+            }
+          },
+          {
+            "title": "Восстановление",
+            "value_text": "72 из 100",
+            "icon": "leaf",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Восстановление",
+              "screen": "section",
+              "params": {
+                "section": "recovery"
+              }
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "readiness",
+              "date": "2026-12-11",
+              "label": "Почему так?"
+            }
+          },
+          {
+            "title": "ВСР во сне",
+            "value_text": "45 мс",
+            "subtitle": "К восстановлению: +5,2",
+            "icon": "waveform",
+            "as_of": "2026-12-11",
+            "action": {
+              "kind": "open_explanation",
+              "key": "hrv",
+              "date": "2026-12-11",
+              "label": "Почему так?"
+            }
+          },
+          {
+            "title": "Пульс во сне",
+            "value_text": "52 уд/мин",
+            "icon": "heart",
+            "as_of": "2026-12-10"
+          }
+        ]
       }
     },
     {

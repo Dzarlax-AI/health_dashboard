@@ -12,8 +12,8 @@ import (
 )
 
 // AttachLatestValues fills the briefing's "latest known value with its day"
-// fields: Today (profile-local calendar day), ReadinessLatest and EnergyLatest.
-// Existing fields keep their meaning; clients compare the dates with Today and
+// fields: Today (profile-local calendar day), ReadinessLatest, EnergyLatest and
+// LoadLatest. Existing fields keep their meaning; clients compare the dates with Today and
 // show a short date next to a value that is not today's.
 func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingResponse) {
 	if resp == nil {
@@ -23,6 +23,15 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 	endSettings := timings.Track("latest_values_settings")
 	resp.Today = s.Today()
 	endSettings()
+
+	// Load: independent of the energy bank and of the night.
+	endLoad := timings.Track("latest_values_load")
+	if load, err := s.latestLoadValue(ctx, resp.Today); err != nil {
+		log.Printf("[LATEST_VALUES] load: %v", err)
+	} else {
+		resp.LoadLatest = load
+	}
+	endLoad()
 
 	// Readiness: a served score belongs to the newest data day (resp.Date).
 	// Without one (missing or stale), the newest scored day of the history
@@ -74,6 +83,22 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 			resp.EnergyLatest = latest
 		}
 	}
+}
+
+// latestLoadValue returns the newest load of the unified grid with its day, or
+// nil when no day has one. grid_daily_composites keeps today's load of the
+// latest measured hour while later hours are still accruing.
+func (s *DB) latestLoadValue(ctx context.Context, today string) (*health.DatedValue, error) {
+	var v health.DatedValue
+	err := s.pool.QueryRow(ctx, `select date, load_pct::float8 from grid_daily_composites
+		where date <= $1 and load_pct is not null order by date desc limit 1`, today).Scan(&v.Date, &v.Value)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
 }
 
 // latestEnergyValue returns the newest energy snapshot bank with its day, or
