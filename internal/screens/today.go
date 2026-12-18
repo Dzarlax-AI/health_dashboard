@@ -114,10 +114,10 @@ func todayDestination(kind, id, label string) *api.ScreenNavigation {
 	return n
 }
 
-// todayRings are the two values that move during the day: energy now and the
-// load of the day as a percent of a usual full day. The percent is not capped:
-// the arc stops at 1 and the caption says the day is above the usual one. A
-// missing value is a dash without an arc, never 0.
+// todayRings are energy now, the load of the day as a percent of a usual full
+// day, and the sleep score of the last night. The load is not capped: the arc
+// stops at 1 and the caption says the day is above the usual one. A missing
+// value is a dash without an arc, never 0.
 func todayRings(tx texts, b health.BriefingResponse, today string, catalog int) []api.ScreenRingItem {
 	energy := api.ScreenRingItem{ID: "energy", Title: tx.text("energy"), ValueText: "—", Caption: tx.text("of_100"), Navigation: todayDestination("energy", "", tx.text("energy"))}
 	setEnergy := func(v float64, date, key string) {
@@ -162,14 +162,34 @@ func todayRings(tx texts, b health.BriefingResponse, today string, catalog int) 
 		}
 	}
 
-	items := []api.ScreenRingItem{energy, load}
-	for j, key := range []string{"energy_dated", "load_dated"} {
+	items := []api.ScreenRingItem{energy, load, todaySleepScore(tx, b, today, catalog)}
+	for j, key := range []string{"energy_dated", "load_dated", "sleep_quality_dated"} {
 		if r := &items[j]; r.AsOf != "" && r.AsOf != today {
 			r.Title = tx.fill(key, "date", formatDayMonth(r.AsOf, tx.lang))
 			r.Navigation.Label = r.Title
 		}
 	}
 	return items
+}
+
+// todaySleepScore is the score of the last night, or the newest known one with
+// its date. The duration and the recovery score are in todayNight.
+func todaySleepScore(tx texts, b health.BriefingResponse, today string, catalog int) api.ScreenRingItem {
+	ring := api.ScreenRingItem{ID: "sleep", Title: tx.text("sleep_quality"), ValueText: "—", Caption: tx.text("of_100"), Navigation: todayDestination("sleep", "", tx.text("sleep_quality"))}
+	set := func(v float64, date, key string) {
+		fraction := min(1, max(0, v/100))
+		ring.ValueText, ring.Fraction, ring.AsOf = formatNumber(math.Round(v), 0, tx.lang), &fraction, date
+		ring.Action = todayExplanation(tx, key, b.Date)
+	}
+	if q := b.SleepQuality; q != nil && q.ScorePct != nil && q.Confidence != health.SleepQualityConfidenceMissing {
+		set(float64(*q.ScorePct), b.Date, q.ExplanationKey)
+		if catalog >= api.ScreenCatalogV4 && b.Date == today && (q.Confidence == health.SleepQualityConfidencePartial || q.Confidence == health.SleepQualityConfidenceLow) {
+			ring.Caption = tx.text("partial_score")
+		}
+	} else if latest := b.SleepScoreLatest; latest != nil {
+		set(latest.Value, latest.Date, "")
+	}
+	return ring
 }
 
 // todayStress is shown only when today's daytime stress is really above the
@@ -185,8 +205,9 @@ func todayStress(tx texts, s *health.DaySignals, today string) *api.ScreenBlock 
 	}}
 }
 
-// todayNight is the morning card: the values that are settled once a day. Each
-// row carries the date of its own value; a value that does not exist has no row.
+// todayNight is the morning card: the recovery score, then the three night
+// values it is made of, with their points in it.
+// Each row carries the date of its own value; a value that does not exist has no row.
 func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBlock {
 	var rows []api.ScreenListRow
 	preliminary := false
@@ -204,37 +225,7 @@ func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBl
 		return points[key]
 	}
 
-	sleep := api.ScreenListRow{Title: tx.text("night_sleep"), Icon: "moon", Navigation: todayDestination("sleep", "", tx.text("night_sleep"))}
-	if c := b.SleepDurationComparison; c != nil && c.DurationMinutes != nil && *c.DurationMinutes > 0 {
-		sleep.ValueText, sleep.AsOf = formatDuration(*c.DurationMinutes, tx.lang), c.WakeDate
-		sleep.Action = todayExplanation(tx, c.ExplanationKey, c.WakeDate)
-		preliminary = c.Finalization == health.NightFinalProvisional && c.WakeDate == today
-	} else if tile := b.SleepTile; tile != nil && tile.Mode == "duration" && tile.Value > 0 {
-		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(tile.Value), tx.lang), tile.Date
-	} else if a := b.Sleep; a != nil && a.LatestTotal != nil && *a.LatestTotal > 0 && a.LatestDate != "" {
-		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(*a.LatestTotal), tx.lang), a.LatestDate
-	}
-	var notes []string
-	if q := b.SleepQuality; q != nil && q.ScorePct != nil && q.Confidence != health.SleepQualityConfidenceMissing && (sleep.AsOf == "" || sleep.AsOf == b.Date) {
-		score := tx.fill("night_of_100", "value", formatNumber(float64(*q.ScorePct), 0, tx.lang))
-		if sleep.ValueText == "" {
-			sleep.ValueText, sleep.AsOf = score, b.Date
-		} else {
-			notes = append(notes, tx.fill("night_sleep_score", "value", score))
-		}
-		if b.Date == today && (q.Confidence == health.SleepQualityConfidencePartial || q.Confidence == health.SleepQualityConfidenceLow) {
-			preliminary = true
-		}
-	}
-	if sleep.ValueText != "" {
-		if p := contribution("sleep", sleep.AsOf); p != "" {
-			notes = append(notes, p)
-		}
-		sleep.Subtitle = strings.Join(notes, " · ")
-		rows = append(rows, sleep)
-	}
-
-	recovery := api.ScreenListRow{Title: tx.text("night_recovery"), Icon: "leaf", Navigation: todayDestination("section", "recovery", tx.text("night_recovery"))}
+	recovery := api.ScreenListRow{Title: tx.text("recovery"), Icon: "leaf", Navigation: todayDestination("section", "recovery", tx.text("recovery"))}
 	setRecovery := func(v float64, date, key string) {
 		recovery.ValueText, recovery.AsOf = tx.fill("night_of_100", "value", formatNumber(math.Round(v), 0, tx.lang)), date
 		recovery.Action = todayExplanation(tx, key, b.Date)
@@ -255,6 +246,21 @@ func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBl
 	}
 	if recovery.ValueText != "" {
 		rows = append(rows, recovery)
+	}
+
+	sleep := api.ScreenListRow{Title: tx.text("night_sleep"), Icon: "moon", Navigation: todayDestination("sleep", "", tx.text("night_sleep"))}
+	if c := b.SleepDurationComparison; c != nil && c.DurationMinutes != nil && *c.DurationMinutes > 0 {
+		sleep.ValueText, sleep.AsOf = formatDuration(*c.DurationMinutes, tx.lang), c.WakeDate
+		sleep.Action = todayExplanation(tx, c.ExplanationKey, c.WakeDate)
+		preliminary = preliminary || c.Finalization == health.NightFinalProvisional && c.WakeDate == today
+	} else if tile := b.SleepTile; tile != nil && tile.Mode == "duration" && tile.Value > 0 {
+		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(tile.Value), tx.lang), tile.Date
+	} else if a := b.Sleep; a != nil && a.LatestTotal != nil && *a.LatestTotal > 0 && a.LatestDate != "" {
+		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(*a.LatestTotal), tx.lang), a.LatestDate
+	}
+	if sleep.ValueText != "" {
+		sleep.Subtitle = contribution("sleep", sleep.AsOf)
+		rows = append(rows, sleep)
 	}
 
 	vital := func(key, title, icon, unit, explanation string, v *health.LatestNightValue) {

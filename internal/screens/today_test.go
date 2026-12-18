@@ -24,6 +24,7 @@ func TestTodayComposedGolden(t *testing.T) {
 		LatestNightHR:  &health.LatestNightValue{Value: 52, NightDate: "2026-12-10"},
 		ReadinessExplanation: &health.ReadinessExplanation{Date: day, Status: health.ExplanationStatusCalculated, Components: []health.ExplanationComponent{
 			{Key: "hrv", Points: 5.24}, {Key: "rhr", Points: -3}, {Key: "sleep", Points: 1}}},
+		SleepQuality:            &health.SleepQualityBreakdown{ScorePct: i(82), Confidence: health.SleepQualityConfidenceFinal, ExplanationKey: "sleep_score"},
 		SleepTile:               &health.SleepTile{Mode: "duration", Value: 7.2, Date: "2026-12-10"},
 		SleepDurationComparison: &health.SleepDurationComparison{WakeDate: "2026-12-10", DurationMinutes: i(432), ExplanationKey: "sleep_duration"},
 		Alerts:                  []health.Alert{{Severity: "warning", Text: "Частота дыхания выше обычной."}},
@@ -102,8 +103,8 @@ func TestTodayMissingAndDatedValues(t *testing.T) {
 	if err := v.ValidateCatalog(2); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Hero.RingRow.Items) != 2 {
-		t.Fatal("two rings expected")
+	if len(v.Hero.RingRow.Items) != 3 {
+		t.Fatal("three rings expected")
 	}
 	for _, ring := range v.Hero.RingRow.Items {
 		if ring.ValueText != "—" || ring.Fraction != nil || ring.AsOf != "" || ring.Action != nil {
@@ -131,8 +132,17 @@ func TestTodayMissingAndDatedValues(t *testing.T) {
 		t.Fatalf("load %+v", rings[1])
 	}
 	rows := nightRows(t, v)
-	if len(rows) != 2 || rows[0].ValueText != "90 od 100" || rows[0].AsOf != day || rows[1].ValueText != "0 od 100" || rows[1].AsOf != older {
+	if rings[2].ValueText != "90" || rings[2].AsOf != day || rings[2].Title != "Kvalitet sna" {
+		t.Fatalf("sleep score %+v", rings[2])
+	}
+	// A measured 0 is a value; only a missing one has no row.
+	if len(rows) != 1 || rows[0].ValueText != "0 od 100" || rows[0].AsOf != older {
 		t.Fatalf("night rows %+v", rows)
+	}
+	in.Briefing.SleepQuality = &health.SleepQualityBreakdown{Confidence: "missing"}
+	in.Briefing.SleepScoreLatest = &health.DatedValue{Value: 77, Date: older}
+	if r := BuildToday(in).Hero.RingRow.Items[2]; r.ValueText != "77" || r.AsOf != older || r.Title == "Kvalitet sna" || r.Action != nil {
+		t.Fatalf("older sleep score %+v", r)
 	}
 }
 
@@ -169,7 +179,7 @@ func TestTodayNightContributionBelongsToItsNight(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := nightRows(t, v)
-	if len(rows) != 3 || rows[1].Subtitle != "" || rows[1].AsOf != "2026-12-09" || rows[2].Subtitle != "Recovery: -3.0" {
+	if len(rows) != 3 || rows[1].Subtitle != "" || rows[1].AsOf != "2026-12-09" || rows[2].Subtitle != "To recovery: -3.0" {
 		t.Fatalf("%+v", rows)
 	}
 	if v.Blocks[slices.Index(ids(v), "today.night")].State != api.ScreenStatePreliminary {
@@ -196,14 +206,14 @@ func TestTodayDelayedMorningAndCorrection(t *testing.T) {
 		ReadinessLatest:  &health.DatedValue{Date: "2026-12-06", Value: 0},
 		EnergyBank:       &health.EnergyBank{Current: 44, ValueDate: "2026-12-05", Flags: []string{"missing_sleep_input"}}}
 	v := BuildToday(TodayInput{Briefing: b})
-	ring, row := v.Hero.RingRow.Items[0], nightRows(t, v)[0]
-	if ring.ValueText != "44" || ring.AsOf != "2026-12-05" || row.ValueText != "0 of 100" || row.AsOf != "2026-12-06" {
+	ring, recovery := v.Hero.RingRow.Items[0], nightRows(t, v)[0]
+	if ring.ValueText != "44" || ring.AsOf != "2026-12-05" || recovery.ValueText != "0 of 100" || recovery.AsOf != "2026-12-06" {
 		t.Fatal("incorrect dated fallback")
 	}
 	b.ReadinessServing.Status = "fresh"
 	b.ReadinessToday = 65
-	row = nightRows(t, BuildToday(TodayInput{Briefing: b}))[0]
-	if row.ValueText != "65 of 100" || row.AsOf != b.Date {
+	recovery = nightRows(t, BuildToday(TodayInput{Briefing: b}))[0]
+	if recovery.ValueText != "65 of 100" || recovery.AsOf != b.Date {
 		t.Fatal("late correction missing")
 	}
 }
@@ -224,8 +234,10 @@ func TestTodayCatalog4PartialToFinal(t *testing.T) {
 		if (ids(v)[1] == "today.insight") != (c == 4) {
 			t.Fatal(ids(v))
 		}
-		if r := v.Hero.RingRow.Items[0]; (r.Caption == "Неполные данные") != (c == 4) || r.Fraction == nil || r.AsOf != date {
-			t.Fatalf("catalog %d: %+v", c, r)
+		for _, j := range []int{0, 2} {
+			if r := v.Hero.RingRow.Items[j]; (r.Caption == "Неполные данные") != (c == 4) || r.Fraction == nil || r.AsOf != date {
+				t.Fatalf("catalog %d: %+v", c, r)
+			}
 		}
 		if night := v.Blocks[slices.Index(ids(v), "today.night")]; night.State != api.ScreenStatePreliminary {
 			t.Fatalf("catalog %d: night %+v", c, night)
@@ -235,8 +247,10 @@ func TestTodayCatalog4PartialToFinal(t *testing.T) {
 	in.Briefing.SleepQuality.Confidence = health.SleepQualityConfidenceFinal
 	in.Briefing.EnergyBank.Flags = nil
 	v := BuildToday(in)
-	if r := v.Hero.RingRow.Items[0]; r.Caption == "Неполные данные" || r.Fraction == nil {
-		t.Fatal(r)
+	for _, j := range []int{0, 2} {
+		if r := v.Hero.RingRow.Items[j]; r.Caption == "Неполные данные" || r.Fraction == nil {
+			t.Fatal(r)
+		}
 	}
 	if v.Blocks[slices.Index(ids(v), "today.night")].State != "" {
 		t.Fatal("final night is not preliminary")

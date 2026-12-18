@@ -301,9 +301,10 @@ describe("server-composed Today", () => {
     return render(<TodayScreen locale="en" model={model} todayInsights={insights} />);
   }
 
-  it("draws the server's two rings and shows a load above 100 as it is", () => {
+  it("draws the server's three rings and shows a load above 100 as it is", () => {
     setupServer();
-    expect(document.querySelectorAll("[data-score-gauge]")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-score-gauge]")).toHaveLength(3);
+    expect(screen.getByRole("figure", { name: "Sleep quality, 82, of 100" })).toBeInTheDocument();
     const load = document.querySelector('[data-ring="activity"]') as HTMLElement;
     expect(within(load).getByText("146%")).toBeInTheDocument();
     expect(within(load).getByText("more than usual")).toBeInTheDocument();
@@ -337,7 +338,7 @@ describe("server-composed Today", () => {
     expect(within(night).getByText("preliminary")).toBeInTheDocument();
     expect(within(night).getByRole("link", { name: /Sleep/ })).toHaveAttribute("href", "/sleep?lang=en");
     expect(within(night).getByRole("link", { name: /^Recovery/ })).toHaveAttribute("href", "/recovery?lang=en");
-    expect(within(night).getByText("Recovery: +5,2")).toBeInTheDocument();
+    expect(within(night).getByText("To recovery: +5,2")).toBeInTheDocument();
     expect(within(night).getByText("Jul 30")).toBeInTheDocument();
   });
 

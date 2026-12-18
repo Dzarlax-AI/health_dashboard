@@ -221,16 +221,17 @@ models:
               load_dated: {en: "Load on {date}", ru: "Нагрузка за {date}", sr: "Opterećenje za {date}"}
               load_of_usual: {en: "of a usual day", ru: "от обычного дня", sr: "od uobičajenog dana"}
               load_above: {en: "more than usual", ru: "больше обычного", sr: "više nego obično"}
+              recovery: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
+              sleep_quality: {en: "Sleep quality", ru: "Качество сна", sr: "Kvalitet sna"}
+              sleep_quality_dated: {en: "Sleep quality on {date}", ru: "Качество сна за {date}", sr: "Kvalitet sna za {date}"}
               stress: {en: "Daytime stress", ru: "Дневной стресс", sr: "Dnevni stres"}
               stress_elevated: {en: "Above usual", ru: "Выше обычного", sr: "Iznad uobičajenog"}
               night: {en: "Night", ru: "Ночь", sr: "Noć"}
               night_sleep: {en: "Sleep", ru: "Сон", sr: "San"}
-              night_recovery: {en: "Recovery", ru: "Восстановление", sr: "Oporavak"}
               night_hrv: {en: "HRV in sleep", ru: "ВСР во сне", sr: "HRV u snu"}
               night_hr: {en: "Heart rate in sleep", ru: "Пульс во сне", sr: "Puls u snu"}
               night_of_100: {en: "{value} of 100", ru: "{value} из 100", sr: "{value} od 100"}
-              night_sleep_score: {en: "Score: {value}", ru: "Оценка: {value}", sr: "Ocena: {value}"}
-              night_points: {en: "Recovery: {value}", ru: "К восстановлению: {value}", sr: "Za oporavak: {value}"}
+              night_points: {en: "To recovery: {value}", ru: "К восстановлению: {value}", sr: "Za oporavak: {value}"}
               night_ms: {en: "{value} ms", ru: "{value} мс", sr: "{value} ms"}
               night_bpm: {en: "{value} bpm", ru: "{value} уд/мин", sr: "{value} otk/min"}
               preliminary: {en: "preliminary", ru: "предварительно", sr: "preliminarno"}

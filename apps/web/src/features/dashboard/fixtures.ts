@@ -465,7 +465,7 @@ export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | und
   const stress = t("Daytime stress", "Дневной стресс", "Dnevni stres");
   const sleep = t("Sleep", "Сон", "San");
   const recovery = t("Recovery", "Восстановление", "Oporavak");
-  const points = (value: string) => t(`Recovery: ${value}`, `К восстановлению: ${value}`, `Za oporavak: ${value}`);
+  const points = (value: string) => t(`To recovery: ${value}`, `К восстановлению: ${value}`, `Za oporavak: ${value}`);
   return {
     ...base,
     screen: {
@@ -485,6 +485,7 @@ export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | und
           items: [
             { id: "energy", title: energy, value_text: "62", fraction: 0.62, caption: t("of 100 · Morning: 77", "из 100 · Утром: 77", "od 100 · Ujutru: 77"), as_of: base.date, navigation: open("energy", energy), action: why("energy") },
             { id: "activity", title: load, value_text: "146%", fraction: 1, caption: t("more than usual", "больше обычного", "više nego obično"), as_of: base.date, navigation: open("energy", load) },
+            { id: "sleep", title: t("Sleep quality", "Качество сна", "Kvalitet sna"), value_text: "82", fraction: 0.82, caption: t("of 100", "из 100", "od 100"), as_of: base.date, navigation: open("sleep", sleep), action: why("sleep_score") },
           ],
         },
       },
@@ -497,8 +498,8 @@ export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | und
           state: "preliminary",
           list: {
             rows: [
-              { title: sleep, icon: "moon", value_text: t("7 h 12 min", "7 ч 12 мин", "7 h 12 min"), subtitle: t("Score: 82 of 100", "Оценка: 82 из 100", "Ocena: 82 od 100") + " · " + points("+1,0"), as_of: base.date, navigation: open("sleep", sleep), action: why("sleep_duration") },
               { title: recovery, icon: "leaf", value_text: t("72 of 100", "72 из 100", "72 od 100"), as_of: base.date, navigation: open("section", recovery, "recovery"), action: why("readiness") },
+              { title: sleep, icon: "moon", value_text: t("7 h 12 min", "7 ч 12 мин", "7 h 12 min"), subtitle: points("+1,0"), as_of: base.date, navigation: open("sleep", sleep), action: why("sleep_duration") },
               { title: t("HRV in sleep", "ВСР во сне", "HRV u snu"), icon: "waveform", value_text: t("45 ms", "45 мс", "45 ms"), subtitle: points("+5,2"), as_of: base.date, action: why("hrv") },
               { title: t("Heart rate in sleep", "Пульс во сне", "Puls u snu"), icon: "heart", value_text: t("52 bpm", "52 уд/мин", "52 otk/min"), as_of: "2026-07-30" },
             ],

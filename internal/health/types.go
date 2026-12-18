@@ -749,6 +749,8 @@ type BriefingResponse struct {
 	// it is today's). Clients compare the date with Today.
 	ReadinessLatest *DatedValue `json:"readiness_latest,omitempty"`
 	EnergyLatest    *DatedValue `json:"energy_latest,omitempty"`
+	// SleepScoreLatest is the newest known sleep score (0-100) with its wake date.
+	SleepScoreLatest *DatedValue `json:"sleep_score_latest,omitempty"`
 	// LoadLatest is the newest known activity load with its day, as an uncapped
 	// percent of a usual full day (100 = a usual day, unified grid load_pct).
 	LoadLatest     *DatedValue       `json:"load_latest,omitempty"`

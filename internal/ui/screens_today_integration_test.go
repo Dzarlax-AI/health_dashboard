@@ -88,7 +88,7 @@ func TestTodayScreenRouteAndDecisionInputs(t *testing.T) {
 	if err := view.ValidateCatalog(2); err != nil {
 		t.Fatal(err)
 	}
-	if !view.Enabled || view.Range != nil || len(view.Params) != 0 || view.Hero == nil || view.Hero.RingRow == nil || len(view.Hero.RingRow.Items) != 2 {
+	if !view.Enabled || view.Range != nil || len(view.Params) != 0 || view.Hero == nil || view.Hero.RingRow == nil || len(view.Hero.RingRow.Items) != 3 {
 		t.Fatalf("Today envelope %+v", view)
 	}
 	if len(view.Blocks) < 3 || view.Blocks[0].Callout == nil || view.Blocks[len(view.Blocks)-1].InsightSlot == nil || view.Blocks[len(view.Blocks)-1].InsightSlot.Slot != "today" || !slices.ContainsFunc(view.Blocks, func(b api.ScreenBlock) bool { return b.ID == "today.monitor" }) {

@@ -45,6 +45,25 @@
             "label": "Нагрузка сегодня",
             "screen": "energy"
           }
+        },
+        {
+          "id": "sleep",
+          "title": "Качество сна",
+          "value_text": "82",
+          "fraction": 0.82,
+          "caption": "из 100",
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Качество сна",
+            "screen": "sleep"
+          },
+          "action": {
+            "kind": "open_explanation",
+            "key": "sleep_score",
+            "date": "2026-12-11",
+            "label": "Почему так?"
+          }
         }
       ]
     }
@@ -93,23 +112,6 @@
       "list": {
         "rows": [
           {
-            "title": "Сон",
-            "value_text": "7 ч 12 мин",
-            "icon": "moon",
-            "as_of": "2026-12-10",
-            "navigation": {
-              "kind": "open_screen",
-              "label": "Сон",
-              "screen": "sleep"
-            },
-            "action": {
-              "kind": "open_explanation",
-              "key": "sleep_duration",
-              "date": "2026-12-10",
-              "label": "Почему так?"
-            }
-          },
-          {
             "title": "Восстановление",
             "value_text": "72 из 100",
             "icon": "leaf",
@@ -126,6 +128,23 @@
               "kind": "open_explanation",
               "key": "readiness",
               "date": "2026-12-11",
+              "label": "Почему так?"
+            }
+          },
+          {
+            "title": "Сон",
+            "value_text": "7 ч 12 мин",
+            "icon": "moon",
+            "as_of": "2026-12-10",
+            "navigation": {
+              "kind": "open_screen",
+              "label": "Сон",
+              "screen": "sleep"
+            },
+            "action": {
+              "kind": "open_explanation",
+              "key": "sleep_duration",
+              "date": "2026-12-10",
               "label": "Почему так?"
             }
           },

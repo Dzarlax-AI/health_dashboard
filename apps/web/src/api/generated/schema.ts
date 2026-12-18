@@ -1976,6 +1976,10 @@ export interface components {
             };
             sleep_regularity_index?: number;
             sleep_regularity_nights?: number;
+            sleep_score_latest?: {
+                date: string;
+                value: number;
+            };
             sleep_tile?: {
                 date?: string;
                 /** @enum {string} */

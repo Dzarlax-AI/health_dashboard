@@ -12,8 +12,8 @@ import (
 )
 
 // AttachLatestValues fills the briefing's "latest known value with its day"
-// fields: Today (profile-local calendar day), ReadinessLatest, EnergyLatest and
-// LoadLatest. Existing fields keep their meaning; clients compare the dates with Today and
+// fields: Today (profile-local calendar day), ReadinessLatest, EnergyLatest,
+// LoadLatest and SleepScoreLatest. Existing fields keep their meaning; clients compare the dates with Today and
 // show a short date next to a value that is not today's.
 func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingResponse) {
 	if resp == nil {
@@ -32,6 +32,14 @@ func (s *DB) AttachLatestValues(ctx context.Context, resp *health.BriefingRespon
 		resp.LoadLatest = load
 	}
 	endLoad()
+
+	endSleep := timings.Track("latest_values_sleep_score")
+	if score, err := s.latestSleepScore(ctx, resp.Today); err != nil {
+		log.Printf("[LATEST_VALUES] sleep score: %v", err)
+	} else {
+		resp.SleepScoreLatest = score
+	}
+	endSleep()
 
 	// Readiness: a served score belongs to the newest data day (resp.Date).
 	// Without one (missing or stale), the newest scored day of the history
@@ -92,6 +100,22 @@ func (s *DB) latestLoadValue(ctx context.Context, today string) (*health.DatedVa
 	var v health.DatedValue
 	err := s.pool.QueryRow(ctx, `select date, load_pct::float8 from grid_daily_composites
 		where date <= $1 and load_pct is not null order by date desc limit 1`, today).Scan(&v.Date, &v.Value)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// latestSleepScore returns the newest stored sleep score with its wake date, or
+// nil when no night has one.
+func (s *DB) latestSleepScore(ctx context.Context, today string) (*health.DatedValue, error) {
+	var v health.DatedValue
+	err := s.pool.QueryRow(ctx, `select date, (sleep_quality->>'score_pct')::float8 from grid_daily_guidance
+		where date <= $1 and sleep_quality->>'score_pct' is not null and sleep_quality->>'confidence' <> $2
+		order by date desc limit 1`, today, health.SleepQualityConfidenceMissing).Scan(&v.Date, &v.Value)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

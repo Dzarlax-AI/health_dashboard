@@ -68,7 +68,7 @@ export function TodayStress({ locale, block }: { locale: Locale; block?: Block }
     : <div className="today-stress">{body}</div>;
 }
 
-/** The morning card: sleep, recovery and what recovery is made of. */
+/** The morning card: recovery and the night values it is made of. */
 export function TodayNight({ locale, view, block }: { locale: Locale; view: ScreenView; block?: Block }) {
   const rows = block?.list?.rows ?? [];
   if (!block || rows.length === 0) return null;
