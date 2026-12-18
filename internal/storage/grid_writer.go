@@ -291,7 +291,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 9
+const gridRuleVersion = 10
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date

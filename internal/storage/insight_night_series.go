@@ -26,14 +26,16 @@ const (
 	InsightNightSpO2            = "blood_oxygen_saturation"
 )
 
-// nightWindowPointsSQL selects the ok-quality points inside the main-sleep
-// episode of each eligible completed night. The window is the selected
-// episode's own half-open interval [start_at, end_at) from
-// completed_sleep_episode, not the night's covered_interval, which is the
-// tenant-local noon-to-noon coverage window and would let daytime readings in.
-// The main episode is the longest complete episode of the night's source and
-// source epoch (an episode left from another epoch is stale) (ties
-// to the earliest start); a night without one yields no point. The point
+// nightWindowPointsSQL selects the ok-quality points inside the main sleep
+// session of each eligible completed night. completed_sleep_episode holds the
+// night in parts split by awakenings of seconds to minutes, so the complete
+// episodes of the night's source and source epoch (an episode left from
+// another epoch is stale) are joined across gaps of at most 30 minutes and the
+// longest session wins (ties to the earliest start). Its half-open interval
+// [start, end), awakenings included, is the window, not the night's
+// covered_interval, which is the tenant-local noon-to-noon coverage window and
+// would let daytime readings in. A night without an episode yields no point.
+// The point
 // instant is the indexed UTC wall time of idx_points_metric_instant, so the
 // comparison is authoritative whatever offset the date text was written with.
 // Points are not source-prioritised and not averaged: each reading inside the
@@ -54,32 +56,20 @@ const nightObservedPredicate = `n.capture_completeness IN ('complete','partial')
 // nightWindowObservedPointsSQL is the same window for a morning snapshot taken
 // before the night is finalized (claim eligibility stays 'ineligible' until
 // 18:00): plausible complete or partial nights are accepted whatever their
-// finalization state. A partial night without stored episodes uses its
-// provisional main episode, built from the night source's stage points like
-// readiness_night_vitals_v1 (stage intervals inside the covered interval,
-// split where nothing is recorded for more than 30 minutes, longest session);
-// the stored episode wins as soon as the complete night and its episodes arrive.
+// finalization state. A partial night without stored episodes takes the parts
+// from the night source's stage points like readiness_night_vitals_v1 (stage
+// intervals inside the covered interval) and joins them by the same 30 minute
+// rule; stored episodes win as soon as the complete night arrives.
 var nightWindowObservedPointsSQL = nightWindowPointsSQLWith(nightObservedPredicate, true)
 
 func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
-	stored := `
-	WITH stored_episode AS (
-		SELECT DISTINCT ON (n.wake_date) n.wake_date, e.start_at, e.end_at
-		  FROM completed_night_sleep n
-		  JOIN completed_sleep_episode e
-		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.source_epoch = n.source_epoch
-		   AND e.capture_state = 'complete'
-		 WHERE ` + nightPredicate + `
-		   AND n.wake_date BETWEEN $1 AND $2
-		   AND e.end_at > e.start_at
-		 ORDER BY n.wake_date, e.end_at - e.start_at DESC, e.start_at, e.episode_id
-	)`
-	mainEpisode := `, main_episode AS (SELECT wake_date, start_at, end_at FROM stored_episode)`
+	part := `SELECT * FROM stored_part`
+	provisionalPart := ""
 	if provisional {
+		part += ` UNION ALL SELECT * FROM prov_part`
 		// Stage rows are intervals: start = the stored instant, length = qty hours.
 		// A local-midnight whole-second live row is a day summary, not an interval.
-		mainEpisode = `,
-	prov_pt AS (
+		provisionalPart = `, prov_part AS (
 		SELECT n.wake_date, ` + metricInstantSQL("p.date") + ` AS s_at,
 		       ` + metricInstantSQL("p.date") + ` + (p.qty::text::numeric * 3600) * interval '1 second' AS e_at
 		  FROM completed_night_sleep n
@@ -88,7 +78,7 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		   AND n.capture_completeness = 'partial'
 		   AND n.wake_date BETWEEN $1 AND $2
 		   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end > n.covered_interval_start
-		   AND NOT EXISTS (SELECT 1 FROM stored_episode x WHERE x.wake_date = n.wake_date)
+		   AND NOT EXISTS (SELECT 1 FROM stored_part x WHERE x.wake_date = n.wake_date)
 		   AND p.metric_name IN ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')
 		   AND substring(p.date,1,10) BETWEEN ((n.covered_interval_start AT TIME ZONE 'UTC')::date - 1)::text
 		                                  AND ((n.covered_interval_end AT TIME ZONE 'UTC')::date + 1)::text
@@ -98,36 +88,42 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		   AND ` + metricInstantSQL("p.date") + ` IS NOT NULL
 		   AND ` + metricInstantSQL("p.date") + ` >= (n.covered_interval_start AT TIME ZONE 'UTC')
 		   AND ` + metricInstantSQL("p.date") + ` <  (n.covered_interval_end AT TIME ZONE 'UTC')
-	), prov_gap AS (
+	)`
+	}
+	return `
+	WITH stored_part AS (
+		SELECT n.wake_date, e.start_at AT TIME ZONE 'UTC' AS s_at, e.end_at AT TIME ZONE 'UTC' AS e_at
+		  FROM completed_night_sleep n
+		  JOIN completed_sleep_episode e
+		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.source_epoch = n.source_epoch
+		   AND e.capture_state = 'complete'
+		 WHERE ` + nightPredicate + `
+		   AND n.wake_date BETWEEN $1 AND $2
+		   AND e.end_at > e.start_at
+	)` + provisionalPart + `, part_gap AS (
 		SELECT wake_date, s_at, e_at,
 		       max(e_at) OVER (PARTITION BY wake_date ORDER BY s_at, e_at ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior_end
-		  FROM prov_pt
-	), prov_session AS (
+		  FROM (` + part + `) p
+	), part_session AS (
 		SELECT wake_date, s_at, e_at,
 		       sum(CASE WHEN prior_end IS NULL OR s_at > prior_end + interval '30 minutes' THEN 1 ELSE 0 END)
 		           OVER (PARTITION BY wake_date ORDER BY s_at, e_at ROWS UNBOUNDED PRECEDING) AS session
-		  FROM prov_gap
-	), prov_main AS (
+		  FROM part_gap
+	), main_session AS (
 		SELECT DISTINCT ON (wake_date) wake_date, start_at, end_at
-		  FROM (SELECT wake_date, session, min(s_at) AT TIME ZONE 'UTC' AS start_at, max(e_at) AT TIME ZONE 'UTC' AS end_at
-		          FROM prov_session GROUP BY wake_date, session) s
-		 ORDER BY wake_date, end_at - start_at DESC, start_at, session
-	), main_episode AS (
-		SELECT wake_date, start_at, end_at FROM stored_episode
-		UNION ALL
-		SELECT wake_date, start_at, end_at FROM prov_main
-	)`
-	}
-	return stored + mainEpisode + `
+		  FROM (SELECT wake_date, min(s_at) AS start_at, max(e_at) AS end_at
+		          FROM part_session GROUP BY wake_date, session) s
+		 ORDER BY wake_date, end_at - start_at DESC, start_at
+	)
 	SELECT d.wake_date, d.metric_name, d.qty
 	  FROM (
 		SELECT DISTINCT ON (m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `)
 		       m.wake_date, p.metric_name, p.date, p.qty::float8 AS qty
-		  FROM main_episode m
+		  FROM main_session m
 		  JOIN metric_points p
 		    ON p.metric_name = ANY($3::text[])
-		   AND ` + metricInstantSQL("p.date") + ` >= (m.start_at AT TIME ZONE 'UTC')
-		   AND ` + metricInstantSQL("p.date") + ` <  (m.end_at AT TIME ZONE 'UTC')
+		   AND ` + metricInstantSQL("p.date") + ` >= m.start_at
+		   AND ` + metricInstantSQL("p.date") + ` <  m.end_at
 		 WHERE p.quality = 'ok' AND p.qty IS NOT NULL
 		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
 		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
