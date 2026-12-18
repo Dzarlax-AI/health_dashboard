@@ -54,3 +54,19 @@ for (const width of [1280, 390]) {
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 }
+
+test("activity keeps a plain empty card under its panels until the details arrive", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname !== "/api/screens/section") return; // the rest of the page stays pending
+    await route.fulfill({ json: {
+      ...screen, key: "section", title: "Активность", params: { section: "activity" }, panels: [panel("activity", "Шаги", "1 366 шагов")],
+    } });
+  });
+  await page.goto("/activity?lang=ru");
+  await expect(page.locator(".metric-panel:not(.mp-loading)")).toBeVisible();
+  await expect(page.locator(".section-loading")).toBeVisible();
+  await expect(page.locator(".standalone-status, .health-detail-partial")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});

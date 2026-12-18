@@ -404,11 +404,16 @@ export function HealthDetailPage({ config, score, panels }: { config: HealthSect
       )}
       {state.status === "ready" ? (
         <HealthDetailReady panels={panels} score={score} resources={state.resources} config={config} locale={locale} />
+      ) : (score || panels) && state.status === "loading" ? (
+        <main className="health-detail-page" data-section={config.key} aria-busy="true">
+          <div className="health-detail-section surface section-loading" />
+          <p className="loading-label" role="status">{translate(locale, "loadingTitle")}</p>
+        </main>
       ) : (
         <main className="health-detail-page">
           <div className="standalone-status">
             {(score || panels) && state.status !== "unauthenticated" ? (
-            <p className="health-detail-partial">{translate(locale, state.status === "loading" ? "loadingTitle" : "healthDetailPartial")}</p>
+            <p className="health-detail-partial">{translate(locale, "healthDetailPartial")}</p>
           ) : <StatusPanel
               state={state.status === "loading" ? "loading" : "error"}
               title={translate(locale, state.status === "loading" ? "loadingTitle" : state.status === "unauthenticated" ? "signInTitle" : "errorTitle")}

@@ -43,6 +43,7 @@
 }
 .mp-loading {min-height:260px}
 @media(min-width:960px){[data-domain=sleep] .mp-loading {min-height:424px}}
-.mp-loading,.sc-loading,.sleep-hero--loading {animation:screen-loading 1.4s ease-in-out infinite alternate}
+.section-loading {min-height:420px}
+.mp-loading,.sc-loading,.section-loading,.sleep-hero--loading {animation:screen-loading 1.4s ease-in-out infinite alternate}
 .loading-label {position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
 @keyframes screen-loading {to {opacity:.6}}
