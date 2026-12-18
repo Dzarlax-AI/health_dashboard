@@ -1,7 +1,6 @@
 /* Active nav indicator in AppHeader */
 .app-header__links a[aria-current="page"] {
   color: var(--text);
-  font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 6px;
 }
@@ -962,9 +961,18 @@
 }
 
 .app-header__inbox-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+}
+
+/* Over the link's corner, out of the row's flow. */
+.app-header__inbox-link .nav-unread-badge {
+  position: absolute;
+  bottom: 60%;
+  left: calc(100% - 6px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 .nav-unread-badge {

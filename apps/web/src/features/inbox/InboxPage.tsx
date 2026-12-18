@@ -55,7 +55,8 @@ type DetailState =
   | {
       status: "ready";
       detail: InboxDetailResponse;
-      unreadCount: number;
+      /** Known once this item is marked read; until then the header reads it. */
+      unreadCount?: number;
       session?: SessionResponse;
     };
 
@@ -252,7 +253,7 @@ export function InboxPage({ itemId }: InboxPageProps) {
           return;
         }
         clearSessionRecoveryAttempt(window.sessionStorage);
-        setDetailState({ status: "ready", detail, unreadCount: 0, session });
+        setDetailState({ status: "ready", detail, session });
         if (!detail.read_at && !markedReadIdsRef.current.has(detail.id)) {
           markedReadIdsRef.current.add(detail.id);
           void markInboxItemRead(detail.id, controller.signal)
@@ -406,20 +407,19 @@ export function InboxPage({ itemId }: InboxPageProps) {
     [detailSubmitting, locale],
   );
 
-  const isAdmin = itemId
-    ? detailState.status === "ready" && Boolean(detailState.session?.is_admin)
-    : feedState.status === "ready" && Boolean(feedState.session?.is_admin);
+  const pageState = itemId ? detailState : feedState;
+  const isAdmin = pageState.status === "ready" ? pageState.session?.is_admin : undefined;
   const unreadCount = itemId
     ? detailState.status === "ready"
       ? detailState.unreadCount
-      : 0
+      : undefined
     : feedState.status === "ready"
       ? feedState.unreadCount
-      : 0;
+      : null;
 
   return (
     <div className="app-shell" data-locale={locale}>
-      <AppHeader locale={locale} isAdmin={isAdmin} showInbox inboxUnreadCount={unreadCount} />
+      <AppHeader locale={locale} isAdmin={isAdmin} inboxUnreadCount={unreadCount} />
       <main className="page">
         <div className="inbox-page">
           <div className="inbox-page__nav">

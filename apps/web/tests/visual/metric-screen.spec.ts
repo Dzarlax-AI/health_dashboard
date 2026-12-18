@@ -32,7 +32,8 @@ test("the shared v6 steps screen fits a phone and keeps calendar selection acces
   await expect(page.getByRole("row")).toHaveCount(30);
   await expect(page.getByRole("cell", { name: "Нет записи" })).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  expect(requests).toEqual(["/api/screens/metric"]);
+  // The shared header reads its own unread count; the screen itself needs one request.
+  expect(requests.filter(path => path !== "/api/inbox/pending")).toEqual(["/api/screens/metric"]);
 });
 
 test("a non-pilot category opens a labelled v7 history without charting its codes", async ({page}) => {

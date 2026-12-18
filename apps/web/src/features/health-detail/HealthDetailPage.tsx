@@ -377,7 +377,7 @@ export function HealthDetailPage({ config, score, panels }: { config: HealthSect
 
   return (
     <div className="app-shell health-detail-shell">
-      <AppHeader locale={locale} isAdmin={state.status === "ready" && state.resources.session?.is_admin} />
+      <AppHeader locale={locale} isAdmin={state.status === "ready" ? state.resources.session?.is_admin : undefined} />
       {fixtureEnabled ? (
         <nav className="fixture-switcher health-detail-fixtures" aria-label={translate(locale, "fixtureNav")}>
           {healthDetailFixtureNames.map((candidate) => (

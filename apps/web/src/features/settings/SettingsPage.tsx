@@ -36,7 +36,7 @@ export function SettingsPage() {
 
   const [pageStatus, setPageStatus] = useState<PageStatus>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>();
 
   // Preferred sleep source
   const [sleepSources, setSleepSources] = useState<string[]>([]);
@@ -261,7 +261,6 @@ export function SettingsPage() {
       <AppHeader
         locale={locale}
         isAdmin={isAdmin}
-        showInbox={Boolean(notifPrefs?.inbox_enabled)}
       />
       <main className="subpage subpage--narrow">
         <header className="subpage__header">

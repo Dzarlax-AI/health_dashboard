@@ -1,11 +1,20 @@
+import { LogOut } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { getPendingInboxPrompts } from "../api/client";
 import { supportedLocales, translate, type Locale } from "../i18n";
+import { forgetHeader, onAdminAnnounced, readHeaderMemory, rememberHeader } from "./headerMemory";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 
 interface AppHeaderProps {
   locale: Locale;
+  /** Undefined while the page does not know it: the last known value stays. */
   isAdmin?: boolean;
-  showInbox?: boolean;
-  inboxUnreadCount?: number;
+  /**
+   * The page's own unread count; null while the page is still loading it.
+   * Undefined: the page has none, and the header reads it itself.
+   */
+  inboxUnreadCount?: number | null;
 }
 
 function localizedHref(path: string, locale: Locale): string {
@@ -13,15 +22,33 @@ function localizedHref(path: string, locale: Locale): string {
   return `${path}${separator}lang=${locale}`;
 }
 
-export function AppHeader({
-  locale,
-  isAdmin = false,
-  showInbox = false,
-  inboxUnreadCount = 0,
-}: AppHeaderProps) {
+/** The one header of every screen: same items, same order, same height. */
+export function AppHeader({ locale, isAdmin, inboxUnreadCount }: AppHeaderProps) {
+  const [memory] = useState(readHeaderMemory);
+  const [loadedUnread, setLoadedUnread] = useState<number>();
+  const [sessionAdmin, setSessionAdmin] = useState(memory.isAdmin);
+  const admin = isAdmin ?? sessionAdmin;
+  const unread = inboxUnreadCount ?? loadedUnread ?? memory.unread;
+  const readsUnread = inboxUnreadCount === undefined;
+
+  useEffect(() => onAdminAnnounced(setSessionAdmin), []);
+
+  useEffect(() => {
+    if (!readsUnread) return;
+    const controller = new AbortController();
+    getPendingInboxPrompts(locale, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setLoadedUnread(res.unread_count ?? 0);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [locale, readsUnread]);
+
+  useEffect(() => rememberHeader({ isAdmin: admin, unread }), [admin, unread]);
+
   const params = new URLSearchParams(window.location.search);
   const currentPath = window.location.pathname;
-  const unreadLabel = inboxUnreadCount > 99 ? "99+" : String(inboxUnreadCount);
+  const unreadLabel = unread > 99 ? "99+" : String(unread);
 
   return (
     <header className="app-header">
@@ -29,27 +56,25 @@ export function AppHeader({
         {translate(locale, "appTitle")}
       </a>
       <nav className="app-header__links" aria-label={translate(locale, "primaryNav")}>
-        {showInbox ? (
-          <a
-            href={localizedHref("/inbox", locale)}
-            className="app-header__inbox-link"
-            aria-current={
-              currentPath === "/inbox" || currentPath.startsWith("/inbox/")
-                ? "page"
-                : undefined
-            }
-          >
-            <span>{translate(locale, "inbox")}</span>
-            {inboxUnreadCount > 0 ? (
-              <span
-                className="nav-unread-badge"
-                aria-label={`${inboxUnreadCount} ${translate(locale, "inboxUnread")}`}
-              >
-                {unreadLabel}
-              </span>
-            ) : null}
-          </a>
-        ) : null}
+        <a
+          href={localizedHref("/inbox", locale)}
+          className="app-header__inbox-link"
+          aria-current={
+            currentPath === "/inbox" || currentPath.startsWith("/inbox/")
+              ? "page"
+              : undefined
+          }
+        >
+          <span>{translate(locale, "inbox")}</span>
+          {unread > 0 ? (
+            <span
+              className="nav-unread-badge"
+              aria-label={`${unread} ${translate(locale, "inboxUnread")}`}
+            >
+              {unreadLabel}
+            </span>
+          ) : null}
+        </a>
         <a
           href={localizedHref("/metrics", locale)}
           aria-current={
@@ -72,7 +97,7 @@ export function AppHeader({
         >
           {translate(locale, "settings")}
         </a>
-        {isAdmin ? (
+        {admin ? (
           <a
             href={localizedHref("/admin", locale)}
             aria-current={currentPath === "/admin" ? "page" : undefined}
@@ -80,9 +105,6 @@ export function AppHeader({
             {translate(locale, "admin")}
           </a>
         ) : null}
-        <form method="post" action="/logout" className="logout-form">
-          <button type="submit">{translate(locale, "logout")}</button>
-        </form>
       </nav>
       <ThemeSwitcher locale={locale} />
       <nav className="locale-switcher" aria-label={translate(locale, "languageNav")}>
@@ -100,6 +122,12 @@ export function AppHeader({
           );
         })}
       </nav>
+      <form method="post" action="/logout" className="logout-form" onSubmit={forgetHeader}>
+        <button type="submit" title={translate(locale, "logout")}>
+          <LogOut aria-hidden="true" size={16} strokeWidth={1.9} />
+          <span>{translate(locale, "logout")}</span>
+        </button>
+      </form>
     </header>
   );
 }

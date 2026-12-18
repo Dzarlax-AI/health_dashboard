@@ -652,7 +652,7 @@ export function SleepPage({panels}: {panels?: PanelScreen}) {
 
   return (
     <div className="app-shell sleep-shell">
-      <AppHeader locale={locale} isAdmin={state.status === "ready" && state.resources.session?.is_admin} />
+      <AppHeader locale={locale} isAdmin={state.status === "ready" ? state.resources.session?.is_admin : undefined} />
       {panels && state.status !== "unauthenticated" && <div className="sleep-page"><MetricPanels data={panels} locale={locale}/></div>}
       {state.status === "ready" ? <SleepReady panels={panels} resources={state.resources} locale={locale} /> : (
         <div className="page standalone-status">

@@ -148,7 +148,7 @@ export function EnergyPage({ score, panels }: {score?: ScoreScreenData; panels?:
   const number = new Intl.NumberFormat(locale);
   return (
     <div className="app-shell health-detail-shell energy-shell" data-locale={locale}>
-      <AppHeader locale={locale} isAdmin={Boolean(session?.is_admin)} />
+      <AppHeader locale={locale} isAdmin={session?.is_admin} />
       <main className="health-detail-page energy-page" data-section="energy">
         {score ? <ScoreScreen panels={panels} data={score} locale={locale}/> : <section className="health-detail-hero">
           <div className="health-detail-hero__heading">

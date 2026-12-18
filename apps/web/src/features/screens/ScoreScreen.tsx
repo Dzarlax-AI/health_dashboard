@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, CalendarDays, HeartPulse, Zap } from "lucide-react";
 import { getScreen, type ExplanationBlock, type ExplanationView } from "../../api/client";
+import { AppHeader } from "../../components/AppHeader";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
 import { ExplanationBlocks } from "../explanations/ExplanationBlocks";
 import { translate, type Locale } from "../../i18n";
@@ -34,7 +35,10 @@ export function ScoreRoute({domain,locale,children}:{
     }).finally(() => clearTimeout(timer));
     return () => { controller.abort(); clearTimeout(timer); };
   }, [domain,locale]);
-  return data === undefined ? <main className="health-detail-page" role="status">{translate(locale,"loadingTitle")}</main>
+  return data === undefined ? <div className="app-shell" data-locale={locale}>
+    <AppHeader locale={locale} inboxUnreadCount={null}/>
+    <main className="health-detail-page" role="status">{translate(locale,"loadingTitle")}</main>
+  </div>
     : children(data && supportsScore(data, domain, locale) ? data : undefined, data ? panelScreen(data,domain,locale) : undefined);
 }
 
