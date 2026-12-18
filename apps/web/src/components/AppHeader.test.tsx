@@ -86,6 +86,15 @@ describe("AppHeader", () => {
     expect(screen.queryByLabelText("4 unread")).not.toBeInTheDocument();
   });
 
+  it("keeps the last known unread count when the server could not count", async () => {
+    render(<AppHeader locale="en" inboxUnreadCount={4} />).unmount();
+    vi.mocked(getPendingInboxPrompts).mockResolvedValue({ prompts: [] });
+    render(<AppHeader locale="en" />);
+    await act(async () => {});
+    expect(getPendingInboxPrompts).toHaveBeenCalled();
+    expect(screen.getByLabelText("4 unread")).toBeInTheDocument();
+  });
+
   it("shows the admin link once any request has read the session", () => {
     render(<AppHeader locale="en" inboxUnreadCount={null} />);
     expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();

@@ -38,7 +38,8 @@ export function AppHeader({ locale, isAdmin, inboxUnreadCount }: AppHeaderProps)
     const controller = new AbortController();
     getPendingInboxPrompts(locale, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setLoadedUnread(res.unread_count ?? 0);
+        // Absent when the server could not count: keep the last known number.
+        if (!controller.signal.aborted) setLoadedUnread(res.unread_count ?? undefined);
       })
       .catch(() => undefined);
     return () => controller.abort();
