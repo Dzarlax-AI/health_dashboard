@@ -129,6 +129,9 @@ func (s *DB) freshDayFor(ctx context.Context, date string) *dayRow {
 type gridInputsRange struct {
 	night, nap, wrist map[string]float64
 	observed          map[string]bool
+	// fresh holds freshDayFromRaw of every date of the range, read per metric
+	// for the whole range; a date without a value has no entry (nil row).
+	fresh map[string]*dayRow
 }
 
 func (r *gridInputsRange) value(m map[string]float64, d string) *float64 {
@@ -187,13 +190,95 @@ func (s *DB) readGridInputsRange(ctx context.Context, from, last string) (*gridI
 	for _, d := range dates {
 		r.observed[d] = true
 	}
+	if !gridFreshRangeDisabled {
+		if r.fresh, err = s.readFreshRange(ctx, from, last); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
+}
+
+// gridFreshRangeDisabled makes the inputs step read each date's fresh values
+// on its own (parity tests only).
+var gridFreshRangeDisabled bool
+
+// readFreshRange is freshDayFromRaw of every date of from..last, one query
+// per metric. Each query groups by date, so a date's value comes from exactly
+// the points (and, for sums, the per-source totals) its own read selects.
+func (s *DB) readFreshRange(ctx context.Context, from, last string) (map[string]*dayRow, error) {
+	out := map[string]*dayRow{}
+	row := func(d string) *dayRow {
+		if out[d] == nil {
+			out[d] = &dayRow{}
+		}
+		return out[d]
+	}
+	for i, sp := range freshDaySpecs(&dayRow{}) {
+		var query string
+		switch {
+		case sp.metric == "step_count":
+			query = "select day, source_total from (" + physicalStepTotalsSQL("substring(date,1,10) between $1 and $2", "hourly_metrics", "substring(hour,1,10) between $1 and $2") + ") totals"
+		case sp.isSum:
+			query = freshRangeSumSQL(sp.metric)
+		default:
+			query = `
+				SELECT SUBSTRING(date,1,10), AVG(qty), COUNT(*)
+				FROM metric_points
+				WHERE metric_name=$1 AND SUBSTRING(date,1,10) >= $2 AND SUBSTRING(date,1,10) <= $3 AND qty > 0 AND quality = 'ok'
+				GROUP BY 1`
+		}
+		args := []any{sp.metric, from, last}
+		if sp.metric == "step_count" {
+			args = args[1:]
+		}
+		rows, err := s.pool.Query(ctx, query, args...)
+		if err != nil {
+			return nil, fmt.Errorf("grid fresh %s: %w", sp.metric, err)
+		}
+		for rows.Next() {
+			var d string
+			var v *float64
+			var n int
+			dest := []any{&d, &v}
+			if !sp.isSum {
+				dest = append(dest, &n)
+			}
+			if err := rows.Scan(dest...); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("grid fresh %s: %w", sp.metric, err)
+			}
+			if v == nil {
+				continue
+			}
+			// The spec of the same index on this date's row.
+			dsp := freshDaySpecs(row(d))[i]
+			if dsp.count != nil {
+				*dsp.count = n
+			}
+			dsp.set(*v)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("grid fresh %s: %w", sp.metric, err)
+		}
+	}
+	for d, r := range out {
+		if *r == (dayRow{hrvN: r.hrvN, rhrN: r.rhrN, respN: r.respN, spo2N: r.spo2N}) {
+			delete(out, d)
+		}
+	}
+	return out, nil
 }
 
 // storeGridInputsDay writes the inputs row of date and returns ctx carrying the
 // date's fresh values for the readiness window of the same date.
 func (s *DB) storeGridInputsDay(ctx context.Context, r *gridInputsRange, date string, provisional bool) (context.Context, error) {
-	fresh := s.freshDayFromRaw(date)
+	var fresh *dayRow
+	if r.fresh != nil {
+		fresh = r.fresh[date]
+	} else {
+		fresh = s.freshDayFromRaw(date)
+	}
 	var freshDoc json.RawMessage
 	if fresh != nil {
 		b, err := json.Marshal(freshDayToJSON(fresh))
