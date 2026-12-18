@@ -37,3 +37,20 @@ for (const width of [1280, 390]) {
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`every score screen starts at the same height at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route((url) => url.pathname.startsWith("/api/"), () => {}); // keep them loading
+    const heights: number[] = [];
+    for (const path of ["sleep", "activity", "recovery", "cardio", "energy"]) {
+      await page.goto(`/${path}?lang=ru`);
+      heights.push(await page.locator("h1").evaluate((node) => {
+        const { y, height } = node.getBoundingClientRect();
+        return y + height / 2;
+      }));
+    }
+    expect(Math.max(...heights) - Math.min(...heights), heights.join(" ")).toBeLessThan(1);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}

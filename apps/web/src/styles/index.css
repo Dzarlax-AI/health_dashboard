@@ -2202,6 +2202,11 @@ a.today-insights__domain:hover {
   padding: 0 0 var(--space-10);
 }
 
+/* The same distance from the header as the sleep screen. */
+.app-header + .health-detail-page {
+  padding-top: var(--space-5);
+}
+
 .health-detail-page[data-section="activity"] {
   --detail-accent: #34d399;
   --detail-hero-from: rgba(13, 42, 31, 0.94);

@@ -7,11 +7,11 @@
 }
 .sc-page[data-domain=energy] {--ink:var(--today-energy)}
 .sc-page header,.sc-head,.sc-page h2,.sc-page header span,.sc-readout,.sc-dates {display:flex;align-items:center;gap:10px}
-.sc-page header {margin-bottom:26px;gap:18px;flex-wrap:wrap}
-.sc-page header a {display:grid;place-items:center;width:42px;height:42px;background:var(--surface);border:1px solid var(--border);border-radius:50%}
+.sc-page header {margin-bottom:18px;gap:12px;flex-wrap:wrap}
+.sc-page header a {display:grid;place-items:center;width:40px;height:40px;background:var(--surface);border:1px solid var(--border);border-radius:50%}
 .sc-page header span {margin-left:auto;color:var(--text-secondary);font-size:15px}
 .sc-page h1,.sc-page h2,.sc-page p {margin:0}
-.sc-page h1 {font-size:clamp(27px,3vw,37px);line-height:1.1;letter-spacing:-.04em}
+.sc-page h1 {font-size:clamp(26px,3vw,36px);letter-spacing:-.04em}
 .sc-page h2 {font-size:21px;line-height:1.22;letter-spacing:-.03em;font-weight:650}
 .sc-page h2 svg {color:var(--ink);flex:none}
 .sc-grid {display:grid;grid-template-columns:minmax(310px, .84fr) minmax(0,1.6fr);gap:18px;align-items:stretch}
@@ -107,3 +107,4 @@
 .health-detail-page:has(.sc-page) {grid-template-columns:minmax(0,1fr)}
 .health-detail-page:has(.sc-page) > section {min-width:0;overflow-wrap:anywhere}
 .sc-loading {min-height:330px}
+.sc-date-space {visibility:hidden}
