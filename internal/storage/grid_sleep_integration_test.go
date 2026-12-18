@@ -193,6 +193,14 @@ func TestGridRebuildRepairsSavedSettledBalances(t *testing.T) {
 	if h := hash(); h != "inherited" {
 		t.Fatalf("a pass after %s rewrote its snapshot: %s", old, h)
 	}
+	// A unit that ends before the snapshot leaves it to its own unit: a full
+	// rebuild must not recompute every later snapshot once per unit.
+	if err := db.rebuildGridSleep(ctx, d(30), d(21)); err != nil {
+		t.Fatal(err)
+	}
+	if h := hash(); h != "inherited" {
+		t.Fatalf("a unit ending before %s rewrote its snapshot: %s", old, h)
+	}
 	if err := db.rebuildGridSleep(ctx, d(30), today); err != nil {
 		t.Fatal(err)
 	}
