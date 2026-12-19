@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import * as api from "../../api/client";
+import { SleepPage } from "../sleep/SleepPage";
 import { MetricPanels } from "./MetricPanels";
 import { panelScreen, type PanelScreen } from "./scoreData";
 import { ScoreRoute } from "./ScoreScreen";
@@ -57,4 +58,21 @@ it("keeps the activity interpretation with its step count", () => {
   expect(screen.getByText("Goal: 30 minutes")).toBeVisible();
   expect(screen.getByText("240 kcal")).toBeVisible();
   expect(screen.getByText("Above usual.")).toBeVisible();
+});
+
+it("shows the server night card under the sleep panels", () => {
+  vi.spyOn(globalThis,"fetch").mockImplementation(() => new Promise(() => {}));
+  const sleep: PanelScreen = {...base,key:"sleep",title:"Sleep",labels:{preliminary:"preliminary"},
+    panels:[{...view,key:"sleep_duration",value:{text:"7 h"}}],
+    blocks:[{id:"sleep.night",type:"list",title:"Night",state:"preliminary",list:{rows:[
+      {title:"Recovery",value_text:"72 of 100",as_of:date},
+      {title:"HRV in sleep",value_text:"45 ms",subtitle:"To recovery: +5.0",as_of:date}]}}]};
+  const {unmount} = render(<SleepPage panels={sleep}/>);
+  const night = within(screen.getByRole("region",{name:"Night"}));
+  expect(night.getByText("72 of 100")).toBeVisible();
+  expect(night.getByText("To recovery: +5.0")).toBeVisible();
+  expect(night.getByText("preliminary")).toBeVisible();
+  unmount();
+  render(<SleepPage panels={{...sleep,blocks:[]}}/>);
+  expect(screen.queryByRole("region",{name:"Night"})).toBeNull();
 });

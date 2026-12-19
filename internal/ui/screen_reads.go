@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	clientapi "health-receiver/internal/api"
@@ -183,6 +184,18 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 	if v != nil && v.Verdict != nil {
 		fresh = rev.Fresh()
 		resp.Verdict, resp.Monitor, resp.Findings, resp.Lines, resp.Evening = v.Verdict, v.Monitor, v.Findings, v.Lines, v.Evening
+		if slices.ContainsFunc(resp.Monitor, func(t health.InsightMonitorTile) bool { return t.Key == "spo2" }) {
+			var wake *int
+			if rev.Inputs != nil {
+				wake = rev.Inputs.TypicalWakeMin
+			}
+			// Extra facts of one tile: without them the night value stands alone.
+			if day, err := db.OxygenDay(ctx, snapshot.Date, wake); err != nil {
+				log.Printf("today insights: oxygen day: %v", err)
+			} else {
+				insight.AddOxygenDay(resp.Monitor, day, snapshot.Date, lang)
+			}
+		}
 	}
 	// A failed shared read must still give the worker a chance to publish
 	// this capture. Queue the idempotent receipt without reading a new bank.

@@ -86,7 +86,7 @@ func TestTodayComposedGolden(t *testing.T) {
 	}
 }
 
-func nightRows(t *testing.T, v api.ScreenView) []api.ScreenListRow {
+func todayNightRows(t *testing.T, v api.ScreenView) []api.ScreenListRow {
 	t.Helper()
 	for _, b := range v.Blocks {
 		if b.ID == "today.night" {
@@ -131,7 +131,7 @@ func TestTodayMissingAndDatedValues(t *testing.T) {
 	if rings[1].ValueText != "100%" || rings[1].AsOf != older || rings[1].Caption != "od uobičajenog dana" || rings[1].Title == "Opterećenje danas" {
 		t.Fatalf("load %+v", rings[1])
 	}
-	rows := nightRows(t, v)
+	rows := todayNightRows(t, v)
 	if rings[2].ValueText != "90" || rings[2].AsOf != day || rings[2].Title != "Kvalitet sna" {
 		t.Fatalf("sleep score %+v", rings[2])
 	}
@@ -178,7 +178,7 @@ func TestTodayNightContributionBelongsToItsNight(t *testing.T) {
 	if err := v.ValidateCatalog(5); err != nil {
 		t.Fatal(err)
 	}
-	rows := nightRows(t, v)
+	rows := todayNightRows(t, v)
 	if len(rows) != 3 || rows[1].Subtitle != "" || rows[1].AsOf != "2026-12-09" || rows[2].Subtitle != "To recovery: -3.0" {
 		t.Fatalf("%+v", rows)
 	}
@@ -206,13 +206,13 @@ func TestTodayDelayedMorningAndCorrection(t *testing.T) {
 		ReadinessLatest:  &health.DatedValue{Date: "2026-12-06", Value: 0},
 		EnergyBank:       &health.EnergyBank{Current: 44, ValueDate: "2026-12-05", Flags: []string{"missing_sleep_input"}}}
 	v := BuildToday(TodayInput{Briefing: b})
-	ring, recovery := v.Hero.RingRow.Items[0], nightRows(t, v)[0]
+	ring, recovery := v.Hero.RingRow.Items[0], todayNightRows(t, v)[0]
 	if ring.ValueText != "44" || ring.AsOf != "2026-12-05" || recovery.ValueText != "0 of 100" || recovery.AsOf != "2026-12-06" {
 		t.Fatal("incorrect dated fallback")
 	}
 	b.ReadinessServing.Status = "fresh"
 	b.ReadinessToday = 65
-	recovery = nightRows(t, BuildToday(TodayInput{Briefing: b}))[0]
+	recovery = todayNightRows(t, BuildToday(TodayInput{Briefing: b}))[0]
 	if recovery.ValueText != "65 of 100" || recovery.AsOf != b.Date {
 		t.Fatal("late correction missing")
 	}

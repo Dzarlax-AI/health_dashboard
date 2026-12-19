@@ -339,6 +339,9 @@ models:
             monitor.range: {en: "Usually {low}–{high}", ru: "Обычно {low}–{high}", sr: "Obično {low}–{high}"}
             monitor.usual: {en: "Usually {value}", ru: "Обычно {value}", sr: "Obično {value}"}
             monitor.note.night: {en: "overnight", ru: "за ночь", sr: "preko noći"}
+            monitor.note.awake: {en: "awake {value} at {time}", ru: "вне сна {value} в {time}", sr: "van sna {value} u {time}"}
+            monitor.note.low_repeated: {en: "readings below {value} today: {total}", ru: "замеров ниже {value} сегодня: {total}", sr: "merenja ispod {value} danas: {total}"}
+            monitor.state.awake: {en: "awake, {time}", ru: "вне сна, {time}", sr: "van sna, {time}"}
             attention.title: {en: "Worth a look", ru: "На что обратить внимание", sr: "Na šta obratiti pažnju"}
             domain.usual: {en: "As usual", ru: "Как обычно", sr: "Kao obično"}
             domain.updating: {en: "Updating", ru: "Обновляется", sr: "Osvežava se"}

@@ -205,12 +205,28 @@ func todayStress(tx texts, s *health.DaySignals, today string) *api.ScreenBlock 
 	}}
 }
 
-// todayNight is the morning card: the recovery score, then the three night
-// values it is made of, with their points in it.
-// Each row carries the date of its own value; a value that does not exist has no row.
+// todayNight is the morning card of Today.
 func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBlock {
-	var rows []api.ScreenListRow
-	preliminary := false
+	rows, preliminary := nightRows(tx, b, today, true)
+	return nightBlock(tx, "today.night", rows, preliminary)
+}
+
+func nightBlock(tx texts, id string, rows []api.ScreenListRow, preliminary bool) *api.ScreenBlock {
+	if len(rows) == 0 {
+		return nil
+	}
+	block := &api.ScreenBlock{ID: id, Type: api.ScreenBlockList, Title: tx.text("night"), List: &api.ScreenList{Rows: rows}}
+	if preliminary {
+		block.State = api.ScreenStatePreliminary
+	}
+	return block
+}
+
+// nightRows are the recovery score, then the night values it is made of, with
+// their points in it. Today and Sleep build them here, so the two cannot
+// disagree; Sleep leaves the duration out, its own card shows it.
+// Each row carries the date of its own value; a value that does not exist has no row.
+func nightRows(tx texts, b health.BriefingResponse, today string, withDuration bool) (rows []api.ScreenListRow, preliminary bool) {
 	points := map[string]string{}
 	if e := b.ReadinessExplanation; e != nil && e.Date == b.Date && e.Status == health.ExplanationStatusCalculated {
 		for _, c := range e.Components {
@@ -249,16 +265,16 @@ func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBl
 	}
 
 	sleep := api.ScreenListRow{Title: tx.text("night_sleep"), Icon: "moon", Navigation: todayDestination("sleep", "", tx.text("night_sleep"))}
-	if c := b.SleepDurationComparison; c != nil && c.DurationMinutes != nil && *c.DurationMinutes > 0 {
+	if c := b.SleepDurationComparison; withDuration && c != nil && c.DurationMinutes != nil && *c.DurationMinutes > 0 {
 		sleep.ValueText, sleep.AsOf = formatDuration(*c.DurationMinutes, tx.lang), c.WakeDate
 		sleep.Action = todayExplanation(tx, c.ExplanationKey, c.WakeDate)
-		preliminary = preliminary || c.Finalization == health.NightFinalProvisional && c.WakeDate == today
+		preliminary = preliminary || c.Preliminary() && c.WakeDate == today
 	} else if tile := b.SleepTile; tile != nil && tile.Mode == "duration" && tile.Value > 0 {
 		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(tile.Value), tx.lang), tile.Date
 	} else if a := b.Sleep; a != nil && a.LatestTotal != nil && *a.LatestTotal > 0 && a.LatestDate != "" {
 		sleep.ValueText, sleep.AsOf = formatDuration(hoursToMinutes(*a.LatestTotal), tx.lang), a.LatestDate
 	}
-	if sleep.ValueText != "" {
+	if withDuration && sleep.ValueText != "" {
 		sleep.Subtitle = contribution("sleep", sleep.AsOf)
 		rows = append(rows, sleep)
 	}
@@ -276,14 +292,7 @@ func todayNight(tx texts, b health.BriefingResponse, today string) *api.ScreenBl
 	}
 	vital("hrv", "night_hrv", "waveform", "night_ms", explain.KeyHRV, b.LatestNightHRV)
 	vital("rhr", "night_hr", "heart", "night_bpm", explain.KeyRestingHR, b.LatestNightHR)
-	if len(rows) == 0 {
-		return nil
-	}
-	block := &api.ScreenBlock{ID: "today.night", Type: api.ScreenBlockList, Title: tx.text("night"), List: &api.ScreenList{Rows: rows}}
-	if preliminary {
-		block.State = api.ScreenStatePreliminary
-	}
-	return block
+	return rows, preliminary
 }
 
 func todayVerdict(tx texts, v *health.InsightVerdict, evening *health.InsightEvening) api.ScreenBlock {
