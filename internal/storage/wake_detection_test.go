@@ -853,11 +853,11 @@ func selectWakeCandidateWithPreference(segments []wakeInputSegment, localDate st
 		}
 	}
 
-	source, selectionReason := chooseSleepSource(detailedTotals, true, preferred)
+	source, selectionReason := chooseSleepSource(nil, detailedTotals, true, preferred)
 	selected := detailed
 	signal := "detailed_stage_end"
 	if source == "" {
-		source, selectionReason = chooseSleepSource(sleepTotalTotals, true, preferred)
+		source, selectionReason = chooseSleepSource(nil, sleepTotalTotals, true, preferred)
 		selected = rawTotal
 		signal = "raw_sleep_total_end"
 	}
@@ -1012,7 +1012,7 @@ func selectMidnightSummary(
 		}
 		sourceTotals = eligibleTotals
 	}
-	source, selectionReason := chooseSleepSource(sourceTotals, true, preferred)
+	source, selectionReason := chooseSleepSource(nil, sourceTotals, true, preferred)
 	if source == "" {
 		return "", nil, "", false
 	}

@@ -138,7 +138,7 @@ func architectureNightAsleepSegments(date string, segs []architectureSegment, pr
 		sourceHours[s.Source] += s.End.Sub(s.Start).Hours()
 	}
 
-	source, _ := chooseSleepSource(sourceHours, true, preferred)
+	source, _ := chooseSleepSource(nil, sourceHours, true, preferred)
 	if source == "" {
 		return nil, ""
 	}

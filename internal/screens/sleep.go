@@ -144,7 +144,9 @@ func sleepNight(tx texts, in SleepInput, date, state string) *clientapi.ScreenBl
 		return nil
 	}
 	b := *in.Briefing
-	rows, preliminary := nightRows(tx, b, cmp.Or(b.Today, b.Date), false)
+	// The night on this screen may be yesterday's after midnight: its own date,
+	// not today's, decides whether its recovery is preliminary.
+	rows, preliminary := nightRows(tx, b, cmp.Or(b.Date, b.Today), false)
 	rows = slices.DeleteFunc(rows, func(r clientapi.ScreenListRow) bool { return r.AsOf != date })
 	if in.ClientCatalog < clientapi.ScreenCatalogV2 {
 		for i := range rows {

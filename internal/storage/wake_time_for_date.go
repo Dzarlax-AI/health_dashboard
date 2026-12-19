@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -72,7 +71,11 @@ func (s *DB) WakeTimeForDateContext(ctx context.Context, date string, loc *time.
 	if err != nil {
 		return 0, 0, false, false, err
 	}
-	wakeHour, sleepOnsetHour, imputed = wakeFromSegments(raws, preferred, d, loc)
+	kinds, err := loadSourceKinds(ctx, s.pool)
+	if err != nil {
+		return 0, 0, false, false, err
+	}
+	wakeHour, sleepOnsetHour, imputed = wakeFromSegments(kinds, raws, preferred, d, loc)
 	return wakeHour, sleepOnsetHour, imputed, true, nil
 }
 
@@ -86,10 +89,10 @@ func wakeWindow(d time.Time) (time.Time, time.Time) {
 
 // wakeFromSegments is the pure selection step shared by the single-date and
 // batched resolvers.
-func wakeFromSegments(raws []rawSleepSegment, preferred string, d time.Time, loc *time.Location) (wakeHour, sleepOnsetHour float64, imputed bool) {
+func wakeFromSegments(kinds sourceKinds, raws []rawSleepSegment, preferred string, d time.Time, loc *time.Location) (wakeHour, sleepOnsetHour float64, imputed bool) {
 	midnightD := d                       // 00:00 local of date d (start of d)
 	midnightDPlus1 := d.AddDate(0, 0, 1) // 00:00 local of d+1
-	auto := mergeBySource(raws)
+	auto := mergeBySource(kinds, raws)
 	wake, wakeOK := pickMainSleep(auto, midnightD)
 	onset, onsetOK := pickMainSleep(auto, midnightDPlus1)
 	if preferred != "" {
@@ -173,6 +176,10 @@ func (s *DB) WakeTimesForDatesContext(ctx context.Context, dates []time.Time, lo
 	if err != nil {
 		return nil, err
 	}
+	kinds, err := loadSourceKinds(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]WakeTimes, len(dates))
 	for i, d := range dates {
 		var raws []rawSleepSegment
@@ -182,7 +189,7 @@ func (s *DB) WakeTimesForDatesContext(ctx context.Context, dates []time.Time, lo
 			}
 			raws = append(raws, r)
 		}
-		w, o, imputed := wakeFromSegments(raws, preferred, d, loc)
+		w, o, imputed := wakeFromSegments(kinds, raws, preferred, d, loc)
 		out[i] = WakeTimes{WakeHour: w, OnsetHour: o, Imputed: imputed}
 	}
 	return out, nil
@@ -284,7 +291,7 @@ func preferredMainSleep(runs, covered []sleepSegment, midnight time.Time) (sleep
 // mergeBySource picks the winning source (Apple Watch > RingConn >
 // highest-total-hours), filters to that source, and merges contiguous /
 // overlapping segments.
-func mergeBySource(raws []rawSleepSegment) []sleepSegment {
+func mergeBySource(kinds sourceKinds, raws []rawSleepSegment) []sleepSegment {
 	if len(raws) == 0 {
 		return nil
 	}
@@ -292,7 +299,7 @@ func mergeBySource(raws []rawSleepSegment) []sleepSegment {
 	for _, r := range raws {
 		totals[r.Source] += r.End.Sub(r.Start).Hours()
 	}
-	winner := pickWinningSource(totals)
+	winner := pickWinningSource(kinds, totals)
 	if winner == "" {
 		return nil
 	}
@@ -306,29 +313,29 @@ func mergeBySource(raws []rawSleepSegment) []sleepSegment {
 	return mergeSegments(filtered, mergeTolerance)
 }
 
-// pickWinningSource: Apple Watch family > RingConn > highest-total. The
+// pickWinningSource: watch > ring > highest-total, by device kind. The
 // 1.0h floor on watch-family avoids picking a wisp of Apple Watch data
 // over a real night from another source, mirroring the rule in
 // sleepCrossValidationPickExpr (see CLAUDE.md "Sleep Source
 // Cross-Validation").
-func pickWinningSource(totals map[string]float64) string {
-	return pickSleepSource(totals, true)
+func pickWinningSource(kinds sourceKinds, totals map[string]float64) string {
+	return pickSleepSource(kinds, totals, true)
 }
 
 // A preference competes only within the current signal class.
-func chooseSleepSource(totals map[string]float64, preferRing bool, preferred string) (source, reason string) {
+func chooseSleepSource(kinds sourceKinds, totals map[string]float64, preferRing bool, preferred string) (source, reason string) {
 	if preferred == "" {
-		return pickSleepSource(totals, preferRing), "automatic"
+		return pickSleepSource(kinds, totals, preferRing), "automatic"
 	}
 	if totals[preferred] > 1 {
 		return preferred, "preferred"
 	}
-	return pickSleepSource(totals, preferRing), "preferred_unavailable"
+	return pickSleepSource(kinds, totals, preferRing), "preferred_unavailable"
 }
 
-// SRI historically gives RingConn the ordinary fallback rank. Wake detection,
-// its probe, daily wake and sleep architecture give RingConn its own rank.
-func pickSleepSource(totals map[string]float64, preferRing bool) string {
+// SRI historically gives a ring the ordinary fallback rank. Wake detection,
+// its probe, daily wake and sleep architecture give a ring its own rank.
+func pickSleepSource(kinds sourceKinds, totals map[string]float64, preferRing bool) string {
 	var winner string
 	var bestHours float64
 	bestRank := 3
@@ -338,11 +345,13 @@ func pickSleepSource(totals map[string]float64, preferRing bool) string {
 		}
 		rank := 2
 		if hours > 1 {
-			switch {
-			case strings.Contains(source, "Ultra"), strings.Contains(source, "Apple Watch"):
+			switch kinds.of(source) {
+			case "watch":
 				rank = 0
-			case preferRing && strings.Contains(source, "RingConn"):
-				rank = 1
+			case "ring":
+				if preferRing {
+					rank = 1
+				}
 			}
 		}
 		if rank < bestRank || rank == bestRank && (hours > bestHours || hours == bestHours && source < winner) {

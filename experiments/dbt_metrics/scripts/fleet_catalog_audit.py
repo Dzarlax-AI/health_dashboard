@@ -13,8 +13,8 @@ import re
 from check_semantic_catalog import definitions, read_catalog
 
 
-def audit_sql(catalog, formula="aggregate_serving_v4"):
-    if formula not in ("aggregate_serving_v2", "aggregate_serving_v3", "aggregate_serving_v4"):
+def audit_sql(catalog, formula="aggregate_serving_v5"):
+    if formula not in ("aggregate_serving_v2", "aggregate_serving_v3", "aggregate_serving_v4", "aggregate_serving_v5"):
         raise ValueError("unsupported aggregate publication formula")
     daily = []
     for metric, binding in sorted(catalog["dbt_bindings"].items()):
@@ -94,8 +94,8 @@ if __name__ == "__main__":
     opts = parser.add_mutually_exclusive_group(required=True)
     opts.add_argument("--sql", action="store_true")
     opts.add_argument("--reports", type=Path, nargs="+")
-    parser.add_argument("--formula", choices=("aggregate_serving_v2", "aggregate_serving_v3", "aggregate_serving_v4"),
-                        default="aggregate_serving_v4", help="required formula for the publication being audited")
+    parser.add_argument("--formula", choices=("aggregate_serving_v2", "aggregate_serving_v3", "aggregate_serving_v4", "aggregate_serving_v5"),
+                        default="aggregate_serving_v5", help="required formula for the publication being audited")
     args = parser.parse_args()
     catalog = read_catalog()
     if args.sql:

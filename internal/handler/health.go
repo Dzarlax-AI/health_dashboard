@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
@@ -243,6 +244,10 @@ func (h *Handler) processAcceptedRecord(db *storage.DB, id int64, body []byte, k
 	if err != nil {
 		_ = db.SetHealthRecordProcessing(id, "failed", err)
 		return nil, nil, err
+	}
+	// Before the points, so the refresh that follows picks sources by kind.
+	if err := db.SaveMetricSources(context.Background(), parsed.MetricSources, time.Now()); err != nil {
+		log.Printf("record %d: save metric sources: %v", id, err)
 	}
 	points := filterPointsByKind(parsed.Points, kind)
 	insert := db.InsertAcceptedPointsWithDates
@@ -1198,6 +1203,7 @@ type payload struct {
 		NightSleepCoverage     []nightSleepCoveragePayload    `json:"night_sleep_coverage"`
 		SleepPeriodCoverage    []sleepPeriodCoveragePayload   `json:"sleep_period_coverage"`
 		CompletedSleepEpisodes []completedSleepEpisodePayload `json:"completed_sleep_episodes"`
+		MetricSources          json.RawMessage                `json:"metric_sources"`
 	} `json:"data"`
 }
 
@@ -1252,6 +1258,7 @@ type parsedMetricPayload struct {
 	SleepPeriodCoverage    []storage.SleepPeriodCoverageCommitment
 	SleepPeriodCoverageErr []error
 	CompletedSleepEpisodes map[string][]storage.CompletedSleepEpisodeCommitment
+	MetricSources          []storage.MetricSource
 }
 
 type basePoint struct {
@@ -1319,7 +1326,50 @@ func parseMetricPayload(body []byte) (parsedMetricPayload, error) {
 		Points:             points, NightSleepCoverage: validCoverage, NightSleepCoverageErr: coverageErrs,
 		SleepPeriodCoverage: periodCoverage, SleepPeriodCoverageErr: periodCoverageErrs,
 		CompletedSleepEpisodes: episodes,
+		MetricSources:          parseMetricSources(p.Data.MetricSources),
 	}, nil
+}
+
+// maxMetricSources bounds the optional source list of one upload.
+const maxMetricSources = 64
+
+// parseMetricSources reads the optional device description of the upload's
+// sources. It only improves source selection, so a malformed list or entry is
+// dropped and never costs the upload its points.
+func parseMetricSources(raw json.RawMessage) []storage.MetricSource {
+	var entries []json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	var out []storage.MetricSource
+	for _, entry := range entries[:min(len(entries), maxMetricSources)] {
+		var item struct {
+			Source      string `json:"source"`
+			Bundle      string `json:"source_bundle"`
+			ProductType string `json:"source_product_type"`
+		}
+		if json.Unmarshal(entry, &item) != nil {
+			continue
+		}
+		// The name is the key of the points and is kept byte for byte.
+		source := storage.MetricSource{Name: item.Source, Bundle: sourceField(item.Bundle), ProductType: sourceField(item.ProductType)}
+		if source.Name == "" || len(source.Name) > 512 || strings.ContainsRune(source.Name, 0) ||
+			source.Bundle == "" && source.ProductType == "" || slices.Contains(out, source) {
+			continue
+		}
+		out = append(out, source)
+	}
+	return out
+}
+
+// sourceField returns a trimmed device field, or "" when it is too long or
+// has control characters.
+func sourceField(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 128 || strings.ContainsFunc(value, unicode.IsControl) {
+		return ""
+	}
+	return value
 }
 
 // capNightTotalsByEpisodes lowers a night_sleep_total point to the union of

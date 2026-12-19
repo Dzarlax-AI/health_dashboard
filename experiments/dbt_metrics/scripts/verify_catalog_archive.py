@@ -75,7 +75,7 @@ def reference_relation(group, source, types):
     if model == "daily_metrics":
         return f"""(select d.* from {schema}.hdbt_daily_metrics d where exists(select from {schema}.hdbt_state s,
             {schema}.settings j where s.singleton and s.ready and s.initialized and s.shadow_enabled
-            and s.formula_id='aggregate_serving_v4' and j.key='_cache_maintenance_v1'
+            and s.formula_id='aggregate_serving_v5' and j.key='_cache_maintenance_v1'
             and (j.value::jsonb->>'generation')::numeric=s.source_generation
             and not exists(select from {schema}.hdbt_backfill) and not exists(select from {schema}.hdbt_dirty)))"""
     if model == "archived_main_night_v1":

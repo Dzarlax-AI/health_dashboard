@@ -35,7 +35,8 @@ func TestAddOxygenDay(t *testing.T) {
 		t.Errorf("nothing to add: %+v", got)
 	}
 
-	for name, tile := range map[string]health.InsightMonitorTile{"older night": night("2026-12-05"), "no night": {Key: "spo2", State: "insufficient", Note: "за ночь"}} {
+	for name, tile := range map[string]health.InsightMonitorTile{"older night": night("2026-12-05"), "no night": {Key: "spo2", State: "insufficient", Note: "за ночь"},
+		"implausible night, dated but empty": {Key: "spo2", State: "insufficient", AsOf: today, Note: "за ночь"}} {
 		got = run(tile, OxygenDay{Value: f64(91), At: at, LowThreshold: intp(94), LowCount: intp(2)})
 		if *got.Value != 91 || got.ValueText != "91 %" || got.AsOf != today || got.StateLabel != "вне сна, 14:20" ||
 			got.State != "insufficient" || got.Adverse || got.RangeText != "" || got.UsualLow != nil || got.Note != "замеров ниже 94 % сегодня: 2" {

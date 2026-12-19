@@ -32,7 +32,7 @@ func AddOxygenDay(tiles []health.InsightMonitorTile, day OxygenDay, date, lang s
 		var notes []string
 		if day.Value != nil {
 			value, at := r.valueText(t.Key, *day.Value), day.At.Format("15:04")
-			if t.AsOf == date {
+			if t.AsOf == date && t.Value != nil {
 				notes = append(notes, r.text("monitor.note.awake", "value", value, "time", at))
 			} else {
 				v := *day.Value

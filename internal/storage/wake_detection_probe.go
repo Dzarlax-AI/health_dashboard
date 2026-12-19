@@ -68,13 +68,17 @@ func (s *DB) WakeCandidateVariantsForDate(localDate string, loc *time.Location) 
 	if err != nil {
 		return WakeCandidateVariants{}, err
 	}
-	source, reason := chooseSleepSource(totals, true, preferred)
+	kinds, err := loadSourceKinds(ctx, s.pool)
+	if err != nil {
+		return WakeCandidateVariants{}, err
+	}
+	source, reason := chooseSleepSource(kinds, totals, true, preferred)
 	if reason == "preferred" {
 		out := probeVariantsForSource(input, source, localDate, loc)
 		if !out.SleepTotalEnd.IsZero() || !out.DetailedSessionEnd.IsZero() || !out.SummarySessionEnd.IsZero() {
 			return out, nil
 		}
-		source = pickWinningSource(totals)
+		source = pickWinningSource(kinds, totals)
 	}
 	if source == "" {
 		return WakeCandidateVariants{}, nil

@@ -307,7 +307,7 @@ func TestHDBTStepsRoleIsolation(t *testing.T) {
 	must("create table " + neighbor + ".hdbt_daily_metrics(date text primary key, steps real)")
 	must("grant usage on schema " + local + " to " + role)
 	must("grant select on settings,hdbt_state,hdbt_dirty,hdbt_daily_metrics,hdbt_backfill to " + role)
-	must("grant select on daily_scores,hourly_metrics,metric_points,health_records to " + role)
+	must("grant select on daily_scores,hourly_metrics,metric_points,health_records,metric_sources to " + role)
 	state := emptyCacheMaintenanceState()
 	state.CompletedIdentity = CacheMaintenanceIdentity()
 	if _, err := lockCacheMaintenanceRow(ctx, tx); err != nil {

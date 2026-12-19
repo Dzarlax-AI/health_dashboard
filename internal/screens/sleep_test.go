@@ -346,6 +346,13 @@ func TestSleepNightCardShowsThisNightOnly(t *testing.T) {
 	if rows := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: brief})).List.Rows; len(rows) != 2 || rows[0].ValueText != "70 из 100" {
 		t.Fatalf("yesterday rows %+v", rows)
 	}
+	// Nothing is captured for the new day yet: yesterday's provisional recovery
+	// keeps its label.
+	brief = nightBriefing("2026-12-11")
+	brief.Today, brief.ReadinessConfidence = "2026-12-12", health.ReadinessConfidenceProvisional
+	if blk := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: brief})); blk.State != "preliminary" {
+		t.Fatalf("yesterday's provisional recovery lost its label: %+v", blk)
+	}
 	for _, none := range []*health.BriefingResponse{nil, nightBriefing("2026-12-12")} {
 		if blk := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: none})); blk != nil {
 			t.Fatalf("no values of this night, no card: %+v", blk)

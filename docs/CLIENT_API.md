@@ -126,6 +126,29 @@ The minimal history sleep package is accepted as is. It contains
 `sleep_period_coverage` and `completed_sleep_episodes` for the same dates.
 It has no stage points or summaries.
 
+### Device fields of the sources (`metric_sources`)
+
+An upload may describe the devices behind the source names of its points:
+
+```json
+{"data": {"metric_sources": [
+  {"source": "<name, as in the points>", "source_bundle": "com.apple.health", "source_product_type": "Watch7,5"}
+], "metrics": []}}
+```
+
+- The list is optional. An entry needs `source` and at least one of the two
+  other fields. `source` must equal the points' `source` byte for byte; it
+  stays the key of the points.
+- Strip the UUID from `com.apple.health.<UUID>`: it identifies a device.
+- A name may appear several times with different models. When they are
+  different kinds of device, the server falls back to the name.
+- Fields are trimmed; one longer than 128 bytes or with control characters is
+  ignored. At most 64 entries are read. A malformed list or entry is dropped:
+  it never rejects the upload or loses points.
+
+The server uses the list only to tell a watch, a phone and a ring apart when
+it chooses between sources. Responses do not change.
+
 ### Combined step totals in metrics contract v2
 
 For `step_count`, the combined hour and day series select one device per

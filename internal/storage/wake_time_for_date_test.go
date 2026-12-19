@@ -201,7 +201,7 @@ func TestPickWinningSource_AppleOverRing(t *testing.T) {
 		"Alexey's Apple Watch Ultra": 7.5,
 		"RingConn":                   8.2,
 	}
-	if got := pickWinningSource(totals); got != "Alexey's Apple Watch Ultra" {
+	if got := pickWinningSource(nil, totals); got != "Alexey's Apple Watch Ultra" {
 		t.Fatalf("Apple Watch must win over RingConn, got %q", got)
 	}
 }
@@ -212,7 +212,7 @@ func TestPickWinningSource_AppleSubHourFalls(t *testing.T) {
 		"Alexey's Apple Watch Ultra": 0.4,
 		"RingConn":                   7.9,
 	}
-	if got := pickWinningSource(totals); got != "RingConn" {
+	if got := pickWinningSource(nil, totals); got != "RingConn" {
 		t.Fatalf("RingConn should win over watch wisp, got %q", got)
 	}
 }
@@ -222,13 +222,13 @@ func TestPickWinningSource_FallbackHighest(t *testing.T) {
 		"SomeRandomApp": 6.0,
 		"Other":         2.0,
 	}
-	if got := pickWinningSource(totals); got != "SomeRandomApp" {
+	if got := pickWinningSource(nil, totals); got != "SomeRandomApp" {
 		t.Fatalf("highest-hours fallback should win, got %q", got)
 	}
 }
 
 func TestPickWinningSource_Empty(t *testing.T) {
-	if got := pickWinningSource(nil); got != "" {
+	if got := pickWinningSource(nil, nil); got != "" {
 		t.Fatalf("empty input should return empty, got %q", got)
 	}
 }

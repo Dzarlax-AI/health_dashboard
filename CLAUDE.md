@@ -289,6 +289,7 @@ struct fields; the writers wrap them in `json.RawMessage` internally.
 
 Defined in `internal/storage/aggregates.go::SumMetrics` (exported):
 - **SUM metrics**: step_count, active_energy, basal_energy_burned, apple_exercise_time, apple_stand_time, flights_climbed, walking_running_distance, time_in_daylight, apple_stand_hour, sleep_total, sleep_deep, sleep_rem, sleep_core, sleep_unspecified, sleep_awake
+- **Device kind**: `device_kind_v1` (dbt macro; Go `sourceKinds.of`) classifies a source as ring/watch/phone/other from the fields the app reported (`metric_sources`, written by `SaveMetricSources` before the points of an upload), else from its display name. Never match source names in a new place.
 - **Source priority**: Apple Watch (Ultra) > iPhone > other (RingConn). For steps, each hour contributes the largest usable total in its highest available priority tier. Daily totals sum those hours. Other daily SUM measures retain their per-day source selection.
 - **Multi-device dedup (charts)**: MAX(per-source daily sum) across sources
 - **All others**: AVG
