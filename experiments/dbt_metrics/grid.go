@@ -180,3 +180,53 @@ var gridNightStressMacro string
 func GridNightStressSQL(daily string) string {
 	return strings.ReplaceAll(macroBody(stripJinjaComments(gridNightStressMacro)), "{{ daily }}", daily)
 }
+
+//go:embed macros/day_conclusion_v1.sql
+var dayConclusionMacro string
+
+//go:embed macros/day_conclusion_kind_v1.sql
+var dayConclusionKindMacro string
+
+// DayConclusionSQL renders the day conclusion (rule 1) of every local hour 4..23
+// of every row of dates. The inputs are described in the macro.
+func DayConclusionSQL(dates, days, hours, workouts string) string {
+	kind := func(last, evening string) string {
+		return strings.NewReplacer("{{ last }}", last, "{{ evening }}", evening).
+			Replace(macroBody(stripJinjaComments(dayConclusionKindMacro)))
+	}
+	return strings.NewReplacer("{{ dates }}", dates, "{{ days }}", days, "{{ hours }}", hours, "{{ workouts }}", workouts,
+		`{{ day_conclusion_kind_v1("''::text", "null::text") }}`, kind("''::text", "null::text"),
+		`{{ day_conclusion_kind_v1("w.kind", "w.evening") }}`, kind("w.kind", "w.evening")).
+		Replace(macroBody(stripJinjaComments(dayConclusionMacro)))
+}
+
+//go:embed macros/norm_shift_v1.sql
+var normShiftMacro string
+
+// NormShiftSQL renders the activity norm state (rule 1) of consecutive dates,
+// continuing from previous (at most one stored row).
+func NormShiftSQL(daily, illness, dates, previous string) string {
+	return strings.NewReplacer("{{ daily }}", daily, "{{ illness }}", illness, "{{ dates }}", dates, "{{ previous }}", previous).
+		Replace(macroBody(stripJinjaComments(normShiftMacro)))
+}
+
+//go:embed macros/day_conclusion_revision_v1.sql
+var dayConclusionRevisionMacro string
+
+// DayConclusionRevisionSQL renders how today's conclusion differs from the last
+// published one (rule 1): the current row with change and cause.
+func DayConclusionRevisionSQL(today, hours, published, nowHour string) string {
+	return strings.NewReplacer("{{ today }}", today, "{{ hours }}", hours, "{{ published }}", published, "{{ now_hour }}", nowHour).
+		Replace(macroBody(stripJinjaComments(dayConclusionRevisionMacro)))
+}
+
+//go:embed macros/day_memory_v1.sql
+var dayMemoryMacro string
+
+// DayMemorySQL renders what the server knows about the person for the
+// conclusion kind of one day (rule 1) as one JSON object.
+func DayMemorySQL(conclusions, checkins, workouts, goal, day, kind string) string {
+	return strings.NewReplacer("{{ conclusions }}", conclusions, "{{ checkins }}", checkins, "{{ workouts }}", workouts,
+		"{{ goal }}", goal, "{{ day }}", day, "{{ kind }}", kind).
+		Replace(macroBody(stripJinjaComments(dayMemoryMacro)))
+}

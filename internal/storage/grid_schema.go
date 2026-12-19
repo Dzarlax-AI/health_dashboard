@@ -289,4 +289,76 @@ CREATE TABLE IF NOT EXISTS grid_daily_sleep (
 	rule_version INTEGER NOT NULL,
 	provisional BOOLEAN NOT NULL,
 	computed_at TIMESTAMPTZ NOT NULL
+);
+
+-- Contract 43: the conclusion layer (grid rule 11, grid_conclusion.go).
+-- grid_hourly_conclusions holds the day's one conclusion at every local hour 4..23
+-- with the values behind it, for the last 400 days; hours of today after now say
+-- what holds if nothing new arrives.
+CREATE TABLE IF NOT EXISTS grid_hourly_conclusions (
+	date TEXT NOT NULL,
+	local_hour SMALLINT NOT NULL,
+	kind TEXT NOT NULL,
+	part TEXT NOT NULL,
+	reasons TEXT[] NOT NULL,
+	night_partial BOOLEAN NOT NULL,
+	has_data BOOLEAN NOT NULL,
+	score DOUBLE PRECISION,
+	score_usual DOUBLE PRECISION,
+	sleep DOUBLE PRECISION,
+	sleep_usual DOUBLE PRECISION,
+	sleep_3 DOUBLE PRECISION,
+	illness TEXT,
+	data_hour SMALLINT,
+	load DOUBLE PRECISION,
+	load_usual DOUBLE PRECISION,
+	bank DOUBLE PRECISION,
+	bank_usual DOUBLE PRECISION,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, local_hour)
+);
+
+-- What the person was told, in order: a row per changed conclusion of a day, why
+-- it changed (change, cause) and what the server knew then (memory). Written for
+-- today only; a rebuild never rewrites it.
+CREATE TABLE IF NOT EXISTS grid_day_conclusions (
+	date TEXT NOT NULL,
+	revision INTEGER NOT NULL,
+	local_hour SMALLINT NOT NULL,
+	kind TEXT NOT NULL,
+	part TEXT NOT NULL,
+	reasons TEXT[] NOT NULL,
+	night_partial BOOLEAN NOT NULL,
+	score DOUBLE PRECISION,
+	sleep DOUBLE PRECISION,
+	illness TEXT,
+	past_hour SMALLINT,
+	past_load DOUBLE PRECISION,
+	past_bank DOUBLE PRECISION,
+	change TEXT NOT NULL,
+	cause TEXT,
+	previous_kind TEXT,
+	memory JSONB NOT NULL,
+	rule_version INTEGER NOT NULL,
+	published_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, revision)
+);
+
+-- The activity norm of each day (norm_shift_v1): the last announced norm, the
+-- days the new one has held, and direction 1 / -1 on the day a shift is called.
+CREATE TABLE IF NOT EXISTS grid_daily_norm (
+	date TEXT PRIMARY KEY,
+	ref_steps DOUBLE PRECISION,
+	ref_kcal DOUBLE PRECISION,
+	ref_device TEXT,
+	run SMALLINT NOT NULL,
+	last_shift TEXT,
+	last_direction SMALLINT,
+	index_pct DOUBLE PRECISION,
+	direction SMALLINT NOT NULL,
+	old_steps DOUBLE PRECISION,
+	old_kcal DOUBLE PRECISION,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL
 );`

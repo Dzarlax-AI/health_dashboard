@@ -153,7 +153,7 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 		// Phase 2 (rule 2) adds the hourly energy: it carries the energy formula and the
 		// default coefficients it runs with (gridEnergyConfigText) and reads the
 		// sustained load (edge sustained -> grid).
-		CacheMaintenancePhaseGrid: componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid) + gridEnergyIdentityText(v) + gridStressIdentityText(v) + gridReadinessIdentityText(v) + gridVerdictIdentityText(v) + gridSleepIdentityText(v) + gridGuidanceIdentityText(v) + gridInputsIdentityText(v) + gridNightsIdentityText(v)),
+		CacheMaintenancePhaseGrid: componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid) + gridEnergyIdentityText(v) + gridStressIdentityText(v) + gridReadinessIdentityText(v) + gridVerdictIdentityText(v) + gridSleepIdentityText(v) + gridGuidanceIdentityText(v) + gridInputsIdentityText(v) + gridNightsIdentityText(v) + gridConclusionIdentityText(v)),
 	}
 }
 

@@ -193,6 +193,12 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		return err
 	}
 
+	// 6k. The conclusion of each hour, today's published one and the activity
+	// norm (rule 11). They read only the rows written above.
+	if err := s.rebuildGridConclusions(ctx, from, to); err != nil {
+		return err
+	}
+
 	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
 	// had its correction applied: drop its obligation in the same transaction,
 	// so a rollback keeps it.
@@ -291,7 +297,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 10
+const gridRuleVersion = 11
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date
