@@ -170,7 +170,7 @@ func TestTransientTimezoneFailureKeepsPeriodPending(t *testing.T) {
 }
 
 // Warning 3: the drain also recomputes snapshots already saved inside
-// [D, D+13] after the latest covered period (a reader saved today's), and
+// [D, D+13] after the latest covered period (the grid pass saved today's), and
 // leaves snapshots outside every window alone.
 func TestBalanceDrainRecomputesSavedSnapshotsAfterCoverage(t *testing.T) {
 	ctx, db, pool := historyFixture(t, "history_saved")
@@ -181,7 +181,7 @@ func TestBalanceDrainRecomputesSavedSnapshotsAfterCoverage(t *testing.T) {
 	h.processRecordJob(db, id, []byte(body), historyProcessingKind, syncPart{}, false)()
 	now := time.Now()
 	for _, date := range []string{"2022-03-10", "2022-03-25"} {
-		if _, err := db.SleepDurationBalanceForDisplay(ctx, date, now); err != nil {
+		if _, err := db.ReconcileSleepDurationBalance(ctx, date, now); err != nil {
 			t.Fatal(err)
 		}
 	}

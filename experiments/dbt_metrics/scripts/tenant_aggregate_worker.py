@@ -23,9 +23,9 @@ import psycopg2
 from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
-FORMULA = "aggregate_serving_v4"
-SCHEMA_VERSION = 41
-SCHEMA_CHECKSUM = "e91faea9959daa0352d9918acd47bd2cb103e94ef0214adc3f687821f05dc2c3"
+FORMULA = "aggregate_serving_v5"
+SCHEMA_VERSION = 42
+SCHEMA_CHECKSUM = "570f05997ac427ece7dbedb09466287242011892d4ef2d82766d65a2f89f7d54"
 RUN_APPLICATION = "hdbt-run-"
 SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"

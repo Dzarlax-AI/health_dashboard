@@ -1,0 +1,181 @@
+version: 2
+# The staged results the tenant worker publishes and Go reads (STAGED_SQL in
+# tenant_aggregate_worker.py). A changed column name or type fails the build
+# before anything is published.
+models:
+  - name: worker_energy_decisions
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: hdbt_readiness_decisions
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_today_decisions
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v2
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v3
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v4
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v5
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v6
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v7
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb
+  - name: worker_insight_decisions_v8
+    config:
+      enabled: "{{ var('hdbt_decision_worker', false) }}"
+      contract:
+        enforced: true
+    columns:
+      - name: metric
+        data_type: text
+      - name: decision_key
+        data_type: text
+      - name: input_hash
+        data_type: text
+      - name: formula_version
+        data_type: integer
+      - name: result
+        data_type: jsonb

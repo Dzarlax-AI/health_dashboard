@@ -208,7 +208,7 @@ func (s *DB) referenceSRI(days int) (sri float64, nights int, ok bool) {
 
 	bestSource := map[string]string{}
 	for day, totals := range totalsBySrc {
-		bestSource[day], _ = chooseSleepSource(totals, false, preferred)
+		bestSource[day], _ = chooseSleepSource(nil, totals, false, preferred)
 	}
 
 	// Build per-calendar-day [1440]bool asleep mask, OR-merging stages.

@@ -55,7 +55,7 @@ with non_values as (
     where exists (
         select from {{ adapter.quote(target.schema) }}.hdbt_state s
         join {{ adapter.quote(target.schema) }}.settings j on j.key='_cache_maintenance_v1'
-        where s.singleton and s.shadow_enabled and s.initialized and s.ready and s.formula_id='aggregate_serving_v4'
+        where s.singleton and s.shadow_enabled and s.initialized and s.ready and s.formula_id='aggregate_serving_v5'
           and s.source_generation=(j.value::jsonb->>'generation')::numeric
           and not exists(select from {{ adapter.quote(target.schema) }}.hdbt_dirty)
           and not exists(select from {{ adapter.quote(target.schema) }}.hdbt_backfill)

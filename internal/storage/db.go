@@ -284,6 +284,7 @@ func (s *DB) EnsureAllTablesContext(ctx context.Context) error {
 			source_snapshot_at TIMESTAMPTZ,
 			UNIQUE(metric_name, date, source)
 		)`,
+		metricSourcesTableDDL,
 		importRunsTableDDL,
 		importRunCoverageTableDDL,
 		importStagePointsTableDDL,

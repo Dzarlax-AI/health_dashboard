@@ -10,9 +10,11 @@ import (
 //go:embed macros/device_kind_v1.sql
 var deviceKindMacro string
 
-// DeviceKindSQL classifies a HealthKit source display name as
-// 'ring' | 'watch' | 'phone' | 'other'. It is the single device-kind rule;
-// every source-priority decision derives from it.
+// DeviceKindSQL classifies a HealthKit source as 'ring' | 'watch' | 'phone' |
+// 'other': the kind the app reported (metric_sources), else by display name.
+// It is the single device-kind rule; every source-priority decision derives
+// from it. The columns of metric_sources are named so that an unqualified
+// source expression always means the caller's column.
 func DeviceKindSQL(source string) string {
 	return strings.ReplaceAll(macroBody(deviceKindMacro), "{{ source }}", source)
 }
@@ -31,7 +33,7 @@ func expandDeviceKind(body string) string {
 
 var deviceKindSpaces = strings.NewReplacer(" ", " ", " ", " ", " ", " ", " ", " ", " ", " ")
 
-// DeviceKind mirrors DeviceKindSQL exactly: lower-cased, unicode spaces
+// DeviceKind mirrors the display-name part of DeviceKindSQL: lower-cased, unicode spaces
 // normalized; ring first (ringconn|oura|ultrahuman|word "ring"), then
 // watch|ultra, then iphone.
 func DeviceKind(name string) string {
@@ -45,6 +47,34 @@ func DeviceKind(name string) string {
 		return "phone"
 	}
 	return "other"
+}
+
+// ringPrograms name ring companion apps inside a bundle identifier. No real
+// ring upload has been seen yet, so this is not an exact list: a bundle it
+// misses falls back to the display name, which knows the same brands.
+var ringPrograms = []string{"ringconn", "ouraring", "ultrahuman"}
+
+// ReportedDeviceKind classifies a source by the HealthKit fields the app
+// sends; "" means they do not decide and the display name does. The product
+// type counts only for Apple's own bundle: a third-party app may report the
+// model of the iPhone it ran on.
+func ReportedDeviceKind(bundle, productType string) string {
+	b := strings.ToLower(bundle)
+	for _, program := range ringPrograms {
+		if strings.Contains(b, program) {
+			return "ring"
+		}
+	}
+	if b != "com.apple.health" && !strings.HasPrefix(b, "com.apple.health.") {
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(productType, "Watch"):
+		return "watch"
+	case strings.HasPrefix(productType, "iPhone"):
+		return "phone"
+	}
+	return ""
 }
 
 // hasWord reports whether word occurs bounded by non-word characters, like

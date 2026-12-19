@@ -120,7 +120,7 @@ func TestConcurrentIdenticalHistoryPostsShareOneReceipt(t *testing.T) {
 	}
 }
 
-// Blocker 3: a display request that read the old period and saves after a
+// Blocker 3: a writer (the grid pass) that read the old period and saves after a
 // correction committed and drained must not leave a stale snapshot behind
 // the cleared obligation.
 func TestDisplaySnapshotRacingCorrectionIsNotLeftStale(t *testing.T) {
@@ -151,7 +151,7 @@ func TestDisplaySnapshotRacingCorrectionIsNotLeftStale(t *testing.T) {
 	t.Cleanup(restore)
 	done := make(chan error, 1)
 	go func() {
-		_, err := db.SleepDurationBalanceForDisplay(ctx, date, time.Now())
+		_, err := db.ReconcileSleepDurationBalance(ctx, date, time.Now())
 		done <- err
 	}()
 	<-entered

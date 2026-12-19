@@ -16,10 +16,10 @@ func TestSleepSourceTieFallback(t *testing.T) {
 		{"one hour threshold", map[string]float64{"A Ultra": 1, "RingConn": 2}, "RingConn", "RingConn"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := pickWinningSource(tc.hours); got != tc.wake {
+			if got := pickWinningSource(nil, tc.hours); got != tc.wake {
 				t.Errorf("wake chose %q, want %q", got, tc.wake)
 			}
-			if got := pickSleepSource(tc.hours, false); got != tc.sri {
+			if got := pickSleepSource(nil, tc.hours, false); got != tc.sri {
 				t.Errorf("SRI chose %q, want %q", got, tc.sri)
 			}
 		})

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"health-receiver/experiments/dbt_metrics"
@@ -230,6 +229,11 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 	if err != nil {
 		return err
 	}
+	kinds, err := loadSourceKinds(ctx, catalog)
+	if err != nil {
+		return err
+	}
+	rank := func(source string) int { return nightSleepSourceRank(kinds, source) }
 	qualifies := func(n nightCandidate) bool {
 		return n.full() && n.durationPlausible
 	}
@@ -246,8 +250,8 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if left.full() != right.full() {
 			return left.full()
 		}
-		if nightSleepSourceRank(left.Source) != nightSleepSourceRank(right.Source) {
-			return nightSleepSourceRank(left.Source) < nightSleepSourceRank(right.Source)
+		if rank(left.Source) != rank(right.Source) {
+			return rank(left.Source) < rank(right.Source)
 		}
 		return left.Source < right.Source
 	})
@@ -266,7 +270,7 @@ func reconcileCompletedNightSleep(ctx context.Context, catalog sleepNightCatalog
 		if preferred != "" && qualifies(other) != qualifies(selected) {
 			continue
 		}
-		if selected.full() != other.full() || nightSleepSourceRank(other.Source) != nightSleepSourceRank(selected.Source) {
+		if selected.full() != other.full() || rank(other.Source) != rank(selected.Source) {
 			continue
 		}
 		if other.SourceEpoch == selected.SourceEpoch && other.hours > 0 && other.quality == "ok" &&
@@ -344,13 +348,13 @@ func canonicalizeCompletedNight(ctx context.Context, queryer completedNightQuery
 	return health.CompletedNightSleep{WakeDate: in.WakeDate, DurationHours: in.DurationHours, Source: in.Source, SourceEpoch: in.SourceEpoch, InputHash: in.InputHash, CaptureCompleteness: capture, DurationAssessment: assessment, FinalizationState: finality, ClaimEligibility: eligibility, ObservedAt: in.ObservedAt, FinalizedAt: finalizedAt, AlgorithmVersion: in.AlgorithmVersion, CoverageGeneration: in.CoverageGeneration, CoveredIntervalStart: in.CoveredIntervalStart, CoveredIntervalEnd: in.CoveredIntervalEnd}, nil
 }
 
-func nightSleepSourceRank(source string) int {
-	switch {
-	case strings.Contains(source, "Ultra") || strings.Contains(source, "Apple Watch"):
+func nightSleepSourceRank(kinds sourceKinds, source string) int {
+	switch kinds.of(source) {
+	case "watch":
 		return 0
-	case strings.Contains(source, "iPhone"):
+	case "phone":
 		return 1
-	case strings.Contains(source, "RingConn"):
+	case "ring":
 		return 2
 	default:
 		return 3

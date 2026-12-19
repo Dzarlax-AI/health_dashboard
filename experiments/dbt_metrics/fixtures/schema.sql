@@ -17,6 +17,11 @@ CREATE TABLE source_data.metric_point_changes (like source_data.metric_points in
 CREATE TABLE source_data.verified_step_withdrawals(point_date text not null,source text not null,primary key(point_date,source));
 CREATE TABLE source_data.calendar(date text PRIMARY KEY);
 CREATE VIEW go_oracle.metric_points AS SELECT * FROM source_data.metric_points;
+CREATE TABLE source_data.metric_sources (
+    source_name text NOT NULL, source_bundle text NOT NULL, source_product_type text NOT NULL,
+    device_kind text, first_seen timestamptz NOT NULL, last_seen timestamptz NOT NULL,
+    PRIMARY KEY (source_name, source_bundle, source_product_type));
+CREATE VIEW go_oracle.metric_sources AS SELECT * FROM source_data.metric_sources;
 CREATE TABLE go_oracle.hourly_metrics (
  metric_name text NOT NULL,hour text NOT NULL,source text NOT NULL,
  avg_val real NOT NULL,min_val real NOT NULL,max_val real NOT NULL,

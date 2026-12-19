@@ -262,8 +262,8 @@ func TestWakeTimesBatchEqualsPerDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.pool = orig
-	if cp.queries > 3 {
-		t.Fatalf("batched resolver used %d statements, want <= 3", cp.queries)
+	if cp.queries > 4 {
+		t.Fatalf("batched resolver used %d statements, want <= 4", cp.queries)
 	}
 	imputed := 0
 	for i, d := range dates {
