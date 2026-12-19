@@ -26,3 +26,17 @@ func (s *DB) AttachInsightAlerts(ctx context.Context, b *health.BriefingResponse
 		b.Alerts = view.Alerts()
 	}
 }
+
+// AttachInsightVerdict gives a briefing the verdict and alerts of its day, the
+// same the app and the reports show.
+func (s *DB) AttachInsightVerdict(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) {
+	if b == nil || b.DailyDecision == nil || b.Date != s.TodayContext(ctx) {
+		s.AttachInsightAlerts(ctx, b, lang, now)
+		return
+	}
+	view, _, err := s.InsightDayView(ctx, b, lang, now, s.MorningClockAtContext(ctx, defaults, now))
+	if err != nil {
+		log.Printf("insight verdict: %v", err)
+	}
+	ApplyInsightView(b, view)
+}

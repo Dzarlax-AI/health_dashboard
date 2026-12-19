@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"time"
 
 	"health-receiver/internal/health"
@@ -28,6 +29,10 @@ func (s *DB) ScheduleSnapshotAIInsights(ctx context.Context, snapshot *health.Da
 	if snapshot == nil || snapshot.Date != s.dailyInsightNow().In(s.reportTZLocation()).Format("2006-01-02") {
 		return nil
 	}
+	concluded, err := s.refreshConclusionWording(ctx, cfg, lang, trigger)
+	if err != nil {
+		log.Printf("day conclusion: wording: %v", err)
+	}
 	entries, err := s.GetDailyInsightNarrativeSlots(snapshot.Date, lang)
 	if err != nil {
 		return err
@@ -47,6 +52,9 @@ func (s *DB) ScheduleSnapshotAIInsights(ctx context.Context, snapshot *health.Da
 		if sibling.State == DailyInsightStateCold || sibling.State == DailyInsightStateGenerating {
 			terminal = false
 		}
+	}
+	if concluded {
+		return nil
 	}
 	input, eligible := health.BuildAIInsightInput(snapshot, lang, "overall", siblings)
 	if input.Locale == "" {

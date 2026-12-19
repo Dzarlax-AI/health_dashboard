@@ -82,7 +82,8 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	}
 	end()
 	end = timings.Track("ai_text")
-	resp.AIInsight = db.GetAIInsightCombined(today, lang)
+	blocks, _ := db.ConcludeAIBlocks(ctx, db.GetAIBlocks(today, lang), today, lang, time.Now())
+	resp.AIInsight = storage.CombineAIBlocks(blocks)
 	end()
 	return firstErr
 }
@@ -227,8 +228,12 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 			}
 		}
 	}
+	if resp.Verdict != nil && resp.Verdict.Conclusion != "" {
+		applyConclusionGeneration(&resp)
+		snapshot = resp.DailyInsightSnapshot
+	}
 	if capture != nil {
-		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { applyBriefingView(capture, v); return nil })
+		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { storage.ApplyInsightView(capture, v); return nil })
 		h.kickBriefingAI(ctx, db, schema, lang, capture)
 		if err != nil && strictErr == nil {
 			strictErr = err
@@ -242,9 +247,17 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		}
 		resp.DayStory = health.BuildDayStory(snapshot, briefing, resp.Verdict, lang, resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModePreview && resp.Generation.State == storage.DailyInsightStateReady)
 	}
+	if resp.Verdict != nil && resp.Verdict.Conclusion != "" {
+		if capture != nil {
+			labelConclusionWording(&resp)
+		}
+		if resp.NormChange, err = db.NormChange(ctx, snapshot.Date, lang, resp.Verdict.Conclusion); err != nil {
+			log.Printf("today insights: norm change: %v", err)
+		}
+	}
 	// A valid AI phrasing of this exact revision (flag off by default). No
 	// text, for any reason, leaves ai_insight out and the state disabled.
-	if resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModeDisabled {
+	if resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModeDisabled && (resp.Verdict == nil || resp.Verdict.Conclusion == "") {
 		if phrased := db.ReadInsightPhrasing(ctx, v, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
 			resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
 			resp.Generation.State = storage.DailyInsightStateReady

@@ -218,7 +218,7 @@ func prepareMorningReportHistory(db *storage.DB, cfg Config, opts MorningSendOpt
 	if sleepView.explanationAI {
 		analysis.Source = "model"
 	}
-	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "sleep": sleep, "sleep_analysis": analysis, "readiness_serving": briefing.ReadinessServing, "wake_reason": status.Reason, "guidance_basis": basis, "format_revision": "morning-domains-v2", "insight": ins.delivery()})
+	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "sleep": sleep, "sleep_analysis": analysis, "readiness_serving": briefing.ReadinessServing, "wake_reason": status.Reason, "guidance_basis": basis, "format_revision": "morning-domains-v2", "insight": ins.delivery(), "conclusion": conclusionKind(briefing)})
 	acceptedHashes := map[string]string{}
 	if len(aiBlocks) > 0 {
 		for name, block := range db.GetAIBlocksFull(today, cfg.Lang) {
@@ -317,7 +317,7 @@ func buildEveningReportHistory(ctx context.Context, db *storage.DB, cfg Config) 
 	// The evening report goes out every evening. New findings are listed when
 	// there are any; otherwise it is a short summary of the day's status.
 	fallback := formatEvening(briefing, dash, cfg.Lang, cfg.location(), fresh, ins.eveningExtras())
-	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash})
+	snapshot, _ := json.Marshal(map[string]any{"date": briefing.Date, "decision": briefing.DailyDecision, "dashboard": dash, "conclusion": conclusionKind(briefing)})
 	decisionID := ""
 	if briefing.DailyDecision != nil {
 		decisionID = briefing.DailyDecision.ID
@@ -543,6 +543,11 @@ func renderEnergyBank(sb *strings.Builder, b *health.BriefingResponse, lang, tod
 	dated := datedSuffix(lang, eb.ValueDate, today)
 	if l := b.EnergyLatest; eb.ValueDate == "" && l != nil {
 		dated = datedSuffix(lang, l.Date, today)
+	}
+	if conclusionKind(b) != "" {
+		// The conclusion carries the one advice of the report: only the number here.
+		fmt.Fprintf(sb, "⚡ <b>%s: %s%s</b>\n\n", tr(lang, "tg_energy"), fmt.Sprintf(tr(lang, "score_of_100"), eb.Current), dated)
+		return
 	}
 	verdict := tr(lang, "energy_verdict_"+eb.ActionVerdict)
 	if verdict == "energy_verdict_"+eb.ActionVerdict {
@@ -1273,7 +1278,9 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 		fmt.Fprintf(&sb, "%s <b>%s: %s</b> — %s\n\n",
 			readinessEmoji(score), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
 	}
-	if b.Verdict != nil && b.Verdict.Reason != "" {
+	if conclusionKind(b) != "" {
+		fmt.Fprintf(&sb, "<b>%s</b>\n%s\n\n", reportText(b.Verdict.Title), reportText(b.Verdict.Reason))
+	} else if b.Verdict != nil && b.Verdict.Reason != "" {
 		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
 	}
 	for _, f := range findings {

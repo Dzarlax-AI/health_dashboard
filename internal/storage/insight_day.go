@@ -666,7 +666,9 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 		in.AssessedAt = rev.Delivered.CapturedAt
 		in.RecalculatedAt = rev.CapturedAt
 	}
-	return insight.Render(in), rev, nil
+	view := insight.Render(in)
+	s.applyDayConclusion(ctx, view, b.Date, lang, local)
+	return view, rev, nil
 }
 
 // watchSilent reports whether HRV and resting heart rate were last written

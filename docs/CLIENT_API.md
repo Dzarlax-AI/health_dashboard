@@ -204,6 +204,19 @@ upload at the latest, and is never set by a history upload
 restart clients keep their ordinary cadence. Profiles without the insight
 preview are not affected.
 
+### One conclusion of the day
+
+When `verdict.conclusion` is set, `verdict.title` and `verdict.reason` are the
+one conclusion of the day and the last sentence of `reason` is the advice.
+`action` and `evening` are then absent; clients add no advice of their own.
+`day_story` carries the same words (`text` is the first two sentences, `context`
+the rest). The wording may change from the ready phrase to an AI one without a
+change of `conclusion`. `update_label` says that data about past hours arrived.
+With `include_today` an AI wording is marked by `day_story.ai` and repeated in
+`ai_insight`; without it neither is sent, so it is never shown twice.
+`norm_change` (block `today.norm`) is present for three days after the activity
+norm moved.
+
 ### Today Insights safety boundary
 
 `/api/today-insights` is a personal-observation surface, not a medical

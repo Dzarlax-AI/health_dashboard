@@ -9,7 +9,7 @@ import { translate, type Locale, type MessageKey } from "../../i18n";
 import { MonitorDetail } from "./MonitorDetail";
 import { monitorTarget } from "./monitorMetrics";
 import { ExplanationPanel } from "../explanations/ExplanationPanel";
-import { TodayNight, TodayServerRings, TodayStress } from "./TodayServerBlocks";
+import { TodayNight, TodayNorm, TodayServerRings, TodayStress } from "./TodayServerBlocks";
 import { ScoreSummaryCard } from "./ScoreSummaryCard";
 import { scoreLabel, sleepNightLabel, sleepNightScore } from "./sleepNight";
 import { todayIso } from "../metrics/catalog";
@@ -359,6 +359,7 @@ export function TodayScreen({ locale, model, todayInsights }: TodayScreenProps) 
           </Surface>
         </div>
       ) : null}
+      <TodayNorm block={block("today.norm")} />
       {view ? <TodayNight locale={locale} view={view} block={block("today.night")} /> : null}
       <TodayFindings locale={locale} findings={findings} lines={lines} />
       <TodayMonitor locale={locale} tiles={todayInsights.monitor ?? []} today={model.today} />

@@ -28,6 +28,37 @@ func applyTodayAIInsights(resp *clientapi.TodayInsightsResponse, rendered *healt
 	}
 }
 
+// applyConclusionGeneration gives the overall slot the state of the conclusion's
+// wording and drops the retired day letter, whose advice could differ.
+func applyConclusionGeneration(resp *clientapi.TodayInsightsResponse) {
+	if resp.Generation.NarrativeMode != storage.TodayInsightsB1NarrativeModePreview {
+		return
+	}
+	snapshot := *resp.DailyInsightSnapshot
+	snapshot.AIInsight = nil
+	resp.DailyInsightSnapshot = &snapshot
+	state := clientapi.TodayInsightSlotGeneration{Key: health.DailyInsightNarrativeOverallSlot, State: resp.Verdict.WordingState,
+		FreshForSnapshot: resp.Generation.FreshForSnapshot}
+	if state.State == storage.DailyInsightStateCold || state.State == storage.DailyInsightStateGenerating {
+		state.RetryAfterSeconds = todayUpdatingRetrySeconds
+	}
+	applyTodayAIInsights(resp, &snapshot, []clientapi.TodayInsightSlotGeneration{state})
+}
+
+// labelConclusionWording marks the story as worded by AI. Clients accept the mark
+// only when ai_insight repeats the story text. Clients that load Today in parts
+// would show that repeat as a second card, so they get the text without the mark.
+func labelConclusionWording(resp *clientapi.TodayInsightsResponse) {
+	story := resp.DayStory
+	if story == nil || resp.Generation.State != storage.DailyInsightStateReady || resp.Verdict.WordingState != storage.DailyInsightStateReady {
+		return
+	}
+	story.AI = true
+	snapshot := *resp.DailyInsightSnapshot
+	snapshot.AIInsight = &health.DailyInsightAIInsight{SourceDate: snapshot.Date, Text: story.Text, FactIDs: []string{}, EvidenceIDs: []string{}}
+	resp.DailyInsightSnapshot = &snapshot
+}
+
 // resolveTodayAIInsights keeps the provider packet separate from the rendered
 // snapshot. Domain opinions settle first; overall sees the accepted siblings
 // or explicit fallback markers and is re-keyed when a late sibling changes.

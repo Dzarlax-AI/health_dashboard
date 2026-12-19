@@ -16,7 +16,7 @@ import (
 
 func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 	s.AddTool(newReadOnlyTool("get_health_briefing",
-		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, and health alerts (week shifts of breathing rate and wrist temperature from the daily insight findings). Use today_guidance for the final recommendation. energy_bank.action_verdict is the input before dashboard caps. Keep the date on energy_latest and readiness_latest. Best starting point for consumers that must not guess missing/stale/low-coverage states."),
+		mcp.WithDescription("Get a full daily health briefing with readiness score, server-owned readiness_serving freshness/confidence metadata, sleep analysis, recovery, activity, cardio sections, EnergyBank, and health alerts (week shifts of breathing rate and wrist temperature from the daily insight findings). verdict is the one conclusion of the day, the same the app and the reports show: title and reason, whose last sentence is the advice. Do not add another recommendation; use today_guidance only when verdict is absent. energy_bank.action_verdict is the input before dashboard caps. Keep the date on energy_latest and readiness_latest. Best starting point for consumers that must not guess missing/stale/low-coverage states."),
 		mcp.WithString("lang", mcp.Description("Response language: en, ru, sr (default: en)")),
 	), func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		lang := req.GetString("lang", "en")
@@ -25,7 +25,7 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		db.AttachInsightAlerts(ctx, briefing, lang, time.Now())
+		db.AttachInsightVerdict(ctx, briefing, lang, time.Now(), storage.NotifyConfig{})
 		return jsonResult(briefing)
 	})
 
@@ -37,7 +37,8 @@ func registerMetricTools(s *server.MCPServer, _ DBResolver) {
 		db := ctxdb.FromContext(ctx)
 		date := req.GetString("date", db.Today())
 		lang := req.GetString("lang", "en")
-		insight := db.GetAIInsightCombined(date, lang)
+		blocks, _ := db.ConcludeAIBlocks(ctx, db.GetAIBlocks(date, lang), date, lang, time.Now())
+		insight := storage.CombineAIBlocks(blocks)
 		if insight == "" {
 			return mcp.NewToolResultText("No AI briefing available for " + date), nil
 		}

@@ -4134,6 +4134,9 @@
               "badge": {
                 "type": "string"
               },
+              "conclusion": {
+                "type": "string"
+              },
               "day_part": {
                 "enum": [
                   "morning",
@@ -14183,6 +14186,37 @@
               "null"
             ]
           },
+          "norm_change": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              },
+              "direction": {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              "steps": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date",
+              "direction",
+              "title",
+              "text"
+            ],
+            "type": "object"
+          },
           "primary": {
             "additionalProperties": false,
             "properties": {
@@ -14319,6 +14353,9 @@
                 "type": "string"
               },
               "badge": {
+                "type": "string"
+              },
+              "conclusion": {
                 "type": "string"
               },
               "day_part": {

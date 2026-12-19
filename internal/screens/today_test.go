@@ -256,3 +256,20 @@ func TestTodayCatalog4PartialToFinal(t *testing.T) {
 		t.Fatal("final night is not preliminary")
 	}
 }
+
+func TestTodayNormCard(t *testing.T) {
+	in := TodayInput{Lang: "en", GeneratedAt: now, Briefing: health.BriefingResponse{Date: "2026-12-14"},
+		Insights: api.TodayInsightsResponse{Verdict: &health.InsightVerdict{State: "ready", Title: "Today"},
+			NormChange: &health.NormChange{Date: "2026-12-13", Direction: "up", Title: "Norm", Text: "Grown", Steps: "From 8,000 to 10,600"}}}
+	for _, c := range []int{2, 3, 4, 5} {
+		in.Catalog = c
+		v := BuildToday(in)
+		if err := v.ValidateCatalog(c); err != nil {
+			t.Fatal(err)
+		}
+		b := v.Blocks[slices.Index(ids(v), "today.norm")]
+		if b.Callout == nil || b.Callout.Body != "Grown" || !slices.Equal(b.Callout.Lines, []string{"From 8,000 to 10,600"}) {
+			t.Fatalf("catalog %d: %+v", c, b)
+		}
+	}
+}

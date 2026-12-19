@@ -467,8 +467,19 @@ export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | und
   const sleep = t("Sleep", "Сон", "San");
   const recovery = t("Recovery", "Восстановление", "Oporavak");
   const points = (value: string) => t(`To recovery: ${value}`, `К восстановлению: ${value}`, `Za oporavak: ${value}`);
+  const conclusion = {
+    title: t("🍃 Take it easier today", "🍃 Сегодня лучше полегче", "🍃 Danas je bolje lakše"),
+    text: t("You slept less than usual last night. Walking and everyday things are fine.", "Этой ночью сна было меньше обычного. Прогулка и обычные дела подойдут.", "Noćas je bilo manje sna nego obično. Šetnja i obične obaveze su u redu."),
+    context: t("Leave a hard workout for another day.", "Тяжёлую тренировку лучше перенести на другой день.", "Težak trening je bolje prebaciti za drugi dan."),
+  };
   return {
     ...base,
+    verdict: { state: "ready", day_part: "day", title: conclusion.title, reason: `${conclusion.text} ${conclusion.context}`, conclusion: "easy",
+      update_label: t("Updated at 11:40: last night's sleep arrived", "Уточнили в 11:40: пришли данные о ночи", "Ažurirano u 11:40: stigli su podaci o noći") },
+    evening: undefined,
+    generation: { narrative_mode: "preview", state: "ready", fresh_for_snapshot: true, slots: [{ key: "overall", state: "ready", fresh_for_snapshot: true }] },
+    ai_insight: { text: conclusion.text, stance: "", fact_ids: [], evidence_ids: [], source_date: base.date },
+    day_story: { ...conclusion, ai: true },
     screen: {
       key: "today",
       enabled: true,
@@ -492,6 +503,10 @@ export function todayInsightsScreen(locale: Locale): TodayInsightsResponse | und
       },
       blocks: [
         { id: "today.stress", type: "callout", callout: { title: stress, tone: "warning", badge: { text: t("Above usual", "Выше обычного", "Iznad uobičajenog"), tone: "warning" }, navigation: open("energy", stress) } },
+        { id: "today.norm", type: "callout", as_of: base.date, callout: { tone: "neutral",
+          title: t("📈 Your usual day has grown", "📈 Твоя норма выросла", "📈 Tvoja norma je porasla"),
+          body: t("Over the last month you have been moving noticeably more, and for you this is now an ordinary day. We now compare with the new norm, so the ring will fill more slowly.", "Последний месяц ты двигаешься заметно больше, и для тебя это уже обычный день. Теперь сравниваем с новой нормой, поэтому кольцо будет заполняться медленнее.", "Poslednjih mesec dana krećeš se primetno više i to je sada tvoj običan dan. Sada poredimo sa novom normom, pa će se prsten sporije puniti."),
+          lines: [t("About 8,000 steps a day before, about 10,600 now", "Было около 8 000 шагов в день, стало около 10 600", "Ranije oko 8.000 koraka dnevno, sada oko 10.600")] } },
         {
           id: "today.night",
           type: "list",

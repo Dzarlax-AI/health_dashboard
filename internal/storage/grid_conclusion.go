@@ -163,6 +163,7 @@ func (s *DB) publishDayConclusion(ctx context.Context, now time.Time) error {
 			r.night_partial, r.score, r.sleep, r.illness, r.past_hour, r.past_load, r.past_bank, r.change,
 			case when r.change in ('refined','confirmed') then r.cause end, r.previous_kind, m.memory, $3, now()
 		from r cross join lateral (`+memory+`) m where r.change is not null
+		on conflict (date, revision) do nothing
 	) select change from r`, today, now.Hour(), gridConclusionRuleVersion).Scan(&change)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("publish conclusion %s: %w", today, err)

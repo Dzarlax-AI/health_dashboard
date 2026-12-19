@@ -2009,6 +2009,7 @@ export interface components {
                 assessed_at?: string;
                 assessed_label?: string;
                 badge?: string;
+                conclusion?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
                 mode?: string;
@@ -4489,6 +4490,14 @@ export interface components {
                 value?: number;
                 value_text?: string;
             }[] | null;
+            norm_change?: {
+                date: string;
+                /** @enum {string} */
+                direction: "up" | "down";
+                steps?: string;
+                text: string;
+                title: string;
+            };
             primary: {
                 answer_kind: string;
                 claim_id?: string;
@@ -4523,6 +4532,7 @@ export interface components {
                 assessed_at?: string;
                 assessed_label?: string;
                 badge?: string;
+                conclusion?: string;
                 /** @enum {string} */
                 day_part: "morning" | "day" | "evening";
                 mode?: string;

@@ -1114,6 +1114,15 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 						}
 					}
 					gateNow := time.Now().In(loc)
+					// With the conclusion of the day the report has its advice in ready
+					// words: it waits neither for AI nor for the insight revision.
+					concluded, concludedErr := db.TodayConclusion(ctx, gateNow)
+					if concludedErr != nil {
+						log.Printf("morning report: conclusion: %v", concludedErr)
+					}
+					if concluded != nil {
+						deadline = gateNow
+					}
 					insightOK := morningInsightAllows(ctx, db, cfg.Lang, gateNow, deadline)
 					if ncfg.AIConfig.Enabled() {
 						log.Printf("morning report: AI gate ready=%v failed=%v wait_elapsed=%s wait_expired=%v", ready, failed, gateNow.Sub(deadline.Add(-morningAIWaitBudget)).Round(time.Millisecond), !gateNow.Before(deadline))
@@ -1123,6 +1132,9 @@ func makeMorningTrigger(ctx context.Context, db *storage.DB, sendMu *sync.Mutex,
 						if ncfg.AIConfig.Enabled() && !ready {
 							log.Printf("morning report: AI fallback failed=%v wait_expired=%v", failed, !time.Now().Before(deadline))
 							fallbackReason = "wait_budget_exhausted"
+							if concluded != nil {
+								fallbackReason = "not_awaited"
+							}
 							if failed {
 								fallbackReason = "generation_failed"
 							}
