@@ -67,7 +67,7 @@ def exercise(image, directory, network, cid, cache_volume=None):
     sql(f"""create role {role} login password '{password}'; create schema {schema} authorization {role};
         create schema other_private; create table other_private.__tenant_identity(singleton boolean);""")
     for original, tables in (
-        ("source_data", ("metric_points", "health_records")),
+        ("source_data", ("metric_points", "health_records", "metric_sources")),
         ("go_oracle", ("settings", "daily_scores", "hourly_metrics")),
     ):
         for table in tables:
