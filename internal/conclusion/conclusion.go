@@ -60,6 +60,7 @@ type Phrase struct {
 // Brief is everything AI learns about the day: words only, no numbers, dates or
 // names.
 type Brief struct {
+	Kind       string   `json:"-"` // for the local checks only
 	Conclusion string   `json:"conclusion"`
 	Reasons    []string `json:"reasons,omitempty"`
 	Meaning    string   `json:"meaning"`
@@ -83,7 +84,7 @@ func Ready(f Facts, lang string) (Phrase, bool) {
 	}
 	v := variants[dayNumber(f.Date)%len(variants)]
 	parts := append(reasons(k, f, lang), v.Text.For(lang))
-	if !k.First.IsZero() && !repeated(f) {
+	if !k.First.IsZero() && (f.Memory.Same == nil || f.Memory.Same.Streak%3 == 0) {
 		parts = append(parts, k.First.For(lang))
 	}
 	if after := afterText(f, lang); after != "" {
@@ -103,8 +104,8 @@ func BriefFor(f Facts, lang, previous string) (Brief, bool) {
 	if f.Part == "evening" && !k.EveningAction.IsZero() {
 		action = k.EveningAction
 	}
-	return Brief{Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
-		Time: f.Part, Short: k.Short, Known: known(f, lang), Previous: previous}, true
+	return Brief{Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
+		Time: f.Part, Short: k.Short, Known: known(f, k.Short, lang), Previous: previous}, true
 }
 
 // UpdateNote says why a conclusion was corrected, at the reader's local time
@@ -142,10 +143,10 @@ func afterText(f Facts, lang string) string {
 	return dbtmetrics.Presentation().Conclusions.Known[f.Memory.After.When].For(lang)
 }
 
-func known(f Facts, lang string) []string {
+func known(f Facts, short bool, lang string) []string {
 	texts := dbtmetrics.Presentation().Conclusions.Known
 	var out []string
-	if w := f.Memory.Wellbeing; w != nil && w.Date == f.Date && (w.Answer == "meh" || w.Answer == "sick") {
+	if w := f.Memory.Wellbeing; w != nil && w.Date == f.Date && w.Answer == "meh" && !short {
 		out = append(out, texts[w.Answer].For(lang))
 	}
 	if after := afterText(f, lang); after != "" {

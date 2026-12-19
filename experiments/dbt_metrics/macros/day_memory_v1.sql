@@ -3,7 +3,7 @@
 -- One JSON object; a key is absent when there is nothing to say.
 --  * same: when this conclusion was last given and how many days in a row before.
 --  * after: how soon recovery was usually back at the person's norm after days with
---    this conclusion and recovery below it: next_day or two_days, from at least 8
+--    this conclusion and recovery well below it (today not far worse than those): next_day or two_days, from at least 8
 --    such days and 60% of them. It is an observation, not the effect of the advice.
 --  * sports: up to 3 sports done in 3 or more weeks of the last 90 days.
 --  * sleep_goal_hours; wellbeing: the last check-in answer, today's or yesterday's.
@@ -17,7 +17,7 @@ with days as materialized (
 ), outcomes as (
     select case when n1.diff >= -3 then 1 when n2.diff >= -3 then 2 else 3 end as back
     from days a join days n1 on n1.d = a.d + 1 join days n2 on n2.d = a.d + 2
-    where a.same and a.diff < -3 and a.d + 2 < {{ day }}::date and n1.diff is not null and n2.diff is not null
+    where a.same and a.diff <= -8 and a.d + 2 < {{ day }}::date and n1.diff is not null and n2.diff is not null
 ), after as (
     select count(*) as n, count(*) filter (where back = 1) as one, count(*) filter (where back <= 2) as two from outcomes
 ), sports as (
@@ -29,7 +29,7 @@ select jsonb_strip_nulls(jsonb_build_object(
     'same', (select jsonb_build_object('days_ago', {{ day }}::date - max(d),
                 'streak', count(*) filter (where {{ day }}::date - d = n)) from before having count(*) > 0),
     'after', (select jsonb_build_object('when', case when a.one >= 0.6 * a.n then 'next_day' else 'two_days' end, 'days', a.n)
-              from after a join days t on t.d = {{ day }}::date and t.diff < -3 where a.n >= 8 and a.two >= 0.6 * a.n),
+              from after a join days t on t.d = {{ day }}::date and t.diff between -16 and -8 where a.n >= 8 and a.two >= 0.6 * a.n),
     'sports', (select jsonb_agg(name order by days desc, name) from sports),
     'sleep_goal_hours', (select goal_hours from {{ goal }} g where effective_date <= {{ day }} order by effective_date desc limit 1),
     'wellbeing', (select jsonb_build_object('date', date, 'answer', answer) from {{ checkins }} k

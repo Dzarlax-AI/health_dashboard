@@ -76,6 +76,8 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 		from (select to_char(x,'YYYY-MM-DD') as date from generate_series(%s::date, %s::date, interval '1 day') x) g)`,
 		today, now.Hour(), today, float64(now.Minute())/60, sqlTextLiteral(first), sqlTextLiteral(last))
 	days := `(select r.date, r.display_score as score, n.sleep_hours as sleep, i.confidence as illness,
+		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered')) as sick,
+		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'meh' and k.status in ('answered','late_answered')) as meh,
 		coalesce(c.capture_completeness = 'partial', false) as night_partial
 		from grid_daily_readiness r
 		left join grid_daily_nights n on n.date = r.date

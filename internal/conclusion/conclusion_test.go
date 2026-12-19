@@ -36,9 +36,9 @@ func macroWords(t *testing.T, file, pattern string) []string {
 func TestCatalogCoversTheRules(t *testing.T) {
 	c := dbtmetrics.Presentation().Conclusions
 	kinds := macroWords(t, "day_conclusion_kind_v1.sql", `(?:then|else) '([a-z_]+)'`)
-	reasons := macroWords(t, "day_conclusion_v1.sql", `then '((?:illness|workout|load|energy|recovery|night|sleep)_?[a-z]*)'`)
+	reasons := macroWords(t, "day_conclusion_v1.sql", `then '((?:illness|sick|workout|load|energy|recovery|night|sleep)_?[a-z]*)'`)
 	causes := macroWords(t, "day_conclusion_revision_v1.sql", `then '((?:night|activity)_[a-z]+)'`)
-	if len(kinds) != 11 || len(c.Kinds) != 11 || len(reasons) != 10 || len(c.Reasons) != 10 || len(causes) != 4 {
+	if len(kinds) != 14 || len(c.Kinds) != 14 || len(reasons) != 12 || len(c.Reasons) != 12 || len(causes) != 4 {
 		t.Fatalf("kinds %v / %d, reasons %v / %d, causes %v", kinds, len(c.Kinds), reasons, len(c.Reasons), causes)
 	}
 	for _, k := range kinds {
@@ -104,8 +104,8 @@ func TestReadyPhrasesAreClean(t *testing.T) {
 				}
 			}
 			b, ok := BriefFor(Facts{Date: "2026-06-01", Kind: kind, Part: "evening", Reasons: k.Says}, lang, "")
-			if ok != (kind != "pause") {
-				t.Errorf("%s: AI brief = %v; a pause keeps its ready phrase", kind, ok)
+			if ready := kind == "pause" || kind == "unwell" || kind == "learning"; ok == ready {
+				t.Errorf("%s: AI brief = %v; illness and learning keep their ready phrase", kind, ok)
 			}
 			if ok && (b.Meaning == "" || b.Action == "") {
 				t.Errorf("%s (%s): empty brief %+v", kind, lang, b)

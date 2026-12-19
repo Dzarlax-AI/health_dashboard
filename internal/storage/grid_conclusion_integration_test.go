@@ -17,6 +17,9 @@ const conclusionDay = "2026-06-30"
 // score 70, sleep 7.5 h, load 4% per hour up to 92% and energy 80 falling by 2.
 type conclusionCase struct {
 	score, sleep, illness string
+	sick, meh, yesterday  string // check-in answers; the illness signal of the day before
+	workouts              string // end hour of a workout
+	history               int    // days before, 28 by default
 	partial               string
 	nights                string // values rows (date, sleep) replacing the history
 	load, bank            string // expressions over h
@@ -31,17 +34,20 @@ func (c conclusionCase) kinds(t *testing.T, db *DB) ([24]string, [24][]string) {
 		}
 		return v
 	}
+	if c.history == 0 {
+		c.history = 28
+	}
 	days := fmt.Sprintf(`(select to_char(d,'YYYY-MM-DD') as date, 70::float8 as score, case when d >= '%[1]s'::date - 2 then %[2]s::float8 else 7.5 end as sleep,
-		false as night_partial, null::text as illness from generate_series('%[1]s'::date - 28, '%[1]s'::date - 1, interval '1 day') d
-		union all select '%[1]s', %[3]s::float8, %[4]s::float8, %[5]s, %[6]s::text)`,
-		conclusionDay, or(c.nights, "7.5"), or(c.score, "70"), or(c.sleep, "7.5"), or(c.partial, "false"), or(c.illness, "null"))
+		false as night_partial, case when d = '%[1]s'::date - 1 then %[7]s::text end as illness, false as sick, false as meh from generate_series('%[1]s'::date - %[9]d, '%[1]s'::date - 1, interval '1 day') d
+		union all select '%[1]s', %[3]s::float8, %[4]s::float8, %[5]s, %[6]s::text, %[8]s, %[10]s)`,
+		conclusionDay, or(c.nights, "7.5"), or(c.score, "70"), or(c.sleep, "7.5"), or(c.partial, "false"), or(c.illness, "null"), or(c.yesterday, "null"), or(c.sick, "false"), c.history, or(c.meh, "false"))
 	hours := fmt.Sprintf(`(select to_char(d,'YYYY-MM-DD') as date, h as local_hour, 4.0*h as load, 80.0-2*h as bank
-		from generate_series('%[1]s'::date - 28, '%[1]s'::date - 1, interval '1 day') d, generate_series(0,23) h
+		from generate_series('%[1]s'::date - %[5]d, '%[1]s'::date - 1, interval '1 day') d, generate_series(0,23) h
 		union all select '%[1]s', h, (%[2]s)::float8, (%[3]s)::float8 from generate_series(0,%[4]d) h)`,
-		conclusionDay, or(c.load, "4.0*h"), or(c.bank, "80.0-2*h"), c.untilHour)
+		conclusionDay, or(c.load, "4.0*h"), or(c.bank, "80.0-2*h"), c.untilHour, c.history)
 	rows, err := db.pool.Query(context.Background(), `select local_hour, kind, reasons from (`+dbtmetrics.DayConclusionSQL(
 		`(select '`+conclusionDay+`' as date, 23 as now_hour, 1.0::float8 as now_part)`, days, hours,
-		`(select null::text as date, 0 as end_hour where false)`)+`) c`)
+		`(select '`+conclusionDay+`' as date, h as end_hour from (select `+or(c.workouts, "null")+`::int as h) w where h is not null)`)+`) c`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +83,10 @@ func TestDayConclusionRules(t *testing.T) {
 			map[int]string{9: "usual", 10: "enough", 17: "enough", 18: "recover", 23: "recover"}},
 		{"full load with little energy", conclusionCase{untilHour: 23, load: "case when h >= 12 then 100 else 0 end", bank: "case when h >= 14 then 35 else 80 end"},
 			map[int]string{14: "enough", 19: "recover"}},
+		{"a full day after a short night", conclusionCase{untilHour: 23, sleep: "5.5", load: "case when h >= 19 then 140 else 4.0*h end"},
+			map[int]string{8: "easy", 18: "bed", 19: "recover_sleep", 23: "recover_sleep"}},
+		{"a full day with sleep debt", conclusionCase{untilHour: 23, sleep: "6.9", nights: "6.8", load: "case when h >= 12 then 140 else 20 end"},
+			map[int]string{8: "catch_up", 12: "enough", 18: "recover_sleep"}},
 		{"short night", conclusionCase{untilHour: 23, sleep: "5.5"}, map[int]string{8: "easy", 14: "easy", 20: "bed"}},
 		{"a partial night is not short", conclusionCase{untilHour: 23, sleep: "5.5", partial: "true"}, map[int]string{8: "usual", 20: "calm"}},
 		{"two hours of sleep are not a night", conclusionCase{untilHour: 23, sleep: "2.0"}, map[int]string{8: "usual", 20: "calm"}},
@@ -85,8 +95,29 @@ func TestDayConclusionRules(t *testing.T) {
 		{"low energy from noon", conclusionCase{untilHour: 23, bank: "80.0-2*h-15"}, map[int]string{11: "usual", 12: "low", 20: "low"}},
 		{"low energy does not blink", conclusionCase{untilHour: 23, bank: "80.0-2*h - case when h = 12 then 15 when h < 15 then 11 else 9 end"},
 			map[int]string{12: "low", 14: "low", 15: "usual"}},
-		{"room for more", conclusionCase{untilHour: 23, score: "74", load: "2.0*h"}, map[int]string{8: "room", 17: "room", 18: "quiet", 23: "quiet"}},
-		{"no activity data makes no claim", conclusionCase{untilHour: 5, score: "74"}, map[int]string{8: "room", 9: "usual", 20: "calm"}},
+		{"room for more", conclusionCase{untilHour: 23, score: "78", load: "2.0*h"}, map[int]string{8: "room", 17: "room", 18: "quiet", 23: "calm"}},
+		{"no training when the person feels so-so", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", meh: "true"}, map[int]string{8: "usual", 17: "usual"}},
+		{"no training with energy below usual", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "75.0-2*h"}, map[int]string{8: "usual", 14: "usual"}},
+		{"a little less energy is ordinary", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "78.0-2*h"}, map[int]string{8: "room", 14: "room"}},
+		{"energy fills up in the morning", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "case when h between 6 and 8 then 40 else 80.0-2*h end"}, map[int]string{5: "room", 7: "usual", 9: "room", 14: "room"}},
+		{"room does not return after noon", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "case when h between 11 and 13 then 75.0-2*h else 80.0-2*h end"}, map[int]string{10: "room", 11: "usual", 15: "usual"}},
+		{"missing energy does not close room", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "null"}, map[int]string{8: "room"}},
+		{"a little better is an ordinary day", conclusionCase{untilHour: 23, score: "77", load: "2.0*h"}, map[int]string{8: "usual", 17: "usual"}},
+		{"a moderate signal asks for rest", conclusionCase{untilHour: 23, illness: "'moderate'", score: "80"}, map[int]string{8: "unwell", 20: "unwell"}},
+		{"a sick answer asks for rest", conclusionCase{untilHour: 23, sick: "true", score: "80"}, map[int]string{8: "unwell", 20: "unwell"}},
+		{"no training right after a pause", conclusionCase{untilHour: 23, yesterday: "'high'", score: "80", load: "2.0*h"}, map[int]string{8: "usual", 14: "usual"}},
+		{"a low score of a partial night is not low recovery", conclusionCase{untilHour: 23, score: "55", sleep: "3.5", partial: "true"}, map[int]string{8: "usual", 20: "calm"}},
+		{"energy of the last finished hour", conclusionCase{untilHour: 14, bank: "case when h < 14 then 80.0-2*h-20 end"}, map[int]string{11: "usual", 13: "low", 14: "low"}},
+		{"room ends with a workout", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", workouts: "10"}, map[int]string{9: "room", 10: "usual", 17: "usual"}},
+		{"room does not come back after load", conclusionCase{untilHour: 23, score: "80", load: "case when h < 12 then 2.0*h else 72 end"}, map[int]string{9: "room", 12: "usual", 17: "usual"}},
+		{"sleep debt comes before room", conclusionCase{untilHour: 23, score: "80", sleep: "6.9", nights: "6.8"}, map[int]string{8: "catch_up", 20: "bed"}},
+		{"one very short night leaves a debt", conclusionCase{untilHour: 23, nights: "case when d = '2026-06-29' then 4 else 7.5 end"}, map[int]string{8: "catch_up", 20: "bed"}},
+		{"debt before tonight's night arrives", conclusionCase{untilHour: 23, sleep: "null", score: "null", nights: "case when d = '2026-06-29' then 5 else 7.5 end"}, map[int]string{8: "catch_up"}},
+		{"a quiet evening ends with movement", conclusionCase{untilHour: 23, load: "case when h < 20 then 2.0*h else 4.0*h end", bank: "90.0-2*h"}, map[int]string{18: "quiet", 20: "calm", 22: "calm"}},
+		{"no walk late in the evening", conclusionCase{untilHour: 23, load: "2.0*h", bank: "90.0-2*h"}, map[int]string{20: "quiet", 21: "calm"}},
+		{"nothing to compare with", conclusionCase{untilHour: 23, history: 5}, map[int]string{8: "learning", 20: "learning"}},
+		{"a short night in the first week", conclusionCase{untilHour: 23, history: 5, sleep: "4.5"}, map[int]string{8: "easy", 20: "bed"}},
+		{"no activity data makes no claim", conclusionCase{untilHour: 5, score: "78"}, map[int]string{8: "room", 9: "usual", 20: "calm"}},
 	} {
 		if tc.name == "room for more" {
 			tc.c.bank = "90.0-2*h"

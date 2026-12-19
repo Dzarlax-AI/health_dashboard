@@ -158,18 +158,21 @@ func TestNormChangeCard(t *testing.T) {
 	defer cleanup()
 	ctx := context.Background()
 	gridExec(t, db, `insert into grid_daily_norm (date, ref_steps, run, direction, old_steps, rule_version, computed_at) values ('2026-06-28', 10640, 0, 1, 8020, 1, now())`)
-	n, err := db.NormChange(ctx, "2026-06-30", "en", "pause")
+	n, err := db.NormChange(ctx, "2026-06-30", "en", "usual")
 	if err != nil || n == nil || n.Direction != "up" || !strings.Contains(n.Steps, "8,000") || !strings.Contains(n.Steps, "10,600") {
 		t.Fatalf("%+v %v", n, err)
 	}
 	if n, err := db.NormChange(ctx, "2026-07-01", "en", "usual"); n != nil || err != nil {
 		t.Fatalf("after three days: %+v %v", n, err)
 	}
-	gridExec(t, db, `update grid_daily_norm set direction = -1`)
-	if n, _ := db.NormChange(ctx, "2026-06-30", "en", "pause"); n != nil {
-		t.Fatal("a lower norm is not mentioned on a pause day")
+	for _, kind := range []string{"pause", "unwell"} {
+		if n, _ := db.NormChange(ctx, "2026-06-30", "en", kind); n != nil {
+			t.Fatalf("a moved norm is not mentioned on a day of %s", kind)
+		}
 	}
-	if n, _ := db.NormChange(ctx, "2026-06-30", "en", "usual"); n == nil || n.Direction != "down" {
+	// Steps that went the other way are not named: energy moved the norm.
+	gridExec(t, db, `update grid_daily_norm set direction = -1`)
+	if n, _ := db.NormChange(ctx, "2026-06-30", "en", "usual"); n == nil || n.Direction != "down" || n.Steps != "" {
 		t.Fatalf("%+v", n)
 	}
 }

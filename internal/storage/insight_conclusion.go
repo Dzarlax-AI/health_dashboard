@@ -326,8 +326,8 @@ func (s *DB) previousConclusionWording(ctx context.Context, f conclusion.Facts, 
 // normCardDays is how long a moved norm stays on Today.
 const normCardDays = 3
 
-// NormChange is the card of a recently moved activity norm, or nil. A lower norm
-// is not mentioned while the day asks for a pause.
+// NormChange is the card of a recently moved activity norm, or nil. It is not
+// mentioned while the day asks for a pause.
 func (s *DB) NormChange(ctx context.Context, date, lang, kind string) (*health.NormChange, error) {
 	var since string
 	var direction int
@@ -335,7 +335,7 @@ func (s *DB) NormChange(ctx context.Context, date, lang, kind string) (*health.N
 	err := s.pool.QueryRow(ctx, `select date, direction, old_steps, ref_steps from grid_daily_norm
 		where direction<>0 and date>$1 and date<=$2 order by date desc limit 1`, subtractDays(date, normCardDays), date).
 		Scan(&since, &direction, &from, &to)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && direction < 0 && kind == "pause" {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (kind == "pause" || kind == "unwell") {
 		return nil, nil
 	}
 	if err != nil {

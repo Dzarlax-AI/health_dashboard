@@ -190,13 +190,13 @@ var dayConclusionKindMacro string
 // DayConclusionSQL renders the day conclusion (rule 1) of every local hour 4..23
 // of every row of dates. The inputs are described in the macro.
 func DayConclusionSQL(dates, days, hours, workouts string) string {
-	kind := func(last, evening string) string {
-		return strings.NewReplacer("{{ last }}", last, "{{ evening }}", evening).
+	kind := func(last, evening, roomSeen string) string {
+		return strings.NewReplacer("{{ last }}", last, "{{ evening }}", evening, "{{ room_seen }}", roomSeen).
 			Replace(macroBody(stripJinjaComments(dayConclusionKindMacro)))
 	}
 	return strings.NewReplacer("{{ dates }}", dates, "{{ days }}", days, "{{ hours }}", hours, "{{ workouts }}", workouts,
-		`{{ day_conclusion_kind_v1("''::text", "null::text") }}`, kind("''::text", "null::text"),
-		`{{ day_conclusion_kind_v1("w.kind", "w.evening") }}`, kind("w.kind", "w.evening")).
+		`{{ day_conclusion_kind_v1("''::text", "null::text", "false") }}`, kind("''::text", "null::text", "false"),
+		`{{ day_conclusion_kind_v1("w.kind", "w.evening", "w.room_seen") }}`, kind("w.kind", "w.evening", "w.room_seen")).
 		Replace(macroBody(stripJinjaComments(dayConclusionMacro)))
 }
 

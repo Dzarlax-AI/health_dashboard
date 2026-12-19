@@ -10,7 +10,7 @@ import (
 )
 
 // NormCard announces a moved activity norm: up for a positive direction. The steps
-// line appears only when both norms are known.
+// line appears only when the steps moved the same way: the norm is half energy.
 func NormCard(since string, direction int, from, to *float64, lang string) *health.NormChange {
 	key := "up"
 	if direction < 0 {
@@ -21,7 +21,7 @@ func NormCard(since string, direction int, from, to *float64, lang string) *heal
 		return nil
 	}
 	card := &health.NormChange{Date: since, Direction: key, Title: t.Emoji + " " + t.Title.For(lang), Text: t.Text.For(lang)}
-	if from != nil && to != nil && *from > 0 && *to > 0 {
+	if from != nil && to != nil && *from > 0 && (*to / *from - 1)*float64(direction) >= 0.05 {
 		card.Steps = strings.NewReplacer("{from}", hundreds(*from, lang), "{to}", hundreds(*to, lang)).Replace(t.Steps.For(lang))
 	}
 	return card

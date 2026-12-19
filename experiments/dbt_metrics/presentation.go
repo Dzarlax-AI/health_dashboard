@@ -333,7 +333,7 @@ type ConclusionTexts struct {
 
 // ConclusionKind holds the words of one conclusion. Brief, Meaning and Action are
 // what AI rewords; a kind without Brief always keeps its ready phrase. First is
-// added when the conclusion did not stand the day before.
+// added on the first day of a conclusion and every third day after.
 type ConclusionKind struct {
 	Emoji         string              `yaml:"emoji"`
 	Says          []string            `yaml:"says"`

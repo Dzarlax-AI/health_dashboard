@@ -85,3 +85,40 @@ func TestConclusionProblem(t *testing.T) {
 		t.Error("an ordinary day must stay short")
 	}
 }
+
+// The wording must keep the action of its conclusion.
+func TestConclusionKeepsTheAdvice(t *testing.T) {
+	for _, tc := range []struct{ lang, kind, title, text, want string }{
+		{"ru", "bed", "Вечер для сна", "Сна было мало. Ляг сегодня вовремя.", "action"},
+		{"ru", "bed", "Вечер для сна", "Сна было мало. Если ты отложишь дела, выйдет лечь на полчаса раньше.", ""},
+		{"ru", "easy", "Спокойный день", "Сна было мало. Сегодня отличный день для тяжёлой тренировки, отдых потом.", "calls to train"},
+		{"ru", "room", "День для движения", "Сегодня удачный день для тренировки.", "action"},
+		{"ru", "room", "День для движения", "Организм хорошо отдохнул. Если чувствуешь силы, сегодня хороший день для тренировки.", ""},
+		{"ru", "room", "День для движения", "Похоже, ты хорошо отдохнул. Если чувствуешь силы, потренируйся.", "gender"},
+		{"ru", "room", "День для движения", "Сил сегодня много. Если хочешь, потренируйся.", "only they know"},
+		{"en", "room", "A good day", "You have plenty of energy. If you like, train today.", "only they know"},
+		{"sr", "room", "Dobar dan", "Snage ima. Ako želiš, treniraj danas.", "only they know"},
+		{"ru", "low", "Сбавь темп", "Возможно, это вирус. Отдохни.", "forbidden"},
+		{"ru", "low", "Сбавь темп", "Сегодня мало спала. Отдохни.", "gender"},
+		{"en", "bed", "An evening for sleep", "You slept little. Go to bed on time.", "action"},
+		{"sr", "bed", "Veče za san", "Bilo je malo sna. Lezi na vreme.", "action"},
+	} {
+		got := ConclusionProblem(conclusion.Brief{Kind: tc.kind}, tc.title, tc.text, tc.lang)
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s %s %q: %q, want %q", tc.lang, tc.kind, tc.text, got, tc.want)
+		}
+	}
+	// Every ready phrase passes the checks of its own kind.
+	for _, lang := range []string{"ru", "en", "sr"} {
+		for kind := range conclusionAdvice["ru"] {
+			for _, date := range []string{"2026-06-01", "2026-06-02"} {
+				for _, part := range []string{"morning", "evening"} {
+					p, _ := conclusion.Ready(conclusion.Facts{Date: date, Kind: kind, Part: part}, lang)
+					if got := ConclusionProblem(conclusion.Brief{Kind: kind}, p.Title, p.Text, lang); got != "" {
+						t.Errorf("%s %s %s: %s: %s — %s", lang, kind, part, got, p.Title, p.Text)
+					}
+				}
+			}
+		}
+	}
+}
