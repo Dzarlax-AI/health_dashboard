@@ -2,11 +2,15 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
@@ -118,55 +122,104 @@ func (h *Handler) workouts(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
-	db := ctxdb.FromContext(r.Context())
-	rec := storage.Record{
-		AutomationName: r.Header.Get("automation-name"),
-		AutomationID:   r.Header.Get("automation-id"),
-		SessionID:      r.Header.Get("session-id"),
-		ContentType:    r.Header.Get("Content-Type"),
-		Payload:        string(body),
+	// The request only validates and stores the receipt. The rows are written on
+	// the tenant lane: the write waits for the cache lock, which the history
+	// recomputation can hold for many seconds, and the phone must not.
+	workouts, parseErr := parseWorkoutsBody(body)
+	accepted, failed := 0, 0
+	for _, hw := range workouts {
+		// No zones: the zone seconds need the database and belong to the job.
+		if _, err := convertHAEWorkout(hw, health.HRZones{}, nil); err != nil {
+			failed++
+			continue
+		}
+		accepted++
 	}
-	recordID, err := db.InsertRaw(rec)
+	db := ctxdb.FromContext(r.Context())
+	recordID, err := db.InsertRaw(storage.Record{
+		AutomationName:    r.Header.Get("automation-name"),
+		AutomationID:      r.Header.Get("automation-id"),
+		SessionID:         r.Header.Get("session-id"),
+		ContentType:       r.Header.Get("Content-Type"),
+		Payload:           string(body),
+		PendingProcessing: accepted > 0,
+		ProcessingKind:    workoutsProcessingKind,
+	})
 	if err != nil {
 		log.Printf("workouts: insert raw: %v", err)
 		http.Error(w, "failed to save record", http.StatusInternalServerError)
 		return
 	}
-
-	workouts, err := parseWorkoutsBody(body)
-	if err != nil {
-		log.Printf("record %d: parse workouts: %v", recordID, err)
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"status": "ok", "id": recordID, "ingested": 0, "error": err.Error(),
-		})
-		return
+	response := map[string]any{"status": "ok", "id": recordID, "ingested": accepted}
+	if parseErr != nil {
+		log.Printf("record %d: parse workouts: %v", recordID, parseErr)
+		response["error"] = parseErr.Error()
+	} else {
+		response["failed"] = failed
 	}
-
-	ingested, failed := 0, 0
-	for _, hw := range workouts {
-		summary, convErr := convertHAEWorkout(hw, h.hrZones, db.WorkoutZoneSeconds)
-		if convErr != nil {
-			log.Printf("record %d: convert workout %q: %v", recordID, hw.ID, convErr)
-			failed++
-			continue
-		}
-		if err := db.UpsertWorkout(recordID, summary); err != nil {
-			log.Printf("record %d: upsert workout %s: %v", recordID, hw.ID, err)
-			failed++
-			continue
-		}
-		ingested++
-	}
-	if ingested > 0 {
-		db.NotifyInsightUpdate()
-	}
-	log.Printf("record %d: workouts ingested=%d failed=%d total=%d", recordID, ingested, failed, len(workouts))
-
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"status": "ok", "id": recordID, "ingested": ingested, "failed": failed,
-	})
+	json.NewEncoder(w).Encode(response)
+	if accepted > 0 {
+		h.enqueueRecord(db, recordID, nil, h.processWorkoutsJob(db, recordID, body))
+	}
+}
+
+// processWorkoutsJob writes the workouts of one accepted receipt. A workout
+// that cannot be read is skipped (the response already counted it); a failed
+// zone calculation or write leaves the receipt pending for the replay.
+func (h *Handler) processWorkoutsJob(db *storage.DB, id int64, body []byte) func() {
+	return func() {
+		workouts, err := parseWorkoutsBody(body)
+		if err != nil {
+			log.Printf("record %d: parse workouts: %v", id, err)
+			_ = db.SetHealthRecordProcessing(id, "failed", err)
+			return
+		}
+		ingested, invalid := 0, 0
+		var retry, rejected error
+		for _, hw := range workouts {
+			if _, err := convertHAEWorkout(hw, health.HRZones{}, nil); err != nil {
+				log.Printf("record %d: convert workout %q: %v", id, hw.ID, err)
+				invalid++
+				continue
+			}
+			summary, err := convertHAEWorkout(hw, h.hrZones, db.WorkoutZoneSeconds)
+			if err == nil {
+				err = db.UpsertWorkout(id, summary)
+			}
+			if err != nil {
+				log.Printf("record %d: save workout %s: %v", id, hw.ID, err)
+				if permanentWorkoutError(err) {
+					rejected = err
+				} else {
+					retry = err
+				}
+				continue
+			}
+			ingested++
+		}
+		if ingested > 0 {
+			db.NotifyInsightUpdate()
+		}
+		log.Printf("record %d: workouts ingested=%d invalid=%d total=%d", id, ingested, invalid, len(workouts))
+		status, problem := "complete", rejected
+		if rejected != nil {
+			status = "failed"
+		}
+		if retry != nil {
+			status, problem = "pending", retry
+		}
+		if err := db.SetHealthRecordProcessing(id, status, problem); err != nil {
+			log.Printf("record %d: mark workouts %s: %v", id, status, err)
+		}
+	}
+}
+
+// permanentWorkoutError reports a value the database will never accept (data
+// exception or constraint violation): replaying it would never end.
+func permanentWorkoutError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23"))
 }
 
 func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(health.WorkoutZoneInput) ([5]int, error)) (storage.Workout, error) {
@@ -180,6 +233,12 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 	end, err := time.Parse(haeTimeLayout, hw.End)
 	if err != nil {
 		return storage.Workout{}, fmt.Errorf("parse end %q: %w", hw.End, err)
+	}
+	if end.Before(start) {
+		return storage.Workout{}, fmt.Errorf("end %q is before start %q", hw.End, hw.Start)
+	}
+	if strings.ContainsRune(hw.ID+hw.Name+hw.Location, 0) {
+		return storage.Workout{}, fmt.Errorf("text contains a NUL character")
 	}
 	out := storage.Workout{
 		ExternalID:  hw.ID,

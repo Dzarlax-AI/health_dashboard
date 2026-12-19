@@ -60,6 +60,9 @@ const (
 	// the processing_kind stored on its receipt.
 	syncKindHistory       = "history"
 	historyProcessingKind = "history"
+	// workoutsProcessingKind marks a /health/workouts receipt, so the replay
+	// reads its payload as workouts.
+	workoutsProcessingKind = "workouts"
 
 	// closedSessionRetention bounds how long a flushed session's chunk set is
 	// remembered, so a session resumed after a pause or a resent final chunk
@@ -485,6 +488,9 @@ func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func(
 // processRecordJob is the shared worker body for an accepted record: process,
 // then hand the dates to the normal post-ingest refresh path.
 func (h *Handler) processRecordJob(db *storage.DB, id int64, body []byte, kind string, part syncPart, replay bool) func() {
+	if kind == workoutsProcessingKind {
+		return h.processWorkoutsJob(db, id, body)
+	}
 	part.History = isHistoryKind(kind)
 	return func() {
 		points, dates, err := h.processAcceptedRecord(db, id, body, kind, replay)
