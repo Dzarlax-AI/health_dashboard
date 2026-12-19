@@ -252,6 +252,174 @@ models:
               stages_chart_accessibility: {en: "Night of {date}: {value}", ru: "Ночь {date}: {value}", sr: "Noć {date}: {value}"}
               source_title: {en: "Source", ru: "Источник", sr: "Izvor"}
 
+          # The one conclusion of the day (macro day_conclusion_v1) in words. Go puts a
+          # ready phrase together from the reasons a kind `says` (two at most, in this order)
+          # and one of its variants; AI only rewords brief, meaning, action and the same
+          # reasons. A kind without `brief` is never sent to AI. Number-free by design;
+          # placeholders {time} {cause} in updates, {from} {to} in norm.*.steps.
+          conclusions:
+            kinds:
+              pause:
+                emoji: "🫖"
+                says: [illness]
+                first: {en: "If you feel unwell, see a doctor.", ru: "Если почувствуешь себя плохо, обратись к врачу.", sr: "Ako se osetiš loše, obrati se lekaru."}
+                variants:
+                  - title: {en: "Take a break today", ru: "Сегодня лучше взять паузу", sr: "Danas je bolje napraviti pauzu"}
+                    text: {en: "Put workouts off and keep to rest and everyday things.", ru: "Отложи тренировки, оставь отдых и обычные дела.", sr: "Odloži treninge, ostavi odmor i obične obaveze."}
+                  - title: {en: "A day for rest", ru: "День для отдыха", sr: "Dan za odmor"}
+                    text: {en: "Rest matters more than training right now. Keep the day simple.", ru: "Отдых сейчас важнее тренировок. Пусть день будет простым.", sr: "Odmor je sada važniji od treninga. Neka dan bude jednostavan."}
+              enough:
+                emoji: "✋"
+                says: [workout_done, load_high, load_full, energy_low]
+                brief: {en: "that is enough exercise for today", ru: "на сегодня движения достаточно", sr: "za danas je dosta kretanja"}
+                meaning: {en: "your body has done good work, and rest will serve it better now", ru: "тело уже хорошо поработало, теперь ему полезнее отдых", sr: "telo je već dobro radilo, sada mu više prija odmor"}
+                action: {en: "no more workouts today, only everyday things", ru: "тренировок сегодня больше не добавлять, оставить обычные дела", sr: "danas bez novih treninga, samo obične obaveze"}
+                variants:
+                  - title: {en: "That’s enough for today", ru: "На сегодня хватит", sr: "Za danas je dosta"}
+                    text: {en: "Your body has done good work. Leave it at everyday things, with no more workouts.", ru: "Тело уже хорошо поработало. Новых тренировок сегодня не добавляй, оставь обычные дела.", sr: "Telo je već dobro radilo. Danas ne dodaj nove treninge, ostavi samo obične obaveze."}
+                  - title: {en: "You can stop here", ru: "Можно остановиться", sr: "Ovde možeš da staneš"}
+                    text: {en: "That is plenty for one day. From here on, rest and quiet things are the better plan.", ru: "Для одного дня этого достаточно. Дальше лучше отдых и спокойные дела.", sr: "Za jedan dan je sasvim dovoljno. Dalje su bolji odmor i mirne obaveze."}
+              recover:
+                emoji: "🛋️"
+                says: [workout_done, load_high, load_full, energy_low]
+                brief: {en: "the day was full, time to rest", ru: "день был насыщенный, пора отдыхать", sr: "dan je bio pun, vreme je za odmor"}
+                meaning: {en: "a lot of energy went into today", ru: "за день потрачено много сил", sr: "danas je potrošeno mnogo snage"}
+                action: {en: "a quiet evening without workouts and bed on time", ru: "вечер без тренировок, лечь спать вовремя", sr: "mirno veče bez treninga i odlazak na spavanje na vreme"}
+                variants:
+                  - title: {en: "Time to rest", ru: "Время отдыхать", sr: "Vreme za odmor"}
+                    text: {en: "It has been a full day. Spend the evening without workouts and go to bed on time.", ru: "День вышел насыщенным. Проведи вечер без тренировок и ляг вовремя.", sr: "Dan je bio pun. Provedi veče bez treninga i lezi na vreme."}
+                  - title: {en: "Keep the evening quiet", ru: "Пусть вечер будет тихим", sr: "Neka veče bude mirno"}
+                    text: {en: "A lot of energy went into today. Let the evening be slow and bedtime be on time.", ru: "Сил сегодня потрачено много. Не планируй больше ничего тяжёлого и ляг вовремя.", sr: "Danas je potrošeno mnogo snage. Ne planiraj više ništa teško i lezi na vreme."}
+              bed:
+                emoji: "🌙"
+                says: [night_short, sleep_debt]
+                brief: {en: "go to bed earlier tonight", ru: "сегодня стоит лечь раньше", sr: "večeras vredi leći ranije"}
+                meaning: {en: "there has not been enough sleep, and catching up matters more than evening plans", ru: "сна не хватает, и добрать его важнее вечерних дел", sr: "sna nema dovoljno, i važnije je nadoknaditi ga nego završiti večernje obaveze"}
+                action: {en: "go to bed at least half an hour earlier", ru: "лечь сегодня хотя бы на полчаса раньше", sr: "leći večeras bar pola sata ranije"}
+                variants:
+                  - title: {en: "Go to bed earlier tonight", ru: "Ляг сегодня пораньше", sr: "Lezi večeras ranije"}
+                    text: {en: "Evening chores can wait. Try going to bed at least half an hour earlier.", ru: "Вечерние дела подождут. Попробуй лечь хотя бы на полчаса раньше.", sr: "Večernje obaveze mogu da sačekaju. Probaj da legneš bar pola sata ranije."}
+                  - title: {en: "Sleep comes first tonight", ru: "Сон сегодня важнее дел", sr: "San je večeras važniji"}
+                    text: {en: "The best plan for the evening is to catch up on sleep. Even an extra half hour counts.", ru: "Лучший план на вечер — добрать сон. Хватит и лишнего получаса.", sr: "Najbolji plan za veče je da nadoknadiš san. I dodatnih pola sata je dovoljno."}
+              easy:
+                emoji: "🍃"
+                says: [night_short, recovery_low]
+                brief: {en: "better to take it easier today", ru: "сегодня лучше полегче", sr: "danas je bolje lakše"}
+                meaning: {en: "there is less energy at the start, so there is no need to rush", ru: "сил на старте меньше обычного, и спешить сегодня незачем", sr: "na početku ima manje snage, pa nema potrebe za žurbom"}
+                action: {en: "walking and everyday things are fine, move a hard workout to another day", ru: "ходить и заниматься делами можно, тяжёлую тренировку перенести", sr: "šetnja i obične obaveze su u redu, težak trening prebaciti za drugi dan"}
+                variants:
+                  - title: {en: "Take it easier today", ru: "Сегодня лучше полегче", sr: "Danas je bolje lakše"}
+                    text: {en: "Walking and everyday things are fine, but a hard workout is better on another day.", ru: "Прогулка и обычные дела подойдут, а тяжёлую тренировку лучше перенести.", sr: "Šetnja i obične obaveze su u redu, a težak trening je bolje prebaciti za drugi dan."}
+                  - title: {en: "No rush today", ru: "Сегодня без спешки", sr: "Danas bez žurbe"}
+                    text: {en: "Keep a calm pace. If a hard workout was planned, leave it for another day.", ru: "Держи спокойный темп. Если в планах тяжёлая тренировка, оставь её на другой день.", sr: "Drži miran tempo. Ako je u planu težak trening, ostavi ga za drugi dan."}
+                evening_action: {en: "a quiet evening without a hard workout, bed on time", ru: "спокойный вечер без тяжёлой тренировки, лечь вовремя", sr: "mirno veče bez teškog treninga, leći na vreme"}
+                evening:
+                  - title: {en: "Keep the evening calm", ru: "Проведи вечер спокойно", sr: "Provedi veče mirno"}
+                    text: {en: "It is better not to start a hard workout now. Go to bed on time.", ru: "Тяжёлую тренировку сейчас лучше не начинать. Ляг сегодня вовремя.", sr: "Bolje je sada ne početi težak trening. Lezi večeras na vreme."}
+                  - title: {en: "An evening without effort", ru: "Вечер без нагрузок", sr: "Veče bez napora"}
+                    text: {en: "Leave the hard things for another day and let yourself rest.", ru: "Тяжёлое оставь на другой день, а сейчас просто отдохни.", sr: "Teške stvari ostavi za drugi dan, a sada se samo odmori."}
+              low:
+                emoji: "🪫"
+                says: [energy_low, workout_done, load_full, load_high]
+                brief: {en: "energy is lower than usual, worth slowing down", ru: "сил меньше обычного, стоит сбавить темп", sr: "snage je manje nego obično, vredi usporiti"}
+                meaning: {en: "the rest of the day will go easier at a calmer pace", ru: "остаток дня лучше прожить спокойнее", sr: "ostatak dana je bolje provesti mirnije"}
+                action: {en: "take a break, keep only what matters today", ru: "сделать передышку, оставить на сегодня только важное", sr: "napraviti pauzu, ostaviti za danas samo važno"}
+                variants:
+                  - title: {en: "Slow down a little", ru: "Сбавь темп", sr: "Uspori malo"}
+                    text: {en: "Take a break and keep only what matters for today.", ru: "Сделай передышку и оставь на сегодня только важное.", sr: "Napravi pauzu i ostavi za danas samo ono što je važno."}
+                  - title: {en: "Time for a breather", ru: "Пора передохнуть", sr: "Vreme za predah"}
+                    text: {en: "Start with a short break, and move what isn’t urgent to tomorrow.", ru: "Начни с короткого отдыха, а несрочное перенеси на завтра.", sr: "Počni kratkim odmorom, a ono što nije hitno prebaci za sutra."}
+              room:
+                emoji: "🔋"
+                says: [recovery_high, night_long]
+                brief: {en: "there is room for a workout", ru: "есть запас на тренировку", sr: "ima snage za trening"}
+                meaning: {en: "there is energy to spare, a good moment to move", ru: "силы есть, для движения момент удачный", sr: "snage ima, pravi je trenutak za kretanje"}
+                action: {en: "if a workout is planned, today is a good day for it", ru: "если тренировка в планах, сегодня для неё хороший день", sr: "ako je trening u planu, danas je dobar dan za njega"}
+                variants:
+                  - title: {en: "Room for a workout", ru: "Есть запас на тренировку", sr: "Ima snage za trening"}
+                    text: {en: "There is energy to spare. If a workout is planned, today suits it.", ru: "Силы есть. Если тренировка в планах, сегодня для неё удачный день.", sr: "Snage ima. Ako je trening u planu, danas je dobar dan za njega."}
+                  - title: {en: "A good day to move", ru: "Хороший день для движения", sr: "Dobar dan za kretanje"}
+                    text: {en: "There is energy to spare. If you feel like moving, make the most of today.", ru: "Силы есть. Если хочется подвигаться, сегодня самое время.", sr: "Snage ima. Ako ti se kreće, danas je pravo vreme."}
+              catch_up:
+                emoji: "😴"
+                says: [sleep_debt]
+                brief: {en: "sleep has been short lately, worth catching up", ru: "сна накопилось мало, его стоит добрать", sr: "u poslednje vreme je malo sna, vredi ga nadoknaditi"}
+                meaning: {en: "missed sleep adds up, so it is better not to put rest off", ru: "недосып понемногу копится, лучше не тянуть с отдыхом", sr: "manjak sna se polako skuplja, bolje je ne odlagati odmor"}
+                action: {en: "keep the usual pace during the day, go to bed a bit earlier tonight", ru: "днём жить в обычном темпе, вечером лечь пораньше", sr: "preko dana držati uobičajen tempo, večeras leći ranije"}
+                variants:
+                  - title: {en: "Time to catch up on sleep", ru: "Пора добрать сон", sr: "Vreme je da nadoknadiš san"}
+                    text: {en: "Keep your usual pace during the day and go to bed a bit earlier tonight.", ru: "Днём живи в привычном темпе, а вечером ляг пораньше.", sr: "Preko dana drži uobičajen tempo, a večeras lezi ranije."}
+                  - title: {en: "Plan an earlier night", ru: "Сегодня ляг пораньше", sr: "Večeras lezi ranije"}
+                    text: {en: "No need to change your plans. Just start getting ready for bed earlier than usual.", ru: "Менять планы не нужно. Просто начни готовиться ко сну раньше обычного.", sr: "Nema potrebe da menjaš planove. Samo počni ranije da se spremaš za spavanje."}
+              quiet:
+                emoji: "🚶"
+                brief: {en: "the day was quiet, there is energy left", ru: "день был тихий, силы ещё есть", sr: "dan je bio miran, ima još snage"}
+                meaning: {en: "less movement than usual by this hour, and more energy left", ru: "движения меньше, чем обычно к этому часу, а сил осталось больше", sr: "manje kretanja nego obično do ovog sata, a više snage"}
+                action: {en: "if you feel like it, go for a short walk", ru: "если хочется, выйти на короткую прогулку", sr: "ako ti se ide, izaći u kratku šetnju"}
+                variants:
+                  - title: {en: "There is energy left", ru: "Силы ещё есть", sr: "Ima još snage"}
+                    text: {en: "You moved less than usual today and have more energy left. If you feel like it, go for a short walk.", ru: "Движения сегодня меньше обычного, а сил осталось больше. Если хочется, выйди на короткую прогулку.", sr: "Danas je manje kretanja nego obično, a snage je ostalo više. Ako ti se ide, izađi u kratku šetnju."}
+                  - title: {en: "A quiet day", ru: "День был тихим", sr: "Miran dan"}
+                    text: {en: "Energy is still there. A short walk would be nice, and simply resting is fine too.", ru: "Запас сил ещё есть. Можно немного пройтись, а можно просто отдохнуть.", sr: "Snage još ima. Možeš malo da prošetaš, a možeš i samo da se odmoriš."}
+              calm:
+                emoji: "🙂"
+                brief: {en: "an ordinary evening", ru: "обычный вечер", sr: "obično veče"}
+                meaning: {en: "nothing unusual today", ru: "сегодня без неожиданностей", sr: "danas bez iznenađenja"}
+                action: {en: "spend the evening as usual", ru: "провести вечер как обычно", sr: "provesti veče kao obično"}
+                short: true
+                variants:
+                  - title: {en: "An ordinary evening", ru: "Обычный вечер", sr: "Obično veče"}
+                    text: {en: "Nothing unusual today. Spend the evening the way you like.", ru: "Сегодня без неожиданностей. Проведи вечер как обычно.", sr: "Danas bez iznenađenja. Provedi veče kao obično."}
+                  - title: {en: "Nothing to change", ru: "Менять ничего не нужно", sr: "Ništa ne treba menjati"}
+                    text: {en: "The day brought no surprises. Have a calm evening.", ru: "День прошёл без сюрпризов. Спокойного тебе вечера.", sr: "Dan je prošao bez iznenađenja. Mirno ti veče."}
+              usual:
+                emoji: "🙂"
+                brief: {en: "an ordinary day", ru: "обычный день", sr: "običan dan"}
+                meaning: {en: "so far it looks like an ordinary day", ru: "пока всё похоже на обычный день", sr: "za sada sve liči na običan dan"}
+                action: {en: "keep the usual pace", ru: "держать привычный темп", sr: "držati uobičajen tempo"}
+                short: true
+                variants:
+                  - title: {en: "An ordinary day", ru: "Обычный день", sr: "Običan dan"}
+                    text: {en: "Nothing unusual so far. Keep your usual pace.", ru: "Пока ничего необычного. Держи привычный темп.", sr: "Za sada ništa neobično. Drži uobičajen tempo."}
+                  - title: {en: "All as usual", ru: "Всё как обычно", sr: "Sve kao obično"}
+                    text: {en: "There is nothing to change today. Go on at your own pace.", ru: "Сегодня ничего менять не нужно. Живи в привычном темпе.", sr: "Danas ništa ne treba menjati. Nastavi svojim tempom."}
+            reasons:
+              illness: {en: "Your body is behaving differently from usual today.", ru: "Сегодня организм ведёт себя не так, как обычно.", sr: "Danas se telo ponaša drugačije nego obično."}
+              workout_done: {en: "You already had a workout today.", ru: "Тренировка сегодня уже была.", sr: "Trening je danas već završen."}
+              load_high: {en: "You have moved much more today than on a usual full day.", ru: "За сегодня движения уже намного больше, чем обычно за целый день.", sr: "Danas je kretanja već mnogo više nego obično za ceo dan."}
+              load_full: {en: "You have already moved more today than on a usual full day.", ru: "За сегодня движения уже больше, чем обычно за целый день.", sr: "Danas je kretanja već više nego obično za ceo dan."}
+              energy_low: {en: "You have less energy left than usual by this hour.", ru: "Сил осталось меньше, чем обычно к этому часу.", sr: "Ostalo je manje snage nego obično do ovog sata."}
+              recovery_low: {en: "Your body recovered less than usual overnight.", ru: "За ночь организм восстановился хуже обычного.", sr: "Telo se tokom noći oporavilo slabije nego obično."}
+              recovery_high: {en: "Your body recovered better than usual overnight.", ru: "За ночь организм восстановился лучше обычного.", sr: "Telo se tokom noći oporavilo bolje nego obično."}
+              night_short: {en: "You slept less than usual last night.", ru: "Этой ночью сна было мало.", sr: "Noćas je bilo malo sna."}
+              sleep_debt: {en: "Over the last three nights you slept less than usual.", ru: "За последние три ночи сна было меньше обычного.", sr: "U poslednje tri noći bilo je manje sna nego obično."}
+              night_long: {en: "You slept longer than usual last night.", ru: "Этой ночью сна было больше обычного.", sr: "Noćas je bilo više sna nego obično."}
+            known:
+              repeat: {en: "the same conclusion was given yesterday", ru: "такой же вывод был и вчера", sr: "isti zaključak je bio i juče"}
+              next_day: {en: "After days like this, recovery was usually back to normal the next day.", ru: "После таких дней восстановление обычно возвращалось к норме уже на следующий день.", sr: "Posle ovakvih dana oporavak se obično vraćao na uobičajeno već sledećeg dana."}
+              two_days: {en: "After days like this, recovery was usually back to normal within two days.", ru: "После таких дней восстановление обычно возвращалось к норме за день-два.", sr: "Posle ovakvih dana oporavak se obično vraćao na uobičajeno za dan-dva."}
+              sports: {en: "usual sports", ru: "привычный спорт", sr: "uobičajeni sportovi"}
+              meh: {en: "you noted feeling so-so today", ru: "сегодня отмечено самочувствие «так себе»", sr: "danas je zabeleženo osrednje osećanje"}
+              sick: {en: "you noted feeling unwell today", ru: "сегодня отмечено плохое самочувствие", sr: "danas je zabeleženo loše osećanje"}
+            updates:
+              refined: {en: "Updated at {time}: {cause}", ru: "Уточнили в {time}: {cause}", sr: "Dopunjeno u {time}: {cause}"}
+              confirmed: {en: "Updated at {time}: {cause}, the conclusion is the same", ru: "Уточнили в {time}: {cause}, вывод тот же", sr: "Dopunjeno u {time}: {cause}, zaključak je isti"}
+              night_arrived: {en: "your night has arrived", ru: "пришла запись ночи", sr: "stigao je zapis noći"}
+              night_completed: {en: "the rest of the night has arrived", ru: "пришла остальная часть ночи", sr: "stigao je ostatak noći"}
+              night_changed: {en: "the record of the night has changed", ru: "запись ночи изменилась", sr: "zapis noći je promenjen"}
+              activity_changed: {en: "more of your movement has arrived", ru: "пришли новые записи о движении", sr: "stigli su novi zapisi o kretanju"}
+            norm:
+              up:
+                emoji: "📈"
+                title: {en: "Your usual day has grown", ru: "Твоя норма выросла", sr: "Tvoja norma je porasla"}
+                text: {en: "Over the last month you have been moving noticeably more, and for you this is now an ordinary day. We now compare with the new norm, so the ring will fill more slowly. Keep to a pace that feels good.", ru: "Последний месяц ты двигаешься заметно больше, и для тебя это уже обычный день. Теперь сравниваем с новой нормой, поэтому кольцо будет заполняться медленнее. Продолжай в удобном темпе.", sr: "Poslednjih mesec dana krećeš se primetno više i to je sada tvoj običan dan. Sada poredimo sa novom normom, pa će se prsten sporije puniti. Nastavi tempom koji ti prija."}
+                steps: {en: "About {from} steps a day before, about {to} now", ru: "Было около {from} шагов в день, стало около {to}", sr: "Ranije oko {from} koraka dnevno, sada oko {to}"}
+              down:
+                emoji: "🍂"
+                title: {en: "Your usual day is calmer now", ru: "Обычный день стал спокойнее", sr: "Običan dan je sada mirniji"}
+                text: {en: "Over the last month there has been less movement than before, so the norm is lower now. The ring will fill faster at the same amount of movement. If you want the earlier rhythm back, start with a short walk each day.", ru: "Последний месяц движения меньше, чем раньше, поэтому норма опустилась. При том же движении кольцо теперь заполняется быстрее. Если хочешь вернуть прежний ритм, начни с короткой прогулки каждый день.", sr: "Poslednjih mesec dana kretanja je manje nego ranije, pa je norma sada niža. Uz isto kretanje prsten se sada brže puni. Ako želiš raniji ritam, počni kratkom šetnjom svakog dana."}
+                steps: {en: "About {from} steps a day before, about {to} now", ru: "Было около {from} шагов в день, стало около {to}", sr: "Ranije oko {from} koraka dnevno, sada oko {to}"}
+
           # Reader texts of insight_day/1 (design section 7). The dbt result
           # carries keys and numbers; Go picks the text and fills the
           # placeholders {name} {state} {days} {total} {categories} {now}
