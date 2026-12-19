@@ -16,6 +16,17 @@ function setup(mutate?: (value: TodayInsightsResponse) => void, locale: "en" | "
 }
 
 describe("TodayScreen", () => {
+  it("shows the whole conclusion once, with its advice in sight, and the norm card", () => {
+    const insights = todayInsightsScreen("en")!;
+    const model = buildDashboardViewModel(fixtureResources("en", "normal").briefing, [], insights);
+    render(<TodayScreen locale="en" model={model} todayInsights={insights} />);
+    expect(screen.getByRole("heading", { level: 1, name: "🍃 Take it easier today" })).toBeVisible();
+    expect(screen.getAllByText(/You slept less than usual/)).toHaveLength(1);
+    expect(screen.getByText("Leave a hard workout for another day.")).toBeVisible();
+    expect(document.querySelector(".day-story-detail, .today-verdict__action, .today-evening")).toBeNull();
+    expect(screen.getByRole("heading", { name: "📈 Your usual day has grown" })).toBeVisible();
+    expect(screen.getByText("About 8,000 steps a day before, about 10,600 now")).toBeVisible();
+  });
   it.each(["\n", "\n\n", "\r\n\r\n  "])("shows one reviewed heading with separator %j", separator => {
     const text = "🌇 Morning walk" + separator + "You moved most this morning. More than half remains.";
     setup(value => {

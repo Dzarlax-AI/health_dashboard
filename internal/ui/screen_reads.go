@@ -82,7 +82,8 @@ func (h *Handler) finishBriefing(ctx context.Context, db *storage.DB, schema str
 	}
 	end()
 	end = timings.Track("ai_text")
-	resp.AIInsight = db.GetAIInsightCombined(today, lang)
+	blocks, _ := db.ConcludeAIBlocks(ctx, db.GetAIBlocks(today, lang), today, lang, time.Now())
+	resp.AIInsight = storage.CombineAIBlocks(blocks)
 	end()
 	return firstErr
 }
@@ -149,7 +150,10 @@ func (e *todayInsightsError) Error() string { return e.Msg }
 // the screen path: a fallback revision queues its insight_day receipt in both,
 // because the receipt is what starts generation. With strict a failed revision
 // read is returned; the route logs it and answers from the fallback.
-func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool, capture *health.BriefingResponse) (clientapi.TodayInsightsResponse, error) {
+func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool, capture *health.BriefingResponse, updating bool) (clientapi.TodayInsightsResponse, error) {
+	if capture == nil {
+		updating = db.LiveRefreshPending(time.Now(), true)
+	}
 	var snapshot *health.DailyInsightSnapshot
 	var briefing *health.BriefingResponse
 	var err error
@@ -224,8 +228,12 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 			}
 		}
 	}
+	if resp.Verdict != nil && resp.Verdict.Conclusion != "" {
+		applyConclusionGeneration(&resp)
+		snapshot = resp.DailyInsightSnapshot
+	}
 	if capture != nil {
-		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { applyBriefingView(capture, v); return nil })
+		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { storage.ApplyInsightView(capture, v); return nil })
 		h.kickBriefingAI(ctx, db, schema, lang, capture)
 		if err != nil && strictErr == nil {
 			strictErr = err
@@ -239,9 +247,17 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		}
 		resp.DayStory = health.BuildDayStory(snapshot, briefing, resp.Verdict, lang, resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModePreview && resp.Generation.State == storage.DailyInsightStateReady)
 	}
+	if resp.Verdict != nil && resp.Verdict.Conclusion != "" {
+		if capture != nil {
+			labelConclusionWording(&resp)
+		}
+		if resp.NormChange, err = db.NormChange(ctx, snapshot.Date, lang, resp.Verdict.Conclusion); err != nil {
+			log.Printf("today insights: norm change: %v", err)
+		}
+	}
 	// A valid AI phrasing of this exact revision (flag off by default). No
 	// text, for any reason, leaves ai_insight out and the state disabled.
-	if resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModeDisabled {
+	if resp.Generation.NarrativeMode == storage.TodayInsightsB1NarrativeModeDisabled && (resp.Verdict == nil || resp.Verdict.Conclusion == "") {
 		if phrased := db.ReadInsightPhrasing(ctx, v, rev, lang); phrased != nil && resp.DailyInsightSnapshot != nil {
 			resp.DailyInsightSnapshot.AIInsight = storage.PhrasingAIInsight(phrased.Output, snapshot.Date, phrased.At)
 			resp.Generation.State = storage.DailyInsightStateReady
@@ -251,14 +267,29 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		// Every step of the route has run; the screen gets the error.
 		return clientapi.TodayInsightsResponse{}, strictErr
 	}
+	if storage.TodayInsightsB1PreviewEnabled(db) && (updating || db.LiveRefreshPending(time.Now(), fresh)) {
+		markTodayUpdating(&resp.Generation)
+	}
 	return resp, nil
+}
+
+// todayUpdatingRetrySeconds spaces the three fast checks released clients make
+// while Today is generating: together they outlast an ordinary pass.
+const todayUpdatingRetrySeconds = 15
+
+// markTodayUpdating tells clients that a just accepted upload is still being
+// calculated. The facts of the response stay as they are.
+func markTodayUpdating(g *clientapi.TodayInsightsGeneration) {
+	g.State = storage.DailyInsightStateGenerating
+	g.NarrativeMode = storage.TodayInsightsB1NarrativeModePreview
+	g.RetryAfterSeconds = todayUpdatingRetrySeconds
 }
 
 // ScreenTodayInsights is the /api/today-insights response for a screen, with
 // the route's effects. A failure is a *todayInsightsError carrying the status the
 // route would answer, or a plain error for a failed revision read.
 func (h *Handler) ScreenTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time) (clientapi.TodayInsightsResponse, error) {
-	return h.buildTodayInsights(ctx, db, schema, lang, now, true, nil)
+	return h.buildTodayInsights(ctx, db, schema, lang, now, true, nil, false)
 }
 
 // readinessSummaryError marks a failure of the change summary, which the route

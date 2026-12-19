@@ -55,6 +55,9 @@ func runAIInsightLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Man
 		}
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
+		if err := db.AdvanceDayConclusion(bounded, time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("day conclusion: advance: %v", err)
+		}
 		if err := db.RefreshCurrentAIInsights(bounded, cfg, lang, trigger); err != nil && ctx.Err() == nil {
 			log.Printf("AI insight lifecycle: refresh: %v", err)
 		}

@@ -35,22 +35,17 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 		return reportInsight{rev: rev}
 	}
 	if exactOnly && !rev.Fresh() {
-		// The briefing stays exactly as it was; the caller decides whether to wait.
+		// Only the conclusion is taken; the caller decides whether to wait.
+		storage.ApplyConclusionVerdict(b, view)
 		return reportInsight{rev: rev}
 	}
 	if !rev.Reportable() {
 		// A published stand-in is display only (the app while the worker calculates) and a fallback has
-		// no result: a report never speaks from either; the briefing stays as it was.
+		// no result: a report never speaks from either. The conclusion of the day does not depend on it.
+		storage.ApplyConclusionVerdict(b, view)
 		return reportInsight{rev: rev}
 	}
-	b.Verdict = view.Verdict
-	// The briefing's alerts are the week-shift findings of this revision.
-	b.Alerts = view.Alerts()
-	if view.Verdict.State == "ready" {
-		d := *b.DailyDecision
-		d.Label, d.Reason = view.Verdict.Title, view.Verdict.Reason
-		b.DailyDecision = &d
-	}
+	storage.ApplyInsightView(b, view)
 	return reportInsight{view: view, rev: rev}
 }
 
@@ -168,4 +163,13 @@ func (c Config) morningClock(now time.Time) storage.MorningClock {
 		clock.ReportMin = &minutes
 	}
 	return clock
+}
+
+// conclusionKind is the conclusion a report speaks from, "" without one. Reports
+// archive it, so a later correction knows what the person was told.
+func conclusionKind(b *health.BriefingResponse) string {
+	if b == nil || b.Verdict == nil {
+		return ""
+	}
+	return b.Verdict.Conclusion
 }

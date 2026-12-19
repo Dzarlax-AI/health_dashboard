@@ -128,6 +128,8 @@ type TodayInsightsResponse struct {
 	Findings []health.InsightFinding     `json:"findings,omitempty"`
 	Lines    []health.InsightFinding     `json:"lines,omitempty"`
 	Evening  *health.InsightEvening      `json:"evening,omitempty"`
+	// NormChange is present for three days after the activity norm moved.
+	NormChange *health.NormChange `json:"norm_change,omitempty"`
 }
 
 // NewAIBriefingResponse keeps every compatibility representation sourced from

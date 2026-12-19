@@ -24,6 +24,7 @@ type DB struct {
 	patterns           patternCache
 	briefingFlights    briefingFlights
 	briefingEpoch      atomic.Uint64
+	live               liveRefresh
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.
 
 	// Protected by cacheMu; durable dirty generations remain authoritative
@@ -82,6 +83,7 @@ type DB struct {
 	dailyInsightInFlight sync.Map
 	workoutReaders       sync.Map // supported locale to last Activity read, scoped to this tenant
 	insightWakeOnce      sync.Once
+	conclusionHour       atomic.Value // the local hour AdvanceDayConclusion last handled
 	insightWake          chan struct{}
 
 	// Tests may replace these two clocks without waiting thirty real seconds.

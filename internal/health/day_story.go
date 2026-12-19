@@ -2,7 +2,9 @@ package health
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 )
 
 // The same server-authored content is used by native screens and the catalog.
@@ -41,6 +43,9 @@ type DayStory struct {
 
 // Keep precautions and provisional states ahead of reviewed prose.
 func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdict, lang string, reviewed bool) *DayStory {
+	if s != nil && v != nil && v.State == "ready" && v.Conclusion != "" {
+		return conclusionStory(v, s.WorkoutLink)
+	}
 	if s == nil || v == nil || v.State != "ready" || v.DayPart != s.DayPart || s.Date == "" {
 		return nil
 	}
@@ -90,6 +95,19 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 		if !ordinary {
 			story.Context = v.Reason
 		}
+	}
+	return story
+}
+
+var sentenceEnd = regexp.MustCompile(`[.!?…][\s\x{00A0}]+`)
+
+// conclusionStory carries the conclusion of the day. Clients fold everything after
+// the second sentence of Text, and the advice comes last, so the rest goes to
+// Context, which they always show.
+func conclusionStory(v *InsightVerdict, workout *WorkoutLink) *DayStory {
+	story := &DayStory{Title: v.Title, Text: v.Reason, Workout: workout}
+	if ends := sentenceEnd.FindAllStringIndex(v.Reason, 2); len(ends) == 2 {
+		story.Text, story.Context = strings.TrimSpace(v.Reason[:ends[1][1]]), v.Reason[ends[1][1]:]
 	}
 	return story
 }

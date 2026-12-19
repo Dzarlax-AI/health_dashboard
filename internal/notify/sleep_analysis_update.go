@@ -173,7 +173,7 @@ func maybeFireSleepAnalysisUpdate(ctx context.Context, db *storage.DB, cfg Confi
 	}
 	msg := formatSleepAnalysisUpdate(current, cfg.Lang)
 	date := now.In(cfg.location()).Format("2006-01-02")
-	contextJSON, _ := json.Marshal(map[string]any{"date": date, "sleep": current.current.Sleep, "sleep_analysis": current.current, "supersedes_report_id": current.supersedes.ReportID, "source_report_id": current.source.ReportID, "decision": current.briefing.DailyDecision})
+	contextJSON, _ := json.Marshal(map[string]any{"date": date, "sleep": current.current.Sleep, "sleep_analysis": current.current, "supersedes_report_id": current.supersedes.ReportID, "source_report_id": current.source.ReportID, "decision": current.briefing.DailyDecision, "conclusion": conclusionKind(current.briefing)})
 	decisionID := ""
 	if current.briefing.DailyDecision != nil {
 		decisionID = current.briefing.DailyDecision.ID
@@ -221,7 +221,7 @@ func formatSleepAnalysisUpdate(c *sleepAnalysisUpdate, lang string) string {
 	decision := ""
 	if c.briefing != nil && c.briefing.DailyDecision != nil && c.source != nil {
 		var old archivedGuidanceContext
-		if json.Unmarshal(c.source.Context, &old) == nil && old.Decision != nil && old.Decision.Mode != c.briefing.DailyDecision.Mode {
+		if json.Unmarshal(c.source.Context, &old) == nil && old.Decision != nil && old.adviceDiffers(c.briefing) {
 			decision = "\n\n" + html.EscapeString(c.briefing.DailyDecision.Label) + ": " + html.EscapeString(c.briefing.DailyDecision.Reason)
 		}
 	}

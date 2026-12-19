@@ -178,3 +178,47 @@ func TestDaytimeEvaluatorSendsFreshFinalSleepOnce(t *testing.T) {
 		t.Fatalf("guidance_change cards=%d err=%v, expected one", n, err)
 	}
 }
+
+func TestConclusionChangeIsToldOnlyWhenCorrected(t *testing.T) {
+	sc := newDaytimeScenario(t)
+	date := sc.now.Format("2006-01-02")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := sc.pool.Exec(sc.ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish := func(revision int, kind, change string, at time.Time) {
+		exec(`insert into grid_day_conclusions (date, revision, local_hour, kind, part, reasons, night_partial, past_hour, change, memory, rule_version, published_at)
+			values ($1,$2,10,$3,'day','{}',false,9,$4,'{}',1,$5)`, date, revision, kind, change, at)
+	}
+	exec(`update report_history set context = context || '{"conclusion":"usual"}'`)
+	kind := "usual"
+	load := func() (*health.BriefingResponse, error) {
+		return &health.BriefingResponse{Date: date, DailyDecision: &health.DailyDecision{ID: "new", Mode: "push_hard"},
+			Verdict: &health.InsightVerdict{State: "ready", Conclusion: kind, Title: "🍃 Take it easy", Reason: "A short night. Rest more.", UpdateLabel: "Updated at 11:30"}}, nil
+	}
+	cards := func(want int, why string) {
+		t.Helper()
+		maybeFireDaytime(sc.ctx, sc.db, sc.cfg, "", sc.now, load)
+		var n int
+		if err := sc.pool.QueryRow(sc.ctx, `SELECT count(*) FROM inbox_items WHERE kind = 'guidance_change'`).Scan(&n); err != nil || n != want {
+			t.Fatalf("%s: cards=%d want %d (%v)", why, n, want, err)
+		}
+	}
+	publish(1, "usual", "first", sc.now.Add(-2*time.Hour))
+	cards(0, "the same conclusion")
+	publish(2, "enough", "moved", sc.now.Add(-40*time.Minute))
+	kind = "enough"
+	cards(0, "the day went on")
+	// Published while the report was being prepared, so earlier than the report.
+	publish(3, "easy", "refined", sc.now.Add(-12*time.Hour))
+	cards(0, "the briefing has not caught up")
+	kind = "easy"
+	cards(1, "a corrected conclusion")
+	cards(1, "told once")
+	var body string
+	if err := sc.pool.QueryRow(sc.ctx, `select plain_body from report_history where kind='proactive'`).Scan(&body); err != nil || !strings.Contains(body, "Rest more.") || !strings.Contains(body, "Updated at 11:30") {
+		t.Fatalf("body %q %v", body, err)
+	}
+}

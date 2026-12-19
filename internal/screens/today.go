@@ -47,6 +47,13 @@ func BuildToday(in TodayInput) api.ScreenView {
 	if in.Catalog >= api.ScreenCatalogV4 {
 		view.Blocks = append(view.Blocks, slot)
 	}
+	if n := i.NormChange; n != nil {
+		norm := &api.ScreenCallout{Title: n.Title, Body: n.Text, Tone: "neutral"}
+		if n.Steps != "" {
+			norm.Lines = []string{n.Steps}
+		}
+		view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "today.norm", Type: api.ScreenBlockCallout, AsOf: n.Date, Callout: norm})
+	}
 	if night := todayNight(tx, b, date); night != nil {
 		view.Labels = &api.ScreenLabels{Preliminary: tx.text("preliminary")}
 		view.Blocks = append(view.Blocks, *night)

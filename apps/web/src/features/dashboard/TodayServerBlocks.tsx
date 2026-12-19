@@ -68,6 +68,19 @@ export function TodayStress({ locale, block }: { locale: Locale; block?: Block }
     : <div className="today-stress">{body}</div>;
 }
 
+/** Says for a few days that the usual activity has moved. */
+export function TodayNorm({ block }: { block?: Block }) {
+  const callout = block?.callout;
+  if (!callout) return null;
+  return (
+    <Surface className="today-norm">
+      <h2 className="today-section-title">{callout.title}</h2>
+      {callout.body ? <p>{callout.body}</p> : null}
+      {callout.lines?.map((line) => <small key={line}>{line}</small>)}
+    </Surface>
+  );
+}
+
 /** The morning card: recovery and the night values it is made of. */
 export function TodayNight({ locale, view, block }: { locale: Locale; view: ScreenView; block?: Block }) {
   const rows = block?.list?.rows ?? [];

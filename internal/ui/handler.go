@@ -24,7 +24,6 @@ import (
 	"health-receiver/internal/apnspush"
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
-	"health-receiver/internal/insight"
 	"health-receiver/internal/metriccontract"
 	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
@@ -1612,31 +1611,8 @@ func (h *Handler) applyInsightVerdict(ctx context.Context, db *storage.DB, schem
 		}
 		log.Printf("health briefing: insight_day: %v", err)
 	}
-	applyBriefingView(b, view)
+	storage.ApplyInsightView(b, view)
 	return strictErr
-}
-
-func applyBriefingView(b *health.BriefingResponse, view *insight.View) {
-	if b.DailyDecision == nil {
-		return
-	}
-	if view != nil {
-		// The week-shift findings are the briefing's alerts (decision D2).
-		b.Alerts = view.Alerts()
-	}
-	if view == nil || view.Verdict == nil {
-		return
-	}
-	b.Verdict = view.Verdict
-	if view.Verdict.State != "ready" {
-		// A status (waiting for sleep, no measurements, watch silent, updating)
-		// never replaces the released clients' recommendation.
-		return
-	}
-	d := *b.DailyDecision
-	d.Label = view.Verdict.Title
-	d.Reason = view.Verdict.Reason
-	b.DailyDecision = &d
 }
 
 // todayInsights serves the Today screen from one insight_day revision. The
@@ -1672,7 +1648,7 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		resp, err = h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, now, false, nil)
+		resp, err = h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, now, false, nil, false)
 	}
 	if err != nil {
 		var te *todayInsightsError
@@ -1793,6 +1769,9 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	blocks, concluded := db.ConcludeAIBlocks(r.Context(), blocks, date, lang, time.Now())
+	combined = storage.CombineAIBlocks(blocks)
+
 	// `sections[]` is the canonical shape going forward: an ordered array
 	// of `{key, header, body}` entries with the localized header inline.
 	// New clients can render a server-added block without a per-key lookup.
@@ -1861,6 +1840,9 @@ func (h *Handler) aiBriefing(w http.ResponseWriter, r *http.Request) {
 			Title:        decision.Label,
 			Body:         recommendation.Text,
 			EvidenceKeys: decision.SignalKeys,
+		}
+		if concluded != nil {
+			response.Plan.Title, response.Plan.Body = concluded.Title, concluded.Text
 		}
 	}
 	jsonResponse(w, response)

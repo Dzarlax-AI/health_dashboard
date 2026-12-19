@@ -317,6 +317,56 @@ type PresentationCatalog struct {
 	// Screens holds reader texts of server-driven screens: screen, then key.
 	Screens map[string]map[string]Localized `yaml:"screens"`
 	Entries map[string]PresentationEntry    `yaml:"entries"`
+	// Conclusions words the one conclusion of the day.
+	Conclusions ConclusionTexts `yaml:"conclusions"`
+}
+
+// ConclusionTexts words the day conclusion (day_conclusion_v1), the notes about
+// a corrected one and the activity norm messages.
+type ConclusionTexts struct {
+	Kinds   map[string]ConclusionKind `yaml:"kinds"`
+	Reasons map[string]Localized      `yaml:"reasons"`
+	Known   map[string]Localized      `yaml:"known"`
+	Repeats map[string]RepeatText     `yaml:"repeats"`
+	Updates map[string]Localized      `yaml:"updates"`
+	Norm    map[string]NormText       `yaml:"norm"`
+}
+
+// RepeatText says how often a reason held in the last two weeks. Nth holds the
+// words for {nth}, from the second time on; a higher count is not mentioned.
+type RepeatText struct {
+	Text Localized   `yaml:"text"`
+	Nth  []Localized `yaml:"nth"`
+}
+
+// ConclusionKind holds the words of one conclusion. Brief, Meaning and Action are
+// what AI rewords; a kind without Brief always keeps its ready phrase. First is
+// added on the first day of a conclusion and every third day after.
+type ConclusionKind struct {
+	Emoji         string              `yaml:"emoji"`
+	Says          []string            `yaml:"says"`
+	Brief         Localized           `yaml:"brief"`
+	Meaning       Localized           `yaml:"meaning"`
+	Action        Localized           `yaml:"action"`
+	EveningAction Localized           `yaml:"evening_action"`
+	Short         bool                `yaml:"short"`
+	First         Localized           `yaml:"first"`
+	Variants      []ConclusionVariant `yaml:"variants"`
+	Evening       []ConclusionVariant `yaml:"evening"`
+}
+
+// ConclusionVariant is one ready wording: the text follows the reasons.
+type ConclusionVariant struct {
+	Title Localized `yaml:"title"`
+	Text  Localized `yaml:"text"`
+}
+
+// NormText announces a moved activity norm. Steps has {from} and {to}.
+type NormText struct {
+	Emoji string    `yaml:"emoji"`
+	Title Localized `yaml:"title"`
+	Text  Localized `yaml:"text"`
+	Steps Localized `yaml:"steps"`
 }
 
 // InsightText returns the reader text of an insight_day/1 key (verdict titles,

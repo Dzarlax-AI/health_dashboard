@@ -29,6 +29,16 @@ type archivedGuidanceContext struct {
 	Decision *health.DailyDecision     `json:"decision"`
 	Sleep    health.MorningReportSleep `json:"sleep"`
 	Basis    map[string]string         `json:"guidance_basis"`
+	// Conclusion is the conclusion of the day the report spoke from.
+	Conclusion string `json:"conclusion"`
+}
+
+// adviceDiffers compares the conclusions when both sides have one, else the modes.
+func (a archivedGuidanceContext) adviceDiffers(b *health.BriefingResponse) bool {
+	if kind := conclusionKind(b); kind != "" && a.Conclusion != "" {
+		return kind != a.Conclusion
+	}
+	return a.Decision.Mode != b.DailyDecision.Mode
 }
 
 // evaluateDaytimeGuidance uses an archived rule basis to hold Energy and other
@@ -163,6 +173,9 @@ func maybeFireDaytimeRules(ctx context.Context, db *storage.DB, cfg Config, base
 		return
 	}
 	if !enabled(guidanceRule) {
+		return
+	}
+	if handled := maybeFireConclusionChange(ctx, db, cfg, baseURL, now, loadBriefing); handled {
 		return
 	}
 	first, err := evaluateDaytimeGuidance(ctx, db, cfg, now, loadBriefing)

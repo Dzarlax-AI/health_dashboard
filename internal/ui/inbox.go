@@ -619,6 +619,9 @@ func (h *Handler) promptAnswer(w http.ResponseWriter, r *http.Request) {
 			if evidenceErr := db.RecordWakeCheckinEvidence(res.Date, res.AnsweredAt); evidenceErr != nil {
 				log.Printf("checkin: record wake evidence for %s: %v", res.Date, evidenceErr)
 			}
+		}
+		// A late answer changes the conclusion of the day too.
+		if res.Status == storage.CheckinAnswerStatusSaved {
 			h.triggerCheckinRefresh(db, schema)
 		}
 		jsonResponse(w, clientapi.PromptAnswerResponse{

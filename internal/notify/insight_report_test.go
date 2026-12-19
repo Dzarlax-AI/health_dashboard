@@ -52,6 +52,13 @@ func TestEveningReadinessIsTheCapturedNumber(t *testing.T) {
 	}
 }
 
+func TestEveningConclusionKeepsPreliminaryBadge(t *testing.T) {
+	b := &health.BriefingResponse{Date: "2026-12-06", Verdict: &health.InsightVerdict{State: "preliminary", Badge: "Preliminary", Conclusion: "easy", Title: "Take it easy", Reason: "Rest."}}
+	if out := formatEvening(b, &storage.DashboardResponse{}, "en", time.UTC, freshness{}); !strings.Contains(out, "<b>Preliminary · Take it easy</b>") {
+		t.Fatalf("badge is lost:\n%s", out)
+	}
+}
+
 func TestEveningReportIsSentWithoutNewFindings(t *testing.T) {
 	b := &health.BriefingResponse{Date: "2026-12-06", ReadinessToday: 65, ReadinessTodayLabel: "Moderate",
 		Verdict:    &health.InsightVerdict{State: "ready", Reason: "Reason"},

@@ -13,6 +13,13 @@ import "time"
 // of day, one reason, one action, and when it was assessed or updated.
 type InsightVerdict struct {
 	Routine bool `json:"-"`
+	// WordingState is the state of the AI wording of the conclusion; ready means
+	// Title and Reason are worded by AI.
+	WordingState string `json:"-"`
+	// Conclusion is the key of the one conclusion of the day (pause, enough,
+	// recover, bed, easy, low, room, catch_up, quiet, calm, usual) when the verdict
+	// is worded from it. Reason then ends with the advice and there is no action.
+	Conclusion string `json:"conclusion,omitempty"`
 	// State is ready, night (the new day began by date but it is still before
 	// the usual wake time and no night has arrived: a bedtime nudge, no
 	// assessment), preliminary (past the usual wake time, before the morning
@@ -52,6 +59,17 @@ type InsightVerdict struct {
 	ReasonFindingKey string `json:"reason_finding_key,omitempty"`
 	// Revision identifies the insight_day revision the screen shows.
 	Revision *InsightRevisionInfo `json:"revision,omitempty"`
+}
+
+// NormChange announces that the usual activity of the person has moved. It is
+// shown for a few days after Date.
+type NormChange struct {
+	Date      string `json:"date"`
+	Direction string `json:"direction" jsonschema:"enum=up,enum=down"`
+	Title     string `json:"title"`
+	Text      string `json:"text"`
+	// Steps compares the earlier and the new usual day; empty when unknown.
+	Steps string `json:"steps,omitempty"`
 }
 
 // InsightAction is an action id from the shared vocabulary with its text.
