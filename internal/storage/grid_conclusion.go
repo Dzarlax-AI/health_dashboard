@@ -147,11 +147,11 @@ func (s *DB) publishDayConclusion(ctx context.Context, now time.Time) error {
 		`$2::int`)
 	zone := sqlTextLiteral(now.Location().String())
 	memory := dbtmetrics.DayMemorySQL(
-		`(select date, kind, score, score_usual from grid_hourly_conclusions where has_data)`,
+		`(select date, kind, reasons, score, score_usual from grid_hourly_conclusions where has_data)`,
 		`(select date, answer from subjective_checkins where status in ('answered','late_answered'))`,
 		`(select to_char(start_time at time zone `+zone+`,'YYYY-MM-DD') as date, name from workouts
 			where end_time > start_time and duration_sec > 0 and start_time >= ($1::text::date - 92)::timestamptz)`,
-		`sleep_goal`, `$1::text`, `r.kind`)
+		`sleep_goal`, `$1::text`, `r.kind`, `r.reasons`)
 	var change *string
 	err := s.pool.QueryRow(ctx, `with r as materialized (`+revision+`), moved as (
 		update grid_day_conclusions p set score = r.score, sleep = r.sleep, illness = r.illness, night_partial = r.night_partial,

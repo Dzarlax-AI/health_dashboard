@@ -327,8 +327,16 @@ type ConclusionTexts struct {
 	Kinds   map[string]ConclusionKind `yaml:"kinds"`
 	Reasons map[string]Localized      `yaml:"reasons"`
 	Known   map[string]Localized      `yaml:"known"`
+	Repeats map[string]RepeatText     `yaml:"repeats"`
 	Updates map[string]Localized      `yaml:"updates"`
 	Norm    map[string]NormText       `yaml:"norm"`
+}
+
+// RepeatText says how often a reason held in the last two weeks. Nth holds the
+// words for {nth}, from the second time on; a higher count is not mentioned.
+type RepeatText struct {
+	Text Localized   `yaml:"text"`
+	Nth  []Localized `yaml:"nth"`
 }
 
 // ConclusionKind holds the words of one conclusion. Brief, Meaning and Action are

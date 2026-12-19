@@ -435,6 +435,19 @@ models:
               two_days: {en: "After days like this, recovery was usually back to normal within two days.", ru: "После таких дней восстановление обычно возвращалось к норме за день-два.", sr: "Posle ovakvih dana oporavak se obično vraćao na uobičajeno za dan-dva."}
               sports: {en: "usual sports", ru: "привычный спорт", sr: "uobičajeni sportovi"}
               meh: {en: "you noted feeling so-so today", ru: "сегодня отмечено самочувствие «так себе»", sr: "danas je zabeleženo osrednje osećanje"}
+            repeats:
+              night_short:
+                text: {en: "This is already the {nth} short night in two weeks.", ru: "Это уже {nth} короткая ночь за две недели.", sr: "Ovo je već {nth} kratka noć u dve nedelje."}
+                nth: [{en: "second", ru: "вторая", sr: "druga"}, {en: "third", ru: "третья", sr: "treća"}, {en: "fourth", ru: "четвёртая", sr: "četvrta"}, {en: "fifth", ru: "пятая", sr: "peta"}, {en: "sixth", ru: "шестая", sr: "šesta"}, {en: "seventh", ru: "седьмая", sr: "sedma"}]
+              recovery_low:
+                text: {en: "This is already the {nth} morning of weak recovery in two weeks.", ru: "Это уже {nth} утро с плохим восстановлением за две недели.", sr: "Ovo je već {nth} jutro sa slabim oporavkom u dve nedelje."}
+                nth: [{en: "second", ru: "второе", sr: "drugo"}, {en: "third", ru: "третье", sr: "treće"}, {en: "fourth", ru: "четвёртое", sr: "četvrto"}, {en: "fifth", ru: "пятое", sr: "peto"}, {en: "sixth", ru: "шестое", sr: "šesto"}, {en: "seventh", ru: "седьмое", sr: "sedmo"}]
+              recovery_high:
+                text: {en: "This is already the {nth} morning of good recovery in two weeks.", ru: "Это уже {nth} утро с хорошим восстановлением за две недели.", sr: "Ovo je već {nth} jutro sa dobrim oporavkom u dve nedelje."}
+                nth: [{en: "second", ru: "второе", sr: "drugo"}, {en: "third", ru: "третье", sr: "treće"}, {en: "fourth", ru: "четвёртое", sr: "četvrto"}, {en: "fifth", ru: "пятое", sr: "peto"}, {en: "sixth", ru: "шестое", sr: "šesto"}, {en: "seventh", ru: "седьмое", sr: "sedmo"}]
+              load_high:
+                text: {en: "This is already the {nth} day like this in two weeks.", ru: "Это уже {nth} такой подвижный день за две недели.", sr: "Ovo je već {nth} ovako aktivan dan u dve nedelje."}
+                nth: [{en: "second", ru: "второй", sr: "drugi"}, {en: "third", ru: "третий", sr: "treći"}, {en: "fourth", ru: "четвёртый", sr: "četvrti"}, {en: "fifth", ru: "пятый", sr: "peti"}, {en: "sixth", ru: "шестой", sr: "šesti"}, {en: "seventh", ru: "седьмой", sr: "sedmi"}]
             updates:
               refined: {en: "Updated at {time}: {cause}", ru: "Уточнили в {time}: {cause}", sr: "Dopunjeno u {time}: {cause}"}
               confirmed: {en: "Updated at {time}: {cause}, the conclusion is the same", ru: "Уточнили в {time}: {cause}, вывод тот же", sr: "Dopunjeno u {time}: {cause}, zaključak je isti"}

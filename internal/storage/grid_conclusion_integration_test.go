@@ -295,7 +295,7 @@ func TestDayMemory(t *testing.T) {
 	// Every third day was an "easy" day below the norm, with recovery back the next day.
 	for back := 30; back >= 1; back-- {
 		if back%3 == 1 {
-			conclusionHour(t, db, day(back), 12, "easy", []string{}, 60.0, 7.0, false)
+			conclusionHour(t, db, day(back), 12, "easy", []string{"recovery_low"}, 60.0, 7.0, false)
 		} else {
 			conclusionHour(t, db, day(back), 12, "usual", []string{}, 70.0, 7.0, false)
 		}
@@ -319,13 +319,14 @@ func TestDayMemory(t *testing.T) {
 		Same      struct{ DaysAgo, Streak int }
 		After     *struct{ When string }
 		Sports    []string
+		Repeat    map[string]int
 		Goal      float64 `json:"sleep_goal_hours"`
 		Wellbeing struct{ Date, Answer string }
 	}
 	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(c.Memory), "days_ago", "DaysAgo")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Same.DaysAgo != 1 || m.Same.Streak != 1 || m.After == nil || m.After.When != "next_day" || len(m.Sports) != 1 || m.Sports[0] != "Running" ||
+	if m.Same.DaysAgo != 1 || m.Same.Streak != 1 || m.After == nil || m.After.When != "next_day" || len(m.Repeat) != 1 || m.Repeat["recovery_low"] != 6 || len(m.Sports) != 1 || m.Sports[0] != "Running" ||
 		m.Goal != 8 || m.Wellbeing.Answer != "meh" {
 		t.Fatalf("memory = %s", c.Memory)
 	}

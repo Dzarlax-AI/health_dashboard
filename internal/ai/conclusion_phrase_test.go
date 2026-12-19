@@ -86,6 +86,33 @@ func TestConclusionProblem(t *testing.T) {
 	}
 }
 
+// Only the server counts: its repeat is kept, no other count appears.
+func TestConclusionRepeat(t *testing.T) {
+	f := conclusion.Facts{Date: "2026-06-01", Kind: "bed", Part: "evening", Reasons: []string{"night_short"},
+		Memory: conclusion.ParseMemory([]byte(`{"repeat":{"night_short":3}}`))}
+	for _, tc := range []struct{ lang, text, want string }{
+		{"ru", "Этой ночью сна было мало, и это уже третья такая ночь за две недели. Ляг сегодня раньше.", ""},
+		{"ru", "Сна мало уже третий раз за две недели. Ляг сегодня раньше.", ""},
+		{"ru", "Этой ночью сна было мало. Ляг сегодня раньше.", "repeat is missing"},
+		{"ru", "Это уже вторая короткая ночь за две недели. Ляг сегодня раньше.", "repeat is missing"},
+		{"ru", "Это третья короткая ночь, такое уже было дважды. Ляг сегодня раньше.", "not given"},
+		{"en", "This is the third short night in two weeks. Go to bed earlier today.", ""},
+		{"en", "This is the third short night, it happened twice before. Go to bed earlier.", "not given"},
+		{"sr", "Ovo je već treća kratka noć u dve nedelje. Lezi ranije večeras.", ""},
+		{"sr", "Ovo je druga kratka noć u dve nedelje. Lezi ranije večeras.", "repeat is missing"},
+	} {
+		b, _ := conclusion.BriefFor(f, tc.lang, "")
+		got := ConclusionProblem(b, map[string]string{"ru": "Вечер для сна", "en": "An evening for sleep", "sr": "Veče za san"}[tc.lang], tc.text, tc.lang)
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s %q: %q, want %q", tc.lang, tc.text, got, tc.want)
+		}
+	}
+	b, _ := conclusion.BriefFor(conclusion.Facts{Kind: "bed", Reasons: []string{"sleep_debt"}}, "ru", "")
+	if got := ConclusionProblem(b, "Вечер для сна", "Короткие ночи уже второй раз за две недели. Ляг сегодня раньше.", "ru"); !strings.Contains(got, "not given") {
+		t.Errorf("an invented count: %q", got)
+	}
+}
+
 // The wording must keep the action of its conclusion.
 func TestConclusionKeepsTheAdvice(t *testing.T) {
 	for _, tc := range []struct{ lang, kind, title, text, want string }{

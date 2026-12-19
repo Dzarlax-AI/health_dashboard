@@ -33,7 +33,8 @@ type Memory struct {
 	After *struct {
 		When string `json:"when"`
 	} `json:"after"`
-	Sports    []string `json:"sports"`
+	Repeat    map[string]int `json:"repeat"` // reason -> days of the last 14
+	Sports    []string       `json:"sports"`
 	Wellbeing *struct {
 		Date   string `json:"date"`
 		Answer string `json:"answer"`
@@ -67,6 +68,8 @@ type Brief struct {
 	Action     string   `json:"action"`
 	Time       string   `json:"time"`
 	Short      bool     `json:"short"`
+	Repeat     string   `json:"repeat,omitempty"`
+	RepeatWord string   `json:"-"` // the count in Repeat, for the local checks
 	Known      []string `json:"known,omitempty"`
 	Previous   string   `json:"previous,omitempty"`
 }
@@ -83,11 +86,16 @@ func Ready(f Facts, lang string) (Phrase, bool) {
 		variants = k.Evening
 	}
 	v := variants[dayNumber(f.Date)%len(variants)]
-	parts := append(reasons(k, f, lang), v.Text.For(lang))
+	parts := reasons(k, f, lang)
+	repeat, _ := repeatText(k, f, lang)
+	if repeat != "" {
+		parts = append(parts, repeat)
+	}
+	parts = append(parts, v.Text.For(lang))
 	if !k.First.IsZero() && (f.Memory.Same == nil || f.Memory.Same.Streak%3 == 0) {
 		parts = append(parts, k.First.For(lang))
 	}
-	if after := afterText(f, lang); after != "" {
+	if after := afterText(f, lang); after != "" && repeat == "" {
 		parts = append(parts, after)
 	}
 	return Phrase{Emoji: k.Emoji, Title: v.Title.For(lang), Text: strings.Join(parts, " ")}, true
@@ -104,7 +112,8 @@ func BriefFor(f Facts, lang, previous string) (Brief, bool) {
 	if f.Part == "evening" && !k.EveningAction.IsZero() {
 		action = k.EveningAction
 	}
-	return Brief{Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
+	repeat, nth := repeatText(k, f, lang)
+	return Brief{Repeat: repeat, RepeatWord: nth, Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
 		Time: f.Part, Short: k.Short, Known: known(f, k.Short, lang), Previous: previous}, true
 }
 
@@ -130,6 +139,29 @@ func reasons(k dbtmetrics.ConclusionKind, f Facts, lang string) []string {
 		}
 	}
 	return out
+}
+
+// repeatText says how often a stated reason held in the last two weeks, the first
+// one that came back, and returns the word of the count. The server counts: AI
+// given the days themselves got the number wrong.
+func repeatText(k dbtmetrics.ConclusionKind, f Facts, lang string) (string, string) {
+	stated := 0
+	for _, key := range k.Says {
+		if !slices.Contains(f.Reasons, key) {
+			continue
+		}
+		if stated++; stated > maxReasons {
+			break
+		}
+		t := dbtmetrics.Presentation().Conclusions.Repeats[key]
+		n := f.Memory.Repeat[key] - 2
+		if n < 0 || n >= len(t.Nth) {
+			continue
+		}
+		nth := t.Nth[n].For(lang)
+		return strings.ReplaceAll(t.Text.For(lang), "{nth}", nth), nth
+	}
+	return "", ""
 }
 
 func repeated(f Facts) bool { return f.Memory.Same != nil && f.Memory.Same.Streak > 0 }

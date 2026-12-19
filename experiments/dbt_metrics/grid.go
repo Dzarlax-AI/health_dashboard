@@ -225,8 +225,8 @@ var dayMemoryMacro string
 
 // DayMemorySQL renders what the server knows about the person for the
 // conclusion kind of one day (rule 1) as one JSON object.
-func DayMemorySQL(conclusions, checkins, workouts, goal, day, kind string) string {
+func DayMemorySQL(conclusions, checkins, workouts, goal, day, kind, reasons string) string {
 	return strings.NewReplacer("{{ conclusions }}", conclusions, "{{ checkins }}", checkins, "{{ workouts }}", workouts,
-		"{{ goal }}", goal, "{{ day }}", day, "{{ kind }}", kind).
+		"{{ goal }}", goal, "{{ day }}", day, "{{ kind }}", kind, "{{ reasons }}", reasons).
 		Replace(macroBody(stripJinjaComments(dayMemoryMacro)))
 }

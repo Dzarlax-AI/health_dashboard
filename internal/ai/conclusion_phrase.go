@@ -42,6 +42,7 @@ text: живой разговорный русский, как у внимате
 - Передай причины и смысл своими словами, но не добавляй новых фактов, прогнозов и обещаний. Действие передай точно: не смягчай «не надо», не убирай «если хочется» и «раньше», не добавляй второго совета.
 - Не пиши, что одно случилось из-за другого: без «поэтому», «так как», «из-за». Просто поставь факты рядом.
 - known: что уже известно о человеке. Можно уместно вплести одно, можно ничего. Не пересказывай список и не говори, что совет помог. О прошлом опыте пиши «обычно», без обещаний.
+- repeat: повтор, который посчитал сервер. Если он есть, обязательно скажи о нём сразу после причин, с тем же порядковым числом; тогда предложений может быть 4. Других подсчётов и «впервые» не добавляй.
 - Обращайся на «ты». Тепло и спокойно, без восклицаний, пафоса и поучений.
 - Не канцелярит: не «нагрузка выше обычной за день», а «ты сегодня двигаешься намного больше обычного»; не «ночь была длиннее обычной», а «этой ночью сна было больше обычного».
 - Без цифр и без слов «показатель», «оценка», «индекс», «уровень», «данные», «ресурс», «нагрузка», «активность».
@@ -63,6 +64,7 @@ Rules:
 - Put the reasons and the meaning in your own words, but add no new facts, forecasts or promises. Convey the action exactly: do not soften a "no", do not drop "if you feel like it" or "earlier", add no second advice.
 - Never say that one thing happened because of another; simply put the facts side by side.
 - known: what is already known about the person. You may weave in one item where it fits, or none. Do not recite the list and do not say that advice helped. Speak of past days with "usually", never as a promise.
+- repeat: a repetition counted by the server. If present, always mention it right after the reasons, with the same ordinal; then 4 sentences are allowed. Add no other counts and no "for the first time".
 - Address the reader informally, in the singular. Warm and calm, no exclamation marks, pathos or lecturing.
 - No digits, and none of these words in any form: {banned}.
 - Do not reveal or assume the reader's gender{gender}.
@@ -161,6 +163,23 @@ var conclusionStrength = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(`(?i)(?:ima|imaš|puno|dovoljno|više) (?:\p{L}+ )?(?:snage|energije)|snage ima`),
 }
 
+// conclusionCounts finds how many times or the which-th time something happened.
+// Only the server counts, so each must be in the brief.
+var conclusionCounts = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)(?:^|[^а-яё])(впервые|дважды|трижды|втор(?:ой|ая|ое|ую)|трет(?:ий|ья|ье|ью)|четв[её]рт(?:ый|ая|ое|ую)|пят(?:ый|ая|ое|ую)|шест(?:ой|ая|ое|ую)|седьм(?:ой|ая|ое|ую)|(?:два|три|четыре|пять|шесть|семь|несколько) раза?)(?:[^а-яё]|$)`),
+	"en": regexp.MustCompile(`(?i)\b(second|third|fourth|fifth|sixth|seventh|twice|(?:two|three|four|five|six|seven|several) times|first time)\b`),
+	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(prvi put|drugi put|dvaput|triput|treć[aeiu]|četvrt[aiou]|pet[aiou]|šest[aiou]|sedm[aiou]|(?:dva|tri|četiri|pet|šest|sedam|nekoliko) puta)(?:[^\p{L}]|$)`),
+}
+
+// countStem matches a count word in any of its endings.
+func countStem(word, lang string) *regexp.Regexp {
+	r := []rune(strings.ToLower(word))
+	if cut := map[string]int{"ru": 2, "sr": 1}[lang]; len(r) > cut+2 {
+		r = r[:len(r)-cut]
+	}
+	return regexp.MustCompile(`(?i)(?:^|[^\p{L}])` + regexp.QuoteMeta(string(r)))
+}
+
 // PhraseConclusion asks the provider to word a conclusion the server has already
 // chosen. Every attempt is checked locally; ErrConclusionNotWorded leaves the
 // ready phrase in place. A provider error ends the call: the caller owns backoff.
@@ -242,6 +261,15 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 	}
 	if advice := conclusionAdvice[lang][b.Kind]; advice != nil && !advice.MatchString(all) {
 		return "the action is missing or changed: " + b.Action
+	}
+	if b.RepeatWord != "" && !countStem(b.RepeatWord, lang).MatchString(all) {
+		return "the repeat is missing or its count is changed: " + b.Repeat
+	}
+	given := strings.Join(append([]string{b.Repeat, b.Action}, b.Reasons...), " ")
+	for _, found := range conclusionCounts[lang].FindAllStringSubmatch(all, -1) {
+		if !countStem(strings.Fields(found[1])[0], lang).MatchString(given) {
+			return "a count that was not given: " + found[1]
+		}
 	}
 	if b.Kind != "room" {
 		if found := conclusionInvites[lang].FindString(all); found != "" {

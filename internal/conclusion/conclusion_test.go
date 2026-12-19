@@ -91,6 +91,9 @@ func TestReadyPhrasesAreClean(t *testing.T) {
 			for _, part := range []string{"morning", "evening"} {
 				for day := 1; day <= 2; day++ {
 					f := Facts{Date: fmt.Sprintf("2026-06-%02d", day), Kind: kind, Part: part, Reasons: k.Says}
+					if day == 2 { // with the longest repeat
+						f.Memory.Repeat = map[string]int{"night_short": 4, "recovery_low": 4, "recovery_high": 4, "load_high": 4}
+					}
 					p, ok := Ready(f, lang)
 					if !ok || p.Emoji == "" {
 						t.Fatalf("%s: no phrase", kind)
@@ -116,6 +119,14 @@ func TestReadyPhrasesAreClean(t *testing.T) {
 			check("norm."+d, lang, n.Text.For(lang), 290)
 			if s := n.Steps.For(lang); !strings.Contains(s, "{from}") || !strings.Contains(s, "{to}") {
 				t.Errorf("norm.%s.steps (%s): %q", d, lang, s)
+			}
+		}
+		for k, v := range c.Repeats {
+			if len(v.Nth) != 6 || c.Reasons[k].IsZero() || !strings.Contains(v.Text.For(lang), "{nth}") {
+				t.Errorf("repeats.%s (%s): %+v", k, lang, v)
+			}
+			for _, nth := range v.Nth {
+				check("repeats."+k, lang, strings.ReplaceAll(v.Text.For(lang), "{nth}", nth.For(lang)), 90)
 			}
 		}
 		for k, v := range c.Known {
@@ -152,6 +163,33 @@ func TestReadyPhrase(t *testing.T) {
 	}
 	if _, ok := Ready(Facts{Kind: "new_kind"}, "ru"); ok {
 		t.Error("an unknown kind has no phrase")
+	}
+}
+
+func TestRepeat(t *testing.T) {
+	f := Facts{Date: "2026-06-01", Kind: "easy", Part: "morning", Reasons: []string{"recovery_low", "night_short"},
+		Memory: ParseMemory([]byte(`{"repeat":{"night_short":2,"recovery_low":5},"after":{"when":"next_day"}}`))}
+	p, _ := Ready(f, "ru")
+	if !strings.Contains(p.Text, "Это уже вторая короткая ночь за две недели.") || strings.Contains(p.Text, "пятое") || strings.Contains(p.Text, "следующий день") {
+		t.Errorf("one observation, of the first reason: %q", p.Text)
+	}
+	if b, _ := BriefFor(f, "ru", ""); b.RepeatWord != "вторая" || b.Repeat == "" {
+		t.Errorf("brief: %+v", b)
+	}
+	f.Memory = ParseMemory([]byte(`{"repeat":{"recovery_low":3}}`))
+	if b, _ := BriefFor(f, "ru", ""); b.Repeat != "Это уже третье утро с плохим восстановлением за две недели." {
+		t.Errorf("the second reason came back: %q", b.Repeat)
+	}
+	for _, memory := range []string{`{}`, `{"repeat":{"load_high":3}}`, `{"repeat":{"night_short":9}}`} {
+		f.Memory = ParseMemory([]byte(memory))
+		if b, _ := BriefFor(f, "ru", ""); b.Repeat != "" {
+			t.Errorf("%s: %q", memory, b.Repeat)
+		}
+	}
+	// An ordinary day says nothing of repeats.
+	f = Facts{Date: "2026-06-01", Kind: "usual", Part: "day", Reasons: []string{"recovery_high"}, Memory: ParseMemory([]byte(`{"repeat":{"recovery_high":3}}`))}
+	if b, _ := BriefFor(f, "ru", ""); b.Repeat != "" {
+		t.Errorf("usual: %q", b.Repeat)
 	}
 }
 
