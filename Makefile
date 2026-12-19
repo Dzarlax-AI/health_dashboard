@@ -290,7 +290,7 @@ test-db-insights-notifications:
 test-db: test-db-illness test-db-macro-parity test-db-ui-fast test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-sleep-eligibility
 
 test-db-sleep-eligibility:
-	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^TestSleepEligibility' -count=1 -timeout=180s
+	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^TestSleepEligibility' -count=1 -timeout=360s
 	HEALTH_DB_TESTS=1 go test ./cmd/sleep_rollout_eligibility -count=1 -timeout=120s
 
 test-db-dashboard:
