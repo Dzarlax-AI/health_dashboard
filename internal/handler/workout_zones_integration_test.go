@@ -79,7 +79,9 @@ func TestWorkoutZoneIngestSQL(t *testing.T) {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/health/workouts", bytes.NewReader(payload))
 	rec := httptest.NewRecorder()
-	(&Handler{hrZones: zones}).workouts(rec, req.WithContext(ctxdb.WithDB(req.Context(), db, schema)))
+	h := &Handler{hrZones: zones}
+	h.workouts(rec, req.WithContext(ctxdb.WithDB(req.Context(), db, schema)))
+	h.jobsWG.Wait()
 	var response struct{ Ingested, Failed int }
 	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || rec.Code != http.StatusOK || response.Ingested != 1 || response.Failed != 0 {
 		t.Fatalf("ingest status=%d response=%+v err=%v", rec.Code, response, err)
@@ -89,5 +91,79 @@ func TestWorkoutZoneIngestSQL(t *testing.T) {
 	if err != nil || persisted != [5]int{0, 1, 0, 300, 0} {
 		t.Fatalf("saved zone seconds %v, err %v", persisted, err)
 	}
+	post := func(body string) (ingested int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/health/workouts", bytes.NewReader([]byte(body)))
+		rec := httptest.NewRecorder()
+		h.workouts(rec, req.WithContext(ctxdb.WithDB(req.Context(), db, schema)))
+		var response struct{ Ingested, Failed int }
+		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || rec.Code != http.StatusOK || response.Failed != 0 {
+			t.Fatalf("status=%d body=%s err=%v", rec.Code, rec.Body, err)
+		}
+		return response.Ingested
+	}
+	row := func(id string) (name, status string) {
+		t.Helper()
+		_ = pool.QueryRow(ctx, `SELECT name FROM workouts WHERE external_id=$1`, id).Scan(&name)
+		if err := pool.QueryRow(ctx, `SELECT processing_status FROM health_records ORDER BY id DESC LIMIT 1`).Scan(&status); err != nil {
+			t.Fatal(err)
+		}
+		return name, status
+	}
+	body := func(id, name string) string {
+		return `[{"id":"` + id + `","name":"` + name + `","start":"2000-01-02 00:00:00 +0000","end":"2000-01-02 00:10:00 +0000","duration":600}]`
+	}
 
+	// A held cache journal (as during a history recomputation) delays the rows,
+	// never the answer.
+	tx, err := admin.Begin(ctx) // not from the small tenant test pool
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if tag, err := tx.Exec(ctx, `SELECT 1 FROM `+schema+`.settings WHERE key='_cache_maintenance_v1' FOR UPDATE`); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("lock journal: %v rows=%d", err, tag.RowsAffected())
+	}
+	if got := post(body("busy", "Run")); got != 1 {
+		t.Fatalf("ingested %d while the journal is held", got)
+	}
+	if name, status := row("busy"); name != "" || status != "pending" {
+		t.Fatalf("while held: name=%q status=%q", name, status)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.jobsWG.Wait()
+	if name, status := row("busy"); name != "Run" || status != "complete" {
+		t.Fatalf("after release: name=%q status=%q", name, status)
+	}
+
+	// A receipt left pending is replayed as workouts and never undoes a newer one.
+	insert := func(payload string) int64 {
+		t.Helper()
+		id, err := db.InsertRaw(storage.Record{Payload: payload, PendingProcessing: true, ProcessingKind: workoutsProcessingKind})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	insert(body("lost", "Walk"))
+	insert(body("busy", "Old"))
+	if post(body("busy", "New")) != 1 {
+		t.Fatal("newer upload not accepted")
+	}
+	h.jobsWG.Wait()
+	if queued := h.replayPending(ctx, db); queued != 2 {
+		t.Fatalf("replayed %d receipts, want 2", queued)
+	}
+	if name, _ := row("lost"); name != "Walk" {
+		t.Fatalf("replayed workout = %q", name)
+	}
+	if name, _ := row("busy"); name != "New" {
+		t.Fatalf("old receipt replaced the newer workout: %q", name)
+	}
+	var pending int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM health_records WHERE processing_status<>'complete'`).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("unfinished receipts %d (%v)", pending, err)
+	}
 }

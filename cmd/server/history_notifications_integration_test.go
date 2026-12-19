@@ -166,6 +166,15 @@ func TestHistoryUploadTriggersNoNotifications(t *testing.T) {
 		fmt.Sprintf(`"completed_sleep_episodes":[{"wake_date":"2022-03-01","source":"Watch","source_epoch":"e1","sync_generation":"h1","start":%q,"end":%q}]}}`,
 			wakeDay.Add(-2*time.Hour).Format(time.RFC3339), wakeDay.Add(5*time.Hour).Format(time.RFC3339))
 	post(history, map[string]string{"X-Sync-Kind": "history", "X-Sync-Session": "h", "X-Sync-Session-Total": "1", "X-Sync-Chunk": "0"})
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var open int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM health_records WHERE processing_status<>'complete'`).Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+		if open == 0 {
+			break
+		}
+	}
 	time.Sleep(300 * time.Millisecond) // a wrongly dispatched report would run now
 	after := readNotificationState(t, ctx, pool)
 	if reports.Load() != 0 || transport.calls.Load() != 0 || after != before {
@@ -287,7 +296,7 @@ func TestWorkoutUploadTriggersNoNotifications(t *testing.T) {
 	post("/health/workouts", workout("w-today", time.Now().In(loc).Add(-2*time.Hour)), nil)
 	select {
 	case <-db.InsightUpdates():
-	default:
+	case <-time.After(10 * time.Second):
 		t.Fatal("no wake for the Today worker after workout upload")
 	}
 	time.Sleep(300 * time.Millisecond) // a wrongly dispatched report would run now

@@ -94,7 +94,8 @@ func (s *DB) WorkoutZoneSeconds(input health.WorkoutZoneInput) ([5]int, error) {
 // reaches in the day stress dirty in the same transaction (old and new range,
 // gridWorkoutDates): the next derived-state pass rebuilds them. It starts no
 // refresh, report or notification itself; an identical resend marks
-// nothing.
+// nothing. A receipt older than the live one that wrote the row changes
+// nothing: a delayed replay never undoes a newer upload.
 func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
@@ -111,7 +112,7 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
 	}
 	var oldStart, oldEnd time.Time
-	var contentChanged bool
+	var contentChanged, newerStored bool
 	existed := true
 	// Every stored column that feeds a derived result is compared in the same
 	// statement that locks the row, so an identical resend reads as unchanged.
@@ -121,7 +122,8 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 			 step_count_total, step_cadence_spm, temperature_c, humidity_pct,
 			 hr_z1_sec, hr_z2_sec, hr_z3_sec, hr_z4_sec, hr_z5_sec)
 			IS DISTINCT FROM
-			($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+			($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24),
+			$25::bigint > 0 AND origin = 'live' AND COALESCE(health_record_id, 0) > $25::bigint
 		FROM workouts WHERE external_id = $1 FOR UPDATE`,
 		w.ExternalID,
 		w.Name, w.StartTime, w.EndTime, w.DurationSec,
@@ -129,11 +131,14 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 		w.AvgHRBPM, w.MaxHRBPM, w.EnergyKcal, w.Intensity,
 		w.DistanceKm, w.AvgSpeedKmh, w.MaxSpeedKmh, w.ElevationUpM,
 		w.StepCountTotal, w.StepCadenceSpm, w.TemperatureC, w.HumidityPct,
-		w.HRZ1Sec, w.HRZ2Sec, w.HRZ3Sec, w.HRZ4Sec, w.HRZ5Sec).
-		Scan(&oldStart, &oldEnd, &contentChanged); errors.Is(err, pgx.ErrNoRows) {
+		w.HRZ1Sec, w.HRZ2Sec, w.HRZ3Sec, w.HRZ4Sec, w.HRZ5Sec, healthRecordID).
+		Scan(&oldStart, &oldEnd, &contentChanged, &newerStored); errors.Is(err, pgx.ErrNoRows) {
 		existed = false
 	} else if err != nil {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	if newerStored {
+		return nil
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO workouts (
