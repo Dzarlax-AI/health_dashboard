@@ -163,6 +163,7 @@ func (c *TodayDerivedStateCoordinator) TriggerRefresh(
 	tenant.schema = schema
 	if !tenant.running {
 		tenant.running = true
+		db.setDerivedBusy(true)
 		tenant.ctx = ctx
 		tenant.db = db
 		go c.run(ctx, db, tenant)
@@ -474,6 +475,7 @@ func (c *TodayDerivedStateCoordinator) releaseDeferred(tenant *todayDerivedTenan
 		tenant.running = true
 		go c.run(tenant.ctx, tenant.db, tenant)
 	}
+	tenant.db.setDerivedBusy(tenant.running)
 }
 
 // Capture all durable dirty dates, including mutations whose in-memory signal
@@ -558,6 +560,7 @@ func (c *TodayDerivedStateCoordinator) finishWorker(tenant *todayDerivedTenant) 
 		tenant.running = true
 		go c.run(tenant.ctx, tenant.db, tenant)
 	}
+	tenant.db.setDerivedBusy(tenant.running)
 	tenant.mu.Unlock()
 }
 
@@ -571,6 +574,7 @@ func (c *TodayDerivedStateCoordinator) repeatIfPending(tenant *todayDerivedTenan
 		return true
 	}
 	tenant.running = false
+	tenant.db.setDerivedBusy(false)
 	return false
 }
 

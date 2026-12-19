@@ -26,6 +26,8 @@ func todayScreenFromBundle(resp clientapi.TodayInsightsResponse, lang string, no
 // One request-local capture for the rings, evidence and verdict. Never share
 // mutable presentation state across requests or profiles.
 func (h *Handler) readTodayBundle(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool) (clientapi.TodayInsightsResponse, error) {
+	// Asked before the capture: a pass that ends during the read left it old.
+	updating := db.LiveRefreshPending(time.Now(), true)
 	b, err := readBriefingCapture(ctx, db, lang, strict)
 	if err != nil {
 		return clientapi.TodayInsightsResponse{}, err
@@ -33,5 +35,5 @@ func (h *Handler) readTodayBundle(ctx context.Context, db *storage.DB, schema, l
 	if b == nil {
 		return clientapi.TodayInsightsResponse{}, errors.New("today briefing unavailable")
 	}
-	return h.buildTodayInsights(ctx, db, schema, lang, now, strict, b)
+	return h.buildTodayInsights(ctx, db, schema, lang, now, strict, b, updating)
 }

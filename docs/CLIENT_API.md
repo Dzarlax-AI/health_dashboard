@@ -192,6 +192,18 @@ all of these compatibility representations from the same cached blocks.
 New clients should render `sections[]`, then fall back to named blocks or
 `insight` only when talking to an older server.
 
+### Refresh after an upload
+
+Clients re-read `/api/today-insights` as soon as a live upload is acknowledged,
+before the server has calculated it. Until then the response keeps its facts
+and reports `generation.state=generating` with `retry_after_seconds`; clients
+ask again after that delay. It covers receipt processing, the derived-state
+pass and the publication of the day's verdict, ends three minutes after the
+upload at the latest, and is never set by a history upload
+(`X-Sync-Kind: history`). The state lives in the server process, so after a
+restart clients keep their ordinary cadence. Profiles without the insight
+preview are not affected.
+
 ### Today Insights safety boundary
 
 `/api/today-insights` is a personal-observation surface, not a medical

@@ -24,6 +24,7 @@ type DB struct {
 	patterns           patternCache
 	briefingFlights    briefingFlights
 	briefingEpoch      atomic.Uint64
+	live               liveRefresh
 	profileGraphSchema string // Set only on the isolated, read-only graph comparison handle.
 
 	// Protected by cacheMu; durable dirty generations remain authoritative

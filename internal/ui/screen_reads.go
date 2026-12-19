@@ -149,7 +149,10 @@ func (e *todayInsightsError) Error() string { return e.Msg }
 // the screen path: a fallback revision queues its insight_day receipt in both,
 // because the receipt is what starts generation. With strict a failed revision
 // read is returned; the route logs it and answers from the fallback.
-func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool, capture *health.BriefingResponse) (clientapi.TodayInsightsResponse, error) {
+func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time, strict bool, capture *health.BriefingResponse, updating bool) (clientapi.TodayInsightsResponse, error) {
+	if capture == nil {
+		updating = db.LiveRefreshPending(time.Now(), true)
+	}
 	var snapshot *health.DailyInsightSnapshot
 	var briefing *health.BriefingResponse
 	var err error
@@ -251,14 +254,29 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		// Every step of the route has run; the screen gets the error.
 		return clientapi.TodayInsightsResponse{}, strictErr
 	}
+	if storage.TodayInsightsB1PreviewEnabled(db) && (updating || db.LiveRefreshPending(time.Now(), fresh)) {
+		markTodayUpdating(&resp.Generation)
+	}
 	return resp, nil
+}
+
+// todayUpdatingRetrySeconds spaces the three fast checks released clients make
+// while Today is generating: together they outlast an ordinary pass.
+const todayUpdatingRetrySeconds = 15
+
+// markTodayUpdating tells clients that a just accepted upload is still being
+// calculated. The facts of the response stay as they are.
+func markTodayUpdating(g *clientapi.TodayInsightsGeneration) {
+	g.State = storage.DailyInsightStateGenerating
+	g.NarrativeMode = storage.TodayInsightsB1NarrativeModePreview
+	g.RetryAfterSeconds = todayUpdatingRetrySeconds
 }
 
 // ScreenTodayInsights is the /api/today-insights response for a screen, with
 // the route's effects. A failure is a *todayInsightsError carrying the status the
 // route would answer, or a plain error for a failed revision read.
 func (h *Handler) ScreenTodayInsights(ctx context.Context, db *storage.DB, schema, lang string, now time.Time) (clientapi.TodayInsightsResponse, error) {
-	return h.buildTodayInsights(ctx, db, schema, lang, now, true, nil)
+	return h.buildTodayInsights(ctx, db, schema, lang, now, true, nil, false)
 }
 
 // readinessSummaryError marks a failure of the change summary, which the route

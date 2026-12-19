@@ -418,7 +418,11 @@ func (h *Handler) runLane(lane *ingestLane) {
 // are few, and Shutdown relies on the lane to run the final flushes. No job
 // ever runs outside its tenant lane.
 func (h *Handler) enqueue(db *storage.DB, job func()) {
-	h.enqueueLane(db, job, false)
+	release := db.HoldLiveRefresh()
+	h.enqueueLane(db, func() {
+		defer release()
+		job()
+	}, false)
 }
 
 // enqueueLane appends job to the tenant lane. A droppable job is refused (and
@@ -461,7 +465,9 @@ func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func(
 	if _, loaded := h.inflight.LoadOrStore(key, struct{}{}); loaded {
 		return false
 	}
+	release := db.HoldLiveRefresh()
 	queued := h.enqueueLane(db, func() {
+		defer release()
 		defer h.inflight.Delete(key)
 		if done != nil {
 			defer done()
@@ -469,6 +475,7 @@ func (h *Handler) enqueueRecord(db *storage.DB, id int64, done func(), job func(
 		job()
 	}, true)
 	if !queued {
+		release()
 		h.inflight.Delete(key)
 		log.Printf("record %d: tenant ingest lane unavailable (full or closing); left pending for replay", id)
 	}
@@ -1011,6 +1018,9 @@ func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
 		return // The extension wrote an error response.
 	}
 
+	if !history {
+		db.MarkLiveUpload(time.Now())
+	}
 	response := map[string]any{"status": "ok", "id": id}
 	if !handled {
 		if history {
@@ -1185,6 +1195,7 @@ func (h *Handler) healthFiltered(kind string) http.HandlerFunc {
 			return
 		}
 
+		db.MarkLiveUpload(time.Now())
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"status": "ok", "id": id, "filter": kind})
 

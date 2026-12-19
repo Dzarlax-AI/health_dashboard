@@ -1672,7 +1672,7 @@ func (h *Handler) todayInsights(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		resp, err = h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, now, false, nil)
+		resp, err = h.buildTodayInsights(r.Context(), db, h.tenantSchema(r), lang, now, false, nil, false)
 	}
 	if err != nil {
 		var te *todayInsightsError
