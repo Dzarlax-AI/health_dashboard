@@ -1,6 +1,6 @@
 {% macro day_conclusion_kind_v1(last, evening, room_seen) %}
 -- The rule order of day_conclusion_v1 for one hour: s is its signals row, p its
--- params, last the conclusion of the hour before, evening the evening line the
+-- params, last the conclusion of the hour before, evening the last evening line the
 -- day already has (a quiet evening may become calm, never the other way round),
 -- room_seen whether the day already had "room": once gone, it does not return after
 -- noon. In the morning energy is still filling up until the person wakes.

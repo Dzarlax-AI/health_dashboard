@@ -19,7 +19,7 @@ with recursive params as (
            case when source_mode = 'phone_only' then 'phone' else 'watch' end as device
     from {{ daily }} m
 ), medians as materialized (
-    select a.n, a.date, a.d,
+    select a.n, a.date, a.d, count(*) filter (where s.steps is not null and s.kcal is not null) >= 20 as paired,
            case when count(s.steps) >= 20 then percentile_cont(0.5) within group (order by s.steps) end as steps,
            case when count(s.kcal) >= 20 then percentile_cont(0.5) within group (order by s.kcal) end as kcal,
            case when count(s.steps) filter (where s.d >= a.d - 14) >= 10 then percentile_cont(0.5) within group (order by s.steps) filter (where s.d >= a.d - 14) end as steps_new,
@@ -50,7 +50,7 @@ with recursive params as (
     cross join lateral (
         select ok.usable, coalesce(ok.usable and (w.ref_steps is null or w.ref_device <> m.device), false) as restart,
                case when ok.usable and w.ref_device = m.device then 0.5*m.steps/w.ref_steps + 0.5*m.kcal/w.ref_kcal end as idx
-        from (select m.device is not null and m.steps is not null and m.kcal is not null as usable) ok
+        from (select m.paired and m.device is not null and m.steps is not null and m.kcal is not null as usable) ok
     ) x
     cross join lateral (
         select case when x.idx >= 1 + p.shift then 1 when x.idx <= 1 - p.shift and not m.ill then -1 else 0 end as side

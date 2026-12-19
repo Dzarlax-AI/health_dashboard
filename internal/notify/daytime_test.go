@@ -211,7 +211,8 @@ func TestConclusionChangeIsToldOnlyWhenCorrected(t *testing.T) {
 	publish(2, "enough", "moved", sc.now.Add(-40*time.Minute))
 	kind = "enough"
 	cards(0, "the day went on")
-	publish(3, "easy", "refined", sc.now.Add(-30*time.Minute))
+	// Published while the report was being prepared, so earlier than the report.
+	publish(3, "easy", "refined", sc.now.Add(-12*time.Hour))
 	cards(0, "the briefing has not caught up")
 	kind = "easy"
 	cards(1, "a corrected conclusion")

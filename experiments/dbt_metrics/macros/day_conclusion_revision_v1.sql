@@ -26,9 +26,11 @@ with now_row as (
                when p.night_partial and not a.night_partial or p.score is null and a.score is not null
                     or p.sleep is null and a.sleep is not null then 'night_completed'
                when case when a.illness in ('high','moderate') then a.illness end is distinct from case when p.illness in ('high','moderate') then p.illness end
+                    or p.score is not null and a.score is null or p.sleep is not null and a.sleep is null -- a value was withdrawn
                     or abs(a.score - p.score) >= 1 or abs(a.sleep - p.sleep) >= 0.25 then 'night_changed'
            end as night_cause,
-           case when p.kind is not null and (abs(q.load - p.past_load) >= 10 or abs(q.bank - p.past_bank) >= 5) then 'activity_changed' end as activity_cause
+           case when p.kind is not null and (abs(q.load - p.past_load) >= 10 or abs(q.bank - p.past_bank) >= 5
+                    or p.past_load is not null and q.load is null or p.past_bank is not null and q.bank is null) then 'activity_changed' end as activity_cause
     from anchored a
     left join {{ published }} p on true
     left join {{ today }} r on r.local_hour = p.local_hour

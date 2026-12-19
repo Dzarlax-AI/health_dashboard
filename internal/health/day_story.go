@@ -99,7 +99,7 @@ func BuildDayStory(s *DailyInsightSnapshot, b *BriefingResponse, v *InsightVerdi
 	return story
 }
 
-var sentenceEnd = regexp.MustCompile(`[.!?…]\s+`)
+var sentenceEnd = regexp.MustCompile(`[.!?…][\s\x{00A0}]+`)
 
 // conclusionStory carries the conclusion of the day. Clients fold everything after
 // the second sentence of Text, and the advice comes last, so the rest goes to

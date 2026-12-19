@@ -86,6 +86,30 @@ func TestConclusionProblem(t *testing.T) {
 	}
 }
 
+// A wording may not turn the action around while keeping one of its words.
+func TestConclusionOrdersNoTraining(t *testing.T) {
+	for _, tc := range []struct {
+		lang, text string
+		ok         bool
+	}{
+		{"en", "There has been plenty of movement. Rest briefly, then train hard today.", false},
+		{"en", "There has been plenty of movement. Rest a little and add a short workout.", false},
+		{"en", "There has been plenty of movement. Do not plan or add another workout, just rest.", true},
+		{"en", "There has been plenty of movement. Rest today and train another day.", true},
+		{"ru", "Движения сегодня много. Отдохни немного, а потом тренируйся в полную силу.", false},
+		{"ru", "Движения сегодня много. Отдохни и проведи тяжёлую тренировку.", false},
+		{"ru", "Движения сегодня много. Отдохни, не добавляй тренировок.", true},
+		{"ru", "Движения сегодня много. Отдохни, тяжёлую тренировку оставь на другой день.", true},
+		{"sr", "Danas je bilo mnogo kretanja. Odmori se malo, onda treniraj jako.", false},
+		{"sr", "Danas je bilo mnogo kretanja. Odmori se i ne planiraj trening.", true},
+	} {
+		title := map[string]string{"ru": "Сегодня полегче", "en": "Keep things simple", "sr": "Danas mirnije"}[tc.lang]
+		if got := ConclusionProblem(conclusion.Brief{Kind: "enough"}, title, tc.text, tc.lang); (got == "") != tc.ok {
+			t.Errorf("%s %q: %q", tc.lang, tc.text, got)
+		}
+	}
+}
+
 // Only the server counts: its repeat is kept, no other count appears.
 func TestConclusionRepeat(t *testing.T) {
 	f := conclusion.Facts{Date: "2026-06-01", Kind: "bed", Part: "evening", Reasons: []string{"night_short"},
@@ -100,6 +124,8 @@ func TestConclusionRepeat(t *testing.T) {
 		{"en", "This is the third short night, it happened twice before. Go to bed earlier.", "not given"},
 		{"sr", "Ovo je već treća kratka noć u dve nedelje. Lezi ranije večeras.", ""},
 		{"sr", "Ovo je druga kratka noć u dve nedelje. Lezi ranije večeras.", "repeat is missing"},
+		{"en", "This is the third short night in two weeks. This is also your third tiring day. Go to bed earlier.", "more counts"},
+		{"ru", "Это уже третья короткая ночь за две недели и третий трудный день. Ляг сегодня раньше.", "more counts"},
 	} {
 		b, _ := conclusion.BriefFor(f, tc.lang, "")
 		got := ConclusionProblem(b, map[string]string{"ru": "Вечер для сна", "en": "An evening for sleep", "sr": "Veče za san"}[tc.lang], tc.text, tc.lang)

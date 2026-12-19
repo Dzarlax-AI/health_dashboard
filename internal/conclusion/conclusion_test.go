@@ -150,7 +150,7 @@ func TestReadyPhrase(t *testing.T) {
 		t.Errorf("two days in a row repeat %q", p.Title)
 	}
 	f.Memory = ParseMemory([]byte(`{"after":{"when":"next_day","days":9},"same":{"days_ago":1,"streak":1}}`))
-	if q, _ := Ready(f, "ru"); !strings.Contains(q.Text, "на следующий день") {
+	if q, _ := Ready(f, "ru"); !strings.Contains(q.Text, "на следующий день") || !strings.HasSuffix(q.Text, strings.TrimPrefix(p.Text, "Этой ночью сна было мало. За ночь организм восстановился хуже обычного. ")) {
 		t.Errorf("after: %q", q.Text)
 	}
 	pause := Facts{Date: "2026-06-01", Kind: "pause", Part: "day", Reasons: []string{"illness"}}

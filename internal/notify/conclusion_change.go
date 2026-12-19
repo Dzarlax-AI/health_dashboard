@@ -15,17 +15,21 @@ import (
 // toldConclusion is the last conclusion the person got in a message today.
 type toldConclusion struct {
 	kind string
-	at   time.Time
 	from *storage.ArchivedGuidance
 }
 
 func lastToldConclusion(ctx context.Context, db *storage.DB, date string) (*toldConclusion, error) {
-	var last *storage.ArchivedGuidance
+	var last *toldConclusion
 	consider := func(g *storage.ArchivedGuidance, err error) error {
-		if err == nil && g != nil && (last == nil || g.PreparedAt.After(last.PreparedAt)) {
-			last = g
+		if err != nil || g == nil || last != nil && !g.PreparedAt.After(last.from.PreparedAt) {
+			return err
 		}
-		return err
+		// A message without a conclusion (a sleep update) takes nothing back.
+		var archived archivedGuidanceContext
+		if json.Unmarshal(g.Context, &archived) == nil && archived.Conclusion != "" {
+			last = &toldConclusion{kind: archived.Conclusion, from: g}
+		}
+		return nil
 	}
 	for _, kind := range []string{"morning", "evening"} {
 		if err := consider(db.LastDeliveredGuidance(ctx, date, kind)); err != nil {
@@ -37,18 +41,16 @@ func lastToldConclusion(ctx context.Context, db *storage.DB, date string) (*told
 			return nil, err
 		}
 	}
-	var archived archivedGuidanceContext
-	if last == nil || json.Unmarshal(last.Context, &archived) != nil || archived.Conclusion == "" {
-		return nil, nil
-	}
-	return &toldConclusion{kind: archived.Conclusion, at: last.PreparedAt, from: last}, nil
+	return last, nil
 }
 
 // correctedSince reports a conclusion that replaced the told one because data about
-// past hours changed. A day that simply moved on is no news worth a message.
+// past hours changed. A day that simply moved on is no news worth a message. The
+// times are not compared: one published while the report was being prepared is
+// earlier than the report and still new to the person.
 func correctedSince(told *toldConclusion, now *storage.DayConclusion) bool {
 	return told != nil && now != nil && (now.Change == "refined" || now.Change == "confirmed") &&
-		now.PublishedAt.After(told.at) && now.Kind != told.kind
+		now.Kind != told.kind
 }
 
 // maybeFireConclusionChange tells the person that advice already sent in a message

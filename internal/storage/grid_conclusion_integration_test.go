@@ -98,6 +98,7 @@ func TestDayConclusionRules(t *testing.T) {
 		{"room for more", conclusionCase{untilHour: 23, score: "78", load: "2.0*h"}, map[int]string{8: "room", 17: "room", 18: "quiet", 23: "calm"}},
 		{"no training when the person feels so-so", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", meh: "true"}, map[int]string{8: "usual", 17: "usual"}},
 		{"no training with energy below usual", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "75.0-2*h"}, map[int]string{8: "usual", 14: "usual"}},
+		{"a calm evening does not turn quiet again", conclusionCase{untilHour: 23, load: "case when h = 19 then 4.0*h else 2.0*h end", bank: "90.0-2*h"}, map[int]string{18: "quiet", 19: "calm", 20: "calm"}},
 		{"a little less energy is ordinary", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "78.0-2*h"}, map[int]string{8: "room", 14: "room"}},
 		{"energy fills up in the morning", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "case when h between 6 and 8 then 40 else 80.0-2*h end"}, map[int]string{5: "room", 7: "usual", 9: "room", 14: "room"}},
 		{"room does not return after noon", conclusionCase{untilHour: 23, score: "80", load: "2.0*h", bank: "case when h between 11 and 13 then 75.0-2*h else 80.0-2*h end"}, map[int]string{10: "room", 11: "usual", 15: "usual"}},
@@ -202,6 +203,16 @@ func TestNormShift(t *testing.T) {
 	if got := strings.Fields(normShifts(t, db)); len(got) != 2 || got[1][:10] <= subtractDays(down, -20) {
 		t.Fatalf("shifts with illness = %v, want the drop after the illness", got)
 	}
+
+	// Enough days of each channel, but too few with both: no norm to compare.
+	gridExec(t, db, `update grid_daily_measured set steps = case when extract(dow from date::date) in (0,1) then null else steps end,
+		active_kcal = case when extract(dow from date::date) in (2,3) then null else active_kcal end`)
+	if err := db.rebuildGridNorm(ctx, "2026-01-01", end, end); err != nil {
+		t.Fatal(err)
+	}
+	if got := normShifts(t, db); got != "" {
+		t.Fatalf("shifts without paired days = %q", got)
+	}
 }
 
 // conclusionHour stores the conclusion row of one hour of a day.
@@ -279,6 +290,12 @@ func TestPublishDayConclusion(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `select past_load from grid_day_conclusions where date=$1 and revision=4`, conclusionDay).Scan(&past); err != nil || past != 74 {
 		t.Fatalf("past_load = %v, %v: the next comparison must start from the new value", past, err)
 	}
+
+	// A withdrawn score is a correction too.
+	for h := 8; h <= 23; h++ {
+		conclusionHour(t, db, conclusionDay, h, "usual", none, nil, 6.6, false)
+	}
+	publish(12, 5, "refined", "night_changed", "usual")
 	if c, err := db.PublishedDayConclusion(ctx, "2026-07-01"); err != nil || c == nil || c.Date != conclusionDay {
 		t.Fatalf("next day must show the latest conclusion with its date: %+v %v", c, err)
 	}

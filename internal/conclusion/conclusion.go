@@ -91,12 +91,12 @@ func Ready(f Facts, lang string) (Phrase, bool) {
 	if repeat != "" {
 		parts = append(parts, repeat)
 	}
-	parts = append(parts, v.Text.For(lang))
-	if !k.First.IsZero() && (f.Memory.Same == nil || f.Memory.Same.Streak%3 == 0) {
-		parts = append(parts, k.First.For(lang))
-	}
 	if after := afterText(f, lang); after != "" && repeat == "" {
 		parts = append(parts, after)
+	}
+	parts = append(parts, v.Text.For(lang)) // the advice comes last
+	if !k.First.IsZero() && (f.Memory.Same == nil || f.Memory.Same.Streak%3 == 0) {
+		parts = append(parts, k.First.For(lang))
 	}
 	return Phrase{Emoji: k.Emoji, Title: v.Title.For(lang), Text: strings.Join(parts, " ")}, true
 }

@@ -1279,7 +1279,11 @@ func formatEvening(b *health.BriefingResponse, dash *storage.DashboardResponse, 
 			readinessEmoji(score), tr(lang, "tg_readiness"), fmt.Sprintf(tr(lang, "score_of_100"), score)+readinessDated, label)
 	}
 	if conclusionKind(b) != "" {
-		fmt.Fprintf(&sb, "<b>%s</b>\n%s\n\n", reportText(b.Verdict.Title), reportText(b.Verdict.Reason))
+		title := b.Verdict.Title
+		if b.Verdict.Badge != "" { // preliminary, as in the morning report
+			title = b.Verdict.Badge + " · " + title
+		}
+		fmt.Fprintf(&sb, "<b>%s</b>\n%s\n\n", reportText(title), reportText(b.Verdict.Reason))
 	} else if b.Verdict != nil && b.Verdict.Reason != "" {
 		fmt.Fprintf(&sb, "%s\n\n", reportText(b.Verdict.Reason))
 	}

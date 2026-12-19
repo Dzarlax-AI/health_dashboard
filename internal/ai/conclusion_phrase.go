@@ -155,6 +155,29 @@ var conclusionInvites = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(`(?i)(?:dobar|odličan|pravi|idealan|dobro|pravo) (?:dan|trenutak|vreme|veče) (?:za|da) (?:\p{L}+ )?(?:trening|treniraš|sport|vežb)`),
 }
 
+// conclusionOrders finds an instruction to train, which no conclusion gives. A
+// clause that forbids it or puts it off is fine.
+var conclusionOrders = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)(?:^|[^а-яё])((?:по)?тренируйся|позанимайся|(?:пора|стоит|нужно|надо) (?:по)?трениров|(?:проведи|сделай|устрой|добавь|начни|запланируй|иди на|сходи на|выйди на) (?:с )?(?:[а-яё]+(?:ую|ые|ие|ой) )?трениров[а-яё]*)`),
+	"en": regexp.MustCompile(`(?i)\b(train|work out|exercise hard|push (?:hard|yourself)|hit the gym|(?:do|start|add|plan|get in|fit in) (?:a |an |some |another )?(?:\w+ )?(?:workout|training))\b`),
+	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(treniraj|vežbaj|(?:odradi|uradi|ubaci|dodaj|započni|počni|planiraj|isplaniraj) (?:\p{L}+ )?(?:trening|vežb)\p{L}*)`),
+}
+
+var conclusionPutsOff = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)(?:^|[^а-яё])(?:не|нет|без|незачем|позже|друг[а-яё]+ д(?:ень|ня)|отлож|перенес|остав)`),
+	"en": regexp.MustCompile(`(?i)\b(?:no|not|don['’]t|never|without|avoid|skip|later|another day|other day|leave|postpone)\b`),
+	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ne|nemoj|nema|bez|kasnije|drugi dan|odloži|ostavi|prebaci)(?:[^\p{L}]|$)`),
+}
+
+func conclusionOrder(all, lang string) string {
+	for _, clause := range strings.FieldsFunc(all, func(r rune) bool { return strings.ContainsRune(".!?,;:—", r) }) {
+		if m := conclusionOrders[lang].FindStringSubmatch(clause); m != nil && !conclusionPutsOff[lang].MatchString(clause) {
+			return m[1]
+		}
+	}
+	return ""
+}
+
 // conclusionStrength finds a claim that the strength is there. Recovery does not
 // show it, so "room" may speak of it only in a sentence with a condition.
 var conclusionStrength = map[string]*regexp.Regexp{
@@ -271,7 +294,14 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 			return "a count that was not given: " + found[1]
 		}
 	}
+	// One mention each: a second one would count something else.
+	if n := len(conclusionCounts[lang].FindAllString(text, -1)); n > 1 && n > len(conclusionCounts[lang].FindAllString(given, -1)) {
+		return "more counts than given"
+	}
 	if b.Kind != "room" {
+		if found := conclusionOrder(all, lang); found != "" {
+			return "tells to train against the action: " + found
+		}
 		if found := conclusionInvites[lang].FindString(all); found != "" {
 			return "calls to train against the action: " + strings.TrimSpace(found)
 		}

@@ -100,7 +100,7 @@ with recursive params as (
     cross join lateral (select {{ day_conclusion_kind_v1("''::text", "null::text", "false") }} as kind) k
     where s.h = p.first_hour
     union all
-    select s.d, s.h, k.kind, coalesce(w.evening, case when k.kind in ('quiet','calm') then k.kind end), w.room_seen or k.kind = 'room'
+    select s.d, s.h, k.kind, case when k.kind in ('quiet','calm') then k.kind else w.evening end, w.room_seen or k.kind = 'room'
     from walk w join signals s on s.d = w.d and s.h = w.h + 1 cross join params p
     cross join lateral (select {{ day_conclusion_kind_v1("w.kind", "w.evening", "w.room_seen") }} as kind) k
 )
