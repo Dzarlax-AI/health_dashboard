@@ -40,6 +40,19 @@ type SleepDurationComparison struct {
 	ExplanationKey string `json:"explanation_key,omitempty"`
 }
 
+// NightMayChange reports whether a night still deserves the "preliminary"
+// label: it is not finalized and something is missing. A completely captured
+// night of plausible length is shown without it before the 18:00 finalization,
+// which it does not affect.
+func NightMayChange(finalization, capture, assessment string) bool {
+	return finalization == NightFinalProvisional && !(capture == NightCaptureComplete && assessment == NightDurationPlausible)
+}
+
+// Preliminary reports whether the compared night is labelled preliminary.
+func (c *SleepDurationComparison) Preliminary() bool {
+	return c != nil && NightMayChange(c.Finalization, c.Capture, c.Assessment)
+}
+
 // SleepDurationExplanationKey is the explanation key of a sleep duration comparison.
 const SleepDurationExplanationKey = "sleep_duration"
 

@@ -62,7 +62,11 @@ const nightObservedPredicate = `n.capture_completeness IN ('complete','partial')
 // rule; stored episodes win as soon as the complete night arrives.
 var nightWindowObservedPointsSQL = nightWindowPointsSQLWith(nightObservedPredicate, true)
 
-func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
+// nightMainSessionSQL is the WITH chain ending in main_session (wake_date,
+// start_at, end_at): the main sleep session of each night with a wake date in
+// [from, to], which are SQL parameters.
+func nightMainSessionSQL(nightPredicate string, provisional bool, from, to string) string {
+	between := `BETWEEN ` + from + ` AND ` + to
 	part := `SELECT * FROM stored_part`
 	provisionalPart := ""
 	if provisional {
@@ -76,7 +80,7 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		  JOIN metric_points p ON p.source = n.source
 		 WHERE ` + nightPredicate + `
 		   AND n.capture_completeness = 'partial'
-		   AND n.wake_date BETWEEN $1 AND $2
+		   AND n.wake_date ` + between + `
 		   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end > n.covered_interval_start
 		   AND NOT EXISTS (SELECT 1 FROM stored_part x WHERE x.wake_date = n.wake_date)
 		   AND p.metric_name IN ('sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake')
@@ -98,7 +102,7 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		    ON e.wake_date = n.wake_date AND e.source = n.source AND e.source_epoch = n.source_epoch
 		   AND e.capture_state = 'complete'
 		 WHERE ` + nightPredicate + `
-		   AND n.wake_date BETWEEN $1 AND $2
+		   AND n.wake_date ` + between + `
 		   AND e.end_at > e.start_at
 	)` + provisionalPart + `, part_gap AS (
 		SELECT wake_date, s_at, e_at,
@@ -114,7 +118,11 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		  FROM (SELECT wake_date, min(s_at) AS start_at, max(e_at) AS end_at
 		          FROM part_session GROUP BY wake_date, session) s
 		 ORDER BY wake_date, end_at - start_at DESC, start_at
-	)
+	)`
+}
+
+func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
+	return nightMainSessionSQL(nightPredicate, provisional, "$1", "$2") + `
 	SELECT d.wake_date, d.metric_name, d.qty
 	  FROM (
 		SELECT DISTINCT ON (m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `)

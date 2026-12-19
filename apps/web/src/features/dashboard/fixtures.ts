@@ -408,7 +408,8 @@ export function todayInsightsV2(locale: Locale): TodayInsightsResponse | undefin
       tile("hrv", "HRV", 31, t("31 ms", "31 мс", "31 ms"), 38, 52, "below", t("below usual", "ниже обычного", "ispod uobičajenog"), true),
       tile("respiratory_rate", t("Breathing", "Дыхание", "Disanje"), 16.8, "16,8", 15.5, 17.5, "usual", usual),
       tile("wrist_temp", t("Wrist temperature", "Температура запястья", "Temperatura ručnog zgloba"), 35.8, "35,8 °C", 35.4, 36.2, "usual", usual),
-      tile("spo2", "SpO₂", 97, "97 %", 95, 98, "usual", usual),
+      { ...tile("spo2", "SpO₂", 97, "97 %", 95, 98, "usual", usual),
+        note: t("overnight · awake 96 % at 14:20", "за ночь · вне сна 96 % в 14:20", "preko noći · van sna 96 % u 14:20") },
       tile("sleep_duration", t("Sleep", "Сон", "San"), 5.6, t("5 h 36 min", "5 ч 36 мин", "5 h 36 min"), 6.8, 8.2, "below", t("below usual", "ниже обычного", "ispod uobičajenog")),
     ],
     evening: {

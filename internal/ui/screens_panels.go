@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"log"
 	"math"
 	"strings"
 	"time"
@@ -14,16 +15,30 @@ import (
 	"health-receiver/internal/storage"
 )
 
+// sleepBriefing is the capture behind the night card and the quality panel. It
+// is read only for a night they can belong to, today's or yesterday's; a failed
+// read leaves both out and keeps the rest of the screen.
+func sleepBriefing(ctx context.Context, db *storage.DB, in screens.SleepInput) *health.BriefingResponse {
+	if in.Latest == nil {
+		return nil
+	}
+	today := db.TodayContext(ctx)
+	if day, err := time.Parse(time.DateOnly, today); err != nil || in.Latest.Date != today && in.Latest.Date != day.AddDate(0, 0, -1).Format(time.DateOnly) {
+		return nil
+	}
+	b, err := db.GetHealthBriefingForScreenContext(ctx, in.Lang)
+	if err != nil {
+		log.Printf("screens: sleep: briefing: %v", err)
+		return nil
+	}
+	return b
+}
+
 func sleepPanels(ctx context.Context, db *storage.DB, in screens.SleepInput) []explain.ExplanationView {
-	var b *health.BriefingResponse
+	b := in.Briefing
 	var need *insight.ResultSleepNeed
-	if in.Latest != nil && in.Latest.Date == db.TodayContext(ctx) {
-		optional, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-		defer cancel()
-		b, _ = db.GetHealthBriefingForScreenContext(optional, in.Lang)
-		if b != nil && b.Date == in.Latest.Date {
-			need, _ = db.PublishedSleepNeed(optional, b)
-		}
+	if b != nil && b.Date == in.Latest.Date {
+		need, _ = db.PublishedSleepNeed(ctx, b)
 	}
 	return presentSleepPanels(in, b, need)
 }

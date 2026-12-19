@@ -203,6 +203,13 @@ describe("TodayScreen", () => {
     expect(document.querySelector('[data-monitor-key="spo2"]')).not.toHaveAttribute("data-favorable");
   });
 
+  it("shows the note of a tile next to its usual range", () => {
+    setup();
+    const spo2 = document.querySelector('[data-monitor-key="spo2"]') as HTMLElement;
+    expect(within(spo2).getByText(/95.*98.* · overnight · awake 96 % at 14:20$/)).toBeInTheDocument();
+    expect(within(spo2).getByRole("button", { name: /awake 96 % at 14:20/ })).toBeInTheDocument();
+  });
+
   it("keeps the monitor visible with no tiles", () => {
     setup((value) => {
       value.monitor = undefined;

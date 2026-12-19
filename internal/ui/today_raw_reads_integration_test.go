@@ -76,6 +76,7 @@ func TestTodayReadsStoredRowsOnly(t *testing.T) {
 		"DataFreshnessContext":      "with seen as",           // silence of the sleep source, watch and phone
 		"GetTypicalWakeTimeContext": "as wake_hhmm",           // fallback of a profile without stored wake times
 		"todayObservations":         "grid_hourly_measured g", // grid hours; hourly_metrics for a date without them
+		"OxygenDay":                 "oxygen_samples AS",      // today's own SpO2 readings with their time of day
 	}
 	f := screenReadsFixture(t)
 	ctx := t.Context()

@@ -1,3 +1,4 @@
+import { TodayNight } from "../dashboard/TodayServerBlocks";
 import { MetricPanels } from "../screens/MetricPanels";
 import type { PanelScreen } from "../screens/scoreData";
 import { datedDay, withDay } from "../dashboard/dated";
@@ -653,7 +654,7 @@ export function SleepPage({panels}: {panels?: PanelScreen}) {
   return (
     <div className="app-shell sleep-shell">
       <AppHeader locale={locale} isAdmin={state.status === "ready" ? state.resources.session?.is_admin : undefined} />
-      {panels && state.status !== "unauthenticated" && <div className="sleep-page"><MetricPanels data={panels} locale={locale}/></div>}
+      {panels && state.status !== "unauthenticated" && <div className="sleep-page"><MetricPanels data={panels} locale={locale}/><TodayNight locale={locale} view={panels} block={panels.blocks.find((block) => block?.id === "sleep.night")} /></div>}
       {state.status === "ready" ? <SleepReady panels={panels} resources={state.resources} locale={locale} /> : panels && state.status === "loading" ? (
         <main className="sleep-page" aria-busy="true">
           <div className="sleep-hero sleep-hero--loading" />

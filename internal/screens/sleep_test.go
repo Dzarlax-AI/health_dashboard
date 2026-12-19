@@ -280,3 +280,110 @@ func TestOneDevicePerNight(t *testing.T) {
 		t.Fatalf("same device: %s", got)
 	}
 }
+
+func nightBriefing(date string) *health.BriefingResponse {
+	return &health.BriefingResponse{Date: date, Today: date, ReadinessToday: 72, ReadinessExplanationKey: "readiness",
+		ReadinessServing: &health.ReadinessServingState{Status: health.ReadinessServingFresh},
+		LatestNightHRV:   &health.LatestNightValue{Value: 45, NightDate: date},
+		LatestNightHR:    &health.LatestNightValue{Value: 52, NightDate: date},
+		ReadinessExplanation: &health.ReadinessExplanation{Date: date, Status: health.ExplanationStatusCalculated,
+			Components: []health.ExplanationComponent{{Key: "hrv", Points: 5}, {Key: "rhr", Points: -3}, {Key: "sleep", Points: 1}}},
+	}
+}
+
+func sleepNightBlock(v clientapi.ScreenView) *clientapi.ScreenBlock {
+	for k := range v.Blocks {
+		if v.Blocks[k].ID == "sleep.night" {
+			return &v.Blocks[k]
+		}
+	}
+	return nil
+}
+
+func TestSleepNightCardMatchesToday(t *testing.T) {
+	const day = "2026-12-11"
+	n, c := night(day), comparison(418, 460)
+	brief := nightBriefing(day)
+	v := BuildSleep(SleepInput{Lang: "ru", GeneratedAt: now, Latest: &n, Comparison: c, Briefing: brief, ClientCatalog: 9})
+	v.Catalog = 9 // set by the route
+	if err := v.ValidateCatalog(9); err != nil {
+		t.Fatal(err)
+	}
+	if v.Blocks[0].ID != "sleep.night" || v.Blocks[0].Title != "Ночь" || v.Blocks[0].State != "" {
+		t.Fatalf("the night card follows the duration card: %+v", v.Blocks[0])
+	}
+	onToday := *brief
+	onToday.SleepDurationComparison = c
+	today := todayNightRows(t, BuildToday(TodayInput{Catalog: 9, Lang: "ru", GeneratedAt: now, Briefing: onToday}))
+	if len(today) != 4 || today[1].Title != "Сон" {
+		t.Fatalf("today rows %+v", today)
+	}
+	want := append(today[:1:1], today[2:]...)
+	if got := v.Blocks[0].List.Rows; mustJSON(t, got) != mustJSON(t, want) {
+		t.Fatalf("got %s\nwant %s", mustJSON(t, got), mustJSON(t, want))
+	}
+
+	// Catalog 1 knows the block but not its links.
+	old := build(t, SleepInput{Latest: &n, Comparison: c, Briefing: brief, ClientCatalog: 1})
+	if rows := sleepNightBlock(old).List.Rows; len(rows) != 3 || rows[0].ValueText != "72 из 100" {
+		t.Fatalf("catalog 1 rows %+v", rows)
+	}
+}
+
+func TestSleepNightCardShowsThisNightOnly(t *testing.T) {
+	n := night("2026-12-11")
+	brief := nightBriefing("2026-12-11")
+	brief.LatestNightHRV.NightDate = "2026-12-10"
+	rows := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: brief})).List.Rows
+	if len(rows) != 2 || rows[0].Title != "Восстановление" || rows[1].Title != "Пульс во сне" {
+		t.Fatalf("rows %+v", rows)
+	}
+	// After midnight the screen still shows yesterday's night.
+	brief = &health.BriefingResponse{Date: "2026-12-12", Today: "2026-12-12",
+		ReadinessServing: &health.ReadinessServingState{Status: health.ReadinessServingMissing},
+		ReadinessLatest:  &health.DatedValue{Value: 70, Date: "2026-12-11"},
+		LatestNightHR:    &health.LatestNightValue{Value: 52, NightDate: "2026-12-11"}}
+	if rows := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: brief})).List.Rows; len(rows) != 2 || rows[0].ValueText != "70 из 100" {
+		t.Fatalf("yesterday rows %+v", rows)
+	}
+	for _, none := range []*health.BriefingResponse{nil, nightBriefing("2026-12-12")} {
+		if blk := sleepNightBlock(build(t, SleepInput{Latest: &n, Briefing: none})); blk != nil {
+			t.Fatalf("no values of this night, no card: %+v", blk)
+		}
+	}
+}
+
+func TestCompleteNightIsNotPreliminary(t *testing.T) {
+	const day = "2026-12-11"
+	n := night(day)
+	for _, tc := range []struct {
+		capture, assessment string
+		want                bool
+	}{
+		{health.NightCaptureComplete, health.NightDurationPlausible, false},
+		{health.NightCapturePartial, health.NightDurationPlausible, true},
+		{health.NightCaptureComplete, health.NightDurationOutlier, true},
+		{"", "", true},
+	} {
+		c := comparison(418, 460)
+		c.Finalization, c.Capture, c.Assessment = health.NightFinalProvisional, tc.capture, tc.assessment
+		v := build(t, SleepInput{Latest: &n, Comparison: c, Briefing: nightBriefing(day)})
+		if (v.Hero.State == "preliminary") != tc.want || (sleepNightBlock(v).State == "preliminary") != tc.want {
+			t.Errorf("%+v: hero %q, night %q", tc, v.Hero.State, sleepNightBlock(v).State)
+		}
+		brief := *nightBriefing(day)
+		brief.SleepDurationComparison = c
+		for _, blk := range BuildToday(TodayInput{Lang: "ru", GeneratedAt: now, Briefing: brief}).Blocks {
+			if blk.ID == "today.night" && (blk.State == "preliminary") != tc.want {
+				t.Errorf("%+v: today %q", tc, blk.State)
+			}
+		}
+	}
+	// The recovery score has its own reason, whatever the capture.
+	brief := nightBriefing(day)
+	brief.ReadinessConfidence = health.ReadinessConfidenceProvisional
+	v := build(t, SleepInput{Latest: &n, Comparison: comparison(418, 460), Briefing: brief})
+	if v.Hero.State != "" || sleepNightBlock(v).State != "preliminary" {
+		t.Fatalf("hero %q, night %q", v.Hero.State, sleepNightBlock(v).State)
+	}
+}

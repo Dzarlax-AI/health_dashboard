@@ -57,7 +57,7 @@ func PresentSleepDuration(date, ruleVersion string, s health.SleepDurationExplan
 	if s.Status != health.SleepComparisonAvailable {
 		notes = append(notes, ExplanationItem{Text: t.Lookup("sleep.status", s.Status, "sleep.status_unavailable"), Tone: ToneWarning})
 	}
-	if s.Finalization == health.NightFinalProvisional {
+	if health.NightMayChange(s.Finalization, s.Capture, s.Assessment) {
 		notes = append(notes, ExplanationItem{Text: t.Get("sleep.preliminary"), Tone: ToneInfo})
 	}
 	if len(notes) > 0 {

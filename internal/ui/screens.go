@@ -163,11 +163,14 @@ func (h *Handler) screen(w http.ResponseWriter, r *http.Request) {
 // 90-day range in the current metrics contract, then hands them to the pure
 // composer. Any read error fails the whole screen: no partial response.
 func (h *Handler) composeSleepScreen(ctx context.Context, db *storage.DB, schema, lang string, catalog int) (clientapi.ScreenView, error) {
-	input := screens.SleepInput{Lang: lang, GeneratedAt: time.Now()}
+	input := screens.SleepInput{Lang: lang, GeneratedAt: time.Now(), ClientCatalog: catalog}
 	build := func() (clientapi.ScreenView, error) {
+		optional, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer cancel()
+		input.Briefing = sleepBriefing(optional, db, input)
 		view := screens.BuildSleep(input)
 		if catalog >= clientapi.ScreenCatalogV9 && view.Hero != nil {
-			view.Panels = sleepPanels(ctx, db, input)
+			view.Panels = sleepPanels(optional, db, input)
 		}
 		return view, nil
 	}

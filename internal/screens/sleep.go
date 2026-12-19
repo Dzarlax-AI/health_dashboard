@@ -4,6 +4,7 @@
 package screens
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -26,6 +27,11 @@ type SleepInput struct {
 	Comparison *health.SleepDurationComparison
 	// Nights is the 90-day range of nights for the stages chart.
 	Nights []clientapi.SleepNight
+	// Briefing is the capture the night card is built from; nil leaves the card out.
+	Briefing *health.BriefingResponse
+	// ClientCatalog is the catalog the client asked for. Below 2 the night card
+	// carries no links: released clients of catalog 1 do not know them.
+	ClientCatalog int
 	// Catalog supplies texts; nil means the built-in presentation catalog.
 	Catalog *dbtmetrics.PresentationCatalog
 }
@@ -83,7 +89,7 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 	view.Date = date
 	view.Labels = &clientapi.ScreenLabels{Preliminary: tx.text("preliminary")}
 	state := ""
-	if c := in.Comparison; c != nil && c.Finalization == health.NightFinalProvisional {
+	if in.Comparison.Preliminary() {
 		state = clientapi.ScreenStatePreliminary
 	}
 
@@ -93,6 +99,9 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 	add := func(b clientapi.ScreenBlock) {
 		view.Blocks = append(view.Blocks, b)
 		hasData = true
+	}
+	if b := sleepNight(newTexts(catalog, clientapi.ScreenKeyToday, lang), in, date, state); b != nil {
+		add(*b)
 	}
 	// One device per night: when the hero's canonical night comes from
 	// another source than the per-night values, those values are left out.
@@ -126,6 +135,23 @@ func BuildSleep(in SleepInput) clientapi.ScreenView {
 		view.Blocks = slices.Insert(view.Blocks, insightAt, slot)
 	}
 	return view
+}
+
+// sleepNight is the "Night" card of Today for the night on this screen: values
+// of other nights are left out, and so is the duration the hero shows.
+func sleepNight(tx texts, in SleepInput, date, state string) *clientapi.ScreenBlock {
+	if in.Briefing == nil {
+		return nil
+	}
+	b := *in.Briefing
+	rows, preliminary := nightRows(tx, b, cmp.Or(b.Today, b.Date), false)
+	rows = slices.DeleteFunc(rows, func(r clientapi.ScreenListRow) bool { return r.AsOf != date })
+	if in.ClientCatalog < clientapi.ScreenCatalogV2 {
+		for i := range rows {
+			rows[i].Navigation, rows[i].Action = nil, nil
+		}
+	}
+	return nightBlock(tx, "sleep.night", rows, preliminary && date == b.Date || state != "")
 }
 
 // heroDeviceDiffers reports whether the hero shows the comparison's canonical

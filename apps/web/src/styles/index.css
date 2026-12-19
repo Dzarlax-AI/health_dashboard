@@ -811,6 +811,10 @@ a.today-insights__domain:hover {
   text-decoration: none;
 }
 
+.sleep-page > .today-night {
+  margin-top: 24px;
+}
+
 .today-night__head {
   display: flex;
   align-items: baseline;
