@@ -2,11 +2,15 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/health"
@@ -172,7 +176,7 @@ func (h *Handler) processWorkoutsJob(db *storage.DB, id int64, body []byte) func
 			return
 		}
 		ingested, invalid := 0, 0
-		var retry error
+		var retry, rejected error
 		for _, hw := range workouts {
 			if _, err := convertHAEWorkout(hw, health.HRZones{}, nil); err != nil {
 				log.Printf("record %d: convert workout %q: %v", id, hw.ID, err)
@@ -185,7 +189,11 @@ func (h *Handler) processWorkoutsJob(db *storage.DB, id int64, body []byte) func
 			}
 			if err != nil {
 				log.Printf("record %d: save workout %s: %v", id, hw.ID, err)
-				retry = err
+				if permanentWorkoutError(err) {
+					rejected = err
+				} else {
+					retry = err
+				}
 				continue
 			}
 			ingested++
@@ -194,14 +202,24 @@ func (h *Handler) processWorkoutsJob(db *storage.DB, id int64, body []byte) func
 			db.NotifyInsightUpdate()
 		}
 		log.Printf("record %d: workouts ingested=%d invalid=%d total=%d", id, ingested, invalid, len(workouts))
-		status := "complete"
-		if retry != nil {
-			status = "pending"
+		status, problem := "complete", rejected
+		if rejected != nil {
+			status = "failed"
 		}
-		if err := db.SetHealthRecordProcessing(id, status, retry); err != nil {
+		if retry != nil {
+			status, problem = "pending", retry
+		}
+		if err := db.SetHealthRecordProcessing(id, status, problem); err != nil {
 			log.Printf("record %d: mark workouts %s: %v", id, status, err)
 		}
 	}
+}
+
+// permanentWorkoutError reports a value the database will never accept (data
+// exception or constraint violation): replaying it would never end.
+func permanentWorkoutError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23"))
 }
 
 func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(health.WorkoutZoneInput) ([5]int, error)) (storage.Workout, error) {
@@ -215,6 +233,12 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 	end, err := time.Parse(haeTimeLayout, hw.End)
 	if err != nil {
 		return storage.Workout{}, fmt.Errorf("parse end %q: %w", hw.End, err)
+	}
+	if end.Before(start) {
+		return storage.Workout{}, fmt.Errorf("end %q is before start %q", hw.End, hw.Start)
+	}
+	if strings.ContainsRune(hw.ID+hw.Name+hw.Location, 0) {
+		return storage.Workout{}, fmt.Errorf("text contains a NUL character")
 	}
 	out := storage.Workout{
 		ExternalID:  hw.ID,

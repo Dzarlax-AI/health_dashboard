@@ -174,6 +174,9 @@ func TestHistoryUploadTriggersNoNotifications(t *testing.T) {
 		if open == 0 {
 			break
 		}
+		if time.Now().Add(20 * time.Millisecond).After(deadline) {
+			t.Fatalf("%d workout receipts still open", open)
+		}
 	}
 	time.Sleep(300 * time.Millisecond) // a wrongly dispatched report would run now
 	after := readNotificationState(t, ctx, pool)

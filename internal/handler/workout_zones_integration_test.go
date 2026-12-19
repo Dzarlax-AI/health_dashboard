@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"health-receiver/internal/ctxdb"
@@ -165,5 +166,29 @@ func TestWorkoutZoneIngestSQL(t *testing.T) {
 	var pending int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM health_records WHERE processing_status<>'complete'`).Scan(&pending); err != nil || pending != 0 {
 		t.Fatalf("unfinished receipts %d (%v)", pending, err)
+	}
+
+	// Values the database would always refuse are counted at once and never
+	// replayed; one the request cannot foresee ends as failed, not pending.
+	for _, bad := range []string{
+		`[{"id":"bad","name":"Run","start":"2000-01-02 00:10:00 +0000","end":"2000-01-02 00:00:00 +0000"}]`,
+		`[{"id":"bad","name":"R\u0000n","start":"2000-01-02 00:00:00 +0000","end":"2000-01-02 00:10:00 +0000"}]`,
+	} {
+		rec := httptest.NewRecorder()
+		h.workouts(rec, httptest.NewRequest(http.MethodPost, "/health/workouts", strings.NewReader(bad)).WithContext(ctxdb.WithDB(ctx, db, schema)))
+		if !strings.Contains(rec.Body.String(), `"failed":1`) || !strings.Contains(rec.Body.String(), `"ingested":0`) {
+			t.Fatalf("invalid workout answered %s", rec.Body)
+		}
+		if name, status := row("bad"); name != "" || status != "complete" {
+			t.Fatalf("invalid workout: name=%q status=%q", name, status)
+		}
+	}
+	post(`[{"id":"huge","name":"Run","start":"2000-01-02 00:00:00 +0000","end":"2000-01-02 00:10:00 +0000","stepCount":[{"qty":9000000000}]},` + body("good", "Run")[1:])
+	h.jobsWG.Wait()
+	if name, status := row("good"); name != "Run" || status != "failed" {
+		t.Fatalf("receipt with a refused value: good=%q status=%q", name, status)
+	}
+	if queued := h.replayPending(ctx, db); queued != 0 {
+		t.Fatalf("a refused value is replayed (%d)", queued)
 	}
 }
