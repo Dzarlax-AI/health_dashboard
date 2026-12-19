@@ -278,6 +278,10 @@ test-db-security:
 test-db-import:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestAppleHealthXMLImport|TestBeginAppleHealthXMLImport|TestHealthRecordProcessing|TestNotificationDelivery|TestQualityReclassification)' -count=1 -timeout=120s
 
+# The whole ingest package: receipts, replay, history upload, sleep balance journal.
+test-db-handler:
+	HEALTH_DB_TESTS=1 go test ./internal/handler -count=1 -timeout=300s
+
 test-db-insights-notifications:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestInsightCanonicalSleepPolicy|TestAIInsightBackground|TestAIInsightOverall|TestAIInsightGenerationStatus|TestMorning|TestArchived|TestReportHistory|TestProactive|TestEnsureSchemaContractDoesNotCreatePartial)' -count=1 -timeout=120s
 	HEALTH_DB_TESTS=1 go test ./internal/notify -run '^(TestMorningDelivery|TestArchived|TestDaytime|TestProactive)' -count=1 -timeout=120s

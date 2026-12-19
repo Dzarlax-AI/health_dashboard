@@ -275,6 +275,10 @@ jobs:
         if: ${{ matrix.lane == 'flows' }}
         run: make test-db-import
 
+      - name: Run ingest handler DB lane
+        if: ${{ matrix.lane == 'flows' }}
+        run: make test-db-handler
+
       - name: Run insights and notification DB lane
         if: ${{ matrix.lane == 'flows' }}
         run: make test-db-insights-notifications
