@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"log"
+	"slices"
 	"time"
 
 	clientapi "health-receiver/internal/api"
@@ -28,21 +29,55 @@ func applyTodayAIInsights(resp *clientapi.TodayInsightsResponse, rendered *healt
 	}
 }
 
-// applyConclusionGeneration gives the overall slot the state of the conclusion's
-// wording and drops the retired day letter, whose advice could differ.
-func applyConclusionGeneration(resp *clientapi.TodayInsightsResponse) {
-	if resp.Generation.NarrativeMode != storage.TodayInsightsB1NarrativeModePreview {
+// Apply only after resolving the slots against the original snapshot.
+func applyConclusionInsights(resp *clientapi.TodayInsightsResponse, readinessTip string) {
+	if resp.Verdict == nil || resp.Verdict.Conclusion == "" {
 		return
 	}
 	snapshot := *resp.DailyInsightSnapshot
 	snapshot.AIInsight = nil
+	snapshot.Primary.Observation = resp.Verdict.Reason
+	if step := snapshot.Primary.NextStep; step != nil {
+		next := *step
+		next.Text = resp.Verdict.Title
+		snapshot.Primary.NextStep = &next
+	}
+	var hidden []string
+	snapshot.Domains = slices.Clone(snapshot.Domains)
+	for i := range snapshot.Domains {
+		d := &snapshot.Domains[i]
+		switch d.Key {
+		case "energy":
+			d.Insight.Observation, d.Insight.NextStep = d.Summary, nil
+		case "recovery":
+			// An unknown band can fall back to a workout tip.
+			if readinessTip != "" && d.Insight.Observation == readinessTip {
+				d.Insight.Observation = d.Summary
+			}
+		}
+		// An opinion describes its section. One that argues with the older
+		// decision or offers another action would be a second advice.
+		if ai := d.AIInsight; ai != nil && (ai.AlternativeAction != "" || ai.Stance == "disagree" || ai.Stance == "qualify") {
+			d.AIInsight = nil
+			hidden = append(hidden, d.Key)
+		}
+	}
 	resp.DailyInsightSnapshot = &snapshot
+	for i, slot := range resp.Generation.Slots {
+		if slices.Contains(hidden, slot.Key) {
+			resp.Generation.Slots[i] = clientapi.TodayInsightSlotGeneration{Key: slot.Key, State: storage.DailyInsightStateDisabled, FreshForSnapshot: resp.Generation.FreshForSnapshot}
+		}
+	}
+	// Only the overall slot follows the conclusion's wording.
+	if resp.Generation.NarrativeMode != storage.TodayInsightsB1NarrativeModePreview {
+		return
+	}
 	state := clientapi.TodayInsightSlotGeneration{Key: health.DailyInsightNarrativeOverallSlot, State: resp.Verdict.WordingState,
 		FreshForSnapshot: resp.Generation.FreshForSnapshot}
 	if state.State == storage.DailyInsightStateCold || state.State == storage.DailyInsightStateGenerating {
 		state.RetryAfterSeconds = todayUpdatingRetrySeconds
 	}
-	applyTodayAIInsights(resp, &snapshot, []clientapi.TodayInsightSlotGeneration{state})
+	applyTodayAIInsights(resp, resp.DailyInsightSnapshot, []clientapi.TodayInsightSlotGeneration{state})
 }
 
 // labelConclusionWording marks the story as worded by AI. Clients accept the mark

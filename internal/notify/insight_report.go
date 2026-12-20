@@ -34,18 +34,17 @@ func resolveReportInsight(ctx context.Context, db *storage.DB, cfg Config, b *he
 	if view == nil || view.Verdict == nil {
 		return reportInsight{rev: rev}
 	}
-	if exactOnly && !rev.Fresh() {
-		// Only the conclusion is taken; the caller decides whether to wait.
-		storage.ApplyConclusionVerdict(b, view)
+	// Morning evidence and archive metadata still read the captured guidance.
+	// Only the decision, verdict and eligible alerts belong to the report.
+	display := *b
+	if (exactOnly && !rev.Fresh()) || !rev.Reportable() {
+		// The conclusion is independent of a pending or stand-in revision.
+		storage.ApplyConclusionVerdict(&display, view)
+		b.DailyDecision, b.Verdict = display.DailyDecision, display.Verdict
 		return reportInsight{rev: rev}
 	}
-	if !rev.Reportable() {
-		// A published stand-in is display only (the app while the worker calculates) and a fallback has
-		// no result: a report never speaks from either. The conclusion of the day does not depend on it.
-		storage.ApplyConclusionVerdict(b, view)
-		return reportInsight{rev: rev}
-	}
-	storage.ApplyInsightView(b, view)
+	storage.ApplyInsightView(&display, view)
+	b.DailyDecision, b.Verdict, b.Alerts = display.DailyDecision, display.Verdict, display.Alerts
 	return reportInsight{view: view, rev: rev}
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -184,6 +185,20 @@ func (s *DB) ConcludeAIBlocks(ctx context.Context, blocks map[string]string, dat
 	return out, &phrase
 }
 
+// HasInsightConclusion respects the night card when opening an explanation
+// without queuing an insight_day receipt.
+func (s *DB) HasInsightConclusion(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) bool {
+	if b == nil || b.DailyDecision == nil || b.Date != s.TodayContext(ctx) {
+		return false
+	}
+	ctx = withoutDecisionJournal(ctx)
+	view, _, err := s.InsightDayView(ctx, b, lang, now, s.MorningClockAtContext(ctx, defaults, now))
+	if err != nil {
+		log.Printf("insight conclusion: %v", err)
+	}
+	return view != nil && view.Verdict != nil && view.Verdict.Conclusion != ""
+}
+
 // ApplyInsightView gives a briefing the verdict and alerts of the view, for the
 // screen, the reports and MCP alike. The decision keeps its id and mode; its label
 // and reason carry the verdict for released clients. A status (waiting for sleep,
@@ -215,6 +230,37 @@ func applyVerdict(b *health.BriefingResponse, v *health.InsightVerdict) {
 	d := *b.DailyDecision
 	d.Label, d.Reason = v.Title, v.Reason
 	b.DailyDecision = &d
+	if v.Conclusion == "" {
+		return
+	}
+	// Released clients read any of these texts. Keep the captured modes and
+	// severity, and never rewrite the bank or guidance shared with the capture.
+	if b.TodayGuidance != nil {
+		g := *b.TodayGuidance
+		g.Label, g.Reason = v.Title, v.Reason
+		if g.Summary != "" {
+			g.Summary = v.Reason
+		}
+		b.TodayGuidance = &g
+	}
+	if b.EnergyBank != nil {
+		bank := *b.EnergyBank
+		bank.VerdictLabel, bank.VerdictReason = v.Title, v.Reason
+		bank.FlagDetails = slices.Clone(bank.FlagDetails)
+		for i, flag := range bank.FlagDetails {
+			// These descriptions append advice after the observation.
+			switch flag.Key {
+			case "recovery_debt", "illness_signature", "sustained_load":
+				if end := strings.Index(flag.Description, ". "); end >= 0 {
+					bank.FlagDetails[i].Description = flag.Description[:end+1]
+				}
+			}
+		}
+		b.EnergyBank = &bank
+	}
+	if b.ReadinessTip != "" {
+		b.ReadinessTip = v.Reason
+	}
 }
 
 // conclusionAuthor is the model that words the conclusion: the owner's lab choice,

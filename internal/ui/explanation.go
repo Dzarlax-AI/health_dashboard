@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"time"
 
 	"health-receiver/internal/explain"
 	"health-receiver/internal/health"
@@ -144,16 +145,27 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 			jsonResponse(w, explain.PresentSleepScore(briefing.Date, briefing.SleepQuality, explain.DefaultCatalog, lang))
 			return
 		}
-		if briefing.EnergyBank != nil && slices.Contains(briefing.EnergyBank.Flags, "missing_sleep_input") && h != nil {
+		db := h.tenantDB(r)
+		if db != nil && briefing.EnergyBank != nil && slices.Contains(briefing.EnergyBank.Flags, "missing_sleep_input") {
 			// A held day explains the value published for its value_date, like the briefing.
-			if db := h.tenantDB(r); db != nil {
-				if err := db.ApplyHeldEnergyValue(r.Context(), briefing, lang); err != nil {
-					log.Printf("[ENERGY] held value (date=%s): %v", briefing.Date, err)
-				}
+			if err := db.ApplyHeldEnergyValue(r.Context(), briefing, lang); err != nil {
+				log.Printf("[ENERGY] held value (date=%s): %v", briefing.Date, err)
 			}
 		}
-		e := health.NewEnergyExplanation(briefing.Date, briefing.EnergyBank, briefing.EnergyBank.RestoreDelta, briefing.EnergyBank.SnapshotComponents)
-		e.ValueDate = briefing.EnergyBank.ValueDate
+		e := energyExplanation(briefing, briefing.EnergyBank)
+		if db != nil && e.Bank != nil {
+			e.FactsOnly = db.HasInsightConclusion(r.Context(), briefing, lang, time.Now(), h.mgr.NotifyDefaultsFor(h.tenantSchema(r)))
+		}
 		jsonResponse(w, explain.PresentEnergy(e, explain.DefaultCatalog, lang))
 	}
+}
+
+func energyExplanation(b *health.BriefingResponse, bank *health.EnergyBank) health.EnergyExplanation {
+	if bank == nil {
+		return health.NewEnergyExplanation(b.Date, nil, nil, nil)
+	}
+	e := health.NewEnergyExplanation(b.Date, bank, bank.RestoreDelta, bank.SnapshotComponents)
+	e.ValueDate = bank.ValueDate
+	e.FactsOnly = b.Verdict != nil && b.Verdict.Conclusion != ""
+	return e
 }

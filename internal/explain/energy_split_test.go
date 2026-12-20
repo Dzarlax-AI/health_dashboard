@@ -11,7 +11,8 @@ func TestScreenEnergySplit(t *testing.T) {
 		c := map[string]float64{"drain": 10.5, "drain_activity": 10.25, "drain_heart": .25, "drain_heart_enabled": 1}
 		bank := &health.EnergyBank{DrainSoFar: 11, SnapshotComponents: c}
 		split := func() *ExplanationBlock {
-			v := PresentScreenEnergy("2026-03-01", bank, DefaultCatalog, lang)
+			e := health.NewEnergyExplanation("2026-03-01", bank, bank.RestoreDelta, bank.SnapshotComponents)
+			v := PresentScreenEnergy(e, bank, DefaultCatalog, lang)
 			for _, b := range v.Blocks {
 				if b.ID == "energy.drain" {
 					return &b
