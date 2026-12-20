@@ -31,13 +31,16 @@ func BuildToday(in TodayInput) api.ScreenView {
 	if i.DailyInsightSnapshot != nil {
 		date = cmp.Or(i.Date, date)
 	}
+	// While today is being calculated the screen shows an earlier day: its values
+	// are dated against the real today, never called today's.
+	day := cmp.Or(b.Today, date)
 	view := api.ScreenView{
 		Key: api.ScreenKeyToday, Enabled: true, Catalog: max(in.Catalog, api.ScreenCatalogV2),
 		Lang: lang, Title: tx.text("title"), Date: date,
 		GeneratedAt: in.GeneratedAt.UTC().Format(time.RFC3339), RefreshAfterSeconds: 120,
 	}
-	view.Hero = &api.ScreenBlock{ID: "today.hero", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: todayRings(tx, b, date, in.Catalog)}}
-	if stress := todayStress(tx, b.DaySignals, date); stress != nil {
+	view.Hero = &api.ScreenBlock{ID: "today.hero", Type: api.ScreenBlockRingRow, AsOf: date, RingRow: &api.ScreenRingRow{Items: todayRings(tx, b, day, in.Catalog)}}
+	if stress := todayStress(tx, b.DaySignals, day); stress != nil {
 		view.Blocks = append(view.Blocks, *stress)
 	}
 	if i.Verdict != nil {
@@ -54,7 +57,7 @@ func BuildToday(in TodayInput) api.ScreenView {
 		}
 		view.Blocks = append(view.Blocks, api.ScreenBlock{ID: "today.norm", Type: api.ScreenBlockCallout, AsOf: n.Date, Callout: norm})
 	}
-	if night := todayNight(tx, b, date); night != nil {
+	if night := todayNight(tx, b, day); night != nil {
 		view.Labels = &api.ScreenLabels{Preliminary: tx.text("preliminary")}
 		view.Blocks = append(view.Blocks, *night)
 	}

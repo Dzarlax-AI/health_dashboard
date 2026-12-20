@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	api "health-receiver/internal/api"
@@ -270,6 +271,33 @@ func TestTodayNormCard(t *testing.T) {
 		b := v.Blocks[slices.Index(ids(v), "today.norm")]
 		if b.Callout == nil || b.Callout.Body != "Grown" || !slices.Equal(b.Callout.Lines, []string{"From 8,000 to 10,600"}) {
 			t.Fatalf("catalog %d: %+v", c, b)
+		}
+	}
+}
+
+// The first upload of the day: the screen keeps the date of the latest day, and
+// no value or sign of that day is presented as today's.
+func TestTodayEarlierDayIsDated(t *testing.T) {
+	const earlier, today = "2026-12-10", "2026-12-11"
+	view := BuildToday(TodayInput{Catalog: 5, Lang: "ru", GeneratedAt: now, Briefing: health.BriefingResponse{
+		Date: earlier, Today: today,
+		EnergyBank:   &health.EnergyBank{Current: 62},
+		LoadLatest:   &health.DatedValue{Value: 80, Date: earlier},
+		DaySignals:   &health.DaySignals{Date: earlier, StressElevated: true},
+		SleepQuality: &health.SleepQualityBreakdown{ScorePct: i(82), Confidence: health.SleepQualityConfidenceFinal},
+	}, Insights: api.TodayInsightsResponse{
+		DailyInsightSnapshot: &health.DailyInsightSnapshot{Date: earlier},
+		Verdict:              &health.InsightVerdict{State: "updating", Title: "Считаем"},
+	}})
+	if err := view.ValidateCatalog(5); err != nil {
+		t.Fatal(err)
+	}
+	if view.Date != earlier || slices.Contains(ids(view), "today.stress") {
+		t.Fatalf("date %s blocks %v", view.Date, ids(view))
+	}
+	for _, r := range view.Hero.RingRow.Items {
+		if r.AsOf != earlier || !strings.Contains(r.Title, "10 ") || strings.Contains(r.Title, "сегодня") || strings.Contains(r.Title, "сейчас") {
+			t.Fatalf("ring %s: %q as of %s", r.ID, r.Title, r.AsOf)
 		}
 	}
 }
