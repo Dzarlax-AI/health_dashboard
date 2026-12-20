@@ -169,9 +169,19 @@ var conclusionPutsOff = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ne|nemoj|nema|bez|kasnije|drugi dan|odloži|ostavi|prebaci)(?:[^\p{L}]|$)`),
 }
 
-func conclusionOrder(all, lang string) string {
+// conclusionMoves finds any walk, sport or workout. With a restriction only the
+// given action may speak of moving.
+var conclusionMoves = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)(?:^|[^а-яё])(прогул|погуля|пройди|пройти|пробеж|бега|велосипед|плава|спорт|(?:по)?трениров|(?:по)?трениру|зарядк)`),
+	"en": regexp.MustCompile(`(?i)\b(walk|stroll|run|jog|ride|cycl|swim|hik|sport|gym|workout|work out|train|exercis)`),
+	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(šetnj|šeta|prošeta|trč|bicikl|pliva|sport|trening|trenira|vežb|teretan)`),
+}
+
+func conclusionOrder(all, lang string) string { return conclusionClause(conclusionOrders, all, lang) }
+
+func conclusionClause(words map[string]*regexp.Regexp, all, lang string) string {
 	for _, clause := range strings.FieldsFunc(all, func(r rune) bool { return strings.ContainsRune(".!?,;:—", r) }) {
-		if m := conclusionOrders[lang].FindStringSubmatch(clause); m != nil && !conclusionPutsOff[lang].MatchString(clause) {
+		if m := words[lang].FindStringSubmatch(clause); m != nil && !conclusionPutsOff[lang].MatchString(clause) {
 			return m[1]
 		}
 	}
@@ -210,6 +220,9 @@ func PhraseConclusion(ctx context.Context, p Provider, c ProviderConfig, b concl
 	prompt, ok := conclusionPrompts[lang]
 	if !ok {
 		return conclusion.Phrase{}, errors.New("conclusion wording: unsupported language")
+	}
+	if b.Restricted {
+		prompt += "\nKeep action verbatim at the end. Do not suggest a sport, walk or workout."
 	}
 	if c.MaxOutputTokens <= 0 || c.MaxOutputTokens > ConclusionMaxTokens {
 		c.MaxOutputTokens = ConclusionMaxTokens
@@ -282,6 +295,14 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 			return "shows the reader's gender: " + strings.TrimSpace(found[0])
 		}
 	}
+	if b.Restricted && !strings.HasSuffix(text, b.Action) {
+		return "keep the restricted action verbatim at the end"
+	}
+	if b.Restricted {
+		if found := conclusionClause(conclusionMoves, title+". "+strings.TrimSuffix(text, b.Action), lang); found != "" {
+			return "suggests moving beside the restricted action: " + found
+		}
+	}
 	if advice := conclusionAdvice[lang][b.Kind]; advice != nil && !advice.MatchString(all) {
 		return "the action is missing or changed: " + b.Action
 	}
@@ -298,7 +319,7 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 	if n := len(conclusionCounts[lang].FindAllString(text, -1)); n > 1 && n > len(conclusionCounts[lang].FindAllString(given, -1)) {
 		return "more counts than given"
 	}
-	if b.Kind != "room" {
+	if b.Kind != "room" || b.Restricted {
 		if found := conclusionOrder(all, lang); found != "" {
 			return "tells to train against the action: " + found
 		}

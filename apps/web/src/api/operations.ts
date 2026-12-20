@@ -199,6 +199,50 @@ export interface SettingsUpdateResponse {
   status: string;
 }
 
+export type PersonFactsResponse = components["schemas"]["PersonFactsResponse"];
+
+export async function getPersonFacts(locale: Locale, signal?: AbortSignal) {
+  const response = await fetch(`/api/person-facts?lang=${locale}`, {
+    headers: JSON_HEADERS,
+    signal,
+  });
+  return parseJsonResponse<PersonFactsResponse>(response);
+}
+
+export async function addPersonFact(body: components["schemas"]["PersonFactRequest"]) {
+  const response = await fetch("/api/person-facts", {
+    method: "POST",
+    headers: { ...JSON_HEADERS, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return parseJsonResponse<SettingsUpdateResponse>(response);
+}
+
+export async function forgetPersonFact(id: string) {
+  const response = await fetch(`/api/person-facts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: JSON_HEADERS,
+  });
+  return parseJsonResponse<SettingsUpdateResponse>(response);
+}
+
+export type Device = components["schemas"]["DevicesResponse"]["devices"][number];
+
+export async function listDevices(signal: AbortSignal) {
+  const response = await fetch("/api/devices", { headers: JSON_HEADERS, signal });
+  return parseJsonResponse<components["schemas"]["DevicesResponse"]>(response);
+}
+
+export async function revokeDevice(id: string) {
+  const response = await fetch(`/api/devices/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: JSON_HEADERS,
+  });
+  if (response.status !== 204 || response.redirected) {
+    throw new ClientApiError(response.status, "Could not revoke device access");
+  }
+}
+
 export async function getNotificationSettings(
   signal?: AbortSignal,
 ): Promise<NotificationSettingsResponse> {

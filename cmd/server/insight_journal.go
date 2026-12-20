@@ -40,6 +40,9 @@ func configureOwnerJournal(ctx context.Context, db *storage.DB, reg journalRegis
 // Return false only for a failed lookup. A definitive non-owner must not
 // poll the registry, and the owner is checked again on every use.
 func tryBindOwnerJournal(ctx context.Context, db *storage.DB, reg journalRegistry, schema, key string) bool {
+	if registry.IsDeviceKey(key) {
+		return true
+	}
 	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	marker, err := db.ReadTenantIdentity(bounded)

@@ -12,6 +12,7 @@ import (
 	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/apnspush"
 	"health-receiver/internal/storage"
+	"health-receiver/internal/tenants"
 )
 
 // ConfigureAPNs enables Direct APNs device registration endpoints using the
@@ -46,6 +47,10 @@ func (h *Handler) pushDeviceRegister(w http.ResponseWriter, r *http.Request) {
 	deviceID, err := uuid.Parse(strings.TrimSpace(req.DeviceID))
 	if err != nil || deviceID == uuid.Nil {
 		jsonError(w, "invalid device_id", http.StatusBadRequest)
+		return
+	}
+	if d, ok := tenants.RequestDevice(r); ok && d.ID != deviceID {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	transport := storage.PushTransportDirect

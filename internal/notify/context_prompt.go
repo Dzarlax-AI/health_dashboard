@@ -1,6 +1,9 @@
 package notify
 
 import (
+	"strings"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
 	"health-receiver/internal/storage"
 )
@@ -31,4 +34,30 @@ func ContextPromptOptions(lang string, allowedCategories []string) (string, []Ch
 		})
 	}
 	return t["context_prompt_low_sleep_text"], opts
+}
+
+func PersonFactPromptOptions(lang, reason string, allowed []string) (string, []CheckinOption) {
+	title := dbtmetrics.Localized{EN: "What should I keep in mind when giving you advice?", RU: "Что мне учесть в советах для тебя?", SR: "Šta da uzmem u obzir u savetima za tebe?"}
+	labels := map[string]dbtmetrics.Localized{
+		"nothing": {EN: "Nothing", RU: "Ничего", SR: "Ništa"},
+		"yes":     {EN: "Yes", RU: "Да", SR: "Da"},
+		"no":      {EN: "No", RU: "Нет", SR: "Ne"},
+	}
+	if code, ok := strings.CutPrefix(reason, storage.PersonFactRenew); ok {
+		title = map[string]dbtmetrics.Localized{
+			"leg":  {EN: "Should I still suggest going easy on your leg?", RU: "Всё ещё нужно беречь ногу?", SR: "Da li i dalje treba da čuvaš nogu?"},
+			"back": {EN: "Should I still suggest going easy on your back?", RU: "Всё ещё нужно беречь спину?", SR: "Da li i dalje treba da čuvaš leđa?"},
+			"arm":  {EN: "Should I still suggest going easy on your arm?", RU: "Всё ещё нужно беречь руку?", SR: "Da li i dalje treba da čuvaš ruku?"},
+			"cold": {EN: "Do you still have a cold?", RU: "У тебя всё ещё простуда?", SR: "Da li još imaš prehladu?"},
+		}[code]
+	}
+	var opts []CheckinOption
+	for _, code := range allowed {
+		label := labels[code].For(lang)
+		if label == "" {
+			label = dbtmetrics.Presentation().Conclusions.FactLabels[code].For(lang)
+		}
+		opts = append(opts, CheckinOption{ID: code, Label: label})
+	}
+	return title.For(lang), opts
 }

@@ -35,13 +35,13 @@ func TestNotificationPreferencesDaytimeRules(t *testing.T) {
 
 	// Default language is the tenant report_lang (en); ?lang=ru localizes.
 	en := getPrefs(t, "/api/notifications/preferences", h, with)
-	if len(en.DaytimeRules) != 3 || en.DaytimeRules[0].Title != "Sleep analysis update" {
+	if len(en.DaytimeRules) != 4 || en.DaytimeRules[0].Title != "Sleep analysis update" {
 		t.Fatalf("unexpected en rules: %+v", en.DaytimeRules)
 	}
 	ru := getPrefs(t, "/api/notifications/preferences?lang=ru", h, with)
-	want := []string{"sleep_analysis_update", "verdict_change", "illness_signal"}
-	titles := []string{"Обновление анализа сна", "Смена рекомендации на день", "Признаки, что нужен отдых"}
-	if len(ru.DaytimeRules) != 3 {
+	want := []string{"sleep_analysis_update", "verdict_change", "illness_signal", "norm_growth"}
+	titles := []string{"Обновление анализа сна", "Смена рекомендации на день", "Признаки, что нужен отдых", "Норма активности"}
+	if len(ru.DaytimeRules) != len(want) {
 		t.Fatalf("rules: %+v", ru.DaytimeRules)
 	}
 	for i, rule := range ru.DaytimeRules {

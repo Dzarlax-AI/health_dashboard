@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -720,18 +721,6 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 	if expiresAt.IsZero() || !expiresAt.After(now) {
 		expiresAt = now.Add(36 * time.Hour)
 	}
-	if err := s.ensureContextPromptCategoriesAllowed(DefaultContextPromptCategories); err != nil {
-		return uuid.Nil, nil, false, err
-	}
-
-	promptID, err := newContextPromptID()
-	if err != nil {
-		return uuid.Nil, nil, false, err
-	}
-	allowedJSON, err := json.Marshal(DefaultContextPromptCategories)
-	if err != nil {
-		return uuid.Nil, nil, false, err
-	}
 	metadata := map[string]any{
 		"sleep_hours":               round1(detection.SleepHours),
 		"baseline_avg":              round1(detection.BaselineAvg),
@@ -741,6 +730,24 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 		"sleep_structure_disrupted": gate.SleepStructureDisrupted,
 		"timing_deviation":          gate.TimingDeviation,
 		"repeated_short_nights":     gate.RepeatedShortNights,
+	}
+	return s.publishContextPrompt(ctx, signalDate, promptLocalDate, now, expiresAt,
+		ContextPromptDetectedReasonLowSleep, ContextPromptDetectorVersionLowSleepV2, DefaultContextPromptCategories, metadata)
+}
+
+func (s *DB) publishContextPrompt(ctx context.Context, signalDate, promptLocalDate string, now, expiresAt time.Time,
+	reason, version string, allowed []string, metadata map[string]any) (uuid.UUID, *ContextPromptInteraction, bool, error) {
+	if err := s.ensureContextPromptCategoriesAllowed(allowed); err != nil {
+		return uuid.Nil, nil, false, err
+	}
+
+	promptID, err := newContextPromptID()
+	if err != nil {
+		return uuid.Nil, nil, false, err
+	}
+	allowedJSON, err := json.Marshal(allowed)
+	if err != nil {
+		return uuid.Nil, nil, false, err
 	}
 	metadataJSON, err := json.Marshal(metadata)
 	if err != nil {
@@ -767,7 +774,7 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 		          COALESCE(prompted_at, '0001-01-01'::timestamptz), expires_at,
 		          COALESCE(answered_at, '0001-01-01'::timestamptz), allowed_categories, metadata`,
 		promptID, signalDate, promptLocalDate,
-		ContextPromptDetectedReasonLowSleep, ContextPromptDetectorVersionLowSleepV2,
+		reason, version,
 		ContextPromptStatusPrompted, ContextPromptSourceInbox, now, expiresAt,
 		json.RawMessage(allowedJSON), json.RawMessage(metadataJSON),
 	).Scan(
@@ -780,6 +787,12 @@ func (s *DB) PublishLowSleepContextPromptToInbox(
 	}
 	if err != nil {
 		return uuid.Nil, nil, false, err
+	}
+	if reason == PersonFactQuestion {
+		// Prompt retention must not make the one-time question eligible again.
+		if err := writeSettings(ctx, tx, map[string]string{personFactAsked: "true"}); err != nil {
+			return uuid.Nil, nil, false, err
+		}
 	}
 	_ = json.Unmarshal(allowedRaw, &row.AllowedCategories)
 	_ = json.Unmarshal(metadataRaw, &row.Metadata)
@@ -838,7 +851,7 @@ func (s *DB) AnswerContextPromptByInboxID(ctx context.Context, inboxID uuid.UUID
 		return nil, err
 	}
 
-	res, err := answerContextPromptTx(ctx, tx, inboxID, contextPromptID, channel, category, answeredAt)
+	res, err := s.answerContextPromptTx(ctx, tx, inboxID, contextPromptID, channel, category, answeredAt)
 	if err != nil {
 		if errors.Is(err, ErrContextPromptExpired) {
 			_ = s.commitBriefingWrite(ctx, tx)
@@ -870,7 +883,7 @@ func (s *DB) AnswerContextPromptByPromptID(ctx context.Context, promptID, channe
 		_ = tx.QueryRow(ctx, `SELECT id FROM inbox_items WHERE context_prompt_id = $1`, promptID).Scan(&inboxID)
 	}
 
-	res, err := answerContextPromptTx(ctx, tx, inboxID, promptID, channel, category, answeredAt)
+	res, err := s.answerContextPromptTx(ctx, tx, inboxID, promptID, channel, category, answeredAt)
 	if err != nil {
 		if errors.Is(err, ErrContextPromptExpired) {
 			_ = s.commitBriefingWrite(ctx, tx)
@@ -883,7 +896,7 @@ func (s *DB) AnswerContextPromptByPromptID(ctx context.Context, promptID, channe
 	return res, nil
 }
 
-func answerContextPromptTx(
+func (s *DB) answerContextPromptTx(
 	ctx context.Context,
 	tx pgx.Tx,
 	inboxID uuid.UUID,
@@ -898,12 +911,14 @@ func answerContextPromptTx(
 	var existingSource *string
 	var existingAnsweredAt *time.Time
 	var expiresAt time.Time
+	var reason, day, factID string
 	var allowedRaw, metaRaw []byte
 	err := tx.QueryRow(ctx, `
-		SELECT status, category, source, answered_at, expires_at, allowed_categories, metadata
+		SELECT status, category, source, answered_at, expires_at, allowed_categories, metadata,
+			detected_reason, prompt_local_date::text, coalesce(metadata->>'fact_id','')
 		  FROM context_prompt_interactions
 		 WHERE prompt_id = $1
-		 FOR UPDATE`, promptID).Scan(&status, &existingCat, &existingSource, &existingAnsweredAt, &expiresAt, &allowedRaw, &metaRaw)
+		 FOR UPDATE`, promptID).Scan(&status, &existingCat, &existingSource, &existingAnsweredAt, &expiresAt, &allowedRaw, &metaRaw, &reason, &day, &factID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCheckinPromptNotFound
 	}
@@ -975,6 +990,35 @@ func answerContextPromptTx(
 	}
 	if !stringInSlice(category, allowed) {
 		return nil, fmt.Errorf("category %q not allowed for prompt %s", category, promptID)
+	}
+	if reason == PersonFactQuestion && category != "nothing" {
+		err = s.addPersonFactTx(ctx, tx, day, category, nil, "inbox", "")
+	} else if code, renew := strings.CutPrefix(reason, PersonFactRenew); renew {
+		id, parseErr := uuid.Parse(factID)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		if category == "yes" {
+			err = s.addPersonFactTx(ctx, tx, day, code, nil, "inbox", factID)
+		} else {
+			err = s.forgetPersonFactTx(ctx, tx, day, id)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The fact was forgotten or replaced elsewhere: the question is over.
+			if _, err := tx.Exec(ctx, `UPDATE context_prompt_interactions SET status=$2, updated_at=$3 WHERE prompt_id=$1`,
+				promptID, ContextPromptStatusExpired, answeredAt); err != nil {
+				return nil, err
+			}
+			return &ContextPromptAnswerResult{
+				InboxID:         inboxID,
+				PromptID:        promptID,
+				Status:          CheckinAnswerStatusExpired,
+				EffectiveStatus: ContextPromptStatusExpired,
+			}, ErrContextPromptExpired
+		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	nextStatus := ContextPromptStatusAnswered
 	if category == ContextPromptCategoryUnknown || category == ContextPromptCategorySkip {

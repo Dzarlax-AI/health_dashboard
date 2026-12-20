@@ -338,6 +338,24 @@ func main() {
 		log.Println("No users registered. Visit /setup to create your account.")
 	}
 
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := reg.CleanupDevices(ctx); err != nil && ctx.Err() == nil {
+				log.Print("device credential cleanup failed")
+			}
+			if err := tenants.StopRevokedPushes(ctx, reg, mgr); err != nil && ctx.Err() == nil {
+				log.Printf("device credential cleanup: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
 	stopCatalogs := startMetricCatalogWorker(ctx, mgr, reg)
 	defer stopCatalogs()
 
@@ -1427,8 +1445,14 @@ func trySendContextPromptAfterMorning(db *storage.DB, signalDate string, now tim
 	}
 	promptDate := now.Format("2006-01-02")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if created, err := db.PublishPersonFactPrompt(ctx, now); err != nil {
+		log.Printf("context prompt: person facts: %v", err)
+		return
+	} else if created {
+		return
+	}
 	_, prompt, created, err := db.PublishLowSleepContextPromptToInbox(ctx, signalDate, promptDate, now, now.Add(36*time.Hour))
-	cancel()
 	if err != nil {
 		log.Printf("context prompt: publish inbox low_sleep date=%s: %v", signalDate, err)
 		return

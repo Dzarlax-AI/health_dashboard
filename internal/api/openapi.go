@@ -29,6 +29,10 @@ const (
 func GenerateOpenAPI() ([]byte, error) {
 	schemas := map[string]any{}
 	values := map[string]any{
+		"AuthMethodsResponse":             AuthMethodsResponse{},
+		"DeviceTokenRequest":              DeviceTokenRequest{},
+		"DeviceTokenResponse":             DeviceTokenResponse{},
+		"DevicesResponse":                 DevicesResponse{},
 		"AIBriefingResponse":              AIBriefingResponse{},
 		"DashboardResponse":               storage.DashboardResponse{},
 		"DerivedMetricsResponse":          DerivedMetricsResponse{},
@@ -63,6 +67,8 @@ func GenerateOpenAPI() ([]byte, error) {
 		"SectionResponse":                 SectionResponse{},
 		"ScreenView":                      ScreenView{},
 		"SessionResponse":                 SessionResponse{},
+		"PersonFactsResponse":             PersonFactsResponse{},
+		"PersonFactRequest":               PersonFactRequest{},
 		"NotificationSettingsResponse":    NotificationSettingsResponse{},
 		"NotificationSettingsRequest":     NotificationSettingsRequest{},
 		"SettingsUpdateResponse":          SettingsUpdateResponse{},
@@ -147,6 +153,8 @@ func GenerateOpenAPI() ([]byte, error) {
 		schemas[name].(map[string]any)["type"] = "array"
 	}
 	for name, field := range map[string]string{
+		"AuthMethodsResponse":    "methods",
+		"DevicesResponse":        "devices",
 		"MetricQuantityResponse": "points",
 		"SectionsResponse":       "sections",
 		"InboxFeedResponse":      "items",
@@ -441,6 +449,10 @@ func clientPaths() map[string]any {
 		jsonResponseRef("SleepGoalResponse"),
 	)
 	sleepGoalPutOperation["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid effective date or goal hours outside 5 through 11.")
+	addFact := putOperation("addPersonFact", "State or replace a fact starting today", "PersonFactRequest", jsonResponseRef("SettingsUpdateResponse"))
+	addFact["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid code or duration.")
+	forgetFact := getOperation("forgetPersonFact", "Forget an active fact", []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}}, jsonResponseRef("SettingsUpdateResponse"))
+	forgetFact["responses"].(map[string]any)["404"] = plainTextResponse("Active fact not found.")
 	settingsPostOperation := putOperation("updateNotificationSettings", "Update tenant notification settings and preferred sleep source", "NotificationSettingsRequest", jsonResponseRef("SettingsUpdateResponse"))
 	settingsPostOperation["responses"].(map[string]any)["400"] = plainTextResponse("Invalid JSON, unknown sleep source, daytime boolean, or daytime hours. Hours are 0 through 23 and start must differ from end.")
 
@@ -491,6 +503,11 @@ func clientPaths() map[string]any {
 		"/api/reports/history": map[string]any{
 			"get": getOperation("listReportHistory", "Archived report deliveries", []any{dateQueryParameter("from", "First local date, YYYY-MM-DD."), dateQueryParameter("to", "Last local date, YYYY-MM-DD."), plainStringQueryParameter("kind", "morning, evening, or proactive."), integerQueryParameter("limit", 20, 1, 100), plainStringQueryParameter("cursor", "Continuation cursor.")}, jsonResponseRef("ReportHistoryResponse")),
 		},
+		"/api/person-facts": map[string]any{
+			"get":  getOperation("getPersonFacts", "Active facts and available options with inclusive local dates", []any{langParameter()}, jsonResponseRef("PersonFactsResponse")),
+			"post": addFact,
+		},
+		"/api/person-facts/{id}": map[string]any{"delete": forgetFact},
 		"/api/settings": map[string]any{
 			"get":  getOperation("getNotificationSettings", "Tenant notification settings and available sleep sources", nil, jsonResponseRef("NotificationSettingsResponse")),
 			"post": settingsPostOperation,
@@ -605,6 +622,7 @@ func clientPaths() map[string]any {
 			),
 		},
 	}
+	addDeviceOperations(paths)
 	addMaintenanceOperations(paths)
 	return paths
 }
@@ -1288,6 +1306,15 @@ func compatibleOperations(oldDoc, newDoc map[string]any) error {
 }
 
 func compatibleSuccessResponse(path string, oldOperation, newOperation map[string]any) error {
+	// A no-content delete has a status contract but no JSON schema.
+	oldResponses, _ := oldOperation["responses"].(map[string]any)
+	if oldResponses["200"] == nil && oldResponses["204"] != nil {
+		newResponses, _ := newOperation["responses"].(map[string]any)
+		if _, ok := newResponses["204"].(map[string]any); !ok {
+			return fmt.Errorf("%s current: response 204 missing", path)
+		}
+		return nil
+	}
 	oldSchema, err := operationResponseSchema(oldOperation, "200")
 	if err != nil {
 		return fmt.Errorf("%s baseline: %w", path, err)

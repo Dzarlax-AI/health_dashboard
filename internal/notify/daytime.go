@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"log"
 	"time"
 
 	"health-receiver/internal/health"
@@ -155,7 +156,15 @@ func MaybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL s
 	})
 }
 func maybeFireDaytime(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
-	maybeFireDaytimeRules(ctx, db, cfg, baseURL, now, loadBriefing, func(rule DaytimeRule) bool { return DaytimeRuleEnabled(db, rule) })
+	maybeFireDaytimeRules(ctx, db, cfg, baseURL, now, loadBriefing, func(rule DaytimeRule) bool {
+		// A failed read must not enable a rule the person switched off.
+		value, err := db.GetSettingStrictContext(ctx, DaytimeRuleSettingKey(rule.ID))
+		if err != nil {
+			log.Printf("daytime %s: read switch: %v", rule.ID, err)
+			return false
+		}
+		return rule.enabled(value)
+	})
 }
 
 func maybeFireDaytimeRules(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error), enabled func(DaytimeRule) bool) {
@@ -172,9 +181,16 @@ func maybeFireDaytimeRules(ctx context.Context, db *storage.DB, cfg Config, base
 	if enabled(sleepRule) && maybeFireSleepAnalysisUpdate(ctx, db, cfg, baseURL, now, loadBriefing) {
 		return
 	}
-	if !enabled(guidanceRule) {
-		return
+	if enabled(guidanceRule) {
+		maybeFireDaytimeGuidance(ctx, db, cfg, baseURL, now, loadBriefing)
 	}
+	// Give corrections first use of the shared budget.
+	if enabled(daytimeRuleByInternal(storage.NormGrowthNudge)) {
+		maybeFireNormGrowth(ctx, db, cfg, now)
+	}
+}
+
+func maybeFireDaytimeGuidance(ctx context.Context, db *storage.DB, cfg Config, baseURL string, now time.Time, loadBriefing func() (*health.BriefingResponse, error)) {
 	if handled := maybeFireConclusionChange(ctx, db, cfg, baseURL, now, loadBriefing); handled {
 		return
 	}

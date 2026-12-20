@@ -16,11 +16,12 @@ const maxReasons = 2
 
 // Facts is one published conclusion (grid_day_conclusions).
 type Facts struct {
-	Date    string
-	Kind    string
-	Part    string
-	Reasons []string
-	Memory  Memory
+	Date         string
+	Kind         string
+	Part         string
+	Reasons      []string
+	Restrictions []string
+	Memory       Memory
 }
 
 // Memory is the stored memory of a conclusion (day_memory_v1). Sports hold
@@ -61,6 +62,7 @@ type Phrase struct {
 // Brief is everything AI learns about the day: words only, no numbers, dates or
 // names.
 type Brief struct {
+	Restricted bool     `json:"-"`
 	Kind       string   `json:"-"` // for the local checks only
 	Conclusion string   `json:"conclusion"`
 	Reasons    []string `json:"reasons,omitempty"`
@@ -72,6 +74,33 @@ type Brief struct {
 	RepeatWord string   `json:"-"` // the count in Repeat, for the local checks
 	Known      []string `json:"known,omitempty"`
 	Previous   string   `json:"previous,omitempty"`
+}
+
+// Keep the evening rest advice even when the daytime variant suggests a walk.
+func restricted(f Facts, lang string) (string, string) {
+	if len(f.Restrictions) == 0 || f.Kind == "easy" && f.Part == "evening" {
+		return "", ""
+	}
+	texts := dbtmetrics.Presentation().Conclusions
+	v, ok := texts.Restricted[f.Kind]
+	if !ok {
+		return "", ""
+	}
+	var parts []string
+	for _, code := range f.Restrictions {
+		if word := texts.Restrictions[code].For(lang); word != "" {
+			parts = append(parts, word)
+		}
+	}
+	if len(parts) == 0 {
+		return "", ""
+	}
+	last := len(parts) - 1
+	words := parts[last]
+	if last > 0 {
+		words = strings.Join(parts[:last], ", ") + " " + texts.Restrictions["and"].For(lang) + " " + words
+	}
+	return v.Title.For(lang), strings.ReplaceAll(v.Text.For(lang), "{parts}", words)
 }
 
 // Ready is the server's own phrase; ok is false for an unknown kind. The variant
@@ -94,11 +123,15 @@ func Ready(f Facts, lang string) (Phrase, bool) {
 	if after := afterText(f, lang); after != "" && repeat == "" {
 		parts = append(parts, after)
 	}
-	parts = append(parts, v.Text.For(lang)) // the advice comes last
+	title, action := restricted(f, lang)
+	if action == "" {
+		title, action = v.Title.For(lang), v.Text.For(lang)
+	}
+	parts = append(parts, action) // the advice comes last
 	if !k.First.IsZero() && (f.Memory.Same == nil || f.Memory.Same.Streak%3 == 0) {
 		parts = append(parts, k.First.For(lang))
 	}
-	return Phrase{Emoji: k.Emoji, Title: v.Title.For(lang), Text: strings.Join(parts, " ")}, true
+	return Phrase{Emoji: k.Emoji, Title: title, Text: strings.Join(parts, " ")}, true
 }
 
 // BriefFor is the input of the AI wording; ok is false for a kind that keeps its
@@ -113,6 +146,12 @@ func BriefFor(f Facts, lang, previous string) (Brief, bool) {
 		action = k.EveningAction
 	}
 	repeat, nth := repeatText(k, f, lang)
+	title, advice := restricted(f, lang)
+	if advice != "" {
+		// A former invitation or favourite sport may conflict with today's limits.
+		return Brief{Restricted: true, Kind: f.Kind, Conclusion: title, Reasons: reasons(k, f, lang),
+			Meaning: k.Meaning.For(lang), Action: advice, Time: f.Part, Repeat: repeat, RepeatWord: nth}, true
+	}
 	return Brief{Repeat: repeat, RepeatWord: nth, Kind: f.Kind, Conclusion: k.Brief.For(lang), Reasons: reasons(k, f, lang), Meaning: k.Meaning.For(lang), Action: action.For(lang),
 		Time: f.Part, Short: k.Short, Known: known(f, k.Short, lang), Previous: previous}, true
 }

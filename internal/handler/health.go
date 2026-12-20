@@ -907,10 +907,10 @@ func (h *Handler) finishSyncChunk(part syncPart, db *storage.DB, dates []string,
 }
 
 func (h *Handler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/health", h.auth(h.health))
-	mux.HandleFunc("/health/hourly", h.auth(h.healthFiltered("sum")))
-	mux.HandleFunc("/health/vitals", h.auth(h.healthFiltered("avg")))
-	mux.HandleFunc("/health/workouts", h.auth(h.workouts))
+	mux.HandleFunc("/health", h.mgr.IngestAuth(h.health))
+	mux.HandleFunc("/health/hourly", h.mgr.IngestAuth(h.healthFiltered("sum")))
+	mux.HandleFunc("/health/vitals", h.mgr.IngestAuth(h.healthFiltered("avg")))
+	mux.HandleFunc("/health/workouts", h.mgr.IngestAuth(h.workouts))
 }
 
 func readIngestBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
@@ -925,19 +925,6 @@ func writeIngestReadError(w http.ResponseWriter, err error) {
 		return
 	}
 	http.Error(w, "failed to read body", http.StatusBadRequest)
-}
-
-// auth resolves the tenant DB from X-API-Key and injects it into the context.
-func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		key := r.Header.Get("X-API-Key")
-		db, schema, _, ok := h.mgr.DBForAPIKey(r.Context(), key)
-		if !ok {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next(w, r.WithContext(ctxdb.WithDB(r.Context(), db, schema)))
-	}
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {

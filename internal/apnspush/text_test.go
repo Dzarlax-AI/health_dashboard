@@ -20,6 +20,16 @@ func textRow(kind, lang, plain, fallback, ctx string) *storage.InboxRow {
 	return row
 }
 
+func TestNormGrowthTextStaysOffRelay(t *testing.T) {
+	row := textRow(storage.InboxKindNudge, "en", "Header\nActivity text\nSteps", storage.NormGrowthNudge, "")
+	if title, body := pushTextForTransport(row, "en", storage.PushTransportRelay); title != "" || body != "" {
+		t.Fatal("relay received norm text")
+	}
+	if title, body := pushTextForTransport(row, "en", storage.PushTransportDirect); title != "Your usual day has grown" || body != "Activity text Steps" {
+		t.Fatalf("direct alert: %q %q", title, body)
+	}
+}
+
 func TestPushTextPerKind(t *testing.T) {
 	morning := "<b>🌅 Morning report — 2026-12-06</b>\n\n⚡ <b>Today: Recover</b>\nHRV is below your baseline.\nKeep activity light today.\n\n<b>Sleep</b>\n7h 10m"
 	cases := []struct {

@@ -56,6 +56,16 @@ var DaytimeRules = []DaytimeRule{
 			"sr": {"Znaci da je potreban odmor", "Kada nekoliko pokazatelja dva dana zaredom odstupa od uobičajenog."},
 		},
 	},
+	{
+		ID:           storage.NormGrowthNudge,
+		InternalRule: storage.NormGrowthNudge,
+		Default:      true,
+		Text: map[string]DaytimeRuleLangText{
+			"en": {"Activity norm", "When your usual level of activity goes up."},
+			"ru": {"Норма активности", "Когда твоя привычная активность растёт."},
+			"sr": {"Norma aktivnosti", "Kada se tvoj uobičajeni nivo aktivnosti poveća."},
+		},
+	},
 }
 
 // LookupDaytimeRule returns the catalog entry for a public toggle id.
@@ -78,7 +88,11 @@ func DaytimeRuleEnabled(db *storage.DB, rule DaytimeRule) bool {
 	if db == nil {
 		return rule.Default
 	}
-	switch db.GetSetting(DaytimeRuleSettingKey(rule.ID), "") {
+	return rule.enabled(db.GetSetting(DaytimeRuleSettingKey(rule.ID), ""))
+}
+
+func (rule DaytimeRule) enabled(value string) bool {
+	switch value {
 	case "true":
 		return true
 	case "false":

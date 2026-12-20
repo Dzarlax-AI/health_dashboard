@@ -132,6 +132,12 @@ func TestConclusionWordingLifecycle(t *testing.T) {
 		t.Fatalf("calls = %d: one wording per material", calls.Load())
 	}
 
+	// A new restriction invalidates the wording even without a new revision.
+	gridExec(t, db, `insert into person_facts (kind,code,status,source,starts_on)
+		values ('restriction','leg','active','web','2026-06-30')`)
+	if w, s := state(); w.Title != "" || s != DailyInsightStateCold {
+		t.Fatalf("unrestricted wording after a restriction: %+v %s", w, s)
+	}
 	// The conclusion moves on: the old wording is not shown for it.
 	tellConclusion(t, db, conclusionDay, 2, "enough", "moved", "load_high")
 	if w, s := state(); w.Title != "" || s != DailyInsightStateCold {

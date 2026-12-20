@@ -27,6 +27,14 @@ func PushTextEnabled() bool {
 	return false
 }
 
+func pushTextForTransport(row *storage.InboxRow, lang, transport string) (string, string) {
+	// Keep the personal norm and step counts off the relay even with text enabled.
+	if transport == storage.PushTransportRelay && row.ReportFallbackReason == storage.NormGrowthNudge {
+		return "", ""
+	}
+	return PushText(row, lang)
+}
+
 // PushText derives the alert title and body for a stored inbox item from the
 // same stored report the Inbox card renders (never a recomputation). Prompt
 // kinds, items without a stored report and items without suitable text return

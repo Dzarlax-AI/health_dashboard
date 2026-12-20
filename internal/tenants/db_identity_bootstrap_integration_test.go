@@ -660,10 +660,10 @@ func TestDatabaseIdentityTemporaryPrivilegeFlow(t *testing.T) {
 	if err = productionMigrator.ApplyRestrictedTenant(ctx, failClosedInventory, ""); err != nil {
 		t.Fatalf("recover missing-bridge fail-closed state: %v", err)
 	}
-	// sessions is the one canonical relation created after the manifest. Its
-	// acceptance proves the positive finalize path; remove it before the strict
+	// sessions and the device tables are the canonical relations created after the
+	// manifest. Their acceptance proves the positive finalize path; remove them before the strict
 	// existing-schema rollback, which correctly treats every addition as ambiguous.
-	if _, err = root.Exec(ctx, `DROP TABLE health_registry.sessions`); err != nil {
+	if _, err = root.Exec(ctx, `DROP TABLE health_registry.sessions, health_registry.device_keys, health_registry.device_codes`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = root.Exec(ctx, `SET ROLE health_registry; CREATE TABLE health_registry.rollback_ambiguous_addition(id integer); RESET ROLE`); err != nil {

@@ -30,8 +30,13 @@ path	method	access	kind	openapi	path_clients
 /api/admin/users	POST	admin	api	yes	react
 /api/admin/users/{username}/api-key	GET	admin	api	yes	react
 /api/ai-briefing	GET	profile	api	yes	react,ios
+/api/auth/methods	GET	public	api	yes	
+/api/auth/token	POST	public	api	yes	
 /api/dashboard	GET	profile	api	yes	react,ios
 /api/derived-metrics	GET	profile	api	yes	react
+/api/devices	GET	profile	api	yes	react
+/api/devices/current	DELETE	profile	api	yes	
+/api/devices/{id}	DELETE	profile	api	yes	react
 /api/energy-history	GET	profile	api	yes	react,ios
 /api/explanations/{key}	GET	profile	api	yes	react,ios
 /api/health-briefing	GET	profile	api	yes	react,ios
@@ -47,6 +52,9 @@ path	method	access	kind	openapi	path_clients
 /api/monitor-series	GET	profile	api	yes	react,ios
 /api/notifications/preferences	GET	profile	api	yes	react,ios
 /api/notifications/preferences	PUT	profile	api	yes	react,ios
+/api/person-facts	GET	profile	api	yes	react
+/api/person-facts	POST	profile	api	yes	react
+/api/person-facts/{id}	DELETE	profile	api	yes	react
 /api/prompts/{prompt_id}/answer	POST	profile	api	yes	react,ios
 /api/push/devices	POST	profile	api	yes	ios
 /api/push/devices/{device_id}	DELETE	profile	api	yes	ios

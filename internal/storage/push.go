@@ -510,6 +510,22 @@ func (s *DB) UpsertPushDevice(ctx context.Context, in UpsertPushDeviceInput) (Pu
 	return out, nil
 }
 
+// DisablePushDevices stops pushes to devices whose access was revoked, whatever
+// their binding. A device without a registration is not an error.
+func (s *DB) DisablePushDevices(ctx context.Context, deviceIDs ...uuid.UUID) error {
+	_, err := s.pool.Exec(ctx, `UPDATE push_devices SET enabled = FALSE, updated_at = clock_timestamp()
+		WHERE device_id = ANY($1::text[]::uuid[]) AND enabled`, uuidTexts(deviceIDs))
+	return err
+}
+
+func uuidTexts(ids []uuid.UUID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
+}
+
 // DisablePushDeviceBinding disables only the exact (device_id, binding_id)
 // registration. A delayed offline DELETE for an earlier binding_id cannot
 // disable a newer registration created after returning to the profile.

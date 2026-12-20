@@ -5,6 +5,11 @@ import * as ops from "../../api/operations";
 import { SettingsPage } from "./SettingsPage";
 
 describe("SettingsPage", () => {
+  beforeEach(() => {
+    vi.spyOn(ops, "getPersonFacts").mockResolvedValue({ facts: [], options: [] });
+    vi.spyOn(ops, "listDevices").mockResolvedValue({ devices: [] });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/");
@@ -138,7 +143,61 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();
   });
 
-  describe("daytime rule switches", () => {
+  describe("devices", () => {
+    const phone: ops.Device = {
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "Test phone",
+      scope: "read",
+      created_at: "2026-12-01T10:00:00Z",
+    };
+    beforeEach(() => {
+      vi.spyOn(ops, "getNotificationSettings").mockResolvedValue({
+        preferred_sleep_source: "", sleep_sources: [], report_lang: "en",
+        timezone: "Europe/Belgrade", report_morning_weekday: 8,
+        report_morning_weekend: 9, report_evening_weekday: 20,
+        report_evening_weekend: 21, report_daytime_enabled: true,
+        report_daytime_start_hour: 9, report_daytime_end_hour: 21,
+      });
+      vi.spyOn(clientApi, "getNotificationPreferences").mockRejectedValue(new Error());
+    });
+
+    it("names each action and removes only the confirmed device after success", async () => {
+      vi.mocked(ops.listDevices).mockResolvedValue({ devices: [phone, {
+        ...phone, id: "00000000-0000-4000-8000-000000000002",
+        name: "Tablet", scope: "full", last_used_at: "2026-12-02T12:00:00Z",
+      }] });
+      vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+      const revoke = vi.spyOn(ops, "revokeDevice").mockRejectedValueOnce(new Error()).mockResolvedValue(undefined);
+      render(<SettingsPage />);
+      const remove = await screen.findByRole("button", { name: "Disconnect Test phone" });
+      expect(remove).toHaveAccessibleDescription(/Connected /);
+      expect(screen.getByRole("region", { name: "Devices" })).toHaveTextContent("View only");
+      expect(screen.getByText(/Last used /)).toBeInTheDocument();
+      fireEvent.click(remove);
+      expect(revoke).not.toHaveBeenCalled();
+      fireEvent.click(remove);
+      await screen.findByText(/Could not disconnect/);
+      fireEvent.click(remove);
+      await screen.findByText("Device disconnected.");
+      expect(revoke).toHaveBeenCalledWith(phone.id);
+      expect(screen.queryByText(phone.name)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Disconnect Tablet" })).toBeEnabled();
+    });
+
+    it.each([
+      ["ru", "Устройства", "Повторить", "Пока нет устройств, подключённых через браузер."],
+      ["sr", "Uređaji", "Pokušaj ponovo", "Nema uređaja povezanih putem pregledača."],
+    ])("retries an isolated list failure in %s", async (lang, title, retry, empty) => {
+      window.history.replaceState({}, "", `/settings?lang=${lang}`);
+      vi.mocked(ops.listDevices).mockRejectedValueOnce(new Error());
+      render(<SettingsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: retry }));
+      await screen.findByText(empty);
+      expect(screen.getByRole("region", { name: title })).toHaveTextContent(empty);
+    });
+  });
+
+  describe("settings panels", () => {
     const rules = [
       {
         id: "sleep_analysis_update",
@@ -195,6 +254,36 @@ describe("SettingsPage", () => {
         prefs(daytimeRules),
       );
     };
+
+    it("adds and forgets a fact using the localized options and expiry", async () => {
+      setup(true);
+      window.history.replaceState({}, "", "/settings?lang=ru");
+      const options = [
+        { kind: "restriction", code: "leg", label: "Беречь ногу", default_days: 28 },
+        { kind: "circumstance", code: "cold", label: "У меня простуда", default_days: 7 },
+      ] as const;
+      const empty = { facts: [], options: [...options] };
+      const fact = { ...options[0], id: "test-leg", starts_on: "2026-12-20", expires_on: "2026-12-21" };
+      vi.mocked(ops.getPersonFacts).mockResolvedValueOnce(empty)
+        .mockResolvedValueOnce({ ...empty, facts: [fact] }).mockResolvedValueOnce(empty);
+      const add = vi.spyOn(ops, "addPersonFact").mockResolvedValue({ status: "ok" });
+      const forget = vi.spyOn(ops, "forgetPersonFact").mockResolvedValue({ status: "ok" });
+      render(<SettingsPage />);
+      const select = await screen.findByRole("combobox", { name: "Что учесть в совете на сегодня?" });
+      expect(screen.getByRole("heading", { name: "Что я о тебе знаю" })).toBeInTheDocument();
+      fireEvent.change(select, { target: { value: "cold" } });
+      expect(screen.getByRole("spinbutton")).toHaveValue(7);
+      fireEvent.change(select, { target: { value: "leg" } });
+      const days = screen.getByRole("spinbutton", { name: /Срок в днях/ });
+      expect(days).toHaveValue(28);
+      fireEvent.change(days, { target: { value: "2" } });
+      fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+      expect(add).toHaveBeenCalledWith({ code: "leg", days: 2 });
+      expect(await screen.findByText("по 21 декабря включительно")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Забыть — Беречь ногу" }));
+      expect(forget).toHaveBeenCalledWith("test-leg");
+      await waitFor(() => expect(screen.queryByText("по 21 декабря включительно")).not.toBeInTheDocument());
+    });
 
     it("renders the server list and sends one rule per toggle", async () => {
       setup(true, rules);

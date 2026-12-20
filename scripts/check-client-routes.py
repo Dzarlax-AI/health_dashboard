@@ -62,6 +62,11 @@ def registered():
                 if path in PROTOCOLS:
                     methods, access = PROTOCOLS[path]
                     kind = "protocol"
+                elif (pattern, target) in {
+                    ("GET /api/auth/methods", "h.authMethods)"),
+                    ("POST /api/auth/token", "h.mgr.DeviceGuard(h.deviceToken))"),
+                }:
+                    methods, access, kind = pattern.split()[0], "public", "api"
                 elif path.startswith("/api/"):
                     match = re.match(r"h\.(adminGuard|guard)\(h\.(\w+)\)", target)
                     if not match:
@@ -98,6 +103,8 @@ def consumer_paths(sources):
                         path += "{key}"
                     elif path == "/api/admin/users/" and "encodeURIComponent(username)" in line:
                         path += "{username}/api-key"
+                    elif path == "/api/person-facts/" and '${' in line:
+                        path += "{id}"
                     elif path == "/api/inbox/" and ('\\(' in line or '${' in line):
                         if "/read" in line:
                             path += "{id}/read"
@@ -105,6 +112,8 @@ def consumer_paths(sources):
                             path += "{id}"
                     elif path == "/api/prompts/" and ('\\(' in line or '${' in line) and "/answer" in line:
                         path += "{prompt_id}/answer"
+                    elif path == "/api/devices/" and ('\\(' in line or '${' in line):
+                        path += "{id}"
                     elif path == "/api/push/devices/" and ('\\(' in line or '${' in line):
                         path += "{device_id}"
                     elif path == "/api/explanations/" and ('\\(' in line or '${' in line):

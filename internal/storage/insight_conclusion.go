@@ -28,15 +28,21 @@ const conclusionWordingVersion = "day-conclusion/1"
 // conclusionWording is the stored AI wording. An empty title means AI had its
 // attempts and the ready phrase stays.
 type conclusionWording struct {
-	Version string `json:"version"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Text    string `json:"text"`
+	Version    string `json:"version"`
+	Restricted bool   `json:"restricted,omitempty"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Text       string `json:"text"`
 }
 
 // TodayConclusion is the conclusion published for the local day of now, or nil.
 func (s *DB) TodayConclusion(ctx context.Context, now time.Time) (*DayConclusion, error) {
 	date := now.In(s.reportTZLocationContext(ctx)).Format(isoDate)
+	return s.DayConclusionForDate(ctx, date)
+}
+
+// DayConclusionForDate excludes the previous day while today's result is pending.
+func (s *DB) DayConclusionForDate(ctx context.Context, date string) (*DayConclusion, error) {
 	c, err := s.PublishedDayConclusion(ctx, date)
 	if err != nil || c == nil || c.Date != date {
 		return nil, err
@@ -63,7 +69,7 @@ func (s *DB) AdvanceDayConclusion(ctx context.Context, now time.Time) error {
 // facts are the conclusion in the terms of its texts. The part of the day is the
 // reader's, so a conclusion that still holds in the evening speaks of the evening.
 func (c *DayConclusion) facts(lang string, local time.Time) conclusion.Facts {
-	f := conclusion.Facts{Date: c.Date, Kind: c.Kind, Part: "evening", Reasons: c.Reasons, Memory: conclusion.ParseMemory(c.Memory)}
+	f := conclusion.Facts{Date: c.Date, Kind: c.Kind, Part: "evening", Reasons: c.Reasons, Restrictions: c.Restrictions, Memory: conclusion.ParseMemory(c.Memory)}
 	switch h := local.Hour(); {
 	case h < 12:
 		f.Part = "morning"
@@ -124,11 +130,15 @@ func (s *DB) readConclusionWording(ctx context.Context, f conclusion.Facts, lang
 	return conclusionWording{}, state, nil
 }
 
+func canShowDayConclusion(view *insight.View) bool {
+	return view != nil && view.Verdict != nil && view.Verdict.State != "night"
+}
+
 // applyDayConclusion makes the conclusion of the day the verdict of every reader
 // of this view: one title, one text that ends with the advice, no second one.
 // The night before waking keeps its own card. Without a conclusion the view stays.
 func (s *DB) applyDayConclusion(ctx context.Context, view *insight.View, date, lang string, local time.Time) {
-	if view == nil || view.Verdict == nil || view.Verdict.State == "night" || date != local.Format(isoDate) {
+	if !canShowDayConclusion(view) || date != local.Format(isoDate) {
 		return
 	}
 	c, phrase, state := s.conclusionPhrase(ctx, lang, local)
@@ -187,16 +197,22 @@ func (s *DB) ConcludeAIBlocks(ctx context.Context, blocks map[string]string, dat
 
 // HasInsightConclusion respects the night card when opening an explanation
 // without queuing an insight_day receipt.
-func (s *DB) HasInsightConclusion(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) bool {
-	if b == nil || b.DailyDecision == nil || b.Date != s.TodayContext(ctx) {
-		return false
+func (s *DB) HasInsightConclusion(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) (bool, error) {
+	if b == nil || b.DailyDecision == nil {
+		return false, nil
+	}
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil || b.Date != now.In(loc).Format(isoDate) {
+		return false, err
+	}
+	// The normal view tolerates a failed conclusion read. Advice needs a known absence.
+	c, err := s.DayConclusionForDate(ctx, b.Date)
+	if err != nil || c == nil {
+		return false, err
 	}
 	ctx = withoutDecisionJournal(ctx)
-	view, _, err := s.InsightDayView(ctx, b, lang, now, s.MorningClockAtContext(ctx, defaults, now))
-	if err != nil {
-		log.Printf("insight conclusion: %v", err)
-	}
-	return view != nil && view.Verdict != nil && view.Verdict.Conclusion != ""
+	view, _, err := s.baseInsightDayView(ctx, b, lang, now.In(loc), s.MorningClockAtContext(ctx, defaults, now))
+	return canShowDayConclusion(view), err
 }
 
 // ApplyInsightView gives a briefing the verdict and alerts of the view, for the
@@ -342,7 +358,7 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 		s.observeAIGenerationStatus(ctx, status)
 		return err
 	}
-	raw, err := json.Marshal(conclusionWording{Version: conclusionWordingVersion, Kind: f.Kind, Title: phrase.Title, Text: phrase.Text})
+	raw, err := json.Marshal(conclusionWording{Version: conclusionWordingVersion, Restricted: brief.Restricted, Kind: f.Kind, Title: phrase.Title, Text: phrase.Text})
 	if err != nil {
 		return err
 	}
@@ -361,7 +377,7 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 func (s *DB) previousConclusionWording(ctx context.Context, f conclusion.Facts, lang string) string {
 	var title, text string
 	err := s.pool.QueryRow(ctx, `select narrative->>'title', narrative->>'text' from daily_insight_narrative_slots
-		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'kind'=$4 and narrative->>'title'<>''
+		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'kind'=$4 and narrative->>'title'<>'' and not (narrative ? 'restricted')
 		order by date desc limit 1`, lang, f.Date, conclusionWordingVersion, f.Kind).Scan(&title, &text)
 	if err != nil {
 		return ""
