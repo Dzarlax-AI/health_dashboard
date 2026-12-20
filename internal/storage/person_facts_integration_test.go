@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -165,5 +166,25 @@ func TestPersonFactPromptRetryAndRenewal(t *testing.T) {
 	ask("no")
 	if facts, err := db.PersonFacts(ctx, now.Format(isoDate), "en"); err != nil || len(facts) != 0 {
 		t.Fatal(facts, err)
+	}
+	// A fact forgotten in settings ends its open question, whatever the answer.
+	for i, choice := range []string{"yes", "no"} {
+		now = now.AddDate(0, 0, 1) // One question a day.
+		code, day := []string{"leg", "arm"}[i], now.Format(isoDate)
+		gridExec(t, db, `insert into person_facts(kind,code,status,source,starts_on,expires_on) values('restriction',$1,'active','web',$2::text::date,$2::text::date)`, code, day)
+		if created, err := db.PublishPersonFactPrompt(ctx, now); err != nil || !created {
+			t.Fatal(created, err)
+		}
+		gridExec(t, db, `update person_facts set status='forgotten', ended_at=now() where status='active'`)
+		questions, err := db.ListPendingInboxPrompts(ctx, day, now, InboxContractV2)
+		if err != nil || len(questions) != 1 {
+			t.Fatal(questions, err)
+		}
+		if _, err := db.AnswerContextPromptByInboxID(ctx, questions[0].ID, CheckinChannelIOSApp, choice, now); !errors.Is(err, ErrContextPromptExpired) {
+			t.Fatal(choice, err)
+		}
+		if left, err := db.ListPendingInboxPrompts(ctx, day, now, InboxContractV2); err != nil || len(left) != 0 {
+			t.Fatal("the question stays open", left, err)
+		}
 	}
 }

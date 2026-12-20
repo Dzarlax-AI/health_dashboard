@@ -282,7 +282,7 @@ describe("SettingsPage", () => {
       expect(await screen.findByText("по 21 декабря включительно")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Забыть — Беречь ногу" }));
       expect(forget).toHaveBeenCalledWith("test-leg");
-      await waitFor(() => expect(screen.queryByText(/2026-12-21/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText("по 21 декабря включительно")).not.toBeInTheDocument());
     });
 
     it("renders the server list and sends one rule per toggle", async () => {

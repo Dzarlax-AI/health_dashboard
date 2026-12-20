@@ -680,7 +680,7 @@ func (h *Handler) promptAnswer(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if errors.Is(err, storage.ErrContextPromptExpired) || errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, storage.ErrContextPromptExpired) {
 			writeExpired()
 			return
 		}

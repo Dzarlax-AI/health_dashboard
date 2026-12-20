@@ -78,6 +78,26 @@ func (r *Registry) RevokeDevice(ctx context.Context, username string, id uuid.UU
 	return err
 }
 
+// RevokedDevices lists the revoked device ids of each active profile by schema.
+func (r *Registry) RevokedDevices(ctx context.Context) (map[string][]uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx, `SELECT u.schema_name, k.id FROM health_registry.device_keys k
+		JOIN health_registry.users u USING (username) WHERE k.revoked_at IS NOT NULL AND u.provisioning_state='active'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]uuid.UUID{}
+	for rows.Next() {
+		var schema string
+		var id uuid.UUID
+		if err := rows.Scan(&schema, &id); err != nil {
+			return nil, err
+		}
+		out[schema] = append(out[schema], id)
+	}
+	return out, rows.Err()
+}
+
 func (r *Registry) CleanupDevices(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `WITH expired AS (
 		DELETE FROM health_registry.device_codes WHERE expires_at <= now()

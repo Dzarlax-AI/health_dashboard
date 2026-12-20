@@ -193,6 +193,10 @@ func TestRestrictedConclusion(t *testing.T) {
 			if problem := ConclusionProblem(b, p.Title, p.Text, lang); problem != "" {
 				t.Errorf("%s %s: %s", lang, kind, problem)
 			}
+			walk := map[string]string{"en": "Go for a walk. ", "ru": "Выйди на прогулку. ", "sr": "Izađi u šetnju. "}[lang]
+			if ConclusionProblem(b, p.Title, walk+b.Action, lang) == "" {
+				t.Errorf("%s %s accepted a walk", lang, kind)
+			}
 			f.Restrictions = nil
 			plain, _ := conclusion.Ready(f, lang)
 			if ConclusionProblem(b, plain.Title, plain.Text, lang) == "" {

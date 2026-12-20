@@ -242,10 +242,14 @@ func TestCloudflareGuardUsesActiveRegistryTenantRoleAndAPIKey(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := adminDB.UpsertPushDevice(ctx, storage.UpsertPushDeviceInput{
+		registration := storage.UpsertPushDeviceInput{
 			DeviceID: uuid.MustParse(token.DeviceID), APNsToken: strings.Repeat("1", 64), APNsEnv: storage.PushEnvSandbox,
 			BundleID: "test.health", Locale: "en", InboxContractVersion: storage.InboxContractV2,
-		}); err != nil {
+		}
+		if _, err := adminDB.UpsertPushDevice(ctx, registration); err != nil {
+			t.Fatal(err)
+		}
+		if err := tenants.StopRevokedPushes(ctx, reg, mgr); err != nil {
 			t.Fatal(err)
 		}
 		activePush := func(want int) {
@@ -267,6 +271,15 @@ func TestCloudflareGuardUsesActiveRegistryTenantRoleAndAPIKey(t *testing.T) {
 		request("GET", "/api/devices", token.APIKey, "", 403)
 		request("POST", "/api/settings", token.APIKey, "{}", 403)
 		request("DELETE", "/api/devices/current", token.APIKey, "", 204)
+		activePush(0)
+		// A registration admitted before the revocation may land after it.
+		if _, err := adminDB.UpsertPushDevice(ctx, registration); err != nil {
+			t.Fatal(err)
+		}
+		activePush(1)
+		if err := tenants.StopRevokedPushes(ctx, reg, mgr); err != nil {
+			t.Fatal(err)
+		}
 		activePush(0)
 		request("GET", "/api/session", token.APIKey, "", 401)
 		if verifier.calls != before {

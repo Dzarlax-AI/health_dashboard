@@ -169,9 +169,19 @@ var conclusionPutsOff = map[string]*regexp.Regexp{
 	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:ne|nemoj|nema|bez|kasnije|drugi dan|odloži|ostavi|prebaci)(?:[^\p{L}]|$)`),
 }
 
-func conclusionOrder(all, lang string) string {
+// conclusionMoves finds any walk, sport or workout. With a restriction only the
+// given action may speak of moving.
+var conclusionMoves = map[string]*regexp.Regexp{
+	"ru": regexp.MustCompile(`(?i)(?:^|[^а-яё])(прогул|погуля|пройди|пройти|пробеж|бега|велосипед|плава|спорт|(?:по)?трениров|(?:по)?трениру|зарядк)`),
+	"en": regexp.MustCompile(`(?i)\b(walk|stroll|run|jog|ride|cycl|swim|hik|sport|gym|workout|work out|train|exercis)`),
+	"sr": regexp.MustCompile(`(?i)(?:^|[^\p{L}])(šetnj|šeta|prošeta|trč|bicikl|pliva|sport|trening|trenira|vežb|teretan)`),
+}
+
+func conclusionOrder(all, lang string) string { return conclusionClause(conclusionOrders, all, lang) }
+
+func conclusionClause(words map[string]*regexp.Regexp, all, lang string) string {
 	for _, clause := range strings.FieldsFunc(all, func(r rune) bool { return strings.ContainsRune(".!?,;:—", r) }) {
-		if m := conclusionOrders[lang].FindStringSubmatch(clause); m != nil && !conclusionPutsOff[lang].MatchString(clause) {
+		if m := words[lang].FindStringSubmatch(clause); m != nil && !conclusionPutsOff[lang].MatchString(clause) {
 			return m[1]
 		}
 	}
@@ -287,6 +297,11 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 	}
 	if b.Restricted && !strings.HasSuffix(text, b.Action) {
 		return "keep the restricted action verbatim at the end"
+	}
+	if b.Restricted {
+		if found := conclusionClause(conclusionMoves, title+". "+strings.TrimSuffix(text, b.Action), lang); found != "" {
+			return "suggests moving beside the restricted action: " + found
+		}
 	}
 	if advice := conclusionAdvice[lang][b.Kind]; advice != nil && !advice.MatchString(all) {
 		return "the action is missing or changed: " + b.Action

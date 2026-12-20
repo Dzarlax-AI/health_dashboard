@@ -345,6 +345,9 @@ func main() {
 			if err := reg.CleanupDevices(ctx); err != nil && ctx.Err() == nil {
 				log.Print("device credential cleanup failed")
 			}
+			if err := tenants.StopRevokedPushes(ctx, reg, mgr); err != nil && ctx.Err() == nil {
+				log.Printf("device credential cleanup: %v", err)
+			}
 			select {
 			case <-ctx.Done():
 				return

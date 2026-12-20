@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   ClientApiError,
@@ -629,10 +629,12 @@ function PersonFactsCard({ locale }: { locale: Locale }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
+  const loading = useRef<AbortController | null>(null);
   const selected = data?.options?.find((option) => option.code === code);
 
   useEffect(() => {
     const controller = new AbortController();
+    loading.current = controller;
     void getPersonFacts(locale, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
@@ -647,6 +649,7 @@ function PersonFactsCard({ locale }: { locale: Locale }) {
   }, [locale, reload]);
 
   async function update(write: Promise<unknown>) {
+    loading.current?.abort(); // An older list must not replace the updated one.
     setBusy(true);
     try {
       await write;
@@ -675,7 +678,7 @@ function PersonFactsCard({ locale }: { locale: Locale }) {
       {failed && (
         <div role="alert" className="notice notice--danger">
           {tp(locale, "personFactError")}{" "}
-          <button type="button" className="btn" onClick={() => setReload(reload + 1)}>
+          <button type="button" className="btn" disabled={busy} onClick={() => setReload(reload + 1)}>
             {tp(locale, "retry")}
           </button>
         </div>

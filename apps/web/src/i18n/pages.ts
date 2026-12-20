@@ -885,7 +885,7 @@ export function tp(
   let text: string = pageMessages[locale][key];
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      text = text.replaceAll(`{${k}}`, String(v));
+      text = text.replaceAll(`{${k}}`, () => String(v));
     }
   }
   return text;

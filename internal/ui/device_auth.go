@@ -5,6 +5,7 @@ import (
 	"errors"
 	"html/template"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -186,12 +187,11 @@ func (h *Handler) revokeDevice(w http.ResponseWriter, r *http.Request, username 
 		http.Error(w, "device revocation failed", 500)
 		return
 	}
-	// A device key registers for push under its own id. Revoking again is safe,
-	// so a failure here is reported and can be retried.
+	// Access is gone. A phone cannot retry with a revoked key, so a failure here is
+	// left to tenants.StopRevokedPushes, which repeats this every minute.
 	if db := h.tenantDB(r); db != nil {
-		if err := db.DisablePushDevice(r.Context(), id); err != nil {
-			http.Error(w, "device revocation failed", 500)
-			return
+		if err := db.DisablePushDevices(r.Context(), id); err != nil {
+			log.Printf("[DEVICES] stop pushes of a revoked device: %v", err)
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)

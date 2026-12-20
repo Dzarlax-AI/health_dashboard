@@ -2,6 +2,8 @@ package tenants
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -88,4 +90,25 @@ func (m *Manager) IngestAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r.WithContext(ctxdb.WithDB(r.Context(), db, schema)))
 	})
+}
+
+// StopRevokedPushes disables the push registrations of every revoked device. The
+// registry and the profile cannot change in one transaction, and a registration
+// admitted just before the revocation may land after it, so this runs repeatedly.
+func StopRevokedPushes(ctx context.Context, reg *registry.Registry, m *Manager) error {
+	revoked, err := reg.RevokedDevices(ctx)
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for schema, ids := range revoked {
+		db, err := m.GetOrCreate(ctx, schema)
+		if err == nil {
+			err = db.DisablePushDevices(ctx, ids...)
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("stop revoked pushes: %w", err))
+		}
+	}
+	return errors.Join(failed...)
 }

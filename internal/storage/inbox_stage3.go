@@ -1003,6 +1003,19 @@ func (s *DB) answerContextPromptTx(
 		} else {
 			err = s.forgetPersonFactTx(ctx, tx, day, id)
 		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The fact was forgotten or replaced elsewhere: the question is over.
+			if _, err := tx.Exec(ctx, `UPDATE context_prompt_interactions SET status=$2, updated_at=$3 WHERE prompt_id=$1`,
+				promptID, ContextPromptStatusExpired, answeredAt); err != nil {
+				return nil, err
+			}
+			return &ContextPromptAnswerResult{
+				InboxID:         inboxID,
+				PromptID:        promptID,
+				Status:          CheckinAnswerStatusExpired,
+				EffectiveStatus: ContextPromptStatusExpired,
+			}, ErrContextPromptExpired
+		}
 	}
 	if err != nil {
 		return nil, err
