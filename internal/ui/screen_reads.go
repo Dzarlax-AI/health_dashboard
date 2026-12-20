@@ -234,15 +234,12 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 					return in, storage.AIInsightGenerationFingerprint(r, lang), r.InsightDecision(in, entries[in.Slot], time.Now()).Reason == "generate"
 				}); e == nil {
 					applyTodayAIInsights(&resp, rendered, slots)
-					snapshot = rendered
 				}
 			}
 		}
 	}
-	if resp.Verdict != nil && resp.Verdict.Conclusion != "" {
-		applyConclusionGeneration(&resp)
-		snapshot = resp.DailyInsightSnapshot
-	}
+	applyConclusionInsights(&resp, briefing.ReadinessTip)
+	snapshot = resp.DailyInsightSnapshot
 	if capture != nil {
 		err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { storage.ApplyInsightView(capture, v); return nil })
 		h.kickBriefingAI(ctx, db, schema, lang, capture)

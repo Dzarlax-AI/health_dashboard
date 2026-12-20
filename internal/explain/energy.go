@@ -53,6 +53,13 @@ func energySummary(t Texts, e health.EnergyExplanation) ExplanationBlock {
 	if e.Status == health.EnergyExplanationNoData || e.Bank == nil {
 		return summaryBlock(t.Get("presentation.phrase.no_data"), "", ToneInfo)
 	}
+	if e.FactsOnly {
+		text := t.Get("energy.equation_result") + " · " + t.Int(*e.Bank) + "/100"
+		if e.Status == health.EnergyExplanationEstimated {
+			text += " " + t.Get("summary.energy_estimated")
+		}
+		return summaryBlock(text, "", ToneNeutral)
+	}
 	if e.ActionVerdict == health.InsufficientData {
 		return summaryBlock(e.VerdictReason, "", ToneInfo)
 	}
@@ -140,7 +147,7 @@ func presentEnergy(e health.EnergyExplanation, cat Catalog, lang string, flags [
 			Type: BlockContributions, Level: LevelFactors, Title: t.Get("energy.contributions"), Scale: energyBarScale, Items: items,
 		})
 	}
-	if e.VerdictReason != "" && e.ActionVerdict != health.InsufficientData {
+	if !e.FactsOnly && e.VerdictReason != "" && e.ActionVerdict != health.InsufficientData {
 		view.Blocks = append(view.Blocks, ExplanationBlock{Type: BlockText, Level: LevelFactors, Title: t.Get("energy.reason"), Text: e.VerdictReason})
 	}
 
@@ -226,9 +233,7 @@ func energyScaleText(t Texts, e health.EnergyExplanation) string {
 }
 
 // PresentScreenEnergy extends the same detail sheet with addressable groups.
-func PresentScreenEnergy(date string, bank *health.EnergyBank, cat Catalog, lang string) ExplanationView {
-	e := health.NewEnergyExplanation(date, bank, bank.RestoreDelta, bank.SnapshotComponents)
-	e.ValueDate = bank.ValueDate
+func PresentScreenEnergy(e health.EnergyExplanation, bank *health.EnergyBank, cat Catalog, lang string) ExplanationView {
 	pending := slices.Contains(bank.Flags, "activity_pending")
 	if pending {
 		e.DrainSoFar = nil

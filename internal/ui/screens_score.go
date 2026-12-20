@@ -33,7 +33,7 @@ func attachEnergyDetail(v *api.ScreenView, b *health.BriefingResponse) {
 	if bank == nil || b.Date == "" || bank.ValueDate != "" || slices.Contains(bank.Flags, "missing_sleep_input") {
 		return
 	}
-	e := explain.PresentScreenEnergy(b.Date, bank, explain.DefaultCatalog, v.Lang)
+	e := explain.PresentScreenEnergy(energyExplanation(b, bank), bank, explain.DefaultCatalog, v.Lang)
 	if v.Hero == nil || v.Hero.Action == nil || v.Hero.Action.Key != e.Key || v.Hero.AsOf != e.Date || e.Value.Text != v.Hero.Ring.ValueText {
 		return
 	}

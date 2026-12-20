@@ -419,6 +419,9 @@ func (s *DB) recordInsightReceiptVersion(ctx context.Context, in *insight.Inputs
 	if hash, err = s.insightInputHash(ctx, raw, version); err != nil {
 		return "", false, queuedAt, err
 	}
+	if ctx.Value(noDecisionJournalKey{}) != nil {
+		return hash, false, queuedAt, nil
+	}
 	// A failed probe is an error; "disabled" is only a confirmed false.
 	if err := s.pool.QueryRow(ctx, decisionCaptureProbeSQL).Scan(&enabled); err != nil {
 		return hash, false, queuedAt, fmt.Errorf("insight capture probe: %w", err)

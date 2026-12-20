@@ -51,6 +51,8 @@ type EnergyExplanation struct {
 	HRVZ *float64 `json:"hrv_z"`
 	// MorningRecorded: Capacity is the recorded morning level.
 	MorningRecorded bool `json:"-"`
+	// FactsOnly leaves the advice to the conclusion of the day.
+	FactsOnly bool `json:"-"`
 }
 
 // NewEnergyExplanation assembles the source object from stored values. It
