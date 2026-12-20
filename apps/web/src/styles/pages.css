@@ -89,6 +89,15 @@
   gap: 10px;
 }
 
+.device-row {
+  overflow-wrap: anywhere;
+}
+
+.device-row + .device-row {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
 .panel__title {
   margin: 0;
   font-size: var(--text-lg);
@@ -701,6 +710,11 @@
 }
 
 @media (max-width: 640px) {
+  .device-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
   .subpage {
     width: calc(100% - 20px);
     padding: 16px 0 48px;

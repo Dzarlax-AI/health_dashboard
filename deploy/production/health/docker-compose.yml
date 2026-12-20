@@ -55,7 +55,7 @@ services:
       # React container serves none of them. This router is deliberately narrow
       # and outranks the frontend routers so it can never be shadowed.
       traefik.http.routers.health-auth.entrypoints: https
-      traefik.http.routers.health-auth.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`) && (Path(`/login`) || Path(`/setup`) || Path(`/auth/session`) || Path(`/logout`))
+      traefik.http.routers.health-auth.rule: Host(`${HEALTH_HOST:?set the production dashboard hostname}`) && (Path(`/login`) || Path(`/setup`) || Path(`/auth/session`) || Path(`/auth/device`) || Path(`/logout`))
       traefik.http.routers.health-auth.priority: "410"
       traefik.http.routers.health-auth.tls: "true"
       traefik.http.routers.health-auth.tls.certresolver: letsEncrypt

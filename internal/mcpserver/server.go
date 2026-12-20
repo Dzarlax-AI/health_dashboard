@@ -13,6 +13,7 @@ import (
 
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/oauth"
+	"health-receiver/internal/registry"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/tenants"
 )
@@ -90,6 +91,10 @@ func withAuth(next http.Handler, apiKeys, usernames DBResolver, verifier oauth.T
 				bad(http.StatusBadRequest, "invalid_request")
 				return
 			}
+			if registry.IsDeviceKey(keys[0]) {
+				bad(http.StatusUnauthorized, "invalid_token")
+				return
+			}
 			db, schema, _, ok = apiKeys(r.Context(), keys[0])
 		case len(auths) == 1:
 			parts := strings.Split(auths[0], " ")
@@ -98,6 +103,10 @@ func withAuth(next http.Handler, apiKeys, usernames DBResolver, verifier oauth.T
 				return
 			}
 			token := parts[1]
+			if registry.IsDeviceKey(token) {
+				bad(http.StatusUnauthorized, "invalid_token")
+				return
+			}
 			if cfg != nil && strings.Count(token, ".") == 2 {
 				claims, err := verifier.Verify(r.Context(), token)
 				if err != nil {

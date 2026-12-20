@@ -211,6 +211,33 @@ func (r *Registry) EnsureSchema(ctx context.Context) error {
 	}
 	_, _ = r.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_registry_sessions_user ON health_registry.sessions (username)`)
 	_, _ = r.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS idx_registry_sessions_expires ON health_registry.sessions (expires_at)`)
+	for _, statement := range []string{
+		`CREATE TABLE IF NOT EXISTS health_registry.device_keys (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			username TEXT NOT NULL REFERENCES health_registry.users(username) ON DELETE CASCADE,
+			key_hash TEXT NOT NULL UNIQUE,
+			name TEXT NOT NULL,
+			scope TEXT NOT NULL CHECK (scope IN ('full','read')),
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			last_used_at TIMESTAMPTZ,
+			revoked_at TIMESTAMPTZ
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_device_keys_user ON health_registry.device_keys (username)`,
+		`CREATE TABLE IF NOT EXISTS health_registry.device_codes (
+			code_hash TEXT PRIMARY KEY,
+			username TEXT NOT NULL REFERENCES health_registry.users(username) ON DELETE CASCADE,
+			challenge TEXT NOT NULL,
+			name TEXT NOT NULL,
+			scope TEXT NOT NULL CHECK (scope IN ('full','read')),
+			expires_at TIMESTAMPTZ NOT NULL,
+			used_at TIMESTAMPTZ
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON health_registry.device_codes (expires_at)`,
+	} {
+		if _, err = r.pool.Exec(ctx, statement); err != nil {
+			return fmt.Errorf("create device auth tables: %w", err)
+		}
+	}
 	// Registry objects are private to the registry login. Table row/array types
 	// are created after the database-identity bootstrap, so enforce both current
 	// and future type/routine defaults here under the owning registry role.
@@ -479,6 +506,9 @@ func (r *Registry) DetectLegacyInstall(ctx context.Context) bool {
 
 // GetByAPIKey looks up a user by their API key.
 func (r *Registry) GetByAPIKey(ctx context.Context, key string) (*User, error) {
+	if IsDeviceKey(key) {
+		return nil, ErrUserNotFound
+	}
 	return r.getUser(ctx, `
 		SELECT username, schema_name, api_key, password_hash, email, is_admin, created_at,
 		       tenant_id, db_role, db_credential_version, db_isolation_ready, schema_contract_version, schema_contract_checksum, provisioning_state

@@ -106,3 +106,9 @@ func TestInsightJournalBindingRecovery(t *testing.T) {
 	}
 	t.Fatal("journal failed to recover")
 }
+
+func TestDeviceKeyCannotBindOwnerJournal(t *testing.T) {
+	if !tryBindOwnerJournal(t.Context(), nil, nil, "health", "hdk_synthetic") {
+		t.Fatal("device key must not retry binding")
+	}
+}

@@ -2,17 +2,23 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"health-receiver/internal/accessauth"
+	clientapi "health-receiver/internal/api"
 	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/registry"
+	"health-receiver/internal/storage"
 	"health-receiver/internal/tenants"
 	"health-receiver/internal/testdb"
 )
@@ -187,6 +193,84 @@ func TestCloudflareGuardUsesActiveRegistryTenantRoleAndAPIKey(t *testing.T) {
 		h.adminGuard(func(http.ResponseWriter, *http.Request) { t.Fatal("member reached admin handler") }).ServeHTTP(w, r)
 		if w.Code != http.StatusForbidden {
 			t.Fatalf("status=%d want 403", w.Code)
+		}
+	})
+	t.Run("device sign-in", func(t *testing.T) {
+		mux := http.NewServeMux()
+		h.Register(mux)
+		form := deviceForm()
+		form.Set("username", adminName)
+		form.Set("confirm", "yes")
+		form.Set("redirect_uri", "https://other.example.test")
+		r := httptest.NewRequest("POST", "/auth/device", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", h.accessOrigin)
+		r.Header.Set("Cf-Access-Jwt-Assertion", "jwt-admin")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		callback, err := url.Parse(w.Header().Get("Location"))
+		if w.Code != 303 || err != nil || callback.Scheme != "com.dzarlax.health-sync" || callback.Host != "auth" || callback.Query().Get("state") != form.Get("state") {
+			t.Fatal("invalid callback", w.Code)
+		}
+		request := func(method, path, key, body string, want int) string {
+			t.Helper()
+			r := httptest.NewRequest(method, path, strings.NewReader(body))
+			if key != "" {
+				r.Header.Set("X-API-Key", key)
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("%s %s status=%d want %d", method, path, w.Code, want)
+			}
+			return w.Body.String()
+		}
+		body, _ := json.Marshal(clientapi.DeviceTokenRequest{Code: callback.Query().Get("code"), Verifier: strings.Repeat("v", 43)})
+		var token clientapi.DeviceTokenResponse
+		if json.Unmarshal([]byte(request("POST", "/api/auth/token", "", string(body), 200)), &token) != nil || token.Username != adminName || token.Scope != "read" || token.DeviceID == "" {
+			t.Fatal("wrong exchange response")
+		}
+		if request("POST", "/api/auth/token", "", string(body), 400) != request("POST", "/api/auth/token", "", "{}", 400) {
+			t.Fatal("distinct exchange errors")
+		}
+		list := request("GET", "/api/devices", admin.APIKey, "", 200)
+		if !strings.Contains(list, token.DeviceID) || strings.Contains(list, "hash") || strings.Contains(list, token.APIKey) {
+			t.Fatal("unsafe device list")
+		}
+		for _, schemaDB := range []*storage.DB{adminDB, memberDB} {
+			if err := schemaDB.MigrateSchemaContractContext(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := adminDB.UpsertPushDevice(ctx, storage.UpsertPushDeviceInput{
+			DeviceID: uuid.MustParse(token.DeviceID), APNsToken: strings.Repeat("1", 64), APNsEnv: storage.PushEnvSandbox,
+			BundleID: "test.health", Locale: "en", InboxContractVersion: storage.InboxContractV2,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		activePush := func(want int) {
+			t.Helper()
+			if n, err := adminDB.CountActivePushDevices(ctx, ""); err != nil || n != want {
+				t.Fatalf("active push devices=%d want %d err=%v", n, want, err)
+			}
+		}
+		request("DELETE", "/api/devices/"+token.DeviceID, member.APIKey, "", 204)
+		activePush(1)
+		before := verifier.calls
+		verifier.err = accessauth.ErrUnavailable
+		defer func() { verifier.err = nil }()
+		if !strings.Contains(request("GET", "/api/session", token.APIKey, "", 200), `"is_admin":false`) {
+			t.Fatal("inherited admin")
+		}
+		request("GET", "/api/admin/users", token.APIKey, "", 403)
+		request("GET", "/api/settings?schema="+memberSchema, token.APIKey, "", 403)
+		request("GET", "/api/devices", token.APIKey, "", 403)
+		request("POST", "/api/settings", token.APIKey, "{}", 403)
+		request("DELETE", "/api/devices/current", token.APIKey, "", 204)
+		activePush(0)
+		request("GET", "/api/session", token.APIKey, "", 401)
+		if verifier.calls != before {
+			t.Fatal("device depended on Access")
 		}
 	})
 	var sessionsAfter int64

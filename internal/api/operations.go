@@ -217,3 +217,59 @@ type MonitoringRow struct {
 	Tenant string `json:"tenant"`
 	*storage.ReadinessMonitoringSummary
 }
+
+type AuthMethodsResponse struct {
+	Methods []string `json:"methods"`
+}
+
+type DeviceTokenRequest struct {
+	Code     string `json:"code"`
+	Verifier string `json:"verifier"`
+}
+
+type DeviceTokenResponse struct {
+	APIKey   string `json:"api_key"`
+	Username string `json:"username"`
+	Scope    string `json:"scope" jsonschema:"enum=full,enum=read"`
+	DeviceID string `json:"device_id,omitempty" jsonschema:"format=uuid"`
+}
+
+type DevicesResponse struct {
+	Devices []registry.Device `json:"devices"`
+}
+
+func addDeviceOperations(paths map[string]any) {
+	paths["/api/auth/methods"] = map[string]any{"get": map[string]any{
+		"operationId": "getAuthMethods", "summary": "Available sign-in methods, browser first when enabled, otherwise manual only",
+		"security": []any{}, "x-required-role": "public",
+		"responses": map[string]any{"200": jsonResponseRef("AuthMethodsResponse")},
+	}}
+	paths["/api/auth/token"] = map[string]any{"post": map[string]any{
+		"operationId": "exchangeDeviceCode", "summary": "Exchange a two-minute device code and S256 PKCE verifier once",
+		"description": "Store api_key on receipt. Use device_id for push registration and removal with this key.",
+		"security":    []any{}, "x-required-role": "public",
+		"requestBody": jsonRequestBody("DeviceTokenRequest"),
+		"responses":   map[string]any{"200": jsonResponseRef("DeviceTokenResponse"), "400": jsonErrorResponse("Invalid device exchange.")},
+	}}
+	list := getOperation("listDevices", "List connected devices with a browser session or shared key", nil, jsonResponseRef("DevicesResponse"))
+	list["responses"].(map[string]any)["403"] = plainTextResponse("Device keys cannot manage devices.")
+	paths["/api/devices"] = map[string]any{"get": list}
+	revoke := func(id, summary string) map[string]any {
+		return map[string]any{
+			"operationId": id, "summary": summary,
+			"responses": map[string]any{
+				"204": map[string]any{"description": "Device access revoked or already absent."},
+				"401": jsonErrorResponse("Authentication required."),
+				"403": plainTextResponse("Credential cannot perform this operation."),
+				"500": plainTextResponse("Device revocation failed."),
+			},
+		}
+	}
+	other := revoke("revokeDevice", "Revoke a device of this profile with a browser session or shared key")
+	other["parameters"] = []any{map[string]any{"name": "id", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}}}
+	other["responses"].(map[string]any)["400"] = jsonErrorResponse("Invalid device id.")
+	paths["/api/devices/{id}"] = map[string]any{"delete": other}
+	current := revoke("revokeCurrentDevice", "Revoke the calling device key, including a read-only key")
+	current["security"] = []any{map[string]any{"ApiKeyAuth": []any{}}}
+	paths["/api/devices/current"] = map[string]any{"delete": current}
+}

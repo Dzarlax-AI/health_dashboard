@@ -13,6 +13,8 @@ type SchemaContractQuerier interface {
 }
 
 var registryContractColumns = map[string][]string{
+	"device_keys":  {"id:uuid:not-null", "username:text:not-null", "key_hash:text:not-null", "name:text:not-null", "scope:text:not-null", "created_at:timestamp with time zone:not-null", "last_used_at:timestamp with time zone:nullable", "revoked_at:timestamp with time zone:nullable"},
+	"device_codes": {"code_hash:text:not-null", "username:text:not-null", "challenge:text:not-null", "name:text:not-null", "scope:text:not-null", "expires_at:timestamp with time zone:not-null", "used_at:timestamp with time zone:nullable"},
 	"users": {
 		"username:text:not-null", "schema_name:text:not-null", "api_key:text:not-null", "password_hash:text:not-null", "email:text:nullable", "is_admin:boolean:not-null", "created_at:timestamp with time zone:not-null", "tenant_id:uuid:not-null", "db_role:text:not-null", "db_credential_version:integer:not-null", "db_isolation_ready:boolean:not-null", "schema_contract_version:integer:nullable", "schema_contract_checksum:text:nullable", "provisioning_state:text:not-null",
 	},
@@ -22,6 +24,17 @@ var registryContractColumns = map[string][]string{
 }
 
 var registryContractConstraints = map[string][]string{
+	"device_keys": {
+		"device_keys_pkey:PRIMARY KEY (id)",
+		"device_keys_key_hash_key:UNIQUE (key_hash)",
+		"device_keys_username_fkey:FOREIGN KEY (username) REFERENCES health_registry.users(username) ON DELETE CASCADE",
+		"device_keys_scope_check:CHECK (scope = ANY (ARRAY['full'::text, 'read'::text]))",
+	},
+	"device_codes": {
+		"device_codes_pkey:PRIMARY KEY (code_hash)",
+		"device_codes_username_fkey:FOREIGN KEY (username) REFERENCES health_registry.users(username) ON DELETE CASCADE",
+		"device_codes_scope_check:CHECK (scope = ANY (ARRAY['full'::text, 'read'::text]))",
+	},
 	"users": {
 		"registry_users_provisioning_state_check:CHECK (provisioning_state = ANY (ARRAY['pending'::text, 'provisioning'::text, 'active'::text, 'failed'::text]))",
 		"users_api_key_key:UNIQUE (api_key)", "users_email_key:UNIQUE (email)", "users_pkey:PRIMARY KEY (username)", "users_schema_name_key:UNIQUE (schema_name)",
@@ -38,6 +51,15 @@ var registryContractConstraints = map[string][]string{
 }
 
 var registryContractIndexes = map[string][]string{
+	"device_keys": {
+		"device_keys_pkey:true:CREATE UNIQUE INDEX device_keys_pkey ON health_registry.device_keys USING btree (id)",
+		"device_keys_key_hash_key:true:CREATE UNIQUE INDEX device_keys_key_hash_key ON health_registry.device_keys USING btree (key_hash)",
+		"idx_device_keys_user:false:CREATE INDEX idx_device_keys_user ON health_registry.device_keys USING btree (username)",
+	},
+	"device_codes": {
+		"device_codes_pkey:true:CREATE UNIQUE INDEX device_codes_pkey ON health_registry.device_codes USING btree (code_hash)",
+		"idx_device_codes_expires:false:CREATE INDEX idx_device_codes_expires ON health_registry.device_codes USING btree (expires_at)",
+	},
 	"users": {
 		"idx_registry_users_db_role:true:CREATE UNIQUE INDEX idx_registry_users_db_role ON health_registry.users USING btree (db_role)",
 		"idx_registry_users_provisioning_state:false:CREATE INDEX idx_registry_users_provisioning_state ON health_registry.users USING btree (provisioning_state)",

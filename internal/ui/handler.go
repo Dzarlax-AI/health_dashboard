@@ -144,6 +144,13 @@ func (h *Handler) authCookieSecure(r *http.Request) bool {
 func (h *Handler) Register(mux *http.ServeMux) {
 	// Auth
 	mux.HandleFunc("/login", h.login)
+	mux.HandleFunc("GET /auth/device", h.deviceAuth)
+	mux.HandleFunc("POST /auth/device", h.deviceAuth)
+	mux.HandleFunc("GET /api/auth/methods", h.authMethods)
+	mux.HandleFunc("POST /api/auth/token", h.mgr.DeviceGuard(h.deviceToken))
+	mux.HandleFunc("GET /api/devices", h.guard(h.devices))
+	mux.HandleFunc("DELETE /api/devices/{id}", h.guard(h.devices))
+	mux.HandleFunc("DELETE /api/devices/current", h.guard(h.revokeCurrentDevice))
 	mux.HandleFunc("GET /auth/session", h.guard(h.sessionRecovery))
 	mux.HandleFunc("POST /logout", h.logout)
 	mux.HandleFunc("/setup", h.setup)
@@ -315,7 +322,11 @@ func writeStatusError(w http.ResponseWriter, err *httpStatusError) {
 
 // guard resolves the tenant from the session and injects the DB into the context.
 func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return h.mgr.DeviceGuard(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := tenants.RequestDevice(r); ok {
+			next(w, r)
+			return
+		}
 		if h.accessVerifier != nil {
 			h.cloudflareGuard(next, w, r)
 			return
@@ -431,7 +442,7 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		h.rejectUnauthenticated(w, r)
-	}
+	})
 }
 
 func (h *Handler) cloudflareGuard(next http.HandlerFunc, w http.ResponseWriter, r *http.Request) {
@@ -2667,7 +2678,9 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 		if u, err := h.reg.GetBySchema(r.Context(), schema); err == nil && u != nil {
 			out.Username = u.Username
 			out.Tenant = u.SchemaName
-			out.IsAdmin = &u.IsAdmin
+			_, device := tenants.RequestDevice(r)
+			admin := u.IsAdmin && !device
+			out.IsAdmin = &admin
 		}
 	}
 	jsonResponse(w, out)

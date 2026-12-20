@@ -30,6 +30,9 @@ func (s *schemaRegistry) GetBySchema(_ context.Context, schema string) (*registr
 	copy := *u
 	return &copy, nil
 }
+func (*schemaRegistry) GetDeviceKey(context.Context, string) (registry.DeviceAccess, error) {
+	return registry.DeviceAccess{}, registry.ErrUserNotFound
+}
 func (*schemaRegistry) GetByAPIKey(context.Context, string) (*registry.User, error) {
 	return nil, registry.ErrUserNotFound
 }
@@ -54,6 +57,9 @@ type failingSchemaRegistry struct{ err error }
 
 func (s failingSchemaRegistry) GetBySchema(context.Context, string) (*registry.User, error) {
 	return nil, s.err
+}
+func (failingSchemaRegistry) GetDeviceKey(context.Context, string) (registry.DeviceAccess, error) {
+	return registry.DeviceAccess{}, registry.ErrUserNotFound
 }
 func (s failingSchemaRegistry) GetByAPIKey(context.Context, string) (*registry.User, error) {
 	return nil, s.err
@@ -92,6 +98,9 @@ func (s *scriptedRegistry) GetBySchema(context.Context, string) (*registry.User,
 	s.call++
 	u := *s.users[i]
 	return &u, nil
+}
+func (*scriptedRegistry) GetDeviceKey(context.Context, string) (registry.DeviceAccess, error) {
+	return registry.DeviceAccess{}, registry.ErrUserNotFound
 }
 func (*scriptedRegistry) GetByAPIKey(context.Context, string) (*registry.User, error) {
 	return nil, registry.ErrUserNotFound
