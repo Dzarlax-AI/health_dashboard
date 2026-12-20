@@ -179,3 +179,19 @@ func TestStatelessMCPCallUsesCurrentAuthenticatedTenant(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceKeyRefusedBeforeMCPResolution(t *testing.T) {
+	h := withAuth(nil, func(context.Context, string) (*storage.DB, string, bool, bool) {
+		t.Fatal("device key reached shared resolver")
+		return nil, "", false, false
+	}, nil, nil, nil)
+	for header, value := range map[string]string{"Authorization": "Bearer hdk_synthetic", "X-API-Key": "hdk_synthetic"} {
+		r := httptest.NewRequest("POST", "/mcp", nil)
+		r.Header.Set(header, value)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Errorf("%s got %d", header, w.Code)
+		}
+	}
+}

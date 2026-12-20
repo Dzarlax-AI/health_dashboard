@@ -338,6 +338,21 @@ func main() {
 		log.Println("No users registered. Visit /setup to create your account.")
 	}
 
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := reg.CleanupDevices(ctx); err != nil && ctx.Err() == nil {
+				log.Print("device credential cleanup failed")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+
 	stopCatalogs := startMetricCatalogWorker(ctx, mgr, reg)
 	defer stopCatalogs()
 

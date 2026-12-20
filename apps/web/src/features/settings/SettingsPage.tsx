@@ -11,6 +11,9 @@ import {
   forgetPersonFact,
   getPersonFacts,
   type PersonFactsResponse,
+  type Device,
+  listDevices,
+  revokeDevice,
   getNotificationSettings,
   updateNotificationSettings,
 } from "../../api/operations";
@@ -606,11 +609,18 @@ export function SettingsPage() {
               </form>
             </section>
 
+            <DevicesPanel locale={locale} />
           </>
         )}
       </main>
     </div>
   );
+}
+
+// A date without a time, so no time zone may move it.
+function factDate(date: string, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === "sr" ? "sr-Latn" : locale, { day: "numeric", month: "long", timeZone: "UTC" })
+    .format(new Date(`${date}T00:00:00Z`));
 }
 
 function PersonFactsCard({ locale }: { locale: Locale }) {
@@ -676,7 +686,7 @@ function PersonFactsCard({ locale }: { locale: Locale }) {
             {fact.label}{" "}
             {fact.expires_on && (
               <time dateTime={fact.expires_on}>
-                {tp(locale, "personFactUntil", { date: fact.expires_on })}
+                {tp(locale, "personFactUntil", { date: factDate(fact.expires_on, locale) })}
               </time>
             )}
           </span>
@@ -717,6 +727,96 @@ function PersonFactsCard({ locale }: { locale: Locale }) {
           </div>
         </form>
       )}
+    </section>
+  );
+}
+
+function DevicesPanel({ locale }: { locale: Locale }) {
+  const [devices, setDevices] = useState<Device[]>();
+  const [unavailable, setUnavailable] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [revoking, setRevoking] = useState(false);
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    listDevices(controller.signal)
+      .then(({ devices }) => {
+        if (!controller.signal.aborted) setDevices(devices);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ClientApiError && error.status === 404) {
+          setUnavailable(true);
+        } else {
+          setLoadError(true);
+        }
+      });
+    return () => controller.abort();
+  }, [reload]);
+
+  if (unavailable) return null;
+  const date = new Intl.DateTimeFormat(locale === "sr" ? "sr-Latn" : locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+  async function disconnect(device: Device) {
+    if (!window.confirm(tp(locale, "deviceConfirm", { name: device.name }))) return;
+    setRevoking(true);
+    setNotice(null);
+    try {
+      await revokeDevice(device.id);
+      setDevices((items) => items?.filter((item) => item.id !== device.id));
+      setNotice({ tone: "good", text: tp(locale, "deviceRevoked") });
+    } catch {
+      setNotice({ tone: "danger", text: tp(locale, "deviceRevokeError") });
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  return (
+    <section className="panel" aria-labelledby="devices-heading">
+      <h2 className="panel__title" id="devices-heading">{tp(locale, "devicesTitle")}</h2>
+      {loadError ? (
+        <div className="btn-row">
+          <span role="alert">{tp(locale, "devicesLoadError")}</span>
+          <button className="btn" type="button" onClick={() => {
+            setLoadError(false);
+            setReload((n) => n + 1);
+          }}>{tp(locale, "retry")}</button>
+        </div>
+      ) : !devices?.length ? (
+        <p className="subpage__muted">{tp(locale, devices ? "devicesEmpty" : "loading")}</p>
+      ) : devices.map((device) => (
+        <div className="panel__header device-row" key={device.id}>
+          <div className="field">
+            <strong><bdi>{device.name}</bdi></strong>
+            <span>{tp(locale, device.scope === "read" ? "deviceRead" : "deviceFull")}</span>
+            <span className="subpage__muted" id={`connected-${device.id}`}>
+              {tp(locale, "deviceCreated", { date: date.format(new Date(device.created_at)) })}
+            </span>
+            <span className="subpage__muted">
+              {device.last_used_at
+                ? tp(locale, "deviceUsed", { date: date.format(new Date(device.last_used_at)) })
+                : tp(locale, "deviceUnused")}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn"
+            aria-label={`${tp(locale, "deviceRevoke")} ${device.name}`}
+            aria-describedby={`connected-${device.id}`}
+            disabled={revoking}
+            onClick={() => void disconnect(device)}
+          >
+            {tp(locale, "deviceRevoke")}
+          </button>
+        </div>
+      ))}
+      {notice && <div role="status" className={`notice notice--${notice.tone}`}>{notice.text}</div>}
     </section>
   );
 }

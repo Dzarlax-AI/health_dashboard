@@ -81,6 +81,12 @@ func TestMaintenanceContractModelsPartialUpdatesAndMissingObservations(t *testin
 				t.Errorf("%s incorrect administrative role", path)
 			}
 			responses := op["responses"].(map[string]any)
+			if path == "/api/auth/methods" || path == "/api/auth/token" {
+				if security, ok := op["security"].([]any); !ok || len(security) != 0 || op["x-required-role"] != "public" {
+					t.Errorf("%s must be public", path)
+				}
+				continue
+			}
 			if responses["401"] == nil || admin && responses["403"] == nil {
 				t.Errorf("%s missing authentication or authorization failure", path)
 			}
@@ -379,6 +385,14 @@ func TestCompatibleResponseContractRejectsOperationBreaks(t *testing.T) {
 				delete(path, "get")
 			},
 			wantNeedle: "operation GET /api/dashboard removed",
+		},
+		{
+			name: "no-content response removed",
+			mutate: func(doc map[string]any) {
+				path := doc["paths"].(map[string]any)["/api/devices/current"].(map[string]any)
+				delete(path["delete"].(map[string]any)["responses"].(map[string]any), "204")
+			},
+			wantNeedle: "response 204 missing",
 		},
 		{
 			name: "success response removed",

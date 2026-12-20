@@ -60,6 +60,9 @@ func (f fakeTenantMetadataLoader) GetBySchema(context.Context, string) (*registr
 	return f.user, f.err
 }
 
+func (fakeTenantMetadataLoader) GetDeviceKey(context.Context, string) (registry.DeviceAccess, error) {
+	return registry.DeviceAccess{}, registry.ErrUserNotFound
+}
 func (f fakeTenantMetadataLoader) GetByAPIKey(context.Context, string) (*registry.User, error) {
 	return nil, registry.ErrUserNotFound
 }

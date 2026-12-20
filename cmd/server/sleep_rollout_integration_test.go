@@ -32,6 +32,12 @@ func (r sleepRolloutRegistry) GetBySchema(_ context.Context, name string) (*regi
 	}
 	return nil, pgx.ErrNoRows
 }
+func (sleepRolloutRegistry) GetDeviceKey(_ context.Context, key string) (registry.DeviceAccess, error) {
+	if key == "hdk_synthetic_reader" {
+		return registry.DeviceAccess{ID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), Schema: "rollout_a", Scope: "read"}, nil
+	}
+	return registry.DeviceAccess{}, registry.ErrUserNotFound
+}
 func (r sleepRolloutRegistry) GetByAPIKey(_ context.Context, key string) (*registry.User, error) {
 	for _, user := range r {
 		if user.APIKey == key {

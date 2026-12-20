@@ -226,6 +226,23 @@ export async function forgetPersonFact(id: string) {
   return parseJsonResponse<SettingsUpdateResponse>(response);
 }
 
+export type Device = components["schemas"]["DevicesResponse"]["devices"][number];
+
+export async function listDevices(signal: AbortSignal) {
+  const response = await fetch("/api/devices", { headers: JSON_HEADERS, signal });
+  return parseJsonResponse<components["schemas"]["DevicesResponse"]>(response);
+}
+
+export async function revokeDevice(id: string) {
+  const response = await fetch(`/api/devices/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: JSON_HEADERS,
+  });
+  if (response.status !== 204 || response.redirected) {
+    throw new ClientApiError(response.status, "Could not revoke device access");
+  }
+}
+
 export async function getNotificationSettings(
   signal?: AbortSignal,
 ): Promise<NotificationSettingsResponse> {

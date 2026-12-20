@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"health-receiver/internal/ctxdb"
 	"health-receiver/internal/handler"
 	"health-receiver/internal/storage"
 	"health-receiver/internal/tenants"
@@ -70,13 +71,13 @@ func registerSleepRollout(mux *http.ServeMux, mgr *tenants.Manager, enabled bool
 	if !enabled || !mgr.UsesIsolatedPools() {
 		return
 	}
-	mux.HandleFunc("POST /health/sleep/v2", handler.SleepRolloutHandler(func(r *http.Request) (*storage.DB, bool) {
-		db, schema, _, ok := mgr.DBForAPIKey(r.Context(), r.Header.Get("X-API-Key"))
-		if !ok || mgr.VerifyTenantContract(r.Context(), schema, db) != nil {
+	mux.HandleFunc("POST /health/sleep/v2", mgr.IngestAuth(handler.SleepRolloutHandler(func(r *http.Request) (*storage.DB, bool) {
+		db, schema := ctxdb.FromContext(r.Context()), ctxdb.SchemaFromContext(r.Context())
+		if mgr.VerifyTenantContract(r.Context(), schema, db) != nil {
 			return nil, false
 		}
 		return db, true
-	}, onAccepted))
+	}, onAccepted)))
 }
 
 const (

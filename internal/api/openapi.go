@@ -29,6 +29,10 @@ const (
 func GenerateOpenAPI() ([]byte, error) {
 	schemas := map[string]any{}
 	values := map[string]any{
+		"AuthMethodsResponse":             AuthMethodsResponse{},
+		"DeviceTokenRequest":              DeviceTokenRequest{},
+		"DeviceTokenResponse":             DeviceTokenResponse{},
+		"DevicesResponse":                 DevicesResponse{},
 		"AIBriefingResponse":              AIBriefingResponse{},
 		"DashboardResponse":               storage.DashboardResponse{},
 		"DerivedMetricsResponse":          DerivedMetricsResponse{},
@@ -149,6 +153,8 @@ func GenerateOpenAPI() ([]byte, error) {
 		schemas[name].(map[string]any)["type"] = "array"
 	}
 	for name, field := range map[string]string{
+		"AuthMethodsResponse":    "methods",
+		"DevicesResponse":        "devices",
 		"MetricQuantityResponse": "points",
 		"SectionsResponse":       "sections",
 		"InboxFeedResponse":      "items",
@@ -616,6 +622,7 @@ func clientPaths() map[string]any {
 			),
 		},
 	}
+	addDeviceOperations(paths)
 	addMaintenanceOperations(paths)
 	return paths
 }
@@ -1299,6 +1306,15 @@ func compatibleOperations(oldDoc, newDoc map[string]any) error {
 }
 
 func compatibleSuccessResponse(path string, oldOperation, newOperation map[string]any) error {
+	// A no-content delete has a status contract but no JSON schema.
+	oldResponses, _ := oldOperation["responses"].(map[string]any)
+	if oldResponses["200"] == nil && oldResponses["204"] != nil {
+		newResponses, _ := newOperation["responses"].(map[string]any)
+		if _, ok := newResponses["204"].(map[string]any); !ok {
+			return fmt.Errorf("%s current: response 204 missing", path)
+		}
+		return nil
+	}
 	oldSchema, err := operationResponseSchema(oldOperation, "200")
 	if err != nil {
 		return fmt.Errorf("%s baseline: %w", path, err)

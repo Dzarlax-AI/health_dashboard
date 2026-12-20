@@ -105,6 +105,7 @@ type tenantMetadataLoader interface {
 
 type managerRegistry interface {
 	tenantMetadataLoader
+	GetDeviceKey(context.Context, string) (registry.DeviceAccess, error)
 	GetByAPIKey(context.Context, string) (*registry.User, error)
 	GetByUsername(context.Context, string) (*registry.User, error)
 	GetByEmail(context.Context, string) (*registry.User, error)
@@ -383,8 +384,11 @@ func (m *Manager) VerifyTenantContract(ctx context.Context, schema string, db *s
 // UsesIsolatedPools reports whether runtime pools are bound to verified tenant roles.
 func (m *Manager) UsesIsolatedPools() bool { return m.isolationEnabled }
 
-// DBForAPIKey looks up a tenant by API key and returns their DB.
+// DBForAPIKey is shared-key only. Device credentials require an HTTP operation.
 func (m *Manager) DBForAPIKey(ctx context.Context, key string) (*storage.DB, string, bool, bool) {
+	if registry.IsDeviceKey(key) {
+		return nil, "", false, false
+	}
 	if m.LegacyMode() {
 		if key == m.LegacyAPIKey() {
 			return m.LegacyDB(), "health", true, true
