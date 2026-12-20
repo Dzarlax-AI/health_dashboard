@@ -300,4 +300,30 @@ func TestEnergyAdviceWithRestConclusion(t *testing.T) {
 			})
 		}
 	}
+	// A NULL element cannot be read into the conclusion's []string.
+	if _, err := f.admin.Exec(ctx, `update grid_day_conclusions set reasons=array[null]::text[] where date=$1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.TodayConclusion(ctx, time.Now()); err == nil {
+		t.Fatal("expected an unreadable conclusion")
+	}
+	why := func() explain.ExplanationView {
+		t.Helper()
+		var v explain.ExplanationView
+		if err := json.Unmarshal(f.get(t, "/api/explanations/energy?lang=en"), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	reasonTitle := explain.NewTexts(explain.DefaultCatalog, "en").Get("energy.reason")
+	isReason := func(b explain.ExplanationBlock) bool { return b.Title == reasonTitle }
+	if v := why(); v.Value.Text != "72" || len(v.Blocks) == 0 || v.Blocks[0].Action != "" || slices.ContainsFunc(v.Blocks, isReason) {
+		t.Fatalf("unavailable conclusion must leave facts only: %+v", v)
+	}
+	if _, err := f.admin.Exec(ctx, `delete from grid_day_conclusions where date=$1`, today); err != nil {
+		t.Fatal(err)
+	}
+	if v := why(); !slices.ContainsFunc(v.Blocks, isReason) {
+		t.Fatalf("without a conclusion the bank keeps its advice: %+v", v)
+	}
 }

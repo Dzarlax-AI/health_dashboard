@@ -342,7 +342,7 @@ func deliverClaimed(ctx context.Context, db *storage.DB, sender TransportSender,
 		if row, err := db.GetInboxItem(ctx, d.InboxItemID); err != nil {
 			log.Printf("apns: push text delivery=%s: %v", d.ID, err)
 		} else {
-			pushTitle, pushBody = PushText(row, d.Locale)
+			pushTitle, pushBody = pushTextForTransport(row, d.Locale, transportMode)
 		}
 	}
 

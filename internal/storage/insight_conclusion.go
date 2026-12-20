@@ -37,6 +37,11 @@ type conclusionWording struct {
 // TodayConclusion is the conclusion published for the local day of now, or nil.
 func (s *DB) TodayConclusion(ctx context.Context, now time.Time) (*DayConclusion, error) {
 	date := now.In(s.reportTZLocationContext(ctx)).Format(isoDate)
+	return s.DayConclusionForDate(ctx, date)
+}
+
+// DayConclusionForDate excludes the previous day while today's result is pending.
+func (s *DB) DayConclusionForDate(ctx context.Context, date string) (*DayConclusion, error) {
 	c, err := s.PublishedDayConclusion(ctx, date)
 	if err != nil || c == nil || c.Date != date {
 		return nil, err
@@ -124,11 +129,15 @@ func (s *DB) readConclusionWording(ctx context.Context, f conclusion.Facts, lang
 	return conclusionWording{}, state, nil
 }
 
+func canShowDayConclusion(view *insight.View) bool {
+	return view != nil && view.Verdict != nil && view.Verdict.State != "night"
+}
+
 // applyDayConclusion makes the conclusion of the day the verdict of every reader
 // of this view: one title, one text that ends with the advice, no second one.
 // The night before waking keeps its own card. Without a conclusion the view stays.
 func (s *DB) applyDayConclusion(ctx context.Context, view *insight.View, date, lang string, local time.Time) {
-	if view == nil || view.Verdict == nil || view.Verdict.State == "night" || date != local.Format(isoDate) {
+	if !canShowDayConclusion(view) || date != local.Format(isoDate) {
 		return
 	}
 	c, phrase, state := s.conclusionPhrase(ctx, lang, local)
@@ -187,16 +196,22 @@ func (s *DB) ConcludeAIBlocks(ctx context.Context, blocks map[string]string, dat
 
 // HasInsightConclusion respects the night card when opening an explanation
 // without queuing an insight_day receipt.
-func (s *DB) HasInsightConclusion(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) bool {
-	if b == nil || b.DailyDecision == nil || b.Date != s.TodayContext(ctx) {
-		return false
+func (s *DB) HasInsightConclusion(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, defaults NotifyConfig) (bool, error) {
+	if b == nil || b.DailyDecision == nil {
+		return false, nil
+	}
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil || b.Date != now.In(loc).Format(isoDate) {
+		return false, err
+	}
+	// The normal view tolerates a failed conclusion read. Advice needs a known absence.
+	c, err := s.DayConclusionForDate(ctx, b.Date)
+	if err != nil || c == nil {
+		return false, err
 	}
 	ctx = withoutDecisionJournal(ctx)
-	view, _, err := s.InsightDayView(ctx, b, lang, now, s.MorningClockAtContext(ctx, defaults, now))
-	if err != nil {
-		log.Printf("insight conclusion: %v", err)
-	}
-	return view != nil && view.Verdict != nil && view.Verdict.Conclusion != ""
+	view, _, err := s.baseInsightDayView(ctx, b, lang, now.In(loc), s.MorningClockAtContext(ctx, defaults, now))
+	return canShowDayConclusion(view), err
 }
 
 // ApplyInsightView gives a briefing the verdict and alerts of the view, for the

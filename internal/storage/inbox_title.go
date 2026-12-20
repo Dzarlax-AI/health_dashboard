@@ -1,5 +1,10 @@
 package storage
 
+import "health-receiver/internal/conclusion"
+
+// NormGrowthNudge identifies the activity card within the existing nudge kind.
+const NormGrowthNudge = "norm_growth"
+
 // ReportInboxTitle is the inbox card title for a report-backed item. The API
 // feed and the push text share it so the two never disagree.
 func ReportInboxTitle(kind, fallbackReason, lang string) string {
@@ -51,6 +56,11 @@ func ReportInboxTitle(kind, fallbackReason, lang string) string {
 		}
 	case InboxKindNudge:
 		switch fallbackReason {
+		case NormGrowthNudge:
+			if card := conclusion.NormCard("", 1, nil, nil, lang); card != nil {
+				return card.Title
+			}
+			return kind
 		case "illness_signal":
 			switch lang {
 			case "ru":

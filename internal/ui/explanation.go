@@ -154,7 +154,11 @@ func (h *Handler) presentBriefingExplanation(w http.ResponseWriter, r *http.Requ
 		}
 		e := energyExplanation(briefing, briefing.EnergyBank)
 		if db != nil && e.Bank != nil {
-			e.FactsOnly = db.HasInsightConclusion(r.Context(), briefing, lang, time.Now(), h.mgr.NotifyDefaultsFor(h.tenantSchema(r)))
+			hasConclusion, err := db.HasInsightConclusion(r.Context(), briefing, lang, time.Now(), h.mgr.NotifyDefaultsFor(h.tenantSchema(r)))
+			if err != nil {
+				log.Printf("[ENERGY] insight conclusion (date=%s): %v", briefing.Date, err)
+			}
+			e.FactsOnly = hasConclusion || err != nil
 		}
 		jsonResponse(w, explain.PresentEnergy(e, explain.DefaultCatalog, lang))
 	}

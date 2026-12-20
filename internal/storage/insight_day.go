@@ -650,13 +650,21 @@ func (s *DB) deliveredUpdateFacts(ctx context.Context, date, hash string) (map[s
 // the usual wake time (the receipt's typical wake time, else the morning report
 // time) the night, past it and before the cap the preliminary verdict.
 func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock) (*insight.View, *InsightDayRevision, error) {
+	local := now.In(s.reportTZLocationContext(ctx))
+	view, rev, err := s.baseInsightDayView(ctx, b, lang, local, morning)
+	if err == nil {
+		s.applyDayConclusion(ctx, view, b.Date, lang, local)
+	}
+	return view, rev, err
+}
+
+func (s *DB) baseInsightDayView(ctx context.Context, b *health.BriefingResponse, lang string, now time.Time, morning MorningClock) (*insight.View, *InsightDayRevision, error) {
 	rev, err := s.InsightDay(ctx, b)
 	if err != nil {
 		return nil, rev, err
 	}
-	local := now.In(s.reportTZLocationContext(ctx))
 	in := insight.RenderInput{
-		Lang: lang, Now: local, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
+		Lang: lang, Now: now, Source: rev.Source, InputHash: rev.InputHash, Result: rev.Result,
 		Decision: b.DailyDecision, Readiness: b.ReadinessToday, NoReadiness: b.ReadinessNoScore(),
 		PastMorningCap: rev.Delivered != nil || !now.Before(morning.Cap),
 		CapturedAt:     rev.CapturedAt, Delivered: rev.Delivered, UpdateReason: rev.UpdateReason, UpdatedAt: rev.CapturedAt,
@@ -669,9 +677,7 @@ func (s *DB) InsightDayView(ctx context.Context, b *health.BriefingResponse, lan
 		in.AssessedAt = rev.Delivered.CapturedAt
 		in.RecalculatedAt = rev.CapturedAt
 	}
-	view := insight.Render(in)
-	s.applyDayConclusion(ctx, view, b.Date, lang, local)
-	return view, rev, nil
+	return insight.Render(in), rev, nil
 }
 
 // watchSilent reports whether HRV and resting heart rate were last written
