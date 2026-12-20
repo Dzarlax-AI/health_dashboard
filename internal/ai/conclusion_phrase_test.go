@@ -175,3 +175,41 @@ func TestConclusionKeepsTheAdvice(t *testing.T) {
 		}
 	}
 }
+
+func TestRestrictedConclusion(t *testing.T) {
+	for lang, leg := range map[string]string{"en": "your leg", "ru": "ногу", "sr": "nogu"} {
+		for _, kind := range []string{"room", "quiet", "easy"} {
+			f := conclusion.Facts{Date: "2026-12-20", Kind: kind, Part: "day", Restrictions: []string{"leg"}}
+			f.Memory.Sports = []string{"cycling"}
+			p, ok := conclusion.Ready(f, lang)
+			b, word := conclusion.BriefFor(f, lang, "old invitation")
+			if !ok || !word || !b.Restricted || !strings.Contains(p.Text, leg) || b.Action != p.Text {
+				t.Fatalf("%s %s: %+v %+v", lang, kind, p, b)
+			}
+			raw, _ := json.Marshal(b)
+			if strings.Contains(string(raw), f.Date) || strings.Contains(string(raw), "cycling") || b.Previous != "" {
+				t.Fatalf("unexpected brief %s", raw)
+			}
+			if problem := ConclusionProblem(b, p.Title, p.Text, lang); problem != "" {
+				t.Errorf("%s %s: %s", lang, kind, problem)
+			}
+			f.Restrictions = nil
+			plain, _ := conclusion.Ready(f, lang)
+			if ConclusionProblem(b, plain.Title, plain.Text, lang) == "" {
+				t.Errorf("%s %s accepted the old action", lang, kind)
+			}
+		}
+	}
+}
+
+func TestRestrictionsKeepRestAdvice(t *testing.T) {
+	for _, kind := range []string{"pause", "unwell", "enough", "recover", "recover_sleep", "easy", "bed", "low"} {
+		f := conclusion.Facts{Kind: kind, Part: "evening", Date: "2026-06-30"}
+		before, _ := conclusion.Ready(f, "ru")
+		f.Restrictions = []string{"leg", "back", "arm"}
+		after, _ := conclusion.Ready(f, "ru")
+		if before != after {
+			t.Errorf("%s changed: %+v", kind, after)
+		}
+	}
+}

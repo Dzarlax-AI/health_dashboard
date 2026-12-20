@@ -258,6 +258,26 @@ models:
           # reasons. A kind without `brief` is never sent to AI. Number-free by design;
           # placeholders {time} {cause} in updates, {from} {to} in norm.*.steps.
           conclusions:
+            fact_labels:
+              leg: {en: "Go easy on my leg", ru: "Беречь ногу", sr: "Da čuvam nogu"}
+              back: {en: "Go easy on my back", ru: "Беречь спину", sr: "Da čuvam leđa"}
+              arm: {en: "Go easy on my arm", ru: "Беречь руку", sr: "Da čuvam ruku"}
+              cold: {en: "I have a cold", ru: "У меня простуда", sr: "Imam prehladu"}
+            restrictions:
+              leg: {en: "your leg", ru: "ногу", sr: "nogu"}
+              back: {en: "your back", ru: "спину", sr: "leđa"}
+              arm: {en: "your arm", ru: "руку", sr: "ruku"}
+              and: {en: "and", ru: "и", sr: "i"}
+            restricted:
+              room:
+                title: {en: "Choose gentle movement", ru: "Выбери лёгкое движение", sr: "Biraj lagano kretanje"}
+                text: {en: "If you feel up to moving, choose something gentle that spares {parts}.", ru: "Если есть силы, выбери лёгкое занятие, чтобы поберечь {parts}.", sr: "Ako imaš snage, kreći se lagano i poštedi {parts}."}
+              quiet:
+                title: {en: "A quiet day", ru: "Спокойный день", sr: "Miran dan"}
+                text: {en: "If you feel like moving, spare {parts}. Rest is fine too.", ru: "Если хочется подвигаться, побереги {parts}. Можно и просто отдохнуть.", sr: "Ako ti se kreće, poštedi {parts}. Možeš i da se odmoriš."}
+              easy:
+                title: {en: "Take it easier today", ru: "Сегодня лучше полегче", sr: "Danas je bolje lakše"}
+                text: {en: "Leave hard workouts for another day and spare {parts}.", ru: "Отложи тяжёлые тренировки и побереги {parts}.", sr: "Ostavi teške treninge za drugi dan i poštedi {parts}."}
             kinds:
               pause:
                 emoji: "🫖"

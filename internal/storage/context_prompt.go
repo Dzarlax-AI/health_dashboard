@@ -164,7 +164,7 @@ func (s *DB) EnsureContextPromptInteractionsTableContext(ctx context.Context) er
 
 func ValidateContextPromptCategory(category string) error {
 	switch category {
-	case ContextPromptCategoryPoorSleep,
+	case "nothing", "leg", "back", "arm", "cold", "yes", "no", ContextPromptCategoryPoorSleep,
 		ContextPromptCategoryStress,
 		ContextPromptCategoryTravel,
 		ContextPromptCategoryUnknown,
@@ -715,6 +715,7 @@ func (s *DB) GetRecentContextAnnotationsThroughDate(toDate string, days int) ([]
 		   AND signal_date <= $2
 		   AND status = $3
 		   AND category IS NOT NULL
+		   AND detected_reason = 'low_sleep'
 		 ORDER BY signal_date DESC, answered_at DESC`, fromDate, toDate, ContextPromptStatusAnswered)
 	if err != nil {
 		return nil, err

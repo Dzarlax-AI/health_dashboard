@@ -47,6 +47,9 @@ path	method	access	kind	openapi	path_clients
 /api/monitor-series	GET	profile	api	yes	react,ios
 /api/notifications/preferences	GET	profile	api	yes	react,ios
 /api/notifications/preferences	PUT	profile	api	yes	react,ios
+/api/person-facts	GET	profile	api	yes	react
+/api/person-facts	POST	profile	api	yes	react
+/api/person-facts/{id}	DELETE	profile	api	yes	react
 /api/prompts/{prompt_id}/answer	POST	profile	api	yes	react,ios
 /api/push/devices	POST	profile	api	yes	ios
 /api/push/devices/{device_id}	DELETE	profile	api	yes	ios

@@ -1427,8 +1427,14 @@ func trySendContextPromptAfterMorning(db *storage.DB, signalDate string, now tim
 	}
 	promptDate := now.Format("2006-01-02")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if created, err := db.PublishPersonFactPrompt(ctx, now); err != nil {
+		log.Printf("context prompt: person facts: %v", err)
+		return
+	} else if created {
+		return
+	}
 	_, prompt, created, err := db.PublishLowSleepContextPromptToInbox(ctx, signalDate, promptDate, now, now.Add(36*time.Hour))
-	cancel()
 	if err != nil {
 		log.Printf("context prompt: publish inbox low_sleep date=%s: %v", signalDate, err)
 		return

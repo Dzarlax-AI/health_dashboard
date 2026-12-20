@@ -7,6 +7,10 @@ import {
   type NotificationPreferencesResponse,
 } from "../../api/client";
 import {
+  addPersonFact,
+  forgetPersonFact,
+  getPersonFacts,
+  type PersonFactsResponse,
   getNotificationSettings,
   updateNotificationSettings,
 } from "../../api/operations";
@@ -16,7 +20,7 @@ import {
 } from "../../auth/sessionRecovery";
 import { AppHeader } from "../../components/AppHeader";
 import { StatusPanel } from "../../components/StatusPanel";
-import { resolveLocale, translate } from "../../i18n";
+import { resolveLocale, translate, type Locale } from "../../i18n";
 import { tp } from "../../i18n/pages";
 
 type PageStatus =
@@ -374,6 +378,8 @@ export function SettingsPage() {
               </form>
             </section>
 
+            <PersonFactsCard locale={locale} />
+
             {/* In-app & push notification preferences */}
             {notifPrefs ? (
               <section className="panel" aria-labelledby="notify-prefs-heading">
@@ -604,5 +610,113 @@ export function SettingsPage() {
         )}
       </main>
     </div>
+  );
+}
+
+function PersonFactsCard({ locale }: { locale: Locale }) {
+  const [data, setData] = useState<PersonFactsResponse>();
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  const selected = data?.options?.find((option) => option.code === code);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void getPersonFacts(locale, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setData(result);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [locale, reload]);
+
+  async function update(write: Promise<unknown>) {
+    setBusy(true);
+    try {
+      await write;
+      setCode("");
+      setData(await getPersonFacts(locale));
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    const days = Number(new FormData(event.currentTarget).get("days"));
+    void update(addPersonFact({ code: selected.code, days }));
+  }
+
+  return (
+    <section className="panel" aria-labelledby="person-facts-heading" aria-busy={busy}>
+      <h2 className="panel__title" id="person-facts-heading">
+        {tp(locale, "personFactTitle")}
+      </h2>
+      {failed && (
+        <div role="alert" className="notice notice--danger">
+          {tp(locale, "personFactError")}{" "}
+          <button type="button" className="btn" onClick={() => setReload(reload + 1)}>
+            {tp(locale, "retry")}
+          </button>
+        </div>
+      )}
+      {data?.facts?.map((fact) => (
+        <div className="btn-row" key={fact.id}>
+          <span>
+            {fact.label}{" "}
+            {fact.expires_on && (
+              <time dateTime={fact.expires_on}>
+                {tp(locale, "personFactUntil", { date: fact.expires_on })}
+              </time>
+            )}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            aria-label={`${tp(locale, "personFactForget")} — ${fact.label}`}
+            disabled={busy}
+            onClick={() => void update(forgetPersonFact(fact.id))}
+          >
+            {tp(locale, "personFactForget")}
+          </button>
+        </div>
+      ))}
+      {data && (
+        <form className="field-grid" onSubmit={add}>
+          <label className="field">
+            <span className="field__label">{tp(locale, "personFactOption")}</span>
+            <select className="field__select" required disabled={busy} value={code}
+              onChange={(event) => setCode(event.target.value)}>
+              <option value="">—</option>
+              {data.options?.map((option) => (
+                <option key={option.code} value={option.code}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          {selected && (
+            <label className="field">
+              <span className="field__label">{tp(locale, "personFactDays")}</span>
+              <input key={code} name="days" type="number" className="field__input"
+                min={1} max={90} defaultValue={selected.default_days} required disabled={busy} />
+            </label>
+          )}
+          <div className="btn-row">
+            <button type="submit" className="btn btn--primary" disabled={!selected || busy}>
+              {tp(locale, "personFactAdd")}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }

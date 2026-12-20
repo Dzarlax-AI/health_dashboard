@@ -6606,6 +6606,118 @@
         ],
         "type": "object"
       },
+      "PersonFactRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "leg",
+              "back",
+              "arm",
+              "cold"
+            ],
+            "type": "string"
+          },
+          "days": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "PersonFactsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "facts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "leg",
+                    "back",
+                    "arm",
+                    "cold"
+                  ],
+                  "type": "string"
+                },
+                "expires_on": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "starts_on": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "code",
+                "label",
+                "starts_on"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "options": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "enum": [
+                    "leg",
+                    "back",
+                    "arm",
+                    "cold"
+                  ],
+                  "type": "string"
+                },
+                "default_days": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "code",
+                "label",
+                "default_days"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "facts",
+          "options"
+        ],
+        "type": "object"
+      },
       "PromptAnswerRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6623,7 +6735,14 @@
               "stress_context",
               "travel_context",
               "unknown_context",
-              "skip_context"
+              "skip_context",
+              "nothing",
+              "leg",
+              "back",
+              "arm",
+              "cold",
+              "yes",
+              "no"
             ],
             "type": "string"
           },
@@ -6659,7 +6778,14 @@
               "stress_context",
               "travel_context",
               "unknown_context",
-              "skip_context"
+              "skip_context",
+              "nothing",
+              "leg",
+              "back",
+              "arm",
+              "cold",
+              "yes",
+              "no"
             ],
             "type": "string"
           },
@@ -18631,6 +18757,212 @@
           }
         },
         "summary": "Update per-profile notification schedule, APNs push category preferences (legacy Telegram opt-out is accepted and ignored)"
+      }
+    },
+    "/api/person-facts": {
+      "get": {
+        "operationId": "getPersonFacts",
+        "parameters": [
+          {
+            "description": "Unsupported values are ignored and the server falls back to the documented default.",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "en",
+              "enum": [
+                "en",
+                "ru",
+                "sr"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonFactsResponse"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not load or encode the tenant response."
+          }
+        },
+        "summary": "Active facts and available options with inclusive local dates"
+      },
+      "post": {
+        "operationId": "addPersonFact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonFactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid code or duration."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not update or encode the tenant response."
+          }
+        },
+        "summary": "State or replace a fact starting today"
+      }
+    },
+    "/api/person-facts/{id}": {
+      "delete": {
+        "operationId": "forgetPersonFact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful tenant-scoped response."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Active fact not found."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The backend could not load or encode the tenant response."
+          }
+        },
+        "summary": "Forget an active fact"
       }
     },
     "/api/prompts/{prompt_id}/answer": {

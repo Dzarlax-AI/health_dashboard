@@ -217,3 +217,13 @@ type MonitoringRow struct {
 	Tenant string `json:"tenant"`
 	*storage.ReadinessMonitoringSummary
 }
+
+type PersonFactRequest struct {
+	Code string `json:"code" jsonschema:"enum=leg,enum=back,enum=arm,enum=cold"`
+	Days *int   `json:"days,omitempty" jsonschema:"minimum=1,maximum=90"`
+}
+
+type PersonFactsResponse struct {
+	Facts   []storage.PersonFact       `json:"facts"`
+	Options []storage.PersonFactOption `json:"options"`
+}

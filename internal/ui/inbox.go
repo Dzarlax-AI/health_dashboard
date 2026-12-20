@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -142,9 +143,20 @@ func wakeFeedbackOptionsForAPI(lang string, rawProposed json.RawMessage, loc *ti
 	return title, toAPIPromptOptions(opts)
 }
 
-func contextPromptOptionsForAPI(lang string, allowed []string) (string, []clientapi.InboxPromptOption) {
-	title, opts := notify.ContextPromptOptions(lang, allowed)
-	return title, toAPIPromptOptions(opts)
+func contextPromptForAPI(lang string, row storage.InboxRow) (string, []clientapi.InboxPromptOption, string) {
+	if row.ContextReason == storage.PersonFactQuestion || strings.HasPrefix(row.ContextReason, storage.PersonFactRenew) {
+		title, opts := notify.PersonFactPromptOptions(lang, row.ContextReason, row.ContextAllowed)
+		// Released clients display unknown answer IDs literally in history.
+		answer := ""
+		for _, option := range opts {
+			if option.ID == row.ContextCategory {
+				answer = option.Label
+			}
+		}
+		return title, toAPIPromptOptions(opts), answer
+	}
+	title, opts := notify.ContextPromptOptions(lang, row.ContextAllowed)
+	return title, toAPIPromptOptions(opts), row.ContextCategory
 }
 
 func checkinTimingForStatus(status string) string {
@@ -296,10 +308,10 @@ func (h *Handler) inboxList(w http.ResponseWriter, r *http.Request) {
 				item.ExpiresAt = &exp
 				item.AnsweredChannel = row.FeedbackChannel
 			case storage.InboxKindPromptContext:
-				cpTitle, _ := contextPromptOptionsForAPI(lang, row.ContextAllowed)
+				cpTitle, _, answer := contextPromptForAPI(lang, row)
 				item.Title = cpTitle
 				item.Status = effectiveContextPromptStatus(row.ContextStatus, row.ContextExpiresAt, now)
-				item.Answer = row.ContextCategory
+				item.Answer = answer
 				item.AnsweredAt = row.ContextAnsweredAt
 				item.ExpiresAt = row.ContextExpiresAt
 				item.AnsweredChannel = row.ContextAnsweredChan
@@ -364,7 +376,7 @@ func (h *Handler) inboxPending(w http.ResponseWriter, r *http.Request) {
 			if row.ContextExpiresAt == nil {
 				continue
 			}
-			title, opts := contextPromptOptionsForAPI(lang, row.ContextAllowed)
+			title, opts, _ := contextPromptForAPI(lang, row)
 			prompts = append(prompts, clientapi.PendingCheckinPrompt{
 				PromptID:  row.ID,
 				Kind:      row.Kind,
@@ -461,11 +473,11 @@ func (h *Handler) inboxDetail(w http.ResponseWriter, r *http.Request) {
 				resp.Options = options
 			}
 		case storage.InboxKindPromptContext:
-			title, options := contextPromptOptionsForAPI(lang, row.ContextAllowed)
+			title, options, answer := contextPromptForAPI(lang, *row)
 			status := effectiveContextPromptStatus(row.ContextStatus, row.ContextExpiresAt, now)
 			resp.Title = title
 			resp.Status = status
-			resp.Answer = row.ContextCategory
+			resp.Answer = answer
 			resp.AnsweredAt = row.ContextAnsweredAt
 			resp.ExpiresAt = row.ContextExpiresAt
 			resp.AnsweredChannel = row.ContextAnsweredChan
@@ -659,7 +671,7 @@ func (h *Handler) promptAnswer(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case storage.InboxKindPromptContext:
-		if err := storage.ValidateContextPromptCategory(req.Answer); err != nil {
+		if err := storage.ValidateContextPromptCategory(req.Answer); err != nil || !slices.Contains(item.ContextAllowed, req.Answer) {
 			jsonError(w, "invalid answer", http.StatusBadRequest)
 			return
 		}
@@ -668,13 +680,17 @@ func (h *Handler) promptAnswer(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if errors.Is(err, storage.ErrContextPromptExpired) {
+		if errors.Is(err, storage.ErrContextPromptExpired) || errors.Is(err, pgx.ErrNoRows) {
 			writeExpired()
 			return
 		}
 		if err != nil {
 			jsonError(w, "failed to save context prompt answer", http.StatusInternalServerError)
 			return
+		}
+		if res.Status == storage.CheckinAnswerStatusSaved && res.Category != "nothing" &&
+			(item.ContextReason == storage.PersonFactQuestion || strings.HasPrefix(item.ContextReason, storage.PersonFactRenew)) {
+			h.triggerCheckinRefresh(db, schema)
 		}
 		jsonResponse(w, clientapi.PromptAnswerResponse{
 			Status:      res.Status,

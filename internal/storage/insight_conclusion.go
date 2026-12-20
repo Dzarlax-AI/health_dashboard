@@ -28,10 +28,11 @@ const conclusionWordingVersion = "day-conclusion/1"
 // conclusionWording is the stored AI wording. An empty title means AI had its
 // attempts and the ready phrase stays.
 type conclusionWording struct {
-	Version string `json:"version"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Text    string `json:"text"`
+	Version    string `json:"version"`
+	Restricted bool   `json:"restricted,omitempty"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Text       string `json:"text"`
 }
 
 // TodayConclusion is the conclusion published for the local day of now, or nil.
@@ -68,7 +69,7 @@ func (s *DB) AdvanceDayConclusion(ctx context.Context, now time.Time) error {
 // facts are the conclusion in the terms of its texts. The part of the day is the
 // reader's, so a conclusion that still holds in the evening speaks of the evening.
 func (c *DayConclusion) facts(lang string, local time.Time) conclusion.Facts {
-	f := conclusion.Facts{Date: c.Date, Kind: c.Kind, Part: "evening", Reasons: c.Reasons, Memory: conclusion.ParseMemory(c.Memory)}
+	f := conclusion.Facts{Date: c.Date, Kind: c.Kind, Part: "evening", Reasons: c.Reasons, Restrictions: c.Restrictions, Memory: conclusion.ParseMemory(c.Memory)}
 	switch h := local.Hour(); {
 	case h < 12:
 		f.Part = "morning"
@@ -357,7 +358,7 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 		s.observeAIGenerationStatus(ctx, status)
 		return err
 	}
-	raw, err := json.Marshal(conclusionWording{Version: conclusionWordingVersion, Kind: f.Kind, Title: phrase.Title, Text: phrase.Text})
+	raw, err := json.Marshal(conclusionWording{Version: conclusionWordingVersion, Restricted: brief.Restricted, Kind: f.Kind, Title: phrase.Title, Text: phrase.Text})
 	if err != nil {
 		return err
 	}
@@ -376,7 +377,7 @@ func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai
 func (s *DB) previousConclusionWording(ctx context.Context, f conclusion.Facts, lang string) string {
 	var title, text string
 	err := s.pool.QueryRow(ctx, `select narrative->>'title', narrative->>'text' from daily_insight_narrative_slots
-		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'kind'=$4 and narrative->>'title'<>''
+		where lang=$1 and slot='overall' and date<$2 and narrative->>'version'=$3 and narrative->>'kind'=$4 and narrative->>'title'<>'' and not (narrative ? 'restricted')
 		order by date desc limit 1`, lang, f.Date, conclusionWordingVersion, f.Kind).Scan(&title, &text)
 	if err != nil {
 		return ""

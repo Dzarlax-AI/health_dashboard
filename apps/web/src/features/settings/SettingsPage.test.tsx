@@ -5,6 +5,10 @@ import * as ops from "../../api/operations";
 import { SettingsPage } from "./SettingsPage";
 
 describe("SettingsPage", () => {
+  beforeEach(() => {
+    vi.spyOn(ops, "getPersonFacts").mockResolvedValue({ facts: [], options: [] });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     window.history.replaceState({}, "", "/");
@@ -138,7 +142,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Notification preferences saved.")).toBeInTheDocument();
   });
 
-  describe("daytime rule switches", () => {
+  describe("settings panels", () => {
     const rules = [
       {
         id: "sleep_analysis_update",
@@ -195,6 +199,36 @@ describe("SettingsPage", () => {
         prefs(daytimeRules),
       );
     };
+
+    it("adds and forgets a fact using the localized options and expiry", async () => {
+      setup(true);
+      window.history.replaceState({}, "", "/settings?lang=ru");
+      const options = [
+        { kind: "restriction", code: "leg", label: "Беречь ногу", default_days: 28 },
+        { kind: "circumstance", code: "cold", label: "У меня простуда", default_days: 7 },
+      ] as const;
+      const empty = { facts: [], options: [...options] };
+      const fact = { ...options[0], id: "test-leg", starts_on: "2026-12-20", expires_on: "2026-12-21" };
+      vi.mocked(ops.getPersonFacts).mockResolvedValueOnce(empty)
+        .mockResolvedValueOnce({ ...empty, facts: [fact] }).mockResolvedValueOnce(empty);
+      const add = vi.spyOn(ops, "addPersonFact").mockResolvedValue({ status: "ok" });
+      const forget = vi.spyOn(ops, "forgetPersonFact").mockResolvedValue({ status: "ok" });
+      render(<SettingsPage />);
+      const select = await screen.findByRole("combobox", { name: "Что учесть в совете на сегодня?" });
+      expect(screen.getByRole("heading", { name: "Что я о тебе знаю" })).toBeInTheDocument();
+      fireEvent.change(select, { target: { value: "cold" } });
+      expect(screen.getByRole("spinbutton")).toHaveValue(7);
+      fireEvent.change(select, { target: { value: "leg" } });
+      const days = screen.getByRole("spinbutton", { name: /Срок в днях/ });
+      expect(days).toHaveValue(28);
+      fireEvent.change(days, { target: { value: "2" } });
+      fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+      expect(add).toHaveBeenCalledWith({ code: "leg", days: 2 });
+      expect(await screen.findByText("по 2026-12-21 включительно")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Забыть — Беречь ногу" }));
+      expect(forget).toHaveBeenCalledWith("test-leg");
+      await waitFor(() => expect(screen.queryByText(/2026-12-21/)).not.toBeInTheDocument());
+    });
 
     it("renders the server list and sends one rule per toggle", async () => {
       setup(true, rules);

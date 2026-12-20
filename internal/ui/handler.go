@@ -185,6 +185,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/readiness-history", h.guard(h.readinessHistory))
 	mux.HandleFunc("/api/energy-history", h.guard(h.energyHistory))
 	mux.HandleFunc("GET /api/session", h.guard(h.clientSession))
+	mux.HandleFunc("GET /api/person-facts", h.guard(h.personFacts))
+	mux.HandleFunc("POST /api/person-facts", h.guard(h.personFacts))
+	mux.HandleFunc("DELETE /api/person-facts/{id}", h.guard(h.personFacts))
 	mux.HandleFunc("/api/settings", h.guard(h.userSettings))
 
 	// JSON API — admin only

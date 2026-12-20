@@ -211,6 +211,9 @@ func PhraseConclusion(ctx context.Context, p Provider, c ProviderConfig, b concl
 	if !ok {
 		return conclusion.Phrase{}, errors.New("conclusion wording: unsupported language")
 	}
+	if b.Restricted {
+		prompt += "\nKeep action verbatim at the end. Do not suggest a sport, walk or workout."
+	}
 	if c.MaxOutputTokens <= 0 || c.MaxOutputTokens > ConclusionMaxTokens {
 		c.MaxOutputTokens = ConclusionMaxTokens
 	}
@@ -282,6 +285,9 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 			return "shows the reader's gender: " + strings.TrimSpace(found[0])
 		}
 	}
+	if b.Restricted && !strings.HasSuffix(text, b.Action) {
+		return "keep the restricted action verbatim at the end"
+	}
 	if advice := conclusionAdvice[lang][b.Kind]; advice != nil && !advice.MatchString(all) {
 		return "the action is missing or changed: " + b.Action
 	}
@@ -298,7 +304,7 @@ func ConclusionProblem(b conclusion.Brief, title, text, lang string) string {
 	if n := len(conclusionCounts[lang].FindAllString(text, -1)); n > 1 && n > len(conclusionCounts[lang].FindAllString(given, -1)) {
 		return "more counts than given"
 	}
-	if b.Kind != "room" {
+	if b.Kind != "room" || b.Restricted {
 		if found := conclusionOrder(all, lang); found != "" {
 			return "tells to train against the action: " + found
 		}

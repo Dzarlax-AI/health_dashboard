@@ -678,6 +678,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/person-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active facts and available options with inclusive local dates */
+        get: operations["getPersonFacts"];
+        put?: never;
+        /** State or replace a fact starting today */
+        post: operations["addPersonFact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/person-facts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget an active fact */
+        delete: operations["forgetPersonFact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prompts/{prompt_id}/answer": {
         parameters: {
             query?: never;
@@ -2600,15 +2635,38 @@ export interface components {
             tenants: string[] | null;
             to: string;
         };
+        PersonFactRequest: {
+            /** @enum {string} */
+            code: "leg" | "back" | "arm" | "cold";
+            days?: number;
+        };
+        PersonFactsResponse: {
+            facts: {
+                /** @enum {string} */
+                code: "leg" | "back" | "arm" | "cold";
+                expires_on?: string;
+                id: string;
+                kind: string;
+                label: string;
+                starts_on: string;
+            }[] | null;
+            options: {
+                /** @enum {string} */
+                code: "leg" | "back" | "arm" | "cold";
+                default_days: number;
+                kind: string;
+                label: string;
+            }[] | null;
+        };
         PromptAnswerRequest: {
             /** @enum {string} */
-            answer: "great" | "ok" | "meh" | "sick" | "confirmed" | "earlier" | "later" | "returned_to_sleep" | "poor_sleep_context" | "stress_context" | "travel_context" | "unknown_context" | "skip_context";
+            answer: "great" | "ok" | "meh" | "sick" | "confirmed" | "earlier" | "later" | "returned_to_sleep" | "poor_sleep_context" | "stress_context" | "travel_context" | "unknown_context" | "skip_context" | "nothing" | "leg" | "back" | "arm" | "cold" | "yes" | "no";
             /** @enum {string} */
             channel: "ios_app" | "ios_push" | "web";
         };
         PromptAnswerResponse: {
             /** @enum {string} */
-            answer: "great" | "ok" | "meh" | "sick" | "confirmed" | "earlier" | "later" | "returned_to_sleep" | "poor_sleep_context" | "stress_context" | "travel_context" | "unknown_context" | "skip_context";
+            answer: "great" | "ok" | "meh" | "sick" | "confirmed" | "earlier" | "later" | "returned_to_sleep" | "poor_sleep_context" | "stress_context" | "travel_context" | "unknown_context" | "skip_context" | "nothing" | "leg" | "back" | "arm" | "cold" | "yes" | "no";
             /** Format: date-time */
             answered_at: string;
             /** @enum {string} */
@@ -7228,6 +7286,155 @@ export interface operations {
                 };
             };
             /** @description The backend could not update or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    getPersonFacts: {
+        parameters: {
+            query?: {
+                /** @description Unsupported values are ignored and the server falls back to the documented default. */
+                lang?: "en" | "ru" | "sr";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonFactsResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    addPersonFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonFactRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsUpdateResponse"];
+                };
+            };
+            /** @description Invalid code or duration. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description The backend could not update or encode the tenant response. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
+    forgetPersonFact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful tenant-scoped response. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsUpdateResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                    };
+                };
+            };
+            /** @description Active fact not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The backend could not load or encode the tenant response. */
             500: {
                 headers: {
                     [name: string]: unknown;

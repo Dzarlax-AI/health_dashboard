@@ -324,12 +324,15 @@ type PresentationCatalog struct {
 // ConclusionTexts words the day conclusion (day_conclusion_v1), the notes about
 // a corrected one and the activity norm messages.
 type ConclusionTexts struct {
-	Kinds   map[string]ConclusionKind `yaml:"kinds"`
-	Reasons map[string]Localized      `yaml:"reasons"`
-	Known   map[string]Localized      `yaml:"known"`
-	Repeats map[string]RepeatText     `yaml:"repeats"`
-	Updates map[string]Localized      `yaml:"updates"`
-	Norm    map[string]NormText       `yaml:"norm"`
+	FactLabels   map[string]Localized         `yaml:"fact_labels"`
+	Restrictions map[string]Localized         `yaml:"restrictions"`
+	Restricted   map[string]ConclusionVariant `yaml:"restricted"`
+	Kinds        map[string]ConclusionKind    `yaml:"kinds"`
+	Reasons      map[string]Localized         `yaml:"reasons"`
+	Known        map[string]Localized         `yaml:"known"`
+	Repeats      map[string]RepeatText        `yaml:"repeats"`
+	Updates      map[string]Localized         `yaml:"updates"`
+	Norm         map[string]NormText          `yaml:"norm"`
 }
 
 // RepeatText says how often a reason held in the last two weeks. Nth holds the

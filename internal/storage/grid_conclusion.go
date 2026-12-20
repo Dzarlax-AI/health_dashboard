@@ -76,7 +76,10 @@ func (s *DB) gridConclusionSQL(first, last string, now time.Time) string {
 		from (select to_char(x,'YYYY-MM-DD') as date from generate_series(%s::date, %s::date, interval '1 day') x) g)`,
 		today, now.Hour(), today, float64(now.Minute())/60, sqlTextLiteral(first), sqlTextLiteral(last))
 	days := `(select r.date, r.display_score as score, n.sleep_hours as sleep, i.confidence as illness,
-		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered')) as sick,
+		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'sick' and k.status in ('answered','late_answered'))
+			or exists (select 1 from person_facts f where f.code='cold'
+				and f.starts_on <= r.date::date and (f.expires_on is null or f.expires_on >= r.date::date)
+				and (f.status = 'active' or f.status in ('replaced','expired') and r.date::date < (f.ended_at at time zone ` + zone + `)::date)) as sick,
 		exists (select 1 from subjective_checkins k where k.date = r.date and k.answer = 'meh' and k.status in ('answered','late_answered')) as meh,
 		coalesce(c.capture_completeness = 'partial', false) as night_partial
 		from grid_daily_readiness r
@@ -125,6 +128,7 @@ type DayConclusion struct {
 	Kind         string
 	Part         string
 	Reasons      []string
+	Restrictions []string
 	Provisional  bool
 	Change       string
 	Cause        string
@@ -178,10 +182,11 @@ func (s *DB) publishDayConclusion(ctx context.Context, now time.Time) error {
 func (s *DB) PublishedDayConclusion(ctx context.Context, date string) (*DayConclusion, error) {
 	var c DayConclusion
 	err := s.pool.QueryRow(ctx, `select date, revision, local_hour, kind, part, reasons, night_partial, change,
-		coalesce(cause,''), coalesce(previous_kind,''), memory, published_at
+		coalesce(cause,''), coalesce(previous_kind,''), memory, published_at,
+		array(select code from person_facts where kind='restriction' and grid_day_conclusions.date=$1 and `+activePersonFact+` order by code)
 		from grid_day_conclusions where date <= $1 order by date desc, revision desc limit 1`, date).
 		Scan(&c.Date, &c.Revision, &c.LocalHour, &c.Kind, &c.Part, &c.Reasons, &c.Provisional, &c.Change,
-			&c.Cause, &c.PreviousKind, &c.Memory, &c.PublishedAt)
+			&c.Cause, &c.PreviousKind, &c.Memory, &c.PublishedAt, &c.Restrictions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

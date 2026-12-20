@@ -98,6 +98,8 @@ def consumer_paths(sources):
                         path += "{key}"
                     elif path == "/api/admin/users/" and "encodeURIComponent(username)" in line:
                         path += "{username}/api-key"
+                    elif path == "/api/person-facts/" and '${' in line:
+                        path += "{id}"
                     elif path == "/api/inbox/" and ('\\(' in line or '${' in line):
                         if "/read" in line:
                             path += "{id}/read"
