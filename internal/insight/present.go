@@ -539,6 +539,13 @@ func tileDomain(key string) string {
 	return "recovery"
 }
 
+// Updating is the verdict while the first data of the day is still being
+// calculated: a calm status without an assessment or advice.
+func Updating(lang string, now time.Time) *health.InsightVerdict {
+	r := renderer{c: dbtmetrics.Presentation(), lang: lang}
+	return &health.InsightVerdict{State: "updating", DayPart: DayPart(now), Title: r.text("verdict.updating"), Reason: r.text("verdict.reason.updating")}
+}
+
 // Render builds the presentation of one revision.
 func Render(in RenderInput) *View {
 	r := renderer{c: dbtmetrics.Presentation(), lang: in.Lang, daily: in.Result != nil && in.Result.Version >= 1 && in.Result.Version < 5}

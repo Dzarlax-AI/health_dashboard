@@ -222,6 +222,11 @@ func (s *DB) TodayContext(ctx context.Context) string {
 	return time.Now().In(s.reportTZLocationContext(ctx)).Format("2006-01-02")
 }
 
+// LocalTimeContext is now in the profile's time zone.
+func (s *DB) LocalTimeContext(ctx context.Context, now time.Time) time.Time {
+	return now.In(s.reportTZLocationContext(ctx))
+}
+
 // resolveBaselineWindow picks the [start, end) interval for the
 // "last 3h of main sleep" baseline.
 //
