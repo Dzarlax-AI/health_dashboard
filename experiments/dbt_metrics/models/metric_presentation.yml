@@ -496,6 +496,9 @@ models:
             verdict.preliminary_badge: {en: "Preliminary", ru: "Предварительно", sr: "Preliminarno"}
             verdict.reason.preliminary: {en: "This estimate uses the measurements available so far. It will update when sleep data arrives.", ru: "Пока оценка основана на доступных измерениях. Она обновится, когда поступят данные о сне.", sr: "Procena se zasniva na dostupnim merenjima. Ažuriraće se kada stignu podaci o snu."}
             verdict.stale_watch: {en: "No recent resting heart rate or HRV data", ru: "Давно нет данных о пульсе в покое или ВСР", sr: "Nema novih podataka o pulsu u mirovanju ili HRV"}
+            # The first upload of the day is still being calculated (Go decides).
+            verdict.updating: {en: "Counting today’s data", ru: "Считаем данные за сегодня", sr: "Računamo današnje podatke"}
+            verdict.reason.updating: {en: "Showing your latest values for now. This screen will update by itself.", ru: "Пока здесь последние данные. Экран обновится сам.", sr: "Za sada su ovde poslednji podaci. Ekran će se sam osvežiti."}
             verdict.no_measurements: {en: "No measurements yet today", ru: "Сегодня измерений пока нет", sr: "Danas još nema merenja"}
             verdict.assessed: {en: "Morning assessment · {time}", ru: "Утренняя оценка · {time}", sr: "Jutarnja procena · {time}"}
             verdict.assessed_recalculated: {en: "Morning assessment · {time} · recalculated at {now}", ru: "Утренняя оценка · {time} · пересчитано в {now}", sr: "Jutarnja procena · {time} · ponovo izračunato u {now}"}

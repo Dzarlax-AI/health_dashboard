@@ -169,6 +169,17 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		return clientapi.TodayInsightsResponse{}, &todayInsightsError{Status: http.StatusServiceUnavailable, Msg: "today insight snapshot unavailable"}
 	}
 	if snapshot.Date != db.TodayContext(ctx) {
+		// The first upload of the day is being calculated: released clients wait a
+		// whole minute after an error, so tell them to ask again soon.
+		if !strict && storage.TodayInsightsB1PreviewEnabled(db) && (updating || db.LiveRefreshPending(time.Now(), false)) {
+			if capture != nil {
+				// Its own decision stays with its date; there is no view of today to apply.
+				if err := h.finishBriefing(ctx, db, schema, capture, lang, strict, func() error { return nil }); err != nil {
+					return clientapi.TodayInsightsResponse{}, err
+				}
+			}
+			return firstUploadResponse(snapshot, capture, lang, now.In(db.ReplayLocation())), nil
+		}
 		// Do not relabel yesterday's latest sample as Today. The client can
 		// retain its last factual response and retry after ingestion catches up.
 		return clientapi.TodayInsightsResponse{}, &todayInsightsError{Status: http.StatusServiceUnavailable, Msg: "today insight data unavailable"}
@@ -271,6 +282,28 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 		markTodayUpdating(&resp.Generation)
 	}
 	return resp, nil
+}
+
+// firstUploadRetrySeconds lets the three fast checks of released clients cover
+// the first pass of the day, which is longer than an ordinary one.
+const firstUploadRetrySeconds = 20
+
+// firstUploadResponse answers while today has no calculated day yet: the latest
+// day under its own date and a status instead of its conclusion. Yesterday's
+// advice, findings and domain texts never speak for today.
+func firstUploadResponse(latest *health.DailyInsightSnapshot, capture *health.BriefingResponse, lang string, localNow time.Time) clientapi.TodayInsightsResponse {
+	verdict := insight.Updating(lang, localNow)
+	snapshot := &health.DailyInsightSnapshot{
+		Date: latest.Date, DecisionID: latest.DecisionID, Version: latest.Version, UpdatedAt: latest.UpdatedAt,
+		Primary: health.DailyInsight{State: "updating", AnswerKind: health.DailyInsightAnswerDataGuidance,
+			Title: verdict.Title, Observation: verdict.Reason, EvidenceIDs: []string{}, Fallback: true},
+		Domains: []health.DailyInsightDomain{}, Evidence: []health.DailyInsightEvidence{}, Changes: []health.DailyInsightChange{},
+	}
+	resp := clientapi.TodayInsightsResponse{Briefing: capture, DailyInsightSnapshot: snapshot, Verdict: verdict,
+		Generation: clientapi.TodayInsightsGeneration{Slots: disabledTodayInsightNarrativeSlots(false)}}
+	markTodayUpdating(&resp.Generation)
+	resp.Generation.RetryAfterSeconds = firstUploadRetrySeconds
+	return resp
 }
 
 // todayUpdatingRetrySeconds spaces the three fast checks released clients make
