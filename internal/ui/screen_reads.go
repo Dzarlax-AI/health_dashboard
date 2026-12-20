@@ -178,7 +178,7 @@ func (h *Handler) buildTodayInsights(ctx context.Context, db *storage.DB, schema
 					return clientapi.TodayInsightsResponse{}, err
 				}
 			}
-			return firstUploadResponse(snapshot, capture, lang, now.In(db.ReplayLocation())), nil
+			return firstUploadResponse(snapshot, capture, lang, db.LocalTimeContext(ctx, now)), nil
 		}
 		// Do not relabel yesterday's latest sample as Today. The client can
 		// retain its last factual response and retry after ingestion catches up.
@@ -298,6 +298,11 @@ func firstUploadResponse(latest *health.DailyInsightSnapshot, capture *health.Br
 		Primary: health.DailyInsight{State: "updating", AnswerKind: health.DailyInsightAnswerDataGuidance,
 			Title: verdict.Title, Observation: verdict.Reason, EvidenceIDs: []string{}, Fallback: true},
 		Domains: []health.DailyInsightDomain{}, Evidence: []health.DailyInsightEvidence{}, Changes: []health.DailyInsightChange{},
+	}
+	if capture != nil {
+		b := *capture
+		b.DailyDecision, b.TodayGuidance, b.ReadinessTip, b.Verdict, b.AIInsight = nil, nil, "", nil, ""
+		capture = &b
 	}
 	resp := clientapi.TodayInsightsResponse{Briefing: capture, DailyInsightSnapshot: snapshot, Verdict: verdict,
 		Generation: clientapi.TodayInsightsGeneration{Slots: disabledTodayInsightNarrativeSlots(false)}}

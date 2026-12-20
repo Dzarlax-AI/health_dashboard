@@ -10,6 +10,7 @@ import (
 	"time"
 
 	api "health-receiver/internal/api"
+	"health-receiver/internal/insight"
 	"health-receiver/internal/storage"
 )
 
@@ -110,6 +111,12 @@ func TestTodayInsightsDuringFirstUploadOfDay(t *testing.T) {
 		}
 		if strings.Contains(path, "include_today") != (r.Briefing != nil) || r.Briefing != nil && r.Briefing.Date != r.Date {
 			t.Fatalf("%s: capture %v", path, r.Briefing != nil)
+		}
+		if b := r.Briefing; b != nil && (b.DailyDecision != nil || b.TodayGuidance != nil || b.ReadinessTip != "" || b.Verdict != nil || b.AIInsight != "") {
+			t.Fatalf("%s: the capture still advises for the previous day", path)
+		}
+		if want := insight.DayPart(f.db.LocalTimeContext(t.Context(), time.Now())); r.Verdict.DayPart != want {
+			t.Fatalf("%s: day part %q, want %q of the profile", path, r.Verdict.DayPart, want)
 		}
 		if strings.Contains(path, "catalog5") {
 			if r.Screen == nil || r.Screen.Date != latest || !slices.ContainsFunc(r.Screen.Blocks, func(b api.ScreenBlock) bool { return b.ID == "today.verdict" }) {

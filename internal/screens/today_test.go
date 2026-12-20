@@ -292,7 +292,7 @@ func TestTodayEarlierDayIsDated(t *testing.T) {
 	if err := view.ValidateCatalog(5); err != nil {
 		t.Fatal(err)
 	}
-	if view.Date != earlier || slices.Contains(ids(view), "today.stress") {
+	if view.Date != earlier || view.Hero.AsOf != earlier || slices.Contains(ids(view), "today.stress") {
 		t.Fatalf("date %s blocks %v", view.Date, ids(view))
 	}
 	for _, r := range view.Hero.RingRow.Items {
