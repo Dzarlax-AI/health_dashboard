@@ -27,9 +27,12 @@ env:
 permissions:
   contents: read
 
+# main releases are serialized and never cancelled. A new push to a pull
+# request cancels that pull request's older run: its result no longer
+# describes the branch, and its full matrix would only hold the runner queue.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'health-dashboard-main-release' || format('health-dashboard-ci-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ${{ github.ref == 'refs/heads/main' && 'health-dashboard-main-release' || (github.event_name == 'pull_request' && format('health-dashboard-pr-{0}', github.event.pull_request.number)) || format('health-dashboard-ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   classify-image-changes:
@@ -45,6 +48,9 @@ jobs:
       go_tests: ${{ steps.classify.outputs.go_tests }}
       web_tests: ${{ steps.classify.outputs.web_tests }}
       web_visual: ${{ steps.classify.outputs.web_visual }}
+      insight_light: ${{ steps.classify.outputs.insight_light }}
+      storage_shards: ${{ steps.classify.outputs.storage_shards }}
+      light_present: ${{ steps.classify.outputs.light_present }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -88,10 +94,18 @@ jobs:
   # and publishes the images without running the suites again. Pull requests
   # skip a suite only when scripts/classify-test-lanes.sh finds no changed path
   # that can reach it.
+  #
+  # Insight light (insight_light=true, scripts/insight-light-paths.sh): every
+  # Go path is insight wording, prompts, presentation or screens. The pull
+  # request runs the insight DB lane instead of the four DB lanes and the
+  # storage shards. main runs build, the DB lanes and the shards before it
+  # publishes whenever its release diff may hold a light change
+  # (light_present: a light path, or an unknown diff base), so a light change
+  # still passes every suite once, even released together with others.
   build:
     name: Build, Vet & Test
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') || (github.event_name == 'push' && needs.classify-image-changes.outputs.light_present == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -120,6 +134,11 @@ jobs:
 
       - name: Verify client API contract
         run: make contract-check
+
+      # The classifier reads this list to skip the storage shards; a stale
+      # list must fail the pull request that made it stale.
+      - name: Verify storage dependency list
+        run: make check-storage-deps
 
       - name: Test tenant schema release gate scripts
         run: |
@@ -169,7 +188,7 @@ jobs:
   db-tests:
     name: DB Tests (${{ matrix.lane }})
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false' && needs.classify-image-changes.outputs.insight_light != 'true') || (github.event_name == 'push' && needs.classify-image-changes.outputs.light_present == 'true') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -291,6 +310,52 @@ jobs:
         if: ${{ matrix.lane == 'flows' }}
         run: make test-db-energy
 
+  # Pull requests whose Go paths are all insight light: the DB tests such a
+  # change can reach (make test-db-insight-light), in place of the four DB
+  # lanes and the storage shards. main reruns those before it publishes.
+  insight-db-tests:
+    name: Insight DB Tests
+    needs: [classify-image-changes]
+    if: ${{ github.event_name == 'pull_request' && needs.classify-image-changes.outputs.insight_light == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_DB: health_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d health_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      HEALTH_DB_TESTS: "1"
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: health_test
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare disposable test database
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.health_test_metadata(key text primary key, value text not null)"
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.health_test_metadata(key,value) VALUES ('disposable_database','true') ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+
+      - name: Run insight light lane
+        run: make test-db-insight-light
+
   # The whole internal/storage package, split into shards that each run as a
   # separate test process on their own database. The package's tests share one
   # schema under a mutex and flip package globals, so they cannot run in
@@ -302,7 +367,9 @@ jobs:
   storage-shards:
     name: Storage DB Shards (${{ matrix.job }})
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false') }}
+    # A pull request runs the shards only when a changed path reaches the
+    # storage tests (storage_shards, scripts/storage-deps.txt).
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.storage_shards != 'false' && needs.classify-image-changes.outputs.insight_light != 'true') || (github.event_name == 'push' && needs.classify-image-changes.outputs.light_present == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -411,7 +478,7 @@ jobs:
 
   container-smoke:
     name: Container Smoke & Restart
-    needs: [classify-image-changes, build, db-tests, web]
+    needs: [classify-image-changes, build, db-tests, insight-db-tests, web]
     # Skipped suites (main pushes, pull requests that cannot reach them) do not
     # block the smoke test; a failed or cancelled one does. A docs-only pull
     # request has nothing to smoke-test.
@@ -590,8 +657,9 @@ jobs:
 
   docker-amd64:
     name: Docker Build & Push (amd64)
-    # storage-shards is skipped on main pushes; on a manual run from main a
-    # failed shard must stop publication before any release state is written.
+    # storage-shards runs on main only after an insight light change and on a
+    # manual run; then a failed shard must stop publication before any release
+    # state is written.
     needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
@@ -664,8 +732,9 @@ jobs:
 
   docker-frontend-amd64:
     name: Frontend Docker Build & Push (amd64)
-    # storage-shards is skipped on main pushes; on a manual run from main a
-    # failed shard must stop publication before any release state is written.
+    # storage-shards runs on main only after an insight light change and on a
+    # manual run; then a failed shard must stop publication before any release
+    # state is written.
     needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.container-smoke.result == 'success' && needs.production-routing.result == 'success' }}
@@ -1129,6 +1198,7 @@ jobs:
       - web
       - db-tests
       - storage-shards
+      - insight-db-tests
       - production-routing
       - container-smoke
       - docker-amd64
@@ -1146,6 +1216,10 @@ jobs:
           DBT_WORKER_REQUIRED: ${{ needs.classify-image-changes.outputs.dbt_worker }}
           GO_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.go_tests }}
           WEB_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.web_tests }}
+          INSIGHT_LIGHT: ${{ needs.classify-image-changes.outputs.insight_light }}
+          LIGHT_PRESENT: ${{ needs.classify-image-changes.outputs.light_present }}
+          STORAGE_SHARDS_REQUIRED: ${{ needs.classify-image-changes.outputs.storage_shards }}
+          INSIGHT_DB_RESULT: ${{ needs.insight-db-tests.result }}
           CLASSIFY_RESULT: ${{ needs.classify-image-changes.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           WEB_RESULT: ${{ needs.web.result }}
@@ -1174,15 +1248,29 @@ jobs:
           expect worker-image "$DBT_WORKER_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
 
           if test "$EVENT_NAME" = push; then
-            # main: the pull request already ran the suites.
-            for result in "$BUILD_RESULT" "$WEB_RESULT" "$DB_RESULT" "$STORAGE_SHARDS_RESULT" "$DBT_WORKER_TESTS_RESULT"; do
+            # main: the pull requests already ran the suites, unless the
+            # release may hold an insight light change, whose pull request ran
+            # only the insight lane: then build, the DB lanes and the shards
+            # run here.
+            for result in "$WEB_RESULT" "$DBT_WORKER_TESTS_RESULT" "$INSIGHT_DB_RESULT"; do
               expect suite "$result" skipped
             done
+            if test "$LIGHT_PRESENT" = true; then heavy=success; else heavy=skipped; fi
+            expect build "$BUILD_RESULT" "$heavy"
+            expect db-tests "$DB_RESULT" "$heavy"
+            expect storage-shards "$STORAGE_SHARDS_RESULT" "$heavy"
             expect container-smoke "$CANDIDATE_RESULT" success
           else
             expect build "$BUILD_RESULT" "$(required "$GO_TESTS_REQUIRED")"
-            expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
-            expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+            if test "$EVENT_NAME" = pull_request && test "$INSIGHT_LIGHT" = true; then
+              expect db-tests "$DB_RESULT" skipped
+              expect storage-shards "$STORAGE_SHARDS_RESULT" skipped
+              expect insight-db-tests "$INSIGHT_DB_RESULT" success
+            else
+              expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+              expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$STORAGE_SHARDS_REQUIRED")"
+              expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
+            fi
             expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"
             expect worker-tests "$DBT_WORKER_TESTS_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
             if test "$EVENT_NAME" = pull_request && test "$GO_TESTS_REQUIRED" = false && test "$WEB_TESTS_REQUIRED" = false; then
