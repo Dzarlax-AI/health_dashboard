@@ -6522,6 +6522,10 @@
       "NotificationSettingsResponse": {
         "additionalProperties": false,
         "properties": {
+          "device_id": {
+            "format": "uuid",
+            "type": "string"
+          },
           "is_admin": {
             "type": "boolean"
           },

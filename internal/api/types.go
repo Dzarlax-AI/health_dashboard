@@ -31,6 +31,9 @@ type NotificationSettingsResponse struct {
 	Username             string   `json:"username,omitempty"`
 	Tenant               string   `json:"tenant,omitempty"`
 	IsAdmin              *bool    `json:"is_admin,omitempty"`
+	// DeviceID is the id of the device key that made the request, absent for
+	// a shared key or a browser. A phone registers for push under this id.
+	DeviceID string `json:"device_id,omitempty" jsonschema:"format=uuid"`
 }
 
 // Settings updates retain the existing partial map-of-strings wire contract.

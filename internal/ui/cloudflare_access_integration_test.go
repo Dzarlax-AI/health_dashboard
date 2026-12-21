@@ -267,6 +267,13 @@ func TestCloudflareGuardUsesActiveRegistryTenantRoleAndAPIKey(t *testing.T) {
 			t.Fatal("inherited admin")
 		}
 		request("GET", "/api/admin/users", token.APIKey, "", 403)
+		var own clientapi.NotificationSettingsResponse
+		if json.Unmarshal([]byte(request("GET", "/api/settings", token.APIKey, "", 200)), &own) != nil || own.DeviceID != token.DeviceID {
+			t.Fatalf("settings device_id=%q want %q", own.DeviceID, token.DeviceID)
+		}
+		if strings.Contains(request("GET", "/api/settings", admin.APIKey, "", 200), "device_id") {
+			t.Fatal("shared key got a device id")
+		}
 		request("GET", "/api/settings?schema="+memberSchema, token.APIKey, "", 403)
 		request("GET", "/api/devices", token.APIKey, "", 403)
 		request("POST", "/api/settings", token.APIKey, "{}", 403)

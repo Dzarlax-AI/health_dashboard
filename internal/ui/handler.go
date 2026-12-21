@@ -2681,9 +2681,12 @@ func (h *Handler) userSettings(w http.ResponseWriter, r *http.Request) {
 		if u, err := h.reg.GetBySchema(r.Context(), schema); err == nil && u != nil {
 			out.Username = u.Username
 			out.Tenant = u.SchemaName
-			_, device := tenants.RequestDevice(r)
+			d, device := tenants.RequestDevice(r)
 			admin := u.IsAdmin && !device
 			out.IsAdmin = &admin
+			if device {
+				out.DeviceID = d.ID.String()
+			}
 		}
 	}
 	jsonResponse(w, out)
