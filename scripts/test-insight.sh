@@ -50,8 +50,11 @@ if [ -z "${READINESS_TEST_DSN:-}" ] && [ -z "${PGHOST:-}" ]; then
 		ours=true
 	fi
 	psql() { "$PG_BIN/psql" -h 127.0.0.1 -p "$port" -U postgres -qX -v ON_ERROR_STOP=1 "$@"; }
+	created=false
 	finish() {
-		psql -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
+		if [ "$created" = true ]; then
+			psql -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" >/dev/null 2>&1 || true
+		fi
 		if [ "$ours" = true ]; then
 			"$PG_BIN/pg_ctl" -D "$dir/data" -m fast stop >/dev/null 2>&1 || true
 		fi
@@ -60,6 +63,7 @@ if [ -z "${READINESS_TEST_DSN:-}" ] && [ -z "${PGHOST:-}" ]; then
 
 	echo "== database $db on 127.0.0.1:$port"
 	psql -d postgres -c "CREATE DATABASE $db"
+	created=true
 	psql -d "$db" \
 		-c "CREATE TABLE public.health_test_metadata(key text primary key, value text not null)" \
 		-c "INSERT INTO public.health_test_metadata VALUES ('disposable_database','true')"
