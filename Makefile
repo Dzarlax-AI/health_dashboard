@@ -1,7 +1,7 @@
 .PHONY: dev build backfill backfill-force energy-backfill energy-backfill-dry wake-backfill wake-backfill-dry tenant-isolation import contract-generate contract-check web-install web-install-browsers web-dev web-check web-test-visual docker-build-backend docker-build-frontend docker-build-images test-container-images test-compatible-image-pair test-compatible-image-pair-negative test-release-contract-helpers test-production-routing-config test-production-traefik-rules docker-up docker-down test test-unit test-db-storage test-db-storage-shards check-storage-shards test-db-illness test-db-ui test-db-ui-fast test-db-energy test-db-energy-smoke test-db-readiness test-db-dashboard test-db-sleep-insights test-db-sleep-balance test-db-import test-db-security test-db smoke-health-post
 
 ADDR ?= :8080
-.PHONY: test-db-insights-notifications test-db-macro-parity
+.PHONY: test-db-insights-notifications test-db-macro-parity test-db-insight-light test-insight
 PNPM ?= pnpm
 BACKEND_IMAGE ?= health-backend:local
 FRONTEND_IMAGE ?= health-frontend:local
@@ -281,6 +281,24 @@ test-db-import:
 # The whole ingest package: receipts, replay, history upload, sleep balance journal.
 test-db-handler:
 	HEALTH_DB_TESTS=1 go test ./internal/handler -count=1 -timeout=300s
+
+# Insight light lane: the DB tests an insight wording, prompt, presentation
+# or screen change can reach (scripts/insight-light-paths.sh). CI runs it
+# instead of the four DB lanes and the storage shards when every Go path of a
+# pull request is light; scripts/insight-light-tests.py selects the storage and
+# ui tests from their files, so no list is kept by hand.
+INSIGHT_LIGHT_PACKAGES := ./internal/ai/... ./internal/insight/... ./internal/conclusion/... ./internal/copylint/... ./internal/screens/... ./cmd/internal/insightprobe/...
+
+test-db-insight-light:
+	HEALTH_DB_TESTS=1 go test ./internal/storage -run "$$(python3 scripts/insight-light-tests.py regex storage)" -count=1 -timeout=600s
+	HEALTH_DB_TESTS=1 go test ./internal/ui -run "$$(python3 scripts/insight-light-tests.py regex ui)" -count=1 -timeout=600s
+	HEALTH_DB_TESTS=1 go test ./internal/notify $(INSIGHT_LIGHT_PACKAGES) -count=1 -timeout=600s
+	$(MAKE) test-db-insights-notifications
+
+# Local loop for insight experiments: build, vet, then the light lane on a
+# local PostgreSQL 18 (or on READINESS_TEST_DSN / PG* when set).
+test-insight:
+	./scripts/test-insight.sh
 
 test-db-insights-notifications:
 	HEALTH_DB_TESTS=1 go test ./internal/storage -run '^(TestInsightCanonicalSleepPolicy|TestAIInsightBackground|TestAIInsightOverall|TestAIInsightGenerationStatus|TestMorning|TestArchived|TestReportHistory|TestProactive|TestEnsureSchemaContractDoesNotCreatePartial)' -count=1 -timeout=120s

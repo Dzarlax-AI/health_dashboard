@@ -6,17 +6,31 @@
 #   go_tests  - Go build/vet/unit tests and the PostgreSQL DB lanes
 #   web_tests  - frontend typecheck, lint and unit tests
 #   web_visual - Playwright gauge geometry tests (a step inside the web job)
+#   insight_light - every Go path is in the insight light layer
+#     (scripts/insight-light-paths.sh): a pull request runs the insight DB
+#     lane instead of the four DB lanes and the storage shards, and a push to
+#     main reruns every suite before it publishes.
 
 set -eu
+
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/insight-light-paths.sh"
 
 go_tests=false
 web_tests=false
 web_visual=false
 seen=false
+light=true
+light_go=false
 
 while IFS= read -r path || [ -n "$path" ]; do
 	[ -n "$path" ] || continue
 	seen=true
+
+	if is_insight_light_path "$path"; then
+		light_go=true
+	elif ! is_non_go_path "$path"; then
+		light=false
+	fi
 
 	# Paths that cannot affect the Go module or its database tests.
 	case "$path" in
@@ -75,6 +89,12 @@ if [ "$seen" = false ]; then
 	web_visual=true
 fi
 
+insight_light=false
+if [ "$seen" = true ] && [ "$light" = true ] && [ "$light_go" = true ]; then
+	insight_light=true
+fi
+
 printf 'go_tests=%s\n' "$go_tests"
 printf 'web_tests=%s\n' "$web_tests"
 printf 'web_visual=%s\n' "$web_visual"
+printf 'insight_light=%s\n' "$insight_light"

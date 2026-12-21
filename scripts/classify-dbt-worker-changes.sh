@@ -6,12 +6,20 @@
 
 set -eu
 
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/insight-light-paths.sh"
+
 required=false
 seen=false
 
 while IFS= read -r path || [ -n "$path" ]; do
 	[ -n "$path" ] || continue
 	seen=true
+
+	# The insight light layer is Go served by the backend; the worker image
+	# holds only the dbt project and its Python scripts.
+	if is_insight_light_path "$path"; then
+		continue
+	fi
 
 	case "$path" in
 		apps/* | package.json | pnpm-lock.yaml | pnpm-workspace.yaml | docs/* | contracts/* | analysis/*)

@@ -66,6 +66,18 @@ assert_web_visual() {
 	tests_run=$((tests_run + 1))
 }
 
+assert_insight_light() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$test_lane_classifier" | sed -n 's/^insight_light=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected insight_light=$expected, got insight_light=$actual"
+
+	tests_run=$((tests_run + 1))
+}
+
 assert_dbt_worker() {
 	name=$1
 	input=$2
@@ -206,6 +218,57 @@ assert_test_lanes "unknown root file" 'Makefile
 assert_test_lanes "nested markdown" 'experiments/dbt_metrics/README.md
 ' true false
 assert_test_lanes "empty input" '' true true
+
+assert_insight_light "prompt and wording" 'internal/ai/prompt.txt
+internal/ai/conclusion_phrase.go
+internal/conclusion/conclusion.go
+internal/copylint/copylint.go
+' true
+assert_insight_light "presentation, screens and insight handlers" 'internal/insight/present.go
+internal/insight/present_parity_test.go
+internal/insight/phrasing_input.go
+internal/screens/today.go
+internal/ui/i18n_ru.go
+internal/ui/today_ai_insight.go
+internal/ui/workout_story_test.go
+internal/ui/report_history.go
+' true
+assert_insight_light "probes" 'cmd/internal/insightprobe/budget.go
+cmd/daily_insight_eval/main.go
+' true
+assert_insight_light "light go with web and docs" 'internal/ai/phrasing.go
+apps/web/src/features/today/Insight.tsx
+docs/INSIGHTS_AND_REPORT_HISTORY.md
+README.md
+' true
+assert_insight_light "web and docs only" 'apps/web/src/app.tsx
+docs/x.md
+' false
+assert_insight_light "insight calculation" 'internal/insight/night_baseline.go
+' false
+assert_insight_light "presentation catalog is policy" 'experiments/dbt_metrics/models/metric_presentation.yml
+' false
+assert_insight_light "dbt insight rules" 'internal/ai/phrasing.go
+experiments/dbt_metrics/macros/insight_today_v2.sql
+' false
+assert_insight_light "storage beside light" 'internal/ai/phrasing.go
+internal/storage/insight_conclusion.go
+' false
+assert_insight_light "contract beside light" 'internal/ai/phrasing.go
+contracts/openapi.json
+' false
+assert_insight_light "other ui handler" 'internal/ui/handler.go
+' false
+assert_insight_light "workflow" '.github/workflows/ci.yml
+' false
+assert_insight_light "empty input" '' false
+assert_dbt_worker "insight light go only" 'internal/ai/prompt.txt
+internal/screens/today.go
+cmd/daily_insight_eval/main.go
+' false
+assert_dbt_worker "insight light beside storage" 'internal/ai/prompt.txt
+internal/storage/insight_conclusion.go
+' true
 
 assert_web_visual "gauge component" 'apps/web/src/components/ReadinessRing.tsx
 ' true
