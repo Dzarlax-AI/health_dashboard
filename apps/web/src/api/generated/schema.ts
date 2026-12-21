@@ -2714,6 +2714,8 @@ export interface components {
             [key: string]: string;
         };
         NotificationSettingsResponse: {
+            /** Format: uuid */
+            device_id?: string;
             is_admin?: boolean;
             preferred_sleep_source: string;
             report_daytime_enabled: boolean;
