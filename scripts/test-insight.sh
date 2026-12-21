@@ -27,6 +27,16 @@ if [ -z "${READINESS_TEST_DSN:-}" ] && [ -z "${PGHOST:-}" ]; then
 	port=${INSIGHT_PG_PORT:-55439}
 	db="insight_$$"
 	[ -x "$PG_BIN/pg_ctl" ] || { echo "no PostgreSQL 18 at $PG_BIN; set PG_BIN or READINESS_TEST_DSN" >&2; exit 2; }
+	# A cluster on an external drive (INSIGHT_PG_DIR=/Volumes/<drive>/...)
+	# needs that drive: without it the path would land in an empty mount
+	# point on the internal disk.
+	case "$dir" in
+		/Volumes/*/*)
+			volume=$(printf '%s\n' "$dir" | cut -d/ -f1-3)
+			mount | grep -q " on $volume (" ||
+				{ echo "$volume is not mounted; connect it or unset INSIGHT_PG_DIR" >&2; exit 2; }
+			;;
+	esac
 
 	if [ ! -f "$dir/data/PG_VERSION" ]; then
 		echo "== creating local PostgreSQL 18 cluster in $dir"
