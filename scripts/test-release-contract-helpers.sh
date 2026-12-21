@@ -66,6 +66,18 @@ assert_web_visual() {
 	tests_run=$((tests_run + 1))
 }
 
+assert_light_present() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$test_lane_classifier" | sed -n 's/^light_present=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected light_present=$expected, got light_present=$actual"
+
+	tests_run=$((tests_run + 1))
+}
+
 assert_storage_shards() {
 	name=$1
 	input=$2
@@ -230,6 +242,20 @@ assert_test_lanes "unknown root file" 'Makefile
 assert_test_lanes "nested markdown" 'experiments/dbt_metrics/README.md
 ' true false
 assert_test_lanes "empty input" '' true true
+
+assert_light_present "light change alone" 'internal/ai/prompt.txt
+' true
+assert_light_present "light change released with heavy ones" 'internal/ai/prompt.txt
+internal/storage/briefing.go
+experiments/dbt_metrics/macros/x.sql
+' true
+assert_light_present "unknown diff base" '' true
+assert_light_present "heavy release" 'internal/storage/briefing.go
+internal/ui/handler.go
+' false
+assert_light_present "web and docs" 'apps/web/src/app.tsx
+docs/x.md
+' false
 
 assert_storage_shards "storage source" 'internal/storage/briefing.go
 ' true

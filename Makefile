@@ -290,8 +290,8 @@ test-db-handler:
 INSIGHT_LIGHT_PACKAGES := ./internal/ai/... ./internal/insight/... ./internal/conclusion/... ./internal/copylint/... ./internal/screens/... ./cmd/internal/insightprobe/...
 
 test-db-insight-light:
-	HEALTH_DB_TESTS=1 go test ./internal/storage -run "$$(python3 scripts/insight-light-tests.py regex storage)" -count=1 -timeout=600s
-	HEALTH_DB_TESTS=1 go test ./internal/ui -run "$$(python3 scripts/insight-light-tests.py regex ui)" -count=1 -timeout=600s
+	regex=$$(python3 scripts/insight-light-tests.py regex storage) && HEALTH_DB_TESTS=1 go test ./internal/storage -run "$$regex" -count=1 -timeout=600s
+	regex=$$(python3 scripts/insight-light-tests.py regex ui) && HEALTH_DB_TESTS=1 go test ./internal/ui -run "$$regex" -count=1 -timeout=600s
 	HEALTH_DB_TESTS=1 go test ./internal/notify $(INSIGHT_LIGHT_PACKAGES) -count=1 -timeout=600s
 	$(MAKE) test-db-insights-notifications
 

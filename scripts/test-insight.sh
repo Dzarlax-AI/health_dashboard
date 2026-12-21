@@ -31,9 +31,9 @@ if [ -z "${READINESS_TEST_DSN:-}" ] && [ -z "${PGHOST:-}" ]; then
 	# needs that drive: without it the path would land in an empty mount
 	# point on the internal disk.
 	case "$dir" in
-		/Volumes/*/*)
+		/Volumes/*)
 			volume=$(printf '%s\n' "$dir" | cut -d/ -f1-3)
-			mount | grep -q " on $volume (" ||
+			mount | grep -Fq " on $volume (" ||
 				{ echo "$volume is not mounted; connect it or unset INSIGHT_PG_DIR" >&2; exit 2; }
 			;;
 	esac
@@ -46,7 +46,7 @@ if [ -z "${READINESS_TEST_DSN:-}" ] && [ -z "${PGHOST:-}" ]; then
 	ours=false
 	if ! "$PG_BIN/pg_ctl" -D "$dir/data" status >/dev/null 2>&1; then
 		LC_ALL=en_US.UTF-8 "$PG_BIN/pg_ctl" -D "$dir/data" -l "$dir/server.log" -w \
-			-o "-p $port -k $dir -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start >/dev/null
+			-o "-p $port -k '$dir' -c fsync=off -c synchronous_commit=off -c full_page_writes=off" start >/dev/null
 		ours=true
 	fi
 	psql() { "$PG_BIN/psql" -h 127.0.0.1 -p "$port" -U postgres -qX -v ON_ERROR_STOP=1 "$@"; }

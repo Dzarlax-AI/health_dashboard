@@ -14,6 +14,10 @@
 #     (scripts/insight-light-paths.sh): a pull request runs the insight DB
 #     lane instead of the four DB lanes and the storage shards, and a push to
 #     main reruns every suite before it publishes.
+#   light_present - some path is in the insight light layer, or the change
+#     set is unknown (empty input). main uses it: a release diff is cumulative
+#     and may mix a light change with heavy ones, so main reruns the heavy
+#     suites whenever a light change may be in it.
 
 set -eu
 
@@ -115,7 +119,10 @@ while IFS= read -r path || [ -n "$path" ]; do
 	esac
 done
 
+light_present=$light_go
+
 if [ "$seen" = false ]; then
+	light_present=true
 	go_tests=true
 	web_tests=true
 	web_visual=true
@@ -132,3 +139,4 @@ printf 'web_tests=%s\n' "$web_tests"
 printf 'web_visual=%s\n' "$web_visual"
 printf 'insight_light=%s\n' "$insight_light"
 printf 'storage_shards=%s\n' "$storage_shards"
+printf 'light_present=%s\n' "$light_present"
