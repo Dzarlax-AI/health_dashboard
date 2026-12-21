@@ -27,9 +27,12 @@ env:
 permissions:
   contents: read
 
+# main releases are serialized and never cancelled. A new push to a pull
+# request cancels that pull request's older run: its result no longer
+# describes the branch, and its full matrix would only hold the runner queue.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'health-dashboard-main-release' || format('health-dashboard-ci-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ${{ github.ref == 'refs/heads/main' && 'health-dashboard-main-release' || (github.event_name == 'pull_request' && format('health-dashboard-pr-{0}', github.event.pull_request.number)) || format('health-dashboard-ci-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   classify-image-changes:
@@ -46,6 +49,7 @@ jobs:
       web_tests: ${{ steps.classify.outputs.web_tests }}
       web_visual: ${{ steps.classify.outputs.web_visual }}
       insight_light: ${{ steps.classify.outputs.insight_light }}
+      storage_shards: ${{ steps.classify.outputs.storage_shards }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -127,6 +131,11 @@ jobs:
 
       - name: Verify client API contract
         run: make contract-check
+
+      # The classifier reads this list to skip the storage shards; a stale
+      # list must fail the pull request that made it stale.
+      - name: Verify storage dependency list
+        run: make check-storage-deps
 
       - name: Test tenant schema release gate scripts
         run: |
@@ -355,7 +364,9 @@ jobs:
   storage-shards:
     name: Storage DB Shards (${{ matrix.job }})
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.go_tests != 'false' && needs.classify-image-changes.outputs.insight_light != 'true') || (github.event_name == 'push' && needs.classify-image-changes.outputs.insight_light == 'true') }}
+    # A pull request runs the shards only when a changed path reaches the
+    # storage tests (storage_shards, scripts/storage-deps.txt).
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.storage_shards != 'false' && needs.classify-image-changes.outputs.insight_light != 'true') || (github.event_name == 'push' && needs.classify-image-changes.outputs.insight_light == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -1203,6 +1214,7 @@ jobs:
           GO_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.go_tests }}
           WEB_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.web_tests }}
           INSIGHT_LIGHT: ${{ needs.classify-image-changes.outputs.insight_light }}
+          STORAGE_SHARDS_REQUIRED: ${{ needs.classify-image-changes.outputs.storage_shards }}
           INSIGHT_DB_RESULT: ${{ needs.insight-db-tests.result }}
           CLASSIFY_RESULT: ${{ needs.classify-image-changes.result }}
           BUILD_RESULT: ${{ needs.build.result }}
@@ -1251,7 +1263,7 @@ jobs:
               expect insight-db-tests "$INSIGHT_DB_RESULT" success
             else
               expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
-              expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$GO_TESTS_REQUIRED")"
+              expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$STORAGE_SHARDS_REQUIRED")"
               expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
             fi
             expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"

@@ -66,6 +66,18 @@ assert_web_visual() {
 	tests_run=$((tests_run + 1))
 }
 
+assert_storage_shards() {
+	name=$1
+	input=$2
+	expected=$3
+
+	actual=$(printf '%s' "$input" | "$test_lane_classifier" | sed -n 's/^storage_shards=//p')
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected storage_shards=$expected, got storage_shards=$actual"
+
+	tests_run=$((tests_run + 1))
+}
+
 assert_insight_light() {
 	name=$1
 	input=$2
@@ -218,6 +230,43 @@ assert_test_lanes "unknown root file" 'Makefile
 assert_test_lanes "nested markdown" 'experiments/dbt_metrics/README.md
 ' true false
 assert_test_lanes "empty input" '' true true
+
+assert_storage_shards "storage source" 'internal/storage/briefing.go
+' true
+assert_storage_shards "storage dependency" 'internal/health/scoring.go
+' true
+assert_storage_shards "dbt project" 'experiments/dbt_metrics/models/metric_presentation.yml
+' true
+assert_storage_shards "dbt worker script read by storage tests" 'experiments/dbt_metrics/scripts/tenant_aggregate_worker.py
+' true
+assert_storage_shards "module files" 'go.sum
+' true
+assert_storage_shards "shard tooling" 'scripts/storage-test-durations.tsv
+' true
+assert_storage_shards "dependency list" 'scripts/storage-deps.txt
+' true
+assert_storage_shards "workflow and makefile" '.github/workflows/ci.yml
+Makefile
+' true
+assert_storage_shards "unknown root file" 'init.sql
+' true
+assert_storage_shards "unknown directory" 'deploy/compose.yml
+' true
+assert_storage_shards "empty input" '' true
+assert_storage_shards "packages outside the storage graph" 'internal/ui/handler.go
+internal/api/types.go
+internal/notify/report.go
+internal/tenants/device_auth.go
+cmd/server/main.go
+contracts/openapi.json
+' false
+assert_storage_shards "prefix is not a dependency" 'internal/healthx/a.go
+' false
+assert_storage_shards "other scripts, web and docs" 'scripts/test-production-routing-config.sh
+apps/web/src/app.tsx
+docs/DBT_WORKER.md
+Dockerfile.backend
+' false
 
 assert_insight_light "prompt and wording" 'internal/ai/prompt.txt
 internal/ai/conclusion_phrase.go
