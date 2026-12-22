@@ -41,8 +41,8 @@ const (
 // instant is the indexed UTC wall time of idx_points_metric_instant, so the
 // comparison is authoritative whatever offset the date text was written with.
 // Points are not averaged: each reading inside the night is returned once. SpO2
-// comes from one device a night (oxygen_device); other metrics keep every source. A UTC ("+0000") rendering and a local-offset
-// rendering of one observation (same metric, source, units, quantity and UTC
+// comes from one device a night (oxygen_device); other metrics keep every
+// source. A UTC ("+0000") rendering and a local-offset rendering of one observation (same metric, source, units, quantity and UTC
 // instant) are one reading, as in aggregate contract 6: the nonzero-offset
 // rendering, then the bytewise-first date, is the one counted. A distinct
 // quantity, unit or source at the same instant stays distinct. NULL quantities
@@ -71,20 +71,20 @@ var nightWindowObservedPointsSQL = nightWindowPointsSQLWith(nightObservedPredica
 // [from, to], which are SQL parameters.
 func nightMainSessionSQL(nightPredicate string, provisional bool, from, to string) string {
 	between := `BETWEEN ` + from + ` AND ` + to
-	part := `SELECT * FROM stored_part`
-	provisionalPart := ""
+	fromStages := `EXISTS (SELECT 1 FROM completed_sleep_episode f WHERE f.wake_date = n.wake_date AND f.source <> n.source
+		                AND f.capture_state = 'complete' AND f.end_at > f.start_at)`
 	if provisional {
-		part += ` UNION ALL SELECT * FROM prov_part`
-		// Stage rows are intervals: start = the stored instant, length = qty hours.
-		// A local-midnight whole-second live row is a day summary, not an interval.
-		provisionalPart = `, prov_part AS (
+		fromStages = `(n.capture_completeness = 'partial' OR ` + fromStages + `)`
+	}
+	// Stage rows are intervals: start = the stored instant, length = qty hours.
+	// A local-midnight whole-second live row is a day summary, not an interval.
+	provisionalPart := `, prov_part AS (
 		SELECT n.wake_date, ` + metricInstantSQL("p.date") + ` AS s_at,
 		       ` + metricInstantSQL("p.date") + ` + (p.qty::text::numeric * 3600) * interval '1 second' AS e_at
 		  FROM completed_night_sleep n
 		  JOIN metric_points p ON p.source = n.source
 		 WHERE ` + nightPredicate + `
-		   AND (n.capture_completeness = 'partial'
-		        OR EXISTS (SELECT 1 FROM completed_sleep_episode f WHERE f.wake_date = n.wake_date AND f.source <> n.source))
+		   AND ` + fromStages + `
 		   AND n.wake_date ` + between + `
 		   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end > n.covered_interval_start
 		   AND NOT EXISTS (SELECT 1 FROM stored_part x WHERE x.wake_date = n.wake_date)
@@ -98,7 +98,6 @@ func nightMainSessionSQL(nightPredicate string, provisional bool, from, to strin
 		   AND ` + metricInstantSQL("p.date") + ` >= (n.covered_interval_start AT TIME ZONE 'UTC')
 		   AND ` + metricInstantSQL("p.date") + ` <  (n.covered_interval_end AT TIME ZONE 'UTC')
 	)`
-	}
 	return `
 	WITH stored_part AS (
 		SELECT n.wake_date, e.start_at AT TIME ZONE 'UTC' AS s_at, e.end_at AT TIME ZONE 'UTC' AS e_at
@@ -112,7 +111,7 @@ func nightMainSessionSQL(nightPredicate string, provisional bool, from, to strin
 	)` + provisionalPart + `, part_gap AS (
 		SELECT wake_date, s_at, e_at,
 		       max(e_at) OVER (PARTITION BY wake_date ORDER BY s_at, e_at ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior_end
-		  FROM (` + part + `) p
+		  FROM (SELECT * FROM stored_part UNION ALL SELECT * FROM prov_part) p
 	), part_session AS (
 		SELECT wake_date, s_at, e_at,
 		       sum(CASE WHEN prior_end IS NULL OR s_at > prior_end + interval '30 minutes' THEN 1 ELSE 0 END)

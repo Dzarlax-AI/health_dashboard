@@ -11,7 +11,7 @@
               partial night without stored episodes is provisional (episodes from its stage points).
               A complete night whose stored episodes all belong to another source takes its episodes
               from the owner's stage points too: the app sends the episodes of the longest sleeper,
-              which need not be the owner. A night with no stored episode at all stays without one.
+              which need not be the owner. A night with no complete stored episode at all stays without one.
     episodes  completed_sleep_episode: episode_id, wake_date, source, source_epoch,
               start_at, end_at, capture_state.
     points    raw metric_points: metric_name, date, qty, units, source, quality, origin. Heart
@@ -65,7 +65,8 @@ with recursive night as (
     cross join lateral (select ({{ step_instant('p.date') }}) at time zone 'UTC' as s_at) t
     where n.eligible
       and (n.provisional or exists (select 1 from {{ episodes }} f
-                                    where f.wake_date = n.wake_date and f.source <> n.owner_source))
+                                    where f.wake_date = n.wake_date and f.source <> n.owner_source
+                                      and f.capture_state = 'complete' and f.end_at > f.start_at))
       and n.covered_interval_start is not null and n.covered_interval_end > n.covered_interval_start
       and not exists (select 1 from stored_ep x where x.wake_date = n.wake_date)
       and p.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core', 'sleep_unspecified', 'sleep_awake')

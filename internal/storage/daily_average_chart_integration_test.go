@@ -43,6 +43,17 @@ func TestDailyVendorEstimatesComeFromOneDevice(t *testing.T) {
 		check(state, "blood_oxygen_saturation", both, 95, 94, 96)
 		check(state, "respiratory_rate", both, 15, 14, 16)
 	}
+	latest, err := db.GetLatestMetricValues()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]float64{}
+	for _, v := range latest {
+		found[v.Metric] = v.Value
+	}
+	if found["resting_heart_rate"] != 49 || found["blood_oxygen_saturation"] != 95 {
+		t.Fatalf("latest values: %+v", found)
+	}
 	if err := db.writeDailyScores(both, liveDailySQL(false)); err != nil {
 		t.Fatal(err)
 	}

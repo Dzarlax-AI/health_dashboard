@@ -252,6 +252,16 @@ func TestNightWindowReadsTheOwnerWhenEpisodesAreAnotherSources(t *testing.T) {
 	if fmt.Sprint(pts) != fmt.Sprint(want) {
 		t.Fatalf("points = %+v, want %+v", pts, want)
 	}
+	if pts, err = unit.NightWindowMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate, InsightNightSpO2); err != nil || fmt.Sprint(pts) != fmt.Sprint(want) {
+		t.Fatalf("finalized points = %+v, %v", pts, err)
+	}
+	// An unfinished episode of the other source is no reason to read the stages.
+	if _, err := tx.Exec(ctx, `update completed_sleep_episode set capture_state='partial' where wake_date='2032-06-02'`); err != nil {
+		t.Fatal(err)
+	}
+	if pts, err = unit.NightWindowObservedMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate); err != nil || len(pts) != 0 {
+		t.Fatalf("partial foreign episode: %+v, %v", pts, err)
+	}
 }
 
 // A night is stored in parts split by short awakenings. The window is the whole
