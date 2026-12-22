@@ -29,13 +29,18 @@ const weekShiftFixture = "../../experiments/dbt_metrics/fixtures/week_shift_orac
 // (the former alertMinRecentDays).
 const oracleAlertMinRecentDays = 4
 
-// oracleWeekShift is the pre-D2 rule, verbatim from computeAlerts: the last 7
+// oracleAlertMinBaselineDays is the nights a baseline needs, the same as the norm
+// of a device (it was 2 until the vitals came from one device: the first nights
+// of a new one made a shift of their own).
+const oracleAlertMinBaselineDays = 7
+
+// oracleWeekShift is the pre-D2 rule from computeAlerts: the last 7
 // calendar days ending at the last date against days 8-30; recent coverage,
-// two baseline days and the readiness baseline's total history; a flat
+// baseline coverage and the readiness baseline's total history; a flat
 // baseline (zero SD) stays silent. Values <= 0 are missing.
 func oracleWeekShift(d RawMetrics, legacy []float64, pick func(DailyHealthMetrics) *float64) bool {
 	recent, baseline := splitAligned(alignedMetric(d, alignedWindowDays, legacy, pick))
-	if !(len(recent) >= oracleAlertMinRecentDays && len(baseline) >= 2 && len(recent)+len(baseline) >= minBaseline+2) {
+	if !(len(recent) >= oracleAlertMinRecentDays && len(baseline) >= oracleAlertMinBaselineDays && len(recent)+len(baseline) >= minBaseline+2) {
 		return false
 	}
 	baselineAvg := avg(baseline)
@@ -113,12 +118,13 @@ func weekShiftScenarios() []weekShiftScenario {
 		// recent coverage: 4 days fire, 3 do not
 		add("recent_4_days", weekShiftSeries(m.base, m.amp, 29, flat(m.base+8*sd), 0, 1, 2))
 		add("recent_3_days", weekShiftSeries(m.base, m.amp, 29, flat(m.base+8*sd), 0, 1, 2, 3))
-		// baseline coverage: recent 7 + baseline 2 fires, baseline 1 does not
+		// baseline coverage: recent 7 + baseline 7 fires, baseline 6 or 2 does not
+		add("baseline_7_days", weekShiftSeries(m.base, m.amp, 13, flat(m.base+8*sd)))
+		add("baseline_6_days", weekShiftSeries(m.base, m.amp, 12, flat(m.base+8*sd)))
 		add("baseline_2_days", weekShiftSeries(m.base, m.amp, 8, flat(m.base+8*sd)))
-		add("baseline_1_day", weekShiftSeries(m.base, m.amp, 7, flat(m.base+8*sd)))
-		// total history: recent 4 + baseline 5 = 9 fires, recent 4 + baseline 4 = 8 does not
+		// the least of both: recent 4 + baseline 7 fires, recent 4 + baseline 5 does not
+		add("total_11_days", weekShiftSeries(m.base, m.amp, 13, flat(m.base+8*sd), 0, 1, 2))
 		add("total_9_days", weekShiftSeries(m.base, m.amp, 11, flat(m.base+8*sd), 0, 1, 2))
-		add("total_8_days", weekShiftSeries(m.base, m.amp, 10, flat(m.base+8*sd), 0, 1, 2))
 		// a flat baseline has no spread: no finding however far the week moves
 		// (an exactly representable level: an inexact one leaves a rounding
 		// residue that reads as a tiny non-zero spread in any float engine)
@@ -221,8 +227,8 @@ func TestWeekShiftOracleFixture(t *testing.T) {
 		"respiratory_rate/edge_below_2sd": {}, "respiratory_rate/edge_above_2sd": {true, "above"},
 		"respiratory_rate/edge_2sd_down_silent": {}, "respiratory_rate/edge_2sd_down_fires": {true, "below"},
 		"respiratory_rate/today_missing": {true, "above"}, "respiratory_rate/recent_4_days": {true, "above"},
-		"respiratory_rate/recent_3_days": {}, "respiratory_rate/baseline_2_days": {true, "above"},
-		"respiratory_rate/baseline_1_day": {}, "respiratory_rate/total_9_days": {true, "above"}, "respiratory_rate/total_8_days": {},
+		"respiratory_rate/recent_3_days": {}, "respiratory_rate/baseline_7_days": {true, "above"}, "respiratory_rate/baseline_6_days": {},
+		"respiratory_rate/baseline_2_days": {}, "respiratory_rate/total_11_days": {true, "above"}, "respiratory_rate/total_9_days": {},
 		"respiratory_rate/flat_baseline": {}, "respiratory_rate/stale_ten_days": {}, "respiratory_rate/current_pattern": {true, "above"},
 		"respiratory_rate/older_than_30_days_ignored": {},
 	}

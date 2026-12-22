@@ -1,7 +1,7 @@
 {% macro night_device_pick_v1(nights, leads, first, last) %}
 -- The device each night channel is read from, rule 1 (plan
 -- 2026-12-22-lead-device-and-norms.md, "Значение ночи"), for the wake dates
--- first..last. One row per date, channel (hr, hrv, sleep) and device with a value;
+-- first..last. One row per date, channel (hr, hrv, sleep, resp, spo2, wrist) and device with a value;
 -- picked marks the one a reader shows, the others are the devices' own nights,
 -- from which each norm is built.
 --  * The device that leads the night, when it has a value.
@@ -19,11 +19,11 @@
 with v as (
     select d.date, d.date::date as d, d.channel, d.source, d.epoch,
            case when d.channel = 'sleep' then coalesce(case when d.reason is null then d.value end, case when d.sent_hours <= 14 then d.sent_hours end) else d.value end as value,
-           case d.channel when 'hr' then 'median' when 'hrv' then 'sdnn'
+           case d.channel when 'hr' then 'median' when 'hrv' then 'sdnn' when 'resp' then 'mean' when 'spo2' then 'mean' when 'wrist' then 'last'
                 else case when d.reason is null and d.value > 0 then 'stages' else 'sent' end end as method,
            d.n, d.hours_hit, d.coverage, d.window_hours, d.quality, d.points_version,
            d.norm_nights is not null and d.norm_reason is null as norm_ready
-    from {{ nights }} d where d.channel in ('hr', 'hrv', 'sleep')
+    from {{ nights }} d where d.channel in ('hr', 'hrv', 'sleep', 'resp', 'spo2', 'wrist')
 ), own as (
     -- readiness_score_v8 compares a night with at least 8 other nights of its series.
     select v.*, case when channel = 'sleep'

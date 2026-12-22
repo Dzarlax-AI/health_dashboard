@@ -284,7 +284,25 @@ func IsMonitorSeriesKey(key string) bool { return monitorSeriesKeys[key] }
 // and SpO2 are the means of the main-sleep window readings per wake date; the
 // wrist temperature is the last sleeping sample of the night. A day without a
 // value has no point (never zero).
+//
+// With the device nights at hand a night vital is the value of the device the
+// night is read from, as on the tile.
 func (s *DB) MonitorSeries(ctx context.Context, key, from, to string) ([]MonitorSeriesPoint, error) {
+	if channel := map[string]string{"respiratory_rate": nightChannelResp, "spo2": nightChannelSpO2, "wrist_temp": nightChannelWrist}[key]; channel != "" {
+		vitals, ok, err := s.deviceVitals(ctx, from, to, channel)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			var out []MonitorSeriesPoint
+			for _, v := range vitals[channel] {
+				if v.Picked {
+					out = append(out, MonitorSeriesPoint{Date: v.Date, Value: v.Value})
+				}
+			}
+			return out, nil
+		}
+	}
 	if key == "respiratory_rate" || key == "spo2" || key == "wrist_temp" {
 		_, ok, err := s.storedNightRange(ctx, from, to)
 		if err != nil {

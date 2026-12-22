@@ -10,8 +10,9 @@ import (
 )
 
 // nightDevicePickRuleVersion identifies night_device_pick_v1: which device each
-// channel of a night is read from.
-const nightDevicePickRuleVersion = 1
+// channel of a night is read from. Version 2 picks breathing, SpO2 and wrist
+// temperature too; heart rate, HRV and sleep are picked as in version 1.
+const nightDevicePickRuleVersion = 2
 
 // nightChannelSleep is the hours asleep of a night as one device recorded them.
 const nightChannelSleep = "sleep"
@@ -27,7 +28,7 @@ var deviceNightRowsSQL = "SELECT p.date, p.channel, p.source, p.epoch, p.value, 
 	"coalesce((SELECT bool_or(c.capture_completeness = 'partial') FROM completed_night_sleep c WHERE c.wake_date = p.date), false) FROM (" +
 	dbtmetrics.NightDevicePickSQL("(SELECT * FROM grid_device_nights WHERE date BETWEEN $3::text AND $2::text)",
 		"(SELECT date, source FROM grid_lead_device WHERE role = 'night' AND date BETWEEN $1::text AND $2::text)", "$1::text", "$2::text") +
-	") p ORDER BY p.date, p.channel, p.picked DESC, p.source COLLATE \"C\""
+	") p WHERE p.channel IN ('hr','hrv','sleep') ORDER BY p.date, p.channel, p.picked DESC, p.source COLLATE \"C\""
 
 // deviceNightsCover reports whether the stored device nights answer every wake
 // date of from..to: built by this rule, without holes, and no night newer than the last date

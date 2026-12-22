@@ -1328,3 +1328,22 @@ compute-on-read era once: 2740 snapshots in 19 s on the largest copy).
 Not changed: the sleep-rollout serving lane (`HEALTH_SLEEP_SERVE_ENABLED`,
 `HEALTH_SLEEP_GO_PROJECTION_ENABLED`, both off in production) still computes
 its current bank on read.
+
+## One device per vital, week shift and sleep balance (grid rule 16, 2026-12-22)
+
+Stage 4 of `docs/ai-plans/2026-12-22-lead-device-and-norms.md`. The readiness
+formula, the insight formula and the schema contract do not change; the inputs do.
+
+- `grid_device_nights` rule 4 adds the wrist temperature (channel `wrist`);
+  `night_device_pick_v1` rule 2 picks breathing, SpO2 and wrist temperature too.
+- An `insight_day` receipt carries the nights of one device per vital, the one its
+  latest night is read from. Each night is one value (the device's own mean, or its
+  last temperature) instead of raw points; without device nights the raw points are
+  read as before.
+- `week_shift.min_baseline` is 7 (was 2), as in `device_norm_v1`: with 2 the first
+  nights of a new device made a shift of their own. The policy revision changes, so
+  the tenant dbt workers must be redeployed with the release.
+- The briefing's resting heart rate window is one device's.
+- A balance period whose episodes came from another device than the one its night is
+  read from is counted from that device's stages. The grid pass rewrites every saved
+  snapshot once.

@@ -92,6 +92,25 @@ func (n *NightSeries) Baseline(date, channel string) NightBaseline {
 	return health.BuildNightBaseline(channel, date, obs)
 }
 
+// CohortBaseline is Baseline by the device (cohort) of o, also on a night another device was read for: a
+// value of CohortObservation is judged by the nights of its own device.
+func (n *NightSeries) CohortBaseline(date, channel string, o *NightObservation) NightBaseline {
+	if n == nil || o == nil {
+		return n.Baseline(date, channel)
+	}
+	if picked := n.Observation(date, channel); picked != nil && picked.Cohort() == o.Cohort() {
+		return n.Baseline(date, channel)
+	}
+	var obs []NightObservation
+	for d := range n.nights {
+		if c := n.CohortObservation(d, o); c != nil {
+			obs = append(obs, *c)
+		}
+	}
+	sort.SliceStable(obs, func(i, j int) bool { return obs[i].Date < obs[j].Date })
+	return health.BuildNightBaseline(channel, date, obs)
+}
+
 // observations is the night of date by every device, the picked one first.
 func (r *readinessNightRow) observations(date, channel string) []NightObservation {
 	var out []NightObservation
