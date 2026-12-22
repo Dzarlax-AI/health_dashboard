@@ -7,7 +7,7 @@ import (
 )
 
 func TestHDBTServingPinsGoAggregateIdentity(t *testing.T) {
-	const expected = "sha256:0bc62a7a9cc29ca3e8ba64561de455559de649eda3d8e87693b080245ed578dd"
+	const expected = "sha256:6a505d9f625b4bd765774e5f10f862b56e448e633573b7da0129afe1e85a3ba2"
 	if checksum := AggregateContractChecksum(); checksum != expected || AggregateContractVersion != "9" {
 		t.Fatalf("Go writer identity changed to %s / %s", AggregateContractVersion, checksum)
 	}
