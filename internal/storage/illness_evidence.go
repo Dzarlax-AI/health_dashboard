@@ -111,6 +111,9 @@ func (s *DB) buildIllnessPair(ctx context.Context, date string, checkin *health.
 	loadRows := s.illnessLoadRows(ctx, date, loads, autonomicPatternWindowDays)
 	s.attachIllnessLoadHistory(ctx, date, loadRows)
 	in.SpO2LowCluster = s.spO2ClusterEvidenceContext(ctx, date)
+	if in.SpO2LowLevel, err = s.oxygenLowLevel(ctx, date); err != nil {
+		return in, err
+	}
 	if err := ctx.Err(); err != nil {
 		return in, err
 	}

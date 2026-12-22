@@ -1,10 +1,16 @@
 {% macro illness_pattern_signals_v1(inputs) %}
 with cluster_in as (
     select d.profile, d.capture, c.doc as j, coalesce(nullif(c.doc->>'status', ''), 'ok') as status,
-           coalesce((c.doc->>'below94')::int, 0) as below94, coalesce((c.doc->>'below92')::int, 0) as below92
+           coalesce((c.doc->>'below94')::int, 0) as below94, coalesce((c.doc->>'below92')::int, 0) as below92,
+           -- judged against the person's usual share (oxygen_low_level_v1); a document without it keeps the fixed counts
+           c.doc->>'level' as level
     from {{ inputs }} d
     cross join lateral (select d.doc->'cluster' as doc) c
     where jsonb_typeof(c.doc) = 'object'
+), cluster_judged as (
+    select *, case when level is not null then level = 'strong' else below92 >= 3 end as strong,
+           case when level is not null then level in ('strong', 'mild') else below92 >= 3 or below94 >= 2 end as signalled
+    from cluster_in
 ), cluster_signal as (
     select profile, capture, 30 as ord, 0 as sub,
            case when status <> 'ok' then
@@ -14,16 +20,15 @@ with cluster_in as (
                 else
                     jsonb_build_object('metric', 'blood_oxygen_saturation', 'kind', 'spo2_cluster', 'role', 'primary',
                         'category', 'oxygen', 'direction', 'low',
-                        'strength', case when below92 >= 3 then 'strong' when below94 >= 2 then 'mild' else 'weak' end,
+                        'strength', case when strong then 'strong' when signalled then 'mild' else 'weak' end,
                         'status', 'ok', 'value', (j->>'min')::float8, 'unit', '%',
                         'method', 'same_day_low_count', 'evidence', 'SpO2 has low readings on the evaluated date.',
                         'sources', case when jsonb_typeof(j->'sources') = 'array' and jsonb_array_length(j->'sources') > 0 then j->'sources' end)
            end as signal,
            case when status <> 'ok' then jsonb_build_object('contributes', false)
-                else jsonb_build_object('contributes', below92 >= 3 or below94 >= 2,
-                        'objective', below92 >= 3 or below94 >= 2, 'primary_signal', below92 >= 3 or below94 >= 2,
-                        'strong', below92 >= 3) end as ops
-    from cluster_in
+                else jsonb_build_object('contributes', signalled, 'objective', signalled,
+                        'primary_signal', signalled, 'strong', strong) end as ops
+    from cluster_judged
     where status <> 'ok' or below94 > 0 or below92 > 0
 ), prodrome as (
     select d.profile, d.capture,

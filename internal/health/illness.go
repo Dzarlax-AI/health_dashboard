@@ -146,6 +146,9 @@ type IllnessClusterDoc struct {
 	Below92 int                  `json:"below92"`
 	Min     *float64             `json:"min"`
 	Sources []SpO2SourceEvidence `json:"sources"`
+	// Level judges the low readings against the person's usual share (oxygen_low_level_v1):
+	// strong, mild or empty. Absent: the fixed counts.
+	Level *string `json:"level,omitempty"`
 }
 
 // IllnessSignalsDoc is the evidence the signal macros evaluate: the dated
@@ -191,7 +194,7 @@ func (in IllnessEvidenceInput) SignalsDoc() IllnessSignalsDoc {
 		ObjectiveDays: in.ObjectivePatternDays, AutonomicDays: in.AutonomicPatternDays}
 	if c := in.SpO2LowCluster; c != nil {
 		doc.Cluster = &IllnessClusterDoc{Status: c.Status, Below94: c.Below94Count, Below92: c.Below92Count,
-			Min: illnessFinite(c.Min), Sources: c.Sources}
+			Min: illnessFinite(c.Min), Sources: c.Sources, Level: in.SpO2LowLevel}
 	}
 	if in.SubjectiveCheckin != nil {
 		doc.Checkin = in.SubjectiveCheckin.Answer

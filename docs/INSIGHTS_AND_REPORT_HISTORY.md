@@ -84,7 +84,9 @@ is introduced. Content stays in tenant storage and its ordinary backups.
 
 `report_daytime_enabled` and every daytime rule, including `illness_signal`,
 default to **true** since 2026-12-17; the settings screen/API can still switch
-them off. The window is not configured: it runs from the first full hour after
+them off. The exception is `oxygen_drop_single` (one oxygen reading under 90 %),
+which is off until a person turns it on. Both oxygen drop messages come at any
+hour, not only inside the window, and stay outside the shared two-per-day budget. The window is not configured: it runs from the first full hour after
 the typical wake time to the evening report, which is due one hour before the
 typical bedtime (`storage.DeriveReportSchedule`; 09–21 while the rhythm is
 unknown). The API still accepts `report_daytime_start_hour` and

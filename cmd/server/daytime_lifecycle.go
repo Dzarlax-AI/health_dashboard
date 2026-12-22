@@ -16,6 +16,7 @@ func runDaytimeLifecycle(ctx context.Context, db *storage.DB, defaults storage.N
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		if cfg.DaytimeEnabled {
+			notify.MaybeFireOxygenDrop(bounded, db, cfg, time.Now())
 			notify.MaybeFireDaytime(bounded, db, cfg, baseURL, time.Now())
 		}
 	}

@@ -32,6 +32,21 @@ func pushTextForTransport(row *storage.InboxRow, lang, transport string) (string
 	if transport == storage.PushTransportRelay && row.ReportFallbackReason == storage.NormGrowthNudge {
 		return "", ""
 	}
+	// An oxygen drop must be recognised on the lock screen, but its values and times
+	// stay in the app too.
+	if transport == storage.PushTransportRelay && row.ReportFallbackReason == storage.OxygenDropNudge {
+		if row.ReportLanguage != "" {
+			lang = row.ReportLanguage
+		}
+		title := storage.ReportInboxTitle(row.Kind, row.ReportFallbackReason, lang)
+		switch lang {
+		case "ru":
+			return title, "Открой Health: там время замера и что делать."
+		case "sr":
+			return title, "Otvori Health: tamo su vreme merenja i saveti."
+		}
+		return title, "Open Health for the time of the reading and what to do."
+	}
 	return PushText(row, lang)
 }
 

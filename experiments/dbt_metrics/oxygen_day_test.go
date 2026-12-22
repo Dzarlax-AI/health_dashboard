@@ -14,8 +14,8 @@ func TestOxygenDayUsesTheIllnessThresholds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range []string{"below92 >= 3", "below94 >= 2"} {
-		if !strings.Contains(string(illness), rule) || !strings.Contains(OxygenDaySQL, rule) {
-			t.Errorf("rule %q must stand in both macros", rule)
+		if !strings.Contains(string(illness), rule) || !strings.Contains(OxygenLowLevelSQL("$1"), "t."+rule) || !strings.Contains(OxygenDaySQL, rule) {
+			t.Errorf("rule %q must stand in every oxygen macro", rule)
 		}
 	}
 	for _, level := range []string{"qty < 94", "qty < 92"} {

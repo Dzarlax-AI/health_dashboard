@@ -14,7 +14,8 @@ import (
 // the dated illness evidence of one past day (illnessForMorning, the same dbt
 // macros the briefing uses) with that day's check-in, evaluated after the fact
 // on the data as it is now. A row written by an older rule is recomputed.
-const IllnessDailyRuleVersion = 1
+// Rule 2: low oxygen readings count only above the person's usual share.
+const IllnessDailyRuleVersion = 2
 
 // illnessDailySettleDays: a day's evidence reads that day's night and day and
 // the days before it; late syncs land within about two days. A row computed

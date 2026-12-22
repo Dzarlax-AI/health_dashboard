@@ -2,8 +2,9 @@
 -- The oxygen readings of one date outside the night average. The caller gives
 -- oxygen_samples (source, qty, quality, at), day_start (at: the end of the
 -- night) and sleep_spans (s_at, e_at). latest is the newest awake reading.
--- low_* is set only for repeated low readings, by the same counts as the
--- oxygen signal of illness_pattern_signals_v1: one wrist reading proves nothing.
+-- low_* is set only for repeated low readings: one wrist reading proves nothing.
+-- It is a fact of the day; the illness evidence also asks whether that is more
+-- than usual (oxygen_low_level_v1), with the same counts.
 with valid as (
     select qty::float8 as qty, at
     from oxygen_samples
