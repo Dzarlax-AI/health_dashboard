@@ -230,3 +230,22 @@ func DayMemorySQL(conclusions, checkins, workouts, goal, day, kind, reasons stri
 		"{{ goal }}", goal, "{{ day }}", day, "{{ kind }}", kind, "{{ reasons }}", reasons).
 		Replace(macroBody(stripJinjaComments(dayMemoryMacro)))
 }
+
+//go:embed macros/device_norm_v1.sql
+var deviceNormMacro string
+
+// DeviceNormSQL renders the norm of every usable device night in nights
+// (date, channel, source, epoch, value), rule 1.
+func DeviceNormSQL(nights string) string {
+	return strings.ReplaceAll(macroBody(stripJinjaComments(deviceNormMacro)), "{{ nights }}", nights)
+}
+
+//go:embed macros/lead_device_v1.sql
+var leadDeviceMacro string
+
+// LeadDeviceSQL renders the leading device of the night and of the day (rule 1)
+// for consecutive dates, continuing from previous (at most one row per role).
+func LeadDeviceSQL(nights, dates, previous, preferred string) string {
+	return strings.NewReplacer("{{ nights }}", nights, "{{ dates }}", dates, "{{ previous }}", previous, "{{ preferred }}", preferred).
+		Replace(macroBody(stripJinjaComments(leadDeviceMacro)))
+}

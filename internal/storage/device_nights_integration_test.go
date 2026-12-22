@@ -20,6 +20,9 @@ func readDeviceNight(t *testing.T, db *DB, date, channel, source string) *device
 	}
 	defer rows.Close()
 	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return nil
 	}
 	var n deviceNight
@@ -69,6 +72,13 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 	gridExec(t, db, `delete from metric_points where source='RingConn' and metric_name='sleep_deep' and substring(date,1,10)=$1`, short)
 	gridExec(t, db, `update metric_points set qty=2 where source='RingConn' and metric_name='sleep_core' and substring(date,1,10)=$1`, gridDay(today, 6))
 	gridExec(t, db, point+`select 'blood_oxygen_saturation',$1||' 23:00:00 +0000','RingConn','%',98,'live','ok') p`, gridDay(today, 6))
+	// One watch night tells only sleep from waking, 6 hours of a longer episode; another has no stages.
+	coarse, bare := gridDay(today, 8), gridDay(today, 9)
+	for _, d := range []string{coarse, bare} {
+		gridExec(t, db, `delete from metric_points where source='Apple Watch' and metric_name in ('sleep_deep','sleep_rem','sleep_core','sleep_awake')
+			and date between (($1::date-1)::text||' 12') and ($1||' 12')`, d)
+	}
+	gridExec(t, db, point+`select 'sleep_unspecified', $1||' 00:00:01 +0000','Apple Watch','hr',6,'live','ok') p`, coarse)
 	if err := db.rebuildGridRange(ctx, from, today); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +89,13 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 		if n := readDeviceNight(t, db, short, channel, "RingConn"); n != nil {
 			t.Fatalf("%s of an implausible night is stored: %+v", channel, n)
 		}
+	}
+
+	if n := readDeviceNight(t, db, coarse, "sleep", "Apple Watch"); n == nil || n.value == nil || math.Abs(*n.value-6) > 0.001 || n.reason != nil {
+		t.Fatalf("coarse watch night: %+v", n)
+	}
+	if n := readDeviceNight(t, db, bare, "sleep", "Apple Watch"); n == nil || n.value != nil || n.reason == nil || *n.reason != "no_stages" {
+		t.Fatalf("watch night without stages: %+v", n)
 	}
 
 	var nights, sameHR, sameHRV, sameOxygen int
