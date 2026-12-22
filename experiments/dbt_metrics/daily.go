@@ -19,7 +19,7 @@ func DailyPreferredSumSQL(watch, phone string) string {
 }
 
 func DailyCandidatesSQL(watch, phone string) string {
-	return strings.NewReplacer("{{ daily_source_mean() }}", DailySourceMeanSQL(), "{{ daily_preferred_sum(watch, phone) }}", DailyPreferredSumSQL(watch, phone)).Replace(macroBody(dailyCandidatesMacro))
+	return strings.NewReplacer("{{ daily_source_value('avg_val', daily_source_mean()) }}", DailySourceValueSQL("avg_val", DailySourceMeanSQL()), "{{ daily_preferred_sum(watch, phone) }}", DailyPreferredSumSQL(watch, phone)).Replace(macroBody(dailyCandidatesMacro))
 }
 
 //go:embed macros/daily_retained_sleep.sql

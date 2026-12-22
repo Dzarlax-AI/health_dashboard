@@ -402,6 +402,17 @@ def build():
     d = wd(); nm = 'night_implausible'
     f.night(d, plausible='implausible'); f.ep(d, nm, T(d, '22:30', -1), T(d, '06:30'))
     f.case(nm, d, None, night_reason='night_not_eligible')
+    # complete night of the watch, stored episode of the ring (the app sends the longest sleeper's):
+    # the owner's stages give the window
+    d = wd(); nm = 'episodes_of_another_source'
+    s, e = T(d, '22:30', -1), T(d, '06:30')
+    f.night(d, 'Apple Watch', cover=(T(d, '10:00', -1), T(d, '10:00')))
+    f.ep(d, nm, T(d, '21:30', -1), T(d, '07:30'), 'RingConn')
+    f.stages('Apple Watch', s, std_plan()); f.stage('RingConn', 'core', T(d, '21:30', -1), 10)
+    f.hr(nm, 'Apple Watch', T(d, '20:00', -1), T(d, '09:00'), 5)
+    f.case(nm, d, [(s, T(d, '05:30')), (T(d, '05:45'), e)], 'Apple Watch', None, owner_source='Apple Watch',
+           night_reason=None, window_basis='staged', n_segments=1)
+
     d = wd(); nm = 'no_complete_episode'
     f.night(d); f.ep(d, nm, T(d, '22:30', -1), T(d, '06:30'), state='partial')
     f.case(nm, d, None, night_reason='no_complete_episode', n_segments=0)

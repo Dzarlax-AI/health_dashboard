@@ -18,7 +18,8 @@ with briefing_nights as materialized (
     from unnest($5::text[], $6::text[]) r(caller_from,caller_to)
 ), members as (
     select v.*, r.*, min(v.span_start) over scope as range_start, max(v.span_end) over scope as range_end,
-           bool_or(coalesce(n.capture_completeness='partial' and (
+           bool_or(coalesce((n.capture_completeness='partial' or exists (
+               select from briefing_episodes f where f.wake_date=n.wake_date and f.source<>n.source)) and (
                to_char((n.covered_interval_start at time zone 'UTC')::date - 1, 'YYYY-MM-DD') < r.point_from or
                to_char((n.covered_interval_end at time zone 'UTC')::date + 1, 'YYYY-MM-DD') > r.point_to), false)) over scope as provisional_edge
     from ranges r join wide v on v.wake_date between r.caller_from and r.caller_to

@@ -23,7 +23,7 @@ import psycopg2
 from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
-FORMULA = "aggregate_serving_v5"
+FORMULA = "aggregate_serving_v6"
 SCHEMA_VERSION = 44
 SCHEMA_CHECKSUM = "c0d06b940a19ff1dfe4492dbb8ebc4d9553845f5088d2560202efee15e813136"
 RUN_APPLICATION = "hdbt-run-"

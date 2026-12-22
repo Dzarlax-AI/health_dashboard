@@ -9,6 +9,9 @@
               duration_assessment, covered_interval_start, covered_interval_end. The row names the
               sleep owner (source + epoch). A plausible complete or partial night is eligible; a
               partial night without stored episodes is provisional (episodes from its stage points).
+              A complete night whose stored episodes all belong to another source takes its episodes
+              from the owner's stage points too: the app sends the episodes of the longest sleeper,
+              which need not be the owner. A night with no stored episode at all stays without one.
     episodes  completed_sleep_episode: episode_id, wake_date, source, source_epoch,
               start_at, end_at, capture_state.
     points    raw metric_points: metric_name, date, qty, units, source, quality, origin. Heart
@@ -53,14 +56,16 @@ with recursive night as (
     where n.eligible and e.capture_state = 'complete' and e.end_at > e.start_at
 ), prov_pt as (
     -- Provisional night: the morning before the noon commitment has the partial night row but no
-    -- episodes yet. Its episodes are built from the owner's stage intervals inside the covered
-    -- interval, split where nothing is recorded for more than 30 minutes (the native session rule).
+    -- episodes yet. Foreign night: the stored episodes are another source's. The episodes are
+    -- built from the owner's stage intervals inside the covered interval, split where nothing is recorded for more than 30 minutes (the native session rule).
     -- The value is recomputed when the complete night and its episodes arrive.
     select n.wake_date, t.s_at, t.s_at + (p.qty::text::numeric * 3600) * interval '1 second' as e_at
     from night n
     join {{ points }} p on p.source = n.owner_source
     cross join lateral (select ({{ step_instant('p.date') }}) at time zone 'UTC' as s_at) t
-    where n.eligible and n.provisional
+    where n.eligible
+      and (n.provisional or exists (select 1 from {{ episodes }} f
+                                    where f.wake_date = n.wake_date and f.source <> n.owner_source))
       and n.covered_interval_start is not null and n.covered_interval_end > n.covered_interval_start
       and not exists (select 1 from stored_ep x where x.wake_date = n.wake_date)
       and p.metric_name in ('sleep_deep', 'sleep_rem', 'sleep_core', 'sleep_unspecified', 'sleep_awake')

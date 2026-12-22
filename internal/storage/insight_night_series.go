@@ -6,6 +6,8 @@ import (
 	"sort"
 
 	"github.com/jackc/pgx/v5"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
 )
 
 // NightMetricPoint is one raw ok-quality reading inside the main-sleep window
@@ -38,8 +40,8 @@ const (
 // The point
 // instant is the indexed UTC wall time of idx_points_metric_instant, so the
 // comparison is authoritative whatever offset the date text was written with.
-// Points are not source-prioritised and not averaged: each reading inside the
-// night is returned once. A UTC ("+0000") rendering and a local-offset
+// Points are not averaged: each reading inside the night is returned once. SpO2
+// comes from one device a night (oxygen_device); other metrics keep every source. A UTC ("+0000") rendering and a local-offset
 // rendering of one observation (same metric, source, units, quantity and UTC
 // instant) are one reading, as in aggregate contract 6: the nonzero-offset
 // rendering, then the bytewise-first date, is the one counted. A distinct
@@ -59,7 +61,9 @@ const nightObservedPredicate = `n.capture_completeness IN ('complete','partial')
 // finalization state. A partial night without stored episodes takes the parts
 // from the night source's stage points like readiness_night_vitals_v1 (stage
 // intervals inside the covered interval) and joins them by the same 30 minute
-// rule; stored episodes win as soon as the complete night arrives.
+// rule; stored episodes win as soon as the complete night arrives. A night whose
+// stored episodes all belong to another source (the app sends the longest
+// sleeper's) is read the same way, from its own source's stages.
 var nightWindowObservedPointsSQL = nightWindowPointsSQLWith(nightObservedPredicate, true)
 
 // nightMainSessionSQL is the WITH chain ending in main_session (wake_date,
@@ -79,7 +83,8 @@ func nightMainSessionSQL(nightPredicate string, provisional bool, from, to strin
 		  FROM completed_night_sleep n
 		  JOIN metric_points p ON p.source = n.source
 		 WHERE ` + nightPredicate + `
-		   AND n.capture_completeness = 'partial'
+		   AND (n.capture_completeness = 'partial'
+		        OR EXISTS (SELECT 1 FROM completed_sleep_episode f WHERE f.wake_date = n.wake_date AND f.source <> n.source))
 		   AND n.wake_date ` + between + `
 		   AND n.covered_interval_start IS NOT NULL AND n.covered_interval_end > n.covered_interval_start
 		   AND NOT EXISTS (SELECT 1 FROM stored_part x WHERE x.wake_date = n.wake_date)
@@ -122,11 +127,9 @@ func nightMainSessionSQL(nightPredicate string, provisional bool, from, to strin
 }
 
 func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
-	return nightMainSessionSQL(nightPredicate, provisional, "$1", "$2") + `
-	SELECT d.wake_date, d.metric_name, d.qty
-	  FROM (
+	return nightMainSessionSQL(nightPredicate, provisional, "$1", "$2") + `, night_reading AS (
 		SELECT DISTINCT ON (m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `)
-		       m.wake_date, p.metric_name, p.date, p.qty::float8 AS qty
+		       m.wake_date, p.metric_name, p.date, p.qty::float8 AS qty, COALESCE(p.source,'') AS source
 		  FROM main_session m
 		  JOIN metric_points p
 		    ON p.metric_name = ANY($3::text[])
@@ -135,7 +138,22 @@ func nightWindowPointsSQLWith(nightPredicate string, provisional bool) string {
 		 WHERE p.quality = 'ok' AND p.qty IS NOT NULL
 		 ORDER BY m.wake_date, p.metric_name, COALESCE(p.source,''), p.units, p.qty, ` + metricInstantSQL("p.date") + `,
 		          substring(p.date,22,4) = '0000', p.date COLLATE "C"
-	  ) d
+	), oxygen_device AS (
+		-- Devices disagree on SpO2, so one gives the night: the owner of the
+		-- sleep, else a watch, a ring, then the rest.
+		SELECT DISTINCT ON (r.wake_date) r.wake_date, r.source
+		  FROM night_reading r
+		  JOIN completed_night_sleep n ON n.wake_date = r.wake_date
+		 WHERE r.metric_name = '` + InsightNightSpO2 + `'
+		 GROUP BY r.wake_date, r.source, n.source
+		 ORDER BY r.wake_date, r.source = n.source DESC,
+		          CASE (` + dbtmetrics.DeviceKindSQL("r.source") + `) WHEN 'watch' THEN 0 WHEN 'ring' THEN 1 ELSE 2 END,
+		          count(*) DESC, r.source COLLATE "C"
+	)
+	SELECT d.wake_date, d.metric_name, d.qty
+	  FROM night_reading d
+	 WHERE d.metric_name <> '` + InsightNightSpO2 + `'
+	    OR EXISTS (SELECT 1 FROM oxygen_device o WHERE o.wake_date = d.wake_date AND o.source = d.source)
 	 ORDER BY d.wake_date, d.metric_name, ` + metricInstantSQL("d.date") + `, d.qty`
 }
 

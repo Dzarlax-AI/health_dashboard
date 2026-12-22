@@ -1,6 +1,6 @@
 {% macro daily_candidates(watch, phone) %}
 with aggregate_values as (
-    select p.date,p.metric_name,{{ daily_source_mean() }} as source_mean,
+    select p.date,p.metric_name,{{ daily_source_value('avg_val', daily_source_mean()) }} as source_mean,
            {{ daily_preferred_sum(watch, phone) }} as preferred_total,
            max(sum_val) filter(where g.complete and p.source=g.picked_source) as sleep_value
     from per_source p left join daily_picks g on g.date=p.date
