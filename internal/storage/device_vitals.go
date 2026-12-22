@@ -14,7 +14,7 @@ const (
 	nightChannelWrist = "wrist"
 )
 
-var deviceVitalRowsSQL = "SELECT p.date, p.channel, p.source, p.value, p.picked FROM (" +
+var deviceVitalRowsSQL = "SELECT p.date, p.channel, p.source, p.value, p.method, p.picked FROM (" +
 	dbtmetrics.NightDevicePickSQL("(SELECT * FROM grid_device_nights WHERE date BETWEEN $1::text AND $2::text AND channel = ANY($3))",
 		"(SELECT date, source FROM grid_lead_device WHERE role = 'night' AND date BETWEEN $1::text AND $2::text)", "$1::text", "$2::text") +
 	") p ORDER BY p.date, p.channel, p.picked DESC, p.source COLLATE \"C\""
@@ -23,6 +23,7 @@ type deviceVital struct {
 	Date, Source string
 	Value        float64
 	Picked       bool
+	Method       string
 }
 
 // deviceVitals reads the nights of from..to of the given channels by device. ok is
@@ -41,7 +42,7 @@ func (s *DB) deviceVitals(ctx context.Context, from, to string, channels ...stri
 	for rows.Next() {
 		var channel string
 		var v deviceVital
-		if err := rows.Scan(&v.Date, &channel, &v.Source, &v.Value, &v.Picked); err != nil {
+		if err := rows.Scan(&v.Date, &channel, &v.Source, &v.Value, &v.Method, &v.Picked); err != nil {
 			return nil, false, err
 		}
 		out[channel] = append(out[channel], v)

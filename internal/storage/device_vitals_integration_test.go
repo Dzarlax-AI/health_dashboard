@@ -2,14 +2,18 @@ package storage
 
 import (
 	"context"
+	"math"
 	"testing"
+	"time"
+
+	"health-receiver/internal/health"
 )
 
 func TestOneDeviceKeepsTheLatestNightsDevice(t *testing.T) {
 	nights := []deviceVital{
-		{"2026-03-01", "Watch", 15, true}, {"2026-03-01", "Ring", 18, false},
-		{"2026-03-02", "Ring", 18.5, true},
-		{"2026-03-03", "Ring", 18.1, true}, {"2026-03-03", "Watch", 15.2, false},
+		{Date: "2026-03-01", Source: "Watch", Value: 15, Picked: true}, {Date: "2026-03-01", Source: "Ring", Value: 18, Picked: false},
+		{Date: "2026-03-02", Source: "Ring", Value: 18.5, Picked: true},
+		{Date: "2026-03-03", Source: "Ring", Value: 18.1, Picked: true}, {Date: "2026-03-03", Source: "Watch", Value: 15.2, Picked: false},
 	}
 	got := oneDevice(nights)
 	if len(got) != 3 || got[0].Value != 18 || got[1].Value != 18.5 || got[2].Value != 18.1 {
@@ -88,5 +92,54 @@ func TestVitalsAreReadFromOneDevice(t *testing.T) {
 	rows = []dailyScoreRow{{date: "2026-03-05", rhr: &served}, {date: "2026-02-01", rhr: &served}}
 	if err := db.oneDeviceRestingHR(ctx, rows); err != nil || rows[0].rhr != &served || rows[1].rhr != &served {
 		t.Fatalf("a window of one device changed: %+v %v", rows, err)
+	}
+}
+
+// The phone sends the episodes of the longest sleeper; the balance counts the time
+// asleep of the device the night is read from, naps included and time awake left out.
+func TestSleepBalanceCountsTheLeadingDevice(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	ctx := context.Background()
+	const first, last = "2026-01-01", "2026-03-10"
+	gridExec(t, db, `insert into grid_device_nights (date, channel, source, epoch, value, n, provisional, rule_version, computed_at)
+		select to_char(d,'YYYY-MM-DD'), c, s, 'e1', v, 30, false, $3, now()
+		from generate_series($1::date, $2::date, interval '1 day') d
+		cross join (values ('Apple Watch','hr',60::float8),('Apple Watch','hrv',40),('Apple Watch','sleep',7),('RingConn','sleep',9)) x(s, c, v)`, first, last, deviceNightsRuleVersion)
+	rebuildLead(t, db, first, last)
+	gridExec(t, db, `insert into health_records(received_at, automation_name, content_type, payload) values (now(), 't', 'application/json', '{}')`)
+	stage := func(source, metric, at string, hours float64) {
+		gridExec(t, db, `insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+			select $1, $2, $3, 'hr', $4, 'live', 'ok', (select min(id) from health_records)`, metric, at, source, hours)
+	}
+	loc := time.UTC
+	at := func(v string) time.Time {
+		x, err := time.ParseInLocation("2006-01-02 15:04", v, loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	// 9 March: the watch slept 23:00-06:00 with half an hour awake, one stage sent twice, and napped 09:00-10:00.
+	stage("Apple Watch", "sleep_core", "2026-03-08 23:00:01 +0000", 4)
+	stage("Apple Watch", "sleep_deep", "2026-03-09 03:00:01 +0000", 3)
+	stage("Apple Watch", "sleep_rem", "2026-03-09 04:00:01 +0000", 1)
+	stage("Apple Watch", "sleep_awake", "2026-03-09 02:00:01 +0000", 0.5)
+	stage("Apple Watch", "sleep_core", "2026-03-09 09:00:01 +0000", 1)
+	ring := func(d string) health.CompletedSleepEpisode {
+		return health.CompletedSleepEpisode{ID: "ring-" + d, Source: "RingConn", Start: at(d + " 00:00"), End: at(d + " 09:00")}
+	}
+	watch := health.CompletedSleepEpisode{ID: "watch", Source: "Apple Watch", Start: at("2026-03-07 00:00"), End: at("2026-03-07 07:00")}
+	got, err := db.periodsOfLeadingDevice(ctx, "2026-03-07", "2026-03-09", loc, []health.CompletedSleepEpisode{watch, ring("2026-03-08"), ring("2026-03-09")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hours := map[string]float64{}
+	for _, e := range got {
+		hours[e.Source+" "+e.End.In(loc).Format(time.DateOnly)] += e.End.Sub(e.Start).Hours()
+	}
+	// The watch's own episodes stay as sent; 8 March has no stages of the watch, so the phone's episode stays.
+	if len(hours) != 3 || hours["Apple Watch 2026-03-07"] != 7 || hours["RingConn 2026-03-08"] != 9 || math.Abs(hours["Apple Watch 2026-03-09"]-7.5) > 0.001 {
+		t.Fatalf("hours by period: %+v", hours)
 	}
 }

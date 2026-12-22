@@ -514,6 +514,9 @@ func (s *DB) computeSleepDurationBalanceInUnit(ctx context.Context, wakeDate str
 	if err != nil {
 		return sleepBalanceComputation{}, err
 	}
+	if episodes, err = s.periodsOfLeadingDevice(ctx, windowStart, wakeDate, loc, episodes); err != nil {
+		return sleepBalanceComputation{}, err
+	}
 	result, err := calculateSleepDurationBalanceSQL(ctx, s, wakeDate, goals, coverage, episodes, loc)
 	if err != nil {
 		return sleepBalanceComputation{}, err
