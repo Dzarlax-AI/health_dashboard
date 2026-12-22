@@ -276,6 +276,30 @@ CREATE TABLE IF NOT EXISTS grid_daily_nights (
 	computed_at TIMESTAMPTZ NOT NULL
 );
 
+-- Contract 45: what every device measured, written by the grid pass (grid rule
+-- 13, device_nights.go). Night channels (hr, hrv, sleep, resp, spo2) are keyed by
+-- wake date, rhr by calendar date. value of sleep is the hours asleep by the
+-- device's own stages; reason says why a recorded night has no usable sleep. The
+-- other channels have a row only with a value. window_source names the device
+-- whose sleep window was read; quality is the window basis of sleep and the
+-- sample quality of hrv.
+CREATE TABLE IF NOT EXISTS grid_device_nights (
+	date TEXT NOT NULL,
+	channel TEXT NOT NULL,
+	source TEXT NOT NULL,
+	epoch TEXT NOT NULL,
+	window_source TEXT,
+	value DOUBLE PRECISION,
+	n INTEGER,
+	coverage DOUBLE PRECISION,
+	quality TEXT,
+	reason TEXT,
+	provisional BOOLEAN NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, channel, source)
+);
+
 -- Contract 38: the sleep results of each wake date, written by the grid pass
 -- (grid rule 6, grid_sleep.go). Sleep regularity (SRI, sleep_regularity_result)
 -- is anchored at the date: the 14 completed local days before it. provisional
