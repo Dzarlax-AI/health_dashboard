@@ -14,8 +14,9 @@ import (
 // (device_norm_v1). Version 3 adds what a night receipt carries and the sleep total
 // the device sent (sent_hours), also for dates without a night. Readiness, energy,
 // illness and the monitor read the table (device_night_reader.go; plan
-// 2026-12-22-lead-device-and-norms.md, stage 3).
-const deviceNightsRuleVersion = 3
+// 2026-12-22-lead-device-and-norms.md, stage 3). Version 4 adds the wrist
+// temperature (channel wrist); the day insight reads its vitals here (device_vitals.go).
+const deviceNightsRuleVersion = 4
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1
@@ -32,6 +33,9 @@ func deviceNightsIdentityText(v cacheMaintenanceVersions) string {
 	}
 	if v.Grid < 15 {
 		return "\ndevice_nights=2\nlead_device=1"
+	}
+	if v.Grid < 16 {
+		return "\ndevice_nights=3\nlead_device=1\nnight_pick=1"
 	}
 	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d\nnight_pick=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion)
 }
@@ -116,6 +120,16 @@ var deviceNightPointsSQL = deviceNightScopeSQL("$4::text", "$1::text", "$2::text
 	 WHERE NOT EXISTS (SELECT 1 FROM grid_device_nights s WHERE s.date = q.wake_date AND s.channel = 'sleep' AND s.source = $4::text
 	                      AND s.reason IN ('sleep_outlier','sleep_unknown'))
 	 GROUP BY wake_date, metric_name`
+
+// The wrist temperature of the night: Apple Health writes one sample a night, stamped
+// at its start, so it is read over the coverage window (WristTemperatureMetric) and the
+// last sample stands. Parameters as in deviceNightPointsSQL.
+var deviceNightWristSQL = deviceNightScopeSQL("$4::text", "$1::text", "$2::text", "$7::text", "$8::text") + deviceNightsInsert + `
+	SELECT wake_date, 'wrist', $4::text, ` + profileEpochSQL("wake_date") + `,
+	       (SELECT n.source FROM completed_night_sleep n WHERE n.wake_date = q.wake_date),
+	       (array_agg(qty ORDER BY ord DESC))[1], count(*)::int, NULL, NULL, NULL, wake_date >= $5::text, $6::int, now(), NULL, NULL, NULL
+	  FROM (SELECT p.*, row_number() OVER () AS ord FROM (` + nightCoverObservedPointsSQL + `) p) q
+	 GROUP BY wake_date`
 
 // $1..$2 dates, $3 today, $4 rule version.
 var deviceRestingHRSQL = deviceNightsInsert + `
@@ -244,7 +258,7 @@ func (s *DB) rebuildDeviceNightSpan(ctx context.Context, from, last, today strin
 	rows, err := s.pool.Query(ctx, `SELECT source FROM night_sleep_coverage_commitments WHERE wake_date BETWEEN $1 AND $2
 		UNION SELECT source FROM completed_night_sleep WHERE wake_date BETWEEN $1 AND $2
 		UNION SELECT source FROM hourly_metrics WHERE metric_name = ANY($3) AND substring(hour,1,10) BETWEEN $4 AND $5
-		ORDER BY 1`, from, last, []string{"heart_rate", "heart_rate_variability", InsightNightRespiratoryRate, InsightNightSpO2},
+		ORDER BY 1`, from, last, []string{"heart_rate", "heart_rate_variability", InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric},
 		fromDay, toDay)
 	if err != nil {
 		return fmt.Errorf("device nights: %w", err)
@@ -270,6 +284,10 @@ func (s *DB) rebuildDeviceNightSpan(ctx context.Context, from, last, today strin
 		if _, err := s.pool.Exec(ctx, deviceNightPointsSQL, from, last, []string{InsightNightRespiratoryRate, InsightNightSpO2},
 			device, today, deviceNightsRuleVersion, fromDay, toDay); err != nil {
 			return fmt.Errorf("device night points: %w", err)
+		}
+		if _, err := s.pool.Exec(ctx, deviceNightWristSQL, from, last, []string{WristTemperatureMetric},
+			device, today, deviceNightsRuleVersion, fromDay, toDay); err != nil {
+			return fmt.Errorf("device night wrist temperature: %w", err)
 		}
 	}
 	return nil

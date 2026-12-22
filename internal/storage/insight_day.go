@@ -153,9 +153,14 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 		return nil, fmt.Errorf("insight night series: %w", err)
 	}
 	for _, ch := range []struct{ key, channel string }{{"resting_hr", health.NightChannelHR}, {"hrv", health.NightChannelHRV}} {
+		// One device: the one the latest night is read from.
+		var anchor *NightObservation
+		for i := 0; i < insightDayWindowDays && anchor == nil; i++ {
+			anchor = nightSeries.Observation(day.AddDate(0, 0, -i).Format(time.DateOnly), ch.channel)
+		}
 		for d := day.AddDate(0, 0, -(insightDayWindowDays - 1)); !d.After(day); d = d.AddDate(0, 0, 1) {
 			date := d.Format(time.DateOnly)
-			o := nightSeries.Observation(date, ch.channel)
+			o := nightSeries.CohortObservation(date, anchor)
 			if o == nil || o.Value <= 0 {
 				continue
 			}
@@ -182,8 +187,20 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 
 	// Night vitals: raw points of the main-sleep window; dbt averages
 	// breathing and SpO2; the wrist temperature series carries the raw point.
+	// With the device nights at hand each vital is the night value of one device, the one the latest
+	// night is read from: a change of device must not read as a shift of the person.
+	vitals, byDevice, err := s.deviceVitals(ctx, from, b.Date, nightChannelResp, nightChannelSpO2, nightChannelWrist)
+	if err != nil {
+		return nil, fmt.Errorf("insight device vitals: %w", err)
+	}
 	var points []NightMetricPoint
-	if covered {
+	if byDevice {
+		for _, c := range []struct{ channel, metric string }{{nightChannelSpO2, InsightNightSpO2}, {nightChannelResp, InsightNightRespiratoryRate}, {nightChannelWrist, WristTemperatureMetric}} {
+			for _, n := range oneDevice(vitals[c.channel]) {
+				points = append(points, NightMetricPoint{WakeDate: n.Date, Metric: c.metric, Value: n.Value})
+			}
+		}
+	} else if covered {
 		points, err = storedNightPoints(stored, from, b.Date)
 	} else {
 		points, err = s.NightWindowObservedMetricPoints(ctx, from, b.Date, InsightNightRespiratoryRate, InsightNightSpO2, WristTemperatureMetric)

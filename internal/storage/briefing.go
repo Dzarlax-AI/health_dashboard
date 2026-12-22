@@ -88,13 +88,18 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 	}
 
 	d := &health.RawMetrics{LastDate: lastDate}
+	if freshToday != nil && all[0].date == lastDate {
+		all[0].rhr = coalesce(freshToday.rhr, all[0].rhr)
+	}
+	if err := s.oneDeviceRestingHR(ctx, all); err != nil {
+		return nil, fmt.Errorf("resting heart rate by device: %w", err)
+	}
 	for i := range all {
 		r := all[i]
 		isLatest := i == 0 && r.date == lastDate
 		if isLatest && freshToday != nil {
 			// Override stale daily_scores with fresh hourly data for today.
 			r.hrv = coalesce(freshToday.hrv, r.hrv)
-			r.rhr = coalesce(freshToday.rhr, r.rhr)
 			r.slp = coalesce(freshToday.slp, r.slp)
 			r.deep = coalesce(freshToday.deep, r.deep)
 			r.rem = coalesce(freshToday.rem, r.rem)

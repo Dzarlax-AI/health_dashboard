@@ -642,12 +642,14 @@ models:
             # the mean of the 23 days before it by more than sd_factor
             # population standard deviations of those 23 days. Positive values
             # only; min_recent / min_baseline / min_total are counts of days
-            # with a value in each window.
+            # with a value in each window. The baseline needs as many nights as
+            # the norm of a device (device_norm_v1): the first nights of a new
+            # device have too little spread to compare with.
             week_shift:
               recent_days: 7
               baseline_days: 23
               min_recent: 4
-              min_baseline: 2
+              min_baseline: 7
               min_total: 9
               sd_factor: 2
               severity: 40
