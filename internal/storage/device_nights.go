@@ -177,7 +177,16 @@ func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
 	if from > last {
 		return nil
 	}
-	return s.rebuildDeviceNights(ctx, from, last, today)
+	if err := s.rebuildDeviceNights(ctx, from, last, today); err != nil {
+		return err
+	}
+	// A night begins on the evening before: what the day before from took for a nap
+	// until this night arrived is part of it now.
+	before := subtractDays(from, 1)
+	if _, err := s.pool.Exec(ctx, `DELETE FROM grid_sleep_days WHERE date = $1`, before); err != nil {
+		return fmt.Errorf("clear sleep day: %w", err)
+	}
+	return s.rebuildSleepDays(ctx, before, before)
 }
 
 // recentDeviceNightDays bounds what a foreground refresh fills or repairs around the newest leading device.

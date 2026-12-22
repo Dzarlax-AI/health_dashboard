@@ -38,6 +38,8 @@ func (s *DB) rebuildSleepDays(ctx context.Context, from, last string) error {
 // dailySleepSQL is daily_scores with the sleep of each date taken from grid_sleep_days
 // where it has a row: never one device's total beside another's stages. Readers of
 // sleep hours use it in place of daily_scores; columns are the other ones they need.
+// The baseline phase writes grid_sleep_days, so only a phase that runs after it may read
+// this: the recovery lane does not, and its targets keep daily_scores (LoadSleepRows).
 func dailySleepSQL(columns string) string {
 	pick := func(day, daily string) string {
 		return "case when g.date is null then d." + daily + " else g." + day + "::real end as " + daily

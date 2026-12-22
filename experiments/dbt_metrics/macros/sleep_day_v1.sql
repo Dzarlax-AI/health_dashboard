@@ -6,8 +6,8 @@
 --  * The night is the moments its device night was counted from (nights.asleep), so
 --    night_hours equals the hours readiness reads.
 --  * Everything else the device recorded as sleep is a nap. Pieces less than three
---    hours apart are one sleep, on the local date it ended, and one of less than five
---    minutes is none; so the evening half of
+--    hours apart are one sleep, on the local date it ended, and a rest of less than
+--    five minutes is none; so the evening half of
 --    a broken night never becomes a nap of the day before.
 --  * Every moment counts once: awake beats every stage, then deep, rem, core and
 --    unspecified. The stages of a row add up to its total.
@@ -42,22 +42,27 @@ with pick as materialized (
            coalesce(range_agg(r) filter (where stage <> 'awake'), '{}'::tstzmultirange) as asleep,
            coalesce(range_agg(r) filter (where stage = 'awake'), '{}'::tstzmultirange) as awake
     from stage group by source
-), rest as (
+), piece as (
     select d.source, u as r, lower(u) > lag(upper(u)) over (partition by d.source order by u) + interval '3 hours' as apart
     from device d
-    left join known k on k.source = d.source
-    cross join lateral unnest(d.asleep - d.awake - coalesce(k.r, '{}'::tstzmultirange)) u
-), rest_sleep as (
+    cross join lateral unnest(d.asleep - d.awake) u
+), sleep_piece as (
     select source, r, count(*) filter (where apart) over (partition by source order by r rows unbounded preceding) as sleep
-    from rest
+    from piece
+), sleep as (
+    -- Whole sleeps first, nights included: what is left of one goes to the date the
+    -- whole of it ended.
+    select source, range_agg(r) as r, to_char(max(upper(r)) at time zone {{ tz }}, 'YYYY-MM-DD') as date
+    from sleep_piece group by source, sleep
 ), nap as (
-    select source, to_char(max(upper(r)) at time zone {{ tz }}, 'YYYY-MM-DD') as date, range_agg(r) as r,
-           tstzrange(min(lower(r)), max(upper(r)), '[)') as span
-    from rest_sleep group by source, sleep
-    -- Two sources of the same edge differ by fractions of a second; that is no sleep.
-    having sum(upper(r) - lower(r)) >= interval '5 minutes'
+    select x.source, x.date, x.r - coalesce(k.r, '{}'::tstzmultirange) as r
+    from sleep x left join known k on k.source = x.source
 ), nap_day as (
-    select source, date, range_agg(r) as r, range_agg(span) as span from nap group by source, date
+    select n.source, n.date, range_agg(n.r) as r, range_agg(tstzrange(lower(n.r), upper(n.r), '[)')) as span
+    from nap n
+    -- Two sources of the same edge differ by fractions of a second; that is no sleep.
+    where (select sum(upper(u) - lower(u)) from unnest(n.r) u) >= interval '5 minutes'
+    group by n.source, n.date
 ), day as (
     select p.date, p.source, p.value as night_hours, n.quality, n.provisional,
            n.asleep + coalesce(x.r, '{}'::tstzmultirange) as cover,

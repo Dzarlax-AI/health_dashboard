@@ -63,6 +63,9 @@ func TestCacheMaintenanceIdentityTextIsFrozen(t *testing.T) {
 		passiveEfficiencyFormulaVersion, passiveEfficiencyFeatureVersion,
 		acuteRiskFormulaVersion, acuteRiskFeatureVersion,
 		chronicLoadFormulaVersion, chronicLoadFeatureVersion, gridRuleVersion)
+	// Only the rules changed since the layer versions appeared add their text.
+	parts += fmt.Sprintf("\ndevice_nights: device_nights=%d lead_device=%d night_pick=%d sleep_days=%d",
+		deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion, sleepDaysRuleVersion)
 	sum := sha256.Sum256([]byte(parts))
 	if got, want := CacheMaintenanceIdentity(), "sha256:"+hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("identity = %s, want %s", got, want)

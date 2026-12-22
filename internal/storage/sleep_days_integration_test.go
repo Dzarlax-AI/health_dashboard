@@ -47,6 +47,7 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	if _, ok := days[bare]; ok {
 		t.Fatalf("a night without stages has a row: %+v", days[bare])
 	}
+	ptrOf := func(v float64) *float64 { return &v }
 	near := func(v *float64, want float64) bool { return v != nil && math.Abs(*v-want) < 0.001 }
 	d := days[napped]
 	// 23:00-06:00 less half an hour awake; deep wins 23:00-00:00, core has the rest up to 03:00.
@@ -61,6 +62,27 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 	}
 	if off != 0 {
 		t.Fatalf("%d of %d days disagree with their night", off, len(days))
+	}
+
+	// A night broken by an hour and a half has no value of its own; its evening half is
+	// part of the next day, never a nap of the day it began on.
+	broken, eve := gridDay(today, 2), gridDay(today, 3)
+	night(broken)
+	stages(broken, "Apple Watch", `('sleep_core',-1,'21:00:01',1.5),('sleep_core',0,'00:00:01',6.0)`)
+	if err := db.refreshRecentDeviceNights(ctx, broken); err != nil {
+		t.Fatal(err)
+	}
+	if days, err = db.sleepDays(ctx, eve, broken); err != nil || days[eve].Nap != 0 {
+		t.Fatalf("evening half of a broken night: %+v %v", days, err)
+	}
+	// Falling asleep before midnight looks like a nap until the night arrives; then the
+	// day before is written again.
+	gridExec(t, db, `update grid_sleep_days set nap_hours=1, total_hours=total_hours+1 where date=$1`, napped)
+	if err := db.refreshRecentDeviceNights(ctx, eve); err != nil {
+		t.Fatal(err)
+	}
+	if days, err = db.sleepDays(ctx, napped, napped); err != nil || !near(ptrOf(days[napped].Nap), 1.5) {
+		t.Fatalf("the day before a new night kept its old row: %+v %v", days, err)
 	}
 
 	// Every reader of sleep hours serves that row; the bare night keeps what was sent.
