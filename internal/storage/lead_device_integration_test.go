@@ -98,6 +98,20 @@ func TestLeadDevice(t *testing.T) {
 	}
 }
 
+// Months without data keep the lead and do not join the dates another device was
+// ahead before them to the date it comes back.
+func TestLeadDeviceAfterSilence(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	seedDeviceNights(t, db, "Apple Watch", "2026-01-01", "2026-01-02", "sleep")
+	seedDeviceNights(t, db, "RingConn", "2026-01-03", "2026-01-04", "sleep")
+	seedDeviceNights(t, db, "RingConn", "2026-06-01", "2026-06-05", "sleep")
+	rebuildLead(t, db, "2026-01-01", "2026-06-05")
+	if got, want := leadChanges(t, db, "night"), "2026-01-01 Apple Watch only_device, 2026-06-03 RingConn only_device"; got != want {
+		t.Fatalf("night lead: %s, want %s", got, want)
+	}
+}
+
 // The stored norm of a device is the baseline today's readers compute for a
 // person who wears only that device, and it grows while another device leads.
 func TestDeviceNorm(t *testing.T) {

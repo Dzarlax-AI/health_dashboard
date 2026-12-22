@@ -6,7 +6,8 @@
 --  * Among them the one that measures more of the channels a role reads, then
 --    watch, ring, the rest, then more nights.
 --  * The lead changes when the same other candidate is ahead on 3 dates in a row,
---    so a night without the lead changes nothing. Only a phone yields at once.
+--    so a night without the lead changes nothing. Dates without any candidate keep
+--    the lead and end the row. Only a phone yields at once.
 --  * The person's own choice wins while that device has a usable night in the 28.
 -- nights: usable rows date, channel, source; the night role reads hr, hrv and
 -- sleep, the day role rhr. dates must be consecutive. previous holds at most one
@@ -40,8 +41,8 @@ with recursive asked as materialized (
     union all
     select a.role, a.n, a.date,
            case when x.takes then b.source else w.auto_source end,
-           case when b.source is null then w.candidate when x.takes then null else b.source end,
-           case when b.source is null then w.candidate_days when x.takes then 0 else x.run end,
+           case when b.source is null or x.takes then null else b.source end,
+           case when b.source is null or x.takes then 0 else x.run end,
            case when b.source is null or not x.takes then 'held' when b.devices = 1 then 'only_device' else 'leads' end
     from walk w join asked a on a.role=w.role and a.n=w.n+1
     left join best b on b.role=a.role and b.n=a.n
