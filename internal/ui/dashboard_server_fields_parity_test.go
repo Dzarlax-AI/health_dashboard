@@ -168,6 +168,25 @@ func TestSleepTileFallsBackToLatestNightWithoutTodaysSleep(t *testing.T) {
 	if _, err := sharedTenantPool.Exec(t.Context(), `ALTER TABLE metric_points ADD COLUMN IF NOT EXISTS quality TEXT NOT NULL DEFAULT 'ok'`); err != nil {
 		t.Fatal(err)
 	}
+	// A date without a row here keeps the total the phone sent.
+	if _, err := sharedTenantPool.Exec(t.Context(), `CREATE TABLE IF NOT EXISTS grid_sleep_days (
+	date TEXT NOT NULL,
+	source TEXT NOT NULL,
+	night_hours DOUBLE PRECISION NOT NULL,
+	nap_hours DOUBLE PRECISION NOT NULL,
+	total_hours DOUBLE PRECISION NOT NULL,
+	deep_hours DOUBLE PRECISION,
+	rem_hours DOUBLE PRECISION,
+	core_hours DOUBLE PRECISION,
+	unspecified_hours DOUBLE PRECISION,
+	awake_hours DOUBLE PRECISION,
+	provisional BOOLEAN NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date)
+)`); err != nil {
+		t.Fatal(err)
+	}
 	id, err := db.InsertRaw(storage.Record{ContentType: "application/json", Payload: "{}"})
 	if err != nil {
 		t.Fatal(err)
