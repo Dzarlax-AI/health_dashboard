@@ -82,32 +82,35 @@ func ReadinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo string) st
 	return readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo, "")
 }
 
-// DeviceNightVitalsLiveSQL is ReadinessNightVitalsLiveSQL with asleep_hours: the
-// hours the asleep stages of the night cover, each moment once, NULL without any.
-// It equals window_hours on a staged night; the window of a night without
+// DeviceNightVitalsLiveSQL is ReadinessNightVitalsLiveSQL with asleep: the moments
+// the asleep stages of the night cover, each once, NULL without any.
+// They add up to window_hours on a staged night; the window of a night without
 // detailed stages is the whole episode, which is not sleep by stages.
 // Stored episodes end at noon: when the night touches that end, the sleep that goes
 // on without a break of over an hour is added, so a late riser's night is whole.
 func DeviceNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo string) string {
 	return readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo,
-		`((select sum(extract(epoch from upper(u) - lower(u))) / 3600.0
-		  from stage_agg a join night_seg g on g.wake_date = a.wake_date
-		  cross join lateral unnest((a.asleep_cover - a.awake_cover) * g.cover) u
-		  where a.wake_date = f.wake_date) + coalesce((
-		  select sum(extract(epoch from upper(u) - lower(u))) / 3600.0 from (
-		    select coalesce(range_agg(c.r) filter (where c.stage <> 'awake'), '{}'::tstzmultirange)
-		         - coalesce(range_agg(c.r) filter (where c.stage = 'awake'), '{}'::tstzmultirange) as cover
-		    from (select b.stage, b.r, bool_or(b.apart) over (order by lower(b.r), upper(b.r) rows unbounded preceding) as over_
-		          from (select s.stage, x.r, lower(x.r) > coalesce(max(upper(x.r)) filter (where s.stage <> 'awake') over (order by lower(x.r), upper(x.r)
-		                         rows between unbounded preceding and 1 preceding),
-		                         (select upper((a.asleep_cover - a.awake_cover) * g.cover) from stage_agg a where a.wake_date = g.wake_date), g.span_end) + interval '60 minutes' as apart
-		                from night n join night_seg g on g.wake_date = n.wake_date and g.span_end >= n.covered_interval_end
-		                join stage_pt s on s.source = n.owner_source and s.e_at > g.span_end
-		                                and s.s_at < g.span_end + interval '12 hours'
-		                cross join lateral (select tstzrange(greatest(s.s_at, g.span_end), s.e_at, '[)') as r) x
-		                where n.wake_date = f.wake_date) b) c
-		    where not c.over_) t cross join lateral unnest(t.cover) u), 0)) as asleep_hours,`)
+		"("+deviceNightAsleepSQL+") as asleep,")
 }
+
+// deviceNightAsleepSQL is the moments a device was asleep in the night f.wake_date,
+// NULL without any stage (see DeviceNightVitalsLiveSQL).
+const deviceNightAsleepSQL = `
+	select (a.asleep_cover - a.awake_cover) * g.cover + coalesce((
+	    select coalesce(range_agg(c.r) filter (where c.stage <> 'awake'), '{}'::tstzmultirange)
+	         - coalesce(range_agg(c.r) filter (where c.stage = 'awake'), '{}'::tstzmultirange)
+	    from (select b.stage, b.r, bool_or(b.apart) over (order by lower(b.r), upper(b.r) rows unbounded preceding) as over_
+	          from (select s.stage, x.r, lower(x.r) > coalesce(max(upper(x.r)) filter (where s.stage <> 'awake') over (order by lower(x.r), upper(x.r)
+	                         rows between unbounded preceding and 1 preceding),
+	                         upper((a.asleep_cover - a.awake_cover) * g.cover), g.span_end) + interval '60 minutes' as apart
+	                from night n
+	                join stage_pt s on s.source = n.owner_source and s.e_at > g.span_end
+	                                and s.s_at < g.span_end + interval '12 hours'
+	                cross join lateral (select tstzrange(greatest(s.s_at, g.span_end), s.e_at, '[)') as r) x
+	                where n.wake_date = f.wake_date and g.span_end >= n.covered_interval_end) b) c
+	    where not c.over_), '{}'::tstzmultirange) as mr
+	from stage_agg a join night_seg g on g.wake_date = a.wake_date
+	where a.wake_date = f.wake_date and not isempty((a.asleep_cover - a.awake_cover) * g.cover)`
 
 func readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo, extraColumns string) string {
 	nights := "(select * from completed_night_sleep where wake_date between " + wakeFrom + " and " + wakeTo + ")"

@@ -194,7 +194,7 @@ func (s *DB) loadDailyEnergyInputs(ctx context.Context, from, to string) (map[st
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, sleep_total, sleep_deep, sleep_rem, sleep_awake, sleep_core, calories,
 		       sustained_hr_load, stress_flags
-		FROM daily_scores
+		FROM `+dailySleepSQL("d.calories, d.sustained_hr_load, d.stress_flags")+` x
 		WHERE date >= $1 AND date <= $2`,
 		from, to)
 	if err != nil {

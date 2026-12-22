@@ -315,6 +315,26 @@ ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS hours_hit INTEGER;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS window_hours DOUBLE PRECISION;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS points_version TEXT;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS sent_hours DOUBLE PRECISION;
+-- Contract 48 (rule 5 of the device nights): the moments asleep of a sleep row, and
+-- the sleep of each day by the stages of the one device its night is read from
+-- (sleep_day_v1). A date without a row keeps the total the phone sent.
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS asleep TSTZMULTIRANGE;
+CREATE TABLE IF NOT EXISTS grid_sleep_days (
+	date TEXT NOT NULL,
+	source TEXT NOT NULL,
+	night_hours DOUBLE PRECISION NOT NULL,
+	nap_hours DOUBLE PRECISION NOT NULL,
+	total_hours DOUBLE PRECISION NOT NULL,
+	deep_hours DOUBLE PRECISION,
+	rem_hours DOUBLE PRECISION,
+	core_hours DOUBLE PRECISION,
+	unspecified_hours DOUBLE PRECISION,
+	awake_hours DOUBLE PRECISION,
+	provisional BOOLEAN NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date)
+);
 CREATE TABLE IF NOT EXISTS grid_lead_device (
 	date TEXT NOT NULL,
 	role TEXT NOT NULL,

@@ -86,7 +86,7 @@ func (s *DB) LoadSleepRows(from, to string) ([]health.SleepRow, error) {
 	defer cancel()
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, sleep_total, sleep_deep, sleep_rem, sleep_core, sleep_awake, sleep_unspecified
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date BETWEEN $1 AND $2
 		 ORDER BY date ASC
 	`, from, to)

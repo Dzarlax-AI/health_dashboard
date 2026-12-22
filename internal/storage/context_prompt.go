@@ -286,7 +286,7 @@ func (s *DB) DetectLowSleepContextPrompt(signalDate string) (LowSleepContextDete
 	var sleep *float64
 	if err := s.pool.QueryRow(ctx, `
 		SELECT sleep_total
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date = $1`, signalDate).Scan(&sleep); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.Reason = "missing_signal_day"
@@ -312,7 +312,7 @@ func (s *DB) DetectLowSleepContextPrompt(signalDate string) (LowSleepContextDete
 	var baseline []contextSleepDay
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, sleep_total
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date >= $1
 		   AND date < $2
 		   AND sleep_total IS NOT NULL
@@ -528,7 +528,7 @@ func (s *DB) contextSleepAwakeHours(ctx context.Context, date string) (float64, 
 	var awake *float64
 	err := s.pool.QueryRow(ctx, `
 		SELECT sleep_awake
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date = $1`, date).Scan(&awake)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -545,7 +545,7 @@ func (s *DB) contextSleepAwakeHours(ctx context.Context, date string) (float64, 
 func (s *DB) contextRepeatedShortNights(ctx context.Context, signalDate string, baselineAvg float64) (int, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT date, sleep_total
-		  FROM daily_scores
+		  FROM `+dailySleepSQL("")+` d
 		 WHERE date >= $1
 		   AND date <= $2
 		   AND sleep_total IS NOT NULL

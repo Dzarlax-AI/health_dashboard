@@ -311,7 +311,7 @@ func TestGridLayerReadsMatchTheGraph(t *testing.T) {
 		}
 	}
 	// Written by the baseline phase, by step 7 and by the publisher of today.
-	outside := map[string]bool{"grid_device_nights": true, "grid_lead_device": true, "grid_pending_settled": true, "grid_day_conclusions": true}
+	outside := map[string]bool{"grid_device_nights": true, "grid_lead_device": true, "grid_sleep_days": true, "grid_pending_settled": true, "grid_day_conclusions": true}
 	edge := func(from, to gridLayer) bool {
 		for _, c := range gridLayerConsumers[from] {
 			if c == to {

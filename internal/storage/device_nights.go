@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 )
@@ -16,7 +17,12 @@ import (
 // illness and the monitor read the table (device_night_reader.go; plan
 // 2026-12-22-lead-device-and-norms.md, stage 3). Version 4 adds the wrist
 // temperature (channel wrist); the day insight reads its vitals here (device_vitals.go).
-const deviceNightsRuleVersion = 4
+// Version 5 keeps the moments asleep of a sleep row (asleep), from which grid_sleep_days
+// tells the night from the naps.
+const deviceNightsRuleVersion = 5
+
+// sleepDaysRuleVersion identifies grid_sleep_days (sleep_day_v1).
+const sleepDaysRuleVersion = 1
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1
@@ -37,7 +43,7 @@ func deviceNightsIdentityText(v cacheMaintenanceVersions) string {
 	if v.Grid < 16 {
 		return "\ndevice_nights=3\nlead_device=1\nnight_pick=1"
 	}
-	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d\nnight_pick=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion)
+	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d\nnight_pick=%d\nsleep_days=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion, sleepDaysRuleVersion)
 }
 
 // baselineDeviceNightsIdentityText is the device nights in the identity of the
@@ -96,18 +102,19 @@ const deviceNightsInsert = `
 var deviceNightVitalsSQL = deviceNightScopeSQL("$5::text", "$1::text", "$2::text", "$3::text", "$4::text") + `, vitals AS MATERIALIZED (
 		SELECT v.*, v.wake_date >= $6::text AS provisional,
 		       (` + dbtmetrics.CompletedNightDurationAssessmentSQL("coalesce(v.asleep_hours, v.window_hours)::float8") + `) AS sleep_assessment
-		  FROM (` + dbtmetrics.DeviceNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v
-	)` + deviceNightsInsert + `
+		  FROM (` + "SELECT d.*, (SELECT sum(extract(epoch FROM upper(u) - lower(u))) / 3600.0 FROM unnest(d.asleep) u) AS asleep_hours FROM (" +
+	dbtmetrics.DeviceNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) d) v
+	)` + strings.Replace(deviceNightsInsert, "points_version)", "points_version, asleep)", 1) + `
 	SELECT wake_date, 'sleep', $5::text, profile_epoch, owner_source,
 	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN asleep_hours::float8 END, NULL::int, NULL::float8,
 	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN CASE window_basis WHEN 'staged' THEN 'staged' ELSE 'unspecified' END END,
 	       CASE WHEN night_reason IS NOT NULL THEN night_reason WHEN asleep_hours IS NULL THEN 'no_stages' WHEN sleep_assessment <> 'plausible' THEN 'sleep_' || sleep_assessment END,
-	       provisional, $7::int, now(), NULL::int, window_hours::float8, NULL FROM vitals WHERE owner_source = $5::text
+	       provisional, $7::int, now(), NULL::int, window_hours::float8, NULL::text, asleep FROM vitals WHERE owner_source = $5::text
 	UNION ALL
-	SELECT wake_date, 'hr', $5::text, hr_epoch, owner_source, hr_value, hr_n::int, hr_coverage, NULL, NULL, provisional, $7::int, now(), hr_hours_hit::int, window_hours::float8, hr_points_version
+	SELECT wake_date, 'hr', $5::text, hr_epoch, owner_source, hr_value, hr_n::int, hr_coverage, NULL, NULL, provisional, $7::int, now(), hr_hours_hit::int, window_hours::float8, hr_points_version, NULL::tstzmultirange
 	  FROM vitals WHERE hr_value IS NOT NULL AND (owner_source <> $5::text OR sleep_assessment = 'plausible')
 	UNION ALL
-	SELECT wake_date, 'hrv', $5::text, hrv_epoch, owner_source, hrv_value, hrv_n::int, hrv_coverage, hrv_quality, NULL, provisional, $7::int, now(), hrv_hours_hit::int, window_hours::float8, hrv_points_version
+	SELECT wake_date, 'hrv', $5::text, hrv_epoch, owner_source, hrv_value, hrv_n::int, hrv_coverage, hrv_quality, NULL, provisional, $7::int, now(), hrv_hours_hit::int, window_hours::float8, hrv_points_version, NULL::tstzmultirange
 	  FROM vitals WHERE hrv_value IS NOT NULL AND (owner_source <> $5::text OR sleep_assessment = 'plausible')`
 
 // Runs after the vitals of the same nights, whose sleep rows it reads.
@@ -162,7 +169,7 @@ const deviceNightSpanDates = 32
 func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
 	today := s.TodayContext(ctx)
 	last := min(to, today)
-	for _, table := range []string{"grid_device_nights", "grid_lead_device"} {
+	for _, table := range []string{"grid_device_nights", "grid_lead_device", "grid_sleep_days"} {
 		if _, err := s.pool.Exec(ctx, "DELETE FROM "+table+" WHERE date BETWEEN $1 AND $2", from, to); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
 		}
@@ -200,8 +207,10 @@ func (s *DB) refreshRecentDeviceNights(ctx context.Context, date string) error {
 		}
 		// A late night changes the norms and the lead of the dates after it; an older one is left to the repair pass.
 		next := addDaysText(date, 1)
-		if _, err := unit.pool.Exec(ctx, `DELETE FROM grid_lead_device WHERE date BETWEEN $1 AND $2`, next, *newest); err != nil {
-			return fmt.Errorf("clear later leads: %w", err)
+		for _, table := range []string{"grid_lead_device", "grid_sleep_days"} {
+			if _, err := unit.pool.Exec(ctx, "DELETE FROM "+table+" WHERE date BETWEEN $1 AND $2", next, *newest); err != nil {
+				return fmt.Errorf("clear later leads: %w", err)
+			}
 		}
 		return unit.rebuildDeviceNormsAndLead(ctx, next, *newest)
 	})
@@ -252,7 +261,7 @@ func (s *DB) rebuildDeviceNormsAndLead(ctx context.Context, from, last string) e
 		SELECT date, role, source, reason, auto_source, candidate, candidate_days, `+fmt.Sprint(leadDeviceRuleVersion)+`, now() FROM (`+lead+`) l`); err != nil {
 		return fmt.Errorf("lead device %s..%s: %w", from, last, err)
 	}
-	return nil
+	return s.rebuildSleepDays(ctx, from, last)
 }
 
 func (s *DB) rebuildDeviceNightSpan(ctx context.Context, from, last, today string) error {

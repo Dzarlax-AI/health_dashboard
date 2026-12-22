@@ -24,6 +24,7 @@ type SleepNightSource struct {
 // metricDataDayFromHourly uses for sleep_total on /api/metrics/data, and the
 // source is the one whose per-source total equals that value. Reading goes
 // through readChartHours, so it follows the same relation as the day readers.
+// A date of grid_sleep_days has the device and stages of that row, like the day series.
 // Days before the hourly cache starts are served from raw points by the day
 // reader and are reported here with no source.
 //
@@ -31,7 +32,7 @@ type SleepNightSource struct {
 func (s *DB) SleepNightSources(ctx context.Context, from, to string) (map[string]SleepNightSource, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	return readChartHours(ctx, s, "sleep_total", from, to, "day", func(unit *DB) (map[string]SleepNightSource, error) {
+	out, err := readChartHours(ctx, s, "sleep_total", from, to, "day", func(unit *DB) (map[string]SleepNightSource, error) {
 		hours := unit.chartHoursRelation()
 		rows, err := unit.pool.Query(ctx, `
 			WITH totals AS (
@@ -89,4 +90,15 @@ func (s *DB) SleepNightSources(ctx context.Context, from, to string) (map[string
 		}
 		return out, rows.Err()
 	})
+	if err != nil {
+		return nil, err
+	}
+	days, err := s.sleepDays(ctx, from[:min(len(from), len(isoDate))], to[:min(len(to), len(isoDate))])
+	if err != nil {
+		return nil, err
+	}
+	for day, d := range days {
+		out[day] = SleepNightSource{Source: d.Source, Deep: d.Deep, REM: d.REM, Core: d.Core, Unspecified: d.Unspecified, Awake: d.Awake}
+	}
+	return out, nil
 }
