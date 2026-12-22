@@ -75,9 +75,12 @@ func TestVitalsAreReadFromOneDevice(t *testing.T) {
 
 	gridExec(t, db, `insert into hourly_metrics(metric_name,hour,source,avg_val,min_val,max_val,sample_count)
 		select 'resting_heart_rate', to_char(d,'YYYY-MM-DD')||' 03', s, q, q, q, 1
-		from generate_series('2026-02-20'::date, $1::date, interval '1 day') d
+		from generate_series('2026-02-01'::date, $1::date, interval '1 day') d
 		cross join (values ('Apple Watch', 63::float8), ('RingConn', 48)) x(s, q)
-		where s = 'RingConn' or d < $2::date`, last, change)
+		where case when s = 'RingConn' then d >= '2026-02-20' else d < $2::date end`, last, change)
+	if _, err := db.pool.Exec(ctx, deviceRestingHRSQL, "2026-02-01", last, last, deviceNightsRuleVersion); err != nil {
+		t.Fatal(err)
+	}
 	served := 63.0
 	rows := []dailyScoreRow{{date: last}, {date: "2026-03-07"}, {date: "2026-03-05", rhr: &served}, {date: "2026-02-25", rhr: &served}, {date: "2026-02-01", rhr: &served}}
 	if err := db.oneDeviceRestingHR(ctx, rows); err != nil {
@@ -91,7 +94,11 @@ func TestVitalsAreReadFromOneDevice(t *testing.T) {
 			t.Fatalf("%s: resting heart rate %v, want the ring's 48", r.date, r.rhr)
 		}
 	}
-	gridExec(t, db, `delete from hourly_metrics where metric_name='resting_heart_rate' and source='RingConn'`)
+	rows = []dailyScoreRow{{date: last, rhr: &served}, {date: "2026-01-20", rhr: &served}}
+	if err := db.oneDeviceRestingHR(ctx, rows); err != nil || rows[0].rhr != &served || rows[1].rhr != &served {
+		t.Fatalf("a window with a day of an unknown device changed: %+v %v", rows, err)
+	}
+	gridExec(t, db, `delete from grid_device_nights where channel='rhr' and source='RingConn'`)
 	rows = []dailyScoreRow{{date: "2026-03-05", rhr: &served}, {date: "2026-02-01", rhr: &served}}
 	if err := db.oneDeviceRestingHR(ctx, rows); err != nil || rows[0].rhr != &served || rows[1].rhr != &served {
 		t.Fatalf("a window of one device changed: %+v %v", rows, err)

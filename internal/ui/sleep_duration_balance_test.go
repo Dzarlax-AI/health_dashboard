@@ -19,6 +19,10 @@ func TestSleepGoalAndBalance_ManualGoalPersistsWithHonestIncompleteBalance(t *te
 	if err := db.EnsureSleepDurationBalanceTablesContext(t.Context()); err != nil {
 		t.Fatalf("ensure sleep duration balance tables: %v", err)
 	}
+	// The balance also reads the device nights, which only the fleet migration installs.
+	if err := db.MigrateSchemaContractContext(t.Context()); err != nil {
+		t.Fatalf("install the schema contract: %v", err)
+	}
 
 	h := &Handler{}
 	const effectiveDate = "2026-09-01"
