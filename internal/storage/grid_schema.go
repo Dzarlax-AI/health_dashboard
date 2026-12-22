@@ -281,7 +281,7 @@ CREATE TABLE IF NOT EXISTS grid_daily_nights (
 -- wake date, rhr by calendar date. value of sleep is the hours asleep by the
 -- device's own stages; reason says why a recorded night has no usable sleep. The
 -- other channels have a row only with a value. window_source names the device
--- whose sleep window was read; quality is the window basis of sleep and the
+-- whose sleep window was read; quality is the kind of stages of sleep and the
 -- sample quality of hrv.
 CREATE TABLE IF NOT EXISTS grid_device_nights (
 	date TEXT NOT NULL,
@@ -298,6 +298,28 @@ CREATE TABLE IF NOT EXISTS grid_device_nights (
 	rule_version INTEGER NOT NULL,
 	computed_at TIMESTAMPTZ NOT NULL,
 	PRIMARY KEY (date, channel, source)
+);
+
+-- Contract 46 (grid rule 14): the norm of the same device for that night
+-- (device_norm_v1; hrv in ln ms), and the device that leads the night and the day
+-- of each date (lead_device_v1). auto_source, candidate and candidate_days are the
+-- state of the automatic choice, which goes on under a manual one.
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_nights SMALLINT;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_fresh SMALLINT;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_mean DOUBLE PRECISION;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_sd DOUBLE PRECISION;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_reason TEXT;
+CREATE TABLE IF NOT EXISTS grid_lead_device (
+	date TEXT NOT NULL,
+	role TEXT NOT NULL,
+	source TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	auto_source TEXT NOT NULL,
+	candidate TEXT,
+	candidate_days SMALLINT NOT NULL,
+	rule_version INTEGER NOT NULL,
+	computed_at TIMESTAMPTZ NOT NULL,
+	PRIMARY KEY (date, role)
 );
 
 -- Contract 38: the sleep results of each wake date, written by the grid pass

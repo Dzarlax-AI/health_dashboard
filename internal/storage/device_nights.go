@@ -9,15 +9,26 @@ import (
 
 // deviceNightsRuleVersion identifies how grid_device_nights rows are built: the
 // night of every device by the queries that read the owner's night, and the day's
-// resting heart rate of every device. Nothing reads the table yet (plan
-// 2026-12-22-lead-device-and-norms.md, stage 1).
-const deviceNightsRuleVersion = 1
+// resting heart rate of every device. Version 2 takes sleep from the stages only
+// (never the length of an episode) and stores the device's own norm
+// (device_norm_v1). Nothing reads the table yet (plan
+// 2026-12-22-lead-device-and-norms.md, stage 2).
+const deviceNightsRuleVersion = 2
+
+// leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
+const leadDeviceRuleVersion = 1
+
+// leadDeviceWindowDays is how many days before a date its lead reads.
+const leadDeviceWindowDays = 27
 
 func deviceNightsIdentityText(v cacheMaintenanceVersions) string {
 	if v.Grid < 13 {
 		return ""
 	}
-	return fmt.Sprintf("\ndevice_nights=%d", deviceNightsRuleVersion)
+	if v.Grid < 14 {
+		return "\ndevice_nights=1"
+	}
+	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d", deviceNightsRuleVersion, leadDeviceRuleVersion)
 }
 
 // deviceNightScopeSQL shadows the two tables the night queries read with the
@@ -59,18 +70,20 @@ const deviceNightsInsert = `
 	INSERT INTO grid_device_nights (date, channel, source, epoch, window_source, value, n, coverage, quality, reason, provisional, rule_version, computed_at)`
 
 // Every night a device recorded has a sleep row: the hours asleep by the device's own
-// stages, or the reason there are none. Another channel has a row only with a
+// stages, or the reason there are none; quality says whether it told the stages
+// apart (staged) or only sleep from waking (unspecified). Another channel has a row only with a
 // value, so a capability the device lacks is not a gap, and none when the
 // device's own sleep is implausibly short or long. $1..$2 wake dates,
 // $3..$4 point days, $5 device, $6 today, $7 rule version.
 var deviceNightVitalsSQL = deviceNightScopeSQL("$5::text", "$1::text", "$2::text", "$3::text", "$4::text") + `, vitals AS MATERIALIZED (
 		SELECT v.*, v.wake_date >= $6::text AS provisional,
-		       (` + dbtmetrics.CompletedNightDurationAssessmentSQL("v.window_hours::float8") + `) AS sleep_assessment
-		  FROM (` + dbtmetrics.ReadinessNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v
+		       (` + dbtmetrics.CompletedNightDurationAssessmentSQL("coalesce(v.asleep_hours, v.window_hours)::float8") + `) AS sleep_assessment
+		  FROM (` + dbtmetrics.DeviceNightVitalsLiveSQL("$1::text", "$2::text", "$3::text", "$4::text") + `) v
 	)` + deviceNightsInsert + `
 	SELECT wake_date, 'sleep', $5::text, profile_epoch, owner_source,
-	       CASE WHEN night_reason IS NULL AND window_hours > 0 THEN window_hours::float8 END, NULL::int, NULL::float8, window_basis,
-	       CASE WHEN night_reason IS NOT NULL THEN night_reason WHEN sleep_assessment <> 'plausible' THEN 'sleep_' || sleep_assessment END,
+	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN asleep_hours::float8 END, NULL::int, NULL::float8,
+	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN CASE window_basis WHEN 'staged' THEN 'staged' ELSE 'unspecified' END END,
+	       CASE WHEN night_reason IS NOT NULL THEN night_reason WHEN asleep_hours IS NULL THEN 'no_stages' WHEN sleep_assessment <> 'plausible' THEN 'sleep_' || sleep_assessment END,
 	       provisional, $7::int, now() FROM vitals WHERE owner_source = $5::text
 	UNION ALL
 	SELECT wake_date, 'hr', $5::text, hr_epoch, owner_source, hr_value, hr_n::int, hr_coverage, NULL, NULL, provisional, $7::int, now()
@@ -111,6 +124,37 @@ func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) 
 	}
 	if _, err := s.pool.Exec(ctx, deviceRestingHRSQL, from, last, today, deviceNightsRuleVersion); err != nil {
 		return fmt.Errorf("device resting heart rate: %w", err)
+	}
+	return s.rebuildDeviceNormsAndLead(ctx, from, last)
+}
+
+// usableDeviceNightsSQL is the rows of grid_device_nights of first..last that
+// count as a measurement.
+func usableDeviceNightsSQL(first, last string) string {
+	return "(select date, channel, source, epoch, value from grid_device_nights where reason is null and value > 0 and date between " +
+		sqlTextLiteral(first) + " and " + sqlTextLiteral(last) + ")"
+}
+
+// rebuildDeviceNormsAndLead stores the norm next to each device night of
+// from..last and the leading device of each date. The lead continues from the
+// stored state of the day before, so history must be built in order.
+func (s *DB) rebuildDeviceNormsAndLead(ctx context.Context, from, last string) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE grid_device_nights d SET norm_nights = q.n, norm_fresh = q.fresh, norm_mean = q.mean, norm_sd = q.sd, norm_reason = q.reason
+		FROM (`+dbtmetrics.DeviceNormSQL(usableDeviceNightsSQL(subtractDays(from, gridNightBaselineDays), last))+`) q
+		WHERE d.date = q.date AND d.channel = q.channel AND d.source = q.source AND d.date >= $1`, from); err != nil {
+		return fmt.Errorf("device norms %s..%s: %w", from, last, err)
+	}
+	preferred, err := readPreferredSleepSource(ctx, s.pool)
+	if err != nil {
+		return err
+	}
+	lead := dbtmetrics.LeadDeviceSQL(usableDeviceNightsSQL(subtractDays(from, leadDeviceWindowDays), last),
+		"(select to_char(x,'YYYY-MM-DD') as date from generate_series("+sqlTextLiteral(from)+"::date,"+sqlTextLiteral(last)+"::date,interval '1 day') x)",
+		"(select * from grid_lead_device where date = "+sqlTextLiteral(subtractDays(from, 1))+")",
+		"(select 'night'::text as role, "+sqlTextLiteral(preferred)+"::text as source)")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO grid_lead_device (date, role, source, reason, auto_source, candidate, candidate_days, rule_version, computed_at)
+		SELECT date, role, source, reason, auto_source, candidate, candidate_days, `+fmt.Sprint(leadDeviceRuleVersion)+`, now() FROM (`+lead+`) l`); err != nil {
+		return fmt.Errorf("lead device %s..%s: %w", from, last, err)
 	}
 	return nil
 }

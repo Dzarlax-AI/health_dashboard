@@ -79,10 +79,26 @@ func BriefingNightVitalsSQL(columns string) string {
 // fromParam..toParam (SQL expressions of 'YYYY-MM-DD' text). Points are read from pointFrom..pointTo
 // (the wake range widened by the night window reach). Wake dates are computed in one pass.
 func ReadinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo string) string {
+	return readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo, "")
+}
+
+// DeviceNightVitalsLiveSQL is ReadinessNightVitalsLiveSQL with asleep_hours: the
+// hours the asleep stages of the night cover, each moment once, NULL without any.
+// It equals window_hours on a staged night; the window of a night without
+// detailed stages is the whole episode, which is not sleep by stages.
+func DeviceNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo string) string {
+	return readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo,
+		`(select sum(extract(epoch from upper(u) - lower(u))) / 3600.0
+		  from stage_agg a join night_seg g on g.wake_date = a.wake_date
+		  cross join lateral unnest((a.asleep_cover - a.awake_cover) * g.cover) u
+		  where a.wake_date = f.wake_date) as asleep_hours,`)
+}
+
+func readinessNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo, extraColumns string) string {
 	nights := "(select * from completed_night_sleep where wake_date between " + wakeFrom + " and " + wakeTo + ")"
 	episodes := "(select * from completed_sleep_episode where wake_date between " + wakeFrom + " and " + wakeTo + ")"
 	points := "(select * from metric_points where metric_name in ('heart_rate','sleep_deep','sleep_rem','sleep_core','sleep_unspecified','sleep_awake') and substring(date,1,10) between " +
 		pointFrom + " and " + pointTo + ")"
 	hrv := "(" + ReadinessHRVObservationSQL(pointFrom, pointTo) + ")"
-	return ReadinessNightVitalsSQL(nights, episodes, points, hrv, "source_epochs")
+	return readinessNightVitalsSQL(nights, episodes, points, hrv, "source_epochs", extraColumns, "night_seg")
 }

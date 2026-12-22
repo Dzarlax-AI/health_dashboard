@@ -38,7 +38,7 @@ func gridReadinessIdentityText(v cacheMaintenanceVersions) string {
 // date. Today's rows are provisional and are rewritten by every pass.
 func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
-	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs", "grid_daily_nights", "grid_device_nights"} {
+	for _, table := range []string{"grid_daily_readiness", "grid_daily_illness", "grid_daily_guidance", "grid_daily_inputs", "grid_daily_nights", "grid_device_nights", "grid_lead_device"} {
 		if _, err := s.pool.Exec(ctx, "delete from "+table+" where "+between); err != nil {
 			return fmt.Errorf("grid clear %s: %w", table, err)
 		}
@@ -62,7 +62,8 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	if err := s.rebuildGridNights(ctx, from, last, today); err != nil {
 		return err
 	}
-	// 6n. The same night by every device that recorded it (rule 13).
+	// 6n. The same night by every device that recorded it (rule 13),
+	// its norm and the leading device (rule 14).
 	if err := s.rebuildDeviceNights(ctx, from, last, today); err != nil {
 		return err
 	}
