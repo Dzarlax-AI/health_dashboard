@@ -24,11 +24,11 @@ func TestSchemaContractManifestIsDeterministic(t *testing.T) {
 	if !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(first) {
 		t.Fatalf("schema contract checksum is not lowercase SHA-256: %q", first)
 	}
-	if want := "eff3c86dfbf5ad7575ffdb04377cd76f7815ade46f32201c2b81f71698f499d9"; first != want {
+	if want := "082bb68b24efe2904ef9b38a24fa82cb6afec5e8d5eb0c16c2368f47bf8f4fe8"; first != want {
 		t.Fatalf("schema contract checksum = %q, want %q; bump SchemaContractVersion when intentionally changing the manifest", first, want)
 	}
-	if SchemaContractVersion != 46 {
-		t.Fatalf("schema contract version = %d, want 46", SchemaContractVersion)
+	if SchemaContractVersion != 47 {
+		t.Fatalf("schema contract version = %d, want 47", SchemaContractVersion)
 	}
 }
 

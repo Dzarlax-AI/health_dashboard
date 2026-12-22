@@ -45,9 +45,9 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
               "HeadlineRHR" float8[], "HeadlineHRV" float8[], "HeadlineSleep" float8[], "HeadlineAwake" float8,
               "NightHR" jsonb, "NightHRV" jsonb, "NightHRVQuality" text)
         where (j.metric='readiness' or (j.metric='today_briefing' and jsonb_typeof(j.inputs->'headline')='string'
-              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4,5,6,7,8)
+              and jsonb_typeof(j.inputs->'final_illness')='string')) and j.formula_version in (3,4,5,6,7,8,9)
         {% if native %}and j.metric='today_briefing' and j.inputs->>'reader'='morning'
-          and (case when j.formula_version in (5,6,7,8)
+          and (case when j.formula_version in (5,6,7,8,9)
                     then j.inputs->'effective' ?& array['Date','NightHR','NightHRV','Sleep','SleepPresent','LowQuality','Illness']
                     else j.inputs->'effective' ?& array['Date','HRV','RHR','Sleep','HRVPresent','RHRPresent','SleepPresent',
                                                         'LowQuality','Provisional','Samples','Illness'] end)
@@ -119,7 +119,7 @@ select journal_replay.*, reader <> 'morning' or case_id like 'briefing:%' as has
     ), v7 as (
         {{ readiness_score_v7('inputs7') }}
     ), journal8 as (
-        select * from journal where formula_version=8
+        select * from journal where formula_version in (8,9)
     ), headlines8 as (
         {{ readiness_headline_v6('journal8') }}
     ), inputs8 as (

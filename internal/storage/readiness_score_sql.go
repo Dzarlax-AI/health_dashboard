@@ -35,6 +35,8 @@ type readinessScoreInput struct {
 	NightHR         []health.NightValue `json:",omitempty"`
 	NightHRV        []health.NightValue `json:",omitempty"`
 	NightHRVQuality string              `json:",omitempty"`
+	// SleepSource is the device Sleep and HeadlineSleep were read from (formula 9).
+	SleepSource string `json:",omitempty"`
 	// LatestNightHR / LatestNightHRV are display-only (the explanation shows them when a night is
 	// missing); they are not part of the receipt.
 	LatestNightHR, LatestNightHRV *health.LatestNight `json:"-"`
@@ -62,6 +64,7 @@ type nightReceipt struct {
 	NightHRVQuality string
 	Sleep           []float64
 	SleepPresent    bool
+	SleepSource     string `json:",omitempty"`
 	LowQuality      bool
 	Illness         string
 	HeadlineSleep   []*float64 `json:",omitempty"`
@@ -75,7 +78,7 @@ func (i readinessScoreInput) MarshalJSON() ([]byte, error) {
 		return json.Marshal(legacy(i))
 	}
 	r := nightReceipt{Date: i.Date, NightHR: i.NightHR, NightHRV: i.NightHRV, NightHRVQuality: i.NightHRVQuality,
-		Sleep: i.Sleep, SleepPresent: i.SleepPresent, LowQuality: i.LowQuality, Illness: i.Illness,
+		Sleep: i.Sleep, SleepPresent: i.SleepPresent, SleepSource: i.SleepSource, LowQuality: i.LowQuality, Illness: i.Illness,
 		HeadlineSleep: i.HeadlineSleep, HeadlineAwake: i.HeadlineAwake}
 	if r.NightHR == nil {
 		r.NightHR = []health.NightValue{}
@@ -165,7 +168,7 @@ var readinessScoresV7SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV
 
 // readinessScoresV8SQL is the Go evaluator of readiness formula 8 (ScoreVersion 8): headline_v3, then
 // readiness_score_v8 (formula 7 without the long-sleep penalty and with today's night counted once in the sleep z,
-// science audit stage 7).
+// science audit stage 7). Formula 9 is the same arithmetic on the nights of one device, so it is evaluated here too.
 var readinessScoresV8SQL = readinessNightScoresSQL(dbtmetrics.ReadinessHeadlineV6SQL, dbtmetrics.ReadinessScoreV8SQL)
 
 func readinessScoresSQLFor(inputs []readinessScoreInput) string {
@@ -401,6 +404,9 @@ func morningReadinessInput(d *health.RawMetrics) readinessScoreInput {
 		i.HRV, i.RHR, i.HRVPresent, i.RHRPresent, i.Provisional, i.Samples = nil, nil, false, false, false, 0
 		// headline_v2 reads the night series and the sleep series; the day heart rate and HRV are not inputs.
 		i.HeadlineRHR, i.HeadlineHRV = nil, nil
+		if sleep := d.DeviceSleep; sleep != nil {
+			i.Sleep, i.SleepPresent, i.SleepSource = presentValues(sleep.Nights), len(sleep.Nights) > 0, sleep.Source
+		}
 	}
 	return i
 }

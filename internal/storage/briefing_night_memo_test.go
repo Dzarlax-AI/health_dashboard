@@ -64,6 +64,14 @@ func (pool nightFixturePool) Query(_ context.Context, query string, args ...any)
 	return cursor, nil
 }
 
+// The fixture has no stored device nights, so the nights are computed live.
+type nightFixtureRow struct{}
+
+func (nightFixtureRow) Scan(dest ...any) error { *dest[0].(*bool) = false; return nil }
+
+func (nightFixturePool) QueryRow(context.Context, string, ...any) pgx.Row { return nightFixtureRow{} }
+func (*nightFixtureTx) QueryRow(context.Context, string, ...any) pgx.Row  { return nightFixtureRow{} }
+
 type nightFixtureRows struct {
 	pgx.Rows
 	rows [][]any

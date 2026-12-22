@@ -1402,7 +1402,7 @@ func readinessNightDataDates(sleepMap map[string]float64, nights map[string]*rea
 		set[d] = true
 	}
 	for d, n := range nights {
-		if n.HR != nil || n.HRV != nil {
+		if n.HR != nil || n.HRV != nil || n.Sleep != nil {
 			set[d] = true
 		}
 	}

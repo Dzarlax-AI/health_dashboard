@@ -310,6 +310,9 @@ func (s *DB) runMaintenanceUnit(ctx context.Context, phase, from, to, tz string,
 	}
 	switch phase {
 	case "baseline":
+		if err := s.refreshDeviceNights(ctx, from, to); err != nil {
+			return err
+		}
 		if maintenancePerDateWriters {
 			return s.perDateMaintenanceWrite(from, to, func(d string) error {
 				return s.upsertBaselineHROvernightForDateContext(ctx, d, loc)

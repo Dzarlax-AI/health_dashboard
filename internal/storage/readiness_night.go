@@ -39,6 +39,10 @@ type readinessNightRow struct {
 	// noon commitment; readiness_night_vitals_v1 builds such a night from stage points). Read from
 	// completed_night_sleep.capture_completeness, the same field the macro's `provisional` uses.
 	Provisional bool
+	// Sleep and Others exist only on nights read from grid_device_nights: the hours
+	// asleep, and the same night by the devices that were not picked.
+	Sleep  *readinessNightChannel `json:",omitempty"`
+	Others []readinessNightOther  `json:",omitempty"`
 }
 
 const nightColumns = `v.wake_date, coalesce(night_reason,''),
@@ -80,7 +84,15 @@ func bindBriefingNightMemo(ctx context.Context, db *DB, date string) {
 	}
 }
 
+// load fills every window from one read, so all parts of a briefing see the same nights.
 func (m *briefingNightMemo) load(ctx context.Context) error {
+	if nights, ok, err := m.db.deviceNights(ctx, m.wide.from, m.wide.to); err != nil || ok {
+		m.results = make(map[nightRange]map[string]*readinessNightRow, len(m.ranges))
+		for _, window := range m.ranges {
+			m.results[window] = nightsBetween(nights, window.from, window.to)
+		}
+		return err
+	}
 	from, to := make([]string, len(m.ranges)), make([]string, len(m.ranges))
 	m.results = make(map[nightRange]map[string]*readinessNightRow, len(m.ranges))
 	for i, window := range m.ranges {
@@ -104,8 +116,9 @@ func (m *briefingNightMemo) load(ctx context.Context) error {
 	return rows.Err()
 }
 
-// readinessNights computes the nights with wake dates from..to (inclusive) in one pass. Dates
-// without a completed night are absent from the map.
+// readinessNights returns the nights with wake dates from..to (inclusive): the stored nights of every device
+// with the one each channel is read from, or, where no pass has built them, the owner's nights computed in one
+// pass. Dates without a night are absent from the map.
 func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*readinessNightRow, error) {
 	if batch, _ := ctx.Value(gridNightBatchKey{}).(*gridNightBatch); batch != nil && batch.db == s && from >= batch.from && to <= batch.to {
 		return batch.window(from, to), nil
@@ -120,6 +133,9 @@ func (s *DB) readinessNights(ctx context.Context, from, to string) (map[string]*
 				return memo.results[window], nil
 			}
 		}
+	}
+	if nights, ok, err := s.deviceNights(ctx, from, to); err != nil || ok {
+		return nights, err
 	}
 	rows, err := s.pool.Query(ctx, readinessNightsSQL, from, to, subtractDays(from, 3), addDaysText(to, 2))
 	if err != nil {
@@ -186,20 +202,17 @@ func (c *readinessNightChannel) sameCohort(o *readinessNightChannel) bool {
 }
 
 // nightChannelSeries is the receipt series of one channel for date: the nights D..D-29 of the cohort of
-// the night of D, newest first. Without a night of D the channel is absent (empty).
-func nightChannelSeries(nights map[string]*readinessNightRow, date string, pick func(*readinessNightRow) *readinessNightChannel) []health.NightValue {
+// the night of D, newest first, also those another device led. Without a night of D the channel is absent (empty).
+func nightChannelSeries(nights map[string]*readinessNightRow, date, channel string) []health.NightValue {
 	out := []health.NightValue{}
-	today := nights[date]
-	if today == nil || pick(today) == nil {
+	anchor := nights[date].channel(channel)
+	if anchor == nil {
 		return out
 	}
-	anchor := pick(today)
 	for i := 0; i < readinessNightWindowDays; i++ {
 		d := subtractDays(date, i)
-		if r := nights[d]; r != nil {
-			if c := pick(r); c != nil && anchor.sameCohort(c) {
-				out = append(out, c.value(d))
-			}
+		if c := nights[d].ofCohort(channel, anchor); c != nil {
+			out = append(out, c.value(d))
 		}
 	}
 	return out
@@ -211,10 +224,16 @@ func pickNightHRV(r *readinessNightRow) *readinessNightChannel { return r.HRV }
 // nightInputFor fills the formula 5 fields of an input for its date.
 func nightInputFor(in readinessScoreInput, nights map[string]*readinessNightRow) readinessScoreInput {
 	in.NightMode = true
-	in.NightHR = nightChannelSeries(nights, in.Date, pickNightHR)
-	in.NightHRV = nightChannelSeries(nights, in.Date, pickNightHRV)
+	in.NightHR = nightChannelSeries(nights, in.Date, health.NightChannelHR)
+	in.NightHRV = nightChannelSeries(nights, in.Date, health.NightChannelHRV)
 	if r := nights[in.Date]; r != nil && r.HRV != nil {
 		in.NightHRVQuality = r.HRVQuality
+	}
+	if nightsCarrySleep(nights) {
+		in.Sleep, in.SleepSource = presentValues(sleepReadinessSeries(nights, in.Date)), ""
+		if c := nights[in.Date].channel(nightChannelSleep); c != nil {
+			in.SleepSource = c.Source
+		}
 	}
 	return in
 }
@@ -301,6 +320,9 @@ func (s *DB) attachNightVitals(ctx context.Context, data *health.RawMetrics) err
 	en := health.BuildEnergyNightVitals(ns.Observation(data.LastDate, health.NightChannelHRV), ns.Baseline(data.LastDate, health.NightChannelHRV),
 		ns.Observation(data.LastDate, health.NightChannelHR), ns.Baseline(data.LastDate, health.NightChannelHR))
 	data.EnergyNight = &en
+	if nightsCarrySleep(nights) {
+		data.DeviceSleep = &health.DeviceSleepSeries{Source: in.SleepSource, Nights: sleepReadinessSeries(nights, data.LastDate)}
+	}
 	data.LatestNightHR, data.LatestNightHRV, err = s.latestNightComponents(ctx, data.LastDate, nights, from)
 	return err
 }

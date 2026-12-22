@@ -45,11 +45,11 @@ func TestGridNightZMatchesGo(t *testing.T) {
 			hr = append(hr, health.NightObservation{Date: d, Channel: "hr", Value: r, Source: cohort})
 		}
 	}
-	if _, err := db.pool.Exec(ctx, `create temp table grid_obs_t (date text, channel text, value float8, cohort text, quality text)`); err != nil {
+	if _, err := db.pool.Exec(ctx, `create temp table grid_obs_t (date text, channel text, value float8, cohort text, quality text, picked boolean default true)`); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range append(append([]health.NightObservation{}, hr...), hrv...) {
-		if _, err := db.pool.Exec(ctx, `insert into grid_obs_t values ($1,$2,$3,$4,$5)`, o.Date, o.Channel, o.Value, o.Cohort(), o.Quality); err != nil {
+		if _, err := db.pool.Exec(ctx, `insert into grid_obs_t(date,channel,value,cohort,quality) values ($1,$2,$3,$4,$5)`, o.Date, o.Channel, o.Value, o.Cohort(), o.Quality); err != nil {
 			t.Fatal(err)
 		}
 	}

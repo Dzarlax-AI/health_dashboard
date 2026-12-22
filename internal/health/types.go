@@ -86,6 +86,9 @@ type RawMetrics struct {
 	NightHR         []NightValue `json:"-"`
 	NightHRV        []NightValue `json:"-"`
 	NightHRVQuality string       `json:"-"`
+	// DeviceSleep is the sleep of formula 9; nil when no pass has built the device nights, and sleep is then
+	// the day totals of Sleep and Daily.
+	DeviceSleep *DeviceSleepSeries `json:"-"`
 	// EnergyNight is the night-series input of the Energy verdict (HRV z, heart-rate z); nil when the night
 	// window was not loaded.
 	EnergyNight *EnergyNightVitals `json:"-"`
@@ -94,6 +97,13 @@ type RawMetrics struct {
 	// ever qualified. They never enter the score.
 	LatestNightHR  *LatestNight `json:"-"`
 	LatestNightHRV *LatestNight `json:"-"`
+}
+
+// DeviceSleepSeries is the hours asleep of the night of LastDate and the 29 before it as one device recorded
+// them, newest first, nil on a day without a night of that device. Nights is empty when LastDate has no sleep.
+type DeviceSleepSeries struct {
+	Source string
+	Nights []*float64
 }
 
 // NightValue is one night of a readiness formula 5 channel: the median of the eligible points of the

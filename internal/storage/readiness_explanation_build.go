@@ -307,7 +307,7 @@ func explanationInputs(in readinessScoreInput, r readinessMacroRow) []health.Exp
 	}
 	if r.SleepContribution != nil {
 		inputs = append(inputs,
-			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1},
+			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1, Source: in.SleepSource},
 			health.ExplanationInput{Key: "sleep_recent7_mean_h", Value: value(r.SleepRecent), Unit: "h", Window: "7d", N: recentN(int(r.SleepN))},
 			health.ExplanationInput{Key: "sleep_recent7_sd_h", Value: value(r.SleepRecentSD), Unit: "h", Window: "7d", N: recentN(int(r.SleepN))})
 	}
@@ -362,7 +362,7 @@ func nightExplanationInputs(in readinessScoreInput, r readinessMacroRow) []healt
 	if r.SleepContribution != nil {
 		recentN := min(int(r.SleepN), 7)
 		inputs = append(inputs,
-			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1},
+			health.ExplanationInput{Key: "sleep_today_h", Value: value(r.SleepToday), Unit: "h", Window: "same_day", N: 1, Source: in.SleepSource},
 			health.ExplanationInput{Key: "sleep_recent7_mean_h", Value: value(r.SleepRecent), Unit: "h", Window: "7d", N: recentN},
 			health.ExplanationInput{Key: "sleep_recent7_sd_h", Value: value(r.SleepRecentSD), Unit: "h", Window: "7d", N: recentN})
 	}

@@ -126,6 +126,12 @@ func (s *DB) catchUpUnit(ctx context.Context, dates []string, loc *time.Location
 		if err := s.upsertBaselineHROvernightForDate(date, loc); err != nil {
 			return fmt.Errorf("overnight baseline %s: %w", date, err)
 		}
+		nightCtx, nightCancel := longCtx()
+		err = s.refreshRecentDeviceNights(nightCtx, date)
+		nightCancel()
+		if err != nil {
+			return fmt.Errorf("device nights %s: %w", date, err)
+		}
 		if _, err := s.upsertSustainedHRLoadForDate(date, loc); err != nil {
 			return fmt.Errorf("sustained HR load %s: %w", date, err)
 		}

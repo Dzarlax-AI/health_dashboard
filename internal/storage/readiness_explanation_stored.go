@@ -40,7 +40,7 @@ func (s *DB) storedReadinessHistoryInputs(ctx context.Context, from, through str
 			return nil, false, err
 		}
 		h := readinessScoreInput{Date: date, Sleep: in.Sleep, NightMode: true,
-			NightHR: in.NightHR, NightHRV: in.NightHRV, NightHRVQuality: in.NightHRVQuality}
+			NightHR: in.NightHR, NightHRV: in.NightHRV, NightHRVQuality: in.NightHRVQuality, SleepSource: in.SleepSource}
 		if (len(h.Sleep) > 0 && in.SleepPresent) || nightOn(h.NightHR, date) || nightOn(h.NightHRV, date) {
 			inputs = append(inputs, h)
 		}

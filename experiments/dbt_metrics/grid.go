@@ -31,9 +31,10 @@ func GridDailyMeasuredSQL(hourly string) string {
 var gridNightZMacro string
 
 // GridNightZSQL renders the night vitals z of every wake date in obs
-// (date, channel 'hr'|'hrv', value, cohort, quality).
+// (date, channel 'hr'|'hrv', value, cohort, quality, picked). A date is judged by its
+// picked row; the rows of the other devices only enter the baselines of their cohorts.
 func GridNightZSQL(obs string) string {
-	return strings.ReplaceAll(macroBody(stripJinjaComments(gridNightZMacro)), "{{ obs }}", obs)
+	return strings.NewReplacer("{{ obs }}", obs, "{{ picked }}", "t.picked").Replace(macroBody(stripJinjaComments(gridNightZMacro)))
 }
 
 //go:embed macros/grid_daily_baselines_v1.sql
@@ -248,4 +249,14 @@ var leadDeviceMacro string
 func LeadDeviceSQL(nights, dates, previous, preferred string) string {
 	return strings.NewReplacer("{{ nights }}", nights, "{{ dates }}", dates, "{{ previous }}", previous, "{{ preferred }}", preferred).
 		Replace(macroBody(stripJinjaComments(leadDeviceMacro)))
+}
+
+//go:embed macros/night_device_pick_v1.sql
+var nightDevicePickMacro string
+
+// NightDevicePickSQL renders the nights of every device for the wake dates
+// first..last with the one each channel is read from (night_device_pick_v1, rule 1).
+func NightDevicePickSQL(nights, leads, first, last string) string {
+	return strings.NewReplacer("{{ nights }}", nights, "{{ leads }}", leads, "{{ first }}", first, "{{ last }}", last).
+		Replace(macroBody(stripJinjaComments(nightDevicePickMacro)))
 }

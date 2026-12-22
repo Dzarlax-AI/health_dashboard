@@ -219,7 +219,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 	for _, stmt := range []string{
 		"drop table if exists " + gridNightTempTable,
 		"drop table if exists " + gridNightZTempTable,
-		"create temp table " + gridNightTempTable + " (date text, channel text, value double precision, cohort text, quality text) on commit drop",
+		"create temp table " + gridNightTempTable + " (date text, channel text, value double precision, cohort text, quality text, picked boolean) on commit drop",
 	} {
 		if _, err := s.pool.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("grid night temp table: %w", err)
@@ -231,7 +231,9 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 	// night therefore cannot leak into later baselines, and every stored z can be
 	// re-derived from stored rows. Dates the grid has never built (the first
 	// chunk of a full build) fall back to the live series.
+	// The nights of the devices that were not picked feed the baselines of their own cohorts.
 	stored := map[string]bool{}
+	storedCohort := map[[2]string]string{}
 	storedRows, err := s.pool.Query(ctx, `select b.date, c.night_hrv, b.hrv_cohort, c.night_rhr, b.rhr_cohort
 		from grid_daily_baselines b left join grid_daily_composites c using (date)
 		where b.date >= $1 and b.date < $2`, series.From, from)
@@ -249,10 +251,12 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 		}
 		stored[d] = true
 		if hrv != nil && hrvCohort != nil {
-			rows = append(rows, []any{d, health.NightChannelHRV, *hrv, *hrvCohort, nil})
+			rows = append(rows, []any{d, health.NightChannelHRV, *hrv, *hrvCohort, nil, true})
+			storedCohort[[2]string{d, health.NightChannelHRV}] = *hrvCohort
 		}
 		if rhr != nil && rhrCohort != nil {
-			rows = append(rows, []any{d, health.NightChannelHR, *rhr, *rhrCohort, nil})
+			rows = append(rows, []any{d, health.NightChannelHR, *rhr, *rhrCohort, nil, true})
+			storedCohort[[2]string{d, health.NightChannelHR}] = *rhrCohort
 		}
 	}
 	storedRows.Close()
@@ -261,19 +265,19 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 	}
 	for d := series.From; d <= to; {
 		for _, channel := range []string{health.NightChannelHR, health.NightChannelHRV} {
-			if d < from && stored[d] {
-				continue
+			picked := series.Observation(d, channel)
+			for _, o := range series.nights[d].observations(d, channel) {
+				isPicked := picked != nil && o.Cohort() == picked.Cohort()
+				if d < from && stored[d] && (isPicked || o.Cohort() == storedCohort[[2]string{d, channel}]) {
+					continue
+				}
+				var quality *string
+				if isPicked && o.Quality != "" {
+					q := o.Quality
+					quality = &q
+				}
+				rows = append(rows, []any{d, channel, o.Value, o.Cohort(), quality, isPicked})
 			}
-			o := series.Observation(d, channel)
-			if o == nil {
-				continue
-			}
-			var quality *string
-			if o.Quality != "" {
-				q := o.Quality
-				quality = &q
-			}
-			rows = append(rows, []any{d, channel, o.Value, o.Cohort(), quality})
 		}
 		next, err := addDay(d)
 		if err != nil {
@@ -283,7 +287,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 	}
 	if len(rows) > 0 {
 		if _, err := s.pool.CopyFrom(ctx, pgx.Identifier{gridNightTempTable},
-			[]string{"date", "channel", "value", "cohort", "quality"}, pgx.CopyFromRows(rows)); err != nil {
+			[]string{"date", "channel", "value", "cohort", "quality", "picked"}, pgx.CopyFromRows(rows)); err != nil {
 			return fmt.Errorf("grid night observations: %w", err)
 		}
 	}
@@ -297,7 +301,7 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
 // rebuilds the whole grid history once.
-const gridRuleVersion = 14
+const gridRuleVersion = 15
 
 // settleGridDirty applies the settlement rule to the corrected dates of a
 // dirty-date repair. today is the tenant-local date the repair runs to. A date
