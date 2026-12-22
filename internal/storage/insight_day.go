@@ -152,12 +152,14 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	} else if nightSeries, err = s.NightSeriesContext(ctx, from, b.Date); err != nil {
 		return nil, fmt.Errorf("insight night series: %w", err)
 	}
+	anchors := map[string]*NightObservation{}
 	for _, ch := range []struct{ key, channel string }{{"resting_hr", health.NightChannelHR}, {"hrv", health.NightChannelHRV}} {
 		// One device: the one the latest night is read from.
 		var anchor *NightObservation
 		for i := 0; i < insightDayWindowDays && anchor == nil; i++ {
 			anchor = nightSeries.Observation(day.AddDate(0, 0, -i).Format(time.DateOnly), ch.channel)
 		}
+		anchors[ch.channel] = anchor
 		for d := day.AddDate(0, 0, -(insightDayWindowDays - 1)); !d.After(day); d = d.AddDate(0, 0, 1) {
 			date := d.Format(time.DateOnly)
 			o := nightSeries.CohortObservation(date, anchor)
@@ -175,7 +177,10 @@ func (s *DB) CollectInsightDayInputs(ctx context.Context, b *health.BriefingResp
 	// night baseline of the tile day (health.BuildNightBaseline over the same night series), not against
 	// its own median/MAD of the receipt series. The baseline is snapshotted here so the result stays a pure
 	// function of the receipt and the monitor cannot drift from readiness.
-	in.NightBaselines = insight.NightBaselines(day, nightSeries.Baseline)
+	// Each baseline is of the device the series is read from, so a value never meets another device's norm.
+	in.NightBaselines = insight.NightBaselines(day, func(date, channel string) health.NightBaseline {
+		return nightSeries.CohortBaseline(date, channel, anchors[channel])
+	})
 
 	// Watch freshness is separate evidence: a daily value today keeps the watch from reading as silent
 	// when the night had too little coverage for a night series point.

@@ -94,9 +94,12 @@ func TestVitalsAreReadFromOneDevice(t *testing.T) {
 			t.Fatalf("%s: resting heart rate %v, want the ring's 48", r.date, r.rhr)
 		}
 	}
-	rows = []dailyScoreRow{{date: last, rhr: &served}, {date: "2026-01-20", rhr: &served}}
-	if err := db.oneDeviceRestingHR(ctx, rows); err != nil || rows[0].rhr != &served || rows[1].rhr != &served {
-		t.Fatalf("a window with a day of an unknown device changed: %+v %v", rows, err)
+	// The device pass has not stored a day of the window, an old one or the latest: nothing is replaced or cleared.
+	for _, unstored := range [][2]string{{last, "2026-01-20"}, {addDaysText(last, 1), "2026-03-05"}} {
+		rows = []dailyScoreRow{{date: unstored[0], rhr: &served}, {date: "2026-02-25", rhr: &served}, {date: unstored[1], rhr: &served}}
+		if err := db.oneDeviceRestingHR(ctx, rows); err != nil || rows[0].rhr != &served || rows[1].rhr != &served || rows[2].rhr != &served {
+			t.Fatalf("a window with a day of an unknown device changed: %+v %v", rows, err)
+		}
 	}
 	gridExec(t, db, `delete from grid_device_nights where channel='rhr' and source='RingConn'`)
 	rows = []dailyScoreRow{{date: "2026-03-05", rhr: &served}, {date: "2026-02-01", rhr: &served}}

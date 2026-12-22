@@ -84,7 +84,7 @@ var deviceRestingRowsSQL = `SELECT r.date, r.source, r.value FROM grid_device_ni
 // the latest day is read from (the device that leads the day, when it has a value): the
 // window is compared with itself, and two devices differ by several bpm. Days that
 // device did not measure have no value. A window of one device is left as it is, and so
-// is one with an earlier day the device pass has not stored: its device is not known.
+// is one with a day the device pass has not stored: the device of its value is not known.
 func (s *DB) oneDeviceRestingHR(ctx context.Context, rows []dailyScoreRow) error {
 	if len(rows) == 0 {
 		return nil
@@ -115,7 +115,7 @@ func (s *DB) oneDeviceRestingHR(ctx context.Context, rows []dailyScoreRow) error
 	if err := found.Err(); err != nil || !several {
 		return err
 	}
-	for _, row := range rows[1:] {
+	for _, row := range rows {
 		if row.rhr != nil && !stored[row.date] {
 			return nil
 		}
