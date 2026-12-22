@@ -140,6 +140,12 @@ func getSharedTenantDB(t *testing.T) (*storage.DB, string) {
 		t.Fatalf("%v", sharedTenantErr)
 	}
 	db.EnsureSubjectiveCheckinsTable()
+	if err := db.EnsureGridSchemaForTest(ctx); err != nil {
+		_ = testdb.DropSchema(ctx, pool, schema)
+		db.Close()
+		sharedTenantErr = fmt.Errorf("grid tables: %w", err)
+		t.Fatalf("%v", sharedTenantErr)
+	}
 	sharedTenantDB = db
 	sharedTenantPool = pool
 	sharedTenantName = schema

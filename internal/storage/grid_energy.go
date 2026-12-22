@@ -300,7 +300,7 @@ with dts as (
            x.sleep_core::text::float8 as core, x.calories::text::float8 as active_kcal,
            x.sustained_hr_load::text::float8 as hr_load, x.stress_flags,
            (select g.hours from goals g where g.from_day <= x.date order by g.from_day desc limit 1) as sleep_need
-      from energy_run r join daily_scores x
+      from energy_run r join ` + dailySleepSQL("d.calories, d.sustained_hr_load, d.stress_flags") + ` x
         on x.date between (r.target_day - 20)::text and r.target_day::text
 ), energy_result as (` + dbtmetrics.EnergyBankSQL("energy_run", "energy_days") + `)
 select r.target_day, r.formula_version, r.state, r.signed_bank, r.alpha_used,

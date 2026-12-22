@@ -30,14 +30,14 @@ var energyRunSQL = `with energy_factor as (` +
 // when promoting the single-precision columns to float64.
 //
 // $7 carries the 21 per-day sleep needs (see energySleepNeeds), index 1 = target-20.
-const energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id,
+var energyDailyScoresSQL = `select ''::text as profile, ''::text as capture_id,
 	date::date as day, sleep_total::text::float8 as sleep_total,
 	sleep_deep::text::float8 as deep, sleep_rem::text::float8 as rem,
 	sleep_awake::text::float8 as awake, sleep_core::text::float8 as core, calories::text::float8 as active_kcal,
 	sustained_hr_load::text::float8 as hr_load, stress_flags,
 	(select w.need from unnest($7::float8[]) with ordinality as w(need,i)
 	  where w.i = date::date-($1::text::date-21)) as sleep_need
-	from daily_scores
+	from ` + dailySleepSQL("d.calories, d.sustained_hr_load, d.stress_flags") + ` x
 	where date between ($1::text::date-20)::text and $1::text`
 
 // The published sleep projection and the local rebuild have already selected

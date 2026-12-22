@@ -87,6 +87,17 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 		return nil, nil
 	}
 
+	days, err := s.sleepDays(ctx, subtractDays(lastDate, 30), lastDate)
+	if err != nil {
+		return nil, err
+	}
+
+	if day, ok := days[lastDate]; ok && freshToday != nil {
+		own := *freshToday // the row may be shared with the grid pass
+		own.slp, own.deep, own.rem, own.core, own.unspecified, own.awake = &day.Total, day.Deep, day.REM, day.Core, day.Unspecified, day.Awake
+		freshToday = &own
+	}
+
 	d := &health.RawMetrics{LastDate: lastDate}
 	if freshToday != nil && all[0].date == lastDate {
 		all[0].rhr = coalesce(freshToday.rhr, all[0].rhr)
@@ -112,6 +123,9 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 			r.spo2 = coalesce(freshToday.spo2, r.spo2)
 			r.vo2 = coalesce(freshToday.vo2, r.vo2)
 			r.resp = coalesce(freshToday.resp, r.resp)
+		}
+		if day, ok := days[r.date]; ok {
+			r.slp, r.deep, r.rem, r.core, r.unspecified, r.awake = &day.Total, day.Deep, day.REM, day.Core, day.Unspecified, day.Awake
 		}
 		all[i] = r
 		d.Daily = append(d.Daily, dailyHealthMetrics(r))
@@ -160,6 +174,10 @@ func (s *DB) rawMetricsFromDailyScoresContext(parent context.Context, lastDate s
 		d.NightSleepByDate = s.metricPointDailySums("night_sleep_total", lastDate, 30)
 		d.Nap = datedValues(s.metricPointDailySums("nap_total", lastDate, 30))
 		d.NapToday = s.metricPointDailyPoint("nap_total", lastDate)
+	}
+	d.NightSleepByDate = nightsOfSleepDays(d.NightSleepByDate, days)
+	if day, ok := days[lastDate]; ok {
+		d.NapToday = day.Nap
 	}
 	d.NightSleep = datedValues(d.NightSleepByDate)
 	// Formula 5: heart rate and HRV are night values; the evidence reads the night of lastDate.

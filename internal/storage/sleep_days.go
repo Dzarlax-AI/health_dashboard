@@ -1,0 +1,165 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	dbtmetrics "health-receiver/experiments/dbt_metrics"
+	"health-receiver/internal/health"
+)
+
+// rebuildSleepDays writes grid_sleep_days of from..last (cleared by the caller) from
+// the finished device nights and leads: the night, the naps and the stages of the one
+// device each night is read from.
+func (s *DB) rebuildSleepDays(ctx context.Context, from, last string) error {
+	loc, err := s.reportTZLocationStrict(ctx)
+	if err != nil {
+		return fmt.Errorf("sleep days: %w", err)
+	}
+	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
+		end := min(addDaysText(start, deviceNightSpanDates-1), last)
+		lit := sqlTextLiteral
+		picks := "(select date, source, value from (" + dbtmetrics.NightDevicePickSQL(
+			"(select * from grid_device_nights where channel = 'sleep' and date between "+lit(subtractDays(start, readinessNightWindowDays-1))+" and "+lit(end)+")",
+			"(select date, source from grid_lead_device where role = 'night' and date between "+lit(start)+" and "+lit(end)+")", lit(start), lit(end)) +
+			") k where picked and method = 'stages')"
+		nights := "(select * from grid_device_nights where channel = 'sleep' and date between " + lit(subtractDays(start, 3)) + " and " + lit(addDaysText(end, 2)) + ")"
+		if _, err := s.pool.Exec(ctx, `INSERT INTO grid_sleep_days (date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, rule_version, computed_at)
+			SELECT date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours, provisional, `+fmt.Sprint(sleepDaysRuleVersion)+`, now()
+			  FROM (`+dbtmetrics.SleepDaySQL(picks, nights, "metric_points", lit(start), lit(end), lit(loc.String()))+`) d`); err != nil {
+			return fmt.Errorf("sleep days %s..%s: %w", start, end, err)
+		}
+	}
+	return nil
+}
+
+// dailySleepSQL is daily_scores with the sleep of each date taken from grid_sleep_days
+// where it has a row: never one device's total beside another's stages. Readers of
+// sleep hours use it in place of daily_scores; columns are the other ones they need.
+// The baseline phase writes grid_sleep_days, so only a phase that runs after it may read
+// this: the recovery lane does not, and its targets keep daily_scores (LoadSleepRows).
+func dailySleepSQL(columns string) string {
+	pick := func(day, daily string) string {
+		return "case when g.date is null then d." + daily + " else g." + day + "::real end as " + daily
+	}
+	out := "(select d.date"
+	for _, c := range sleepDayColumns {
+		if c.daily {
+			out += ", " + pick(c.column, c.metric)
+		}
+	}
+	if columns != "" {
+		out += ", " + columns
+	}
+	return out + " from daily_scores d left join grid_sleep_days g on g.date = d.date)"
+}
+
+// sleepDayColumns maps the sleep metrics to the columns of grid_sleep_days.
+var sleepDayColumns = []struct {
+	metric, column string
+	daily          bool // also a column of daily_scores
+}{
+	{"sleep_total", "total_hours", true}, {"sleep_deep", "deep_hours", true}, {"sleep_rem", "rem_hours", true},
+	{"sleep_core", "core_hours", true}, {"sleep_unspecified", "unspecified_hours", true}, {"sleep_awake", "awake_hours", true},
+	{"night_sleep_total", "night_hours", false}, {"nap_total", "nap_hours", false},
+}
+
+func sleepDayColumn(metric string) string {
+	for _, c := range sleepDayColumns {
+		if c.metric == metric {
+			return c.column
+		}
+	}
+	return ""
+}
+
+// sleepDay is one row of grid_sleep_days.
+type sleepDay struct {
+	Source                              string
+	Night, Nap, Total                   float64
+	Deep, REM, Core, Unspecified, Awake *float64
+}
+
+func (s *DB) sleepDays(ctx context.Context, from, to string) (map[string]sleepDay, error) {
+	rows, err := s.pool.Query(ctx, `SELECT date, source, night_hours, nap_hours, total_hours, deep_hours, rem_hours, core_hours, unspecified_hours, awake_hours
+		FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("sleep days: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]sleepDay{}
+	for rows.Next() {
+		var date string
+		var d sleepDay
+		if err := rows.Scan(&date, &d.Source, &d.Night, &d.Nap, &d.Total, &d.Deep, &d.REM, &d.Core, &d.Unspecified, &d.Awake); err != nil {
+			return nil, fmt.Errorf("sleep days: %w", err)
+		}
+		out[date] = d
+	}
+	return out, rows.Err()
+}
+
+// withSleepDays puts the sleep of the leading device over a day series of one sleep
+// metric. A date whose night has no such stage leaves the series, so a stage of
+// another device never stays beside the total. An empty from is the whole history.
+func (s *DB) withSleepDays(ctx context.Context, metric, from, to string, points []DataPoint) ([]DataPoint, error) {
+	column := sleepDayColumn(metric)
+	if column == "" || len(to) < len(isoDate) {
+		return points, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT date, `+column+` FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from[:min(len(from), len(isoDate))], to[:len(isoDate)])
+	if err != nil {
+		return nil, fmt.Errorf("sleep days: %w", err)
+	}
+	defer rows.Close()
+	days := map[string]*float64{}
+	for rows.Next() {
+		var date string
+		var v *float64
+		if err := rows.Scan(&date, &v); err != nil {
+			return nil, fmt.Errorf("sleep days: %w", err)
+		}
+		days[date] = v
+	}
+	if err := rows.Err(); err != nil || len(days) == 0 {
+		return points, err
+	}
+	out := make([]DataPoint, 0, len(points)+len(days))
+	for _, p := range points {
+		if len(p.Date) >= len(isoDate) {
+			if _, ok := days[p.Date[:len(isoDate)]]; ok {
+				continue
+			}
+		}
+		out = append(out, p)
+	}
+	for date, v := range days {
+		if v != nil && *v > 0 {
+			out = append(out, DataPoint{Date: date, Qty: *v, Min: *v, Max: *v})
+		}
+	}
+	slices.SortFunc(out, func(a, b DataPoint) int { return strings.Compare(a.Date, b.Date) })
+	return out, nil
+}
+
+// nightsOfSleepDays puts the nights of the sleep days into the newest-first night
+// totals the phone sent. Without any of those the caller reads the day totals, which
+// also know the dates no device told by stages, so an empty series stays empty.
+func nightsOfSleepDays(sent []health.DatedSample, days map[string]sleepDay) []health.DatedSample {
+	if len(sent) == 0 || len(days) == 0 {
+		return sent
+	}
+	out := make([]health.DatedSample, 0, len(sent)+len(days))
+	for _, n := range sent {
+		if _, ok := days[n.Date]; !ok {
+			out = append(out, n)
+		}
+	}
+	for date, d := range days {
+		out = append(out, health.DatedSample{Date: date, Val: d.Night})
+	}
+	slices.SortFunc(out, func(a, b health.DatedSample) int { return strings.Compare(b.Date, a.Date) })
+	return out[:min(len(out), storedInputsWindowDays)]
+}

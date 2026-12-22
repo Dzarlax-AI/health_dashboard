@@ -80,6 +80,9 @@ func (s *DB) rebuildGridNights(ctx context.Context, from, last, today string) er
 	if err != nil {
 		return fmt.Errorf("grid night sleep hours: %w", err)
 	}
+	if sleep, err = s.withSleepDays(ctx, "sleep_total", from, last, sleep); err != nil {
+		return fmt.Errorf("grid night sleep hours: %w", err)
+	}
 	hours := map[string]*float64{}
 	for i := range sleep {
 		if len(sleep[i].Date) >= len(isoDate) {

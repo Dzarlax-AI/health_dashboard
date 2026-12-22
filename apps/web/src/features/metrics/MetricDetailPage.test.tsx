@@ -84,8 +84,8 @@ describe("MetricDetailPage", () => {
     vi.spyOn(client, "getSession").mockResolvedValue({ is_admin: false });
     const readinessSpy = vi.spyOn(client, "getReadinessHistory").mockResolvedValue({
       points: [
-        { date: "2026-11-22", score: 74, band: "fair" },
-        { date: "2026-11-23", score: 86, band: "optimal" },
+        { date: shiftDateIso(todayIso(), -2), score: 74, band: "fair" },
+        { date: shiftDateIso(todayIso(), -1), score: 86, band: "optimal" },
       ],
     });
 

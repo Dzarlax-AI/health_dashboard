@@ -161,7 +161,7 @@ func (s *DB) fetchValidationPairs(
 		       d_next.sleep_total,
 		       d_next.sleep_deep
 		  FROM daily_scores d
-		  LEFT JOIN daily_scores d_next
+		  LEFT JOIN `+dailySleepSQL("d.baseline_hr_overnight")+` d_next
 		         ON d_next.date = TO_CHAR(TO_DATE(d.date, 'YYYY-MM-DD') + INTERVAL '1 day', 'YYYY-MM-DD')
 		  LEFT JOIN hrv_overnight hrv_next
 		         ON hrv_next.load_date = d.date::date

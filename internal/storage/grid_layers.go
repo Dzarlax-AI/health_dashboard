@@ -74,7 +74,7 @@ var frozenGridLayerRules = gridLayerRuleSet{
 const frozenDeviceNightRules = "device_nights=4 lead_device=1 night_pick=2"
 
 func currentDeviceNightRules() string {
-	return fmt.Sprintf("device_nights=%d lead_device=%d night_pick=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion)
+	return fmt.Sprintf("device_nights=%d lead_device=%d night_pick=%d sleep_days=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion, sleepDaysRuleVersion)
 }
 
 // gridLayersIdentityText is what the changed layer rules add to the calculation

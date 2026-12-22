@@ -25,7 +25,7 @@ import (
 // than two SELECTs and no clearer.
 func (s *DB) EnergyBackfillCoverage(ctx context.Context) (completeDays int, backfilled int, err error) {
 	if err = s.pool.QueryRow(ctx, `
-		SELECT COUNT(*) FROM daily_scores
+		SELECT COUNT(*) FROM `+dailySleepSQL("d.calories")+` x
 		WHERE sleep_total IS NOT NULL
 		  AND sleep_deep  IS NOT NULL
 		  AND sleep_rem   IS NOT NULL
@@ -45,7 +45,7 @@ func (s *DB) EarliestCompleteDailyScore(ctx context.Context) (string, error) {
 	var date *string
 	err := s.pool.QueryRow(ctx, `
 		SELECT MIN(date)
-		FROM daily_scores
+		FROM `+dailySleepSQL("d.calories")+` x
 		WHERE sleep_total IS NOT NULL
 		  AND sleep_deep IS NOT NULL
 		  AND sleep_rem IS NOT NULL
