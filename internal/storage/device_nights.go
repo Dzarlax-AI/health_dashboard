@@ -129,6 +129,8 @@ var deviceNightWristSQL = deviceNightScopeSQL("$4::text", "$1::text", "$2::text"
 	       (SELECT n.source FROM completed_night_sleep n WHERE n.wake_date = q.wake_date),
 	       (array_agg(qty ORDER BY ord DESC))[1], count(*)::int, NULL, NULL, NULL, wake_date >= $5::text, $6::int, now(), NULL, NULL, NULL
 	  FROM (SELECT p.*, row_number() OVER () AS ord FROM (` + nightCoverObservedPointsSQL + `) p) q
+	 WHERE NOT EXISTS (SELECT 1 FROM grid_device_nights s WHERE s.date = q.wake_date AND s.channel = 'sleep' AND s.source = $4::text
+	                      AND s.reason IN ('sleep_outlier','sleep_unknown'))
 	 GROUP BY wake_date`
 
 // $1..$2 dates, $3 today, $4 rule version.

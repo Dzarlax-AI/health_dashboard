@@ -72,13 +72,23 @@ func oneDevice(nights []deviceVital) []deviceVital {
 	return out
 }
 
-// $1..$2 dates.
-var deviceRestingRowsSQL = `SELECT r.date, r.source, r.avg_val::real::float8,
-	       coalesce((SELECT l.source FROM grid_lead_device l WHERE l.role = 'day' AND l.date = r.date) = r.source, false) AS lead
-	  FROM (` + dbtmetrics.DailySourceRowsSQL("hourly_metrics",
-	"metric_name = 'resting_heart_rate' and substring(hour,1,10) between $1::text and $2::text") + `) r
-	 WHERE r.avg_val > 0
-	 ORDER BY r.date DESC, lead DESC,
+// The lead of a day the device pass has not reached yet is the last one known. A last
+// day that is not in the hourly cache yet is read from its points. $1..$2 dates.
+var deviceRestingRowsSQL = `WITH daily AS (
+		SELECT date, source, avg_val::real::float8 AS value FROM (` + dbtmetrics.DailySourceRowsSQL("hourly_metrics",
+	"metric_name = 'resting_heart_rate' and substring(hour,1,10) between $1::text and $2::text") + `) h WHERE avg_val > 0
+	), r AS (
+		SELECT * FROM daily
+		UNION ALL
+		SELECT $2::text, source, avg(qty)::real::float8 FROM metric_points
+		 WHERE metric_name = 'resting_heart_rate' AND substring(date,1,10) = $2::text AND qty > 0 AND quality = 'ok' AND source IS NOT NULL
+		   AND NOT EXISTS (SELECT 1 FROM daily WHERE date = $2::text)
+		 GROUP BY source
+	)
+	SELECT r.date, r.source, r.value
+	  FROM r
+	 ORDER BY r.date DESC,
+	          coalesce((SELECT l.source FROM grid_lead_device l WHERE l.role = 'day' AND l.date <= r.date ORDER BY l.date DESC LIMIT 1) = r.source, false) DESC,
 	          CASE (` + dbtmetrics.DeviceKindSQL("r.source") + `) WHEN 'watch' THEN 0 WHEN 'ring' THEN 1 ELSE 2 END, r.source COLLATE "C"`
 
 // oneDeviceRestingHR puts the resting heart rate of one device on every row, the one
@@ -96,15 +106,12 @@ func (s *DB) oneDeviceRestingHR(ctx context.Context, rows []dailyScoreRow) error
 	defer found.Close()
 	anchor, several := "", false
 	values := map[string]*float64{}
-	measured := map[string]bool{}
 	for found.Next() {
 		var date, source string
 		var value float64
-		var lead bool
-		if err := found.Scan(&date, &source, &value, &lead); err != nil {
+		if err := found.Scan(&date, &source, &value); err != nil {
 			return err
 		}
-		measured[date] = true
 		if anchor == "" {
 			anchor = source
 		}
@@ -118,10 +125,7 @@ func (s *DB) oneDeviceRestingHR(ctx context.Context, rows []dailyScoreRow) error
 		return err
 	}
 	for i := range rows {
-		// A value newer than the hourly cache stays: its device is not known here.
-		if measured[rows[i].date] {
-			rows[i].rhr = values[rows[i].date]
-		}
+		rows[i].rhr = values[rows[i].date]
 	}
 	return nil
 }

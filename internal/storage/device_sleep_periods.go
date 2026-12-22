@@ -45,7 +45,11 @@ func (s *DB) periodsOfLeadingDevice(ctx context.Context, from, to string, loc *t
 		return episodes, err
 	}
 	period := func(at time.Time) string { // the noon-to-noon period an instant belongs to
-		return at.In(loc).Add(12 * time.Hour).Format(isoDate)
+		local := at.In(loc)
+		if local.Hour() >= 12 {
+			return addDaysText(local.Format(isoDate), 1)
+		}
+		return local.Format(isoDate)
 	}
 	sent := map[string]map[string]bool{}
 	for _, e := range episodes {

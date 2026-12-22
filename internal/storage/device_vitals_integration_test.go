@@ -83,6 +83,9 @@ func TestVitalsAreReadFromOneDevice(t *testing.T) {
 	if err := db.oneDeviceRestingHR(ctx, rows); err != nil {
 		t.Fatal(err)
 	}
+	if rows[4].rhr != nil {
+		t.Fatalf("a day the ring did not measure shows another device: %v", *rows[4].rhr)
+	}
 	for _, r := range rows[:4] {
 		if r.rhr == nil || *r.rhr != 48 {
 			t.Fatalf("%s: resting heart rate %v, want the ring's 48", r.date, r.rhr)
