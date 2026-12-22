@@ -210,6 +210,60 @@ func TestNightWindowObservedBuildsProvisionalEpisodeFromStagePoints(t *testing.T
 	}
 }
 
+// The watch owns a complete night, but the app sent the ring's episode: the night
+// is read from the watch's stages, and SpO2 comes from the watch alone.
+func TestNightWindowReadsTheOwnerWhenEpisodesAreAnotherSources(t *testing.T) {
+	db, done := testDB(t)
+	defer done()
+	ctx := t.Context()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	unit := &DB{pool: &cacheTransaction{Tx: tx, ctx: ctx}}
+	if _, err := tx.Exec(ctx, `
+		delete from completed_sleep_episode where wake_date = '2032-06-02';
+		delete from completed_night_sleep where wake_date = '2032-06-02';
+		insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,
+			duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version,covered_interval_start,covered_interval_end)
+		values ('2032-06-02',7,'Apple Watch','e','h1','complete','plausible','final','eligible',now(),'v1','2032-06-01 12:00:00+00','2032-06-02 12:00:00+00');
+		insert into completed_sleep_episode(episode_id,wake_date,start_at,end_at,source,source_epoch,input_hash,coverage_generation,capture_state,duration_assessment,observed_at)
+		values ('r1','2032-06-02','2032-06-01 22:00:00+00','2032-06-02 08:00:00+00','RingConn','e','h','g','complete','plausible',now());
+		with receipt as (insert into health_records(automation_name,content_type,payload) values('synthetic','application/json','{}') returning id)
+		insert into metric_points(metric_name,date,source,units,qty,origin,quality,health_record_id)
+		select p.*, r.id from receipt r cross join (values
+			('sleep_core','2032-06-01 23:00:00 +0000','Apple Watch','hr',4,'live','ok'),
+			('sleep_deep','2032-06-02 03:00:00 +0000','Apple Watch','hr',3,'live','ok'),
+			('sleep_core','2032-06-01 22:00:00 +0000','RingConn','hr',10,'live','ok'),
+			('respiratory_rate','2032-06-01 22:30:00 +0000','Apple Watch','br',11,'live','ok'),
+			('respiratory_rate','2032-06-02 01:00:00 +0000','Apple Watch','br',14,'live','ok'),
+			('blood_oxygen_saturation','2032-06-02 01:00:00 +0000','Apple Watch','%',95,'live','ok'),
+			('blood_oxygen_saturation','2032-06-02 02:00:00 +0000','RingConn','%',98,'live','ok'),
+			('blood_oxygen_saturation','2032-06-02 04:00:00 +0000','RingConn','%',99,'live','ok')
+		) p(metric_name,date,source,units,qty,origin,quality)`); err != nil {
+		t.Fatal(err)
+	}
+	pts, err := unit.NightWindowObservedMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate, InsightNightSpO2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []NightMetricPoint{{"2032-06-02", InsightNightSpO2, 95}, {"2032-06-02", InsightNightRespiratoryRate, 14}}
+	if fmt.Sprint(pts) != fmt.Sprint(want) {
+		t.Fatalf("points = %+v, want %+v", pts, want)
+	}
+	if pts, err = unit.NightWindowMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate, InsightNightSpO2); err != nil || fmt.Sprint(pts) != fmt.Sprint(want) {
+		t.Fatalf("finalized points = %+v, %v", pts, err)
+	}
+	// An unfinished episode of the other source is no reason to read the stages.
+	if _, err := tx.Exec(ctx, `update completed_sleep_episode set capture_state='partial' where wake_date='2032-06-02'`); err != nil {
+		t.Fatal(err)
+	}
+	if pts, err = unit.NightWindowObservedMetricPoints(ctx, "2032-06-02", "2032-06-02", InsightNightRespiratoryRate); err != nil || len(pts) != 0 {
+		t.Fatalf("partial foreign episode: %+v, %v", pts, err)
+	}
+}
+
 // A night is stored in parts split by short awakenings. The window is the whole
 // session, not its longest part; a part more than 30 minutes away is another
 // session, even when it is the longest single part.

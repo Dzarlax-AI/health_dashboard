@@ -256,7 +256,8 @@ func (s *DB) latestMetricValues(legacy bool) ([]LatestValue, error) {
 		UNION ALL
 		SELECT 'step_count', 'count', day, source_total FROM step_days
 		ORDER BY metric_name
-	`, sumIn, sumIn, latestPhysicalStepsSQL(), dbtmetrics.DailySourceRowsSQL("latest_average_hours", "true"), dbtmetrics.DailySourceMeanSQL())
+	`, sumIn, sumIn, latestPhysicalStepsSQL(), dbtmetrics.DailySourceRowsSQL("latest_average_hours", "true"),
+		dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()))
 
 	rows, err := s.pool.Query(ctx, query, dailyAverages)
 	if err != nil {
@@ -624,7 +625,8 @@ func (s *DB) metricDataDayFromHourly(metric, from, to string) ([]DataPoint, erro
 // writers for both the cached and raw portions of the metrics chart.
 func dailyAverageSeriesSQL(hours, scope string) string {
 	return "per_source AS (" + dbtmetrics.DailySourceRowsSQL(hours, scope) + ") " +
-		"SELECT date, " + dbtmetrics.DailySourceMeanSQL() + ", MIN(min_val), MAX(max_val) FROM per_source GROUP BY date ORDER BY date"
+		"SELECT date, " + dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()) + ", " +
+		dbtmetrics.DailySourceValueSQL("min_val", "MIN(min_val)") + ", " + dbtmetrics.DailySourceValueSQL("max_val", "MAX(max_val)") + " FROM per_source GROUP BY date ORDER BY date"
 }
 
 // metricDataRaw reads directly from metric_points. Used as fallback when the

@@ -43,7 +43,7 @@ var aggregateProjections = strings.NewReplacer(
 	"{{DAILY_PREFERRED_SUM}}", dbtmetrics.DailyPreferredSumSQL(sourcePriorityCondition("source", sumSourcePriority[0]), sourcePriorityCondition("source", sumSourcePriority[1])),
 	"{{DAILY_CANDIDATES}}", dbtmetrics.DailyCandidatesSQL("{{SUM_WATCH_CONDITION}}", "{{SUM_IPHONE_CONDITION}}"),
 	"{{DAILY_RETAINED}}", dbtmetrics.DailyRetainedValuesSQL("excluded", "daily_scores", "false"),
-	"{{DAILY_SOURCE_MEAN}}", dbtmetrics.DailySourceMeanSQL(),
+	"{{DAILY_SOURCE_VALUE}}", dbtmetrics.DailySourceValueSQL("avg_val", dbtmetrics.DailySourceMeanSQL()),
 	"{{DAILY_DATE_SOURCES}}", dbtmetrics.DailySourceRowsSQL("hourly_metrics", "SUBSTRING(hour,1,10) = $1"),
 	"{{DAILY_METRIC_SOURCES}}", dbtmetrics.DailySourceRowsSQL("hourly_metrics", "metric_name = $1 {{FROM_CLAUSE}}"),
 	"{{HOURLY_AVG_ROWS}}", dbtmetrics.HourlyRowsSQL(false),

@@ -2,6 +2,70 @@ package storage
 
 import "testing"
 
+// Resting heart rate and SpO2 are each device's own estimate: the day is one
+// device's (watch, then ring), in the cache, the raw chart and the latest value.
+func TestDailyVendorEstimatesComeFromOneDevice(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	const both, ringOnly = "2026-10-15", "2026-10-16"
+	var points []MetricPoint
+	add := func(metric, unit, date, source string, values ...float64) {
+		for i, v := range values {
+			points = append(points, MetricPoint{MetricName: metric, Units: unit, Source: source, Qty: v,
+				Date: date + " 0" + string(rune('1'+i)) + ":00:00 +0000"})
+		}
+	}
+	add("resting_heart_rate", "bpm", both, "Apple Watch", 62, 64)
+	add("resting_heart_rate", "bpm", both, "RingConn", 48)
+	add("resting_heart_rate", "bpm", ringOnly, "RingConn", 49)
+	add("blood_oxygen_saturation", "%", both, "Apple Watch", 94, 96)
+	add("blood_oxygen_saturation", "%", both, "RingConn", 99)
+	add("respiratory_rate", "count/min", both, "Apple Watch", 14)
+	add("respiratory_rate", "count/min", both, "RingConn", 16)
+	insertHRVRepairPoints(t, db, points)
+	check := func(state, metric, date string, want, lo, hi float64) {
+		t.Helper()
+		got, err := db.GetMetricData(metric, date, date+" 23:59:59", "day", "AVG")
+		if err != nil || len(got) != 1 || got[0].Qty != want || got[0].Min != lo || got[0].Max != hi {
+			t.Fatalf("%s %s %s: got %+v, err %v", state, metric, date, got, err)
+		}
+	}
+	for _, state := range []string{"raw", "cached"} {
+		if state == "cached" {
+			for _, d := range []string{both, ringOnly} {
+				if err := db.upsertHourlyAvgForDate(d); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		check(state, "resting_heart_rate", both, 63, 62, 64)
+		check(state, "resting_heart_rate", ringOnly, 49, 49, 49)
+		check(state, "blood_oxygen_saturation", both, 95, 94, 96)
+		check(state, "respiratory_rate", both, 15, 14, 16)
+	}
+	latest, err := db.GetLatestMetricValues()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]float64{}
+	for _, v := range latest {
+		found[v.Metric] = v.Value
+	}
+	if found["resting_heart_rate"] != 49 || found["blood_oxygen_saturation"] != 95 {
+		t.Fatalf("latest values: %+v", found)
+	}
+	if err := db.writeDailyScores(both, liveDailySQL(false)); err != nil {
+		t.Fatal(err)
+	}
+	var rhr, spo2, resp float64
+	if err := db.pool.QueryRow(t.Context(), `SELECT rhr_avg, spo2_avg, resp_avg FROM daily_scores WHERE date=$1`, both).Scan(&rhr, &spo2, &resp); err != nil {
+		t.Fatal(err)
+	}
+	if rhr != 63 || spo2 != 95 || resp != 15 {
+		t.Fatalf("daily cache: rhr %v spo2 %v resp %v", rhr, spo2, resp)
+	}
+}
+
 func TestDailyAverageChartUsesEqualSourceWeights(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
@@ -10,8 +74,6 @@ func TestDailyAverageChartUsesEqualSourceWeights(t *testing.T) {
 		metric, unit string
 		base         float64
 	}{
-		{"resting_heart_rate", "bpm", 60},
-		{"blood_oxygen_saturation", "%", 90},
 		{"vo2_max", "mL/kg/min", 35},
 		{"respiratory_rate", "count/min", 12},
 	}

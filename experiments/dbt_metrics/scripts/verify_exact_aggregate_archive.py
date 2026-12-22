@@ -30,7 +30,7 @@ NO_RECEIPTS = "(select null::bigint as id,null::text as content_type where false
 def macros():
     env=Environment(undefined=StrictUndefined)
     for name in ("device_kind_v1","keep_sleep_point","hourly_avg_rows","hourly_sum_rows","daily_source_rows",
-                 "daily_source_mean","daily_preferred_sum","daily_retained_sleep","daily_retained_values",
+                 "daily_source_mean","daily_source_value","daily_preferred_sum","daily_retained_sleep","daily_retained_values",
                  "legacy_sleep_selection_v1","daily_candidates"):
         mod=env.from_string((PILOT/"macros"/(name+".sql")).read_text()).module
         env.globals[name]=getattr(mod,name)
