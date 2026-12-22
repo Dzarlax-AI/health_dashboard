@@ -140,7 +140,7 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 	return map[string]string{
 		CacheMaintenancePhaseAggregates: componentHash("aggregates=" + v.Aggregates),
 		// No separate baseline version exists: it follows the aggregate contract.
-		CacheMaintenancePhaseBaseline: componentHash("baseline\naggregates=" + v.Aggregates),
+		CacheMaintenancePhaseBaseline: componentHash("baseline\naggregates=" + v.Aggregates + baselineDeviceNightsIdentityText(v)),
 		// Auxiliary v2 (gated sustained days store NULL) is the sustained version.
 		// The Energy z-threshold feeds the sustained load (sustained_hr_load.go:278).
 		CacheMaintenancePhaseSustained: componentHash(fmt.Sprintf("sustained\nauxiliary=%d\nz_threshold=%g", v.Auxiliary, v.SustainedZ)),

@@ -79,6 +79,15 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 			and date between (($1::date-1)::text||' 12') and ($1||' 12')`, d)
 	}
 	gridExec(t, db, point+`select 'sleep_unspecified', $1||' 00:00:01 +0000','Apple Watch','hr',6,'live','ok') p`, coarse)
+	// One ring sleep runs past noon, where the stored night ends; the afternoon nap is not part of it.
+	late := gridDay(today, 4)
+	gridExec(t, db, `delete from metric_points where source='RingConn' and metric_name like 'sleep_%' and metric_name <> 'sleep_total'
+		and date between (($1::date-1)::text||' 12') and ($1||' 12')`, late)
+	gridExec(t, db, point+`select m, $1||' '||at||' +0000','RingConn','hr',h,'live','ok' from (values
+		('sleep_core','04:00:01',4.0),('sleep_core','08:00:01',4.5),('sleep_rem','12:45:00',1.0),('sleep_awake','13:45:00',1.25),('sleep_core','15:00:00',1.0)) v(m,at,h)) p`, late)
+	if err := db.refreshDeviceNights(ctx, from, today); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.rebuildGridRange(ctx, from, today); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +100,9 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 		}
 	}
 
+	if n := readDeviceNight(t, db, late, "sleep", "RingConn"); n == nil || n.value == nil || math.Abs(*n.value-9.5) > 0.001 {
+		t.Fatalf("ring night past noon: %+v %v", n, *n.value)
+	}
 	if n := readDeviceNight(t, db, coarse, "sleep", "Apple Watch"); n == nil || n.value == nil || math.Abs(*n.value-6) > 0.001 || n.reason != nil {
 		t.Fatalf("coarse watch night: %+v", n)
 	}
@@ -147,7 +159,7 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 	// A second pass replaces the rows of its dates.
 	gridExec(t, db, `delete from metric_points where source='RingConn' and substring(date,1,10) >= $1`, gridDay(today, 2))
 	gridExec(t, db, `delete from night_sleep_coverage_commitments where wake_date >= $1`, gridDay(today, 1))
-	if err := db.rebuildGridRange(ctx, gridDay(today, 1), today); err != nil {
+	if err := db.refreshDeviceNights(ctx, gridDay(today, 1), today); err != nil {
 		t.Fatal(err)
 	}
 	if n := readDeviceNight(t, db, today, "hr", "RingConn"); n != nil {

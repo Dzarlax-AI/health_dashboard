@@ -116,7 +116,11 @@ func (s *DB) RecomputeReadinessSince(fromDate string) error {
 // "stale_baseline"), value > 0 on both night channels, and headline_v3 (science audit stage 5).
 // 8: formula 7 without the long-sleep penalty (science audit stage 7, sleep #11, hrv P10) and with today's night
 // counted once in the sleep z (trend term = six previous nights, sleep #14).
-const ScoreVersion = 8
+// 9: the arithmetic of formula 8 on other inputs: heart rate, HRV and sleep of a night come from the leading
+// device, or from another one when it has no value, and are compared with the nights of that same device only;
+// sleep is the time asleep by the device's stages, the total it sent when there are none
+// (docs/ai-plans/2026-12-22-lead-device-and-norms.md, stage 3).
+const ScoreVersion = 9
 
 // HasStaleScores returns true if daily_scores contains rows with an outdated
 // score_version. This means the scoring formula changed since the last backfill

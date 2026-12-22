@@ -309,6 +309,12 @@ ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_fresh SMALLINT;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_mean DOUBLE PRECISION;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_sd DOUBLE PRECISION;
 ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS norm_reason TEXT;
+-- Contract 47 (rule 3 of the device nights): what a night receipt carries, and on
+-- sleep rows the total the device itself sent for the date.
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS hours_hit INTEGER;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS window_hours DOUBLE PRECISION;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS points_version TEXT;
+ALTER TABLE grid_device_nights ADD COLUMN IF NOT EXISTS sent_hours DOUBLE PRECISION;
 CREATE TABLE IF NOT EXISTS grid_lead_device (
 	date TEXT NOT NULL,
 	role TEXT NOT NULL,

@@ -19,6 +19,9 @@ func newHeadlineSeries(d RawMetrics) headlineSeries {
 		hrv:   alignedMetric(d, alignedWindowDays, d.HRV, func(r DailyHealthMetrics) *float64 { return r.HRV }),
 		sleep: alignedMetric(d, alignedWindowDays, d.Sleep, func(r DailyHealthMetrics) *float64 { return r.Sleep }),
 	}
+	if d.DeviceSleep != nil {
+		out.sleep = d.DeviceSleep.Nights
+	}
 	if nights := alignedSleepSeries(d, 1); len(nights) > 0 {
 		out.awake = nights[0].Awake
 	}

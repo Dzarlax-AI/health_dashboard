@@ -210,7 +210,11 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 	add(ch.spo2)
 	if evaluated && withSleep {
 		sleep := illnessChannelRow{Day: date, Key: "sleep", Metric: "sleep_total", Unit: "hr"}
-		s.addDailyRaw(ctx, &sleep, date, "sleep_total", "sleep_total")
+		if nights != nil && nightsCarrySleep(nights.nights) {
+			addDeviceSleep(&sleep, nights, date)
+		} else {
+			s.addDailyRaw(ctx, &sleep, date, "sleep_total", "sleep_total")
+		}
 		add(sleep)
 	}
 	return rows
@@ -258,7 +262,7 @@ func nightChannelRow(nights *NightSeries, date, channel, key, metric, unit strin
 	// The baseline nights feed the freshness rule of illness_channels_v2.
 	row.ChDates = dates
 	for _, d := range dates {
-		row.ChVals = append(row.ChVals, nights.Observation(d, channel).Value)
+		row.ChVals = append(row.ChVals, nights.CohortObservation(d, obs).Value)
 	}
 	return row
 }
@@ -272,9 +276,12 @@ func nightCohortMedian(nights *NightSeries, date, channel, cohort string) (float
 		if d > subtractDays(date, 7) || d < subtractDays(date, 29) {
 			continue
 		}
-		if o := row.observation(d, channel); o != nil && o.Cohort() == cohort && o.Value > 0 {
-			vals = append(vals, o.Value)
-			dates = append(dates, d)
+		for _, o := range row.observations(d, channel) {
+			if o.Cohort() == cohort && o.Value > 0 {
+				vals = append(vals, o.Value)
+				dates = append(dates, d)
+				break
+			}
 		}
 	}
 	if len(vals) == 0 {
@@ -359,6 +366,24 @@ func (s *DB) addDailyRaw(ctx context.Context, row *illnessChannelRow, date, metr
 		}
 		row.DailyDates = append(row.DailyDates, r.Date)
 		row.DailyVals = append(row.DailyVals, r.Value)
+	}
+}
+
+// addDeviceSleep is addDailyRaw for sleep read from the device nights: the night of
+// date against the 30 nights before it of the same device.
+func addDeviceSleep(row *illnessChannelRow, nights *NightSeries, date string) {
+	row.DailyPresent = true
+	anchor := nights.nights[date].channel(nightChannelSleep)
+	if anchor == nil {
+		return
+	}
+	value := anchor.Value
+	row.DailyValue, row.DailySource = &value, "grid_device_nights"
+	for i := 30; i >= 1; i-- {
+		d := subtractDays(date, i)
+		if c := nights.nights[d].ofCohort(nightChannelSleep, anchor); c != nil {
+			row.DailyDates, row.DailyVals = append(row.DailyDates, d), append(row.DailyVals, c.Value)
+		}
 	}
 }
 

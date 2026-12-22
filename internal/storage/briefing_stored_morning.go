@@ -120,4 +120,9 @@ func (m *storedMorning) applyStoredNight(data *health.RawMetrics) {
 	data.NightHR, data.NightHRV, data.NightHRVQuality = m.input.NightHR, m.input.NightHRV, m.input.NightHRVQuality
 	data.LatestNightHR, data.LatestNightHRV = m.latestHR, m.latestHRV
 	data.EnergyNight = &health.EnergyNightVitals{HRVZ: m.energyHRVZ}
+	if m.input.HeadlineSleep != nil && m.input.SleepSource != "" {
+		data.DeviceSleep = &health.DeviceSleepSeries{Source: m.input.SleepSource, Nights: m.input.HeadlineSleep}
+	} else if !m.input.SleepPresent && m.input.HeadlineSleep == nil {
+		data.DeviceSleep = &health.DeviceSleepSeries{} // the stored score saw no sleep; the day totals must not add one
+	}
 }

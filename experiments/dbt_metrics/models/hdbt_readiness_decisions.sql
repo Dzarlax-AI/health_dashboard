@@ -10,7 +10,7 @@ with receipts as (
     select j.decision_key, j.input_hash, j.formula_version, j.inputs
     from {{ adapter.quote(target.schema) }}.hdbt_decision_inputs j
     join {{ adapter.quote(target.schema) }}.hdbt_i_decisions using(metric,decision_key,input_hash)
-    where j.metric='readiness' and j.formula_version in (3,4,5,6,7,8)
+    where j.metric='readiness' and j.formula_version in (3,4,5,6,7,8,9)
 ), parsed as (
     select j.input_hash as case_id, j.formula_version, current_user::text as profile,
            i."Date" as target_date, j.inputs->>'reader' as reader,
@@ -92,8 +92,9 @@ with receipts as (
 ), scores7 as (
     {{ readiness_score_v7('inputs7') }}
 ), raw_inputs8 as (
+    -- Formula 9 is the arithmetic of formula 8 on the nights of one device, so its receipts are scored here too.
     -- Formula 8 receipts have the shape of formula 5 and the headline of formula 7; the score is readiness_score_v8.
-    select * from parsed where formula_version=8
+    select * from parsed where formula_version in (8,9)
 ), headlines8 as (
     {{ readiness_headline_v6('raw_inputs8') }}
 ), inputs8 as (
@@ -141,7 +142,8 @@ select 'readiness'::text, reader||'/'||target_date, case_id, 7,
 from scores7
 
 union all
-select 'readiness'::text, reader||'/'||target_date, case_id, 8,
+select 'readiness'::text, reader||'/'||target_date, case_id,
+       (select p.formula_version from raw_inputs8 p where p.case_id=scores8.case_id),
        jsonb_build_object('RawScore',raw_score,'DisplayScore',display_score,
                           'Confidence',coalesce(confidence,''),'CapReason',coalesce(cap_reason,''),
                           'Status',status,'PresentWeight',present_weight,

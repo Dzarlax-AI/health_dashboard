@@ -11,9 +11,11 @@ import (
 // night of every device by the queries that read the owner's night, and the day's
 // resting heart rate of every device. Version 2 takes sleep from the stages only
 // (never the length of an episode) and stores the device's own norm
-// (device_norm_v1). Nothing reads the table yet (plan
-// 2026-12-22-lead-device-and-norms.md, stage 2).
-const deviceNightsRuleVersion = 2
+// (device_norm_v1). Version 3 adds what a night receipt carries and the sleep total
+// the device sent (sent_hours), also for dates without a night. Readiness, energy,
+// illness and the monitor read the table (device_night_reader.go; plan
+// 2026-12-22-lead-device-and-norms.md, stage 3).
+const deviceNightsRuleVersion = 3
 
 // leadDeviceRuleVersion identifies grid_lead_device (lead_device_v1).
 const leadDeviceRuleVersion = 1
@@ -28,7 +30,19 @@ func deviceNightsIdentityText(v cacheMaintenanceVersions) string {
 	if v.Grid < 14 {
 		return "\ndevice_nights=1"
 	}
-	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d", deviceNightsRuleVersion, leadDeviceRuleVersion)
+	if v.Grid < 15 {
+		return "\ndevice_nights=2\nlead_device=1"
+	}
+	return fmt.Sprintf("\ndevice_nights=%d\nlead_device=%d\nnight_pick=%d", deviceNightsRuleVersion, leadDeviceRuleVersion, nightDevicePickRuleVersion)
+}
+
+// baselineDeviceNightsIdentityText is the device nights in the identity of the
+// phase that writes them since grid rule 15; before, the grid phase did.
+func baselineDeviceNightsIdentityText(v cacheMaintenanceVersions) string {
+	if v.Grid < 15 {
+		return ""
+	}
+	return deviceNightsIdentityText(v)
 }
 
 // deviceNightScopeSQL shadows the two tables the night queries read with the
@@ -67,7 +81,7 @@ func profileEpochSQL(date string) string {
 }
 
 const deviceNightsInsert = `
-	INSERT INTO grid_device_nights (date, channel, source, epoch, window_source, value, n, coverage, quality, reason, provisional, rule_version, computed_at)`
+	INSERT INTO grid_device_nights (date, channel, source, epoch, window_source, value, n, coverage, quality, reason, provisional, rule_version, computed_at, hours_hit, window_hours, points_version)`
 
 // Every night a device recorded has a sleep row: the hours asleep by the device's own
 // stages, or the reason there are none; quality says whether it told the stages
@@ -84,12 +98,12 @@ var deviceNightVitalsSQL = deviceNightScopeSQL("$5::text", "$1::text", "$2::text
 	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN asleep_hours::float8 END, NULL::int, NULL::float8,
 	       CASE WHEN night_reason IS NULL AND asleep_hours > 0 THEN CASE window_basis WHEN 'staged' THEN 'staged' ELSE 'unspecified' END END,
 	       CASE WHEN night_reason IS NOT NULL THEN night_reason WHEN asleep_hours IS NULL THEN 'no_stages' WHEN sleep_assessment <> 'plausible' THEN 'sleep_' || sleep_assessment END,
-	       provisional, $7::int, now() FROM vitals WHERE owner_source = $5::text
+	       provisional, $7::int, now(), NULL::int, window_hours::float8, NULL FROM vitals WHERE owner_source = $5::text
 	UNION ALL
-	SELECT wake_date, 'hr', $5::text, hr_epoch, owner_source, hr_value, hr_n::int, hr_coverage, NULL, NULL, provisional, $7::int, now()
+	SELECT wake_date, 'hr', $5::text, hr_epoch, owner_source, hr_value, hr_n::int, hr_coverage, NULL, NULL, provisional, $7::int, now(), hr_hours_hit::int, window_hours::float8, hr_points_version
 	  FROM vitals WHERE hr_value IS NOT NULL AND (owner_source <> $5::text OR sleep_assessment = 'plausible')
 	UNION ALL
-	SELECT wake_date, 'hrv', $5::text, hrv_epoch, owner_source, hrv_value, hrv_n::int, hrv_coverage, hrv_quality, NULL, provisional, $7::int, now()
+	SELECT wake_date, 'hrv', $5::text, hrv_epoch, owner_source, hrv_value, hrv_n::int, hrv_coverage, hrv_quality, NULL, provisional, $7::int, now(), hrv_hours_hit::int, window_hours::float8, hrv_points_version
 	  FROM vitals WHERE hrv_value IS NOT NULL AND (owner_source <> $5::text OR sleep_assessment = 'plausible')`
 
 // Runs after the vitals of the same nights, whose sleep rows it reads.
@@ -97,7 +111,7 @@ var deviceNightVitalsSQL = deviceNightScopeSQL("$5::text", "$1::text", "$2::text
 var deviceNightPointsSQL = deviceNightScopeSQL("$4::text", "$1::text", "$2::text", "$7::text", "$8::text") + deviceNightsInsert + `
 	SELECT wake_date, CASE metric_name WHEN '` + InsightNightSpO2 + `' THEN 'spo2' ELSE 'resp' END, $4::text, ` + profileEpochSQL("wake_date") + `,
 	       (SELECT n.source FROM completed_night_sleep n WHERE n.wake_date = q.wake_date),
-	       avg(qty), count(*)::int, NULL, NULL, NULL, wake_date >= $5::text, $6::int, now()
+	       avg(qty), count(*)::int, NULL, NULL, NULL, wake_date >= $5::text, $6::int, now(), NULL, NULL, NULL
 	  FROM (` + nightWindowObservedPointsSQL + `) q
 	 WHERE NOT EXISTS (SELECT 1 FROM grid_device_nights s WHERE s.date = q.wake_date AND s.channel = 'sleep' AND s.source = $4::text
 	                      AND s.reason IN ('sleep_outlier','sleep_unknown'))
@@ -105,17 +119,80 @@ var deviceNightPointsSQL = deviceNightScopeSQL("$4::text", "$1::text", "$2::text
 
 // $1..$2 dates, $3 today, $4 rule version.
 var deviceRestingHRSQL = deviceNightsInsert + `
-	SELECT date, 'rhr', source, ` + profileEpochSQL("date") + `, NULL, avg_val::real::float8, NULL, NULL, NULL, NULL, date >= $3::text, $4::int, now()
+	SELECT date, 'rhr', source, ` + profileEpochSQL("date") + `, NULL, avg_val::real::float8, NULL, NULL, NULL, NULL, date >= $3::text, $4::int, now(), NULL, NULL, NULL
 	  FROM (` + dbtmetrics.DailySourceRowsSQL("hourly_metrics",
 	"metric_name = 'resting_heart_rate' and substring(hour,1,10) between $1::text and $2::text") + `) r
 	 WHERE avg_val > 0`
+
+// The sleep total each device sent for a date, naps included, as the day chart sums
+// it. A date without a night of that device gets a row that says so. $1..$2 dates,
+// $3 today, $4 rule version.
+var deviceSentSleepSQL = `
+	INSERT INTO grid_device_nights (date, channel, source, epoch, reason, provisional, rule_version, computed_at, sent_hours)
+	SELECT q.date, 'sleep', q.source, ` + profileEpochSQL("q.date") + `, 'no_night', q.date >= $3::text, $4::int, now(), q.hours
+	  FROM (SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
+	         WHERE metric_name = 'sleep_total' AND qty > 0 AND quality = 'ok' AND substring(date,1,10) BETWEEN $1::text AND $2::text
+	           AND ` + dbtmetrics.KeepSleepPointSQL() + `
+	         GROUP BY 1, 2) q
+	ON CONFLICT (date, channel, source) DO UPDATE SET sent_hours = excluded.sent_hours`
 
 // deviceNightSpanDates bounds one statement: nights do not depend on each other,
 // and the point joins grow with nights times points.
 const deviceNightSpanDates = 32
 
-// rebuildDeviceNights writes grid_device_nights of from..last inside the grid
-// transaction; the caller has cleared the range.
+// refreshDeviceNights replaces the device nights, their norms and the leading device
+// of from..to. The baseline phase runs it, so every later phase of the same run
+// (stress signals, history scores, the grid) reads finished nights.
+func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
+	today := s.TodayContext(ctx)
+	last := min(to, today)
+	for _, table := range []string{"grid_device_nights", "grid_lead_device"} {
+		if _, err := s.pool.Exec(ctx, "DELETE FROM "+table+" WHERE date BETWEEN $1 AND $2", from, to); err != nil {
+			return fmt.Errorf("clear %s: %w", table, err)
+		}
+	}
+	if from > last {
+		return nil
+	}
+	return s.rebuildDeviceNights(ctx, from, last, today)
+}
+
+// recentDeviceNightDays bounds what a foreground refresh fills or repairs around the newest leading device.
+const recentDeviceNightDays = 60
+
+// refreshRecentDeviceNights is refreshDeviceNights for one date of a foreground
+// refresh, so a new night is read at once and not after the next pass. It fills
+// the dates since the last pass, because the leading device is decided in order;
+// a profile whose history no pass has built is left to that pass.
+func (s *DB) refreshRecentDeviceNights(ctx context.Context, date string) error {
+	return s.runCacheTransaction(ctx, func(unit *DB) error {
+		var newest *string
+		if err := unit.pool.QueryRow(ctx, `SELECT max(date) FROM grid_lead_device`).Scan(&newest); err != nil {
+			return fmt.Errorf("newest leading device: %w", err)
+		}
+		if newest == nil {
+			return nil
+		}
+		if date > addDaysText(*newest, recentDeviceNightDays) {
+			return nil // the history is still being built
+		}
+		if err := unit.refreshDeviceNights(ctx, min(date, addDaysText(*newest, 1)), date); err != nil {
+			return err
+		}
+		if date >= *newest || date < subtractDays(*newest, recentDeviceNightDays) {
+			return nil
+		}
+		// A late night changes the norms and the lead of the dates after it; an older one is left to the repair pass.
+		next := addDaysText(date, 1)
+		if _, err := unit.pool.Exec(ctx, `DELETE FROM grid_lead_device WHERE date BETWEEN $1 AND $2`, next, *newest); err != nil {
+			return fmt.Errorf("clear later leads: %w", err)
+		}
+		return unit.rebuildDeviceNormsAndLead(ctx, next, *newest)
+	})
+}
+
+// rebuildDeviceNights writes grid_device_nights of from..last; the caller has
+// cleared the range.
 func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) error {
 	for start := from; start <= last; start = addDaysText(start, deviceNightSpanDates) {
 		if err := s.rebuildDeviceNightSpan(ctx, start, min(addDaysText(start, deviceNightSpanDates-1), last), today); err != nil {
@@ -124,6 +201,9 @@ func (s *DB) rebuildDeviceNights(ctx context.Context, from, last, today string) 
 	}
 	if _, err := s.pool.Exec(ctx, deviceRestingHRSQL, from, last, today, deviceNightsRuleVersion); err != nil {
 		return fmt.Errorf("device resting heart rate: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, deviceSentSleepSQL, from, last, today, deviceNightsRuleVersion); err != nil {
+		return fmt.Errorf("device sleep totals: %w", err)
 	}
 	return s.rebuildDeviceNormsAndLead(ctx, from, last)
 }

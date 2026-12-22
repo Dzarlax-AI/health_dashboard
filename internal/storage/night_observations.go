@@ -52,6 +52,19 @@ func (n *NightSeries) Observation(date, channel string) *NightObservation {
 	return row.observation(date, channel)
 }
 
+// CohortObservation is Observation by the device (cohort) of o, also on a night another device was read for.
+func (n *NightSeries) CohortObservation(date string, o *NightObservation) *NightObservation {
+	if n == nil || o == nil {
+		return nil
+	}
+	for _, c := range n.nights[date].observations(date, o.Channel) {
+		if c.Cohort() == o.Cohort() {
+			return &c
+		}
+	}
+	return nil
+}
+
 // Baseline returns the baseline of channel for the wake date: the nights D-29..D-7 of the cohort (source,
 // epoch, method) of the night of D, at least 7 of them (see health.BuildNightBaseline). Nights before From
 // are not loaded, so a short range gives a warming baseline.
@@ -71,26 +84,39 @@ func (n *NightSeries) Baseline(date, channel string) NightBaseline {
 	}
 	var obs []NightObservation
 	for d, row := range n.nights {
-		if o := row.observation(d, channel); o != nil {
-			obs = append(obs, *o)
-		}
+		obs = append(obs, row.observations(d, channel)...)
 	}
 	// Map order must not leak into the float sums of the baseline: receipt hashes stay deterministic.
-	sort.Slice(obs, func(i, j int) bool { return obs[i].Date < obs[j].Date })
+	// Stable: the first observation of a date is the one that was picked.
+	sort.SliceStable(obs, func(i, j int) bool { return obs[i].Date < obs[j].Date })
 	return health.BuildNightBaseline(channel, date, obs)
 }
 
+// observations is the night of date by every device, the picked one first.
+func (r *readinessNightRow) observations(date, channel string) []NightObservation {
+	var out []NightObservation
+	if o := r.observation(date, channel); o != nil {
+		out = append(out, *o)
+	}
+	if r == nil {
+		return out
+	}
+	for i := range r.Others {
+		if r.Others[i].Channel == channel {
+			out = append(out, *r.observed(date, channel, &r.Others[i].readinessNightChannel))
+		}
+	}
+	return out
+}
+
 func (r *readinessNightRow) observation(date, channel string) *NightObservation {
-	var c *readinessNightChannel
-	switch channel {
-	case health.NightChannelHR:
-		c = r.HR
-	case health.NightChannelHRV:
-		c = r.HRV
+	if c := r.channel(channel); c != nil {
+		return r.observed(date, channel, c)
 	}
-	if c == nil {
-		return nil
-	}
+	return nil
+}
+
+func (r *readinessNightRow) observed(date, channel string, c *readinessNightChannel) *NightObservation {
 	o := &NightObservation{Date: date, Channel: channel, Value: c.Value, N: c.N, HoursHit: c.HoursHit,
 		WindowHours: r.WindowHours, Coverage: c.Coverage, Source: c.Source, Epoch: c.Epoch, Method: c.Method,
 		Provisional: r.Provisional}

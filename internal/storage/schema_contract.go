@@ -40,7 +40,8 @@ import (
 // v44 adds the facts a person states for advice.
 // v45 adds grid_device_nights, the night and resting heart rate of every device (grid rule 13).
 // v46 adds the norm of each device night and grid_lead_device (grid rule 14).
-const SchemaContractVersion = 46
+// v47 adds the receipt columns of a device night and the sleep total the device sent.
+const SchemaContractVersion = 47
 
 // TenantIdentityTable is the permanent marker shared by clean provisioning
 // and existing-tenant migrations. The provisioning marker is intentionally

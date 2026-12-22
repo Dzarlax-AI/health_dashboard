@@ -24,8 +24,8 @@ from psycopg2.extensions import parse_dsn
 
 PROJECT = Path(__file__).resolve().parents[1]
 FORMULA = "aggregate_serving_v6"
-SCHEMA_VERSION = 46
-SCHEMA_CHECKSUM = "eff3c86dfbf5ad7575ffdb04377cd76f7815ade46f32201c2b81f71698f499d9"
+SCHEMA_VERSION = 47
+SCHEMA_CHECKSUM = "082bb68b24efe2904ef9b38a24fa82cb6afec5e8d5eb0c16c2368f47bf8f4fe8"
 RUN_APPLICATION = "hdbt-run-"
 SURVIVED = "dbt_backend_survived"
 JOURNAL = "_cache_maintenance_v1"
@@ -54,7 +54,8 @@ DECISION_MODELS = ["worker_energy_decisions", "hdbt_readiness_decisions", "worke
 # insight_day/7: night keys judged against the readiness night baseline,
 # insight_day/8: stale night baseline; readiness/7: floored heart-rate spread and baseline freshness;
 # energy_bank/6: no stage factor, normalised drain, pending target-day activity, morning capacity;
-# readiness/8: formula 7 without the long-sleep penalty, today's night counted once in the sleep z).
+# readiness/8: formula 7 without the long-sleep penalty, today's night counted once in the sleep z;
+# readiness/9: the arithmetic of 8 on the nights of one device).
 SUPPORTED_FORMULAS = {
     ("energy_bank", 5): "hdbt_w_energy",
     ("energy_bank", 6): "hdbt_w_energy",
@@ -64,6 +65,7 @@ SUPPORTED_FORMULAS = {
     ("readiness", 6): "hdbt_w_readiness",
     ("readiness", 7): "hdbt_w_readiness",
     ("readiness", 8): "hdbt_w_readiness",
+    ("readiness", 9): "hdbt_w_readiness",
     ("today_decision", 1): "hdbt_w_today",
     ("insight_day", 1): "hdbt_w_insight",
     ("insight_day", 2): "hdbt_w_insight_v2",

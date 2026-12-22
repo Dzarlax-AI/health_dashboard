@@ -257,6 +257,12 @@ func (s *DB) UpsertRecentCache(dates []string, recomputeReadiness bool) error {
 		if err := s.upsertBaselineHROvernightForDate(date, loc); err != nil {
 			return fail(fmt.Errorf("overnight baseline %s: %w", date, err))
 		}
+		nightCtx, nightCancel := longCtx()
+		err = s.refreshRecentDeviceNights(nightCtx, date)
+		nightCancel()
+		if err != nil {
+			return fail(fmt.Errorf("device nights %s: %w", date, err))
+		}
 		// v2.2 sustained_hr_load — depends on baseline_hr_overnight
 		// being current AND on the personal HR baseline being
 		// readable, so runs last in the per-date chain.

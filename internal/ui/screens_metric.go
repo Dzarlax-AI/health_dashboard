@@ -89,11 +89,7 @@ func (h *Handler) composeMetricScreen(ctx context.Context, db *storage.DB, _ str
 				var comparable []storage.MetricQuantityPoint
 				for age := 30; age >= 0; age-- {
 					date := end.AddDate(0, 0, -age).Format(time.DateOnly)
-					if point := nights.Observation(date, "hr"); point != nil && !point.Provisional && point.Value > 0 {
-						if point.Cohort() != latest.Cohort() {
-							comparable = nil
-							continue
-						}
+					if point := nights.CohortObservation(date, latest); point != nil && !point.Provisional && point.Value > 0 {
 						comparable = append(comparable, storage.MetricQuantityPoint{Date: date, Qty: point.Value})
 					}
 				}
@@ -107,13 +103,13 @@ func (h *Handler) composeMetricScreen(ctx context.Context, db *storage.DB, _ str
 			return screens.BuildMetricDetail(detail), nil
 		}
 		if n := len(in.Points); n > 0 {
-			b := nights.Baseline(in.Points[n-1].Date, "hr")
+			b, latest := nights.Baseline(in.Points[n-1].Date, "hr"), nights.Observation(in.Points[n-1].Date, "hr")
 			in.Night = &b
 			if b.Usability() == "" && b.N >= 7 {
 				var comparable []storage.MetricQuantityPoint
 				for age := 1; age <= 28; age++ {
 					date := end.AddDate(0, 0, -age).Format(time.DateOnly)
-					if p := nights.Observation(date, "hr"); p != nil && !p.Provisional && p.Value > 0 && p.Cohort() == b.Cohort {
+					if p := nights.CohortObservation(date, latest); p != nil && !p.Provisional && p.Value > 0 {
 						comparable = append(comparable, storage.MetricQuantityPoint{Date: date, Qty: p.Value})
 					}
 				}

@@ -1036,8 +1036,9 @@ func TestMaintenanceDerivedPartialPublicationMatchesPerDate(t *testing.T) {
 			evaluated++
 		}
 	}
-	// Formula 5 scores fewer dates of this short fixture than the day averages did.
-	if published < 3 || evaluated < 10 {
+	// Formula 5 scores fewer dates of this short fixture than the day averages did, and formula 9 moved
+	// the scores that happened to be 77.
+	if published < 2 || evaluated < 10 {
 		t.Fatalf("fixture does not mix published (%d) and evaluated (%d) dates", published, evaluated)
 	}
 	for _, chunk := range []int{8, 32} {

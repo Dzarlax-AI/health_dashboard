@@ -1,17 +1,19 @@
-{% macro grid_night_z_v1(obs) %}
+{% macro grid_night_z_v1(obs, picked='true') %}
 -- Night vitals of the unified grid, rule 1: the same z the Energy verdict reads
 -- (internal/health night_baseline.go + energy_night.go), for every wake date at
 -- once. obs has one row per wake date and channel ('hr' | 'hrv'): date, channel,
--- value, cohort, quality. The baseline of date D is the nights D-29..D-7 of the
+-- value, cohort, quality (a caller with the nights of every device marks the one it
+-- reads and passes that condition as picked; the rest only feed the baselines of
+-- their own cohorts). The baseline of date D is the nights D-29..D-7 of the
 -- cohort of the night of D with a value > 0, at least 7 of them and at least 3
 -- in D-20..D-7 (fresh); mean and population SD, HRV on the ln scale with an SD
 -- floor of ln(1.05), heart rate in bpm with a floor of 1. A missing night, a
 -- warming or a stale baseline gives a NULL z, never 0. A limited HRV night
 -- (3 samples) passes at most z = -0.75 unless the heart-rate z agrees (>= 1).
 with o as (
-    select date, channel, value, cohort, quality,
+    select x.*,
            case when channel='hrv' then ln(value) else value end as v
-    from {{ obs }} where value > 0
+    from {{ obs }} x where value > 0
 ), base as (
     select t.date, t.channel, t.value, t.cohort, t.quality, t.v as today,
            count(b.date) as n,
@@ -19,6 +21,7 @@ with o as (
            sum(b.v order by b.date) / nullif(count(b.date),0) as mean
     from o t left join o b on b.channel=t.channel and b.cohort=t.cohort
          and t.date::date - b.date::date between 7 and 29
+    where {{ picked }}
     group by t.date, t.channel, t.value, t.cohort, t.quality, t.v
 ), spread as (
     select t.*, greatest(sqrt(sum((b.v-t.mean)*(b.v-t.mean) order by b.date)/t.n),
