@@ -44,6 +44,14 @@ func TestGridEmptyDatesMatchThePerDatePath(t *testing.T) {
 		}
 	}
 	insertHRVRepairPoints(t, db, points)
+	// The full run below rebuilds every date: nothing is left to repair.
+	dirty, err := db.CaptureCacheDirty(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CompleteCacheDirty(ctx, dirty); err != nil {
+		t.Fatal(err)
+	}
 	runFullMaintenance(t, db)
 	analyzeV5(t, db)
 

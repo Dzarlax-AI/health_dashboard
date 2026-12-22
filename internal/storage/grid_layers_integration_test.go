@@ -2,8 +2,10 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +27,38 @@ var gridLayerTables = map[gridLayer][]string{
 	gridLayerConclusions: {"grid_daily_norm", "grid_hourly_conclusions"},
 }
 
+// gridRowText is a stored row with its numbers at 6 significant digits: the
+// order PostgreSQL adds values in is not fixed, so the last digits of a sum or
+// a mean differ between two runs of the same code.
+func gridRowText(t *testing.T, raw string) string {
+	t.Helper()
+	var row map[string]any
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		t.Fatal(err)
+	}
+	var round func(v any) any
+	round = func(v any) any {
+		switch x := v.(type) {
+		case float64:
+			return strconv.FormatFloat(x, 'g', 6, 64)
+		case []any:
+			for i := range x {
+				x[i] = round(x[i])
+			}
+		case map[string]any:
+			for k := range x {
+				x[k] = round(x[k])
+			}
+		}
+		return v
+	}
+	out, err := json.Marshal(round(row))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
 // gridRows is every row of the grid and of the tables it writes, without the
 // time it was computed; today's rows are left out (they follow the clock).
 func gridRows(t *testing.T, db *DB, today string) map[string][]string {
@@ -40,7 +74,7 @@ func gridRows(t *testing.T, db *DB, today string) map[string][]string {
 				date = "wake_date"
 			}
 			rows, err := db.pool.Query(context.Background(), fmt.Sprintf(`select (to_jsonb(x) - 'computed_at' - 'calculated_at' - 'updated_at' - 'created_at')::text
-				from %s x where %s::text < $1 order by 1`, table, date), today)
+				from %s x where %s::text < $1`, table, date), today)
 			if err != nil {
 				t.Fatalf("%s: %v", table, err)
 			}
@@ -48,7 +82,11 @@ func gridRows(t *testing.T, db *DB, today string) map[string][]string {
 			if err != nil {
 				t.Fatalf("%s: %v", table, err)
 			}
-			out[table] = append([]string{}, list...)
+			out[table] = []string{}
+			for _, raw := range list {
+				out[table] = append(out[table], gridRowText(t, raw))
+			}
+			sort.Strings(out[table])
 		}
 	}
 	return out
