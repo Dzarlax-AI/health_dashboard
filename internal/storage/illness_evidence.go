@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -527,6 +529,28 @@ type illnessEvidenceRow struct {
 	Method   string  `json:"method"`
 }
 
+type illnessEvidenceRaw struct {
+	evidence, load []byte
+	out            illnessEvidenceResult // the scanned columns only
+}
+
+// illnessEvidenceMemoKey is the input with every day written as its distance
+// from date, or "" when a channel carries dated samples: without them the days
+// of the rows are the only dates of the input and the result depends on their
+// distance alone.
+func illnessEvidenceMemoKey(date string, channels []illnessChannelRow, channelJSON, loadJSON []byte, flags []string) string {
+	for _, c := range channels {
+		if len(c.ChDates) > 0 || len(c.DailyDates) > 0 {
+			return ""
+		}
+	}
+	doc := string(channelJSON) + string(loadJSON)
+	for i := 0; i < max(illnessObjectiveLookbackDays, autonomicPatternWindowDays); i++ {
+		doc = strings.ReplaceAll(doc, `"`+subtractDays(date, i)+`"`, fmt.Sprintf(`"D-%d"`, i))
+	}
+	return evalMemoKey("illness-evidence", doc, flags)
+}
+
 func (s *DB) evaluateIllnessEvidence(ctx context.Context, date string, channels []illnessChannelRow, loads []illnessLoadRow, flags []string) (illnessEvidenceResult, error) {
 	if channels == nil {
 		channels = []illnessChannelRow{}
@@ -544,9 +568,18 @@ func (s *DB) evaluateIllnessEvidence(ctx context.Context, date string, channels 
 	}
 	var evidenceJSON, loadEvidenceJSON []byte
 	var out illnessEvidenceResult
-	if err := s.pool.QueryRow(ctx, illnessEvidenceSQL, json.RawMessage(channelJSON), json.RawMessage(loadJSON), date, flags).
-		Scan(&evidenceJSON, &out.objectiveDays, &loadEvidenceJSON, &out.autonomicDays, &out.flags, &out.jointDays, &out.jointHR, &out.jointHRV); err != nil {
-		return illnessEvidenceResult{}, err
+	key := illnessEvidenceMemoKey(date, channels, channelJSON, loadJSON, flags)
+	if m, ok := gridEvalMemoGet[illnessEvidenceRaw](ctx, s, key); ok {
+		evidenceJSON, loadEvidenceJSON, out = m.evidence, m.load, m.out
+		out.flags = slices.Clone(m.out.flags)
+	} else {
+		if err := s.pool.QueryRow(ctx, illnessEvidenceSQL, json.RawMessage(channelJSON), json.RawMessage(loadJSON), date, flags).
+			Scan(&evidenceJSON, &out.objectiveDays, &loadEvidenceJSON, &out.autonomicDays, &out.flags, &out.jointDays, &out.jointHR, &out.jointHRV); err != nil {
+			return illnessEvidenceResult{}, err
+		}
+		kept := out
+		kept.flags = slices.Clone(out.flags)
+		gridEvalMemoPut(ctx, s, key, illnessEvidenceRaw{evidenceJSON, loadEvidenceJSON, kept})
 	}
 	var evidence []illnessEvidenceRow
 	if err := json.Unmarshal(evidenceJSON, &evidence); err != nil {

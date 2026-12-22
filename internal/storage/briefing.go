@@ -300,7 +300,12 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 	ctx, cancel := queryCtxFrom(parent)
 	defer cancel()
 
+	// Inside a grid pass every date's window comes from one read of the range.
+	batch := gridPointsBatchFrom(parent, s, lastDate)
 	getDailyWithDates := func(metric string, days int, agg string) []health.DatedSample {
+		if batch != nil {
+			return batch.series(metric, lastDate, days)
+		}
 		var err error
 		var rows pgx.Rows
 		quantityPredicate := dailyMetricQuantityPredicate(metric)
@@ -372,6 +377,12 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		"nap":         getDailyWithDates("nap_total", 30, "SUM"),
 	}
 
+	var napToday float64
+	if batch != nil {
+		napToday = batch.values["nap_total"][lastDate]
+	} else {
+		napToday = s.metricPointDailyPoint("nap_total", lastDate)
+	}
 	out := &health.RawMetrics{
 		LastDate: lastDate,
 		Daily:    mergeDatedMetrics(series),
@@ -385,7 +396,7 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		NightSleep:       datedValues(series["night_sleep"]),
 		NightSleepByDate: series["night_sleep"],
 		Nap:              datedValues(series["nap"]),
-		NapToday:         s.metricPointDailyPoint("nap_total", lastDate),
+		NapToday:         napToday,
 		Steps:            datedValues(series["steps"]),
 		Cal:              datedValues(series["calories"]),
 		Exercise:         datedValues(series["exercise"]),
@@ -400,7 +411,8 @@ func (s *DB) rawMetricsFromPointsContext(parent context.Context, lastDate string
 		log.Printf("readiness night vitals (date=%s): %v", lastDate, err)
 		return nil
 	}
-	latestEvidence, freshEvidence := nightEvidenceRows(out, dailyScoreRow{date: lastDate}, s.freshDayFromRaw(lastDate))
+	// The pass has already read the date's fresh values for its inputs row.
+	latestEvidence, freshEvidence := nightEvidenceRows(out, dailyScoreRow{date: lastDate}, s.freshDayFor(parent, lastDate))
 	evidence, err := readinessEvidenceSQL(ctx, s.pool, lastDate, latestEvidence, freshEvidence)
 	if err != nil {
 		log.Printf("readiness evidence (date=%s): %v", lastDate, err)

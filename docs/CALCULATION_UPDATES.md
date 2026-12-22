@@ -2,6 +2,52 @@
 
 Go schedules live processing and owns its transactions. The local migration embeds shared dbt SQL in selected Go readers and writers. The disposable dbt project runs those definitions against fixtures. See the [migration plan](ai-plans/2026-11-22-dbt-all-derived-metrics.html) for the verified scope.
 
+## 2026-12-22 · Своя версия у каждого слоя сетки (без смены правил и контракта)
+
+План: [«Пересчёт сетки по слоям»](ai-plans/2026-12-22-grid-layer-versions.md). Ни одна сохранённая строка не изменилась, выпуск не запускает пересчёт.
+
+**Как менять расчёт сетки.** Поднимите версию того слоя, чьи строки изменились. Пересчитаются он и слои, которые его читают, за всю историю. `gridRuleVersion` поднимайте, только если нужны все слои.
+
+| Слой | Версия | Пересчитывается вместе с ним |
+| --- | --- | --- |
+| `measured`, измерения | `gridMeasuredRuleVersion` | loads, energy, verdict, conclusions |
+| `loads`, нормы, нагрузка, ночные z | `gridLoadsRuleVersion` | verdict, conclusions |
+| `energy`, энергия по часам | `gridEnergyRuleVersion`; формула энергии | verdict, conclusions |
+| `stress`, стресс дня | `gridStressVersion` и параметры стресса | verdict |
+| `sleep`, регулярность и баланс сна | `gridSleepRuleVersion`, `sriFormulaVersion` | readiness, verdict, conclusions |
+| `readiness`, восстановление, болезнь, брифинг, ночи | `gridReadinessRuleVersion`, `IllnessDailyRuleVersion`, `gridGuidanceRuleVersion`, `gridInputsRuleVersion`, `gridNightsRuleVersion`, `ScoreVersion` | verdict, conclusions |
+| `verdict`, вердикт энергии | `gridVerdictRuleVersion` | — |
+| `conclusions`, норма активности и выводы по часам | `gridConclusionRuleVersion`, `gridNormRuleVersion` | — |
+
+Зависимости записаны в `gridLayerConsumers` (`internal/storage/grid_layers.go`). `TestGridLayerReadsMatchTheGraph` спрашивает у PostgreSQL, какие таблицы прочитал каждый слой, и падает на чтении без связи. `TestGridLayerBumpEqualsFullRebuild` меняет строки слоя, поднимает его версию и сравнивает результат с полной перестройкой. `grid_day_conclusions` (опубликованные выводы) не переписывается никогда.
+
+**Версии ночей устройств** (`deviceNightsRuleVersion`, `leadDeviceRuleVersion`, `nightDevicePickRuleVersion`) теперь сами запускают пересчёт с фазы `baseline`; поднимать ради них `gridRuleVersion` больше не нужно.
+
+**Когда идут все слои.** Пересчёт изменённых дат; запуск, в котором перед сеткой идут фазы `aggregates`, `baseline` или `sustained`; смена `gridRuleVersion`; нет доверенных версий слоёв. Они лежат в ключе настроек `_cache_maintenance_grid_layers_v1` и пишутся в той же транзакции, что и завершение запуска. Прерванный запуск вычисляет список слоёв заново и получает тот же. Долги `grid_pending_settled` снимает только полный проход.
+
+**Журнал.** Пока версии слоёв равны версиям на момент введения (`frozenGridLayerRules`, не менять), они не добавляют к версии расчёта ни байта: журнал и его долги остаются действительными, последнего полного пересчёта нет. Первое изменение слоя должно выйти отдельным, более поздним выпуском: иначе прежние версии слоёв ещё не записаны, и один раз пойдут все слои. Старый сервер после отката новый ключ не читает.
+
+**Пустые даты.** Окно показателей из сырых точек читается один раз на блок дат. Формула, на входе которой нет ни одного датированного измерения, считается один раз на блок для каждого разного входа (`grid_points_batch.go`). Строки те же.
+
+**Замеры** (локальные копии профилей от 17.12, PostgreSQL 18 на ноутбуке, три дорожки; сервер медленнее):
+
+| Пересчёт сетки, `health` (4807 дат) | Секунд |
+| --- | --- |
+| вся сетка до изменения | 319 |
+| вся сетка после | 278 |
+| `measured` | 74 |
+| `loads` | 34 |
+| `energy` | 31 |
+| `stress` | 24 |
+| `sleep` | 188 |
+| `readiness` | 154 |
+| `verdict` | 0,6 |
+| `conclusions` | 2,8 |
+
+Вся сетка на других профилях: `health_mariia` 238 → 212 с, `health_vika` 16 → 10 с. Блок из 128 дат совсем без данных: 5,6 → 1,8 с. В блоках, где есть шаги или дневной пульс, выигрыш меньше: там считается настоящая история.
+
+**Сверка.** Двадцать таблиц (`grid_*`, `daily_scores`, `sleep_duration_balance_snapshot`) совпали со старым кодом до округления сумм одинарной точности: расхождения не больше 0,0005 шага и 0,0001 ккал. Такой же разброс даёт повторный прогон старого кода, потому что порядок сложения в PostgreSQL не закреплён.
+
 ## 2026-12-22 · Восстановление читает ведущее устройство (формула 9, контракт схемы 47, правило сетки 15)
 
 Третий этап плана [«Ведущее устройство и нормы»](ai-plans/2026-12-22-lead-device-and-norms.md). Ночной пульс, ВСР и сон для оценки восстановления, энергии (ВСР и пульс), недомогания и монитора берутся из `grid_device_nights`.
@@ -940,7 +986,10 @@ new ones, so this is not repaired.
 Startup uses the tenant-local `_cache_maintenance_v1` journal in `settings`.
 Its identity includes aggregate SQL/policy, readiness score, auxiliary cache,
 Energy, and all readiness writer formula/feature versions. Bump the relevant
-version when semantics change. The first unknown identity requires a historical
+version when semantics change. The grid phase runs last and adds
+`gridRuleVersion` plus the rule of every grid layer and of the device nights
+that changed since the layer versions appeared; see "Своя версия у каждого слоя
+сетки" above. The first unknown identity requires a historical
 baseline; an exact completed identity with no dirty dates skips historical work.
 A matching interrupted target resumes its persisted phase/date cursor.
 

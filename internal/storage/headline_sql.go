@@ -52,6 +52,23 @@ func headlineNightVerdictSQL(ctx context.Context, q headlineQuerier, series heal
 	return headlineNightVerdictWith(ctx, q, headlineNightQuery, series)
 }
 
+// headlineNightVerdict is headlineNightVerdictSQL that reuses, inside a grid
+// pass, the verdict of an equal input without a dated night.
+func (s *DB) headlineNightVerdict(ctx context.Context, series health.HeadlineNightSeries) (headlineVerdict, error) {
+	key := ""
+	if len(series.NightHR) == 0 && len(series.NightHRV) == 0 {
+		key = evalMemoKey("headline", series.Sleep, series.Awake)
+	}
+	if v, ok := gridEvalMemoGet[headlineVerdict](ctx, s, key); ok {
+		return v, nil
+	}
+	v, err := headlineNightVerdictSQL(ctx, s.pool, series)
+	if err == nil {
+		gridEvalMemoPut(ctx, s, key, v)
+	}
+	return v, err
+}
+
 func headlineNightVerdictWith(ctx context.Context, q headlineQuerier, query string, series health.HeadlineNightSeries) (headlineVerdict, error) {
 	hr, err := json.Marshal(series.NightHR)
 	if err != nil {

@@ -58,6 +58,7 @@ func (s *DB) rebuildGridReadiness(ctx context.Context, from, to string) error {
 	if err != nil {
 		return fmt.Errorf("grid night batch: %w", err)
 	}
+	ctx = s.withGridPointsBatch(ctx, from, last)
 	// 6h. The night values, baselines and points of the monitor (rule 9).
 	if err := s.rebuildGridNights(ctx, from, last, today); err != nil {
 		return err
@@ -223,6 +224,9 @@ type gridNightBatch struct {
 	channels map[string]illnessDayChannels
 	activity map[string]illnessDayActivity
 	windows  map[string]awakeWindowHours
+	// evals holds the results of the formulas over inputs without a dated
+	// observation (grid_points_batch.go).
+	evals map[string]any
 }
 
 // illnessDayChannels is the respiratory, temperature and SpO2 channel rows of

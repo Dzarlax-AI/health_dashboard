@@ -64,6 +64,28 @@ func gridStressIdentityText(v cacheMaintenanceVersions) string {
 		gridStressVersion, MinBucketsPerHour, gridStressLookbackDays)
 }
 
+// The upserts of the day-stress layer: its own columns, and only the flags the
+// row does not carry yet. A partial grid rebuild restores the layer through them.
+const (
+	gridHourlyStressInsertSQL = `insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, day_stress_so_far,
+			stress_version, flags, computed_at)`
+	gridHourlyStressConflictSQL = `
+		on conflict (date, local_hour) do update set
+			rest_hour = excluded.rest_hour, stress_z = excluded.stress_z,
+			day_stress_so_far = excluded.day_stress_so_far, stress_version = excluded.stress_version,
+			flags = grid_hourly_composites.flags || array(select f from unnest(excluded.flags) with ordinality u(f, o)
+				where f <> all(grid_hourly_composites.flags) order by o),
+			computed_at = excluded.computed_at`
+	gridDailyStressInsertSQL   = `insert into grid_daily_composites (date, day_stress, stress_version, rest_hours, flags, computed_at)`
+	gridDailyStressConflictSQL = `
+		on conflict (date) do update set
+			day_stress = excluded.day_stress, stress_version = excluded.stress_version,
+			rest_hours = excluded.rest_hours,
+			flags = grid_daily_composites.flags || array(select f from unnest(excluded.flags) with ordinality u(f, o)
+				where f <> all(grid_daily_composites.flags) order by o),
+			computed_at = excluded.computed_at`
+)
+
 // rebuildGridStress writes the day-stress layer of from..to (today: completed
 // hours only). It runs inside rebuildGridRangeInTx after the energy step and
 // reads no composite table: it reads metric_points, the physical step hours,
@@ -190,15 +212,9 @@ func (s *DB) rebuildGridStress(ctx context.Context, from, to string) error {
 			  left join slot sl on sl.date = sp.date and sl.done_hour = sp.local_hour
 			  join sc on sc.date = sp.date and sc.cut_key = sp.local_hour and not sc.final
 		)
-		insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, day_stress_so_far,
-			stress_version, flags, computed_at)
+		`+gridHourlyStressInsertSQL+`
 		select date, local_hour, hour_utc, rest_hour, z::real, day_stress::real, $1, flags, now() from rows
-		on conflict (date, local_hour) do update set
-			rest_hour = excluded.rest_hour, stress_z = excluded.stress_z,
-			day_stress_so_far = excluded.day_stress_so_far, stress_version = excluded.stress_version,
-			flags = grid_hourly_composites.flags || array(select f from unnest(excluded.flags) with ordinality u(f, o)
-				where f <> all(grid_hourly_composites.flags) order by o),
-			computed_at = excluded.computed_at`, gridStressVersion); err != nil {
+		`+gridHourlyStressConflictSQL, gridStressVersion); err != nil {
 		return err
 	}
 
@@ -212,14 +228,9 @@ func (s *DB) rebuildGridStress(ctx context.Context, from, to string) error {
 			  from sc left join steps_missing m on m.date = sc.date
 			 where sc.final
 		)
-		insert into grid_daily_composites (date, day_stress, stress_version, rest_hours, flags, computed_at)
+		`+gridDailyStressInsertSQL+`
 		select date, day_stress::real, $1, rest_n::smallint, flags, now() from rows
-		on conflict (date) do update set
-			day_stress = excluded.day_stress, stress_version = excluded.stress_version,
-			rest_hours = excluded.rest_hours,
-			flags = grid_daily_composites.flags || array(select f from unnest(excluded.flags) with ordinality u(f, o)
-				where f <> all(grid_daily_composites.flags) order by o),
-			computed_at = excluded.computed_at`, gridStressVersion); err != nil {
+		`+gridDailyStressConflictSQL, gridStressVersion); err != nil {
 		return err
 	}
 

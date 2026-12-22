@@ -77,19 +77,113 @@ func validateGridDate(d string) error {
 func sqlTextLiteral(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
 func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
+	layers := gridLayersFrom(ctx)
+	if gridLayersObserver != nil {
+		gridLayersObserver(layers, from, to)
+	}
+	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
+
+	// 1. Measured layer.
+	if layers.has(gridLayerMeasured) {
+		if err := s.rebuildGridMeasured(ctx, from, to); err != nil {
+			return err
+		}
+	}
+
+	// 2-5. Baselines, hourly and daily composites, then energy and day stress on
+	// the same rows. A partial rebuild restores the layers it does not compute
+	// (grid_layers.go), in the same order.
+	partial := layers&gridSharedLayers != gridSharedLayers
+	if layers&gridSharedLayers != 0 {
+		if partial {
+			if err := s.keepGridShared(ctx, between); err != nil {
+				return err
+			}
+		}
+		if layers.has(gridLayerLoads) {
+			if err := s.rebuildGridLoads(ctx, from, to); err != nil {
+				return err
+			}
+		} else if err := s.restoreGridLoads(ctx); err != nil {
+			return err
+		}
+		// 6. Energy per wall hour (phase 2), after the composites it fills.
+		if layers.has(gridLayerEnergy) {
+			if err := s.rebuildGridEnergy(ctx, from, to); err != nil {
+				return err
+			}
+		} else if err := s.restoreGridEnergy(ctx); err != nil {
+			return err
+		}
+		// 6b. Day stress per wall hour and per day (phase 3). It reads no
+		// composite table and upserts only its own columns.
+		if layers.has(gridLayerStress) {
+			if err := s.rebuildGridStress(ctx, from, to); err != nil {
+				return err
+			}
+		} else if err := s.restoreGridStress(ctx); err != nil {
+			return err
+		}
+	}
+
+	// 6e. Sleep of each date (rule 6): regularity anchored at the date and the
+	// balance snapshots of the unsettled dates. It reads no other grid layer and
+	// runs before 6c, whose briefing results (rule 7) show the stored SRI.
+	if layers.has(gridLayerSleep) {
+		if err := s.rebuildGridSleep(ctx, from, to); err != nil {
+			return err
+		}
+	}
+
+	// 6c. Morning readiness and the illness signal of each date (rule 4), with
+	// the briefing's own reader and macros. It replaces the rows of from..to.
+	if layers.has(gridLayerReadiness) {
+		if err := s.rebuildGridReadiness(ctx, from, to); err != nil {
+			return err
+		}
+	}
+
+	// 6d. The energy verdict of each date (rule 5): it reads the hours of
+	// step 6, the stress flags of the sustained phase and the illness of 6c.
+	if layers.has(gridLayerVerdict) {
+		if err := s.rebuildGridVerdict(ctx, from, to); err != nil {
+			return err
+		}
+	}
+
+	// 6k. The conclusion of each hour, today's published one and the activity
+	// norm (rule 11). They read only the rows written above.
+	if layers.has(gridLayerConclusions) {
+		if err := s.rebuildGridConclusions(ctx, from, to); err != nil {
+			return err
+		}
+	}
+
+	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
+	// had its correction applied: drop its obligation in the same transaction,
+	// so a rollback keeps it. A partial rebuild applied it to some layers only:
+	// the obligation stays, and readers keep computing that date live.
+	if layers != allGridLayers {
+		return nil
+	}
+	if _, err := s.pool.Exec(ctx, "delete from grid_pending_settled where layer = 'grid' and "+between); err != nil {
+		return fmt.Errorf("grid clear settled obligations: %w", err)
+	}
+	return nil
+}
+
+// rebuildGridMeasured writes the measured hours and days of from..to.
+func (s *DB) rebuildGridMeasured(ctx context.Context, from, to string) error {
 	tz := sqlTextLiteral(s.reportTZLocation().String())
 	rng := func(col string) string {
 		return "substring(" + col + ",1,10) between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
 	}
 	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
-	dates := "(select to_char(g::date,'YYYY-MM-DD') as date from generate_series(" + sqlTextLiteral(from) +
-		"::date," + sqlTextLiteral(to) + "::date,'1 day') g)"
 	exec := func(sql string) error {
 		_, err := s.pool.Exec(ctx, sql)
 		return err
 	}
 
-	// 1. Measured layer.
 	steps := "(" + physicalStepHoursSQL(rng("p.date"), "hourly_metrics", rng("hour")) + ") sh"
 	hours := "(select metric_name,hour,source,avg_val,sample_count from hourly_metrics where " + rng("hour") + ") hm"
 	hr := "(select date,qty,quality from metric_points where metric_name='heart_rate' and " + rng("date") + ") hp"
@@ -112,6 +206,20 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		select date, steps, active_kcal, exercise_min, hours_with_data, worn_hours,
 		wear_minutes, low_wear, source_mode, ingestion, rule_version, now() from (` + daily + `) gd`); err != nil {
 		return fmt.Errorf("grid daily measured: %w", err)
+	}
+	return nil
+}
+
+// rebuildGridLoads writes the loads layer of from..to: the activity and night
+// baselines, the hourly load and the daily load with the night values. It
+// creates the composite rows the energy and stress layers fill.
+func (s *DB) rebuildGridLoads(ctx context.Context, from, to string) error {
+	between := "date between " + sqlTextLiteral(from) + " and " + sqlTextLiteral(to)
+	dates := "(select to_char(g::date,'YYYY-MM-DD') as date from generate_series(" + sqlTextLiteral(from) +
+		"::date," + sqlTextLiteral(to) + "::date,'1 day') g)"
+	exec := func(sql string) error {
+		_, err := s.pool.Exec(ctx, sql)
+		return err
 	}
 
 	// 4 (first: baselines and composites read it). Night z.
@@ -161,49 +269,6 @@ func (s *DB) rebuildGridRangeInTx(ctx context.Context, from, to string) error {
 		select date, load_pct, load_f4, load_version, night_hrv, night_rhr,
 		night_hrv_z, night_rhr_z, night_hrv_quality, night_hrv_capped, night_version, flags, now() from (` + composites + `) gk`); err != nil {
 		return fmt.Errorf("grid daily composites: %w", err)
-	}
-
-	// 6. Energy per wall hour (phase 2), after the composites it fills.
-	if err := s.rebuildGridEnergy(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6b. Day stress per wall hour and per day (phase 3). It reads no
-	// composite table and upserts only its own columns.
-	if err := s.rebuildGridStress(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6e. Sleep of each date (rule 6): regularity anchored at the date and the
-	// balance snapshots of the unsettled dates. It reads no other grid layer and
-	// runs before 6c, whose briefing results (rule 7) show the stored SRI.
-	if err := s.rebuildGridSleep(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6c. Morning readiness and the illness signal of each date (rule 4), with
-	// the briefing's own reader and macros. It replaces the rows of from..to.
-	if err := s.rebuildGridReadiness(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6d. The energy verdict of each date (rule 5): it reads the hours of
-	// step 6, the stress flags of the sustained phase and the illness of 6c.
-	if err := s.rebuildGridVerdict(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 6k. The conclusion of each hour, today's published one and the activity
-	// norm (rule 11). They read only the rows written above.
-	if err := s.rebuildGridConclusions(ctx, from, to); err != nil {
-		return err
-	}
-
-	// 7. A settled date that is rebuilt (a version change, a full rebuild) has
-	// had its correction applied: drop its obligation in the same transaction,
-	// so a rollback keeps it.
-	if err := exec("delete from grid_pending_settled where layer = 'grid' and " + between); err != nil {
-		return fmt.Errorf("grid clear settled obligations: %w", err)
 	}
 	return nil
 }
@@ -305,7 +370,8 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 }
 
 // gridRuleVersion is the grid version in the maintenance identity: bumping it
-// rebuilds the whole grid history once.
+// rebuilds every layer of the whole grid history once. A change of one layer
+// bumps that layer's own rule instead (grid_layers.go).
 const gridRuleVersion = 16
 
 // settleGridDirty applies the settlement rule to the corrected dates of a

@@ -140,7 +140,7 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 	return map[string]string{
 		CacheMaintenancePhaseAggregates: componentHash("aggregates=" + v.Aggregates),
 		// No separate baseline version exists: it follows the aggregate contract.
-		CacheMaintenancePhaseBaseline: componentHash("baseline\naggregates=" + v.Aggregates + baselineDeviceNightsIdentityText(v)),
+		CacheMaintenancePhaseBaseline: componentHash("baseline\naggregates=" + v.Aggregates + baselineDeviceNightsIdentityText(v) + deviceNightsChangeText(v)),
 		// Auxiliary v2 (gated sustained days store NULL) is the sustained version.
 		// The Energy z-threshold feeds the sustained load (sustained_hr_load.go:278).
 		CacheMaintenancePhaseSustained: componentHash(fmt.Sprintf("sustained\nauxiliary=%d\nz_threshold=%g", v.Auxiliary, v.SustainedZ)),
@@ -153,7 +153,7 @@ func (v cacheMaintenanceVersions) components() map[string]string {
 		// Phase 2 (rule 2) adds the hourly energy: it carries the energy formula and the
 		// default coefficients it runs with (gridEnergyConfigText) and reads the
 		// sustained load (edge sustained -> grid).
-		CacheMaintenancePhaseGrid: componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid) + gridEnergyIdentityText(v) + gridStressIdentityText(v) + gridReadinessIdentityText(v) + gridVerdictIdentityText(v) + gridSleepIdentityText(v) + gridGuidanceIdentityText(v) + gridInputsIdentityText(v) + gridNightsIdentityText(v) + gridConclusionIdentityText(v) + deviceNightsIdentityText(v)),
+		CacheMaintenancePhaseGrid: componentHash(fmt.Sprintf("grid\nrule=%d", v.Grid) + gridEnergyIdentityText(v) + gridStressIdentityText(v) + gridReadinessIdentityText(v) + gridVerdictIdentityText(v) + gridSleepIdentityText(v) + gridGuidanceIdentityText(v) + gridInputsIdentityText(v) + gridNightsIdentityText(v) + gridConclusionIdentityText(v) + deviceNightsIdentityText(v) + deviceNightsChangeText(v) + gridLayersIdentityText(v)),
 	}
 }
 
@@ -613,9 +613,9 @@ func loadCachePhasesDoc(ctx context.Context, tx pgx.Tx) (doc cachePhasesDoc, sto
 // are already there.
 func (s *DB) recordIdleCacheMaintenancePhases(ctx context.Context) error {
 	versions := currentCacheMaintenanceVersions()
-	_, err := s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+	_, err := s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
 		recordIdleCachePhases(*state, phases, versions)
-		return nil
+		return recordGridLayers(ctx, tx, *state, *phases, versions)
 	})
 	return err
 }

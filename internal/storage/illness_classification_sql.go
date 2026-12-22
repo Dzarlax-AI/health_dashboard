@@ -29,6 +29,11 @@ func (s *DB) classifyPair(ctx context.Context, in health.IllnessEvidenceInput, j
 	return out, err
 }
 
+type illnessClassRow struct {
+	signals             []byte
+	confidence, pattern string
+}
+
 func (s *DB) queryIllness(ctx context.Context, in health.IllnessEvidenceInput, query string, docs ...health.IllnessSignalsDoc) (*health.IllnessSuspicion, []byte, error) {
 	args := make([]any, 0, len(docs))
 	for _, doc := range docs {
@@ -40,8 +45,16 @@ func (s *DB) queryIllness(ctx context.Context, in health.IllnessEvidenceInput, q
 	}
 	var signalsJSON []byte
 	var confidence, pattern string
-	if err := s.pool.QueryRow(ctx, query, args...).Scan(&signalsJSON, &confidence, &pattern); err != nil {
-		return nil, nil, err
+	// The documents hold no date: an equal pair of the same grid pass has the
+	// same class.
+	key := evalMemoKey("illness-class", query, docs)
+	if m, ok := gridEvalMemoGet[illnessClassRow](ctx, s, key); ok {
+		signalsJSON, confidence, pattern = m.signals, m.confidence, m.pattern
+	} else {
+		if err := s.pool.QueryRow(ctx, query, args...).Scan(&signalsJSON, &confidence, &pattern); err != nil {
+			return nil, nil, err
+		}
+		gridEvalMemoPut(ctx, s, key, illnessClassRow{signalsJSON, confidence, pattern})
 	}
 	var signals []health.IllnessEvidenceSignal
 	if err := json.Unmarshal(signalsJSON, &signals); err != nil {
