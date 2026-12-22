@@ -111,9 +111,10 @@ func gridRowsDiffer(want, got map[string][]string) []string {
 }
 
 // gridLayerFixture is a few months of history up to yesterday, fully built.
-func gridLayerFixture(t *testing.T) (db *DB, cleanup func(), from, today string) {
+func gridLayerFixture(t *testing.T) (db *DB, from, today string) {
 	t.Helper()
-	db, cleanup = testDB(t)
+	db, cleanup := testDB(t)
+	t.Cleanup(cleanup)
 	loc, _ := time.LoadLocation(fxTZ)
 	today = time.Now().In(loc).Format(isoDate)
 	from = subtractDays(today, 100)
@@ -123,7 +124,7 @@ func gridLayerFixture(t *testing.T) (db *DB, cleanup func(), from, today string)
 	seedPhaseChunkFixture(t, db, from, subtractDays(today, 1))
 	runFullMaintenance(t, db)
 	analyzeV5(t, db)
-	return db, cleanup, from, today
+	return db, from, today
 }
 
 // gridLayerDamage changes the values a layer stores, as an older rule of it
@@ -161,8 +162,7 @@ func TestGridLayerBumpEqualsFullRebuild(t *testing.T) {
 	oldChunk := maintenanceGridChunkDates
 	maintenanceGridChunkDates = 40
 	defer func() { maintenanceGridChunkDates, gridLayersObserver, maintenanceUnitObserver = oldChunk, nil, nil }()
-	db, cleanup, from, today := gridLayerFixture(t)
-	defer cleanup()
+	db, from, today := gridLayerFixture(t)
 	defer db.SetRepairParallelism(1)
 	ctx := context.Background()
 
@@ -292,8 +292,7 @@ func TestGridLayerReadsMatchTheGraph(t *testing.T) {
 	if testing.Short() {
 		t.Skip("multi-month fixture")
 	}
-	db, cleanup, from, today := gridLayerFixture(t)
-	defer cleanup()
+	db, from, today := gridLayerFixture(t)
 	ctx := context.Background()
 	steps := map[gridLayer]func(*DB) error{
 		gridLayerMeasured:    func(d *DB) error { return d.rebuildGridMeasured(ctx, from, today) },
