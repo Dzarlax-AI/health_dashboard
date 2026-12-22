@@ -30,7 +30,7 @@ var deviceNightRowsSQL = "SELECT p.date, p.channel, p.source, p.epoch, p.value, 
 	") p ORDER BY p.date, p.channel, p.picked DESC, p.source COLLATE \"C\""
 
 // deviceNightsCover reports whether the stored device nights answer every wake
-// date of from..to: built by this rule, and no night newer than the last date
+// date of from..to: built by this rule, without holes, and no night newer than the last date
 // they were built for. first is the earliest date a reader's picks depend on.
 func (s *DB) deviceNightsCover(ctx context.Context, first, to string) (bool, error) {
 	var ok bool
@@ -38,6 +38,9 @@ func (s *DB) deviceNightsCover(ctx context.Context, first, to string) (bool, err
 		OR ((SELECT max(date) FROM grid_lead_device WHERE role = 'night') >= $1::text
 		    AND NOT EXISTS (SELECT 1 FROM completed_night_sleep WHERE wake_date <= $2::text
 		                       AND wake_date > (SELECT max(date) FROM grid_lead_device WHERE role = 'night'))), false)
+		AND NOT EXISTS (SELECT 1 FROM completed_night_sleep c WHERE c.wake_date BETWEEN $1::text AND $2::text
+		                   AND c.wake_date <= (SELECT max(date) FROM grid_lead_device WHERE role = 'night')
+		                   AND NOT EXISTS (SELECT 1 FROM grid_lead_device l WHERE l.role = 'night' AND l.date = c.wake_date))
 		AND NOT EXISTS (SELECT 1 FROM grid_device_nights WHERE date BETWEEN $1::text AND $2::text AND rule_version <> $3)`,
 		first, to, deviceNightsRuleVersion).Scan(&ok)
 	return ok, err

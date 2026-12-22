@@ -84,7 +84,7 @@ func TestDeviceNightsKeepEveryDevice(t *testing.T) {
 	gridExec(t, db, `delete from metric_points where source='RingConn' and metric_name like 'sleep_%' and metric_name <> 'sleep_total'
 		and date between (($1::date-1)::text||' 12') and ($1||' 12')`, late)
 	gridExec(t, db, point+`select m, $1||' '||at||' +0000','RingConn','hr',h,'live','ok' from (values
-		('sleep_core','04:00:01',4.0),('sleep_core','08:00:01',4.5),('sleep_rem','12:45:00',1.0),('sleep_core','15:00:00',1.0)) v(m,at,h)) p`, late)
+		('sleep_core','04:00:01',4.0),('sleep_core','08:00:01',4.5),('sleep_rem','12:45:00',1.0),('sleep_awake','13:45:00',1.25),('sleep_core','15:00:00',1.0)) v(m,at,h)) p`, late)
 	if err := db.refreshDeviceNights(ctx, from, today); err != nil {
 		t.Fatal(err)
 	}

@@ -268,8 +268,13 @@ func (s *DB) gridNightZ(ctx context.Context, from, to string) error {
 			picked := series.Observation(d, channel)
 			for _, o := range series.nights[d].observations(d, channel) {
 				isPicked := picked != nil && o.Cohort() == picked.Cohort()
-				if d < from && stored[d] && (isPicked || o.Cohort() == storedCohort[[2]string{d, channel}]) {
-					continue
+				if d < from && stored[d] {
+					// The stored value stands for its cohort; the night of a device picked since then still counts for that device.
+					before, had := storedCohort[[2]string{d, channel}]
+					if isPicked && !had || had && o.Cohort() == before {
+						continue
+					}
+					isPicked = false
 				}
 				var quality *string
 				if isPicked && o.Quality != "" {

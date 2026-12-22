@@ -210,7 +210,7 @@ func (s *DB) illnessChannelRows(ctx context.Context, date string, evaluated, wit
 	add(ch.spo2)
 	if evaluated && withSleep {
 		sleep := illnessChannelRow{Day: date, Key: "sleep", Metric: "sleep_total", Unit: "hr"}
-		if nightsCarrySleep(nights.nights) {
+		if nights != nil && nightsCarrySleep(nights.nights) {
 			addDeviceSleep(&sleep, nights, date)
 		} else {
 			s.addDailyRaw(ctx, &sleep, date, "sleep_total", "sleep_total")

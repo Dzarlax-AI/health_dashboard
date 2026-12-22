@@ -98,7 +98,7 @@ func DeviceNightVitalsLiveSQL(wakeFrom, wakeTo, pointFrom, pointTo string) strin
 		    select coalesce(range_agg(c.r) filter (where c.stage <> 'awake'), '{}'::tstzmultirange)
 		         - coalesce(range_agg(c.r) filter (where c.stage = 'awake'), '{}'::tstzmultirange) as cover
 		    from (select b.stage, b.r, bool_or(b.apart) over (order by lower(b.r), upper(b.r) rows unbounded preceding) as over_
-		          from (select s.stage, x.r, lower(x.r) > coalesce(max(upper(x.r)) over (order by lower(x.r), upper(x.r)
+		          from (select s.stage, x.r, lower(x.r) > coalesce(max(upper(x.r)) filter (where s.stage <> 'awake') over (order by lower(x.r), upper(x.r)
 		                         rows between unbounded preceding and 1 preceding), g.span_end) + interval '60 minutes' as apart
 		                from night n join night_seg g on g.wake_date = n.wake_date and g.span_end >= n.covered_interval_end
 		                join stage_pt s on s.source = n.owner_source and s.e_at > g.span_end

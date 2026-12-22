@@ -13,6 +13,7 @@
 -- be read falls back to the total the same device sent (method 'sent'), which may
 -- count overlapping stages twice, so another device's stages go first and a total
 -- over 14 hours (completed_night_duration_assessment_v1) is not a night.
+-- A night whose stages are implausible keeps the total too, as formula 8 did.
 -- nights: grid_device_nights from first - 29 days on; leads: date, source of the night role.
 with v as (
     select d.date, d.date::date as d, d.channel, d.source, d.epoch,

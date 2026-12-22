@@ -156,6 +156,9 @@ func (s *DB) refreshDeviceNights(ctx context.Context, from, to string) error {
 	return s.rebuildDeviceNights(ctx, from, last, today)
 }
 
+// recentDeviceNightDays bounds what a foreground refresh fills or repairs around the newest leading device.
+const recentDeviceNightDays = 60
+
 // refreshRecentDeviceNights is refreshDeviceNights for one date of a foreground
 // refresh, so a new night is read at once and not after the next pass. It fills
 // the dates since the last pass, because the leading device is decided in order;
@@ -169,7 +172,21 @@ func (s *DB) refreshRecentDeviceNights(ctx context.Context, date string) error {
 		if newest == nil {
 			return nil
 		}
-		return unit.refreshDeviceNights(ctx, min(date, addDaysText(*newest, 1)), date)
+		if date > addDaysText(*newest, recentDeviceNightDays) {
+			return nil // the history is still being built
+		}
+		if err := unit.refreshDeviceNights(ctx, min(date, addDaysText(*newest, 1)), date); err != nil {
+			return err
+		}
+		if date >= *newest || date < subtractDays(*newest, recentDeviceNightDays) {
+			return nil
+		}
+		// A late night changes the norms and the lead of the dates after it; an older one is left to the repair pass.
+		next := addDaysText(date, 1)
+		if _, err := unit.pool.Exec(ctx, `DELETE FROM grid_lead_device WHERE date BETWEEN $1 AND $2`, next, *newest); err != nil {
+			return fmt.Errorf("clear later leads: %w", err)
+		}
+		return unit.rebuildDeviceNormsAndLead(ctx, next, *newest)
 	})
 }
 

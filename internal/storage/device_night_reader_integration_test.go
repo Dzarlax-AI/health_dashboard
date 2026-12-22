@@ -110,6 +110,13 @@ func TestReadinessNightsFollowTheLeadingDevice(t *testing.T) {
 	if _, ok, err := db.deviceNights(ctx, "2026-02-01", "2026-03-12"); err != nil || ok {
 		t.Fatalf("nights that miss the newest one were served: %v %v", ok, err)
 	}
+	gridExec(t, db, `insert into completed_night_sleep(wake_date,duration_hours,source,source_epoch,input_hash,capture_completeness,duration_assessment,finalization_state,claim_eligibility,observed_at,algorithm_version)
+		values ('2026-02-10',7,'Apple Watch','e1','h','complete','plausible','final','eligible',now(),'completed-night-sleep-v1')`)
+	gridExec(t, db, `delete from grid_lead_device where date='2026-02-10'`)
+	if _, ok, err := db.deviceNights(ctx, "2026-02-01", last); err != nil || ok {
+		t.Fatalf("a range with a hole was served: %v %v", ok, err)
+	}
+	gridExec(t, db, `delete from completed_night_sleep where wake_date='2026-02-10'`)
 	gridExec(t, db, `update grid_device_nights set rule_version=1 where date='2026-03-01'`)
 	if _, ok, err := db.deviceNights(ctx, "2026-02-01", last); err != nil || ok {
 		t.Fatalf("nights of another rule were served: %v %v", ok, err)
@@ -164,6 +171,21 @@ func TestDeviceNightsDayByDayEqualFullPass(t *testing.T) {
 		t.Fatalf("day by day %d rows differ from the full pass %d", len(got), len(full))
 	}
 
+	// A night that arrives late moves the norms after it too.
+	gridExec(t, db, `delete from grid_device_nights where date = $1`, gridDay(today, 12))
+	gridExec(t, db, `delete from grid_lead_device where date >= $1`, gridDay(today, 12))
+	if err := db.rebuildDeviceNormsAndLead(ctx, gridDay(today, 12), today); err != nil {
+		t.Fatal(err)
+	}
+	if reflect.DeepEqual(read(), full) {
+		t.Fatal("the missing night changed nothing")
+	}
+	if err := db.refreshRecentDeviceNights(ctx, gridDay(today, 12)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !reflect.DeepEqual(got, full) {
+		t.Fatal("a late night left stale norms behind")
+	}
 	if err := db.rebuildGridRange(ctx, from, today); err != nil {
 		t.Fatal(err)
 	}
