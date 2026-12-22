@@ -25,6 +25,7 @@ const oxygenDropSpan = 24 * time.Hour
 
 // OxygenDrop is one row of oxygen_drop_v1. Kind and OtherKind are device kinds.
 type OxygenDrop struct {
+	Source    string
 	Level     string
 	Kind      string
 	From, To  time.Time
@@ -71,7 +72,7 @@ func (s *DB) OxygenDrops(ctx context.Context, now time.Time) ([]OxygenDrop, erro
 		return nil, err
 	}
 	for i := range out {
-		out[i].Kind = kinds.of(sources[i][0])
+		out[i].Source, out[i].Kind = sources[i][0], kinds.of(sources[i][0])
 		if sources[i][1] != "" {
 			out[i].OtherKind = kinds.of(sources[i][1])
 		}
@@ -79,17 +80,17 @@ func (s *DB) OxygenDrops(ctx context.Context, now time.Time) ([]OxygenDrop, erro
 	return out, nil
 }
 
-// OxygenDropTold is the span a published message spoke about.
+// OxygenDropTold is one drop a published message covered.
 type OxygenDropTold struct {
 	Level string    `json:"level"`
 	From  time.Time `json:"from"`
 	To    time.Time `json:"to"`
 }
 
-// OxygenDropsTold lists the spans of the messages published since.
+// OxygenDropsTold lists the drops of the messages published since.
 func (s *DB) OxygenDropsTold(ctx context.Context, since time.Time) ([]OxygenDropTold, error) {
-	rows, err := s.pool.Query(ctx, `select context->'oxygen_drop' from report_history
-		where fallback_reason = $1 and not is_preview and prepared_at >= $2 and context ? 'oxygen_drop'`, OxygenDropNudge, since)
+	rows, err := s.pool.Query(ctx, `select context->'oxygen_drops' from report_history
+		where fallback_reason = $1 and not is_preview and prepared_at >= $2 and context ? 'oxygen_drops'`, OxygenDropNudge, since)
 	if err != nil {
 		return nil, fmt.Errorf("told oxygen drops: %w", err)
 	}
@@ -97,14 +98,14 @@ func (s *DB) OxygenDropsTold(ctx context.Context, since time.Time) ([]OxygenDrop
 	var out []OxygenDropTold
 	for rows.Next() {
 		var raw json.RawMessage
-		var told OxygenDropTold
+		var told []OxygenDropTold
 		if err := rows.Scan(&raw); err != nil {
 			return nil, fmt.Errorf("told oxygen drops: %w", err)
 		}
 		if err := json.Unmarshal(raw, &told); err != nil {
 			return nil, fmt.Errorf("told oxygen drops: %w", err)
 		}
-		out = append(out, told)
+		out = append(out, told...)
 	}
 	return out, rows.Err()
 }

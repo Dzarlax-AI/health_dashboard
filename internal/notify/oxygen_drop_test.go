@@ -88,6 +88,14 @@ func TestOxygenDropIsToldOnceAndOutsideTheBudget(t *testing.T) {
 	if got := bodies(); len(got) != 2 || !strings.Contains(got[1], "From 03:30 to 04:02 your watch showed 89% and 91%.") {
 		t.Fatalf("held: %q", got)
 	}
+	// The held reading resent under another offset is still the same reading.
+	if err := sc.db.InsertPoints(id, []storage.MetricPoint{{MetricName: "blood_oxygen_saturation", Units: "%", Date: "2026-11-13 05:02:00 +0100", Qty: 91, Source: "Apple Watch"}}); err != nil {
+		t.Fatal(err)
+	}
+	MaybeFireOxygenDrop(sc.ctx, sc.db, cfg, now.Add(9*time.Minute))
+	if got := bodies(); len(got) != 2 {
+		t.Fatalf("resent: %q", got)
+	}
 	// Neither message used the budget of the ordinary ones.
 	if _, err := sc.pool.Exec(sc.ctx, `delete from notification_deliveries where delivery_key like 'proactive:%'`); err != nil {
 		t.Fatal(err)
@@ -104,5 +112,22 @@ func TestOxygenDropIsToldOnceAndOutsideTheBudget(t *testing.T) {
 	MaybeFireOxygenDrop(sc.ctx, sc.db, cfg, now.Add(6*time.Hour))
 	if got := bodies(); len(got) != 2 {
 		t.Fatalf("switched off: %q", got)
+	}
+}
+
+func TestOxygenDropsFromOneUploadStaySeparate(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 13, h, m, 0, 0, time.UTC) }
+	held := func(from, to time.Time) storage.OxygenDrop {
+		return storage.OxygenDrop{Level: storage.OxygenDropHeld, Source: "w", From: from, To: to, FromQty: 91, ToQty: 90}
+	}
+	both := map[string]bool{storage.OxygenDropHeld: true, storage.OxygenDropSingle: true}
+	told := []storage.OxygenDropTold{
+		{Level: storage.OxygenDropHeld, From: at(0, 0), To: at(0, 30)},
+		{Level: storage.OxygenDropSingle, From: at(8, 30), To: at(8, 30)},
+	}
+	// 04:15 lies between the two told drops, 09:00 turns the single one into a held one.
+	pending := untoldOxygenDrops([]storage.OxygenDrop{held(at(0, 0), at(0, 30)), held(at(4, 15), at(4, 45)), held(at(8, 30), at(9, 0))}, told, both)
+	if len(pending) != 2 || !pending[0].From.Equal(at(4, 15)) || !pending[1].To.Equal(at(9, 0)) {
+		t.Fatalf("pending: %+v", pending)
 	}
 }

@@ -60,14 +60,20 @@ func MaybeFireOxygenDrop(ctx context.Context, db *storage.DB, cfg Config, now ti
 		return
 	}
 	loc := cfg.location()
-	worst, span := worstOxygenDrop(pending)
-	snapshot, err := json.Marshal(map[string]any{"oxygen_drop": span})
+	worst := worstOxygenDrop(pending)
+	// Each drop is remembered on its own: one span over a night would hide a drop
+	// that arrives later from its middle.
+	covered := make([]storage.OxygenDropTold, len(pending))
+	for i, d := range pending {
+		covered[i] = storage.OxygenDropTold{Level: d.Level, From: d.From, To: d.To}
+	}
+	snapshot, err := json.Marshal(map[string]any{"oxygen_drops": covered})
 	if err != nil {
 		return
 	}
 	key := fmt.Sprintf("%s:%s:%d", storage.OxygenDropNudge, worst.Level, worst.To.Unix())
 	h := storage.ReportHistory{Kind: "proactive", LocalDate: now.In(loc).Format(time.DateOnly), Timezone: loc.String(), Language: cfg.Lang,
-		PlainBody: formatOxygenDrop(worst, lowOxygenReadings(pending), cfg.Lang, now, loc), Context: snapshot, FallbackReason: storage.OxygenDropNudge}
+		PlainBody: formatOxygenDrop(worst, lowOxygenReadings(drops), cfg.Lang, now, loc), Context: snapshot, FallbackReason: storage.OxygenDropNudge}
 	if _, _, err := db.PublishProactiveToInbox(ctx, &h, "nudge:"+key, "proactive:"+key, nil, now, loc, storage.InboxKindNudge, 8*time.Hour); err != nil {
 		log.Printf("oxygen drop: publish inbox: %v", err)
 	}
@@ -92,33 +98,29 @@ func untoldOxygenDrops(drops []storage.OxygenDrop, told []storage.OxygenDropTold
 	return out
 }
 
-// worstOxygenDrop picks what the message speaks about, a held drop first and then the
-// lowest and latest, and the span it covers.
-func worstOxygenDrop(drops []storage.OxygenDrop) (storage.OxygenDrop, storage.OxygenDropTold) {
+// worstOxygenDrop picks what the message speaks about: a held drop first, then the
+// lowest and latest.
+func worstOxygenDrop(drops []storage.OxygenDrop) storage.OxygenDrop {
 	worst := drops[0]
-	span := storage.OxygenDropTold{From: drops[0].From, To: drops[0].To}
 	for _, d := range drops[1:] {
 		held, worstHeld := d.Level == storage.OxygenDropHeld, worst.Level == storage.OxygenDropHeld
 		if (held && !worstHeld) || (held == worstHeld && d.Low() <= worst.Low()) {
 			worst = d
 		}
-		if d.From.Before(span.From) {
-			span.From = d.From
-		}
-		if d.To.After(span.To) {
-			span.To = d.To
-		}
 	}
-	span.Level = worst.Level
-	return worst, span
+	return worst
 }
 
 // lowOxygenReadings counts the readings behind the drops, each once.
 func lowOxygenReadings(drops []storage.OxygenDrop) int {
-	seen := map[string]bool{}
+	type reading struct {
+		source string
+		at     int64
+	}
+	seen := map[reading]bool{}
 	for _, d := range drops {
-		seen[d.Kind+d.From.String()] = true
-		seen[d.Kind+d.To.String()] = true
+		seen[reading{d.Source, d.From.UnixNano()}] = true
+		seen[reading{d.Source, d.To.UnixNano()}] = true
 	}
 	return len(seen)
 }
@@ -139,7 +141,7 @@ var oxygenDropTexts = map[string]oxygenDropCopy{
 		devices: map[string]string{"watch": "your watch", "ring": "your ring", "": "your device"},
 		held:    "From %[1]s to %[2]s %[3]s showed %[4]d%% and %[5]d%%.", single: "At %[1]s %[2]s showed %[3]d%%.",
 		other: "Around the same time %s showed %d%%.", today: "%s", yesterday: "%s yesterday",
-		more:   "Low readings in the last day: %d.",
+		more:   "Readings like this in the last day: %d.",
 		check:  "Sit still for a few minutes and measure again.",
 		sensor: "A single low reading is often a sensor error.", repeats: "If this keeps happening, show the readings to a doctor.",
 		urgent: "If it is hard to breathe or your chest hurts, call emergency services now.",
@@ -149,7 +151,7 @@ var oxygenDropTexts = map[string]oxygenDropCopy{
 		devices: map[string]string{"watch": "часы показали", "ring": "кольцо показало", "": "датчик показал"},
 		held:    "С %[1]s до %[2]s %[3]s %[4]d%% и %[5]d%%.", single: "В %[1]s %[2]s %[3]d%%.",
 		other: "Примерно в то же время %s %d%%.", today: "%s", yesterday: "%s вчера",
-		more:   "Низких замеров за сутки: %d.",
+		more:   "Таких замеров за сутки: %d.",
 		check:  "Посиди спокойно несколько минут и измерь ещё раз.",
 		sensor: "Один низкий замер часто бывает ошибкой датчика.", repeats: "Если это повторяется, покажи замеры врачу.",
 		urgent: "Если тяжело дышать или болит в груди, сразу звони в скорую.",
@@ -159,7 +161,7 @@ var oxygenDropTexts = map[string]oxygenDropCopy{
 		devices: map[string]string{"watch": "sat je pokazao", "ring": "prsten je pokazao", "": "senzor je pokazao"},
 		held:    "Od %[1]s do %[2]s %[3]s %[4]d%% i %[5]d%%.", single: "U %[1]s %[2]s %[3]d%%.",
 		other: "Otprilike u isto vreme %s %d%%.", today: "%s", yesterday: "%s juče",
-		more:   "Niskih merenja za poslednji dan: %d.",
+		more:   "Takvih merenja za poslednji dan: %d.",
 		check:  "Sedi mirno nekoliko minuta i izmeri ponovo.",
 		sensor: "Jedno nisko merenje je često greška senzora.", repeats: "Ako se ponavlja, pokaži merenja lekaru.",
 		urgent: "Ako teško dišeš ili te boli u grudima, odmah zovi hitnu pomoć.",
