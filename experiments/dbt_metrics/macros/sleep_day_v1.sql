@@ -43,7 +43,7 @@ with pick as materialized (
            coalesce(range_agg(r) filter (where stage = 'awake'), '{}'::tstzmultirange) as awake
     from stage group by source
 ), piece as (
-    select d.source, u as r, lower(u) > lag(upper(u)) over (partition by d.source order by u) + interval '3 hours' as apart
+    select d.source, u as r, lower(u) >= lag(upper(u)) over (partition by d.source order by u) + interval '3 hours' as apart
     from device d
     cross join lateral unnest(d.asleep - d.awake) u
 ), sleep_piece as (

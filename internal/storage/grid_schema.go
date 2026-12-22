@@ -23,6 +23,10 @@ func (s *DB) ensureGridSchema(ctx context.Context) error {
 	return err
 }
 
+// EnsureGridSchemaForTest installs the grid tables in a test schema that is not built
+// by the contract migration.
+func (s *DB) EnsureGridSchemaForTest(ctx context.Context) error { return s.ensureGridSchema(ctx) }
+
 const gridSchemaDDL = `
 CREATE TABLE IF NOT EXISTS grid_hourly_measured (
 	date TEXT NOT NULL,

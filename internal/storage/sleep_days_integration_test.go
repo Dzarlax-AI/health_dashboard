@@ -104,6 +104,15 @@ func TestSleepDaysFollowTheLeadingDevice(t *testing.T) {
 			t.Fatalf("%s series: %+v %v", metric, points, err)
 		}
 	}
+	// The whole history (no start) serves the same day; an extremum stays one of the observations.
+	all, err := db.MetricDataForContractContext(ctx, "sleep_total", "", napped+" 23:59:59", "day", "SUM", false)
+	if err != nil || len(all) == 0 || all[len(all)-1].Date != napped || !near(&all[len(all)-1].Qty, 8) {
+		t.Fatalf("whole history: %+v %v", all, err)
+	}
+	extremum, err := db.MetricDataForContractContext(ctx, "sleep_total", napped, napped+" 23:59:59", "day", "MAX", false)
+	if err != nil || (len(extremum) == 1 && near(&extremum[0].Max, 8)) {
+		t.Fatalf("observation extremum: %+v %v", extremum, err)
+	}
 	sources, err := db.SleepNightSources(ctx, napped, napped+" 23:59:59")
 	if err != nil || sources[napped].Source != "Apple Watch" || !near(sources[napped].Core, 2.5) {
 		t.Fatalf("night source: %+v %v", sources[napped], err)

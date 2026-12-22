@@ -332,7 +332,8 @@ func (s *DB) MetricDataForContractContext(ctx context.Context, metric, from, to,
 	points, err := readChartHours(ctx, s, metric, from, to, bucket, func(unit *DB) ([]DataPoint, error) {
 		return unit.metricObservations(metric, from, to, bucket, agg, legacy)
 	})
-	if err != nil || bucket != "day" {
+	// MIN and MAX ask for the extremum of the observations, not for the day.
+	if err != nil || bucket != "day" || agg == "MIN" || agg == "MAX" {
 		return points, err
 	}
 	return s.withSleepDays(ctx, metric, from, to, points)

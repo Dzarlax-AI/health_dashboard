@@ -103,13 +103,13 @@ func (s *DB) sleepDays(ctx context.Context, from, to string) (map[string]sleepDa
 
 // withSleepDays puts the sleep of the leading device over a day series of one sleep
 // metric. A date whose night has no such stage leaves the series, so a stage of
-// another device never stays beside the total.
+// another device never stays beside the total. An empty from is the whole history.
 func (s *DB) withSleepDays(ctx context.Context, metric, from, to string, points []DataPoint) ([]DataPoint, error) {
 	column := sleepDayColumn(metric)
-	if column == "" || len(from) < len(isoDate) || len(to) < len(isoDate) {
+	if column == "" || len(to) < len(isoDate) {
 		return points, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT date, `+column+` FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from[:len(isoDate)], to[:len(isoDate)])
+	rows, err := s.pool.Query(ctx, `SELECT date, `+column+` FROM grid_sleep_days WHERE date BETWEEN $1 AND $2`, from[:min(len(from), len(isoDate))], to[:len(isoDate)])
 	if err != nil {
 		return nil, fmt.Errorf("sleep days: %w", err)
 	}
