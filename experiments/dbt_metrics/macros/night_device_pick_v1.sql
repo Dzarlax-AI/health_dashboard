@@ -11,7 +11,8 @@
 -- there is no row, which is not a gap.
 -- Sleep is the time asleep by the device's own stages; a night whose stages cannot
 -- be read falls back to the total the same device sent (method 'sent'), which may
--- count overlapping stages twice, so another device's stages go first and a total
+-- count overlapping stages twice, so a device whose own
+-- norm is ready and that has stages goes first (stages without a norm do not), and a total
 -- over 14 hours (completed_night_duration_assessment_v1) is not a night.
 -- A night whose stages are implausible keeps the total too, as formula 8 did.
 -- nights: grid_device_nights from first - 29 days on; leads: date, source of the night role.

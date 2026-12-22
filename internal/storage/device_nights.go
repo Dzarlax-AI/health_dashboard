@@ -132,6 +132,7 @@ var deviceSentSleepSQL = `
 	SELECT q.date, 'sleep', q.source, ` + profileEpochSQL("q.date") + `, 'no_night', q.date >= $3::text, $4::int, now(), q.hours
 	  FROM (SELECT substring(date,1,10) AS date, source, sum(qty ORDER BY qty)::float8 AS hours FROM metric_points
 	         WHERE metric_name = 'sleep_total' AND qty > 0 AND quality = 'ok' AND substring(date,1,10) BETWEEN $1::text AND $2::text
+	           AND ` + dbtmetrics.KeepSleepPointSQL() + `
 	         GROUP BY 1, 2) q
 	ON CONFLICT (date, channel, source) DO UPDATE SET sent_hours = excluded.sent_hours`
 

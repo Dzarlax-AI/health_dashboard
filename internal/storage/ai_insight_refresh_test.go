@@ -91,8 +91,15 @@ func TestAIInsightBackgroundRefreshRunsWithoutRequestAndHonorsBackoff(t *testing
 	defer restore()
 	cfg := AIConfig{Provider: testNarrativeSlotProviderID, Providers: map[string]AIProviderSettings{testNarrativeSlotProviderID: {APIKey: "synthetic-only"}}}
 	var calls atomic.Int32
-	setTestNarrativeSlotGenerate(t, func(context.Context, ai.ProviderConfig, ai.GenerationRequest) (ai.GenerationResult, error) {
-		calls.Add(1)
+	setTestNarrativeSlotGenerate(t, func(_ context.Context, _ ai.ProviderConfig, request ai.GenerationRequest) (ai.GenerationResult, error) {
+		var input health.AIInsightInput
+		if err := json.Unmarshal(request.UserPayload, &input); err != nil {
+			return ai.GenerationResult{}, err
+		}
+		// The overall slot starts in the background once sleep has failed; only sleep is under test.
+		if input.Slot == "sleep" {
+			calls.Add(1)
+		}
 		return ai.GenerationResult{}, errors.New("synthetic provider failure")
 	})
 	snapshot := &health.DailyInsightSnapshot{Date: db.Today(), Primary: health.DailyInsight{State: "insight", Observation: "Observed context"}, Domains: []health.DailyInsightDomain{{Key: "sleep", DataState: "fresh", Confidence: "final", Insight: health.DailyInsight{State: "insight", Observation: "Observed sleep"}}}, NarrativeFacts: []health.DailyInsightNarrativeFact{{ID: "sleep_fact", Domain: "sleep", Fresh: true, Statement: "Sleep is observed"}}}
