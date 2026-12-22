@@ -50,9 +50,17 @@ func (s *DB) runParallelMaintenanceLanes(ctx context.Context, state CacheMainten
 	}
 	captured := cloneCacheMaintenanceState(state)
 	planned := remainingPhases(captured, phases, start)
+	layers, err := s.maintenanceGridLayers(ctx, captured)
+	if err != nil {
+		release()
+		return false, state, err
+	}
+	if planned[CacheMaintenancePhaseGrid] {
+		log.Printf("cache maintenance: grid layers %s", layers)
+	}
 	run := &repairRun{
 		s: s, from: state.FromDate, to: state.EndDate, tz: tz, loc: loc, kind: "maintenance",
-		selected: func(phase string) bool { return planned[phase] },
+		selected: func(phase string) bool { return planned[phase] }, layers: layers,
 	}
 	err = run.runLanes(ctx, timer)
 	release() // before any finish callback: a waiting repair must not see it taken
@@ -73,10 +81,15 @@ func (s *DB) runParallelMaintenanceLanes(ctx context.Context, state CacheMainten
 			log.Printf("cache maintenance: journal moved during parallel phases (%s %s -> %s %s); not advancing", captured.Phase, captured.NextDate, st.Phase, st.NextDate)
 			return nil
 		}
-		if now := remainingPhases(*st, *phases, start); !samePhaseSet(now, planned) {
+		doc, err := loadGridLayersDoc(ctx, tx)
+		if err != nil {
+			return err
+		}
+		now := remainingPhases(*st, *phases, start)
+		if !samePhaseSet(now, planned) || now[CacheMaintenancePhaseGrid] && !layers.covers(selectGridLayers(*st, *phases, doc, versions)) {
 			// The selection changed while the lanes ran (another writer
 			// replaced, invalidated or removed it): the lanes may have skipped
-			// a phase that is now required. Leave the cursor at this phase's
+			// a phase or a grid layer that is now required. Leave the cursor at this phase's
 			// start and report ran=false: the caller walks the next unit
 			// sequentially, which moves the cursor into the phase (or restarts
 			// the run) exactly as the sequential runner would, so the lanes

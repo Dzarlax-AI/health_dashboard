@@ -102,6 +102,11 @@ type cacheMaintenanceVersions struct {
 	Chronic    [2]int
 	// Grid is the rule version of the unified time grid (grid_*.sql macros).
 	Grid int
+	// GridLayers are the rules of the single grid layers and DeviceNights those
+	// of the device nights (grid_layers.go). They enter the identity only once
+	// they differ from the set frozen at grid rule 16.
+	GridLayers   gridLayerRuleSet
+	DeviceNights string
 }
 
 // cacheMaintenanceVersionsHook lets a test bump one version without editing a
@@ -120,6 +125,9 @@ func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 		Acute:      [2]int{acuteRiskFormulaVersion, acuteRiskFeatureVersion},
 		Chronic:    [2]int{chronicLoadFormulaVersion, chronicLoadFeatureVersion},
 		Grid:       gridRuleVersion,
+
+		GridLayers:   currentGridLayerRules(),
+		DeviceNights: currentDeviceNightRules(),
 	}
 	if cacheMaintenanceVersionsHook != nil {
 		cacheMaintenanceVersionsHook(&v)
@@ -128,7 +136,8 @@ func currentCacheMaintenanceVersions() cacheMaintenanceVersions {
 }
 
 // identity is the hash the journal stores. Its input text is frozen: changing
-// it would force a full recompute on every tenant at the next release.
+// it would force a full recompute on every tenant at the next release. The grid
+// layer rules add text only once one of them changes.
 func (v cacheMaintenanceVersions) identity() string {
 	parts := fmt.Sprintf("aggregates=%s\nscore=%d\nauxiliary=%d\nenergy=%d\nrecovery_stability=%d:%d\npassive_efficiency=%d:%d\nacute_risk=%d:%d\nchronic_load=%d:%d\ngrid=%d",
 		v.Aggregates, v.Score, v.Auxiliary, v.Energy,
@@ -136,6 +145,7 @@ func (v cacheMaintenanceVersions) identity() string {
 		v.Passive[0], v.Passive[1],
 		v.Acute[0], v.Acute[1],
 		v.Chronic[0], v.Chronic[1], v.Grid)
+	parts += deviceNightsChangeText(v) + gridLayersIdentityText(v)
 	sum := sha256.Sum256([]byte(parts))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
@@ -604,8 +614,11 @@ func advanceCacheMaintenanceState(state *CacheMaintenanceState, nextDate string)
 // until this point.
 func (s *DB) FinishCacheMaintenance(ctx context.Context) (CacheMaintenanceState, error) {
 	versions := currentCacheMaintenanceVersions()
-	return s.withCacheMaintenancePhasesTx(ctx, func(_ pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
-		return finishCacheMaintenancePhasesState(state, phases, versions)
+	return s.withCacheMaintenancePhasesTx(ctx, func(tx pgx.Tx, state *CacheMaintenanceState, phases *cachePhasesDoc) error {
+		if err := finishCacheMaintenancePhasesState(state, phases, versions); err != nil {
+			return err
+		}
+		return recordGridLayers(ctx, tx, *state, *phases, versions)
 	})
 }
 

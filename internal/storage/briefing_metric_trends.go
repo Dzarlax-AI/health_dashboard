@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	dbtmetrics "health-receiver/experiments/dbt_metrics"
 	"health-receiver/internal/health"
@@ -48,9 +49,41 @@ func (s *DB) briefingMetrics(ctx context.Context, d *health.RawMetrics, headline
 	var results health.SectionResults
 	// The weekly summary reads calendar-aligned nights (nil = no data).
 	sleep, deep, rem, awake := health.WeeklySleepInputs(*d)
+	key := ""
+	if e := d.ReadinessEvidence; len(d.Daily) == 0 && e != nil && !evidenceHasOtherSourceDate(e, d.LastDate) {
+		// No observation in the window: the evidence holds no date but its own,
+		// so the result does not depend on it.
+		undated := strings.ReplaceAll(string(evidence), `"`+d.LastDate+`"`, `""`)
+		key = evalMemoKey("briefing", steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, undated, json.RawMessage(sectionInput), headline)
+	}
+	if m, ok := gridEvalMemoGet[briefingMetricResults](ctx, s, key); ok {
+		return m.trends, m.weekly, &m.quality, &m.sections, nil
+	}
 	err = s.pool.QueryRow(ctx, briefingMetricsQuery, steps, rhr, hrv, resp, metric, cardSleep, sleep, deep, rem, awake, json.RawMessage(evidence), json.RawMessage(sectionInput), headline).
 		Scan(&trends, &weekly, &quality, &results.Statuses, &results.Overall, &results.Details, &results.Summaries, &results.Steps)
+	if err == nil {
+		gridEvalMemoPut(ctx, s, key, briefingMetricResults{trends, weekly, quality, results})
+	}
 	return trends, weekly, &quality, &results, err
+}
+
+// briefingMetricResults is one briefingMetrics result kept for an equal input
+// of the same grid pass. The grid only stores it: nothing may modify it.
+type briefingMetricResults struct {
+	trends   map[string]health.MetricTrend
+	weekly   *health.SleepAnalysis
+	quality  health.SleepQualityBreakdown
+	sections health.SectionResults
+}
+
+func evidenceHasOtherSourceDate(e *health.ReadinessEvidenceInput, date string) bool {
+	for _, c := range []health.ReadinessComponentEvidence{e.HRV, e.RHR, e.OvernightHR, e.SleepDuration, e.SleepQuality,
+		e.SleepDeep, e.SleepREM, e.SleepCore, e.SleepAwake, e.Respiratory} {
+		if c.SourceDate != "" && c.SourceDate != date {
+			return true
+		}
+	}
+	return false
 }
 
 // qualityEvidenceJSON marshals the readiness evidence for the sleep quality SQL

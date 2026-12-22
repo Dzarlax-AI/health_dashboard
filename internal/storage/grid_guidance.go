@@ -59,7 +59,7 @@ func (s *DB) briefingResults(ctx context.Context, d *health.RawMetrics) (*stored
 	var v headlineVerdict
 	var err error
 	if d.NightWindow {
-		v, err = headlineNightVerdictSQL(ctx, s.pool, health.HeadlineNightInputs(*d))
+		v, err = s.headlineNightVerdict(ctx, health.HeadlineNightInputs(*d))
 	} else {
 		v, err = headlineVerdictSQL(ctx, s.pool, health.HeadlineSeriesInputs(*d))
 	}

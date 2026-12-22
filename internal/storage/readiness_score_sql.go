@@ -347,6 +347,17 @@ func (s *DB) publishedReadinessScores(ctx context.Context, reader string, payloa
 func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs []readinessScoreInput, payload []byte, journal bool) ([]health.ReadinessProjection, error) {
 	query := readinessScoresSQLFor(inputs)
 	args := []any{json.RawMessage(payload), reader}
+	memo := ""
+	if len(inputs) == 1 && !journal && inputs[0].NightMode && len(inputs[0].NightHR) == 0 && len(inputs[0].NightHRV) == 0 {
+		// No dated observation: the score does not depend on the date.
+		undated := inputs[0]
+		undated.Date = ""
+		memo = evalMemoKey("readiness", reader, undated)
+		if p, ok := gridEvalMemoGet[health.ReadinessProjection](ctx, s, memo); ok {
+			p.ComponentsPresent = append([]string(nil), p.ComponentsPresent...)
+			return []health.ReadinessProjection{p}, nil
+		}
+	}
 	if journal {
 		query += readinessDecisionPackets + decisionJournalInsertSQL
 		args = append(args, readinessFormula(inputs))
@@ -378,6 +389,9 @@ func (s *DB) evaluateReadinessScores(ctx context.Context, reader string, inputs 
 	if packet, _ := ctx.Value(localReadinessCaptureKey{}).(*LocalReadinessDecision); packet != nil && s.profileGraphSchema != "" && len(inputs) == 1 {
 		packet.Input = inputs[0]
 		packet.Result = scores[0]
+	}
+	if memo != "" {
+		gridEvalMemoPut(ctx, s, memo, scores[0])
 	}
 	return scores, nil
 }

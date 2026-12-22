@@ -320,6 +320,25 @@ select r.target_day, r.formula_version, r.state, r.signed_bank, r.alpha_used,
 	return nil
 }
 
+// The upserts of the energy layer: its own columns, its flags after those
+// already on the row. A partial grid rebuild restores the layer through them.
+const (
+	gridHourlyEnergyInsertSQL = `insert into grid_hourly_composites (date, local_hour, hour_utc, energy_bank, energy_drain, energy_restore,
+			energy_version, hr_load_z, flags, computed_at)`
+	gridHourlyEnergyConflictSQL = `
+		on conflict (date, local_hour) do update set
+			energy_bank = excluded.energy_bank, energy_drain = excluded.energy_drain,
+			energy_restore = excluded.energy_restore, energy_version = excluded.energy_version,
+			hr_load_z = excluded.hr_load_z,
+			flags = coalesce(grid_hourly_composites.flags, '{}'::text[]) || excluded.flags,
+			computed_at = excluded.computed_at`
+	gridDailyEnergyInsertSQL   = `insert into grid_daily_composites (date, energy_eod, energy_version, flags, computed_at)`
+	gridDailyEnergyConflictSQL = `
+		on conflict (date) do update set energy_eod = excluded.energy_eod, energy_version = excluded.energy_version,
+			flags = coalesce(grid_daily_composites.flags, '{}'::text[]) || excluded.flags,
+			computed_at = excluded.computed_at`
+)
+
 // rebuildGridEnergy writes the energy layer of from..to: the hour loads, the
 // day runs, then every wall hour (missing composite rows are created) and the
 // day's end value. Runs inside rebuildGridRangeInTx after the composites.
@@ -382,26 +401,18 @@ func (s *DB) rebuildGridEnergy(ctx context.Context, from, to string) error {
 	tz := sqlTextLiteral(loc.String())
 	energy := gridEnergyHoursSQL(from, to, tz, today, now.Hour())
 	if _, err := s.pool.Exec(ctx, `with en as (`+energy+`)
-		insert into grid_hourly_composites (date, local_hour, hour_utc, energy_bank, energy_drain, energy_restore,
-			energy_version, hr_load_z, flags, computed_at)
+		`+gridHourlyEnergyInsertSQL+`
 		select date, local_hour, hour_utc, bank, drain::real, restore_delta::real, formula_version, hr_load::real,
 			energy_flags, now() from en
-		on conflict (date, local_hour) do update set
-			energy_bank = excluded.energy_bank, energy_drain = excluded.energy_drain,
-			energy_restore = excluded.energy_restore, energy_version = excluded.energy_version,
-			hr_load_z = excluded.hr_load_z,
-			flags = coalesce(grid_hourly_composites.flags, '{}'::text[]) || excluded.flags,
-			computed_at = excluded.computed_at`); err != nil {
+		`+gridHourlyEnergyConflictSQL); err != nil {
 		return fmt.Errorf("grid hourly energy: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, `insert into grid_daily_composites (date, energy_eod, energy_version, flags, computed_at)
+	if _, err := s.pool.Exec(ctx, gridDailyEnergyInsertSQL+`
 		select d.target_day::text, case when d.state = 'stale' then null else d.signed_bank::smallint end,
 		       d.formula_version, case when d.state = 'stale' then array['energy_stale'] else '{}'::text[] end, now()
 		  from `+gridEnergyDayTempTable+` d where d.target_day::text < `+sqlTextLiteral(today)+`
 		   and d.target_day >= `+sqlTextLiteral(from)+`::date
-		on conflict (date) do update set energy_eod = excluded.energy_eod, energy_version = excluded.energy_version,
-			flags = coalesce(grid_daily_composites.flags, '{}'::text[]) || excluded.flags,
-			computed_at = excluded.computed_at`); err != nil {
+		`+gridDailyEnergyConflictSQL); err != nil {
 		return fmt.Errorf("grid daily energy: %w", err)
 	}
 	return nil

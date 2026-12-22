@@ -171,6 +171,12 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 					return err
 				}
 			}
+			layers := allGridLayers
+			if current.Phase == CacheMaintenancePhaseGrid {
+				if layers, err = s.maintenanceGridLayers(ctx, current); err != nil {
+					return err
+				}
+			}
 			// The dates this unit must not write, decided under the gate: a
 			// durable foreground flag or an applied generation of this process.
 			var protected map[string]bool
@@ -187,7 +193,7 @@ func (s *DB) RunCacheMaintenance(ctx context.Context, tz string, finish func([]s
 			}
 			unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 			defer cancel()
-			unitCtx = markMaintenanceUnit(unitCtx)
+			unitCtx = withGridLayers(markMaintenanceUnit(unitCtx), layers)
 			err = s.runCacheTransaction(unitCtx, func(unit *DB) error {
 				if current.Phase == "aggregates" && maintenanceAggregateBeforeLock != nil {
 					maintenanceAggregateBeforeLock(date, last)
@@ -569,6 +575,7 @@ type repairRun struct {
 	unlock   func()                      // releases what lock acquired
 	kind     string                      // log and error prefix; "" = "repair"
 	selected func(phase string) bool     // nil = every phase runs
+	layers   gridLayerSet                // grid layers of a maintenance run (0: all; a repair always runs all)
 	dirty    []string                    // dirty-date repair: the corrected dates (nil: a full maintenance run)
 }
 
@@ -623,6 +630,9 @@ func (r *repairRun) runPhase(ctx context.Context, phase string, timer *maintenan
 		}
 		unitCtx, cancel := context.WithTimeout(ctx, unitTimeout)
 		unitCtx = markMaintenanceUnit(unitCtx)
+		if r.layers != 0 && r.dirty == nil {
+			unitCtx = withGridLayers(unitCtx, r.layers)
+		}
 		var hold time.Duration
 		err = func() error {
 			defer func() { hold = time.Since(held); r.unlock() }()
