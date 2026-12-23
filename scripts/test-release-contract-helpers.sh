@@ -257,6 +257,31 @@ assert_light_present "web and docs" 'apps/web/src/app.tsx
 docs/x.md
 ' false
 
+assert_suites_passed() {
+	name=$1
+	response=$2
+	expected=$3
+
+	actual=$(FAKE_GH_RESPONSE="$response" GH_BIN="$script_dir/fixtures/fake-gh-artifacts.sh" \
+		GITHUB_REPOSITORY=owner/repo GITHUB_REPOSITORY_ID=7 "$script_dir/suites-already-passed.sh" "${4-$tested_tree}")
+	[ "$actual" = "$expected" ] ||
+		fail "$name: expected $expected, got $actual"
+
+	tests_run=$((tests_run + 1))
+}
+
+tested_tree=1111111111111111111111111111111111111111
+full_mark() {
+	printf '{"artifacts":[{"name":"full-suites-%s","expired":%s,"workflow_run":{"head_repository_id":%s}}]}' "$1" "$2" "$3"
+}
+assert_suites_passed "same tree" "$(full_mark $tested_tree false 7)" true
+assert_suites_passed "no mark" '{"artifacts":[]}' false
+assert_suites_passed "mark of another tree" "$(full_mark 2222222222222222222222222222222222222222 false 7)" false
+assert_suites_passed "expired mark" "$(full_mark $tested_tree true 7)" false
+assert_suites_passed "mark from a fork" "$(full_mark $tested_tree false 8)" false
+assert_suites_passed "the API fails" '' false
+assert_suites_passed "no tree" "$(full_mark $tested_tree false 7)" false ''
+
 assert_storage_shards "storage source" 'internal/storage/briefing.go
 ' true
 assert_storage_shards "storage dependency" 'internal/health/scoring.go
