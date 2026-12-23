@@ -25,12 +25,15 @@ const oxygenDropSpan = 24 * time.Hour
 
 // OxygenDrop is one row of oxygen_drop_v1. Kind and OtherKind are device kinds.
 type OxygenDrop struct {
-	Source    string
-	Level     string
-	Kind      string
-	From, To  time.Time
-	FromQty   float64
-	ToQty     float64
+	Source   string
+	Level    string
+	Kind     string
+	From, To time.Time
+	FromQty  float64
+	ToQty    float64
+	// Recovered is the last reading before the drop that was not low; zero when the
+	// looked-at span has none.
+	Recovered time.Time
 	OtherKind string
 	OtherQty  *float64
 }
@@ -47,7 +50,7 @@ func (s *DB) OxygenDrops(ctx context.Context, now time.Time) ([]OxygenDrop, erro
 		 where metric_name = 'blood_oxygen_saturation' and quality in ('ok','suspect')
 		   and substring(date,1,10) between $1 and $2
 	), oxygen_samples as (select * from points where at > $3::timestamptz and at <= $4::timestamptz)
-	select level, source, from_at, to_at, from_qty, to_qty, coalesce(other_source,''), other_qty from (`+dbtmetrics.OxygenDropSQL+`) d`,
+	select level, source, from_at, to_at, from_qty, to_qty, recovered_at, coalesce(other_source,''), other_qty from (`+dbtmetrics.OxygenDropSQL+`) d`,
 		now.Add(-oxygenDropSpan).UTC().AddDate(0, 0, -1).Format(time.DateOnly), now.UTC().AddDate(0, 0, 1).Format(time.DateOnly), now.Add(-oxygenDropSpan), now)
 	if err != nil {
 		return nil, fmt.Errorf("oxygen drops: %w", err)
@@ -58,8 +61,12 @@ func (s *DB) OxygenDrops(ctx context.Context, now time.Time) ([]OxygenDrop, erro
 	for rows.Next() {
 		var d OxygenDrop
 		var source, other string
-		if err := rows.Scan(&d.Level, &source, &d.From, &d.To, &d.FromQty, &d.ToQty, &other, &d.OtherQty); err != nil {
+		var recovered *time.Time
+		if err := rows.Scan(&d.Level, &source, &d.From, &d.To, &d.FromQty, &d.ToQty, &recovered, &other, &d.OtherQty); err != nil {
 			return nil, fmt.Errorf("oxygen drops: %w", err)
+		}
+		if recovered != nil {
+			d.Recovered = *recovered
 		}
 		out, sources = append(out, d), append(sources, [2]string{source, other})
 	}

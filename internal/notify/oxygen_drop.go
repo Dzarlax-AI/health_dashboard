@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +20,8 @@ const (
 	oxygenDropSingleRule = "oxygen_drop_single"
 )
 
-// oxygenDropEpisode: low readings this close to an already told drop are the same one.
+// oxygenDropEpisode: low readings this close to an already told drop are the same one,
+// unless the device showed a normal reading in between.
 const oxygenDropEpisode = 3 * time.Hour
 
 // oxygenDropFresh: the person can still measure again to check this reading.
@@ -79,16 +81,26 @@ func MaybeFireOxygenDrop(ctx context.Context, db *storage.DB, cfg Config, now ti
 	}
 }
 
-// untoldOxygenDrops keeps the drops that are switched on and no message covers. A held
-// drop is new even where only a single reading was told.
+// untoldOxygenDrops keeps the drops that are switched on and no message covers. A told
+// drop goes on for as long as low readings follow it without a normal one; the first
+// drop after a normal reading is new. A held drop is new even where only a single
+// reading was told. drops are ordered by their last reading.
 func untoldOxygenDrops(drops []storage.OxygenDrop, told []storage.OxygenDropTold, allowed map[string]bool) []storage.OxygenDrop {
+	told = slices.Clone(told)
 	var out []storage.OxygenDrop
 	for _, d := range drops {
 		covered := !allowed[d.Level]
-		for _, t := range told {
-			if (t.Level == storage.OxygenDropHeld || d.Level == storage.OxygenDropSingle) &&
-				!d.To.Before(t.From.Add(-oxygenDropEpisode)) && !d.From.After(t.To.Add(oxygenDropEpisode)) {
-				covered = true
+		for i := range told {
+			t := &told[i]
+			if t.Level != storage.OxygenDropHeld && d.Level != storage.OxygenDropSingle {
+				continue
+			}
+			if d.To.Before(t.From.Add(-oxygenDropEpisode)) || d.From.After(t.To.Add(oxygenDropEpisode)) || d.Recovered.After(t.To) {
+				continue
+			}
+			covered = true
+			if d.To.After(t.To) {
+				t.To = d.To
 			}
 		}
 		if !covered {
