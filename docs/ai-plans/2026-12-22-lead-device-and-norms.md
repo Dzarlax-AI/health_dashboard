@@ -327,9 +327,9 @@ Grid rule 16, device nights 4, pick 2. The schema contract and formulas did not 
 
 ### Stage 6: widget (added 2026-12-23)
 
-Design approved on 2026-12-23: "Horizon", the landscape of the app fills the widget and Recovery is the large number.
+Design approved on 2026-12-23: "Horizon", the landscape of the app fills the widget and one value is the large number. The person chooses it in the settings of the widget: energy (the default), recovery, sleep, steps or exercise minutes.
 
-- **What to show.** Small — Recovery and energy; medium — also sleep and the conclusion of the day; on the Lock Screen — a Recovery ring, or the conclusion with energy.
+- **What to show.** Small — the main number and one more; medium — the main number, two more and the conclusion of the day; on the Lock Screen — the main number, alone or under the conclusion. The values beside it are the first others of energy, recovery, sleep, so none appears twice. Steps and minutes have no ring: no goal is invented for them.
 - **Where from.** The server decides the content: the widget draws `GET /api/screens/widget`, a short form of "Today" made of the same parts, and computes nothing itself.
 - **Access.** A widget is a separate program. The app keeps its own key where it is and gives the widget a copy in an App Group Keychain item, so existing installations need no migration and no new sign-in. Signing out removes the copy and the last stored values.
 - **Freshness.** iOS decides how often to refresh the widget. The app asks to refresh it after sync. If there is no value for today, the latest one with its date, not zero.

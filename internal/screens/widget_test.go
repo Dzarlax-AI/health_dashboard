@@ -20,17 +20,21 @@ func widgetInput(day string) TodayInput {
 }
 
 func TestWidgetComposedGolden(t *testing.T) {
-	view := BuildWidget(widgetInput("2026-12-11"))
+	view := BuildWidget(widgetInput("2026-12-11"), WidgetActivity{Steps: &health.DatedValue{Value: 8412, Date: "2026-12-11"}, ExerciseMinutes: &health.DatedValue{Value: 42, Date: "2026-12-10"}})
 	if err := view.ValidateCatalog(5); err != nil {
 		t.Fatal(err)
 	}
 	items := view.Hero.RingRow.Items
-	if items[0].ValueText != "78" || items[0].Caption != "" || items[1].ValueText != "64" || items[1].Title != "Энергия" {
+	if items[0].ValueText != "64" || items[0].Title != "Энергия" || items[1].ValueText != "78" || items[1].Caption != "" {
 		t.Fatalf("values of today %+v", items)
 	}
 	// Last night's sleep is not in yet: the newest one keeps its date.
 	if items[2].ValueText != "7 ч 20 мин" || items[2].Caption != "10 декабря" {
 		t.Fatalf("sleep of another day %+v", items[2])
+	}
+	more := view.Blocks[0].RingRow.Items
+	if more[0].ValueText != groupThousands("8412", "ru") || more[0].Caption != "" || more[0].Fraction != nil || more[1].ValueText != formatDuration(42, "ru") || more[1].Caption != "10 декабря" {
+		t.Fatalf("steps and minutes %+v", more)
 	}
 	assertScreenGolden(t, view, "v5_widget_composed.json")
 }
@@ -38,14 +42,14 @@ func TestWidgetComposedGolden(t *testing.T) {
 func TestWidgetNeverShowsZeroForMissingValues(t *testing.T) {
 	const day = "2026-12-11"
 	for _, lang := range []string{"en", "ru", "sr"} {
-		view := BuildWidget(TodayInput{Catalog: 5, Lang: lang, GeneratedAt: now, Briefing: health.BriefingResponse{Date: day, Today: day}})
+		view := BuildWidget(TodayInput{Catalog: 5, Lang: lang, GeneratedAt: now, Briefing: health.BriefingResponse{Date: day, Today: day}}, WidgetActivity{})
 		if err := view.ValidateCatalog(5); err != nil {
 			t.Fatal(err)
 		}
-		if len(view.Blocks) != 0 {
-			t.Fatalf("no verdict must leave no block: %+v", view.Blocks)
+		if len(view.Blocks) != 1 || view.Blocks[0].ID != "widget.activity" {
+			t.Fatalf("no verdict must leave no conclusion: %+v", view.Blocks)
 		}
-		for _, item := range view.Hero.RingRow.Items {
+		for _, item := range append(view.Hero.RingRow.Items, view.Blocks[0].RingRow.Items...) {
 			if item.ValueText != "—" || item.Fraction != nil || item.AsOf != "" || item.Caption != "" {
 				t.Errorf("%s: missing value shown as %+v", lang, item)
 			}
@@ -57,7 +61,7 @@ func TestWidgetKeepsTheDateOfAnOlderRecovery(t *testing.T) {
 	in := widgetInput("2026-12-11")
 	in.Briefing.RecoveryPct = 0
 	in.Briefing.ReadinessLatest = &health.DatedValue{Value: 71, Date: "2026-12-09"}
-	r := BuildWidget(in).Hero.RingRow.Items[0]
+	r := BuildWidget(in, WidgetActivity{}).Hero.RingRow.Items[1]
 	if r.ValueText != "71" || r.AsOf != "2026-12-09" || r.Caption != "9 декабря" {
 		t.Fatalf("older recovery %+v", r)
 	}

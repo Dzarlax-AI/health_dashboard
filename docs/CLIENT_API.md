@@ -403,10 +403,13 @@ Client state rules:
 `503` means a source read failed; the server never sends a partial 200.
 
 `widget` is the short form of `today` for a phone widget. It is on exactly when
-Today is on and needs catalog 2. The hero is a `ring_row` with recovery, energy
-and sleep in that order (a small widget shows the first two); a value of another
-day has its date in `caption`, a missing value is a dash without `fraction`. The
-only block is the conclusion of the day (`callout`), absent when there is none.
+Today is on and needs catalog 2. The hero is a `ring_row` with energy, recovery
+and sleep in that order; the block `widget.activity` (`ring_row`) adds steps and
+exercise minutes, which have no `fraction`. The person chooses the main number of
+the widget among the five; the values beside it are the first others in this
+order. A value of another day has its date in `caption`, a missing value is a
+dash without `fraction`. The block `widget.verdict` (`callout`) is the conclusion
+of the day, absent when there is none.
 The client shows these texts as they are and computes nothing.
 
 `/api/screens/{key}` and `ScreenView` are in the protected baseline

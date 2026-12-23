@@ -12,6 +12,18 @@
     "ring_row": {
       "items": [
         {
+          "id": "energy",
+          "title": "Энергия",
+          "value_text": "64",
+          "fraction": 0.64,
+          "as_of": "2026-12-11",
+          "navigation": {
+            "kind": "open_screen",
+            "label": "Энергия",
+            "screen": "energy"
+          }
+        },
+        {
           "id": "recovery",
           "title": "Восстановление",
           "value_text": "78",
@@ -24,18 +36,6 @@
             "params": {
               "section": "recovery"
             }
-          }
-        },
-        {
-          "id": "energy",
-          "title": "Энергия",
-          "value_text": "64",
-          "fraction": 0.64,
-          "as_of": "2026-12-11",
-          "navigation": {
-            "kind": "open_screen",
-            "label": "Энергия",
-            "screen": "energy"
           }
         },
         {
@@ -54,6 +54,38 @@
     }
   },
   "blocks": [
+    {
+      "id": "widget.activity",
+      "type": "ring_row",
+      "as_of": "2026-12-11",
+      "ring_row": {
+        "items": [
+          {
+            "id": "steps",
+            "title": "Шаги",
+            "value_text": "8 412",
+            "as_of": "2026-12-11",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Шаги",
+              "metric": "step_count"
+            }
+          },
+          {
+            "id": "exercise",
+            "title": "Минуты упражнений",
+            "value_text": "42 мин",
+            "caption": "10 декабря",
+            "as_of": "2026-12-10",
+            "navigation": {
+              "kind": "open_metric",
+              "label": "Минуты упражнений",
+              "metric": "apple_exercise_time"
+            }
+          }
+        ]
+      }
+    },
     {
       "id": "widget.verdict",
       "type": "callout",

@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
 
 	clientapi "health-receiver/internal/api"
+	"health-receiver/internal/health"
 	"health-receiver/internal/screens"
 	"health-receiver/internal/storage"
 )
@@ -27,7 +29,41 @@ func (h *Handler) composeWidgetScreen(ctx context.Context, db *storage.DB, schem
 	if err != nil {
 		return clientapi.ScreenView{}, err
 	}
-	return screens.BuildWidget(screens.TodayInput{Catalog: catalog, Lang: lang, GeneratedAt: now, Briefing: *resp.Briefing, Insights: resp}), nil
+	b := resp.Briefing
+	activity, err := widgetActivity(ctx, db, cmp.Or(b.Today, b.Date))
+	if err != nil {
+		return clientapi.ScreenView{}, err
+	}
+	return screens.BuildWidget(screens.TodayInput{Catalog: catalog, Lang: lang, GeneratedAt: now, Briefing: *b, Insights: resp}, activity), nil
+}
+
+// widgetActivity reads the newest daily sums from the reader of the metric
+// screens, so the widget shows the number the person finds there.
+func widgetActivity(ctx context.Context, db *storage.DB, today string) (screens.WidgetActivity, error) {
+	var out screens.WidgetActivity
+	day, err := time.Parse(time.DateOnly, today)
+	if err != nil {
+		return out, err
+	}
+	from := day.AddDate(0, 0, -30).Format(time.DateOnly)
+	latest := func(metric string) (*health.DatedValue, error) {
+		rows, err := db.MetricDataForContractContext(ctx, metric, from, today+" 23:59:59", "day", "SUM", false)
+		if err != nil {
+			return nil, err
+		}
+		var last *health.DatedValue
+		for _, p := range rows {
+			if len(p.Date) >= 10 && p.Date[:10] >= from && p.Date[:10] <= today && (last == nil || p.Date[:10] > last.Date) {
+				last = &health.DatedValue{Value: p.Qty, Date: p.Date[:10]}
+			}
+		}
+		return last, nil
+	}
+	if out.Steps, err = latest("step_count"); err != nil {
+		return out, err
+	}
+	out.ExerciseMinutes, err = latest("apple_exercise_time")
+	return out, err
 }
 
 func todayScreenFromBundle(resp clientapi.TodayInsightsResponse, lang string, now time.Time, catalog int) clientapi.ScreenView {
