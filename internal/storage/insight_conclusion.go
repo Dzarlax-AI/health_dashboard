@@ -402,7 +402,7 @@ func (s *DB) dayCardInput(ctx context.Context, f conclusion.Facts, lang string, 
 	if !ok {
 		return in, "none", false, nil
 	}
-	return in, labDigest(in.Meaning()), true, nil
+	return in, labDigest(in.CardMeaning()), true, nil
 }
 
 func (s *DB) wordConclusion(ctx context.Context, provider ai.Provider, active ai.ProviderConfig, f conclusion.Facts,

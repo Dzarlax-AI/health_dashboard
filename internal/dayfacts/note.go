@@ -133,7 +133,14 @@ func usualNight(nights map[int]float64, usual float64, w noteWords) []string {
 
 // Meaning is what a text of the day depends on: without the numbers, which change with every
 // sync while the text stays true.
-func (in Input) Meaning() string {
+// The order is left out: facts are ranked anew as the day goes on.
+func (in Input) Meaning() string { return in.meaning(false) }
+
+// CardMeaning is Meaning for the card of the day, where facts that do not stand out
+// come and go.
+func (in Input) CardMeaning() string { return in.meaning(true) }
+
+func (in Input) meaning(notableOnly bool) string {
 	type fact struct {
 		ID      string
 		Side    int
@@ -142,8 +149,11 @@ func (in Input) Meaning() string {
 	}
 	var facts []fact
 	for _, f := range in.Items() {
-		facts = append(facts, fact{f.ID, f.Side, f.Notable, f.Note})
+		if f.Notable || !notableOnly {
+			facts = append(facts, fact{f.ID, f.Side, f.Notable, f.Note})
+		}
 	}
+	slices.SortFunc(facts, func(a, b fact) int { return strings.Compare(a.ID, b.ID) })
 	var sports []string
 	for _, w := range in.Workouts {
 		sports = append(sports, w.Name)

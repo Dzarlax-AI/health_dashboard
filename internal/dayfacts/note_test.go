@@ -78,3 +78,17 @@ func TestBuildSession(t *testing.T) {
 		t.Errorf("the longest walk: %v", in.Story)
 	}
 }
+
+func TestMeaningIgnoresOrder(t *testing.T) {
+	a, b, quiet := Item{ID: "energy", Side: -1, Notable: true}, Item{ID: "steps", Side: 1, Notable: true}, Item{ID: "load"}
+	one, two := Input{Main: &a, Other: []Item{b}}, Input{Main: &b, Other: []Item{a, quiet}}
+	if one.CardMeaning() != two.CardMeaning() {
+		t.Fatal("order or a fact that does not stand out changed the card")
+	}
+	if two.Other = []Item{quiet, a}; two.Meaning() != (Input{Main: &a, Other: []Item{b, quiet}}).Meaning() {
+		t.Fatal("order changed the note")
+	}
+	if a.Side = 0; one.CardMeaning() == two.CardMeaning() {
+		t.Fatal("a changed side must count")
+	}
+}

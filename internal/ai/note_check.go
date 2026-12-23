@@ -37,7 +37,7 @@ var claims = map[string][]claimRule{
 			`выше|высок*|поднял*|поднимал*|подскоч*|учащ*|неспокойн*`,
 			`спокойн*|ниже|низк*|тих*|тише|опустил*|опускал*|снизил*|медленн*|реже`,
 			`вариабельн*|ходьб*|прогулк*|теннис*|трениров*|корт*|пробежк*|бег*|велосипед*`, `(?:выше|ниже) не`),
-		claim("energy", `сил|силы|бодрости`,
+		claim("energy", `сил|силы|бодрости|энерги*`,
 			`много|больше|побольше|хватает|полно|достаточно|навалом|прилично`,
 			`мало|маловато|меньше|поменьше|немного|почти не|почти нет|чуть`,
 			`ушл*|уход*|забрал*|забира*|отня*|потра*|трат*|взял*|стоил*|унес*`, `(?:больше|меньше) (?:месяца|недели|года|недель)`),
@@ -71,24 +71,22 @@ var claims = map[string][]claimRule{
 // decides; without it only a value clearly apart from the usual contradicts.
 var claimUsual = dayWords([]string{`обычн*|привычн*|всегда`}, []string{`usual|usually|normal|normally|always`}, []string{`obično|uobičajen*|inače|uvek`})
 
-var (
-	claimNot = dayWords(
-		[]string{`не (?:очень|слишком|такой|такая|самый|самая) _`, `не (?:_ ){0,2}(?:спокойн*|длинн*|коротк*|высок*|низк*|тих*|мало|много)`},
-		[]string{`not (?:very|too|so|that|a) _`, `(?:not|_n['’]t) (?:_ ){0,2}(?:calm*|long|short|high|low|quiet*)`},
-		[]string{`ne (?:baš|previše|tako) _`, `(?:ne|nije) (?:_ ){0,2}(?:mirn*|miran|dug*|kratk*|visok*|nisk*)`})
-	claimNotFew = regexp.MustCompile(`(?i)(?:\bnot|n['’]t)((?: \w+){0,2}) (?:much|a lot|plenty|more)\b`)
-)
+// claimDenied marks a clause that denies or ends what it names ("no short night
+// this time", "the short nights are over"): it claims nothing that can be read here.
+var claimDenied = dayWords(
+	[]string{`не|нет|ни|без|никак*|закончил*|кончил*|позади|прервал*`},
+	[]string{`not|no|never|_n['’]t|without|hardly|over|ended|behind`},
+	[]string{`ne|nije|nisu|nema|bez|gotov*|prošl*|završ*|iza`})
 
 func claimProblem(in dayfacts.Input, s, lang string) string {
 	items := in.Items()
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
 		for _, clause := range dayClauses(sentence, lang) {
 			usual := claimUsual[lang].MatchString(clause)
-			bare := dayNegated[lang].ReplaceAllString(clause, " ")
-			if lang == "en" {
-				bare = claimNotFew.ReplaceAllString(bare, "$1 little")
+			if claimDenied[lang].MatchString(clause) {
+				continue
 			}
-			bare = claimNot[lang].ReplaceAllString(daySleeping[lang].ReplaceAllString(bare, " "), " ")
+			bare := daySleeping[lang].ReplaceAllString(clause, " ")
 			turned := dayUsually[lang].MatchString(dayThanUsual[lang].ReplaceAllString(bare, " "))
 			for _, r := range claims[lang] {
 				i := slices.IndexFunc(items, func(f dayfacts.Item) bool { return f.ID == r.metric })
