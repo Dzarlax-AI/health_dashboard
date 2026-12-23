@@ -123,10 +123,63 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: workouts: %w", err)
 	}
+	if m.Stress, err = s.stressBefore(ctx, date, hour); err != nil {
+		return m, fmt.Errorf("day facts: stress: %w", err)
+	}
 	if m.Story, err = s.dayStory(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: story: %w", err)
 	}
 	return m, nil
+}
+
+// stressBefore reads the daytime stress of the finished hours, nil unless the newest
+// of them carries the mark that Today shows (grid_day_stress_v1).
+func (s *DB) stressBefore(ctx context.Context, date string, hour int) (*dayfacts.Stress, error) {
+	rows, err := s.pool.Query(ctx, `with newest as (
+			select 'stress_elevated' = any(flags) and day_stress_so_far is not null as marked
+			from grid_hourly_composites where date = $1 and local_hour < $2 order by local_hour desc limit 1)
+		select local_hour::int, stress_z::float8 from grid_hourly_composites
+		where date = $1 and local_hour < $2 and rest_hour and stress_z is not null and (select marked from newest)
+		order by local_hour`, date, hour)
+	if err != nil {
+		return nil, err
+	}
+	type restHour struct {
+		Hour int
+		Z    float64
+	}
+	hours, err := pgx.CollectRows(rows, pgx.RowToStructByPos[restHour])
+	if err != nil {
+		return nil, err
+	}
+	var st *dayfacts.Stress
+	top := 1.0 // the limits of the rule: above 1 is stress, above 2 is strong
+	for _, h := range hours {
+		if h.Z > top {
+			st, top = &dayfacts.Stress{Hour: h.Hour, Strong: h.Z > 2}, h.Z
+		}
+	}
+	if st == nil {
+		return nil, nil
+	}
+	// One hour near the limit does not end the calm, so the text does not flap:
+	// it takes another high hour of the same kind or two raised ones in a row.
+	limit, calm, raised := 1.0, 0, 0
+	if st.Strong {
+		limit = 2
+	}
+	for _, h := range hours {
+		if h.Z > 1 {
+			calm, raised = 0, raised+1
+			st.Settled = st.Settled && h.Z <= limit && raised < 2
+		} else {
+			calm, raised = calm+1, 0
+			st.Settled = st.Settled || calm >= 2
+		}
+	}
+	last := hours[len(hours)-1]
+	st.Still = last.Z > 1 && hour-last.Hour <= dayFactsReachHours
+	return st, nil
 }
 
 // dayStory reads the days before: the nights of the device the last one is read

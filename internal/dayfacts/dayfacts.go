@@ -13,6 +13,8 @@ type Material struct {
 	Answers  []Answer
 	Decision Decision
 	Story    Story
+	// Stress is set when Today marks the daytime stress as above the usual.
+	Stress *Stress
 	// Hindsight: the stored decision knows an answer given after this moment, so
 	// a replay of the moment would not be honest.
 	Hindsight bool
@@ -33,6 +35,14 @@ type Fact struct {
 	Importance     float64
 	Notable        bool
 	WeekImportance float64
+}
+
+// Stress is when the pulse at rest stood above the personal one today.
+type Stress struct {
+	Hour    int  // when it stood highest
+	Strong  bool // far above
+	Settled bool // two hours at rest in a row were usual since
+	Still   bool // above the usual in the newest hour at rest, a recent one
 }
 
 // Workout is a finished workout of the day. Usual values are the mean of the

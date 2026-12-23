@@ -3,6 +3,7 @@ package dayfacts
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,15 +23,17 @@ const unusualPulse = 15
 // Input is what the author of the card sees. Every number in it is a ready
 // string: the writer copies, it never formats or computes.
 type Input struct {
-	Time        string        `json:"time"`
-	Part        string        `json:"part"`
-	DayFinished bool          `json:"day_finished"`
-	Main        *Item         `json:"main,omitempty"`
-	Other       []Item        `json:"other,omitempty"`
-	Story       []string      `json:"story,omitempty"`
-	Workouts    []WorkoutItem `json:"workouts,omitempty"`
-	Answers     []AnswerItem  `json:"answers,omitempty"`
-	Decision    DecisionItem  `json:"decision"`
+	Time        string   `json:"time"`
+	Part        string   `json:"part"`
+	DayFinished bool     `json:"day_finished"`
+	Main        *Item    `json:"main,omitempty"`
+	Other       []Item   `json:"other,omitempty"`
+	Story       []string `json:"story,omitempty"`
+	// Takeaway is what the day comes to, empty when the data show no honest one.
+	Takeaway string        `json:"takeaway,omitempty"`
+	Workouts []WorkoutItem `json:"workouts,omitempty"`
+	Answers  []AnswerItem  `json:"answers,omitempty"`
+	Decision DecisionItem  `json:"decision"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 
@@ -81,7 +84,8 @@ type DecisionItem struct {
 }
 
 // Build turns the day into the writer's input; ok is false when there is nothing
-// to say: no notable fact and no shift of the week.
+// to say: an ordinary day without a notable fact, a link with the days before,
+// a shift of the week or a night to compare.
 func Build(m Material, b conclusion.Brief, lang string, workoutName func(string) string) (Input, bool) {
 	l, ok := words[lang]
 	if !ok {
@@ -112,10 +116,19 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 		}
 	}
 	in.Story = storyTexts(l.story(m, lang, workoutName), maxStory)
-	// A day that asks for nothing and has no news needs no card.
 	if len(in.Story) == 0 && (b.Kind == "calm" || b.Kind == "usual" || b.Kind == "quiet") {
-		return Input{}, false
+		// An ordinary day still gets a text of its own when anything can be told.
+		in.Story = l.quietStory(m, lang)
+		if len(in.Story) == 0 && in.Main == nil {
+			return Input{}, false
+		}
+		// Weak findings would only draw the writer away from it: a slightly low
+		// variability is no news, and its name reads as praise.
+		in.Other = slices.DeleteFunc(in.Other, func(f Item) bool {
+			return !f.Notable && (f.ID == "night_hrv" || f.ID == "recovery")
+		})
 	}
+	in.Takeaway = l.takeaway(m, in.Story, lang)
 	for _, w := range m.Workouts {
 		in.Workouts = append(in.Workouts, l.workout(w, workoutName(w.Name), lang))
 	}

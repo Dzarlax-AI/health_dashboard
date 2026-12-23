@@ -104,6 +104,75 @@ func TestBuildSilentDay(t *testing.T) {
 	}
 }
 
+func TestBuildOrdinaryDay(t *testing.T) {
+	calm := conclusion.Brief{Kind: "calm"}
+	shift := func(metric string, week, before, importance float64) Fact {
+		return Fact{Metric: metric, Value: 7.5, Usual: 7.5, Week: &week, WeekBefore: &before, WeekImportance: importance}
+	}
+	for _, c := range []struct {
+		name  string
+		facts []Fact
+		story Story
+		want  string // empty: the ready phrase stays
+	}{
+		{"longer nights", []Fact{shift("sleep", 7.9, 7.2, 1.04)}, Story{}, "the nights of the last week were longer on average than a week earlier"},
+		{"less walking", []Fact{shift("steps", 3000, 5000, 1.5)}, Story{}, "less walking on average over the last week than a week earlier"},
+		{"a small shift", []Fact{shift("sleep", 7.5, 7.3, 0.4)}, Story{}, ""},
+		{"a shift the last night denies", []Fact{{Metric: "night_hr", Value: 64, Usual: 55, Week: ptr(56.0), WeekBefore: ptr(58.0), WeekImportance: 2}}, Story{}, ""},
+		{"a run of usual nights", []Fact{shift("sleep", 7.5, 7.5, 0)}, Story{Nights: map[int]float64{0: 7.5, 1: 7.4, 2: 7.6}}, "nights of the usual length in a row: 3"},
+	} {
+		in, ok := Build(Material{Date: "2026-06-30", Hour: 21, Facts: c.facts, Story: c.story}, calm, "en", name)
+		if ok != (c.want != "") || ok && (len(in.Story) != 1 || in.Story[0] != c.want) {
+			t.Errorf("%s: %v %q", c.name, ok, in.Story)
+		}
+	}
+	// The subject stays while the numbers of the day move by the hour.
+	for _, steps := range []float64{0.9, 1.1, 1.5} {
+		for _, hour := range []int{10, 15, 22} {
+			m := Material{Date: "2026-06-30", Hour: hour, Facts: []Fact{shift("sleep", 7.9, 7.2, 1.2), shift("steps", 6000, 4000, steps)}}
+			if in, ok := Build(m, calm, "en", name); !ok || in.Story[0] != weekLines["en"]["sleep"][0] {
+				t.Errorf("at %d with %v: %v %q", hour, steps, ok, in.Story)
+			}
+		}
+	}
+	if _, ok := Build(Material{Date: "2026-06-30", Hour: 10, Facts: []Fact{shift("steps", 6000, 4000, 1.5)}}, calm, "en", name); ok {
+		t.Error("walking judged in the morning")
+	}
+	// A shift that lasts takes turns with the night, and weak findings stay out.
+	m := Material{Facts: []Fact{shift("sleep", 7.9, 7.2, 1.04), {Metric: "night_hrv", Value: 40, Usual: 46, Importance: 0.4}},
+		Story: Story{Nights: map[int]float64{0: 7.5, 1: 7.4, 2: 7.6}}}
+	told := map[string]bool{}
+	for _, m.Date = range []string{"2026-06-29", "2026-06-30"} {
+		in, ok := Build(m, calm, "en", name)
+		if !ok || len(in.Story) != 1 || len(in.Other) != 0 {
+			t.Fatalf("%s: %v %+v", m.Date, ok, in)
+		}
+		told[in.Story[0]] = true
+	}
+	if len(told) != 2 {
+		t.Errorf("the same subject twice: %v", told)
+	}
+	for lang, want := range map[string]string{
+		"ru": "стресс сегодня выше обычного: в середине дня пульс в покое был намного выше, чем всегда, потом он успокоился",
+		"en": "stress today is above the usual: in the middle of the day the pulse at rest was much higher than usual, then it settled",
+		"sr": "stres je danas iznad uobičajenog: sredinom dana je puls u miru bio mnogo viši nego inače, a zatim se smirio",
+	} {
+		stressed := m
+		stressed.Stress = &Stress{Hour: 12, Strong: true, Settled: true}
+		if in, ok := Build(stressed, calm, lang, name); !ok || in.Story[0] != want {
+			t.Errorf("stress in %s: %v %q", lang, ok, in.Story)
+		}
+	}
+	if got := stressStory(Stress{Hour: 19}, "en"); got != "stress today is above the usual: in the evening the pulse at rest was higher than usual" {
+		t.Errorf("mild stress: %q", got)
+	}
+	m.Facts = []Fact{{Metric: "night_hr", Value: 51, Usual: 55, Importance: 3, Notable: true}}
+	m.Story = Story{}
+	if in, ok := Build(m, calm, "en", name); !ok || in.Main == nil {
+		t.Error("a notable fact alone is worth a card")
+	}
+}
+
 func TestStory(t *testing.T) {
 	sleep := func(hours ...float64) map[int]float64 {
 		out := map[int]float64{}

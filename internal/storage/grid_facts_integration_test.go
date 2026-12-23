@@ -384,3 +384,54 @@ func TestAwakeAt(t *testing.T) {
 	steps(9)
 	check("up and about", at(9, 30), true)
 }
+
+func TestStressBefore(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	type row struct {
+		hour   int
+		z      float64
+		marked bool
+	}
+	strong := []row{{9, -1, false}, {11, 3, false}, {12, 3.7, true}, {13, 2.1, true}, {14, 0.2, true}, {15, 0.1, true}}
+	flapping := []row{{9, 3, false}, {10, 3, true}, {11, .8, true}, {12, .9, true}, {13, 1.1, true}, {14, .7, true}}
+	for _, c := range []struct {
+		name string
+		rows []row
+		walk int // an hour on the move after them, with the mark of the day
+		hour int
+		want *dayfacts.Stress
+	}{
+		{"one high hour is not stress yet", strong, 0, 12, nil},
+		{"it goes on", strong, 0, 14, &dayfacts.Stress{Hour: 12, Strong: true, Still: true}},
+		{"one usual hour", strong, 0, 15, &dayfacts.Stress{Hour: 12, Strong: true}},
+		{"settled", strong, 0, 16, &dayfacts.Stress{Hour: 12, Strong: true, Settled: true}},
+		{"stays settled near the limit", flapping, 0, 14, &dayfacts.Stress{Hour: 9, Strong: true, Settled: true, Still: true}},
+		{"rises again", append(slices.Clone(flapping), row{15, 1.8, true}, row{16, 1.9, true}), 0, 17, &dayfacts.Stress{Hour: 9, Strong: true, Still: true}},
+		{"nothing known since", []row{{9, 3, false}, {10, 3, true}}, 0, 20, &dayfacts.Stress{Hour: 9, Strong: true}},
+		{"the mark comes with an hour on the move", []row{{10, 1.4, false}, {12, 1.2, false}, {14, 0, false}, {16, 0, false}}, 21, 22,
+			&dayfacts.Stress{Hour: 10, Settled: true}},
+		{"no mark", []row{{10, 3, false}, {11, 3, false}}, 0, 12, nil},
+		{"no data", nil, 0, 20, nil},
+	} {
+		gridExec(t, db, `delete from grid_hourly_composites where date=$1`, factsDay)
+		insert := func(hour int, z *float64, marked bool) {
+			flags := "{}"
+			if marked {
+				flags = "{stress_elevated}"
+			}
+			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, day_stress_so_far, flags, computed_at)
+				values ($1,$2,$1::text::timestamptz + make_interval(hours => $2),$3,$4,25,$5::text[],now())`, factsDay, hour, z != nil, z, flags)
+		}
+		for _, r := range c.rows {
+			insert(r.hour, &r.z, r.marked)
+		}
+		if c.walk > 0 {
+			insert(c.walk, nil, true)
+		}
+		got, err := db.stressBefore(context.Background(), factsDay, c.hour)
+		if err != nil || (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
+	}
+}

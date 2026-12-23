@@ -159,7 +159,11 @@ func (in Input) meaning(notableOnly bool) string {
 	for _, w := range in.Workouts {
 		sports = append(sports, w.Name)
 	}
-	raw, _ := json.Marshal([]any{in.Part, in.DayFinished, facts, in.Story, sports, in.Decision.ActiveRestriction})
+	key := []any{in.Part, in.DayFinished, facts, in.Story, sports, in.Decision.ActiveRestriction}
+	if in.Takeaway != "" { // notes have none and keep their key
+		key = append(key, in.Takeaway)
+	}
+	raw, _ := json.Marshal(key)
 	return string(raw)
 }
 
