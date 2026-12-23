@@ -41,9 +41,6 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		if err := apnspush.ProcessTenantDeliveries(ctx, db, apnsSender, defaults, time.Now(), 20); err != nil {
 			log.Printf("apns: process deliveries: %v", err)
 		}
-		if err := apnspush.WakeSilentApp(ctx, db, apnsSender, defaults, time.Now()); err != nil {
-			log.Printf("apns: sync wake: %v", err)
-		}
 		cfg := db.GetNotifyConfig(defaults)
 		ncfg := buildNotifyCfg(db, cfg)
 		now := time.Now().In(reportTimezone(ncfg))
@@ -56,6 +53,10 @@ func runMorningLifecycle(ctx context.Context, db *storage.DB, mgr *tenants.Manag
 		reportDone := morningReportDoneForLifecycle(db, today)
 		if morningLifecycleDue(ncfg, now, reportDone, row != nil) || (!reportDone && morningAIShouldPrewarm(ncfg, now, false)) {
 			makeMorningTrigger(ctx, db, mgr.MorningSendMuFor(schema), mgr, reg, schema, defaults, apnsSender)()
+		}
+		// Last: a slow push service must not delay a report.
+		if err := apnspush.WakeSilentApp(ctx, db, apnsSender, defaults, time.Now()); err != nil {
+			log.Printf("apns: sync wake: %v", err)
 		}
 	}
 	tick()

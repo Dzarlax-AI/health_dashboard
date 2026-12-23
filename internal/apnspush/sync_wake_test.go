@@ -69,6 +69,28 @@ func TestSyncWakesPerDayStayBounded(t *testing.T) {
 	}
 }
 
+// Every answer starts the count anew, but the daily limit stays.
+func TestSyncWakeDailyLimitOutlivesAnswers(t *testing.T) {
+	start := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	last, state, sent := start.Add(-3*time.Hour), storage.SyncWakeState{}, 0
+	for m := 0; m < 24*60; m++ {
+		now := start.Add(time.Duration(m) * time.Minute)
+		next, due := syncWakeDue(now, last, state)
+		if due {
+			state, sent = next, sent+1
+			if state.Unanswered == 3 {
+				last = now.Add(time.Minute)
+			}
+		}
+	}
+	if sent != syncWakesPerDay {
+		t.Fatalf("sent=%d", sent)
+	}
+	if _, due := syncWakeDue(start.Add(30*time.Hour), last, state); !due {
+		t.Fatal("the next day must start with a new limit")
+	}
+}
+
 type wakeCall struct {
 	pushType, collapse string
 	priority           int
@@ -122,7 +144,11 @@ func TestWakeSilentAppSendsOneSilentPush(t *testing.T) {
 	}
 	wake(noon, 0) // Never sent anything: nothing to resume.
 	receipt(noon.Add(-3*time.Hour), nil)
-	receipt(noon.Add(-time.Minute), storage.WidgetAutomationName) // The widget is not the app.
+	// The widget is not the app, however many times it has sent.
+	if _, err := pool.Exec(ctx, "INSERT INTO health_records (received_at, automation_name, payload) SELECT $1, $2, '{}' FROM generate_series(1, 600)",
+		noon.Add(-time.Minute), storage.WidgetAutomationName); err != nil {
+		t.Fatal(err)
+	}
 	wake(noon, 1)
 	wake(noon.Add(time.Minute), 1)
 	receipt(noon.Add(30*time.Minute), nil)

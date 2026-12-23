@@ -3,8 +3,11 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // WidgetAutomationName marks an upload made by the widget of the iOS app
@@ -18,24 +21,28 @@ const settingSyncWake = "_sync_wake_v1"
 type SyncWakeState struct {
 	LastSent   time.Time `json:"last_sent"`
 	Unanswered int       `json:"unanswered"`
+	// Day (local) and SentThatDay hold the daily limit, which an answer does
+	// not reset.
+	Day         string `json:"day"`
+	SentThatDay int    `json:"sent_that_day"`
 }
 
 // LastAppReceipt returns when the app last sent data; false when it never did.
-// Like dashboardLastUpdatedSQL it reads only the newest ids. The window is wider
-// because uploads of the widget are skipped.
+// The scan goes back along the primary key and stops at the first upload that is
+// not the widget's.
 func (s *DB) LastAppReceipt(ctx context.Context) (time.Time, bool, error) {
-	var at *time.Time
+	var at time.Time
 	err := s.pool.QueryRow(ctx, `
-		SELECT MAX(received_at) FROM (
-			SELECT received_at, automation_name FROM health_records ORDER BY id DESC LIMIT 500) newest
-		 WHERE automation_name IS DISTINCT FROM $1`, WidgetAutomationName).Scan(&at)
+		SELECT received_at FROM health_records
+		 WHERE automation_name IS DISTINCT FROM $1
+		 ORDER BY id DESC LIMIT 1`, WidgetAutomationName).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("read last app receipt: %w", err)
 	}
-	if at == nil {
-		return time.Time{}, false, nil
-	}
-	return *at, true, nil
+	return at, true, nil
 }
 
 // SyncWakeState reads the saved state. A damaged value is an error: treating

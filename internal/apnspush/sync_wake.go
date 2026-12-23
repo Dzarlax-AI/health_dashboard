@@ -23,6 +23,9 @@ const (
 	// The phone is locked at night and Apple Health cannot be read then.
 	syncWakeFirstHour = 6
 	syncWakeTTL       = time.Hour
+	syncWakesPerDay   = 9
+	// All phones of a profile together; the lifecycle does other work too.
+	syncWakeBatchTimeout = 20 * time.Second
 )
 
 // syncWakeInterval spaces the pushes that got no answer. Apple allows two or
@@ -45,12 +48,19 @@ func syncWakeDue(local, lastReceipt time.Time, state storage.SyncWakeState) (sto
 	if local.Hour() < syncWakeFirstHour || local.Sub(lastReceipt) < SyncWakeAfter {
 		return state, false
 	}
+	day := local.Format("2006-01-02")
+	if state.Day != day {
+		state.Day, state.SentThatDay = day, 0
+	}
+	if state.SentThatDay >= syncWakesPerDay {
+		return state, false
+	}
 	if lastReceipt.After(state.LastSent) {
-		state = storage.SyncWakeState{} // The app has synced since.
+		state.Unanswered = 0 // The app has synced since.
 	} else if local.Sub(state.LastSent) < syncWakeInterval(state.Unanswered-1) {
 		return state, false
 	}
-	return storage.SyncWakeState{LastSent: local.UTC(), Unanswered: state.Unanswered + 1}, true
+	return storage.SyncWakeState{LastSent: local.UTC(), Unanswered: state.Unanswered + 1, Day: day, SentThatDay: state.SentThatDay + 1}, true
 }
 
 // BuildSyncWakePayload constructs the silent payload. Apple requires aps to
@@ -100,7 +110,12 @@ func WakeSilentApp(ctx context.Context, db *storage.DB, sender TransportSender, 
 	if err := db.SaveSyncWakeState(next); err != nil {
 		return err
 	}
-	for _, d := range active {
+	ctx, cancel := context.WithTimeout(ctx, syncWakeBatchTimeout)
+	defer cancel()
+	for i, d := range active {
+		if i > 0 && (ctx.Err() != nil || !storage.IsAPNSPushEnabled(db)) {
+			break
+		}
 		result := sendSyncWake(ctx, sender, d, now)
 		log.Printf("apns: sync wake silent_for=%s unanswered=%d result=%s", now.Sub(last).Round(time.Minute), next.Unanswered, result)
 	}
