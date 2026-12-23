@@ -1,6 +1,6 @@
 {% macro night_device_pick_v1(nights, leads, first, last) %}
 -- The device each night channel is read from, rule 1 (plan
--- 2026-12-22-lead-device-and-norms.md, "Значение ночи"), for the wake dates
+-- 2026-12-22-lead-device-and-norms.md, "The night's value"), for the wake dates
 -- first..last. One row per date, channel (hr, hrv, sleep, resp, spo2, wrist) and device with a value;
 -- picked marks the one a reader shows, the others are the devices' own nights,
 -- from which each norm is built.

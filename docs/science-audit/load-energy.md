@@ -1,230 +1,230 @@
-# Научный аудит: нагрузка и Energy bank (`load-energy`)
+# Science audit: load and the Energy bank (`load-energy`)
 
-База: `origin/main`, worktree `science-audit`. Код не менялся. Дата: 2026-12-07.
+Base: `origin/main`, worktree `science-audit`. No code was changed. Date: 2026-12-07.
 
-## Сводка (по убыванию влияния)
+## Summary (in order of decreasing impact)
 
-1. **Вердикт сравнивает текущий (внутридневной) банк с распределением значений «последний снимок дня».** Пороги `p20/p50/p80` строятся по последнему снимку каждой даты (`energy_verdict_bands_v1.sql:5-6`), а `energy_guidance_v1.sql:3-5` сравнивает с ними `display_bank` на момент запроса. Утром банк ≈ ёмкость (после сна, до расхода), вечером ≈ остаток. Вердикт поэтому зависит от времени суток, а не от состояния. Статистическая ошибка.
-2. **Базовые частоты вердиктов заданы конструкцией, а не физиологией.** Порог `recovery = p50` означает, что по банку ≥50 % дней на вечерней шкале получают `active_recovery`/`rest`; однодневный `hrv_z ≤ −0.5` добавляет ещё ~31 % дней (при нормальности). Ожидаемо: `rest`+`active_recovery` ≈ 65 % дней, `push_hard` ≈ 6 %. Источники (Plews, Vesterinen) применяют ±0.5 SD к **7-дневному скользящему среднему** lnRMSSD, а не к одной ночи.
-3. **`α = 0.08` на абсолютные активные ккал не обоснован и не переносим между людьми.** Равновесие банка `b* = 100 − α·kcal/sq`: при 400 ккал/день b* ≈ 57, при 800 ккал/день b* ≈ 15, при ≥ ~950 ккал банк лежит на нуле. Уровень банка в основном отражает привычный расход и массу тела, а не восстановление. α подобран на одном профиле за 31 день. Ошибка активных ккал у Apple Watch ≈ 28 % MAPE (Choe & Kang 2025).
-4. **`structure_factor` (deep < 15 %, REM < 20 %) штрафует шум прибора.** Apple Watch занижает глубокий сон на ~43 мин против PSG (Robbins 2024), согласие по стадиям 53 %, κ = 0.20 (Miller 2022). Штраф срабатывает систематически и зависит от источника (Watch vs RingConn).
-5. **Память банка ≈ 1 сутки, а не «многодневный долг».** Коэффициент сжатия за день `1 − sq` ≈ 0.2: вчерашний остаток входит с весом 20 %, позавчерашний 4 %. Это не модель fitness–fatigue (Banister: постоянные времени ~1–6 недель). Сам bootstrap (seed 50, 14 дней) математически корректен.
-6. **Legacy-формула: статистические ошибки.** `strain` насыщается на обычном дне (ratio 1.0 → 100), сравнивает неполный день с полным 28-дневным средним; baseline для z может состоять из 2 точек (`cardinality ≥ 9` → `hrv[8:]`); причина `acwr_spike` выдаётся при `strain ≥ 80`, то есть при 80 % обычного дня.
-7. **ACWR как обоснование устарел** (Impellizzeri 2020, 2021; Lolli 2019; Wang 2020). В документах он назван «словарём», но знаменатель 28d и метка `acwr_spike` всё ещё на нём держатся.
-8. **Полосы отображения 70/40/20 и дефолты 15/41/55 без источника** и не согласованы между собой: при типичном равновесии вечернего банка 45–50 полоса `good ≥ 70` достижима почти только утром.
-9. **Ошибки в документах:** SCORING.md [39] ведёт на другой DOI (Symons 2023, перетренированность и когнитивные функции); настоящая работа — Düking et al. 2021, *J Sci Med Sport*. Утверждение ENERGY_BANK.md «r ≥ 0.3 значимо при n = 30» неверно (двусторонний порог 0.361), «переобучение математически невозможно» — тоже.
-10. Подтверждены: приоритет шагов Watch > iPhone, импутация пропусков с флагами и исключением из калибровки, приоритет флагов болезни над вердиктом, сходимость bootstrap.
+1. **The verdict compares the current (intraday) bank with the distribution of "last snapshot of the day" values.** The thresholds `p20/p50/p80` are built from the last snapshot of each date (`energy_verdict_bands_v1.sql:5-6`), while `energy_guidance_v1.sql:3-5` compares `display_bank` at the moment of the request against them. In the morning bank ≈ capacity (after sleep, before drain), in the evening ≈ what is left. So the verdict depends on the time of day, not on the state. A statistical error.
+2. **The base rates of the verdicts are set by construction, not by physiology.** The threshold `recovery = p50` means that by the bank ≥50 % of days on the evening scale get `active_recovery`/`rest`; a one-day `hrv_z ≤ −0.5` adds another ~31 % of days (under normality). Expected: `rest`+`active_recovery` ≈ 65 % of days, `push_hard` ≈ 6 %. The sources (Plews, Vesterinen) apply ±0.5 SD to the **7-day rolling mean** of lnRMSSD, not to one night.
+3. **`α = 0.08` on absolute active kcal is unjustified and does not transfer between people.** The bank equilibrium is `b* = 100 − α·kcal/sq`: at 400 kcal/day b* ≈ 57, at 800 kcal/day b* ≈ 15, at ≥ ~950 kcal the bank sits at zero. The bank level mainly reflects habitual expenditure and body mass, not Recovery. α was fitted on one profile over 31 days. The Apple Watch active kcal error is ≈ 28 % MAPE (Choe & Kang 2025).
+4. **`structure_factor` (deep < 15 %, REM < 20 %) penalises device noise.** Apple Watch underestimates deep sleep by ~43 min against PSG (Robbins 2024), stage agreement 53 %, κ = 0.20 (Miller 2022). The penalty fires systematically and depends on the source (Watch vs RingConn).
+5. **The bank's memory is ≈ 1 day, not a "multi-day debt".** The daily contraction coefficient `1 − sq` ≈ 0.2: yesterday's remainder enters with a weight of 20 %, the day before's 4 %. This is not a fitness–fatigue model (Banister: time constants of ~1–6 weeks). The bootstrap itself (seed 50, 14 days) is mathematically correct.
+6. **Legacy formula: statistical errors.** `strain` saturates on an ordinary day (ratio 1.0 → 100), compares an incomplete day with a full 28-day average; the baseline for z may consist of 2 points (`cardinality ≥ 9` → `hrv[8:]`); the reason `acwr_spike` is emitted at `strain ≥ 80`, that is, at 80 % of an ordinary day.
+7. **ACWR as a justification is outdated** (Impellizzeri 2020, 2021; Lolli 2019; Wang 2020). The documents call it a "vocabulary", but the 28d denominator and the `acwr_spike` label still rest on it.
+8. **The display bands 70/40/20 and the defaults 15/41/55 have no source** and are not consistent with each other: with a typical evening bank equilibrium of 45–50, the band `good ≥ 70` is reachable almost only in the morning.
+9. **Errors in the documents:** SCORING.md [39] leads to a different DOI (Symons 2023, overtraining and cognitive function); the real work is Düking et al. 2021, *J Sci Med Sport*. The ENERGY_BANK.md claim "r ≥ 0.3 is significant at n = 30" is wrong (the two-sided threshold is 0.361), and so is "overfitting is mathematically impossible".
+10. Supported: the Watch > iPhone step priority, imputation of gaps with flags and exclusion from calibration, the priority of illness flags over the verdict, bootstrap convergence.
 
-Вердикты: подтверждена — 5, не обоснована — 11, ошибка — 5, устарела — 1 (всего 22).
+Verdicts: supported — 5, unjustified — 11, error — 5, outdated — 1 (22 in total).
 
 ---
 
-## 1. Реестр методик
+## 1. Method registry
 
-Пути относительно `experiments/dbt_metrics/`, если не указано иное.
+Paths are relative to `experiments/dbt_metrics/` unless stated otherwise.
 
-| # | Что считает | Где | Константы | Источник в коде/доках | Какое утверждение источника используется |
+| # | What it computes | Where | Constants | Source in code/docs | Which claim of the source is used |
 |---|---|---|---|---|---|
-| 1 | Восстановление: `capacity = bank + (100 − bank)·sq` | `macros/energy_bank_v3.sql:60` | асимптота 100 | ENERGY_BANK.md «Garmin Body Battery style»; SCORING.md: «No formal whitepaper» | Форма «заряд пропорционален (100 − текущее)». Рецензируемого источника нет |
-| 2 | `duration_factor = min(1, sleep_total/8)` | `energy_bank_v3.sql:16` | 8.0 ч | не указан (в SCORING для сна — Watson 2015, там ≥7 ч) | порог без источника |
-| 3 | `efficiency = total/(total+awake)`; структурный ноль awake при |стадии − total|/total ≤ 2 % | `energy_bank_v3.sql:16,32-36` | 0.02 | общепринятое определение эффективности сна | определение |
-| 4 | `structure_factor = max(0.5, 1 − max(0, 0.15 − deep%) − max(0, 0.20 − rem%))` | `energy_bank_v3.sql:17-18` | 0.15, 0.20, пол 0.5 | не указан | порог без источника |
-| 5 | Расход: `α·factor·active_kcal` | `energy_bank_v3.sql:20-23`; `internal/storage/energy_config.go:88,92` | α = 0.08, factor = 1.0 | ENERGY_BANK.md «Validation»: 31 день, один профиль | эмпирика n = 1 |
-| 6 | Расход: `+ β·sustained_hr_load` (выключен) | `energy_bank_v3.sql:24-26`; `energy_config.go:89-91` | β = 0.8, z_threshold = 0.5, выкл. | STRESS_MEASUREMENT.md §4.4, §6 Q3: «non-production placeholder» | заглушка |
-| 7 | Bootstrap и границы: seed 50 на i = 6, 14 итераций, clamp [−50, 100], окно 21 день | `energy_bank_v3.sql:9-11,54,57` | 50; 14; 21; −50; 100 | ENERGY_BANK.md «Bootstrap», SCORING.md «Banach fixed-point» | сжимающее отображение |
-| 8 | Импутация: среднее валидных за 7 предыдущих дней при n ≥ 3, иначе медиана всех предыдущих дней окна; флаги `imputed_sleep`, `imputed_activity` | `energy_bank_v3.sql:40-51,70-71` | 7; 3 | ENERGY_BANK.md «Missing-data handling» (прототип на 2 профилях) | эмпирика; док говорит «all-time median», код — медиана в окне 21 дня |
-| 9 | Состояние: `stale` при ≥5 хвостовых пропусков или >7 из 14; `estimated` при ≥2 | `energy_bank_v3.sql:61-69` | 5; 7; 2 | ENERGY_BANK.md «Graduated trust» | порог без источника |
-| 10 | Отображение: `display = clamp(bank, 0, 100)`, `capacity = min(100, display + drain)`, полосы good/medium/low/critical | `macros/energy_display_v1.sql:9-26` | 70 / 40 / 20 | не указан | порог без источника |
-| 11 | Калибровка порогов вердикта: перцентили 20/50/80 последнего снимка дня за 180 дней; режимы при n ≥ 30 / ≥ 20; дефолты; полы provisional | `macros/energy_verdict_bands_v1.sql:3-20`, `macros/energy_calibrated_bands_v1.sql:4,9-11,16-24` | p20/p50/p80; 180 д; 30; 20; дефолт 15/41/55 | ENERGY_BANK.md v2.1 | порог без источника (дефолты ≈ p10/p25–50/p90 одного профиля) |
-| 12 | Вердикт: `rest` при `hrv_z ≤ −1` или `bank ≤ rest`; `active_recovery` при `hrv_z ≤ −0.5` или `bank ≤ recovery`; `push_hard` при `hrv_z ≥ 0.5` и `bank ≥ push` | `macros/energy_guidance_v1.sql:3-5`; `hrv_z` — однодневный из legacy (`internal/storage/energy_guidance_sql.go:94,106`) | −1; −0.5; +0.5 | SCORING.md: Plews 2014 [18], Vesterinen 2016 [37], Düking [39] | «±0.5 SD — smallest worthwhile change» |
-| 13 | Переопределения: `illness_signature` → rest; `recovery_debt` → не выше active_recovery; caps по illness confidence; `rebound` | `energy_guidance_v1.sql:8-29` | — | STRESS_MEASUREMENT.md §4.3; Meeusen 2013 [16] | сходящиеся признаки сильнее одного |
-| 14 | Legacy strain: `100·clamp01(0.5·steps/usual_steps + 0.5·kcal/usual_kcal)` | `macros/energy_legacy_v1.sql:23-25`; знаменатель `internal/storage/briefing.go:503-517` (среднее за 28 дней, только > 0) | 0.5 / 0.5; 28 д | SCORING.md: Gabbett 2016 [36] | «28-дневный хронический знаменатель» |
-| 15 | Legacy stress: `100·min(1, (max(0, rhr_z) + max(0, −hrv_z))/2)`; z сегодняшнего значения против `[8:]`, SD генеральная | `energy_legacy_v1.sql:3-21,26` | доступность при ≥ 9 точек | Beattie 2024 [6], Dial 2025 [31] | личный baseline |
-| 16 | Legacy drain: `strain·(1 + 0.5·stress/100)`; `current = readiness − drain` | `energy_legacy_v1.sql:29-32` | 0.5 | McEwen 1998 [38] | «та же нагрузка дороже при аллостатической нагрузке» |
-| 17 | Legacy вердикт и причины: bank ≤ 25 / ≤ 45 / ≥ 60; `high_stress` при stress ≥ 50; `acwr_spike` при strain ≥ 80 | `energy_legacy_v1.sql:35-54` | 25; 45; 60; 50; 80 | SCORING.md (только для hrv_z) | порог без источника |
-| 18 | «Процент от обычного»: текущее / среднее до 30 предыдущих дней, минимум 8 точек | `macros/activity_vs_usual_v1.sql:13-22` | 30; 8 | не указан | порог без источника |
-| 19 | Шаги: на физический час один источник — сначала положительное значение, затем уровень (Watch/Ultra → iPhone → прочие), внутри уровня наибольшая сумма; сутки = сумма часов | `macros/step_source_order.sql:2-5`, `macros/physical_step_hours.sql`, `macros/daily_step_totals.sql` | уровни 1/2/3 | SCORING.md «Apple Watch > iPhone > best other» | инженерное правило |
-| 20 | Контекст нагрузки для болезни: `high`, если шаги или ккал > 1.25 × 28-дневного среднего; сильный день при load ≥ 2.0 z-часов и контексте `normal` | `macros/illness_hr_load_v1.sql:5-11`; `internal/health/illness.go:28-29` | 1.25; 2.0 (mild 1.5) | STRESS_MEASUREMENT.md §4.4 («own scale, own thresholds») | порог без источника |
-| 21 | План v2.5: автоподбор `alpha_factor` по корреляции `bank_eod[d]` и `hrv[d+1]`, окно 30 дней, пороги r 0.2/0.3/0.5 | ENERGY_BANK.md «v2.5» (слот в `energy_config.go:31-55`) | 30; 0.2; 0.3; 0.5; диапазоны 0.8–1.2 … 0.4–1.7 | Plews 2014, Vesterinen 2016 | HRV как внешний сигнал |
-| 22 | Ссылка на ACWR как основание знаменателя 28d и «sweet spot 0.8–1.3» | SCORING.md §Energy Bank legacy, [36] | 0.8–1.3; 1.5 | Gabbett 2016 | связь ratio и риска травмы |
+| 1 | Recovery: `capacity = bank + (100 − bank)·sq` | `macros/energy_bank_v3.sql:60` | asymptote 100 | ENERGY_BANK.md "Garmin Body Battery style"; SCORING.md: "No formal whitepaper" | The form "the charge is proportional to (100 − current)". No peer-reviewed source |
+| 2 | `duration_factor = min(1, sleep_total/8)` | `energy_bank_v3.sql:16` | 8.0 h | not stated (SCORING gives Watson 2015 for sleep, where it is ≥7 h) | threshold without a source |
+| 3 | `efficiency = total/(total+awake)`; structural zero of awake when |stages − total|/total ≤ 2 % | `energy_bank_v3.sql:16,32-36` | 0.02 | the generally accepted definition of sleep efficiency | definition |
+| 4 | `structure_factor = max(0.5, 1 − max(0, 0.15 − deep%) − max(0, 0.20 − rem%))` | `energy_bank_v3.sql:17-18` | 0.15, 0.20, floor 0.5 | not stated | threshold without a source |
+| 5 | Drain: `α·factor·active_kcal` | `energy_bank_v3.sql:20-23`; `internal/storage/energy_config.go:88,92` | α = 0.08, factor = 1.0 | ENERGY_BANK.md "Validation": 31 days, one profile | empirics, n = 1 |
+| 6 | Drain: `+ β·sustained_hr_load` (disabled) | `energy_bank_v3.sql:24-26`; `energy_config.go:89-91` | β = 0.8, z_threshold = 0.5, disabled | STRESS_MEASUREMENT.md §4.4, §6 Q3: "non-production placeholder" | placeholder |
+| 7 | Bootstrap and bounds: seed 50 at i = 6, 14 iterations, clamp [−50, 100], 21-day window | `energy_bank_v3.sql:9-11,54,57` | 50; 14; 21; −50; 100 | ENERGY_BANK.md "Bootstrap", SCORING.md "Banach fixed-point" | contraction mapping |
+| 8 | Imputation: mean of valid values of the 7 previous days when n ≥ 3, otherwise the median of all previous days of the window; flags `imputed_sleep`, `imputed_activity` | `energy_bank_v3.sql:40-51,70-71` | 7; 3 | ENERGY_BANK.md "Missing-data handling" (prototype on 2 profiles) | empirics; the doc says "all-time median", the code takes a median within the 21-day window |
+| 9 | State: `stale` with ≥5 trailing gaps or >7 of 14; `estimated` with ≥2 | `energy_bank_v3.sql:61-69` | 5; 7; 2 | ENERGY_BANK.md "Graduated trust" | threshold without a source |
+| 10 | Display: `display = clamp(bank, 0, 100)`, `capacity = min(100, display + drain)`, bands good/medium/low/critical | `macros/energy_display_v1.sql:9-26` | 70 / 40 / 20 | not stated | threshold without a source |
+| 11 | Calibration of verdict thresholds: percentiles 20/50/80 of the last snapshot of the day over 180 days; modes at n ≥ 30 / ≥ 20; defaults; provisional floors | `macros/energy_verdict_bands_v1.sql:3-20`, `macros/energy_calibrated_bands_v1.sql:4,9-11,16-24` | p20/p50/p80; 180 d; 30; 20; default 15/41/55 | ENERGY_BANK.md v2.1 | threshold without a source (the defaults ≈ p10/p25–50/p90 of one profile) |
+| 12 | Verdict: `rest` when `hrv_z ≤ −1` or `bank ≤ rest`; `active_recovery` when `hrv_z ≤ −0.5` or `bank ≤ recovery`; `push_hard` when `hrv_z ≥ 0.5` and `bank ≥ push` | `macros/energy_guidance_v1.sql:3-5`; `hrv_z` is the one-day value from legacy (`internal/storage/energy_guidance_sql.go:94,106`) | −1; −0.5; +0.5 | SCORING.md: Plews 2014 [18], Vesterinen 2016 [37], Düking [39] | "±0.5 SD — smallest worthwhile change" |
+| 13 | Overrides: `illness_signature` → rest; `recovery_debt` → no higher than active_recovery; caps by illness confidence; `rebound` | `energy_guidance_v1.sql:8-29` | — | STRESS_MEASUREMENT.md §4.3; Meeusen 2013 [16] | converging signs are stronger than one |
+| 14 | Legacy strain: `100·clamp01(0.5·steps/usual_steps + 0.5·kcal/usual_kcal)` | `macros/energy_legacy_v1.sql:23-25`; denominator `internal/storage/briefing.go:503-517` (28-day mean, only > 0) | 0.5 / 0.5; 28 d | SCORING.md: Gabbett 2016 [36] | "28-day chronic denominator" |
+| 15 | Legacy stress: `100·min(1, (max(0, rhr_z) + max(0, −hrv_z))/2)`; z of today's value against `[8:]`, population SD | `energy_legacy_v1.sql:3-21,26` | available with ≥ 9 points | Beattie 2024 [6], Dial 2025 [31] | personal baseline |
+| 16 | Legacy drain: `strain·(1 + 0.5·stress/100)`; `current = readiness − drain` | `energy_legacy_v1.sql:29-32` | 0.5 | McEwen 1998 [38] | "the same load costs more under allostatic load" |
+| 17 | Legacy verdict and reasons: bank ≤ 25 / ≤ 45 / ≥ 60; `high_stress` at stress ≥ 50; `acwr_spike` at strain ≥ 80 | `energy_legacy_v1.sql:35-54` | 25; 45; 60; 50; 80 | SCORING.md (only for hrv_z) | threshold without a source |
+| 18 | "Percent of usual": current / mean of up to 30 previous days, minimum 8 points | `macros/activity_vs_usual_v1.sql:13-22` | 30; 8 | not stated | threshold without a source |
+| 19 | Steps: one source per physical hour — first a positive value, then the tier (Watch/Ultra → iPhone → others), within a tier the largest sum; a day = the sum of the hours | `macros/step_source_order.sql:2-5`, `macros/physical_step_hours.sql`, `macros/daily_step_totals.sql` | tiers 1/2/3 | SCORING.md "Apple Watch > iPhone > best other" | engineering rule |
+| 20 | Load context for illness: `high` if steps or kcal > 1.25 × the 28-day mean; a strong day with load ≥ 2.0 z-hours and context `normal` | `macros/illness_hr_load_v1.sql:5-11`; `internal/health/illness.go:28-29` | 1.25; 2.0 (mild 1.5) | STRESS_MEASUREMENT.md §4.4 ("own scale, own thresholds") | threshold without a source |
+| 21 | Plan v2.5: auto-tuning `alpha_factor` by the correlation of `bank_eod[d]` and `hrv[d+1]`, 30-day window, r thresholds 0.2/0.3/0.5 | ENERGY_BANK.md "v2.5" (slot in `energy_config.go:31-55`) | 30; 0.2; 0.3; 0.5; ranges 0.8–1.2 … 0.4–1.7 | Plews 2014, Vesterinen 2016 | HRV as an external signal |
+| 22 | Reference to ACWR as the basis for the 28d denominator and the "sweet spot 0.8–1.3" | SCORING.md §Energy Bank legacy, [36] | 0.8–1.3; 1.5 | Gabbett 2016 | link between the ratio and injury risk |
 
 ---
 
-## 2. Что говорит литература
+## 2. What the literature says
 
-Статус проверки: «абстракт» — читал абстракт через Europe PMC/PMC; «вторично» — только пересказ; «не проверено» — по памяти, полнотекст не открывал.
+Check status: "abstract" — I read the abstract via Europe PMC/PMC; "secondary" — only a retelling; "not checked" — from memory, the full text was not opened.
 
-### 2.1 «Body battery» как класс моделей
+### 2.1 "Body battery" as a class of models
 
-- **Garmin Body Battery / Firstbeat.** Рецензируемой валидации показателя Body Battery против субъективной усталости или работоспособности поиском не нашёл. Метод описан в вендорском white paper Firstbeat (HRV-анализ стресса и восстановления за 24 ч) — не рецензирован, текст не открывал (не проверено). Важное отличие от кода: у Firstbeat расход и заряд идут от непрерывного HRV/ЧСС в течение суток (включая дневной отдых), а не от ккал и суточной оценки сна.
-- **Siepe BS, Tutunji R, Rieble CL, Proppert RKK, Fried EI (2025).** Associations between ecological momentary assessment and passive sensor data in a large student sample. *J Psychopathol Clin Sci* 134. doi:10.1037/abn0001013 (абстракт). n = 781, Garmin Vivosmart 4, 3 месяца: сон согласуется с самоотчётом устойчиво, усталость — слабее, стресс у большинства людей не согласуется. Вывод авторов: носимые метрики и самоотчёт могут измерять разные конструкты.
-- **WHOOP.** Формула Strain не опубликована; из вторичных источников — шкала 0–21 по сердечно-сосудистой нагрузке, нелинейная (вторично). Lundstrom EA et al. (2023), *Int J Sports Sci Coach*, doi:10.1177/17479541231206424: у элитных пловцов Strain и Recovery не связаны с метаболическими маркерами и RESTQ, связь была только у HRV (вторично, по пересказу; сам текст не открывал).
-- **Doherty C, Baldwin M, Keogh A, Caulfield B, Argent R (2024).** Keeping Pace with Wearables: A Living Umbrella Review… *Sports Med* 54. doi:10.1007/s40279-024-02077-2 (абстракт). 24 систематических обзора, 249 валидационных исследований: провалидировано ~11 % устройств хотя бы по одному показателю. Составные оценки (readiness, battery) в обзоре как валидированные исходы не фигурируют.
+- **Garmin Body Battery / Firstbeat.** A search found no peer-reviewed validation of the Body Battery measure against subjective fatigue or performance. The method is described in a vendor white paper by Firstbeat (24 h HRV analysis of stress and recovery) — not peer-reviewed, I did not open the text (not checked). An important difference from the code: at Firstbeat drain and charge come from continuous HRV/heart rate throughout the day (including daytime rest), not from kcal and a daily sleep score.
+- **Siepe BS, Tutunji R, Rieble CL, Proppert RKK, Fried EI (2025).** Associations between ecological momentary assessment and passive sensor data in a large student sample. *J Psychopathol Clin Sci* 134. doi:10.1037/abn0001013 (abstract). n = 781, Garmin Vivosmart 4, 3 months: sleep agrees with self-report consistently, fatigue more weakly, stress does not agree in most people. The authors' conclusion: wearable metrics and self-report may measure different constructs.
+- **WHOOP.** The Strain formula is not published; from secondary sources — a 0–21 scale of cardiovascular load, non-linear (secondary). Lundstrom EA et al. (2023), *Int J Sports Sci Coach*, doi:10.1177/17479541231206424: in elite swimmers Strain and Recovery are not linked with metabolic markers and RESTQ, only HRV had a link (secondary, by a retelling; I did not open the text itself).
+- **Doherty C, Baldwin M, Keogh A, Caulfield B, Argent R (2024).** Keeping Pace with Wearables: A Living Umbrella Review… *Sports Med* 54. doi:10.1007/s40279-024-02077-2 (abstract). 24 systematic reviews, 249 validation studies: ~11 % of devices validated on at least one measure. Composite scores (readiness, battery) do not appear in the review as validated outcomes.
 
-Итог: одноосевая «батарея» — удобная метафора без валидированного физиологического конструкта. Защитимо как **личный относительный индекс** (сон минус расход относительно собственной нормы), проверяемый на собственных check-in. Не защитимо как абсолютная шкала «энергии» с порогами, общими для людей.
+Bottom line: a single-axis "battery" is a convenient metaphor without a validated physiological construct. It is defensible as a **personal relative index** (sleep minus drain relative to one's own norm), checkable on one's own check-ins. It is not defensible as an absolute "energy" scale with thresholds shared between people.
 
-### 2.2 Модели нагрузки: TRIMP, impulse–response, ACWR
+### 2.2 Load models: TRIMP, impulse–response, ACWR
 
-- **Banister (1991)** TRIMP: длительность × доля резерва ЧСС × экспоненциальный вес (не проверено, книга). **Foster C et al. (2001).** A new approach to monitoring exercise training. *J Strength Cond Res* 15:109 (абстракт): session-RPE как альтернатива ЧСС-методу. Оба метода считают нагрузку от **интенсивности**, не от ккал или шагов.
-- **Hellard P et al. (2006).** Assessing the limitations of the Banister model in monitoring training. *J Sports Sci* 24. doi:10.1080/02640410500244697 (абстракт): модель описывает данные (R² = 0.79 ± 0.13), но параметры оцениваются с широкими интервалами (постоянные времени: 38 [17–59], 19 [6–32] дней) и сильно коррелируют — «интерпретация бессмысленна». Вывод для нас: даже у элиты постоянные времени усталости — недели; у банка — ~1 день.
-- **ACWR.** Gabbett TJ (2016), *Br J Sports Med* 50(5):273–280 (исходная работа; в базе нашлась только инфографика 2018, абстракт не проверен). Критика:
-  - Lolli L et al. (2019). Mathematical coupling causes spurious correlation within the conventional ACWR calculations. *Br J Sports Med* 53. doi:10.1136/bjsports-2017-098110 (название проверено, абстракта нет).
-  - Impellizzeri FM, Tenan MS, Kempton T, Novak A, Coutts AJ (2020). Acute:Chronic Workload Ratio: Conceptual Issues and Fundamental Pitfalls. *Int J Sports Physiol Perform* 15:907–913. doi:10.1123/ijspp.2019-0864 (абстракт): причинность не установлена, отношение — неточная метрика.
-  - Impellizzeri FM et al. (2021). What Role Do Chronic Workloads Play in the ACWR? Time to Dismiss ACWR and Its Underlying Theory. *Sports Med* 51. doi:10.1007/s40279-020-01378-6 (абстракт): деление острой нагрузки на случайный или фиксированный знаменатель даёт те же эффекты (OR 1.16–2.07 против 2.45); c-statistic 0.574 против 0.5 — предсказательной ценности нет.
-  - Wang C et al. (2020). Analyzing Activity and Injury: Lessons Learned from the ACWR. *Sports Med* 50. doi:10.1007/s40279-020-01280-1 (абстракт): ограничения «должны отбить охоту» к использованию.
-  - SCORING.md ссылается на «Impellizzeri 2023 critique» — такой работы не нашёл; корректные годы 2020 и 2021.
+- **Banister (1991)** TRIMP: duration × fraction of heart rate reserve × exponential weight (not checked, a book). **Foster C et al. (2001).** A new approach to monitoring exercise training. *J Strength Cond Res* 15:109 (abstract): session-RPE as an alternative to the heart rate method. Both methods compute load from **intensity**, not from kcal or steps.
+- **Hellard P et al. (2006).** Assessing the limitations of the Banister model in monitoring training. *J Sports Sci* 24. doi:10.1080/02640410500244697 (abstract): the model describes the data (R² = 0.79 ± 0.13), but the parameters are estimated with wide intervals (time constants: 38 [17–59], 19 [6–32] days) and are strongly correlated — "interpretation is meaningless". The conclusion for us: even in elite athletes the fatigue time constants are weeks; the bank's is ~1 day.
+- **ACWR.** Gabbett TJ (2016), *Br J Sports Med* 50(5):273–280 (the original work; the database had only the 2018 infographic, the abstract was not checked). Criticism:
+  - Lolli L et al. (2019). Mathematical coupling causes spurious correlation within the conventional ACWR calculations. *Br J Sports Med* 53. doi:10.1136/bjsports-2017-098110 (title checked, there is no abstract).
+  - Impellizzeri FM, Tenan MS, Kempton T, Novak A, Coutts AJ (2020). Acute:Chronic Workload Ratio: Conceptual Issues and Fundamental Pitfalls. *Int J Sports Physiol Perform* 15:907–913. doi:10.1123/ijspp.2019-0864 (abstract): causality is not established, the ratio is an imprecise metric.
+  - Impellizzeri FM et al. (2021). What Role Do Chronic Workloads Play in the ACWR? Time to Dismiss ACWR and Its Underlying Theory. *Sports Med* 51. doi:10.1007/s40279-020-01378-6 (abstract): dividing acute load by a random or fixed denominator gives the same effects (OR 1.16–2.07 against 2.45); c-statistic 0.574 against 0.5 — no predictive value.
+  - Wang C et al. (2020). Analyzing Activity and Injury: Lessons Learned from the ACWR. *Sports Med* 50. doi:10.1007/s40279-020-01280-1 (abstract): the limitations "should discourage" its use.
+  - SCORING.md refers to an "Impellizzeri 2023 critique" — I found no such work; the correct years are 2020 and 2021.
 
-### 2.3 Активные ккал и шаги с запястья
+### 2.3 Active kcal and steps from the wrist
 
-- **Choe JP, Kang M (2025).** Apple watch accuracy in monitoring health metrics: a systematic review and meta-analysis. *Physiol Meas* 46. doi:10.1088/1361-6579/adca82 (абстракт). 56 исследований, 270 эффектов. Смещение EE +0.30 ккал/мин (LoA −2.09…2.69); ЧСС −0.12 уд/мин (LoA −11.06…10.81); шаги −1.83 шаг/мин (LoA −9.08…5.41). MAPE по EE выше 10 % во всех подгруппах; по ЧСС — ни в одной. Сводные MAPE 27.96 % (EE), 8.17 % (шаги), 4.43 % (ЧСС) — из пресс-релиза университета, в абстракте их нет (вторично).
-- **Shcherbina A et al. (2017).** Accuracy in Wrist-Worn, Sensor-Based Measurements of Heart Rate and Energy Expenditure in a Diverse Cohort. *J Pers Med* 7(2):3. doi:10.3390/jpm7020003 (абстракт): ни одно устройство не дало ошибку EE ниже 20 %; ошибка выше у мужчин, при большем ИМТ, тёмной коже, ходьбе.
-- **O'Driscoll R et al. (2020).** How well do activity monitors estimate energy expenditure? *Br J Sports Med* 54(6):332–340 (вторично, сводка поиска): 60 исследований, 104 эффекта; ни одно устройство не работает достаточно во всех типах активности.
-- **Fuller D et al. (2020).** Reliability and Validity of Commercially Available Wearable Devices for Measuring Steps, Energy Expenditure, and Heart Rate: Systematic Review. *JMIR mHealth uHealth* 8(9):e18694. doi:10.2196/18694 (читал начало полнотекста): Apple завышал EE в 58 % лабораторных сравнений; ни один бренд не попадал в ±3 % чаще 13 % случаев; в свободной жизни по EE только 18 % сравнений в ±10 %; по шагам Apple и Garmin — наиболее валидны. Данных Apple в свободной жизни не было.
-- **Germini F et al. (2022).** Accuracy and Acceptability of Wrist-Wearable Activity-Tracking Devices. *J Med Internet Res* 24. doi:10.2196/30791 (абстракт): MAPE по EE > 30 % у всех брендов.
-- **Doherty 2024** (см. выше): шаги чаще занижаются (MAPE от −9 до 12 %), EE −3 % в среднем при разбросе от −21 до +15 %.
-- **Шаги как нагрузка.** Paluch AE et al. (2022). Daily steps and all-cause mortality: a meta-analysis of 15 international cohorts. *Lancet Public Health* 7. doi:10.1016/S2468-2667(21)00302-9 (абстракт): шаги — валидная мера **объёма** активности для исходов здоровья. Для острой нагрузки шаги слепы к интенсивности и к нешаговым видам (вело, силовые, плавание).
+- **Choe JP, Kang M (2025).** Apple watch accuracy in monitoring health metrics: a systematic review and meta-analysis. *Physiol Meas* 46. doi:10.1088/1361-6579/adca82 (abstract). 56 studies, 270 effects. EE bias +0.30 kcal/min (LoA −2.09…2.69); heart rate −0.12 bpm (LoA −11.06…10.81); steps −1.83 steps/min (LoA −9.08…5.41). MAPE for EE above 10 % in all subgroups; for heart rate in none. The pooled MAPE of 27.96 % (EE), 8.17 % (steps), 4.43 % (heart rate) are from the university press release and are not in the abstract (secondary).
+- **Shcherbina A et al. (2017).** Accuracy in Wrist-Worn, Sensor-Based Measurements of Heart Rate and Energy Expenditure in a Diverse Cohort. *J Pers Med* 7(2):3. doi:10.3390/jpm7020003 (abstract): no device gave an EE error below 20 %; the error is higher in men, with higher BMI, darker skin, when walking.
+- **O'Driscoll R et al. (2020).** How well do activity monitors estimate energy expenditure? *Br J Sports Med* 54(6):332–340 (secondary, search summary): 60 studies, 104 effects; no device works sufficiently well across all activity types.
+- **Fuller D et al. (2020).** Reliability and Validity of Commercially Available Wearable Devices for Measuring Steps, Energy Expenditure, and Heart Rate: Systematic Review. *JMIR mHealth uHealth* 8(9):e18694. doi:10.2196/18694 (I read the beginning of the full text): Apple overestimated EE in 58 % of laboratory comparisons; no brand fell within ±3 % more often than 13 % of the time; in free living, only 18 % of EE comparisons were within ±10 %; for steps Apple and Garmin are the most valid. There were no free-living Apple data.
+- **Germini F et al. (2022).** Accuracy and Acceptability of Wrist-Wearable Activity-Tracking Devices. *J Med Internet Res* 24. doi:10.2196/30791 (abstract): MAPE for EE > 30 % for all brands.
+- **Doherty 2024** (see above): steps are more often underestimated (MAPE from −9 to 12 %), EE −3 % on average with a spread from −21 to +15 %.
+- **Steps as load.** Paluch AE et al. (2022). Daily steps and all-cause mortality: a meta-analysis of 15 international cohorts. *Lancet Public Health* 7. doi:10.1016/S2468-2667(21)00302-9 (abstract): steps are a valid measure of activity **volume** for health outcomes. For acute load, steps are blind to intensity and to non-step activities (cycling, strength, swimming).
 
-Следствие: систематическая личная ошибка ккал поглощается личной нормировкой, случайная ежедневная — нет. При MAPE ~28 % и расходе 40 пунктов ошибка дня ≈ ±11 пунктов расхода, что сопоставимо с шириной полос вердикта (`recovery 41` → `push 55`).
+Consequence: a systematic personal kcal error is absorbed by personal normalisation, a random daily one is not. With a MAPE of ~28 % and a drain of 40 points, a day's error is ≈ ±11 points of drain, which is comparable with the width of the verdict bands (`recovery 41` → `push 55`).
 
-### 2.4 HRV-пороги для вердикта
+### 2.4 HRV thresholds for the verdict
 
-- **Vesterinen V et al. (2016).** Individual Endurance Training Prescription with Heart Rate Variability. *Med Sci Sports Exerc* 48(7):1347–1354. doi:10.1249/MSS.0000000000000910 (абстракт): тяжёлая сессия назначалась, если HRV «в пределах индивидуально определённого smallest worthwhile change». По тексту статьи (не перепроверено по полнотексту): сравнивается 7-дневное скользящее среднее утреннего RMSSD с коридором среднее ± 0.5 SD за 4 недели. Правила «−1.0 SD → отдых» в абстракте нет.
-- **Plews DJ et al. (2013).** Training adaptation and heart rate variability in elite endurance athletes: opening the door to effective monitoring. *Sports Med* 43. doi:10.1007/s40279-013-0071-8 (абстракт): предлагает «подходящие методы усреднения»; у элиты и рост, и падение HRV бывают связаны с дезадаптацией.
-- **Buchheit M (2014).** Monitoring training status with HR measures: do all roads lead to Rome? *Front Physiol* 5:73. doi:10.3389/fphys.2014.00073 (абстракт): изменения интерпретируются с учётом ошибки измерения и наименьшего значимого изменения.
-- **Düking P et al. (2021).** Monitoring and adapting endurance training on the basis of HRV monitored by wearable technologies: A systematic review with meta-analysis. *J Sci Med Sport* 24. doi:10.1016/j.jsams.2021.04.012 (абстракт): 8 исследований, 198 человек; эффект на субмаксимальные показатели g = 0.296; на результат g = 0.079 (незначимо), на VO₂peak g = 0.171 (незначимо). **Это и есть работа, которую SCORING.md [39] приписывает Sports Med Open 2023; указанный там DOI 10.1186/s40798-023-00614-3 принадлежит Symons et al. 2023, «Impact of Overtraining on Cognitive Function in Endurance Athletes».**
-- **Manresa-Rocamora A et al. (2021).** HRV-Guided Training for Enhancing Cardiac-Vagal Modulation, Aerobic Fitness, and Endurance Performance. *Int J Environ Res Public Health* 18:10299. doi:10.3390/ijerph181910299 (абстракт): превосходство только по вагусным индексам (SMD 0.50); по VO₂max и результату — малые незначимые эффекты (SMD 0.20); способ задания baseline (фиксированный или скользящий) «требует изучения».
+- **Vesterinen V et al. (2016).** Individual Endurance Training Prescription with Heart Rate Variability. *Med Sci Sports Exerc* 48(7):1347–1354. doi:10.1249/MSS.0000000000000910 (abstract): a hard session was prescribed if HRV was "within the individually determined smallest worthwhile change". According to the article text (not re-checked against the full text): the 7-day rolling mean of morning RMSSD is compared with a corridor of mean ± 0.5 SD over 4 weeks. The abstract has no "−1.0 SD → rest" rule.
+- **Plews DJ et al. (2013).** Training adaptation and heart rate variability in elite endurance athletes: opening the door to effective monitoring. *Sports Med* 43. doi:10.1007/s40279-013-0071-8 (abstract): proposes "appropriate averaging methods"; in elite athletes both a rise and a fall of HRV can be linked with maladaptation.
+- **Buchheit M (2014).** Monitoring training status with HR measures: do all roads lead to Rome? *Front Physiol* 5:73. doi:10.3389/fphys.2014.00073 (abstract): changes are interpreted taking into account measurement error and the smallest worthwhile change.
+- **Düking P et al. (2021).** Monitoring and adapting endurance training on the basis of HRV monitored by wearable technologies: A systematic review with meta-analysis. *J Sci Med Sport* 24. doi:10.1016/j.jsams.2021.04.012 (abstract): 8 studies, 198 people; effect on submaximal measures g = 0.296; on performance g = 0.079 (not significant), on VO₂peak g = 0.171 (not significant). **This is the work that SCORING.md [39] attributes to Sports Med Open 2023; the DOI given there, 10.1186/s40798-023-00614-3, belongs to Symons et al. 2023, "Impact of Overtraining on Cognitive Function in Endurance Athletes".**
+- **Manresa-Rocamora A et al. (2021).** HRV-Guided Training for Enhancing Cardiac-Vagal Modulation, Aerobic Fitness, and Endurance Performance. *Int J Environ Res Public Health* 18:10299. doi:10.3390/ijerph181910299 (abstract): superiority only for vagal indices (SMD 0.50); for VO₂max and performance, small non-significant effects (SMD 0.20); the way to set the baseline (fixed or rolling) "requires study".
 
-Что изменилось относительно доков: мета-анализы 2021 года показывают малый, преимущественно незначимый эффект HRV-guided тренировок на результат; ±0.5 SD — практическая конвенция для 7-дневного среднего, не валидированный порог для одной ночи. Все исследования — утренний RMSSD у тренирующихся; Apple Watch даёт спорадический SDNN (детали — в домене HRV).
+What has changed relative to the docs: the 2021 meta-analyses show a small, mostly non-significant effect of HRV-guided training on performance; ±0.5 SD is a practical convention for a 7-day mean, not a validated threshold for one night. All the studies use morning RMSSD in people who train; Apple Watch gives sporadic SDNN (details are in the HRV domain).
 
-### 2.5 Сон как восстановление
+### 2.5 Sleep as Recovery
 
-- **Robbins R et al. (2024).** Accuracy of Three Commercial Wearable Devices for Sleep Tracking in Healthy Adults. *Sensors* 24(20):6532. doi:10.3390/s24206532 (абстракт): Apple Watch S8 против PSG — занижает бодрствование на 7 мин и глубокий сон на 43 мин, завышает лёгкий на 45 мин; чувствительность по стадиям 50.5–86.1 %.
-- **Miller DJ, Sargent C, Roach GD (2022).** A Validation of Six Wearable Devices for Estimating Sleep, Heart Rate and HRV in Healthy Adults. *Sensors* 22(16):6317. doi:10.3390/s22166317 (абстракт): Apple Watch S6 — сон/бодрствование 88 % (κ = 0.30), по стадиям 53 % (κ = 0.20).
-- Watson NF et al. (2015), *Sleep* 38(6) — консенсус AASM/SRS: ≥ 7 ч (ссылка из SCORING.md, не перепроверял).
+- **Robbins R et al. (2024).** Accuracy of Three Commercial Wearable Devices for Sleep Tracking in Healthy Adults. *Sensors* 24(20):6532. doi:10.3390/s24206532 (abstract): Apple Watch S8 against PSG — underestimates awake time by 7 min and deep sleep by 43 min, overestimates light sleep by 45 min; sensitivity by stage 50.5–86.1 %.
+- **Miller DJ, Sargent C, Roach GD (2022).** A Validation of Six Wearable Devices for Estimating Sleep, Heart Rate and HRV in Healthy Adults. *Sensors* 22(16):6317. doi:10.3390/s22166317 (abstract): Apple Watch S6 — sleep/wake 88 % (κ = 0.30), by stage 53 % (κ = 0.20).
+- Watson NF et al. (2015), *Sleep* 38(6) — AASM/SRS consensus: ≥ 7 h (a reference from SCORING.md, I did not re-check it).
 
-Следствие: длительность и (с оговоркой) эффективность пригодны; доли стадий — нет. Валидации RingConn по стадиям не искал (домен сна).
-
----
-
-## 3. Вердикт по каждой формуле
-
-### 1. Асимптотическое восстановление — **не обоснована** (математика корректна)
-Физиологического источника нет; ссылка на Body Battery — аналогия по форме, а у Firstbeat вход другой (непрерывный HRV). Свойства: неподвижная точка `b* = 100 − D/sq`; сжатие за день `1 − sq`. При `sq = 0.8` память ≈ 0.6 суток, поэтому тезис «многодневный дефицит накапливается» верен лишь слабо: пример из дока (73 наутро после плохой ночи) — это один шаг, дальше след исчезает.
-Предложение: не менять форму, но (а) перестать описывать банк как модель многодневного долга; (б) если нужен долг — добавить отдельный медленный член, например EWMA расхода с τ ≈ 7 дней, вычитаемый из ёмкости с малым весом. Риск (б): ещё один некалиброванный параметр; делать только после проверки §4.1.
-
-### 2. `duration_factor`, 8 ч — **не обоснована**
-Фиксированные 8 ч штрафуют любого, чья норма 7–7.5 ч (7 ч → 0.875 каждую ночь), хотя консенсус — «≥ 7 ч», а в приложении уже есть личная потребность во сне (медиана ≥ 7 финальных ночей). Предложение: `min(1, sleep_total / personal_need)`, где `personal_need` ограничен [7, 9] ч. Эффект: рост `sq` и равновесия банка у коротко спящих на 5–10 пунктов. Риск: если «норма» сама является хроническим недосыпом, штраф исчезнет — поэтому нижняя граница 7 ч.
-
-### 3. `efficiency_factor` и структурный ноль awake — **подтверждена**
-Стандартное определение. Оговорка: Apple Watch занижает бодрствование (−7 мин, Robbins 2024; κ сон/бодрствование 0.30, Miller 2022), фактор близок к 1 и мало различает ночи. Правило 2 % разумно.
-
-### 4. `structure_factor` — **не обоснована**
-Пороги 15 %/20 % без источника; при занижении глубокого сна на ~43 мин ночь с истинными 19 % deep читается как ~9 % и получает штраф 0.06 только из-за прибора. Согласие по стадиям κ = 0.20. Смена источника (Watch ↔ RingConn) меняет `sq` без изменения сна.
-Предложение: убрать фактор (=1.0) либо штрафовать только отклонение ниже **личного p10 по тому же источнику** с потолком штрафа 0.1. Эффект: `sq` вырастет на 0–0.15, банк — на несколько пунктов, межисточниковые скачки исчезнут. Риск: потеря чувствительности к реально фрагментированным ночам — её частично несёт efficiency.
-
-### 5. Расход `α·kcal`, α = 0.08 — **не обоснована**
-- Калибровка n = 1, 31 день. На том же профиле grid-search предпочитал α = 0.04 (граница), что доки сами трактуют как признак неверной спецификации.
-- Абсолютные ккал зависят от массы тела и алгоритма прибора. `b* = 100 − 0.08·kcal/sq`: при `sq = 0.75` банк пришит к нулю при ≥ ~940 ккал/день. Тогда `display_bank = 0`, перцентили вырождаются (`p20 = p50 = 0`), и `display_bank ≤ trunc(p20)` даёт `rest` каждый день.
-- Литература нагрузки (TRIMP, sRPE) взвешивает интенсивность; 400 ккал ходьбы и 400 ккал интервалов здесь равны.
-Предложение (одна константа): нормировать на личную норму, `drain = 40 · kcal / median_56d(kcal)` (эквивалент `alpha_factor = 500 / median_kcal`, clamp [0.4, 2.0]); 40 — расход «обычного» дня при текущем α и 500 ккал. Эффект: у всех профилей равновесие ≈ 45–50, исчезает прижатие к нулю. Риск: рост привычной активности постепенно перестаёт «стоить» энергии (это согласуется с адаптацией, но меняет смысл); первые 56 дней нужна заглушка.
-Альтернатива второго шага: считать расход от ЧСС (минуты × доля резерва ЧСС), а не от ккал — HR у Apple Watch точен (MAPE < 10 %), ккал — нет.
-
-### 6. `β·sustained_hr_load` — **не обоснована**, выключено правильно
-β = 0.8 и порог 0.5 — заглушки; сам сигнал смешивает физическую, постуральную и эмоциональную составляющие (детали — домен стресса). Риск двойного счёта: повышенная ЧСС при ходьбе уже оплачена ккал. Оставить выключенным до проверки §4.
-
-### 7. Bootstrap, seed, clamp — **подтверждена**
-Отображение `b → (1 − sq)·b + 100·sq − D` — сжатие при `sq > 0`; за 14 шагов при `sq ≥ 0.5` вклад seed < 0.01 пункта. Оговорки: при серии `sq = 0` (нет ни данных, ни fallback) сжатия нет — этот случай закрыт `stale`; clamp делает отображение нерасширяющим, сходимость сохраняется. Пол −50 — произвольный, но наружу не выходит.
-
-### 8. Импутация — **подтверждена**
-Импутированные значения не попадают в окна следующих дней (берётся сырое `sq`/`drain`), исключаются из калибровки полос, помечаются флагом. Среднее сжимает дисперсию — приемлемо для пропусков. Расхождение: док обещает «all-time median», код берёт медиану в пределах 21 дня (`energy_bank_v3.sql:46,49`). Проверить отдельно: если утром строка дня уже есть, а `calories` ещё NULL, `drain` дня импутируется **полным** дневным средним (`coalesce(d.drain, h.drain_fallback, 0)`), и утренний банк занижается на ~40 пунктов; по коду это возможно, на данных не проверял.
-
-### 9. Состояния fresh/estimated/stale — **не обоснована** (низкий приоритет)
-Пороги 2/5/7 — инженерные. Код считает пропуски по 14 дням итерации, док описывает «≤1 за 7 дней» — формулировки расходятся. Вреда не вижу.
-
-### 10. Полосы отображения 70/40/20 — **не обоснована**
-Нет источника; не согласованы ни с дефолтами вердикта (15/41/55), ни с личными перцентилями: одно число получает два разных набора ярлыков. При равновесии вечернего банка ~45–50 полоса `good` почти недостижима после полудня.
-Предложение: один набор полос — личные перцентили той же временной фазы (см. п. 11); до накопления истории — дефолты вердикта.
-
-### 11. Калибровка полос по перцентилям — **ошибка**
-1. **Несопоставимые выборки.** Распределение — последний снимок дня (вечер), сравниваемое значение — текущий банк. На валидационном профиле вечер: p10 = 17, медиана 45, p90 = 53; утренняя ёмкость ~85–95. Утром `bank ≥ p80` почти всегда, вечером `bank ≤ p50` в половине дней.
-2. **Частота задана перцентилем.** `recovery = p50` → ≥ 50 % вечеров ниже порога по определению. Перцентиль не может отвечать на вопрос «плохо ли сегодня», только «ниже ли обычного».
-3. **Нет защиты от вырождения** в зрелых режимах: проверка порядка `rest ≤ recovery < push` есть только в provisional (`energy_calibrated_bands_v1.sql:18`). При прижатом к 0 или узком распределении `p20 = p50`.
-4. Автокорреляция и смена сезона за 180 дней не учитываются; n ≥ 30 дней даёт SE перцентиля p20 порядка ±5–7 пунктов банка (при SD ≈ 13).
-Предложение: (а) калибровать по **утренней ёмкости** (`incoming + restore`, значение после сна и до расхода — оно уже есть в трассировке: `before_clamp + effective_drain`) и вердикт на день выносить по ней же, один раз; остаток в течение дня показывать как прогресс, а не как основание вердикта; (б) пороги p10/p30/p70 вместо p20/p50/p80, чтобы «обычный» день был `moderate`; (в) требовать `push − rest ≥ 10`, иначе дефолты. Эффект: вердикт перестаёт дрейфовать в течение дня; доля `active_recovery` по банку падает с ~50 % до ~30 %. Риск: меняется смысл вердикта, нужна запись в `CALCULATION_UPDATES.md`.
-
-### 12. HRV-ворота вердикта — **ошибка** (неверное применение источника)
-Источники применяют ±0.5 SD к 7-дневному среднему. Здесь `hrv_z` — одна ночь против baseline. При нормальности P(z ≤ −0.5) = 31 %, P(z ≤ −1) = 16 %, P(z ≥ 0.5) = 31 %. С независимым банком на вечерней шкале: `rest` ≈ 33 %, `rest`+`active_recovery` ≈ 65 %, `push_hard` ≈ 6 %. Правило «−1 SD → rest по Vesterinen» в абстракте не подтверждается. Мета-анализы (Düking 2021, Manresa-Rocamora 2021) дают малый незначимый эффект на результат.
-Предложение: `hrv_z7 = (mean_7d(ln HRV) − mean_28–60d) / SD_baseline`; пороги оставить (−1 / −0.5 / +0.5), но для 7-дневного среднего; однодневное значение использовать только как подтверждение при |z| ≥ 1.5. Эффект: доля дней с HRV-триггером падает примерно втрое (SD 7-дневного среднего ≈ SD/√7 при независимости, реально меньше из-за автокорреляции — поэтому z считать относительно SD **7-дневных средних**). Риск: запаздывание на 2–3 дня при остром событии — его закрывают флаги болезни и recovery_debt.
-
-### 13. Переопределения флагами и illness caps — **подтверждена**
-Порядок консервативен, болезнь не идёт в расход (нет двойного счёта). Содержание флагов — в доменах стресса и болезни.
-
-### 14. Legacy strain — **ошибка**
-1. Насыщение: обычный день (ratio 1.0) → 100; всё выше не различается (признано в SCORING.md).
-2. Неполный день в числителе против полных суток в знаменателе: утром strain ≈ 0, вечером ≈ 100 независимо от нагрузки.
-3. Шаги и ккал коллинеарны (одно движение считается дважды), нешаговые виды недооценены.
-4. Знаменатель — среднее только по дням `> 0` (`briefing.go:509`): дни без часов выпадают, норма завышается.
-5. Метка `acwr_spike` при `strain ≥ 80` — это ≥ 80 % обычного дня, не всплеск.
-Формула — fallback для новых профилей; предложение: не чинить, а сократить срок жизни (v2 доступна после 7 дней итерации) и убрать метку `acwr_spike` из текстов.
-
-### 15. Legacy stress z — **ошибка**
-Доступность требует `cardinality ≥ 9`, baseline — `[8:]`, то есть может быть 2 точки; SD генеральная (`/n`). При n = 2–5 z нестабилен и завышен (SD занижена на √(n/(n−1)) и сама шумная). Предложение: минимум 14 точек baseline, выборочная SD или MAD×1.4826, лог-преобразование HRV. Риск: позже появляется legacy-оценка у новых профилей — это приемлемо.
-
-### 16. Legacy множитель `1 + 0.5·stress/100` — **не обоснована**
-McEwen описывает аллостатическую нагрузку как кумулятивный износ за месяцы и годы; из неё не следует ни множитель, ни 0.5, ни применимость к суточному расходу.
-
-### 17. Legacy пороги 25/45/60, 50, 80 — **не обоснована**
-Без источника. С учётом п. 14 `current = readiness − strain` вечером почти всегда ≤ 25 → `rest`.
-
-### 18. `activity_vs_usual_v1` — **не обоснована** (возможна ошибка)
-- Среднее по 30 дням для правосторонне-скошенных суточных шагов завышает «обычное» относительно типичного дня; медиана устойчивее.
-- «Текущее» — последний день с данными; если это сегодня, неполный день сравнивается с полными, и процент до вечера занижен. Вызывающий код на исключение сегодняшнего дня не проверял.
-- Не учитывается день недели; дни с неношением (низкие значения) входят в baseline.
-Предложение: медиана 28 дней; для сегодняшнего дня — сравнение с медианой накопленного к тому же часу либо пометка «на данный час»; минимум 14 дней вместо 8. Эффект: меньше ложных «50 % от обычного» днём. Риск: нужен почасовой baseline.
-
-### 19. Приоритет источников шагов — **подтверждена**
-Watch-first соответствует данным о точности (Apple — среди наиболее валидных по шагам; Fuller 2020, Choe & Kang 2025). Оговорка: выбор одного источника на час. Если часы надеты часть часа (например, 50 шагов), а телефон насчитал 900, берётся 50. Это занижение, а не завышение. Предложение проверять, не менять: доля часов, где iPhone > 1.5 × Watch при Watch > 0.
-
-### 20. `illness_hr_load_v1` (часть нагрузки) — **не обоснована**
-Логика верная: повышенный пульс при обычной активности — кандидат в продром, при высокой активности — нет. Пороги 1.25 и 2.0 без источника. Слабое место: суточные шаги и ккал не видят часовую тренировку в малоподвижный день (вело, силовая: шаги низкие, ккал могут не превысить 1.25×) → контекст `normal` ошибочно. Знаменатель — то же среднее по дням `> 0`.
-Предложение: контекст `high` также при наличии записи тренировки или exercise minutes выше личного p75 в день нагрузки; порог сделать перцентильным (личный p80 шагов/ккал) вместо 1.25 × среднее.
-
-### 21. План v2.5 (автоподбор α по HRV следующего утра) — **ошибка** (в документе, код не внедрён)
-- «r ≥ 0.3 статистически значимо при n = 30» — неверно: двусторонний критический r при df = 28 равен 0.361 (односторонний 0.306); 95 % ДИ для r = 0.3 ≈ [−0.07; 0.60].
-- «С одним параметром и 30 наблюдениями переобучение математически невозможно» — неверно: выбор α по максимуму r на той же выборке завышает r; автокорреляция обоих рядов уменьшает эффективное n.
-- Целевой сигнал (спорадический SDNN одной ночи) шумный; сами авторы наблюдали r = +0.017 и граничное решение.
-Предложение: личная нормировка расхода (п. 5) вместо подбора по HRV; если подбор всё же нужен — разнести окна подбора и проверки (например, 60 дней обучение, следующие 30 проверка), использовать ранговую корреляцию и блочный bootstrap для ДИ.
-
-### 22. ACWR как основание — **устарела**
-Отношение острой нагрузки к хронической не имеет установленной причинной связи с травмой, даёт артефакты (Lolli 2019), а знаменатель не несёт информации (Impellizzeri 2021). Убрать из SCORING.md ссылку на «sweet spot 0.8–1.3» и метку `acwr_spike`; сравнение с личной нормой описывать как «процент от обычного», без ACWR.
+Consequence: duration and (with a caveat) efficiency are usable; stage shares are not. I did not look for RingConn stage validations (the sleep domain).
 
 ---
 
-## 4. Что проверить на своих данных
+## 3. Verdict for each formula
 
-Все проверки — ретроспективно на пяти профилях; исход — check-in (самочувствие/энергия), wake feedback, отметки болезни. Сравнивать не средние, а предсказательную силу внутри человека.
+### 1. Asymptotic recovery — **unjustified** (the mathematics is correct)
+There is no physiological source; the reference to Body Battery is an analogy of form, and Firstbeat has a different input (continuous HRV). Properties: fixed point `b* = 100 − D/sq`; daily contraction `1 − sq`. With `sq = 0.8` the memory is ≈ 0.6 days, so the thesis "a multi-day deficit accumulates" is only weakly true: the example from the doc (73 the morning after a bad night) is one step, after which the trace disappears.
+Proposal: do not change the form, but (a) stop describing the bank as a model of multi-day debt; (b) if debt is needed, add a separate slow term, for example an EWMA of drain with τ ≈ 7 days, subtracted from capacity with a small weight. Risk of (b): yet another uncalibrated parameter; do it only after the check of §4.1.
 
-1. **Память банка (п. 1).** Для каждого профиля: частная ранговая корреляция утреннего check-in с `sq` последней ночи, затем добавка от `bank_eod[d−1]`. Если добавка ≈ 0, банк — это «оценка сна минус расход дня» и медленный член не нужен; если значима — тестировать EWMA τ = 3/7/14.
-2. **Фаза дня (п. 11).** По `energy_snapshots`: распределение `display_bank` по часам суток и доля каждого вердикта по часам. Ожидание: резкий рост `rest`/`active_recovery` к вечеру. Затем сравнить AUC «плохой день по check-in» для (а) текущего вердикта в момент отчёта и (б) вердикта по утренней ёмкости.
-3. **Базовые частоты (пп. 11–12).** Фактическая доля каждого вердикта по профилю за 90 дней против долей «плохих» дней по check-in. Если `rest`+`active_recovery` > 50 % при 10–20 % плохих дней — пороги завышены.
-4. **HRV 1 ночь против 7-дневного среднего (п. 12).** Для обоих вариантов: чувствительность и специфичность по отношению к плохому check-in и к дню начала отмеченной болезни (окно −2…0), число срабатываний в месяц.
-5. **Нормировка расхода (п. 5).** Пересчитать банк с `drain = 40·kcal/median_56d`. Сравнить: долю дней с `display_bank = 0`, ширину p20–p80, корреляцию `bank_eod` с вечерним check-in. Критерий: не хуже у малоподвижных, лучше у активных профилей.
-6. **`structure_factor` и норма сна (пп. 2, 4).** Три варианта `sq`: текущий; без структуры; без структуры с личной нормой. Ранговая корреляция с wake feedback по профилю. Отдельно: разница `sq` в ночи с Watch и с RingConn при близкой длительности.
-7. **Импутация утром (п. 8).** Найти снимки с флагом `imputed_activity` в день, где позже ккал появились; измерить скачок банка.
-8. **Шаги (п. 19).** Доля часов с iPhone > 1.5 × Watch > 0 и суммарная потеря шагов в сутки.
-9. **Контекст болезни (п. 20).** Среди дней `strong_normal`: доля с записью тренировки. Высокая доля означает ложные продромы.
-10. **`activity_vs_usual` (п. 18).** Распределение `pct_of_usual` по часу запроса; сравнить с вариантом «к этому часу».
+### 2. `duration_factor`, 8 h — **unjustified**
+A fixed 8 h penalises anyone whose norm is 7–7.5 h (7 h → 0.875 every night), although the consensus is "≥ 7 h", and the app already has a personal sleep need (median of ≥ 7 final nights). Proposal: `min(1, sleep_total / personal_need)`, where `personal_need` is limited to [7, 9] h. Effect: `sq` and the bank equilibrium of short sleepers rise by 5–10 points. Risk: if the "norm" is itself chronic sleep deprivation, the penalty disappears — hence the lower bound of 7 h.
 
-Множественные сравнения: 5 профилей × ~10 проверок — использовать как направление, решения принимать только при согласии знака эффекта не менее чем у 4 из 5 профилей.
+### 3. `efficiency_factor` and the structural zero of awake — **supported**
+A standard definition. Caveat: Apple Watch underestimates awake time (−7 min, Robbins 2024; sleep/wake κ 0.30, Miller 2022), so the factor is close to 1 and distinguishes nights poorly. The 2 % rule is reasonable.
+
+### 4. `structure_factor` — **unjustified**
+The 15 %/20 % thresholds have no source; with deep sleep underestimated by ~43 min, a night with a true 19 % deep reads as ~9 % and gets a penalty of 0.06 just because of the device. Stage agreement κ = 0.20. A change of source (Watch ↔ RingConn) changes `sq` without a change in sleep.
+Proposal: remove the factor (=1.0), or penalise only a deviation below the **personal p10 for the same source** with a penalty ceiling of 0.1. Effect: `sq` rises by 0–0.15, the bank by a few points, cross-source jumps disappear. Risk: loss of sensitivity to really fragmented nights — efficiency partly carries it.
+
+### 5. Drain `α·kcal`, α = 0.08 — **unjustified**
+- Calibration n = 1, 31 days. On the same profile grid search preferred α = 0.04 (the boundary), which the docs themselves read as a sign of a wrong specification.
+- Absolute kcal depend on body mass and the device's algorithm. `b* = 100 − 0.08·kcal/sq`: with `sq = 0.75` the bank is pinned to zero at ≥ ~940 kcal/day. Then `display_bank = 0`, the percentiles degenerate (`p20 = p50 = 0`), and `display_bank ≤ trunc(p20)` gives `rest` every day.
+- The load literature (TRIMP, sRPE) weights intensity; 400 kcal of walking and 400 kcal of intervals are equal here.
+Proposal (one constant): normalise to the personal norm, `drain = 40 · kcal / median_56d(kcal)` (equivalent to `alpha_factor = 500 / median_kcal`, clamp [0.4, 2.0]); 40 is the drain of an "ordinary" day at the current α and 500 kcal. Effect: all profiles have an equilibrium ≈ 45–50, pinning to zero disappears. Risk: a rise in habitual activity gradually stops "costing" energy (this agrees with adaptation but changes the meaning); a stub is needed for the first 56 days.
+Alternative second step: compute drain from heart rate (minutes × fraction of heart rate reserve) rather than from kcal — Apple Watch heart rate is accurate (MAPE < 10 %), kcal is not.
+
+### 6. `β·sustained_hr_load` — **unjustified**, rightly disabled
+β = 0.8 and the threshold 0.5 are placeholders; the signal itself mixes physical, postural and emotional components (details are in the stress domain). Risk of double counting: raised heart rate while walking is already paid for in kcal. Leave disabled until the check of §4.
+
+### 7. Bootstrap, seed, clamp — **supported**
+The mapping `b → (1 − sq)·b + 100·sq − D` is a contraction when `sq > 0`; over 14 steps with `sq ≥ 0.5` the contribution of the seed is < 0.01 point. Caveats: in a series of `sq = 0` (neither data nor fallback) there is no contraction — this case is covered by `stale`; the clamp makes the mapping non-expansive, convergence is preserved. The floor of −50 is arbitrary but does not surface.
+
+### 8. Imputation — **supported**
+Imputed values do not enter the windows of following days (the raw `sq`/`drain` are used), are excluded from band calibration and are marked with a flag. The mean compresses variance — acceptable for gaps. Discrepancy: the doc promises an "all-time median", the code takes a median within 21 days (`energy_bank_v3.sql:46,49`). Check separately: if in the morning the day's row already exists but `calories` is still NULL, the day's `drain` is imputed with the **full** daily mean (`coalesce(d.drain, h.drain_fallback, 0)`), and the morning bank is understated by ~40 points; by the code this is possible, I did not check it on data.
+
+### 9. States fresh/estimated/stale — **unjustified** (low priority)
+The thresholds 2/5/7 are engineering ones. The code counts gaps over 14 days of iteration, the doc describes "≤1 in 7 days" — the wordings disagree. I see no harm.
+
+### 10. Display bands 70/40/20 — **unjustified**
+No source; not consistent either with the verdict defaults (15/41/55) or with the personal percentiles: one number gets two different sets of labels. With an evening bank equilibrium of ~45–50 the band `good` is almost unreachable after noon.
+Proposal: one set of bands — personal percentiles of the same time phase (see item 11); until history accumulates, the verdict defaults.
+
+### 11. Percentile calibration of bands — **error**
+1. **Incomparable samples.** The distribution is the last snapshot of the day (evening), the compared value is the current bank. On the validation profile, evening: p10 = 17, median 45, p90 = 53; morning capacity ~85–95. In the morning `bank ≥ p80` almost always, in the evening `bank ≤ p50` on half of the days.
+2. **The frequency is set by the percentile.** `recovery = p50` → ≥ 50 % of evenings below the threshold by definition. A percentile cannot answer the question "is today bad", only "is it below usual".
+3. **No protection against degeneration** in the mature modes: the order check `rest ≤ recovery < push` exists only in provisional (`energy_calibrated_bands_v1.sql:18`). With a distribution pinned to 0 or a narrow one, `p20 = p50`.
+4. Autocorrelation and season change over 180 days are not accounted for; n ≥ 30 days gives an SE of the p20 percentile of about ±5–7 bank points (with SD ≈ 13).
+Proposal: (a) calibrate on **morning capacity** (`incoming + restore`, the value after sleep and before drain — it is already in the trace: `before_clamp + effective_drain`) and give the verdict for the day on it, once; show the remainder during the day as progress, not as a basis for the verdict; (b) thresholds p10/p30/p70 instead of p20/p50/p80, so that an "ordinary" day is `moderate`; (c) require `push − rest ≥ 10`, otherwise the defaults. Effect: the verdict stops drifting during the day; the share of `active_recovery` by the bank falls from ~50 % to ~30 %. Risk: the meaning of the verdict changes, an entry in `CALCULATION_UPDATES.md` is needed.
+
+### 12. HRV gates of the verdict — **error** (misapplication of the source)
+The sources apply ±0.5 SD to a 7-day mean. Here `hrv_z` is one night against the baseline. Under normality P(z ≤ −0.5) = 31 %, P(z ≤ −1) = 16 %, P(z ≥ 0.5) = 31 %. With an independent bank on the evening scale: `rest` ≈ 33 %, `rest`+`active_recovery` ≈ 65 %, `push_hard` ≈ 6 %. The rule "−1 SD → rest per Vesterinen" is not confirmed in the abstract. The meta-analyses (Düking 2021, Manresa-Rocamora 2021) give a small non-significant effect on performance.
+Proposal: `hrv_z7 = (mean_7d(ln HRV) − mean_28–60d) / SD_baseline`; keep the thresholds (−1 / −0.5 / +0.5) but for the 7-day mean; use the one-day value only as confirmation when |z| ≥ 1.5. Effect: the share of days with an HRV trigger falls about threefold (SD of a 7-day mean ≈ SD/√7 under independence, really less because of autocorrelation — so compute z relative to the SD of **7-day means**). Risk: a lag of 2–3 days on an acute event — the illness flags and recovery_debt cover it.
+
+### 13. Overrides by flags and illness caps — **supported**
+The order is conservative, illness does not go into drain (no double counting). The content of the flags is in the stress and illness domains.
+
+### 14. Legacy strain — **error**
+1. Saturation: an ordinary day (ratio 1.0) → 100; everything above is indistinguishable (acknowledged in SCORING.md).
+2. An incomplete day in the numerator against full days in the denominator: in the morning strain ≈ 0, in the evening ≈ 100 regardless of load.
+3. Steps and kcal are collinear (one movement is counted twice), non-step activities are undervalued.
+4. The denominator is a mean over days `> 0` only (`briefing.go:509`): days without the watch drop out, the norm is overstated.
+5. The label `acwr_spike` at `strain ≥ 80` is ≥ 80 % of an ordinary day, not a spike.
+The formula is a fallback for new profiles; proposal: do not fix it, but shorten its lifetime (v2 is available after 7 days of iteration) and remove the `acwr_spike` label from the texts.
+
+### 15. Legacy stress z — **error**
+Availability requires `cardinality ≥ 9`, the baseline is `[8:]`, that is, there may be 2 points; population SD (`/n`). With n = 2–5 z is unstable and overstated (SD understated by √(n/(n−1)) and noisy itself). Proposal: at least 14 baseline points, sample SD or MAD×1.4826, log transform of HRV. Risk: the legacy score appears later for new profiles — this is acceptable.
+
+### 16. Legacy multiplier `1 + 0.5·stress/100` — **unjustified**
+McEwen describes allostatic load as cumulative wear over months and years; neither the multiplier, nor 0.5, nor applicability to daily drain follows from it.
+
+### 17. Legacy thresholds 25/45/60, 50, 80 — **unjustified**
+Without a source. Given item 14, `current = readiness − strain` in the evening is almost always ≤ 25 → `rest`.
+
+### 18. `activity_vs_usual_v1` — **unjustified** (possibly an error)
+- A 30-day mean for right-skewed daily steps overstates the "usual" relative to a typical day; the median is more stable.
+- "Current" is the last day with data; if that is today, an incomplete day is compared with full ones, and the percentage is understated until evening. I did not check whether the calling code excludes today.
+- The day of the week is not accounted for; non-wear days (low values) enter the baseline.
+Proposal: 28-day median; for today, compare with the median accumulated by the same hour, or mark it "as of this hour"; minimum 14 days instead of 8. Effect: fewer false "50 % of usual" during the day. Risk: an hourly baseline is needed.
+
+### 19. Step source priority — **supported**
+Watch-first matches the accuracy data (Apple is among the most valid for steps; Fuller 2020, Choe & Kang 2025). Caveat: one source is chosen per hour. If the watch was worn for part of the hour (for example, 50 steps) and the phone counted 900, 50 is taken. This is an underestimate, not an overestimate. Proposal to check, not change: the share of hours where iPhone > 1.5 × Watch with Watch > 0.
+
+### 20. `illness_hr_load_v1` (load part) — **unjustified**
+The logic is right: raised heart rate with ordinary activity is a prodrome candidate, with high activity it is not. The thresholds 1.25 and 2.0 have no source. A weak spot: daily steps and kcal do not see an hour-long workout on a sedentary day (cycling, strength: steps are low, kcal may not exceed 1.25×) → context `normal` wrongly. The denominator is the same mean over days `> 0`.
+Proposal: context `high` also when there is a workout record or exercise minutes above the personal p75 on the load day; make the threshold a percentile one (personal p80 of steps/kcal) instead of 1.25 × mean.
+
+### 21. Plan v2.5 (auto-tuning α by next-morning HRV) — **error** (in the document, the code is not implemented)
+- "r ≥ 0.3 is statistically significant at n = 30" is wrong: the two-sided critical r at df = 28 is 0.361 (one-sided 0.306); the 95 % CI for r = 0.3 ≈ [−0.07; 0.60].
+- "With one parameter and 30 observations overfitting is mathematically impossible" is wrong: choosing α by the maximum r on the same sample inflates r; autocorrelation of both series reduces the effective n.
+- The target signal (sporadic SDNN of one night) is noisy; the authors themselves observed r = +0.017 and a boundary solution.
+Proposal: personal normalisation of drain (item 5) instead of fitting by HRV; if fitting is still needed, separate the fitting and validation windows (for example, 60 days of training, the next 30 for validation), use rank correlation and block bootstrap for the CI.
+
+### 22. ACWR as a basis — **outdated**
+The ratio of acute to chronic load has no established causal link with injury, produces artifacts (Lolli 2019), and the denominator carries no information (Impellizzeri 2021). Remove from SCORING.md the reference to the "sweet spot 0.8–1.3" and the `acwr_spike` label; describe the comparison with the personal norm as "percent of usual", without ACWR.
 
 ---
 
-## 5. Открытые вопросы и уверенность
+## 4. What to check on our own data
 
-- **Высокая уверенность:** несопоставимость утреннего банка и вечернего распределения (следует из кода); базовые частоты HRV-ворот; зависимость равновесия от абсолютных ккал; неверный DOI в [39]; критические значения r.
-- **Средняя:** оценка вреда `structure_factor` — валидации короткие (1 ночь, здоровые взрослые, Series 6/8); для RingConn данных не искал.
-- **Низкая / не проверено:** устройство Body Battery и WHOOP Strain (вендорские и вторичные источники); Lundstrom 2023 — по пересказу; детали SWC у Vesterinen 2016 и текст Gabbett 2016 — не по полнотексту; MAPE 27.96 % у Choe & Kang — из пресс-релиза.
-- Не проверял на данных ни одно утверждение о поведении у реальных профилей; сценарий «импутация полного расхода утром» выведен из SQL и требует подтверждения.
-- Не проверял, вызывается ли `activity_vs_usual_v1` с неполным сегодняшним днём, и откуда берётся `hrv_z` при чтении опубликованного решения (в inline-пути — из legacy, однодневный).
-- Открытый концептуальный вопрос: нужна ли одна ось «энергия». Литература (Siepe 2025) показывает слабую связь носимых метрик с ощущаемой усталостью; честная альтернатива — два показателя («сон восстановил» и «сегодня потрачено относительно обычного») без вычитания одного из другого.
-- Дневное восстановление (отдых, дневной сон) в модели отсутствует; у Firstbeat оно есть. Влияние на людей с дневным сном не оценено.
+All checks are retrospective on five profiles; the outcome is the check-in (well-being/energy), wake feedback, illness marks. Compare not means but predictive power within a person.
+
+1. **Bank memory (item 1).** For each profile: the partial rank correlation of the morning check-in with the `sq` of the last night, then the increment from `bank_eod[d−1]`. If the increment ≈ 0, the bank is "sleep score minus the day's drain" and a slow term is not needed; if significant, test EWMA τ = 3/7/14.
+2. **Time-of-day phase (item 11).** By `energy_snapshots`: the distribution of `display_bank` by hour of day and the share of each verdict by hour. Expectation: a sharp rise of `rest`/`active_recovery` toward evening. Then compare the AUC of "a bad day by check-in" for (a) the current verdict at report time and (b) the verdict by morning capacity.
+3. **Base rates (items 11–12).** The actual share of each verdict by profile over 90 days against the shares of "bad" days by check-in. If `rest`+`active_recovery` > 50 % with 10–20 % bad days, the thresholds are too high.
+4. **HRV 1 night against the 7-day mean (item 12).** For both variants: sensitivity and specificity relative to a bad check-in and to the day a marked illness starts (window −2…0), number of firings per month.
+5. **Drain normalisation (item 5).** Recompute the bank with `drain = 40·kcal/median_56d`. Compare: share of days with `display_bank = 0`, width of p20–p80, correlation of `bank_eod` with the evening check-in. Criterion: no worse in sedentary profiles, better in active ones.
+6. **`structure_factor` and sleep norm (items 2, 4).** Three variants of `sq`: current; without structure; without structure with a personal norm. Rank correlation with wake feedback by profile. Separately: the difference in `sq` between nights with Watch and with RingConn at similar duration.
+7. **Morning imputation (item 8).** Find snapshots with the `imputed_activity` flag on a day where kcal appeared later; measure the bank jump.
+8. **Steps (item 19).** Share of hours with iPhone > 1.5 × Watch > 0 and the total loss of steps per day.
+9. **Illness context (item 20).** Among `strong_normal` days: the share with a workout record. A high share means false prodromes.
+10. **`activity_vs_usual` (item 18).** Distribution of `pct_of_usual` by hour of the request; compare with the "by this hour" variant.
+
+Multiple comparisons: 5 profiles × ~10 checks — use as a direction, make decisions only when the sign of the effect agrees in at least 4 of 5 profiles.
+
+---
+
+## 5. Open questions and confidence
+
+- **High confidence:** the incomparability of the morning bank and the evening distribution (follows from the code); the base rates of the HRV gates; the dependence of the equilibrium on absolute kcal; the wrong DOI in [39]; the critical values of r.
+- **Medium:** the estimate of the harm of `structure_factor` — the validations are short (1 night, healthy adults, Series 6/8); I did not look for data on RingConn.
+- **Low / not checked:** how Body Battery and WHOOP Strain work (vendor and secondary sources); Lundstrom 2023 — by a retelling; the SWC details in Vesterinen 2016 and the text of Gabbett 2016 — not from the full text; the MAPE of 27.96 % in Choe & Kang — from a press release.
+- I did not check on data any claim about behaviour in real profiles; the scenario "imputation of the full drain in the morning" is derived from the SQL and needs confirmation.
+- I did not check whether `activity_vs_usual_v1` is called with an incomplete current day, or where `hrv_z` comes from when a published decision is read (in the inline path — from legacy, one-day).
+- An open conceptual question: whether one "energy" axis is needed. The literature (Siepe 2025) shows a weak link between wearable metrics and felt fatigue; the honest alternative is two measures ("sleep restored" and "spent today relative to usual") without subtracting one from the other.
+- Daytime recovery (rest, naps) is absent from the model; Firstbeat has it. The effect on people who nap has not been assessed.

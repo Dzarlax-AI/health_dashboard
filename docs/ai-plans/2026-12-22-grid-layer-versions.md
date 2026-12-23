@@ -1,100 +1,100 @@
-# План: пересчёт истории сетки только по нужным слоям
+# Plan: recompute the grid history only for the layers that need it
 
-**Редакция 2 · 22.12.2026 · Согласовано, выполнено**
+**Revision 2 · 2026-12-22 · Approved, done**
 
-База: `origin/main` 212c057b (#534). Ветка `feat/grid-layer-versions`.
+Base: `origin/main` 212c057b (#534). Branch `feat/grid-layer-versions`.
 
-## Цель и границы
+## Goal and boundaries
 
-Сейчас любое изменение правил сетки поднимает `gridRuleVersion` и пересчитывает все слои за всю историю всех профилей (в проде около 40 минут).
+Today any change to the grid rules raises `gridRuleVersion` and recomputes all layers over the whole history of all profiles (about 40 minutes in production).
 
-**Готово, когда:**
+**Done when:**
 
-1. У каждого слоя сетки своя версия. Изменение одного слоя пересчитывает его и слои, которые его читают.
-2. Даты без сна, пульса и ВСР обходятся дёшево.
-3. Сохранённые строки не меняются: полный пересчёт до и после совпадает, а пересчёт одного слоя даёт те же строки, что полный.
+1. Each grid layer has its own version. Changing one layer recomputes it and the layers that read it.
+2. Dates without sleep, heart rate and HRV are cheap to process.
+3. Stored rows do not change: a full recompute before and after matches, and a recompute of one layer gives the same rows as a full one.
 
-**Не входит:** формулы, порядок фаз вне сетки, экраны, правила сна.
+**Not included:** formulas, the order of phases outside the grid, screens, sleep rules.
 
-## Замеры «до»
+## Measurements "before"
 
-Копия данных от 17.12, локальный PostgreSQL 18, `fsync=off`. Полный пересчёт:
+A copy of the data as of 17 Dec, local PostgreSQL 18, `fsync=off`. Full recompute:
 
-| Профиль | Дат | Всего, с | Сетка, с |
+| Profile | Dates | Total, s | Grid, s |
 |---|---|---|---|
 | health | 4807 | 403 | 311 |
 | health_mariia | 4105 | 485 | 229 |
 | health_vika | 369 | 23 | 16 |
 
-Один блок в 128 дат (health): 2014, 2016 и 2019 годы — около 5,5 с, конец 2026 — 13,2 с.
+One block of 128 dates (health): the years 2014, 2016 and 2019 take about 5.5 s, the end of 2026 takes 13.2 s.
 
-В блоке 2016 года около 9400 запросов. Из 4,9 с SQL на окно показателей из сырых точек уходит 1,7 с, на признаки болезни, подсказки и формулу восстановления — примерно по 0,65 с.
+A block of 2016 has about 9400 queries. Of the 4.9 s of SQL, the window of metrics from raw points takes 1.7 s; illness signs, hints and the Recovery formula take about 0.65 s each.
 
-Дат, где в окне восстановления нет ни сна, ни ночного пульса, ни ВСР: health 2819 из 4807, health_mariia 3583 из 4105, health_vika 253 из 369.
+Dates where the Recovery window has neither sleep, nor night heart rate, nor HRV: health 2819 of 4807, health_mariia 3583 of 4105, health_vika 253 of 369.
 
-## Часть 1. Версия у каждого слоя
+## Part 1. A version for each layer
 
-Зависимости выведены из кода (кто какую таблицу читает), не из комментариев:
+The dependencies were derived from the code (who reads which table), not from comments:
 
-| Слой | Что пишет | Какие слои пересчитать вместе с ним |
+| Layer | What it writes | Which layers to recompute with it |
 |---|---|---|
-| Измерения | `grid_hourly_measured`, `grid_daily_measured` | нормы и нагрузка, энергия, вердикт, выводы |
-| Нормы и нагрузка | `grid_daily_baselines` (кроме стресса), колонки нагрузки и ночи | вердикт, выводы |
-| Энергия | колонки энергии по часам и дням | вердикт, выводы |
-| Стресс | колонки стресса, пульс покоя в `grid_daily_baselines` | вердикт |
-| Сон | `grid_daily_sleep`, `sleep_duration_balance_snapshot` | восстановление, вердикт, выводы |
-| Восстановление и болезнь | `grid_daily_readiness`, `_illness`, `_guidance`, `_inputs`, `_nights` | вердикт, выводы |
-| Вердикт | `grid_daily_verdict` | никакие |
-| Выводы | `grid_daily_norm`, `grid_hourly_conclusions` | никакие |
+| Measurements | `grid_hourly_measured`, `grid_daily_measured` | norms and load, energy, verdict, conclusions |
+| Norms and load | `grid_daily_baselines` (except stress), load and night columns | verdict, conclusions |
+| Energy | energy columns by hour and day | verdict, conclusions |
+| Stress | stress columns, resting heart rate in `grid_daily_baselines` | verdict |
+| Sleep | `grid_daily_sleep`, `sleep_duration_balance_snapshot` | Recovery, verdict, conclusions |
+| Recovery and illness | `grid_daily_readiness`, `_illness`, `_guidance`, `_inputs`, `_nights` | verdict, conclusions |
+| Verdict | `grid_daily_verdict` | none |
+| Conclusions | `grid_daily_norm`, `grid_hourly_conclusions` | none |
 
-Редакция 2: вердикт пишется по одной строке на каждую дневную строку сетки, а их создают нагрузка и стресс. Поэтому он зависит и от них.
+Revision 2: the verdict writes one row for each daily grid row, and those are created by load and stress. So it depends on them too.
 
-`grid_day_conclusions` не переписывается: опубликованный вывод дня остаётся как есть.
+`grid_day_conclusions` is not rewritten: a published conclusion of the day stays as it is.
 
-**Когда идут все слои.** Обычный пересчёт изменённых дат. Запуск после изменения в более ранней фазе (суммы, нормы ночи, длительная нагрузка). Любой случай, когда сохранённым версиям нельзя доверять. `gridRuleVersion` остаётся как «пересчитать всё».
+**When all layers run.** An ordinary recompute of changed dates. A run after a change in an earlier phase (sums, night norms, sustained load). Any case where the saved versions cannot be trusted. `gridRuleVersion` stays as "recompute everything".
 
-**Ночи устройств.** Их пишет фаза `baseline`, и смена их правил (`deviceNightsRuleVersion`, `leadDeviceRuleVersion`, `nightDevicePickRuleVersion`) запускает все слои сетки. Выборочный режим здесь намеренно не включается: ночи устройств прямо или через метки стресса доходят почти до всех слоёв, поэтому пропустить удалось бы немного.
+**Device nights.** They are written by the `baseline` phase, and a change of their rules (`deviceNightsRuleVersion`, `leadDeviceRuleVersion`, `nightDevicePickRuleVersion`) starts all grid layers. The selective mode is deliberately not enabled here: device nights reach almost all layers, directly or through stress flags, so little could be skipped.
 
-**Общие таблицы.** В часовой и дневной таблицах пишут три слоя. При пересчёте одного слоя колонки и метки остальных откладываются и записываются обратно теми же запросами и в том же порядке, что при полном пересчёте.
+**Shared tables.** Three layers write into the hourly and daily tables. When one layer is recomputed, the columns and flags of the others are set aside and written back by the same queries and in the same order as in a full recompute.
 
-**Прерванный запуск.** Список слоёв не хранится, а каждый раз вычисляется из сохранённых и текущих версий. Версии слоёв записываются в той же транзакции, что и завершение запуска, поэтому продолжение берёт тот же список. Если версия сменилась посреди запуска, идут все слои.
+**Interrupted run.** The list of layers is not stored; it is computed each time from the saved and current versions. Layer versions are written in the same transaction as the completion of the run, so a resumed run takes the same list. If a version changed in the middle of a run, all layers run.
 
-## Часть 2. Дешёвые пустые даты
+## Part 2. Cheap empty dates
 
-1. Окно показателей из сырых точек читается один раз на блок, а не 34 запросами на каждую дату.
-2. Если на входе формулы нет ни одного значения, её результат зависит только от входа. Он считается один раз на блок и подставляется остальным таким датам. Строки пишутся как раньше, со своей датой.
-3. Сначала пункт 1, затем замер. Пункт 2 — только для формул, где он даёт заметный выигрыш.
+1. The window of metrics from raw points is read once per block, not with 34 queries for each date.
+2. If the formula's input has no values at all, its result depends only on the input. It is computed once per block and substituted into the other such dates. The rows are written as before, with their own date.
+3. First item 1, then a measurement. Item 2 only for formulas where it gives a noticeable gain.
 
-## Журнал и последний полный пересчёт
+## Journal and the last full recompute
 
-**Само введение версий пересчёт не запускает.** Пока версии слоёв равны нынешним (правило 16), текст общей версии расчёта не меняется ни на байт. Журнал `_cache_maintenance_v1` и его долги не трогаются.
+**Introducing the versions does not start a recompute by itself.** While the layer versions equal the current ones (rule 16), the text of the overall calculation version does not change by a single byte. The `_cache_maintenance_v1` journal and its debts are not touched.
 
-Версии слоёв хранятся в отдельном ключе настроек. Старый сервер при откате его не читает и продолжает работать. При первом запуске ключ заполняется, если прошлый пересчёт завершён и совпадает с текущей версией.
+Layer versions are stored under a separate settings key. An old server does not read it on rollback and keeps working. On the first run the key is filled if the previous recompute is complete and matches the current version.
 
-**Ограничение:** введение и первое изменение слоя должны выйти разными выпусками. В одном выпуске сервер ещё не знает прежних версий и один раз пересчитает все слои.
+**Limitation:** the introduction and the first change of a layer must ship in different releases. In one release the server does not yet know the previous versions and will recompute all layers once.
 
-## Проверка
+## Verification
 
-1. Полный пересчёт до и после: все таблицы `grid_*`, `daily_scores`, `sleep_duration_balance_snapshot` на четырёх профилях, без учёта времени расчёта. Сначала два прогона старого кода, чтобы отделить собственный разброс.
-2. Для каждого слоя: портим его строки, поднимаем его версию, сравниваем с полным пересчётом. Забытый зависимый слой даст расхождение.
-3. Тест записывает, какие таблицы сетки читает и пишет каждый слой, и сверяет с объявленным списком. Новая незаявленная зависимость роняет тест.
-4. Прерывание посреди запуска и продолжение; изменённые даты проходят все слои; откат на старую версию.
-5. Замеры «после»: полный пересчёт и каждый слой отдельно.
+1. A full recompute before and after: all `grid_*` tables, `daily_scores`, `sleep_duration_balance_snapshot` on four profiles, ignoring computation time. First two runs of the old code, to separate its own spread.
+2. For each layer: we damage its rows, raise its version and compare with a full recompute. A forgotten dependent layer will give a difference.
+3. A test records which grid tables each layer reads and writes, and compares that with the declared list. A new undeclared dependency fails the test.
+4. Interruption in the middle of a run and resumption; changed dates go through all layers; rollback to the old version.
+5. Measurements "after": a full recompute and each layer separately.
 
-## Ожидаемый выигрыш
+## Expected gain
 
-Оценка по блокам, не замер. Стресс, вердикт или выводы отдельно — в несколько раз быстрее полной сетки. Измерения и восстановление выигрывают меньше: от них зависит больше слоёв или они сами самые дорогие. На пустых годах главный выигрыш даёт часть 2.
+An estimate by blocks, not a measurement. Stress, verdict or conclusions separately are several times faster than the full grid. Measurements and Recovery gain less: more layers depend on them, or they are the most expensive themselves. On empty years the main gain comes from part 2.
 
-## Результат
+## Result
 
-Замеры и сверка: [«Своя версия у каждого слоя сетки»](../CALCULATION_UPDATES.md). Полная сетка `health` 319 → 278 с. Один слой: от 0,6 с (вердикт) до 188 с (сон, он тянет за собой восстановление). Полный проход ускорился меньше, чем слои: большую часть времени занимают даты с данными.
+Measurements and comparison: [“Each grid layer has its own version”](../CALCULATION_UPDATES.md). Full `health` grid 319 → 278 s. One layer: from 0.6 s (verdict) to 188 s (sleep, it pulls Recovery along). The full pass sped up less than the layers: most of the time is taken by dates with data.
 
-## Риски
+## Risks
 
-- **Забытая зависимость** оставит старую историю без ошибки. Защита: проверки 2 и 3.
-- **Дробные суммы** при чтении блоком могут отличаться в последнем знаке. Если сравнение это покажет, такое чтение остаётся по датам.
-- **Поздние поправки** (`grid_pending_settled`). Пересчёт одного слоя их не закрывает: экраны считают эти даты на лету, как сейчас, до ближайшего полного прохода.
+- **A forgotten dependency** would leave old history without an error. Protection: checks 2 and 3.
+- **Fractional sums** read by block may differ in the last digit. If the comparison shows this, that read stays per date.
+- **Late corrections** (`grid_pending_settled`). A recompute of one layer does not close them: screens compute these dates on the fly, as now, until the next full pass.
 
-## Порядок
+## Order
 
-Один черновой PR: версии слоёв, выборочный пересчёт, пустые даты, тесты, замеры, `docs/CALCULATION_UPDATES.md`, `CLAUDE.md`, `AGENTS.md`. Слияние и выкладка — только после отдельного согласия.
+One draft PR: layer versions, selective recompute, empty dates, tests, measurements, `docs/CALCULATION_UPDATES.md`, `CLAUDE.md`, `AGENTS.md`. Merge and deploy only after separate consent.

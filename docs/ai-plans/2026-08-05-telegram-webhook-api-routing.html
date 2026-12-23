@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,180 +28,180 @@
 </head>
 <body>
 <main>
-  <h1>План исправления Telegram webhook после переноса UI на API</h1>
-  <p class="badge">Одобрено и выполнено 5 августа 2026</p>
+  <h1>Plan to fix the Telegram webhook after moving the UI to the API</h1>
+  <p class="badge">Approved and done on 5 August 2026</p>
 
   <section>
-    <h2>Краткое описание</h2>
+    <h2>Short description</h2>
     <p>
-      Вернуть Telegram callback-кнопкам рабочий публичный маршрут, не открывая остальные
-      <code>/api</code>-эндпоинты. Исправление ограничивается отдельным Traefik router для
-      <code>/api/telegram/webhook/</code> и controlled recreate только контейнера
+      Give Telegram callback buttons back a working public route without opening the other
+      <code>/api</code> endpoints. The fix is limited to a separate Traefik router for
+      <code>/api/telegram/webhook/</code> and a controlled recreate of only the container
       <code>health-receiver</code>.
     </p>
   </section>
 
   <section class="fact">
-    <h2>Подтверждённое текущее поведение</h2>
+    <h2>Confirmed current behaviour</h2>
     <ul>
-      <li>Production Compose отправляет весь обычный <code>/api</code> через middleware <code>authentik-auth</code>.</li>
-      <li>Telegram присылает <code>X-Telegram-Bot-Api-Secret-Token</code>, но не <code>X-API-Key</code>, поэтому не попадает в существующий machine/API-key router.</li>
-      <li>Публичный <code>/api/telegram/webhook/…</code> сейчас возвращает <code>302</code> на Authentik.</li>
-      <li>Go backend успешно монтирует webhook handler при старте, но в логах после отправки опроса нет входящих callback-событий.</li>
-      <li>Оба production-контейнера healthy, restart count равен нулю; ошибки Gemini 503 к callback-проблеме не относятся.</li>
-      <li>Локальный <code>personal_ai_stack/deploy/health/docker-compose.yml</code> совпадает с production-копией по содержимому.</li>
+      <li>Production Compose sends all ordinary <code>/api</code> through the <code>authentik-auth</code> middleware.</li>
+      <li>Telegram sends <code>X-Telegram-Bot-Api-Secret-Token</code> but not <code>X-API-Key</code>, so it does not match the existing machine/API-key router.</li>
+      <li>The public <code>/api/telegram/webhook/…</code> currently returns <code>302</code> to Authentik.</li>
+      <li>The Go backend successfully mounts the webhook handler at startup, but after sending a poll there are no incoming callback events in the logs.</li>
+      <li>Both production containers are healthy, restart count is zero; the Gemini 503 errors are not related to the callback problem.</li>
+      <li>The local <code>personal_ai_stack/deploy/health/docker-compose.yml</code> matches the production copy in content.</li>
     </ul>
   </section>
 
   <section class="success">
-    <h2>Желаемое поведение</h2>
+    <h2>Desired behaviour</h2>
     <ul>
-      <li>Только <code>/api/telegram/webhook/</code> маршрутизируется прямо в Go backend без Authentik.</li>
-      <li>Защита остаётся двухуровневой внутри приложения: секретный сегмент URL и constant-time проверка заголовка Telegram.</li>
-      <li>Остальной <code>/api</code> продолжает использовать Authentik либо существующий <code>X-API-Key</code> router.</li>
-      <li>Нажатие актуальной кнопки сохраняет ответ, закрывает spinner через <code>answerCallbackQuery</code> и запускает положенный report flow.</li>
+      <li>Only <code>/api/telegram/webhook/</code> is routed directly to the Go backend without Authentik.</li>
+      <li>Protection stays two-level inside the application: a secret URL segment and a constant-time check of the Telegram header.</li>
+      <li>The rest of <code>/api</code> keeps using Authentik or the existing <code>X-API-Key</code> router.</li>
+      <li>Pressing a current button saves the answer, closes the spinner via <code>answerCallbackQuery</code> and starts the due report flow.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Предположения и неизвестные</h2>
+    <h2>Assumptions and unknowns</h2>
     <ul>
-      <li>Используем <code>PathPrefix(`/api/telegram/webhook/`)</code>, потому что handler ожидает секрет после завершающего slash.</li>
-      <li>Router получит приоритет выше browser API и API-key routers; предлагаемый приоритет — <code>320</code>.</li>
-      <li>Смена labels потребует recreate только <code>health-receiver</code>; отдельный restart Traefik или Authentik не нужен, так как Traefik читает Docker labels динамически.</li>
-      <li>Старый Telegram update может быть уже просрочен. Финальная пользовательская проверка может потребовать новую кнопку или повторное нажатие сегодняшней.</li>
+      <li>We use <code>PathPrefix(`/api/telegram/webhook/`)</code> because the handler expects the secret after the trailing slash.</li>
+      <li>The router gets a priority above the browser API and API-key routers; proposed priority — <code>320</code>.</li>
+      <li>Changing labels requires a recreate of only <code>health-receiver</code>; no separate restart of Traefik or Authentik is needed, since Traefik reads Docker labels dynamically.</li>
+      <li>An old Telegram update may already be expired. The final user check may require a new button or pressing today's one again.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Файлы, которые вероятно изменятся</h2>
+    <h2>Files likely to change</h2>
     <table>
-      <thead><tr><th>Файл</th><th>Причина</th></tr></thead>
+      <thead><tr><th>File</th><th>Reason</th></tr></thead>
       <tbody>
         <tr>
           <td><code>/Users/dzarlax/Projects/Code/Personal/personal_ai_stack/deploy/health/docker-compose.yml</code></td>
-          <td>Добавить узкий unauthenticated Traefik router для Telegram webhook; это каноническое локальное зеркало production deploy config.</td>
+          <td>Add a narrow unauthenticated Traefik router for the Telegram webhook; this is the canonical local mirror of the production deploy config.</td>
         </tr>
         <tr>
-          <td><code>/root/health/docker-compose.yml</code> на VPS</td>
-          <td>Синхронизировать проверенный Compose без изменения <code>.env</code>, секретов или image digests.</td>
+          <td><code>/root/health/docker-compose.yml</code> on the VPS</td>
+          <td>Sync the verified Compose without changing <code>.env</code>, secrets or image digests.</td>
         </tr>
         <tr>
           <td><code>/Users/dzarlax/Projects/Code/Personal/personal_ai_stack/deploy/health/README.md</code></td>
-          <td>Зафиксировать webhook как отдельную machine ingress boundary без Authentik.</td>
+          <td>Record the webhook as a separate machine ingress boundary without Authentik.</td>
         </tr>
         <tr>
           <td><code>docs/ai-plans/2026-08-05-telegram-webhook-api-routing.html</code></td>
-          <td>После реализации записать фактические изменения, проверки, ограничения и результат production QA.</td>
+          <td>After implementation, record actual changes, checks, limitations and the production QA result.</td>
         </tr>
       </tbody>
     </table>
-    <p class="muted">Изменения Go-кода, БД, схемы, Telegram token и webhook secret не ожидаются.</p>
+    <p class="muted">No changes to Go code, DB, schema, Telegram token or webhook secret are expected.</p>
   </section>
 
   <section>
-    <h2>Шаги реализации</h2>
+    <h2>Implementation steps</h2>
     <ol>
-      <li>Добавить к <code>health-receiver</code> router <code>health-telegram-webhook</code> с HTTPS, host rule и точным path prefix; не назначать ему Authentik middleware.</li>
-      <li>Оставить service target <code>health-backend</code>, TLS resolver и существующие browser/API-key routers без изменений.</li>
-      <li>Проверить итоговый Compose с текущим <code>release.env</code>; убедиться, что секретные значения не выводятся.</li>
-      <li>Повторно сравнить локальный Compose с production и загрузить только проверенные non-secret config files; production <code>.env</code> не трогать.</li>
-      <li>Зафиксировать текущий immutable backend image и выполнить controlled recreate только <code>health-receiver</code> с тем же image reference.</li>
-      <li>Провести postflight: container health, restart count, logs, HTTP routing и реальное нажатие Telegram-кнопки.</li>
+      <li>Add to <code>health-receiver</code> the router <code>health-telegram-webhook</code> with HTTPS, host rule and exact path prefix; do not assign it the Authentik middleware.</li>
+      <li>Leave the service target <code>health-backend</code>, the TLS resolver and the existing browser/API-key routers unchanged.</li>
+      <li>Check the resulting Compose with the current <code>release.env</code>; make sure secret values are not printed.</li>
+      <li>Compare the local Compose with production again and upload only verified non-secret config files; do not touch production <code>.env</code>.</li>
+      <li>Record the current immutable backend image and do a controlled recreate of only <code>health-receiver</code> with the same image reference.</li>
+      <li>Do a postflight: container health, restart count, logs, HTTP routing and a real press of the Telegram button.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Влияние</h2>
+    <h2>Impact</h2>
     <ul>
-      <li><strong>Auth/permissions:</strong> публичным становится только endpoint, уже защищённый двумя Telegram-specific секретами внутри Go.</li>
-      <li><strong>API:</strong> payload и response contract не меняются.</li>
-      <li><strong>Данные/миграции:</strong> отсутствуют.</li>
-      <li><strong>Deployment:</strong> краткий recreate backend-контейнера; frontend, PostgreSQL, Traefik и Authentik не перезапускаются.</li>
-      <li><strong>UX:</strong> callback spinner закрывается, ответ опроса сохраняется, появляется локализованный Telegram toast.</li>
+      <li><strong>Auth/permissions:</strong> only the endpoint already protected by two Telegram-specific secrets inside Go becomes public.</li>
+      <li><strong>API:</strong> the payload and response contract do not change.</li>
+      <li><strong>Data/migrations:</strong> none.</li>
+      <li><strong>Deployment:</strong> a short recreate of the backend container; frontend, PostgreSQL, Traefik and Authentik are not restarted.</li>
+      <li><strong>UX:</strong> the callback spinner closes, the poll answer is saved, a localised Telegram toast appears.</li>
     </ul>
   </section>
 
   <section>
-    <h2>План проверок</h2>
-    <h3>До production</h3>
+    <h2>Check plan</h2>
+    <h3>Before production</h3>
     <ul>
-      <li><code>docker compose --env-file release.env config --quiet</code> в локальном deploy-каталоге.</li>
-      <li>Проверка rendered labels: новый router не содержит middleware; browser API router сохраняет <code>authentik-auth</code>.</li>
-      <li>Статическая проверка, что rule ограничен <code>/api/telegram/webhook/</code>, а не всем <code>/api</code>.</li>
+      <li><code>docker compose --env-file release.env config --quiet</code> in the local deploy directory.</li>
+      <li>Check of rendered labels: the new router has no middleware; the browser API router keeps <code>authentik-auth</code>.</li>
+      <li>Static check that the rule is limited to <code>/api/telegram/webhook/</code> and not all of <code>/api</code>.</li>
     </ul>
     <h3>Production postflight</h3>
     <ul>
-      <li><code>docker inspect</code>: backend running/healthy, ожидаемый immutable image, без restart loop.</li>
-      <li><code>GET /healthz</code> возвращает <code>200</code>.</li>
-      <li>Запрос к webhook path с неверным секретом возвращает backend <code>403</code>, а не Authentik <code>302</code>.</li>
-      <li>Обычный browser <code>/api</code> без сессии по-прежнему перенаправляется в Authentik.</li>
-      <li>После нажатия актуальной кнопки Telegram прекращает spinner и показывает подтверждение; backend не пишет save/ack errors.</li>
+      <li><code>docker inspect</code>: backend running/healthy, expected immutable image, no restart loop.</li>
+      <li><code>GET /healthz</code> returns <code>200</code>.</li>
+      <li>A request to the webhook path with a wrong secret returns backend <code>403</code>, not Authentik <code>302</code>.</li>
+      <li>An ordinary browser <code>/api</code> without a session is still redirected to Authentik.</li>
+      <li>After a current button is pressed, Telegram stops the spinner and shows a confirmation; the backend writes no save/ack errors.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>Риски и граничные случаи</h2>
+    <h2>Risks and edge cases</h2>
     <ul>
-      <li><strong>Слишком широкий bypass:</strong> исключается точным path prefix и отдельной проверкой rendered rule.</li>
-      <li><strong>Потеря защиты webhook:</strong> middleware снимается только на proxy-слое; обе Go-проверки остаются.</li>
-      <li><strong>Случайная смена image:</strong> перед recreate сверяется текущий digest и используется тот же immutable reference.</li>
-      <li><strong>Короткая недоступность backend:</strong> ограничивается recreate одного контейнера и контролируется healthcheck.</li>
-      <li><strong>Старые кнопки:</strong> cross-day callback намеренно отклоняется stale-date guard; QA проводится на актуальной кнопке.</li>
+      <li><strong>Too broad bypass:</strong> excluded by the exact path prefix and a separate check of the rendered rule.</li>
+      <li><strong>Loss of webhook protection:</strong> the middleware is removed only at the proxy layer; both Go checks remain.</li>
+      <li><strong>Accidental image change:</strong> the current digest is checked before the recreate and the same immutable reference is used.</li>
+      <li><strong>Short backend unavailability:</strong> limited to a recreate of one container and controlled by a healthcheck.</li>
+      <li><strong>Old buttons:</strong> a cross-day callback is deliberately rejected by the stale-date guard; QA is done on a current button.</li>
     </ul>
   </section>
 
   <section>
     <h2>Rollback</h2>
     <ol>
-      <li>Вернуть предыдущий production Compose без router <code>health-telegram-webhook</code>.</li>
-      <li>Recreate только <code>health-receiver</code> на том же immutable image.</li>
-      <li>Проверить healthy state и восстановление прежнего <code>302</code> поведения webhook path.</li>
+      <li>Restore the previous production Compose without the router <code>health-telegram-webhook</code>.</li>
+      <li>Recreate only <code>health-receiver</code> on the same immutable image.</li>
+      <li>Check the healthy state and the restored previous <code>302</code> behaviour of the webhook path.</li>
     </ol>
-    <p>Откат не затрагивает БД и не требует rollback данных.</p>
+    <p>Rollback does not touch the DB and needs no data rollback.</p>
   </section>
 
   <section>
-    <h2>Открытые вопросы</h2>
+    <h2>Open questions</h2>
     <ul>
-      <li>Блокирующих вопросов нет. Предлагаемый scope — один Compose router и production verification.</li>
-      <li>Отдельным follow-up можно добавить source-controlled regression harness для production routing; текущий <code>personal_ai_stack</code> deploy mirror не содержит такого тестового набора.</li>
+      <li>No blocking questions. Proposed scope — one Compose router and production verification.</li>
+      <li>As a separate follow-up, a source-controlled regression harness for production routing can be added; the current <code>personal_ai_stack</code> deploy mirror has no such test set.</li>
     </ul>
   </section>
 
   <section class="success">
-    <h2>Фактически выполнено</h2>
+    <h2>Actually done</h2>
     <ul>
-      <li>В <code>personal_ai_stack/deploy/health/docker-compose.yml</code> добавлен router <code>health-telegram-webhook</code> с приоритетом <code>320</code> и rule, ограниченным <code>/api/telegram/webhook/</code>.</li>
-      <li>У нового router отсутствует middleware; <code>health-browser-api</code> сохранил <code>authentik-auth</code>.</li>
-      <li>Deploy README обновлён: Telegram webhook выделен как отдельная machine ingress boundary; локальная и VPS-копии синхронизированы без рестарта.</li>
-      <li>Локальная и production-копии Compose синхронизированы; production <code>.env</code> не изменялся.</li>
-      <li>Пересоздан только <code>health-receiver</code> на прежнем immutable backend digest <code>sha256:572488…</code>. Frontend, Traefik, Authentik и PostgreSQL не перезапускались.</li>
+      <li>Added the router <code>health-telegram-webhook</code> to <code>personal_ai_stack/deploy/health/docker-compose.yml</code> with priority <code>320</code> and a rule limited to <code>/api/telegram/webhook/</code>.</li>
+      <li>The new router has no middleware; <code>health-browser-api</code> kept <code>authentik-auth</code>.</li>
+      <li>Deploy README updated: the Telegram webhook is singled out as a separate machine ingress boundary; local and VPS copies synced without a restart.</li>
+      <li>Local and production Compose copies synced; production <code>.env</code> was not changed.</li>
+      <li>Only <code>health-receiver</code> was recreated on the previous immutable backend digest <code>sha256:572488…</code>. Frontend, Traefik, Authentik and PostgreSQL were not restarted.</li>
     </ul>
-    <h3>Выполненные проверки</h3>
+    <h3>Checks performed</h3>
     <ul>
-      <li>Локальный и production <code>docker compose --env-file release.env config --quiet</code> завершились с exit code 0.</li>
-      <li><code>go test ./... -count=1</code> прошёл полностью вне sandbox. Первый sandbox-запуск был ограничен запретом на локальный TCP listener для <code>httptest</code>, после чего тот же suite успешно повторён с разрешённым listener.</li>
-      <li>Rendered labels подтвердили узкий webhook rule, отсутствие middleware на нём и сохранение Authentik на browser API.</li>
-      <li>Backend: running/healthy, restart count 0, прежний image ID <code>sha256:0c18b1…</code>.</li>
-      <li>Frontend: running/healthy, restart count 0, start timestamp не изменился.</li>
-      <li><code>/healthz</code> возвращает <code>200</code>; webhook с неверными секретами — backend <code>403</code> без redirect; обычный browser API — <code>302</code> в Authentik.</li>
-      <li>После деплоя наблюдался один реальный (non-test) POST на Telegram webhook; в соответствующем окне логов нет ошибок unknown/malformed/stale/save/ack, ERROR/FATAL или WARN.</li>
+      <li>Local and production <code>docker compose --env-file release.env config --quiet</code> finished with exit code 0.</li>
+      <li><code>go test ./... -count=1</code> passed fully outside the sandbox. The first sandbox run was limited by a ban on a local TCP listener for <code>httptest</code>, after which the same suite was successfully repeated with the listener allowed.</li>
+      <li>Rendered labels confirmed the narrow webhook rule, no middleware on it and Authentik kept on the browser API.</li>
+      <li>Backend: running/healthy, restart count 0, previous image ID <code>sha256:0c18b1…</code>.</li>
+      <li>Frontend: running/healthy, restart count 0, start timestamp unchanged.</li>
+      <li><code>/healthz</code> returns <code>200</code>; webhook with wrong secrets — backend <code>403</code> without redirect; ordinary browser API — <code>302</code> to Authentik.</li>
+      <li>After deploy one real (non-test) POST to the Telegram webhook was observed; the corresponding log window has no unknown/malformed/stale/save/ack errors, ERROR/FATAL or WARN.</li>
     </ul>
-    <h3>Известные ограничения и follow-up</h3>
+    <h3>Known limitations and follow-up</h3>
     <ul>
-      <li>В текущем deploy mirror нет source-controlled regression harness для Traefik rules. Рекомендуемый follow-up — добавить статический routing contract test, чтобы следующий UI/API cutover не закрыл machine webhook.</li>
-      <li>Отдельного production Compose example нет. Оба dev Compose не содержат Traefik labels и не требуют изменения; <code>.env.example</code> также не менялся, поскольку новых переменных окружения нет.</li>
-      <li>Go-код и схема БД не менялись; дополнительных миграций или cleanup нет.</li>
+      <li>The current deploy mirror has no source-controlled regression harness for Traefik rules. Recommended follow-up — add a static routing contract test so the next UI/API cutover does not close the machine webhook.</li>
+      <li>There is no separate production Compose example. Both dev Compose files contain no Traefik labels and need no change; <code>.env.example</code> was not changed either, since there are no new environment variables.</li>
+      <li>Go code and DB schema were not changed; there are no extra migrations or cleanup.</li>
     </ul>
   </section>
 
   <section class="approval">
-    <h2>Approval gate — выполнен</h2>
+    <h2>Approval gate — passed</h2>
     <p>
-      Пользователь одобрил план сообщением «выглядит ок». Реализация осталась в согласованном scope:
-      без restart Traefik, Authentik или PostgreSQL, без изменения секретов, image upgrade,
-      миграций и изменений других сервисов.
+      The user approved the plan with the message “looks ok”. Implementation stayed within the agreed scope:
+      no restart of Traefik, Authentik or PostgreSQL, no change of secrets, image upgrade,
+      migrations or changes to other services.
     </p>
   </section>
 </main>

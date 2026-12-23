@@ -1,80 +1,80 @@
-# Научный аудит методик — сводка
+# Scientific audit of methods — summary
 
-**Статус:** первый проход завершён 2026-12-08. Шесть доменных отчётов (Fable), независимая проверка по коду и по литературе (Opus). Код не менялся. Любое изменение формулы — только с решением владельца по каждой (план full-dbt-migration §11, п. 5).
+**Status:** first pass completed 2026-12-08. Six domain reports (Fable), independent checks against the code and against the literature (Opus). No code was changed. Any formula change happens only with the owner's decision on each one (plan full-dbt-migration §11, item 5).
 
-## Итог в цифрах
+## Totals in numbers
 
-| Домен | Формул | Подтверждена | Не обоснована | Ошибка | Устарела |
+| Domain | Formulas | Confirmed | Not substantiated | Error | Outdated |
 |---|---|---|---|---|---|
-| [Базы и статистика](baselines-statistics.md) | 34 | 15 | 10 | 9 | 0 |
-| [Сон](sleep.md) | 42 | 17 | 19 | 5 | 1 |
-| [Нагрузка и Energy](load-energy.md) | 22 | 5 | 11 | 5 | 1 |
-| [Стресс](stress.md) | 18 | 3 | 11 | 3 | 1 |
-| [Болезнь](illness.md) | 25 | 12 | 7 | 5 | 1 |
-| [HRV, пульс покоя, готовность](hrv-rhr-readiness.md) | 21 | 6 | 10 | 4 | 1 |
-| **Всего** | **162** | **58** | **68** | **31** | **5** |
+| [Baselines and statistics](baselines-statistics.md) | 34 | 15 | 10 | 9 | 0 |
+| [Sleep](sleep.md) | 42 | 17 | 19 | 5 | 1 |
+| [Load and Energy](load-energy.md) | 22 | 5 | 11 | 5 | 1 |
+| [Stress](stress.md) | 18 | 3 | 11 | 3 | 1 |
+| [Illness](illness.md) | 25 | 12 | 7 | 5 | 1 |
+| [HRV, resting heart rate, readiness](hrv-rhr-readiness.md) | 21 | 6 | 10 | 4 | 1 |
+| **Total** | **162** | **58** | **68** | **31** | **5** |
 
-«Не обоснована» — нет источника и нет собственной проверки, не обязательно неверно.
+"Not substantiated" means there is no source and no validation of our own; it is not necessarily wrong.
 
-**Проверка:** [по коду](verification-code.md) — 47 утверждений, 42 подтверждены, 5 частично, 0 опровергнуто. [По литературе](verification-literature.md) — 106 ссылок отчётов: 91 подтверждена, 14 частично, 1 не подтверждена, выдуманных нет. Претензии к ссылкам проекта: 34 из 42 подтверждены, 2 опровергнуты. Главные выводы ни одного отчёта не опровергнуты; ослабленные формулировки перечислены в проверке по литературе.
+**Checks:** [against the code](verification-code.md) — 47 claims, 42 confirmed, 5 partially, 0 refuted. [Against the literature](verification-literature.md) — 106 citations in the reports: 91 confirmed, 14 partially, 1 not confirmed, none invented. Claims about the project's citations: 34 of 42 confirmed, 2 refuted. No report's main conclusions are refuted; the weakened wordings are listed in the literature check.
 
-## Приоритет 1 — сквозные ошибки (найдены несколькими отчётами независимо, подтверждены по коду)
+## Priority 1 — cross-cutting errors (found independently by several reports, confirmed against the code)
 
-1. **Ночная чистка выбросов за 3σ стирает сигналы болезни** (`internal/storage/quality_audit.go`, каждую ночь в 03:00). Точки дальше 3σ от среднего за 30 дней помечаются `suspect` и навсегда выпадают из всех баз и детекторов (`quality='ok'`). Лихорадочная ночь помечается с вероятностью ~60–90 %, SpO₂ 88 % — всегда; эпизод выедается ночь за ночью, а SD базы сужается. Задевает также вес и VO₂max, и первые дни нового устройства. Правило 3σ в цитируемых источниках отсутствует. Единственный канал, который переживает такую ночь, — ночной пульс в `illness_suspicion`.
-   *Направление:* не исключать физиологически возможные отклонения из детекторов; оставить жёсткие пределы `quality.go` (подтверждены), а «подозрительность» использовать только как пометку для баз, не для сигналов.
-2. **Базы считаются по отдельным замерам, а не по ночам/дням** (`personal_baseline_result.sql`, `personal_baseline.go`, калибровка стресса). Прогрев «готов» после 1–2 ночей; разброс включает внутриночной шум, поэтому z занижено. Границы окна сравниваются как текст (часовой пояс игнорируется).
-   *Направление:* сначала свернуть замеры в одно значение за ночь (окно «от полудня до полудня»), потом медиана/MAD по ночам; минимум n — в ночах.
-3. **Слишком короткие базы.** `week_shift` (`min_baseline: 2`) — ~33 % ложных тревог при 2 днях; при полной базе правило почти слепое к острой болезни (сравнивает разность средних с разбросом одного дня). Готовность допускает базу из 2 значений (`stddev_pop` занижает SD ~1,8×). Заголовок `stress` — тоже 2 дня.
-   *Направление:* минимум 7–14 ночей; для недельного сдвига — сравнение со стандартной ошибкой среднего или правило «N ночей подряд выше порога».
-4. **`max_jump` откладывает сигнал болезни** (`insight_monitor_v1.sql:47-49`): первая лихорадочная ночь объявляется неправдоподобной, `illness_like` появляется только на третью ночь в самых тяжёлых случаях.
-5. **Смешивание источников и времени суток во входах.** HRV и пульс покоя для готовности и для `illness_like` — среднее за календарный день по всем источникам: утром только ночь, в базе — ночь + день; SDNN часов и RMSSD кольца в одном среднем; «сегодня» и база усредняются по-разному. Почасовые средние и источники усредняются 1:1 (час с 1 замером весит как час с 60).
-   *Направление:* ночное окно, один источник (или источник+эпоха как когорта), одинаковое усреднение для сегодня и базы.
-6. **Абсолютные пороги стадий сна (глубокий ≥ 15 %, REM ≥ 20 %)** штрафуют за неточность Apple Watch (недооценивает глубокий на 25–43 мин): штраф качества сна и `structure_factor` Energy висят почти каждую ночь.
-   *Направление:* личные процентили в пределах источника или убрать.
+1. **The nightly cleanup of outliers beyond 3σ erases illness signals** (`internal/storage/quality_audit.go`, every night at 03:00). Points more than 3σ from the 30-day mean are marked `suspect` and drop out of all baselines and detectors forever (`quality='ok'`). A feverish night gets marked with a probability of ~60–90%, SpO₂ 88% — always; an episode is eaten away night after night, while the baseline SD narrows. It also affects weight and VO₂max, and the first days of a new device. The 3σ rule is absent from the cited sources. The only channel that survives such a night is night heart rate in `illness_suspicion`.
+   *Direction:* do not exclude physiologically possible deviations from the detectors; keep the hard limits of `quality.go` (confirmed), and use "suspiciousness" only as a mark for baselines, not for signals.
+2. **Baselines are computed over individual samples, not over nights/days** (`personal_baseline_result.sql`, `personal_baseline.go`, stress calibration). The warm-up is "ready" after 1–2 nights; the spread includes within-night noise, so z is understated. Window boundaries are compared as text (the time zone is ignored).
+   *Direction:* first collapse the samples into one value per night (a "noon to noon" window), then median/MAD over nights; minimum n in nights.
+3. **Baselines too short.** `week_shift` (`min_baseline: 2`) — ~33% false alarms with 2 days; with a full baseline the rule is almost blind to acute illness (it compares a difference of means with the spread of a single day). Readiness accepts a baseline of 2 values (`stddev_pop` understates SD ~1.8×). The `stress` headline also needs only 2 days.
+   *Direction:* minimum 7–14 nights; for a weekly shift, compare with the standard error of the mean or use a rule of "N nights in a row above the threshold".
+4. **`max_jump` delays the illness signal** (`insight_monitor_v1.sql:47-49`): the first feverish night is declared implausible, and `illness_like` appears only on the third night in the most severe cases.
+5. **Mixing of sources and times of day in the inputs.** HRV and resting heart rate for readiness and for `illness_like` are the average over a calendar day across all sources: in the morning only the night, in the baseline night + day; the watch's SDNN and the ring's RMSSD in one average; "today" and the baseline are averaged differently. Hourly averages and sources are averaged 1:1 (an hour with 1 sample weighs as much as an hour with 60).
+   *Direction:* a night window, one source (or source+epoch as a cohort), the same averaging for today and for the baseline.
+6. **Absolute sleep stage thresholds (deep ≥ 15%, REM ≥ 20%)** penalize Apple Watch's inaccuracy (it underestimates deep sleep by 25–43 min): the sleep quality penalty and Energy's `structure_factor` are on almost every night.
+   *Direction:* personal percentiles within a source, or remove.
 
-## Приоритет 2 — ошибки и слабые места в доменах
+## Priority 2 — errors and weak points by domain
 
-- **Energy:** вердикт сравнивает текущий заряд с порогами по значениям на конец дня (зависит от времени суток); частоты вердиктов заданы конструкцией («отдых» ~65 % дней); коэффициент 0,08 на активные ккал подобран на одном профиле и у активных упирает заряд в 0; HRV-ворота по одной ночи вместо 7-дневного среднего (Vesterinen 2016 подтверждено проверкой); возможное утреннее занижение заряда на ~40 пунктов при пустых калориях — проверить на данных.
-- **Готовность:** документация описывает другую формулу (40/30/30, ratio) — в коде z-модель 0,40/0,25/0,35, 70 + 15·Z; «низкая» почти недостижима без ограничений; SDNN без логарифма; мёртвая ветка `low_sleep_quality` (условие, которое данные не выдают); метка Acute Risk неотличима от шума (~34 % срабатываний).
-- **Сон:** штраф за пересып как ежедневный сигнал не обоснован (и документация ≠ код: 9 ч против 9,5/10 ч); подсказка «когда ложиться» даёт на 20–45 мин меньше нужного (не учитывает засыпание и пробуждения); ночь с нулём бодрствования — эффективность 100 %; пропущенные ночи — 0 ч «долга» (7 ночей без данных = 52,5 ч); правило «> 1,4× → меньшее» ломается при частичной записи; SRI ≥ 75 взят из несопоставимых реализаций.
-- **Болезнь:** менструальный цикл не учитывается (вторая фаза двигает все каналы «к болезни»); SpO₂ весит как основной сигнал, порог 0,7 п.п. внутри шума; `moderate` ~10–14 ложных дней в году с ограничением готовности 65 (рандомизированное COVID-RED: специфичность 38–50 %); два детектора (`illness_suspicion` и `illness_like`) с разными правилами.
-- **Стресс:** дневные флаги не отделяют стресс от движения; само слово «стресс» не обосновано (честнее «пульс в покое выше обычного»); проверка валидации с ошибками (два «голоса» из одного поля, сон не той ночи, повтор до первого успеха); `parasympathetic_rebound` без опоры — убрать.
-- **Статистика в MCP:** аномалии считаются на той же выборке; «рекорд» пульса покоя — максимум; сравнение периодов суммами без поправки на дни с данными.
+- **Energy:** the verdict compares the current charge with thresholds derived from end-of-day values (depends on the time of day); verdict frequencies are fixed by construction ("rest" ~65% of days); the coefficient of 0.08 per active kcal was fitted on one profile and drives the charge to 0 for active people; an HRV gate on a single night instead of a 7-day average (Vesterinen 2016 confirmed by the check); a possible morning understatement of the charge by ~40 points when calories are empty — check on the data.
+- **Readiness:** the documentation describes a different formula (40/30/30, ratio) — the code has a z model 0.40/0.25/0.35, 70 + 15·Z; "low" is almost unreachable without caps; SDNN without a logarithm; a dead `low_sleep_quality` branch (a condition the data never produces); the Acute Risk label is indistinguishable from noise (~34% triggers).
+- **Sleep:** the oversleep penalty as a daily signal is not substantiated (and documentation ≠ code: 9 h versus 9.5/10 h); the "when to go to bed" hint gives 20–45 min less than needed (does not account for falling asleep and awakenings); a night with zero awake time means 100% efficiency; missed nights count as 0 h of "debt" (7 nights without data = 52.5 h); the "> 1.4× → the smaller one" rule breaks on a partial recording; SRI ≥ 75 is taken from non-comparable implementations.
+- **Illness:** the menstrual cycle is not accounted for (the second phase moves all channels "toward illness"); SpO₂ weighs as much as a primary signal, the 0.7 pp threshold is within noise; `moderate` gives ~10–14 false days a year with readiness capped at 65 (randomized COVID-RED: specificity 38–50%); two detectors (`illness_suspicion` and `illness_like`) with different rules.
+- **Stress:** daytime flags do not separate stress from movement; the word "stress" itself is not substantiated (more honest: "resting heart rate above usual"); validation check with errors (two "votes" from one field, sleep from the wrong night, retry until first success); `parasympathetic_rebound` has no support — remove.
+- **Statistics in MCP:** anomalies are computed on the same sample; the resting heart rate "record" is the maximum; period comparison by sums without correcting for days with data.
 
-## Приоритет 3 — документация
+## Priority 3 — documentation
 
-`SCORING.md`: неверны ссылки [1], [6], [7]/[25], [10] («Huang 2024» не существует), [19], [31], [37], [39], а также [2], [8], [20], [33], [36]; «Impellizzeri 2023» не про ACWR; описание формулы готовности и пересыпа устарело (и в `CLAUDE.md`/`AGENTS.md`). `ENERGY_BANK.md`: критическое r при n = 30 — 0,361, «переобучение невозможно» неверно. `STRESS_MEASUREMENT.md`: Apple отдаёт SDNN, не RMSSD; неточные атрибуции. Правка документации не меняет расчётов — можно делать сразу.
+`SCORING.md`: citations [1], [6], [7]/[25], [10] ("Huang 2024" does not exist), [19], [31], [37], [39] are wrong, as are [2], [8], [20], [33], [36]; "Impellizzeri 2023" is not about ACWR; the description of the readiness formula and of oversleep is outdated (also in `CLAUDE.md`/`AGENTS.md`). `ENERGY_BANK.md`: the critical r at n = 30 is 0.361, "overfitting is impossible" is wrong. `STRESS_MEASUREMENT.md`: Apple provides SDNN, not RMSSD; inaccurate attributions. Editing documentation does not change calculations — it can be done right away.
 
-## Что подтверждено
+## What is confirmed
 
-Медиана и MAD × 1,4826 как личная база; 30-дневное окно без сегодняшнего дня; правило «два дня подряд» и «≥ 2 категории» для `illness_like`; жёсткие физиологические пределы `quality.go`; сброс базы по эпохам источника (в чипах); показ последнего значения с датой без подмешивания в статистику; порог сна 7 ч; формула SRI; сравнение длительности внутри источника+эпохи+алгоритма; приоритет Apple Watch над RingConn; пульс покоя как маркер; отсутствие единого балла стресса; NULL вместо 0 для неизмеренных дней; тексты без диагнозов.
+Median and MAD × 1.4826 as a personal baseline; a 30-day window excluding today; the "two days in a row" and "≥ 2 categories" rules for `illness_like`; the hard physiological limits of `quality.go`; resetting the baseline by source epochs (in chips); showing the latest value with its date without mixing it into statistics; the 7 h sleep threshold; the SRI formula; comparing duration within source+epoch+algorithm; priority of Apple Watch over RingConn; resting heart rate as a marker; no single stress score; NULL instead of 0 for unmeasured days; texts without diagnoses.
 
 
-## Ревью Codex (gpt-6.2-astra, 2026-12-08) — поправки к сводке
+## Codex review (gpt-6.2-astra, 2026-12-08) — corrections to the summary
 
-Полный текст: [review-codex.md](review-codex.md). Главное:
+Full text: [review-codex.md](review-codex.md). Main points:
 
-- **Опровергнуто:** «подсказка отбоя даёт на 20–45 мин меньше» — основной путь уже вычитает 15 мин и округляет; формула без запаса — запасная ветка Go. Снять из приоритета 2.
-- **Смягчено:** цифры «60–90 %», «33 %», «65 %», «10–14 ложных дней в год», «почти каждую ночь» — модельные, при допущениях независимости; не измерены. Acute Risk 34 % — ожидаемая доля метки, а не частота ложных советов. Специфичность COVID-RED — другой алгоритм.
-- **Снять с повестки:** обязательный логарифм SDNN, универсальную 7-дневную схему HRV для Energy, автоматическую поправку на цикл, обязательную замену штрафа стадий на процентильный (вместо этого — убрать влияние стадий на рекомендацию). Пределы `quality.go` описывать как пределы приёма данных, не физиологии.
-- **Пропущено аудитом:**
-  - начало эпохи устройства само создаёт ~45 ч «долга сна» в чипе даже без пропусков;
-  - пустой период в MCP-сравнении даёт −100 %; отсутствие одного измерения в готовности может ограничить балл 65;
-  - «2 категории 2 ночи подряд» допускает четыре разные категории, а объяснение показывает только сегодняшние;
-  - перевод баз на ночи может незаметно переключить оценщик болезни на дневной (выбор по большему n); нулевой MAD даёт `insufficient` до `min_delta`;
-  - DST: запуск чистки сдвигается (ровно +24 ч), температура запястья может предшествовать эпизоду сна;
-  - множественные сравнения считать на уровне решения для человека (эпизоды и дни с изменённым советом), хронологическим прогоном с данными «на момент утра».
-- **Порядок исправлений по Codex** (заменяет порядок приоритета 1):
-  1. Пропуск ≠ ноль: долг сна в чипе, сравнение периодов MCP, ограничения готовности при пропуске.
-  2. Разделить метку 3σ, допуск в базу и допуск в текущий сигнал.
-  3. Одно сопоставимое наблюдение за дату пробуждения (источник, метод, покрытие) для готовности, болезни и Energy.
-  4. Базы по пригодным датам и стабильный выбор оценщика; только потом `week_shift`, `max_jump`, ограничения готовности.
-  5. Energy в одинаковую фазу дня, без подстановки полного дневного расхода утром; затем по одному отключать штраф стадий и HRV-ворота.
+- **Refuted:** "the bedtime hint gives 20–45 min less" — the main path already subtracts 15 min and rounds; the formula without a margin is the Go fallback branch. Remove from priority 2.
+- **Softened:** the figures "60–90%", "33%", "65%", "10–14 false days a year", "almost every night" are model-based, under independence assumptions; not measured. Acute Risk 34% is the expected share of the label, not the frequency of false advice. The COVID-RED specificity belongs to a different algorithm.
+- **Remove from the agenda:** a mandatory logarithm of SDNN, a universal 7-day HRV scheme for Energy, an automatic cycle correction, a mandatory replacement of the stage penalty with a percentile one (instead — remove the effect of stages on the recommendation). Describe the `quality.go` limits as data acceptance limits, not physiology limits.
+- **Missed by the audit:**
+  - the start of a device epoch by itself creates ~45 h of "sleep debt" in the chip even without gaps;
+  - an empty period in the MCP comparison gives −100%; a single missing measurement in readiness can cap the score at 65;
+  - "2 categories for 2 nights in a row" allows four different categories, while the explanation shows only today's;
+  - moving baselines to nights can silently switch the illness estimator to the daytime one (chosen by larger n); a zero MAD gives `insufficient` before `min_delta`;
+  - DST: the cleanup start time shifts (exactly +24 h), wrist temperature can precede the sleep episode;
+  - count multiple comparisons at the level of the decision for a person (episodes and days with changed advice), with a chronological run on data "as of the morning".
+- **Order of fixes per Codex** (replaces the priority 1 order):
+  1. A gap ≠ zero: sleep debt in the chip, MCP period comparison, readiness caps on missing data.
+  2. Separate the 3σ mark, admission into the baseline and admission into the current signal.
+  3. One comparable observation per wake date (source, method, coverage) for readiness, illness and Energy.
+  4. Baselines over eligible dates and a stable choice of estimator; only then `week_shift`, `max_jump`, readiness caps.
+  5. Energy at the same phase of the day, without substituting the full daily expenditure in the morning; then turn off the stage penalty and the HRV gate one at a time.
 
-  Перед каждым — проверка на копии истории владельца (таблица в review-codex.md).
+  Before each one — a check on a copy of the owner's history (table in review-codex.md).
 
-## Следующие шаги
+## Next steps
 
-1. **Замеры на своих данных (только чтение).** Каждый отчёт содержит ~10 проверок (раздел 4). Первые по важности: сколько `suspect`-дат совпадает с отметками болезни; автокорреляция ночных HRV/пульса; доля дней с «вне обычного» и с вердиктами Energy; сколько дней с двумя источниками HRV; влияние фазы цикла.
-2. **Решения владельца по каждому пункту** приоритета 1, затем 2. Каждое изменение — бамп `formula_version`, запись в `docs/CALCULATION_UPDATES.md`, полный пересчёт (теперь ~6 мин на 3 500 дней локально), блок «на чём основано» в объяснении.
-3. **Документация (приоритет 3)** — можно сразу отдельным PR.
+1. **Measurements on our own data (read-only).** Each report contains ~10 checks (section 4). The most important first: how many `suspect` dates coincide with illness marks; autocorrelation of night HRV/heart rate; share of days with "outside usual" and with Energy verdicts; how many days have two HRV sources; effect of the cycle phase.
+2. **Owner decisions on each item** of priority 1, then 2. Each change means a `formula_version` bump, an entry in `docs/CALCULATION_UPDATES.md`, a full recompute (now ~6 min for 3,500 days locally), and a "what this is based on" block in the explanation.
+3. **Documentation (priority 3)** — can be done right away as a separate PR.

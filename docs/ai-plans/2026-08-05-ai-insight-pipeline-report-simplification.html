@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План: упрощение AI-инсайта и утреннего отчёта</title>
+  <title>Plan: simplifying the AI insight and morning report</title>
   <style>
     :root {
       color-scheme: light;
@@ -197,140 +197,140 @@
 <body>
 <main>
   <header>
-    <h1>AI-инсайт v2: один вывод без потери секций</h1>
+    <h1>AI insight v2: one conclusion without losing sections</h1>
     <p class="lead">
-      План исправляет найденные ошибки данных и провайдерских вызовов, сокращает четыре
-      конкурирующих AI-текста до одного синтеза и перестраивает утренний Telegram-отчёт
-      по варианту A: решение → три причины → конкретное действие.
+      The plan fixes the data and provider-call errors found, reduces four
+      competing AI texts to one synthesis and rebuilds the morning Telegram report
+      per variant A: decision → three reasons → concrete action.
     </p>
     <div class="meta">
-      <span class="tag">Дата: 2026-08-05</span>
-      <span class="tag">База: origin/main @ b53bfc0</span>
-      <span class="tag">Статус: ожидает одобрения</span>
-      <span class="tag">Production-код не изменён</span>
+      <span class="tag">Date: 2026-08-05</span>
+      <span class="tag">Base: origin/main @ b53bfc0</span>
+      <span class="tag">Status: awaiting approval</span>
+      <span class="tag">Production code not changed</span>
     </div>
   </header>
 
   <section class="card">
-    <h2>Резюме задачи</h2>
+    <h2>Task summary</h2>
     <p>
-      Текущий отчёт выводит отдельно rule-based секции Sleep / Yesterday / Recovery,
-      три AI-комментария и ещё один AI-план. Из-за этого одна и та же мысль повторяется,
-      а независимые генерации могут противоречить серверному EnergyBank и друг другу.
-      В примере за 2026-08-04 одновременно появились «HRV выше нормы», «можно жёстко»
-      и AI-утверждения о снижении HRV до недельного и месячного минимума.
+      The current report outputs the rule-based sections Sleep / Yesterday / Recovery separately,
+      three AI comments and one more AI plan. Because of this the same thought repeats,
+      and independent generations can contradict the server EnergyBank and each other.
+      In the example for 2026-08-04, “HRV above norm”, “you can go hard”
+      and AI statements that HRV had dropped to a weekly and monthly minimum appeared at the same time.
     </p>
     <div class="callout good">
-      <strong>Целевой принцип:</strong> сервер остаётся единственным источником вердикта
-      и фактов. AI не принимает решение, а один раз кратко объясняет уже вычисленный вывод.
+      <strong>Target principle:</strong> the server stays the single source of the verdict
+      and facts. AI does not make the decision; it briefly explains the already computed conclusion once.
     </div>
   </section>
 
   <section class="card">
-    <h2>Текущее поведение и подтверждённые проблемы</h2>
+    <h2>Current behaviour and confirmed problems</h2>
     <table>
       <thead>
         <tr>
-          <th>Проблема</th>
-          <th>Причина в коде</th>
-          <th>Наблюдаемый эффект</th>
+          <th>Problem</th>
+          <th>Cause in the code</th>
+          <th>Observed effect</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>Сдвинутые временные ряды</td>
-          <td><code>rawMetricsFromDailyScores</code> независимо удаляет NULL/0 из каждого массива, а prompt трактует одинаковый индекс как один день.</td>
-          <td>Модель может сопоставить HRV одного дня со сном или RHR другого и придумать ложный тренд.</td>
+          <td>Shifted time series</td>
+          <td><code>rawMetricsFromDailyScores</code> removes NULL/0 from each array independently, while the prompt treats the same index as one day.</td>
+          <td>The model can match one day's HRV with another day's sleep or RHR and invent a false trend.</td>
         </tr>
         <tr>
-          <td>EnergyBank не попадает в фактический request</td>
-          <td>Вердикт входит в hash, но <code>GenerateRecommendation</code> получает <code>recoveryJSON</code> без <code>EnergyBank</code>.</td>
-          <td>AI способен отменить разрешённую нагрузку или, наоборот, советовать нагрузку при серверном rest.</td>
+          <td>EnergyBank does not reach the actual request</td>
+          <td>The verdict goes into the hash, but <code>GenerateRecommendation</code> receives <code>recoveryJSON</code> without <code>EnergyBank</code>.</td>
+          <td>AI can cancel an allowed load or, conversely, advise load when the server says rest.</td>
         </tr>
         <tr>
-          <td>Четыре независимых AI-текста</td>
-          <td>Три leaf-вызова плюс RECOMMENDATION; каждый лист получает почти весь сырой набор метрик.</td>
-          <td>Повторы, противоречия, лишние токены и задержка.</td>
+          <td>Four independent AI texts</td>
+          <td>Three leaf calls plus RECOMMENDATION; each leaf receives almost the whole raw set of metrics.</td>
+          <td>Repeats, contradictions, extra tokens and latency.</td>
         </tr>
         <tr>
-          <td>Слишком медицинский prompt</td>
-          <td>Роль «clinical health analyst», жёсткие клинические пороги и причинные формулировки для consumer wearable.</td>
-          <td>Диагностический тон и чрезмерная уверенность в данных Apple Watch.</td>
+          <td>A too medical prompt</td>
+          <td>The role “clinical health analyst”, strict clinical thresholds and causal wording for a consumer wearable.</td>
+          <td>A diagnostic tone and excessive confidence in Apple Watch data.</td>
         </tr>
         <tr>
-          <td>Небезопасный legacy HTML</td>
-          <td><code>renderAITake</code> и финальная рекомендация вставляют модельный текст без HTML escaping.</td>
-          <td>Символы <code>&lt;</code>, <code>&gt;</code>, <code>&amp;</code> ломают Telegram-разметку.</td>
+          <td>Unsafe legacy HTML</td>
+          <td><code>renderAITake</code> and the final recommendation insert model text without HTML escaping.</td>
+          <td>The characters <code>&lt;</code>, <code>&gt;</code>, <code>&amp;</code> break Telegram markup.</td>
         </tr>
         <tr>
-          <td>Rich-разметка шумит при чтении и копировании</td>
-          <td>Утренний отчёт использует <code>&lt;table&gt;</code>, три <code>&lt;blockquote&gt;</code> и <code>&lt;details&gt;Freshness</code>.</td>
-          <td>В копии появляются буквальные Table / Quote / Freshness, а отчёт выглядит тяжелее.</td>
+          <td>Rich markup is noisy to read and copy</td>
+          <td>The morning report uses <code>&lt;table&gt;</code>, three <code>&lt;blockquote&gt;</code> and <code>&lt;details&gt;Freshness</code>.</td>
+          <td>Literal Table / Quote / Freshness appear in a copy, and the report looks heavier.</td>
         </tr>
         <tr>
-          <td>Неполная обработка provider response</td>
-          <td>Gemini читает только первую part и не проверяет <code>finishReason</code>, <code>promptFeedback</code>, usage; оба адаптера не имеют bounded retry.</td>
-          <td>Обрезанный/заблокированный ответ может выглядеть как обычный сбой; transient ошибки не восстанавливаются.</td>
+          <td>Incomplete provider response handling</td>
+          <td>Gemini reads only the first part and does not check <code>finishReason</code>, <code>promptFeedback</code>, usage; neither adapter has a bounded retry.</td>
+          <td>A truncated/blocked response can look like an ordinary failure; transient errors are not recovered.</td>
         </tr>
         <tr>
-          <td>Слабая наблюдаемость и завышенный лимит</td>
-          <td>Нет provider request ID, latency, attempts и usage metadata; общий default — 5000 output tokens.</td>
-          <td>Нельзя нормально оценить стоимость/латентность; короткий отчёт допускает чрезмерный ответ.</td>
+          <td>Weak observability and an inflated limit</td>
+          <td>No provider request ID, latency, attempts and usage metadata; the common default is 5000 output tokens.</td>
+          <td>Cost/latency cannot be assessed properly; a short report allows an excessive response.</td>
         </tr>
         <tr>
-          <td>Ненадёжный OpenAI model picker</td>
-          <td>Модели отбрасываются по эвристике имени, хотя <code>/models</code> не возвращает карту output-capabilities.</td>
-          <td>Новая подходящая модель может исчезнуть из подсказок, а неподходящая — пройти фильтр.</td>
+          <td>Unreliable OpenAI model picker</td>
+          <td>Models are dropped by a name heuristic, although <code>/models</code> does not return an output-capabilities map.</td>
+          <td>A new suitable model can disappear from suggestions, and an unsuitable one can pass the filter.</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section class="card">
-    <h2>Желаемое поведение</h2>
+    <h2>Desired behaviour</h2>
     <div class="flow">
       <div class="flow-box">
-        <strong>Структурированные секции</strong>
-        Sleep, Yesterday, Recovery, alerts, readiness, EnergyBank и freshness остаются на сервере.
+        <strong>Structured sections</strong>
+        Sleep, Yesterday, Recovery, alerts, readiness, EnergyBank and freshness stay on the server.
       </div>
       <div class="flow-arrow">→</div>
       <div class="flow-box">
-        <strong>Детерминированный отбор</strong>
-        Сервер выбирает максимум три причины, не более одной на секцию, и формирует canonical action.
+        <strong>Deterministic selection</strong>
+        The server chooses at most three reasons, no more than one per section, and forms the canonical action.
       </div>
       <div class="flow-arrow">→</div>
       <div class="flow-box">
-        <strong>Один AI-синтез</strong>
-        Модель пишет только короткое объяснение. При ошибке отчёт полностью работает без AI.
+        <strong>One AI synthesis</strong>
+        The model writes only a short explanation. On error the report works fully without AI.
       </div>
     </div>
 
-    <h3>Целевой Telegram-порядок</h3>
+    <h3>Target Telegram order</h3>
     <ol>
-      <li>Заголовок и одна короткая freshness/settling-плашка, если нужна.</li>
-      <li><strong>Сегодня:</strong> canonical action verdict и одна строка объяснения.</li>
-      <li>Три компактных значения: Energy, Readiness, Sleep.</li>
-      <li><strong>Почему:</strong> максимум три отобранных сервером факта.</li>
-      <li><strong>План:</strong> детерминированное действие сервера; AI не вправе его менять.</li>
-      <li>Одна строка свежести внизу без <code>details</code>.</li>
+      <li>Heading and one short freshness/settling banner if needed.</li>
+      <li><strong>Today:</strong> canonical action verdict and one line of explanation.</li>
+      <li>Three compact values: Energy, Readiness, Sleep.</li>
+      <li><strong>Why:</strong> at most three facts selected by the server.</li>
+      <li><strong>Plan:</strong> the server's deterministic action; AI may not change it.</li>
+      <li>One freshness line at the bottom without <code>details</code>.</li>
     </ol>
 
-    <h3>Куда деваются секции</h3>
+    <h3>Where the sections go</h3>
     <p>
-      Они не удаляются. Полные <code>BriefingSection</code> продолжают питать dashboard/API.
-      Для Telegram из каждой секции строится список типизированных кандидатов. Ranking выбирает
-      наиболее важные факты; остальные доступны в полном health briefing, но не отправляются
-      отдельными AI-эссе.
+      They are not removed. Full <code>BriefingSection</code> entries continue to feed the dashboard/API.
+      For Telegram a list of typed candidates is built from each section. Ranking picks
+      the most important facts; the rest are available in the full health briefing but are not sent
+      as separate AI essays.
     </p>
   </section>
 
   <section class="card">
-    <h2>Архитектурный контракт</h2>
+    <h2>Architecture contract</h2>
 
-    <h3>1. Датированные значения вместо сжатых массивов</h3>
+    <h3>1. Dated values instead of compressed arrays</h3>
     <p>
-      Legacy-поля <code>RawMetrics.HRV</code>, <code>Sleep</code> и остальные сохраняются для
-      существующего scoring-кода. Для AI добавляется новый date-aligned источник:
+      The legacy fields <code>RawMetrics.HRV</code>, <code>Sleep</code> and the rest are kept for
+      the existing scoring code. For AI a new date-aligned source is added:
     </p>
     <pre><code>type DailyHealthMetrics struct {
     Date      string   `json:"date"`
@@ -354,11 +354,11 @@ type RawMetrics struct {
     Daily []DailyHealthMetrics `json:"daily,omitempty"`
 }</code></pre>
     <p>
-      Каждый элемент соответствует ровно одной календарной дате; отсутствующее значение остаётся
-      <code>null</code>, поэтому модель не может принять вчерашний HRV за сегодняшний.
+      Each element corresponds to exactly one calendar date; a missing value stays
+      <code>null</code>, so the model cannot take yesterday's HRV for today's.
     </p>
 
-    <h3>2. Серверный evidence packet</h3>
+    <h3>2. Server evidence packet</h3>
     <pre><code>type MorningInsightEvidence struct {
     Date          string
     Verdict       string
@@ -378,49 +378,49 @@ type MorningInsightReason struct {
     Severity string // critical|warning|info|good
     Text     string // localized, rule-based
 }</code></pre>
-    <p>Ranking-инварианты:</p>
+    <p>Ranking invariants:</p>
     <ul>
-      <li>critical/warning flags и safety ограничения выше positive сигналов;</li>
-      <li>не более одной причины из одной секции;</li>
-      <li>не более трёх причин всего;</li>
-      <li>причина не включается, если соответствующий источник stale/unknown;</li>
-      <li><code>AIAdviceMode=withheld</code> запрещает тренировочный action;</li>
-      <li>canonical action определяется только серверным EnergyBank/readiness policy.</li>
+      <li>critical/warning flags and safety restrictions above positive signals;</li>
+      <li>no more than one reason from one section;</li>
+      <li>no more than three reasons in total;</li>
+      <li>a reason is not included if the corresponding source is stale/unknown;</li>
+      <li><code>AIAdviceMode=withheld</code> forbids a training action;</li>
+      <li>the canonical action is determined only by the server EnergyBank/readiness policy.</li>
     </ul>
 
-    <h3>3. Один кэшируемый AI-блок</h3>
+    <h3>3. One cached AI block</h3>
     <p>
-      Вводится block key <code>SYNTHESIS</code>. Его hash строится из точного JSON
-      <code>MorningInsightEvidence</code> плюс provider/model/reasoning/token budget/prompt revision.
-      Старые SLEEP/YESTERDAY/RECOVERY/RECOMMENDATION rows не удаляются.
+      A block key <code>SYNTHESIS</code> is introduced. Its hash is built from the exact JSON of
+      <code>MorningInsightEvidence</code> plus provider/model/reasoning/token budget/prompt revision.
+      Old SLEEP/YESTERDAY/RECOVERY/RECOMMENDATION rows are not deleted.
     </p>
     <ul>
-      <li>Если <code>SYNTHESIS</code> существует — Telegram, dashboard, MCP и API используют его и игнорируют старые leaf-блоки.</li>
-      <li>Если его ещё нет — текущий v1 cache остаётся временным fallback до первой успешной v2 генерации.</li>
-      <li>Rollback на старый бинарник автоматически снова увидит старые блоки; миграция БД не нужна.</li>
+      <li>If <code>SYNTHESIS</code> exists — Telegram, dashboard, MCP and API use it and ignore the old leaf blocks.</li>
+      <li>If it does not exist yet, the current v1 cache stays a temporary fallback until the first successful v2 generation.</li>
+      <li>A rollback to the old binary automatically sees the old blocks again; no DB migration is needed.</li>
     </ul>
 
-    <h3>4. Контракт AI-ответа</h3>
+    <h3>4. AI response contract</h3>
     <p>
-      AI возвращает пять коротких текстовых полей, а не самостоятельный medical verdict:
+      AI returns five short text fields, not an independent medical verdict:
     </p>
     <pre><code>{
-  "overview": "Короткое объяснение общего server-owned вывода.",
-  "sleep": "Объяснение только разрешённого sleep claim или fallback.",
-  "activity": "Объяснение только разрешённого yesterday/activity claim или fallback.",
-  "recovery": "Объяснение только разрешённого recovery claim или fallback.",
-  "recommendation": "Короткая framing-подводка к server-owned действию."
+  "overview": "A short explanation of the overall server-owned conclusion.",
+  "sleep": "Explanation of only the permitted sleep claim or fallback.",
+  "activity": "Explanation of only the permitted yesterday/activity claim or fallback.",
+  "recovery": "Explanation of only the permitted recovery claim or fallback.",
+  "recommendation": "A short framing lead-in to the server-owned action."
 }</code></pre>
     <p>
-      Общий <code>GenerationRequest</code> получает опциональную JSON Schema. OpenAI adapter
-      переводит её в Responses API <code>text.format.type=json_schema</code>; Gemini
-      <code>generateContent</code> — в <code>responseMimeType=application/json</code> и
-      <code>responseJsonSchema</code>. После JSON parse выполняется semantic validation:
-      непустой текст, word limit, отсутствие markup и запрещённых диагностических/прескриптивных
-      конструкций. При провале AI-текст не сохраняется, а отчёт использует только server copy.
+      The common <code>GenerationRequest</code> gets an optional JSON Schema. The OpenAI adapter
+      translates it into Responses API <code>text.format.type=json_schema</code>; Gemini
+      <code>generateContent</code> into <code>responseMimeType=application/json</code> and
+      <code>responseJsonSchema</code>. After JSON parse, semantic validation runs:
+      non-empty text, word limit, no markup and no forbidden diagnostic/prescriptive
+      constructions. On failure the AI text is not saved, and the report uses only server copy.
     </p>
 
-    <h3>5. Provider-neutral telemetry и retry</h3>
+    <h3>5. Provider-neutral telemetry and retry</h3>
     <pre><code>type GenerationResult struct {
     Text           string
     RequestPayload []byte
@@ -433,175 +433,175 @@ type MorningInsightReason struct {
     Latency        time.Duration
 }</code></pre>
     <ul>
-      <li>Не более двух повторов после первоначальной попытки.</li>
-      <li>Retry только для 408, 429 и 5xx; 400/401/403 не повторяются.</li>
-      <li>Учитывается <code>Retry-After</code>; иначе exponential backoff с jitter.</li>
-      <li>Ожидание прерывается через <code>context.Context</code>.</li>
-      <li>В логах: provider, model, block, request ID, attempts, latency, token counts, finish reason; без API key и health payload.</li>
+      <li>No more than two retries after the initial attempt.</li>
+      <li>Retry only for 408, 429 and 5xx; 400/401/403 are not repeated.</li>
+      <li><code>Retry-After</code> is honoured; otherwise exponential backoff with jitter.</li>
+      <li>Waiting is interrupted via <code>context.Context</code>.</li>
+      <li>In logs: provider, model, block, request ID, attempts, latency, token counts, finish reason; without API key and health payload.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Предположения и границы</h2>
+    <h2>Assumptions and boundaries</h2>
     <ul>
-      <li>Выбран визуальный вариант A из <a href="2026-08-05-morning-insight-report-variants.html">файла вариантов</a>.</li>
-      <li>Morning report меняется; evening report сохраняет текущую структуру, кроме общего escaping/telemetry.</li>
-      <li>Серверные rule-based формулы readiness, EnergyBank и health sections не пересчитываются.</li>
-      <li>Схема PostgreSQL не меняется: <code>block</code> уже TEXT и принимает <code>SYNTHESIS</code>.</li>
-      <li>Существующие API-поля сохраняются. Новые клиенты получают canonical section <code>summary</code>; legacy <code>recommendation</code> указывает на тот же synthesis body.</li>
-      <li>Детальные секции остаются на dashboard/API и не генерируются моделью заново.</li>
-      <li>OpenRouter в эту работу не входит; новый общий контракт должен позволить добавить его отдельным адаптером.</li>
+      <li>Visual variant A from the <a href="2026-08-05-morning-insight-report-variants.html">variants file</a> was chosen.</li>
+      <li>The morning report changes; the evening report keeps its current structure except for common escaping/telemetry.</li>
+      <li>The server rule-based formulas of readiness, EnergyBank and health sections are not recalculated.</li>
+      <li>The PostgreSQL schema does not change: <code>block</code> is already TEXT and accepts <code>SYNTHESIS</code>.</li>
+      <li>Existing API fields are kept. New clients get the canonical section <code>summary</code>; legacy <code>recommendation</code> points to the same synthesis body.</li>
+      <li>Detailed sections stay on the dashboard/API and are not regenerated by the model.</li>
+      <li>OpenRouter is not part of this work; the new common contract must allow adding it as a separate adapter.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Карта файлов</h2>
+    <h2>File map</h2>
     <table>
       <thead>
-        <tr><th>Файл</th><th>Изменение</th></tr>
+        <tr><th>File</th><th>Change</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>internal/health/types.go</code></td><td>Добавить date-aligned daily metrics и transport-neutral evidence types.</td></tr>
-        <tr><td><code>internal/health/morning_insight.go</code> (new)</td><td>Детерминированный ranking причин и canonical action/fallback copy.</td></tr>
-        <tr><td><code>internal/health/morning_insight_test.go</code> (new)</td><td>Тесты ranking, dedup, stale suppression и запрета противоречий.</td></tr>
-        <tr><td><code>internal/storage/briefing.go</code></td><td>Заполнять <code>RawMetrics.Daily</code> в cache и raw fallback paths без compact-сдвигов.</td></tr>
-        <tr><td><code>internal/storage/briefing_test.go</code></td><td>Закрепить календарное выравнивание при NULL/0 в разных колонках.</td></tr>
-        <tr><td><code>internal/storage/ai_orchestrator.go</code></td><td>Заменить 3+1 вызова одним SYNTHESIS request и exact-input hash.</td></tr>
-        <tr><td><code>internal/storage/ai_orchestrator_test.go</code></td><td>One-call, cache invalidation, fallback и telemetry tests.</td></tr>
-        <tr><td><code>internal/storage/ai_briefing_blocks.go</code></td><td>Canonical synthesis read с v1 fallback; без удаления старых rows.</td></tr>
-        <tr><td><code>internal/storage/ai_briefing_blocks_test.go</code></td><td>Проверить приоритет SYNTHESIS и обратную совместимость.</td></tr>
-        <tr><td><code>internal/ai/blocks.go</code></td><td>Удалить leaf orchestration из runtime path; добавить synthesis hash/generation/validation.</td></tr>
-        <tr><td><code>internal/ai/blocks_test.go</code></td><td>Exact hash, JSON parse, word limit и semantic rejection.</td></tr>
-        <tr><td><code>internal/ai/prompt.txt</code></td><td>Новый wellness prompt: объяснять серверный вывод, не диагностировать и не придумывать причинность.</td></tr>
+        <tr><td><code>internal/health/types.go</code></td><td>Add date-aligned daily metrics and transport-neutral evidence types.</td></tr>
+        <tr><td><code>internal/health/morning_insight.go</code> (new)</td><td>Deterministic ranking of reasons and canonical action/fallback copy.</td></tr>
+        <tr><td><code>internal/health/morning_insight_test.go</code> (new)</td><td>Tests of ranking, dedup, stale suppression and contradiction prohibition.</td></tr>
+        <tr><td><code>internal/storage/briefing.go</code></td><td>Fill <code>RawMetrics.Daily</code> in cache and raw fallback paths without compaction shifts.</td></tr>
+        <tr><td><code>internal/storage/briefing_test.go</code></td><td>Pin calendar alignment with NULL/0 in different columns.</td></tr>
+        <tr><td><code>internal/storage/ai_orchestrator.go</code></td><td>Replace the 3+1 calls with one SYNTHESIS request and an exact-input hash.</td></tr>
+        <tr><td><code>internal/storage/ai_orchestrator_test.go</code></td><td>One-call, cache invalidation, fallback and telemetry tests.</td></tr>
+        <tr><td><code>internal/storage/ai_briefing_blocks.go</code></td><td>Canonical synthesis read with v1 fallback; without deleting old rows.</td></tr>
+        <tr><td><code>internal/storage/ai_briefing_blocks_test.go</code></td><td>Check SYNTHESIS priority and backward compatibility.</td></tr>
+        <tr><td><code>internal/ai/blocks.go</code></td><td>Remove leaf orchestration from the runtime path; add synthesis hash/generation/validation.</td></tr>
+        <tr><td><code>internal/ai/blocks_test.go</code></td><td>Exact hash, JSON parse, word limit and semantic rejection.</td></tr>
+        <tr><td><code>internal/ai/prompt.txt</code></td><td>New wellness prompt: explain the server conclusion, do not diagnose and do not invent causality.</td></tr>
         <tr><td><code>internal/ai/provider.go</code></td><td>Optional response schema, telemetry fields, operation token budget, prompt revision v2.</td></tr>
         <tr><td><code>internal/ai/provider_test.go</code></td><td>Fingerprint/metadata/contract tests.</td></tr>
-        <tr><td><code>internal/ai/http_retry.go</code> (new)</td><td>Общий bounded retry с Retry-After, jitter и cancellation.</td></tr>
+        <tr><td><code>internal/ai/http_retry.go</code> (new)</td><td>Common bounded retry with Retry-After, jitter and cancellation.</td></tr>
         <tr><td><code>internal/ai/http_retry_test.go</code> (new)</td><td>408/429/5xx retry; 4xx no-retry; context cancellation.</td></tr>
         <tr><td><code>internal/ai/gemini.go</code></td><td>JSON schema mapping, multipart join, block/finish/usage parsing, retry metadata.</td></tr>
-        <tr><td><code>internal/ai/gemini_test.go</code> (new)</td><td>Blocked, truncated, multipart, usage, structured output и retry fixtures.</td></tr>
-        <tr><td><code>internal/ai/openai.go</code></td><td><code>text.format</code>, usage/request-id parsing, retry, model list без capability-эвристики.</td></tr>
-        <tr><td><code>internal/ai/openai_test.go</code></td><td>Schema payload, incomplete/refusal, usage/request-id, retry и unfiltered model suggestions.</td></tr>
-        <tr><td><code>internal/notify/report.go</code></td><td>Variant A для legacy HTML; один escaped synthesis; compact sections/freshness.</td></tr>
-        <tr><td><code>internal/notify/report_rich.go</code></td><td>Variant A без morning table/blockquote/details.</td></tr>
-        <tr><td><code>internal/notify/report_test.go</code></td><td>Golden invariants на примере 2026-08-04 и escaping.</td></tr>
-        <tr><td><code>internal/api/types.go</code>, <code>internal/api/types_test.go</code></td><td>Canonical summary section и legacy field compatibility.</td></tr>
-        <tr><td><code>internal/ui/handler.go</code> + tests</td><td>Отдавать SYNTHESIS как одну секцию и не возвращать stale leaf prose после cutover.</td></tr>
-        <tr><td><code>internal/mcpserver/tools.go</code></td><td>Обновить описание AI briefing с четырёх блоков на единый synthesis.</td></tr>
-        <tr><td><code>README.md</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>Обновить архитектуру; AGENTS/CLAUDE держать в lockstep.</td></tr>
-        <tr><td><code>.env.example</code></td><td>Новый безопасный default token ceiling и пояснение legacy fallback.</td></tr>
+        <tr><td><code>internal/ai/gemini_test.go</code> (new)</td><td>Blocked, truncated, multipart, usage, structured output and retry fixtures.</td></tr>
+        <tr><td><code>internal/ai/openai.go</code></td><td><code>text.format</code>, usage/request-id parsing, retry, model list without a capability heuristic.</td></tr>
+        <tr><td><code>internal/ai/openai_test.go</code></td><td>Schema payload, incomplete/refusal, usage/request-id, retry and unfiltered model suggestions.</td></tr>
+        <tr><td><code>internal/notify/report.go</code></td><td>Variant A for legacy HTML; one escaped synthesis; compact sections/freshness.</td></tr>
+        <tr><td><code>internal/notify/report_rich.go</code></td><td>Variant A without the morning table/blockquote/details.</td></tr>
+        <tr><td><code>internal/notify/report_test.go</code></td><td>Golden invariants on the 2026-08-04 example and escaping.</td></tr>
+        <tr><td><code>internal/api/types.go</code>, <code>internal/api/types_test.go</code></td><td>Canonical summary section and legacy field compatibility.</td></tr>
+        <tr><td><code>internal/ui/handler.go</code> + tests</td><td>Serve SYNTHESIS as one section and do not return stale leaf prose after cutover.</td></tr>
+        <tr><td><code>internal/mcpserver/tools.go</code></td><td>Update the AI briefing description from four blocks to a single synthesis.</td></tr>
+        <tr><td><code>README.md</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>Update the architecture; keep AGENTS/CLAUDE in lockstep.</td></tr>
+        <tr><td><code>.env.example</code></td><td>New safe default token ceiling and an explanation of the legacy fallback.</td></tr>
       </tbody>
     </table>
   </section>
 
   <section class="card">
-    <h2>Пошаговая реализация</h2>
+    <h2>Step-by-step implementation</h2>
 
     <article class="task">
-      <h3>Task 1 — Закрепить date-aligned данные</h3>
+      <h3>Task 1 — Pin date-aligned data</h3>
       <ul class="checklist">
-        <li>Добавить failing test: даты D0/D1/D2, HRV отсутствует на D0, sleep отсутствует на D1; проверить, что <code>Daily[0]</code> содержит D0 с <code>HRV=nil</code>, а не HRV от D1.</li>
-        <li>Запустить <code>go test ./internal/storage -run 'TestRawMetrics.*DateAligned' -count=1</code>; ожидаемый результат до реализации — FAIL.</li>
-        <li>Добавить <code>DailyHealthMetrics</code> и заполнение <code>RawMetrics.Daily</code> из одного прохода по строкам <code>daily_scores</code>.</li>
-        <li>Повторить то же для <code>rawMetricsFromPoints</code>; legacy slices оставить без изменения поведения scoring.</li>
-        <li>Запустить targeted test; ожидаемый результат — PASS.</li>
+        <li>Add a failing test: dates D0/D1/D2, HRV missing on D0, sleep missing on D1; check that <code>Daily[0]</code> contains D0 with <code>HRV=nil</code> and not the HRV of D1.</li>
+        <li>Run <code>go test ./internal/storage -run 'TestRawMetrics.*DateAligned' -count=1</code>; expected result before implementation — FAIL.</li>
+        <li>Add <code>DailyHealthMetrics</code> and fill <code>RawMetrics.Daily</code> from one pass over the <code>daily_scores</code> rows.</li>
+        <li>Repeat the same for <code>rawMetricsFromPoints</code>; keep legacy slices without changing scoring behaviour.</li>
+        <li>Run the targeted test; expected result — PASS.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 2 — Построить детерминированный evidence selector</h3>
+      <h3>Task 2 — Build a deterministic evidence selector</h3>
       <ul class="checklist">
-        <li>Написать table tests для critical flag, warning alert, positive headline, stale sleep, duplicated recovery evidence и <code>AIAdviceMode=withheld</code>.</li>
-        <li>Запустить <code>go test ./internal/health -run 'TestBuildMorningInsightEvidence' -count=1</code>; ожидаемый результат — FAIL.</li>
-        <li>Реализовать <code>BuildMorningInsightEvidence</code> с stable ranking, максимум тремя reasons и максимум одной reason на section.</li>
-        <li>Canonical action брать из EnergyBank verdict + existing localized verdict reason/readiness tip; при withheld выводить ожидание свежих recovery данных.</li>
-        <li>Проверить, что fixture из пользовательского примера не может одновременно выдать «push hard» и «cancel intensity».</li>
+        <li>Write table tests for critical flag, warning alert, positive headline, stale sleep, duplicated recovery evidence and <code>AIAdviceMode=withheld</code>.</li>
+        <li>Run <code>go test ./internal/health -run 'TestBuildMorningInsightEvidence' -count=1</code>; expected result — FAIL.</li>
+        <li>Implement <code>BuildMorningInsightEvidence</code> with stable ranking, at most three reasons and at most one reason per section.</li>
+        <li>Take the canonical action from the EnergyBank verdict + existing localised verdict reason/readiness tip; when withheld, output waiting for fresh recovery data.</li>
+        <li>Check that the fixture from the user's example cannot output both “push hard” and “cancel intensity”.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 3 — Свести orchestration к одному SYNTHESIS-вызову</h3>
+      <h3>Task 3 — Reduce orchestration to one SYNTHESIS call</h3>
       <ul class="checklist">
-        <li>Создать fake provider, считающий вызовы, и failing test: холодный cache → ровно один Generate; повтор с тем же evidence → ноль.</li>
-        <li>Добавить failing test: изменение verdict, reason, freshness или date-aligned metric меняет exact request hash.</li>
-        <li>Добавить <code>BlockSynthesis = "SYNTHESIS"</code>, <code>HashSynthesis</code> и <code>GenerateSynthesis</code>.</li>
-        <li>Удалить leaf generation из active orchestrator path; старые функции оставить только если нужны legacy tests, затем безопасно удалить в том же изменении.</li>
-        <li>Сохранить SYNTHESIS только после JSON parse и semantic validation; на ошибке оставить предыдущий cache/fallback.</li>
-        <li>Ограничить operation budget до 600 output tokens независимо от более высокого admin ceiling.</li>
+        <li>Create a fake provider that counts calls, and a failing test: cold cache → exactly one Generate; repeat with the same evidence → zero.</li>
+        <li>Add a failing test: a change of verdict, reason, freshness or a date-aligned metric changes the exact request hash.</li>
+        <li>Add <code>BlockSynthesis = "SYNTHESIS"</code>, <code>HashSynthesis</code> and <code>GenerateSynthesis</code>.</li>
+        <li>Remove leaf generation from the active orchestrator path; keep the old functions only if legacy tests need them, then delete them safely in the same change.</li>
+        <li>Save SYNTHESIS only after JSON parse and semantic validation; on error keep the previous cache/fallback.</li>
+        <li>Limit the operation budget to 600 output tokens regardless of a higher admin ceiling.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 4 — Сделать provider contract надёжным и расширяемым</h3>
+      <h3>Task 4 — Make the provider contract reliable and extensible</h3>
       <ul class="checklist">
-        <li>Добавить в <code>GenerationRequest</code> optional common-subset JSON schema и в <code>GenerationResult</code> request ID/usage/finish/attempts/latency.</li>
-        <li>Реализовать общий HTTP retry helper: initial + максимум 2 retries, 408/429/5xx only, Retry-After, exponential jitter, context-aware wait.</li>
-        <li>В Gemini собрать все text parts, отклонять blocked/non-STOP finish, читать <code>promptFeedback</code> и <code>usageMetadata</code>.</li>
-        <li>В OpenAI добавить <code>text.format</code> JSON schema, читать <code>usage</code> и <code>x-request-id</code>, сохранить incomplete/refusal handling.</li>
-        <li>Убрать жёсткое исключение OpenAI models по имени: показывать полный server result как editable suggestions, сортируя GPT-модели первыми.</li>
-        <li>Логировать metadata после каждого завершённого provider call; не логировать request body.</li>
+        <li>Add an optional common-subset JSON schema to <code>GenerationRequest</code>, and request ID/usage/finish/attempts/latency to <code>GenerationResult</code>.</li>
+        <li>Implement a common HTTP retry helper: initial + at most 2 retries, 408/429/5xx only, Retry-After, exponential jitter, context-aware wait.</li>
+        <li>In Gemini collect all text parts, reject blocked/non-STOP finish, read <code>promptFeedback</code> and <code>usageMetadata</code>.</li>
+        <li>In OpenAI add the <code>text.format</code> JSON schema, read <code>usage</code> and <code>x-request-id</code>, keep incomplete/refusal handling.</li>
+        <li>Remove the hard exclusion of OpenAI models by name: show the full server result as editable suggestions, sorting GPT models first.</li>
+        <li>Log metadata after every completed provider call; do not log the request body.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 5 — Переписать prompt и validators</h3>
+      <h3>Task 5 — Rewrite the prompt and validators</h3>
       <ul class="checklist">
-        <li>Заменить clinical role на wellness-data explainer и убрать диагностические пороги/причинные утверждения.</li>
-        <li>Передавать только evidence packet: canonical verdict/action, selected reasons, aligned daily metrics, EnergyBank и readiness context.</li>
-        <li>Потребовать одно поле <code>explanation</code>, 1–2 предложения, максимум 60 слов, без markdown, диагноза и нового action.</li>
-        <li>Добавить semantic validator и fixtures: valid concise, too long, markdown, empty, diagnostic claim, new prescriptive action.</li>
-        <li>Поднять <code>PromptRevision</code> до <code>health-briefing-v2</code>, чтобы v1 cache не совпал с новым input.</li>
+        <li>Replace the clinical role with a wellness-data explainer and remove diagnostic thresholds/causal statements.</li>
+        <li>Pass only the evidence packet: canonical verdict/action, selected reasons, aligned daily metrics, EnergyBank and readiness context.</li>
+        <li>Require one field <code>explanation</code>, 1–2 sentences, at most 60 words, without markdown, diagnosis or a new action.</li>
+        <li>Add a semantic validator and fixtures: valid concise, too long, markdown, empty, diagnostic claim, new prescriptive action.</li>
+        <li>Raise <code>PromptRevision</code> to <code>health-briefing-v2</code> so the v1 cache does not match the new input.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 6 — Перестроить Telegram report по варианту A</h3>
+      <h3>Task 6 — Rebuild the Telegram report per variant A</h3>
       <ul class="checklist">
-        <li>Сначала заменить rich/legacy expectations в <code>report_test.go</code>: один AI fragment; отсутствуют <code>table</code>, <code>blockquote</code>, <code>details</code>, Table/Quote/Freshness labels.</li>
-        <li>Добавить regression fixture по данным 2026-08-04 и проверить порядок: header → today → metrics → why → plan → freshness.</li>
-        <li>Реализовать общий escaped text helper и использовать его для AI и dynamic rule text в legacy HTML.</li>
-        <li>Сделать legacy и rich версии семантически одинаковыми; rich использует только headings/paragraph/list/strong/em.</li>
-        <li>Не выводить AI section при invalid/missing SYNTHESIS; server plan и reasons остаются полноценными.</li>
+        <li>First replace rich/legacy expectations in <code>report_test.go</code>: one AI fragment; no <code>table</code>, <code>blockquote</code>, <code>details</code>, Table/Quote/Freshness labels.</li>
+        <li>Add a regression fixture on the 2026-08-04 data and check the order: header → today → metrics → why → plan → freshness.</li>
+        <li>Implement a common escaped text helper and use it for AI and dynamic rule text in legacy HTML.</li>
+        <li>Make the legacy and rich versions semantically identical; rich uses only headings/paragraph/list/strong/em.</li>
+        <li>Do not output the AI section on invalid/missing SYNTHESIS; the server plan and reasons remain complete.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 7 — Переключить API/dashboard/MCP без breaking change</h3>
+      <h3>Task 7 — Switch API/dashboard/MCP without a breaking change</h3>
       <ul class="checklist">
-        <li>Добавить tests: SYNTHESIS становится единственной canonical section; legacy <code>recommendation</code> содержит тот же body; старые leaf fields пусты после cutover.</li>
-        <li><code>GetAIInsightCombined</code>: при SYNTHESIS вернуть его; иначе использовать существующий v1 join.</li>
-        <li><code>/api/ai-briefing</code>: вернуть section key <code>summary</code> и compatibility fields без stale leaf prose.</li>
-        <li>Dashboard polling оставить неизменным: он продолжает читать <code>insight</code>.</li>
-        <li>Обновить MCP description и документацию API semantics.</li>
+        <li>Add tests: SYNTHESIS becomes the only canonical section; legacy <code>recommendation</code> contains the same body; old leaf fields are empty after cutover.</li>
+        <li><code>GetAIInsightCombined</code>: with SYNTHESIS return it; otherwise use the existing v1 join.</li>
+        <li><code>/api/ai-briefing</code>: return the section key <code>summary</code> and compatibility fields without stale leaf prose.</li>
+        <li>Leave dashboard polling unchanged: it keeps reading <code>insight</code>.</li>
+        <li>Update the MCP description and documentation of API semantics.</li>
       </ul>
     </article>
 
     <article class="task">
-      <h3>Task 8 — Полная проверка и документация</h3>
+      <h3>Task 8 — Full verification and documentation</h3>
       <ul class="checklist">
-        <li>Запустить <code>gofmt</code> только по изменённым Go source files.</li>
-        <li>Запустить <code>GOCACHE=/private/tmp/health-ai-insight-v2-go-build go test ./internal/ai ./internal/health ./internal/storage ./internal/notify ./internal/api ./internal/ui ./internal/mcpserver -count=1</code>.</li>
-        <li>Запустить <code>GOCACHE=/private/tmp/health-ai-insight-v2-go-build go test ./... -count=1</code>.</li>
-        <li>Сравнить golden Telegram output на ru/en/sr и убедиться, что dynamic strings escaped.</li>
-        <li>Обновить README, AGENTS и CLAUDE; проверить <code>diff -u AGENTS.md CLAUDE.md</code> с допустимым отличием только первой строки.</li>
-        <li>Обновить этот план фактическими изменениями, выполненными checks, ограничениями и follow-ups.</li>
+        <li>Run <code>gofmt</code> only on changed Go source files.</li>
+        <li>Run <code>GOCACHE=/private/tmp/health-ai-insight-v2-go-build go test ./internal/ai ./internal/health ./internal/storage ./internal/notify ./internal/api ./internal/ui ./internal/mcpserver -count=1</code>.</li>
+        <li>Run <code>GOCACHE=/private/tmp/health-ai-insight-v2-go-build go test ./... -count=1</code>.</li>
+        <li>Compare golden Telegram output in ru/en/sr and make sure dynamic strings are escaped.</li>
+        <li>Update README, AGENTS and CLAUDE; check <code>diff -u AGENTS.md CLAUDE.md</code> with the only permissible difference being the first line.</li>
+        <li>Update this plan with actual changes, checks performed, limitations and follow-ups.</li>
       </ul>
     </article>
   </section>
 
   <section class="card">
-    <h2>Тест-план</h2>
+    <h2>Test plan</h2>
     <table>
       <thead>
-        <tr><th>Уровень</th><th>Критические проверки</th></tr>
+        <tr><th>Level</th><th>Critical checks</th></tr>
       </thead>
       <tbody>
-        <tr><td>Unit: data</td><td>NULL не сдвигает даты; cache/raw paths дают одинаковый <code>Daily</code>; latest-day override остаётся на своей дате.</td></tr>
-        <tr><td>Unit: evidence</td><td>Приоритет safety; максимум 3; section dedup; stale suppression; canonical action не меняется AI.</td></tr>
+        <tr><td>Unit: data</td><td>NULL does not shift dates; cache/raw paths give the same <code>Daily</code>; latest-day override stays on its date.</td></tr>
+        <tr><td>Unit: evidence</td><td>Safety priority; at most 3; section dedup; stale suppression; the canonical action is not changed by AI.</td></tr>
         <tr><td>Unit: provider</td><td>JSON schema payloads; multipart; blocked/incomplete/refusal; usage; request ID; 408/429/5xx retry; cancellation.</td></tr>
-        <tr><td>Unit: cache</td><td>Один call на cold cache; zero calls на hit; любое реальное input/config изменение инвалидирует synthesis.</td></tr>
-        <tr><td>Unit: rendering</td><td>Один AI-текст; правильный порядок; escaped HTML; без rich table/quote/details labels.</td></tr>
-        <tr><td>Compatibility</td><td>v1 cache читается до первого SYNTHESIS; v2 API сохраняет legacy поля; старый binary не требует rollback migration.</td></tr>
-        <tr><td>Integration</td><td>Gemini и OpenAI fake servers возвращают одинаковый provider-neutral result/telemetry.</td></tr>
+        <tr><td>Unit: cache</td><td>One call on a cold cache; zero calls on a hit; any real input/config change invalidates the synthesis.</td></tr>
+        <tr><td>Unit: rendering</td><td>One AI text; correct order; escaped HTML; without rich table/quote/details labels.</td></tr>
+        <tr><td>Compatibility</td><td>The v1 cache is read until the first SYNTHESIS; the v2 API keeps legacy fields; the old binary needs no rollback migration.</td></tr>
+        <tr><td>Integration</td><td>Gemini and OpenAI fake servers return the same provider-neutral result/telemetry.</td></tr>
         <tr><td>Full regression</td><td><code>go test ./...</code>, schema contract tests, UI handler tests, MCP tests.</td></tr>
       </tbody>
     </table>
@@ -610,31 +610,31 @@ type MorningInsightReason struct {
   <section class="card">
     <h2>Manual QA checklist</h2>
     <ul class="checklist">
-      <li>Выбрать Gemini в Admin, сохранить config, вручную регенерировать morning insight.</li>
-      <li>Проверить Telegram rich и fallback HTML: один итог, не более трёх причин, одно действие.</li>
-      <li>Скопировать сообщение как текст: в нём нет Table, Quote, Freshness.</li>
-      <li>Проверить русский, английский и сербский языки.</li>
-      <li>Подставить данные из примера 2026-08-04: HRV +37% не превращается в «месячный минимум».</li>
-      <li>Сымитировать stale sleep/watch: stale facts исчезают, warning остаётся.</li>
-      <li>Сымитировать provider 429 → retry; 401 → без retry; timeout → bounded failure и server-only report.</li>
-      <li>Переключить Admin на OpenAI Luna и повторить; сравнить структуру, а не дословный текст.</li>
-      <li>Проверить dashboard <code>/api/ai-briefing</code> и MCP: один synthesis, без старых leaf essays.</li>
-      <li>Проверить логи: request ID/latency/usage есть, health payload/API key отсутствуют.</li>
+      <li>Choose Gemini in Admin, save the config, regenerate the morning insight manually.</li>
+      <li>Check Telegram rich and fallback HTML: one conclusion, no more than three reasons, one action.</li>
+      <li>Copy the message as text: it contains no Table, Quote, Freshness.</li>
+      <li>Check Russian, English and Serbian.</li>
+      <li>Feed in the data from the 2026-08-04 example: HRV +37% does not turn into a “monthly minimum”.</li>
+      <li>Simulate stale sleep/watch: stale facts disappear, the warning stays.</li>
+      <li>Simulate provider 429 → retry; 401 → no retry; timeout → bounded failure and server-only report.</li>
+      <li>Switch Admin to OpenAI Luna and repeat; compare structure, not verbatim text.</li>
+      <li>Check dashboard <code>/api/ai-briefing</code> and MCP: one synthesis, without old leaf essays.</li>
+      <li>Check logs: request ID/latency/usage are present, health payload/API key are absent.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Риски и меры</h2>
+    <h2>Risks and mitigations</h2>
     <table>
-      <thead><tr><th>Риск</th><th>Снижение риска</th></tr></thead>
+      <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
       <tbody>
-        <tr><td>Потеря полезной детализации</td><td>Полные rule-based sections сохраняются в health briefing/dashboard; Telegram выбирает top-3, а не удаляет данные.</td></tr>
-        <tr><td>Модель выдаёт schema-valid, но смысловой конфликт</td><td>AI не генерирует verdict/action; semantic validator; server-only fallback.</td></tr>
-        <tr><td>Gemini/OpenAI поддерживают разный subset JSON Schema</td><td>Использовать минимальный общий schema: object с одной required string и <code>additionalProperties=false</code>.</td></tr>
-        <tr><td>Retry усиливает rate limit</td><td>Максимум 2 retries, Retry-After, jitter, shared context deadline.</td></tr>
-        <tr><td>В день deploy остаются v1 blocks</td><td>Приоритет SYNTHESIS только после его успешного сохранения; до этого v1 — fallback.</td></tr>
-        <tr><td>iOS ожидает четыре поля</td><td>Поля остаются; summary дублируется в legacy recommendation, остальные становятся пустыми только после v2 cutover.</td></tr>
-        <tr><td>Default token change затрагивает custom deployments</td><td>Admin/env остаётся ceiling; operation-level cap документирован; rollback не требует config migration.</td></tr>
+        <tr><td>Loss of useful detail</td><td>Full rule-based sections are kept in health briefing/dashboard; Telegram picks the top 3 and does not delete data.</td></tr>
+        <tr><td>The model outputs a schema-valid but semantically conflicting result</td><td>AI does not generate the verdict/action; semantic validator; server-only fallback.</td></tr>
+        <tr><td>Gemini/OpenAI support different subsets of JSON Schema</td><td>Use a minimal common schema: an object with one required string and <code>additionalProperties=false</code>.</td></tr>
+        <tr><td>Retry amplifies a rate limit</td><td>At most 2 retries, Retry-After, jitter, shared context deadline.</td></tr>
+        <tr><td>v1 blocks remain on the deploy day</td><td>SYNTHESIS takes priority only after it is saved successfully; until then v1 is the fallback.</td></tr>
+        <tr><td>iOS expects four fields</td><td>The fields remain; summary is duplicated in legacy recommendation, the rest become empty only after the v2 cutover.</td></tr>
+        <tr><td>The default token change affects custom deployments</td><td>Admin/env stays the ceiling; the operation-level cap is documented; rollback requires no config migration.</td></tr>
       </tbody>
     </table>
   </section>
@@ -642,90 +642,90 @@ type MorningInsightReason struct {
   <section class="card">
     <h2>Rollback</h2>
     <ol>
-      <li>Откатить application image на digest предыдущего deploy.</li>
-      <li>Не выполнять SQL rollback: новая строка <code>SYNTHESIS</code> безопасна для старого кода и будет проигнорирована.</li>
-      <li>Старые SLEEP/YESTERDAY/RECOVERY/RECOMMENDATION rows остаются в таблице и снова используются старым бинарником.</li>
-      <li>Если требуется временно отключить AI, очистить provider API key/выключить AI через Admin; rule-based morning report продолжит работать.</li>
+      <li>Roll the application image back to the digest of the previous deploy.</li>
+      <li>Do not run an SQL rollback: the new <code>SYNTHESIS</code> row is safe for old code and will be ignored.</li>
+      <li>Old SLEEP/YESTERDAY/RECOVERY/RECOMMENDATION rows stay in the table and are used again by the old binary.</li>
+      <li>If AI must be disabled temporarily, clear the provider API key/turn off AI in Admin; the rule-based morning report keeps working.</li>
     </ol>
   </section>
 
   <section class="card">
-    <h2>Открытые вопросы</h2>
+    <h2>Open questions</h2>
     <p>
-      Блокирующих вопросов нет. Зафиксированы следующие решения по умолчанию:
+      No blocking questions. The following default decisions are recorded:
     </p>
     <ul>
-      <li>целевой дизайн — вариант A;</li>
-      <li>AI пишет только объяснение, не план тренировки;</li>
-      <li>Telegram показывает top-3 причины, полные секции остаются на dashboard/API;</li>
-      <li>v1 cache сохраняется как rollback fallback;</li>
-      <li>OpenRouter остаётся отдельной будущей задачей.</li>
+      <li>the target design is variant A;</li>
+      <li>AI writes only the explanation, not the training plan;</li>
+      <li>Telegram shows the top 3 reasons, full sections stay on the dashboard/API;</li>
+      <li>the v1 cache is kept as a rollback fallback;</li>
+      <li>OpenRouter remains a separate future task.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Проверенные внешние контракты</h2>
+    <h2>Verified external contracts</h2>
     <ul>
       <li>
-        OpenAI Responses API поддерживает structured output через
-        <a href="https://developers.openai.com/api/docs/guides/structured-outputs">text.format с JSON Schema</a>;
-        официальная документация рекомендует Structured Outputs вместо JSON mode, когда они доступны.
+        The OpenAI Responses API supports structured output via
+        <a href="https://developers.openai.com/api/docs/guides/structured-outputs">text.format with JSON Schema</a>;
+        the official documentation recommends Structured Outputs instead of JSON mode when available.
       </li>
       <li>
-        Gemini <code>generateContent</code> поддерживает
+        Gemini <code>generateContent</code> supports
         <a href="https://ai.google.dev/gemini-api/docs/generate-content/structured-output">response MIME type + response schema</a>
-        и отдельно предупреждает, что schema-valid output всё равно нужно семантически валидировать.
+        and separately warns that schema-valid output still needs semantic validation.
       </li>
       <li>
-        Google рекомендует
-        <a href="https://ai.google.dev/gemini-api/docs/troubleshooting">exponential backoff с jitter</a>
-        только для transient 408/429/5xx и ограниченное число попыток.
+        Google recommends
+        <a href="https://ai.google.dev/gemini-api/docs/troubleshooting">exponential backoff with jitter</a>
+        only for transient 408/429/5xx and a limited number of attempts.
       </li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Фактический результат реализации</h2>
+    <h2>Actual implementation result</h2>
     <p>
-      План одобрен 5 августа 2026 года и реализован в ветке
-      <code>codex/ai-insight-v2</code>. Production-код изменён только после
-      явного ответа пользователя «погнали».
+      The plan was approved on 5 August 2026 and implemented on branch
+      <code>codex/ai-insight-v2</code>. Production code was changed only after
+      the user's explicit answer “let's go”.
     </p>
     <ul class="checklist">
-      <li>Добавлен date-aligned <code>DailyHealthMetrics</code> contract; cache и raw paths сохраняют календарные даты и отсутствующие значения.</li>
-      <li><code>BuildMorningInsightEvidence</code> детерминированно выбирает server-owned verdict, action и максимум три причины.</li>
-      <li>Runtime переведён с четырёх leaf/root вызовов на один structured-output <code>SYNTHESIS</code>; старые строки остаются rollback fallback.</li>
-      <li>OpenAI Responses и Gemini adapters поддерживают общий JSON Schema, multipart parsing, finish/refusal validation, usage/request metadata и максимум две transient retry-попытки после первой.</li>
-      <li>Operation-level output cap установлен в 600 токенов; объяснение дополнительно ограничено 60 словами семантическим валидатором.</li>
-      <li>Legacy Telegram HTML и Rich Messages используют один порядок: verdict → key metrics → top-3 reasons → один AI synthesis → action → freshness.</li>
-      <li>В утреннем Rich Message отсутствуют <code>table</code>, <code>blockquote</code> и <code>details</code>; динамические строки экранируются.</li>
-      <li>API сохраняет legacy поля и добавляет <code>summary</code>; dashboard и MCP получают synthesis с fallback на старый cache.</li>
-      <li>README, AGENTS, CLAUDE и OpenAPI contract обновлены.</li>
+      <li>Added a date-aligned <code>DailyHealthMetrics</code> contract; cache and raw paths keep calendar dates and missing values.</li>
+      <li><code>BuildMorningInsightEvidence</code> deterministically selects the server-owned verdict, action and at most three reasons.</li>
+      <li>The runtime moved from four leaf/root calls to one structured-output <code>SYNTHESIS</code>; old rows remain a rollback fallback.</li>
+      <li>OpenAI Responses and Gemini adapters support a common JSON Schema, multipart parsing, finish/refusal validation, usage/request metadata and at most two transient retry attempts after the first.</li>
+      <li>The operation-level output cap is set to 600 tokens; the explanation is additionally limited to 60 words by the semantic validator.</li>
+      <li>Legacy Telegram HTML and Rich Messages use one order: verdict → key metrics → top-3 reasons → one AI synthesis → action → freshness.</li>
+      <li>The morning Rich Message has no <code>table</code>, <code>blockquote</code> and <code>details</code>; dynamic strings are escaped.</li>
+      <li>The API keeps legacy fields and adds <code>summary</code>; dashboard and MCP get the synthesis with a fallback to the old cache.</li>
+      <li>README, AGENTS, CLAUDE and the OpenAPI contract updated.</li>
     </ul>
-    <h3>Выполненные проверки</h3>
+    <h3>Checks performed</h3>
     <ul class="checklist">
-      <li><code>gofmt</code> по всем изменённым Go-файлам.</li>
+      <li><code>gofmt</code> over all changed Go files.</li>
       <li><code>GOCACHE=/private/tmp/health-ai-insight-v2-final-test go test ./... -count=1</code> — exit 0.</li>
       <li><code>GOCACHE=/private/tmp/health-ai-insight-v2-final-vet go vet ./...</code> — exit 0.</li>
       <li><code>make contract-check</code> — exit 0.</li>
-      <li><code>git diff --check</code> — без whitespace errors.</li>
+      <li><code>git diff --check</code> — no whitespace errors.</li>
     </ul>
-    <h3>Известные ограничения и follow-up</h3>
+    <h3>Known limitations and follow-up</h3>
     <ul>
-      <li>Реальные Gemini/OpenAI credentials и отправка в production Telegram не использовались; adapters проверены fake HTTP servers и formatter tests.</li>
-      <li>OpenRouter намеренно не входит в эту итерацию и может быть добавлен отдельным adapter без изменения orchestration contract.</li>
-      <li>Старые leaf rows не удаляются автоматически: это намеренный rollback path, а не активный формат отчёта.</li>
+      <li>Real Gemini/OpenAI credentials and sending to production Telegram were not used; the adapters were checked with fake HTTP servers and formatter tests.</li>
+      <li>OpenRouter is deliberately not part of this iteration and can be added as a separate adapter without changing the orchestration contract.</li>
+      <li>Old leaf rows are not removed automatically: this is a deliberate rollback path, not an active report format.</li>
     </ul>
   </section>
 
   <section class="card approval">
-    <h2>Approval gate — пройден</h2>
+    <h2>Approval gate — passed</h2>
     <p>
-      <strong>План одобрен пользователем.</strong>
-      Реализация выполнена от свежего <code>origin/main</code> в ветке
-      <code>codex/ai-insight-v2</code>; при выборе PR он создаётся сразу Ready for review, не Draft.
+      <strong>The plan was approved by the user.</strong>
+      Implementation was done from a fresh <code>origin/main</code> on branch
+      <code>codex/ai-insight-v2</code>; if a PR is chosen, it is created as Ready for review right away, not Draft.
     </p>
-    <p>Следующий gate: выбрать способ интеграции ветки.</p>
+    <p>Next gate: choose how to integrate the branch.</p>
   </section>
 </main>
 </body>

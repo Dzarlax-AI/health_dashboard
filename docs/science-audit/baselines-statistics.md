@@ -1,258 +1,258 @@
-# Научный аудит: базы и сквозная статистика (`baselines-statistics`)
+# Scientific audit: baselines and cross-cutting statistics (`baselines-statistics`)
 
-Дата: 2026-12-07. База кода: worktree `science-audit` (origin/main). Код не менялся. Пути ниже — от корня репозитория; `dbt/` = `experiments/dbt_metrics/`.
+Date: 2026-12-07. Code base: worktree `science-audit` (origin/main). Code was not changed. Paths below are from the repository root; `dbt/` = `experiments/dbt_metrics/`.
 
-## Главное (по убыванию влияния)
+## Key points (by decreasing impact)
 
-1. **Ночная чистка «suspect» (`MarkSuspectPoints`, 3σ) вырезает настоящие отклонения.** Она считает mean/SD по сырым точкам всех источников за 30 дней и помечает `suspect` всё дальше 3σ. Все базы и инсайты читают только `quality='ok'`. Ночь с жаром (+1 °C при SD 0,25) или скачок RHR исчезают из данных до того, как их увидит детектор болезни. Ссылки в коде (Plews 2014, Altini 2021) порог 3σ не подтверждают.
-2. **Единица выборки в `personal_baseline` — сырая точка, а не день/ночь.** Пороги `cold <3`, `warmup <7`, `temp ≥14` считают точки; одна ночь даёт 7+ точек HRV, отчёт #155 показывает 526–1807 «сэмплов» в 30-дневном окне. Прогрев фактически не работает, а SD по точкам шире, чем SD ночных значений, поэтому z сегодняшней ночи занижен.
-3. **`week_shift` допускает базу из 2 дней** (`min_baseline: 2`, `stddev_pop`). Моделирование: при 2 днях базы ложное «дыхание/температура заметно вне обычного» срабатывает в 33 % случаев, при 5 днях — в 4–9 %. При полной базе правило, наоборот, почти не срабатывает при независимых днях (0,005 %).
-4. **Среднее из средних при смешивании источников** (`daily_source_rows` → `daily_source_mean`): час с 1 точкой весит как час с 60, часы и браслет/кольцо усредняются 1:1, хотя методы разные (Apple — SDNN, кольца — обычно RMSSD). Смена набора устройств сдвигает HRV/RHR/SpO₂ без физиологии.
-5. **Порог монитора z = 1,5 по MAD-SD даёт много ложных «вне обычного».** Моделирование без `min_delta`: один день односторонне 8,6–11 %, два дня подряд 0,9–1,5 % при независимых днях и 3–6 % при автокорреляции 0,5–0,7; «любой из пяти сигналов» — 4–14 % дней. `min_delta` это смягчает, но величина не измерена на своих данных.
-6. **MCP-аномалии считаются «в выборке»**: точка входит в свои же mean и SD, SD — популяционный. Максимально достижимый |z| = (n−1)/√n (при n < 6 порог 2 недостижим), крупный выброс маскирует себя; при 30 днях и σ = 2 хотя бы один «аномальный» день есть в 85 % окон чистого шума.
-7. **`max_jump` задерживает сигнал о резком событии на сутки**: первый день скачка считается «неправдоподобным», а «вчерашняя» плитка на второй день тоже, поэтому одиночный сигнал появляется только на третий день.
-8. **Положительный тренд** (медиана 14 против 28 дней, 0,5·SD, 7 дней подряд): ложное срабатывание 2,6 % дней при независимых данных и 5–13 % при автокорреляции 0,3–0,7; семь «подряд» почти не добавляют независимости, окна перекрываются.
-9. Основа выбрана верно: медиана и MAD×1,4826, окно 30 дней без текущего дня, правило «два дня подряд», «≥2 категорий» для illness, сброс баз на границе эпохи источника, показ последнего значения с датой без подмешивания в статистику.
-10. Мелкие ошибки: `mcp_personal_records` называет максимум «лучшим» для любой метрики (RHR); `mcp_period_compare` сравнивает суммы периодов без поправки на число дней с данными; z45 чипов считается от 2 точек.
+1. **The nightly "suspect" cleanup (`MarkSuspectPoints`, 3σ) cuts out real deviations.** It computes mean/SD over raw points from all sources for 30 days and marks everything farther than 3σ as `suspect`. All baselines and insights read only `quality='ok'`. A night with fever (+1 °C at SD 0.25) or an RHR jump disappears from the data before the illness detector sees it. The references in the code (Plews 2014, Altini 2021) do not support a 3σ threshold.
+2. **The sampling unit in `personal_baseline` is a raw point, not a day/night.** The thresholds `cold <3`, `warmup <7`, `temp ≥14` count points; one night gives 7+ HRV points, and report #155 shows 526–1807 "samples" in a 30-day window. Warmup effectively does not work, and the SD over points is wider than the SD of nightly values, so the z of today's night is understated.
+3. **`week_shift` allows a baseline of 2 days** (`min_baseline: 2`, `stddev_pop`). Simulation: with 2 baseline days the false "breathing/temperature noticeably out of the usual" fires in 33% of cases, with 5 days in 4–9%. With a full baseline the rule, on the contrary, almost never fires with independent days (0.005%).
+4. **A mean of means when sources are mixed** (`daily_source_rows` → `daily_source_mean`): an hour with 1 point weighs as much as an hour with 60; the watch and the band/ring are averaged 1:1, although the methods differ (Apple uses SDNN, rings usually RMSSD). A change in the device set shifts HRV/RHR/SpO₂ without any physiology.
+5. **The monitor threshold z = 1.5 on MAD-SD gives many false "out of the usual".** Simulation without `min_delta`: a single day, one-sided, 8.6–11%; two days in a row 0.9–1.5% with independent days and 3–6% with autocorrelation 0.5–0.7; "any of five signals" 4–14% of days. `min_delta` softens this, but the amount has not been measured on our own data.
+6. **MCP anomalies are computed "in sample"**: the point is part of its own mean and SD, and the SD is the population one. The maximum reachable |z| = (n−1)/√n (for n < 6 a threshold of 2 is unreachable), a large outlier masks itself; with 30 days and σ = 2, at least one "anomalous" day exists in 85% of windows of pure noise.
+7. **`max_jump` delays the signal of an abrupt event by a day**: the first day of the jump counts as "implausible", and so does the "yesterday" tile on the second day, so a single signal appears only on the third day.
+8. **Positive trend** (14-day median against 28 days, 0.5·SD, 7 days in a row): false positives on 2.6% of days with independent data and 5–13% with autocorrelation 0.3–0.7; seven "in a row" adds almost no independence, the windows overlap.
+9. The foundation is chosen correctly: median and MAD×1.4826, a 30-day window without the current day, the "two days in a row" rule, "≥2 categories" for illness, resetting baselines at a source epoch boundary, showing the latest value with its date without mixing it into statistics.
+10. Minor errors: `mcp_personal_records` calls the maximum "best" for any metric (RHR); `mcp_period_compare` compares period sums without adjusting for the number of days with data; z45 of chips is computed from 2 points.
 
-Итог по вердиктам: подтверждена — 15, не обоснована — 10, ошибка — 9, устарела — 0 (34 формулы).
+Verdict totals: confirmed — 15, unsupported — 10, error — 9, outdated — 0 (34 formulas).
 
 ---
 
-## 1. Реестр методик
+## 1. Method registry
 
-| № | Что считает | Где | Константы | Источник в коде/доках | Вердикт |
+| № | What it computes | Where | Constants | Source in code/docs | Verdict |
 |---|---|---|---|---|---|
-| F1 | Персональная база: медиана и SD = MAD × 1,4826 | `dbt/macros/personal_baseline_stats.sql:2-8`; `dbt/macros/insight_baseline_stats.sql:7-15` | 1,4826 | `STRESS_MEASUREMENT.md` §4.1 («MAD-based SD»), без ссылки на статистику | подтверждена |
-| F2 | Окно базы: 30 дней до оцениваемого дня, день сам в базу не входит | `internal/storage/personal_baseline.go:382-390`; `dbt/models/insight_monitor_v1.sql:20`; policy `window_days: 30` | 30 дней; HRV — полдень–полдень | §4.1 «rolling 30d» | подтверждена |
-| F3 | Состояния прогрева: cold / warmup / steady | `dbt/macros/personal_baseline_result.sql:8-10` | cold: n < 3 (temp: n < 14); warmup: n < 7 или возраст > 14 дней | §4.1; n — число **точек**, не дней | ошибка |
-| F4 | Устаревание базы | там же, строка 9 | 1 209 600 000 000 000 нс = 14 дней | порог без источника | не обоснована |
-| F5 | Нижние границы SD | `personal_baseline_result.sql:4-5`; `personal_baseline.go` `SDFloor*` | HRV 5 мс, дыхание 0,5/мин, температура 0,1 °C, пульс 3 уд/мин | §4.1: «empirically on a single-user 90-day prototype; N=1» | не обоснована |
-| F6 | Выборка базы: сырые точки `metric_points` (HRV 23:00–09:00 по часу в строке даты; дыхание и температура — все точки; hr_awake — часовые медианы) | `personal_baseline.go:475-525`, `442-…` | окно часов 23–09 | §4.1 | ошибка |
-| F7 | Плитка монитора: «обычно» = медиана ± max(z·SD, min_delta) | `dbt/models/insight_monitor_v1.sql:46,57-58,74-75`; `metric_presentation.yml:176` | z = 1,5 | порог без источника (§4.1 даёт только шкалу «\|z\| ≤ 1 / 1–2 / > 2») | не обоснована |
-| F8 | Минимум выборки плитки | `insight_monitor_v1.sql:29-30,54`; yml 177-178 | 14 дней; сон — 7 ночей | порог без источника | подтверждена |
-| F9 | `min_delta` плиток | yml 183-188 | RHR 2 уд/мин, HRV 4 мс, дыхание 0,5, температура 0,2 °C, SpO₂ 1 %, сон 0,5 ч | порог без источника | не обоснована |
-| F10 | Фильтр «неправдоподобного скачка» | `insight_monitor_v1.sql:47-49,56` | RHR 12, HRV 30 мс, дыхание 4, температура 1,5 °C, SpO₂ 5 % | порог без источника | не обоснована |
-| F11 | Одиночный сигнал: неблагоприятно сегодня и вчера | `dbt/models/insight_candidates_v1.sql:59-60` | 2 дня | порог без источника | подтверждена |
-| F12 | Illness-like как контроль множественности: ≥2 категорий сегодня и вчера | `insight_candidates_v1.sql:14-24`; yml 191 | `min_categories: 2` | design 2026-12-06; аналог — Apple Vitals | подтверждена |
-| F13 | Оценка и ранжирование находок: severity, бонус за z, веса новизны, лимиты карточек | `insight_candidates_v1.sql:49-51`; `insight_novelty_v1.sql:7-15`; `insight_ranked_v1.sql`; yml 190, 226-227 | 40 + min(20, 5·z); веса 1,0 / 0,6 / 0,2; cooldown 3; chronic ≥3; карточек 2/1/1 | продуктовая политика, без источника | не обоснована |
-| F14 | Положительный тренд | `insight_candidates_v1.sql:89-140`; yml 194-207 | медиана 14 дней против 28 до них; ≥ max(0,5·SD, min_delta 3 мс / 1,5 уд/мин); 7 дней подряд; n ≥ 10 и ≥ 18 | порог без источника | не обоснована |
-| F15 | Недельный сдвиг дыхания и температуры | `insight_candidates_v1.sql:141-168`; yml 214-225 | среднее 7 против среднего 23; > 2·`stddev_pop`; min_recent 4, min_baseline 2, min_total 9 | порог без источника | ошибка |
-| F16 | Окна признаков чипов: mean7, mean30, mean45, sd45 (выборочный) | `dbt/macros/chip_feature_windows_v1.sql:12-29` | 7/30/45/180/540 дней | `READINESS_REDESIGN_PLAN.md` | подтверждена |
-| F17 | z45: (сегодня − среднее 1..45) / SD | там же, строки 20-22, 28-29, 32 | допускается при 2 точках | — | ошибка |
-| F18 | EWMA «45d» и «180d» | там же, строки 36-49 | α = 2/46 и 2/181; посев первым значением; пропуски дней игнорируются; история 135 дней | стандартное α = 2/(N+1) | подтверждена |
-| F19 | Наивные прогнозы-ориентиры: вчера, mean7, mean30, EWMA45, базовая частота за 90 дней | `dbt/macros/chip_baseline_v1.sql` | 90 дней | `READINESS_REDESIGN_PHASE1_FLOORS.md` | подтверждена |
-| F20 | Калибровка чипа: порог = max(P80 прогноза, базовая частота) | `dbt/macros/chip_calibration_v1.sql`; `internal/storage/chip_calibration_writer.go:43-55` | окно 180 дней; n ≥ 90; позитивов ≥ 10; P80 | план §6.1 | не обоснована |
-| F21 | Сводка ряда: avg, min, max, sum, last | `dbt/macros/metric_summary_v1.sql:14-23` | невзвешенное среднее корзин | — | подтверждена |
-| F22 | «Изменение» в сводке: last − first | там же, строки 24-25 | от 2 точек | — | не обоснована |
-| F23 | Тренды карточек: текущее против среднего 7 предыдущих и всех предыдущих | `dbt/macros/briefing_metric_trends.sql` | окрашивание при \|Δ\| > 1 % | порог без источника | не обоснована |
-| F24 | MCP-аномалии | `dbt/macros/mcp_metric_anomalies_v1.sql`; `internal/mcpserver/tools.go` | σ по умолчанию 2; n ≥ 3; SD популяционный, в выборке | — | ошибка |
-| F25 | MCP-сравнение периодов | `dbt/macros/mcp_period_compare_v1.sql` | среднее или сумма; % изменения | — | ошибка |
-| F26 | MCP-рекорды | `dbt/macros/mcp_personal_records_v1.sql`; описание в `tools.go:284` | best = max, worst = min | — | ошибка |
-| F27 | Дневное значение AVG-метрик из нескольких источников | `dbt/macros/daily_source_rows.sql:3`; `dbt/macros/daily_source_mean.sql` | среднее часовых средних, затем среднее по источникам | — | ошибка |
-| F28 | Дневная сумма при нескольких источниках | `dbt/macros/daily_preferred_sum.sql` | часы → телефон → максимум | `SCORING.md` «Multi-device deduplication» | подтверждена |
-| F29 | Чистка `suspect` | `internal/storage/quality_audit.go:172-258`; запуск `cmd/server/main.go:1406` | 30 дней, mean/SD, > 3σ, последние 7 дней, ежедневно 03:00 | комментарий: «3σ is a well-established threshold (Plews 2014, Altini 2021)» | ошибка |
-| F30 | Фильтр невозможных значений | `internal/health/quality.go:31-59` | HRV 4–300 мс, RHR 28–150, SpO₂ 70–100, дыхание 4–50, температура 25–42 °C и т. д. | без источника; физиологические пределы | подтверждена |
-| F31 | Сброс баз на границе эпохи источника | `chip_feature_windows_v1.sql:23`; `chip_baseline_v1.sql:8,24`; `chip_calibration_v1.sql:8`; `CLAUDE.md` «source_epochs» | каталог из 3 эпох, ручной | план §3.4 | подтверждена |
-| F32 | Последнее значение с датой, когда за сегодня нет | `insight_monitor_v1.sql:39-43,81-85` | — | правило владельца | подтверждена |
-| F33 | Проверка сигналов по чек-инам (#158) | `SUBJECTIVE_SIGNAL_VALIDATION_ISSUE_158.md` | n = 34, один профиль; Pearson/Spearman; precision/recall | — | подтверждена |
-| F34 | Проверка шлюза прогрева (#155) | `CALIBRATION_WARMUP_ISSUE_155.md` | 121 день | — | подтверждена |
+| F1 | Personal baseline: median and SD = MAD × 1.4826 | `dbt/macros/personal_baseline_stats.sql:2-8`; `dbt/macros/insight_baseline_stats.sql:7-15` | 1.4826 | `STRESS_MEASUREMENT.md` §4.1 ("MAD-based SD"), no statistics reference | confirmed |
+| F2 | Baseline window: 30 days before the evaluated day, the day itself is not part of the baseline | `internal/storage/personal_baseline.go:382-390`; `dbt/models/insight_monitor_v1.sql:20`; policy `window_days: 30` | 30 days; HRV — noon to noon | §4.1 "rolling 30d" | confirmed |
+| F3 | Warmup states: cold / warmup / steady | `dbt/macros/personal_baseline_result.sql:8-10` | cold: n < 3 (temp: n < 14); warmup: n < 7 or age > 14 days | §4.1; n is the number of **points**, not days | error |
+| F4 | Baseline staleness | same, line 9 | 1 209 600 000 000 000 ns = 14 days | threshold without a source | unsupported |
+| F5 | SD lower bounds | `personal_baseline_result.sql:4-5`; `personal_baseline.go` `SDFloor*` | HRV 5 ms, breathing 0.5/min, temperature 0.1 °C, heart rate 3 bpm | §4.1: "empirically on a single-user 90-day prototype; N=1" | unsupported |
+| F6 | Baseline sample: raw `metric_points` (HRV 23:00–09:00 by the hour in the date string; breathing and temperature — all points; hr_awake — hourly medians) | `personal_baseline.go:475-525`, `442-…` | hour window 23–09 | §4.1 | error |
+| F7 | Monitor tile: "usual" = median ± max(z·SD, min_delta) | `dbt/models/insight_monitor_v1.sql:46,57-58,74-75`; `metric_presentation.yml:176` | z = 1.5 | threshold without a source (§4.1 gives only the scale "\|z\| ≤ 1 / 1–2 / > 2") | unsupported |
+| F8 | Minimum sample for a tile | `insight_monitor_v1.sql:29-30,54`; yml 177-178 | 14 days; sleep — 7 nights | threshold without a source | confirmed |
+| F9 | Tile `min_delta` | yml 183-188 | RHR 2 bpm, HRV 4 ms, breathing 0.5, temperature 0.2 °C, SpO₂ 1%, sleep 0.5 h | threshold without a source | unsupported |
+| F10 | "Implausible jump" filter | `insight_monitor_v1.sql:47-49,56` | RHR 12, HRV 30 ms, breathing 4, temperature 1.5 °C, SpO₂ 5% | threshold without a source | unsupported |
+| F11 | Single signal: unfavourable today and yesterday | `dbt/models/insight_candidates_v1.sql:59-60` | 2 days | threshold without a source | confirmed |
+| F12 | Illness-like as multiplicity control: ≥2 categories today and yesterday | `insight_candidates_v1.sql:14-24`; yml 191 | `min_categories: 2` | design 2026-12-06; analogue — Apple Vitals | confirmed |
+| F13 | Scoring and ranking of findings: severity, z bonus, novelty weights, card limits | `insight_candidates_v1.sql:49-51`; `insight_novelty_v1.sql:7-15`; `insight_ranked_v1.sql`; yml 190, 226-227 | 40 + min(20, 5·z); weights 1.0 / 0.6 / 0.2; cooldown 3; chronic ≥3; cards 2/1/1 | product policy, no source | unsupported |
+| F14 | Positive trend | `insight_candidates_v1.sql:89-140`; yml 194-207 | 14-day median against the 28 days before; ≥ max(0.5·SD, min_delta 3 ms / 1.5 bpm); 7 days in a row; n ≥ 10 and ≥ 18 | threshold without a source | unsupported |
+| F15 | Weekly shift of breathing and temperature | `insight_candidates_v1.sql:141-168`; yml 214-225 | mean of 7 against mean of 23; > 2·`stddev_pop`; min_recent 4, min_baseline 2, min_total 9 | threshold without a source | error |
+| F16 | Chip feature windows: mean7, mean30, mean45, sd45 (sample) | `dbt/macros/chip_feature_windows_v1.sql:12-29` | 7/30/45/180/540 days | `READINESS_REDESIGN_PLAN.md` | confirmed |
+| F17 | z45: (today − mean 1..45) / SD | same, lines 20-22, 28-29, 32 | allowed with 2 points | — | error |
+| F18 | EWMA "45d" and "180d" | same, lines 36-49 | α = 2/46 and 2/181; seeded with the first value; missing days ignored; 135 days of history | standard α = 2/(N+1) | confirmed |
+| F19 | Naive reference forecasts: yesterday, mean7, mean30, EWMA45, 90-day base rate | `dbt/macros/chip_baseline_v1.sql` | 90 days | `READINESS_REDESIGN_PHASE1_FLOORS.md` | confirmed |
+| F20 | Chip calibration: threshold = max(P80 of the forecast, base rate) | `dbt/macros/chip_calibration_v1.sql`; `internal/storage/chip_calibration_writer.go:43-55` | 180-day window; n ≥ 90; positives ≥ 10; P80 | plan §6.1 | unsupported |
+| F21 | Series summary: avg, min, max, sum, last | `dbt/macros/metric_summary_v1.sql:14-23` | unweighted mean of buckets | — | confirmed |
+| F22 | "Change" in the summary: last − first | same, lines 24-25 | from 2 points | — | unsupported |
+| F23 | Card trends: current against the mean of the 7 previous and all previous | `dbt/macros/briefing_metric_trends.sql` | coloured when \|Δ\| > 1% | threshold without a source | unsupported |
+| F24 | MCP anomalies | `dbt/macros/mcp_metric_anomalies_v1.sql`; `internal/mcpserver/tools.go` | default σ 2; n ≥ 3; population SD, in sample | — | error |
+| F25 | MCP period comparison | `dbt/macros/mcp_period_compare_v1.sql` | mean or sum; % change | — | error |
+| F26 | MCP records | `dbt/macros/mcp_personal_records_v1.sql`; description in `tools.go:284` | best = max, worst = min | — | error |
+| F27 | Daily value of AVG metrics from several sources | `dbt/macros/daily_source_rows.sql:3`; `dbt/macros/daily_source_mean.sql` | mean of hourly means, then mean across sources | — | error |
+| F28 | Daily sum with several sources | `dbt/macros/daily_preferred_sum.sql` | watch → phone → maximum | `SCORING.md` "Multi-device deduplication" | confirmed |
+| F29 | `suspect` cleanup | `internal/storage/quality_audit.go:172-258`; launched at `cmd/server/main.go:1406` | 30 days, mean/SD, > 3σ, last 7 days, daily at 03:00 | comment: "3σ is a well-established threshold (Plews 2014, Altini 2021)" | error |
+| F30 | Impossible value filter | `internal/health/quality.go:31-59` | HRV 4–300 ms, RHR 28–150, SpO₂ 70–100, breathing 4–50, temperature 25–42 °C etc. | no source; physiological limits | confirmed |
+| F31 | Baseline reset at a source epoch boundary | `chip_feature_windows_v1.sql:23`; `chip_baseline_v1.sql:8,24`; `chip_calibration_v1.sql:8`; `CLAUDE.md` "source_epochs" | catalog of 3 epochs, manual | plan §3.4 | confirmed |
+| F32 | Latest value with its date when there is none for today | `insight_monitor_v1.sql:39-43,81-85` | — | the owner's rule | confirmed |
+| F33 | Signal validation against check-ins (#158) | `SUBJECTIVE_SIGNAL_VALIDATION_ISSUE_158.md` | n = 34, one profile; Pearson/Spearman; precision/recall | — | confirmed |
+| F34 | Warmup gate check (#155) | `CALIBRATION_WARMUP_ISSUE_155.md` | 121 days | — | confirmed |
 
 ---
 
-## 2. Что говорит литература
+## 2. What the literature says
 
-Пометка «проверено» = в этой сессии открыта аннотация или запись издателя/каталога. «Не перепроверено» = классическая работа, цитирую по общеизвестной библиографии, текст не открывал.
+The mark "checked" means the abstract or the publisher's/catalog record was opened in this session. "Not re-checked" means a classic work cited from common bibliography, the text was not opened.
 
-### 2.1. Медиана и MAD против mean и SD
+### 2.1. Median and MAD against mean and SD
 
-- Leys C., Ley C., Klein O., Bernard P., Licata L. (2013). Detecting outliers: Do not use standard deviation around the mean, use absolute deviation around the median. *J. Exp. Soc. Psychol.* 49(4):764–766. DOI 10.1016/j.jesp.2013.03.013. Проверено. Вывод: mean ± 3 SD непригодно для поиска выбросов, потому что выброс раздувает и среднее, и SD; предлагают медиану ± 2,5·MAD (умеренно консервативный порог; называют также 3 и 2).
-- Rousseeuw P. J., Croux C. (1993). Alternatives to the Median Absolute Deviation. *JASA* 88(424):1273–1283. Проверено по каталогам. MAD имеет гауссову эффективность 37 %; Sn — 58 %, Qn — 82–88 % (источники расходятся, оригинал не открывал) при той же устойчивости к 50 % загрязнения.
-- Park C., Kim H., Wang M. (2020/2022). Investigation of finite-sample properties of robust location and scale estimators. *Commun. Stat. Simul. Comput.* DOI 10.1080/03610918.2019.1699114 (arXiv 1908.00462). Проверено (аннотация). Hayes K. (2014). Finite-sample bias-correction factors for the median absolute deviation. *Commun. Stat. Simul. Comput.* 43(10):2205–2212. Проверено по каталогу. Вывод обеих: при малых n MAD×1,4826 смещён вниз, нужна поправка.
-- Своё моделирование (N(0,1), 40 000 прогонов, скрипт во временной папке, не в репозитории):
+- Leys C., Ley C., Klein O., Bernard P., Licata L. (2013). Detecting outliers: Do not use standard deviation around the mean, use absolute deviation around the median. *J. Exp. Soc. Psychol.* 49(4):764–766. DOI 10.1016/j.jesp.2013.03.013. Checked. Conclusion: mean ± 3 SD is unsuitable for finding outliers because an outlier inflates both the mean and the SD; they propose median ± 2.5·MAD (a moderately conservative threshold; 3 and 2 are also mentioned).
+- Rousseeuw P. J., Croux C. (1993). Alternatives to the Median Absolute Deviation. *JASA* 88(424):1273–1283. Checked in catalogs. MAD has Gaussian efficiency of 37%; Sn 58%, Qn 82–88% (sources differ, the original was not opened) with the same resistance to 50% contamination.
+- Park C., Kim H., Wang M. (2020/2022). Investigation of finite-sample properties of robust location and scale estimators. *Commun. Stat. Simul. Comput.* DOI 10.1080/03610918.2019.1699114 (arXiv 1908.00462). Checked (abstract). Hayes K. (2014). Finite-sample bias-correction factors for the median absolute deviation. *Commun. Stat. Simul. Comput.* 43(10):2205–2212. Checked in a catalog. Conclusion of both: at small n, MAD×1.4826 is biased downward and needs a correction.
+- Own simulation (N(0,1), 40 000 runs, script in a temporary folder, not in the repository):
 
-  | n | среднее MAD×1,4826 | доля оценок < 0,5 от истинного SD | CV оценки MAD | CV выборочного SD |
+  | n | mean MAD×1.4826 | share of estimates < 0.5 of the true SD | CV of the MAD estimate | CV of the sample SD |
   |---|---|---|---|---|
-  | 3 | 0,67 | 47 % | 0,82 | 0,52 |
-  | 7 | 0,88 | 19 % | 0,48 | 0,29 |
-  | 14 | 0,94 | 5 % | 0,31 | 0,20 |
-  | 30 | 0,97 | 0,5 % | 0,21 | 0,13 |
+  | 3 | 0.67 | 47% | 0.82 | 0.52 |
+  | 7 | 0.88 | 19% | 0.48 | 0.29 |
+  | 14 | 0.94 | 5% | 0.31 | 0.20 |
+  | 30 | 0.97 | 0.5% | 0.21 | 0.13 |
 
-  Следствие: при n = 3–7 MAD-SD занижен на 12–33 % и очень шумный, z завышены; пол SD (F5) это частично прикрывает. При n = 30 смещение 3 %, им можно пренебречь.
+  Consequence: at n = 3–7 MAD-SD is understated by 12–33% and very noisy, so z is overstated; the SD floor (F5) partly covers this. At n = 30 the bias is 3% and can be neglected.
 
-Консенсус: для коротких личных окон с редкими выбросами (алкоголь, болезнь) медиана/MAD — правильный выбор для **центра и порога выбросов**. Цена — более шумная оценка разброса; при n ≥ 20 она приемлема.
+Consensus: for short personal windows with rare outliers (alcohol, illness), median/MAD is the right choice for the **centre and the outlier threshold**. The price is a noisier spread estimate; at n ≥ 20 it is acceptable.
 
-### 2.2. Окна, минимальное n, прогрев
+### 2.2. Windows, minimum n, warmup
 
-- Mishra T. et al. (2020). Pre-symptomatic detection of COVID-19 from smartwatch data. *Nat. Biomed. Eng.* 4:1208–1220. DOI 10.1038/s41551-020-00640-6. Проверено. RHR-Diff: база — скользящее окно 28 дней; 26 из 32 заболевших имели изменения, 63 % ретроспективно обнаружимы до симптомов.
-- Alavi A. et al. (2022). Real-time alerting system for COVID-19 and other stress events using wearable data. *Nat. Med.* 28:175–184. DOI 10.1038/s41591-021-01593-2. Проверено (запись Nature). NightSignal: база — потоковая медиана среднего ночного RHR, детерминированный автомат состояний по нескольким ночам; чувствительность 78–80 %, заметная доля тревог связана не с инфекцией (алкоголь, нагрузка, поездки, стресс). Точные пороги в уд/мин открыть не удалось (PMC отдал страницу проверки браузера) — не цитирую.
-- Quer G., Radin J. M. et al. (2021). Wearable sensor data and self-reported symptoms for COVID-19 detection. *Nat. Med.* 27:73–77. Проверено по каталогу. Отклонение от индивидуальной базы RHR, сна и активности; одни датчики дают умеренное разделение, симптомы существенно добавляют.
-- Natarajan A., Su H.-W., Heneghan C. (2020). Assessment of physiological signs associated with COVID-19 measured using wearable devices. *npj Digit. Med.* 3:156. DOI 10.1038/s41746-020-00363-7. Проверено. Ночные z-оценки дыхания, пульса, RMSSD относительно личной базы; AUC 0,77 для «болен в этот день».
-- Plews D. J., Laursen P. B., Stanley J., Kilding A. E., Buchheit M. (2013). Training adaptation and heart rate variability in elite endurance athletes: opening the door to effective monitoring. *Sports Med.* 43:773–781. DOI 10.1007/s40279-013-0071-8; Plews et al. (2012) *Eur. J. Appl. Physiol.* 112:3729–3741; Plews et al. (2014). Monitoring training with heart-rate variability: how much compliance is needed for valid assessment? *Int. J. Sports Physiol. Perform.* 9:783–790. Проверено по аннотациям и руководству AIS. Вывод: одиночное дневное значение Ln rMSSD слишком шумное; использовать среднее за 7 дней (минимум 3–5 измерений в неделю) и «smallest worthwhile change» = 0,5 × индивидуальный CV. Про порог 3σ для выбросов в этих работах ничего нет.
-- Altini M., Plews D. (2021). What is behind changes in resting heart rate and heart rate variability? *Sensors* 21(23):7932. DOI 10.3390/s21237932. Проверено. Эффекты острых стрессоров малы: тренировка меняет RHR на ~1,3 %, HRV на ~4,6 %; болезнь и алкоголь — больше. Про 3σ ничего нет.
-- Apple, «Track your overnight vitals with Apple Watch» (support.apple.com/120142). Проверено. Типичный диапазон строится за 7 ночей; уведомление — когда ≥2 ночных показателей вне диапазона. Формулу диапазона Apple не публикует.
+- Mishra T. et al. (2020). Pre-symptomatic detection of COVID-19 from smartwatch data. *Nat. Biomed. Eng.* 4:1208–1220. DOI 10.1038/s41551-020-00640-6. Checked. RHR-Diff: the baseline is a sliding 28-day window; 26 of 32 who fell ill had changes, 63% retrospectively detectable before symptoms.
+- Alavi A. et al. (2022). Real-time alerting system for COVID-19 and other stress events using wearable data. *Nat. Med.* 28:175–184. DOI 10.1038/s41591-021-01593-2. Checked (Nature record). NightSignal: the baseline is a streaming median of the mean night RHR, a deterministic state machine over several nights; sensitivity 78–80%, a noticeable share of alerts is not related to infection (alcohol, exertion, travel, stress). The exact thresholds in bpm could not be opened (PMC returned a browser check page), so I do not quote them.
+- Quer G., Radin J. M. et al. (2021). Wearable sensor data and self-reported symptoms for COVID-19 detection. *Nat. Med.* 27:73–77. Checked in a catalog. Deviation from an individual baseline of RHR, sleep and activity; sensors alone give moderate separation, symptoms add substantially.
+- Natarajan A., Su H.-W., Heneghan C. (2020). Assessment of physiological signs associated with COVID-19 measured using wearable devices. *npj Digit. Med.* 3:156. DOI 10.1038/s41746-020-00363-7. Checked. Night z-scores of breathing, heart rate, RMSSD relative to a personal baseline; AUC 0.77 for "ill on this day".
+- Plews D. J., Laursen P. B., Stanley J., Kilding A. E., Buchheit M. (2013). Training adaptation and heart rate variability in elite endurance athletes: opening the door to effective monitoring. *Sports Med.* 43:773–781. DOI 10.1007/s40279-013-0071-8; Plews et al. (2012) *Eur. J. Appl. Physiol.* 112:3729–3741; Plews et al. (2014). Monitoring training with heart-rate variability: how much compliance is needed for valid assessment? *Int. J. Sports Physiol. Perform.* 9:783–790. Checked from abstracts and the AIS guide. Conclusion: a single daily Ln rMSSD value is too noisy; use a 7-day mean (at least 3–5 measurements a week) and the "smallest worthwhile change" = 0.5 × individual CV. These works say nothing about a 3σ threshold for outliers.
+- Altini M., Plews D. (2021). What is behind changes in resting heart rate and heart rate variability? *Sensors* 21(23):7932. DOI 10.3390/s21237932. Checked. Effects of acute stressors are small: training changes RHR by ~1.3% and HRV by ~4.6%; illness and alcohol more. Nothing about 3σ.
+- Apple, "Track your overnight vitals with Apple Watch" (support.apple.com/120142). Checked. The typical range is built over 7 nights; a notification comes when ≥2 night measures are out of range. Apple does not publish the range formula.
 
-Консенсус: окно 28–30 дней для личной базы — общепринятое; минимум для «рабочей» базы — порядка 7 ночей у производителей и 14+ в исследовательских схемах; считать нужно **ночи**, не точки.
+Consensus: a 28–30 day window for a personal baseline is common; the minimum for a "working" baseline is about 7 nights at vendors and 14+ in research designs; **nights**, not points, should be counted.
 
-### 2.3. Автокорреляция и ложные тревоги
+### 2.3. Autocorrelation and false alarms
 
-- Maragah H. D., Woodall W. H. (1992). The effect of autocorrelation on the retrospective X-chart. *J. Stat. Comput. Simul.* 40:29–42. Проверено по вторичным источникам (SAS/QC, обзор Vanhatalo & Kulahci 2015). Положительная автокорреляция лаг-1 увеличивает число ложных сигналов контрольной карты; отрицательная расширяет пределы.
-- Daza E. J. (2018). Causal analysis of self-tracked time series data using a counterfactual framework for N-of-1 trials. *Methods Inf. Med.* 57(S 01):e10–e21. Проверено. Автокорреляция, тренды и перенос эффекта — обязательные поправки при анализе личных рядов.
-- Опубликованного значения автокорреляции ночного HRV/RHR между соседними днями для носимых устройств найти не удалось (два поиска). Поэтому ниже диапазон φ = 0,3–0,7 — допущение; его надо измерить на своих данных.
-- Своё моделирование (AR(1), окно 30 дней, порог 1,5·MAD-SD, без `min_delta`):
+- Maragah H. D., Woodall W. H. (1992). The effect of autocorrelation on the retrospective X-chart. *J. Stat. Comput. Simul.* 40:29–42. Checked from secondary sources (SAS/QC, the Vanhatalo & Kulahci 2015 review). Positive lag-1 autocorrelation increases the number of false control chart signals; negative autocorrelation widens the limits.
+- Daza E. J. (2018). Causal analysis of self-tracked time series data using a counterfactual framework for N-of-1 trials. *Methods Inf. Med.* 57(S 01):e10–e21. Checked. Autocorrelation, trends and carry-over effects are mandatory corrections when analysing personal series.
+- No published value of the autocorrelation of night HRV/RHR between adjacent days for wearables could be found (two searches). So below, the range φ = 0.3–0.7 is an assumption; it must be measured on our own data.
+- Own simulation (AR(1), 30-day window, threshold 1.5·MAD-SD, without `min_delta`):
 
-  | φ | один день, одна сторона | два дня подряд | illness-like в день (5 независимых метрик) | хоть один одиночный сигнал в день |
+  | φ | one day, one side | two days in a row | illness-like per day (5 independent metrics) | at least one single signal per day |
   |---|---|---|---|---|
-  | 0 | 8,6 % | 0,9 % | 0,31 % | 4,4 % |
-  | 0,3 | 9,0 % | 1,9 % | 0,76 % | 9,3 % |
-  | 0,5 | 9,3 % | 3,1 % | 1,3 % | 14 % |
-  | 0,7 | 10 % | 4,7 % | — | — |
+  | 0 | 8.6% | 0.9% | 0.31% | 4.4% |
+  | 0.3 | 9.0% | 1.9% | 0.76% | 9.3% |
+  | 0.5 | 9.3% | 3.1% | 1.3% | 14% |
+  | 0.7 | 10% | 4.7% | — | — |
 
-  Правило «два дня подряд» при φ = 0 режет ложные в ~10 раз, при φ = 0,5 — только в 3 раза.
+  The "two days in a row" rule cuts false positives ~10 times at φ = 0, only 3 times at φ = 0.5.
 
-### 2.4. Множественные сравнения
+### 2.4. Multiple comparisons
 
-Benjamini Y., Hochberg Y. (1995). Controlling the false discovery rate. *J. R. Stat. Soc. B* 57:289–300 (не перепроверено). Ежедневный просмотр 5–6 метрик — классическая множественная проверка. На практике у носимых устройств её решают не поправкой p-значений, а требованием согласия нескольких каналов (Apple Vitals: ≥2 показателей) и устойчивости во времени (NightSignal). Код делает то же (F11, F12) — это верный путь; остаётся подобрать порог по фактической частоте тревог.
+Benjamini Y., Hochberg Y. (1995). Controlling the false discovery rate. *J. R. Stat. Soc. B* 57:289–300 (not re-checked). Looking at 5–6 metrics every day is a classic multiple testing problem. In practice wearables handle it not by correcting p-values but by requiring agreement of several channels (Apple Vitals: ≥2 measures) and persistence in time (NightSignal). The code does the same (F11, F12) — this is the right way; what remains is to choose the threshold from the actual alarm rate.
 
-### 2.5. Тренды и смена уровня
+### 2.5. Trends and level shifts
 
-- Сравнение средних двух окон корректно масштабировать на стандартную ошибку разности, а не на SD одного дня: SE = SD·√(1/n₁ + 1/n₂) (для 7 и 23 дней — 0,43·SD; для медиан 14 и 28 дней — ≈ 0,41·SD). Порог «2·SD» (F15) ≈ 4,6 SE, порог «0,5·SD» (F14) ≈ 1,2 SE.
-- Для смены уровня стандартны CUSUM/EWMA-карты (Page 1954; Montgomery, *Introduction to Statistical Quality Control* — не перепроверено); в Alavi 2022 CUSUM — метод сравнения (чувствительность 54 % против 78 % у NightSignal).
-- Hopkins W. G. (2004) и Buchheit M. (2014). Monitoring training status with HR measures: do all roads lead to Rome? *Front. Physiol.* 5:73 (не перепроверено в этой сессии): «наименьшее значимое изменение» = 0,5 × CV применяется к **недельному среднему** против недельного же среднего, не к одному дню.
-- Моделирование F14: один день 11 % (φ = 0) … 27 % (φ = 0,7); семь дней подряд 2,6 % … 13 %.
-- Моделирование F15: полная база 0,005 % (φ = 0), 1,3 % (φ = 0,5), 4,6 % (φ = 0,7); база из 2 дней — 33 %; из 5 дней — 3,7–8,8 %.
+- It is correct to scale a comparison of the means of two windows by the standard error of the difference, not by the SD of a single day: SE = SD·√(1/n₁ + 1/n₂) (for 7 and 23 days it is 0.43·SD; for medians of 14 and 28 days ≈ 0.41·SD). The threshold "2·SD" (F15) ≈ 4.6 SE, the threshold "0.5·SD" (F14) ≈ 1.2 SE.
+- For level shifts, CUSUM/EWMA charts are standard (Page 1954; Montgomery, *Introduction to Statistical Quality Control* — not re-checked); in Alavi 2022 CUSUM is the comparison method (sensitivity 54% against 78% for NightSignal).
+- Hopkins W. G. (2004) and Buchheit M. (2014). Monitoring training status with HR measures: do all roads lead to Rome? *Front. Physiol.* 5:73 (not re-checked in this session): the "smallest worthwhile change" = 0.5 × CV applies to a **weekly mean** against a weekly mean, not to one day.
+- Simulation of F14: one day 11% (φ = 0) … 27% (φ = 0.7); seven days in a row 2.6% … 13%.
+- Simulation of F15: full baseline 0.005% (φ = 0), 1.3% (φ = 0.5), 4.6% (φ = 0.7); a baseline of 2 days — 33%; of 5 days — 3.7–8.8%.
 
-### 2.6. Смешивание источников, эпохи, границы суток
+### 2.6. Mixing sources, epochs, day boundaries
 
-- Apple Watch пишет HRV как SDNN коротких (~1 мин) записей, большинство колец — RMSSD за ночь; величины не взаимозаменяемы (Shaffer F., Ginsberg J. P. (2017). An overview of heart rate variability metrics and norms. *Front. Public Health* 5:258 — не перепроверено). Усреднять их в одно дневное число нельзя. Какой именно показатель RingConn отдаёт в HealthKit, я не проверял — открытый вопрос.
-- Смена устройства или прошивки даёт ступеньку уровня. Сброс базы на границе эпохи (F31) — стандартная практика; Apple сама требует заново набирать базу температуры запястья после смены часов (support.apple.com, не перепроверено).
-- Границы суток: ночные показатели привязывают к ночи сна, а не к календарной дате; фиксированное окно часов ломается при сменной работе и перелётах (это признаёт сам `STRESS_MEASUREMENT.md` §0 п. 2 для awake-окна, но HRV-база F6 всё ещё на фиксированных часах).
+- Apple Watch writes HRV as SDNN of short (~1 min) recordings, most rings as RMSSD over the night; the values are not interchangeable (Shaffer F., Ginsberg J. P. (2017). An overview of heart rate variability metrics and norms. *Front. Public Health* 5:258 — not re-checked). They must not be averaged into one daily number. Which measure RingConn actually gives to HealthKit I did not check — an open question.
+- A change of device or firmware gives a level step. Resetting the baseline at an epoch boundary (F31) is standard practice; Apple itself requires the wrist temperature baseline to be built again after a watch change (support.apple.com, not re-checked).
+- Day boundaries: night measures are tied to the sleep night, not to the calendar date; a fixed hour window breaks with shift work and flights (`STRESS_MEASUREMENT.md` §0 item 2 itself admits this for the awake window, but the HRV baseline F6 is still on fixed hours).
 
-### 2.7. Усреднение долей и «последнее значение»
+### 2.7. Averaging shares and the "latest value"
 
-- Среднее средних равно общему среднему только при равных весах; для отношений (SpO₂ %, доля фаз сна) корректно усреднять числитель и знаменатель или взвешивать по длительности. Это арифметика, не литература.
-- Перенос последнего наблюдения (LOCF) допустим для показа с датой, но не как вход статистики: он занижает разброс и создаёт ложную устойчивость (Little R. J. A., Rubin D. B. *Statistical Analysis with Missing Data* — не перепроверено). Код соблюдает это разделение.
-
----
-
-## 3. Вердикт по каждой формуле
-
-**F1. Медиана + MAD×1,4826 — подтверждена.** Соответствует Leys 2013. Предложение: поправка малой выборки (Park 2020/Hayes 2014) нужна только если останется работа при n < 14; при требовании n ≥ 14 ночей её можно не вводить. Альтернатива с меньшим шумом — Qn/Sn (Rousseeuw & Croux 1993), но выигрыш на n = 30 невелик; не предлагаю.
-
-**F2. Окно 30 дней без текущего дня — подтверждена.** Совпадает с 28 днями у Mishra 2020. Риск: 30 дней «впитывают» затяжную болезнь или отпуск, после чего база сдвинута. Медиана терпит до ~50 % загрязнения, то есть до ~2 недель; дольше — нет.
-
-**F3. Состояния прогрева — ошибка.** `count(*)` идёт по `samples`, а для HRV, дыхания и температуры это сырые точки `metric_points`, для hr_awake — часовые медианы. Одна ночь даёт ≥7 точек HRV → `steady` после одной ночи; #155 подтверждает: 526–1807 «сэмплов» за 30 дней и ни одного дня `warmup`. Требование «≥14» для температуры выполняется только если точка одна на ночь. Предложение: считать `count(distinct локальная дата ночи)`; cold < 7 ночей, warmup 7–13, steady ≥ 14 (для температуры — как сейчас 14). Эффект: первые две недели нового профиля/устройства каналы честно молчат или помечены. Риск: меньше сигналов у новых профилей (их сейчас ~5, все давно в steady).
-
-**F4. Устаревание 14 дней — не обоснована.** Источника нет; логика разумна. Но правило проверяет только возраст самой новой точки: база из 7 точек месячной давности плюс одна вчерашняя считается свежей. Предложение: вместе с F3 требовать ≥ k ночей в последних 14 днях (например, 7).
-
-**F5. Полы SD — не обоснована.** Документ сам пишет «N=1». Пол HRV в миллисекундах не масштабируется: при базе 25 мс пол 5 мс — это 20 %, при 90 мс — 5,5 %. Предложение: считать HRV-базу в ln-шкале (Plews 2012–2014) и задавать пол как CV (например, 0,05–0,07 в ln-единицах), либо пол = max(MAD-SD, 0,5 × медиана MAD-SD за 180 дней). Пол температуры 0,1 °C ≈ разрешению датчика — оставить. Риск: смена шкалы HRV меняет все z, нужен пересчёт и проверка на метках.
-
-**F6. Выборка базы из сырых точек — ошибка.** Три дефекта:
-1. Псевдорепликация: точки одной ночи сильно коррелированы; SD по точкам = внутриночная + межночная изменчивость. Сегодняшнее значение — агрегат ночи, его естественный разброс уже, поэтому z систематически занижен (чувствительность потеряна). Величину занижения надо измерить (п. 4.2).
-2. Ночь с большим числом точек весит больше ночи с малым.
-3. Окно «23:00–09:00» берётся из подстроки часа в сохранённой строке даты. Поздний отбой, сменная работа и перелёт смещают выборку; дневные замеры (Breathe, после тренировки) в 07–09 ч попадают в «ночные».
-Предложение: сначала одно значение на ночь (медиана точек в окне сна из `sleep_analysis`, как уже сделано для `baseline_hr_overnight`), затем медиана/MAD по ночам. Это же даёт правильную единицу для F3. Риск: z вырастут, сигналов станет больше — пороги z в illness-домене калибровались под текущий (широкий) SD и потребуют пересмотра вместе.
-
-**F7. z = 1,5 для «обычного диапазона» — не обоснована.** При нормальном распределении ±1,5σ покрывает 86,6 %; с оценкой по 30 дням фактически 82,7 % (17 % дней «вне обычного» на метрику, 8,6 % в неблагоприятную сторону), при n = 14 — 78 %. Для подписи «обычно X–Y» это приемлемо как описание, но как триггер сигнала — много. Предложение: развести два порога: диапазон для показа оставить 1,5; для статуса `adverse` поднять до 2,0 (односторонне ~3–4 % на день) либо оставить 1,5 при условии F11. Выбирать по фактической частоте на своих данных (п. 4.1). Риск: пропуск слабых ранних сигналов.
-
-**F8. Минимум 14 дней (сон — 7 ночей) — подтверждена.** При n = 14 MAD-SD занижен на 6 % с CV 31 % — рабочий минимум; 7 ночей для сна совпадает с практикой Apple, но там только длительность против медианы с `min_delta` 0,5 ч, так что шум SD маскируется полом. Оговорка: проверка `n >= min_samples` идёт до проверки `sd = 0`, порядок верный.
-
-**F9. `min_delta` плиток — не обоснована.** Источников нет; величины по порядку разумны (температура 0,2 °C и SpO₂ 1 % ≈ разрешение датчиков; RHR 2 уд/мин и дыхание 0,5/мин ≈ типичная межсуточная SD). Именно `min_delta`, а не z·SD, фактически определяет диапазон у людей со стабильными показателями. Предложение: оставить, но зафиксировать как «пол чувствительности датчика» и проверить долю дней, где работает пол, а не z (п. 4.1).
-
-**F10. Фильтр `max_jump` — не обоснована.** Идея (отсечь артефакт датчика) разумна, но реализация задерживает сигнал. День 1 скачка: `implausible` → состояние `insufficient`. День 2: сегодняшняя плитка принята (вчера тоже было отклонение того же знака), но «вчерашняя» плитка (age 1) оценивается со своим `v_prev` = нормальный день 0 → снова `implausible`. Одиночный сигнал (F11) требует `adverse` на обеих → появляется на день 3. То же для illness-like, если скачок большой сразу в двух категориях. Пороги 1,5 °C и 12 уд/мин достижимы при настоящей лихорадке. Предложение: считать скачок подтверждённым, если в тот же день отклонён хотя бы ещё один канал, либо во «вчерашней» плитке учитывать следующий день как подтверждение. Риск: единичные артефакты кольца/часов начнут показываться.
-
-**F11. Два дня подряд — подтверждена.** Соответствует логике NightSignal (устойчивость по ночам). Оговорка: при автокорреляции выигрыш меньше расчётного (п. 2.3).
-
-**F12. ≥2 категорий два дня — подтверждена** как способ контроля множественности (аналог Apple Vitals). RHR и HRV разумно сведены в одну категорию `autonomic`, иначе они дали бы «два голоса» от одного механизма. Ожидаемая ложная частота по модели: 0,3–1,3 % дней, то есть 1–5 раз в год на профиль без болезни; реальную надо измерить. Клинические пороги — в домене illness.
-
-**F13. Оценки, новизна, лимиты — не обоснована** (это продуктовая политика, не статистика, и на корректность чисел не влияет). Одно содержательное замечание: находка, которая держится ≥3 дней, получает вес 0,2 и уходит в «строку». Для RHR/температуры устойчивое отклонение — более сильное свидетельство, чем однодневное. Сейчас от понижения защищены только `safety`-находки (illness-like). Предложение: не понижать сигнал, если z растёт день ото дня.
-
-**F14. Положительный тренд — не обоснована.** Порог 0,5·SD ≈ 1,2 стандартной ошибки разности медиан; ложное срабатывание 2,6 % дней при независимых данных и 5–13 % при φ = 0,3–0,7; с cooldown 7 дней это «похвала» примерно раз в 1–2 месяца на чистом шуме. Сезонность (жара, отпуск) даёт то же без изменения формы. Последствия мягкие (карточка без действия), поэтому приоритет низкий. Предложение: порог max(1,0·SD, min_delta) или требование, чтобы нижняя граница бутстреп-интервала разности была > 0; в тексте — «выше, чем месяц назад» вместо причинных формулировок.
-
-**F15. Недельный сдвиг — ошибка.**
-1. `min_baseline: 2` при `min_total: 9`: допустима база из двух дней; `stddev_pop` двух точек = |a−b|/2, почти всегда мало → 33 % ложных. Реальный сценарий — первые ~9 ночей температуры на новых часах или возврат после перерыва.
-2. Разность средних сравнивается с SD одного дня, а не с SE: при полной базе правило почти слепо для независимых шумов (0,005 %), а срабатывает в основном на автокоррелированном дрейфе.
-3. Используются mean и SD, хотя соседние плитки — на медиане/MAD: один выброс в базе раздувает SD и глушит правило.
-4. Фильтр `value > 0` молча выбрасывает нули и отрицательные значения; для температуры в виде отклонения (если источник отдаёт дельту) это отрезало бы половину данных — проверить, что всегда хранится абсолютная температура.
-Предложение: `min_baseline ≥ 10`, `min_recent ≥ 5`; статистика = (медиана 7 − медиана 23) / (MAD-SD₂₃ · √(1/n₇ + 1/n₂₃) · 1,25), порог 3; пол по `min_delta` плитки. Эффект: исчезают ложные на тонкой базе, появляется чувствительность к сдвигу ~1 SD за неделю. Риск: больше недельных карточек; проверять по п. 4.3.
-
-**F16. mean7, mean30, mean45, sd45 — подтверждена.** Арифметика верна; `greatest(0, …)` защищает от отрицательной дисперсии из-за округления. Оговорки: формула через сумму квадратов численно хуже двухпроходной при больших значениях и малом разбросе (для величин порядка 10–100 несущественно); mean7 не имеет минимума n (среднее из одного дня допустимо).
-
-**F17. z45 от 2 точек — ошибка.** `np45 >= 2` допускает z по SD из двух наблюдений. Предложение: `np45 >= 14`. Влияние сейчас малое (чипы — admin-поверхность), но признак попадает в `feature_snapshots` и исказит любую будущую модель.
-
-**F18. EWMA — подтверждена.** α = 2/(N+1) — стандартная «span»-конвенция; история 135 дней = 3·span покрывает 95 % веса. Оговорки: посев первым наблюдением даёт смещение в первые ~N дней после границы эпохи; пропуски дней не увеличивают затухание, поэтому после перерыва старые значения весят как свежие. Предложение (низкий приоритет): вес (1−α)^Δдней.
-
-**F19. Наивные ориентиры — подтверждена.** Сравнение модели с persistence / скользящим средним / базовой частотой — стандарт прогнозирования (Hyndman & Athanasopoulos, *Forecasting: Principles and Practice* — не перепроверено). Вывод Phase 1 «модель не лучше пола — не выпускаем» методически верен.
-
-**F20. Калибровка чипа — не обоснована.** Порог = max(P80, базовая частота) фиксирует долю «тревожных» дней на ~20 % независимо от того, есть ли сигнал; при AUC 0,56–0,68 и lift 1,08–1,86 (Phase 1 Floors) это почти случайная пятая часть дней. Десять позитивов дают для базовой частоты 11 % (10/90) интервал Уилсона примерно 6–19 %. Термин «калибровка» здесь неточен: соответствие прогноза и частоты (reliability, Brier) не проверяется. Предложение: показывать чип только когда нижняя граница доверительного интервала precision в верхнем квинтиле выше базовой частоты; минимум позитивов 20–30. Риск: чип дольше остаётся в `calibrating`.
-
-**F21. Сводка ряда — подтверждена.** NaN/Inf отфильтрованы, NULL игнорируются агрегатами. Оговорка: `avg` — невзвешенное среднее корзин; для недельных/месячных корзин с разным числом дней и для отношений (SpO₂, доли) это среднее средних.
-
-**F22. Delta = last − first — не обоснована.** Разность двух одиночных точек — в основном шум (для HRV межсуточный CV ~10–20 %). Предложение: разность средних первой и последней трети окна или наклон Тейла–Сена, показывать только при n ≥ 7.
-
-**F23. Тренды карточек, порог 1 % — не обоснована.** Одиночное сегодняшнее значение против среднего 7 дней, цвет при |Δ| > 1 %. Для HRV и шагов дневной разброс в 10–50 раз больше порога, карточка окрашена почти всегда. Шаги окрашиваются как «лучше/хуже», хотя сегодняшний день ещё не закончен (если ряд включает неполный день — проверить). Массив передаётся порядковыми номерами; если пропущенные дни не заполнены, «7 дней» — это 7 наблюдений, а не неделя. Процент от базы бессмыслен для шкал с произвольным нулём (температура). Предложение: статус по z относительно той же базы, что в плитке (F7), либо порог = 0,5 × личный CV метрики.
-
-**F24. MCP-аномалии — ошибка.** Точка входит в собственные mean и SD (SD делится на n): max|z| = (n−1)/√n — 1,15 при n = 3, 1,79 при n = 5, 2,04 при n = 6, 3,02 при n = 11. При σ = 2 и n < 6 аномалий не может быть вовсе; крупный выброс раздувает SD и «прячет» себя и соседей (masking, Leys 2013). Обратная сторона: на 30 днях шума хотя бы один флаг есть в 85 % окон, на 90 днях — в 99,8 % (в среднем 4). Описание инструмента обещает «illness, overtraining». Предложение: тот же `insight_baseline_stats` (медиана/MAD по предыдущим 30 дням, без текущего), порог по умолчанию 2,5–3, минимум 14 дней, в ответе — ожидаемое число ложных флагов. Риск: меняется ответ MCP-инструмента.
-
-**F25. MCP-сравнение периодов — ошибка.** Для SUM-метрик сравниваются суммы по точкам: период с пропущенными днями или иной длиной даёт ложный % изменения. `change_pct` считается и для шкал с произвольным нулём. Нет ни разброса, ни n в оценке значимости (n возвращается, но разница в 2 % на n = 7 подаётся как факт). Предложение: для сумм — среднее на день с данными плюс покрытие; добавить SE разности или «в пределах обычного разброса».
-
-**F26. MCP-рекорды — ошибка.** `best = max`, `worst = min` для любой метрики; для RHR, дыхания, `sleep_awake`, веса направление обратное или не определено. Предложение: вернуть `max/min` без оценочных слов либо брать направление из каталога метрик.
-
-**F27. Дневное AVG из нескольких источников — ошибка.**
-1. `avg(avg_val)` по часам: час с одной точкой равен часу с шестьюдесятью. Для RHR/HRV/SpO₂ дневное значение смещается к редким (обычно дневным) часам.
-2. `daily_source_mean`: невзвешенное среднее по источникам. Часы и кольцо с разными методами (SDNN/RMSSD, разные алгоритмы SpO₂ и дыхания) дают число, которого не мерил ни один прибор; день, когда кольцо снято, даёт ступеньку.
-3. Приведение к `real` (float4) — 7 значащих цифр, несущественно.
-Предложение: один предпочтительный источник на метрику и эпоху (как уже сделано для сумм и сна), внутри источника — взвешивание по числу точек или медиана ночных точек. Риск: исторические `hrv_avg`/`rhr_avg` изменятся — нужен бамп формулы и пересчёт.
-
-**F28. Предпочтение источника для сумм — подтверждена.** Иерархия источников вместо сложения — общепринятая дедупликация. Оговорка: хвост `max(sum_val)` среди «прочих» систематически выбирает наибольшее значение — небольшое смещение вверх.
-
-**F29. Чистка `suspect` — ошибка.**
-1. Цитаты не подтверждают порог: Plews 2014 — о числе измерений в неделю, Altini & Plews 2021 — о величине эффектов стрессоров.
-2. mean/SD — ровно то, от чего предостерегает Leys 2013.
-3. Единица — сырая точка, все источники вместе; для HRV распределение сырых значений правоскошенное, без логарифма 3σ режет только высокие значения.
-4. База включает проверяемые точки (последние 7 дней — подмножество 30).
-5. Помеченные точки исключаются навсегда → SD сужается → храповик.
-6. `NOW()` (UTC базы) сравнивается с локальной датой из строки.
-7. Главное: настоящая физиология > 3σ (жар, ночь после алкоголя, высотный SpO₂) помечается и пропадает из `personal_baseline`, `night_points`, `daily_scores` (все читают `quality='ok'`). Температура попадает под удар сильнее всего: SD ночных значений ~0,2–0,3 °C, жар +1 °C = 3–5σ.
-Предложение (по убыванию предпочтения): (а) отключить автоматический запуск, оставить только фильтр невозможных значений F30; (б) если нужен — правило Хампеля внутри ночи/часа (точка против медианы соседних точек той же ночи, 5·MAD), которое ловит артефакт датчика, а не необычный день; (в) никогда не помечать, если отклонены ≥2 метрики в ту же ночь. Плюс разовая ревизия уже помеченных точек (п. 4.4). Риск отключения: редкие артефакты останутся в данных, но медианные базы к ним устойчивы.
-
-**F30. Фильтр невозможных значений — подтверждена.** Жёсткие физиологические пределы — стандартная первая ступень. Оговорки: SpO₂ 70 % и HRV 4 мс как нижние границы очень мягкие (пропускают артефакты), верх температуры 42 °C для запястья избыточен; на базы это не влияет благодаря медиане.
-
-**F31. Сброс на границе эпохи — подтверждена** для чипов. Пробел: `personal_baseline`, плитки монитора, `week_shift` и тренды эпох не знают; смена часов/кольца там выглядит как физиологический сдвиг до 30 дней. Каталог эпох ведётся вручную (3 записи). Предложение: применять `epoch_start` как нижнюю границу окна во всех базах; автоматический кандидат эпохи — смена множества `source` для метрики.
-
-**F32. Последнее значение с датой — подтверждена.** `last_value` используется только для показа (`shown_value`, `as_of`), состояние без сегодняшнего значения — `insufficient/no_value_today`, в выборку базы перенос не попадает. Соответствует правилу владельца.
-
-**F33. Проверка по чек-инам (#158) — подтверждена** в части выводов («порогов не менять»). Статистические оговорки: при n = 34 95 %-интервал для r ≈ 0 примерно ±0,34, то есть данные не исключают и полезную связь r = 0,3; 10 «sick» подряд (02–13 июня) — фактически один эпизод, эффективное n ещё меньше; порядковая шкала sick < meh смешивает два разных конструкта (болезнь и самочувствие); нет лаговых связей; шесть предикатов без поправки. Предложения — в п. 4.5.
-
-**F34. Проверка прогрева (#155) — подтверждена** как расследование (шлюз не сломан). Но его же таблица (минимум 526 «сэмплов») показывает дефект F3: порог 7 недостижим снизу при нормальной носке.
+- A mean of means equals the overall mean only with equal weights; for ratios (SpO₂ %, share of sleep stages) it is correct to average the numerator and denominator or to weight by duration. This is arithmetic, not literature.
+- Last observation carried forward (LOCF) is acceptable for display with a date, but not as input to statistics: it understates the spread and creates false stability (Little R. J. A., Rubin D. B. *Statistical Analysis with Missing Data* — not re-checked). The code keeps this separation.
 
 ---
 
-## 4. Что проверить на своих данных
+## 3. Verdict for each formula
 
-Все проверки — на копиях пяти профилей, только чтение; метки: чек-ины (`subjective_checkins`), отметки болезни, обратная связь по пробуждению.
+**F1. Median + MAD×1.4826 — confirmed.** Matches Leys 2013. Suggestion: the small-sample correction (Park 2020/Hayes 2014) is needed only if work at n < 14 remains; with a requirement of n ≥ 14 nights it can be left out. A less noisy alternative is Qn/Sn (Rousseeuw & Croux 1993), but the gain at n = 30 is small; I do not propose it.
 
-1. **Фактическая частота тревог (F7, F9, F11, F12).** За последние 12 месяцев по каждому профилю: доля дней `adverse` на метрику, доля дней с одиночным сигналом, число illness-like. Сравнить с моделью (8,6 % / 0,9–3 % / 0,3–1,3 %). Отдельно — доля дней, где диапазон определил `min_delta`, а не z·SD. Затем прогнать z ∈ {1,5; 2,0; 2,5}: какая настройка даёт больше попаданий в дни «sick»/«meh» ±2 дня при той же или меньшей частоте тревог (precision и recall по эпизодам, не по дням).
-2. **Единица выборки (F3, F6).** Для HRV, дыхания, температуры посчитать: число точек на ночь; MAD-SD по точкам против MAD-SD по ночным медианам; автокорреляцию лаг-1 ночных медиан (нужна и для п. 2.3). Ожидание: SD по ночам в 1,3–2 раза уже. Пересчитать z illness-каналов на ночной базе и сравнить с отметками болезни: растёт ли опережение (дней до отметки) и не растут ли ложные.
-3. **Недельный сдвиг (F15).** Найти все срабатывания за историю, для каждого вывести n_base и n_recent. Гипотеза: заметная доля — при n_base ≤ 5. Новую формулу (медианы/SE) прогнать ретроспективно; критерий — совпадение с отметками болезни/чек-инами «sick» в окне ±3 дня и число срабатываний в год.
-4. **Чистка suspect (F29).** `select metric_name, substring(date,1,10), count(*) from metric_points where quality='suspect' group by 1,2`: сколько помеченных дат совпадает с отметками болезни и чек-инами «sick» ±2 дня; сколько ночей температуры помечено целиком. Если совпадений больше случайного — вернуть `ok` и пересчитать. Это же покажет, есть ли храповик (доля помеченных растёт со временем).
-5. **Чек-ины (F33).** Повторить на накопленных данных (нужно ≥90 ответов на профиль): эпизодная, а не дневная оценка; AUC с бутстреп-интервалом по блокам (блок = неделя) вместо шести порогов; лаги −1/0/+1 день; отдельно «sick против остальных» и «great/ok против meh».
-6. **Смешивание источников (F27).** Для дней, где есть и часы, и кольцо: разность HRV/RHR/SpO₂/дыхания между источниками (среднее, SD, тренд). Если систематическая разность > `min_delta` плитки — смешивание создаёт ложные сдвиги; проверить, совпадают ли исторические срабатывания плиток с днями смены состава источников.
-7. **`max_jump` (F10).** Найти дни с `state_reason = 'implausible'`; какая доля — начало эпизода болезни (по отметкам), какая — одиночный артефакт (на следующий день значение вернулось).
-8. **Тренды карточек и положительный тренд (F14, F23).** Доля дней с цветным статусом по метрикам (ожидаю > 80 % для HRV и шагов); число «положительных трендов» в год на профиль против модели (6–25 на шуме).
-9. **Обратная связь по пробуждению** к этому домену относится только через базу типичного времени подъёма (медиана ≥7 за 14 дней — домен сна); здесь проверок не предлагаю.
+**F2. A 30-day window without the current day — confirmed.** Matches the 28 days of Mishra 2020. Risk: 30 days "absorb" a long illness or vacation, after which the baseline is shifted. The median tolerates up to ~50% contamination, that is up to ~2 weeks; longer than that, no.
+
+**F3. Warmup states — error.** `count(*)` runs over `samples`, and for HRV, breathing and temperature these are raw `metric_points`, for hr_awake hourly medians. One night gives ≥7 HRV points → `steady` after one night; #155 confirms: 526–1807 "samples" per 30 days and not a single `warmup` day. The "≥14" requirement for temperature is met only if there is one point per night. Suggestion: count `count(distinct local night date)`; cold < 7 nights, warmup 7–13, steady ≥ 14 (for temperature 14 as now). Effect: during the first two weeks of a new profile/device the channels honestly stay silent or are marked. Risk: fewer signals for new profiles (there are ~5 now, all long since steady).
+
+**F4. Staleness of 14 days — unsupported.** There is no source; the logic is reasonable. But the rule checks only the age of the newest point: a baseline of 7 points a month old plus one from yesterday counts as fresh. Suggestion: together with F3, require ≥ k nights in the last 14 days (for example, 7).
+
+**F5. SD floors — unsupported.** The document itself writes "N=1". An HRV floor in milliseconds does not scale: at a baseline of 25 ms a 5 ms floor is 20%, at 90 ms it is 5.5%. Suggestion: compute the HRV baseline on the ln scale (Plews 2012–2014) and set the floor as a CV (for example, 0.05–0.07 in ln units), or floor = max(MAD-SD, 0.5 × the median MAD-SD over 180 days). The temperature floor of 0.1 °C ≈ sensor resolution — keep it. Risk: changing the HRV scale changes all z, a recompute and a check on the labels are needed.
+
+**F6. Baseline sample from raw points — error.** Three defects:
+1. Pseudo-replication: points of one night are strongly correlated; SD over points = within-night + between-night variability. Today's value is a night aggregate, its natural spread is narrower, so z is systematically understated (sensitivity is lost). The size of the understatement must be measured (item 4.2).
+2. A night with many points weighs more than a night with few.
+3. The "23:00–09:00" window is taken from the hour substring of the stored date string. A late bedtime, shift work and flights shift the sample; daytime measurements (Breathe, after a workout) at 07–09 h count as "night" ones.
+Suggestion: first one value per night (median of the points in the sleep window from `sleep_analysis`, as is already done for `baseline_hr_overnight`), then median/MAD over nights. This also gives the right unit for F3. Risk: z will grow, there will be more signals — the z thresholds in the illness domain were calibrated for the current (wide) SD and will need to be revised together.
+
+**F7. z = 1.5 for the "usual range" — unsupported.** With a normal distribution ±1.5σ covers 86.6%; with an estimate from 30 days it is actually 82.7% (17% of days "out of the usual" per metric, 8.6% on the unfavourable side), at n = 14 — 78%. For the caption "usually X–Y" this is acceptable as a description, but as a signal trigger it is a lot. Suggestion: separate two thresholds: keep 1.5 for the displayed range; for the `adverse` status raise it to 2.0 (one-sided ~3–4% per day), or keep 1.5 on condition of F11. Choose by the actual rate on our own data (item 4.1). Risk: missing weak early signals.
+
+**F8. Minimum 14 days (sleep — 7 nights) — confirmed.** At n = 14 MAD-SD is understated by 6% with a CV of 31% — a working minimum; 7 nights for sleep matches Apple's practice, but there only the duration is compared against the median with a `min_delta` of 0.5 h, so the SD noise is masked by the floor. Caveat: the `n >= min_samples` check comes before the `sd = 0` check, the order is correct.
+
+**F9. Tile `min_delta` — unsupported.** There are no sources; the values are reasonable in order of magnitude (temperature 0.2 °C and SpO₂ 1% ≈ sensor resolution; RHR 2 bpm and breathing 0.5/min ≈ typical day-to-day SD). It is `min_delta`, not z·SD, that actually defines the range for people with stable measures. Suggestion: keep it, but record it as the "sensor sensitivity floor" and check the share of days on which the floor works rather than z (item 4.1).
+
+**F10. The `max_jump` filter — unsupported.** The idea (cut off a sensor artifact) is reasonable, but the implementation delays the signal. Day 1 of a jump: `implausible` → state `insufficient`. Day 2: today's tile is accepted (yesterday also had a deviation of the same sign), but the "yesterday" tile (age 1) is evaluated with its own `v_prev` = a normal day 0 → `implausible` again. A single signal (F11) requires `adverse` on both → it appears on day 3. The same for illness-like if the jump is large in two categories at once. Thresholds of 1.5 °C and 12 bpm are reachable with a real fever. Suggestion: treat a jump as confirmed if at least one other channel deviates on the same day, or take the next day into account as confirmation in the "yesterday" tile. Risk: single artifacts of the ring/watch will start to show.
+
+**F11. Two days in a row — confirmed.** Matches the NightSignal logic (persistence across nights). Caveat: with autocorrelation the gain is smaller than calculated (item 2.3).
+
+**F12. ≥2 categories for two days — confirmed** as a way to control multiplicity (analogue of Apple Vitals). RHR and HRV are reasonably merged into one `autonomic` category, otherwise they would give "two votes" from one mechanism. Expected false rate by the model: 0.3–1.3% of days, that is 1–5 times a year per profile without illness; the real one must be measured. Clinical thresholds are in the illness domain.
+
+**F13. Scores, novelty, limits — unsupported** (this is product policy, not statistics, and does not affect the correctness of the numbers). One substantive remark: a finding that persists ≥3 days gets a weight of 0.2 and goes into a "line". For RHR/temperature a persistent deviation is stronger evidence than a one-day one. Only `safety` findings (illness-like) are now protected from demotion. Suggestion: do not demote a signal if z grows from day to day.
+
+**F14. Positive trend — unsupported.** The threshold 0.5·SD ≈ 1.2 standard errors of the difference of medians; false positives on 2.6% of days with independent data and 5–13% at φ = 0.3–0.7; with a 7-day cooldown this is "praise" roughly once every 1–2 months on pure noise. Seasonality (heat, vacation) gives the same without a change in fitness. The consequences are mild (a card with no action), so the priority is low. Suggestion: a threshold of max(1.0·SD, min_delta) or a requirement that the lower bound of the bootstrap interval of the difference be > 0; in the text, "higher than a month ago" instead of causal wording.
+
+**F15. Weekly shift — error.**
+1. `min_baseline: 2` with `min_total: 9`: a baseline of two days is allowed; `stddev_pop` of two points = |a−b|/2, almost always small → 33% false positives. A real scenario is the first ~9 nights of temperature on a new watch or a return after a break.
+2. The difference of means is compared with the SD of one day, not with the SE: with a full baseline the rule is almost blind for independent noise (0.005%) and fires mainly on autocorrelated drift.
+3. Mean and SD are used although the neighbouring tiles use median/MAD: one outlier in the baseline inflates the SD and silences the rule.
+4. The `value > 0` filter silently discards zeros and negative values; for temperature as a deviation (if a source gives a delta) this would cut off half of the data — check that an absolute temperature is always stored.
+Suggestion: `min_baseline ≥ 10`, `min_recent ≥ 5`; statistic = (median 7 − median 23) / (MAD-SD₂₃ · √(1/n₇ + 1/n₂₃) · 1.25), threshold 3; floor from the tile `min_delta`. Effect: false positives on a thin baseline disappear, sensitivity to a shift of ~1 SD per week appears. Risk: more weekly cards; check with item 4.3.
+
+**F16. mean7, mean30, mean45, sd45 — confirmed.** The arithmetic is correct; `greatest(0, …)` protects against negative variance from rounding. Caveats: the sum-of-squares formula is numerically worse than a two-pass one for large values with small spread (insignificant for values of order 10–100); mean7 has no minimum n (a mean of one day is allowed).
+
+**F17. z45 from 2 points — error.** `np45 >= 2` allows z from the SD of two observations. Suggestion: `np45 >= 14`. The impact is small now (chips are an admin surface), but the feature goes into `feature_snapshots` and will distort any future model.
+
+**F18. EWMA — confirmed.** α = 2/(N+1) is the standard "span" convention; 135 days of history = 3·span covers 95% of the weight. Caveats: seeding with the first observation biases the first ~N days after an epoch boundary; missing days do not increase decay, so after a break old values weigh like fresh ones. Suggestion (low priority): a weight of (1−α)^Δdays.
+
+**F19. Naive reference points — confirmed.** Comparing a model with persistence / moving average / base rate is a forecasting standard (Hyndman & Athanasopoulos, *Forecasting: Principles and Practice* — not re-checked). The Phase 1 conclusion "the model is no better than the floor — we do not release it" is methodologically sound.
+
+**F20. Chip calibration — unsupported.** Threshold = max(P80, base rate) fixes the share of "alarming" days at ~20% whether there is a signal or not; at AUC 0.56–0.68 and lift 1.08–1.86 (Phase 1 Floors) this is an almost random fifth of the days. Ten positives give, for a base rate of 11% (10/90), a Wilson interval of roughly 6–19%. The term "calibration" is inaccurate here: the match between forecast and frequency (reliability, Brier) is not checked. Suggestion: show a chip only when the lower bound of the confidence interval of precision in the top quintile is above the base rate; minimum positives 20–30. Risk: a chip stays in `calibrating` longer.
+
+**F21. Series summary — confirmed.** NaN/Inf are filtered, NULLs are ignored by the aggregates. Caveat: `avg` is an unweighted mean of buckets; for weekly/monthly buckets with different day counts and for ratios (SpO₂, shares) this is a mean of means.
+
+**F22. Delta = last − first — unsupported.** The difference of two single points is mostly noise (for HRV the day-to-day CV is ~10–20%). Suggestion: the difference of the means of the first and last third of the window, or the Theil–Sen slope; show only at n ≥ 7.
+
+**F23. Card trends, 1% threshold — unsupported.** A single value of today against a 7-day mean, coloured when |Δ| > 1%. For HRV and steps the daily spread is 10–50 times the threshold, so the card is almost always coloured. Steps are coloured as "better/worse" although today is not over yet (if the series includes the incomplete day — check). The array is passed as ordinal numbers; if missing days are not filled, "7 days" is 7 observations, not a week. A percentage of the baseline is meaningless for scales with an arbitrary zero (temperature). Suggestion: status by z against the same baseline as in the tile (F7), or threshold = 0.5 × the personal CV of the metric.
+
+**F24. MCP anomalies — error.** The point is part of its own mean and SD (SD is divided by n): max|z| = (n−1)/√n — 1.15 at n = 3, 1.79 at n = 5, 2.04 at n = 6, 3.02 at n = 11. At σ = 2 and n < 6 there can be no anomalies at all; a large outlier inflates the SD and "hides" itself and its neighbours (masking, Leys 2013). The other side: on 30 days of noise at least one flag is present in 85% of windows, on 90 days in 99.8% (4 on average). The tool description promises "illness, overtraining". Suggestion: the same `insight_baseline_stats` (median/MAD over the previous 30 days, without the current one), default threshold 2.5–3, minimum 14 days, and the expected number of false flags in the response. Risk: the MCP tool response changes.
+
+**F25. MCP period comparison — error.** For SUM metrics, sums over points are compared: a period with missing days or a different length gives a false % change. `change_pct` is also computed for scales with an arbitrary zero. Neither spread nor n is used to assess significance (n is returned, but a 2% difference at n = 7 is presented as fact). Suggestion: for sums, the mean per day with data plus coverage; add the SE of the difference or "within the usual spread".
+
+**F26. MCP records — error.** `best = max`, `worst = min` for any metric; for RHR, breathing, `sleep_awake` and weight the direction is reversed or undefined. Suggestion: return `max/min` without evaluative words, or take the direction from the metric catalog.
+
+**F27. Daily AVG from several sources — error.**
+1. `avg(avg_val)` over hours: an hour with one point equals an hour with sixty. For RHR/HRV/SpO₂ the daily value shifts toward rare (usually daytime) hours.
+2. `daily_source_mean`: an unweighted mean across sources. A watch and a ring with different methods (SDNN/RMSSD, different SpO₂ and breathing algorithms) give a number that no device measured; a day when the ring is taken off gives a step.
+3. The cast to `real` (float4) — 7 significant digits, insignificant.
+Suggestion: one preferred source per metric and epoch (as is already done for sums and sleep), within a source weighting by number of points or the median of night points. Risk: historical `hrv_avg`/`rhr_avg` will change — a formula bump and a recompute are needed.
+
+**F28. Source preference for sums — confirmed.** A source hierarchy instead of adding is common deduplication. Caveat: the `max(sum_val)` tail among the "others" systematically picks the largest value — a small upward bias.
+
+**F29. `suspect` cleanup — error.**
+1. The citations do not support the threshold: Plews 2014 is about the number of measurements per week, Altini & Plews 2021 about the size of stressor effects.
+2. mean/SD is exactly what Leys 2013 warns against.
+3. The unit is a raw point, all sources together; for HRV the distribution of raw values is right-skewed, without a logarithm 3σ cuts only high values.
+4. The baseline includes the points being checked (the last 7 days are a subset of the 30).
+5. Marked points are excluded forever → SD narrows → a ratchet.
+6. `NOW()` (the database UTC) is compared with a local date from a string.
+7. Most important: real physiology > 3σ (fever, a night after alcohol, high-altitude SpO₂) is marked and disappears from `personal_baseline`, `night_points`, `daily_scores` (all read `quality='ok'`). Temperature is hit hardest: the SD of night values is ~0.2–0.3 °C, a fever of +1 °C = 3–5σ.
+Suggestion (in order of preference): (a) disable the automatic run, keep only the impossible value filter F30; (b) if it is needed — a Hampel rule within a night/hour (a point against the median of neighbouring points of the same night, 5·MAD), which catches a sensor artifact rather than an unusual day; (c) never mark if ≥2 metrics deviate on the same night. Plus a one-off review of already marked points (item 4.4). Risk of disabling: rare artifacts will stay in the data, but median baselines are robust to them.
+
+**F30. Impossible value filter — confirmed.** Hard physiological limits are a standard first step. Caveats: SpO₂ 70% and HRV 4 ms as lower bounds are very lenient (artifacts get through), a temperature top of 42 °C is excessive for the wrist; baselines are not affected thanks to the median.
+
+**F31. Reset at an epoch boundary — confirmed** for chips. Gap: `personal_baseline`, monitor tiles, `week_shift` and trends do not know about epochs; a watch/ring change there looks like a physiological shift for up to 30 days. The epoch catalog is maintained by hand (3 entries). Suggestion: apply `epoch_start` as the lower bound of the window in all baselines; an automatic epoch candidate is a change in the set of `source` for a metric.
+
+**F32. Latest value with date — confirmed.** `last_value` is used only for display (`shown_value`, `as_of`), the state without a value for today is `insufficient/no_value_today`, and the carried value does not get into the baseline sample. Matches the owner's rule.
+
+**F33. Validation against check-ins (#158) — confirmed** as to the conclusions ("do not change the thresholds"). Statistical caveats: at n = 34 the 95% interval for r ≈ 0 is about ±0.34, so the data do not rule out a useful relationship of r = 0.3 either; 10 "sick" in a row (June 2–13) are really one episode, so the effective n is even smaller; the ordinal scale sick < meh mixes two different constructs (illness and well-being); there are no lagged relationships; six predicates without correction. Suggestions in item 4.5.
+
+**F34. Warmup check (#155) — confirmed** as an investigation (the gate is not broken). But its own table (minimum 526 "samples") shows defect F3: the threshold of 7 cannot be reached from below with normal wear.
 
 ---
 
-## 5. Открытые вопросы и уверенность
+## 4. What to check on our own data
 
-- **Автокорреляция ночных показателей между днями** — опубликованных чисел для носимых не нашёл; диапазон φ = 0,3–0,7 в расчётах — допущение. Измерить в п. 4.2; от этого зависит, насколько плохи F7/F14.
-- **Модель ложных тревог не учитывает `min_delta`**, негауссовость и реальную корреляцию между метриками (RHR и дыхание при болезни растут вместе — это и есть сигнал). Числа п. 2.3 — верхняя оценка для стабильных людей и нижняя при сильной автокорреляции. Уверенность в порядке величины средняя.
-- **Как именно считается «сегодняшнее» значение illness-каналов** (среднее или медиана точек ночи) я построчно не проверял; вывод о занижении z в F6 опирается на формулы §4.1 и на то, что база берётся по точкам. Уверенность в направлении эффекта высокая, в величине — низкая.
-- **Что RingConn отдаёт в HealthKit как HRV** (RMSSD в поле SDNN или иное) — не проверял; есть ли вообще в проде дни с двумя источниками HRV — покажет п. 4.6. Если источник один, F27 п. 2 неактуален, п. 1 остаётся.
-- **Пороги NightSignal в уд/мин** и точная доля ложных тревог у Alavi 2022 не открыты (сайт PMC не отдал текст); использована только общая схема метода.
-- **Эффективности Sn/Qn** в источниках расходятся (82–88 %); оригинал Rousseeuw & Croux не открывал.
-- Работы Benjamini–Hochberg, Hopkins, Buchheit 2014, Shaffer & Ginsberg 2017, Little & Rubin, Hyndman цитирую без перепроверки в этой сессии; они нужны как фон, выводы от них не зависят.
-- **F13 и F20** — скорее продуктовые решения, чем статистика; вердикт «не обоснована» означает «нет источника», а не «вредно».
-- **Сезонность и день недели** нигде не учитываются (30-дневное окно без поправки на будни/выходные). Для сна и активности недельный цикл заметен; для этого домена не оценивал.
-- Отчёты #155 и #158 датированы 2026-06-26 и охватывают два профиля; текущее состояние пяти профилей может отличаться.
+All checks are on copies of the five profiles, read-only; labels: check-ins (`subjective_checkins`), illness marks, wake-up feedback.
+
+1. **Actual alarm rate (F7, F9, F11, F12).** For the last 12 months per profile: share of `adverse` days per metric, share of days with a single signal, number of illness-like. Compare with the model (8.6% / 0.9–3% / 0.3–1.3%). Separately — the share of days where the range was defined by `min_delta` rather than z·SD. Then run z ∈ {1.5; 2.0; 2.5}: which setting gives more hits on "sick"/"meh" days ±2 days at the same or a lower alarm rate (precision and recall by episodes, not by days).
+2. **Sampling unit (F3, F6).** For HRV, breathing, temperature compute: number of points per night; MAD-SD over points against MAD-SD over night medians; lag-1 autocorrelation of night medians (also needed for item 2.3). Expectation: SD over nights is 1.3–2 times narrower. Recompute the z of the illness channels on a night baseline and compare with illness marks: whether the lead (days before the mark) grows and whether false positives do not.
+3. **Weekly shift (F15).** Find all firings in history and for each print n_base and n_recent. Hypothesis: a noticeable share is at n_base ≤ 5. Run the new formula (medians/SE) retrospectively; the criterion is the match with illness marks/"sick" check-ins within ±3 days and the number of firings per year.
+4. **suspect cleanup (F29).** `select metric_name, substring(date,1,10), count(*) from metric_points where quality='suspect' group by 1,2`: how many marked dates match illness marks and "sick" check-ins ±2 days; how many temperature nights were marked entirely. If there are more matches than by chance — restore `ok` and recompute. This will also show whether there is a ratchet (the share of marked points grows over time).
+5. **Check-ins (F33).** Repeat on accumulated data (≥90 answers per profile are needed): episode-level, not day-level evaluation; AUC with a block bootstrap interval (block = week) instead of six thresholds; lags −1/0/+1 day; separately "sick against the rest" and "great/ok against meh".
+6. **Source mixing (F27).** For days with both a watch and a ring: the difference in HRV/RHR/SpO₂/breathing between sources (mean, SD, trend). If the systematic difference is > the tile `min_delta`, mixing creates false shifts; check whether historical tile firings coincide with days when the set of sources changed.
+7. **`max_jump` (F10).** Find days with `state_reason = 'implausible'`; what share is the start of an illness episode (by marks), what share a single artifact (the value returned the next day).
+8. **Card trends and positive trend (F14, F23).** Share of days with a coloured status per metric (I expect > 80% for HRV and steps); number of "positive trends" per year per profile against the model (6–25 on noise).
+9. **Wake-up feedback** relates to this domain only through the baseline of typical wake-up time (median of ≥7 over 14 days — the sleep domain); I propose no checks here.
+
+---
+
+## 5. Open questions and confidence
+
+- **Day-to-day autocorrelation of night measures** — I found no published numbers for wearables; the range φ = 0.3–0.7 in the calculations is an assumption. Measure it in item 4.2; how bad F7/F14 are depends on it.
+- **The false alarm model does not account for `min_delta`**, non-Gaussianity and the real correlation between metrics (RHR and breathing rise together in illness — that is the signal). The numbers in item 2.3 are an upper estimate for stable people and a lower one under strong autocorrelation. Confidence in the order of magnitude is medium.
+- **How exactly the "today" value of illness channels is computed** (mean or median of the night points) I did not check line by line; the conclusion about understated z in F6 relies on the formulas of §4.1 and on the baseline being taken over points. Confidence in the direction of the effect is high, in the size low.
+- **What RingConn gives to HealthKit as HRV** (RMSSD in the SDNN field or something else) — not checked; item 4.6 will show whether prod has days with two HRV sources at all. If there is one source, item 2 of F27 is irrelevant, item 1 remains.
+- **NightSignal thresholds in bpm** and the exact share of false alerts in Alavi 2022 were not opened (the PMC site did not return the text); only the general scheme of the method was used.
+- **Sn/Qn efficiencies** differ between sources (82–88%); I did not open the original Rousseeuw & Croux.
+- The works of Benjamini–Hochberg, Hopkins, Buchheit 2014, Shaffer & Ginsberg 2017, Little & Rubin, Hyndman are cited without re-checking in this session; they are needed as background, the conclusions do not depend on them.
+- **F13 and F20** are more product decisions than statistics; the verdict "unsupported" means "no source", not "harmful".
+- **Seasonality and day of week** are not accounted for anywhere (a 30-day window without correction for weekdays/weekends). The weekly cycle is noticeable for sleep and activity; for this domain I did not assess it.
+- Reports #155 and #158 are dated 2026-06-26 and cover two profiles; the current state of the five profiles may differ.

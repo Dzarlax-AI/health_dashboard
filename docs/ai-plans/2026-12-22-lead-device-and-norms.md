@@ -1,337 +1,337 @@
-# План: ведущее устройство и отдельная норма для каждого устройства
+# Plan: a leading device and a separate norm for each device
 
-**Редакция 3 · 22.12.2026 · Согласовано · Этапы 0–3 выполнены, этап 4 в работе**
+**Revision 3 · 2026-12-22 · Approved · Stages 0–3 done, stage 4 in progress**
 
-База: `origin/main` 81c366b9 (#530, одно устройство на ночь и на оценки прибора).
+Base: `origin/main` 81c366b9 (#530, one device for the night and for device-specific readings).
 
-## Цель и границы
+## Goal and boundaries
 
-Человек носит что угодно: только часы, только кольцо, оба сразу или меняет их. Показатели должны оставаться честными: сравнивать устройство только с ним самим и не пустеть при смене.
+A person wears whatever they like: only a watch, only a ring, both at once, or switches between them. The metrics must stay honest: compare a device only with itself and do not go empty on a switch.
 
-**Готово, когда:**
+**Done when:**
 
-1. Значение любого устройства сравнивается только с нормой этого же устройства. Это касается ночного пульса, ВСР, сна, дыхания, SpO₂ и пульса покоя.
-2. Норма второго устройства копится, пока носят оба. При переходе с часов на кольцо оценка не ждёт 7 ночей, если вместе их носили хотя бы 7 ночей в окне нормы.
-3. Одна ночь без ведущего устройства не меняет ведущее. Эта ночь берётся с другого и сравнивается с нормой другого.
-4. Чего устройство не умеет (кольцо не передаёт ВСР), не считается пропуском: ни штрафа, ни тревоги, ни текста «нет данных».
-5. У профилей с одними часами оценки восстановления не меняются. Любое расхождение объяснено поимённо.
+1. The value of any device is compared only with the norm of that same device. This applies to night heart rate, HRV, sleep, respiration, SpO₂ and resting heart rate.
+2. The norm of the second device accumulates while both are worn. When switching from the watch to the ring, the score does not wait for 7 nights if they were worn together for at least 7 nights in the norm window.
+3. One night without the leading device does not change the leader. That night is taken from the other one and compared with the other one's norm.
+4. What a device cannot do (the ring does not send HRV) does not count as a gap: no penalty, no alarm, no "нет данных" ("no data") text.
+5. For profiles with only a watch, Recovery scores do not change. Any difference is explained by name.
 
-**Не входит:** поправочные коэффициенты «кольцо → часы», смешивание двух устройств в одно значение, шаги и другие суммы (у них уже своё правило по часам суток), новые экраны, выпуск iOS.
+**Not included:** "ring → watch" correction factors, mixing two devices into one value, steps and other sums (they already have their own rule by hour of the day), new screens, an iOS release.
 
-## Что есть сейчас
+## What exists now
 
-| Показатель | Выбор устройства | Норма |
+| Metric | Device choice | Norm |
 |---|---|---|
-| Ночной пульс и ВСР | каждую ночь заново: Apple Watch, другие часы, кольцо | уже своя у устройства, но только по ночам, когда его **выбрали** |
-| Сон в восстановлении | каждую ночь заново; если часы и кольцо расходятся больше чем в 1,4 раза, берётся меньшее | **общая** |
-| Баланс сна | эпизоды того, кто прислал (самый длинный сон), без учёта владельца ночи | **общая** |
-| Дыхание ночью | все устройства вместе | **общая** |
-| SpO₂ ночью | одно на ночь (#530) | **общая** |
-| Пульс покоя | одно на день (#530) | **общая** |
-| Владелец ночи | часы, **телефон**, кольцо, остальные | — |
+| Night heart rate and HRV | anew every night: Apple Watch, other watches, ring | already per device, but only from the nights when it was **chosen** |
+| Sleep in Recovery | anew every night; if the watch and ring differ by more than 1.4 times, the smaller is taken | **shared** |
+| Sleep balance | episodes of whoever sent them (the longest sleep), ignoring the night's owner | **shared** |
+| Night respiration | all devices together | **shared** |
+| Night SpO₂ | one per night (#530) | **shared** |
+| Resting heart rate | one per day (#530) | **shared** |
+| Night owner | watch, **phone**, ring, others | — |
 
-Почему общая норма вредит. На ваших днях с двумя устройствами часы и кольцо расходятся так:
+Why a shared norm does harm. On your days with two devices the watch and the ring differ like this:
 
-| | Часы | Кольцо | Связь |
+| | Watch | Ring | Correlation |
 |---|---|---|---|
-| Ночной пульс | 58,9 | 58,0 | 0,85 |
-| Пульс покоя | 65,4 | 58,5 | 0,11 |
-| Сон по присланной сумме, ч | 7,2 | 8,4 | 0,34 |
-| Сон по фазам, ч | 7,2 | 7,5 | 0,69 |
-| SpO₂ ночью | 95,4 | 96,8 | 0,12 |
+| Night heart rate | 58.9 | 58.0 | 0.85 |
+| Resting heart rate | 65.4 | 58.5 | 0.11 |
+| Sleep by the sent sum, h | 7.2 | 8.4 | 0.34 |
+| Sleep by stages, h | 7.2 | 7.5 | 0.69 |
+| Night SpO₂ | 95.4 | 96.8 | 0.12 |
 
-Переход на кольцо при общей норме выглядит как «спит на час больше, пульс покоя упал на 7». Пересчитать пульс покоя и SpO₂ из одного в другое нельзя: показания почти не связаны. Лишний час сна у кольца — в основном ошибка суммы, см. итоги этапа 0.
+A switch to the ring with a shared norm looks like "sleeps an hour more, resting heart rate dropped by 7". Resting heart rate and SpO₂ cannot be converted from one to the other: the readings are barely related. The extra hour of sleep on the ring is mostly an error of the sum, see the stage 0 results.
 
-Второй пробел: кольцо вы носили вместе с часами больше 270 дней, но его норма почти пуста, потому что в эти ночи выбирали часы. Если снять часы, ночной пульс 7 ночей останется без сравнения.
+The second gap: you wore the ring together with the watch for more than 270 days, but its norm is almost empty, because the watch was chosen on those nights. If you take the watch off, night heart rate will have no comparison for 7 nights.
 
-## Как будет
+## How it will work
 
-**1. Наблюдения по каждому устройству.** Проход сетки за каждую ночь сохраняет значения всех устройств, а не только выбранного. Новая таблица `grid_device_nights`: дата, канал (`hr`, `hrv`, `sleep`, `resp`, `spo2`, `rhr`), источник, эпоха, значение, число точек, полнота, пригодно ли.
+**1. Observations per device.** For each night the grid pass saves the values of all devices, not only the chosen one. A new table `grid_device_nights`: date, channel (`hr`, `hrv`, `sleep`, `resp`, `spo2`, `rhr`), source, epoch, value, number of points, completeness, whether it is usable.
 
-**2. Норма по устройству.** Окно прежнее: D-29…D-7, не меньше 7 ночей, из них 3 свежих. Норма считается по ряду своего устройства, в том числе за ночи, когда ведущим было другое.
+**2. A norm per device.** The window is unchanged: D-29…D-7, at least 7 nights, 3 of them fresh. The norm is computed over the series of its own device, including nights when a different one was leading.
 
-**3. Ведущее устройство**, отдельно для ночи и для дня. Таблица `grid_lead_device`: дата, роль, источник, причина.
+**3. Leading device**, separately for night and day. Table `grid_lead_device`: date, role, source, reason.
 
-- Каналы ночи для сравнения: пульс, ВСР и сон. Дыхание и SpO₂ не считаются, иначе кольцо обошло бы старые часы без этих датчиков.
-- Кандидаты: устройства, у которых пригодных ночей (дней) за последние 28 не меньше половины от лучшего. Среди них ведёт то, что умеет больше каналов, потом часы, кольцо, остальные.
-- Смена происходит, когда другой кандидат впереди 3 дня подряд. Одна ночь без часов ничего не меняет.
-- Ручной выбор сильнее. Настройка `preferred_sleep_source` уже есть и становится выбором на ночь; для дня добавится такая же.
-- Телефон ночью ведущим не становится, если есть часы или кольцо.
+- Night channels for comparison: heart rate, HRV and sleep. Respiration and SpO₂ do not count, otherwise the ring would beat an old watch without these sensors.
+- Candidates: devices whose number of usable nights (days) over the last 28 is at least half of the best one. Among them, the leader is the one that can measure more channels, then watch, ring, others.
+- A switch happens when another candidate is ahead for 3 days in a row. One night without the watch changes nothing.
+- A manual choice is stronger. The `preferred_sleep_source` setting already exists and becomes the choice for the night; the same one will be added for the day.
+- A phone does not become the night leader if there is a watch or a ring.
 
-**4. Значение ночи.** Берётся с ведущего. Если у него ночь непригодна, берётся другое устройство вместе **со своей** нормой. Если его норма не готова, значение показывается, а в оценку не входит, как сейчас при накоплении.
+**4. The night's value.** Taken from the leader. If its night is unusable, another device is taken together **with its own** norm. If that norm is not ready, the value is shown but is not part of the score, as now during accumulation.
 
 ```mermaid
 flowchart LR
-  A[Точки всех устройств] --> B[grid_device_nights]
-  B --> C[Норма каждого устройства]
-  B --> D[Ведущее: ночь и день]
-  C --> E[Значение и его отклонение]
+  A[Points of all devices] --> B[grid_device_nights]
+  B --> C[Norm of each device]
+  B --> D[Leader: night and day]
+  C --> E[Value and its deviation]
   D --> E
-  E --> F[Восстановление, энергия, недомогание, сдвиги недели]
+  E --> F[Recovery, energy, illness signal, week shifts]
 ```
 
-**Примеры**
+**Examples**
 
-| Случай | Сейчас | Будет |
+| Case | Now | Will be |
 |---|---|---|
-| Часы и кольцо каждую ночь | часы | часы, норма кольца копится рядом |
-| Часы разрядились на одну ночь | кольцо без нормы, пульс выпадает | кольцо и норма кольца |
-| Снял часы насовсем | 7 ночей без сравнения, сон «вырос» | сразу кольцо и его норма |
-| Только кольцо | 2 компонента из 3 | то же, без штрафов |
-| Новые часы вместо старых | 7 ночей накопления | то же: общих ночей не было |
+| Watch and ring every night | watch | watch, the ring's norm accumulates alongside |
+| Watch battery died for one night | ring without a norm, heart rate drops out | ring and the ring's norm |
+| Took the watch off for good | 7 nights without comparison, sleep "went up" | ring and its norm right away |
+| Ring only | 2 components of 3 | the same, without penalties |
+| New watch instead of the old one | 7 nights of accumulation | the same: there were no shared nights |
 
-## Граница: телефон присылает, сервер решает
+## Boundary: the phone sends, the server decides
 
-Согласовано 22.12.2026. Телефон присылает сырые отрезки сна **всех** источников и ничего между ними не выбирает. Сервер определяет всё остальное: пересечения отрезков, ночь или дневной сон, дату пробуждения, выбор устройства. Правило тогда одно для всех версий приложения, и старые ночи пересчитываются без повторной загрузки.
+Approved 2026-12-22. The phone sends raw sleep segments of **all** sources and chooses nothing between them. The server determines everything else: segment overlaps, night or nap, wake date, device choice. Then there is one rule for all app versions, and old nights are recomputed without uploading again.
 
-Сейчас это не так:
+Today this is not so:
 
-| Что решает телефон | Где сервер это использует | Чем заменить | Этап |
+| What the phone decides | Where the server uses it | What to replace it with | Stage |
 |---|---|---|---|
-| Сумма сна `sleep_total` | сон в восстановлении | сон по фазам из `grid_device_nights` | 3 |
-| Ночь и дневной сон: `night_sleep_total`, `nap_total` | владелец ночи и её правдоподобность, входы брифинга | деление по отрезкам на сервере | 3, для дневного сна 4 |
-| Полные эпизоды только у источника с самым длинным сном | баланс сна, окно ночи | отрезки ведущего устройства | 4 |
+| Sleep sum `sleep_total` | sleep in Recovery | sleep by stages from `grid_device_nights` | 3 |
+| Night and nap: `night_sleep_total`, `nap_total` | night owner and its plausibility, briefing inputs | splitting by segments on the server | 3, for naps 4 |
+| Complete episodes only from the source with the longest sleep | sleep balance, night window | segments of the leading device | 4 |
 
-Присланные суммы и выбор телефона остаются запасным вариантом для ночей без отрезков. Приложение продолжает их присылать: старые поля не удаляются, выпуск iOS не нужен.
+The sent sums and the phone's choice remain a fallback for nights without segments. The app keeps sending them: old fields are not removed, and no iOS release is needed.
 
-Правка в iOS (health-sync #98, пересечения считал телефон) закрыта без слияния. До этапов 3 и 4 завышенные ночи остаются в оценках.
+The fix in iOS (health-sync #98, the phone computed the overlaps) was closed without merging. Until stages 3 and 4, inflated nights remain in the scores.
 
-## Решения
+## Decisions
 
-Согласованы пользователем 22.12.2026:
+Approved by the user on 2026-12-22:
 
-1. **Оба надеты: ведут часы.** Они умеют больше, у них есть ВСР. Поменять можно в настройках.
-2. **Пересчитать всю историю** по новым правилам, а не только новые дни. Иначе графики сломаются на дате выкатки.
-3. **Сон в ночь с двумя устройствами берётся с ведущего.** Правило «при расхождении меньшее» уходит. На экране сна число изменится только там, где раньше побеждало кольцо.
+1. **Both worn: the watch leads.** It can do more, it has HRV. This can be changed in settings.
+2. **Recompute the whole history** by the new rules, not only new days. Otherwise the charts will break at the deploy date.
+3. **Sleep on a night with two devices is taken from the leader.** The "smaller when they differ" rule goes away. On the sleep screen the number will change only where the ring used to win.
 
-## Итоги этапа 0
+## Stage 0 results
 
-Считалось на локальной копии от 17.12.2026: четыре профиля, 3327 ночей разных устройств. Ночи построены по фазам упрощённым скриптом, не будущим макросом. Медиана ночного пульса сошлась с рабочей на 1007 из 1015 ночей (в пределах 2 уд/мин); все 8 расхождений у Zepp Life.
+Computed on a local copy as of 2026-12-17: four profiles, 3327 nights of different devices. Nights were built from stages by a simplified script, not by the future macro. The median night heart rate matched the working one on 1007 of 1015 nights (within 2 bpm); all 8 differences are with Zepp Life.
 
-**Пороги.** Правило из редакции 1 (больше ночей, перевес 3, молчание 3 ночи) отклонено: часы вернулись в сентябре 2025, а ведущим до 06.01.2026 оставалось кольцо. Это противоречит решению 1. Новое правило (половина от лучшего, 3 дня подряд) на той же истории:
+**Thresholds.** The rule from revision 1 (more nights, a margin of 3, 3 nights of silence) was rejected: the watch came back in September 2025, but the ring stayed the leader until 2026-01-06. This contradicts decision 1. The new rule (half of the best, 3 days in a row) on the same history:
 
-| Событие | Ночь | День |
+| Event | Night | Day |
 |---|---|---|
-| Часы → кольцо, лето 2025 | 02.08 | 01.08 |
-| Кольцо → часы | 21.09 | 18.09 |
-| Старые часы → Ultra | 24.10 | 25.10 |
-| Возвраты в течение 14 дней | 0 | 0 |
+| Watch → ring, summer 2025 | 2 Aug | 1 Aug |
+| Ring → watch | 21 Sep | 18 Sep |
+| Old watch → Ultra | 24 Oct | 25 Oct |
+| Returns within 14 days | 0 | 0 |
 
-У Марии, Ольги и Вики ведущее не меняется ни разу. Смена отстаёт на 2–3 недели, но на оценку это не влияет: пока ведущее молчит, значение берётся с другого устройства с его нормой.
+For Mariia, Olga and Vika the leader does not change even once. The switch lags by 2–3 weeks, but this does not affect the score: while the leader is silent, the value is taken from the other device with its norm.
 
-**Готовая норма ночного пульса.** С июля 2025 по июль 2026 она есть у 353 ночей из 395, будет у 383. За июль–октябрь 2025: 83 из 122, будет 110.
+**Ready night heart rate norm.** From July 2025 to July 2026, 353 nights of 395 have it; 383 will have it. For July–October 2025: 83 of 122, will be 110.
 
-**Прореживание.** Часы убирали на 1, 2, 5, 14 и 28 ночей подряд, по 200 случайных начал. Сейчас без нормы остаётся каждая ночь с кольцом при пропуске до 5 ночей; по новому правилу — ни одной при любом пропуске. Ведущее при пропуске до 14 ночей не сменилось ни разу.
+**Thinning.** The watch was removed for 1, 2, 5, 14 and 28 nights in a row, 200 random starts each. Now every night with the ring is left without a norm for a gap of up to 5 nights; with the new rule, none for any gap. The leader did not change even once with a gap of up to 14 nights.
 
-**Ночь по фазам.** У часов она совпадает с эпизодом: в пределах 5 минут 734 ночи из 768, медиана расхождения 0. У кольца эпизод разбит в среднем на 5 частей без пробуждений, поэтому границы сдвинуты, но сна почти столько же: 7,58 ч и 7,52 ч. На ночной пульс кольца выбор окна (своё или часов) почти не влияет: в среднем 0,18 уд/мин. Фазы можно использовать для всех устройств.
+**Night by stages.** For the watch it matches the episode: within 5 minutes on 734 nights of 768, median difference 0. For the ring the episode is split on average into 5 parts without awakenings, so the boundaries are shifted, but the amount of sleep is almost the same: 7.58 h and 7.52 h. The choice of window (its own or the watch's) hardly affects the ring's night heart rate: 0.18 bpm on average. Stages can be used for all devices.
 
-**Имя устройства.** Старые часы и Ultra — разные приборы, нормы раздельны правильно. Опознать переименованные часы по истории нельзя: модель хранится только для недавних источников. Остаётся имя; переименование начинает норму заново.
+**Device name.** The old watch and the Ultra are different devices, and keeping their norms separate is correct. A renamed watch cannot be recognized from history: the model is stored only for recent sources. The name is what remains; renaming starts the norm anew.
 
-**Находка: завышенная сумма сна.** У кольца в 70 ночах из 327 присланная сумма больше сна по фазам на полчаса и более, иногда вдвое (10.09.2025: 12 ч против 6). Реже это бывает у часов: 27 ночей из 241 у Марии, 9 из 115 у Вики. Поэтому в `grid_device_nights` сон считается по фазам без наложений, а не по присланной сумме.
+**Finding: inflated sleep sum.** For the ring, on 70 nights of 327 the sent sum is greater than sleep by stages by half an hour or more, sometimes twice as much (2025-09-10: 12 h against 6). It happens less often with watches: 27 nights of 241 for Mariia, 9 of 115 for Vika. That is why in `grid_device_nights` sleep is counted by stages without overlaps, not by the sent sum.
 
-**Не проверено:** скорость на полной истории и SpO₂, дыхание, ВСР по новому правилу. Это приёмка этапов 1–4.
+**Not checked:** speed on the full history, and SpO₂, respiration, HRV by the new rule. That is the acceptance of stages 1–4.
 
-## Файлы и контракты
+## Files and contracts
 
-- **Новое:** две таблицы выше, макросы `device_nights_v1`, `lead_device_v1`, `device_norm_v1`.
-- **Меняется в dbt:** `readiness_night_vitals_v1` (все устройства; своё регулярное выражение заменить на `device_kind_v1`), `grid_night_z_v1`, `insight_candidates_v1` (`week_shift`), новая `readiness_score_v9`.
-- **Меняется в Go:** `readiness_night.go`, `grid_nights.go`, `grid_writer.go`, `insight_night_series.go`, `completed_night_sleep.go` (`nightSleepSourceRank`), `sleep_duration_balance.go`, `night_baseline.go`.
-- **Схема:** контракт 45, поэтому нужны новые образы пяти воркеров. Таблицы создаёт миграция; владелец — роль профиля.
-- **Версии:** `ScoreVersion` 9, `gridRuleVersion` 13. Старые формулы остаются для старых записей.
-- **API:** только новые необязательные поля: устройство значения и причина выбора. Выпущенное приложение их пропустит.
-- **Документы:** `SCORING.md` (заодно уточнить абзац о ночи без эпизодов после #530), `CALCULATION_UPDATES.md`, `CLAUDE.md` и `AGENTS.md`.
+- **New:** the two tables above, macros `device_nights_v1`, `lead_device_v1`, `device_norm_v1`.
+- **Changes in dbt:** `readiness_night_vitals_v1` (all devices; replace its own regular expression with `device_kind_v1`), `grid_night_z_v1`, `insight_candidates_v1` (`week_shift`), a new `readiness_score_v9`.
+- **Changes in Go:** `readiness_night.go`, `grid_nights.go`, `grid_writer.go`, `insight_night_series.go`, `completed_night_sleep.go` (`nightSleepSourceRank`), `sleep_duration_balance.go`, `night_baseline.go`.
+- **Schema:** contract 45, so new images of the five workers are needed. The migration creates the tables; the owner is the profile's role.
+- **Versions:** `ScoreVersion` 9, `gridRuleVersion` 13. Old formulas stay for old records.
+- **API:** only new optional fields: the device of a value and the reason for the choice. The released app will skip them.
+- **Documents:** `SCORING.md` (also clarify the paragraph about a night without episodes after #530), `CALCULATION_UPDATES.md`, `CLAUDE.md` and `AGENTS.md`.
 
-## Этапы
+## Stages
 
-Каждый этап — отдельный PR. До этапа 3 пользователь изменений не видит.
+Each stage is a separate PR. Before stage 3 the user sees no changes.
 
-| Этап | Результат | Кто делает | Зависит от | Приёмка |
+| Stage | Result | Who does it | Depends on | Acceptance |
 |---|---|---|---|---|
-| 0. Стенд (выполнен) | Числа по порогам и по ночам из фаз на локальной копии пяти профилей | основная модель: выводы задают правила | — | таблица смен ведущего, решение по порогам записано сюда |
-| 1. Наблюдения | `grid_device_nights` пишется, никто не читает | sonnet, по готовой схеме и макросу | 0 | для выбранного устройства значения совпадают с нынешними до бита |
-| 2. Норма и ведущее | `device_norm_v1`, `lead_device_v1` и их таблица | основная модель: математика | 1 | у профилей с одними часами норма равна нынешней |
-| 3. Восстановление | `readiness_score_v9`, ночной пульс, ВСР и сон; энергия и недомогание читают то же | основная модель; тесты и сверку Go/SQL пишет sonnet | 2 | критерии 1–5 |
-| 4. Остальное (без часов сна на экране и в энергии) | баланс сна, дыхание, SpO₂, пульс покоя, сдвиги недели | sonnet | 2; после 3 из-за общих файлов | ни один сдвиг недели не вызван сменой устройства |
-| 5. Настройка и слова | выбор устройства на ночь и день, подпись «по данным кольца» через серверные экраны; блок «По устройствам» на экране метрики | sonnet, строки каталога haiku | 3 | ручной выбор виден и работает; на экране метрики видны линии обоих устройств с их нормами и ведущее |
-| 6. Виджет iPhone (добавлен 23.12.2026, состав не согласован) | виджет на экране «Домой» и на экране блокировки: главное из «Сегодня» без открытия приложения | основная модель: общий доступ к ключу и кешу; вёрстка sonnet | подписи этапа 5; нужна новая версия приложения | цифры равны экрану «Сегодня»; у старых данных видна дата; без входа и без сети виджет не пустой и не врёт |
+| 0. Test bench (done) | Numbers for the thresholds and for nights from stages on a local copy of five profiles | main model: the conclusions set the rules | — | table of leader switches, the decision on thresholds recorded here |
+| 1. Observations | `grid_device_nights` is written, nobody reads it | sonnet, from a ready schema and macro | 0 | for the chosen device the values match the current ones to the bit |
+| 2. Norm and leader | `device_norm_v1`, `lead_device_v1` and their table | main model: math | 1 | for profiles with only a watch the norm equals the current one |
+| 3. Recovery | `readiness_score_v9`, night heart rate, HRV and sleep; energy and the illness signal read the same | main model; sonnet writes the tests and the Go/SQL comparison | 2 | criteria 1–5 |
+| 4. The rest (without sleep hours on the screen and in energy) | sleep balance, respiration, SpO₂, resting heart rate, week shifts | sonnet | 2; after 3 because of shared files | not a single week shift is caused by a device switch |
+| 5. Setting and wording | choice of device for night and day, the caption «по данным кольца» ("from ring data") through server screens; a "По устройствам" ("By device") block on the metric screen | sonnet, haiku for catalog strings | 3 | the manual choice is visible and works; the metric screen shows the lines of both devices with their norms and the leader |
+| 6. iPhone widget (added 2026-12-23, contents not approved) | a widget on the Home Screen and on the Lock Screen: the main things from "Today" without opening the app | main model: shared access to the key and cache; sonnet for layout | captions of stage 5; a new app version is needed | numbers equal the "Today" screen; old data shows its date; without sign-in and without network the widget is not empty and does not lie |
 
-Этапы 3 и 4 не параллелятся: оба меняют проход сетки. Готовый дифф каждого этапа смотрит другая модель. Лимит Codex обновится 26 декабря, до этого ревью за Antigravity.
+Stages 3 and 4 are not run in parallel: both change the grid pass. Another model reviews the finished diff of each stage. The Codex limit renews on December 26; until then Antigravity does the review.
 
-## Проверка
+## Verification
 
-Всё ниже запланировано, ещё не запускалось.
+Everything below is planned and has not been run yet.
 
-- **Один прибор.** Мария, Ольга, Вика: сравнить оценки до и после по каждому дню. Расхождения допустимы только в ночи с завышенной суммой сна.
-- **Без часов.** Ваш август 2025: 31 ночь только с кольцом. Оценка есть за каждый день, штрафов за ВСР нет.
-- **Смена.** Июль и сентябрь 2025: часы → кольцо → часы. Ведущее меняется по одному разу в каждую сторону.
-- **Прореживание.** Из ночей с двумя устройствами случайно убирать часы на 1, 2 и 5 ночей. Оценка не должна пропадать, а тревог не должно стать больше.
-- **Ложные выводы.** Доля дней со сдвигом сна или пульса покоя в 14 дней после смены не выше обычной.
-- **Одинаковость.** Go и SQL дают одно и то же; проход одного дня равен проходу всей истории.
-- **Скорость.** Полный пересчёт самого большого профиля не дольше нынешнего больше чем на 20 %.
-- **Глазами.** «Сегодня», «Сон» и графики на вебе и в iOS для ночи с часами, ночи с кольцом и дня смены.
+- **One device.** Mariia, Olga, Vika: compare the scores before and after for each day. Differences are acceptable only on nights with an inflated sleep sum.
+- **Without the watch.** Your August 2025: 31 nights with only the ring. There is a score for every day, no HRV penalties.
+- **Switch.** July and September 2025: watch → ring → watch. The leader changes once in each direction.
+- **Thinning.** From nights with two devices, randomly remove the watch for 1, 2 and 5 nights. The score must not disappear, and there must not be more alarms.
+- **False conclusions.** The share of days with a sleep or resting heart rate shift in the 14 days after a switch is no higher than usual.
+- **Sameness.** Go and SQL give the same thing; a pass over one day equals a pass over the whole history.
+- **Speed.** A full recompute of the largest profile takes no more than 20 % longer than now.
+- **By eye.** "Today", "Sleep" and the charts on web and iOS for a night with the watch, a night with the ring and a switch day.
 
-## Риски и откат
+## Risks and rollback
 
-- **Прошлые оценки изменятся** в дни с двумя устройствами. До выкатки покажу, сколько дней и насколько.
-- **Сон станет короче в ночи с завышенной суммой.** Это исправление, но прошлые оценки за эти дни изменятся и у профилей с одними часами. Критерий 5 для них проверяется поимённо.
-- **Мало общих ночей.** Тогда норма нового устройства копится как сейчас; лучше взять неоткуда.
-- **Объём.** Строк станет больше примерно вдвое у тех, кто носит два устройства; одна строка на канал и ночь.
-- **Откат.** Этапы 1–2 ничего не меняют на экране. Для этапов 3–5 возвращается прежний `release.env` и образы воркеров; история пересчитывается назад по прежней версии. Новые таблицы можно оставить.
+- **Past scores will change** on days with two devices. Before the deploy I will show how many days and by how much.
+- **Sleep will become shorter on a night with an inflated sum.** This is a fix, but past scores for those days will change for profiles with only a watch too. Criterion 5 is checked for them by name.
+- **Few shared nights.** Then the new device's norm accumulates as now; there is nowhere to take a better one from.
+- **Volume.** There will be about twice as many rows for those who wear two devices; one row per channel and night.
+- **Rollback.** Stages 1–2 change nothing on screen. For stages 3–5 the previous `release.env` and worker images are restored; the history is recomputed back by the previous version. The new tables can be left.
 
-## Согласование
+## Approval
 
-22.12.2026 пользователь согласился с тремя решениями и попросил начать этап 0. Этапы 1–5 начинаются после его итогов. Редакция 2 меняет правило выбора ведущего и считает сон по фазам; пользователь согласился 22.12.2026 и попросил начать этап 1. Слияние и выкатка каждого этапа согласуются отдельно. Результаты этапов записываются в этот файл.
+On 2026-12-22 the user agreed with the three decisions and asked to start stage 0. Stages 1–5 start after its results. Revision 2 changes the leader selection rule and counts sleep by stages; the user agreed on 2026-12-22 and asked to start stage 1. Merge and deploy of each stage are approved separately. Stage results are written into this file.
 
-**Дополнение к этапу 5 (согласовано 22.12.2026): блок «По устройствам».** На экране метрики под графиком: линия каждого устройства, его собственная норма и отметка, какое ведёт. Блок собирает сервер, поэтому веб и iOS показывают одно и то же.
+**Addition to stage 5 (approved 2026-12-22): the "По устройствам" ("By device") block.** On the metric screen under the chart: a line for each device, its own norm and a mark of which one leads. The server assembles the block, so web and iOS show the same thing.
 
-- Источник для ночного пульса, ВСР, дыхания, SpO₂, температуры, сна и пульса покоя — `grid_device_nights` и `grid_lead_device`. Для остальных метрик норм по устройствам нет: линии берутся из существующего `by_source`, без полосы нормы.
-- Если за период писало одно устройство, блока нет.
-- Сначала проверить, умеет ли выпущенное приложение показать такой блок в уже известном ему виде. Если нет, до новой версии iOS он останется только в вебе.
-- Сейчас разбивка по источникам есть только в вебе, за ссылкой «Расширенный анализ», и без норм.
+- The source for night heart rate, HRV, respiration, SpO₂, temperature, sleep and resting heart rate is `grid_device_nights` and `grid_lead_device`. For other metrics there are no per-device norms: the lines are taken from the existing `by_source`, without a norm band.
+- If one device wrote during the period, there is no block.
+- First check whether the released app can show such a block in a form it already knows. If not, until a new iOS version it will stay only on the web.
+- Today the breakdown by source exists only on the web, behind the «Расширенный анализ» ("Advanced analysis") link, and without norms.
 
-### PR 4б: часы сна считает сервер (согласовано 22.12.2026)
+### PR 4b: the server counts sleep hours (approved 2026-12-22)
 
-**Что нашлось.** Экран «Сон» и энергия берут итог за сутки, который прислал телефон (`sleep_total`). На копии от 17.12.2026 он расходится с часами по фазам больше чем на 0,1 ч:
+**What was found.** The Sleep screen and energy take the daily total that the phone sent (`sleep_total`). On the copy as of 2026-12-17 it differs from the hours by stages by more than 0.1 h:
 
-| Профиль | Период | Ночей с фазами | Расходятся |
+| Profile | Period | Nights with stages | Differ |
 |---|---|---|---|
-| Вы | 2025 | 332 | 34, из них 21 из-за выбора другого устройства |
-| Вы | 2026 | 310 | 7 |
-| Мария | 2026 | 81 | 26, устройство одно и то же |
-| Ольга | 2026 | 29 | 8, устройство одно и то же |
-| Вика | 2026 | 8 | 1 |
+| You | 2025 | 332 | 34, of which 21 because a different device was chosen |
+| You | 2026 | 310 | 7 |
+| Mariia | 2026 | 81 | 26, the device is the same |
+| Olga | 2026 | 29 | 8, the device is the same |
+| Vika | 2026 | 8 | 1 |
 
-У одного устройства расходится сам итог. Мария, 01.12.2026: `sleep_total` 7,23 ч, отрезки 7,51 ч, `night_sleep_total` тоже 7,51. Дневной сон в `nap_total` бывает нулевым, хотя отрезки есть (Мария, 14.10.2026, 17:14–18:45). Одна из восьми ночей Ольги (17.12) неполная: по отрезкам 2,07 ч с пометкой `sleep_outlier`. Для таких ночей остаётся присланный итог.
+For a single device the total itself differs. Mariia, 2026-12-01: `sleep_total` 7.23 h, segments 7.51 h, `night_sleep_total` also 7.51. Naps in `nap_total` are sometimes zero although there are segments (Mariia, 2026-10-14, 17:14–18:45). One of Olga's eight nights (17 Dec) is incomplete: 2.07 h by segments with the `sleep_outlier` mark. For such nights the sent total remains.
 
-**Решение.** Новая таблица `grid_sleep_days`, одна строка на дату: устройство, часы ночи, дневного сна и вместе, фазы, бодрствование, способ. Источник — отрезки устройства, выбранного `night_device_pick_v1`; наложения считаются один раз. Сон относится к дате, когда закончился, дневной сон — к своему дню. Итог, как и сейчас, включает дневной сон. Нет пригодных отрезков — остаётся значение из `daily_scores`.
+**Decision.** A new table `grid_sleep_days`, one row per date: device, hours of the night, of naps and together, stages, awake time, method. The source is the segments of the device chosen by `night_device_pick_v1`; overlaps are counted once. Sleep belongs to the date when it ended, a nap to its own day. The total, as now, includes naps. If there are no usable segments, the value from `daily_scores` remains.
 
-**Кто читает:** экран «Сон» и дневные графики сна вместе с подписью устройства; энергия (текущая, история, сетка); разделы сводки и качество сна. `daily_scores` и расчёт агрегатов в dbt не меняются.
+**Who reads it:** the Sleep screen and daily sleep charts together with the device caption; energy (current, history, grid); briefing sections and sleep quality. `daily_scores` and the calculation of aggregates in dbt do not change.
 
-**Влияние.** Меняются часы сна, энергия и вердикт. Оценка восстановления может измениться там, где низкое качество сна снижает её или ограничивает: качество считается по тем же фазам. Контракт схемы 48, воркеры перевыкатываются. Таблицу пишет фаза `baseline`, до энергии, поэтому пересчитываются все слои сетки.
+**Effect.** Sleep hours, energy and the verdict change. The Recovery score may change where low sleep quality lowers or limits it: quality is computed from the same stages. Schema contract 48, workers are redeployed. The table is written by the `baseline` phase, before energy, so all grid layers are recomputed.
 
-**Приёмка.** На копии пяти профилей: ночь в новой таблице равна ночи в `grid_device_nights`; каждое изменившееся значение объяснено одной из причин выше; отдельно таблицы «до и после» для энергии и оценок; чтение экрана и энергии использует одну и ту же строку.
+**Acceptance.** On a copy of five profiles: a night in the new table equals the night in `grid_device_nights`; every changed value is explained by one of the reasons above; separately, "before and after" tables for energy and scores; the screen and energy read the same row.
 
-### Результат этапа 1 (22.12.2026)
+### Stage 1 result (2026-12-22)
 
-Таблица `grid_device_nights`, контракт схемы 45, правило сетки 13, код в `internal/storage/device_nights.go`. Писала основная модель: главная часть работы оказалась в выборе способа, а не в объёме.
+Table `grid_device_nights`, schema contract 45, grid rule 13, code in `internal/storage/device_nights.go`. The main model wrote it: the main part of the work turned out to be in choosing the approach, not in the volume.
 
-Сверка на копии вашего профиля, вся история:
+Comparison on a copy of your profile, all history:
 
-| Что сверялось | Совпало до бита |
+| What was compared | Matched to the bit |
 |---|---|
-| Ночной пульс выбранного устройства | 1020 из 1028 ночей |
-| ВСР выбранного устройства | 499 из 508 ночей |
+| Night heart rate of the chosen device | 1020 of 1028 nights |
+| HRV of the chosen device | 499 of 508 nights |
 
-Все 17 несовпадений — часы летом и осенью 2025 года. Окном сна тогда владело кольцо, а здесь часы считаются по своему окну сна. Одна из этих ночей (05.10.2025) осталась без ВСР: в своём окне у часов меньше трёх замеров.
+All 17 mismatches are with the watch in summer and autumn 2025. The ring owned the sleep window then, while here the watch is counted over its own sleep window. One of these nights (2025-10-05) was left without HRV: in its own window the watch has fewer than three readings.
 
-- **Скорость.** Вся история (9,5 лет) — 12–18 с (второе число — при занятой машине), худший кусок в 128 дней — 1,1 с. Первый вариант занимал 95 с.
-- **Сон.** Считается по фазам. Пригодный сон есть не у каждой записанной ночи; причина записана в строке.
-- **Другие профили** (копия, вся история). Мария, Ольга, Вика: пульс 87 из 87 ночей, ВСР 72 из 72. Демо ночей с пульсом не имеет.
-- **Не проверялось.** Скорость на проде.
-- **Ревью.** Antigravity, три находки. Исправлены две: замеры неправдоподобно короткой или длинной ночи больше не попадают в таблицу; устройства ищутся по тем же дням, что и замеры. Отклонена одна: граница фаз сна длиннее 16 часов в западных поясах относится к общему макросу `readiness_night_vitals_v1`, данных таких нет.
+- **Speed.** The whole history (9.5 years) takes 12–18 s (the second number is with a busy machine), the worst chunk of 128 days 1.1 s. The first version took 95 s.
+- **Sleep.** Counted by stages. Not every recorded night has usable sleep; the reason is written in the row.
+- **Other profiles** (copy, all history). Mariia, Olga, Vika: heart rate on 87 of 87 nights, HRV 72 of 72. The demo has no nights with heart rate.
+- **Not checked.** Speed in production.
+- **Review.** Antigravity, three findings. Two were fixed: readings of an implausibly short or long night no longer get into the table; devices are looked up over the same days as the readings. One was rejected: the boundary of sleep stages longer than 16 hours in western time zones belongs to the shared macro `readiness_night_vitals_v1`, and there is no such data.
 
-**Перенесено в начало этапа 2** (замечания CodeRabbit к #531):
+**Moved to the start of stage 2** (CodeRabbit comments on #531):
 
-- У ночи без фаз в строку `sleep` попадает длина всего эпизода, хотя таблица обещает сон по фазам. Такие строки сейчас отличает только `quality`. Исправить до первого читателя.
-- `readDeviceNight` в тесте не проверяет `rows.Err()`.
+- For a night without stages, the length of the whole episode goes into the `sleep` row, although the table promises sleep by stages. Today only `quality` distinguishes such rows. Fix before the first reader.
+- `readDeviceNight` in the test does not check `rows.Err()`.
 
-Оба исправлены на этапе 2.
+Both were fixed in stage 2.
 
-### Результат этапа 2 (22.12.2026)
+### Stage 2 result (2026-12-22)
 
-Макросы `device_norm_v1` и `lead_device_v1`, таблица `grid_lead_device`, колонки `norm_*` в `grid_device_nights`, контракт схемы 46, правило сетки 14. Проверено на копии пяти профилей от 17.12.2026, вся история.
+Macros `device_norm_v1` and `lead_device_v1`, table `grid_lead_device`, `norm_*` columns in `grid_device_nights`, schema contract 46, grid rule 14. Checked on a copy of five profiles as of 2026-12-17, all history.
 
-**Ведущее.** Все шесть смен совпали со стендом до дня: ночь 02.08, 21.09 и 24.10.2025, день 01.08, 18.09 и 25.10.2025. У Марии, Ольги и Вики ночное ведущее не меняется. Дневное у Марии один раз переходило на Garmin (`Connect`) и обратно: 07.03 и 06.04.2025. На стенде дневная роль считалась только для вашего профиля.
+**Leader.** All six switches matched the test bench to the day: night 2025-08-02, 2025-09-21 and 2025-10-24, day 2025-08-01, 2025-09-18 and 2025-10-25. For Mariia, Olga and Vika the night leader does not change. For Mariia the day leader once switched to Garmin (`Connect`) and back: 2025-03-07 and 2025-04-06. On the test bench the day role was computed only for your profile.
 
-**Норма.** На тех же ночах формула даёт нынешнюю норму: 2018 сравнений, отличие только в последнем бите разброса. Но самих ночей в таблице больше, поэтому приёмка «норма равна нынешней» выполнена не буквально:
+**Norm.** On the same nights the formula gives the current norm: 2018 comparisons, the only difference is in the last bit of the spread. But there are more nights in the table, so the acceptance "the norm equals the current one" is not met literally:
 
-| Профиль | Ночей с пульсом, у которых норма та же | Готовая норма сейчас → будет |
+| Profile | Nights with heart rate whose norm is the same | Ready norm now → will be |
 |---|---|---|
-| Вы | 1070 из 1197 | 1038 → 1058 |
-| Мария | 13 из 59 | 47 → 48 |
-| Ольга | 3 из 20 | 11 → 12 |
-| Вика | 8 из 8 | 0 → 0 |
+| You | 1070 of 1197 | 1038 → 1058 |
+| Mariia | 13 of 59 | 47 → 48 |
+| Olga | 3 of 20 | 11 → 12 |
+| Vika | 8 of 8 | 0 → 0 |
 
-Добавляются ночи, которые сегодня не участвуют. У Марии это 14 ночей, у Ольги одна: присланный итог сна слишком мал, а по фазам ночь нормальная. У вас 322 ночи за 2021–2024 годы, у которых сохранённая ночь без отметки о полноте, а у устройства эта отметка есть. На этапе 3 это изменит часть оценок Марии и Ольги; разница будет показана по дням до выкатки.
+Nights that do not take part today are added. For Mariia these are 14 nights, for Olga one: the sent sleep total is too small, but by stages the night is normal. You have 322 nights of 2021–2024 whose stored night has no completeness mark, while the device has one. At stage 3 this will change some of Mariia's and Olga's scores; the difference will be shown by day before the deploy.
 
-**Скорость.** Вся история вашего профиля — 11,5 с вместе с нормами и ведущим, сами нормы и ведущее 0,6 с. Проход по одному дню даёт то же, что полный.
+**Speed.** The whole history of your profile takes 11.5 s together with the norms and the leader, the norms and leader themselves 0.6 s. A pass over one day gives the same as a full one.
 
-**Ревью.** Antigravity, одна находка, исправлена: после месяцев без данных отсчёт «три даты подряд» продолжался со старых дат. На истории профилей это ничего не меняет.
+**Review.** Antigravity, one finding, fixed: after months without data, the "three dates in a row" count continued from old dates. This changes nothing on the profiles' history.
 
-Редакция 3 (22.12.2026): добавлен раздел «Граница: телефон присылает, сервер решает»; пользователь согласился и попросил закрыть health-sync #98.
+Revision 3 (2026-12-22): the section "Boundary: the phone sends, the server decides" was added; the user agreed and asked to close health-sync #98.
 
-### Результат этапа 3 (22.12.2026)
+### Stage 3 result (2026-12-22)
 
-Формула 9, контракт схемы 47, правило сетки 15; `internal/storage/device_night_reader.go`, макрос `night_device_pick_v1`. Арифметика формулы 8 не менялась, поменялись только данные на входе, поэтому отдельного макроса `readiness_score_v9` нет.
+Formula 9, schema contract 47, grid rule 15; `internal/storage/device_night_reader.go`, macro `night_device_pick_v1`. The arithmetic of formula 8 did not change, only the input data, so there is no separate `readiness_score_v9` macro.
 
-**Отличия от плана:**
+**Differences from the plan:**
 
-- Новых полей API нет: устройство значения уже есть у входов в объяснении оценки, теперь оно есть и у сна. Причина выбора отложена до этапа 5.
-- Ночи устройств пишет фаза `baseline`, а не `grid`: их читают более ранние фазы.
-- Экран «Сон» и восстановление энергии сном читают прежние часы сна до этапа 4. В ночи с завышенным итогом они могут отличаться от часов в объяснении оценки.
+- There are no new API fields: the inputs in the score explanation already have the device of a value, and now sleep has it too. The reason for the choice is deferred to stage 5.
+- Device nights are written by the `baseline` phase, not `grid`: earlier phases read them.
+- The Sleep screen and energy recovery by sleep read the previous sleep hours until stage 4. On a night with an inflated total they may differ from the hours in the score explanation.
 
-**Найдено по дороге.** Сохранённая ночь обрывается в 12:00. У Марии, которая иногда спит до 14–15 часов, из-за этого по фазам выходило на 1–3 часа меньше. Теперь сон через полдень считается целиком и на проверенных ночах совпадает с присланным итогом до 0,1 минуты.
+**Found along the way.** A stored night is cut off at 12:00. For Mariia, who sometimes sleeps until 14–15 o'clock, this made stages come out 1–3 hours short. Now sleep past noon is counted in full and on the checked nights matches the sent total to within 0.1 minute.
 
-**Оценки до и после** на копии от 17.12.2026, вся история, без утренних ограничений (болезнь, недосып):
+**Scores before and after** on the copy as of 2026-12-17, all history, without the morning limits (illness, lack of sleep):
 
-| Профиль | Дней с оценкой было → стало | Не изменилось | На 1–3 | На 4–10 | Больше 10 |
+| Profile | Days with a score before → after | Unchanged | By 1–3 | By 4–10 | More than 10 |
 |---|---|---|---|---|---|
-| Вы, вся история | 1038 → 1362 | 613 | 284 | 102 | 38 |
-| Вы, 2025 | 260 → 290 | 160 | 74 | 24 | 2 |
-| Вы, 2026 | 295 → 296 | 209 | 82 | 4 | 0 |
-| Мария | 47 → 61 | 2 | 27 | 14 | 4 |
-| Ольга | 11 → 12 | 1 | 4 | 6 | 0 |
-| Вика | 0 → 0 | — | — | — | — |
+| You, all history | 1038 → 1362 | 613 | 284 | 102 | 38 |
+| You, 2025 | 260 → 290 | 160 | 74 | 24 | 2 |
+| You, 2026 | 295 → 296 | 209 | 82 | 4 | 0 |
+| Mariia | 47 → 61 | 2 | 27 | 14 | 4 |
+| Olga | 11 → 12 | 1 | 4 | 6 | 0 |
+| Vika | 0 → 0 | — | — | — | — |
 
-Причины расхождений:
+Reasons for the differences:
 
-- **Сон по фазам вместо присланного итога.** Кольцо в августе 2025 присылало по 12 часов, на деле 6–7; часы Марии иногда присылали 1,6–3,5 часа вместо 6.
-- **Больше ночей с пульсом и ВСР.** У Марии 14 ночей, у вас 322 ночи за 2021–2024 годы (этап 2), отсюда 325 новых дней с оценкой. Норма от этого полнее, и оценка сдвигается и в соседние дни.
-- **Смена устройства.** Сентябрь и октябрь 2025: 27 дней без оценки теперь её имеют, потому что норма второго устройства копилась.
-- **Потери.** Один день, 17.01.2021: сон той ночи есть только из приложения Pillow, а своих ночей у него мало.
+- **Sleep by stages instead of the sent total.** In August 2025 the ring sent 12 hours, in fact 6–7; Mariia's watch sometimes sent 1.6–3.5 hours instead of 6.
+- **More nights with heart rate and HRV.** Mariia has 14 nights, you have 322 nights of 2021–2024 (stage 2), hence 325 new days with a score. The norm is fuller for this, and the score shifts on neighboring days too.
+- **Device switch.** September and October 2025: 27 days without a score now have one, because the second device's norm had accumulated.
+- **Losses.** One day, 2021-01-17: sleep of that night exists only from the Pillow app, and it has few nights of its own.
 
-**Без часов.** Август 2025: оценка есть все 31 день, ВСР в ней просто не участвует.
+**Without the watch.** August 2025: there is a score on all 31 days, HRV simply does not take part in it.
 
-**Прореживание.** Часы убирались на 1, 2 и 5 ночей подряд в четырёх местах 2025–2026 годов. Ведущее ни разу не сменилось, соседние дни сдвинулись не больше чем на 7. Из 32 ночей без часов оценку потеряла одна, 16.02.2026: в ту ночь не было и кольца. Сама оценка ночи с кольца отличается от оценки с часов на 0–11.
+**Thinning.** The watch was removed for 1, 2 and 5 nights in a row at four places in 2025–2026. The leader did not change once, neighboring days shifted by no more than 7. Of 32 nights without the watch, one lost its score, 2026-02-16: there was no ring that night either. The score of a night from the ring itself differs from the score from the watch by 0–11.
 
-**Скорость.** Ночи, нормы и ведущее для всей вашей истории — 11 с, как на этапе 2. Чтение готовых ночей быстрее расчёта на лету: 1,0 с вместо 11,2 с на всю историю оценок. Полный пересчёт на проде не измерялся.
+**Speed.** Nights, norms and the leader for your whole history take 11 s, as at stage 2. Reading ready nights is faster than computing on the fly: 1.0 s instead of 11.2 s for the whole history of scores. A full recompute in production was not measured.
 
-**Ревью.** Antigravity, девять находок. Приняты шесть: дневной сон после бодрствования дольше часа приклеивался к ночи; дыра в таблице читалась как готовая; ночь, пришедшая задним числом, не меняла нормы и ведущее следующих дней до большого прохода; обновление одного дня могло само строить годы истории; в сетке терялась ночь устройства, выбранного позже; отсутствие сна в сохранённом утре подменялось суммой за день (и отдельно: защита от пустого ряда ночей). Отклонены три: повтор хеша двух квитанций невозможен (в нём версия, дата и читатель); признак наличия сна история не использует; присланный итог ночи с неправдоподобными фазами остаётся в расчёте, как и в формуле 8 (без него менялось бы ещё около ста ваших дней).
+**Review.** Antigravity, nine findings. Six accepted: a nap after more than an hour awake was glued to the night; a hole in the table was read as ready; a night that arrived backdated did not change the norms and leader of the following days until a large pass; updating one day could build years of history by itself; the grid lost the night of a device chosen later; a missing sleep in a saved morning was replaced by the daily sum (and separately: protection against an empty series of nights). Three rejected: a repeat of the hash of two receipts is impossible (it contains the version, date and reader); history does not use the sleep presence flag; the sent total of a night with implausible stages stays in the calculation, as in formula 8 (without it about a hundred more of your days would change).
 
-CodeRabbit, семь замечаний. Исправлены четыре: чтение каталога оставалось на формуле 8 (вместе с этим нашлось, что воркер не знал формулы 9 и не публиковал бы её; теперь это проверяет `TestScoreVersionIsPublishedAndReadByTheWorker`); перерыв после полудня считается от последнего сна, а не от конца записи; присланный итог не складывает полночную сводку с её же фрагментами; старая квитанция без сна сохраняет запасной ряд. Отклонены три: порядок «устройство с фазами, но без нормы — после ведущего» выбран намеренно (без нормы компонента сна не будет); период, где ни у одного устройства нет ни одной пригодной ночи; качество ВСР второго устройства никто не читает.
+CodeRabbit, seven comments. Four fixed: catalog reading stayed on formula 8 (along with this it turned out that the worker did not know formula 9 and would not have published it; now `TestScoreVersionIsPublishedAndReadByTheWorker` checks this); a break after noon is counted from the last sleep, not from the end of the record; the sent total does not add a midnight summary to its own fragments; an old receipt without sleep keeps the fallback series. Three rejected: the order "a device with stages but without a norm comes after the leader" is deliberate (without a norm there will be no sleep component); a period where no device has a single usable night; nobody reads the HRV quality of the second device.
 
-Полный пересчёт профиля владельца на копии: 9,5 минуты, 1362 оценки, как в таблице.
+Full recompute of the owner's profile on the copy: 9.5 minutes, 1362 scores, as in the table.
 
-### Результат этапа 4 (22.12.2026)
+### Stage 4 result (2026-12-22)
 
-Правило сетки 16, ночи устройств 4, выбор 2. Контракт схемы и формулы не менялись. Проверено на копии от 17.12.2026.
+Grid rule 16, device nights 4, pick 2. The schema contract and formulas did not change. Checked on the copy as of 2026-12-17.
 
-- **Дыхание, SpO₂, температура запястья.** Сводка дня читает один ряд одного устройства: того, с которого взята последняя ночь. История на экране показывает для каждой ночи её устройство.
-- **Сдвиги недели.** Правило прогнано по всей истории: сдвигов из-за смены устройства не осталось. Первый вариант сам давал один такой сдвиг (17.10.2025: две-три ночи новых часов против недели), поэтому норме недели теперь нужно 7 ночей вместо 2, как и остальным нормам. Дыхание: было 13 дней со сдвигом, стало 16; новые дни взяты из ночей 2022–2023 годов, у которых раньше не было значения. Температура: 5 → 2, пропали дни, где базой были 2–6 ночей. У Марии сдвигов нет ни до, ни после.
-- **Пульс покоя.** Окно сводки за 30 дней от одного устройства. Окно с одним устройством не меняется.
-- **Баланс сна.** У вас 309 ночей с 2021 года считались по устройству с самым длинным сном (кольцо, Pillow), а не по ведущему. Теперь они считаются по отрезкам ведущего: в среднем на 0,96 часа меньше до 2024 года и на 0,56 после. Баланс станет ниже там, где кольцо завышало сон. У Марии ничего не меняется.
+- **Respiration, SpO₂, wrist temperature.** The day briefing reads one series of one device: the one the last night is taken from. The history on screen shows its own device for each night.
+- **Week shifts.** The rule was run over the whole history: no shifts caused by a device switch remain. The first version itself gave one such shift (2025-10-17: two or three nights of a new watch against a week), so the week norm now needs 7 nights instead of 2, like the other norms. Respiration: there were 13 days with a shift, now 16; the new days come from nights of 2022–2023 that had no value before. Temperature: 5 → 2, the days where the baseline was 2–6 nights are gone. Mariia has no shifts either before or after.
+- **Resting heart rate.** The 30-day briefing window is from one device. A window with one device does not change.
+- **Sleep balance.** For you, 309 nights since 2021 were counted by the device with the longest sleep (ring, Pillow), not by the leader. Now they are counted by the leader's segments: on average 0.96 hour less before 2024 and 0.56 after. The balance will become lower where the ring overstated sleep. For Mariia nothing changes.
 
-**Не вошло: часы сна на экране «Сон» и в энергии, дневной сон.** Они читают `daily_scores`, где источник выбирается при сборке агрегатов, до ночей устройств. Расхождение с часами в оценке больше 0,1 часа есть у 7 из 307 ночей 2026 года и у 23 из 282 ночей 2025 года. Перенос меняет контракт агрегатов и пересчитывает энергию, поэтому это отдельный PR.
+**Not included: sleep hours on the Sleep screen and in energy, naps.** They read `daily_scores`, where the source is chosen when aggregates are assembled, before device nights. A difference from the hours in the score of more than 0.1 hour exists on 7 of 307 nights of 2026 and 23 of 282 nights of 2025. Moving it changes the aggregate contract and recomputes energy, so it is a separate PR.
 
-**Не затронуто:** экспериментальный «острый риск» в админке по-прежнему берёт пульс покоя за день без учёта смены устройства.
+**Not touched:** the experimental "acute risk" in the admin still takes the daily resting heart rate without accounting for a device switch.
 
-**Ревью.** Antigravity, пять находок. Приняты четыре: день без значения в часовом кеше мог оставить в окне пульса покоя чужое устройство (окно читается из `grid_device_nights`, а не из сырых точек: экран «Сегодня» их не читает; если проход устройств ещё не дошёл до прошлого дня окна, оно остаётся как есть); пока таблица ведущих не дошла до сегодняшнего дня, бралась просто первая по порядку модель, теперь последнее известное ведущее; граница периода сна в 12:00 считалась со сдвигом в день перевода часов; температура писалась и для ночи с неправдоподобным сном (на копии таких ночей нет). Отклонена одна: эпизод сна не может пересечь полдень, запись это проверяет (`validateCompletedSleepEpisodeCommitments`).
+**Review.** Antigravity, five findings. Four accepted: a day without a value in the hourly cache could leave another device in the resting heart rate window (the window is read from `grid_device_nights`, not from raw points: the "Today" screen does not read them; if the device pass has not yet reached a past day of the window, it stays as it is); while the leader table had not reached today, simply the first model in order was taken, now the last known leader; the 12:00 boundary of the sleep period was computed with a shift on the clock change day; temperature was written also for a night with implausible sleep (there are no such nights on the copy). One rejected: a sleep episode cannot cross noon, and writing checks this (`validateCompletedSleepEpisodeCommitments`).
 
-**CodeRabbit на PR #534.** Исправлены две находки. Монитор пульса и ВСР сравнивал вчерашнее значение ведущего сегодня устройства с нормой того, которое вело вчера; теперь норма всегда того же устройства, что и ряд (`CohortBaseline`). Окно пульса покоя могло потерять сегодняшнее значение, если проход устройств ещё не дошёл до сегодня. Не меняли: баланс сна пересчитывает проход сетки (последние даты всегда, старые сохранённые внутри пересчитанного диапазона), отдельная отметка не нужна. Остаётся: сохранение баланса, начатое до обновления ночей и законченное после прохода сетки, не заметит смену; для последних дат это поправит следующий проход. График монитора показывает каждую ночь по её ведущему устройству, а плитка один ряд одного устройства; подписи устройств появятся в этапе 5.
+**CodeRabbit on PR #534.** Two findings fixed. The heart rate and HRV monitor compared yesterday's value of the device leading today with the norm of the one that led yesterday; now the norm is always of the same device as the series (`CohortBaseline`). The resting heart rate window could lose today's value if the device pass had not yet reached today. Not changed: the sleep balance is recomputed by the grid pass (the last dates always, old saved ones inside the recomputed range), no separate mark is needed. What remains: a balance save started before the night update and finished after the grid pass will not notice the change; for recent dates the next pass will fix this. The monitor chart shows each night by its leading device, while the tile shows one series of one device; device captions will appear in stage 5.
 
-### PR 4в: ночь утреннего отчёта и фаза, которой не было (23.12.2026)
+### PR 4c: the night of the morning report and a stage that did not occur (2026-12-23)
 
-**Отчёт.** Утренний отчёт, сравнение с обычным сном, дневное сообщение об изменившейся ночи и ряд ночей для выводов читают ночь через `leadNightsSQL`: устройство и часы из `grid_sleep_days`, то есть ту же ночь, что экран «Сон». Обычная длительность считается по таким же ночам прежним правилом. Если ночь пришла позже, чем посчитана строка, или строки нет, остаётся присланный итог. Таблица `completed_night_sleep` и представление `sleep_duration_reference_v1` не меняются, контракт схемы прежний.
+**Report.** The morning report, the comparison with usual sleep, the daytime message about a changed night and the series of nights for conclusions read the night through `leadNightsSQL`: device and hours from `grid_sleep_days`, that is, the same night as the Sleep screen. The usual duration is computed over the same kind of nights by the previous rule. If the night arrived later than the row was computed, or there is no row, the sent total remains. The `completed_night_sleep` table and the `sleep_duration_reference_v1` view do not change, the schema contract is the same.
 
-**Фаза, которой не было.** У Вики 12.12.2026 часы не записали глубокого сна, и качество ночи пропало: ноль хранился как «неизвестно». Теперь у ночи с фазами недостающая фаза равна 0, если устройство записывало её в предыдущие 30 дней. Withings быстрого сна не записывал никогда, у него остаётся «неизвестно», и 16 ночей зимы 2023–2024 по-прежнему без качества. На проде таких ночей семь: шесть у Вики (одна из них с Zepp Life без более ранних ночей, она не изменится) и одна у вас, 06.12.2024.
+**A stage that did not occur.** On 2026-12-12 Vika's watch recorded no deep sleep, and the night's quality disappeared: zero was stored as "unknown". Now in a night with stages a missing stage equals 0 if the device recorded it in the previous 30 days. Withings never recorded REM, for it the value stays "unknown", and 16 nights of winter 2023–2024 are still without quality. In production there are seven such nights: six for Vika (one of them with Zepp Life without earlier nights, it will not change) and one for you, 2024-12-06.
 
-### Этап 6: виджет (добавлен 23.12.2026)
+### Stage 6: widget (added 2026-12-23)
 
-Черновик, состав согласовать до начала.
+Draft; the contents must be approved before starting.
 
-- **Что показывать.** Предложение: маленький — восстановление и заряд; средний — ещё сон и вывод дня; на экране блокировки — одно кольцо.
-- **Откуда.** Содержимое решает сервер: виджет рисует готовый экран «Сегодня» и сам ничего не считает. Сначала проверить, хватает ли нынешнего ответа или нужен маленький отдельный блок; новое поле только необязательное.
-- **Доступ.** Виджет — отдельная программа. Ключу нужен общий Keychain, последним данным — App Group. Ключ существующих установок надо перенести без повторного входа.
-- **Свежесть.** Как часто обновлять виджет, решает iOS. Приложение просит обновить его после синхронизации. Нет значения за сегодня — последнее с датой, не ноль.
-- **Приватность.** На заблокированном телефоне значения скрываются, если так настроено в iOS.
-- **Не входит:** виджет для часов и ввод данных из виджета.
+- **What to show.** Proposal: small — Recovery and energy; medium — also sleep and the conclusion of the day; on the Lock Screen — one ring.
+- **Where from.** The server decides the content: the widget draws the ready "Today" screen and computes nothing itself. First check whether the current response is enough or a small separate block is needed; a new field only optional.
+- **Access.** A widget is a separate program. The key needs a shared Keychain, the latest data an App Group. The key of existing installations must be migrated without signing in again.
+- **Freshness.** iOS decides how often to refresh the widget. The app asks to refresh it after sync. If there is no value for today, the latest one with its date, not zero.
+- **Privacy.** On a locked phone the values are hidden if iOS is set that way.
+- **Not included:** a widget for the watch and data entry from the widget.

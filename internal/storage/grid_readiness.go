@@ -216,7 +216,7 @@ type gridNightBatch struct {
 	loadMu sync.Mutex
 	loads  map[string]illnessLoad
 
-	// Stage 6д: the per-date illness facts that neighbouring dates re-read
+	// Stage 6d: the per-date illness facts that neighbouring dates re-read
 	// (D-1 and D-2 channel rows, the activity of strong load days). Each
 	// depends on its own date's data only, which the pass has finished
 	// writing, so the memo returns exactly what a fresh read would.
@@ -267,7 +267,7 @@ func (b *gridNightBatch) dayActivity(date string, compute func() illnessDayActiv
 	return v
 }
 
-// gridIllnessMemoDisabled turns the stage 6д memos off (parity tests only).
+// gridIllnessMemoDisabled turns the stage 6d memos off (parity tests only).
 var gridIllnessMemoDisabled bool
 
 // gridBatchFor is the pass batch of ctx when it belongs to db.

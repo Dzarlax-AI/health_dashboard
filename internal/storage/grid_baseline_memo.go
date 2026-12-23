@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Stage 6д: in a grid pass the awake heart-rate baseline of every date reads
+// Stage 6d: in a grid pass the awake heart-rate baseline of every date reads
 // the hour values of the 30 awake windows before it, and neighbouring dates
 // share 29 of them. The hour values of one window depend only on that
 // window's points, so the pass reads each window once and the baseline of a

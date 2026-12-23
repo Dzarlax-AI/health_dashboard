@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План: React-экран сна — два визуальных варианта</title>
+  <title>Plan: React sleep screen — two visual variants</title>
   <style>
     :root {
       --bg: #f7f4ef;
@@ -235,81 +235,81 @@
 <body>
 <main>
   <span class="badge">Approval required before implementation</span>
-  <h1>React-экран сна: сначала задаём основную линию</h1>
-  <p class="lead">Первый slice issue <strong>#218</strong> переносит только <code>/sleep</code>. Он должен ощущаться продолжением новой главной страницы: спокойным, человечным и визуально лёгким, но при этом давать честный доступ к фазам, трендам и качеству данных.</p>
+  <h1>React sleep screen: set the main line first</h1>
+  <p class="lead">The first slice of issue <strong>#218</strong> moves only <code>/sleep</code>. It should feel like a continuation of the new home page: calm, human and visually light, while giving honest access to stages, trends and data quality.</p>
 
   <section>
-    <h2>Задача и границы</h2>
+    <h2>Task and boundaries</h2>
     <div class="facts">
-      <div class="fact"><strong>1 route</strong><span>Только <code>/sleep</code> в первом PR</span></div>
-      <div class="fact"><strong>3 locales</strong><span>RU, EN и SR без смешения языков</span></div>
-      <div class="fact"><strong>2 themes</strong><span>Светлая и тёмная темы на текущих tokens</span></div>
-      <div class="fact"><strong>0 parsing</strong><span>Не извлекаем числа из локализованного текста</span></div>
+      <div class="fact"><strong>1 route</strong><span>Only <code>/sleep</code> in the first PR</span></div>
+      <div class="fact"><strong>3 locales</strong><span>RU, EN and SR without mixing languages</span></div>
+      <div class="fact"><strong>2 themes</strong><span>Light and dark themes on the current tokens</span></div>
+      <div class="fact"><strong>0 parsing</strong><span>We do not extract numbers from localised text</span></div>
     </div>
     <ul>
-      <li>Сохраняем legacy Go-экран как route-level fallback до принятия нового экрана.</li>
-      <li>Не переносим в этот PR <code>/cardio</code>, <code>/activity</code>, <code>/recovery</code> и metrics routes.</li>
-      <li>Не меняем алгоритмы сна, source priority, dedup или readiness.</li>
-      <li>Новые общие компоненты проектируются так, чтобы следующие section pages собирались по образу и подобию.</li>
+      <li>Keep the legacy Go screen as a route-level fallback until the new screen is accepted.</li>
+      <li>Do not move <code>/cardio</code>, <code>/activity</code>, <code>/recovery</code> and metrics routes in this PR.</li>
+      <li>Do not change sleep algorithms, source priority, dedup or readiness.</li>
+      <li>New shared components are designed so that the next section pages are built in the same likeness.</li>
     </ul>
   </section>
 
   <section class="callout">
-    <h2>Текущая архитектура</h2>
-    <p>React-приложение сейчас владеет только корневой страницей. <code>/sleep</code> рендерится Go-шаблоном <code>templates/pages/section.html</code>. Для новой страницы уже существуют почти все данные:</p>
+    <h2>Current architecture</h2>
+    <p>The React application currently owns only the root page. <code>/sleep</code> is rendered by the Go template <code>templates/pages/section.html</code>. Almost all data for the new page already exists:</p>
     <ul>
-      <li><code>GET /api/health-briefing</code> — состояние сна, quality score, средние и источники;</li>
-      <li><code>GET /api/section/sleep</code> — локализованные summary, details, chart metadata и explanations;</li>
-      <li><code>GET /api/metrics/data</code> — история фаз сна;</li>
-      <li><code>GET /api/derived-metrics?metric=wake_time</code> — история определённого времени пробуждения.</li>
-      <li><code>GET /api/ai-briefing</code> — сейчас читает AI-блоки только за сегодняшний день; активный v2 pipeline сохраняет один <code>SYNTHESIS</code>, а отдельные legacy <code>SLEEP</code>-блоки остаются у старых дат. Storage уже умеет читать их по произвольным <code>date + lang</code>.</li>
+      <li><code>GET /api/health-briefing</code> — sleep state, quality score, averages and sources;</li>
+      <li><code>GET /api/section/sleep</code> — localised summary, details, chart metadata and explanations;</li>
+      <li><code>GET /api/metrics/data</code> — history of sleep stages;</li>
+      <li><code>GET /api/derived-metrics?metric=wake_time</code> — history of the determined wake time.</li>
+      <li><code>GET /api/ai-briefing</code> — currently reads AI blocks only for today; the active v2 pipeline saves one <code>SYNTHESIS</code>, while separate legacy <code>SLEEP</code> blocks remain on old dates. Storage can already read them by arbitrary <code>date + lang</code>.</li>
     </ul>
-    <p><strong>Важное ограничение:</strong> если UI понадобится структурированное значение, которого нет в контракте, расширяем API и OpenAPI-схему. Парсинг строк вида «7 ч/ночь» запрещён.</p>
+    <p><strong>Important restriction:</strong> if the UI needs a structured value missing from the contract, we extend the API and OpenAPI schema. Parsing strings like «7 ч/ночь» (“7 h/night”) is forbidden.</p>
   </section>
 
   <section class="callout">
-    <h2>Утверждённое изменение AI pipeline</h2>
-    <p>Одиночный v2 <code>SYNTHESIS</code> слишком общий для detail pages. Возвращаем крупные смысловые блоки без возврата к четырём независимым запросам:</p>
+    <h2>Approved change to the AI pipeline</h2>
+    <p>A single v2 <code>SYNTHESIS</code> is too general for detail pages. We bring back large semantic blocks without returning to four independent requests:</p>
     <ol>
-      <li>Сервер собирает один детерминированный evidence packet с общим verdict/action и rule-based данными для sleep, activity/yesterday и recovery.</li>
-      <li>Провайдер вызывается один раз и возвращает structured JSON: <code>overview</code>, <code>sleep</code>, <code>activity</code>, <code>recovery</code>, <code>recommendation</code>.</li>
-      <li>Результаты сохраняются в существующие ключи <code>SYNTHESIS</code>, <code>SLEEP</code>, <code>YESTERDAY</code>, <code>RECOVERY</code>, <code>RECOMMENDATION</code>. Это сохраняет совместимость с Telegram, web и released iOS.</li>
-      <li>Каждый текст валидируется отдельно: plain text, 1–2 коротких предложения, без Markdown/HTML, диагнозов и выдуманных метрик. Пустой или невалидный блок не затирает ранее сохранённый.</li>
-      <li>Один generation fingerprint и точный evidence hash инвалидируют набор согласованно. Повторное чтение совпадающего кеша не вызывает AI.</li>
-      <li>Текущий день сохраняет non-blocking single-flight и failure backoff. Прошлые даты доступны только для чтения и никогда не регенерируются.</li>
+      <li>The server assembles one deterministic evidence packet with a common verdict/action and rule-based data for sleep, activity/yesterday and recovery.</li>
+      <li>The provider is called once and returns structured JSON: <code>overview</code>, <code>sleep</code>, <code>activity</code>, <code>recovery</code>, <code>recommendation</code>.</li>
+      <li>The results are saved under the existing keys <code>SYNTHESIS</code>, <code>SLEEP</code>, <code>YESTERDAY</code>, <code>RECOVERY</code>, <code>RECOMMENDATION</code>. This keeps compatibility with Telegram, web and released iOS.</li>
+      <li>Each text is validated separately: plain text, 1–2 short sentences, no Markdown/HTML, diagnoses or invented metrics. An empty or invalid block does not overwrite a previously saved one.</li>
+      <li>One generation fingerprint and the exact evidence hash invalidate the set consistently. A repeated read of a matching cache does not call AI.</li>
+      <li>The current day keeps non-blocking single-flight and failure backoff. Past dates are read-only and never regenerated.</li>
     </ol>
-    <p><strong>Граница модели:</strong> AI объясняет уже вычисленные сервером факты. Он не меняет readiness, EnergyBank verdict, рекомендации политики или source selection.</p>
+    <p><strong>Model boundary:</strong> AI explains facts already computed by the server. It does not change readiness, the EnergyBank verdict, policy recommendations or source selection.</p>
   </section>
 
   <section>
-    <h2>Два визуальных направления</h2>
-    <p>Цифры ниже иллюстративные и используются только для сравнения композиции.</p>
+    <h2>Two visual directions</h2>
+    <p>The numbers below are illustrative and used only to compare composition.</p>
     <div class="variants">
       <article class="variant">
         <div class="mock-browser">
-          <div class="mock-topbar"><span>Health</span><div class="mock-nav"><span>Метрики</span><span>Настройки</span><span>RU</span><span>◐</span></div></div>
+          <div class="mock-topbar"><span>Health</span><div class="mock-nav"><span>Metrics</span><span>Settings</span><span>RU</span><span>◐</span></div></div>
           <div class="mock-page">
             <div class="sleep-hero">
-              <div class="moon-score"><strong>78</strong><span>качество сна</span></div>
+              <div class="moon-score"><strong>78</strong><span>sleep quality</span></div>
               <div class="hero-copy">
-                <small>Сегодня · Сон</small>
-                <h3>Ночь была спокойнее, чем кажется по длительности</h3>
-                <p>Вы спали немного меньше своей нормы, но структура сна и время пробуждения остались стабильными.</p>
+                <small>Today · Sleep</small>
+                <h3>The night was calmer than the duration suggests</h3>
+                <p>You slept a bit less than your norm, but sleep structure and wake time stayed stable.</p>
               </div>
             </div>
             <div class="quick-row">
-              <div class="quick"><span>Продолжительность</span><strong>7 ч 02 мин</strong><em>на 18 мин меньше нормы</em></div>
-              <div class="quick"><span>Проснулись</span><strong>08:04</strong><em>финальное определение</em></div>
-              <div class="quick"><span>Регулярность</span><strong>± 24 мин</strong><em>стабильно за 7 дней</em></div>
+              <div class="quick"><span>Duration</span><strong>7 h 02 min</strong><em>18 min below norm</em></div>
+              <div class="quick"><span>Woke up</span><strong>08:04</strong><em>final determination</em></div>
+              <div class="quick"><span>Regularity</span><strong>± 24 min</strong><em>stable over 7 days</em></div>
             </div>
             <div class="data-grid">
               <div class="panel">
-                <div class="panel-title"><strong>Структура ночи</strong><span>последняя ночь</span></div>
+                <div class="panel-title"><strong>Night structure</strong><span>last night</span></div>
                 <div class="stages"><i></i><i></i><i></i><i></i><i></i></div>
-                <div class="legend"><span><b>1:16</b> глубокий</span><span><b>1:54</b> REM</span><span><b>3:52</b> основной</span><span><b>—</b> сон без стадий</span><span><b>0:51</b> бодрствование</span></div>
+                <div class="legend"><span><b>1:16</b> deep</span><span><b>1:54</b> REM</span><span><b>3:52</b> core</span><span><b>—</b> sleep without stages</span><span><b>0:51</b> awake</span></div>
               </div>
               <div class="panel">
-                <div class="panel-title"><strong>Время пробуждения</strong><span>14 дней</span></div>
+                <div class="panel-title"><strong>Wake time</strong><span>14 days</span></div>
                 <div class="line-chart">
                   <svg viewBox="0 0 320 110" preserveAspectRatio="none" aria-hidden="true">
                     <polyline points="2,69 45,63 88,77 132,51 176,57 220,42 264,49 318,37" fill="none" stroke="#7178dd" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -320,17 +320,17 @@
             <div class="today-insight">
               <div class="insight-mark">✦</div>
               <div>
-                <span>AI-инсайт за сегодня</span>
-                <p>Несмотря на немного короткую ночь, стабильная структура сна и привычное время пробуждения поддержали восстановление. Сегодня важнее сохранить режим, чем пытаться компенсировать недосып резкой сменой графика.</p>
+                <span>AI insight for today</span>
+                <p>Despite a slightly short night, a stable sleep structure and a usual wake time supported recovery. Today it matters more to keep the routine than to make up for short sleep by sharply changing the schedule.</p>
               </div>
             </div>
             <div class="panel history-panel">
               <div class="history-head">
-                <div><strong>История сна</strong><p>Длительность и структура по дням · нажмите на ночь, чтобы посмотреть детали</p></div>
-                <div class="periods" aria-label="Период истории"><span class="active">7 дней</span><span>30 дней</span><span>90 дней</span></div>
+                <div><strong>Sleep history</strong><p>Duration and structure by day · tap a night to see details</p></div>
+                <div class="periods" aria-label="History period"><span class="active">7 days</span><span>30 days</span><span>90 days</span></div>
               </div>
-              <div class="phase-chips" aria-label="Легенда фаз сна">
-                <span><i></i>Глубокий</span><span><i></i>REM</span><span><i></i>Основной</span><span><i></i>Без стадий</span><span><i></i>Бодрствование</span>
+              <div class="phase-chips" aria-label="Sleep stage legend">
+                <span><i></i>Deep</span><span><i></i>REM</span><span><i></i>Core</span><span><i></i>No stages</span><span><i></i>Awake</span>
               </div>
               <div class="history-chart">
                 <div class="history-bar" style="--height:75%;--deep:18%;--rem:22%;--core:51%;--unspecified:0%;--awake:9%"><b>6:48</b><i class="deep"></i><i class="rem"></i><i class="core"></i><i class="unspecified"></i><i class="awake"></i></div>
@@ -341,63 +341,63 @@
                 <div class="history-bar" style="--height:94%;--deep:19%;--rem:24%;--core:48%;--unspecified:0%;--awake:9%"><b>8:03</b><i class="deep"></i><i class="rem"></i><i class="core"></i><i class="unspecified"></i><i class="awake"></i></div>
                 <div class="history-bar" style="--height:82%;--deep:16%;--rem:24%;--core:49%;--unspecified:0%;--awake:11%"><b>7:02</b><i class="deep"></i><i class="rem"></i><i class="core"></i><i class="unspecified"></i><i class="awake"></i></div>
               </div>
-              <div class="history-days"><span>29 июл</span><span>30</span><span>31</span><span>1 авг</span><span>2</span><span>3</span><span>Сегодня</span></div>
+              <div class="history-days"><span>29 Jul</span><span>30</span><span>31</span><span>1 Aug</span><span>2</span><span>3</span><span>Today</span></div>
               <div class="selected-night">
-                <div class="selected-label"><span>Выбрана ночь</span><strong>1 августа · пятница</strong></div>
-                <div><span>Сон</span><strong>7 ч 31 мин</strong></div>
-                <div><span>Пробуждение</span><strong>07:56</strong></div>
+                <div class="selected-label"><span>Selected night</span><strong>1 August · Friday</strong></div>
+                <div><span>Sleep</span><strong>7 h 31 min</strong></div>
+                <div><span>Wake</span><strong>07:56</strong></div>
                 <div class="selected-phases">
-                  <div><span>Глубокий</span><strong>1 ч 21 мин</strong></div>
-                  <div><span>REM</span><strong>1 ч 48 мин</strong></div>
-                  <div><span>Основной</span><strong>4 ч 22 мин</strong></div>
-                  <div><span>Без стадий</span><strong>Нет данных</strong></div>
-                  <div><span>Бодрствование</span><strong>37 мин</strong></div>
+                  <div><span>Deep</span><strong>1 h 21 min</strong></div>
+                  <div><span>REM</span><strong>1 h 48 min</strong></div>
+                  <div><span>Core</span><strong>4 h 22 min</strong></div>
+                  <div><span>No stages</span><strong>No data</strong></div>
+                  <div><span>Awake</span><strong>37 min</strong></div>
                 </div>
                 <div class="historical-insight">
-                  <span>✦ Сохранённый AI-инсайт · 1 августа</span>
-                  <p>Сон был длиннее вашей недавней нормы, а доля глубокого и REM-сна сохранилась без заметного ухудшения. Стабильное время пробуждения поддерживает регулярность режима.</p>
+                  <span>✦ Saved AI insight · 1 August</span>
+                  <p>Sleep was longer than your recent norm, and the share of deep and REM sleep held without noticeable deterioration. A stable wake time supports routine regularity.</p>
                 </div>
               </div>
             </div>
             <div class="explainer-row">
-              <div class="explain"><strong>Что повлияло</strong><p>Длительность чуть ниже личной нормы, но непрерывность сохранилась.</p></div>
-              <div class="explain"><strong>Глубокий сон</strong><p>Фаза физического восстановления, особенно важная в первой половине ночи.</p></div>
-              <div class="explain"><strong>Качество данных</strong><p>Apple Watch, данные финальные; поздние фрагменты не ожидаются.</p></div>
+              <div class="explain"><strong>What had an effect</strong><p>Duration slightly below the personal norm, but continuity held.</p></div>
+              <div class="explain"><strong>Deep sleep</strong><p>The stage of physical recovery, especially important in the first half of the night.</p></div>
+              <div class="explain"><strong>Data quality</strong><p>Apple Watch, data final; no late fragments expected.</p></div>
             </div>
           </div>
         </div>
         <div class="variant-copy">
-          <span class="recommended">Рекомендую</span>
-          <h3>Вариант A — «Спокойная ночь»</h3>
-          <p>Продолжает эмоционально тёплую иерархию главной: сначала понятный вывод, затем три ключевых ответа и только потом графики. Визуально запоминается, но не превращает health dashboard в лабораторный отчёт.</p>
+          <span class="recommended">Recommended</span>
+          <h3>Variant A — “Calm night”</h3>
+          <p>Continues the emotionally warm hierarchy of the home page: first a clear conclusion, then three key answers and only then charts. Visually memorable, but does not turn the health dashboard into a lab report.</p>
           <div class="two-col">
-            <div><strong>Плюсы</strong><ul><li>Максимально близок к характеру главной.</li><li>Быстро отвечает «как я спал?».</li><li>Хорошо работает на телефоне.</li></ul></div>
-            <div><strong>Компромиссы</strong><ul><li>Hero занимает больше вертикального места.</li><li>Другим sections понадобятся свои мягкие цветовые темы.</li></ul></div>
+            <div><strong>Pros</strong><ul><li>Closest to the character of the home page.</li><li>Quickly answers “how did I sleep?”.</li><li>Works well on a phone.</li></ul></div>
+            <div><strong>Trade-offs</strong><ul><li>The hero takes more vertical space.</li><li>Other sections will need their own soft colour themes.</li></ul></div>
           </div>
         </div>
       </article>
 
       <article class="variant">
         <div class="mock-browser">
-          <div class="mock-topbar"><span>Health</span><div class="mock-nav"><span>Метрики</span><span>Настройки</span><span>RU</span><span>◐</span></div></div>
+          <div class="mock-topbar"><span>Health</span><div class="mock-nav"><span>Metrics</span><span>Settings</span><span>RU</span><span>◐</span></div></div>
           <div class="journal-shell">
             <aside class="journal-rail">
-              <span class="back">← Сегодня</span>
-              <h3>Сон</h3>
+              <span class="back">← Today</span>
+              <h3>Sleep</h3>
               <span class="big">78</span>
-              <p>Хорошая структура при немного короткой продолжительности.</p>
-              <span class="rail-chip">Финальные данные</span>
+              <p>Good structure with a slightly short duration.</p>
+              <span class="rail-chip">Final data</span>
             </aside>
             <div class="journal-main">
-              <h3>Последняя ночь</h3>
-              <p>7 часов 02 минуты · пробуждение в 08:04 · Apple Watch</p>
+              <h3>Last night</h3>
+              <p>7 hours 02 minutes · woke at 08:04 · Apple Watch</p>
               <div class="journal-kpis">
-                <div class="journal-kpi"><span>Глубокий</span><strong>18%</strong></div>
+                <div class="journal-kpi"><span>Deep</span><strong>18%</strong></div>
                 <div class="journal-kpi"><span>REM</span><strong>27%</strong></div>
-                <div class="journal-kpi"><span>Регулярность</span><strong>±24м</strong></div>
+                <div class="journal-kpi"><span>Regularity</span><strong>±24m</strong></div>
               </div>
               <div class="journal-chart">
-                <div class="panel-title"><strong>Фазы сна · 30 дней</strong><span>день / неделя</span></div>
+                <div class="panel-title"><strong>Sleep stages · 30 days</strong><span>day / week</span></div>
                 <div class="line-chart">
                   <svg viewBox="0 0 500 110" preserveAspectRatio="none" aria-hidden="true">
                     <polyline points="2,74 55,65 110,69 165,44 220,55 275,35 330,48 385,29 440,42 498,25" fill="none" stroke="#7178dd" stroke-width="4"/>
@@ -406,18 +406,18 @@
                 </div>
               </div>
               <div class="journal-notes">
-                <div class="journal-note"><strong>Пробуждение</strong><p>08:04, обычное для буднего дня. История доступна за 14 дней.</p></div>
-                <div class="journal-note"><strong>Как это считается</strong><p>Фазы и регулярность сравниваются с вашей личной историей.</p></div>
+                <div class="journal-note"><strong>Wake</strong><p>08:04, usual for a weekday. History is available for 14 days.</p></div>
+                <div class="journal-note"><strong>How it is computed</strong><p>Stages and regularity are compared with your personal history.</p></div>
               </div>
             </div>
           </div>
         </div>
         <div class="variant-copy">
-          <h3>Вариант B — «Дневник сна»</h3>
-          <p>Более плотная editorial-композиция с постоянной левой сводкой. Быстрее масштабируется на cardio/activity/recovery, но выглядит серьёзнее и слабее продолжает мягкую атмосферу главной.</p>
+          <h3>Variant B — “Sleep diary”</h3>
+          <p>A denser editorial composition with a persistent left summary. Scales faster to cardio/activity/recovery, but looks more serious and continues the soft atmosphere of the home page less well.</p>
           <div class="two-col">
-            <div><strong>Плюсы</strong><ul><li>Высокая плотность полезных данных.</li><li>Единая схема для всех section pages.</li><li>На desktop всё видно выше fold.</li></ul></div>
-            <div><strong>Компромиссы</strong><ul><li>Менее дружелюбный и более «аналитический».</li><li>Левая rail на мобильном превращается во второй hero.</li></ul></div>
+            <div><strong>Pros</strong><ul><li>High density of useful data.</li><li>A single scheme for all section pages.</li><li>On desktop everything is visible above the fold.</li></ul></div>
+            <div><strong>Trade-offs</strong><ul><li>Less friendly and more “analytical”.</li><li>The left rail turns into a second hero on mobile.</li></ul></div>
           </div>
         </div>
       </article>
@@ -425,181 +425,181 @@
   </section>
 
   <section>
-    <h2>Рекомендуемая компонентная линия</h2>
-    <p>Выбран вариант A «Спокойная ночь». Внутреннюю архитектуру оставляем общей, чтобы собрать остальные страницы #218 без копирования.</p>
+    <h2>Recommended component line</h2>
+    <p>Variant A “Calm night” is chosen. We keep the internal architecture shared so the other #218 pages can be built without copying.</p>
     <table>
-      <thead><tr><th>Компонент</th><th>Назначение</th><th>Повторное использование</th></tr></thead>
+      <thead><tr><th>Component</th><th>Purpose</th><th>Reuse</th></tr></thead>
       <tbody>
-        <tr><td><code>DetailPageShell</code></td><td>Header, locale/theme, loading/error/401 и fallback link.</td><td>Все read-only routes.</td></tr>
-        <tr><td><code>SectionHero</code></td><td>Заголовок, score/state, главный вывод и confidence.</td><td>Sleep, cardio, activity, recovery через tone.</td></tr>
-        <tr><td><code>KeyMetricStrip</code></td><td>2–4 ключевых факта с note/status.</td><td>Все section pages.</td></tr>
-        <tr><td><code>MetricTrendCard</code></td><td>Локализованный заголовок, tooltip, axes, empty/partial state.</td><td>Все section pages и metric detail.</td></tr>
-        <tr><td><code>ExplainerGrid</code></td><td>Короткие rule-based explanations.</td><td>Все section pages.</td></tr>
-        <tr><td><code>SleepStagesChart</code></td><td>Все канонические категории: deep, REM, core, unspecified и awake; легенда, source/freshness.</td><td>Только sleep.</td></tr>
-        <tr><td><code>WakeTimeTrend</code></td><td>История <code>wake_time</code>, provisional/final.</td><td>Sleep и будущие derived metrics.</td></tr>
-        <tr><td><code>SleepHistoryExplorer</code></td><td>Периоды 7/30/90 дней, выбор даты и карточка выбранной ночи.</td><td>Паттерн period + selected point пригодится другим detail pages.</td></tr>
-        <tr><td><code>DailyAIInsight</code></td><td>Сегодня: текущий non-blocking AI state. История: сохранённый cache-only инсайт выбранного дня.</td><td>Будущие detail pages и дневная история.</td></tr>
+        <tr><td><code>DetailPageShell</code></td><td>Header, locale/theme, loading/error/401 and fallback link.</td><td>All read-only routes.</td></tr>
+        <tr><td><code>SectionHero</code></td><td>Heading, score/state, main conclusion and confidence.</td><td>Sleep, cardio, activity, recovery via tone.</td></tr>
+        <tr><td><code>KeyMetricStrip</code></td><td>2–4 key facts with note/status.</td><td>All section pages.</td></tr>
+        <tr><td><code>MetricTrendCard</code></td><td>Localised heading, tooltip, axes, empty/partial state.</td><td>All section pages and metric detail.</td></tr>
+        <tr><td><code>ExplainerGrid</code></td><td>Short rule-based explanations.</td><td>All section pages.</td></tr>
+        <tr><td><code>SleepStagesChart</code></td><td>All canonical categories: deep, REM, core, unspecified and awake; legend, source/freshness.</td><td>Sleep only.</td></tr>
+        <tr><td><code>WakeTimeTrend</code></td><td>History of <code>wake_time</code>, provisional/final.</td><td>Sleep and future derived metrics.</td></tr>
+        <tr><td><code>SleepHistoryExplorer</code></td><td>7/30/90-day periods, date selection and a selected-night card.</td><td>The period + selected point pattern will be useful on other detail pages.</td></tr>
+        <tr><td><code>DailyAIInsight</code></td><td>Today: current non-blocking AI state. History: the saved cache-only insight of the selected day.</td><td>Future detail pages and daily history.</td></tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>Предлагаемый data flow</h2>
+    <h2>Proposed data flow</h2>
     <ol>
-      <li>Route resolver в React выбирает <code>SleepPage</code> для <code>/sleep</code>; главная остаётся без регрессий.</li>
-      <li>Один loader параллельно запрашивает briefing, section metadata, необходимые phase series и derived wake history.</li>
-      <li>Чистый <code>buildSleepViewModel</code> переводит API DTO в UI states: ready, partial, stale, unavailable.</li>
-      <li>Компоненты получают только структурированные значения; локализованные summary/details отображаются, но не парсятся.</li>
-      <li>Текущая и выбранная историческая ночь показывают все пять категорий. Отсутствующее значение обозначается как «нет данных»; <code>sleep_unspecified</code> подписывается «Сон без стадий» с пояснением об источнике.</li>
-      <li>Hero всегда показывает актуальную ночь. Выбор точки в истории меняет только карточку выбранной ночи, а повторный выбор «Сегодня» возвращает к актуальным данным.</li>
-      <li>Сегодняшний AI-инсайт расположен между деталями актуальной ночи и историей. Он использует уже существующий <code>/api/ai-briefing</code>, показывает generating/disabled/empty state и обновляется без блокировки страницы.</li>
-      <li>После выбора даты UI запрашивает <code>/api/ai-briefing?date=YYYY-MM-DD&amp;lang=…</code>. Для прошлой даты endpoint только читает сохранённые строки; async generation разрешена исключительно для server-local «сегодня».</li>
-      <li>Исторический AI-текст загружается только для выбранной даты, а не сразу для всех 90 дней. Синтезированный v2-инсайт остаётся каноническим; для старых дат сервер возвращает совместимое объединение legacy blocks.</li>
-      <li>На sleep page основной текст — новый блок <code>SLEEP</code>. Для старых дат без него допускается canonical <code>summary/SYNTHESIS</code> с честным общим заголовком.</li>
-      <li>При недоступности необязательного ресурса страница остаётся полезной и показывает локальный partial-state вместо общего error screen.</li>
+      <li>The route resolver in React picks <code>SleepPage</code> for <code>/sleep</code>; the home page stays without regressions.</li>
+      <li>One loader requests briefing, section metadata, the needed phase series and derived wake history in parallel.</li>
+      <li>A pure <code>buildSleepViewModel</code> turns API DTOs into UI states: ready, partial, stale, unavailable.</li>
+      <li>Components receive only structured values; localised summary/details are displayed but not parsed.</li>
+      <li>The current and the selected historical night show all five categories. A missing value is marked “no data”; <code>sleep_unspecified</code> is labelled “Sleep without stages” with an explanation of the source.</li>
+      <li>The hero always shows the current night. Selecting a point in history changes only the selected-night card, and selecting “Today” again returns to current data.</li>
+      <li>Today's AI insight sits between the current night details and the history. It uses the existing <code>/api/ai-briefing</code>, shows generating/disabled/empty state and updates without blocking the page.</li>
+      <li>After a date is selected, the UI requests <code>/api/ai-briefing?date=YYYY-MM-DD&amp;lang=…</code>. For a past date the endpoint only reads saved rows; async generation is allowed exclusively for server-local “today”.</li>
+      <li>Historical AI text is loaded only for the selected date, not for all 90 days at once. The synthesised v2 insight stays canonical; for old dates the server returns a compatible join of legacy blocks.</li>
+      <li>On the sleep page the main text is the new <code>SLEEP</code> block. For old dates without it, canonical <code>summary/SYNTHESIS</code> with an honest general heading is allowed.</li>
+      <li>When an optional resource is unavailable, the page stays useful and shows a local partial state instead of a general error screen.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Вероятные изменения файлов</h2>
+    <h2>Likely file changes</h2>
     <ul>
-      <li><code>apps/web/src/App.tsx</code> или новый router boundary — route dispatch без внедрения тяжёлого router framework, если он не нужен.</li>
-      <li><code>apps/web/src/features/sleep/*</code> — loader, model, fixtures, page и sleep-specific components.</li>
-      <li><code>apps/web/src/components/*</code> — только действительно общие detail-page primitives.</li>
-      <li><code>apps/web/src/styles/index.css</code> и <code>tokens.css</code> — section tones, responsive layout, dark/reduced-motion styles.</li>
-      <li><code>apps/web/src/i18n/index.ts</code> — UI chrome; медицинские explanations остаются серверными.</li>
+      <li><code>apps/web/src/App.tsx</code> or a new router boundary — route dispatch without bringing in a heavy router framework if it is not needed.</li>
+      <li><code>apps/web/src/features/sleep/*</code> — loader, model, fixtures, page and sleep-specific components.</li>
+      <li><code>apps/web/src/components/*</code> — only truly common detail-page primitives.</li>
+      <li><code>apps/web/src/styles/index.css</code> and <code>tokens.css</code> — section tones, responsive layout, dark/reduced-motion styles.</li>
+      <li><code>apps/web/src/i18n/index.ts</code> — UI chrome; medical explanations stay server-side.</li>
       <li><code>apps/web/tests/visual/*</code> — light/dark/mobile snapshots and overflow checks.</li>
-      <li><code>internal/ui/handler.go</code>, <code>internal/api/*</code>, <code>contracts/openapi.json</code> — добавить валидированный optional <code>date</code> к AI briefing и недостающие typed sleep fields.</li>
-      <li><code>deploy/production/health/docker-compose.yml</code> и routing tests — перед cutover только `/sleep`, с отдельным fallback на Go.</li>
+      <li><code>internal/ui/handler.go</code>, <code>internal/api/*</code>, <code>contracts/openapi.json</code> — add a validated optional <code>date</code> to AI briefing and the missing typed sleep fields.</li>
+      <li><code>deploy/production/health/docker-compose.yml</code> and routing tests — before cutover only `/sleep`, with a separate fallback to Go.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Этапы реализации</h2>
+    <h2>Implementation stages</h2>
     <ol>
-      <li>Зафиксировать выбранный mockup и перечень данных above-the-fold.</li>
-      <li>Добавить fixtures для normal, partial, stale, empty и mixed-source sleep nights.</li>
-      <li>Расширить AI generator одним structured-output вызовом на пять валидируемых блоков и сохранить их под существующими DB keys.</li>
-      <li>Расширить evidence packet секционными rule-based фактами и тестами date alignment, не передавая модели право выбирать verdict/action.</li>
-      <li>Расширить AI briefing additive-параметром <code>date</code>: today сохраняет текущее non-blocking generation behavior, прошлые даты работают cache-only, future/invalid date отклоняются.</li>
-      <li>Собрать typed loader и view model для актуальной ночи, сегодняшнего non-blocking AI state, периодов 7/30/90 дней и сохранённого AI-инсайта выбранной даты.</li>
-      <li>Реализовать shared shell/metric primitives, sleep-specific charts и выбор исторической ночи без перезагрузки страницы.</li>
-      <li>Проверить RU/EN/SR, light/dark, desktop/mobile, long text и reduced motion.</li>
-      <li>Добавить route ownership для `/sleep` и автоматическую проверку fallback.</li>
-      <li>Выкатить отдельным frontend/backend compatible pair; legacy handler не удалять.</li>
-      <li>После стабильного `/sleep` зафиксировать компоненты как шаблон для оставшейся части #218.</li>
+      <li>Fix the chosen mockup and the list of above-the-fold data.</li>
+      <li>Add fixtures for normal, partial, stale, empty and mixed-source sleep nights.</li>
+      <li>Extend the AI generator with one structured-output call for five validated blocks and save them under the existing DB keys.</li>
+      <li>Extend the evidence packet with section rule-based facts and date alignment tests, without giving the model the right to choose verdict/action.</li>
+      <li>Extend AI briefing with an additive <code>date</code> parameter: today keeps the current non-blocking generation behaviour, past dates work cache-only, future/invalid dates are rejected.</li>
+      <li>Build a typed loader and view model for the current night, today's non-blocking AI state, 7/30/90-day periods and the saved AI insight of the selected date.</li>
+      <li>Implement shared shell/metric primitives, sleep-specific charts and historical night selection without page reload.</li>
+      <li>Check RU/EN/SR, light/dark, desktop/mobile, long text and reduced motion.</li>
+      <li>Add route ownership for `/sleep` and an automatic fallback check.</li>
+      <li>Roll out as a separate frontend/backend compatible pair; do not remove the legacy handler.</li>
+      <li>After a stable `/sleep`, record the components as a template for the remaining part of #218.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Тест-план</h2>
+    <h2>Test plan</h2>
     <ul>
-      <li><code>pnpm web:check</code> — contract drift, typecheck, lint, unit tests и build.</li>
-      <li><code>go test ./...</code> и <code>go vet ./...</code>, если меняется backend contract.</li>
+      <li><code>pnpm web:check</code> — contract drift, typecheck, lint, unit tests and build.</li>
+      <li><code>go test ./...</code> and <code>go vet ./...</code> if the backend contract changes.</li>
       <li>Component tests: loader cancellation, 401, partial resources, provisional wake time, empty phase history.</li>
-      <li>Interaction tests: переключение 7/30/90, выбор исторической даты, возврат на «Сегодня», сохранение актуальной ночи в hero.</li>
+      <li>Interaction tests: switching 7/30/90, selecting a historical date, returning to “Today”, keeping the current night in the hero.</li>
       <li>API tests: valid historical date returns cached blocks; missing cache returns empty state; invalid/future date fails validation; historical read never invokes provider generation.</li>
-      <li>AI tests: один provider call возвращает пять блоков; schema/word/safety validation; cache hit skips call; partial invalid output does not overwrite valid saved rows; compatibility fields stay populated.</li>
-      <li>AI rendering tests: today synthesis, generating, disabled, legacy sleep block preference, synthesis fallback и historical empty state.</li>
-      <li>Visual tests: 390px, 768px и desktop; RU/EN/SR; light/dark; no horizontal overflow.</li>
-      <li>Routing tests: `/sleep` → frontend; legacy fallback → Go; `/cardio`, `/activity`, `/recovery`, `/metrics*` пока остаются на Go.</li>
+      <li>AI tests: one provider call returns five blocks; schema/word/safety validation; cache hit skips call; partial invalid output does not overwrite valid saved rows; compatibility fields stay populated.</li>
+      <li>AI rendering tests: today synthesis, generating, disabled, legacy sleep block preference, synthesis fallback and historical empty state.</li>
+      <li>Visual tests: 390px, 768px and desktop; RU/EN/SR; light/dark; no horizontal overflow.</li>
+      <li>Routing tests: `/sleep` → frontend; legacy fallback → Go; `/cardio`, `/activity`, `/recovery`, `/metrics*` stay on Go for now.</li>
     </ul>
   </section>
 
   <section>
     <h2>Manual QA</h2>
     <ul>
-      <li>С главной переход на Сон ощущается непрерывным по typography, radii, spacing и tone.</li>
-      <li>Главный вывод понятен без чтения графиков; числа не противоречат rule-based briefing.</li>
-      <li>Tooltip показывает конкретное значение, unit и дату; axes имеют читаемые подписи.</li>
-      <li>Переключатели 7/30/90 обновляют диапазон, выбор даты показывает согласованные duration/phases/wake данные именно этой ночи.</li>
-      <li>В структуре ночи и истории доступны deep, REM, core, sleep without stages и awake; отсутствующая категория не маскируется нулём.</li>
-      <li>Выбор исторической даты не меняет hero: верх страницы остаётся сводкой актуальной ночи.</li>
-      <li>У кругового quality score нет серой внешней обводки; остаётся только цветной индикатор.</li>
-      <li>Сегодняшний AI-инсайт виден до истории, не подменяет rule-based hero и появляется после фоновой генерации без layout jump.</li>
-      <li>У выбранной исторической ночи показывается сохранённый AI-инсайт на активном языке; дата без сохранённого ответа показывает спокойный empty state.</li>
-      <li>Provisional wake time визуально отличается от final и не выдаётся за точный факт.</li>
-      <li>Mixed sources и отсутствующие phases не создают ложную структуру сна.</li>
-      <li>Back, locale, theme, logout и legacy navigation сохраняют контекст.</li>
+      <li>Moving from home to Sleep feels continuous in typography, radii, spacing and tone.</li>
+      <li>The main conclusion is clear without reading charts; numbers do not contradict the rule-based briefing.</li>
+      <li>The tooltip shows a specific value, unit and date; axes have readable labels.</li>
+      <li>The 7/30/90 switches update the range, selecting a date shows consistent duration/phases/wake data of exactly that night.</li>
+      <li>Night structure and history offer deep, REM, core, sleep without stages and awake; a missing category is not masked with zero.</li>
+      <li>Selecting a historical date does not change the hero: the top of the page remains a summary of the current night.</li>
+      <li>The circular quality score has no grey outer stroke; only the coloured indicator remains.</li>
+      <li>Today's AI insight is visible before history, does not replace the rule-based hero and appears after background generation without layout jump.</li>
+      <li>The selected historical night shows the saved AI insight in the active language; a date without a saved answer shows a calm empty state.</li>
+      <li>Provisional wake time is visually different from final and is not presented as an exact fact.</li>
+      <li>Mixed sources and missing phases do not create a false sleep structure.</li>
+      <li>Back, locale, theme, logout and legacy navigation keep the context.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>Риски и edge cases</h2>
+    <h2>Risks and edge cases</h2>
     <ul>
-      <li><strong>Слишком красивый hero скрывает данные.</strong> Ключевые факты остаются сразу под выводом; на mobile hero компактнее.</li>
-      <li><strong>API дублирует presentation strings.</strong> UI не парсит их; новые числа добавляются только типизированными полями.</li>
-      <li><strong>Разные источники сна.</strong> Отображаем canonical server result и source/confidence, не пересчитываем source priority в браузере.</li>
-      <li><strong>Неполная ночь.</strong> Late fragments и provisional state видимы; графики не дорисовывают отсутствующие значения.</li>
-      <li><strong>История разных метрик имеет пропуски.</strong> Карточка выбранной ночи показывает «нет данных» по конкретному полю, не переносит значение соседнего дня.</li>
-      <li><strong><code>sleep_unspecified</code> ошибочно воспринимается как отдельная полноценная фаза.</strong> UI называет её «Сон без стадий» и объясняет, что источник не предоставил deep/REM/core breakdown.</li>
-      <li><strong>90 дней перегружают график.</strong> График агрегирует только визуальное представление, а tooltip и выбранная ночь используют исходную дневную точку.</li>
-      <li><strong>Просмотр истории случайно тратит AI-токены.</strong> Backend запрещает regeneration для любого <code>date != today</code>; frontend не может обойти это поведением запроса.</li>
-      <li><strong>Инсайт сохранён на другом языке.</strong> Запрашиваем только активный <code>lang</code>; если строки нет, показываем отсутствие перевода и не генерируем исторический перевод.</li>
-      <li><strong>Блоки противоречат друг другу.</strong> Все пять приходят из одного structured response на одном evidence packet; серверные verdict/action остаются единственным авторитетом.</li>
-      <li><strong>Общий synthesis принимают за sleep-specific анализ.</strong> Новый день использует отдельный <code>SLEEP</code>; fallback на старый synthesis получает общий заголовок.</li>
-      <li><strong>Компоненты становятся слишком абстрактными.</strong> Обобщаем только то, что уже нужно SleepPage; следующие sections расширяют primitives по фактической необходимости.</li>
+      <li><strong>A too beautiful hero hides data.</strong> Key facts stay right under the conclusion; the hero is more compact on mobile.</li>
+      <li><strong>The API duplicates presentation strings.</strong> The UI does not parse them; new numbers are added only as typed fields.</li>
+      <li><strong>Different sleep sources.</strong> We show the canonical server result and source/confidence, and do not recompute source priority in the browser.</li>
+      <li><strong>Incomplete night.</strong> Late fragments and provisional state are visible; charts do not draw in missing values.</li>
+      <li><strong>Histories of different metrics have gaps.</strong> The selected-night card shows “no data” for a specific field and does not carry over a neighbouring day's value.</li>
+      <li><strong><code>sleep_unspecified</code> is wrongly read as a separate full stage.</strong> The UI calls it “Sleep without stages” and explains that the source did not provide a deep/REM/core breakdown.</li>
+      <li><strong>90 days overload the chart.</strong> The chart aggregates only the visual representation, while the tooltip and selected night use the original daily point.</li>
+      <li><strong>Browsing history accidentally spends AI tokens.</strong> The backend forbids regeneration for any <code>date != today</code>; the frontend cannot bypass this by request behaviour.</li>
+      <li><strong>The insight is saved in another language.</strong> We request only the active <code>lang</code>; if there is no row, we show the missing translation and do not generate a historical translation.</li>
+      <li><strong>Blocks contradict each other.</strong> All five come from one structured response on one evidence packet; the server verdict/action remain the only authority.</li>
+      <li><strong>The general synthesis is taken for a sleep-specific analysis.</strong> A new day uses a separate <code>SLEEP</code>; the fallback to the old synthesis gets a general heading.</li>
+      <li><strong>Components become too abstract.</strong> We generalise only what SleepPage already needs; following sections extend primitives by actual need.</li>
     </ul>
   </section>
 
   <section>
     <h2>Rollback</h2>
-    <p>Go handler и template для <code>/sleep</code> остаются без удаления. Route-level rollback отключает frontend ownership только для <code>/sleep</code>; база, алгоритмы и данные не меняются. Если потребуется API addition, оно должно быть additive и совместимо со старым frontend image.</p>
+    <p>The Go handler and template for <code>/sleep</code> remain without deletion. A route-level rollback disables frontend ownership only for <code>/sleep</code>; the database, algorithms and data do not change. If an API addition is needed, it must be additive and compatible with the old frontend image.</p>
   </section>
 
   <section>
-    <h2>Зафиксированные решения</h2>
+    <h2>Recorded decisions</h2>
     <ul>
-      <li>Основная визуальная линия — вариант A «Спокойная ночь».</li>
-      <li>История доступна за 7, 30, 90 дней и за весь доступный период.</li>
-      <li>Показываем deep, REM, core, sleep unspecified и awake; total остаётся сводной длительностью, а не шестой фазой.</li>
-      <li>Сегодняшний AI-инсайт показываем отдельной карточкой сразу после актуальной структуры ночи и до истории.</li>
-      <li>AI снова формирует крупные блоки, но одним provider call: overview, sleep, activity/yesterday, recovery и recommendation.</li>
-      <li>Для выбранного дня показываем сохранённый AI-инсайт. Исторические просмотры никогда не инициируют новую генерацию.</li>
-      <li>Hero остаётся сводкой актуальной ночи; историческая дата раскрывается в отдельной компактной карточке.</li>
-      <li>У quality score нет серой внешней обводки.</li>
+      <li>The main visual line is variant A “Calm night”.</li>
+      <li>History is available for 7, 30, 90 days and for the whole available period.</li>
+      <li>We show deep, REM, core, sleep unspecified and awake; total remains a summary duration, not a sixth stage.</li>
+      <li>Today's AI insight is shown as a separate card right after the current night structure and before history.</li>
+      <li>AI again forms large blocks, but with one provider call: overview, sleep, activity/yesterday, recovery and recommendation.</li>
+      <li>For the selected day we show the saved AI insight. Historical views never start a new generation.</li>
+      <li>The hero stays a summary of the current night; a historical date opens in a separate compact card.</li>
+      <li>The quality score has no grey outer stroke.</li>
     </ul>
   </section>
 
   <section class="approval">
     <h2>Approval gate — approved</h2>
-    <p>Пользователь одобрил вариант A и запуск реализации 5 августа 2026 года. Реализация выполнена в изолированной ветке <code>codex/migrate-read-only-routes</code>; commit/push/PR на этом этапе не выполнялись.</p>
+    <p>The user approved variant A and the start of implementation on 5 August 2026. Implementation was done on the isolated branch <code>codex/migrate-read-only-routes</code>; commit/push/PR were not done at this stage.</p>
   </section>
 
   <section>
-    <h2>Что фактически реализовано</h2>
+    <h2>What was actually implemented</h2>
     <ul>
-      <li>React теперь выбирает отдельный <code>SleepPage</code> на <code>/sleep</code>; карточка сна на главной ведёт на новый экран.</li>
-      <li>Собран вариант A: ночной hero, цветной quality ring без серой обводки, duration/wake/regularity, отдельный sleep AI insight, все пять категорий сна и интерактивная история 7/30/90/всё. Начало полного периода определяется typed <code>/api/metrics/range</code>; искусственные 366-дневные ограничения legacy metrics и derived metrics сняты.</li>
-      <li>Верх страницы всегда остаётся сегодняшней сводкой. Выбор исторической даты меняет detail block; сохранённый исторический AI-инсайт загружается отдельно и cache-only.</li>
-      <li>Добавлены typed OpenAPI-контракты для <code>/api/metrics/data</code> и <code>/api/section/{key}</code>, а briefing дополнен typed sleep regularity.</li>
-      <li><code>/api/ai-briefing?date=…</code> валидирует дату: сегодня сохраняет non-blocking generation, прошлое только читает cache, будущее и некорректный формат отклоняются.</li>
-      <li>AI pipeline делает один structured provider call и валидирует полный bundle <code>SYNTHESIS</code>, <code>SLEEP</code>, <code>YESTERDAY</code>, <code>RECOVERY</code> и <code>RECOMMENDATION</code> под единым evidence hash. Любой невалидный блок отклоняет всю генерацию, а сохранение пяти строк выполняется одной транзакцией.</li>
-      <li>Вердикт и действие больше нельзя переопределить ответом модели: сервер детерминированно записывает собственные <code>verdict_reason</code> и <code>action</code> в <code>SYNTHESIS</code> и <code>RECOMMENDATION</code>; AI отвечает только за объяснения сна, активности и восстановления.</li>
-      <li>Traefik resolver отдаёт React маршруты <code>/</code> и <code>/sleep</code> в canary/cutover. Rollback отключает frontend router и автоматически возвращает legacy Go handler; nginx обслуживает только явно разрешённый новый SPA route.</li>
-      <li>Добавлены RU/EN/SR подписи и локальные fixture-данные для безопасной визуальной проверки без provider/production DB calls.</li>
+      <li>React now picks a separate <code>SleepPage</code> on <code>/sleep</code>; the sleep card on the home page leads to the new screen.</li>
+      <li>Variant A was built: night hero, coloured quality ring without a grey stroke, duration/wake/regularity, a separate sleep AI insight, all five sleep categories and an interactive 7/30/90/all history. The start of the full period is determined by the typed <code>/api/metrics/range</code>; the artificial 366-day limits of legacy metrics and derived metrics were removed.</li>
+      <li>The top of the page always remains today's summary. Selecting a historical date changes the detail block; the saved historical AI insight is loaded separately and cache-only.</li>
+      <li>Added typed OpenAPI contracts for <code>/api/metrics/data</code> and <code>/api/section/{key}</code>, and briefing was extended with typed sleep regularity.</li>
+      <li><code>/api/ai-briefing?date=…</code> validates the date: today keeps non-blocking generation, the past only reads cache, the future and an incorrect format are rejected.</li>
+      <li>The AI pipeline makes one structured provider call and validates the full bundle <code>SYNTHESIS</code>, <code>SLEEP</code>, <code>YESTERDAY</code>, <code>RECOVERY</code> and <code>RECOMMENDATION</code> under a single evidence hash. Any invalid block rejects the whole generation, and the five rows are saved in one transaction.</li>
+      <li>Verdict and action can no longer be overridden by the model's answer: the server deterministically writes its own <code>verdict_reason</code> and <code>action</code> into <code>SYNTHESIS</code> and <code>RECOMMENDATION</code>; AI is responsible only for explanations of sleep, activity and recovery.</li>
+      <li>The Traefik resolver gives React the routes <code>/</code> and <code>/sleep</code> in canary/cutover. Rollback disables the frontend router and automatically returns the legacy Go handler; nginx serves only the explicitly permitted new SPA route.</li>
+      <li>Added RU/EN/SR labels and local fixture data for safe visual checking without provider/production DB calls.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Выполненные проверки</h2>
+    <h2>Checks performed</h2>
     <ul>
-      <li><code>go test ./... -count=1</code> — passed. Для httptest-портов повторён вне sandbox после ожидаемого sandbox bind denial.</li>
+      <li><code>go test ./... -count=1</code> — passed. For httptest ports it was repeated outside the sandbox after the expected sandbox bind denial.</li>
       <li><code>go vet ./...</code> — passed.</li>
-      <li><code>pnpm web:check</code> — passed: OpenAPI drift, TypeScript, ESLint, 15 test files / 65 tests и production build. Добавлены regression tests для пустой briefing date, cancellation, полного range и UI-переключателя «Всё».</li>
-      <li><code>make test-production-routing-config</code> — passed для canary, cutover и rollback.</li>
+      <li><code>pnpm web:check</code> — passed: OpenAPI drift, TypeScript, ESLint, 15 test files / 65 tests and production build. Added regression tests for an empty briefing date, cancellation, the full range and the “All” UI switch.</li>
+      <li><code>make test-production-routing-config</code> — passed for canary, cutover and rollback.</li>
       <li><code>git diff --check</code> — passed.</li>
-      <li>Browser QA на локальном fixture: desktop full-page rendering, RU content, 7/30 range interaction, historical date selection, today hero stability и historical empty AI state проверены; полный 90-дневный fixture через «Всё» дополнительно закреплён component test.</li>
+      <li>Browser QA on a local fixture: desktop full-page rendering, RU content, 7/30 range interaction, historical date selection, today hero stability and historical empty AI state were checked; the full 90-day fixture via “All” is additionally pinned by a component test.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Известные ограничения и follow-up</h2>
+    <h2>Known limitations and follow-up</h2>
     <ul>
-      <li>Исторического ряда quality score пока нет в typed API, поэтому quality ring остаётся сегодняшним; выбранная ночь показывает свои duration/phases/wake и сохранённый insight без выдуманного score.</li>
-      <li>В этой итерации сделан sleep-specific набор компонентов. Общие detail-page primitives стоит извлекать при реализации второго маршрута #218, когда появится реальное второе использование.</li>
-      <li>Legacy Go <code>/sleep</code> намеренно не удалён: он остаётся route-level rollback.</li>
-      <li>Перед merge полезно дополнительно проверить страницу на реальных mixed-source и provisional wake данных в canary-сессии.</li>
+      <li>There is no historical series of quality score in the typed API yet, so the quality ring stays today's; the selected night shows its duration/phases/wake and saved insight without an invented score.</li>
+      <li>This iteration made a sleep-specific set of components. Common detail-page primitives are worth extracting when implementing the second #218 route, when a real second use appears.</li>
+      <li>The legacy Go <code>/sleep</code> is deliberately not removed: it remains a route-level rollback.</li>
+      <li>Before merge it is useful to additionally check the page on real mixed-source and provisional wake data in a canary session.</li>
     </ul>
   </section>
 </main>

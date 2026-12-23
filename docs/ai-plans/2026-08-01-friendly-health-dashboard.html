@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План реализации: дружелюбный health dashboard</title>
+  <title>Implementation plan: a friendly health dashboard</title>
   <style>
     :root {
       color-scheme: light;
@@ -144,95 +144,95 @@
 <body>
 <main>
   <div class="eyebrow">Health Processing · Implementation Plan · 2026-08-01</div>
-  <h1>Дружелюбный dashboard с качеством сна</h1>
+  <h1>A friendly dashboard with sleep quality</h1>
   <p class="summary">
-    Перестроить главный экран вокруг одного понятного совета на день,
-    сохранить аналитическую глубину ниже и заложить общие визуальные примитивы
-    для будущего обновления всего веб-интерфейса.
+    Rebuild the main screen around one clear piece of advice for the day,
+    keep the analytical depth below and lay shared visual primitives
+    for a future update of the whole web interface.
   </p>
-  <div class="badge">План одобрен · реализация выполнена в изолированной ветке</div>
+  <div class="badge">Plan approved · implemented on an isolated branch</div>
 
   <section>
-    <h2>1. Результат и границы первой фазы</h2>
+    <h2>1. Outcome and boundaries of the first phase</h2>
     <div class="grid">
       <div class="card good">
-        <h3>Входит в эту реализацию</h3>
+        <h3>In this implementation</h3>
         <ul>
-          <li>Новый Today hero с утверждённым пейзажным фоном.</li>
-          <li>Одна консервативная рекомендация вместо конкурирующих вердиктов.</li>
-          <li>Готовность как главный показатель в hero; энергия и качество сна как поддерживающие показатели ниже.</li>
-          <li>Структурно стабильный SVG-компонент кругового показателя.</li>
-          <li>Более мягкие карточки и общие визуальные токены.</li>
-          <li>Сохранение alerts, AI insight, метрик, секций и недельной аналитики.</li>
+          <li>A new Today hero with the approved landscape background.</li>
+          <li>One conservative recommendation instead of competing verdicts.</li>
+          <li>Readiness as the main indicator in the hero; energy and sleep quality as supporting indicators below.</li>
+          <li>A structurally stable SVG component for the circular indicator.</li>
+          <li>Softer cards and shared visual tokens.</li>
+          <li>Keeping alerts, AI insight, metrics, sections and weekly analytics.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Не входит в эту реализацию</h3>
+        <h3>Not in this implementation</h3>
         <ul>
-          <li>Редизайн Settings, Admin, login, import и metric detail.</li>
-          <li>Изменение формул Readiness или EnergyBank.</li>
-          <li>Новая медицинская интерпретация данных.</li>
-          <li>Миграция базы данных или новый сохранённый score.</li>
-          <li>Копирование мобильной навигации Bevel.</li>
+          <li>Redesign of Settings, Admin, login, import and metric detail.</li>
+          <li>Changes to Readiness or EnergyBank formulas.</li>
+          <li>New medical interpretation of data.</li>
+          <li>A database migration or a new stored score.</li>
+          <li>Copying Bevel's mobile navigation.</li>
         </ul>
       </div>
     </div>
     <p class="callout">
-      Dashboard станет первым потребителем общей дизайн-системы, но фон
-      останется особенностью Today hero. Остальные страницы позже унаследуют
-      типографику, поверхности, контролы и состояния — не пейзаж.
+      The dashboard becomes the first consumer of the shared design system, but the background
+      stays a feature of the Today hero. The other pages will later inherit
+      typography, surfaces, controls and states — not the landscape.
     </p>
   </section>
 
   <section>
-    <h2>2. Что есть сейчас</h2>
+    <h2>2. What exists now</h2>
     <ul>
       <li>
-        <code>internal/ui/templates/pages/dashboard.html</code> показывает в
-        одном hero независимые Readiness, Headline, EnergyBank и 30-дневный
-        sparkline. Пользователь вынужден сам согласовывать их смысл.
+        <code>internal/ui/templates/pages/dashboard.html</code> shows in
+        one hero an independent Readiness, Headline, EnergyBank and a 30-day
+        sparkline. The user has to reconcile their meaning on their own.
       </li>
       <li>
-        <code>internal/ui/handler.go::pageDashboard</code> строит локальную
-        анонимную view model и вручную переносит поля из
+        <code>internal/ui/handler.go::pageDashboard</code> builds a local
+        anonymous view model and manually moves fields from
         <code>health.BriefingResponse</code>.
       </li>
       <li>
-        <code>internal/health/energy_v2.go::SleepQuality</code> уже содержит
-        формулу качества сна: длительность × непрерывность × структура.
+        <code>internal/health/energy_v2.go::SleepQuality</code> already holds
+        the sleep quality formula: duration × continuity × structure.
       </li>
       <li>
-        <code>internal/health/sleep.go::computeSleepAnalysis</code> сейчас
-        возвращает преимущественно семидневные средние, поэтому отдельный
-        same-night breakdown нужен для дневной карточки.
+        <code>internal/health/sleep.go::computeSleepAnalysis</code> currently
+        returns mostly seven-day averages, so a separate
+        same-night breakdown is needed for the daily card.
       </li>
       <li>
-        <code>internal/ui/style.go</code> содержит единый большой CSS string.
-        Текущий readiness score — крупное число, а не геометрически
-        зафиксированный круговой компонент.
+        <code>internal/ui/style.go</code> holds a single large CSS string.
+        The current readiness score is a large number, not a geometrically
+        fixed circular component.
       </li>
       <li>
-        <code>internal/ui/render.go</code> встраивает только
-        <code>static/*.js</code> и всегда отвечает JavaScript MIME type.
-        Перед добавлением изображения статический обработчик нужно сделать
-        бинарно- и MIME-safe.
+        <code>internal/ui/render.go</code> embeds only
+        <code>static/*.js</code> and always answers with a JavaScript MIME type.
+        Before adding an image, the static handler must be made
+        binary- and MIME-safe.
       </li>
       <li>
-        Тесты шаблона уже существуют в
-        <code>internal/ui/dashboard_illness_template_test.go</code>; тесты
-        формулы сна — в <code>internal/health/energy_v2_test.go</code>.
+        Template tests already exist in
+        <code>internal/ui/dashboard_illness_template_test.go</code>; sleep
+        formula tests are in <code>internal/health/energy_v2_test.go</code>.
       </li>
     </ul>
   </section>
 
   <section>
-    <h2>3. Контракты данных и логика</h2>
+    <h2>3. Data contracts and logic</h2>
 
-    <h3>Качество сна</h3>
+    <h3>Sleep quality</h3>
     <p>
-      Формула остаётся единственной. Новый helper возвращает результат и
-      компоненты, а существующий <code>SleepQuality</code> делегирует ему,
-      чтобы EnergyBank и UI не разошлись.
+      The formula stays the only one. A new helper returns the result and
+      components, and the existing <code>SleepQuality</code> delegates to it,
+      so EnergyBank and the UI do not diverge.
     </p>
     <pre>type SleepQualityBreakdown struct {
     ScorePct      *int   `json:"score_pct,omitempty"`
@@ -247,14 +247,14 @@ func ComputeSleepQualityBreakdown(
     evidence ReadinessComponentEvidence,
 ) *SleepQualityBreakdown</pre>
     <p>
-      <strong>Final</strong> требует same-night total, deep, REM и awake с
-      допустимым evidence. При наличии только total возвращается
-      <strong>partial</strong> без точного <code>ScorePct</code>. При
-      отсутствии total возвращается <strong>missing</strong>.
-      Нулевой score никогда не используется как замена отсутствующим данным.
+      <strong>Final</strong> requires same-night total, deep, REM and awake with
+      acceptable evidence. With only total,
+      <strong>partial</strong> is returned without an exact <code>ScorePct</code>. With
+      no total, <strong>missing</strong> is returned.
+      A zero score is never used in place of missing data.
     </p>
 
-    <h3>Единая рекомендация</h3>
+    <h3>A single recommendation</h3>
     <pre>type DashboardTodayGuidance struct {
     Action     string    `json:"action"`     // rest | active_recovery | moderate | push_hard
     Label      string    `json:"label"`      // localized short label
@@ -272,22 +272,22 @@ func ResolveDashboardTodayGuidance(
     ls LangStrings,
 ) *DashboardTodayGuidance</pre>
     <ol>
-      <li>Существующие illness safety caps остаются высшим приоритетом.</li>
-      <li><code>rest</code> и <code>active_recovery</code> никогда не повышаются UI-слоем.</li>
+      <li>Existing illness safety caps remain the highest priority.</li>
+      <li><code>rest</code> and <code>active_recovery</code> are never raised by the UI layer.</li>
       <li>
-        <code>push_hard</code> понижается до <code>moderate</code>, если
-        Readiness missing, stale, provisional или low coverage.
+        <code>push_hard</code> is lowered to <code>moderate</code> if
+        Readiness is missing, stale, provisional or low coverage.
       </li>
       <li>
-        Partial/low sleep может только ограничить действие, но не повысить его
-        выше EnergyBank verdict.
+        Partial/low sleep can only restrict the action, not raise it
+        above the EnergyBank verdict.
       </li>
       <li>
-        При fresh/final данных сохраняется финальный EnergyBank verdict.
+        With fresh/final data the final EnergyBank verdict is kept.
       </li>
     </ol>
 
-    <h3>Последовательность вычисления</h3>
+    <h3>Computation order</h3>
     <pre>ComputeBriefing builds same-night SleepQualityBreakdown
   → storage applies EnergyBank v2 override
   → storage attaches subjective check-in and illness evidence
@@ -297,19 +297,19 @@ func ResolveDashboardTodayGuidance(
   → handler maps a named DashboardPage view model
   → server-rendered template</pre>
     <p class="small">
-      Это важно: guidance строится после всех storage-level override и safety
-      cap, иначе hero снова сможет противоречить фактическому EnergyBank.
+      This matters: guidance is built after all storage-level overrides and the safety
+      cap, otherwise the hero could again contradict the actual EnergyBank.
     </p>
   </section>
 
   <section>
-    <h2>4. Геометрический контракт кругов</h2>
+    <h2>4. Geometric contract of the circles</h2>
     <div class="card risk">
-      <h3>Смещение круга считается блокирующей регрессией</h3>
+      <h3>A shifted circle is a blocking regression</h3>
       <p>
-        Компонент не должен зависеть от длины текста, соседней колонки,
-        локали или viewport. Никаких ручных <code>translate</code>,
-        отрицательных margin или breakpoint-specific offsets.
+        The component must not depend on text length, the neighbouring column,
+        locale or viewport. No manual <code>translate</code>,
+        negative margins or breakpoint-specific offsets.
       </p>
     </div>
     <pre>&lt;div class="score-gauge__frame"&gt;
@@ -327,204 +327,204 @@ func ResolveDashboardTodayGuidance(
   &lt;div class="score-gauge__content"&gt;…&lt;/div&gt;
 &lt;/div&gt;</pre>
     <ul>
-      <li>Wrapper: <code>aspect-ratio: 1</code>, одинаковые inline/block size.</li>
-      <li>Центрирование: CSS grid с <code>place-items: center</code>.</li>
-      <li>Размер: один bounded <code>clamp()</code>, без растяжения по контенту.</li>
-      <li>Track, progress, score и label используют один центр.</li>
-      <li>Readiness, Energy и Sleep используют один template partial.</li>
+      <li>Wrapper: <code>aspect-ratio: 1</code>, equal inline/block size.</li>
+      <li>Centring: CSS grid with <code>place-items: center</code>.</li>
+      <li>Size: one bounded <code>clamp()</code>, no stretching to content.</li>
+      <li>Track, progress, score and label use one centre.</li>
+      <li>Readiness, Energy and Sleep use one template partial.</li>
       <li>
-        Structural test фиксирует square wrapper, <code>viewBox</code>,
-        <code>preserveAspectRatio</code> и отсутствие inline positional hacks.
+        A structural test pins the square wrapper, <code>viewBox</code>,
+        <code>preserveAspectRatio</code> and the absence of inline positional hacks.
       </li>
       <li>
-        Browser QA сравнивает центр и bounding box на ширинах
-        320, 375, 768, 1024 и 1440 px во всех локалях.
+        Browser QA compares the centre and bounding box at widths
+        320, 375, 768, 1024 and 1440 px in all locales.
       </li>
     </ul>
   </section>
 
   <section>
-    <h2>5. Файлы и ответственность</h2>
+    <h2>5. Files and responsibilities</h2>
     <table>
       <thead>
-        <tr><th>Файл</th><th>Изменение</th></tr>
+        <tr><th>File</th><th>Change</th></tr>
       </thead>
       <tbody>
         <tr>
           <td><code>internal/health/types.go</code></td>
-          <td>Добавить API-типы SleepQualityBreakdown и DashboardTodayGuidance, а также optional поля в BriefingResponse.</td>
+          <td>Add the API types SleepQualityBreakdown and DashboardTodayGuidance, and optional fields in BriefingResponse.</td>
         </tr>
         <tr>
           <td><code>internal/health/energy_v2.go</code></td>
-          <td>Выделить общий breakdown формулы без изменения текущего результата SleepQuality.</td>
+          <td>Extract a shared breakdown of the formula without changing the current SleepQuality result.</td>
         </tr>
         <tr>
           <td><code>internal/health/dashboard_guidance.go</code></td>
-          <td>Новая чистая функция приоритетов одной рекомендации.</td>
+          <td>New pure function of the priorities of the single recommendation.</td>
         </tr>
         <tr>
           <td><code>internal/health/energy_v2_test.go</code></td>
-          <td>Совпадение старого score с breakdown, границы 0–100, final/partial/missing/low.</td>
+          <td>Match of the old score with the breakdown, bounds 0–100, final/partial/missing/low.</td>
         </tr>
         <tr>
           <td><code>internal/health/dashboard_guidance_test.go</code></td>
-          <td>Табличные тесты приоритетов verdict, readiness, illness и sleep.</td>
+          <td>Table tests of verdict, readiness, illness and sleep priorities.</td>
         </tr>
         <tr>
           <td><code>internal/storage/briefing.go</code></td>
-          <td>Создать same-night breakdown и guidance после всех override/cap, до финального EnrichLabels.</td>
+          <td>Create the same-night breakdown and guidance after all overrides/caps, before the final EnrichLabels.</td>
         </tr>
         <tr>
           <td><code>internal/storage/readiness_evidence_test.go</code></td>
-          <td>Зафиксировать выравнивание по дате, coarse sleep и stale/partial состояния на storage boundary.</td>
+          <td>Pin date alignment, coarse sleep and stale/partial states at the storage boundary.</td>
         </tr>
         <tr>
           <td><code>internal/ui/dashboard_view.go</code></td>
-          <td>Новая именованная page view model, gauge view и форматирование даты/времени/подписей.</td>
+          <td>New named page view model, gauge view and formatting of date/time/labels.</td>
         </tr>
         <tr>
           <td><code>internal/ui/handler.go</code></td>
-          <td>Упростить pageDashboard: получить briefing и передать его в builder view model.</td>
+          <td>Simplify pageDashboard: get the briefing and pass it to the view model builder.</td>
         </tr>
         <tr>
           <td><code>internal/ui/templates/partials/score_gauge.html</code></td>
-          <td>Единственный SVG-компонент кругового показателя.</td>
+          <td>The single SVG component of the circular indicator.</td>
         </tr>
         <tr>
           <td><code>internal/ui/templates/pages/dashboard.html</code></td>
-          <td>Новый hero, score row и перестановка существующих аналитических блоков без удаления.</td>
+          <td>New hero, score row and reordering of existing analytical blocks without removal.</td>
         </tr>
         <tr>
           <td><code>internal/ui/style.go</code></td>
-          <td>Общие токены/примитивы, hero, cards, gauge, responsive и accessibility fallback.</td>
+          <td>Shared tokens/primitives, hero, cards, gauge, responsive and accessibility fallback.</td>
         </tr>
         <tr>
           <td><code>internal/ui/static/morning-meadow-hero.webp</code></td>
-          <td>Оптимизированный same-origin фон из утверждённого концепта.</td>
+          <td>Optimised same-origin background from the approved concept.</td>
         </tr>
         <tr>
           <td><code>internal/ui/render.go</code></td>
-          <td>Встраивать static assets, отдавать бинарные данные с MIME по расширению и сохранить cache-busting.</td>
+          <td>Embed static assets, serve binary data with MIME by extension and keep cache busting.</td>
         </tr>
         <tr>
           <td><code>internal/ui/i18n_en.go</code>, <code>i18n_ru.go</code>, <code>i18n_sr.go</code></td>
-          <td>Рекомендации, confidence, sleep labels, accessible names и empty states.</td>
+          <td>Recommendations, confidence, sleep labels, accessible names and empty states.</td>
         </tr>
         <tr>
           <td><code>internal/ui/dashboard_today_template_test.go</code></td>
-          <td>Template/view-model states и структурные инварианты gauge.</td>
+          <td>Template/view-model states and structural gauge invariants.</td>
         </tr>
         <tr>
           <td><code>internal/ui/render_static_test.go</code></td>
-          <td>MIME, байтовая целостность и immutable cache для изображения и JavaScript.</td>
+          <td>MIME, byte integrity and immutable cache for the image and JavaScript.</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>6. Последовательность реализации</h2>
+    <h2>6. Implementation sequence</h2>
 
     <div class="task">
-      <h3>Шаг 1 — Зафиксировать контракты тестами</h3>
+      <h3>Step 1 — Pin contracts with tests</h3>
       <ol>
-        <li>Добавить failing tests для breakdown сна и guidance precedence.</li>
-        <li>Запустить точечные тесты и подтвердить ожидаемый compile/fail.</li>
-        <li>Добавить минимальные типы и чистые функции.</li>
-        <li>Запустить <code>gofmt</code> и точечные тесты до green.</li>
+        <li>Add failing tests for the sleep breakdown and guidance precedence.</li>
+        <li>Run targeted tests and confirm the expected compile/fail.</li>
+        <li>Add minimal types and pure functions.</li>
+        <li>Run <code>gofmt</code> and targeted tests until green.</li>
       </ol>
     </div>
 
     <div class="task">
-      <h3>Шаг 2 — Подключить final data frame</h3>
+      <h3>Step 2 — Connect the final data frame</h3>
       <ol>
-        <li>Добавить storage-boundary tests для staged, coarse и missing sleep.</li>
+        <li>Add storage-boundary tests for staged, coarse and missing sleep.</li>
         <li>
-          Вычислять breakdown по последней согласованной ночи, используя
-          readiness evidence для confidence, а не индекс сжатого массива как
-          доказательство свежести.
+          Compute the breakdown from the last consistent night, using
+          readiness evidence for confidence, not the index of a compressed array as
+          proof of freshness.
         </li>
         <li>
-          Строить guidance только после EnergyBank v2 override и
+          Build guidance only after the EnergyBank v2 override and
           <code>ApplyIllnessSafetyCap</code>.
         </li>
-        <li>Проверить неизменность существующих JSON-полей.</li>
+        <li>Check that existing JSON fields are unchanged.</li>
       </ol>
     </div>
 
     <div class="task">
-      <h3>Шаг 3 — Сделать статические изображения безопасными</h3>
+      <h3>Step 3 — Make static images safe</h3>
       <ol>
-        <li>Добавить failing tests для WebP MIME и бинарного тела.</li>
-        <li>Расширить embed pattern с JS на допустимые static assets.</li>
+        <li>Add failing tests for WebP MIME and binary body.</li>
+        <li>Extend the embed pattern from JS to the allowed static assets.</li>
         <li>
-          Определять MIME через расширение с fallback
-          <code>http.DetectContentType</code>; писать байты через
+          Determine MIME by extension with a fallback
+          <code>http.DetectContentType</code>; write bytes via
           <code>ResponseWriter.Write</code>.
         </li>
-        <li>Проверить прежний MIME и cache policy для app.js/charts.js.</li>
-        <li>Добавить оптимизированный фон без пользовательских health data.</li>
+        <li>Check the previous MIME and cache policy for app.js/charts.js.</li>
+        <li>Add an optimised background without user health data.</li>
       </ol>
     </div>
 
     <div class="task">
-      <h3>Шаг 4 — Зафиксировать view model и gauge</h3>
+      <h3>Step 4 — Pin the view model and gauge</h3>
       <ol>
-        <li>Вынести анонимную dashboard data struct в <code>dashboard_view.go</code>.</li>
-        <li>Добавить failing render tests для трёх gauge и confidence states.</li>
-        <li>Добавить один named partial <code>score-gauge</code>.</li>
+        <li>Move the anonymous dashboard data struct into <code>dashboard_view.go</code>.</li>
+        <li>Add failing render tests for three gauges and confidence states.</li>
+        <li>Add one named partial <code>score-gauge</code>.</li>
         <li>
-          Зафиксировать square wrapper и SVG geometry структурными тестами до
-          изменения hero layout.
+          Pin the square wrapper and SVG geometry with structural tests before
+          changing the hero layout.
         </li>
       </ol>
     </div>
 
     <div class="task">
-      <h3>Шаг 5 — Реализовать утверждённую композицию</h3>
+      <h3>Step 5 — Implement the approved composition</h3>
       <ol>
-        <li>Добавить декоративный hero image с пустым <code>alt</code>.</li>
-        <li>Поместить readiness gauge и одну recommendation в hero.</li>
-        <li>Оставить Readiness только в hero; добавить поддерживающий row Energy / Sleep Quality.</li>
+        <li>Add a decorative hero image with an empty <code>alt</code>.</li>
+        <li>Place the readiness gauge and one recommendation in the hero.</li>
+        <li>Keep Readiness only in the hero; add a supporting Energy / Sleep Quality row.</li>
         <li>
-          Перенести confidence/missing state в поддерживающий слой; не делать
-          его главным сообщением.
+          Move the confidence/missing state into the supporting layer; do not make
+          it the main message.
         </li>
         <li>
-          Сохранить существующие alerts, check-in, metric cards, AI insight,
-          sections и weekly chart.
-        </li>
-      </ol>
-    </div>
-
-    <div class="task">
-      <h3>Шаг 6 — Дизайн-система и адаптивность</h3>
-      <ol>
-        <li>Добавить семантические color/spacing/radius/surface tokens.</li>
-        <li>Стилизовать hero и аналитические поверхности раздельно.</li>
-        <li>Добавить desktop/tablet/mobile layouts без горизонтального scroll.</li>
-        <li>
-          Добавить <code>prefers-reduced-motion</code>,
-          <code>prefers-reduced-transparency</code> и high-contrast fallback.
+          Keep existing alerts, check-in, metric cards, AI insight,
+          sections and weekly chart.
         </li>
       </ol>
     </div>
 
     <div class="task">
-      <h3>Шаг 7 — Локализация, проверка и полировка</h3>
+      <h3>Step 6 — Design system and responsiveness</h3>
       <ol>
-        <li>Добавить одинаковый набор ключей в EN/RU/SR.</li>
-        <li>Запустить unit/UI tests и полный <code>make test-unit</code>.</li>
-        <li>Проверить synthetic review tenant, не production health data.</li>
-        <li>Снять viewport/localization matrix и измерить gauge geometry.</li>
-        <li>Проверить клавиатуру, screen-reader labels и fallback без картинки.</li>
+        <li>Add semantic color/spacing/radius/surface tokens.</li>
+        <li>Style the hero and analytical surfaces separately.</li>
+        <li>Add desktop/tablet/mobile layouts without horizontal scroll.</li>
+        <li>
+          Add <code>prefers-reduced-motion</code>,
+          <code>prefers-reduced-transparency</code> and a high-contrast fallback.
+        </li>
+      </ol>
+    </div>
+
+    <div class="task">
+      <h3>Step 7 — Localisation, verification and polish</h3>
+      <ol>
+        <li>Add the same set of keys in EN/RU/SR.</li>
+        <li>Run unit/UI tests and the full <code>make test-unit</code>.</li>
+        <li>Check the synthetic review tenant, not production health data.</li>
+        <li>Capture a viewport/localisation matrix and measure gauge geometry.</li>
+        <li>Check keyboard, screen-reader labels and the fallback without the picture.</li>
       </ol>
     </div>
   </section>
 
   <section>
-    <h2>7. Тест-план</h2>
-    <h3>Команды</h3>
+    <h2>7. Test plan</h2>
+    <h3>Commands</h3>
     <pre>gofmt -w \
   internal/health/types.go \
   internal/health/energy_v2.go \
@@ -549,228 +549,228 @@ HEALTH_DB_TESTS=1 go test ./internal/storage \
 CGO_ENABLED=0 make test-unit
 CGO_ENABLED=0 make build</pre>
     <p class="small">
-      DB-тест запускается только для нового storage-boundary набора и использует
-      тестовую схему. Для визуальной проверки применяется существующий
+      The DB test is run only for the new storage-boundary set and uses
+      a test schema. For visual checking the existing
       synthetic-only review tenant.
     </p>
 
-    <h3>Автоматические сценарии</h3>
+    <h3>Automated scenarios</h3>
     <ul>
-      <li>Идеальная, короткая, фрагментированная и stage-deficient ночь.</li>
-      <li>Только sleep_total → partial без точного score.</li>
-      <li>Нет same-night sleep → missing, без подстановки старого значения.</li>
+      <li>Ideal, short, fragmented and stage-deficient night.</li>
+      <li>Only sleep_total → partial without an exact score.</li>
+      <li>No same-night sleep → missing, without substituting an old value.</li>
       <li>Low-confidence evidence → low state.</li>
-      <li>Illness cap побеждает любой положительный verdict.</li>
-      <li>Missing/provisional readiness ограничивает push_hard до moderate.</li>
-      <li>Final readiness сохраняет EnergyBank verdict.</li>
-      <li>Неизвестные enum не превращаются в сырые i18n keys.</li>
-      <li>Hero image имеет <code>image/webp</code> и cache-busted URL.</li>
-      <li>JS assets продолжают иметь JavaScript MIME.</li>
-      <li>Gauge partial содержит фиксированную геометрию и accessible name.</li>
-      <li>Существующие illness/readiness template tests остаются зелёными.</li>
+      <li>The illness cap beats any positive verdict.</li>
+      <li>Missing/provisional readiness restricts push_hard to moderate.</li>
+      <li>Final readiness keeps the EnergyBank verdict.</li>
+      <li>Unknown enums do not turn into raw i18n keys.</li>
+      <li>The hero image has <code>image/webp</code> and a cache-busted URL.</li>
+      <li>JS assets keep a JavaScript MIME.</li>
+      <li>The gauge partial contains fixed geometry and an accessible name.</li>
+      <li>Existing illness/readiness template tests stay green.</li>
     </ul>
   </section>
 
   <section>
     <h2>8. Manual QA</h2>
     <ul class="checklist">
-      <li>Fresh day: один совет и три score всего — Readiness в hero, Energy и Sleep ниже, без дублирования готовности.</li>
-      <li>Provisional readiness: score виден, confidence вторичен, push_hard не показывается.</li>
-      <li>Partial sleep: длительность видна, точный quality score скрыт.</li>
-      <li>Missing sleep: нет пустого/нулевого круга, показано спокойное объяснение.</li>
-      <li>Stale data: старое значение не выглядит свежим.</li>
-      <li>Illness suspicion: safety cap и alert остаются заметными.</li>
-      <li>No data: onboarding action вместо пустых gauge.</li>
-      <li>Фон не снижает контраст и корректно исчезает при ошибке загрузки.</li>
-      <li>Клавиатурой достижимы cards, details, nav и confidence disclosure.</li>
-      <li>Все status различимы без цвета.</li>
-      <li>EN/RU/SR не показывают raw keys и не ломают layout.</li>
-      <li>320, 375, 768, 1024, 1440 px не создают горизонтальный scroll.</li>
-      <li>Центр readiness circle не меняется при длинной рекомендации.</li>
-      <li>Центр circle совпадает в fresh/provisional/partial/missing fixtures.</li>
-      <li>На dark-mode hero остаётся читаемым; аналитические карточки не становятся прозрачными.</li>
+      <li>Fresh day: one piece of advice and three scores in total — Readiness in the hero, Energy and Sleep below, without duplicating readiness.</li>
+      <li>Provisional readiness: score visible, confidence secondary, push_hard not shown.</li>
+      <li>Partial sleep: duration visible, exact quality score hidden.</li>
+      <li>Missing sleep: no empty/zero circle, a calm explanation is shown.</li>
+      <li>Stale data: an old value does not look fresh.</li>
+      <li>Illness suspicion: the safety cap and alert stay noticeable.</li>
+      <li>No data: an onboarding action instead of empty gauges.</li>
+      <li>The background does not reduce contrast and disappears correctly on a load error.</li>
+      <li>Cards, details, nav and confidence disclosure are reachable by keyboard.</li>
+      <li>All statuses are distinguishable without colour.</li>
+      <li>EN/RU/SR show no raw keys and do not break the layout.</li>
+      <li>320, 375, 768, 1024, 1440 px create no horizontal scroll.</li>
+      <li>The centre of the readiness circle does not move with a long recommendation.</li>
+      <li>The circle centre matches in fresh/provisional/partial/missing fixtures.</li>
+      <li>In dark mode the hero stays readable; analytical cards do not become transparent.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>9. Риски и защита</h2>
+    <h2>9. Risks and protection</h2>
     <table>
-      <thead><tr><th>Риск</th><th>Мера</th></tr></thead>
+      <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
       <tbody>
         <tr>
-          <td>Guidance вычислен раньше финального EnergyBank override.</td>
-          <td>Создавать его в конце storage briefing path после safety caps; отдельный precedence test.</td>
+          <td>Guidance computed before the final EnergyBank override.</td>
+          <td>Create it at the end of the storage briefing path after safety caps; a separate precedence test.</td>
         </tr>
         <tr>
-          <td>Сжатые metric slices подставляют прошлую ночь как сегодняшнюю.</td>
-          <td>Confidence брать из date-aligned readiness evidence; missing не превращать в score 0.</td>
+          <td>Compressed metric slices substitute a past night as today's.</td>
+          <td>Take confidence from date-aligned readiness evidence; do not turn missing into score 0.</td>
         </tr>
         <tr>
-          <td>Круг готовности снова съезжает.</td>
-          <td>Один SVG partial, square wrapper, structural tests и browser matrix. Геометрические positional hacks запрещены.</td>
+          <td>The readiness circle shifts again.</td>
+          <td>One SVG partial, square wrapper, structural tests and a browser matrix. Geometric positional hacks are forbidden.</td>
         </tr>
         <tr>
-          <td>Пейзаж ухудшает читаемость или dark mode.</td>
-          <td>Постоянный readability wash, opaque fallback, contrast review.</td>
+          <td>The landscape worsens readability or dark mode.</td>
+          <td>A permanent readability wash, opaque fallback, contrast review.</td>
         </tr>
         <tr>
-          <td>Большое изображение замедляет первый экран.</td>
-          <td>WebP, ограниченный размер, cache hash, явные width/height или aspect ratio.</td>
+          <td>A large image slows the first screen.</td>
+          <td>WebP, limited size, cache hash, explicit width/height or aspect ratio.</td>
         </tr>
         <tr>
-          <td>Редизайн случайно скрывает глубокую аналитику.</td>
-          <td>Template tests проверяют присутствие прежних section ids и links.</td>
+          <td>The redesign accidentally hides deep analytics.</td>
+          <td>Template tests check that the previous section ids and links are present.</td>
         </tr>
         <tr>
-          <td>Новые общие CSS tokens ломают Admin/Settings.</td>
-          <td>Токены additive; существующие aliases сохраняются. Smoke-check одной dense и одной form page.</td>
+          <td>New shared CSS tokens break Admin/Settings.</td>
+          <td>Tokens are additive; existing aliases are kept. Smoke-check one dense and one form page.</td>
         </tr>
         <tr>
-          <td>Публичный JSON contract ломает клиентов.</td>
-          <td>Только optional additive поля, существующие поля не переименовываются и не меняют тип.</td>
+          <td>The public JSON contract breaks clients.</td>
+          <td>Only optional additive fields; existing fields are not renamed and do not change type.</td>
         </tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>10. Данные, безопасность и доставка</h2>
+    <h2>10. Data, security and delivery</h2>
     <ul>
       <li>
-        <strong>DB:</strong> для первой фазы новый сохранённый score и миграция
-        данных не требуются; score вычисляется из существующих sleep fields.
-        Раздел 15 описывает обязательную follow-up migration schema contract v5
-        для deployment-only partial index.
+        <strong>DB:</strong> the first phase needs no new stored score and no data
+        migration; the score is computed from existing sleep fields.
+        Section 15 describes the mandatory follow-up migration to schema contract v5
+        for a deployment-only partial index.
       </li>
-      <li><strong>Auth/permissions:</strong> маршруты и tenant scoping не меняются.</li>
-      <li><strong>API:</strong> только additive optional поля в BriefingResponse.</li>
-      <li><strong>Privacy:</strong> фон не содержит health data; screenshots делаются только на synthetic review tenant.</li>
-      <li><strong>Deployment:</strong> изображение встраивается в Go binary и отдаётся same-origin, без runtime CDN.</li>
-      <li><strong>Cache:</strong> изображение участвует в существующем static hash и immutable cache policy.</li>
+      <li><strong>Auth/permissions:</strong> routes and tenant scoping do not change.</li>
+      <li><strong>API:</strong> only additive optional fields in BriefingResponse.</li>
+      <li><strong>Privacy:</strong> the background contains no health data; screenshots are taken only on the synthetic review tenant.</li>
+      <li><strong>Deployment:</strong> the image is embedded into the Go binary and served same-origin, without a runtime CDN.</li>
+      <li><strong>Cache:</strong> the image takes part in the existing static hash and immutable cache policy.</li>
     </ul>
   </section>
 
   <section>
-    <h2>11. Rollback и последующие фазы</h2>
+    <h2>11. Rollback and later phases</h2>
     <p>
-      Rollback выполняется возвратом dashboard template/CSS/view-model и
-      прекращением заполнения новых optional response fields. Новых таблиц и
-      необратимых записей нет; добавляемый partial index можно безопасно
-      удалить отдельно. Исходные Readiness и EnergyBank остаются источниками
-      истины.
+      Rollback is done by restoring the dashboard template/CSS/view model and
+      ceasing to fill the new optional response fields. There are no new tables or
+      irreversible writes; the added partial index can be safely
+      removed separately. The source Readiness and EnergyBank remain the source of
+      truth.
     </p>
     <p>
-      После стабилизации dashboard отдельный план сможет перенести общие
-      primitives на metric detail/history, затем Settings/import, затем
-      Admin/login. Эта реализация не должна незаметно расширяться на эти
-      страницы.
+      After the dashboard stabilises, a separate plan can carry the shared
+      primitives to metric detail/history, then Settings/import, then
+      Admin/login. This implementation must not quietly expand to these
+      pages.
     </p>
   </section>
 
   <section>
-    <h2>12. Предположения и открытые вопросы</h2>
+    <h2>12. Assumptions and open questions</h2>
     <ul>
       <li>
-        Используется утверждённый morning-meadow visual; перед включением
-        исходник оптимизируется в WebP без изменения композиции.
+        The approved morning-meadow visual is used; before enabling,
+        the source is optimised to WebP without changing the composition.
       </li>
       <li>
-        В hero показывается дата data frame из briefing. Относительное
-        «обновлено N минут назад» выводится только по
-        <code>health_records.processed_at</code> успешно завершённого payload;
-        pending/failed ingest не делает старые показатели визуально свежими.
+        The hero shows the date of the data frame from the briefing. The relative
+        “updated N minutes ago” is derived only from
+        <code>health_records.processed_at</code> of a successfully completed payload;
+        a pending/failed ingest does not make old indicators look fresh.
       </li>
       <li>
-        Qualitative sleep bands остаются: 80–100 restorative, 60–79 good,
-        40–59 mixed, 0–39 poor. Это UX labels существующей формулы, не диагноз.
+        The qualitative sleep bands stay: 80–100 restorative, 60–79 good,
+        40–59 mixed, 0–39 poor. These are UX labels of the existing formula, not a diagnosis.
       </li>
       <li>
-        Первый выпуск меняет только dashboard composition; общие токены
-        проектируются с учётом будущих страниц, но не применяются к ним
-        массово.
+        The first release changes only the dashboard composition; shared tokens
+        are designed with future pages in mind but are not applied to them
+        en masse.
       </li>
     </ul>
     <p class="callout">
-      Неразрешённых вопросов, блокирующих начало реализации после одобрения
-      этого плана, нет.
+      There are no unresolved questions blocking the start of implementation after approval
+      of this plan.
     </p>
   </section>
 
   <section class="approval">
     <h2>13. Approval gate</h2>
     <p>
-      Gate пройден: пользователь явно одобрил план и реализацию. Production-код
-      изменён только в изолированной ветке <code>codex/friendly-health-dashboard</code>;
-      PR #209 открыт, merge и production deploy не выполнялись.
+      Gate passed: the user explicitly approved the plan and implementation. Production code
+      was changed only on the isolated branch <code>codex/friendly-health-dashboard</code>;
+      PR #209 is open, merge and production deploy were not done.
     </p>
   </section>
 
   <section class="good">
-    <h2>14. Фактический результат реализации</h2>
-    <h3>Что изменено</h3>
+    <h2>14. Actual implementation result</h2>
+    <h3>What changed</h3>
     <ul>
       <li>
-        Добавлен единый консервативный <code>DashboardTodayGuidance</code>,
-        вычисляемый после EnergyBank override и illness safety cap. Медицински
-        значимая причина cap не перезаписывается менее важным missing/stale
-        состоянием.
+        Added a single conservative <code>DashboardTodayGuidance</code>,
+        computed after the EnergyBank override and illness safety cap. A medically
+        significant cap reason is not overwritten by a less important missing/stale
+        state.
       </li>
       <li>
-        Существующая формула <code>SleepQuality</code> стала источником
-        breakdown: duration, continuity, structure и confidence. Partial или
-        missing сон не превращается в точный нулевой score; stale REM и другие
-        stage-сигналы участвуют в confidence.
+        The existing <code>SleepQuality</code> formula became the source of the
+        breakdown: duration, continuity, structure and confidence. Partial or
+        missing sleep does not turn into an exact zero score; stale REM and other
+        stage signals take part in confidence.
       </li>
       <li>
-        Dashboard получил пейзажный Today hero, один план на день и общий SVG
-        gauge partial. После обратной связи готовность показывается только в
-        hero; ниже остались Energy и Sleep Quality.
+        The dashboard got a landscape Today hero, one plan for the day and a shared SVG
+        gauge partial. After feedback, readiness is shown only in the
+        hero; Energy and Sleep Quality remain below.
       </li>
       <li>
-        Старые readiness/energy sparklines, hourly EnergyBank chart,
-        methodology badges и EnergyBank components сохранены в компактном
-        раскрываемом блоке «Детали».
+        The old readiness/energy sparklines, hourly EnergyBank chart,
+        methodology badges and EnergyBank components are kept in a compact
+        expandable “Details” block.
       </li>
       <li>
-        Добавлены named dashboard view model, no-data onboarding,
-        partial/missing sleep states, EN/RU/SR labels и accessibility fallbacks.
+        Added a named dashboard view model, no-data onboarding,
+        partial/missing sleep states, EN/RU/SR labels and accessibility fallbacks.
       </li>
       <li>
-        Статический обработчик теперь бинарно-safe и определяет MIME по
-        расширению. Утверждённый фон оптимизирован в WebP (около 75 KB),
-        встроен в Go binary и участвует в существующем static hash.
+        The static handler is now binary-safe and determines MIME by
+        extension. The approved background is optimised to WebP (about 75 KB),
+        embedded into the Go binary and takes part in the existing static hash.
       </li>
       <li>
-        Для подготовки WebP локально установлены Homebrew packages
-        <code>webp</code> и <code>libtiff</code> с их зависимостями.
+        To prepare WebP, the Homebrew packages
+        <code>webp</code> and <code>libtiff</code> with their dependencies were installed locally.
       </li>
       <li>
-        После review исправлена трактовка Apple Watch nights с
-        <code>sleep_awake = 0</code>: ноль восстанавливается только при наличии
-        полного same-night набора total/deep/REM/core, поэтому полноценная ночь
-        не становится partial.
+        After review, the treatment of Apple Watch nights with
+        <code>sleep_awake = 0</code> was fixed: zero is restored only when there is
+        a full same-night set total/deep/REM/core, so a complete night
+        does not become partial.
       </li>
       <li>
-        Hero freshness теперь берётся только из
-        <code>health_records.processed_at</code> для успешно обработанных
-        payload. Поле API стало nullable, а partial index исключает full scan
-        append-only таблицы.
+        Hero freshness is now taken only from
+        <code>health_records.processed_at</code> for successfully processed
+        payloads. The API field became nullable, and a partial index excludes a full scan of
+        the append-only table.
       </li>
       <li>
-        Hero использует canonical readiness band
-        <code>optimal/fair/low</code> с backend thresholds 80/50. Добавлены
-        визуальные состояния band, low-confidence и все четыре guidance action.
+        The hero uses the canonical readiness band
+        <code>optimal/fair/low</code> with backend thresholds 80/50. Added
+        visual states of band, low confidence and all four guidance actions.
       </li>
       <li>
-        Ошибка <code>GetHealthBriefing</code> больше не маскируется под no-data;
-        gauge values единообразно ограничиваются диапазоном 0–100.
+        A <code>GetHealthBriefing</code> error is no longer masked as no-data;
+        gauge values are uniformly limited to the range 0–100.
       </li>
     </ul>
 
-    <h3>Фактические проверки</h3>
+    <h3>Actual checks</h3>
     <pre>GOCACHE=/private/tmp/health-friendly-dashboard-gocache \
 CGO_ENABLED=0 go test ./... -count=1
-# PASS: все Go packages
+# PASS: all Go packages
 
 GOCACHE=/private/tmp/health-friendly-dashboard-gocache \
 CGO_ENABLED=0 make build
@@ -784,200 +784,200 @@ CGO_ENABLED=0 go test ./internal/health ./internal/storage ./internal/ui -count=
 # PASS</pre>
     <ul>
       <li>
-        Browser QA на 1440, 375 и 320 px: горизонтального overflow нет;
-        SVG и square wrapper имеют одинаковые размеры.
+        Browser QA at 1440, 375 and 320 px: no horizontal overflow;
+        SVG and square wrapper have the same dimensions.
       </li>
       <li>
-        Измеренное смещение центра progress circle относительно frame:
-        0 px с субпиксельной погрешностью рендеринга менее 0.001 px.
+        Measured offset of the progress circle centre relative to the frame:
+        0 px with subpixel rendering error below 0.001 px.
       </li>
       <li>
-        Full fixture: три круга всего — readiness hero, energy, sleep.
-        Partial sleep: sleep circle отсутствует, показано объяснение.
-        No data: gauge отсутствуют, показан onboarding.
+        Full fixture: three circles in total — readiness hero, energy, sleep.
+        Partial sleep: no sleep circle, an explanation is shown.
+        No data: no gauges, onboarding is shown.
       </li>
       <li>
-        Визуальная проверка обнаружила и исправила конфликт специфичности
-        старого <code>#hero-section</code>, который добавлял чёрную рамку и
-        неверную раскладку новому hero. Регрессия закреплена тестом.
+        The visual check found and fixed a specificity conflict of the
+        old <code>#hero-section</code>, which added a black frame and
+        a wrong layout to the new hero. The regression is pinned by a test.
       </li>
-      <li>Console ошибок preview не содержит.</li>
+      <li>The preview has no console errors.</li>
       <li>
-        Review-fix browser QA: состояния <code>optimal/fair/low</code> и
-        <code>readiness-low-confidence</code> проверены на 1280 px; action
-        variants <code>push_hard/moderate/active_recovery/rest</code> получили
-        ожидаемые semantic colors.
+        Review-fix browser QA: the states <code>optimal/fair/low</code> and
+        <code>readiness-low-confidence</code> checked at 1280 px; action
+        variants <code>push_hard/moderate/active_recovery/rest</code> got
+        the expected semantic colors.
       </li>
       <li>
-        На 375 и 320 px горизонтальный overflow равен 0. Frame и SVG readiness
-        gauge остаются квадратными и имеют одинаковый центр; low-confidence
-        меняет только opacity значения, не геометрию круга.
+        At 375 and 320 px horizontal overflow is 0. Frame and SVG readiness
+        gauge stay square and have the same centre; low confidence
+        changes only the opacity of the value, not the circle geometry.
       </li>
     </ul>
 
-    <h3>Известные ограничения и рекомендации</h3>
+    <h3>Known limitations and recommendations</h3>
     <ul>
       <li>
-        Отдельные screenshots для 768 и 1024 px и ручной dark-mode capture в
-        этой итерации не выполнялись; responsive/dark CSS покрыт структурно,
-        но эти состояния стоит пройти перед production deploy.
+        Separate screenshots for 768 and 1024 px and a manual dark-mode capture were not
+        made in this iteration; responsive/dark CSS is covered structurally,
+        but these states are worth walking through before production deploy.
       </li>
       <li>
-        Визуальные fixtures были синтетическими и не делали записей в БД.
-        Исторические charts сохранены структурно, но не наполнялись live API
-        во время статического preview.
+        Visual fixtures were synthetic and wrote nothing to the DB.
+        Historical charts are structurally kept but were not filled by the live API
+        during the static preview.
       </li>
       <li>
-        Dashboard всё ещё работает на embedded Go templates и глобальном CSS.
-        Конфликт <code>#hero-section</code> подтвердил, что дальнейший
-        интерфейсный редизайн лучше вынести в отдельный план миграции на
-        TypeScript frontend build с поэтапным переносом маршрутов.
+        The dashboard still runs on embedded Go templates and global CSS.
+        The <code>#hero-section</code> conflict confirmed that further
+        interface redesign is better moved to a separate plan of migration to a
+        TypeScript frontend build with a staged transfer of routes.
       </li>
       <li>
-        Rollback остаётся обратимым: новых таблиц и необратимых записей нет;
-        optional partial index удаляется независимой DDL-командой.
+        Rollback stays reversible: there are no new tables or irreversible writes;
+        the optional partial index is removed by an independent DDL command.
       </li>
     </ul>
   </section>
 
   <section>
-    <h2>15. План закрытия повторного review</h2>
+    <h2>15. Plan to close the repeat review</h2>
     <p class="callout">
-      Этот раздел относится только к замечаниям, появившимся после коммита
-      <code>6f74845</code>. Пользователь явно одобрил follow-up plan; изменения
-      реализованы и проверены локально; этот implementation record входит в
-      follow-up commit. Deployment не выполнялся.
+      This section relates only to comments that appeared after commit
+      <code>6f74845</code>. The user explicitly approved the follow-up plan; the changes
+      are implemented and verified locally; this implementation record is part of the
+      follow-up commit. Deployment was not done.
     </p>
 
-    <h3>Причина follow-up: поведение до исправления</h3>
+    <h3>Reason for the follow-up: behaviour before the fix</h3>
     <ul>
       <li>
-        Контракт в этом HTML всё ещё показывает
-        <code>DashboardTodayGuidance.UpdatedAt</code> как
-        <code>time.Time</code>, хотя Go-контракт уже использует nullable
+        The contract in this HTML still shows
+        <code>DashboardTodayGuidance.UpdatedAt</code> as
+        <code>time.Time</code>, although the Go contract already uses a nullable
         <code>*time.Time</code>.
       </li>
       <li>
-        <code>idx_health_records_completed_processed_at</code> сейчас входит в
-        <code>EnsureIndexesContext</code>. Обычный <code>CREATE INDEX</code>
-        выполняется через startup DDL transaction и после получения lock может
-        блокировать записи в <code>health_records</code> на всё время build.
+        <code>idx_health_records_completed_processed_at</code> is currently part of
+        <code>EnsureIndexesContext</code>. A plain <code>CREATE INDEX</code>
+        runs through the startup DDL transaction and after getting the lock can
+        block writes to <code>health_records</code> for the whole build time.
       </li>
       <li>
-        Индекс пока не входит в exact tenant schema contract v4, поэтому fleet
-        audit не доказывает его наличие и точное partial predicate.
+        The index is not yet part of the exact tenant schema contract v4, so the fleet
+        audit does not prove its presence and exact partial predicate.
       </li>
       <li>
-        Три теста проверяют новую логику недостаточно строго: guidance reasons
-        не закреплены для всех precedence branches, индекс проверяется только
-        по имени, а <code>SleepCore</code> использует то же fixture-значение,
-        что и deep sleep.
+        Three tests check the new logic not strictly enough: guidance reasons
+        are not pinned for all precedence branches, the index is checked only
+        by name, and <code>SleepCore</code> uses the same fixture value
+        as deep sleep.
       </li>
     </ul>
 
-    <h3>Желаемое поведение и выбранный migration path</h3>
+    <h3>Desired behaviour and chosen migration path</h3>
     <p>
-      Индекс становится частью нового exact schema contract. Runtime startup
-      только проверяет его наличие и не пытается строить тяжёлый индекс.
-      Existing tenants получают индекс через authoritative
-      <code>tenant_isolation --mode migrate-contract</code>, который официальный
-      deploy gate запускает после остановки application service. Поэтому для
-      этого проекта выбирается deployment-only offline build, а не
-      <code>CREATE INDEX CONCURRENTLY</code>: существующий maintenance-window
-      contract уже исключает live tenant writes и проверяется deployment tests.
-      New tenant provisioning создаёт индекс до активации tenant и до появления
-      его трафика.
+      The index becomes part of a new exact schema contract. Runtime startup
+      only checks its presence and does not try to build a heavy index.
+      Existing tenants get the index through the authoritative
+      <code>tenant_isolation --mode migrate-contract</code>, which the official
+      deploy gate runs after stopping the application service. So for
+      this project a deployment-only offline build is chosen rather than
+      <code>CREATE INDEX CONCURRENTLY</code>: the existing maintenance-window
+      contract already excludes live tenant writes and is checked by deployment tests.
+      New tenant provisioning creates the index before the tenant is activated and before its
+      traffic appears.
     </p>
 
-    <h3>Предполагаемые изменения файлов</h3>
+    <h3>Expected file changes</h3>
     <ul>
       <li>
-        <code>internal/storage/indexes.go</code> — убрать индекс из startup
-        списка и выделить deployment/provisioning-only ensure path.
+        <code>internal/storage/indexes.go</code> — remove the index from the startup
+        list and separate a deployment/provisioning-only ensure path.
       </li>
       <li>
-        <code>internal/storage/schema_contract.go</code> и contract tests —
-        объявить точное определение partial index и поднять contract version.
+        <code>internal/storage/schema_contract.go</code> and contract tests —
+        declare the exact definition of the partial index and raise the contract version.
       </li>
       <li>
         <code>internal/tenants/contract_migration.go</code>,
-        <code>internal/tenants/migration.go</code> и
-        <code>internal/tenants/provisioner.go</code> — применять offline index
-        только в остановленном fleet migration или до активации нового tenant.
+        <code>internal/tenants/migration.go</code> and
+        <code>internal/tenants/provisioner.go</code> — apply the offline index
+        only in the stopped fleet migration or before activating a new tenant.
       </li>
       <li>
-        <code>internal/storage/indexes_test.go</code> и schema-contract
-        integration tests — различить runtime verification и explicit migration,
-        проверить keys, sort direction и predicate.
+        <code>internal/storage/indexes_test.go</code> and schema contract
+        integration tests — distinguish runtime verification and explicit migration,
+        check keys, sort direction and predicate.
       </li>
       <li>
-        <code>internal/health/dashboard_guidance_test.go</code> и
-        <code>internal/storage/readiness_evidence_test.go</code> — усилить
-        reason precedence и независимость core/deep fixtures.
+        <code>internal/health/dashboard_guidance_test.go</code> and
+        <code>internal/storage/readiness_evidence_test.go</code> — strengthen
+        reason precedence and independence of core/deep fixtures.
       </li>
       <li>
-        Этот HTML, design record и при необходимости
-        <code>docs/TENANT_ISOLATION_RUNBOOK.md</code> — синхронизировать nullable
-        API contract и deployment-only index invariant.
+        This HTML, the design record and if needed
+        <code>docs/TENANT_ISOLATION_RUNBOOK.md</code> — sync the nullable
+        API contract and the deployment-only index invariant.
       </li>
     </ul>
 
-    <h3>Шаги реализации</h3>
+    <h3>Implementation steps</h3>
     <ol>
       <li>
-        Сначала добавить failing tests: startup не строит отсутствующий тяжёлый
-        индекс; explicit migration/provisioning строят; contract audit отвергает
-        отсутствие или неверное определение.
+        First add failing tests: startup does not build a missing heavy
+        index; explicit migration/provisioning build it; the contract audit rejects
+        absence or a wrong definition.
       </li>
       <li>
-        Вынести DDL индекса из <code>EnsureIndexesContext</code> в отдельный
-        метод, доступный migration/provisioning paths. Не запускать его из
+        Move the index DDL from <code>EnsureIndexesContext</code> into a separate
+        method available to migration/provisioning paths. Do not run it from
         <code>cmd/server</code>.
       </li>
       <li>
-        Добавить индекс с keys <code>processed_at DESC</code> и predicate
+        Add the index with keys <code>processed_at DESC</code> and predicate
         <code>processing_status = 'complete' AND processed_at IS NOT NULL</code>
-        в schema manifest; поднять contract version и checksum ожидаемым
-        механизмом.
+        to the schema manifest; raise the contract version and checksum by the expected
+        mechanism.
       </li>
       <li>
-        Подключить новый ensure до финальной contract verification в fleet
-        migration и tenant provisioning; сохранить idempotency и fail-closed
-        семантику.
+        Connect the new ensure before the final contract verification in fleet
+        migration and tenant provisioning; keep idempotency and fail-closed
+        semantics.
       </li>
       <li>
-        Исправить nullable документацию и три review test gaps без изменения
-        пользовательской формулы или UI.
+        Fix the nullable documentation and the three review test gaps without changing
+        the user formula or UI.
       </li>
       <li>
-        Выполнить targeted, full, DB integration и deployment-gate проверки,
-        затем обновить этот раздел фактическими результатами.
+        Run targeted, full, DB integration and deployment gate checks,
+        then update this section with actual results.
       </li>
     </ol>
 
-    <h3>Влияние</h3>
+    <h3>Impact</h3>
     <ul>
       <li>
-        <strong>Data/API:</strong> данные не переписываются; JSON API остаётся
-        прежним, <code>updated_at</code> по-прежнему optional.
+        <strong>Data/API:</strong> data is not rewritten; the JSON API stays
+        the same, <code>updated_at</code> is still optional.
       </li>
       <li>
-        <strong>Multi-tenant:</strong> contract version изменится для всех
-        tenant schemas; перед стартом нового image обязателен fleet migration и
-        audit из того же immutable digest.
+        <strong>Multi-tenant:</strong> the contract version will change for all
+        tenant schemas; before starting the new image a fleet migration and
+        audit from the same immutable digest are mandatory.
       </li>
       <li>
-        <strong>Deployment:</strong> новый UI по-прежнему не деплоится этим
-        follow-up. Когда deployment будет отдельно одобрен, используется только
-        существующий stop → migrate → audit → start → ready → audit gate.
+        <strong>Deployment:</strong> the new UI is still not deployed by this
+        follow-up. When deployment is separately approved, only the
+        existing stop → migrate → audit → start → ready → audit gate is used.
       </li>
       <li>
-        <strong>UX:</strong> визуального изменения нет; исправления повышают
-        миграционную безопасность и точность regression tests.
+        <strong>UX:</strong> no visual change; the fixes improve
+        migration safety and the precision of regression tests.
       </li>
     </ul>
 
-    <h3>План проверок</h3>
+    <h3>Check plan</h3>
     <pre>git diff --check
 GOCACHE=/private/tmp/health-friendly-dashboard-go-cache CGO_ENABLED=0 \
   go test ./internal/health ./internal/storage ./internal/tenants ./cmd/tenant_isolation -count=1
@@ -987,117 +987,117 @@ GOCACHE=/private/tmp/health-friendly-dashboard-go-cache CGO_ENABLED=0 make build
 HEALTH_DB_TESTS=1 go test ./internal/storage ./internal/tenants -count=1
 bash scripts/deploy-tenant-schema-gate_test.sh</pre>
     <ul>
-      <li>Contract migration создаёт индекс на каждом tenant и проходит audit.</li>
-      <li>Повторный migrate-contract ничего не перестраивает и остаётся успешным.</li>
-      <li>Startup с missing index завершается fail-closed без попытки тяжёлого DDL.</li>
-      <li>New tenant получает индекс до перехода в active state.</li>
-      <li>После миграции dashboard freshness query использует точный partial index.</li>
+      <li>Contract migration creates the index on every tenant and passes the audit.</li>
+      <li>A repeated migrate-contract rebuilds nothing and still succeeds.</li>
+      <li>Startup with a missing index ends fail-closed without attempting heavy DDL.</li>
+      <li>A new tenant gets the index before moving to the active state.</li>
+      <li>After migration the dashboard freshness query uses the exact partial index.</li>
     </ul>
 
-    <h3>Риски, rollback и открытые вопросы</h3>
+    <h3>Risks, rollback and open questions</h3>
     <ul>
       <li>
-        Ошибка порядка вызовов может запустить verification до index build или
-        активировать tenant без полного contract; integration tests должны
-        закрепить оба порядка.
+        A wrong call order can run verification before the index build or
+        activate a tenant without the full contract; integration tests must
+        pin both orders.
       </li>
       <li>
-        Contract version bump требует миграции всего exact fleet. Частичный
-        успех оставляет release gate закрытым и сервис остановленным, как уже
-        предусмотрено runbook.
+        The contract version bump requires migrating the whole exact fleet. Partial
+        success leaves the release gate closed and the service stopped, as already
+        provided by the runbook.
       </li>
       <li>
-        Rollback к предыдущему image допустим только по существующей
-        deployment процедуре. Сам индекс additive и backward-compatible; при
-        необходимости его можно удалить отдельной reviewed DDL после rollback.
+        Rollback to the previous image is allowed only by the existing
+        deployment procedure. The index itself is additive and backward-compatible; if
+        needed it can be removed by a separate reviewed DDL after rollback.
       </li>
       <li>
-        Блокирующих продуктовых вопросов нет. Техническое решение зафиксировано:
-        offline build под существующим maintenance window, без нового online
+        There are no blocking product questions. The technical decision is recorded:
+        offline build under the existing maintenance window, without a new online
         migration subsystem.
       </li>
     </ul>
   </section>
 
   <section class="good">
-    <h2>16. Implementation record повторного review</h2>
+    <h2>16. Implementation record of the repeat review</h2>
     <p>
-      Gate пройден явным сообщением пользователя «Погнали». Реализация сохранила
-      утверждённую архитектуру: schema contract поднят с v4 до v5; тяжёлый
-      partial index исключён из runtime <code>EnsureIndexesContext</code> и
-      создаётся только через <code>MigrateSchemaContractContext</code>.
-      Stopped-service fleet migration и pre-activation provisioning используют
-      полный migration path; startup выполняет безопасные ensures, затем
+      Gate passed by the user's explicit message “Let's go”. The implementation kept
+      the approved architecture: the schema contract raised from v4 to v5; the heavy
+      partial index is excluded from runtime <code>EnsureIndexesContext</code> and
+      is created only through <code>MigrateSchemaContractContext</code>.
+      Stopped-service fleet migration and pre-activation provisioning use the
+      full migration path; startup performs safe ensures, then
       fail-closed verification.
     </p>
     <ul>
       <li>
-        Exact contract проверяет имя, таблицу, btree key
-        <code>processed_at DESC</code> и predicate
+        The exact contract checks the name, table, btree key
+        <code>processed_at DESC</code> and predicate
         <code>processing_status = 'complete' AND processed_at IS NOT NULL</code>.
       </li>
       <li>
-        Guidance tests теперь закрепляют reason каждой precedence branch;
-        sleep evidence использует независимые deep/core fixtures.
+        Guidance tests now pin the reason of each precedence branch;
+        sleep evidence uses independent deep/core fixtures.
       </li>
       <li>
-        <code>UpdatedAt</code> синхронизирован как nullable
-        <code>*time.Time</code> в Go-контракте, design record и этом плане.
+        <code>UpdatedAt</code> is synced as nullable
+        <code>*time.Time</code> in the Go contract, design record and this plan.
       </li>
       <li>
-        <code>AGENTS.md</code>, <code>CLAUDE.md</code> и tenant isolation
-        runbook фиксируют запрет блокирующих index builds в runtime startup.
+        <code>AGENTS.md</code>, <code>CLAUDE.md</code> and the tenant isolation
+        runbook record the ban on blocking index builds in runtime startup.
       </li>
       <li>
-        Contract verifier теперь сохраняет точные missing-column identifiers
-        при проверке column definitions вместо преждевременной общей ошибки;
-        integration test использует caller-controlled deadline для удалённой БД.
+        The contract verifier now keeps exact missing-column identifiers
+        when checking column definitions instead of a premature general error;
+        the integration test uses a caller-controlled deadline for the remote DB.
       </li>
     </ul>
-    <h3>Проверки</h3>
+    <h3>Checks</h3>
     <ul>
       <li>
-        RED зафиксирован до реализации: новые tests не компилировались без
-        migration methods и deployment index definition.
+        RED was recorded before implementation: the new tests did not compile without
+        migration methods and the deployment index definition.
       </li>
       <li>
-        Targeted health/storage/tenant tests прошли после реализации.
+        Targeted health/storage/tenant tests passed after implementation.
       </li>
       <li>
-        Полный <code>go test ./...</code> прошёл вне sandbox, где разрешены
-        локальные <code>httptest</code> sockets.
+        Full <code>go test ./...</code> passed outside the sandbox, where
+        local <code>httptest</code> sockets are allowed.
       </li>
-      <li><code>go vet ./...</code> и <code>make build</code> прошли.</li>
+      <li><code>go vet ./...</code> and <code>make build</code> passed.</li>
       <li>
-        На финальном diff три ключевых PostgreSQL integration scenarios прошли
-        за 161.262 s: runtime skip + fail-closed → explicit migration,
-        legacy-column upgrade и rejection неверного index definition.
+        On the final diff three key PostgreSQL integration scenarios passed
+        in 161.262 s: runtime skip + fail-closed → explicit migration,
+        legacy-column upgrade and rejection of a wrong index definition.
       </li>
       <li>
-        Hardened deployment-gate fake tests прошли после потоковой нормализации
-        существующих CRLF; repository scripts не переписывались.
+        Hardened deployment-gate fake tests passed after stream normalisation of
+        existing CRLF; repository scripts were not rewritten.
       </li>
-      <li><code>git diff --check</code> прошёл.</li>
+      <li><code>git diff --check</code> passed.</li>
     </ul>
-    <h3>Известные ограничения</h3>
+    <h3>Known limitations</h3>
     <ul>
       <li>
-        Полный opt-in storage DB suite на удалённой общей PostgreSQL не завершил
-        зелёный прогон: два EnergyBank assertions и один readiness-monitoring
-        assertion воспроизводятся отдельно, а широкий suite достиг
-        10-минутного timeout. Точный предыдущий SHA <code>6f74845</code> также
-        не проходит этот opt-in набор: shared fixture останавливается на
-        15-секундном schema-verification timeout. Новые DDL/contract scenarios
-        прогнаны отдельно и прошли.
+        The full opt-in storage DB suite on the remote shared PostgreSQL did not finish
+        a green run: two EnergyBank assertions and one readiness-monitoring
+        assertion reproduce separately, and the wide suite reached
+        the 10-minute timeout. The exact previous SHA <code>6f74845</code> also
+        does not pass this opt-in set: the shared fixture stops at the
+        15-second schema verification timeout. The new DDL/contract scenarios
+        were run separately and passed.
       </li>
       <li>
-        Полная tenant identity DB lane требует отдельных disposable
-        <code>ADMIN_TEST_DSN</code> и <code>REGISTRY_TEST_DSN</code>, которых в
-        локальном окружении нет; её должен подтвердить обязательный CI PR.
+        The full tenant identity DB lane requires separate disposable
+        <code>ADMIN_TEST_DSN</code> and <code>REGISTRY_TEST_DSN</code>, which the
+        local environment does not have; it must be confirmed by the mandatory CI PR.
       </li>
       <li>
-        GitHub replies/thread resolution и deployment остаются отдельными
-        действиями.
+        GitHub replies/thread resolution and deployment remain separate
+        actions.
       </li>
     </ul>
   </section>
@@ -1105,103 +1105,103 @@ bash scripts/deploy-tenant-schema-gate_test.sh</pre>
   <section>
     <h2>17. Follow-up: propagation caller context</h2>
     <p class="callout">
-      Gate пройден сообщением пользователя «Чини» после разбора трёх новых
-      замечаний CodeRabbit. Scope ограничен propagation cancellation/deadline;
-      schema contract, DDL и пользовательский UI не меняются.
+      Gate passed by the user's message “Fix it” after going through three new
+      CodeRabbit comments. Scope limited to propagation of cancellation/deadline;
+      schema contract, DDL and user UI do not change.
     </p>
 
-    <h3>Текущее и желаемое поведение</h3>
+    <h3>Current and desired behaviour</h3>
     <ul>
       <li>
-        Fleet migration и tenant provisioning вызывают
-        <code>MigrateSchemaContract()</code>, который создаёт независимый
-        пятиминутный context. После отмены caller работа может продолжаться.
+        Fleet migration and tenant provisioning call
+        <code>MigrateSchemaContract()</code>, which creates an independent
+        five-minute context. After the caller cancels, work can continue.
       </li>
       <li>
-        Integration test создаёт двухминутный verification context от
-        30-секундного <code>queryCtx()</code>, поэтому фактический deadline
-        остаётся 30 секунд.
+        The integration test creates a two-minute verification context from the
+        30-second <code>queryCtx()</code>, so the actual deadline
+        stays 30 seconds.
       </li>
       <li>
-        После исправления оба production path передают принадлежащий операции
-        <code>ctx</code> в <code>MigrateSchemaContractContext(ctx)</code>, а
-        удалённая test verification получает собственный двухминутный budget.
+        After the fix both production paths pass the operation-owned
+        <code>ctx</code> to <code>MigrateSchemaContractContext(ctx)</code>, and the
+        remote test verification gets its own two-minute budget.
       </li>
     </ul>
 
-    <h3>Файлы и шаги</h3>
+    <h3>Files and steps</h3>
     <ol>
       <li>
-        В <code>internal/tenants/migration.go</code> сохранить caller context
-        при полном schema-contract migration.
+        In <code>internal/tenants/migration.go</code> keep the caller context
+        during the full schema contract migration.
       </li>
       <li>
-        В <code>internal/tenants/provisioner.go</code> протянуть context через
-        <code>ensureTenantTables</code> во все provisioning passes, включая
-        caller из <code>internal/tenants/legacy_setup.go</code>.
+        In <code>internal/tenants/provisioner.go</code> thread the context through
+        <code>ensureTenantTables</code> into all provisioning passes, including the
+        caller from <code>internal/tenants/legacy_setup.go</code>.
       </li>
       <li>
-        В <code>internal/storage/indexes_test.go</code> отделить длинный
-        verification deadline от короткого fixture-query context.
+        In <code>internal/storage/indexes_test.go</code> separate the long
+        verification deadline from the short fixture query context.
       </li>
       <li>
-        Выполнить format/diff checks, targeted tenant/storage tests, полный
-        <code>go test ./...</code>, <code>go vet ./...</code> и build.
+        Run format/diff checks, targeted tenant/storage tests, full
+        <code>go test ./...</code>, <code>go vet ./...</code> and build.
       </li>
     </ol>
 
-    <h3>Допущения, риски и rollback</h3>
+    <h3>Assumptions, risks and rollback</h3>
     <ul>
       <li>
-        Caller contexts provisioning/fleet migration имеют подходящий deadline;
-        их отмена должна прерывать PostgreSQL DDL, а не переживаться внутренним
+        Caller contexts of provisioning/fleet migration have a suitable deadline;
+        their cancellation must interrupt PostgreSQL DDL, not be outlived by an internal
         background context.
       </li>
       <li>
-        Риск ограничен более ранней отменой уже отменённой операции. Контракт
-        остаётся fail-closed и повторная migration остаётся idempotent.
+        The risk is limited to earlier cancellation of an already cancelled operation. The contract
+        stays fail-closed and a repeated migration stays idempotent.
       </li>
       <li>
-        Rollback — возврат трёх локальных context changes; данные и schema
-        definition не затрагиваются.
+        Rollback — revert the three local context changes; data and schema
+        definition are not affected.
       </li>
       <li>
-        Блокирующих открытых вопросов нет. GitHub replies, thread resolution,
-        commit, push и deployment остаются отдельными действиями.
+        There are no blocking open questions. GitHub replies, thread resolution,
+        commit, push and deployment remain separate actions.
       </li>
     </ul>
 
     <h3>Approval gate</h3>
     <p>
-      План явно одобрен пользователем. Реализация выполняется в существующем
-      worktree ветки <code>codex/friendly-health-dashboard</code>.
+      The plan was explicitly approved by the user. Implementation is done in the existing
+      worktree of branch <code>codex/friendly-health-dashboard</code>.
     </p>
 
     <h3>Implementation record</h3>
     <ul>
       <li>
-        Fleet migration вызывает
-        <code>MigrateSchemaContractContext(ctx)</code> и прекращает DDL при
-        отмене своей операции.
+        Fleet migration calls
+        <code>MigrateSchemaContractContext(ctx)</code> and stops DDL when
+        its operation is cancelled.
       </li>
       <li>
-        Admin provisioning и legacy first-tenant setup передают caller context
-        через <code>ensureTenantTables(ctx, db)</code> в оба migration passes.
+        Admin provisioning and legacy first-tenant setup pass the caller context
+        through <code>ensureTenantTables(ctx, db)</code> into both migration passes.
       </li>
       <li>
-        Legacy-column integration test создаёт двухминутный verification
-        context от <code>context.Background()</code>, независимо от короткого
+        The legacy-column integration test creates a two-minute verification
+        context from <code>context.Background()</code>, independently of the short
         fixture-query context.
       </li>
       <li>
-        Targeted storage/tenant tests, полный <code>go test ./...</code>,
-        <code>go vet ./...</code> и <code>make build</code> прошли. Точный
-        PostgreSQL integration test прошёл за 54.53 s.
+        Targeted storage/tenant tests, full <code>go test ./...</code>,
+        <code>go vet ./...</code> and <code>make build</code> passed. The exact
+        PostgreSQL integration test passed in 54.53 s.
       </li>
       <li>
-        Первая sandbox-попытка полного suite остановилась на запрете loopback
-        listener для <code>httptest</code>; тот же suite успешно повторён вне
-        sandbox. Production deployment не выполнялся.
+        The first sandbox attempt of the full suite stopped on the ban on a loopback
+        listener for <code>httptest</code>; the same suite was successfully repeated outside
+        the sandbox. Production deployment was not done.
       </li>
     </ul>
   </section>
@@ -1209,101 +1209,101 @@ bash scripts/deploy-tenant-schema-gate_test.sh</pre>
   <section>
     <h2>18. Follow-up: pre-activation connection classes</h2>
     <p class="callout">
-      Gate пройден сообщением пользователя «Чини» после review коммита
-      <code>f5a346d</code>. Изменение устраняет неоднозначность названий и
-      документации, не ослабляя tenant ownership/ACL proof.
+      Gate passed by the user's message “Fix it” after review of commit
+      <code>f5a346d</code>. The change removes ambiguity in names and
+      documentation without weakening the tenant ownership/ACL proof.
     </p>
 
-    <h3>Текущее и желаемое поведение</h3>
+    <h3>Current and desired behaviour</h3>
     <ul>
       <li>
-        <code>AdminProvisioner.openTenantPool</code> выглядит как runtime pool,
-        хотя это короткоживущее pre-activation соединение под tenant role.
+        <code>AdminProvisioner.openTenantPool</code> looks like a runtime pool,
+        although it is a short-lived pre-activation connection under the tenant role.
       </li>
       <li>
-        Оно намеренно создаёт schema objects и проверяет доступ от имени
-        будущего tenant owner до атомарной установки
-        <code>db_isolation_ready=true</code>; запросы пользователей через него
-        не обслуживаются.
+        It deliberately creates schema objects and checks access on behalf of the
+        future tenant owner before the atomic setting of
+        <code>db_isolation_ready=true</code>; user requests are not served
+        through it.
       </li>
       <li>
-        Runtime pools принадлежат <code>tenants.Manager</code> и остаются
-        fail-closed до active + isolation-ready + exact contract.
+        Runtime pools belong to <code>tenants.Manager</code> and stay
+        fail-closed until active + isolation-ready + exact contract.
       </li>
     </ul>
 
-    <h3>План реализации и файлы</h3>
+    <h3>Implementation plan and files</h3>
     <ol>
       <li>
-        Переименовать helpers в <code>provisioningTenantConfig</code>,
-        <code>openProvisioningTenantPool</code> и
-        <code>openProvisioningTenantDB</code>; обновить все call sites и тест.
+        Rename the helpers to <code>provisioningTenantConfig</code>,
+        <code>openProvisioningTenantPool</code> and
+        <code>openProvisioningTenantDB</code>; update all call sites and the test.
       </li>
       <li>
-        Добавить load-bearing comment о границе provisioning/runtime и причине,
-        почему migration нельзя переносить на registry connection.
+        Add a load-bearing comment about the provisioning/runtime boundary and the reason
+        why migration cannot be moved to the registry connection.
       </li>
       <li>
-        Синхронно закрепить invariant в <code>AGENTS.md</code> и
+        Record the invariant in sync in <code>AGENTS.md</code> and
         <code>CLAUDE.md</code>.
       </li>
       <li>
-        Исправить противоречие раздела 10: для score migration данных не нужна,
-        но schema contract v5 требует deployment migration из раздела 15.
+        Fix the contradiction of section 10: no data migration is needed for the score,
+        but schema contract v5 requires the deployment migration from section 15.
       </li>
       <li>
-        Запустить targeted tenant tests, полный Go suite, vet, build и
+        Run targeted tenant tests, full Go suite, vet, build and
         <code>git diff --check</code>.
       </li>
     </ol>
 
-    <h3>Риски, rollback и открытые вопросы</h3>
+    <h3>Risks, rollback and open questions</h3>
     <ul>
       <li>
-        Поведение соединений не меняется: это rename/documentation hardening.
-        Перенос DDL на admin/registry authority намеренно исключён, поскольку
-        скрыл бы ошибки owner/ACL до activation.
+        Connection behaviour does not change: this is rename/documentation hardening.
+        Moving DDL to admin/registry authority is deliberately excluded, since it
+        would hide owner/ACL errors until activation.
       </li>
       <li>
-        Rollback — обратное переименование helpers и документации; DB/API/UI
-        не затрагиваются.
+        Rollback — rename the helpers and documentation back; DB/API/UI
+        are not affected.
       </li>
       <li>
-        Блокирующих вопросов нет. GitHub reply/thread resolution и deployment
-        остаются отдельными действиями.
+        There are no blocking questions. GitHub reply/thread resolution and deployment
+        remain separate actions.
       </li>
     </ul>
 
     <h3>Approval gate</h3>
     <p>
-      Пользователь явно одобрил этот scope. Реализация выполняется в
+      The user explicitly approved this scope. Implementation is done in
       <code>codex/friendly-health-dashboard</code>.
     </p>
 
     <h3>Implementation record</h3>
     <ul>
       <li>
-        Provisioning helpers и их call sites переименованы; имя
-        <code>openTenantPool</code> осталось только у
-        <code>tenants.Manager</code>, где действует readiness gate.
+        Provisioning helpers and their call sites are renamed; the name
+        <code>openTenantPool</code> remains only for
+        <code>tenants.Manager</code>, where the readiness gate applies.
       </li>
       <li>
-        Load-bearing comment и twin project instructions фиксируют, что
-        pre-activation connection работает под future tenant role, не
-        обслуживает requests и доказывает ownership/ACL до activation.
+        A load-bearing comment and twin project instructions record that the
+        pre-activation connection works under the future tenant role, does not
+        serve requests and proves ownership/ACL before activation.
       </li>
       <li>
-        Раздел 10 теперь различает отсутствие data migration для sleep score и
-        обязательную schema-contract v5 migration для partial index.
+        Section 10 now distinguishes the absence of a data migration for the sleep score and
+        the mandatory schema contract v5 migration for the partial index.
       </li>
       <li>
-        Targeted tenant tests, полный <code>go test ./...</code>,
-        <code>go vet ./...</code>, <code>make build</code> и
-        <code>git diff --check</code> прошли. DB/API/UI behavior не менялся.
+        Targeted tenant tests, full <code>go test ./...</code>,
+        <code>go vet ./...</code>, <code>make build</code> and
+        <code>git diff --check</code> passed. DB/API/UI behaviour did not change.
       </li>
       <li>
-        GitHub reply/thread resolution и deployment не выполнялись; этот
-        implementation record входит в follow-up commit существующего PR.
+        GitHub reply/thread resolution and deployment were not done; this
+        implementation record is part of the follow-up commit of the existing PR.
       </li>
     </ul>
   </section>

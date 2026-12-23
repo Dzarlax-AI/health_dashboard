@@ -186,7 +186,7 @@ func TestBriefingReadsStoredMorning(t *testing.T) {
 	}
 }
 
-// Stage 6в′: the readiness explanation evaluates its 30 history dates from the
+// Stage 6v′: the readiness explanation evaluates its 30 history dates from the
 // inputs the grid pass stored, equal to the assembly from the source series.
 func TestExplanationHistoryFromStoredInputs(t *testing.T) {
 	db, cleanup, today := gridReadSetup(t)

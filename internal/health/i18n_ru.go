@@ -21,7 +21,7 @@ var ru = LangStrings{
 	"tip_fair":          "Есть небольшие отклонения от обычного. Подойдёт умеренная активность.",
 	"tip_low":           "Сегодня главное — восстановление: пей воду, отдыхай, обойдись без интенсивных нагрузок.",
 
-	// Единая рекомендация на главном экране.
+	// The single recommendation on the main screen.
 	"dashboard_guidance_summary_push_hard":              "Сегодня есть силы на серьёзную нагрузку.",
 	"dashboard_guidance_summary_moderate":               "Сегодня лучше держать комфортный темп.",
 	"dashboard_guidance_summary_active_recovery":        "Сегодня выбери лёгкое движение и отдых.",

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>План реализации: AI provider adapters и OpenAI API</title>
+  <title>Implementation plan: AI provider adapters and OpenAI API</title>
   <style>
     :root {
       color-scheme: light;
@@ -94,60 +94,60 @@
 <body>
 <main>
   <header>
-    <span class="badge">Реализовано и проверено</span>
-    <h1>AI provider adapters и прямая поддержка OpenAI API</h1>
+    <span class="badge">Implemented and verified</span>
+    <h1>AI provider adapters and direct OpenAI API support</h1>
     <p>
-      Перевести AI-брифинг с Gemini-специфичной реализации на расширяемый registry
-      отдельных provider-адаптеров, добавить прямой OpenAI Responses API и переключатель
-      активного провайдера в Admin UI. Gemini остаётся полностью поддержанным; OpenRouter
-      сознательно отложен и позднее добавляется как третий адаптер.
+      Move the AI briefing from a Gemini-specific implementation to an extensible registry
+      of separate provider adapters, add the direct OpenAI Responses API and a switch for
+      the active provider in the Admin UI. Gemini stays fully supported; OpenRouter is
+      deliberately deferred and added later as a third adapter.
     </p>
     <div class="meta">
-      <div><strong>Дата</strong>2026-08-05</div>
-      <div><strong>Статус</strong>Реализация завершена в <code>codex/ai-provider-openai</code>, без commit/deploy</div>
-      <div><strong>Выбранный подход</strong>Provider interface + registry + отдельные адаптеры</div>
-      <div><strong>Начальный OpenAI target</strong><code>gpt-5.6-luna</code>, reasoning <code>none</code></div>
+      <div><strong>Date</strong>2026-08-05</div>
+      <div><strong>Status</strong>Implementation complete in <code>codex/ai-provider-openai</code>, without commit/deploy</div>
+      <div><strong>Chosen approach</strong>Provider interface + registry + separate adapters</div>
+      <div><strong>Initial OpenAI target</strong><code>gpt-5.6-luna</code>, reasoning <code>none</code></div>
     </div>
   </header>
 
   <section class="warning">
-    <h2>Состояние репозитория перед реализацией</h2>
+    <h2>Repository state before implementation</h2>
     <ul>
-      <li>Текущий checkout: <code>main</code>, он отстаёт от локального <code>origin/main</code> на 38 коммитов.</li>
-      <li>В рабочем дереве уже лежат три чужих незакоммиченных HTML-плана; они не относятся к этой задаче и должны быть сохранены.</li>
-      <li>До изменения production-кода нужно безопасно синхронизировать исходную ветку и повторно проверить затронутые файлы. План основан на текущем checkout и read-only просмотре соответствующих версий из <code>origin/main</code>.</li>
+      <li>Current checkout: <code>main</code>, it is 38 commits behind the local <code>origin/main</code>.</li>
+      <li>The working tree already holds three uncommitted HTML plans that belong to someone else; they are unrelated to this task and must be preserved.</li>
+      <li>Before changing production code, the source branch must be safely synced and the affected files checked again. The plan is based on the current checkout and a read-only look at the corresponding versions from <code>origin/main</code>.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Текущее поведение</h2>
+    <h2>Current behaviour</h2>
     <ul>
-      <li><code>internal/ai/gemini.go</code> одновременно реализует Gemini model discovery, HTTP transport, request construction и response parsing.</li>
-      <li><code>internal/ai/blocks.go</code> принимает Gemini key/model напрямую и вызывает неэкспортируемый <code>generateWithPrompt</code>.</li>
-      <li><code>storage.AIConfig</code>, env defaults, tenant/global layering, Admin API и UI используют только <code>gemini_*</code> поля.</li>
-      <li>Admin UI сохраняет ключ во время загрузки списка моделей и затем возвращает полный ключ обратно браузеру.</li>
-      <li>Три leaf-блока генерируются параллельно, затем генерируется RECOMMENDATION. Этот порядок, single-flight и пяти­минутный failure backoff нужно сохранить.</li>
-      <li><code>inputs_hash</code> учитывает health-входы, но не provider, model, reasoning, output limit или версию prompt. Поэтому простая смена модели не гарантирует регенерацию.</li>
-      <li>Rule-based health bullets остаются авторитетным слоем; AI только дополняет их интерпретацией.</li>
+      <li><code>internal/ai/gemini.go</code> implements Gemini model discovery, HTTP transport, request construction and response parsing all at once.</li>
+      <li><code>internal/ai/blocks.go</code> takes the Gemini key/model directly and calls the unexported <code>generateWithPrompt</code>.</li>
+      <li><code>storage.AIConfig</code>, env defaults, tenant/global layering, Admin API and UI use only <code>gemini_*</code> fields.</li>
+      <li>The Admin UI saves the key while loading the model list and then returns the full key back to the browser.</li>
+      <li>Three leaf blocks are generated in parallel, then RECOMMENDATION is generated. This order, single-flight and the five-minute failure backoff must be kept.</li>
+      <li><code>inputs_hash</code> accounts for health inputs but not provider, model, reasoning, output limit or prompt version. So a simple model change does not guarantee regeneration.</li>
+      <li>Rule-based health bullets remain the authoritative layer; AI only supplements their interpretation.</li>
     </ul>
   </section>
 
   <section class="decision">
-    <h2>Принятые продуктовые и архитектурные решения</h2>
+    <h2>Accepted product and architecture decisions</h2>
     <ul>
-      <li>Переключатель находится в Admin UI и действует installation-wide через <code>health_registry.global_settings</code>.</li>
-      <li>На первом этапе поддерживаются прямые <strong>Gemini</strong> и <strong>OpenAI</strong> API.</li>
-      <li>OpenRouter не маскируется под OpenAI и позднее добавляется отдельным provider-адаптером.</li>
-      <li>У каждого provider собственные key/model/settings; смена активного provider не удаляет настройки другого.</li>
-      <li>Автоматического fallback между провайдерами нет: конфигурационные и transport-ошибки должны быть видимы в логах и Admin UI.</li>
-      <li>По умолчанию остаётся Gemini для полной обратной совместимости существующих установок.</li>
-      <li>OpenAI используется через Responses API. Для Luna reasoning задаётся явно как <code>none</code>, чтобы не унаследовать более дорогой и медленный default.</li>
-      <li>OpenAI requests используют <code>store: false</code>; prompts и responses не пишутся в application logs.</li>
+      <li>The switch is in the Admin UI and acts installation-wide via <code>health_registry.global_settings</code>.</li>
+      <li>In the first stage the direct <strong>Gemini</strong> and <strong>OpenAI</strong> APIs are supported.</li>
+      <li>OpenRouter is not disguised as OpenAI and is added later as a separate provider adapter.</li>
+      <li>Each provider has its own key/model/settings; changing the active provider does not delete the other's settings.</li>
+      <li>There is no automatic fallback between providers: configuration and transport errors must be visible in logs and the Admin UI.</li>
+      <li>Gemini remains the default for full backward compatibility of existing installs.</li>
+      <li>OpenAI is used through the Responses API. For Luna, reasoning is set explicitly to <code>none</code> so as not to inherit a more expensive and slower default.</li>
+      <li>OpenAI requests use <code>store: false</code>; prompts and responses are not written to application logs.</li>
     </ul>
   </section>
 
   <section class="callout">
-    <h2>Целевая архитектура</h2>
+    <h2>Target architecture</h2>
     <pre>AI block orchestrator
         │
         ▼
@@ -163,190 +163,190 @@ Provider registry ── Resolve(activeProvider)
         │
         └── Future: OpenRouter adapter</pre>
 
-    <h3>Нейтральный контракт</h3>
+    <h3>Neutral contract</h3>
     <p>
-      <code>Provider</code> должен принимать provider-neutral <code>GenerationRequest</code>
-      с instructions, user input, language, output limit и дополнительными настройками,
-      а возвращать нормализованный текст и usage metadata. Адаптер сам переводит этот
-      контракт в vendor request: Gemini получает <code>systemInstruction/contents</code>,
+      <code>Provider</code> must accept a provider-neutral <code>GenerationRequest</code>
+      with instructions, user input, language, output limit and additional settings,
+      and return normalised text and usage metadata. The adapter itself translates this
+      contract into the vendor request: Gemini gets <code>systemInstruction/contents</code>,
       OpenAI — <code>instructions/input/max_output_tokens/reasoning/store</code>.
     </p>
 
-    <h3>Registry и описание UI</h3>
+    <h3>Registry and UI description</h3>
     <p>
-      Registry хранит стабильный ID, display name, factory/instance адаптера и описание
-      поддерживаемых provider-specific полей. Admin handler получает allowlist и UI metadata
-      из registry, поэтому добавление нового provider не требует нового условного блока в
-      orchestrator. Vendor-specific parsing и параметры остаются внутри адаптера.
+      The registry stores a stable ID, display name, adapter factory/instance and a description
+      of the supported provider-specific fields. The admin handler gets the allowlist and UI metadata
+      from the registry, so adding a new provider does not require a new conditional block in the
+      orchestrator. Vendor-specific parsing and parameters stay inside the adapter.
     </p>
   </section>
 
   <section>
-    <h2>Конфигурация и обратная совместимость</h2>
+    <h2>Configuration and backward compatibility</h2>
     <table>
       <thead>
-        <tr><th>Настройка</th><th>Назначение</th><th>Default / совместимость</th></tr>
+        <tr><th>Setting</th><th>Purpose</th><th>Default / compatibility</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>ai_provider</code></td><td>Активный adapter ID</td><td><code>gemini</code></td></tr>
-        <tr><td><code>ai_max_output_tokens</code></td><td>Общий output budget</td><td>Fallback к legacy <code>gemini_max_tokens</code>, затем 5000</td></tr>
-        <tr><td><code>gemini_api_key</code>, <code>gemini_model</code></td><td>Существующая Gemini-конфигурация</td><td>Сохраняется без переименования</td></tr>
-        <tr><td><code>openai_api_key</code>, <code>openai_model</code></td><td>Прямая OpenAI-конфигурация</td><td><code>gpt-5.6-luna</code> как начальный model default</td></tr>
+        <tr><td><code>ai_provider</code></td><td>Active adapter ID</td><td><code>gemini</code></td></tr>
+        <tr><td><code>ai_max_output_tokens</code></td><td>Common output budget</td><td>Fallback to legacy <code>gemini_max_tokens</code>, then 5000</td></tr>
+        <tr><td><code>gemini_api_key</code>, <code>gemini_model</code></td><td>Existing Gemini configuration</td><td>Kept without renaming</td></tr>
+        <tr><td><code>openai_api_key</code>, <code>openai_model</code></td><td>Direct OpenAI configuration</td><td><code>gpt-5.6-luna</code> as the initial model default</td></tr>
         <tr><td><code>openai_reasoning_effort</code></td><td>Provider-specific reasoning</td><td><code>none</code></td></tr>
       </tbody>
     </table>
     <p>
       Env equivalents: <code>AI_PROVIDER</code>, <code>AI_MAX_OUTPUT_TOKENS</code>,
       <code>OPENAI_API_KEY</code>, <code>OPENAI_MODEL</code>,
-      <code>OPENAI_REASONING_EFFORT</code>. Существующие <code>GEMINI_*</code>
-      переменные продолжают работать. KV-таблицы уже допускают новые ключи, поэтому
-      SQL/DDL migration не требуется.
+      <code>OPENAI_REASONING_EFFORT</code>. Existing <code>GEMINI_*</code>
+      variables keep working. The KV tables already allow new keys, so
+      no SQL/DDL migration is required.
     </p>
   </section>
 
   <section>
-    <h2>Admin UI и Admin API</h2>
+    <h2>Admin UI and Admin API</h2>
     <ul>
-      <li>Добавить provider selector <code>Gemini / OpenAI</code> и показывать поля активного адаптера без перезагрузки страницы.</li>
-      <li>Сохранять конфигурацию обоих адаптеров одним явным действием Save; изменение поля ключа не должно ничего писать в БД.</li>
-      <li>GET возвращает <code>configured: true/false</code>, но не полный секрет. Пустое password-поле означает «сохранить текущий ключ»; отдельное явное действие очищает ключ.</li>
-      <li>Model input остаётся редактируемым. Provider может предложить варианты через <code>ListModels</code>, но UI не блокирует новую валидную model ID, отсутствующую в discovery response.</li>
-      <li><code>POST /api/admin/ai-models</code> принимает provider и опциональный временный key для discovery, не сохраняя его. Stored key используется только когда новый key не передан.</li>
-      <li>Server-side validation запрещает неизвестный provider, неизвестный reasoning effort и недопустимый token limit.</li>
-      <li>Добавить локализованные подписи и ошибки для EN/RU/SR.</li>
+      <li>Add a provider selector <code>Gemini / OpenAI</code> and show the active adapter's fields without reloading the page.</li>
+      <li>Save the configuration of both adapters with one explicit Save action; changing the key field must not write anything to the DB.</li>
+      <li>GET returns <code>configured: true/false</code> but not the full secret. An empty password field means “keep the current key”; a separate explicit action clears the key.</li>
+      <li>The model input stays editable. A provider may suggest options via <code>ListModels</code>, but the UI does not block a new valid model ID missing from the discovery response.</li>
+      <li><code>POST /api/admin/ai-models</code> accepts a provider and an optional temporary key for discovery without saving it. The stored key is used only when no new key is passed.</li>
+      <li>Server-side validation forbids an unknown provider, unknown reasoning effort and an invalid token limit.</li>
+      <li>Add localised labels and errors for EN/RU/SR.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Кэш и data flow</h2>
+    <h2>Cache and data flow</h2>
     <ol>
-      <li>Текущая AI-конфигурация разрешается по существующему приоритету tenant settings → global settings → env.</li>
-      <li>Registry выбирает активный adapter. Отсутствующий ключ активного provider означает AI disabled; скрытого fallback на другой provider нет.</li>
-      <li>К базовому health hash каждого блока добавляется generation fingerprint: provider ID, model, reasoning, max output tokens и явная prompt revision.</li>
-      <li>При неизменном fingerprint сохраняется текущая per-block дедупликация.</li>
-      <li>При смене provider/model все четыре блока получают новый hash и регенерируются. Старый корректный текст может оставаться видимым до успешной атомарной замены соответствующего блока, сохраняя non-blocking UX; новые вызовы другому provider при этом не выполняются автоматически.</li>
-      <li>Failure backoff должен различать generation fingerprint, чтобы ошибка старой конфигурации не задерживала первый запрос после переключения.</li>
-      <li>Логи используют нейтральные сообщения с provider ID и block ID, но никогда не содержат key, prompt, health JSON или полный vendor response.</li>
+      <li>The current AI configuration is resolved by the existing priority tenant settings → global settings → env.</li>
+      <li>The registry picks the active adapter. A missing key of the active provider means AI disabled; there is no hidden fallback to another provider.</li>
+      <li>A generation fingerprint is added to the base health hash of each block: provider ID, model, reasoning, max output tokens and an explicit prompt revision.</li>
+      <li>With an unchanged fingerprint the current per-block deduplication is kept.</li>
+      <li>On a provider/model change all four blocks get a new hash and are regenerated. The old correct text may stay visible until the successful atomic replacement of the corresponding block, keeping non-blocking UX; new calls to the other provider are not made automatically.</li>
+      <li>Failure backoff must distinguish generation fingerprints, so an error of the old configuration does not delay the first request after switching.</li>
+      <li>Logs use neutral messages with provider ID and block ID but never contain the key, prompt, health JSON or the full vendor response.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Предполагаемые изменения файлов</h2>
+    <h2>Expected file changes</h2>
     <table>
-      <thead><tr><th>Файл/область</th><th>Причина</th></tr></thead>
+      <thead><tr><th>File/area</th><th>Reason</th></tr></thead>
       <tbody>
-        <tr><td><code>internal/ai/provider.go</code> (new)</td><td>Provider contract, request/result types, registry и validation.</td></tr>
-        <tr><td><code>internal/ai/gemini.go</code></td><td>Превратить текущую реализацию в Gemini adapter без изменения внешнего поведения.</td></tr>
+        <tr><td><code>internal/ai/provider.go</code> (new)</td><td>Provider contract, request/result types, registry and validation.</td></tr>
+        <tr><td><code>internal/ai/gemini.go</code></td><td>Turn the current implementation into a Gemini adapter without changing external behaviour.</td></tr>
         <tr><td><code>internal/ai/openai.go</code> (new)</td><td>Responses API transport, request translation, output/refusal/incomplete parsing, model discovery.</td></tr>
-        <tr><td><code>internal/ai/blocks.go</code></td><td>Принимать neutral provider вместо Gemini key/model; добавить generation fingerprint.</td></tr>
-        <tr><td><code>internal/ai/*_test.go</code></td><td>Contract tests и <code>httptest</code> fixtures для обоих adapters.</td></tr>
-        <tr><td><code>internal/storage/settings.go</code></td><td>Provider-aware AIConfig и legacy fallback.</td></tr>
-        <tr><td><code>internal/storage/ai_orchestrator.go</code></td><td>Registry resolution, нейтральные ошибки, cache/backoff identity.</td></tr>
-        <tr><td><code>internal/tenants/manager.go</code></td><td>Layering новых global/env AI settings.</td></tr>
-        <tr><td><code>cmd/server/main.go</code></td><td>Новые env defaults и сохранение существующей Gemini migration.</td></tr>
-        <tr><td><code>internal/ui/handler.go</code> и tests</td><td>Структурированный Admin API, dynamic registry metadata, secret-safe save/discovery.</td></tr>
-        <tr><td><code>internal/ui/templates/pages/admin.html</code></td><td>Provider switch и динамические provider-specific controls.</td></tr>
-        <tr><td><code>internal/ui/i18n_en.go</code>, <code>i18n_ru.go</code>, <code>i18n_sr.go</code></td><td>Новые user-facing labels/errors во всех локалях.</td></tr>
-        <tr><td><code>.env.example</code>, <code>README.md</code></td><td>Конфигурация, privacy semantics и operator workflow.</td></tr>
-        <tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>Заменить Gemini-specific architecture notes; twin-файлы обновить синхронно.</td></tr>
+        <tr><td><code>internal/ai/blocks.go</code></td><td>Accept a neutral provider instead of the Gemini key/model; add a generation fingerprint.</td></tr>
+        <tr><td><code>internal/ai/*_test.go</code></td><td>Contract tests and <code>httptest</code> fixtures for both adapters.</td></tr>
+        <tr><td><code>internal/storage/settings.go</code></td><td>Provider-aware AIConfig and legacy fallback.</td></tr>
+        <tr><td><code>internal/storage/ai_orchestrator.go</code></td><td>Registry resolution, neutral errors, cache/backoff identity.</td></tr>
+        <tr><td><code>internal/tenants/manager.go</code></td><td>Layering of the new global/env AI settings.</td></tr>
+        <tr><td><code>cmd/server/main.go</code></td><td>New env defaults and keeping the existing Gemini migration.</td></tr>
+        <tr><td><code>internal/ui/handler.go</code> and tests</td><td>Structured Admin API, dynamic registry metadata, secret-safe save/discovery.</td></tr>
+        <tr><td><code>internal/ui/templates/pages/admin.html</code></td><td>Provider switch and dynamic provider-specific controls.</td></tr>
+        <tr><td><code>internal/ui/i18n_en.go</code>, <code>i18n_ru.go</code>, <code>i18n_sr.go</code></td><td>New user-facing labels/errors in all locales.</td></tr>
+        <tr><td><code>.env.example</code>, <code>README.md</code></td><td>Configuration, privacy semantics and operator workflow.</td></tr>
+        <tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>Replace Gemini-specific architecture notes; update the twin files in sync.</td></tr>
       </tbody>
     </table>
   </section>
 
   <section>
-    <h2>Шаги реализации</h2>
+    <h2>Implementation steps</h2>
     <ol>
-      <li>Перед production edits безопасно привести checkout к согласованной актуальной базе, сохранив все пользовательские untracked files; повторить scoped inspection.</li>
-      <li>Добавить neutral provider contract и registry с двумя явно зарегистрированными adapters.</li>
-      <li>Перенести текущее Gemini поведение за adapter boundary и зафиксировать его regression tests до добавления OpenAI.</li>
-      <li>Реализовать OpenAI Responses adapter с 120-second timeout, <code>store: false</code>, явным reasoning effort и безопасным parsing.</li>
-      <li>Перевести block orchestrator на provider contract, не меняя leaf parallelism, recommendation ordering и health prompt.</li>
-      <li>Добавить provider-aware generation fingerprint и скорректировать failure backoff.</li>
-      <li>Расширить env/global/tenant configuration с обратной совместимостью существующих Gemini installations.</li>
-      <li>Перепроектировать Admin API secret semantics и model discovery без side-effecting save.</li>
-      <li>Добавить provider selector и динамические controls в Admin UI, затем EN/RU/SR переводы.</li>
-      <li>Обновить operator/project documentation и оба twin instruction files.</li>
-      <li>Выполнить unit, package, full-suite и ручные проверки; результаты записать в этот HTML-план.</li>
+      <li>Before production edits, safely bring the checkout to the agreed current base, preserving all user untracked files; repeat the scoped inspection.</li>
+      <li>Add a neutral provider contract and registry with two explicitly registered adapters.</li>
+      <li>Move the current Gemini behaviour behind the adapter boundary and pin it with regression tests before adding OpenAI.</li>
+      <li>Implement the OpenAI Responses adapter with a 120-second timeout, <code>store: false</code>, explicit reasoning effort and safe parsing.</li>
+      <li>Move the block orchestrator to the provider contract without changing leaf parallelism, recommendation ordering and the health prompt.</li>
+      <li>Add a provider-aware generation fingerprint and adjust the failure backoff.</li>
+      <li>Extend env/global/tenant configuration with backward compatibility of existing Gemini installations.</li>
+      <li>Redesign the Admin API secret semantics and model discovery without a side-effecting save.</li>
+      <li>Add a provider selector and dynamic controls in the Admin UI, then EN/RU/SR translations.</li>
+      <li>Update operator/project documentation and both twin instruction files.</li>
+      <li>Run unit, package, full-suite and manual checks; record results in this HTML plan.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Тест-план</h2>
-    <h3>Автоматические проверки</h3>
+    <h2>Test plan</h2>
+    <h3>Automated checks</h3>
     <ul>
-      <li><code>gofmt</code> для всех изменённых Go sources.</li>
+      <li><code>gofmt</code> for all changed Go sources.</li>
       <li><code>go test ./internal/ai -count=1</code>.</li>
-      <li><code>go test ./internal/storage ./internal/ui ./internal/tenants ./cmd/server -count=1 -timeout=120s</code> с проектным DB environment там, где он требуется существующим tests.</li>
+      <li><code>go test ./internal/storage ./internal/ui ./internal/tenants ./cmd/server -count=1 -timeout=120s</code> with the project DB environment where existing tests require it.</li>
       <li><code>go test ./... -count=1 -timeout=180s</code>.</li>
-      <li>HTTP contract tests через <code>httptest.Server</code>: headers, request JSON, Responses output parsing, refusals, incomplete response, 401, 429, 5xx, timeout и malformed JSON.</li>
-      <li>Registry tests: duplicate/unknown provider, provider-specific validation, future adapter registration без изменения orchestrator.</li>
-      <li>Cache tests: metric change, provider change, model change, reasoning change, prompt revision change и отсутствие регенерации при идентичном fingerprint.</li>
-      <li>Admin tests: секрет не возвращается, blank key сохраняет существующий, explicit clear удаляет, discovery не пишет settings, неизвестный provider отклоняется.</li>
+      <li>HTTP contract tests via <code>httptest.Server</code>: headers, request JSON, Responses output parsing, refusals, incomplete response, 401, 429, 5xx, timeout and malformed JSON.</li>
+      <li>Registry tests: duplicate/unknown provider, provider-specific validation, future adapter registration without changing the orchestrator.</li>
+      <li>Cache tests: metric change, provider change, model change, reasoning change, prompt revision change and no regeneration with an identical fingerprint.</li>
+      <li>Admin tests: the secret is not returned, a blank key keeps the existing one, explicit clear deletes, discovery does not write settings, an unknown provider is rejected.</li>
     </ul>
 
-    <h3>Ручной QA</h3>
+    <h3>Manual QA</h3>
     <ul class="checklist">
-      <li>Существующая Gemini-конфигурация отображается и работает после обновления без повторного сохранения.</li>
-      <li>Переключение на OpenAI показывает OpenAI fields и не стирает Gemini key/model.</li>
-      <li>Luna генерирует четыре блока на синтетическом payload; plain-text и длина соответствуют текущему prompt contract.</li>
-      <li>После смены provider/model блоки получают новый fingerprint и обновляются.</li>
-      <li>Неверный OpenAI key показывает понятную admin error и не переключает вызовы на Gemini.</li>
-      <li>При отключённом AI rule-based briefing и Telegram report продолжают работать.</li>
-      <li>В browser responses и application logs отсутствуют API keys и raw health prompts.</li>
-      <li>EN/RU/SR Admin UI не содержит Gemini-specific подписи для OpenAI fields.</li>
+      <li>The existing Gemini configuration is displayed and works after the update without saving again.</li>
+      <li>Switching to OpenAI shows OpenAI fields and does not erase the Gemini key/model.</li>
+      <li>Luna generates four blocks on a synthetic payload; plain text and length match the current prompt contract.</li>
+      <li>After a provider/model change the blocks get a new fingerprint and update.</li>
+      <li>A wrong OpenAI key shows a clear admin error and does not switch calls to Gemini.</li>
+      <li>With AI disabled the rule-based briefing and Telegram report keep working.</li>
+      <li>Browser responses and application logs contain no API keys and raw health prompts.</li>
+      <li>The EN/RU/SR Admin UI has no Gemini-specific labels for OpenAI fields.</li>
     </ul>
   </section>
 
   <section class="risk">
-    <h2>Риски и edge cases</h2>
+    <h2>Risks and edge cases</h2>
     <ul>
-      <li><strong>Поведенческий drift:</strong> Gemini и Luna могут по-разному соблюдать 40–70-word contract. Нужны одинаковые fixtures/evals, без переписывания prompt до обнаружения измеримого дефекта.</li>
-      <li><strong>Reasoning default:</strong> GPT-5.6 при пропущенном effort может включить более тяжёлый режим; значение <code>none</code> должно быть явным.</li>
-      <li><strong>Vendor parameters:</strong> нельзя слепо передавать Gemini temperature/options в OpenAI. Каждый adapter формирует только поддерживаемые поля.</li>
-      <li><strong>Response variants:</strong> OpenAI может вернуть refusal, incomplete status или несколько output items; parser не должен принимать пустой/частичный результат за успех.</li>
-      <li><strong>Rate limits:</strong> три параллельных leaf calls сохраняются; 429 проходит через существующий failure backoff без скрытого provider fallback.</li>
-      <li><strong>Secret handling:</strong> текущий UI возвращает и временно сохраняет key во время discovery. Этот паттерн необходимо удалить для обоих providers.</li>
-      <li><strong>Cache race:</strong> provider может смениться во время in-flight generation. Single-flight остаётся общим для date/lang; следующий poll сверяет новый fingerprint и исправляет результат без параллельной записи двух providers.</li>
-      <li><strong>Model discovery:</strong> OpenAI model listing не является надёжной capability registry. Поэтому model field должен оставаться редактируемым.</li>
-      <li><strong>Stale checkout:</strong> implementation нельзя начинать на текущем отстающем checkout без повторной сверки с актуальной веткой.</li>
+      <li><strong>Behavioural drift:</strong> Gemini and Luna may follow the 40–70-word contract differently. Identical fixtures/evals are needed, without rewriting the prompt until a measurable defect is found.</li>
+      <li><strong>Reasoning default:</strong> GPT-5.6 with a missing effort may enable a heavier mode; the value <code>none</code> must be explicit.</li>
+      <li><strong>Vendor parameters:</strong> Gemini temperature/options must not be passed blindly to OpenAI. Each adapter builds only supported fields.</li>
+      <li><strong>Response variants:</strong> OpenAI can return a refusal, incomplete status or several output items; the parser must not take an empty/partial result as success.</li>
+      <li><strong>Rate limits:</strong> the three parallel leaf calls are kept; 429 goes through the existing failure backoff without a hidden provider fallback.</li>
+      <li><strong>Secret handling:</strong> the current UI returns and temporarily saves the key during discovery. This pattern must be removed for both providers.</li>
+      <li><strong>Cache race:</strong> the provider may change during in-flight generation. Single-flight stays common for date/lang; the next poll checks the new fingerprint and fixes the result without parallel writes by two providers.</li>
+      <li><strong>Model discovery:</strong> OpenAI model listing is not a reliable capability registry. So the model field must stay editable.</li>
+      <li><strong>Stale checkout:</strong> implementation must not start on the current lagging checkout without re-checking against the current branch.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Влияние на данные, auth и deployment</h2>
+    <h2>Impact on data, auth and deployment</h2>
     <ul>
-      <li><strong>Database:</strong> новых таблиц/колонок нет; используются новые ключи существующей <code>global_settings</code>. Schema contract version не меняется.</li>
-      <li><strong>Auth:</strong> Admin endpoints остаются под существующим <code>adminGuard</code>. Новых публичных endpoints нет.</li>
-      <li><strong>Privacy:</strong> OpenAI получает тот же health JSON, который сейчас получает Gemini. <code>store: false</code> обязателен; raw payload не логируется.</li>
-      <li><strong>Deployment:</strong> при default <code>AI_PROVIDER=gemini</code> отсутствие OpenAI key сохраняет Gemini-only поведение. Если явно выбрать <code>AI_PROVIDER=openai</code> без <code>OPENAI_API_KEY</code>, AI отключается без fallback на Gemini. Переключение provider выполняется после deploy через Admin UI, без restart.</li>
-      <li><strong>External calls:</strong> automated tests не используют реальные API keys. Реальный smoke test выполняется только после явной настройки key оператором.</li>
+      <li><strong>Database:</strong> no new tables/columns; new keys of the existing <code>global_settings</code> are used. Schema contract version does not change.</li>
+      <li><strong>Auth:</strong> Admin endpoints stay under the existing <code>adminGuard</code>. No new public endpoints.</li>
+      <li><strong>Privacy:</strong> OpenAI receives the same health JSON that Gemini receives now. <code>store: false</code> is mandatory; the raw payload is not logged.</li>
+      <li><strong>Deployment:</strong> with the default <code>AI_PROVIDER=gemini</code>, a missing OpenAI key keeps Gemini-only behaviour. If <code>AI_PROVIDER=openai</code> is explicitly chosen without <code>OPENAI_API_KEY</code>, AI is disabled without a fallback to Gemini. Provider switching is done after deploy through the Admin UI, without restart.</li>
+      <li><strong>External calls:</strong> automated tests do not use real API keys. A real smoke test is run only after the operator explicitly configures the key.</li>
     </ul>
   </section>
 
   <section>
     <h2>Rollback</h2>
     <ol>
-      <li>В Admin UI выбрать <code>Gemini</code>; сохранённая Gemini-конфигурация остаётся на месте.</li>
-      <li>Если проблема в новом release шире provider selection, откатить приложение на предыдущий immutable image/commit.</li>
-      <li>Новые KV settings безвредны для старой версии и не требуют удаления.</li>
-      <li>DB rollback/migration не нужен, так как DDL не меняется.</li>
+      <li>Choose <code>Gemini</code> in the Admin UI; the saved Gemini configuration stays in place.</li>
+      <li>If the problem in the new release is wider than provider selection, roll the application back to the previous immutable image/commit.</li>
+      <li>New KV settings are harmless to the old version and need no removal.</li>
+      <li>No DB rollback/migration is needed since DDL does not change.</li>
     </ol>
   </section>
 
   <section>
-    <h2>Предположения и открытые вопросы</h2>
+    <h2>Assumptions and open questions</h2>
     <ul>
-      <li><strong>Принято:</strong> provider selection installation-wide, как текущая Gemini config.</li>
-      <li><strong>Принято:</strong> direct OpenAI only на первом этапе; custom Base URL и OpenRouter вне scope.</li>
-      <li><strong>Принято:</strong> default provider Gemini; default OpenAI model <code>gpt-5.6-luna</code>; default reasoning <code>none</code>.</li>
-      <li><strong>Принято:</strong> нет автоматического cross-provider fallback.</li>
-      <li><strong>Требуется при реализации:</strong> актуальная ветка и повторная сверка после 38 отсутствующих коммитов.</li>
-      <li><strong>Требуется для post-implementation smoke test:</strong> OpenAI API key, введённый пользователем через Admin UI; в код или test fixtures он не записывается.</li>
+      <li><strong>Accepted:</strong> installation-wide provider selection, like the current Gemini config.</li>
+      <li><strong>Accepted:</strong> direct OpenAI only in the first stage; custom Base URL and OpenRouter out of scope.</li>
+      <li><strong>Accepted:</strong> default provider Gemini; default OpenAI model <code>gpt-5.6-luna</code>; default reasoning <code>none</code>.</li>
+      <li><strong>Accepted:</strong> no automatic cross-provider fallback.</li>
+      <li><strong>Required at implementation:</strong> a current branch and re-check after the 38 missing commits.</li>
+      <li><strong>Required for the post-implementation smoke test:</strong> an OpenAI API key entered by the user via the Admin UI; it is not written into code or test fixtures.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Официальные API-источники</h2>
+    <h2>Official API sources</h2>
     <ul>
       <li><a href="https://developers.openai.com/api/docs/models/gpt-5.6-luna">GPT-5.6 Luna model page</a></li>
       <li><a href="https://developers.openai.com/api/docs/guides/model-guidance?model=gpt-5.6">GPT-5.6 model guidance</a></li>
@@ -354,53 +354,53 @@ Provider registry ── Resolve(activeProvider)
       <li><a href="https://developers.openai.com/api/docs/guides/text">Text generation and Responses API guide</a></li>
     </ul>
     <p class="muted">
-      На момент планирования официальный Docs MCP был установлен, но требовал перезапуска
-      сессии; контракт дополнительно проверен по официальным страницам developers.openai.com.
-      Перед реализацией schema request/response нужно повторно проверить через Docs MCP.
+      At planning time the official Docs MCP was installed but required a session restart;
+      the contract was additionally checked against the official developers.openai.com pages.
+      Before implementation the request/response schema must be re-checked via the Docs MCP.
     </p>
   </section>
 
   <section class="decision">
-    <h2>Фактический результат реализации</h2>
-    <h3>Что изменено</h3>
+    <h2>Actual implementation result</h2>
+    <h3>What changed</h3>
     <ul>
-      <li>Добавлены provider-neutral interface, descriptor registry и generation fingerprint в <code>internal/ai/provider.go</code>.</li>
-      <li>Существующий Gemini transport оформлен как adapter; запросы теперь поддерживают context cancellation, а ошибки не включают raw upstream body.</li>
-      <li>Добавлен прямой OpenAI Responses adapter: Bearer auth, 120-second timeout, <code>store: false</code>, <code>gpt-5.6-luna</code> по умолчанию, model-aware reasoning effort и безопасный разбор completed/incomplete/refusal responses.</li>
-      <li>Block orchestrator маршрутизирует четыре блока через активный adapter. Cache fingerprint включает provider, model, reasoning, output limit и prompt revision; failure backoff также разделён по fingerprint.</li>
-      <li>AI config хранит независимые credentials/model каждого provider. Существующие Gemini env/settings продолжают работать; legacy <code>GEMINI_MAX_TOKENS</code> остаётся fallback.</li>
-      <li>Admin UI получил provider selector, masked key replacement/explicit clear, editable model suggestions, conditional reasoning и общий output limit. Model discovery больше не сохраняет key как side effect.</li>
-      <li>Admin GET возвращает только <code>configured</code>, но никогда API keys. Ошибки discovery не отдают browser raw vendor responses.</li>
-      <li>Добавлены EN/RU/SR labels, обновлены README, <code>.env.example</code> и twin-файлы <code>AGENTS.md</code>/<code>CLAUDE.md</code>.</li>
+      <li>Added a provider-neutral interface, descriptor registry and generation fingerprint in <code>internal/ai/provider.go</code>.</li>
+      <li>The existing Gemini transport is shaped as an adapter; requests now support context cancellation, and errors do not include the raw upstream body.</li>
+      <li>Added a direct OpenAI Responses adapter: Bearer auth, 120-second timeout, <code>store: false</code>, <code>gpt-5.6-luna</code> by default, model-aware reasoning effort and safe parsing of completed/incomplete/refusal responses.</li>
+      <li>The block orchestrator routes four blocks through the active adapter. The cache fingerprint includes provider, model, reasoning, output limit and prompt revision; failure backoff is also split by fingerprint.</li>
+      <li>AI config stores independent credentials/model for each provider. Existing Gemini env/settings keep working; legacy <code>GEMINI_MAX_TOKENS</code> remains a fallback.</li>
+      <li>The Admin UI got a provider selector, masked key replacement/explicit clear, editable model suggestions, conditional reasoning and a common output limit. Model discovery no longer saves the key as a side effect.</li>
+      <li>Admin GET returns only <code>configured</code>, never API keys. Discovery errors do not give the browser raw vendor responses.</li>
+      <li>Added EN/RU/SR labels, updated README, <code>.env.example</code> and the twin files <code>AGENTS.md</code>/<code>CLAUDE.md</code>.</li>
     </ul>
 
-    <h3>Проверки</h3>
+    <h3>Checks</h3>
     <ul>
-      <li><code>go test ./internal/ai ./internal/storage ./internal/ui ./internal/tenants ./cmd/server -count=1 -timeout=180s</code> — пройдено.</li>
-      <li><code>go test ./... -count=1 -timeout=180s</code> — пройдено вне sandbox; первый sandbox-run был заблокирован существующим <code>httptest.Server</code> в <code>internal/notify</code>, которому запрещён local bind.</li>
-      <li><code>go build -o /private/tmp/health-ai-provider-server ./cmd/server</code> — пройдено.</li>
-      <li><code>make contract-check</code> с writable temporary <code>GOCACHE</code> — пройдено.</li>
-      <li><code>git diff --check</code> — пройдено.</li>
-      <li>Unit coverage добавлен для OpenAI request/response contract, auth, <code>store=false</code>, incomplete/refusal, 401/429/503, malformed JSON, cancellation, invalid reasoning, provider lookup, cache fingerprint и Admin secret semantics.</li>
+      <li><code>go test ./internal/ai ./internal/storage ./internal/ui ./internal/tenants ./cmd/server -count=1 -timeout=180s</code> — passed.</li>
+      <li><code>go test ./... -count=1 -timeout=180s</code> — passed outside the sandbox; the first sandbox run was blocked by the existing <code>httptest.Server</code> in <code>internal/notify</code>, which is forbidden a local bind.</li>
+      <li><code>go build -o /private/tmp/health-ai-provider-server ./cmd/server</code> — passed.</li>
+      <li><code>make contract-check</code> with a writable temporary <code>GOCACHE</code> — passed.</li>
+      <li><code>git diff --check</code> — passed.</li>
+      <li>Unit coverage added for the OpenAI request/response contract, auth, <code>store=false</code>, incomplete/refusal, 401/429/503, malformed JSON, cancellation, invalid reasoning, provider lookup, cache fingerprint and Admin secret semantics.</li>
     </ul>
 
-    <h3>Известные ограничения и follow-up</h3>
+    <h3>Known limitations and follow-up</h3>
     <ul>
-      <li>Реальный OpenAI smoke test не запускался: API key намеренно не читался и не сохранялся в fixtures. После deploy его нужно ввести через Admin UI и проверить четыре блока.</li>
-      <li>OpenRouter и custom base URL остаются вне scope; registry позволяет добавить их отдельным adapter без изменения block orchestrator.</li>
-      <li>Автоматического cross-provider fallback нет по принятому решению.</li>
-      <li>Переключение provider не удаляет прежние credentials и не очищает старый текст до успешной новой генерации.</li>
-      <li>DB schema и migration не менялись; rollback выполняется выбором Gemini в Admin UI или откатом application release.</li>
+      <li>A real OpenAI smoke test was not run: the API key was deliberately not read and not saved into fixtures. After deploy it must be entered via the Admin UI and the four blocks checked.</li>
+      <li>OpenRouter and custom base URL remain out of scope; the registry lets them be added as a separate adapter without changing the block orchestrator.</li>
+      <li>There is no automatic cross-provider fallback, per the accepted decision.</li>
+      <li>Switching provider does not delete previous credentials and does not clear old text before a successful new generation.</li>
+      <li>DB schema and migration did not change; rollback is done by choosing Gemini in the Admin UI or rolling back the application release.</li>
     </ul>
   </section>
 
   <section class="approval">
-    <h2>Approval gate — выполнен</h2>
+    <h2>Approval gate — passed</h2>
     <p>
-      Пользователь явно одобрил план 2026-08-05. Реализация выполнена в отдельном worktree
-      на ветке <code>codex/ai-provider-openai</code>, созданной от актуального
-      <code>origin/main</code>, чтобы не затронуть незакоммиченные файлы основного checkout.
-      Commit, push, PR и deployment не выполнялись.
+      The user explicitly approved the plan on 2026-08-05. Implementation was done in a separate worktree
+      on branch <code>codex/ai-provider-openai</code>, created from the current
+      <code>origin/main</code>, so as not to touch uncommitted files of the main checkout.
+      Commit, push, PR and deployment were not done.
     </p>
   </section>
 </main>
