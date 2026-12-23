@@ -384,3 +384,32 @@ func TestAwakeAt(t *testing.T) {
 	steps(9)
 	check("up and about", at(9, 30), true)
 }
+
+func TestStressBefore(t *testing.T) {
+	db, cleanup := testDB(t)
+	defer cleanup()
+	// Two hours far above the usual, then calm ones; the running hour has no marks yet.
+	for hour, z := range map[int]float64{9: -1, 11: 3, 12: 3.7, 13: 2.1, 14: 0.2, 15: 0.1} {
+		flags := "{}"
+		if hour >= 12 {
+			flags = "{stress_elevated}"
+		}
+		gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, flags, computed_at)
+			values ($1,$2,$1::text::timestamptz + make_interval(hours => $2),true,$3,$4::text[],now())`, factsDay, hour, z, flags)
+	}
+	gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, flags, computed_at)
+		values ($1,16,$1::text::timestamptz + interval '16 hours','{}',now())`, factsDay)
+	for hour, want := range map[int]*dayfacts.Stress{
+		12: nil, // one such hour is not stress yet
+		14: {Hour: 12}, 15: {Hour: 12}, 16: {Hour: 12, Settled: true}, 17: {Hour: 12, Settled: true},
+	} {
+		got, err := db.stressBefore(context.Background(), factsDay, hour)
+		if err != nil || (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("at %d: %+v %v, want %+v", hour, got, err, want)
+		}
+	}
+	gridExec(t, db, `update grid_hourly_composites set flags='{}' where date=$1`, factsDay)
+	if got, err := db.stressBefore(context.Background(), factsDay, 17); got != nil || err != nil {
+		t.Errorf("without the mark of Today: %+v %v", got, err)
+	}
+}

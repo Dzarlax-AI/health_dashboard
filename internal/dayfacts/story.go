@@ -1,6 +1,7 @@
 package dayfacts
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -112,8 +113,100 @@ const (
 	aboutAfter  = "after" // yesterday and the night after it
 	aboutFelt   = "felt"
 	aboutAdvice = "advice" // the night after advice to go to bed early: for the card alone
+	aboutStress = "stress" // the pulse at rest during the day: for the card alone
 	aboutHabit  = "habit"  // nights after a sport: of the coming night, not the last one
 )
+
+// weekShift is the importance from which a shift of the week is worth telling.
+const weekShift = 1.0
+
+// weekLines tell how the last seven days differ from the seven before them:
+// more, less.
+var weekLines = map[string]map[string][2]string{
+	"ru": {
+		"sleep":    {"ночи последней недели в среднем длиннее, чем неделей раньше", "ночи последней недели в среднем короче, чем неделей раньше"},
+		"steps":    {"за последнюю неделю ходьбы в среднем больше, чем неделей раньше", "за последнюю неделю ходьбы в среднем меньше, чем неделей раньше"},
+		"energy":   {"всю последнюю неделю сил в это время в среднем больше, чем неделей раньше", "всю последнюю неделю сил в это время в среднем меньше, чем неделей раньше"},
+		"night_hr": {"пульс во сне последнюю неделю в среднем выше, чем неделей раньше", "пульс во сне последнюю неделю в среднем ниже, чем неделей раньше"},
+	},
+	"en": {
+		"sleep":    {"the nights of the last week were longer on average than a week earlier", "the nights of the last week were shorter on average than a week earlier"},
+		"steps":    {"more walking on average over the last week than a week earlier", "less walking on average over the last week than a week earlier"},
+		"energy":   {"more energy at this time on average over the last week than a week earlier", "less energy at this time on average over the last week than a week earlier"},
+		"night_hr": {"the pulse in sleep was higher on average over the last week than a week earlier", "the pulse in sleep was lower on average over the last week than a week earlier"},
+	},
+	"sr": {
+		"sleep":    {"noći poslednje nedelje su u proseku duže nego nedelju dana ranije", "noći poslednje nedelje su u proseku kraće nego nedelju dana ranije"},
+		"steps":    {"poslednje nedelje je u proseku više hodanja nego nedelju dana ranije", "poslednje nedelje je u proseku manje hodanja nego nedelju dana ranije"},
+		"energy":   {"poslednje nedelje je u ovo doba u proseku više energije nego nedelju dana ranije", "poslednje nedelje je u ovo doba u proseku manje energije nego nedelju dana ranije"},
+		"night_hr": {"puls u snu je poslednje nedelje u proseku viši nego nedelju dana ranije", "puls u snu je poslednje nedelje u proseku niži nego nedelju dana ranije"},
+	},
+}
+
+// stressLines tell of daytime stress: when it was, and that it is over.
+var stressLines = map[string]struct {
+	line, settled                  string
+	morning, midday, late, evening string
+}{
+	"ru": {"стресс сегодня выше обычного: %s пульс в покое был намного выше, чем всегда", ", потом он успокоился", "утром", "в середине дня", "во второй половине дня", "вечером"},
+	"en": {"stress today is above the usual: %s the pulse at rest was much higher than always", ", then it settled", "in the morning", "in the middle of the day", "in the afternoon", "in the evening"},
+	"sr": {"stres je danas iznad uobičajenog: %s je puls u miru bio mnogo viši nego inače", ", a zatim se smirio", "ujutru", "sredinom dana", "posle podne", "uveče"},
+}
+
+func stressStory(st Stress, lang string) string {
+	w := stressLines[lang]
+	when := w.evening
+	switch {
+	case st.Hour < 11:
+		when = w.morning
+	case st.Hour < 14:
+		when = w.midday
+	case st.Hour < 18:
+		when = w.late
+	}
+	out := fmt.Sprintf(w.line, when)
+	if st.Settled {
+		out += w.settled
+	}
+	return out
+}
+
+// quietStory is the one thing an ordinary day without links of its own can tell of:
+// a shift of the week or how the last night compares with the nights before it. A
+// shift lasts for days, so the subjects take turns by the date.
+func (l *languageWords) quietStory(m Material, lang string) []string {
+	day, err := time.Parse("2006-01-02", m.Date)
+	if err != nil {
+		return nil
+	}
+	facts := slices.Clone(m.Facts)
+	slices.SortStableFunc(facts, func(a, b Fact) int { return cmp.Compare(b.WeekImportance, a.WeekImportance) })
+	var lines []string
+	usual := 0.0
+	for _, f := range facts {
+		if f.Metric == "sleep" {
+			usual = f.Usual
+		}
+		line, ok := weekLines[lang][f.Metric]
+		if !ok || f.WeekImportance < weekShift || f.Week == nil || f.WeekBefore == nil {
+			continue
+		}
+		// "Lower this week" beside a night well above the usual only confuses.
+		switch side := l.item(f, lang).Side; {
+		case *f.Week > *f.WeekBefore && side >= 0:
+			lines = append(lines, line[0])
+		case *f.Week < *f.WeekBefore && side <= 0:
+			lines = append(lines, line[1])
+		}
+	}
+	if !m.NightPartial {
+		lines = append(lines, usualNight(m.Story.Nights, usual, noteLines[lang])...)
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines[day.YearDay()%len(lines):][:1]
+}
 
 func storyTexts(lines []storyLine, limit int, about ...string) []string {
 	var out []string
@@ -137,6 +230,13 @@ func (l *languageWords) story(m Material, lang string, name func(string) string)
 	add := func(format string, args ...any) { out = append(out, storyLine{about, fmt.Sprintf(format, args...)}) }
 	back := func(ago int) time.Time { return today.AddDate(0, 0, -ago) }
 	on := func(ago int) string { return w.on(back(ago)) }
+
+	// Today shows the mark of stress beside the card, so the two must agree.
+	if m.Stress != nil {
+		about = aboutStress
+		add("%s", stressStory(*m.Stress, lang))
+		about = aboutSport
+	}
 
 	usual := 0.0
 	for _, f := range m.Facts {

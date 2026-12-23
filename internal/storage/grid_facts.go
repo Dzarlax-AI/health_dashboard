@@ -123,10 +123,51 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 	if m.Workouts, err = s.workoutsBefore(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: workouts: %w", err)
 	}
+	if m.Stress, err = s.stressBefore(ctx, date, hour); err != nil {
+		return m, fmt.Errorf("day facts: stress: %w", err)
+	}
 	if m.Story, err = s.dayStory(ctx, date, at); err != nil {
 		return m, fmt.Errorf("day facts: story: %w", err)
 	}
 	return m, nil
+}
+
+// stressBefore reads the daytime stress of the finished hours, nil unless the newest
+// of them carries the mark that Today shows (grid_day_stress_v1).
+func (s *DB) stressBefore(ctx context.Context, date string, hour int) (*dayfacts.Stress, error) {
+	rows, err := s.pool.Query(ctx, `select local_hour::int, stress_z::float8, coalesce('stress_elevated' = any(flags), false)
+		from grid_hourly_composites where date = $1 and local_hour < $2 and rest_hour and stress_z is not null order by local_hour`, date, hour)
+	if err != nil {
+		return nil, err
+	}
+	type restHour struct {
+		hour     int
+		z        float64
+		elevated bool
+	}
+	hours, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (h restHour, err error) {
+		return h, r.Scan(&h.hour, &h.z, &h.elevated)
+	})
+	if err != nil || len(hours) == 0 || !hours[len(hours)-1].elevated {
+		return nil, err
+	}
+	var high []int
+	for _, limit := range []float64{2, 1} { // the limits of the rule
+		for _, h := range hours {
+			if h.z > limit {
+				high = append(high, h.hour)
+			}
+		}
+		if len(high) > 0 {
+			break
+		}
+	}
+	if len(high) == 0 {
+		return nil, nil
+	}
+	last := hours[max(0, len(hours)-2):]
+	settled := !slices.ContainsFunc(last, func(h restHour) bool { return h.z > 1 })
+	return &dayfacts.Stress{Hour: high[len(high)/2], Settled: settled}, nil
 }
 
 // dayStory reads the days before: the nights of the device the last one is read
