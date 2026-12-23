@@ -188,9 +188,7 @@ export function AdminAISettingsPanel({ locale }: { locale: Locale }) {
     );
   }
 
-  const nameOf = (id: string) => settings.providers.find((p) => p.id === id)?.display_name ?? id;
   const company = current.display_name;
-  const active = settings.providers.find((p) => p.id === settings.provider);
   const switching = current.id !== settings.provider;
   const unchanged =
     !switching && !apiKey.trim() && model.trim() === savedModel(current) && reasoning === savedEffort(current);
