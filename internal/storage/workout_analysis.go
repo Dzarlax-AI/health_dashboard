@@ -61,6 +61,9 @@ func (s *DB) ActivityWorkouts(ctx context.Context, lang string, days int, now ti
 	for j, w := range sessions {
 		feed.Sessions[j] = w.card
 	}
+	if err := s.addWorkoutSources(ctx, feed.Sessions, i); err != nil {
+		log.Printf("workout sources: %v", err)
+	}
 	if len(sessions) == 0 || !TodayAIInsightGenerationEnabled(s, cfg) {
 		return feed, nil
 	}

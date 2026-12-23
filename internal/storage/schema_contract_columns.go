@@ -796,5 +796,7 @@ func runtimeContractColumns() []ColumnDefinition {
 		{Table: "workouts", Column: "origin", DataType: "text", Nullable: false},
 		{Table: "workouts", Column: "import_run_id", DataType: "bigint", Nullable: true},
 		{Table: "workouts", Column: "source_snapshot_at", DataType: "timestamp with time zone", Nullable: true},
+		{Table: "workouts", Column: "source_name", DataType: "text", Nullable: true},
+		{Table: "workouts", Column: "pulse_source", DataType: "text", Nullable: true},
 	}
 }

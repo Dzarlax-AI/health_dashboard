@@ -385,6 +385,8 @@ func (s *DB) EnsureAllTablesContext(ctx context.Context) error {
 			origin            TEXT NOT NULL DEFAULT 'live',
 			import_run_id     BIGINT,
 			source_snapshot_at TIMESTAMPTZ,
+			source_name       TEXT,
+			pulse_source      TEXT,
 			CONSTRAINT chk_workout_times CHECK (end_time >= start_time)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_workouts_start_time ON workouts (start_time DESC)`,

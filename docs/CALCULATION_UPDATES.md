@@ -1445,3 +1445,15 @@ formula, the insight formula and the schema contract do not change; the inputs d
 - A balance period whose episodes came from another device than the one its night is
   read from is counted from that device's stages. The grid pass rewrites every saved
   snapshot once.
+
+## Pulse and source of a workout (schema contract 49, 2026-12-23)
+
+- `workouts.source_name` is the app or device that recorded the workout, sent by
+  newer iOS builds as `sourceName`. The workout card shows it.
+- A workout without a pulse of its own (a ring's walk) takes the average a watch
+  measured meanwhile (`workout_pulse_v1`): at least three readings and one per ten
+  minutes. `workouts.pulse_source` names that watch and is NULL for a pulse the
+  workout reported. Peak and zones stay empty: sparse readings miss them.
+- It is filled when the workout is saved and by every dirty-date repair for the
+  last 14 days, so the readings may arrive later. Older workouts are not touched.
+- Contract 49: redeploy the tenant dbt workers with the release.

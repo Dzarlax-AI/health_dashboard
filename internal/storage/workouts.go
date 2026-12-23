@@ -25,6 +25,9 @@ type Workout struct {
 	DurationSec float64   `json:"duration_sec"`
 	IsIndoor    bool      `json:"is_indoor"`
 	Location    string    `json:"location,omitempty"`
+	// SourceName is the app or device that recorded the workout. It is written
+	// on ingest; a sender that omits it keeps the stored one.
+	SourceName string `json:"-"`
 
 	AvgHRBPM   *float64 `json:"avg_hr_bpm,omitempty"`
 	MaxHRBPM   *float64 `json:"max_hr_bpm,omitempty"`
@@ -117,7 +120,8 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 	// Every stored column that feeds a derived result is compared in the same
 	// statement that locks the row, so an identical resend reads as unchanged.
 	if err := tx.QueryRow(ctx, `SELECT start_time, end_time,
-			(name, start_time, end_time, duration_sec, is_indoor, location, avg_hr_bpm, max_hr_bpm,
+			(name, start_time, end_time, duration_sec, is_indoor, location,
+			 CASE WHEN pulse_source IS NULL THEN avg_hr_bpm END, max_hr_bpm,
 			 energy_kcal, intensity, distance_km, avg_speed_kmh, max_speed_kmh, elevation_up_m,
 			 step_count_total, step_cadence_spm, temperature_c, humidity_pct,
 			 hr_z1_sec, hr_z2_sec, hr_z3_sec, hr_z4_sec, hr_z5_sec)
@@ -147,10 +151,10 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 			distance_km, avg_speed_kmh, max_speed_kmh, elevation_up_m,
 			step_count_total, step_cadence_spm, temperature_c, humidity_pct,
 			hr_z1_sec, hr_z2_sec, hr_z3_sec, hr_z4_sec, hr_z5_sec,
-			origin, import_run_id, source_snapshot_at
+			origin, import_run_id, source_snapshot_at, source_name
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,
-			'live', NULL, NOW()
+			'live', NULL, NOW(), $26
 		)
 		ON CONFLICT (external_id) DO UPDATE SET
 			received_at = NOW(),
@@ -161,7 +165,9 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 			duration_sec = excluded.duration_sec,
 			is_indoor = excluded.is_indoor,
 			location = excluded.location,
-			avg_hr_bpm = excluded.avg_hr_bpm,
+			avg_hr_bpm = COALESCE(excluded.avg_hr_bpm, CASE WHEN workouts.pulse_source IS NOT NULL THEN workouts.avg_hr_bpm END),
+			pulse_source = CASE WHEN excluded.avg_hr_bpm IS NULL THEN workouts.pulse_source END,
+			source_name = COALESCE(excluded.source_name, workouts.source_name),
 			max_hr_bpm = excluded.max_hr_bpm,
 			energy_kcal = excluded.energy_kcal,
 			intensity = excluded.intensity,
@@ -189,8 +195,12 @@ func (s *DB) UpsertWorkout(healthRecordID int64, w Workout) error {
 		w.DistanceKm, w.AvgSpeedKmh, w.MaxSpeedKmh, w.ElevationUpM,
 		w.StepCountTotal, w.StepCadenceSpm, w.TemperatureC, w.HumidityPct,
 		w.HRZ1Sec, w.HRZ2Sec, w.HRZ3Sec, w.HRZ4Sec, w.HRZ5Sec,
+		nullableString(cleanSourceName(w.SourceName)),
 	)
 	if err != nil {
+		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
+	}
+	if err := fillWorkoutPulse(ctx, tx, "w.external_id = $1", w.ExternalID); err != nil {
 		return fmt.Errorf("upsert workout %s: %w", w.ExternalID, err)
 	}
 	if !existed || contentChanged || !oldStart.Equal(w.StartTime) || !oldEnd.Equal(w.EndTime) {

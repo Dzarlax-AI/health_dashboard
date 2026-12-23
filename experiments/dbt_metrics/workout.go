@@ -47,3 +47,13 @@ var workoutContextMacro string
 func WorkoutContextSQL(relation string) string {
 	return workoutSQL(workoutContextMacro, "{{ sessions }}", relation, "{{ today }}", "$1::date", "{{ cutoff }}", "$2::timestamptz", "{{ zone }}", "$3::text", "{{ days }}", "$4::int", "{{ row_limit }}", "$5::int")
 }
+
+//go:embed macros/workout_pulse_v1.sql
+var workoutPulseMacro string
+
+// WorkoutPulseSQL renders the watch's average pulse (id, pulse, source) of
+// sessions (id, start_time, end_time) from points (id, instant, qty, source).
+func WorkoutPulseSQL(sessions, points string) string {
+	return strings.NewReplacer("{{ sessions }}", sessions, "{{ points }}", points).
+		Replace(macroBody(stripJinjaComments(workoutPulseMacro)))
+}

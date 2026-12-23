@@ -55,6 +55,8 @@ type haeWorkout struct {
 	Duration float64 `json:"duration"`
 	IsIndoor bool    `json:"isIndoor"`
 	Location string  `json:"location"`
+	// The app or device that recorded the workout (newer health-sync builds).
+	SourceName string `json:"sourceName,omitempty"`
 
 	AvgHeartRate       *qtyUnits `json:"avgHeartRate,omitempty"`
 	MaxHeartRate       *qtyUnits `json:"maxHeartRate,omitempty"`
@@ -237,7 +239,7 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 	if end.Before(start) {
 		return storage.Workout{}, fmt.Errorf("end %q is before start %q", hw.End, hw.Start)
 	}
-	if strings.ContainsRune(hw.ID+hw.Name+hw.Location, 0) {
+	if strings.ContainsRune(hw.ID+hw.Name+hw.Location+hw.SourceName, 0) {
 		return storage.Workout{}, fmt.Errorf("text contains a NUL character")
 	}
 	out := storage.Workout{
@@ -248,6 +250,7 @@ func convertHAEWorkout(hw haeWorkout, zones health.HRZones, zoneSeconds func(hea
 		DurationSec: hw.Duration,
 		IsIndoor:    hw.IsIndoor,
 		Location:    hw.Location,
+		SourceName:  hw.SourceName,
 	}
 	if hw.AvgHeartRate != nil {
 		v := hw.AvgHeartRate.Qty

@@ -213,6 +213,8 @@ func (s *DB) EnsureIndexesContext(ctx context.Context) error {
 		{"workouts", "origin", `ALTER TABLE workouts ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'live'`},
 		{"workouts", "import_run_id", `ALTER TABLE workouts ADD COLUMN IF NOT EXISTS import_run_id BIGINT`},
 		{"workouts", "source_snapshot_at", `ALTER TABLE workouts ADD COLUMN IF NOT EXISTS source_snapshot_at TIMESTAMPTZ`},
+		{"workouts", "source_name", `ALTER TABLE workouts ADD COLUMN IF NOT EXISTS source_name TEXT`},
+		{"workouts", "pulse_source", `ALTER TABLE workouts ADD COLUMN IF NOT EXISTS pulse_source TEXT`},
 		// EnergyBank EOD snapshot columns. Capacity / current / drain are 0–100;
 		// verdict is "rest" / "active_recovery" / "moderate" / "push_hard" (matches
 		// EnergyBank.ActionVerdict). NULL means no snapshot was taken — the row

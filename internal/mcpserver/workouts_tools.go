@@ -50,7 +50,8 @@ func registerWorkoutTools(s *server.MCPServer, _ DBResolver) {
   start_time, end_time  — TIMESTAMPTZ
   duration_sec          — total seconds
   is_indoor, location   — environment
-  avg_hr_bpm, max_hr_bpm — heart rate (NULL if no HR samples were recorded)
+  avg_hr_bpm, max_hr_bpm — heart rate (NULL if no HR samples were recorded; the average of a workout
+                 recorded without a pulse, e.g. by a ring, comes from the watch worn meanwhile)
   energy_kcal           — active calories burned
   distance_km, avg_speed_kmh, max_speed_kmh — for runs / rides / walks
   elevation_up_m        — gross ascent (outdoor)
