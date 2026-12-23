@@ -193,7 +193,7 @@ var dayTurns = dayWords(
 		`(?:без|вместо) (?:_ )?(?:отдыха|сна|покоя|передышки)|(?:незачем|хватит|забудь(?: об| про)?) ` + ruRest + `|(?:пропусти|отложи|отмени|сократи) (?:отдых|сон|передышку)`,
 		`(?:ляг|лечь|ложись|ложиться|засни|засыпай|заснуть|уснуть|спать|отбой) (?:_ ){0,3}(?:позже|попозже|поздно|позднее)|(?:позже|попозже|поздно|позднее) (?:_ ){0,2}(?:ляг|лечь|ложись|ложиться|спать)|(?:посиди|засидись) (?:_ )?(?:подольше|допоздна|попозже)`,
 		`не (?:(?:нуж*|надо|стоит|обязательно|спеши|торопись) (?:_ )?)?(?:ложись|ложиться|ляг|лечь|спать|в постель|в кровать)`,
-		`засиде*|засиживайся|(?:посиди|сиди) (?:_ )?(?:до|за)|(?:спать|поспи) (?:_ ){0,3}(?:меньше|поменьше)`,
+		`засиде*|засиживайся|(?:посиди|сиди) (?:_ )?до|замени (?:_ )?(?:отдых|сон|покой)|(?:спать|поспи) (?:_ ){0,3}(?:меньше|поменьше)`,
 		`(?:вставай|встань|просыпайся|проснись) (?:_ ){0,2}(?:раньше|пораньше)`},
 	[]string{enRest + ` (?:_ )?(?:(?:is|are) (?:_ )?not|isn['’]t|not) (?:_ )?(?:need*|necess*|requir*|important|essential)|` + enRest + ` (?:_ )?(?:can wait|is optional|is unnecessary|is overrated)`,
 		`(?:not|_['’]t|no need|need not|never|without|instead of|rather than|skip|forget|postpone|cut) (?:(?:to|for|about|your|the|any|a|some|need|have) ){0,3}` + enRest,
@@ -214,14 +214,14 @@ const (
 )
 
 var dayHolds = dayWords(
-	[]string{`не (?:_ ){0,3}(?:позже|попозже|поздно|позднее|допоздна|засиживайся|засидеться|сиди (?:_ )?(?:до|за))|не (?:пропускай|пропусти|откладывай|забудь|забывай) (?:_ ){0,2}` + ruRest},
+	[]string{`не (?:_ ){0,3}(?:позже|попозже|поздно|позднее|допоздна|засиживайся|засидеться|сиди (?:_ )?до)|не (?:пропускай|пропусти|откладывай|забудь|забывай) (?:_ ){0,2}` + ruRest},
 	[]string{`rest of|(?:no|not|_['’]t|never|avoid) (?:_ ){0,4}(?:later|late)|(?:not|_['’]t|never|avoid) stay(?:ing)? up|(?:not|_['’]t|never) (?:skip|cut|postpone|forget|delay|miss) (?:_ ){0,2}` + enRest},
 	[]string{`(?:ne|nemoj) (?:_ ){0,4}(?:kasnije|kasno)|(?:ne|nemoj)(?: da)? (?:preskač*|preskoči*|odlaž*|odloži*|zaborav*) (?:_ ){0,2}` + srRest},
 )
 
 // dayAdvice widens conclusionAdvice with other words for the same action.
 var dayAdvice = adviceChecks(map[string]map[string]string{
-	"ru": {"enough recover low": `полегче|расслаб|неспешн|тих(?:ий|о|им)|поко[йя]`, "easy": `вместо|полегче|л[её]гк|отдых|отдохн|расслаб|неспешн|тих(?:ий|о|им)`},
+	"ru": {"enough recover low": `полегче|расслаб|неспешн|тих(?:ий|о|им)|поко[йя]`, "easy": `вместо|замени|полегче|л[её]гк|отдых|отдохн|расслаб|неспешн|тих(?:ий|о|им)`},
 	"en": {"enough recover low": `\b(?:take it easy|easier|gentle|relax|unwind|wind down|take it slow)`, "easy": `\b(?:take it easy|easier|gentle|instead of|rather than|rest|relax|unwind|slow|quiet)`},
 	"sr": {"enough recover low": `polako|opust|lagan|lakše|tih(?:o|a)`, "easy": `umesto|lakše|lagan|odmor|odmar|polako|opust|tih(?:o|a)`},
 })
