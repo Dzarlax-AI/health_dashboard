@@ -50,8 +50,9 @@ jobs:
       web_tests: ${{ steps.classify.outputs.web_tests }}
       web_visual: ${{ steps.classify.outputs.web_visual }}
       insight_light: ${{ steps.classify.outputs.insight_light }}
-      insight_db: ${{ steps.classify.outputs.insight_db }}
       storage_shards: ${{ steps.classify.outputs.storage_shards }}
+      storage_tests: ${{ steps.storage.outputs.tests }}
+      storage_jobs: ${{ steps.storage.outputs.jobs }}
       main_suites: ${{ steps.classify.outputs.main_suites }}
       tree: ${{ steps.classify.outputs.tree }}
     steps:
@@ -85,6 +86,7 @@ jobs:
         run: |
           set -eu
           DIFF_BASE=$(./scripts/resolve-diff-base.sh)
+          echo "diff_base=$DIFF_BASE" >> "$GITHUB_OUTPUT"
           echo "Diff base: ${DIFF_BASE:-<empty: everything changed>}"
           changed_paths="$RUNNER_TEMP/changed-paths.txt"
           ./scripts/list-changed-paths.sh "$DIFF_BASE" "$GITHUB_SHA" > "$changed_paths"
@@ -106,6 +108,32 @@ jobs:
           fi
           echo "main_suites=$main_suites" | tee -a "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-go@v6
+        if: ${{ github.event_name == 'pull_request' && steps.classify.outputs.storage_shards == 'true' && steps.classify.outputs.insight_light != 'true' }}
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Which storage tests the change can reach, read from the code itself
+      # (scripts/storagetests). Everything runs when that cannot be told.
+      - name: Choose storage tests
+        id: storage
+        env:
+          DIFF_BASE: ${{ steps.classify.outputs.diff_base }}
+          SELECT: ${{ github.event_name == 'pull_request' && steps.classify.outputs.storage_shards == 'true' && steps.classify.outputs.insight_light != 'true' }}
+        shell: bash
+        run: |
+          set -eu
+          tests="$RUNNER_TEMP/storage-tests.txt"
+          echo all > "$tests"
+          if test "$SELECT" = true; then
+            if ! go run ./scripts/storagetests "$DIFF_BASE" < "$RUNNER_TEMP/changed-paths.txt" > "$tests"; then
+              echo "::warning::could not choose the storage tests; all of them run"
+              echo all > "$tests"
+            fi
+          fi
+          python3 scripts/storage-test-shards.py choose --tests "$tests" | tee -a "$GITHUB_OUTPUT"
+
   # Tests run on pull requests and manual runs. A push to main only lands
   # through a pull request that already passed them, so main builds, smoke-tests
   # and publishes the images without running the suites again. Pull requests
@@ -115,13 +143,11 @@ jobs:
   # Insight light (insight_light=true, scripts/insight-light-paths.sh): every
   # Go path is insight wording, prompts, presentation or screens. The pull
   # request runs the insight DB lane instead of the four DB lanes and the
-  # storage shards. A change that reaches the storage tests only through files
-  # of AI texts (insight_db=true) runs that lane in place of the shards and
-  # keeps the four DB lanes. main runs build, the DB lanes and the shards before it
-  # publishes whenever its release diff may hold a light change
-  # (light_present: a light path, or an unknown diff base), so a light change
-  # still passes every suite once, even released together with others. It skips
-  # them when a pull request already passed all of them on exactly this tree
+  # storage shards. Any other change that reaches the storage tests runs those
+  # of them that it can reach (scripts/storagetests). main runs build, the DB
+  # lanes and all shards before it publishes whenever a pull request in the
+  # release may have run only a part of them (light_present). It skips them when
+  # a pull request already passed all of them on exactly this tree
   # (scripts/suites-already-passed.sh).
   build:
     name: Build, Vet & Test
@@ -333,12 +359,12 @@ jobs:
 
   # The DB tests an insight or AI text change can reach (make
   # test-db-insight-light): in place of the four DB lanes and the storage
-  # shards when every Go path is insight light, in place of the shards alone
-  # when other files change too. main reruns those before it publishes.
+  # shards when every Go path is insight light. main reruns those before it
+  # publishes.
   insight-db-tests:
     name: Insight DB Tests
     needs: [classify-image-changes]
-    if: ${{ github.event_name == 'pull_request' && needs.classify-image-changes.outputs.insight_db == 'true' }}
+    if: ${{ github.event_name == 'pull_request' && needs.classify-image-changes.outputs.insight_light == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -390,14 +416,15 @@ jobs:
     name: Storage DB Shards (${{ matrix.job }})
     needs: [classify-image-changes]
     # A pull request runs the shards only when a changed path reaches the
-    # storage tests (storage_shards, scripts/storage-deps.txt).
+    # storage tests (storage_shards, scripts/storage-deps.txt), and of them only
+    # the ones it can reach, on as many jobs as they need.
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && needs.classify-image-changes.outputs.storage_shards != 'false' && needs.classify-image-changes.outputs.insight_light != 'true') || (github.event_name == 'push' && needs.classify-image-changes.outputs.main_suites == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        job: [0, 1, 2, 3, 4, 5, 6, 7]
+        job: ${{ fromJSON(needs.classify-image-changes.outputs.storage_jobs) }}
     services:
       postgres:
         image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
@@ -448,10 +475,14 @@ jobs:
         run: python3 scripts/storage-test-shards.py check $(( ${{ strategy.job-total }} * SHARDS_PER_JOB ))
 
       - name: Run storage shards
+        env:
+          STORAGE_TESTS: ${{ needs.classify-image-changes.outputs.storage_tests }}
         run: |
+          printf '%s\n' "$STORAGE_TESTS" > "$RUNNER_TEMP/storage-tests.txt"
           total=$(( ${{ strategy.job-total }} * SHARDS_PER_JOB ))
           first=$(( ${{ strategy.job-index }} * SHARDS_PER_JOB ))
           python3 scripts/storage-test-shards.py run "$total" --shards "$first-$(( first + SHARDS_PER_JOB - 1 ))" \
+            --tests "$RUNNER_TEMP/storage-tests.txt" \
             --dsn "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" --out "$RUNNER_TEMP/storage-shards"
 
       - name: Upload shard durations
@@ -679,7 +710,7 @@ jobs:
 
   docker-amd64:
     name: Docker Build & Push (amd64)
-    # storage-shards runs on main only after an insight light change and on a
+    # storage-shards runs on main only when light_present is set and on a
     # manual run; then a failed shard must stop publication before any release
     # state is written.
     needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
@@ -754,7 +785,7 @@ jobs:
 
   docker-frontend-amd64:
     name: Frontend Docker Build & Push (amd64)
-    # storage-shards runs on main only after an insight light change and on a
+    # storage-shards runs on main only when light_present is set and on a
     # manual run; then a failed shard must stop publication before any release
     # state is written.
     needs: [classify-image-changes, build, db-tests, storage-shards, web, production-routing, container-smoke]
@@ -1239,7 +1270,6 @@ jobs:
           GO_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.go_tests }}
           WEB_TESTS_REQUIRED: ${{ needs.classify-image-changes.outputs.web_tests }}
           INSIGHT_LIGHT: ${{ needs.classify-image-changes.outputs.insight_light }}
-          INSIGHT_DB: ${{ needs.classify-image-changes.outputs.insight_db }}
           MAIN_SUITES: ${{ needs.classify-image-changes.outputs.main_suites }}
           STORAGE_SHARDS_REQUIRED: ${{ needs.classify-image-changes.outputs.storage_shards }}
           INSIGHT_DB_RESULT: ${{ needs.insight-db-tests.result }}
@@ -1271,10 +1301,10 @@ jobs:
           expect worker-image "$DBT_WORKER_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
 
           if test "$EVENT_NAME" = push; then
-            # main: the pull requests already ran the suites, unless the
-            # release may hold an insight light change, whose pull request ran
-            # only the insight lane: then build, the DB lanes and the shards
-            # run here, unless a pull request passed them on this very tree.
+            # main: the pull requests already ran the suites, unless one of
+            # them may have run only a part (light_present): then build, the DB
+            # lanes and the shards run here, unless a pull request passed them
+            # on this very tree.
             for result in "$WEB_RESULT" "$DBT_WORKER_TESTS_RESULT" "$INSIGHT_DB_RESULT"; do
               expect suite "$result" skipped
             done
@@ -1292,11 +1322,7 @@ jobs:
             else
               expect db-tests "$DB_RESULT" "$(required "$GO_TESTS_REQUIRED")"
               expect storage-shards "$STORAGE_SHARDS_RESULT" "$(required "$STORAGE_SHARDS_REQUIRED")"
-              if test "$EVENT_NAME" = pull_request && test "$INSIGHT_DB" = true; then
-                expect insight-db-tests "$INSIGHT_DB_RESULT" success
-              else
-                expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
-              fi
+              expect insight-db-tests "$INSIGHT_DB_RESULT" skipped
             fi
             expect web "$WEB_RESULT" "$(required "$WEB_TESTS_REQUIRED")"
             expect worker-tests "$DBT_WORKER_TESTS_RESULT" "$(required "$DBT_WORKER_REQUIRED")"
@@ -1321,7 +1347,7 @@ jobs:
       # after the gate above passed and every heavy suite really ran.
       - name: Prepare the mark of a full run
         id: full
-        if: ${{ github.event_name == 'pull_request' && needs.build.result == 'success' && needs.db-tests.result == 'success' && needs.storage-shards.result == 'success' }}
+        if: ${{ github.event_name == 'pull_request' && needs.build.result == 'success' && needs.db-tests.result == 'success' && needs.storage-shards.result == 'success' && needs.classify-image-changes.outputs.storage_tests == 'all' }}
         run: echo "Every heavy suite passed on this tree." > "$RUNNER_TEMP/full-suites.txt"
 
       - name: Mark the tree as fully tested

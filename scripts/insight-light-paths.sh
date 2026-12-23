@@ -29,27 +29,6 @@ is_insight_light_path() {
 	return 1
 }
 
-# Paths that the storage tests compile from but that no calculation reads: the
-# light packages above and the storage files that only keep or name AI texts.
-# A change that reaches storage through these alone runs the insight DB lane in
-# place of the storage shards; the other DB lanes follow their own rule.
-# Exact names, on purpose: settings.go is read by the energy calculation, and
-# the insight lab, the journal schema and the other insight files select facts
-# or create tables, so they keep the shards.
-is_storage_wording_path() {
-	case "$1" in
-		internal/ai/* | internal/conclusion/* | internal/copylint/* | \
-			internal/insight/present*.go | internal/insight/phrasing_input.go | \
-			internal/storage/card_model.go | internal/storage/card_model_test.go | \
-			internal/storage/insight_journal.go | internal/storage/insight_journal_read.go | \
-			internal/storage/insight_journal_test.go | \
-			internal/storage/insight_trial.go | internal/storage/insight_trial_test.go)
-			return 0
-			;;
-	esac
-	return 1
-}
-
 # Paths that reach no Go code at all (web app, docs, markdown). They neither
 # make a change light nor stop it from being light.
 is_non_go_path() {
