@@ -60,7 +60,7 @@ func (l *languageWords) takeaway(m Material, story []string, lang string) string
 	// Rarely much, or clearly more by the evening, when the totals hardly move.
 	more := func(metric string) bool {
 		f := facts[metric]
-		return side[metric] > 0 && (f.Notable || m.Hour >= eveningHour && f.Value >= 1.25*f.Usual)
+		return side[metric] > 0 && (f.Notable || m.Hour >= eveningHour && f.Importance > 0 && f.Value >= 1.25*f.Usual)
 	}
 	switch {
 	case long && side["night_hr"] < 0 && !poor:

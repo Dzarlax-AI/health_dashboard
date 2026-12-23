@@ -36,7 +36,8 @@ func TestTakeaway(t *testing.T) {
 			{"a good night and a poor morning", Material{Facts: []Fact{long, low}, Answers: []Answer{{Answer: "meh"}}}, ""},
 			{"a good night and a poor day before", Material{Facts: []Fact{long, low}, Answers: []Answer{{DaysAgo: 1, Answer: "meh"}}}, w.rested},
 			{"a bad night and a great morning", Material{Facts: []Fact{short, high}, Answers: []Answer{{Answer: "great"}}}, ""},
-			{"clearly more steps by the evening", Material{Facts: []Fact{{Metric: "steps", Value: 9000, Usual: 7000}, fact("energy", 18, 45)}}, w.spent},
+			{"clearly more steps by the evening", Material{Facts: []Fact{{Metric: "steps", Value: 9000, Usual: 7000, Importance: 1}, fact("energy", 18, 45)}}, w.spent},
+			{"few steps, though more than usual", Material{Facts: []Fact{{Metric: "steps", Value: 1000, Usual: 700}, fact("energy", 18, 45)}}, ""},
 			{"a few steps more in the morning", Material{Hour: 9, Facts: []Fact{{Metric: "steps", Value: 350, Usual: 300}, fact("energy", 18, 45)}}, ""},
 			{"calmer nights of the week", Material{Facts: []Fact{calmer}}, w.calmerNights},
 		} {
