@@ -1,7 +1,6 @@
 package dayfacts
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -145,12 +144,12 @@ var weekLines = map[string]map[string][2]string{
 
 // stressLines tell of daytime stress: when it was, and that it is over.
 var stressLines = map[string]struct {
-	line, settled                  string
+	line, much, settled            string
 	morning, midday, late, evening string
 }{
-	"ru": {"стресс сегодня выше обычного: %s пульс в покое был намного выше, чем всегда", ", потом он успокоился", "утром", "в середине дня", "во второй половине дня", "вечером"},
-	"en": {"stress today is above the usual: %s the pulse at rest was much higher than always", ", then it settled", "in the morning", "in the middle of the day", "in the afternoon", "in the evening"},
-	"sr": {"stres je danas iznad uobičajenog: %s je puls u miru bio mnogo viši nego inače", ", a zatim se smirio", "ujutru", "sredinom dana", "posle podne", "uveče"},
+	"ru": {"стресс сегодня выше обычного: %s пульс в покое был %sвыше, чем всегда", "намного ", ", потом он успокоился", "утром", "в середине дня", "во второй половине дня", "вечером"},
+	"en": {"stress today is above the usual: %s the pulse at rest was %shigher than usual", "much ", ", then it settled", "in the morning", "in the middle of the day", "in the afternoon", "in the evening"},
+	"sr": {"stres je danas iznad uobičajenog: %s je puls u miru bio %sviši nego inače", "mnogo ", ", a zatim se smirio", "ujutru", "sredinom dana", "posle podne", "uveče"},
 }
 
 func stressStory(st Stress, lang string) string {
@@ -164,7 +163,11 @@ func stressStory(st Stress, lang string) string {
 	case st.Hour < 18:
 		when = w.late
 	}
-	out := fmt.Sprintf(w.line, when)
+	much := ""
+	if st.Strong {
+		much = w.much
+	}
+	out := fmt.Sprintf(w.line, when, much)
 	if st.Settled {
 		out += w.settled
 	}
@@ -173,39 +176,52 @@ func stressStory(st Stress, lang string) string {
 
 // quietStory is the one thing an ordinary day without links of its own can tell of:
 // a shift of the week or how the last night compares with the nights before it. A
-// shift lasts for days, so the subjects take turns by the date.
+// shift lasts for days, so the subjects take turns by the date. Walking and energy
+// move by the hour, so they are told only of a finished day that has no other line:
+// the subject of a card must not change as the day goes on.
 func (l *languageWords) quietStory(m Material, lang string) []string {
 	day, err := time.Parse("2006-01-02", m.Date)
 	if err != nil {
 		return nil
 	}
-	facts := slices.Clone(m.Facts)
-	slices.SortStableFunc(facts, func(a, b Fact) int { return cmp.Compare(b.WeekImportance, a.WeekImportance) })
-	var lines []string
-	usual := 0.0
-	for _, f := range facts {
-		if f.Metric == "sleep" {
-			usual = f.Usual
+	week := func(metric string) []string {
+		i := slices.IndexFunc(m.Facts, func(f Fact) bool { return f.Metric == metric })
+		if i < 0 {
+			return nil
 		}
-		line, ok := weekLines[lang][f.Metric]
-		if !ok || f.WeekImportance < weekShift || f.Week == nil || f.WeekBefore == nil {
-			continue
+		f := m.Facts[i]
+		if f.WeekImportance < weekShift || f.Week == nil || f.WeekBefore == nil {
+			return nil
 		}
 		// "Lower this week" beside a night well above the usual only confuses.
 		switch side := l.item(f, lang).Side; {
 		case *f.Week > *f.WeekBefore && side >= 0:
-			lines = append(lines, line[0])
+			return []string{weekLines[lang][metric][0]}
 		case *f.Week < *f.WeekBefore && side <= 0:
-			lines = append(lines, line[1])
+			return []string{weekLines[lang][metric][1]}
 		}
-	}
-	if !m.NightPartial {
-		lines = append(lines, usualNight(m.Story.Nights, usual, noteLines[lang])...)
-	}
-	if len(lines) == 0 {
 		return nil
 	}
-	return lines[day.YearDay()%len(lines):][:1]
+	night := func() []string {
+		i := slices.IndexFunc(m.Facts, func(f Fact) bool { return f.Metric == "sleep" })
+		if i < 0 || m.NightPartial {
+			return nil
+		}
+		return usualNight(m.Story.Nights, m.Facts[i].Usual, noteLines[lang])
+	}
+	subjects := [][]string{week("sleep"), night(), week("night_hr")}
+	for i := range subjects {
+		if line := subjects[(day.YearDay()+i)%len(subjects)]; len(line) > 0 {
+			return line
+		}
+	}
+	if m.Hour >= finishedHour {
+		if line := week("steps"); line != nil {
+			return line
+		}
+		return week("energy")
+	}
+	return nil
 }
 
 func storyTexts(lines []storyLine, limit int, about ...string) []string {

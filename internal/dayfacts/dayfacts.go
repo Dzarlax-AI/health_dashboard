@@ -37,10 +37,11 @@ type Fact struct {
 	WeekImportance float64
 }
 
-// Stress is when the pulse at rest stood far above the personal one today.
+// Stress is when the pulse at rest stood above the personal one today.
 type Stress struct {
-	Hour    int  // the middle of those hours
-	Settled bool // the last hours at rest were usual again
+	Hour    int  // when it stood highest
+	Strong  bool // far above
+	Settled bool // two hours at rest in a row were usual since
 }
 
 // Workout is a finished workout of the day. Usual values are the mean of the

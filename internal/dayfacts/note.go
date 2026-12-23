@@ -159,7 +159,7 @@ func (in Input) meaning(notableOnly bool) string {
 	for _, w := range in.Workouts {
 		sports = append(sports, w.Name)
 	}
-	raw, _ := json.Marshal([]any{in.Part, in.DayFinished, facts, in.Story, sports, in.Decision.ActiveRestriction})
+	raw, _ := json.Marshal([]any{in.Part, in.DayFinished, facts, in.Story, sports, in.Decision.ActiveRestriction, in.Takeaway})
 	return string(raw)
 }
 

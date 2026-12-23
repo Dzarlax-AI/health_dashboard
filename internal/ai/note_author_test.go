@@ -87,6 +87,15 @@ func TestClaimsAgainstFacts(t *testing.T) {
 		{"sr", "Duga noć, konačno.", true, false},
 		{"sr", "Kratka noć za tobom.", true, true},
 		{"sr", "Puls je u snu bio viši nego obično.", true, true},
+		// The pulse of the day is another matter, days in a count are not.
+		{"ru", "Днём пульс был намного выше обычного.", false, true},
+		{"ru", "В середине дня пульс в покое был выше, чем всегда.", false, true},
+		{"ru", "Ночной пульс выше обычного уже три дня.", false, false},
+		{"ru", "Ночной пульс самый высокий за 23 дня.", false, false},
+		{"en", "In the middle of the day your pulse ran much higher than usual.", false, true},
+		{"en", "Your pulse in sleep was higher than usual this morning.", false, false},
+		{"sr", "Sredinom dana je puls bio mnogo viši nego inače.", false, true},
+		{"sr", "Noćni puls je viši nego obično već 14 dana.", false, false},
 	} {
 		m := material(9.5, 48, 70)
 		if c.short {

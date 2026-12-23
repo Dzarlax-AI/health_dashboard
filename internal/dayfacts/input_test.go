@@ -121,10 +121,22 @@ func TestBuildOrdinaryDay(t *testing.T) {
 		{"a shift the last night denies", []Fact{{Metric: "night_hr", Value: 64, Usual: 55, Week: ptr(56.0), WeekBefore: ptr(58.0), WeekImportance: 2}}, Story{}, ""},
 		{"a run of usual nights", []Fact{shift("sleep", 7.5, 7.5, 0)}, Story{Nights: map[int]float64{0: 7.5, 1: 7.4, 2: 7.6}}, "nights of the usual length in a row: 3"},
 	} {
-		in, ok := Build(Material{Date: "2026-06-30", Facts: c.facts, Story: c.story}, calm, "en", name)
+		in, ok := Build(Material{Date: "2026-06-30", Hour: 21, Facts: c.facts, Story: c.story}, calm, "en", name)
 		if ok != (c.want != "") || ok && (len(in.Story) != 1 || in.Story[0] != c.want) {
 			t.Errorf("%s: %v %q", c.name, ok, in.Story)
 		}
+	}
+	// The subject stays while the numbers of the day move by the hour.
+	for _, steps := range []float64{0.9, 1.1, 1.5} {
+		for _, hour := range []int{10, 15, 22} {
+			m := Material{Date: "2026-06-30", Hour: hour, Facts: []Fact{shift("sleep", 7.9, 7.2, 1.2), shift("steps", 6000, 4000, steps)}}
+			if in, ok := Build(m, calm, "en", name); !ok || in.Story[0] != weekLines["en"]["sleep"][0] {
+				t.Errorf("at %d with %v: %v %q", hour, steps, ok, in.Story)
+			}
+		}
+	}
+	if _, ok := Build(Material{Date: "2026-06-30", Hour: 10, Facts: []Fact{shift("steps", 6000, 4000, 1.5)}}, calm, "en", name); ok {
+		t.Error("walking judged in the morning")
 	}
 	// A shift that lasts takes turns with the night, and weak findings stay out.
 	m := Material{Facts: []Fact{shift("sleep", 7.9, 7.2, 1.04), {Metric: "night_hrv", Value: 40, Usual: 46, Importance: 0.4}},
@@ -142,14 +154,17 @@ func TestBuildOrdinaryDay(t *testing.T) {
 	}
 	for lang, want := range map[string]string{
 		"ru": "стресс сегодня выше обычного: в середине дня пульс в покое был намного выше, чем всегда, потом он успокоился",
-		"en": "stress today is above the usual: in the middle of the day the pulse at rest was much higher than always, then it settled",
+		"en": "stress today is above the usual: in the middle of the day the pulse at rest was much higher than usual, then it settled",
 		"sr": "stres je danas iznad uobičajenog: sredinom dana je puls u miru bio mnogo viši nego inače, a zatim se smirio",
 	} {
 		stressed := m
-		stressed.Stress = &Stress{Hour: 12, Settled: true}
+		stressed.Stress = &Stress{Hour: 12, Strong: true, Settled: true}
 		if in, ok := Build(stressed, calm, lang, name); !ok || in.Story[0] != want {
 			t.Errorf("stress in %s: %v %q", lang, ok, in.Story)
 		}
+	}
+	if got := stressStory(Stress{Hour: 19}, "en"); got != "stress today is above the usual: in the evening the pulse at rest was higher than usual" {
+		t.Errorf("mild stress: %q", got)
 	}
 	m.Facts = []Fact{{Metric: "night_hr", Value: 51, Usual: 55, Importance: 3, Notable: true}}
 	m.Story = Story{}

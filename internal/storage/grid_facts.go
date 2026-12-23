@@ -135,39 +135,51 @@ func (s *DB) DayFacts(ctx context.Context, at time.Time) (dayfacts.Material, err
 // stressBefore reads the daytime stress of the finished hours, nil unless the newest
 // of them carries the mark that Today shows (grid_day_stress_v1).
 func (s *DB) stressBefore(ctx context.Context, date string, hour int) (*dayfacts.Stress, error) {
-	rows, err := s.pool.Query(ctx, `select local_hour::int, stress_z::float8, coalesce('stress_elevated' = any(flags), false)
-		from grid_hourly_composites where date = $1 and local_hour < $2 and rest_hour and stress_z is not null order by local_hour`, date, hour)
+	rows, err := s.pool.Query(ctx, `with newest as (
+			select 'stress_elevated' = any(flags) and day_stress_so_far is not null as marked
+			from grid_hourly_composites where date = $1 and local_hour < $2 order by local_hour desc limit 1)
+		select local_hour::int, stress_z::float8 from grid_hourly_composites
+		where date = $1 and local_hour < $2 and rest_hour and stress_z is not null and (select marked from newest)
+		order by local_hour`, date, hour)
 	if err != nil {
 		return nil, err
 	}
 	type restHour struct {
-		hour     int
-		z        float64
-		elevated bool
+		Hour int
+		Z    float64
 	}
-	hours, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (h restHour, err error) {
-		return h, r.Scan(&h.hour, &h.z, &h.elevated)
-	})
-	if err != nil || len(hours) == 0 || !hours[len(hours)-1].elevated {
+	hours, err := pgx.CollectRows(rows, pgx.RowToStructByPos[restHour])
+	if err != nil {
 		return nil, err
 	}
-	var high []int
-	for _, limit := range []float64{2, 1} { // the limits of the rule
-		for _, h := range hours {
-			if h.z > limit {
-				high = append(high, h.hour)
-			}
-		}
-		if len(high) > 0 {
-			break
+	var st *dayfacts.Stress
+	top := 1.0 // the limits of the rule: above 1 is stress, above 2 is strong
+	for _, h := range hours {
+		if h.Z > top {
+			st, top = &dayfacts.Stress{Hour: h.Hour, Strong: h.Z > 2}, h.Z
 		}
 	}
-	if len(high) == 0 {
+	if st == nil {
 		return nil, nil
 	}
-	last := hours[max(0, len(hours)-2):]
-	settled := !slices.ContainsFunc(last, func(h restHour) bool { return h.z > 1 })
-	return &dayfacts.Stress{Hour: high[len(high)/2], Settled: settled}, nil
+	// Once settled, only another high hour of the same kind ends it, so the text
+	// does not flap around the limit.
+	limit, calm := 1.0, 0
+	if st.Strong {
+		limit = 2
+	}
+	for _, h := range hours {
+		switch {
+		case h.Z > limit:
+			st.Settled, calm = false, 0
+		case h.Z > 1:
+			calm = 0
+		default:
+			calm++
+			st.Settled = st.Settled || calm >= 2
+		}
+	}
+	return st, nil
 }
 
 // dayStory reads the days before: the nights of the device the last one is read

@@ -388,28 +388,48 @@ func TestAwakeAt(t *testing.T) {
 func TestStressBefore(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
-	// Two hours far above the usual, then calm ones; the running hour has no marks yet.
-	for hour, z := range map[int]float64{9: -1, 11: 3, 12: 3.7, 13: 2.1, 14: 0.2, 15: 0.1} {
-		flags := "{}"
-		if hour >= 12 {
-			flags = "{stress_elevated}"
-		}
-		gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, flags, computed_at)
-			values ($1,$2,$1::text::timestamptz + make_interval(hours => $2),true,$3,$4::text[],now())`, factsDay, hour, z, flags)
+	type row struct {
+		hour   int
+		z      float64
+		marked bool
 	}
-	gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, flags, computed_at)
-		values ($1,16,$1::text::timestamptz + interval '16 hours','{}',now())`, factsDay)
-	for hour, want := range map[int]*dayfacts.Stress{
-		12: nil, // one such hour is not stress yet
-		14: {Hour: 12}, 15: {Hour: 12}, 16: {Hour: 12, Settled: true}, 17: {Hour: 12, Settled: true},
+	strong := []row{{9, -1, false}, {11, 3, false}, {12, 3.7, true}, {13, 2.1, true}, {14, 0.2, true}, {15, 0.1, true}}
+	flapping := []row{{9, 3, false}, {10, 3, true}, {11, .8, true}, {12, .9, true}, {13, 1.1, true}, {14, .7, true}}
+	for _, c := range []struct {
+		name string
+		rows []row
+		walk int // an hour on the move after them, with the mark of the day
+		hour int
+		want *dayfacts.Stress
+	}{
+		{"one high hour is not stress yet", strong, 0, 12, nil},
+		{"it goes on", strong, 0, 14, &dayfacts.Stress{Hour: 12, Strong: true}},
+		{"one usual hour", strong, 0, 15, &dayfacts.Stress{Hour: 12, Strong: true}},
+		{"settled", strong, 0, 16, &dayfacts.Stress{Hour: 12, Strong: true, Settled: true}},
+		{"stays settled near the limit", flapping, 0, 14, &dayfacts.Stress{Hour: 9, Strong: true, Settled: true}},
+		{"the mark comes with an hour on the move", []row{{10, 1.4, false}, {12, 1.2, false}, {14, 0, false}, {16, 0, false}}, 21, 22,
+			&dayfacts.Stress{Hour: 10, Settled: true}},
+		{"no mark", []row{{10, 3, false}, {11, 3, false}}, 0, 12, nil},
+		{"no data", nil, 0, 20, nil},
 	} {
-		got, err := db.stressBefore(context.Background(), factsDay, hour)
-		if err != nil || (got == nil) != (want == nil) || got != nil && *got != *want {
-			t.Errorf("at %d: %+v %v, want %+v", hour, got, err, want)
+		gridExec(t, db, `delete from grid_hourly_composites where date=$1`, factsDay)
+		insert := func(hour int, z *float64, marked bool) {
+			flags := "{}"
+			if marked {
+				flags = "{stress_elevated}"
+			}
+			gridExec(t, db, `insert into grid_hourly_composites (date, local_hour, hour_utc, rest_hour, stress_z, day_stress_so_far, flags, computed_at)
+				values ($1,$2,$1::text::timestamptz + make_interval(hours => $2),$3,$4,25,$5::text[],now())`, factsDay, hour, z != nil, z, flags)
 		}
-	}
-	gridExec(t, db, `update grid_hourly_composites set flags='{}' where date=$1`, factsDay)
-	if got, err := db.stressBefore(context.Background(), factsDay, 17); got != nil || err != nil {
-		t.Errorf("without the mark of Today: %+v %v", got, err)
+		for _, r := range c.rows {
+			insert(r.hour, &r.z, r.marked)
+		}
+		if c.walk > 0 {
+			insert(c.walk, nil, true)
+		}
+		got, err := db.stressBefore(context.Background(), factsDay, c.hour)
+		if err != nil || (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: %+v %v, want %+v", c.name, got, err, c.want)
+		}
 	}
 }

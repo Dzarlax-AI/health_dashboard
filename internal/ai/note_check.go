@@ -36,7 +36,7 @@ var claims = map[string][]claimRule{
 		claim("night_hr", `пульс*`,
 			`выше|высок*|поднял*|поднимал*|подскоч*|учащ*|неспокойн*`,
 			`спокойн*|ниже|низк*|тих*|тише|опустил*|опускал*|снизил*|медленн*|реже`,
-			`дн[её]м|дня|поко[ейя]|стресс*|вариабельн*|ходьб*|прогулк*|теннис*|трениров*|корт*|пробежк*|бег*|велосипед*`, `(?:выше|ниже) не`),
+			`вариабельн*|ходьб*|прогулк*|теннис*|трениров*|корт*|пробежк*|бег*|велосипед*`, `(?:выше|ниже) не`),
 		claim("energy", `сил|силы|бодрости|энерги*`,
 			`много|больше|побольше|хватает|полно|достаточно|навалом|прилично`,
 			`мало|маловато|меньше|поменьше|немного|почти не|почти нет|чуть`,
@@ -49,7 +49,7 @@ var claims = map[string][]claimRule{
 			`long (?:while|time|walk*|way|day|break|ago)|no longer|as long as|(?:more|less) than a (?:week|month|year)|(?:a )?little (?:longer|shorter|more|less)`),
 		claim("night_hr", `pulse|heart rate`,
 			`high|higher|highest|raised|rose|climbed|faster`, `calm|calmer|calmest|low|lower|lowest|slower|quiet|quieter|dropped|settled`,
-			`day|daytime|midday|afternoon|morning|at rest|resting|stress*|variability|walk*|tennis|workout*|court|run|running|ride|ran`, ``),
+			`variability|walk*|tennis|workout*|court|run|running|ride|ran`, ``),
 		claim("energy", `energy`,
 			`plenty|lots|a lot|much|more`, `little|less|low|hardly any|not much|drained`,
 			`took|take|takes|spent|used|cost|costs|went|gave|gives`, `(?:more|less) than a (?:week|month|year)|(?:a )?little (?:more|less)`),
@@ -60,7 +60,7 @@ var claims = map[string][]claimRule{
 			`prethodn*|prošl*|juče*|pre nje|onoj|onog|onu|ponedelj*|utor*|sred[ue]|četvrt*|pet(?:ak|ka|kom)|subot*|nedelj*|od tada`, ``),
 		claim("night_hr", `puls*`,
 			`viši|više|visok*|skoči*|poras*|ubrzan*|nemiran*`, `mirn*|miran|niži|niže|nizak|nisk*|spusti*|smiri*`,
-			`dan|dana|danju|podne|jutr*|ujutru|miru|mirovanj*|stres*|varijabiln*|šet*|hod*|tenis*|trening*|trč*|bicikl*|teren*`, ``),
+			`varijabiln*|šet*|hod*|tenis*|trening*|trč*|bicikl*|teren*`, ``),
 		claim("energy", `energij*|snage`,
 			`dosta|puno|mnogo|više|napretek`, `malo|manje|jedva|nema`,
 			`otiš*|potroš*|uze*|odne*|odni*|troš*`, ``),
@@ -78,6 +78,19 @@ var claimDenied = dayWords(
 	[]string{`not|no|never|_n['’]t|without|hardly|over|ended|behind`},
 	[]string{`ne|nije|nisu|nema|bez|gotov*|prošl*|završ*|iza`})
 
+// claimDaytime marks a pulse of the day, which the night value says nothing of,
+// unless the clause names the night as well.
+var (
+	claimDaytime = dayWords(
+		[]string{`дн[её]м|в (?:середине|первой половине|второй половине) дня|в течение дня|поко[ейя]|стресс*`},
+		[]string{`(?:during|middle of|in) the day|daytime|midday|afternoon|at rest|resting|stress*`},
+		[]string{`danju|(?:sredinom|tokom|u toku) dana|podne|miru|mirovanj*|stres*`})
+	claimAtNight = dayWords(
+		[]string{`ноч*|во сне`},
+		[]string{`night*|overnight|sleep*|slept|asleep`},
+		[]string{`noć*|snu`})
+)
+
 func claimProblem(in dayfacts.Input, s, lang string) string {
 	items := in.Items()
 	for _, sentence := range daySentenceEnd.Split(s, -1) {
@@ -88,9 +101,10 @@ func claimProblem(in dayfacts.Input, s, lang string) string {
 			}
 			bare := daySleeping[lang].ReplaceAllString(clause, " ")
 			turned := dayUsually[lang].MatchString(dayThanUsual[lang].ReplaceAllString(bare, " "))
+			daytime := claimDaytime[lang].MatchString(clause) && !claimAtNight[lang].MatchString(clause)
 			for _, r := range claims[lang] {
 				i := slices.IndexFunc(items, func(f dayfacts.Item) bool { return f.ID == r.metric })
-				if i < 0 || turned || !r.noun.MatchString(bare) || r.skip.MatchString(bare) {
+				if i < 0 || turned || !r.noun.MatchString(bare) || r.skip.MatchString(bare) || daytime && r.metric == "night_hr" {
 					continue
 				}
 				rest := r.drop.ReplaceAllString(bare, " ")

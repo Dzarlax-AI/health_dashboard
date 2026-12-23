@@ -23,15 +23,17 @@ const unusualPulse = 15
 // Input is what the author of the card sees. Every number in it is a ready
 // string: the writer copies, it never formats or computes.
 type Input struct {
-	Time        string        `json:"time"`
-	Part        string        `json:"part"`
-	DayFinished bool          `json:"day_finished"`
-	Main        *Item         `json:"main,omitempty"`
-	Other       []Item        `json:"other,omitempty"`
-	Story       []string      `json:"story,omitempty"`
-	Workouts    []WorkoutItem `json:"workouts,omitempty"`
-	Answers     []AnswerItem  `json:"answers,omitempty"`
-	Decision    DecisionItem  `json:"decision"`
+	Time        string   `json:"time"`
+	Part        string   `json:"part"`
+	DayFinished bool     `json:"day_finished"`
+	Main        *Item    `json:"main,omitempty"`
+	Other       []Item   `json:"other,omitempty"`
+	Story       []string `json:"story,omitempty"`
+	// Takeaway is what the day comes to, empty when the data show no honest one.
+	Takeaway string        `json:"takeaway,omitempty"`
+	Workouts []WorkoutItem `json:"workouts,omitempty"`
+	Answers  []AnswerItem  `json:"answers,omitempty"`
+	Decision DecisionItem  `json:"decision"`
 	// Said are the cards of the last days, so that the writer does not repeat them.
 	Said []string `json:"said,omitempty"`
 
@@ -126,6 +128,7 @@ func Build(m Material, b conclusion.Brief, lang string, workoutName func(string)
 			return !f.Notable && (f.ID == "night_hrv" || f.ID == "recovery")
 		})
 	}
+	in.Takeaway = l.takeaway(m, in.Story, lang)
 	for _, w := range m.Workouts {
 		in.Workouts = append(in.Workouts, l.workout(w, workoutName(w.Name), lang))
 	}

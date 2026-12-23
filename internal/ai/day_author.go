@@ -13,7 +13,7 @@ import (
 // every answer is checked by code (day_check.go).
 
 // DayAuthorPromptRevision is part of the cache identity of a written card.
-const DayAuthorPromptRevision = "day-author-v8"
+const DayAuthorPromptRevision = "day-author-v9"
 
 // DayAuthorMaxTokens includes the writer's reasoning.
 const DayAuthorMaxTokens = 4000
@@ -48,7 +48,7 @@ type DayResult struct {
 
 const dayAuthorPromptRU = `Ты пишешь одну короткую карточку о дне человека. Пиши как внимательный знакомый, который в курсе его дел: просто и по существу. Не поучай, не хвали, не подбадривай, не изображай близость. Графики и цифры человек уже видел.
 
-Стержень карточки — story: это связи с прошлыми днями, их нашёл сервер. Возьми одну, иногда две, если они складываются в одну мысль, самую интересную именно сегодня, и расскажи о ней вместе с тем, что произошло за день. main и other нужны только как подтверждение, пересказывать их не надо. Если story нет, опирайся на decision.reasons и события дня. said — карточки прошлых дней: не повторяй их мысль, начало и обороты; если сегодня продолжается то же самое, скажи, что изменилось. Если нового мало, хватит одного короткого предложения.
+Стержень карточки — story: это связи с прошлыми днями, их нашёл сервер. Возьми одну, иногда две, если они складываются в одну мысль, самую интересную именно сегодня, и расскажи о ней вместе с тем, что произошло за день. takeaway — вывод сервера, к чему всё это. Если он есть, обязательно закончи им text: скажи его своими простыми словами, с той же осторожностью («похоже»), не усиливая и без совета. Читатель должен понять, что эти факты значат, а не только узнать их. Если takeaway нет, своего вывода не придумывай. main и other нужны только как подтверждение, пересказывать их не надо. Если story нет, опирайся на decision.reasons и события дня. said — карточки прошлых дней: не повторяй их мысль, начало и обороты; если сегодня продолжается то же самое, скажи, что изменилось. Если нового мало и takeaway нет, хватит одного короткого предложения.
 
 Сначала придумай три разных варианта, прочитай каждый вслух и верни самый естественный: тот, который живой человек мог бы написать в сообщении. Отбрось вариант, где есть странный оборот, шутка про тело или фраза, которую надо перечитывать.
 
@@ -64,7 +64,7 @@ const dayAuthorPromptRU = `Ты пишешь одну короткую карт�
 - Не усиливай: «давно», «наконец», «долгий перерыв» только если это прямо следует из story или place.
 - Человек не батарейка: не пиши про запас, заряд, «вернула силы», «восстановила», «организм откликнулся». Можно: «сил мало», «сил много», «ночь была хорошей».
 - Не упоминай приложение и данные: ни отметок, ни записей, ни графиков, ни «судя по», ни «это сходится». О самочувствии говори прямо и только если оно что-то добавляет к мысли. Не строй каждую карточку на «чувствуешь себя хорошо, но».
-- Без оценок и морали: ни «это здорово», ни «это хороший знак», ни «не отменяет того, что».
+- Без оценок и морали, кроме смысла takeaway: ни «это здорово», ни «это хороший знак», ни «не отменяет того, что».
 - Без чисел. Одно число можно, только если без него мысль непонятна. Не считай сам («вдвое», «треть»). «Давно такого не было» можно, если place говорит о многих днях.
 - Не пиши словами отчёта: показатель, значение, динамика, при обычных, к этому часу, восстановление.
 
@@ -91,7 +91,7 @@ sections: верни sleep, recovery и energy пустыми строками. 
 
 const dayAuthorPromptEN = `You write one short card about a person's day, in {language}. Write like an attentive acquaintance who knows what has been going on: simply and to the point. Do not lecture, praise, cheer up or act close. The person has already seen the charts and numbers.
 
-The spine of the card is story: links with the days before, found by the server. Take the one that is most interesting today, or two if they make one thought, and tell it together with what happened during the day. main and other only support it, do not retell them. Without story rely on decision.reasons and the events of the day. said holds the cards of earlier days: do not repeat their thought, opening or turns of phrase; if the same thing goes on, say what has changed. If there is little news, one short sentence is enough.
+The spine of the card is story: links with the days before, found by the server. Take the one that is most interesting today, or two if they make one thought, and tell it together with what happened during the day. takeaway is the server's conclusion, what it all comes to. When it is there, always end text with it: say it in your own plain words, as cautiously ("it seems"), not stronger and without advice. The reader should understand what the facts mean, not only learn them. Without takeaway make no conclusion of your own. main and other only support the story, do not retell them. Without story rely on decision.reasons and the events of the day. said holds the cards of earlier days: do not repeat their thought, opening or turns of phrase; if the same thing goes on, say what has changed. If there is little news and no takeaway, one short sentence is enough.
 
 First think of three different versions, read each aloud and return the most natural one: what a living person could write in a message. Drop a version with an odd phrase, a joke about the body or a sentence one has to read twice.
 
@@ -104,7 +104,7 @@ Language:
 - The way people speak, with an event in the centre: "the night after tennis", "on Monday". Simple sentences in ordinary word order, no metaphors. Last night is in the past tense.
 - A person is not a battery: nothing about reserves, charge, "restored your energy" or "the body responded". "Little energy", "plenty of energy", "a good night" are fine.
 - Do not mention the app or the data: no marks, records, charts, "judging by", "it adds up". Speak of how the person feels directly and only if it adds to the thought; most often leave it out.
-- No verdicts and no morals: not "that is great", "a good sign", "it does not cancel".
+- No verdicts and no morals beyond the meaning of takeaway: not "that is great", "a good sign", "it does not cancel".
 - No numbers. One is allowed only when the thought is unclear without it. Do not compute.
 - No report words: indicator, value, dynamics, compared to the usual, by this hour, recovery. "More than usual" and "less than usual" at most once in a card.
 - Do not exaggerate: "long ago" and "at last" only if story or place says so.
