@@ -17,8 +17,9 @@ cmd/*/*.test
 /import
 *.exe
 
-# Claude Code
-.claude/
+# Claude Code: only shared skills are tracked (settings.local.json holds secrets)
+.claude/*
+!.claude/skills/
 
 # Environment files
 .env
